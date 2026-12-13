@@ -117,8 +117,8 @@ export default function Kanban() {
   }
 
   return (
-    <div className="placeholder">
-      <h2>Kanban</h2>
+    <div className="placeholder" style={{ padding: "var(--space-6)", display: "flex", flexDirection: "column", gap: "var(--space-4)", alignItems: "flex-start" }}>
+      <h2 style={{ margin: 0 }}>Kanban</h2>
       {error && <p className="error">{error}</p>}
       <div className="row" style={{ margin: "0.8rem 0" }}>
         <input placeholder="novo board (ex.: projetos/board.md)" value={newBoard} onChange={(e) => setNewBoard(e.target.value)} />

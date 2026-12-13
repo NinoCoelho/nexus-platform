@@ -238,6 +238,18 @@ class WorkerSupervisor:
         for user_id, handle in list(self._workers.items()):
             if handle.proc.poll() is not None:
                 await self._cleanup(handle)
+        # reaper periódico: workers órfãos de gateways mortos (pid files sem
+        # handle registrado) — não deixa acumular processos entre reinícios
+        for pid_file in self._config.ipc_dir.glob("*.pid"):
+            uid = pid_file.stem
+            if uid in self._locks:
+                continue  # spawn em voo — não matar
+            with contextlib.suppress(Exception):
+                pid = int(pid_file.read_text(encoding="utf-8").strip())
+                if pid not in {h.proc.pid for h in self._workers.values()}:
+                    os.kill(pid, signal.SIGTERM)
+                    pid_file.unlink(missing_ok=True)
+        # evicção idle com graceful drain
         # evicção idle com graceful drain
         for user_id, handle in list(self._workers.items()):
             idle = now - handle.last_active
@@ -307,6 +319,14 @@ class WorkerSupervisor:
             await handle.client.aclose()
 
     async def _cleanup(self, handle: WorkerHandle) -> None:
+        import sys as _sys
+
+        poll = handle.proc.poll()
+        print(
+            f"SUP-DEBUG cleanup user={handle.user_id} pid={handle.proc.pid} poll={poll}",
+            file=_sys.stderr,
+            flush=True,
+        )
         self._workers.pop(handle.user_id, None)
         self._locks.pop(handle.user_id, None)  # token efêmero morre aqui
         Path(handle.uds_path).unlink(missing_ok=True)

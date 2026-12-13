@@ -32,7 +32,7 @@ export default function Admin() {
 
   return (
     <div className="admin">
-      <section>
+      <section className="wide">
         <h2>Convites</h2>
         <div className="row">
           <input placeholder="email do convidado" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} />
@@ -55,7 +55,7 @@ export default function Admin() {
         </table>
       </section>
 
-      <section>
+      <section className="wide">
         <h2>Planos</h2>
         <div className="row">
           <input placeholder="nome" value={planName} onChange={(e) => setPlanName(e.target.value)} />
