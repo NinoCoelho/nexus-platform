@@ -35,13 +35,7 @@ uv run python -m nexus_platform_worker
 cd web && npm install && npm run dev   # UI em http://localhost:1900 (proxy p/ gateway :18900)
 ```
 
-O nexus entra como dependência via **checkout dedicado** (git worktree em `vendor/nexus`, branch `feat/headless-seams`) — o nexus local do owner (`../nexus`, branch `main`) **não é afetado**. Setup do vendor:
-
-```bash
-git -C <repo-nexus> worktree add vendor/nexus feat/headless-seams
-```
-
-Em host novo sem o vendor: aponte `[tool.uv.sources]` pra um source git do repo nexus (branch com os seams). O source é **editable** — mudanças no vendor valem sem re-sync. Para desenvolver contra um loom local, troque o source de `loom-framework` nos membros por `{ path = "../../loom" }`.
+O **código do nexus é propriedade do platform** (`core/src/nexus` — pivot §5.6 do plano): `core/` é membro do workspace distribuindo `nexus` (motor legado transitório) + `platform_core` (core novo, conformante). **O repo `nexus` externo é blueprint somente-leitura** — nada do platform depende dele. Para desenvolver contra um loom local, troque o source de `loom-framework` nos membros por `{ path = "../../loom" }`.
 
 ## Status
 

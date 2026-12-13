@@ -9,10 +9,10 @@
   ou rodar o gate em comando separado.
 - **Chamada LLM de teste com max_tokens pequeno em modelo reasoning (GLM)** gasta
   tudo no `reasoning_content` e o `content` vem vazio — não é bug de transporte.
-- **O nexus do platform vive em `vendor/nexus` (worktree branch seams)** — o
-  nexus local do owner (`../nexus`) fica na `main` e não é afetado. Se um worker
-  travar/baixar modelos, confira `git -C vendor/nexus branch --show-current` (deve
-  ser `feat/headless-seams`) — a branch tem os seams que o platform exige.
+- **O nexus do platform vive em `core/src/nexus`** (motor legado transitório) — o
+  repo `nexus` externo é blueprint. O `platform_core` é o core novo; o portão
+  (`tests/test_conformance.py`) vale só pra ele. Se um worker travar/baixar
+  modelos, confira a branch do REPO do platform (`main`) e o `uv sync` da raiz.
 - **Tokens JWT expiram (15–30min)** — em teste manual, sempre faça login de novo
   depois de reiniciar o gateway; 401 em rota antiga é token velho, não quebra nova.
 - **`uv sync` dentro de um diretório-membro do workspace PODA os pacotes dos outros

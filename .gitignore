@@ -8,11 +8,8 @@ __pycache__/
 node_modules/
 dist/
 
-# Rust / Tauri (satellite/, fase 2)
+# Rust / Tauri (satellite/, bloco D)
 target/
-
-# Checkout dedicado do nexus (git worktree, branch seams) — é de outro repo
-vendor/
 
 # Runtime local
 *.sqlite
