@@ -7,11 +7,11 @@ to ``platform.processor()`` on failure.
 
 from __future__ import annotations
 
-from platform_core.home import root
 import json
 import platform
 import subprocess
 import sys
+from pathlib import Path
 from typing import Any
 
 import psutil
@@ -38,7 +38,7 @@ def probe() -> dict[str, Any]:
     mem = psutil.virtual_memory()
     ram_gb = mem.total / 1e9
 
-    home = root()
+    home = Path.home()
     disk = psutil.disk_usage(str(home))
     free_disk_gb = disk.free / 1e9
 

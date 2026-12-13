@@ -7,7 +7,6 @@ to at most one remote check per 24 hours.
 
 from __future__ import annotations
 
-from platform_core.home import root
 import json
 import logging
 import platform
@@ -22,7 +21,7 @@ from urllib.request import urlopen, Request
 
 log = logging.getLogger(__name__)
 
-_LLAMA_DIR = root() / ".nexus-platform" / "llama"
+_LLAMA_DIR = Path.home() / ".nexus-platform" / "llama"
 _CHECK_FILE = _LLAMA_DIR / ".last-check"
 _CHECK_INTERVAL = 86400  # 24 h
 

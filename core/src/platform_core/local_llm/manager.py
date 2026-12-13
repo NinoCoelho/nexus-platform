@@ -8,7 +8,6 @@ so it persists across requests within a server process.
 
 from __future__ import annotations
 
-from platform_core.home import root
 import logging
 import os
 import re
@@ -406,7 +405,7 @@ def discover_binary() -> Path | None:
 
     candidates: list[tuple[int, Path]] = []
 
-    user_llama = root() / ".nexus-platform" / "llama"
+    user_llama = Path.home() / ".nexus-platform" / "llama"
     if user_llama.is_dir():
         for candidate in user_llama.glob("**/llama-server"):
             if candidate.is_file():
@@ -539,7 +538,7 @@ def start(
             ctx_size, model_path.name,
         )
 
-    log_path = root() / "Library" / "Logs" / "Nexus" / "llama-server.log"
+    log_path = Path.home() / "Library" / "Logs" / "Nexus" / "llama-server.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     log_handle = open(log_path, "ab")
 
@@ -745,7 +744,7 @@ def _load_config() -> tuple[Path, dict]:
     except ImportError:  # pragma: no cover
         import tomli as tomllib  # type: ignore
 
-    cfg_path = root() / ".nexus-platform" / "config.toml"
+    cfg_path = Path.home() / ".nexus-platform" / "config.toml"
     cfg_path.parent.mkdir(parents=True, exist_ok=True)
 
     raw: dict = {}
@@ -986,7 +985,7 @@ def restart_local_models(models_dir: Path | None = None) -> int:
     if not targets:
         return 0
 
-    mdir = models_dir or (root() / ".nexus-platform" / "models" / "llm")
+    mdir = models_dir or (Path.home() / ".nexus-platform" / "models" / "llm")
     # Filter out mmproj sidecars — those aren't runnable models.
     ggufs: list[Path] = (
         sorted(p for p in mdir.glob("*.gguf") if not is_mmproj_file(p))
@@ -1060,7 +1059,7 @@ def reap_orphans() -> list[int]:
 
     reaped: list[int] = []
     my_pid = os.getpid()
-    llama_prefix = str(root() / ".nexus-platform" / "llama")
+    llama_prefix = str(Path.home() / ".nexus-platform" / "llama")
 
     try:
         for proc in psutil.process_iter(["pid", "ppid", "exe", "cmdline"]):

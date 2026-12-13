@@ -1,10 +1,9 @@
 """Dream system API routes — status, manual trigger, journal, skill suggestions."""
 
 from __future__ import annotations
-from platform_core.home import root
-"""Dream system API routes — status, manual trigger, journal, skill suggestions."""
 
 import logging
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -211,7 +210,7 @@ async def dream_suggestion_accept(filename: str, request: Request) -> dict[str, 
     name_match = re.search(r"skill_name:\s*(.+)", content)
     skill_name = name_match.group(1).strip() if name_match else filename.split("-")[0]
 
-    skill_dir = root() / ".nexus-platform" / "skills" / skill_name
+    skill_dir = Path.home() / ".nexus-platform" / "skills" / skill_name
     skill_dir.mkdir(parents=True, exist_ok=True)
     (skill_dir / "SKILL.md").write_text(draft, encoding="utf-8")
 

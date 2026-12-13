@@ -12,7 +12,6 @@ Voices catalog: https://huggingface.co/rhasspy/piper-voices/raw/main/voices.json
 
 from __future__ import annotations
 
-from platform_core.home import root
 import asyncio
 import io
 import json
@@ -36,7 +35,7 @@ VOICE_BASE_URL = "https://huggingface.co/rhasspy/piper-voices/resolve/main"
 def voices_dir(cfg: TTSConfig) -> Path:
     if cfg.voices_dir:
         return Path(cfg.voices_dir).expanduser()
-    return root() / ".nexus-platform" / "tts" / "piper"
+    return Path.home() / ".nexus-platform" / "tts" / "piper"
 
 
 def voice_paths(cfg: TTSConfig, voice_id: str) -> tuple[Path, Path]:

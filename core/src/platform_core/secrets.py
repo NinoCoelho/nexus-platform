@@ -23,20 +23,20 @@ Resolution rules:
 
 from __future__ import annotations
 
-from platform_core.home import root
 import json
 import os
 import tempfile
 import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import tomli_w
 import tomllib
 from pydantic import BaseModel, ValidationError
 
-SECRETS_PATH = root() / ".nexus-platform" / "secrets.toml"
+SECRETS_PATH = Path.home() / ".nexus-platform" / "secrets.toml"
 
 
 def _load_raw() -> dict[str, dict[str, Any]]:

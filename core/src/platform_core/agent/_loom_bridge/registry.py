@@ -1,8 +1,6 @@
 """Tool registry builder — registers Nexus tool handlers into a loom ToolRegistry."""
 
 from __future__ import annotations
-from platform_core.home import root
-"""Tool registry builder — registers Nexus tool handlers into a loom ToolRegistry."""
 
 import json
 import logging
@@ -431,11 +429,12 @@ def build_tool_registry(
             registry.register(WebSearchTool.from_config(providers, strategy=strategy))
 
     if scrape_cfg and getattr(scrape_cfg, "enabled", False):
+        from pathlib import Path
 
         from loom.store.cookies import FilesystemCookieStore
         from loom.tools.scrape import WebScrapeTool
 
-        cookie_dir = root() / ".nexus-platform" / "cookies"
+        cookie_dir = Path.home() / ".nexus-platform" / "cookies"
         cookie_store = FilesystemCookieStore(cookie_dir)
         registry.register(
             WebScrapeTool.from_config(

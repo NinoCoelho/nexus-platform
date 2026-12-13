@@ -12,7 +12,6 @@ behavior actually reads.
 
 from __future__ import annotations
 
-from platform_core.home import root
 import json
 from pathlib import Path
 from threading import Lock
@@ -23,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 def default_settings_path() -> Path:
     """Default on-disk location. Overridable by passing ``path=`` to
     :class:`SettingsStore` — used in tests to isolate a tmp file."""
-    return root() / ".nexus-platform" / "settings.json"
+    return Path.home() / ".nexus-platform" / "settings.json"
 
 
 class Settings(BaseModel):

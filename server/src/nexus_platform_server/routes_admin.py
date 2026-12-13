@@ -3,6 +3,7 @@ devices, uso, reset de quota e status de workers."""
 
 from __future__ import annotations
 
+import json
 import uuid
 from typing import Any
 
@@ -32,6 +33,7 @@ class PlanPayload(BaseModel):
     resets_per_month: int = Field(default=0, ge=0)
     reset_release_pct: float = Field(default=20, gt=0, le=100)
     reset_source: str = Field(default="pool", pattern="^(pool|extra)$")
+    flags: dict[str, Any] | None = None  # can_satellite, can_create_skills…
 
 
 class InvitePayload(BaseModel):
@@ -53,6 +55,7 @@ def create_plan(payload: PlanPayload, request: Request) -> dict[str, Any]:
         resets_per_month=payload.resets_per_month,
         reset_release_pct=payload.reset_release_pct,
         reset_source=payload.reset_source,
+        flags_json=json.dumps(payload.flags or {}, ensure_ascii=False),
     )
     plan = store.get_plan(plan_id)
     assert plan is not None
@@ -122,6 +125,7 @@ class CredentialPayload(BaseModel):
     domain: str
     username: str
     password: str
+    scope: str = Field(default="user", pattern="^(user|org)$")
 
 
 @router.get("/devices")
@@ -132,26 +136,115 @@ def list_devices(request: Request) -> list[dict[str, Any]]:
 
 @router.put("/credentials")
 def put_credential(payload: CredentialPayload, request: Request) -> dict[str, Any]:
-    """Escopo user do master (org/skills-scope é fase 3). Senha cifrada em repouso."""
+    """Escopo user (do master) ou org — resolvedo server-side no redeem
+    (§7: credenciais org nunca vazam pro cliente fora do ticket)."""
     principal = _master(request)
     platform = request.app.state.platform
     from .security import fernet_for
 
     f = fernet_for(platform.auth._secret)
+    owner = "__org__" if payload.scope == "org" else principal.user_id
     platform.store.upsert_site_credential(
         cred_id=f"cred-{uuid.uuid4().hex[:10]}",
-        user_id=principal.user_id,
+        user_id=owner,
         domain=payload.domain.strip().lower(),
         username=payload.username,
         password_enc=f.encrypt(payload.password.encode("utf-8")).decode("utf-8"),
     )
-    return {"domain": payload.domain.strip().lower(), "username": payload.username}
+    return {
+        "domain": payload.domain.strip().lower(),
+        "username": payload.username,
+        "scope": payload.scope,
+    }
 
 
 @router.get("/credentials")
 def list_credentials(request: Request) -> list[dict[str, Any]]:
     principal = _master(request)
-    return request.app.state.platform.store.list_site_credentials(principal.user_id)
+    rows = request.app.state.platform.store.list_site_credentials(principal.user_id)
+    org = request.app.state.platform.store.list_site_credentials("__org__")
+    return rows + [{**r, "scope": "org"} for r in org]
+
+
+class OrgSkillPayload(BaseModel):
+    name: str = Field(pattern="^[a-z0-9][a-z0-9-]*$")
+    description: str = ""
+    content: str = ""
+
+
+ORG_SKILL_TEMPLATE = """---
+name: {name}
+description: {description}
+---
+
+{content}
+"""
+
+
+@router.post("/skills/org")
+def promote_org_skill(payload: OrgSkillPayload, request: Request) -> dict[str, Any]:
+    """Promove uma skill para org (§7): cria/atualiza no diretório org do
+    gateway; usuários recebem via grant + sync no spawn do worker."""
+    _master(request)
+    platform = request.app.state.platform
+    org_dir = platform.config.data_dir / "org-skills" / payload.name
+    org_dir.mkdir(parents=True, exist_ok=True)  # promote §7
+    content = payload.content or f"# {payload.name}\n\n{payload.description}\n"
+    (org_dir / "SKILL.md").write_text(
+        ORG_SKILL_TEMPLATE.format(
+            name=payload.name, description=payload.description, content=content
+        ),
+        encoding="utf-8",
+    )
+    return {"name": payload.name, "path": str(org_dir)}
+
+
+@router.get("/skills/org")
+def list_org_skills(request: Request) -> list[dict[str, Any]]:
+    _master(request)
+    platform = request.app.state.platform
+    org_dir = platform.config.data_dir / "org-skills"
+    if not org_dir.exists():
+        return []
+    out = []
+    for d in sorted(org_dir.iterdir()):
+        if not d.is_dir():
+            continue
+        skill_md = d / "SKILL.md"
+        desc = ""
+        if skill_md.exists():
+            for line in skill_md.read_text(encoding="utf-8").splitlines():  # noqa: E501
+                if line.startswith("description:"):
+                    desc = line[len("description:"):].strip()
+                    break
+        out.append({"name": d.name, "description": desc})
+    return out
+
+
+@router.delete("/skills/org/{name}")
+def demote_org_skill(name: str, request: Request) -> dict[str, Any]:
+    _master(request)
+    import shutil
+
+    platform = request.app.state.platform
+    org_dir = platform.config.data_dir / "org-skills" / name
+    if org_dir.exists():
+        shutil.rmtree(org_dir)
+    return {"removed": name}
+
+
+@router.post("/skills/org/{name}/grant/{user_id}")
+def grant_org_skill(name: str, user_id: str, request: Request) -> dict[str, Any]:
+    _master(request)
+    request.app.state.platform.store.grant_skill(user_id, name)
+    return {"granted": name, "user_id": user_id}
+
+
+@router.delete("/skills/org/{name}/grant/{user_id}")
+def revoke_org_skill(name: str, user_id: str, request: Request) -> dict[str, Any]:
+    _master(request)
+    request.app.state.platform.store.revoke_skill(user_id, name)
+    return {"revoked": name, "user_id": user_id}
 
 
 @router.post("/devices")

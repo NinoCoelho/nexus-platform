@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from platform_core.home import root
 import asyncio
 import logging
 import os

@@ -1,8 +1,6 @@
 """Env-driven config for Nexus."""
 
 from __future__ import annotations
-from platform_core.home import root
-"""Env-driven config for Nexus."""
 
 import os
 from pathlib import Path
@@ -65,7 +63,7 @@ def _iter_candidate_frontend_dirs() -> list[Path]:
         pass
 
     # [4] Common checkout locations.
-    home = root()
+    home = Path.home()
     for base in (
         home / "Code" / "nexus",
         home / "code" / "nexus",

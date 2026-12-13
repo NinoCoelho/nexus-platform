@@ -1,8 +1,6 @@
 """ServiceInstaller — system service installation for Nexus."""
 
 from __future__ import annotations
-from platform_core.home import root
-"""ServiceInstaller — system service installation for Nexus."""
 
 import platform
 import subprocess
@@ -18,7 +16,7 @@ class ServiceInstaller:
     def __init__(self):
         self.console = Console()
         self.system = platform.system()
-        self.data_dir = root() / ".nexus-platform"
+        self.data_dir = Path.home() / ".nexus-platform"
 
     def get_service_name(self) -> str:
         """Get platform-specific service name."""
@@ -41,7 +39,7 @@ class ServiceInstaller:
         service_name = self.get_service_name()
 
         if user:
-            service_dir = root() / ".config" / "systemd" / "user"
+            service_dir = Path.home() / ".config" / "systemd" / "user"
             service_file = service_dir / f"{service_name}.service"
         else:
             service_dir = Path("/etc/systemd/system")
@@ -95,7 +93,7 @@ WantedBy=multi-user.target
         service_name = self.get_service_name()
 
         if user:
-            plist_dir = root() / "Library" / "LaunchAgents"
+            plist_dir = Path.home() / "Library" / "LaunchAgents"
         else:
             plist_dir = Path("/Library" / "LaunchDaemons")
 
@@ -178,7 +176,7 @@ WantedBy=multi-user.target
             if user:
                 subprocess.run(["systemctl", "--user", "stop", service_name], check=False)
                 subprocess.run(["systemctl", "--user", "disable", service_name], check=True)
-                service_file = root() / ".config" / "systemd" / "user" / f"{service_name}.service"
+                service_file = Path.home() / ".config" / "systemd" / "user" / f"{service_name}.service"
             else:
                 subprocess.run(["systemctl", "stop", service_name], check=False)
                 subprocess.run(["systemctl", "disable", service_name], check=True)
@@ -207,7 +205,7 @@ WantedBy=multi-user.target
         service_name = self.get_service_name()
 
         if user:
-            plist_file = root() / "Library" / "LaunchAgents" / f"com.nexus-platform.{service_name}.plist"
+            plist_file = Path.home() / "Library" / "LaunchAgents" / f"com.nexus-platform.{service_name}.plist"
         else:
             plist_file = Path("/Library" / "LaunchDaemons") / f"com.nexus-platform.{service_name}.plist"
 

@@ -15,7 +15,7 @@ from contextvars import ContextVar
 import os
 from pathlib import Path
 
-_ROOT = Path(os.path.expanduser("~")) / ".nexus-platform"  # fallback standalone; platform SEMPRE injeta via set_user_home/HOME
+_ROOT = Path(os.path.expanduser("~")) / ".nexus-platform"
 
 _USER_HOME_DIR: ContextVar[Path | None] = ContextVar(
     "nexus_user_home_dir", default=None,

@@ -9,8 +9,8 @@ GGUF — each registered as ``providers.local-<slug>`` while live.
 
 from __future__ import annotations
 
-from platform_core.home import root
 import logging
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 
 router = APIRouter()
 
-_MODELS_DIR = root() / ".nexus-platform" / "models" / "llm"
+_MODELS_DIR = Path.home() / ".nexus-platform" / "models" / "llm"
 
 
 class DownloadRequest(BaseModel):

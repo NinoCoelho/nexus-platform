@@ -147,7 +147,7 @@ def serve(
         try:
             asyncio.run(
                 run_servers(
-                    "nexus.main:app",
+                    "platform_core.main:app",
                     port=port,
                     bind_spec=bind_spec,
                     stop_event=backend_stop,

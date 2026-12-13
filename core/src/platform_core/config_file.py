@@ -6,10 +6,10 @@ Schema models live in config_schema.py and are re-exported here for backward com
 
 from __future__ import annotations
 
-from platform_core.home import root
 import logging
 import os
 import threading
+from pathlib import Path
 from typing import Any
 
 import tomllib
@@ -58,7 +58,7 @@ from .config_schema import (  # noqa: F401
 
 log = logging.getLogger(__name__)
 
-CONFIG_PATH = root() / ".nexus-platform" / "config.toml"
+CONFIG_PATH = Path.home() / ".nexus-platform" / "config.toml"
 
 
 def _provider_to_dict(v: ProviderConfig) -> dict[str, Any]:

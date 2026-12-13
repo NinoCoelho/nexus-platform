@@ -6,9 +6,6 @@ download + install lifecycle. All state is kept in ``~/.nexus-platform/tmp/updat
 
 from __future__ import annotations
 
-import platform_core
-
-from platform_core.home import root
 import asyncio
 import json
 import logging
@@ -24,6 +21,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+import platform_core
 
 router = APIRouter(prefix="/update", tags=["update"])
 
@@ -33,7 +31,7 @@ GITHUB_REPO = "NinoCoelho/nexus"
 GITHUB_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 CACHE_TTL = 3600  # 1 hour
 
-NEXUS_HOME = root() / ".nexus-platform"
+NEXUS_HOME = Path.home() / ".nexus-platform"
 UPDATE_DIR = NEXUS_HOME / "tmp" / "update"
 SKIP_FILE = NEXUS_HOME / "skipped_update.json"
 STATE_FILE = UPDATE_DIR / "state.json"

@@ -22,7 +22,6 @@ from fastapi.responses import Response, StreamingResponse
 
 from pydantic import BaseModel
 
-import platform_core
 from ..deps import get_agent, get_sessions, get_registry, get_app_state
 from ..schemas import (
     ChatReply,
@@ -75,6 +74,7 @@ _trajectory_logger = (
 
 @router.get("/health", response_model=Health)
 async def health() -> Health:
+    import platform_core
     return Health(version=platform_core.__version__)
 
 

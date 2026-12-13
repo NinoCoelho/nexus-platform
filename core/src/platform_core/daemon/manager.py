@@ -1,8 +1,6 @@
 """DaemonManager — start/stop/status the Nexus backend and frontend processes."""
 
 from __future__ import annotations
-from platform_core.home import root
-"""DaemonManager — start/stop/status the Nexus backend and frontend processes."""
 
 import platform
 import psutil
@@ -23,7 +21,7 @@ class DaemonManager(DaemonDisplayMixin):
 
     def __init__(self):
         self.console = Console()
-        self.data_dir = root() / ".nexus-platform"
+        self.data_dir = Path.home() / ".nexus-platform"
         self.pid_file = self.data_dir / "nexus-daemon.pid"
         self.ui_pid_file = self.data_dir / "nexus-frontend.pid"
         self.log_file = self.data_dir / "nexus-daemon.log"

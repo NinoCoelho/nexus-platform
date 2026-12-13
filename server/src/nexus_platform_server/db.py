@@ -74,6 +74,10 @@ CREATE TABLE IF NOT EXISTS site_credentials(
   username TEXT NOT NULL, password_enc TEXT NOT NULL, updated_at TEXT NOT NULL,
   UNIQUE(user_id, domain)
 );
+CREATE TABLE IF NOT EXISTS skill_grants(
+  user_id TEXT NOT NULL, skill TEXT NOT NULL, granted_at TEXT NOT NULL,
+  PRIMARY KEY(user_id, skill)
+);
 """
 
 
@@ -532,3 +536,27 @@ class PlatformStore:
             (user_id,),
         ).fetchall()
         return [dict(r) for r in rows]
+
+    # --- org skills (§7) ------------------------------------------------------
+    def grant_skill(self, user_id: str, skill: str) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "INSERT OR IGNORE INTO skill_grants(user_id, skill, granted_at)"
+                " VALUES(?,?,?)",
+                (user_id, skill, _now_iso()),
+            )
+            self._conn.commit()
+
+    def revoke_skill(self, user_id: str, skill: str) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "DELETE FROM skill_grants WHERE user_id = ? AND skill = ?",
+                (user_id, skill),
+            )
+            self._conn.commit()
+
+    def granted_skills(self, user_id: str) -> list[str]:
+        rows = self._conn.execute(
+            "SELECT skill FROM skill_grants WHERE user_id = ?", (user_id,)
+        ).fetchall()
+        return [str(r["skill"]) for r in rows]

@@ -1,11 +1,10 @@
 """BuiltinExtractor class — spaCy NER + fastembed entity/relation extraction."""
 
 from __future__ import annotations
-from platform_core.home import root
-"""BuiltinExtractor class — spaCy NER + fastembed entity/relation extraction."""
 
 import asyncio
 import logging
+from pathlib import Path
 from typing import Any
 
 from ._constants import (
@@ -95,7 +94,7 @@ class BuiltinExtractor:
         import spacy
 
         # Try loading from our cache first
-        cache = root() / ".nexus-platform" / "models" / "spacy" / model_name
+        cache = Path.home() / ".nexus-platform" / "models" / "spacy" / model_name
         if cache.is_dir():
             try:
                 return spacy.load(str(cache))
@@ -146,7 +145,7 @@ class BuiltinExtractor:
         rel_protos: dict[str, list[str]] = RELATION_PROTOTYPES
         try:
             from platform_core.agent.ontology_store import OntologyStore
-            store = OntologyStore(root() / ".nexus-platform" / "vault")
+            store = OntologyStore(Path.home() / ".nexus-platform" / "vault")
             if store.exists():
                 snap = store.load()
                 type_protos = snap.type_prototypes()

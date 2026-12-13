@@ -8,7 +8,6 @@ their post-install step, which copies the bundled files and opens the guided
 
 from __future__ import annotations
 
-from platform_core.home import root
 import json
 import os
 import shutil
@@ -20,7 +19,7 @@ import webbrowser
 from pathlib import Path
 
 DEFAULT_PORT = 18989
-DEST_DIR = root() / ".nexus-platform" / "chrome-extension"
+DEST_DIR = Path.home() / ".nexus-platform" / "chrome-extension"
 
 
 def _source_dir() -> Path | None:
@@ -40,7 +39,7 @@ def _source_dir() -> Path | None:
 
 
 def _server_port() -> int:
-    port_file = root() / ".nexus-platform" / "port"
+    port_file = Path.home() / ".nexus-platform" / "port"
     try:
         return int(port_file.read_text().strip())
     except (OSError, ValueError):

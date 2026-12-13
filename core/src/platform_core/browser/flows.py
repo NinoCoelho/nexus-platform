@@ -18,7 +18,6 @@ Safety:
 
 from __future__ import annotations
 
-from platform_core.home import root
 import json
 import re
 import time
@@ -53,7 +52,7 @@ _SECRET_ARGS = ("text", "password", "value")
 
 
 def flows_dir() -> Path:
-    d = root() / ".nexus-platform" / "browser" / "flows"
+    d = Path.home() / ".nexus-platform" / "browser" / "flows"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

@@ -1,8 +1,6 @@
 """Nexus server entry point."""
 
 from __future__ import annotations
-from platform_core.home import root
-"""Nexus server entry point."""
 
 import atexit
 import logging
@@ -21,7 +19,7 @@ from .redact import install_redaction
 from .server.app import create_app
 from .skills.registry import SkillRegistry
 
-_PORT_FILE = root() / ".nexus-platform" / "port"
+_PORT_FILE = Path.home() / ".nexus-platform" / "port"
 
 
 _NEXUS_USER_DEFAULT = """\
@@ -163,7 +161,7 @@ def main() -> None:
 
     from .server.serve_runner import run_servers
 
-    asyncio.run(run_servers("nexus.main:app", port=PORT, bind_spec=bind_spec))
+    asyncio.run(run_servers("platform_core.main:app", port=PORT, bind_spec=bind_spec))
 
 
 def _run_dream() -> None:

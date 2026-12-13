@@ -12,7 +12,6 @@ bot can reuse a login the user already has.
 
 from __future__ import annotations
 
-from platform_core.home import root
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +28,7 @@ def _cookie_dir() -> Path:
     """Resolved per call, not at import.
 
     ``home.cookies_dir()`` honours the multi-user subtree and the test
-    override; the module-level ``root()`` constant this replaces froze
+    override; the module-level ``Path.home()`` constant this replaces froze
     one directory at import time, so every user shared one jar.
     """
     return home.cookies_dir()

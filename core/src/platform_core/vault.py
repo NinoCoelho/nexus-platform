@@ -200,7 +200,7 @@ def write_file(rel_path: str, content: str) -> None:
     full = _safe_resolve(rel_path, root)
     full.parent.mkdir(parents=True, exist_ok=True)
     # Atomic write via tempfile + os.replace
-    fd, tmp = tempfile.mkstemp(dir=full.parent, prefix=".nexus-platform_tmp_")
+    fd, tmp = tempfile.mkstemp(dir=full.parent, prefix=".nexus_tmp_")
     try:
         # newline="" disables translation so content is written byte-for-byte.
         # Without it, text mode rewrites every "\n" as "\r\n" on Windows, which
@@ -402,7 +402,7 @@ def write_file_bytes(rel_path: str, data: bytes) -> None:
     root = _vault_root()
     full = _safe_resolve(rel_path, root)
     full.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=full.parent, prefix=".nexus-platform_tmp_")
+    fd, tmp = tempfile.mkstemp(dir=full.parent, prefix=".nexus_tmp_")
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)

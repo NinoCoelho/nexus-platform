@@ -464,6 +464,17 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
     if not isinstance(args, dict):
         return _err(400, "invalid_request", "'args' deve ser objeto")
     timeout_ms = int(body.get("timeout_ms") or 600000)
+
+    # §14.1 — entitlement: satellite é permissão de plano — default PERMITIDO
+    # (flag ausente/true); plano pode restringir explicitamente com false.
+    user = platform.store.get_user(handle.user_id)
+    plan = platform.store.get_plan(user["plan_id"]) if user else None
+    flags: dict[str, Any] = {}
+    if plan and plan.get("flags_json"):
+        with contextlib.suppress(Exception):
+            flags = json.loads(str(plan["flags_json"]))
+    if flags.get("can_satellite") is False:
+        return _err(403, "satellite_not_enabled", "satellite capability not enabled for this plan")
     try:
         result = await platform.relay_hub.dispatch(handle.user_id, str(tool), args, timeout_ms)
     except BridgeOffline as exc:

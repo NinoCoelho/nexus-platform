@@ -74,6 +74,37 @@ class WorkerSupervisor:
                 return handle
             return await self._spawn(user_id)
 
+    def _sync_org_skills(self, user_id: str, home_path: str) -> None:
+        """Materializa skills org concedidas no home do usuário (§7).
+
+        Concedida nova/atualizada ⇒ copia; revogada ⇒ remove (sync seguinte).
+        Skills authored pelo usuário nunca são tocadas (só nomes org).
+        """
+        import shutil
+
+        org_dir = self._config.data_dir / "org-skills"
+        if not org_dir.exists():
+            return
+        granted = set(self._store.granted_skills(user_id))
+        user_skills = Path(home_path) / ".nexus-platform" / "skills"
+        user_skills.mkdir(parents=True, exist_ok=True)
+        for skill_dir in org_dir.iterdir():
+            if not skill_dir.is_dir():
+                continue
+            dst = user_skills / skill_dir.name
+            if skill_dir.name in granted:
+                src_md = skill_dir / "SKILL.md"
+                dst_md = dst / "SKILL.md"
+                needs = not dst.exists() or not dst_md.exists()
+                if not needs and src_md.exists():
+                    needs = src_md.read_text(encoding="utf-8") != dst_md.read_text(encoding="utf-8")
+                if needs:
+                    if dst.exists():
+                        shutil.rmtree(dst)
+                    shutil.copytree(skill_dir, dst)
+            elif dst.exists():
+                shutil.rmtree(dst)
+
     async def _spawn(self, user_id: str) -> WorkerHandle:
         user = self._store.get_user(user_id)
         if not user:
@@ -117,6 +148,7 @@ class WorkerSupervisor:
             # Tools locais que o worker expõe como PROXY STUBS (dispatch pelo
             # bridge até o satélite). Vazio = desligado (invariante nº 1).
             env["NEXUS_PLATFORM_BRIDGE_TOOLS"] = ",".join(self._config.bridge_tools)
+        self._sync_org_skills(user_id, str(user["home_path"]))
         self._config.cache_dir.mkdir(parents=True, exist_ok=True)
         log_file = open(log_path, "wb")  # noqa: SIM115 — vive enquanto o worker vive
         proc = subprocess.Popen(

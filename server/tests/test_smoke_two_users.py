@@ -55,10 +55,12 @@ MONTHLY_PLAN = {
 
 
 async def _start_gateway(
-    tmp_path: Path, idle_secs: int = 3600, sweep_secs: int = 5
+    tmp_path: Path, idle_secs: int = 3600, sweep_secs: int = 5, tool_script=None
 ) -> GatewayProcess:
     calls: list = []
-    fake_server, fake_port = await serve_fake_llm(calls, upstream_key=FAKE_UPSTREAM_KEY)
+    fake_server, fake_port = await serve_fake_llm(
+        calls, upstream_key=FAKE_UPSTREAM_KEY, tool_script=tool_script
+    )
     data_dir = tmp_path / "platform"
     data_dir.mkdir(parents=True, exist_ok=True)
     (data_dir / "platform.toml").write_text(
@@ -106,6 +108,7 @@ default = true
     )
     gw = GatewayProcess(proc, port, data_dir)
     gw.fake_server = fake_server  # type: ignore[attr-defined]
+    gw.fake_calls = calls  # type: ignore[attr-defined] — debug do E2E
     gw.fake_calls = calls  # type: ignore[attr-defined]
     await wait_healthz(gw.base, timeout=60)
     return gw
