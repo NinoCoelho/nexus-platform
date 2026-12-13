@@ -174,3 +174,20 @@ table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
 td, th { padding: 0.35rem 0.5rem; border-bottom: 1px solid #1e2330; text-align: left; }
 .row { display: flex; gap: 0.5rem; align-items: center; }
 code { background: #1c202b; padding: 0.1rem 0.35rem; border-radius: 6px; font-size: 0.8rem; }
+
+.kanban-wrap { display: flex; flex-direction: column; height: 100vh; }
+.kanban-toolbar { display: flex; gap: 0.6rem; align-items: center; padding: 0.7rem 1rem; border-bottom: 1px solid #262c3a; }
+.kanban-toolbar strong { margin-right: auto; }
+.kanban-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.8rem; padding: 1rem; overflow-y: auto; }
+.kanban-col { background: #14171e; border: 1px solid #262c3a; border-radius: 10px; padding: 0.7rem; }
+.kanban-col h3 { font-size: 0.9rem; margin: 0 0 0.5rem; }
+.kanban-card { background: #1c202b; border-radius: 8px; padding: 0.5rem 0.7rem; margin-bottom: 0.5rem; }
+.kanban-card-title { margin-bottom: 0.2rem; }
+.kanban-card-actions { display: flex; gap: 0.4rem; align-items: center; margin-top: 0.4rem; }
+.kanban-card-actions select { font-size: 0.8rem; padding: 0.2rem 0.4rem; }
+.kanban-card-actions .danger { font-size: 0.8rem; padding: 0.2rem 0.5rem; }
+.apps-wrap { display: grid; grid-template-columns: 260px 1fr; height: 100vh; }
+.apps-sidebar { border-right: 1px solid #262c3a; padding: 0.8rem; overflow-y: auto; }
+.apps-main { display: flex; flex-direction: column; overflow: hidden; }
+.apps-table { flex: 1; overflow: auto; padding: 1rem; }
+.link { background: none; border: none; color: #7fb0ff; cursor: pointer; padding: 0; }

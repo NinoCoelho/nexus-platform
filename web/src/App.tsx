@@ -4,6 +4,9 @@ import type { Me } from "./types";
 import { AuthScreen } from "./screens/Auth";
 import Chat from "./screens/Chat";
 import Vault from "./screens/Vault";
+import Kanban from "./screens/Kanban";
+import Calendar from "./screens/Calendar";
+import Apps from "./screens/Apps";
 import Admin from "./screens/Admin";
 
 type View = "loading" | "auth" | "chat" | "vault" | "calendar" | "kanban" | "apps" | "admin";
@@ -93,22 +96,12 @@ export default function App() {
       <main className="main-area">
         {view === "chat" && <Chat />}
         {view === "vault" && <Vault />}
+        {view === "kanban" && <Kanban />}
+        {view === "calendar" && <Calendar />}
+        {view === "apps" && <Apps />}
         {view === "admin" && meSafe.role === "master" && <Admin />}
-        {(view === "calendar" || view === "kanban" || view === "apps") && (
-          <Placeholder name={NAV.find((n) => n.id === view)?.label ?? view} />
-        )}
       </main>
     </div>
   );
 }
 
-function Placeholder({ name }: { name: string }) {
-  return (
-    <div className="placeholder">
-      <h2>{name}</h2>
-      <p className="muted">
-        Visão em construção — próxima iteração do bloco A (§5.5 do plano).
-      </p>
-    </div>
-  );
-}
