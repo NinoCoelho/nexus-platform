@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CalendarDays,
-  ChevronLeft,
-  ChevronRight,
   Database,
   Columns3,
   MessageSquare,
@@ -11,6 +9,8 @@ import {
   ShieldCheck,
   Sun,
   FolderOpen,
+  Bot as BotIcon,
+  Menu,
 } from "lucide-react";
 import { api, getToken, setToken } from "./api";
 import type { Me } from "./types";
@@ -22,11 +22,24 @@ import Kanban from "./screens/Kanban";
 import Calendar from "./screens/Calendar";
 import Apps from "./screens/Apps";
 import Admin from "./screens/Admin";
+import Bots, { type Bot } from "./screens/Bots";
+import BotChat from "./screens/BotChat";
 
-type View = "loading" | "auth" | "chat" | "vault" | "calendar" | "kanban" | "apps" | "admin";
+type View =
+  | "loading"
+  | "auth"
+  | "chat"
+  | "bots"
+  | "bot-chat"
+  | "vault"
+  | "calendar"
+  | "kanban"
+  | "apps"
+  | "admin";
 
 const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
   { id: "chat", label: "Chat", icon: <MessageSquare size={16} /> },
+  { id: "bots", label: "Bots", icon: <BotIcon size={16} /> },
   { id: "vault", label: "Vault", icon: <FolderOpen size={16} /> },
   { id: "calendar", label: "Calendário", icon: <CalendarDays size={16} /> },
   { id: "kanban", label: "Kanban", icon: <Columns3 size={16} /> },
@@ -37,6 +50,8 @@ const VIEW_TITLES: Record<View, string> = {
   loading: "",
   auth: "",
   chat: "Chat",
+  bots: "Bots",
+  "bot-chat": "",
   vault: "Vault",
   calendar: "Calendário",
   kanban: "Kanban",
@@ -51,6 +66,7 @@ export default function App() {
   const [view, setView] = useState<View>("loading");
   const [me, setMe] = useState<Me | null>(null);
   const [acceptToken, setAcceptToken] = useState<string | null>(null);
+  const [activeBot, setActiveBot] = useState<Bot | null>(null);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1");
   const [sidebarW, setSidebarW] = useState(() => Number(localStorage.getItem(SIDEBAR_KEY)) || 240);
   const dragRef = useRef<{ startX: number; startW: number } | null>(null);
@@ -119,6 +135,19 @@ export default function App() {
     <div className={`layout ${collapsed ? "collapsed" : ""}`} style={{ gridTemplateColumns: `${sidebarStyle.width} 1fr` }}>
       <aside className={`sidebar ${collapsed ? "collapsed" : ""}`} style={{ width: sidebarStyle.width }}>
         <div className="brand">
+          <button
+            className="icon-btn"
+            onClick={() => {
+              setCollapsed((v) => {
+                localStorage.setItem(COLLAPSED_KEY, v ? "0" : "1");
+                return !v;
+              });
+            }}
+            title={collapsed ? "expandir painel" : "ocultar painel"}
+            aria-label="alternar painel"
+          >
+            <Menu size={16} />
+          </button>
           <span className="brand-mark">N</span>
           <span>Nexus Platform</span>
         </div>
@@ -186,28 +215,22 @@ export default function App() {
             }}
           />
         )}
-        <button
-          className="nav-item"
-          style={{ position: "absolute", bottom: 8, right: collapsed ? 8 : -20, zIndex: 20 }}
-          onClick={() => {
-            setCollapsed((v) => {
-              localStorage.setItem(COLLAPSED_KEY, v ? "0" : "1");
-              return !v;
-            });
-          }}
-          title={collapsed ? "expandir" : "colapsar"}
-        >
-          {collapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
-        </button>
       </aside>
 
       <header className="topbar">
-        <span className="view-title">{VIEW_TITLES[view]}</span>
+        <span className="view-title">{view === "bot-chat" && activeBot ? activeBot.name : VIEW_TITLES[view]}</span>
         <ThemeSwitcher />
       </header>
 
       <main className="main-area">
-        {view === "chat" && <Chat />}
+        {view === "chat" && (activeBot ? (
+          <BotChat bot={activeBot} onBack={() => { setActiveBot(null); setView("bots"); }} />
+        ) : (
+          <Chat />
+        ))}
+        {view === "bots" && (
+          <Bots onOpenBot={(b) => { setActiveBot(b); setView("bot-chat"); }} />
+        )}
         {view === "vault" && <Vault />}
         {view === "kanban" && <Kanban />}
         {view === "calendar" && <Calendar />}

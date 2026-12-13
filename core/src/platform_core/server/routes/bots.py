@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel
 
 from ..deps import get_sessions
 from ..project_store import ProjectStore
@@ -29,6 +30,65 @@ router = APIRouter()
 _DB_PATH = Path("~/.nexus-platform/sessions.sqlite").expanduser()
 
 MAIN_BOT_ID = "main"
+
+
+class BotCreatePayload(BaseModel):
+    name: str
+    persona: str = ""
+    description: str = ""
+    icon: str = "Bot"
+    color: str = "#6d4acb"
+
+
+class BotPatchPayload(BaseModel):
+    name: str | None = None
+    persona: str | None = None
+    description: str | None = None
+    icon: str | None = None
+    color: str | None = None
+
+
+@router.post("/bots", status_code=status.HTTP_201_CREATED)
+async def create_bot(body: BotCreatePayload) -> dict:
+    """Cria um bot (project) — mono chat por bot; o thread nasce no primeiro turno."""
+    store = ProjectStore(_DB_PATH)
+    project = store.create(
+        name=body.name,
+        persona=body.persona,
+        description=body.description,
+        icon=body.icon,
+        color=body.color,
+    )
+    return {
+        "id": project.id,
+        "name": project.name,
+        "handle": project.handle,
+        "icon": project.icon,
+        "color": project.color,
+        "persona": project.persona,
+        "description": project.description,
+        "session_id": "",
+    }
+
+
+@router.patch("/bots/{bot_id}")
+async def update_bot(bot_id: str, body: BotPatchPayload) -> dict:
+    store = ProjectStore(_DB_PATH)
+    fields = {k: v for k, v in body.model_dump().items() if v is not None}
+    store.update(bot_id, **fields)
+    project = store.get(bot_id)
+    if project is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="bot not found")
+    return {
+        "id": project.id,
+        "name": project.name,
+        "handle": project.handle,
+        "icon": project.icon,
+        "color": project.color,
+        "persona": project.persona,
+        "description": project.description,
+        "session_id": project.main_session_id,
+    }
 
 
 def _project_store() -> ProjectStore:
