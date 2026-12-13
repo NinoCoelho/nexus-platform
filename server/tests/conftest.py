@@ -27,6 +27,7 @@ def make_config(
     idle_secs: int = 1800,
     sweep_secs: int = 30,
     spawn_timeout_secs: int = 150,
+    bridge_tools: list[str] | None = None,
 ) -> PlatformConfig:
     entries = {}
     default_model = None
@@ -53,6 +54,8 @@ def make_config(
         worker_cap=16,
         spawn_timeout_secs=spawn_timeout_secs,
         sweep_secs=sweep_secs,
+        seed_skills=None,
+        bridge_tools=bridge_tools or [],
         default_model=default_model,
         models=entries,
     )

@@ -35,6 +35,7 @@ class PlatformConfig:
     spawn_timeout_secs: int
     sweep_secs: int
     seed_skills: str | None
+    bridge_tools: list[str]
     default_model: str | None
     models: dict[str, ModelEntry] = field(default_factory=dict)
     web_dist: str | None = None  # override do dir da UI buildada ([server] web_dist)
@@ -78,6 +79,9 @@ class PlatformConfig:
             spawn_timeout_secs=int(workers_cfg.get("spawn_timeout_secs", 90)),
             sweep_secs=int(workers_cfg.get("sweep_secs", 30)),
             seed_skills=workers_cfg.get("seed_skills") or None,
+            bridge_tools=[
+                t.strip() for t in str(workers_cfg.get("bridge_tools", "")).split(",") if t.strip()
+            ],
             web_dist=server_cfg.get("web_dist"),
             default_model=default_model,
             models=models,

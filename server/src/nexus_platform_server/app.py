@@ -19,6 +19,7 @@ from .db import PlatformStore
 from .llm_proxy import router as llm_proxy_router
 from .proxy import router as api_proxy_router
 from .quota import QuotaEngine
+from .relay import RelayHub, router as relay_router
 from .routes_admin import router as admin_router
 from .routes_auth import router as auth_router
 from .routes_quota import router as quota_router
@@ -32,6 +33,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     auth = AuthService(config, store)
     quota = QuotaEngine(store)
     supervisor = WorkerSupervisor(config, store)
+    relay_hub = RelayHub(config.bridge_tools)
     upstream_client = httpx.AsyncClient(timeout=httpx.Timeout(600.0))
 
     @asynccontextmanager
@@ -56,6 +58,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
         auth=auth,
         quota=quota,
         supervisor=supervisor,
+        relay_hub=relay_hub,
         upstream_client=upstream_client,
     )
 
@@ -72,6 +75,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(admin_router)
     app.include_router(quota_router)
     app.include_router(llm_proxy_router)
+    app.include_router(relay_router)
     # catch-all /api POR ÚLTIMO — tudo que sobra vai pro worker do usuário
     app.include_router(api_proxy_router)
 

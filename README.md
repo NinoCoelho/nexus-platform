@@ -35,7 +35,7 @@ uv run python -m nexus_platform_worker
 cd web && npm install && npm run dev   # UI em http://localhost:1900 (proxy p/ gateway :18900)
 ```
 
-O source do nexus é **editable** (`[tool.uv.sources]` nos membros) — mudanças no repo nexus valem sem re-sync. Para desenvolver contra um loom local, troque o source de `loom-framework` nos membros por `{ path = "../../loom" }`.
+O source do nexus é **editable** (`[tool.uv.sources]` nos membros) — mudanças no repo nexus valem sem re-sync. ⚠️ **O checkout sibling DEVE estar na branch `feat/headless-seams`** (até o merge): os seams que o platform precisa (gates de boot `NEXUS_DISABLE_OCR`/`NEXUS_HEADLESS_BOOT`/`NEXUS_SKILLS_SKIP_VENV`/`NEXUS_SKILLS_SEED_ONLY`, UDS=loopback) estão nela. Para desenvolver contra um loom local, troque o source de `loom-framework` nos membros por `{ path = "../../loom" }`.
 
 ## Status
 

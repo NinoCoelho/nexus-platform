@@ -47,17 +47,39 @@ def main() -> int:
 
     _orig = _bridge.build_tool_registry
     built: list[list[str]] = []
+    bridged: list[str] = []
+
+    bridge_tools = {
+        t.strip() for t in os.environ.get("NEXUS_PLATFORM_BRIDGE_TOOLS", "").split(",") if t.strip()
+    }
+    gateway_url = os.environ.get("NEXUS_PLATFORM_GATEWAY_URL", "").rstrip("/")
+    instance_token = token
 
     def _without_local_tools(*args, **kwargs):
         registry = _orig(*args, **kwargs)
         try:
-            names = [spec.name for spec in registry.specs()]
+            specs = {spec.name: spec for spec in registry.specs()}
         except Exception:
-            names = []
-        for name in names:
-            if name in LOCAL_TOOLS:
+            specs = {}
+        for name in list(specs):
+            if name not in LOCAL_TOOLS:
+                continue
+            try:
+                registry.unregister(name)
+            except Exception:
+                pass
+            if name in bridge_tools and gateway_url:
+                # PROXY STUB: mesmo spec (o LLM vê a tool normal), execução
+                # no satélite via bridge — ausência física segue valendo:
+                # nada deste processo executa a tool.
+                from nexus.agent._loom_bridge.registry import _SimpleToolHandler
+                from nexus_platform_worker.bridge import make_bridge_proxy
+
                 try:
-                    registry.unregister(name)
+                    registry.register(
+                        _SimpleToolHandler(specs[name], make_bridge_proxy(gateway_url, instance_token, name))
+                    )
+                    bridged.append(name)
                 except Exception:
                     pass
         try:
@@ -84,7 +106,10 @@ def main() -> int:
             tools = sorted({name for names in built for name in names})
             path = ipc_dir.joinpath(f"{user_id}.registry.json")
             path.write_text(
-                json.dumps({"user_id": user_id, "tools": tools}), encoding="utf-8"
+                json.dumps(
+                    {"user_id": user_id, "tools": tools, "bridged": sorted(set(bridged))}
+                ),
+                encoding="utf-8",
             )
             print(f"worker: registry diagnostics written to {path}", file=sys.stderr, flush=True)
         except Exception:

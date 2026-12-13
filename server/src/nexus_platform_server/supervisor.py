@@ -106,12 +106,17 @@ class WorkerSupervisor:
                 "HF_HOME": str(self._config.cache_dir / "huggingface"),
                 "XDG_CACHE_HOME": str(self._config.cache_dir / "xdg"),
                 "NEXUS_PLATFORM_IPC_DIR": str(self._config.ipc_dir),
+                "NEXUS_PLATFORM_GATEWAY_URL": self._config.gateway_base_url,
             }
         )
         if self._config.seed_skills:
             # Semeia só as builtin listadas — deployment enxuto (revisão do
             # owner); unset semeia todas (padrão do nexus local).
             env["NEXUS_SKILLS_SEED_ONLY"] = self._config.seed_skills
+        if self._config.bridge_tools:
+            # Tools locais que o worker expõe como PROXY STUBS (dispatch pelo
+            # bridge até o satélite). Vazio = desligado (invariante nº 1).
+            env["NEXUS_PLATFORM_BRIDGE_TOOLS"] = ",".join(self._config.bridge_tools)
         self._config.cache_dir.mkdir(parents=True, exist_ok=True)
         log_file = open(log_path, "wb")  # noqa: SIM115 — vive enquanto o worker vive
         proc = subprocess.Popen(

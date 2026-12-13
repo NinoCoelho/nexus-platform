@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from .auth import Principal
-from .security import gen_token
+from .security import gen_token, sha256_hex
 
 router = APIRouter(prefix="/admin", dependencies=[])
 
@@ -113,10 +113,38 @@ def revoke_session(session_id: str, request: Request) -> dict[str, Any]:
     return {"revoked": ok}
 
 
+class DevicePayload(BaseModel):
+    name: str
+    kind: str = Field(default="satellite", pattern="^(satellite|extension|infra)$")
+
+
 @router.get("/devices")
 def list_devices(request: Request) -> list[dict[str, Any]]:
     _master(request)
     return request.app.state.platform.store.list_devices()
+
+
+@router.post("/devices")
+def create_device(payload: DevicePayload, request: Request) -> dict[str, Any]:
+    """Mint de device token — o valor aparece UMA VEZ (hash no DB)."""
+    principal = _master(request)
+    store = request.app.state.platform.store
+    device_id = f"dev-{uuid.uuid4().hex[:10]}"
+    token = gen_token(24)
+    store.create_device(
+        device_id=device_id,
+        user_id=principal.user_id,
+        name=payload.name,
+        kind=payload.kind,
+        token_hash=sha256_hex(token),
+    )
+    return {
+        "device_id": device_id,
+        "name": payload.name,
+        "kind": payload.kind,
+        "token": token,
+        "note": "guarde agora — o token não é exibido novamente",
+    }
 
 
 @router.delete("/devices/{device_id}")
