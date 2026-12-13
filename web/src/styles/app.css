@@ -607,11 +607,21 @@
 
 /* bot trabalhando: pulso no ícone */
 @keyframes bot-working {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.1); }
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgb(109 74 203 / 0.55);
+  }
+  70% {
+    transform: scale(1.14);
+    box-shadow: 0 0 0 8px rgb(109 74 203 / 0);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgb(109 74 203 / 0);
+  }
 }
 .bot-avatar.working {
-  animation: bot-working 1.1s ease-in-out infinite;
+  animation: bot-working 1s ease-in-out infinite;
 }
 
 /* ---- bots na sidebar do chat ---- */
