@@ -12,4 +12,5 @@ Estes documentos são a fonte da verdade. **Código não desvia deles sem atuali
 
 Palavras-chave **DEVE / NÃO DEVE / PODE** seguem RFC 2119.
 
-Brief de execução da fase 1 (auto-contido): [fase1-brief.md](fase1-brief.md).
+| [fase1-brief.md](fase1-brief.md) | brief de execução da fase 1 (auto-contido) |
+| [fase2-brief.md](fase2-brief.md) | brief de execução da fase 2 (bridge + satélite, em slices 2a/2b/2c) |
