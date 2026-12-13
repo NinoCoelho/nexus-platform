@@ -1,0 +1,20 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "nexus-platform-worker"
+version = "0.1.0"
+description = "Nexus Platform worker (wrapper fino): roda o loop do nexus com HOME redirecionado por usuário"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "nexus",
+]
+
+[tool.uv.sources]
+# Checkout sibling (padrão loom→nexus). Em host novo sem o sibling, troque por
+# um source git do repo nexus (subdirectory = "agent").
+nexus = { path = "../../nexus/agent", editable = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/nexus_platform_worker"]

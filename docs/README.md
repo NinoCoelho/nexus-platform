@@ -1,0 +1,13 @@
+# Contratos normativos
+
+Estes documentos são a fonte da verdade. **Código não desvia deles sem atualizá-los primeiro** (regra do plano §12.2: contrato antes de código).
+
+| doc | rege |
+|---|---|
+| [bridge-protocol.md](bridge-protocol.md) | protocolo worker↔satélite (frames, versionamento, ticket de credencial, cancel ponta a ponta) |
+| [tools-classification.md](tools-classification.md) | quais tools existem no worker vs só no satélite — segurança por ausência física |
+| [pending-ops.md](pending-ops.md) | ciclo de vida de `pending_local_op` (park, dequeue, confirmação mutável, roteamento por device, expiração) |
+| [skills-lifecycle.md](skills-lifecycle.md) | estados e permissões de skills (private → org → permissionada) |
+| [architecture.md](architecture.md) | gateway, workers, UDS, quota e os 12 invariantes |
+
+Palavras-chave **DEVE / NÃO DEVE / PODE** seguem RFC 2119.
