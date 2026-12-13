@@ -74,7 +74,9 @@ def _trace_tool_events(frames: list) -> list[dict]:
 
 async def test_satellite_degradation_paths(tmp_path: Path):
     gw = await _start_gateway(
-        tmp_path, tool_script=[{"tool": "terminal", "arguments": {"command": "ls"}}]
+        tmp_path,
+        tool_script=[{"tool": "terminal", "arguments": {"command": "ls"}}],
+        bridge_tools=["terminal", "filesystem", "delegate"],
     )
     try:
         master = await _master_token(gw)

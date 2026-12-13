@@ -302,15 +302,21 @@ class RelayHub:
         elif ftype == "ping":
             await self._send(ws, _frame("pong"))
         elif ftype == "hello":
+            # Handshake primeiro; pendências parkadas e catálogo vêm depois,
+            # nesta ordem (pending-ops.md / §14.1). pending_count = real.
+            user_id = self._user_of.get(device_id, "")
+            ops = self.dequeue_for_user(device_id, user_id) if user_id else []
             await self._send(
                 ws,
                 _frame(
                     "hello_ack",
                     supported_protocol_versions=[PROTOCOL_VERSION],
-                    pending_count=0,
+                    pending_count=len(ops),
                     server_time=_now_iso(),
                 ),
             )
+            if ops:
+                await self._send(ws, _frame("pending_dequeue", ops=ops))
             await self._send(ws, self._catalog_frame())
         elif ftype in ("pong",):
             return
@@ -358,12 +364,9 @@ async def relay_ws(ws: WebSocket) -> None:
     device_id = str(device["device_id"])
     hub.connect(device_id, str(device["user_id"]), ws)
     try:
-        # pendências parkadas chegam no connect (pending-ops.md)
-        ops = hub.dequeue_for_user(device_id, str(device["user_id"]))
-        if ops:
-            await ws.send_text(
-                _frame("pending_dequeue", ops=ops)
-            )
+        # Pendências parkadas chegam DEPOIS do handshake hello (contrato
+        # §14.1: hello → hello_ack → pending_dequeue → catalog) — nunca
+        # antes: um satélite nunca lê um frame fora do handshake.
         while True:
             raw = await ws.receive_text()
             await hub.handle_incoming(device_id, raw, ws)

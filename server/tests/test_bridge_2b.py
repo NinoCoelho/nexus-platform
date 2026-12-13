@@ -38,6 +38,20 @@ async def test_park_dequeue_ack_execute(tmp_path):
 
             # connect ⇒ pending_dequeue automático; mutável parkada ⇒ confirmação
             ws = await websockets.connect(f"ws://127.0.0.1:{port}/relay/ws?token={DEV_TOKEN}")
+            await ws.send(
+                json.dumps(
+                    {
+                        "protocol_version": 1,
+                        "type": "hello",
+                        "msg_id": "h",
+                        "ts": "t",
+                        "device_id": "dev-sat",
+                        "app_version": "0.1.0",
+                        "os": "mac",
+                    }
+                )
+            )
+            assert json.loads(await asyncio.wait_for(ws.recv(), 5))["type"] == "hello_ack"
             frame = json.loads(await asyncio.wait_for(ws.recv(), 5))
             assert frame["type"] == "pending_dequeue"
             op = frame["ops"][0]
@@ -85,6 +99,10 @@ async def test_park_dequeue_ack_execute(tmp_path):
             )
             assert r.status_code == 409
             ws = await websockets.connect(f"ws://127.0.0.1:{port}/relay/ws?token={DEV_TOKEN}")
+            await ws.send(
+                json.dumps({"protocol_version": 1, "type": "hello", "msg_id": "h", "ts": "t"})
+            )
+            assert json.loads(await asyncio.wait_for(ws.recv(), 5))["type"] == "hello_ack"
             frame = json.loads(await asyncio.wait_for(ws.recv(), 5))
             assert frame["type"] == "pending_dequeue"
             assert frame["ops"][0]["requires_confirmation"] is False

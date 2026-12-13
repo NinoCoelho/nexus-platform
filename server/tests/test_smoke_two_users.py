@@ -55,7 +55,11 @@ MONTHLY_PLAN = {
 
 
 async def _start_gateway(
-    tmp_path: Path, idle_secs: int = 3600, sweep_secs: int = 5, tool_script=None
+    tmp_path: Path,
+    idle_secs: int = 3600,
+    sweep_secs: int = 5,
+    tool_script=None,
+    bridge_tools: list[str] | None = None,
 ) -> GatewayProcess:
     calls: list = []
     fake_server, fake_port = await serve_fake_llm(
@@ -63,12 +67,13 @@ async def _start_gateway(
     )
     data_dir = tmp_path / "platform"
     data_dir.mkdir(parents=True, exist_ok=True)
+    workers_extra = f'\nbridge_tools = "{",".join(bridge_tools)}"' if bridge_tools else ""
     (data_dir / "platform.toml").write_text(
         f"""
 [workers]
 idle_secs = {idle_secs}
 sweep_secs = {sweep_secs}
-spawn_timeout_secs = 150
+spawn_timeout_secs = 150{workers_extra}
 
 [[models]]
 name = "platform-test"
