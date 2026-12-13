@@ -15,6 +15,19 @@ from typing import Any
 from .agent.llm import ToolSpec
 from .coordinator import get_service
 
+
+# Seam de plataforma (pivot §5.6): no nexus-platform CADA usuário é o master
+# do próprio worker (isolamento por worker/HOME, não por checagem de sessão).
+# A env é injetada pelo supervisor e libera as tools de coordenador
+# (nexus_sessions, session_dispatch, bot_config, teams) dentro do worker do
+# usuário — o isolamento ENTRE usuários continua na fronteira de worker/HOME.
+def _platform_master_allowed() -> bool:
+    import os as _os
+
+    return _os.environ.get("NEXUS_PLATFORM_MASTER") == "1"
+
+
+
 NEXUS_SESSIONS_TOOL = ToolSpec(
     name="nexus_sessions",
     description=(
@@ -229,7 +242,7 @@ async def handle_teams(args: dict[str, Any], current_session_id: str | None) -> 
     service = get_service()
     if service is None:
         return _unavailable()
-    if not service.is_coordinator(current_session_id):
+    if not (service.is_coordinator(current_session_id) or _platform_master_allowed()):
         return json.dumps(
             {"ok": False, "error": "only the coordinator (master chat) may manage teams"}
         )
@@ -381,7 +394,7 @@ async def handle_bot_config(args: dict[str, Any], current_session_id: str | None
     service = get_service()
     if service is None:
         return _unavailable()
-    if not service.is_coordinator(current_session_id):
+    if not (service.is_coordinator(current_session_id) or _platform_master_allowed()):
         return json.dumps(
             {
                 "ok": False,
@@ -537,7 +550,7 @@ async def handle_nexus_sessions(args: dict[str, Any], current_session_id: str | 
     service = get_service()
     if service is None:
         return _unavailable()
-    if not service.is_coordinator(current_session_id):
+    if not (service.is_coordinator(current_session_id) or _platform_master_allowed()):
         return json.dumps(
             {
                 "ok": False,
@@ -560,7 +573,7 @@ async def handle_session_dispatch(args: dict[str, Any], current_session_id: str 
     service = get_service()
     if service is None:
         return _unavailable()
-    if not service.is_coordinator(current_session_id):
+    if not (service.is_coordinator(current_session_id) or _platform_master_allowed()):
         return json.dumps(
             {
                 "ok": False,

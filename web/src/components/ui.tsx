@@ -54,10 +54,13 @@ interface DialogProps {
   onClose: () => void;
   children: ReactNode;
   actions?: ReactNode;
+  wide?: boolean;
 }
 
-export function Dialog({ open, title, onClose, children, actions }: DialogProps) {
+export function Dialog({ open, title, onClose, children, actions, wide = false }: DialogProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
@@ -65,19 +68,21 @@ export function Dialog({ open, title, onClose, children, actions }: DialogProps)
     const node = ref.current;
     node?.querySelector<HTMLElement>("button, input, [tabindex]")?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current();
     };
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
       previous?.focus();
     };
-  }, [open, onClose]);
+    // deps [open] de propósito: onClose muda a cada render do pai — handler em
+    // ref evita re-executar o efeito (que roubava o foco a cada tecla digitada)
+  }, [open]);
 
   if (!open) return null;
   return createPortal(
     <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog" ref={ref} role="dialog" aria-modal aria-label={title}>
+      <div className={`dialog ${wide ? "dialog-wide" : ""}`} ref={ref} role="dialog" aria-modal aria-label={title}>
         <h2>{title}</h2>
         {children}
         {actions && <div className="dialog-actions">{actions}</div>}

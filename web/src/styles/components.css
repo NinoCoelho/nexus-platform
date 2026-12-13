@@ -199,6 +199,10 @@ textarea.input { height: auto; padding: var(--space-2) var(--space-3); }
   min-width: 360px;
   max-width: 560px;
 }
+.dialog-wide {
+  width: min(760px, 94vw);
+  max-width: 760px;
+}
 .dialog h2 { font-size: 16px; line-height: 24px; margin-bottom: var(--space-2); }
 .dialog .dialog-actions {
   display: flex;
@@ -300,4 +304,41 @@ textarea.input { height: auto; padding: var(--space-2) var(--space-3); }
   padding: var(--space-12) var(--space-6);
   color: var(--text-muted);
   text-align: center;
+}
+
+/* preview MD inline (dialog persona) */
+.persona-preview {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--editorial-bg);
+  color: var(--editorial-text);
+  padding: var(--space-3);
+  font-size: 13px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+/* ---- Icon picker ---- */
+.icon-picker {
+  display: grid;
+  grid-template-columns: repeat(7, 36px);
+  gap: 6px;
+}
+.icon-pick {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out);
+}
+.icon-pick:hover { background: var(--hover); color: var(--text); }
+.icon-pick.active {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+  color: var(--accent);
 }

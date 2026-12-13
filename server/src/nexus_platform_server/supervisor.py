@@ -138,6 +138,9 @@ class WorkerSupervisor:
                 "XDG_CACHE_HOME": str(self._config.cache_dir / "xdg"),
                 "NEXUS_PLATFORM_IPC_DIR": str(self._config.ipc_dir),
                 "NEXUS_PLATFORM_GATEWAY_URL": self._config.gateway_base_url,
+                # Seam de plataforma: usuário = master do próprio worker
+                # (libera bot_config/teams/session_dispatch — coordinator_tools)
+                "NEXUS_PLATFORM_MASTER": "1",
             }
         )
         if self._config.seed_skills:

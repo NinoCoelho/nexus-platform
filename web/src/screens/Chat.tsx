@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { api, sseStream } from "../api";
 import { Button } from "../components/Button";
-import { Input } from "../components/Input";
+import { Input, Textarea } from "../components/Input";
 import { Dialog, ConfirmDialog } from "../components/ui";
 
 type Msg = { role: "user" | "assistant"; content: string };
@@ -30,7 +30,9 @@ const ICON_SET = [
   "Sparkles", "Bot", "Brain", "Code", "Book", "Search", "Mail", "CalendarDays",
   "PenLine", "Briefcase", "GraduationCap", "Heart", "MessageSquare",
 ] as const;
-const COLOR_SET = ["#6d4acb", "#1d4ed8", "#0f766e", "#b45309", "#b91c1c", "#be185d"];
+const COLOR_STRONG = ["#6d4acb", "#1d4ed8", "#0f766e", "#b45309", "#b91c1c", "#be185d", "#0369a1", "#4d7c0f"];
+const COLOR_SOFT = ["#a78bfa", "#7dd3fc", "#6ee7b7", "#fdba74", "#f9a8d4", "#d8b4fe", "#fde047", "#a3e635"];
+const COLOR_SET = [...COLOR_STRONG, ...COLOR_SOFT];
 
 function IconByName({ name, size = 18, color }: { name: string; size?: number; color?: string }) {
   const set = { Sparkles, Bot, Brain, Code, Book, Search, Mail, CalendarDays, PenLine, Briefcase, GraduationCap, Heart, MessageSquare } as const;
@@ -40,8 +42,20 @@ function IconByName({ name, size = 18, color }: { name: string; size?: number; c
 
 const MASTER_BOT = {
   name: "Master",
-  persona:
-    "Você é o assistente pessoal do usuário no Nexus Platform. Estilo: direto e prático, em português. Use o vault para notas e projetos, prefira respostas curtas com próximos passos claros.",
+  persona: `Você é o Master — coordenador dos bots do usuário no Nexus Platform.
+
+## Função
+- Atender pedidos diretos com respostas práticas, em português.
+- Identificar tarefas ESPECIALIZADAS ou recorrentes (pesquisa profunda,
+  código, domínios específicos do usuário) e SUGERIR a criação de um bot
+  especializado para elas.
+- Sempre oferecer a escolha: "quer que eu crie um bot especializado para
+  isso, ou prefere que eu mesmo resolva?"
+- Se o usuário escolher criar o bot, use a ferramenta bot_config com nome,
+  persona e descrição claros, e informe o bot criado na sequência.
+- Use o vault para notas e projetos; consulte contexto antigo com
+  history_recall quando útil.
+- Ao terminar tarefas com conteúdo relevante, salve no vault.`,
   icon: "Sparkles",
   color: "#6d4acb",
 };
@@ -57,10 +71,12 @@ export default function Chat() {
   const [quotaHit, setQuotaHit] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [contextMatches, setContextMatches] = useState<Record<string, string>>({});
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<BotItem | null>(null);
   const [deleting, setDeleting] = useState<BotItem | null>(null);
   const [form, setForm] = useState({ name: "", persona: "", icon: "Bot", color: COLOR_SET[1] });
+  const [showPersonaPreview, setShowPersonaPreview] = useState(true);
   const [menuBot, setMenuBot] = useState<{ bot: BotItem; top: number; left: number } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -69,9 +85,19 @@ export default function Chat() {
   const selected = bots.find((b) => b.id === selectedId) ?? null;
 
   // ---- bootstrap: garante o bot Master no primeiro acesso -----------------
-  const loadBots = useCallback(async () => {
+  async function loadBots() {
     const list = await api<BotItem[]>("GET", "/api/bots");
-    const arr = Array.isArray(list) ? list : [];
+    // o coordinator "main" é entrada do motor — a UI trabalha com PROJECT bots
+    // (persona persistida de verdade, editável via PATCH)
+    const arr = (Array.isArray(list) ? list : []).filter((b) => b.id !== "main");
+    // backfill: Master sem as instruções de coordenador ganha a persona nova
+    const master = arr.find((b) => b.name === MASTER_BOT.name);
+    if (master && !master.persona.includes("coordenador")) {
+      try {
+        await api("PATCH", `/api/bots/${master.id}`, { persona: MASTER_BOT.persona });
+        master.persona = MASTER_BOT.persona;
+      } catch { /* segue com a persona atual */ }
+    }
     if (arr.length === 0 && !bootstrapped.current) {
       bootstrapped.current = true;
       const created = await api<BotItem>("POST", "/api/bots", MASTER_BOT);
@@ -81,7 +107,7 @@ export default function Chat() {
     }
     setBots(arr);
     return arr;
-  }, []);
+  }
 
   useEffect(() => {
     (async () => {
@@ -135,8 +161,8 @@ export default function Chat() {
       for (const bot of bots) {
         if (!bot.session_id) continue;
         try {
-          const r = await api<{ active?: boolean }>("GET", `/api/chat/${bot.session_id}/turn/active`);
-          if (r.active) active.add(bot.id);
+          const r = await api<{ running?: boolean }>("GET", `/api/chat/${bot.session_id}/turn/active`);
+          if (r.running) active.add(bot.id);
         } catch { /* ignora */ }
       }
       setBots((prev) => prev.map((x) => ({ ...x, working: active.has(x.id) })));
@@ -197,6 +223,30 @@ export default function Chat() {
     } finally {
       setThinking(false);
       setBusy(false);
+      // snippet + session_id frescos na sidebar (a sessão pode ter nascido agora)
+      const sidNow = sid;
+      let snippet = "";
+      if (sidNow) {
+        try {
+          const detail = await api<{ messages?: { role: string; content: string }[] }>(
+            "GET",
+            `/api/sessions/${sidNow}`,
+          );
+          const msgs = detail.messages ?? [];
+          const last = msgs[msgs.length - 1];
+          if (last) snippet = String(last.content).replace(/\s+/g, " ").slice(0, 90);
+        } catch { /* ignora */ }
+      }
+      const arr = await loadBots();
+      if (selected) {
+        setBots((prev) =>
+          (arr ?? prev).map((b) =>
+            b.id === selected.id
+              ? { ...b, session_id: sidNow ?? b.session_id, lastMessage: snippet || b.lastMessage }
+              : b,
+          ),
+        );
+      }
     }
   }
 
@@ -217,10 +267,10 @@ export default function Chat() {
     setError("");
     try {
       await api("PATCH", `/api/bots/${editing.id}`, {
-        name: editing.name,
-        persona: editing.persona,
-        icon: editing.icon,
-        color: editing.color,
+        name: form.name,
+        persona: form.persona,
+        icon: form.icon,
+        color: form.color,
       });
       setEditing(null);
       await loadBots();
@@ -268,13 +318,36 @@ export default function Chat() {
     }
   }
 
+  // busca textual nos CONTEXTOS: FTS das sessões filtra bots com conteúdo
+  // correspondente ao termo (session_id do resultado → bot dono do thread)
+  useEffect(() => {
+    const term = search.trim();
+    if (!term) { setContextMatches({}); return; }
+    const t = setTimeout(async () => {
+      try {
+        const data = await api<{ results: { session_id: string; snippet?: string }[] }>(
+          "GET",
+          `/api/sessions/search?q=${encodeURIComponent(term)}&limit=50`,
+        );
+        const matches: Record<string, string> = {};
+        for (const r of data.results ?? []) {
+          if (r.session_id && !(r.session_id in matches)) matches[r.session_id] = r.snippet ?? "";
+        }
+        setContextMatches(matches);
+      } catch {
+        setContextMatches({});
+      }
+    }, 250);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  const term = search.trim().toLowerCase();
   const filtered = bots.filter((b) => {
-    const term = search.trim().toLowerCase();
     if (!term) return true;
     return (
       b.name.toLowerCase().includes(term) ||
       b.persona.toLowerCase().includes(term) ||
-      (b.lastMessage ?? "").toLowerCase().includes(term)
+      b.session_id in contextMatches
     );
   });
 
@@ -309,7 +382,11 @@ export default function Chat() {
               </span>
               <span className="bot-item-meta">
                 <span className="bot-item-name">{b.name}</span>
-                <span className="bot-item-last">{b.lastMessage || "novo bot"}</span>
+                <span className="bot-item-last">
+                  {term && contextMatches[b.session_id]
+                    ? `no contexto: ${contextMatches[b.session_id]}`
+                    : b.lastMessage || "novo bot"}
+                </span>
               </span>
               <button
                 className="icon-btn bot-more"
@@ -341,7 +418,10 @@ export default function Chat() {
               <button
                 className="icon-btn"
                 title="editar bot"
-                onClick={() => setEditing({ ...selected })}
+                onClick={() => {
+                  setForm({ name: selected.name, persona: selected.persona, icon: selected.icon || "Sparkles", color: selected.color || "#6d4acb" });
+                  setEditing({ ...selected });
+                }}
               >
                 <Pencil size={14} />
               </button>
@@ -456,6 +536,7 @@ export default function Chat() {
 
       {/* ---- dialog: criar/editar bot ---- */}
       <Dialog
+        wide
         open={creating || editing !== null}
         title={editing ? `Editar ${editing.name}` : "Novo bot"}
         onClose={() => { setCreating(false); setEditing(null); }}
@@ -470,36 +551,59 @@ export default function Chat() {
       >
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
           <Input label="Nome do bot" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="ex.: Pesquisador" />
-          <Input
-            label="Instruções (persona)"
-            value={form.persona}
-            onChange={(e) => setForm({ ...form, persona: e.target.value })}
-            placeholder="ex.: pesquisador meticuloso que cita fontes"
-        />
+          <div>
+            <Textarea
+              label="Instruções (persona) — markdown suportado"
+              rows={7}
+              value={form.persona}
+              onChange={(e) => setForm({ ...form, persona: e.target.value })}
+              placeholder="ex.: pesquisador meticuloso que cita fontes"
+            />
+            {form.persona.trim() && showPersonaPreview && (
+              <div className="md persona-preview">
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>{form.persona}</ReactMarkdown>
+              </div>
+            )}
+            {form.persona.trim() && (
+              <button className="link" onClick={() => setShowPersonaPreview((v) => !v)}>
+                {showPersonaPreview ? "ocultar preview" : "ver preview"}
+              </button>
+            )}
+          </div>
           <div>
             <span className="t-label-caps">Avatar (ícone)</span>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
+            <div className="icon-picker">
               {ICON_SET.map((n) => (
                 <button
                   key={n}
-                  className={`icon-btn ${form.icon === n ? "active" : ""}`}
-                  style={form.icon === n ? { background: "var(--selected)", color: "var(--accent)" } : undefined}
+                  className={`icon-pick ${form.icon === n ? "active" : ""}`}
                   onClick={() => setForm({ ...form, icon: n })}
                   title={n}
                 >
-                  <IconByName name={n} />
+                  <IconByName name={n} size={18} />
                 </button>
               ))}
             </div>
           </div>
           <div>
-            <span className="t-label-caps">Cor</span>
-            <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
-              {COLOR_SET.map((c) => (
+            <span className="t-label-caps">Cor — forte</span>
+            <div style={{ display: "flex", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
+              {COLOR_STRONG.map((c) => (
                 <button
                   key={c}
                   onClick={() => setForm({ ...form, color: c })}
-                  style={{ width: 24, height: 24, borderRadius: "50%", background: c, border: form.color === c ? "2px solid var(--text)" : "none", cursor: "pointer" }}
+                  style={{ width: 26, height: 26, borderRadius: "50%", background: c, border: form.color === c ? "2px solid var(--text)" : "1px solid rgb(0 0 0 / 0.15)", cursor: "pointer" }}
+                  aria-label={`cor ${c}`}
+                />
+              ))}
+            </div>
+            <span className="t-label-caps" style={{ display: "block", marginTop: 10 }}>Cor — suave</span>
+            <div style={{ display: "flex", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
+              {COLOR_SOFT.map((c) => (
+                <button
+                  key={c}
+                  onClick={() => setForm({ ...form, color: c })}
+                  style={{ width: 26, height: 26, borderRadius: "50%", background: c, border: form.color === c ? "2px solid var(--text)" : "1px solid rgb(0 0 0 / 0.15)", cursor: "pointer" }}
                   aria-label={`cor ${c}`}
                 />
               ))}
