@@ -18,6 +18,7 @@ of new types/relations; the tool renders a human-readable diff via
 
 from __future__ import annotations
 
+from platform_core.home import root
 import json
 import logging
 from collections.abc import Awaitable, Callable
@@ -364,7 +365,7 @@ async def _propose(
 
 def _make_store(vault_root: Path | None) -> Any:
     from ..agent.ontology_store import OntologyStore
-    root = vault_root or (Path.home() / ".nexus-platform" / "vault")
+    root = vault_root or (root() / ".nexus-platform" / "vault")
     return OntologyStore(root)
 
 

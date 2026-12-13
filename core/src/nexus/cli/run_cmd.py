@@ -13,7 +13,6 @@ telemetry) so CI can parse it; exit codes branch on failure:
 from __future__ import annotations
 
 import json
-import sys
 import urllib.error
 import urllib.request
 

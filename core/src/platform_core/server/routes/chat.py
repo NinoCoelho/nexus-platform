@@ -22,6 +22,7 @@ from fastapi.responses import Response, StreamingResponse
 
 from pydantic import BaseModel
 
+import platform_core
 from ..deps import get_agent, get_sessions, get_registry, get_app_state
 from ..schemas import (
     ChatReply,
@@ -66,7 +67,7 @@ _inflight_turns: dict[str, asyncio.Task[Any]] = {}
 _user_cancelled: set[str] = set()
 
 _trajectory_logger = (
-    __import__("nexus.trajectory", fromlist=["TrajectoryLogger"]).TrajectoryLogger()
+    __import__("platform_core.trajectory", fromlist=["TrajectoryLogger"]).TrajectoryLogger()
     if os.environ.get("NEXUS_TRAJECTORIES") == "1"
     else None
 )
@@ -74,8 +75,7 @@ _trajectory_logger = (
 
 @router.get("/health", response_model=Health)
 async def health() -> Health:
-    import platform_core
-    return Health(version=nexus.__version__)
+    return Health(version=platform_core.__version__)
 
 
 def _derived_from_dto(skill: _SkillModel) -> DerivedFromDTO | None:

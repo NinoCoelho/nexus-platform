@@ -37,12 +37,12 @@ Example config::
 
 from __future__ import annotations
 
+from platform_core.home import root
 import asyncio
 import base64
 import logging
 import tomllib
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -76,7 +76,7 @@ def _read_ocr_section() -> dict[str, Any]:
     optional — users without an ``[ocr]`` block keep the existing
     breadcrumb behavior with zero configuration.
     """
-    path = Path.home() / ".nexus-platform" / "config.toml"
+    path = root() / ".nexus-platform" / "config.toml"
     if not path.exists():
         return {}
     try:

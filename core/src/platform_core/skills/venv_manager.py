@@ -10,6 +10,7 @@ from the manifest on next use.
 
 from __future__ import annotations
 
+from platform_core.home import root
 import hashlib
 import logging
 import os
@@ -19,7 +20,7 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-_VENVS_DIR = Path.home() / ".nexus-platform" / "venvs"
+_VENVS_DIR = root() / ".nexus-platform" / "venvs"
 
 
 def _venv_root(skill_name: str) -> Path:

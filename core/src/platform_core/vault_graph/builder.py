@@ -40,7 +40,7 @@ def build_graph() -> GraphData:
 
 def _build_full() -> GraphData:
     from platform_core.vault import _vault_root
-    from nexus import vault_index
+    from platform_core import vault_index
 
     root = _vault_root()
     root_real = Path(root).resolve()

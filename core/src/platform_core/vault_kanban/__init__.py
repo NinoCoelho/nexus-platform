@@ -45,7 +45,7 @@ the list-style. Older boards migrate automatically on the next write.
 The plain-markdown file remains editable by hand and renders sensibly in any
 markdown viewer — the ``<!-- nx:* -->`` comments are invisible.
 
-Re-exports all public symbols so ``from nexus import vault_kanban`` and
+Re-exports all public symbols so ``from platform_core import vault_kanban`` and
 attribute access like ``vault_kanban.parse(...)`` keep working.
 """
 

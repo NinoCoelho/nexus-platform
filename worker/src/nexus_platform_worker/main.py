@@ -43,7 +43,7 @@ def main() -> int:
     # --- invariante nº 1: ausência física das tools locais -------------
     from nexus_platform_worker.local_tools import LOCAL_TOOLS
 
-    import nexus.agent._loom_bridge as _bridge
+    import platform_core.agent._loom_bridge as _bridge
 
     _orig = _bridge.build_tool_registry
     built: list[list[str]] = []
@@ -90,8 +90,10 @@ def main() -> int:
 
     _bridge.build_tool_registry = _without_local_tools
 
-    # --- boot do app nexus (HOME já redirecionado pelo supervisor) ------
-    from nexus.main import app as nexus_app
+    # --- boot do app platform (core próprio, raiz .nexus-platform) ------
+    # Motor trocado na paridade (plano §5.6/§14 bloco A): platform_core.main
+    # substitui nexus.main como entrypoint do worker.
+    from platform_core.main import app as nexus_app
 
     ipc_dir_env = os.environ.get("NEXUS_PLATFORM_IPC_DIR")
     ipc_dir = Path(ipc_dir_env) if ipc_dir_env else Path(uds).parent

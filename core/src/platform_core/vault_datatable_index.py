@@ -7,18 +7,18 @@ invalidated on vault file changes.
 
 from __future__ import annotations
 
+from platform_core.home import root
 import json
 import logging
 import posixpath
 import threading
-from pathlib import Path
 from typing import Any
 
 from . import vault, vault_datatable
 
 log = logging.getLogger(__name__)
 
-_CACHE_PATH = Path.home() / ".nexus-platform" / ".datatable_cache.json"
+_CACHE_PATH = root() / ".nexus-platform" / ".datatable_cache.json"
 
 
 def _table_title(schema: dict[str, Any], path: str) -> str:

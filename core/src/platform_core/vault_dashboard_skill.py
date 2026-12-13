@@ -15,14 +15,14 @@ Lifecycle:
 
 from __future__ import annotations
 
+from platform_core.home import root
 import json
 import re
-from pathlib import Path
 from typing import Any
 
 import yaml
 
-_SKILLS_DIR = Path.home() / ".nexus-platform" / "skills"
+_SKILLS_DIR = root() / ".nexus-platform" / "skills"
 _SKILL_NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
 
 

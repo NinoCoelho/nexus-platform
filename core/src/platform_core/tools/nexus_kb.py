@@ -8,16 +8,16 @@ lifetime. Restart picks up edits to ``knowledge.md``.
 
 from __future__ import annotations
 
+from platform_core.home import root
 import logging
 import re
-from pathlib import Path
 from threading import Lock
 
 from ..agent.llm import ToolSpec
 
 log = logging.getLogger(__name__)
 
-KB_PATH = Path.home() / ".nexus-platform" / "skills" / "nexus" / "knowledge.md"
+KB_PATH = root() / ".nexus-platform" / "skills" / "nexus" / "knowledge.md"
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 

@@ -54,7 +54,7 @@ class Driver(HeartbeatDriver):
         self, state: dict[str, Any]
     ) -> tuple[list[HeartbeatEvent], dict[str, Any]]:
         try:
-            from nexus import vault_calendar
+            from platform_core import vault_calendar
             from platform_core.calendar_runtime import get_dispatcher, get_notifier, get_alarm_store
         except Exception:
             log.exception("calendar_trigger: import failed; skipping tick")

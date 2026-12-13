@@ -13,6 +13,7 @@ these notes are what let the agent repair cheaply.
 
 from __future__ import annotations
 
+from platform_core.home import root
 import logging
 import re
 from pathlib import Path
@@ -30,7 +31,7 @@ EPISODE_IDLE_SECONDS = 300.0
 
 
 def sites_dir() -> Path:
-    d = Path.home() / ".nexus-platform" / "vault" / "sites"
+    d = root() / ".nexus-platform" / "vault" / "sites"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

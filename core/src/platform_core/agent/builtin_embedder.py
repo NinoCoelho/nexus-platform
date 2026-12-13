@@ -7,6 +7,7 @@ model downloads on first use and is cached under ``~/.nexus-platform/models/fast
 
 from __future__ import annotations
 
+from platform_core.home import root
 import asyncio
 import logging
 import os
@@ -45,7 +46,7 @@ class BuiltinEmbedder:
 
     def _cache_dir(self) -> Path:
         base = os.environ.get("NEXUS_MODELS_DIR")
-        root = Path(base) if base else Path.home() / ".nexus-platform" / "models"
+        root = Path(base) if base else root() / ".nexus-platform" / "models"
         d = root / "fastembed"
         d.mkdir(parents=True, exist_ok=True)
         return d

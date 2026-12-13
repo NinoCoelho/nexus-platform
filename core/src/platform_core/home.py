@@ -12,9 +12,10 @@ doesn't set it) the early-return fires and no per-user logic runs.
 from __future__ import annotations
 
 from contextvars import ContextVar
+import os
 from pathlib import Path
 
-_ROOT = Path.home() / ".nexus-platform"
+_ROOT = Path(os.path.expanduser("~")) / ".nexus-platform"  # fallback standalone; platform SEMPRE injeta via set_user_home/HOME
 
 _USER_HOME_DIR: ContextVar[Path | None] = ContextVar(
     "nexus_user_home_dir", default=None,

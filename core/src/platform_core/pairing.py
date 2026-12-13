@@ -22,6 +22,7 @@ Security invariants:
 
 from __future__ import annotations
 
+from platform_core.home import root
 import logging
 import os
 import platform
@@ -32,7 +33,7 @@ from urllib.parse import urlencode
 
 log = logging.getLogger(__name__)
 
-HOME_DIR = Path.home() / ".nexus-platform"
+HOME_DIR = root() / ".nexus-platform"
 TOKEN_PATH = HOME_DIR / "client_token"
 
 DEEP_LINK_SCHEME = "nexus"

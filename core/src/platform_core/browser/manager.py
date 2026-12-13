@@ -22,6 +22,7 @@ the same Chrome.
 
 from __future__ import annotations
 
+from platform_core.home import root
 import asyncio
 import base64
 import json
@@ -92,7 +93,7 @@ class BrowserStillStarting(BrowserError):
 
 def find_chrome_binary() -> str | None:
     """Discovery order: macOS app bundles → Linux paths → ``which``."""
-    home = Path.home()
+    home = root()
     candidates = [
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
         "/Applications/Chromium.app/Contents/MacOS/Chromium",
@@ -1378,7 +1379,7 @@ class BrowserManager:
         # inspect text-first. Not syncthing-replicated, dies with the
         # process: this is a live dashboard, not an audit log.
         self.nbie_events: deque[dict[str, Any]] = deque(maxlen=2000)
-        self._root = Path.home() / ".nexus-platform" / "browser"
+        self._root = root() / ".nexus-platform" / "browser"
         self._registry: dict[str, dict[str, Any]] | None = None
 
     # ── context keys ─────────────────────────────────────────────────────────
@@ -1397,8 +1398,8 @@ class BrowserManager:
         if key == "main":
             # Legacy chrome-devtools profile — keeps saved logins and the
             # cdp_fill (site credentials) flow working on the same Chrome.
-            return Path.home() / ".nexus-platform" / "chrome-profile"
-        return Path.home() / ".nexus-platform" / "browser-profiles" / _sanitize(key)
+            return root() / ".nexus-platform" / "chrome-profile"
+        return root() / ".nexus-platform" / "browser-profiles" / _sanitize(key)
 
     def shots_dir(self, key: str) -> Path:
         return self._root / "shots" / _sanitize(key)

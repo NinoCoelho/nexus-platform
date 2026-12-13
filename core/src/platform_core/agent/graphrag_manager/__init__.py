@@ -6,6 +6,7 @@ manages the singleton instance, and provides vault indexing hooks.
 
 from __future__ import annotations
 
+from platform_core.home import root
 import asyncio
 import logging
 from pathlib import Path
@@ -59,7 +60,7 @@ _index_semaphore: asyncio.Semaphore | None = None
 def get_home() -> Path:
     if _home is not None:
         return _home
-    return Path.home() / ".nexus-platform"
+    return root() / ".nexus-platform"
 
 
 def get_engine() -> Any | None:
@@ -413,7 +414,7 @@ async def index_full_vault() -> None:
     if _engine is None:
         return
     try:
-        from nexus import vault
+        from platform_core import vault
         entries = vault.list_tree()
         for entry in entries:
             # Markdown only — GraphRAG indexes prose, not binaries or the

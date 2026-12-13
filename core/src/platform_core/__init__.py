@@ -8,4 +8,6 @@ Invariante nº 13: raiz de estado `.nexus-platform`, sempre.
 
 from platform_core.paths import STATE_DIR_NAME, session_db_path, state_dir
 
-__all__ = ["STATE_DIR_NAME", "session_db_path", "state_dir"]
+__version__ = "0.17.0"
+
+__all__ = ["__version__", "STATE_DIR_NAME", "session_db_path", "state_dir"]

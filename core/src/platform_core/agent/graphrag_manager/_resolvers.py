@@ -164,7 +164,7 @@ def _bounded_extraction_provider(cfg: Any, model_id: str, upstream_name: str | N
             return None
         api_key = ""
         if getattr(p_cfg, "use_inline_key", False):
-            from nexus import secrets as _secrets
+            from platform_core import secrets as _secrets
             provider_name = model_id.split("/", 1)[0]
             api_key = _secrets.get(provider_name) or ""
         elif getattr(p_cfg, "api_key_env", ""):

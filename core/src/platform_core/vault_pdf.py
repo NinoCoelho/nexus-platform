@@ -1,6 +1,8 @@
 """Convert vault markdown files to styled PDF using Inter + Montserrat."""
 
 from __future__ import annotations
+from platform_core.home import root
+"""Convert vault markdown files to styled PDF using Inter + Montserrat."""
 
 import html
 import io
@@ -11,7 +13,7 @@ from xml.etree.ElementTree import fromstring, ParseError
 import markdown
 from fpdf import FPDF
 
-FONTS_DIR = Path.home() / ".nexus-platform" / "fonts"
+FONTS_DIR = root() / ".nexus-platform" / "fonts"
 
 _FONT_FAMILIES = {
     "Inter": [

@@ -48,7 +48,7 @@ async def index_vault_streaming(
 
     yield _sse("status", {"message": "Scanning vault files…"})
 
-    from nexus import vault
+    from platform_core import vault
     entries = vault.list_tree()
     # GraphRAG is a knowledge graph over *markdown*: skip non-prose files
     # upfront. Reading binaries just to get "" back wasted multi-GB of I/O

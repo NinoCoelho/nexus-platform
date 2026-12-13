@@ -16,7 +16,6 @@ import json
 import re
 from pathlib import Path
 
-import pytest
 
 CORE_SRC = Path(__file__).resolve().parents[1] / "src" / "platform_core"
 BASELINE = Path(__file__).resolve().parents[1] / "tests" / "conformance_baseline.json"

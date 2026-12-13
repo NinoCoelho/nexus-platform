@@ -38,19 +38,19 @@ and ``github.com`` resolve to the same entry.
 
 from __future__ import annotations
 
+from platform_core.home import root
 import json
 import logging
 import os
 import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
 log = logging.getLogger(__name__)
 
-SITE_CREDS_PATH = Path.home() / ".nexus-platform" / "site_credentials.db"
-SITE_CREDS_KEY_PATH = Path.home() / ".nexus-platform" / "keys" / "site_credentials.key"
+SITE_CREDS_PATH = root() / ".nexus-platform" / "site_credentials.db"
+SITE_CREDS_KEY_PATH = root() / ".nexus-platform" / "keys" / "site_credentials.key"
 
 
 @dataclass(frozen=True)

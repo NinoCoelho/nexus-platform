@@ -1,6 +1,8 @@
 """Nexus server entry point."""
 
 from __future__ import annotations
+from platform_core.home import root
+"""Nexus server entry point."""
 
 import atexit
 import logging
@@ -19,7 +21,7 @@ from .redact import install_redaction
 from .server.app import create_app
 from .skills.registry import SkillRegistry
 
-_PORT_FILE = Path.home() / ".nexus-platform" / "port"
+_PORT_FILE = root() / ".nexus-platform" / "port"
 
 
 _NEXUS_USER_DEFAULT = """\

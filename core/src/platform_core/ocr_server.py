@@ -20,6 +20,7 @@ stops.
 
 from __future__ import annotations
 
+from platform_core.home import root
 import logging
 import socket
 import subprocess
@@ -29,7 +30,7 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
-_OCR_MODEL_DIR = Path.home() / ".nexus-platform" / "ocr-model"
+_OCR_MODEL_DIR = root() / ".nexus-platform" / "ocr-model"
 _MODEL_FILENAME = "chandra-ocr-2.Q8_0.gguf"
 _MMPROJ_FILENAME = "chandra-ocr-2.mmproj-q8_0.gguf"
 _REPO_ID = "prithivMLmods/chandra-ocr-2-GGUF"
@@ -281,7 +282,7 @@ async def download_if_missing_async() -> bool:
 
 
 def migrate_from_local_llm() -> bool:
-    old_dir = Path.home() / ".nexus-platform" / "models" / "llm"
+    old_dir = root() / ".nexus-platform" / "models" / "llm"
     moved = False
 
     for filename in (_MODEL_FILENAME, _MMPROJ_FILENAME):
@@ -331,7 +332,7 @@ def _get_log_path() -> Path | None:
     import sys
 
     if sys.platform == "darwin":
-        return Path.home() / "Library" / "Logs" / "Nexus" / "ocr-server.log"
+        return root() / "Library" / "Logs" / "Nexus" / "ocr-server.log"
     elif sys.platform == "win32":
-        return Path.home() / "AppData" / "Local" / "Nexus" / "logs" / "ocr-server.log"
+        return root() / "AppData" / "Local" / "Nexus" / "logs" / "ocr-server.log"
     return None

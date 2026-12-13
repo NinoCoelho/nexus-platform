@@ -17,6 +17,7 @@ in-memory config/registry should be rebuilt.
 
 from __future__ import annotations
 
+from platform_core.home import root
 import logging
 import tomllib
 from pathlib import Path
@@ -30,7 +31,7 @@ _REMOVED_MODEL_IDS = {"nexus", "nexus-vision"}
 
 
 def _root() -> Path:
-    return Path.home() / ".nexus-platform"
+    return root() / ".nexus-platform"
 
 
 def _migrate_config(path: Path) -> bool:

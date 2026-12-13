@@ -12,6 +12,7 @@ turn — the decision runs inside a hard 1.5 s budget.
 
 from __future__ import annotations
 
+from platform_core.home import root
 import asyncio
 import hashlib
 import json
@@ -19,7 +20,6 @@ import logging
 import time
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
 from .builtin_embedder import get_builtin_embedder
@@ -37,7 +37,7 @@ MARGIN: float = 0.08      # min gap between top-1 and top-2 for a single pick
 MAX_LATENCY_SECONDS: float = 1.5  # hard budget; never blocks the turn
 RECENT_LINES: int = 6     # chat lines appended as context
 
-ROUTER_DIR = Path.home() / ".nexus-platform" / "team-router"
+ROUTER_DIR = root() / ".nexus-platform" / "team-router"
 
 
 def _configured_thresholds() -> tuple[float, float, bool]:

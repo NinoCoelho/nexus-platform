@@ -26,6 +26,7 @@ Two things here are load-bearing and easy to get wrong:
 
 from __future__ import annotations
 
+from platform_core.home import root
 import logging
 import shutil
 from pathlib import Path
@@ -52,7 +53,7 @@ __all__ = [
 ]
 
 #: Where downloaded snapshots live. One directory per model, named by slug.
-MLX_MODELS_DIR = Path.home() / ".nexus-platform" / "models" / "mlx"
+MLX_MODELS_DIR = root() / ".nexus-platform" / "models" / "mlx"
 
 _PROVIDER_PREFIX = "mlx-"
 

@@ -1,38 +1,6 @@
 {
   "agent/_loom_bridge/registry.py": {
-    "nexus_import": 1,
-    "path_home": 1
-  },
-  "agent/builtin_embedder.py": {
-    "path_home": 1
-  },
-  "agent/builtin_extractor/_extractor.py": {
-    "path_home": 2
-  },
-  "agent/graphrag_manager/__init__.py": {
-    "nexus_import": 1,
-    "path_home": 1
-  },
-  "agent/graphrag_manager/_indexer.py": {
-    "nexus_import": 1
-  },
-  "agent/graphrag_manager/_resolvers.py": {
-    "nexus_import": 1
-  },
-  "agent/team_router.py": {
-    "path_home": 1
-  },
-  "browser/flows.py": {
-    "path_home": 1
-  },
-  "browser/manager.py": {
-    "path_home": 4
-  },
-  "browser/site_notes.py": {
-    "path_home": 1
-  },
-  "chrome_install.py": {
-    "path_home": 2
+    "nexus_root_literal": 1
   },
   "cli/chrome_cmd.py": {
     "local_first_surface": 3
@@ -40,100 +8,10 @@
   "cli/pair_cmd.py": {
     "local_first_surface": 2
   },
-  "config.py": {
-    "path_home": 1
-  },
-  "config_file.py": {
-    "path_home": 1
-  },
-  "daemon/installer.py": {
-    "path_home": 5
-  },
-  "daemon/manager.py": {
-    "path_home": 1
-  },
-  "heartbeat_drivers/calendar_trigger/driver.py": {
-    "nexus_import": 1
-  },
-  "home.py": {
-    "path_home": 1
-  },
-  "local_llm/binary_update.py": {
-    "path_home": 1
-  },
-  "local_llm/hardware.py": {
-    "path_home": 1
-  },
-  "local_llm/manager.py": {
-    "path_home": 5
-  },
-  "local_llm/mlx_manager.py": {
-    "path_home": 1
-  },
-  "local_migration.py": {
-    "path_home": 1
-  },
-  "main.py": {
-    "path_home": 1
-  },
-  "ocr.py": {
-    "path_home": 1
-  },
-  "ocr_server.py": {
-    "path_home": 4
-  },
-  "pairing.py": {
-    "path_home": 1
-  },
-  "secrets.py": {
-    "path_home": 1
-  },
-  "server/routes/dream.py": {
-    "path_home": 1
-  },
   "server/routes/ext.py": {
     "local_first_surface": 6
   },
-  "server/routes/local_llm.py": {
-    "path_home": 1
-  },
   "server/routes/pair.py": {
     "local_first_surface": 2
-  },
-  "server/routes/update.py": {
-    "path_home": 1
-  },
-  "server/settings.py": {
-    "path_home": 1
-  },
-  "site_credentials.py": {
-    "path_home": 2
-  },
-  "skills/venv_manager.py": {
-    "path_home": 1
-  },
-  "tools/nexus_kb.py": {
-    "path_home": 1
-  },
-  "tools/ontology_tool.py": {
-    "path_home": 1
-  },
-  "tts/piper.py": {
-    "path_home": 1
-  },
-  "vault_dashboard_skill.py": {
-    "path_home": 1
-  },
-  "vault_datatable_index.py": {
-    "path_home": 1
-  },
-  "vault_graph/builder.py": {
-    "nexus_import": 1
-  },
-  "vault_graph/scoped.py": {
-    "nexus_import": 2
-  },
-  "vault_pdf.py": {
-    "path_home": 1
   }
 }

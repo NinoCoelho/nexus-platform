@@ -149,7 +149,7 @@ def scope_folder(*, seed: str, hops: int, edge_types: str, full: Any) -> ScopedG
 
 
 def scope_tag(*, seed: str, hops: int, edge_types: str, full: Any) -> ScopedGraphData:
-    from nexus import vault_index
+    from platform_core import vault_index
 
     vault_index.ensure_ready()
     tag_files = set(vault_index.files_with_tag(seed))
@@ -192,7 +192,7 @@ def scope_tag(*, seed: str, hops: int, edge_types: str, full: Any) -> ScopedGrap
 
 
 def scope_search(*, seed: str, hops: int, edge_types: str, full: Any) -> ScopedGraphData:
-    from nexus import vault_search
+    from platform_core import vault_search
 
     if vault_search.is_empty():
         vault_search.rebuild_from_disk()

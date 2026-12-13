@@ -1,6 +1,8 @@
 """Tool registry builder — registers Nexus tool handlers into a loom ToolRegistry."""
 
 from __future__ import annotations
+from platform_core.home import root
+"""Tool registry builder — registers Nexus tool handlers into a loom ToolRegistry."""
 
 import json
 import logging
@@ -124,7 +126,7 @@ def build_tool_registry(
     from platform_core.tools.kanban_query_tool import KANBAN_QUERY_TOOL, handle_kanban_query_tool
     from platform_core.tools.kanban_tool import KANBAN_MANAGE_TOOL, handle_kanban_tool
     from platform_core.tools.memory_tool import MEMORY_READ_TOOL, MEMORY_WRITE_TOOL, MemoryHandler
-    from platform_core.tools.nexus-platform_kb import NEXUS_KB_TOOL, handle_nexus_kb_search
+    from platform_core.tools.nexus_kb import NEXUS_KB_TOOL, handle_nexus_kb_search
     from platform_core.tools.ocr_tool import OCR_IMAGE_TOOL, handle_ocr_image_tool
     from platform_core.tools.ontology_tool import ONTOLOGY_MANAGE_TOOL, make_ontology_handler
     from platform_core.tools.show_dashboard_widget_tool import (
@@ -262,7 +264,7 @@ def build_tool_registry(
             return '{"ok": false, "error": "terminal unavailable: handler not wired"}'
 
         from platform_core.secrets_substitute import _PLACEHOLDER_RE
-        from nexus import secrets as _secrets
+        from platform_core import secrets as _secrets
 
         command = args.get("command", "")
         if isinstance(command, str):
@@ -429,12 +431,11 @@ def build_tool_registry(
             registry.register(WebSearchTool.from_config(providers, strategy=strategy))
 
     if scrape_cfg and getattr(scrape_cfg, "enabled", False):
-        from pathlib import Path
 
         from loom.store.cookies import FilesystemCookieStore
         from loom.tools.scrape import WebScrapeTool
 
-        cookie_dir = Path.home() / ".nexus-platform" / "cookies"
+        cookie_dir = root() / ".nexus-platform" / "cookies"
         cookie_store = FilesystemCookieStore(cookie_dir)
         registry.register(
             WebScrapeTool.from_config(
