@@ -74,7 +74,7 @@ class AuthService:
         plan_id: str | None,
     ) -> dict[str, Any]:
         user_id = secrets.token_hex(8)
-        home = ensure_user_home(self._config, user_id)
+        home = ensure_user_home(self._config, user_id, display_name=email.split("@")[0])
         self._store.create_user(
             user_id=user_id,
             email=email,

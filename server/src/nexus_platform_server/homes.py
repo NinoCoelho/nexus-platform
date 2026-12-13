@@ -6,15 +6,33 @@ from pathlib import Path
 
 from .config import PlatformConfig
 
+USER_MD_TEMPLATE = """# {name}
+
+Você é o assistente pessoal de {name} no Nexus Platform.
+
+Estilo: direto e prático, em português. Use o vault para notas e projetos,
+prefira respostas curtas com próximos passos claros e pergunte quando faltar
+contexto essencial.
+"""
+
 
 def user_home_path(config: PlatformConfig, user_id: str) -> Path:
     home = config.users_dir / user_id
     return home
 
 
-def ensure_user_home(config: PlatformConfig, user_id: str) -> Path:
+def ensure_user_home(
+    config: PlatformConfig, user_id: str, display_name: str | None = None
+) -> Path:
+    """Cria o home do usuário com a raiz de estado `.nexus-platform` e a
+    persona seed (USER.md) — o motor usa a persona existente em vez da default."""
     home = user_home_path(config, user_id)
-    (home / ".nexus").mkdir(parents=True, exist_ok=True)
+    state = home / ".nexus-platform"
+    state.mkdir(parents=True, exist_ok=True)
+    user_md = state / "USER.md"
+    if not user_md.exists():
+        name = (display_name or user_id).split("@")[0]
+        user_md.write_text(USER_MD_TEMPLATE.format(name=name), encoding="utf-8")
     return home
 
 
