@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { api, sseStream } from "../api";
+import { Button } from "../components/Button";
 
 type Msg = { role: "user" | "assistant"; content: string };
 type SessionInfo = { id: string; title?: string };
@@ -10,9 +13,10 @@ export default function Chat() {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const [quotaHit, setQuotaHit] = useState<string | null>(null);
   const [thinking, setThinking] = useState(false);
+  const [quotaHit, setQuotaHit] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
 
   const refreshSessions = useCallback(async () => {
     try {
@@ -40,10 +44,18 @@ export default function Chat() {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
   }, [messages, thinking]);
 
+  function grow() {
+    const el = composerRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = Math.min(180, el.scrollHeight) + "px";
+  }
+
   async function send() {
     const text = input.trim();
     if (!text || busy) return;
     setInput("");
+    if (composerRef.current) composerRef.current.style.height = "auto";
     setBusy(true);
     setQuotaHit(null);
     setMessages((prev) => [...prev, { role: "user", content: text }, { role: "assistant", content: "" }]);
@@ -88,32 +100,58 @@ export default function Chat() {
   }
 
   return (
-    <div className="chat-wrap fade-in">
+    <div className="chat-wrap">
       <aside className="chat-sessions">
-        <button className="new" onClick={() => { setCurrent(null); setMessages([]); }}>+ Nova conversa</button>
+        <Button variant="secondary" style={{ width: "100%" }} onClick={() => { setCurrent(null); setMessages([]); }}>
+          + Nova conversa
+        </Button>
         {sessions.map((s) => (
           <button key={s.id} className={`session ${s.id === current ? "active" : ""}`} onClick={() => setCurrent(s.id)} title={s.title || s.id}>
             {s.title || s.id.slice(0, 12)}
           </button>
         ))}
-        {sessions.length === 0 && <p className="muted">nenhuma sessão</p>}
+        {sessions.length === 0 && <p className="muted" style={{ padding: "var(--space-2)" }}>nenhuma sessão</p>}
       </aside>
       <div className="chat-main">
         {quotaHit && <div className="banner">{quotaHit}</div>}
         <div className="messages" ref={scroller}>
           {messages.length === 0 && <p className="muted">Converse com seu agente.</p>}
-          {messages.map((m, i) => (
-            <div key={i} className={`msg ${m.role}`}>{m.content || (thinking && i === messages.length - 1 ? "pensando…" : "…")}</div>
-          ))}
+          {messages.map((m, i) =>
+            m.role === "assistant" && !m.content && thinking && i === messages.length - 1 ? (
+              <div key={i} className="msg assistant">
+                <span className="thinking" aria-label="pensando">
+                  <span /><span /><span />
+                </span>
+              </div>
+            ) : m.role === "assistant" ? (
+              <div key={i} className="msg assistant md">
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
+              </div>
+            ) : (
+              <div key={i} className="msg user">{m.content}</div>
+            ),
+          )}
         </div>
         <div className="composer">
-          <input
-            placeholder={busy ? "…" : "Mensagem"}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") void send(); }}
-          />
-          <button onClick={() => void send()} disabled={busy}>{busy ? "…" : "Enviar"}</button>
+          <div className="composer-box">
+            <textarea
+              ref={composerRef}
+              placeholder="Pergunte qualquer coisa…"
+              value={input}
+              rows={1}
+              onChange={(e) => { setInput(e.target.value); grow(); }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void send();
+                }
+              }}
+            />
+            <Button variant="primary" size="compact" onClick={() => void send()} disabled={busy || !input.trim()}>
+              Enviar
+            </Button>
+          </div>
+          <p className="composer-hint">Enter envia · Shift+Enter quebra linha</p>
         </div>
       </div>
     </div>

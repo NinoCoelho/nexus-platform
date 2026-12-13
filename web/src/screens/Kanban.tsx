@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
+import { Button } from "../components/Button";
+import { Input } from "../components/Input";
 
 type Card = { id: string; title: string; body?: string; due?: string; priority?: string };
 type Lane = { id: string; title: string; cards: Card[] };
@@ -72,9 +74,9 @@ export default function Kanban() {
     return (
       <div className="kanban-wrap">
         <div className="kanban-toolbar">
-          <button onClick={() => setBoard(null)}>← Boards</button>
+          <Button variant="ghost" size="compact" onClick={() => setBoard(null)}>← Boards</Button>
           <strong>{board.title}</strong>
-          <button onClick={() => setNewCard({ lane: board.lanes[0]?.id ?? "", title: "" })}>+ Card</button>
+          <Button variant="secondary" size="compact" onClick={() => setNewCard({ lane: board.lanes[0]?.id ?? "", title: "" })}>+ Card</Button>
         </div>
         {error && <p className="error" style={{ padding: "0 1rem" }}>{error}</p>}
         {newCard && (
@@ -82,9 +84,9 @@ export default function Kanban() {
             <select value={newCard.lane} onChange={(e) => setNewCard({ ...newCard, lane: e.target.value })}>
               {board.lanes.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}
             </select>
-            <input placeholder="título do card" value={newCard.title} onChange={(e) => setNewCard({ ...newCard, title: e.target.value })} />
-            <button onClick={() => void addCard()}>Criar</button>
-            <button onClick={() => setNewCard(null)}>Cancelar</button>
+            <Input placeholder="título do card" value={newCard.title} onChange={(e) => setNewCard({ ...newCard, title: e.target.value })} />
+            <Button variant="primary" size="compact" onClick={() => void addCard()}>Criar</Button>
+            <Button variant="ghost" size="compact" onClick={() => setNewCard(null)}>Cancelar</Button>
           </div>
         )}
         <div className="kanban-columns">
@@ -102,7 +104,7 @@ export default function Kanban() {
                         <option key={l.id} value={l.id}>{l.title}</option>
                       ))}
                     </select>
-                    <button className="danger" onClick={() => void deleteCard(card.id)}>✕</button>
+                    <Button variant="destructive" size="compact" onClick={() => void deleteCard(card.id)}>✕</Button>
                   </div>
                 </div>
               ))}
@@ -120,7 +122,7 @@ export default function Kanban() {
       {error && <p className="error">{error}</p>}
       <div className="row" style={{ margin: "0.8rem 0" }}>
         <input placeholder="novo board (ex.: projetos/board.md)" value={newBoard} onChange={(e) => setNewBoard(e.target.value)} />
-        <button onClick={() => void createBoard()}>Criar board</button>
+        <Button variant="primary" size="compact" onClick={() => void createBoard()}>Criar board</Button>
       </div>
       <ul>
         {boards.map((b) => (

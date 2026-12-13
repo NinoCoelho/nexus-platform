@@ -176,7 +176,7 @@ export default function Calendar() {
           </div>
           {creating && (
             <div className="row" style={{ padding: "0.6rem 1rem", flexWrap: "wrap" }}>
-              <select value={form.path} onChange={(e) => setForm({ ...form, path: e.target.value })}>
+              <select className="input" value={form.path} onChange={(e) => setForm({ ...form, path: e.target.value })}>
                 {calendars.map((c) => <option key={c.path} value={c.path}>{c.title || c.path}</option>)}
               </select>
               <Input placeholder="título" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />

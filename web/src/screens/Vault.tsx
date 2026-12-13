@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api } from "../api";
+import { Button } from "../components/Button";
+import { Input } from "../components/Input";
 
 type TreeEntry = { path: string; type: "file" | "dir"; size: number; mtime: number };
 type SearchResult = { path: string; snippet?: string };
@@ -156,8 +158,8 @@ export default function Vault() {
     <div className="vault-wrap">
       <aside className="vault-sidebar">
         <div className="row">
-          <input placeholder="busca no vault (FTS)" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void search(); }} />
-          <button onClick={() => void search()}>Buscar</button>
+          <Input placeholder="busca no vault (FTS)" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void search(); }} />
+          <Button variant="secondary" size="compact" onClick={() => void search()}>Buscar</Button>
         </div>
         {results.length > 0 && (
           <div className="vault-results">
@@ -170,12 +172,12 @@ export default function Vault() {
           </div>
         )}
         <div className="row">
-          <button onClick={() => setCreating((v) => !v)}>+ Novo arquivo</button>
+          <Button variant="secondary" size="compact" onClick={() => setCreating((v) => !v)}>+ Novo arquivo</Button>
         </div>
         {creating && (
           <div className="row">
-            <input placeholder="caminho/nome.md" value={newPath} onChange={(e) => setNewPath(e.target.value)} />
-            <button onClick={() => void create()}>Criar</button>
+            <Input placeholder="caminho/nome.md" value={newPath} onChange={(e) => setNewPath(e.target.value)} />
+            <Button variant="primary" size="compact" onClick={() => void create()}>Criar</Button>
           </div>
         )}
         <div className="vault-tree">
@@ -193,10 +195,10 @@ export default function Vault() {
           <>
             <div className="vault-toolbar">
               <strong>{selected}</strong>
-              {!binary && !editing && <button onClick={() => { setDraft(content); setEditing(true); }}>Editar</button>}
-              {editing && <button onClick={() => void save()}>Salvar</button>}
-              {editing && <button onClick={() => setEditing(false)}>Cancelar</button>}
-              <button className="danger" onClick={() => void remove()}>Apagar</button>
+              {!binary && !editing && <Button size="compact" onClick={() => { setDraft(content); setEditing(true); }}>Editar</Button>}
+              {editing && <Button variant="primary" size="compact" onClick={() => void save()}>Salvar</Button>}
+              {editing && <Button variant="ghost" size="compact" onClick={() => setEditing(false)}>Cancelar</Button>}
+              <Button variant="destructive" size="compact" onClick={() => void remove()}>Apagar</Button>
             </div>
             {editing ? (
               <textarea

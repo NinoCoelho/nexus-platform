@@ -47,6 +47,32 @@ button {
   cursor: pointer;
 }
 
+/* fallback tokenizado para elementos crus — nada de default do browser
+   (branco-sobre-branco em dark); componentes refinados por cima disto */
+button {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  color: var(--text);
+  height: 32px;
+  padding: 0 var(--space-3);
+  font-size: 13px;
+}
+input,
+select,
+textarea {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  color: var(--text);
+  padding: 0 var(--space-2);
+  height: 32px;
+}
+textarea {
+  height: auto;
+  padding: var(--space-2);
+}
+
 :disabled {
   cursor: not-allowed;
   opacity: 0.55;

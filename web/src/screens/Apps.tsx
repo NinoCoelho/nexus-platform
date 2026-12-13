@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
+import { Button } from "../components/Button";
+import { Input } from "../components/Input";
 
 type Table = { path: string; title?: string };
 type Row = Record<string, unknown>;
@@ -78,15 +80,15 @@ export default function Apps() {
           <>
             <div className="vault-toolbar">
               <strong>{selected}</strong>
-              <button onClick={() => setCreating((v) => !v)}>+ Linha</button>
+              <Button variant="secondary" size="compact" onClick={() => setCreating((v) => !v)}>+ Linha</Button>
             </div>
             {creating && (
               <div className="row" style={{ flexWrap: "wrap", padding: "0.6rem 1rem" }}>
                 {columns.map((col) => (
-                  <input key={col} placeholder={col} value={form[col] ?? ""} onChange={(e) => setForm({ ...form, [col]: e.target.value })} />
+                  <Input key={col} placeholder={col} value={form[col] ?? ""} onChange={(e) => setForm({ ...form, [col]: e.target.value })} />
                 ))}
-                <button onClick={() => void addRow()}>Adicionar</button>
-                <button onClick={() => setCreating(false)}>Cancelar</button>
+                <Button variant="primary" size="compact" onClick={() => void addRow()}>Adicionar</Button>
+                <Button variant="ghost" size="compact" onClick={() => setCreating(false)}>Cancelar</Button>
               </div>
             )}
             <div className="apps-table">
