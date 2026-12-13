@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "platform-core"
+version = "0.1.0"
+description = "Core próprio do Nexus Platform — loop do agente, sessions, vault (extraído do nexus e refatorado ao novo sistema)"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "loom-framework",
+    "pydantic>=2.7",
+]
+
+[tool.uv.sources]
+loom-framework = { git = "https://github.com/NinoCoelho/loom.git", branch = "main" }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/platform_core"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.24", "pytest-timeout>=2.3"]

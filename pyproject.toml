@@ -6,4 +6,4 @@
 # ver [tool.uv.sources] em server/pyproject.toml e worker/pyproject.toml.
 
 [tool.uv.workspace]
-members = ["server", "worker"]
+members = ["server", "worker", "core"]
