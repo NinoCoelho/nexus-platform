@@ -151,6 +151,28 @@ class WorkerSupervisor:
             # Tools locais que o worker expõe como PROXY STUBS (dispatch pelo
             # bridge até o satélite). Vazio = desligado (invariante nº 1).
             env["NEXUS_PLATFORM_BRIDGE_TOOLS"] = ",".join(self._config.bridge_tools)
+        # §7.1 — credenciais de serviço: resolve o SET ENTITULADO (privadas do
+        # usuário ∪ org concedidas a ele/plano ∪ org concedidas a skills) e
+        # injeta no env, memory-only, por NOME. Valores nunca cruzam API de
+        # cliente (invariante nº 15); revogação vale no próximo spawn.
+        try:
+            user_row = self._store.get_user(user_id)
+            if user_row is not None:
+                # mesmo segredo do auth (jwt_secret no data_dir) — a chave
+                # Fernet de credenciais deriva dele, igual no gateway.
+                from .security import fernet_for
+
+                secret = (Path(self._config.data_dir) / "jwt_secret").read_text(
+                    encoding="utf-8"
+                ).strip()
+                f = fernet_for(secret)
+                for cred in self._store.resolve_credentials_for_user(user_row):
+                    env_name = "NEXUS_PLATFORM_CRED_" + "".join(
+                        ch if ch.isalnum() else "_" for ch in cred["name"]
+                    ).upper()
+                    env[env_name] = f.decrypt(cred["value_enc"].encode("utf-8")).decode("utf-8")
+        except Exception:
+            log.exception("credenciais: falha na injeção do spawn (user %s)", user_id)
         self._sync_org_skills(user_id, str(user["home_path"]))
         self._config.cache_dir.mkdir(parents=True, exist_ok=True)
         log_file = open(log_path, "wb")  # noqa: SIM115 — vive enquanto o worker vive

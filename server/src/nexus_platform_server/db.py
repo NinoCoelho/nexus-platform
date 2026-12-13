@@ -78,6 +78,19 @@ CREATE TABLE IF NOT EXISTS skill_grants(
   user_id TEXT NOT NULL, skill TEXT NOT NULL, granted_at TEXT NOT NULL,
   PRIMARY KEY(user_id, skill)
 );
+CREATE TABLE IF NOT EXISTS credentials(
+  id TEXT PRIMARY KEY, scope TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  name TEXT NOT NULL, value_enc TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'api-key',
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  UNIQUE(scope, owner_id, name)
+);
+CREATE TABLE IF NOT EXISTS credential_grants(
+  credential_id TEXT NOT NULL, subject_type TEXT NOT NULL,
+  subject_id TEXT NOT NULL, created_at TEXT NOT NULL,
+  PRIMARY KEY(credential_id, subject_type, subject_id)
+);
 """
 
 
@@ -530,14 +543,107 @@ class PlatformStore:
         return dict(row) if row else None
 
     def list_site_credentials(self, user_id: str) -> list[dict[str, Any]]:
-        rows = self._conn.execute(
-            "SELECT domain, username, updated_at FROM site_credentials"
-            " WHERE user_id = ? ORDER BY domain",
-            (user_id,),
-        ).fetchall()
+        with self.write_lock:
+            rows = self._conn.execute(
+                "SELECT id, user_id, domain, username, updated_at FROM site_credentials"
+                " WHERE user_id = ? ORDER BY domain",
+                (user_id,),
+            ).fetchall()
         return [dict(r) for r in rows]
 
-    # --- org skills (§7) ------------------------------------------------------
+    # ---- service credentials (§7.1) — valores write-only -------------------
+
+    def upsert_credential(
+        self, cred_id: str, scope: str, owner_id: str, name: str,
+        value_enc: str, kind: str,
+    ) -> str:
+        with self.write_lock:
+            self._conn.execute(
+                "INSERT INTO credentials(id, scope, owner_id, name, value_enc,"
+                " kind, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?)"
+                " ON CONFLICT(scope, owner_id, name) DO UPDATE SET"
+                " value_enc=excluded.value_enc, kind=excluded.kind,"
+                " updated_at=excluded.updated_at",
+                (cred_id, scope, owner_id, name, value_enc, kind, _now_iso(), _now_iso()),
+            )
+            self._conn.commit()
+            row = self._conn.execute(
+                "SELECT id FROM credentials WHERE scope=? AND owner_id=? AND name=?",
+                (scope, owner_id, name),
+            ).fetchone()
+        return str(row["id"])
+
+    def list_credentials(self, scope: str, owner_id: str) -> list[dict[str, Any]]:
+        """Metadados only — o valor NUNCA sai do control plane (§7.1)."""
+        with self.write_lock:
+            rows = self._conn.execute(
+                "SELECT id, scope, owner_id, name, kind, created_at, updated_at"
+                " FROM credentials WHERE scope=? AND owner_id=? ORDER BY name",
+                (scope, owner_id),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_credential(self, cred_id: str) -> dict[str, Any] | None:
+        with self.write_lock:
+            row = self._conn.execute(
+                "SELECT id, scope, owner_id, name, value_enc, kind FROM credentials"
+                " WHERE id=?",
+                (cred_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def delete_credential(self, cred_id: str) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "DELETE FROM credential_grants WHERE credential_id=?", (cred_id,)
+            )
+            self._conn.execute("DELETE FROM credentials WHERE id=?", (cred_id,))
+            self._conn.commit()
+
+    def set_credential_grants(
+        self, cred_id: str, grants: list[dict[str, str]]
+    ) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "DELETE FROM credential_grants WHERE credential_id=?", (cred_id,)
+            )
+            for g in grants:
+                self._conn.execute(
+                    "INSERT INTO credential_grants(credential_id, subject_type,"
+                    " subject_id, created_at) VALUES(?,?,?,?)",
+                    (cred_id, g["subject_type"], g["subject_id"], _now_iso()),
+                )
+            self._conn.commit()
+
+    def list_credential_grants(self, cred_id: str) -> list[dict[str, Any]]:
+        with self.write_lock:
+            rows = self._conn.execute(
+                "SELECT subject_type, subject_id FROM credential_grants"
+                " WHERE credential_id=? ORDER BY subject_type, subject_id",
+                (cred_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def resolve_credentials_for_user(self, user: dict[str, Any]) -> list[dict[str, Any]]:
+        """Set entitulado de um usuário (§7.1): privadas do próprio ∪ org
+        concedidas a ele (direto/plano) ∪ org concedidas a skills."""
+        uid = str(user["id"])
+        plan_id = str(user.get("plan_id") or "")
+        with self.write_lock:
+            rows = self._conn.execute(
+                "SELECT id, scope, owner_id, name, value_enc, kind, updated_at"
+                " FROM credentials"
+                " WHERE (scope='user' AND owner_id=?)"
+                "   OR (scope='org' AND (id IN ("
+                "       SELECT credential_id FROM credential_grants"
+                "        WHERE (subject_type='user' AND subject_id=?)"
+                "           OR (subject_type='plan' AND subject_id=?)"
+                "           OR (subject_type='skill' AND subject_id IN ("
+                "               SELECT skill FROM skill_grants WHERE user_id=?)))))",
+                (uid, uid, plan_id, uid),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
     def grant_skill(self, user_id: str, skill: str) -> None:
         with self.write_lock:
             self._conn.execute(

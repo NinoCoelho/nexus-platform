@@ -800,3 +800,39 @@
 .palette-hint { font-size: 11px; color: var(--text-muted); opacity: 0.7; }
 .palette-enter { color: var(--accent); }
 .palette-empty { padding: 18px; text-align: center; color: var(--text-muted); font-size: 13px; }
+
+/* ---- configurações do usuário: credenciais (§7.1) ---------------------- */
+.cred-list { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow: auto; }
+.cred-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  font-size: 13px;
+  background: rgb(109 74 203 / 0.06);
+}
+.cred-item .icon-btn { margin-left: auto; }
+.cred-name { font-weight: 600; }
+.cred-origin {
+  font-size: 10.5px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+.cred-origin.user { background: rgb(109 74 203 / 0.16); color: var(--accent); }
+.cred-origin.org { background: rgb(42 157 143 / 0.18); color: #2a9d8f; }
+.cred-kind { font-size: 11.5px; color: var(--text-muted); }
+
+/* ---- admin: grants de credenciais org ----------------------------------- */
+.grant-chip {
+  display: inline-block;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgb(109 74 203 / 0.14);
+  color: var(--accent);
+  margin: 0 4px 2px 0;
+  white-space: nowrap;
+}
