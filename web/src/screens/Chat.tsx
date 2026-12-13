@@ -21,6 +21,7 @@ type BotItem = {
   persona: string;
   description: string;
   session_id: string;
+  last_message?: string;
   lastMessage?: string;
   working?: boolean;
 };
@@ -146,12 +147,15 @@ export default function Chat() {
 
   const selected = bots.find((b) => b.id === selectedId) ?? null;
 
-  // ---- bootstrap: garante o bot Master no primeiro acesso -----------------
+  // ---- bootstrap: o Master da UI é o COORDINATOR (main) — conversa real ----
   async function loadBots() {
     const list = await api<BotItem[]>("GET", "/api/bots");
-    // o coordinator "main" é entrada do motor — a UI trabalha com PROJECT bots
-    // (persona persistida de verdade, editável via PATCH)
-    const arr = (Array.isArray(list) ? list : []).filter((b) => b.id !== "main");
+    // o coordinator "main" é o bot Master da UI (persona via config do motor,
+    // editável com PATCH /api/config parcial). Projects = bots adicionais.
+    const arr = (Array.isArray(list) ? list : []).map((b) => ({
+      ...b,
+      lastMessage: b.last_message ?? b.lastMessage ?? "",
+    }));
     // backfill: Master sem as instruções de coordenador ganha a persona nova
     const master = arr.find((b) => b.id === "main") ?? arr.find((b) => b.name === MASTER_BOT.name);
     if (master && !master.persona.includes("coordenador")) {
