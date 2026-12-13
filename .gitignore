@@ -11,6 +11,9 @@ dist/
 # Rust / Tauri (satellite/, fase 2)
 target/
 
+# Checkout dedicado do nexus (git worktree, branch seams) — é de outro repo
+vendor/
+
 # Runtime local
 *.sqlite
 *.sqlite3

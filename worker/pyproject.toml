@@ -12,9 +12,9 @@ dependencies = [
 ]
 
 [tool.uv.sources]
-# Checkout sibling (padrão loom→nexus). Em host novo sem o sibling, troque por
-# um source git do repo nexus (subdirectory = "agent").
-nexus = { path = "../../nexus/agent", editable = true }
+# Checkout DEDICADO ao platform (worktree vendor/nexus, branch seams) — ver
+# server/pyproject.toml. O nexus local do owner (../nexus, main) não é afetado.
+nexus = { path = "../vendor/nexus/agent", editable = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/nexus_platform_worker"]

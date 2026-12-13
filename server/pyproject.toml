@@ -17,9 +17,13 @@ dependencies = [
 ]
 
 [tool.uv.sources]
-# Checkout sibling (padrão loom→nexus). Em host novo sem o sibling, troque por
-# um source git do repo nexus (subdirectory = "agent").
-nexus = { path = "../../nexus/agent", editable = true }
+# Checkout DEDICADO ao platform (git worktree do repo nexus na branch
+# feat/headless-seams, em vendor/nexus) — o nexus local do owner vive na
+# main em ../nexus e NÃO é afetado. Setup:
+#   git -C <repo-nexus> worktree add vendor/nexus feat/headless-seams
+# Em host novo sem o vendor: troque por um source git do repo nexus
+# (branch com os seams).
+nexus = { path = "../vendor/nexus/agent", editable = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/nexus_platform_server"]
