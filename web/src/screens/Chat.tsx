@@ -187,14 +187,15 @@ export default function Chat() {
     setBusy(true);
     setQuotaHit(null);
     setMessages((prev) => [...prev, { role: "user", content: text }, { role: "assistant", content: "" }]);
+    let turnSid = sid; // closure stale: a sessão pode nascer DURANTE o turno
     try {
       const payload: Record<string, unknown> = { message: text, surface: "web", project_id: selected.id };
-      if (sid) payload.session_id = sid;
+      if (turnSid) payload.session_id = turnSid;
       let gotContent = false;
       for await (const frame of sseStream("POST", "/api/chat/stream", payload)) {
         const obj = JSON.parse(frame.data) as Record<string, unknown>;
         const kind = frame.event ?? (obj.kind as string | undefined) ?? (obj.type as string | undefined);
-        if (kind === "session" && typeof obj.session_id === "string") setSid(obj.session_id);
+        if (kind === "session" && typeof obj.session_id === "string") { turnSid = obj.session_id; setSid(obj.session_id); }
         if (kind === "thinking") { setThinking(true); continue; }
         if (kind === "delta" && typeof obj.text === "string" && obj.text) {
           gotContent = true;
@@ -213,7 +214,7 @@ export default function Chat() {
           if (!gotContent && reply) {
             setMessages((prev) => [...prev.slice(0, -1), { role: "assistant", content: reply }]);
           }
-          if (typeof obj.session_id === "string") setSid(obj.session_id);
+          if (typeof obj.session_id === "string") { turnSid = obj.session_id; setSid(obj.session_id); }
           break;
         }
         if (kind === "turn_settled") break;
@@ -224,7 +225,7 @@ export default function Chat() {
       setThinking(false);
       setBusy(false);
       // snippet + session_id frescos na sidebar (a sessão pode ter nascido agora)
-      const sidNow = sid;
+      const sidNow = turnSid;
       let snippet = "";
       if (sidNow) {
         try {
@@ -378,7 +379,7 @@ export default function Chat() {
               className={`bot-item ${b.id === selectedId ? "active" : ""}`}
               onClick={() => setSelectedId(b.id)}
             >
-              <span className={`bot-avatar ${b.working ? "working" : ""}`} style={{ background: `${b.color || "#6d4acb"}1f`, color: b.color || "#6d4acb" }}>
+              <span className={`bot-avatar ${b.working || (b.id === selectedId && (busy || thinking)) ? "working" : ""}`} style={{ background: `${b.color || "#6d4acb"}1f`, color: b.color || "#6d4acb" }}>
                 {iconBtnFor(b, 16)}
               </span>
               <span className="bot-item-meta">
@@ -410,7 +411,7 @@ export default function Chat() {
         {error && <div className="banner">{error}</div>}
         {selected && (
           <div className="bot-header">
-            <span className={`bot-avatar ${selected.working ? "working" : ""}`} style={{ background: `${selected.color || "#6d4acb"}1f`, color: selected.color || "#6d4acb" }}>
+            <span className={`bot-avatar ${busy || thinking ? "working" : ""}`} style={{ background: `${selected.color || "#6d4acb"}1f`, color: selected.color || "#6d4acb" }}>
               {iconBtnFor(selected, 16)}
             </span>
             <strong>{selected.name}</strong>
