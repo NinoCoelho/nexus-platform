@@ -33,7 +33,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     auth = AuthService(config, store)
     quota = QuotaEngine(store)
     supervisor = WorkerSupervisor(config, store)
-    relay_hub = RelayHub(config.bridge_tools)
+    relay_hub = RelayHub(config.bridge_tools, store)
     upstream_client = httpx.AsyncClient(timeout=httpx.Timeout(600.0))
 
     @asynccontextmanager

@@ -53,19 +53,44 @@ def _frame(type_: str, **fields: Any) -> str:
 class BridgeOffline(Exception):
     code = "device_offline"
 
+    def __init__(self, op_id: str = "") -> None:
+        super().__init__("device_offline")
+        self.op_id = op_id  # op parkada — executa quando o satélite conecta
+
 
 class BridgeTimeout(Exception):
     code = "timeout"
 
 
-class RelayHub:
-    """Conexões vivas + futures de tool_call em voo. Volátil por design."""
+class TicketDenied(Exception):
+    code = "credential_denied"
 
-    def __init__(self, catalog_tools: list[str]) -> None:
+
+def _now_iso_ts() -> float:
+    return _dt.datetime.now(_dt.UTC).timestamp()
+
+
+def _parse_iso_ts(value: str) -> float:
+    try:
+        return _dt.datetime.fromisoformat(value).timestamp()
+    except Exception:
+        return 0.0
+
+
+class RelayHub:
+    """Conexões vivas + futures de tool_call em voo + park de pendências."""
+
+    PENDING_TTL_SECS = 24 * 3600  # pending-ops.md: expiração ~24h
+    TICKET_TTL_SECS = 30  # bridge §8: ticket single-use, ~30s
+
+    def __init__(self, catalog_tools: list[str], store: Any) -> None:
         self.catalog_tools = catalog_tools
+        self.store = store
         self._conns: dict[str, WebSocket] = {}
         self._user_of: dict[str, str] = {}
         self._pending: dict[str, asyncio.Future] = {}
+        self._inflight_device: dict[str, str] = {}  # call_id → device_id
+        self._tickets: dict[str, dict[str, Any]] = {}  # ticket → bind
 
     # --- conexões -------------------------------------------------------
     def connect(self, device_id: str, user_id: str, ws: WebSocket) -> None:
@@ -90,6 +115,32 @@ class RelayHub:
             self._conns.pop(device_id, None)
             self._user_of.pop(device_id, None)
 
+    def dequeue_for_user(self, device_id: str, user_id: str) -> list[dict[str, Any]]:
+        """Expira antigas + entrega as queued do usuário no device que acabou
+        de conectar (2b: qualquer device do usuário; roteamento fino por
+        device de origem é 2c)."""
+        self.store.expire_old_pending(
+            (_dt.datetime.now(_dt.UTC) - _dt.timedelta(seconds=self.PENDING_TTL_SECS)).isoformat()
+        )
+        ops = self.store.queued_pending_ops_for_user(user_id)
+        out: list[dict[str, Any]] = []
+        now = _now_iso_ts()
+        for op in ops:
+            parked_seconds = max(0.0, now - _parse_iso_ts(str(op["parked_at"])))
+            mutable = bool(op["mutable"])
+            requires = mutable and (parked_seconds > 120 or True)  # parkada offline
+            call = json.loads(str(op["call"]))
+            out.append(
+                {
+                    "op_id": op["op_id"],
+                    "call": call,
+                    "parked_at": op["parked_at"],
+                    "requires_confirmation": requires,
+                }
+            )
+            self.store.set_pending_op_status(op["op_id"], "delivered")
+        return out
+
     def user_devices_connected(self, user_id: str) -> list[str]:
         return [d for d, u in self._user_of.items() if u == user_id]
 
@@ -99,12 +150,33 @@ class RelayHub:
     ) -> dict[str, Any]:
         devices = self.user_devices_connected(user_id)
         if not devices:
-            raise BridgeOffline()
+            # Park (pending-ops.md): fila no stub de presença; o satélite
+            # executa no connect (dequeue). O worker recebe device_offline+op_id.
+            op_id = uuid.uuid4().hex
+            mutable = TOOL_MUTABILITY.get(tool, True)
+            self.store.insert_pending_op(
+                op_id=op_id,
+                user_id=user_id,
+                device_id="",
+                call_json=_frame(
+                    "tool_call",
+                    call_id=op_id,
+                    tool=tool,
+                    args=args,
+                    timeout_ms=timeout_ms,
+                    mutable=mutable,
+                ),
+                tool=tool,
+                mutable=mutable,
+                parked_at=_now_iso(),
+            )
+            raise BridgeOffline(op_id=op_id)
         device_id = devices[0]
         call_id = uuid.uuid4().hex
         loop = asyncio.get_running_loop()
         fut: asyncio.Future = loop.create_future()
         self._pending[call_id] = fut
+        self._inflight_device[call_id] = device_id
         try:
             await self._send(
                 self._conns[device_id],
@@ -117,12 +189,74 @@ class RelayHub:
                     mutable=TOOL_MUTABILITY.get(tool, True),
                 ),
             )
+            if tool == "site_credential_fill" and isinstance(args.get("domain"), str):
+                ticket = self.issue_ticket(call_id, str(args["domain"]), user_id)
+                await self._send(
+                    self._conns[device_id],
+                    _frame(
+                        "credential_ticket",
+                        ticket=ticket,
+                        tool_call_id=call_id,
+                        domain=str(args["domain"]),
+                        expires_at=_now_iso(),
+                    ),
+                )
             result = await asyncio.wait_for(fut, timeout=timeout_ms / 1000.0)
             return result
         except asyncio.TimeoutError:
             raise BridgeTimeout() from None
         finally:
             self._pending.pop(call_id, None)
+            self._inflight_device.pop(call_id, None)
+
+    async def cancel(self, user_id: str, call_id: str) -> bool:
+        """Cancel ponta a ponta (bridge §6.3): mata a execução no satélite."""
+        device_id = self._inflight_device.get(call_id)
+        if not device_id or self._user_of.get(device_id) != user_id:
+            return False
+        ws = self._conns.get(device_id)
+        if ws is None:
+            return False
+        await self._send(ws, _frame("cancel", call_id=call_id, reason="user_requested"))
+        return True
+
+    # --- tickets de credencial (bridge §8) ---------------------------------
+    def issue_ticket(self, call_id: str, domain: str, user_id: str) -> str:
+        self._purge_tickets()
+        ticket = uuid.uuid4().hex + uuid.uuid4().hex[:16]
+        self._tickets[ticket] = {
+            "call_id": call_id,
+            "domain": domain,
+            "user_id": user_id,
+            "expires": _now_iso_ts() + self.TICKET_TTL_SECS,
+            "used": False,
+        }
+        return ticket
+
+    def redeem_ticket(
+        self, ticket: str, call_id: str, domain: str, user_id: str
+    ) -> dict[str, Any]:
+        """Single-use, TTL ~30s, amarrado a tool_call_id + domínio exato."""
+        bind = self._tickets.get(ticket)
+        if bind is None:
+            raise TicketDenied("unknown_ticket")
+        if bind["used"] or bind["call_id"] != call_id or bind["domain"] != domain:
+            raise TicketDenied("binding_mismatch")
+        if _now_iso_ts() > float(bind["expires"]):
+            self._tickets.pop(ticket, None)
+            raise TicketDenied("expired")
+        if bind["user_id"] != user_id:
+            raise TicketDenied("binding_mismatch")
+        bind["used"] = True
+        cred = self.store.get_site_credential(user_id, domain)
+        if cred is None:
+            raise TicketDenied("no_credential_for_domain")
+        return {"username": str(cred["username"]), "password_enc": str(cred["password_enc"])}
+
+    def _purge_tickets(self) -> None:
+        now = _now_iso_ts()
+        for t in [t for t, b in self._tickets.items() if now > b["expires"] or b["used"]]:
+            self._tickets.pop(t, None)
 
     # --- frames do satélite --------------------------------------------------
     async def handle_incoming(self, device_id: str, raw: str, ws: WebSocket) -> None:
@@ -150,6 +284,21 @@ class RelayHub:
             fut = self._pending.pop(frame.get("call_id"), None)
             if fut is not None and not fut.done():
                 fut.set_result(frame)
+            # resultado de op PARKADA (dequeue): marca executed + guarda
+            op = self.store.get_pending_op_by_call_id(str(frame.get("call_id", "")))
+            if op is not None:
+                self.store.set_pending_op_status(
+                    str(op["op_id"]), "executed", json.dumps(frame, ensure_ascii=False)
+                )
+        elif ftype == "pending_ack":
+            op_id = str(frame.get("op_id", ""))
+            decision = str(frame.get("decision", ""))
+            if decision == "executing":
+                self.store.set_pending_op_status(op_id, "delivered")
+            elif decision == "rejected":
+                self.store.set_pending_op_status(op_id, "rejected")
+            elif decision == "deferred":
+                self.store.set_pending_op_status(op_id, "queued")
         elif ftype == "ping":
             await self._send(ws, _frame("pong"))
         elif ftype == "hello":
@@ -209,6 +358,12 @@ async def relay_ws(ws: WebSocket) -> None:
     device_id = str(device["device_id"])
     hub.connect(device_id, str(device["user_id"]), ws)
     try:
+        # pendências parkadas chegam no connect (pending-ops.md)
+        ops = hub.dequeue_for_user(device_id, str(device["user_id"]))
+        if ops:
+            await ws.send_text(
+                _frame("pending_dequeue", ops=ops)
+            )
         while True:
             raw = await ws.receive_text()
             await hub.handle_incoming(device_id, raw, ws)
@@ -216,6 +371,77 @@ async def relay_ws(ws: WebSocket) -> None:
         pass
     finally:
         hub.disconnect(device_id, ws)
+
+
+@router.post("/internal/bridge/cancel")
+async def bridge_cancel(request: Request) -> JSONResponse:
+    """Cancel ponta a ponta (bridge §6.3): Stop na UI mata no satélite."""
+    from .llm_proxy import _instance_handle
+
+    platform = request.app.state.platform
+    handle, auth_error = _instance_handle(request)
+    if auth_error is not None:
+        return auth_error
+    try:
+        body = await request.json()
+    except Exception:
+        return _err(400, "invalid_request", "corpo não é JSON")
+    call_id = str(body.get("call_id", ""))
+    if not call_id:
+        return _err(400, "invalid_request", "campo 'call_id' obrigatório")
+    routed = await platform.relay_hub.cancel(handle.user_id, call_id)
+    return JSONResponse({"routed": routed}, status_code=200)
+
+
+@router.post("/relay/credential/redeem")
+async def credential_redeem(request: Request) -> JSONResponse:
+    """Troca ticket single-use pelo segredo (bridge §8) — amarrado a
+    tool_call_id + domínio exato; TTL ~30s; nada persiste no satélite."""
+    platform = request.app.state.platform
+    token = request.query_params.get("token", "")
+    if not token:
+        auth = request.headers.get("authorization", "")
+        if auth.lower().startswith("bearer "):
+            token = auth[7:].strip()
+    device = platform.store.get_active_device_by_token_hash(sha256_hex(token)) if token else None
+    if device is None:
+        return _err(403, "credential_denied", "device token inválido")
+    try:
+        body = await request.json()
+    except Exception:
+        return _err(400, "invalid_request", "corpo não é JSON")
+    try:
+        bound = platform.relay_hub.redeem_ticket(
+            str(body.get("ticket", "")),
+            str(body.get("call_id", "")),
+            str(body.get("domain", "")),
+            str(device["user_id"]),
+        )
+    except TicketDenied as exc:
+        return JSONResponse(
+            {
+                "error": {
+                    "message": f"ticket denied: {exc.code}",
+                    "type": "credential_denied",
+                    "code": "credential_denied",
+                }
+            },
+            status_code=403,
+        )
+    from .security import fernet_for
+
+    f = fernet_for(platform.auth._secret)
+    secret = {
+        "username": bound["username"],
+        "password": f.decrypt(bound["password_enc"].encode("utf-8")).decode("utf-8"),
+    }
+    return JSONResponse(secret, status_code=200)
+
+
+def _err(status: int, code: str, message: str) -> JSONResponse:
+    return JSONResponse(
+        {"error": {"message": message, "type": code, "code": code}}, status_code=status
+    )
 
 
 @router.post("/internal/bridge/dispatch")
@@ -240,8 +466,18 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
     timeout_ms = int(body.get("timeout_ms") or 600000)
     try:
         result = await platform.relay_hub.dispatch(handle.user_id, str(tool), args, timeout_ms)
-    except BridgeOffline:
-        return _err(409, "device_offline", "nenhum satélite conectado para este usuário")
+    except BridgeOffline as exc:
+        return JSONResponse(
+            {
+                "error": {
+                    "message": "nenhum satélite conectado para este usuário",
+                    "type": "device_offline",
+                    "code": "device_offline",
+                    "op_id": exc.op_id,
+                }
+            },
+            status_code=409,
+        )
     except BridgeTimeout:
         return _err(504, "timeout", "satélite não respondeu dentro de timeout_ms")
     ok = bool(result.get("ok"))

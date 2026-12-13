@@ -256,17 +256,21 @@ class WorkerSupervisor:
 
     async def _terminate(self, handle: WorkerHandle) -> None:
         if handle.proc.poll() is None:
-            with contextlib.suppress(ProcessLookupError):
-                handle.proc.send_signal(signal.SIGTERM)
+            send_signal = getattr(handle.proc, "send_signal", None)
+            if callable(send_signal):
+                with contextlib.suppress(ProcessLookupError):
+                    send_signal(signal.SIGTERM)
             for _ in range(100):  # drain timeout ~10s
                 if handle.proc.poll() is not None:
                     break
                 await asyncio.sleep(0.1)
             if handle.proc.poll() is None:
-                with contextlib.suppress(ProcessLookupError):
-                    handle.proc.kill()
-                with contextlib.suppress(KeyboardInterrupt):
-                    handle.proc.wait(timeout=5)
+                kill = getattr(handle.proc, "kill", None)
+                if callable(kill):
+                    with contextlib.suppress(ProcessLookupError):
+                        kill()
+                    with contextlib.suppress(KeyboardInterrupt):
+                        handle.proc.wait(timeout=5)
         with contextlib.suppress(Exception):
             await handle.client.aclose()
 

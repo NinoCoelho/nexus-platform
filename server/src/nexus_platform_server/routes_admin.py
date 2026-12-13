@@ -118,10 +118,40 @@ class DevicePayload(BaseModel):
     kind: str = Field(default="satellite", pattern="^(satellite|extension|infra)$")
 
 
+class CredentialPayload(BaseModel):
+    domain: str
+    username: str
+    password: str
+
+
 @router.get("/devices")
 def list_devices(request: Request) -> list[dict[str, Any]]:
     _master(request)
     return request.app.state.platform.store.list_devices()
+
+
+@router.put("/credentials")
+def put_credential(payload: CredentialPayload, request: Request) -> dict[str, Any]:
+    """Escopo user do master (org/skills-scope é fase 3). Senha cifrada em repouso."""
+    principal = _master(request)
+    platform = request.app.state.platform
+    from .security import fernet_for
+
+    f = fernet_for(platform.auth._secret)
+    platform.store.upsert_site_credential(
+        cred_id=f"cred-{uuid.uuid4().hex[:10]}",
+        user_id=principal.user_id,
+        domain=payload.domain.strip().lower(),
+        username=payload.username,
+        password_enc=f.encrypt(payload.password.encode("utf-8")).decode("utf-8"),
+    )
+    return {"domain": payload.domain.strip().lower(), "username": payload.username}
+
+
+@router.get("/credentials")
+def list_credentials(request: Request) -> list[dict[str, Any]]:
+    principal = _master(request)
+    return request.app.state.platform.store.list_site_credentials(principal.user_id)
 
 
 @router.post("/devices")

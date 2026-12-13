@@ -51,3 +51,13 @@ def verify_jwt(secret: str, token: str) -> dict | None:
         return pyjwt.decode(token, secret, algorithms=["HS256"])
     except Exception:
         return None
+
+
+def fernet_for(secret: str):
+    """Fernet derivado do secret do gateway — segredos de site cifrados em repouso."""
+    import base64
+
+    from cryptography.fernet import Fernet
+
+    key = base64.urlsafe_b64encode(hashlib.sha256(secret.encode("utf-8")).digest())
+    return Fernet(key)

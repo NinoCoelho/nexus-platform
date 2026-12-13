@@ -62,6 +62,18 @@ CREATE TABLE IF NOT EXISTS quota_resets(
   period_key TEXT NOT NULL, ts TEXT NOT NULL, released_usd REAL NOT NULL,
   source TEXT NOT NULL, actor TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS pending_ops(
+  op_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, device_id TEXT NOT NULL,
+  call TEXT NOT NULL, tool TEXT NOT NULL, mutable INTEGER NOT NULL DEFAULT 0,
+  parked_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued',
+  result TEXT, origin_session_id TEXT, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_pending_device ON pending_ops(device_id, status);
+CREATE TABLE IF NOT EXISTS site_credentials(
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, domain TEXT NOT NULL,
+  username TEXT NOT NULL, password_enc TEXT NOT NULL, updated_at TEXT NOT NULL,
+  UNIQUE(user_id, domain)
+);
 """
 
 
@@ -406,5 +418,117 @@ class PlatformStore:
         rows = self._conn.execute(
             "SELECT * FROM quota_resets WHERE user_id = ? AND period_key = ? ORDER BY ts",
             (user_id, period_key),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    # --- pending_local_op (pendências de satélite) -------------------------
+    def insert_pending_op(
+        self,
+        op_id: str,
+        user_id: str,
+        device_id: str,
+        call_json: str,
+        tool: str,
+        mutable: bool,
+        parked_at: str,
+    ) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "INSERT INTO pending_ops(op_id, user_id, device_id, call, tool,"
+                " mutable, parked_at, status, updated_at)"
+                " VALUES(?,?,?,?,?,?,?,?,?)",
+                (
+                    op_id,
+                    user_id,
+                    device_id,
+                    call_json,
+                    tool,
+                    int(mutable),
+                    parked_at,
+                    "queued",
+                    _now_iso(),
+                ),
+            )
+            self._conn.commit()
+
+    def expire_old_pending(self, cutoff_iso: str) -> int:
+        """Park > TTL ⇒ expired (nunca executa silenciosamente — pending-ops.md)."""
+        with self.write_lock:
+            cur = self._conn.execute(
+                "UPDATE pending_ops SET status = 'expired', updated_at = ?"
+                " WHERE status IN ('queued','delivered') AND parked_at < ?",
+                (_now_iso(), cutoff_iso),
+            )
+            self._conn.commit()
+            return cur.rowcount
+
+    def queued_pending_ops(self, device_id: str) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT * FROM pending_ops WHERE device_id = ? AND status = 'queued'"
+            " ORDER BY parked_at",
+            (device_id,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def queued_pending_ops_for_user(self, user_id: str) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT * FROM pending_ops WHERE user_id = ? AND status = 'queued'"
+            " ORDER BY parked_at",
+            (user_id,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_pending_op_by_call_id(self, call_id: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT * FROM pending_ops WHERE call LIKE ? AND status IN ('queued','delivered')",
+            (f'%"{call_id}"%',),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def get_pending_op(self, op_id: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT * FROM pending_ops WHERE op_id = ?", (op_id,)
+        ).fetchone()
+        return dict(row) if row else None
+
+    def set_pending_op_status(
+        self, op_id: str, status: str, result: str | None = None
+    ) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "UPDATE pending_ops SET status = ?, result = COALESCE(?, result),"
+                " updated_at = ? WHERE op_id = ?",
+                (status, result, _now_iso(), op_id),
+            )
+            self._conn.commit()
+
+    # --- credenciais de site (escopo user; segredo cifrado em repouso) ------
+    def upsert_site_credential(
+        self, cred_id: str, user_id: str, domain: str, username: str, password_enc: str
+    ) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "INSERT INTO site_credentials(id, user_id, domain, username, "
+                "password_enc, updated_at)"
+                " VALUES(?,?,?,?,?,?)"
+                " ON CONFLICT(user_id, domain) DO UPDATE SET"
+                " username=excluded.username, password_enc=excluded.password_enc,"
+                " updated_at=excluded.updated_at",
+                (cred_id, user_id, domain, username, password_enc, _now_iso()),
+            )
+            self._conn.commit()
+
+    def get_site_credential(self, user_id: str, domain: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT * FROM site_credentials WHERE user_id = ? AND domain = ?",
+            (user_id, domain),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def list_site_credentials(self, user_id: str) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT domain, username, updated_at FROM site_credentials"
+            " WHERE user_id = ? ORDER BY domain",
+            (user_id,),
         ).fetchall()
         return [dict(r) for r in rows]
