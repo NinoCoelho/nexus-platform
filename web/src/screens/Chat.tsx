@@ -147,29 +147,21 @@ export default function Chat() {
 
   const selected = bots.find((b) => b.id === selectedId) ?? null;
 
-  // ---- bootstrap: o Master da UI é o COORDINATOR (main) — conversa real ----
+  // ---- bootstrap: o Master da UI É o COORDINATOR (main) — sempre presente,
+  // sem auto-create (o "+ Novo bot" é para bots adicionais) ------------------
   async function loadBots() {
     const list = await api<BotItem[]>("GET", "/api/bots");
-    // o coordinator "main" é o bot Master da UI (persona via config do motor,
-    // editável com PATCH /api/config parcial). Projects = bots adicionais.
     const arr = (Array.isArray(list) ? list : []).map((b) => ({
       ...b,
       lastMessage: b.last_message ?? b.lastMessage ?? "",
     }));
     // backfill: Master sem as instruções de coordenador ganha a persona nova
-    const master = arr.find((b) => b.id === "main") ?? arr.find((b) => b.name === MASTER_BOT.name);
+    const master = arr.find((b) => b.id === "main");
     if (master && !master.persona.includes("coordenador")) {
       try {
         await api("PATCH", "/api/config", { coordinator: { persona: MASTER_BOT.persona } });
         master.persona = MASTER_BOT.persona;
       } catch { /* segue com a persona atual */ }
-    }
-    if (arr.length === 0 && !bootstrapped.current) {
-      bootstrapped.current = true;
-      const created = await api<BotItem>("POST", "/api/bots", MASTER_BOT);
-      setBots([created]);
-      setSelectedId(created.id);
-      return [created];
     }
     setBots(arr);
     return arr;
