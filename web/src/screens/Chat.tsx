@@ -3,6 +3,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, sseStream } from "../api";
 import { Button } from "../components/Button";
+import { Copy } from "lucide-react";
 
 type Msg = { role: "user" | "assistant"; content: string };
 type SessionInfo = { id: string; title?: string };
@@ -116,23 +117,46 @@ export default function Chat() {
         {quotaHit && <div className="banner">{quotaHit}</div>}
         <div className="messages" ref={scroller}>
           {messages.length === 0 && <p className="muted">Converse com seu agente.</p>}
-          {messages.map((m, i) =>
-            m.role === "assistant" && !m.content && thinking && i === messages.length - 1 ? (
+          {messages.map((m, i) => {
+            const isLast = i === messages.length - 1;
+            if (m.role === "user") {
+              return <div key={i} className="msg user">{m.content}</div>;
+            }
+            if (m.content) {
+              return (
+                <div key={i} className="msg-assistant-wrap">
+                  <div className="msg assistant md">
+                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
+                  </div>
+                  {isLast && !busy && (
+                    <div className="msg-actions">
+                      <button
+                        className="icon-btn"
+                        title="copiar resposta"
+                        onClick={() => {
+                          navigator.clipboard.writeText(m.content);
+                          import("../components/ui").then(({ toast }) => toast("Copiado", "success"));
+                        }}
+                      >
+                        <Copy size={14} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            }
+            // assistant sem conteúdo: thinking na última, senão nada
+            return isLast && (thinking || busy) ? (
               <div key={i} className="msg assistant">
                 <span className="thinking" aria-label="pensando">
                   <span /><span /><span />
                 </span>
               </div>
-            ) : m.role === "assistant" ? (
-              <div key={i} className="msg assistant md">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
-              </div>
-            ) : (
-              <div key={i} className="msg user">{m.content}</div>
-            ),
-          )}
+            ) : null;
+          })}
         </div>
         <div className="composer">
+          <p className="composer-hint">Enter envia · Shift+Enter quebra linha</p>
           <div className="composer-box">
             <textarea
               ref={composerRef}
@@ -151,7 +175,6 @@ export default function Chat() {
               Enviar
             </Button>
           </div>
-          <p className="composer-hint">Enter envia · Shift+Enter quebra linha</p>
         </div>
       </div>
     </div>
