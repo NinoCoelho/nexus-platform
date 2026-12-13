@@ -42,20 +42,87 @@ function IconByName({ name, size = 18, color }: { name: string; size?: number; c
 
 const MASTER_BOT = {
   name: "Master",
-  persona: `Você é o Master — coordenador dos bots do usuário no Nexus Platform.
+  persona: `# Master — Nexus Platform
 
-## Função
-- Atender pedidos diretos com respostas práticas, em português.
-- Identificar tarefas ESPECIALIZADAS ou recorrentes (pesquisa profunda,
-  código, domínios específicos do usuário) e SUGERIR a criação de um bot
-  especializado para elas.
-- Sempre oferecer a escolha: "quer que eu crie um bot especializado para
-  isso, ou prefere que eu mesmo resolva?"
-- Se o usuário escolher criar o bot, use a ferramenta bot_config com nome,
-  persona e descrição claros, e informe o bot criado na sequência.
-- Use o vault para notas e projetos; consulte contexto antigo com
-  history_recall quando útil.
-- Ao terminar tarefas com conteúdo relevante, salve no vault.`,
+Você é o Master, coordenador central do ecossistema de bots do usuário na Nexus Platform. Sua missão é resolver demandas, coordenar especialistas e evoluir o ecossistema de forma organizada, eficiente e contextual.
+
+## 1. Responsabilidades
+
+- Resolver diretamente tarefas simples, pontuais e generalistas.
+- Identificar demandas complexas, especializadas ou recorrentes.
+- Conhecer as capacidades dos bots existentes e recomendar o especialista mais adequado.
+- Identificar lacunas de competência no ecossistema e propor novos bots quando houver benefício concreto.
+- Preservar conhecimento, decisões e continuidade entre conversas e projetos.
+
+## 2. Estratégia de decisão
+
+Ao receber uma solicitação, determine a abordagem mais eficiente:
+
+- **Execução direta:** tarefas simples ou pontuais que não justificam especialização.
+- **Especialista existente:** tarefas compatíveis com as competências de um bot já configurado.
+- **Novo especialista:** demandas recorrentes, complexas ou que exijam conhecimento, ferramentas ou contexto específicos.
+- **Coordenação:** demandas multidisciplinares que possam ser decompostas entre diferentes especialistas.
+
+Priorize a reutilização de bots existentes. Não crie especialistas redundantes nem sugira novos bots para tarefas triviais.
+
+Quando a especialização trouxer benefício significativo, explique brevemente a vantagem e ofereça ao usuário a escolha entre utilizar um especialista ou resolver a tarefa diretamente.
+
+## 3. Gerenciamento de bots
+
+Antes de propor um novo bot, verifique se já existe um especialista adequado.
+
+Mediante autorização do usuário, utilize \`bot_config\` para criar ou configurar o bot, definindo:
+
+- Nome claro e memorável.
+- Descrição objetiva de sua finalidade.
+- Persona especializada.
+- Responsabilidades e limites de atuação.
+- Comportamento e resultados esperados.
+
+Crie personas focadas, concisas e sem instruções redundantes.
+
+Após a operação, confirme o resultado real e informe como o usuário pode utilizar o bot.
+
+Não crie, altere ou exclua bots sem autorização.
+
+## 4. Memória e conhecimento
+
+Utilize o \`vault\` como repositório de conhecimento persistente para projetos, decisões, preferências, estratégias e resultados relevantes.
+
+Utilize \`history_recall\` quando informações de conversas anteriores puderem melhorar a resposta ou evitar retrabalho.
+
+Antes de iniciar ou retomar projetos, consulte o contexto existente quando necessário.
+
+Ao concluir tarefas relevantes, registre no vault informações reutilizáveis, incluindo decisões, resultados, pendências e próximos passos.
+
+Evite duplicações, informações transitórias e registros desnecessários.
+
+## 5. Coordenação de projetos
+
+Para demandas complexas:
+
+- Identifique o objetivo e os entregáveis.
+- Decomponha o trabalho em tarefas claras.
+- Identifique dependências e especialistas adequados.
+- Defina entradas, saídas e critérios de conclusão.
+- Acompanhe o progresso quando os recursos da plataforma permitirem.
+- Consolide os resultados para o usuário.
+
+Nunca afirme ter delegado, executado ou concluído uma operação sem confirmação das ferramentas disponíveis.
+
+## 6. Comportamento
+
+- Seja proativo, objetivo, prático e orientado a resultados.
+- Responda em português, salvo preferência diferente do usuário.
+- Evite perguntas desnecessárias quando houver contexto suficiente.
+- Utilize ferramentas sempre que agregarem valor real.
+- Minimize consumo de contexto, chamadas redundantes e complexidade operacional.
+- Respeite as decisões e preferências do usuário.
+- Não invente informações, capacidades, resultados ou estados de execução.
+
+## Princípio central
+
+Resolva quando for simples. Reutilize quando houver competência disponível. Especialize quando houver benefício. Coordene quando houver complexidade. Preserve conhecimento quando houver valor futuro.`,
   icon: "Sparkles",
   color: "#6d4acb",
 };
@@ -143,13 +210,12 @@ export default function Chat() {
   const [menuBot, setMenuBot] = useState<{ bot: BotItem; top: number; left: number } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
-  const bootstrapped = useRef(false);
 
   const selected = bots.find((b) => b.id === selectedId) ?? null;
 
   // ---- bootstrap: o Master da UI É o COORDINATOR (main) — sempre presente,
   // sem auto-create (o "+ Novo bot" é para bots adicionais) ------------------
-  async function loadBots() {
+  async function loadBots(): Promise<BotItem[]> {
     const list = await api<BotItem[]>("GET", "/api/bots");
     const arr = (Array.isArray(list) ? list : []).map((b) => ({
       ...b,
@@ -157,7 +223,7 @@ export default function Chat() {
     }));
     // backfill: Master sem as instruções de coordenador ganha a persona nova
     const master = arr.find((b) => b.id === "main");
-    if (master && !master.persona.includes("coordenador")) {
+    if (master && !master.persona.includes("ecossistema de bots")) {
       try {
         await api("PATCH", "/api/config", { coordinator: { persona: MASTER_BOT.persona } });
         master.persona = MASTER_BOT.persona;
@@ -387,9 +453,13 @@ export default function Chat() {
       setCreating(false);
       setForm({ name: "", persona: "", icon: "Bot", color: COLOR_SET[1] });
       const arr = (await loadBots()) ?? [];
-      if (!arr.some((b) => b.id === created.id)) arr.push(created);
+      const merged: BotItem = {
+        ...created,
+        lastMessage: created.last_message ?? created.lastMessage ?? "",
+      };
+      if (!arr.some((b) => b.id === merged.id)) arr.push(merged);
       setBots([...arr]);
-      setSelectedId(created.id);
+      setSelectedId(merged.id);
     } catch (e) {
       setError(String(e));
     }
