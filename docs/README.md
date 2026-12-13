@@ -11,3 +11,5 @@ Estes documentos são a fonte da verdade. **Código não desvia deles sem atuali
 | [architecture.md](architecture.md) | gateway, workers, UDS, quota e os 12 invariantes |
 
 Palavras-chave **DEVE / NÃO DEVE / PODE** seguem RFC 2119.
+
+Brief de execução da fase 1 (auto-contido): [fase1-brief.md](fase1-brief.md).
