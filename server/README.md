@@ -10,10 +10,10 @@ Na **raiz** do repo (workspace uv único — server e worker compartilham o `.ve
 
 ```bash
 uv sync
-uv run uvicorn nexus_platform_server.app:create_app --factory --port 18990
+uv run uvicorn nexus_platform_server.app:create_app --factory --port 18900
 ```
 
-Health check: `curl -s localhost:18990/healthz`.
+Health check: `curl -s localhost:18900/healthz`.
 
 O worker (spawnado pelo supervisor na fase 1) roda no **mesmo venv** do gateway — `worker/` é um wrapper fino, não um segundo ambiente.
 

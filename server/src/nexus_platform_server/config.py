@@ -68,7 +68,7 @@ class PlatformConfig:
         return cls(
             data_dir=data_dir,
             gateway_base_url=os.environ.get(
-                "NEXUS_PLATFORM_GATEWAY_URL", "http://127.0.0.1:18990"
+                "NEXUS_PLATFORM_GATEWAY_URL", "http://127.0.0.1:18900"
             ),
             jwt_ttl_minutes=int(server_cfg.get("jwt_ttl_minutes", 30)),
             worker_idle_secs=int(workers_cfg.get("idle_secs", 1800)),

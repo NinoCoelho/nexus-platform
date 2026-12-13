@@ -30,9 +30,9 @@ O `nexus` entra como dependência via checkout sibling (padrão loom→nexus). *
 
 ```bash
 uv sync                       # raiz: workspace único (server + worker num .venv)
-uv run uvicorn nexus_platform_server.app:create_app --factory --port 18990
+uv run uvicorn nexus_platform_server.app:create_app --factory --port 18900
 uv run python -m nexus_platform_worker
-cd web && npm install && npm run dev
+cd web && npm install && npm run dev   # UI em http://localhost:1900 (proxy p/ gateway :18900)
 ```
 
 O source do nexus é **editable** (`[tool.uv.sources]` nos membros) — mudanças no repo nexus valem sem re-sync. Para desenvolver contra um loom local, troque o source de `loom-framework` nos membros por `{ path = "../../loom" }`.
