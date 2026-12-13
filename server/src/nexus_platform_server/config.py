@@ -34,6 +34,7 @@ class PlatformConfig:
     worker_cap: int
     spawn_timeout_secs: int
     sweep_secs: int
+    seed_skills: str | None
     default_model: str | None
     models: dict[str, ModelEntry] = field(default_factory=dict)
     web_dist: str | None = None  # override do dir da UI buildada ([server] web_dist)
@@ -76,6 +77,7 @@ class PlatformConfig:
             worker_cap=int(workers_cfg.get("cap", 16)),
             spawn_timeout_secs=int(workers_cfg.get("spawn_timeout_secs", 90)),
             sweep_secs=int(workers_cfg.get("sweep_secs", 30)),
+            seed_skills=workers_cfg.get("seed_skills") or None,
             web_dist=server_cfg.get("web_dist"),
             default_model=default_model,
             models=models,

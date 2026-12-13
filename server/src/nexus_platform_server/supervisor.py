@@ -108,6 +108,10 @@ class WorkerSupervisor:
                 "NEXUS_PLATFORM_IPC_DIR": str(self._config.ipc_dir),
             }
         )
+        if self._config.seed_skills:
+            # Semeia só as builtin listadas — deployment enxuto (revisão do
+            # owner); unset semeia todas (padrão do nexus local).
+            env["NEXUS_SKILLS_SEED_ONLY"] = self._config.seed_skills
         self._config.cache_dir.mkdir(parents=True, exist_ok=True)
         log_file = open(log_path, "wb")  # noqa: SIM115 — vive enquanto o worker vive
         proc = subprocess.Popen(
