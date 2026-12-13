@@ -4,14 +4,21 @@ import remarkGfm from "remark-gfm";
 import {
   Bot, Brain, Code, Book, Sparkles, Search, Mail, CalendarDays,
   PenLine, Briefcase, GraduationCap, Heart, MessageSquare, Eraser, Copy,
-  MoreHorizontal, Pencil, Check, RotateCcw,
+  MoreHorizontal, Pencil, Check, RotateCcw, Pin, ThumbsUp, ThumbsDown,
+  Volume2, Square, Forward, FileCode2,
 } from "lucide-react";
-import { api, sseStream } from "../api";
+import { api, sseStream, getToken } from "../api";
 import { Button } from "../components/Button";
 import { Input, Textarea } from "../components/Input";
 import { Dialog, ConfirmDialog } from "../components/ui";
 
-type Msg = { role: "user" | "assistant"; content: string };
+type Msg = {
+  role: "user" | "assistant";
+  content: string;
+  seq?: number;
+  pinned?: boolean;
+  feedback?: "up" | "down" | null;
+};
 type BotItem = {
   id: string;
   name: string;
@@ -150,25 +157,136 @@ function CodeBlock({ children }: { children?: React.ReactNode }) {
   );
 }
 
+async function synthesizeSpeech(text: string): Promise<string> {
+  const token = getToken();
+  const res = await fetch("/api/tts/synthesize", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ text }),
+  });
+  if (!res.ok) throw new Error(`tts ${res.status}`);
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+
 function AssistantMsg({
   content,
+  sid,
+  seq,
+  pinned,
+  feedback,
   onUndo,
+  onForward,
 }: {
   content: string;
+  sid?: string;
+  seq?: number;
+  pinned?: boolean;
+  feedback?: "up" | "down" | null;
   onUndo?: () => void;
+  onForward?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const [isPinned, setIsPinned] = useState(Boolean(pinned));
+  const [fb, setFb] = useState<"up" | "down" | null>(feedback ?? null);
+  const [speaking, setSpeaking] = useState(false);
+  const [raw, setRaw] = useState(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  const setPin = async () => {
+    if (!sid || typeof seq !== "number") return;
+    const next = !isPinned;
+    setIsPinned(next);
+    try {
+      await api("PATCH", `/api/sessions/${sid}/messages/${seq}/pin`, { pinned: next });
+    } catch {
+      setIsPinned(!next);
+    }
+  };
+  const sendFb = async (value: "up" | "down") => {
+    if (!sid || typeof seq !== "number") return;
+    const next = fb === value ? null : value;
+    setFb(next);
+    try {
+      await api("PATCH", `/api/sessions/${sid}/messages/${seq}/feedback`, { value: next });
+    } catch {
+      setFb(fb);
+    }
+  };
+  const toggleSpeak = async () => {
+    if (speaking) {
+      audioRef.current?.pause();
+      audioRef.current = null;
+      setSpeaking(false);
+      return;
+    }
+    try {
+      setSpeaking(true);
+      const url = await synthesizeSpeech(content);
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      audio.onended = () => setSpeaking(false);
+      await audio.play();
+    } catch {
+      setSpeaking(false);
+    }
+  };
+
   return (
     <div className="msg-assistant-wrap">
-      <div className="msg assistant md">
-        <ReactMarkdown
-          remarkPlugins={[remarkGfm]}
-          components={{ pre: CodeBlock }}
-        >
-          {content}
-        </ReactMarkdown>
+      <div className={`msg assistant ${raw ? "raw" : "md"}`}>
+        {raw ? (
+          <pre className="msg-raw">{content}</pre>
+        ) : (
+          <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ pre: CodeBlock }}>
+            {content}
+          </ReactMarkdown>
+        )}
       </div>
       <div className="msg-actions">
+        <button
+          className={`icon-btn${isPinned ? " is-active" : ""}`}
+          title={isPinned ? "desfixar" : "fixar no histórico"}
+          onClick={() => void setPin()}
+        >
+          <Pin size={14} />
+        </button>
+        <button
+          className={`icon-btn${fb === "up" ? " is-active" : ""}`}
+          title={fb === "up" ? "remover positivo" : "útil"}
+          onClick={() => void sendFb("up")}
+        >
+          <ThumbsUp size={14} />
+        </button>
+        <button
+          className={`icon-btn${fb === "down" ? " is-active" : ""}`}
+          title={fb === "down" ? "remover negativo" : "não útil"}
+          onClick={() => void sendFb("down")}
+        >
+          <ThumbsDown size={14} />
+        </button>
+        <button
+          className={`icon-btn${speaking ? " is-active" : ""}`}
+          title={speaking ? "parar leitura" : "ler em voz alta"}
+          onClick={() => void toggleSpeak()}
+        >
+          {speaking ? <Square size={14} /> : <Volume2 size={14} />}
+        </button>
+        {onForward && (
+          <button className="icon-btn" title="encaminhar para outro bot" onClick={onForward}>
+            <Forward size={14} />
+          </button>
+        )}
+        <button
+          className="icon-btn"
+          title={raw ? "ver formatado" : "ver markdown"}
+          onClick={() => setRaw(!raw)}
+        >
+          <FileCode2 size={14} />
+        </button>
         <button
           className="icon-btn"
           title="copiar resposta"
@@ -208,6 +326,8 @@ export default function Chat() {
   const [form, setForm] = useState({ name: "", persona: "", icon: "Bot", color: COLOR_SET[1] });
   const [personaView, setPersonaView] = useState<"edit" | "preview">("edit");
   const [menuBot, setMenuBot] = useState<{ bot: BotItem; top: number; left: number } | null>(null);
+  const [fwdMsg, setFwdMsg] = useState<{ content: string } | null>(null);
+  const [notice, setNotice] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
 
@@ -253,13 +373,18 @@ export default function Chat() {
       const data = await api<{ session_id?: string }>("GET", `/api/bots/${botId}/thread`);
       if (data.session_id) {
         setSid(data.session_id);
-        const detail = await api<{ messages?: { role: string; content: string }[] }>(
-          "GET",
-          `/api/sessions/${data.session_id}`,
-        );
+        const detail = await api<{
+          messages?: { role: string; content: string; seq?: number; pinned?: boolean; feedback?: "up" | "down" | null }[];
+        }>("GET", `/api/sessions/${data.session_id}`);
         const history = (detail.messages ?? [])
           .filter((m) => m.role === "user" || m.role === "assistant")
-          .map((m) => ({ role: m.role as Msg["role"], content: m.content }));
+          .map((m) => ({
+            role: m.role as Msg["role"],
+            content: m.content,
+            seq: m.seq,
+            pinned: m.pinned,
+            feedback: m.feedback ?? null,
+          }));
         setMessages(history);
       }
     } catch (e) {
@@ -381,6 +506,38 @@ export default function Chat() {
     try {
       await api("DELETE", `/api/sessions/${sid}/messages/last`);
       await loadThread(selected?.id ?? "");
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  async function forwardTo(botId: string, content: string) {
+    const t = bots.find((b) => b.id === botId);
+    if (!t || !fwdMsg) return;
+    setFwdMsg(null);
+    try {
+      let tSid = t.session_id || "";
+      if (!tSid) {
+        const d = await api<{ session_id?: string }>("GET", `/api/bots/${t.id}/thread`);
+        tSid = d.session_id ?? "";
+      }
+      void (async () => {
+        try {
+          for await (const _ of sseStream("POST", "/api/chat/stream", {
+            message: content,
+            surface: "web",
+            project_id: t.id,
+            ...(tSid ? { session_id: tSid } : {}),
+          })) {
+            /* drena o turno em background */
+          }
+          setNotice(`Encaminhado para ${t.name}`);
+          setTimeout(() => setNotice(""), 3500);
+          void loadBots();
+        } catch {
+          setError(`Falha ao encaminhar para ${t.name}`);
+        }
+      })();
     } catch (e) {
       setError(String(e));
     }
@@ -555,6 +712,7 @@ export default function Chat() {
       <div className="chat-main">
         {quotaHit && <div className="banner">{quotaHit}</div>}
         {error && <div className="banner">{error}</div>}
+        {notice && <div className="notice-chip">{notice}</div>}
         {selected && (
           <div className="bot-header">
             <span className={`bot-avatar ${busy || thinking ? "working" : ""}`} style={{ background: `${selected.color || "#6d4acb"}1f`, color: selected.color || "#6d4acb" }}>
@@ -602,7 +760,12 @@ export default function Chat() {
                 <AssistantMsg
                   key={i}
                   content={m.content}
+                  sid={sid ?? undefined}
+                  seq={m.seq}
+                  pinned={m.pinned}
+                  feedback={m.feedback}
                   onUndo={isLast && !busy ? undoLastTurn : undefined}
+                  onForward={() => setFwdMsg({ content: m.content })}
                 />
               );
             }
@@ -766,6 +929,34 @@ export default function Chat() {
         </div>
       </Dialog>
 
+      <Dialog
+        open={fwdMsg !== null}
+        title="Encaminhar para outro bot"
+        onClose={() => setFwdMsg(null)}
+      >
+        <div className="fwd-list">
+          {bots
+            .filter((b) => b.id !== selectedId)
+            .map((b) => (
+              <button
+                key={b.id}
+                className="fwd-item"
+                onClick={() => void forwardTo(b.id, fwdMsg?.content ?? "")}
+              >
+                <span
+                  className="fwd-avatar"
+                  style={{ background: `${b.color || "#6d4acb"}1f`, color: b.color || "#6d4acb" }}
+                >
+                  {b.name.slice(0, 1).toUpperCase()}
+                </span>
+                <span>
+                  <strong>{b.name}</strong>
+                  <small>@{b.handle}</small>
+                </span>
+              </button>
+            ))}
+        </div>
+      </Dialog>
       <ConfirmDialog
         open={deleting !== null}
         title={`Apagar ${deleting?.name ?? ""}?`}

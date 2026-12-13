@@ -659,3 +659,54 @@
 }
 .chat-sessions .bot-new { color: var(--text-secondary); }
 .icon-btn.active { background: var(--selected); color: var(--accent); }
+
+/* ---- actions por mensagem: raw-MD, notice, forward dialog -------------- */
+.msg-assistant-wrap .msg.raw { padding: 0; }
+.msg-raw {
+  white-space: pre-wrap;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  margin: 0;
+  padding: 12px 14px;
+}
+.icon-btn.is-active { color: var(--accent, #6d4acb); }
+.notice-chip {
+  position: fixed;
+  bottom: 96px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--accent, #6d4acb);
+  color: #fff;
+  padding: 8px 18px;
+  border-radius: 999px;
+  font-size: 13px;
+  z-index: 80;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+}
+.fwd-list { display: flex; flex-direction: column; gap: 4px; max-height: 320px; overflow: auto; }
+.fwd-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: var(--text, inherit);
+  cursor: pointer;
+  text-align: left;
+  font-size: 13.5px;
+}
+.fwd-item:hover { background: rgb(109 74 203 / 0.12); }
+.fwd-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 14px;
+  flex: none;
+}
+.fwd-item small { display: block; opacity: 0.6; font-weight: 400; }
