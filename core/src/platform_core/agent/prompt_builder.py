@@ -9,6 +9,7 @@ internal actions, careful on external ones, and to skip performative filler.
 from __future__ import annotations
 
 import logging
+import os
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -1011,8 +1012,15 @@ def _credentials_block() -> str:
 
         entries = secrets.list_all()
     except Exception:
-        return ""
-    if not entries:
+        entries = []
+    # §7.1 — credenciais de serviço do PLATFORM: injetadas no env pelo
+    # supervisor no spawn (org concedidas ao usuário/plano/skills habilitadas
+    # ∪ privadas do usuário). Nomes only — o valor nunca chega ao prompt.
+    try:
+        injected = sorted(k for k in os.environ if k.startswith("NEXUS_PLATFORM_CRED_"))
+    except Exception:
+        injected = []
+    if not entries and not injected:
         return ""
 
     lines = ["## Stored credentials", ""]
@@ -1049,6 +1057,13 @@ def _credentials_block() -> str:
         skill = entry.get("skill")
         suffix = f" (used by skill `{skill}`)" if skill else ""
         lines.append(f"- `${entry['name']}`{suffix}")
+    if injected:
+        lines.append(
+            "- Platform service credentials granted to you (configuradas em "
+            "Configurações/admin — resolvidas no spawn):"
+        )
+        for env_name in injected:
+            lines.append(f"- `${env_name}`")
     return "\n".join(lines)
 
 
