@@ -1,6 +1,20 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  Database,
+  Columns3,
+  MessageSquare,
+  Monitor,
+  Moon,
+  ShieldCheck,
+  Sun,
+  FolderOpen,
+} from "lucide-react";
 import { api, getToken, setToken } from "./api";
 import type { Me } from "./types";
+import { applyTheme, setThemeSetting, useThemeEffect, type ThemeSetting } from "./styles/theme";
 import { AuthScreen } from "./screens/Auth";
 import Chat from "./screens/Chat";
 import Vault from "./screens/Vault";
@@ -11,18 +25,37 @@ import Admin from "./screens/Admin";
 
 type View = "loading" | "auth" | "chat" | "vault" | "calendar" | "kanban" | "apps" | "admin";
 
-const NAV: { id: View; label: string }[] = [
-  { id: "chat", label: "Chat" },
-  { id: "vault", label: "Vault" },
-  { id: "calendar", label: "Calendário" },
-  { id: "kanban", label: "Kanban" },
-  { id: "apps", label: "Apps" },
+const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
+  { id: "chat", label: "Chat", icon: <MessageSquare size={16} /> },
+  { id: "vault", label: "Vault", icon: <FolderOpen size={16} /> },
+  { id: "calendar", label: "Calendário", icon: <CalendarDays size={16} /> },
+  { id: "kanban", label: "Kanban", icon: <Columns3 size={16} /> },
+  { id: "apps", label: "Apps", icon: <Database size={16} /> },
 ];
+
+const VIEW_TITLES: Record<View, string> = {
+  loading: "",
+  auth: "",
+  chat: "Chat",
+  vault: "Vault",
+  calendar: "Calendário",
+  kanban: "Kanban",
+  apps: "Apps",
+  admin: "Admin",
+};
+
+const SIDEBAR_KEY = "nxp-sidebar-w";
+const COLLAPSED_KEY = "nxp-sidebar-collapsed";
 
 export default function App() {
   const [view, setView] = useState<View>("loading");
   const [me, setMe] = useState<Me | null>(null);
   const [acceptToken, setAcceptToken] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1");
+  const [sidebarW, setSidebarW] = useState(() => Number(localStorage.getItem(SIDEBAR_KEY)) || 240);
+  const dragRef = useRef<{ startX: number; startW: number } | null>(null);
+
+  useThemeEffect();
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -47,6 +80,27 @@ export default function App() {
       });
   }, []);
 
+  const onResizeStart = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    dragRef.current = { startX: e.clientX, startW: (e.currentTarget.previousElementSibling as HTMLElement).offsetWidth };
+    const onMove = (ev: MouseEvent) => {
+      if (!dragRef.current) return;
+      const w = Math.min(320, Math.max(200, dragRef.current.startW + ev.clientX - dragRef.current.startX));
+      setSidebarW(w);
+    };
+    const onUp = () => {
+      dragRef.current = null;
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      setSidebarW((w) => {
+        localStorage.setItem(SIDEBAR_KEY, String(w));
+        return w;
+      });
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }, []);
+
   if (view === "loading") return <p style={{ margin: "20vh auto", textAlign: "center" }}>…</p>;
   if (view === "auth")
     return <AuthScreen acceptToken={acceptToken} onAuthed={(profile) => { setMe(profile); setView("chat"); }} />;
@@ -54,45 +108,104 @@ export default function App() {
   const meSafe = me!;
   const quota = meSafe.quota;
   const showQuota = quota && !quota.unlimited;
+  const usedPct = showQuota && quota.allowance_usd
+    ? Math.min(100, Math.round(((quota.consumed_usd ?? 0) / quota.allowance_usd) * 100))
+    : 0;
+  const sidebarStyle = collapsed
+    ? { width: "var(--sidebar-collapsed)" }
+    : { width: `${sidebarW}px` };
 
   return (
-    <div className="layout">
-      <aside className="sidebar">
-        <strong>Nexus Platform</strong>
-        <p className="muted">{meSafe.email}{meSafe.plan ? ` · ${meSafe.plan}` : ""}</p>
-        <nav className="main-nav">
+    <div className={`layout ${collapsed ? "collapsed" : ""}`} style={{ gridTemplateColumns: `${sidebarStyle.width} 1fr` }}>
+      <aside className={`sidebar ${collapsed ? "collapsed" : ""}`} style={{ width: sidebarStyle.width }}>
+        <div className="brand">
+          <span className="brand-mark">N</span>
+          <span>Nexus Platform</span>
+        </div>
+        <nav>
           {NAV.map((item) => (
             <button
               key={item.id}
               className={`nav-item ${view === item.id ? "active" : ""}`}
               onClick={() => setView(item.id)}
+              title={collapsed ? item.label : undefined}
             >
-              {item.label}
+              {item.icon}
+              <span>{item.label}</span>
             </button>
           ))}
           {meSafe.role === "master" && (
-            <button className={`nav-item ${view === "admin" ? "active" : ""}`} onClick={() => setView("admin")}>
-              Admin
+            <button
+              className={`nav-item ${view === "admin" ? "active" : ""}`}
+              onClick={() => setView("admin")}
+              title={collapsed ? "Admin" : undefined}
+            >
+              <ShieldCheck size={16} />
+              <span>Admin</span>
             </button>
           )}
         </nav>
         {showQuota && (
           <div className="quota-box">
-            <p className="muted">
-              mês ${quota.consumed_usd?.toFixed(2)} / ${quota.allowance_usd?.toFixed(2)}
-              {" · semana "}${quota.week_spent_usd?.toFixed(2)} / ${quota.week_gate_usd?.toFixed(2)}
-              {" · resets "}{quota.resets_left}
-            </p>
-            <button style={{ width: "100%" }} onClick={async () => {
+            <span className="num">
+              ${(quota.consumed_usd ?? 0).toFixed(2)} / ${(quota.allowance_usd ?? 0).toFixed(2)} · mês
+            </span>
+            <div className="bar"><div style={{ width: `${usedPct}%` }} /></div>
+            <button className="btn compact" onClick={async () => {
               try {
                 await api("POST", "/quota/reset");
                 window.location.reload();
               } catch { /* 409 — sem resets */ }
-            }}>Resetar quota</button>
+            }}>
+              Resetar quota ({quota.resets_left})
+            </button>
           </div>
         )}
-        <button className="logout" onClick={() => { setToken(null); setMe(null); setView("auth"); }}>Sair</button>
+        <div className="user-box">
+          <span className="avatar">{meSafe.email[0].toUpperCase()}</span>
+          <span className="user-meta">
+            <span className="email">{meSafe.email}</span>
+            <br />
+            <button className="link" onClick={() => { setToken(null); setMe(null); setView("auth"); }}>
+              Sair
+            </button>
+          </span>
+        </div>
+        {!collapsed && (
+          <div
+            className="sidebar-resize"
+            onMouseDown={onResizeStart}
+            onDoubleClick={() => setSidebarW(240)}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="redimensionar sidebar"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowLeft") setSidebarW((w) => Math.max(200, w - 16));
+              if (e.key === "ArrowRight") setSidebarW((w) => Math.min(320, w + 16));
+            }}
+          />
+        )}
+        <button
+          className="nav-item"
+          style={{ position: "absolute", bottom: 8, right: collapsed ? 8 : -20, zIndex: 20 }}
+          onClick={() => {
+            setCollapsed((v) => {
+              localStorage.setItem(COLLAPSED_KEY, v ? "0" : "1");
+              return !v;
+            });
+          }}
+          title={collapsed ? "expandir" : "colapsar"}
+        >
+          {collapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
+        </button>
       </aside>
+
+      <header className="topbar">
+        <span className="view-title">{VIEW_TITLES[view]}</span>
+        <ThemeSwitcher />
+      </header>
+
       <main className="main-area">
         {view === "chat" && <Chat />}
         {view === "vault" && <Vault />}
@@ -105,3 +218,32 @@ export default function App() {
   );
 }
 
+function ThemeSwitcher() {
+  const [setting, setSettingState] = useState<ThemeSetting>("system");
+  useEffect(() => {
+    applyTheme();
+  }, []);
+  const options: { id: ThemeSetting; icon: React.ReactNode; label: string }[] = [
+    { id: "light", icon: <Sun size={14} />, label: "claro" },
+    { id: "dark", icon: <Moon size={14} />, label: "escuro" },
+    { id: "system", icon: <Monitor size={14} />, label: "sistema" },
+  ];
+  return (
+    <div className="theme-select" role="radiogroup" aria-label="tema">
+      {options.map((opt) => (
+        <button
+          key={opt.id}
+          className={setting === opt.id ? "active" : ""}
+          onClick={() => {
+            setSettingState(opt.id);
+            setThemeSetting(opt.id);
+          }}
+          aria-label={`tema ${opt.label}`}
+          title={`tema ${opt.label}`}
+        >
+          {opt.icon}
+        </button>
+      ))}
+    </div>
+  );
+}

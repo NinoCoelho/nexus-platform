@@ -1,41 +1,94 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { api } from "../api";
+import { Button } from "../components/Button";
+import { Input } from "../components/Input";
 
 type Cal = { path: string; title?: string };
-type Ev = { id?: string; title?: string; start?: string; end?: string; path?: string };
+type Ev = { id?: string; title?: string; start?: string; path?: string };
 
-function fmtDay(iso: string | undefined): string {
-  if (!iso) return "";
-  return iso.slice(0, 10);
+const DOW = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
+const MONTHS = [
+  "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+  "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+];
+
+function pad(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function iso(y: number, m: number, d: number, time = "00:00"): string {
+  return `${y}-${pad(m + 1)}-${pad(d)}T${time}:00`;
 }
 
 export default function Calendar() {
+  const today = new Date();
+  const [cursor, setCursor] = useState({ y: today.getFullYear(), m: today.getMonth() });
   const [calendars, setCalendars] = useState<Cal[]>([]);
   const [events, setEvents] = useState<Ev[]>([]);
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({ path: "", title: "", start: "" });
+  const [creating, setCreating] = useState(false);
 
   const load = useCallback(async () => {
     setError("");
     try {
       const cals = await api<{ calendars: Cal[] }>("GET", "/api/vault/calendar/list");
       setCalendars((cals.calendars ?? []).map((c) => ({ path: c.path, title: c.title })));
-      const from = new Date().toISOString().slice(0, 19);
-      const to = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 19);
-      const data = await api<{ events: Ev[] }>(
-        "GET",
-        `/api/vault/calendar/events?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
-      );
-      const evs = (data.events ?? []).slice().sort((a, b) => String(a.start).localeCompare(String(b.start)));
-      setEvents(evs);
     } catch (e) {
       setError(String(e));
     }
   }, []);
   useEffect(() => { void load(); }, [load]);
 
+  // janela visível: do primeiro ao último dia da grade (6 semanas)
+  const grid = useMemo(() => {
+    const first = new Date(cursor.y, cursor.m, 1);
+    const offset = (first.getDay() + 6) % 7; // segunda = 0
+    const start = new Date(cursor.y, cursor.m, 1 - offset);
+    const cells: { y: number; m: number; d: number; other: boolean }[] = [];
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+      cells.push({ y: d.getFullYear(), m: d.getMonth(), d: d.getDate(), other: d.getMonth() !== cursor.m });
+    }
+    return cells;
+  }, [cursor]);
+
+  const from = iso(grid[0].y, grid[0].m, grid[0].d);
+  const to = iso(grid[41].y, grid[41].m, grid[41].d, "23:59");
+
+  const loadEvents = useCallback(async () => {
+    try {
+      const data = await api<{ events: Ev[] }>(
+        "GET",
+        `/api/vault/calendar/events?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+      );
+      setEvents(Array.isArray(data.events) ? data.events : []);
+    } catch (e) {
+      setError(String(e));
+    }
+  }, [from, to]);
+  useEffect(() => { void loadEvents(); }, [loadEvents]);
+
+  const eventsByDay = useMemo(() => {
+    const map = new Map<string, Ev[]>();
+    for (const ev of events) {
+      const day = String(ev.start ?? "").slice(0, 10);
+      if (!day) continue;
+      if (!map.has(day)) map.set(day, []);
+      map.get(day)!.push(ev);
+    }
+    return map;
+  }, [events]);
+
+  const selectedEvents = selectedDay
+    ? events.filter((e) => String(e.start ?? "").slice(0, 10) === selectedDay)
+    : [];
+  const selectedCalendar = calendars.find((c) => c.path === form.path) ?? calendars[0];
+
   async function create() {
+    if (!form.path || !form.title || !form.start) return;
     setError("");
     try {
       await api(
@@ -44,60 +97,102 @@ export default function Calendar() {
         { title: form.title, start: form.start },
       );
       setCreating(false);
-      setForm({ path: "", title: "", start: "" });
-      void load();
+      void loadEvents();
     } catch (e) {
       setError(String(e));
     }
   }
 
-  const grouped = events.reduce<Record<string, Ev[]>>((acc, ev) => {
-    const day = fmtDay(ev.start) || "—";
-    (acc[day] ??= []).push(ev);
-    return acc;
-  }, {});
+  const todayKey = iso(today.getFullYear(), today.getMonth(), today.getDate());
+  const selectedEventsForForm = selectedDay ?? todayKey;
 
   return (
-    <div className="placeholder">
-      <h2>Calendário</h2>
-      <p className="muted">Próximos 30 dias (calendários no vault, RRULE expandida)</p>
-      {error && <p className="error">{error}</p>}
-      <div className="row" style={{ margin: "0.8rem 0" }}>
-        <button onClick={() => {
-          setForm({ path: calendars[0]?.path ?? "", title: "", start: new Date().toISOString().slice(0, 16) });
-          setCreating((v) => !v);
-        }}>+ Evento</button>
+    <div className="cal-wrap">
+      <div className="cal-toolbar">
+        <Button variant="ghost" size="compact" onClick={() => setCursor((c) => (c.m === 0 ? { y: c.y - 1, m: 11 } : { y: c.y, m: c.m - 1 }))} aria-label="mês anterior">
+          <ChevronLeft size={16} />
+        </Button>
+        <h2>{MONTHS[cursor.m]} {cursor.y}</h2>
+        <Button variant="ghost" size="compact" onClick={() => setCursor((c) => (c.m === 11 ? { y: c.y + 1, m: 0 } : { y: c.y, m: c.m + 1 }))} aria-label="próximo mês">
+          <ChevronRight size={16} />
+        </Button>
+        <Button variant="ghost" size="compact" onClick={() => setCursor({ y: today.getFullYear(), m: today.getMonth() })}>
+          Hoje
+        </Button>
+        <span style={{ marginLeft: "auto" }}>
+          <Button
+            size="compact"
+            onClick={() => {
+              setForm({ path: selectedCalendar?.path ?? "", title: "", start: `${selectedEventsForForm}T09:00` });
+              setCreating(true);
+            }}
+            disabled={calendars.length === 0}
+          >
+            + Evento
+          </Button>
+        </span>
       </div>
-      {creating && (
-        <div className="row" style={{ flexWrap: "wrap", margin: "0.5rem 0" }}>
-          <select value={form.path} onChange={(e) => setForm({ ...form, path: e.target.value })}>
-            {calendars.map((c) => <option key={c.path} value={c.path}>{c.path}</option>)}
-          </select>
-          <input placeholder="título" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
-          <input type="datetime-local" value={form.start} onChange={(e) => setForm({ ...form, start: e.target.value })} />
-          <button onClick={() => void create()} disabled={!form.title || !form.start || !form.path}>Criar</button>
-          <button onClick={() => setCreating(false)}>Cancelar</button>
+      {error && <p className="error" style={{ padding: "0 1rem" }}>{error}</p>}
+      <div className="cal-grid" role="grid">
+        {DOW.map((d) => (
+          <div key={d} className="cal-dow" role="columnheader">{d}</div>
+        ))}
+        {grid.map((cell, i) => {
+          const key = iso(cell.y, cell.m, cell.d);
+          const evs = eventsByDay.get(key) ?? [];
+          const isToday = key === todayKey;
+          return (
+            <div
+              key={i}
+              className={`cal-cell ${cell.other ? "other" : ""} ${isToday ? "today" : ""}`}
+              role="gridcell"
+              onClick={() => setSelectedDay(key)}
+              style={{ cursor: "pointer" }}
+            >
+              <span className="day-num">{cell.d}</span>
+              {evs.slice(0, 3).map((ev, j) => (
+                <span key={j} className="cal-event" title={ev.title}>
+                  {String(ev.start).slice(11, 16) ? `${String(ev.start).slice(11, 16)} ` : ""}
+                  {ev.title}
+                </span>
+              ))}
+              {evs.length > 3 && <span className="muted" style={{ fontSize: 11 }}>+{evs.length - 3}</span>}
+            </div>
+          );
+        })}
+      </div>
+      {selectedDay && (
+        <div className="cal-side">
+          <div className="vault-toolbar">
+            <strong>{selectedDay}</strong>
+            <span style={{ marginLeft: "auto" }}>
+              <Button size="compact" onClick={() => {
+                setForm({ path: selectedCalendar?.path ?? "", title: "", start: `${selectedDay}T09:00` });
+                setCreating(true);
+              }} disabled={calendars.length === 0}>
+                + Evento neste dia
+              </Button>
+            </span>
+          </div>
+          {creating && (
+            <div className="row" style={{ padding: "0.6rem 1rem", flexWrap: "wrap" }}>
+              <select value={form.path} onChange={(e) => setForm({ ...form, path: e.target.value })}>
+                {calendars.map((c) => <option key={c.path} value={c.path}>{c.title || c.path}</option>)}
+              </select>
+              <Input placeholder="título" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+              <Input type="datetime-local" value={form.start} onChange={(e) => setForm({ ...form, start: e.target.value })} />
+              <Button onClick={() => void create()} disabled={!form.title || !form.start || !form.path}>Criar</Button>
+              <Button variant="ghost" onClick={() => setCreating(false)}>Cancelar</Button>
+            </div>
+          )}
+          {selectedEvents.length === 0 && <p className="muted" style={{ padding: "0.6rem 1rem" }}>Sem eventos neste dia.</p>}
+          {selectedEvents.map((ev, i) => (
+            <div key={i} className="vault-item" style={{ display: "block", whiteSpace: "normal" }}>
+              <strong>{String(ev.start).slice(11, 16)}</strong> {ev.title}
+            </div>
+          ))}
         </div>
       )}
-      <table>
-        <tbody>
-          {Object.entries(grouped).map(([day, evs]) => (
-            <>
-              <tr key={day}><th colSpan={3} style={{ textAlign: "left" }}>{day}</th></tr>
-              {evs.map((ev, i) => (
-                <tr key={`${day}-${i}`}>
-                  <td style={{ width: 70 }}>{String(ev.start).slice(11, 16)}</td>
-                  <td>{ev.title}</td>
-                  <td className="muted">{ev.path}</td>
-                </tr>
-              ))}
-            </>
-          ))}
-          {events.length === 0 && !error && (
-            <tr><td className="muted">Nenhum evento nos próximos 30 dias.</td></tr>
-          )}
-        </tbody>
-      </table>
     </div>
   );
 }

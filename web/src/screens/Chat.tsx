@@ -88,7 +88,7 @@ export default function Chat() {
   }
 
   return (
-    <div className="chat-wrap">
+    <div className="chat-wrap fade-in">
       <aside className="chat-sessions">
         <button className="new" onClick={() => { setCurrent(null); setMessages([]); }}>+ Nova conversa</button>
         {sessions.map((s) => (

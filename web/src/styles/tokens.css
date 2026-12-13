@@ -1,0 +1,117 @@
+/* ==========================================================================
+   Precision Studio — tokens (plano §5.5 / docs/precision-studio-design-spec.md)
+   Camadas: primitivos → semânticos → componentes. Temas via [data-theme].
+   ========================================================================== */
+
+:root {
+  /* ---- primitivos ---- */
+  --zw-50: #fafafa; --zw-100: #f4f4f5; --zw-200: #e4e4e7;
+  --zw-300: #d4d4d8; --zw-400: #a1a1aa; --zw-500: #71717a;
+  --zw-600: #52525b; --zw-700: #3f3f46; --zw-800: #27272a; --zw-900: #18181b;
+  --violet-300: #a78bfa; --violet-400: #8b6ce8; --violet-500: #6d4acb;
+  --violet-600: #7554d0; --violet-700: #6341bd; --violet-selected-l: #ede9fe;
+  --violet-selected-d: #302747;
+
+  /* ---- semânticos (light default) ---- */
+  --bg: #fafafa;
+  --sidebar: #f4f4f5;
+  --surface: #ffffff;
+  --elevated: #ffffff;
+  --hover: #efeff1;
+  --selected: #ede9fe;
+  --border: #e4e4e7;
+  --border-strong: #d4d4d8;
+  --text: #18181b;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
+  --accent: #6d4acb;
+  --accent-hover: #7554d0;
+  --accent-subtle: #ede9fe;
+  --primary-fill: #6d4acb;
+  --primary-fill-hover: #7554d0;
+  --on-primary: #ffffff;
+  --focus: #6d4acb;
+  --editorial-bg: #fcfaf6;
+  --editorial-text: #35322c;
+  --success: #166534;
+  --success-bg: #ecfdf3;
+  --warning: #92400e;
+  --warning-bg: #fffaeb;
+  --danger: #b91c1c;
+  --danger-hover: #991b1b;
+  --danger-bg: #fef2f2;
+  --info: #1d4ed8;
+  --info-bg: #eff6ff;
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.06);
+  --shadow-2: 0 8px 24px rgb(0 0 0 / 0.12);
+
+  /* ---- geometria ---- */
+  --radius-control: 6px;
+  --radius-menu: 8px;
+  --radius-card: 10px;
+  --radius-dialog: 12px;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px;
+  --space-12: 48px; --space-16: 64px;
+  --sidebar-w: 240px; --sidebar-min: 200px; --sidebar-max: 320px;
+  --sidebar-collapsed: 56px; --topbar-h: 48px;
+  --reading-max: 760px;
+
+  /* ---- tipografia ---- */
+  --font-ui: "Inter Variable", Inter, system-ui, -apple-system, sans-serif;
+  --font-editorial: "Newsreader", Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* ---- motion ---- */
+  --motion-fast: 100ms;
+  --motion-normal: 150ms;
+  --motion-overlay: 200ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+[data-theme="dark"] {
+  --bg: #111113;
+  --sidebar: #18181b;
+  --surface: #1c1c20;
+  --elevated: #242428;
+  --hover: #27272c;
+  --selected: #302747;
+  --border: #303036;
+  --border-strong: #3f3f46;
+  --text: #fafafa;
+  --text-secondary: #a1a1aa;
+  --text-muted: #a1a1aa;
+  --accent: #a78bfa;
+  --accent-hover: #b9a3fb;
+  --accent-subtle: #302747;
+  --primary-fill: #7554d0;
+  --primary-fill-hover: #8266da;
+  --on-primary: #ffffff;
+  --focus: #a78bfa;
+  --editorial-bg: #191817;
+  --editorial-text: #e7e1d8;
+  --success: #86efac;
+  --success-bg: #0d2818;
+  --warning: #fcd34d;
+  --warning-bg: #2a1f05;
+  --danger: #fca5a5;
+  --danger-hover: #f8b4b4;
+  --danger-bg: #2c0b0b;
+  --info: #93c5fd;
+  --info-bg: #0c1e3d;
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-2: 0 8px 24px rgb(0 0 0 / 0.5);
+  color-scheme: dark;
+}
+
+:root {
+  color-scheme: light;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-normal: 0ms;
+    --motion-overlay: 0ms;
+  }
+}

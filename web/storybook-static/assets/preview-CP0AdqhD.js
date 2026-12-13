@@ -1,0 +1,1 @@
+const a={parameters:{layout:"padded"},globalTypes:{theme:{description:"tema light/dark",toolbar:{title:"tema",items:[{value:"light",title:"claro"},{value:"dark",title:"escuro"}],dynamicTitle:!0}}},decorators:[(e,t)=>(document.documentElement.dataset.theme=t.globals.theme??"light",e())]};export{a as default};

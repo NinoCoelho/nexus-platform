@@ -1,0 +1,172 @@
+import { type HTMLAttributes, type ReactNode, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Button } from "./Button";
+
+export function Card({
+  interactive = false,
+  className = "",
+  children,
+  ...rest
+}: HTMLAttributes<HTMLDivElement> & { interactive?: boolean }) {
+  return (
+    <div className={`card ${interactive ? "interactive" : ""} ${className}`} {...rest}>
+      {children}
+    </div>
+  );
+}
+
+export function Badge({
+  tone,
+  children,
+}: {
+  tone?: "success" | "warning" | "danger" | "accent";
+  children: ReactNode;
+}) {
+  return <span className={`badge ${tone ?? ""}`}>{children}</span>;
+}
+
+export function Skeleton({ style }: { style?: React.CSSProperties }) {
+  return <div className="skeleton" style={style} aria-hidden />;
+}
+
+export function EmptyState({
+  message,
+  action,
+}: {
+  message: string;
+  action?: { label: string; onClick: () => void };
+}) {
+  return (
+    <div className="empty">
+      <p>{message}</p>
+      {action && (
+        <button className="btn btn-secondary compact" onClick={action.onClick}>
+          {action.label}
+        </button>
+      )}
+    </div>
+  );
+}
+
+interface DialogProps {
+  open: boolean;
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  actions?: ReactNode;
+}
+
+export function Dialog({ open, title, onClose, children, actions }: DialogProps) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.activeElement as HTMLElement | null;
+    const node = ref.current;
+    node?.querySelector<HTMLElement>("button, input, [tabindex]")?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      previous?.focus();
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+  return createPortal(
+    <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="dialog" ref={ref} role="dialog" aria-modal aria-label={title}>
+        <h2>{title}</h2>
+        {children}
+        {actions && <div className="dialog-actions">{actions}</div>}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+export function ConfirmDialog({
+  open,
+  title,
+  message,
+  confirmLabel = "Confirmar",
+  destructive = false,
+  onConfirm,
+  onClose,
+}: {
+  open: boolean;
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  destructive?: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog
+      open={open}
+      title={title}
+      onClose={onClose}
+      actions={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button
+            variant={destructive ? "destructive" : "primary"}
+            onClick={() => {
+              onConfirm();
+              onClose();
+            }}
+          >
+            {confirmLabel}
+          </Button>
+        </>
+      }
+    >
+      <p style={{ margin: 0 }}>{message}</p>
+    </Dialog>
+  );
+}
+
+/* ---- Toast ---------------------------------------------------------- */
+
+type ToastItem = { id: number; message: string; tone?: "success" | "error" };
+type ToastFn = (message: string, tone?: "success" | "error") => void;
+
+let pushToast: ToastFn | null = null;
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [items, setItems] = useState<ToastItem[]>([]);
+
+  useEffect(() => {
+    pushToast = (message, tone) => {
+      const id = Date.now() + Math.random();
+      setItems((prev) => [...prev, { id, message, tone }]);
+      setTimeout(() => setItems((prev) => prev.filter((t) => t.id !== id)), 4000);
+    };
+    return () => {
+      pushToast = null;
+    };
+  }, []);
+
+  return createPortal(
+    <>
+      {children}
+      <div className="toast-viewport">
+        {items.map((t) => (
+          <div key={t.id} className={`toast ${t.tone ?? ""}`} role="status">
+            {t.message}
+          </div>
+        ))}
+      </div>
+    </>,
+    document.body,
+  );
+}
+
+export function toast(message: string, tone?: "success" | "error") {
+  pushToast?.(message, tone);
+}

@@ -1,0 +1,263 @@
+/* ==========================================================================
+   Componentes — Button, Input, Card, Badge, Skeleton, Tabs, Menu, Dialog,
+   Toast, Table (spec §6). Todas as variantes e estados (§6 "States").
+   ========================================================================== */
+
+/* ---- Button ---------------------------------------------------------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: 36px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-control);
+  border: 1px solid transparent;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  transition: background var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+  white-space: nowrap;
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.btn.compact { height: 32px; padding: 0 var(--space-3); }
+.btn.touch { height: 44px; }
+
+.btn-primary {
+  background: var(--primary-fill);
+  color: var(--on-primary);
+}
+.btn-primary:hover:not(:disabled) { background: var(--primary-fill-hover); }
+
+.btn-secondary {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.btn-secondary:hover:not(:disabled) { background: var(--hover); }
+
+.btn-ghost {
+  background: transparent;
+  color: var(--text-secondary);
+}
+.btn-ghost:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+
+.btn-destructive {
+  background: transparent;
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.btn-destructive:hover:not(:disabled) { background: var(--danger-bg); }
+
+.btn.loading { position: relative; color: transparent !important; }
+.btn.loading::after {
+  content: "";
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentcolor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: btn-spin 600ms linear infinite;
+}
+@keyframes btn-spin { to { transform: rotate(360deg); } }
+
+/* ---- Input ----------------------------------------------------------- */
+.field { display: flex; flex-direction: column; gap: var(--space-1); }
+.field > label { font-size: 13px; line-height: 18px; font-weight: 500; }
+.field > .help { font-size: 12px; line-height: 16px; color: var(--text-muted); }
+.field > .error-text { font-size: 12px; line-height: 16px; color: var(--danger); }
+
+.input,
+select.input,
+textarea.input {
+  height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  transition: border-color var(--motion-fast) var(--ease-out);
+  width: 100%;
+}
+textarea.input { height: auto; padding: var(--space-2) var(--space-3); }
+.input:hover:not(:disabled) { border-color: var(--text-muted); }
+.input:focus-visible {
+  outline: none;
+  border-color: var(--focus);
+  box-shadow: 0 0 0 2px var(--accent-subtle);
+}
+.input.invalid { border-color: var(--danger); }
+
+/* ---- Card ------------------------------------------------------------ */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: var(--space-4);
+}
+.card.interactive { transition: box-shadow var(--motion-fast) var(--ease-out); }
+.card.interactive:hover { box-shadow: var(--shadow-1); }
+
+/* ---- Badge (pill compacta de status) --------------------------------- */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 var(--space-2);
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  background: var(--hover);
+  color: var(--text-secondary);
+}
+.badge.success { background: var(--success-bg); color: var(--success); }
+.badge.warning { background: var(--warning-bg); color: var(--warning); }
+.badge.danger { background: var(--danger-bg); color: var(--danger); }
+.badge.accent { background: var(--accent-subtle); color: var(--accent); }
+
+/* ---- Skeleton -------------------------------------------------------- */
+.skeleton {
+  background: linear-gradient(90deg, var(--hover) 25%, var(--border) 50%, var(--hover) 75%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease infinite;
+  border-radius: var(--radius-control);
+}
+@keyframes skeleton-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+/* ---- Tabs (underline quiet) ------------------------------------------ */
+.tabs { display: flex; gap: var(--space-4); border-bottom: 1px solid var(--border); }
+.tab {
+  background: none;
+  border: none;
+  padding: var(--space-2) 0;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  transition: color var(--motion-fast) var(--ease-out);
+}
+.tab:hover { color: var(--text); }
+.tab.active { color: var(--text); border-bottom-color: var(--accent); }
+
+/* ---- Menu (popover) -------------------------------------------------- */
+.menu {
+  position: absolute;
+  z-index: 50;
+  min-width: 180px;
+  background: var(--elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-menu);
+  box-shadow: var(--shadow-2);
+  padding: var(--space-1);
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--space-3);
+  border: none;
+  background: none;
+  border-radius: var(--radius-control);
+  font-size: 13px;
+  text-align: left;
+  color: var(--text);
+}
+.menu-item:hover:not(:disabled) { background: var(--hover); }
+.menu-item.danger { color: var(--danger); }
+.menu-sep { height: 1px; background: var(--border); margin: var(--space-1) 0; }
+
+/* ---- Dialog ---------------------------------------------------------- */
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 0.4);
+  display: grid;
+  place-items: center;
+  z-index: 100;
+  animation: overlay-in var(--motion-overlay) var(--ease-out);
+}
+.dialog {
+  background: var(--elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-dialog);
+  box-shadow: var(--shadow-2);
+  padding: var(--space-6);
+  min-width: 360px;
+  max-width: 560px;
+}
+.dialog h2 { font-size: 16px; line-height: 24px; margin-bottom: var(--space-2); }
+.dialog .dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-6);
+}
+@keyframes overlay-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* ---- Toast ----------------------------------------------------------- */
+.toast-viewport {
+  position: fixed;
+  bottom: var(--space-4);
+  right: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  z-index: 200;
+}
+.toast {
+  background: var(--elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-2);
+  padding: var(--space-3) var(--space-4);
+  font-size: 13px;
+  max-width: 360px;
+  animation: overlay-in var(--motion-fast) var(--ease-out);
+}
+.toast.success { border-left: 3px solid var(--success); }
+.toast.error { border-left: 3px solid var(--danger); }
+
+/* ---- Table ----------------------------------------------------------- */
+.table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--text-secondary);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+}
+.table td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  height: 36px;
+}
+.table tr:hover td { background: var(--hover); }
+.table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ---- Estados vazios -------------------------------------------------- */
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-12) var(--space-6);
+  color: var(--text-muted);
+  text-align: center;
+}
