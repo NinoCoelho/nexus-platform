@@ -76,7 +76,7 @@ export default function Chat() {
   const [editing, setEditing] = useState<BotItem | null>(null);
   const [deleting, setDeleting] = useState<BotItem | null>(null);
   const [form, setForm] = useState({ name: "", persona: "", icon: "Bot", color: COLOR_SET[1] });
-  const [showPersonaPreview, setShowPersonaPreview] = useState(true);
+  const [personaView, setPersonaView] = useState<"edit" | "preview">("edit");
   const [menuBot, setMenuBot] = useState<{ bot: BotItem; top: number; left: number } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -364,6 +364,7 @@ export default function Chat() {
           style={{ width: "100%" }}
           onClick={() => {
             setForm({ name: "", persona: "", icon: "Bot", color: COLOR_SET[1] });
+            setPersonaView("edit");
             setCreating(true);
           }}
         >
@@ -420,6 +421,7 @@ export default function Chat() {
                 title="editar bot"
                 onClick={() => {
                   setForm({ name: selected.name, persona: selected.persona, icon: selected.icon || "Sparkles", color: selected.color || "#6d4acb" });
+                  setPersonaView(selected.persona.trim() ? "preview" : "edit");
                   setEditing({ ...selected });
                 }}
               >
@@ -552,23 +554,37 @@ export default function Chat() {
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
           <Input label="Nome do bot" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="ex.: Pesquisador" />
           <div>
-            <Textarea
-              label="Instruções (persona) — markdown suportado"
-              rows={7}
-              value={form.persona}
-              onChange={(e) => setForm({ ...form, persona: e.target.value })}
-              placeholder="ex.: pesquisador meticuloso que cita fontes"
-            />
-            {form.persona.trim() && showPersonaPreview && (
-              <div className="md persona-preview">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>{form.persona}</ReactMarkdown>
+            <span className="t-label-caps">Instruções (persona) — cole markdown e veja formatado</span>
+            <div className="persona-editor">
+              <div className="tabs" style={{ padding: "var(--space-1) var(--space-2) 0" }}>
+                <button
+                  className={`tab ${personaView === "edit" ? "active" : ""}`}
+                  onClick={() => setPersonaView("edit")}
+                >
+                  Markdown
+                </button>
+                <button
+                  className={`tab ${personaView === "preview" ? "active" : ""}`}
+                  onClick={() => setPersonaView("preview")}
+                >
+                  Formatado
+                </button>
               </div>
-            )}
-            {form.persona.trim() && (
-              <button className="link" onClick={() => setShowPersonaPreview((v) => !v)}>
-                {showPersonaPreview ? "ocultar preview" : "ver preview"}
-              </button>
-            )}
+              {personaView === "edit" ? (
+                <Textarea
+                  rows={7}
+                  value={form.persona}
+                  onChange={(e) => setForm({ ...form, persona: e.target.value })}
+                  onPaste={() => setTimeout(() => setPersonaView("preview"), 20)}
+                  placeholder="ex.: ## Papel&#10;- cuidadoso com fontes&#10;- responde em pt-BR"
+                  className="persona-edit-area"
+                />
+              ) : (
+                <div className="persona-preview md">
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{form.persona}</ReactMarkdown>
+                </div>
+              )}
+            </div>
           </div>
           <div>
             <span className="t-label-caps">Avatar (ícone)</span>

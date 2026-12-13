@@ -342,3 +342,31 @@ textarea.input { height: auto; padding: var(--space-2) var(--space-3); }
   background: var(--accent-subtle);
   color: var(--accent);
 }
+
+/* ---- editor de persona (tabs Markdown/Formatado na mesma caixa) ---- */
+.persona-editor {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  overflow: hidden;
+}
+.persona-editor .tabs { border-bottom: 1px solid var(--border); }
+.persona-editor textarea.input {
+  border: none;
+  background: transparent;
+  box-shadow: none !important;
+  height: auto;
+  min-height: 150px;
+}
+.persona-preview {
+  min-height: 150px;
+  max-height: 280px;
+  overflow-y: auto;
+  padding: var(--space-3);
+  font-size: 13px;
+  line-height: 20px;
+}
+.persona-preview p { margin: 0 0 var(--space-2); }
+.persona-preview h1, .persona-preview h2, .persona-preview h3 { margin: var(--space-2) 0 var(--space-1); }
+.persona-preview ul, .persona-preview ol { margin: 0 0 var(--space-2); padding-left: var(--space-5); }
+.persona-preview code { font-family: var(--font-mono); font-size: 12px; background: var(--hover); padding: 1px 4px; border-radius: 4px; }
