@@ -36,6 +36,7 @@ class PlatformConfig:
     sweep_secs: int
     default_model: str | None
     models: dict[str, ModelEntry] = field(default_factory=dict)
+    web_dist: str | None = None  # override do dir da UI buildada ([server] web_dist)
 
     @classmethod
     def load(cls) -> "PlatformConfig":
@@ -75,6 +76,7 @@ class PlatformConfig:
             worker_cap=int(workers_cfg.get("cap", 16)),
             spawn_timeout_secs=int(workers_cfg.get("spawn_timeout_secs", 90)),
             sweep_secs=int(workers_cfg.get("sweep_secs", 30)),
+            web_dist=server_cfg.get("web_dist"),
             default_model=default_model,
             models=models,
         )
@@ -88,6 +90,24 @@ class PlatformConfig:
         if override:
             return Path(override).expanduser()
         return Path.home() / ".nexus-platform-cache"
+
+    @property
+    def web_dist_dir(self) -> Path | None:
+        """dist buildada da UI (web/dist). Override: NEXUS_PLATFORM_WEB_DIST
+        ou [server] web_dist no platform.toml. None quando não existe —
+        gateway funciona só como API."""
+        override = os.environ.get("NEXUS_PLATFORM_WEB_DIST")
+        candidates = []
+        if override:
+            candidates.append(Path(override).expanduser())
+        if self.web_dist:
+            candidates.append(Path(self.web_dist).expanduser())
+        # layout do repo: server/src/nexus_platform_server/config.py → raiz/web/dist
+        candidates.append(Path(__file__).resolve().parents[3] / "web" / "dist")
+        for candidate in candidates:
+            if (candidate / "index.html").is_file():
+                return candidate
+        return None
 
     @property
     def db_path(self) -> Path:

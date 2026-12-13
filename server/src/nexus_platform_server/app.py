@@ -74,4 +74,22 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(llm_proxy_router)
     # catch-all /api POR ÚLTIMO — tudo que sobra vai pro worker do usuário
     app.include_router(api_proxy_router)
+
+    # UI buildada (web/dist) servida pelo próprio gateway — site único em
+    # http://<gateway>/, sem dev server. Rotas de API/auth/admin já casam
+    # antes; o catch-all abaixo é o fallback SPA.
+    web_dist = config.web_dist_dir
+    if web_dist is not None:
+        from fastapi.responses import FileResponse
+        from fastapi.staticfiles import StaticFiles
+
+        app.mount("/assets", StaticFiles(directory=web_dist / "assets"), name="assets")
+
+        @app.get("/{spa_path:path}", include_in_schema=False)
+        def spa_fallback(spa_path: str) -> FileResponse:
+            candidate = web_dist / spa_path
+            if spa_path and candidate.is_file() and web_dist in candidate.resolve().parents:
+                return FileResponse(candidate)
+            return FileResponse(web_dist / "index.html")
+
     return app
