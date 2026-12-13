@@ -14,6 +14,10 @@ dependencies = [
     "argon2-cffi>=23.1",
     "pyjwt>=2.8",
     "nexus",
+    # O gateway spawniza o worker no MESMO venv (sys.executable -m
+    # nexus_platform_worker) — dependência real de runtime. Sem ela, um
+    # `uv sync` de membro poda o worker do ambiente.
+    "nexus-platform-worker",
 ]
 
 [tool.uv.sources]
@@ -24,6 +28,7 @@ dependencies = [
 # Em host novo sem o vendor: troque por um source git do repo nexus
 # (branch com os seams).
 nexus = { path = "../vendor/nexus/agent", editable = true }
+nexus-platform-worker = { workspace = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/nexus_platform_server"]

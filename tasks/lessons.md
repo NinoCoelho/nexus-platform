@@ -15,3 +15,6 @@
   ser `feat/headless-seams`) — a branch tem os seams que o platform exige.
 - **Tokens JWT expiram (15–30min)** — em teste manual, sempre faça login de novo
   depois de reiniciar o gateway; 401 em rota antiga é token velho, não quebra nova.
+- **`uv sync` dentro de um diretório-membro do workspace PODA os pacotes dos outros
+  membros.** O server declara `nexus-platform-worker` como dependência (o gateway
+  spawniza o worker no mesmo venv) justamente pra isso. Full-sync sempre da raiz.

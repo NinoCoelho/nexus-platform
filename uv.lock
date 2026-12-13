@@ -1615,6 +1615,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "httpx" },
     { name = "nexus" },
+    { name = "nexus-platform-worker" },
     { name = "pyjwt" },
     { name = "uvicorn", extra = ["standard"] },
 ]
@@ -1632,6 +1633,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "nexus", editable = "vendor/nexus/agent" },
+    { name = "nexus-platform-worker", editable = "worker" },
     { name = "pyjwt", specifier = ">=2.8" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.29" },
 ]
