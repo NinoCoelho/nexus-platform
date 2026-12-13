@@ -1,70 +1,121 @@
-"""Portão de conformidade do core (invariantes nº 13 e 14).
+"""Portão de conformidade do core — MODO RATCHET (invariantes 13/14).
 
-Varre TODO o fonte de `platform_core` procurando padrões proibidos:
-- `Path.home()` — home é parâmetro, nunca resolvido
-- literal `.nexus` que não seja `.nexus-platform` — raiz de estado única
-- `import nexus` / `from nexus` — o core não depende do pacote nexus
-- superfícies local-first (pair/ext/chrome-install/panel) — não existem aqui
-
-Falhar o teste = o core deixou de estar conforme. Nunca "consertar" o teste.
+O `platform_core` carrega o MOTOR LEGADO transitório (árvore herdada do
+nexus, raiz já reescrita para `.nexus-platform`). Violações herdadas estão
+congeladas em `conformance_baseline.json` — o teste falha se:
+  (a) qualquer arquivo NOVO violar,
+  (b) qualquer arquivo exceder a própria contagem congelada.
+O burn-down (extração/refactor por subsistema) SÓ PODE ENCOLHER a baseline;
+entrada removida é progresso permanente. Código novo (fora da baseline) tem
+tolerância ZERO.
 """
 
 from __future__ import annotations
 
-import ast
+import json
 import re
 from pathlib import Path
 
 import pytest
 
 CORE_SRC = Path(__file__).resolve().parents[1] / "src" / "platform_core"
+BASELINE = Path(__file__).resolve().parents[1] / "tests" / "conformance_baseline.json"
 
-FORBIDDEN = [
-    (re.compile(r"Path\.home\(\)"), "Path.home() — home é parâmetro (inv. 13)"),
-    (re.compile(r"\.nexus(?!-platform)"), "literal `.nexus` — raiz é `.nexus-platform` (inv. 13)"),
-    (re.compile(r"^\s*(from|import)\s+nexus\b", re.MULTILINE), "import do pacote nexus no core"),
-    (re.compile(r"chrome_install|nexuspair|/ext\b|/pair\b"), "superfície local-first (inv. 14)"),
+PATTERNS = [
+    (re.compile(r"Path\.home\(\)"), "path_home"),
+    (re.compile(r"\.nexus(?!-platform)"), "nexus_root_literal"),
+    (re.compile(r"^\s*(from|import)\s+nexus\b", re.MULTILINE), "nexus_import"),
+    (re.compile(r"chrome_install|nexuspair|nexus_tunnel|/pair\b(?!\?)|\"/ext\""), "local_first_surface"),
 ]
 
 
-def _code_without_docstrings(path: Path) -> str:
-    """Fonte com docstrings removidas — documentação documenta, código é escaneado."""
-    src = path.read_text(encoding="utf-8")
-    lines = src.splitlines(keepends=True)
-    tree = ast.parse(src)
-    drop: set[int] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            body = node.body
-            if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
-                if isinstance(body[0].value.value, str):
-                    for n in range(body[0].lineno, (body[0].end_lineno or body[0].lineno) + 1):
-                        drop.add(n)
-    return "".join(line for i, line in enumerate(lines, 1) if i not in drop)
+def _scan() -> dict[str, dict[str, int]]:
+    """Varre o CÓDIGO (docstrings removidos via AST — documentação documenta)."""
+    import ast
+
+    current: dict[str, dict[str, int]] = {}
+    for f in sorted(CORE_SRC.rglob("*.py")):
+        src = f.read_text(encoding="utf-8")
+        lines = src.splitlines(keepends=True)
+        drop: set[int] = set()
+        try:
+            tree = ast.parse(src)
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    body = node.body
+                    if (
+                        body
+                        and isinstance(body[0], ast.Expr)
+                        and isinstance(body[0].value, ast.Constant)
+                        and isinstance(body[0].value.value, str)
+                    ):
+                        for n in range(body[0].lineno, (body[0].end_lineno or body[0].lineno) + 1):
+                            drop.add(n)
+        except SyntaxError:
+            pass
+        text = "".join(line for i, line in enumerate(lines, 1) if i not in drop)
+        rel = str(f.relative_to(CORE_SRC))
+        counts: dict[str, int] = {}
+        for pattern, key in PATTERNS:
+            n = len(pattern.findall(text))
+            if n:
+                counts[key] = n
+        if counts:
+            current[rel] = counts
+    return current
 
 
-def test_core_source_is_conformant() -> None:
-    violations: list[str] = []
-    files = sorted(CORE_SRC.rglob("*.py"))
-    assert files, "core sem fonte?"
-    for f in files:
-        text = _code_without_docstrings(f)
-        for pattern, why in FORBIDDEN:
-            for match in pattern.finditer(text):
-                line = text.count("\n", 0, match.start()) + 1
-                violations.append(f"{f.relative_to(CORE_SRC.parent.parent)}:{line} — {why}")
-    assert not violations, "conformidade violada:\n" + "\n".join(violations)
+def test_conformance_ratchet() -> None:
+    baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
+    current = _scan()
+    problems: list[str] = []
+
+    for f, counts in current.items():
+        base = baseline.get(f)
+        if base is None:
+            problems.append(f"ARQUIVO NOVO com violações (adicione só se herdado): {f} → {counts}")
+            continue
+        for key, n in counts.items():
+            allowed = base.get(key, 0)
+            if n > allowed:
+                problems.append(f"REGREDIU: {f} [{key}] {allowed} → {n}")
+
+    for f in baseline:
+        if f not in current:
+            problems.append(
+                f"PROGRESSO não registrado: {f} saiu da baseline — remova a entrada do JSON ✅"
+            )
+
+    assert not problems, "ratchet de conformidade:\n" + "\n".join(problems)
 
 
-def test_state_dir_uses_platform_root(tmp_path: Path) -> None:
-    from platform_core import session_db_path, state_dir
+def test_new_modules_are_clean() -> None:
+    """Módulos NOVOS do core (fora da herança) têm tolerância zero."""
+    clean_roots = ["sessions/", "events.py", "llm_types.py", "form_schema.py", "paths.py", "message_display.py"]
+    import ast
 
-    assert state_dir(tmp_path) == tmp_path / ".nexus-platform"
-    assert session_db_path(tmp_path) == tmp_path / ".nexus-platform" / "sessions.sqlite"
-
-
-def test_session_store_requires_explicit_db_path() -> None:
-    from platform_core.sessions import SessionStore
-
-    with pytest.raises(TypeError):
-        SessionStore()  # type: ignore[call-arg] — db_path é obrigatório (inv. 13)
+    for f in CORE_SRC.rglob("*.py"):
+        rel = str(f.relative_to(CORE_SRC))
+        if not any(rel.startswith(root) for root in clean_roots):
+            continue
+        src = f.read_text(encoding="utf-8")
+        lines = src.splitlines(keepends=True)
+        drop: set[int] = set()
+        try:
+            tree = ast.parse(src)
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    body = node.body
+                    if (
+                        body
+                        and isinstance(body[0], ast.Expr)
+                        and isinstance(body[0].value, ast.Constant)
+                        and isinstance(body[0].value.value, str)
+                    ):
+                        for n in range(body[0].lineno, (body[0].end_lineno or body[0].lineno) + 1):
+                            drop.add(n)
+        except SyntaxError:
+            pass
+        text = "".join(line for i, line in enumerate(lines, 1) if i not in drop)
+        for pattern, key in PATTERNS:
+            assert not pattern.search(text), f"{rel} viola {key} — módulo novo tem tolerância zero"

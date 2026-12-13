@@ -1,9 +1,9 @@
-"""platform_core — core próprio do Nexus Platform (extraído do nexus, refatorado).
+"""platform_core — core próprio do Nexus Platform (pivot §5.6).
 
-Invariante nº 13: raiz de estado é `.nexus-platform`, SEMPRE. Home do usuário é
-parâmetro — `Path.home()` e literal `.nexus` são proibidos (portão em
-tests/test_conformance.py).
-Invariante nº 14: zero superfície local-first (pair/ext/chrome-install/panel).
+Contém: (a) o MOTOR LEGADO transitório (árvore copiada do nexus, raiz
+.nexus-platform, sob ratchet de conformidade) e (b) os módulos NOVOS
+conformes (paths, sessions curado, events, llm_types, form_schema).
+Invariante nº 13: raiz de estado `.nexus-platform`, sempre.
 """
 
 from platform_core.paths import STATE_DIR_NAME, session_db_path, state_dir
