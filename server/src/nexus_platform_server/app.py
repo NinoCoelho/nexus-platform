@@ -1,28 +1,77 @@
-"""Gateway FastAPI app — skeleton.
+"""Gateway FastAPI app — wiring completo (fase 1).
 
-Fase 1 preenche: auth (argon2 + JWT curto revogável), convites/planos,
-supervisor de workers, relay hub (wss), proxy LLM com injeção de chave e
-metering. Os contratos estão em ../../docs — código não desvia deles sem
-atualizar os documentos primeiro (regra do plano §12.2).
+Routers: /auth, /admin, /quota, /internal/llm (proxy LLM), /api (proxy ao
+worker por UDS). Contratos em ../../docs — código não desvia deles sem
+atualizar os documentos primeiro.
 """
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+
+import httpx
 from fastapi import FastAPI
 
+from .auth import AuthService
+from .config import PlatformConfig
+from .db import PlatformStore
+from .llm_proxy import router as llm_proxy_router
+from .proxy import router as api_proxy_router
+from .quota import QuotaEngine
+from .routes_admin import router as admin_router
+from .routes_auth import router as auth_router
+from .routes_quota import router as quota_router
+from .supervisor import WorkerSupervisor
 
-def create_app() -> FastAPI:
-    """Build the gateway app (factory style, como nexus.server.app)."""
+
+def create_app(config: PlatformConfig | None = None) -> FastAPI:
+    config = config or PlatformConfig.load()
+    config.data_dir.mkdir(parents=True, exist_ok=True)
+    store = PlatformStore(config.db_path)
+    auth = AuthService(config, store)
+    quota = QuotaEngine(store)
+    supervisor = WorkerSupervisor(config, store)
+    upstream_client = httpx.AsyncClient(timeout=httpx.Timeout(600.0))
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        supervisor.start()
+        try:
+            yield
+        finally:
+            await supervisor.shutdown()
+            await upstream_client.aclose()
+
     app = FastAPI(
         title="Nexus Platform Gateway",
-        # Produto single-owner; nenhuma superfície de API pública documentada.
         docs_url=None,
         redoc_url=None,
-        openapi_url=None,
+        openapi_url=None,  # produto single-owner; nenhuma API pública documentada
+        lifespan=lifespan,
+    )
+    app.state.platform = SimpleNamespace(
+        config=config,
+        store=store,
+        auth=auth,
+        quota=quota,
+        supervisor=supervisor,
+        upstream_client=upstream_client,
     )
 
     @app.get("/healthz")
     def healthz() -> dict[str, object]:
-        return {"ok": True, "service": "gateway", "phase": "skeleton"}
+        return {
+            "ok": True,
+            "service": "gateway",
+            "users": store.count_users(),
+            "workers": len(supervisor.status()),
+        }
 
+    app.include_router(auth_router)
+    app.include_router(admin_router)
+    app.include_router(quota_router)
+    app.include_router(llm_proxy_router)
+    # catch-all /api POR ÚLTIMO — tudo que sobra vai pro worker do usuário
+    app.include_router(api_proxy_router)
     return app

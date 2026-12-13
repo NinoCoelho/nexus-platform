@@ -1,0 +1,121 @@
+"""Configuração do platform — NEXUS_PLATFORM_HOME + platform.toml.
+
+O platform.toml é `0600` em produção (contém referências a chaves por env
+name — nunca chaves inline, mesmo padrão do nexus: `key_env`).
+"""
+
+from __future__ import annotations
+
+import os
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class ModelEntry:
+    """Um modelo exposto aos workers via proxy LLM do gateway."""
+
+    name: str
+    base_url: str  # upstream OpenAI-compat, ex "https://api.openai.com/v1"
+    api_key_env: str  # NOME da env var com a chave — nunca a chave inline
+    upstream_model: str  # id real enviado ao upstream
+    input_price_per_mtok: float = 0.0
+    output_price_per_mtok: float = 0.0
+    default: bool = False
+
+
+@dataclass
+class PlatformConfig:
+    data_dir: Path
+    gateway_base_url: str  # URL pela qual os workers alcançam o proxy
+    jwt_ttl_minutes: int
+    worker_idle_secs: int
+    worker_cap: int
+    spawn_timeout_secs: int
+    sweep_secs: int
+    default_model: str | None
+    models: dict[str, ModelEntry] = field(default_factory=dict)
+
+    @classmethod
+    def load(cls) -> "PlatformConfig":
+        data_dir = Path(
+            os.environ.get("NEXUS_PLATFORM_HOME", "~/.nexus-platform")
+        ).expanduser()
+        cfg_path = data_dir / "platform.toml"
+        raw: dict = {}
+        if cfg_path.exists():
+            raw = tomllib.loads(cfg_path.read_text(encoding="utf-8"))
+        server_cfg = raw.get("server", {})
+        workers_cfg = raw.get("workers", {})
+        models: dict[str, ModelEntry] = {}
+        default_model: str | None = None
+        for m in raw.get("models", []):
+            entry = ModelEntry(
+                name=m["name"],
+                base_url=m["base_url"],
+                api_key_env=m.get("api_key_env", ""),
+                upstream_model=m.get("model", m["name"]),
+                input_price_per_mtok=float(m.get("input_price_per_mtok", 0)),
+                output_price_per_mtok=float(m.get("output_price_per_mtok", 0)),
+                default=bool(m.get("default", False)),
+            )
+            models[entry.name] = entry
+            if entry.default:
+                default_model = entry.name
+        if default_model is None and models:
+            default_model = next(iter(models))
+        return cls(
+            data_dir=data_dir,
+            gateway_base_url=os.environ.get(
+                "NEXUS_PLATFORM_GATEWAY_URL", "http://127.0.0.1:18990"
+            ),
+            jwt_ttl_minutes=int(server_cfg.get("jwt_ttl_minutes", 30)),
+            worker_idle_secs=int(workers_cfg.get("idle_secs", 1800)),
+            worker_cap=int(workers_cfg.get("cap", 16)),
+            spawn_timeout_secs=int(workers_cfg.get("spawn_timeout_secs", 90)),
+            sweep_secs=int(workers_cfg.get("sweep_secs", 30)),
+            default_model=default_model,
+            models=models,
+        )
+
+    @property
+    def cache_dir(self) -> Path:
+        """Cache de MODELOS compartilhado no host (fora do HOME do usuário):
+        fastembed/HF não re-baixam 90MB por usuário novo. Override:
+        NEXUS_PLATFORM_CACHE_DIR."""
+        override = os.environ.get("NEXUS_PLATFORM_CACHE_DIR")
+        if override:
+            return Path(override).expanduser()
+        return Path.home() / ".nexus-platform-cache"
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "platform.db"
+
+    @property
+    def ipc_dir(self) -> Path:
+        return self.data_dir / "ipc"
+
+    @property
+    def socket_dir(self) -> Path:
+        """Dir CURTO para os sockets UDS (limite de path do AF_UNIX ~104
+        chars no macOS; tmp de testes estoura). Hash do data_dir mantém o
+        dir estável entre restarts (reaper de órfãos continua funcionando).
+        Pid/log/diagnósticos seguem em ipc_dir."""
+        import hashlib
+        import tempfile
+
+        tag = hashlib.sha256(str(self.data_dir).encode()).hexdigest()[:8]
+        return Path(tempfile.gettempdir()) / f"nxp-sock-{tag}"
+
+    @property
+    def users_dir(self) -> Path:
+        return self.data_dir / "users"
+
+    def model(self, name: str | None) -> ModelEntry | None:
+        if name and name in self.models:
+            return self.models[name]
+        if self.default_model:
+            return self.models.get(self.default_model)
+        return None

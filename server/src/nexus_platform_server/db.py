@@ -1,0 +1,410 @@
+"""PlatformStore — SQLite do control plane (WAL + um único writer serializado).
+
+SQL portável (migração a Postgres depois sem reescrita — plano §5). Toda
+escrita passa por `write_lock`; leituras aproveitam WAL sem lock.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import threading
+from pathlib import Path
+from typing import Any
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS plans(
+  id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL,
+  quota_monthly_usd REAL,
+  gate_weekly_pct REAL NOT NULL DEFAULT 25,
+  resets_per_month INTEGER NOT NULL DEFAULT 0,
+  reset_release_pct REAL NOT NULL DEFAULT 20,
+  reset_source TEXT NOT NULL DEFAULT 'pool',
+  flags_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS users(
+  id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL,
+  role TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', plan_id TEXT,
+  home_path TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS invites(
+  token TEXT PRIMARY KEY, email TEXT NOT NULL, plan_id TEXT,
+  expires_at TEXT NOT NULL, used_at TEXT, created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS auth_sessions(
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, token_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT,
+  user_agent TEXT
+);
+CREATE TABLE IF NOT EXISTS devices(
+  device_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT, kind TEXT,
+  token_hash TEXT NOT NULL, last_seen TEXT, revoked_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS usage_events(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, ts TEXT NOT NULL,
+  kind TEXT NOT NULL, model TEXT, input_tokens INTEGER DEFAULT 0,
+  output_tokens INTEGER DEFAULT 0, cost_usd REAL DEFAULT 0,
+  session_id TEXT, call_ref TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_usage_user_ts ON usage_events(user_id, ts);
+CREATE TABLE IF NOT EXISTS quota_state(
+  user_id TEXT NOT NULL, period_key TEXT NOT NULL,
+  allowance_usd REAL, consumed_usd REAL NOT NULL DEFAULT 0,
+  reserved_usd REAL NOT NULL DEFAULT 0,
+  gates_json TEXT NOT NULL DEFAULT '{}',
+  resets_used INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL,
+  PRIMARY KEY(user_id, period_key)
+);
+CREATE TABLE IF NOT EXISTS quota_resets(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL,
+  period_key TEXT NOT NULL, ts TEXT NOT NULL, released_usd REAL NOT NULL,
+  source TEXT NOT NULL, actor TEXT NOT NULL
+);
+"""
+
+
+def _now_iso() -> str:
+    import datetime as _dt
+
+    return _dt.datetime.now(_dt.UTC).isoformat()
+
+
+class PlatformStore:
+    def __init__(self, db_path: Path) -> None:
+        self._db_path = db_path
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._local = threading.local()
+        # Reentrante (engine chama put sob lock) e por thread: FastAPI roda
+        # handlers sync no threadpool — uma conexão POR THREAD evita o
+        # sqlite3.InterfaceError de conexão compartilhada. WAL + busy_timeout
+        # dão leitores paralelos; o RLock mantém a escrita serializada.
+        self.write_lock = threading.RLock()
+        with self.write_lock:
+            self._conn.executescript(_SCHEMA)
+            self._conn.commit()
+
+    @property
+    def _conn(self) -> sqlite3.Connection:
+        conn = getattr(self._local, "conn", None)
+        if conn is None:
+            conn = sqlite3.connect(str(self._db_path), check_same_thread=False)
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA busy_timeout=5000")
+            conn.execute("PRAGMA foreign_keys=ON")
+            self._local.conn = conn
+        return conn
+
+    # --- users ---------------------------------------------------------
+    def count_users(self) -> int:
+        row = self._conn.execute("SELECT COUNT(*) AS n FROM users").fetchone()
+        return int(row["n"])
+
+    def create_user(
+        self,
+        user_id: str,
+        email: str,
+        password_hash: str,
+        role: str,
+        plan_id: str | None,
+        home_path: str,
+    ) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "INSERT INTO users(id, email, password_hash, role, status, "
+                "plan_id, home_path, created_at)"
+                " VALUES(?,?,?,?, 'active', ?, ?, ?)",
+                (user_id, email, password_hash, role, plan_id, home_path, _now_iso()),
+            )
+            self._conn.commit()
+
+    def get_user_by_email(self, email: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT * FROM users WHERE email = ?", (email,)
+        ).fetchone()
+        return dict(row) if row else None
+
+    def get_user(self, user_id: str) -> dict[str, Any] | None:
+        row = self._conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        return dict(row) if row else None
+
+    def list_users(self) -> list[dict[str, Any]]:
+        rows = self._conn.execute("SELECT * FROM users ORDER BY created_at").fetchall()
+        return [dict(r) for r in rows]
+
+    # --- plans ----------------------------------------------------------
+    def create_plan(
+        self,
+        plan_id: str,
+        name: str,
+        quota_monthly_usd: float | None,
+        gate_weekly_pct: float,
+        resets_per_month: int,
+        reset_release_pct: float,
+        reset_source: str,
+        flags_json: str = "{}",
+    ) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "INSERT INTO plans(id, name, quota_monthly_usd, gate_weekly_pct,"
+                " resets_per_month, reset_release_pct, reset_source, flags_json, created_at)"
+                " VALUES(?,?,?,?,?,?,?,?,?)",
+                (
+                    plan_id,
+                    name,
+                    quota_monthly_usd,
+                    gate_weekly_pct,
+                    resets_per_month,
+                    reset_release_pct,
+                    reset_source,
+                    flags_json,
+                    _now_iso(),
+                ),
+            )
+            self._conn.commit()
+
+    def get_plan(self, plan_id: str | None) -> dict[str, Any] | None:
+        if not plan_id:
+            return None
+        row = self._conn.execute("SELECT * FROM plans WHERE id = ?", (plan_id,)).fetchone()
+        return dict(row) if row else None
+
+    def get_plan_by_name(self, name: str) -> dict[str, Any] | None:
+        row = self._conn.execute("SELECT * FROM plans WHERE name = ?", (name,)).fetchone()
+        return dict(row) if row else None
+
+    def list_plans(self) -> list[dict[str, Any]]:
+        rows = self._conn.execute("SELECT * FROM plans ORDER BY created_at").fetchall()
+        return [dict(r) for r in rows]
+
+    def default_plan_id(self) -> str:
+        """Plano 'default' ilimitado — criado no primeiro uso."""
+        row = self.get_plan_by_name("default")
+        if row:
+            return str(row["id"])
+        plan_id = "plan-default"
+        self.create_plan(plan_id, "default", None, 25, 0, 20, "pool")
+        return plan_id
+
+    # --- invites ---------------------------------------------------------
+    def create_invite(
+        self, token: str, email: str, plan_id: str | None, expires_at: str, created_by: str
+    ) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "INSERT INTO invites(token, email, plan_id, expires_at, created_by, created_at)"
+                " VALUES(?,?,?,?,?,?)",
+                (token, email, plan_id, expires_at, created_by, _now_iso()),
+            )
+            self._conn.commit()
+
+    def get_invite(self, token: str) -> dict[str, Any] | None:
+        row = self._conn.execute("SELECT * FROM invites WHERE token = ?", (token,)).fetchone()
+        return dict(row) if row else None
+
+    def mark_invite_used(self, token: str) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "UPDATE invites SET used_at = ? WHERE token = ?", (_now_iso(), token)
+            )
+            self._conn.commit()
+
+    def list_invites(self) -> list[dict[str, Any]]:
+        rows = self._conn.execute("SELECT * FROM invites ORDER BY created_at DESC").fetchall()
+        return [dict(r) for r in rows]
+
+    # --- auth sessions -----------------------------------------------------
+    def create_session(
+        self,
+        session_id: str,
+        user_id: str,
+        token_hash: str,
+        expires_at: str,
+        user_agent: str = "",
+    ) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "INSERT INTO auth_sessions(id, user_id, token_hash, created_at, "
+                "expires_at, user_agent)"
+                " VALUES(?,?,?,?,?,?)",
+                (session_id, user_id, token_hash, _now_iso(), expires_at, user_agent),
+            )
+            self._conn.commit()
+
+    def get_active_session(self, session_id: str) -> dict[str, Any] | None:
+        """Sessão revogada/expirada ⇒ None — JWT curto valida contra esta tabela."""
+        row = self._conn.execute(
+            "SELECT * FROM auth_sessions WHERE id = ? AND revoked_at IS NULL AND expires_at > ?",
+            (session_id, _now_iso()),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def revoke_session(self, session_id: str) -> bool:
+        with self.write_lock:
+            cur = self._conn.execute(
+                "UPDATE auth_sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL",
+                (_now_iso(), session_id),
+            )
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    def list_sessions(self, user_id: str | None = None) -> list[dict[str, Any]]:
+        if user_id:
+            rows = self._conn.execute(
+                "SELECT id, user_id, created_at, expires_at, revoked_at, user_agent"
+                " FROM auth_sessions WHERE user_id = ? ORDER BY created_at DESC",
+                (user_id,),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                "SELECT id, user_id, created_at, expires_at, revoked_at, user_agent"
+                " FROM auth_sessions ORDER BY created_at DESC LIMIT 500"
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    # --- devices -----------------------------------------------------------
+    def create_device(
+        self, device_id: str, user_id: str, name: str, kind: str, token_hash: str
+    ) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "INSERT INTO devices(device_id, user_id, name, kind, token_hash, created_at)"
+                " VALUES(?,?,?,?,?,?)",
+                (device_id, user_id, name, kind, token_hash, _now_iso()),
+            )
+            self._conn.commit()
+
+    def get_active_device_by_token_hash(self, token_hash: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT * FROM devices WHERE token_hash = ? AND revoked_at IS NULL",
+            (token_hash,),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def list_devices(self, user_id: str | None = None) -> list[dict[str, Any]]:
+        if user_id:
+            rows = self._conn.execute(
+                "SELECT device_id, user_id, name, kind, last_seen, revoked_at"
+                " FROM devices WHERE user_id = ?",
+                (user_id,),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                "SELECT device_id, user_id, name, kind, last_seen, revoked_at FROM devices"
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def revoke_device(self, device_id: str) -> bool:
+        with self.write_lock:
+            cur = self._conn.execute(
+                "UPDATE devices SET revoked_at = ? WHERE device_id = ? AND revoked_at IS NULL",
+                (_now_iso(), device_id),
+            )
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    # --- usage -------------------------------------------------------------
+    def insert_usage(
+        self,
+        user_id: str,
+        kind: str,
+        model: str,
+        input_tokens: int,
+        output_tokens: int,
+        cost_usd: float,
+        session_id: str | None = None,
+        call_ref: str | None = None,
+        ts: str | None = None,
+    ) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "INSERT INTO usage_events(user_id, ts, kind, model, input_tokens,"
+                " output_tokens, cost_usd, session_id, call_ref) VALUES(?,?,?,?,?,?,?,?,?)",
+                (
+                    user_id,
+                    ts or _now_iso(),
+                    kind,
+                    model,
+                    input_tokens,
+                    output_tokens,
+                    cost_usd,
+                    session_id,
+                    call_ref,
+                ),
+            )
+            self._conn.commit()
+
+    def sum_usage(self, user_id: str, start_iso: str, end_iso: str) -> float:
+        row = self._conn.execute(
+            "SELECT COALESCE(SUM(cost_usd), 0) AS total FROM usage_events"
+            " WHERE user_id = ? AND ts >= ? AND ts < ?",
+            (user_id, start_iso, end_iso),
+        ).fetchone()
+        return float(row["total"])
+
+    def usage_summary(self, user_id: str | None = None, limit: int = 200) -> dict[str, Any]:
+        if user_id:
+            rows = self._conn.execute(
+                "SELECT user_id, COUNT(*) AS calls, SUM(input_tokens) AS input_tokens,"
+                " SUM(output_tokens) AS output_tokens, SUM(cost_usd) AS cost_usd"
+                " FROM usage_events WHERE user_id = ? GROUP BY user_id",
+                (user_id,),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                "SELECT user_id, COUNT(*) AS calls, SUM(input_tokens) AS input_tokens,"
+                " SUM(output_tokens) AS output_tokens, SUM(cost_usd) AS cost_usd"
+                " FROM usage_events GROUP BY user_id"
+            ).fetchall()
+        return {"rows": [dict(r) for r in rows][:limit]}
+
+    # --- quota state ---------------------------------------------------------
+    def get_quota_state(self, user_id: str, period_key: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT * FROM quota_state WHERE user_id = ? AND period_key = ?",
+            (user_id, period_key),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def put_quota_state(self, state: dict[str, Any]) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "INSERT INTO quota_state(user_id, period_key, allowance_usd, consumed_usd,"
+                " reserved_usd, gates_json, resets_used, updated_at)"
+                " VALUES(?,?,?,?,?,?,?,?)"
+                " ON CONFLICT(user_id, period_key) DO UPDATE SET"
+                " allowance_usd=excluded.allowance_usd, consumed_usd=excluded.consumed_usd,"
+                " reserved_usd=excluded.reserved_usd, gates_json=excluded.gates_json,"
+                " resets_used=excluded.resets_used, updated_at=excluded.updated_at",
+                (
+                    state["user_id"],
+                    state["period_key"],
+                    state["allowance_usd"],
+                    state["consumed_usd"],
+                    state["reserved_usd"],
+                    state["gates_json"],
+                    state["resets_used"],
+                    _now_iso(),
+                ),
+            )
+            self._conn.commit()
+
+    def insert_quota_reset(
+        self, user_id: str, period_key: str, released_usd: float, source: str, actor: str
+    ) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "INSERT INTO quota_resets(user_id, period_key, ts, released_usd, source, actor)"
+                " VALUES(?,?,?,?,?,?)",
+                (user_id, period_key, _now_iso(), released_usd, source, actor),
+            )
+            self._conn.commit()
+
+    def list_quota_resets(self, user_id: str, period_key: str) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT * FROM quota_resets WHERE user_id = ? AND period_key = ? ORDER BY ts",
+            (user_id, period_key),
+        ).fetchall()
+        return [dict(r) for r in rows]

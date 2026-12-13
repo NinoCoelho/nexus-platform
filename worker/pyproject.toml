@@ -18,3 +18,6 @@ nexus = { path = "../../nexus/agent", editable = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/nexus_platform_worker"]
+
+[tool.ruff]
+line-length = 100

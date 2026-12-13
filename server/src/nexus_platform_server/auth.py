@@ -1,0 +1,185 @@
+"""AuthService + dependências FastAPI — JWT curto revogável, device tokens,
+instance tokens de worker (invariante nº 10 e regra do token efêmero)."""
+
+from __future__ import annotations
+
+import datetime as _dt
+import secrets
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fastapi import HTTPException, Request
+
+from .config import PlatformConfig
+from .db import PlatformStore
+from .homes import ensure_user_home
+from .security import gen_token, hash_password, mint_jwt, sha256_hex, verify_password, verify_jwt
+
+_JWT_SECRET_FILE = "jwt_secret"
+
+
+@dataclass
+class Principal:
+    """Identidade autenticada na requisição."""
+
+    user_id: str
+    role: str
+    session_id: str | None = None  # None quando autenticado por device token
+    device_id: str | None = None
+
+
+class LoginRateLimiter:
+    """Em memória, por email — 5 tentativas / minuto."""
+
+    def __init__(self, max_attempts: int = 5, window_secs: int = 60) -> None:
+        self._max = max_attempts
+        self._window = window_secs
+        self._hits: dict[str, list[float]] = {}
+
+    def check(self, key: str) -> None:
+        import time
+
+        now = time.monotonic()
+        hits = [t for t in self._hits.get(key, []) if now - t < self._window]
+        if len(hits) >= self._max:
+            raise HTTPException(status_code=429, detail="too many login attempts")
+        hits.append(now)
+        self._hits[key] = hits
+
+
+class AuthService:
+    def __init__(self, config: PlatformConfig, store: PlatformStore) -> None:
+        self._config = config
+        self._store = store
+        self._secret = self._load_or_create_secret()
+        self.rate_limiter = LoginRateLimiter()
+
+    def _load_or_create_secret(self) -> str:
+        path = Path(self._config.data_dir) / _JWT_SECRET_FILE
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists():
+            return path.read_text(encoding="utf-8").strip()
+        secret = gen_token(48)
+        path.write_text(secret, encoding="utf-8")
+        path.chmod(0o600)
+        return secret
+
+    # --- contas ---------------------------------------------------------
+    def create_user(
+        self,
+        email: str,
+        password: str,
+        role: str,
+        plan_id: str | None,
+    ) -> dict[str, Any]:
+        user_id = secrets.token_hex(8)
+        home = ensure_user_home(self._config, user_id)
+        self._store.create_user(
+            user_id=user_id,
+            email=email,
+            password_hash=hash_password(password),
+            role=role,
+            plan_id=plan_id or self._store.default_plan_id(),
+            home_path=str(home),
+        )
+        user = self._store.get_user(user_id)
+        assert user is not None
+        return user
+
+    def login(self, email: str, password: str, user_agent: str = "") -> dict[str, Any]:
+        self.rate_limiter.check(email)
+        user = self._store.get_user_by_email(email)
+        if not user or not verify_password(str(user["password_hash"]), password):
+            raise HTTPException(status_code=401, detail="invalid credentials")
+        return self._issue_session(user, user_agent)
+
+    def accept_invite(
+        self, invite_token: str, password: str, user_agent: str = ""
+    ) -> dict[str, Any]:
+
+        invite = self._store.get_invite(invite_token)
+        if not invite:
+            raise HTTPException(status_code=404, detail="invite not found")
+        if invite["used_at"]:
+            raise HTTPException(status_code=400, detail="invite already used")
+        if str(invite["expires_at"]) <= _dt.datetime.now(_dt.UTC).isoformat():
+            raise HTTPException(status_code=400, detail="invite expired")
+        if self._store.get_user_by_email(str(invite["email"])):
+            raise HTTPException(status_code=400, detail="email already registered")
+        user = self.create_user(
+            email=str(invite["email"]),
+            password=password,
+            role="user",
+            plan_id=invite["plan_id"] or self._store.default_plan_id(),
+        )
+        self._store.mark_invite_used(invite_token)
+        return self._issue_session(user, user_agent)
+
+    def _issue_session(self, user: dict[str, Any], user_agent: str) -> dict[str, Any]:
+
+        session_id = secrets.token_hex(12)
+        token, _exp = mint_jwt(
+            self._secret, str(user["id"]), session_id, self._config.jwt_ttl_minutes
+        )
+        expires_at = (
+            _dt.datetime.now(_dt.UTC) + _dt.timedelta(minutes=self._config.jwt_ttl_minutes)
+        ).isoformat()
+        self._store.create_session(
+            session_id=session_id,
+            user_id=str(user["id"]),
+            token_hash=sha256_hex(token),
+            expires_at=expires_at,
+            user_agent=user_agent[:200],
+        )
+        return {
+            "token": token,
+            "session_id": session_id,
+            "expires_at": expires_at,
+            "user": {"id": user["id"], "email": user["email"], "role": user["role"]},
+        }
+
+    # --- validação -------------------------------------------------------
+    def principal_from_bearer(self, request: Request) -> Principal | None:
+        auth = request.headers.get("authorization", "")
+        if not auth.lower().startswith("bearer "):
+            return None
+        token = auth[7:].strip()
+        if not token:
+            return None
+        # 1. JWT de usuário — revogação = linha em auth_sessions (nº 10)
+        claims = verify_jwt(self._secret, token)
+        if claims:
+            session = self._store.get_active_session(str(claims.get("jti", "")))
+            if not session:
+                return None
+            user = self._store.get_user(str(claims.get("sub", "")))
+            if not user or user["status"] != "active":
+                return None
+            return Principal(
+                user_id=str(user["id"]), role=str(user["role"]), session_id=session["id"]
+            )
+        # 2. device token (satélite/extensão — emissão real na fase 2)
+        device = self._store.get_active_device_by_token_hash(sha256_hex(token))
+        if device:
+            user = self._store.get_user(str(device["user_id"]))
+            if user and user["status"] == "active":
+                return Principal(
+                    user_id=str(user["id"]),
+                    role=str(user["role"]),
+                    device_id=str(device["device_id"]),
+                )
+        return None
+
+
+def require_principal(auth: AuthService, request: Request) -> Principal:
+    principal = auth.principal_from_bearer(request)
+    if principal is None:
+        raise HTTPException(status_code=401, detail="unauthorized")
+    return principal
+
+
+def require_master(principal: Principal) -> Principal:
+    if principal.role != "master":
+        raise HTTPException(status_code=403, detail="master only")
+    return principal

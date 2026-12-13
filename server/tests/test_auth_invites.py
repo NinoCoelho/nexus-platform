@@ -1,0 +1,146 @@
+"""Unit — auth/convites/sessões/realpath (invariantes nº 9 e nº 10)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import httpx
+import pytest
+
+from nexus_platform_server.auth import AuthService
+from nexus_platform_server.db import PlatformStore
+from nexus_platform_server.homes import resolve_safe
+from nexus_platform_server.security import sha256_hex
+
+from conftest import make_config
+
+
+def make_auth(tmp_path: Path) -> tuple[AuthService, PlatformStore]:
+    config = make_config(tmp_path / "platform")
+    store = PlatformStore(config.db_path)
+    return AuthService(config, store), store
+
+
+async def test_bootstrap_first_user_is_master_then_closed(tmp_path):
+    auth, store = make_auth(tmp_path)
+    assert store.count_users() == 0
+    user = auth.create_user("master@corp.com", "s3cret!", role="master", plan_id=None)
+    assert user["role"] == "master"
+    assert store.count_users() == 1
+    assert store.get_user_by_email("master@corp.com")
+
+
+async def test_login_and_revoked_session(tmp_path):
+    auth, store = make_auth(tmp_path)
+    auth.create_user("a@x.com", "pw123456", role="user", plan_id=None)
+    issued = auth.login("a@x.com", "pw123456", user_agent="pytest")
+    token = issued["token"]
+    session_id = issued["session_id"]
+
+    request = _request_with(token)
+    principal = auth.principal_from_bearer(request)
+    assert principal is not None and principal.user_id == issued["user"]["id"]
+
+    # revogação mata o JWT na hora (invariante nº 10)
+    assert store.revoke_session(session_id)
+    assert auth.principal_from_bearer(request) is None
+    # login errado
+    with pytest.raises(Exception):
+        auth.login("a@x.com", "wrong", user_agent="")
+
+
+async def test_login_rate_limit(tmp_path):
+    auth, _ = make_auth(tmp_path)
+    for _ in range(5):
+        with pytest.raises(Exception):
+            auth.login("rl@x.com", "bad", user_agent="")
+    with pytest.raises(Exception) as limited:
+        auth.login("rl@x.com", "bad", user_agent="")
+    assert "429" in str(limited.value.status_code)
+
+
+async def test_invite_one_time_and_expired(tmp_path):
+
+    auth, store = make_auth(tmp_path)
+    store.default_plan_id()
+    store.create_invite("tok-ok", "novo@x.com", None, "2999-01-01T00:00:00+00:00", "m")
+    store.create_invite("tok-old", "velho@x.com", None, "2000-01-01T00:00:00+00:00", "m")
+
+    issued = auth.accept_invite("tok-ok", "pw123456", user_agent="")
+    assert issued["user"]["email"] == "novo@x.com"
+    with pytest.raises(Exception):
+        auth.accept_invite("tok-ok", "pw123456", user_agent="")  # one-time
+    with pytest.raises(Exception) as expired:
+        auth.accept_invite("tok-old", "pw123456", user_agent="")
+    assert "expired" in str(expired.value.detail)
+
+
+async def test_device_token_authenticates_and_revokes(tmp_path):
+    auth, store = make_auth(tmp_path)
+    user = auth.create_user("d@x.com", "pw123456", role="user", plan_id=None)
+    device_token = "devtok-123"
+    store.create_device("dev-1", str(user["id"]), "notebook", "satellite", sha256_hex(device_token))
+    principal = auth.principal_from_bearer(_request_with(device_token))
+    assert principal is not None and principal.device_id == "dev-1"
+    assert principal.session_id is None
+    store.revoke_device("dev-1")
+    assert auth.principal_from_bearer(_request_with(device_token)) is None
+
+
+def _request_with(token: str):
+    class FakeRequest:
+        headers = {"authorization": f"Bearer {token}"}
+
+    return FakeRequest()
+
+
+def test_realpath_containment(tmp_path):
+    home = tmp_path / "home"
+    (home / "sub").mkdir(parents=True)
+    ok = resolve_safe(home, "sub/file.txt")
+    assert ok == (home / "sub" / "file.txt").resolve()
+    for evil in ("../outside", "sub/../../outside", "/etc/passwd", "a/../../../../etc"):
+        with pytest.raises(PermissionError):
+            resolve_safe(home, evil)
+
+
+async def test_gateway_auth_flow_end_to_end(tmp_path, app_config):
+    app_config.data_dir.mkdir(parents=True, exist_ok=True)
+    app = _app_with(app_config)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
+        status = (await client.get("/auth/status")).json()
+        assert status == {"users": 0, "bootstrap_open": True}
+        boot = await client.post(
+            "/auth/bootstrap", json={"email": "m@corp.com", "password": "pw123456"}
+        )
+        assert boot.status_code == 200
+        master_token = boot.json()["token"]
+        again = await client.post(
+            "/auth/bootstrap", json={"email": "x@corp.com", "password": "pw123456"}
+        )
+        assert again.status_code == 403
+        me = await client.get("/auth/me", headers={"Authorization": f"Bearer {master_token}"})
+        assert me.status_code == 200
+        assert me.json()["role"] == "master"
+        assert me.json()["quota"]["unlimited"] is True
+        plan = await client.post(
+            "/admin/plans",
+            headers={"Authorization": f"Bearer {master_token}"},
+            json={"name": "team", "quota_monthly_usd": 5.0},
+        )
+        assert plan.status_code == 200
+        forbidden = await client.post(
+            "/admin/plans",
+            json={"name": "nope"},
+        )
+        assert forbidden.status_code == 401  # sem token nem entra
+    import shutil
+
+    shutil.rmtree(app_config.data_dir, ignore_errors=True)
+
+
+def _app_with(config):
+    from nexus_platform_server.app import create_app
+
+    return create_app(config)

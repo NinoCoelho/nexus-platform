@@ -5,18 +5,32 @@ build-backend = "hatchling.build"
 [project]
 name = "nexus-platform-server"
 version = "0.1.0"
-description = "Nexus Platform gateway/control plane: auth, planos/quota, supervisor de workers, relay hub (wss), proxy LLM"
+description = "Nexus Platform gateway/control plane: auth, planos/quota, supervisor de workers, proxy LLM"
 requires-python = ">=3.12,<3.14"
 dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.29",
+    "httpx>=0.27",
+    "argon2-cffi>=23.1",
+    "pyjwt>=2.8",
     "nexus",
 ]
 
 [tool.uv.sources]
 # Checkout sibling (padrão loom→nexus). Em host novo sem o sibling, troque por
-# um source git do repo nexus (subdirectory = "agent") — ver docs/architecture.md.
+# um source git do repo nexus (subdirectory = "agent").
 nexus = { path = "../../nexus/agent", editable = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/nexus_platform_server"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.24", "pytest-timeout>=2.3"]
+

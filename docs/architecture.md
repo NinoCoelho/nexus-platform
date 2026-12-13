@@ -41,7 +41,7 @@ Bootstrap: **primeira conta = master**. Convites por link copiável (SMTP depois
 
 - Workers **NUNCA** veem chaves: chamam o proxy do gateway, que injeta a chave do provider e mede.
 - Metering por chamada ⇒ `usage_events`.
-- **Quota checada ANTES da chamada** (orçamento reservado) e **reconciliada no ledger ao final** — streaming só fecha tokens no fim do turno; duas sessões simultâneas não furam a quota.
+- **Modelo de quota**: allowance **mensal** por usuário (do plano), dividida em **gates semanais** (`gate_weekly_pct`% da allowance ao iniciar a semana) e **resets** (até N/mês; libera `reset_release_pct`% da quota mensal e recalcula as gates das semanas restantes; fonte `pool` — re-tempo dentro do total — ou `extra` — overage autorizado). **Reservar ANTES da chamada** e **reconciliar no fim** — streaming só fecha tokens no fim do turno; duas sessões simultâneas não furam a quota.
 - Estouro ⇒ **`402` com `code: "quota_exceeded"`** — **nunca `429`** (clientes LLM retentam 429 automaticamente). O turno termina com mensagem limpa de quota no meio do loop.
 
 ## Modo single-user preservado

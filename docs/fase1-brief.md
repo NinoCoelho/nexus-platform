@@ -21,7 +21,7 @@ Transformar o skeleton em plataforma funcional: **2 usuários concorrentes** no 
 - Tabelas (SQL portável — nada exclusivo de SQLite além do WAL; migração a Postgres depois sem reescrita):
   - `users` (id, email único, password_hash, role `master|user`, status, plan_id, created_at)
   - `invites` (token one-time, email, plan_id, expires_at, used_at)
-  - `plans` (nome, `quota_daily_tokens` NULL, `quota_monthly_usd` NULL, flags JSON `can_create_skills` etc. — **NULL = ilimitado**, default do produto)
+  - `plans` (nome, **quota mensal + gates semanais + resets** — ver §7, flags JSON `can_create_skills` etc. — **NULL quota = ilimitado**, default do produto)
   - `usage_events` (id, user_id, ts, kind `llm|tool`, model, input_tokens, output_tokens, cost_usd, session_id, call_ref)
   - `sessions` (id, user_id, token_hash, created_at, expires_at, revoked_at, user_agent)
   - `devices` (device_id, user_id, name, kind `satellite|extension|infra`, token_hash, last_seen, revoked_at) — criada agora, usada de fato na fase 2
@@ -63,9 +63,15 @@ Transformar o skeleton em plataforma funcional: **2 usuários concorrentes** no 
 ### 7. Proxy LLM + quota (invariantes nº 2 e nº 11)
 
 - Worker chama `POST /internal/llm/chat` (+ `/chat/stream`) com instance token; o gateway injeta a chave do provider (registry de models/keys **só no gateway**, `0600`) e mede.
-- **Metering**: um `usage_events` por chamada (tokens do `done` + custo estimado via pricing do nexus).
-- **Quota**: **reservar orçamento ANTES da chamada** (estimativa de input + cap de output) e **reconciliar no ledger ao final** — duas sessões simultâneas não furam a quota.
-- Estouro ⇒ **`402` + `{"code": "quota_exceeded"}`** — **NUNCA `429`** (clientes retentam 429); o worker termina o turno com mensagem limpa de quota, sem retentar.
+- **Metering**: um `usage_events` por chamada (tokens do `done` + custo estimado via pricing do registry de models).
+- **Modelo de quota — mensal com gates semanais e resets** (decisão do owner, 2026-12):
+  - **Allowance mensal por usuário** = `plans.quota_monthly_usd` (NULL = ilimitado — sem gates).
+  - **Gate semanal**: ao início de cada semana (ISO, UTC) o gate é `gate_weekly_pct`% (default 25%) da allowance vigente — trava rajada; o teto mensal segue sendo a allowance total.
+  - **Reset** (self-service, até `plans.resets_per_month`/mês; admin pode disparar sem consumir a cota do usuário): libera `reset_release_pct`% (default 20%) **da quota mensal base** de uma vez. Após o reset, as gates das semanas restantes são **recalculadas** — spread do restante (allowance − consumido) pelas semanas restantes; gate da semana corrente nunca fica abaixo do já gasto.
+  - **`reset_source` por plano**: `pool` (default — total mensal fixo; o reset re-tempo o consumo e as semanas futuras encolhem) ou `extra` (allowance cresce além do mensal — overage autorizado pelo plano).
+  - **Checagem por chamada**: reservar ANTES (estimativa de input + cap de output × preço do modelo) e reconciliar no ledger ao final; negado se `(gasto_semana + reservado + estimado > gate_semana)` **ou** `(gasto_mês + reservado + estimado > allowance)`.
+  - Estado em `quota_state` (por user × mês: allowance vigente, consumido, reservado, resets usados, gates) + ledger `quota_resets`; reservas com TTL (~15 min).
+- Estouro ⇒ **`402` + `{"code": "quota_exceeded"}`** (detalhe do gate: `weekly`/`monthly`, + `resets_left` para a UI ofertar reset) — **NUNCA `429`** (clientes retentam 429); o worker termina o turno com mensagem limpa de quota, sem retentar.
 
 ### 8. Chat web
 
@@ -82,7 +88,7 @@ Gateway com 1 usuário implícito, sem login = comportamento atual do nexus. Nad
 2. **Isolamento**: A não lê sessões/vault/skills de B (API 403/404 + dirs separados); path traversal via attachment/skill negado (realpath).
 3. **Ausência de tools locais**: registry do worker sem nenhuma tool da lista LOCAL.
 4. **Metering**: cada chamada gera `usage_events` com o user correto; chamada interna só com `X-User-Id` (sem instance token) ⇒ 401.
-5. **Quota**: plano com quota diária pequena; estouro ⇒ `402 quota_exceeded` com fim de turno limpo; **nenhum `429`**; duas sessões simultâneas do mesmo usuário não ultrapassam (reserva + reconciliação).
+5. **Quota**: plano com quota mensal pequena + gate semanal; estouro de gate ⇒ `402 quota_exceeded` com fim de turno limpo e detalhe do gate; **nenhum `429`**; duas sessões simultâneas do mesmo usuário não ultrapassam (reserva + reconciliação); reset (dentro do N do plano) libera e recalcula as gates das semanas seguintes; N esgotado ⇒ negado.
 6. **Revogação**: revogar sessão mata o acesso na hora; revogar device idem (tabela `devices` já testada).
 7. **Worker lifecycle**: spawn on-demand na 1ª mensagem; evicção por idle; **drain não derruba turno ativo/SSE**; LRU respeita o teto.
 8. **Convites**: token one-time (2º uso falha), expiração respeitada.
