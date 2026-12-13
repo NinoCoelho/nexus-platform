@@ -152,18 +152,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  return createPortal(
+  return (
     <>
       {children}
-      <div className="toast-viewport">
-        {items.map((t) => (
-          <div key={t.id} className={`toast ${t.tone ?? ""}`} role="status">
-            {t.message}
-          </div>
-        ))}
-      </div>
-    </>,
-    document.body,
+      {createPortal(
+        <div className="toast-viewport">
+          {items.map((t) => (
+            <div key={t.id} className={`toast ${t.tone ?? ""}`} role="status">
+              {t.message}
+            </div>
+          ))}
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }
 

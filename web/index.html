@@ -6,7 +6,27 @@
     <title>Nexus Platform</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+    <div style="font-family: system-ui; padding: 2rem; color: #71717a;">
+      Carregando o Nexus Platform… se esta mensagem persistir, faça um hard refresh
+      (Cmd/Ctrl+Shift+R).
+    </div>
+  </div>
+  <script>
+    // superfície de erro visível — página em branco nunca fica muda
+    window.addEventListener("error", function (e) {
+      var el = document.getElementById("nxp-boot-error");
+      if (!el) {
+        el = document.createElement("div");
+        el.id = "nxp-boot-error";
+        el.style.cssText =
+          "position:fixed;bottom:12px;left:12px;right:12px;background:#2c0b0b;color:#fca5a5;"+
+          "border:1px solid #7b2c34;border-radius:8px;padding:12px;font:13px/18px monospace;z-index:9999;white-space:pre-wrap";
+        (document.getElementById("root") || document.body).appendChild(el);
+      }
+      el.textContent += (el.textContent ? "\n" : "") + (e.message || e.type) + " @ " + (e.filename || "?") + ":" + (e.lineno || "?");
+    });
+  </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
