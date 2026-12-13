@@ -4,8 +4,7 @@ import remarkGfm from "remark-gfm";
 import {
   Bot, Brain, Code, Book, Sparkles, Search, Mail, CalendarDays,
   PenLine, Briefcase, GraduationCap, Heart, MessageSquare, Eraser, Copy,
-  MoreHorizontal,
-  Pencil,
+  MoreHorizontal, Pencil, Check, RotateCcw,
 } from "lucide-react";
 import { api, sseStream } from "../api";
 import { Button } from "../components/Button";
@@ -60,6 +59,69 @@ const MASTER_BOT = {
   color: "#6d4acb",
 };
 
+
+function CodeBlock({ children }: { children?: React.ReactNode }) {
+  const [copied, setCopied] = useState(false);
+  const ref = useRef<HTMLPreElement>(null);
+  return (
+    <div className="codeblock-wrap">
+      <button
+        className="code-copy"
+        title="copiar código"
+        onClick={() => {
+          const text = ref.current?.textContent ?? "";
+          navigator.clipboard.writeText(text);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        }}
+      >
+        {copied ? <Check size={13} /> : <Copy size={13} />}
+      </button>
+      <pre ref={ref}>{children}</pre>
+    </div>
+  );
+}
+
+function AssistantMsg({
+  content,
+  onUndo,
+}: {
+  content: string;
+  onUndo?: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="msg-assistant-wrap">
+      <div className="msg assistant md">
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm]}
+          components={{ pre: CodeBlock }}
+        >
+          {content}
+        </ReactMarkdown>
+      </div>
+      <div className="msg-actions">
+        <button
+          className="icon-btn"
+          title="copiar resposta"
+          onClick={() => {
+            navigator.clipboard.writeText(content);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          }}
+        >
+          {copied ? <Check size={14} /> : <Copy size={14} />}
+        </button>
+        {onUndo && (
+          <button className="icon-btn" title="desfazer último turno" onClick={onUndo}>
+            <RotateCcw size={14} />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function Chat() {
   const [bots, setBots] = useState<BotItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -91,10 +153,10 @@ export default function Chat() {
     // (persona persistida de verdade, editável via PATCH)
     const arr = (Array.isArray(list) ? list : []).filter((b) => b.id !== "main");
     // backfill: Master sem as instruções de coordenador ganha a persona nova
-    const master = arr.find((b) => b.name === MASTER_BOT.name);
+    const master = arr.find((b) => b.id === "main") ?? arr.find((b) => b.name === MASTER_BOT.name);
     if (master && !master.persona.includes("coordenador")) {
       try {
-        await api("PATCH", `/api/bots/${master.id}`, { persona: MASTER_BOT.persona });
+        await api("PATCH", "/api/config", { coordinator: { persona: MASTER_BOT.persona } });
         master.persona = MASTER_BOT.persona;
       } catch { /* segue com a persona atual */ }
     }
@@ -251,6 +313,17 @@ export default function Chat() {
     }
   }
 
+  async function undoLastTurn() {
+    if (!sid) return;
+    setError("");
+    try {
+      await api("DELETE", `/api/sessions/${sid}/messages/last`);
+      await loadThread(selected?.id ?? "");
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
   async function clearContext() {
     if (!sid) return;
     setError("");
@@ -267,12 +340,19 @@ export default function Chat() {
     if (!editing) return;
     setError("");
     try {
-      await api("PATCH", `/api/bots/${editing.id}`, {
-        name: form.name,
-        persona: form.persona,
-        icon: form.icon,
-        color: form.color,
-      });
+      if (editing.id === "main") {
+        // coordinator: persona vive no config do motor (patch parcial)
+        await api("PATCH", "/api/config", {
+          coordinator: { persona: form.persona, name: form.name },
+        });
+      } else {
+        await api("PATCH", `/api/bots/${editing.id}`, {
+          name: form.name,
+          persona: form.persona,
+          icon: form.icon,
+          color: form.color,
+        });
+      }
       setEditing(null);
       await loadBots();
     } catch (e) {
@@ -453,22 +533,11 @@ export default function Chat() {
             }
             if (m.content) {
               return (
-                <div key={i} className="msg-assistant-wrap">
-                  <div className="msg assistant md">
-                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
-                  </div>
-                  {isLast && !busy && (
-                    <div className="msg-actions">
-                      <button
-                        className="icon-btn"
-                        title="copiar resposta"
-                        onClick={() => navigator.clipboard.writeText(m.content)}
-                      >
-                        <Copy size={14} />
-                      </button>
-                    </div>
-                  )}
-                </div>
+                <AssistantMsg
+                  key={i}
+                  content={m.content}
+                  onUndo={isLast && !busy ? undoLastTurn : undefined}
+                />
               );
             }
             return isLast && (thinking || busy) ? (
@@ -524,15 +593,17 @@ export default function Chat() {
               Editar
             </button>
             <div className="menu-sep" />
-            <button
-              className="menu-item danger"
-              onClick={() => {
-                setDeleting(menuBot.bot);
-                setMenuBot(null);
-              }}
-            >
-              Apagar
-            </button>
+            {menuBot.bot.id !== "main" && (
+              <button
+                className="menu-item danger"
+                onClick={() => {
+                  setDeleting(menuBot.bot);
+                  setMenuBot(null);
+                }}
+              >
+                Apagar
+              </button>
+            )}
           </div>
         </>
       )}

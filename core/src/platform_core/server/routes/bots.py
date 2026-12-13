@@ -117,6 +117,24 @@ async def list_bots(request: Request) -> list[dict]:
     """
     bots: list[dict] = []
 
+    sessions_store = get_sessions(request)
+
+    def _last_message(session_id: str) -> str:
+        """Início da última mensagem do thread —dura na listagem (sobrevive a
+        remount/restart; a UI usa como sublinha do bot)."""
+        if not session_id:
+            return ""
+        try:
+            session = sessions_store.get(session_id)
+            if session is None or not getattr(session, "history", None):
+                return ""
+            last = session.history[-1]
+            content = (getattr(last, "content", "") or "").replace("\n", " ").strip()
+            return content[:90]
+        except Exception:
+            log.exception("last_message: falha lendo sessão %s", session_id)
+            return ""
+
     coord = _coordinator_cfg(request)
     if coord is not None:
         from ...agent.bots import coordinator_identity
@@ -135,6 +153,7 @@ async def list_bots(request: Request) -> list[dict]:
                 "color": "",
                 "icon": "",
                 "session_id": coord.session_id or "",
+                "last_message": _last_message(coord.session_id or ""),
                 "session_count": 1 if coord.session_id else 0,
                 "vault_path": "",
                 "created_at": 0,
@@ -156,6 +175,7 @@ async def list_bots(request: Request) -> list[dict]:
                 "color": s.color,
                 "icon": s.icon,
                 "session_id": s.main_session_id,
+                "last_message": _last_message(s.main_session_id),
                 "session_count": s.session_count,
                 "vault_path": s.vault_path,
                 "created_at": s.created_at,
