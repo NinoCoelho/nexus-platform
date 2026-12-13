@@ -212,29 +212,35 @@ function Chat() {
     try {
       const payload: Record<string, unknown> = { message: text, surface: "web" };
       if (current) payload.session_id = current;
+      let gotContent = false;
       for await (const frame of sseStream("POST", "/api/chat/stream", payload)) {
         const obj = JSON.parse(frame.data) as Record<string, unknown>;
-        const kind = frame.event ?? (obj.kind as string | undefined);
+        const kind = frame.event ?? (obj.kind as string | undefined) ?? (obj.type as string | undefined);
         if (kind === "session" && typeof obj.session_id === "string") setCurrent(obj.session_id);
-        const delta =
-          typeof obj.delta === "string"
-            ? obj.delta
-            : typeof obj.content === "string"
-              ? obj.content
-              : typeof obj.text === "string"
-                ? obj.text
-                : "";
-        if (delta) {
+        // reasoning do modelo (GLM/DeepSeek) chega como evento separado —
+        // NÃO vai pro texto da resposta
+        if (kind === "thinking") continue;
+        if (kind === "delta" && typeof obj.text === "string" && obj.text) {
+          gotContent = true;
           setMessages((prev) => {
             const last = prev[prev.length - 1];
-            return [...prev.slice(0, -1), { role: "assistant", content: last.content + delta }];
+            return [...prev.slice(0, -1), { role: "assistant", content: last.content + obj.text }];
           });
         }
         const text0 = JSON.stringify(obj);
         if (text0.includes("quota_exceeded")) {
           setQuotaHit("Quota excedida — aguarde a próxima semana ou use um reset.");
         }
-        if (kind === "done" || kind === "turn_settled") break;
+        if (kind === "done") {
+          // se nenhum delta chegou, usa o reply completo do done
+          const reply = obj.reply as string | undefined;
+          if (!gotContent && reply) {
+            setMessages((prev) => [...prev.slice(0, -1), { role: "assistant", content: reply }]);
+          }
+          if (typeof obj.session_id === "string") setCurrent(obj.session_id);
+          break;
+        }
+        if (kind === "turn_settled") break;
       }
     } catch (e) {
       setQuotaHit(String(e));
