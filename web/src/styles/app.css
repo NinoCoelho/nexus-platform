@@ -710,3 +710,13 @@
   flex: none;
 }
 .fwd-item small { display: block; opacity: 0.6; font-weight: 400; }
+
+/* ---- kanban drag-and-drop ---------------------------------------------- */
+.kanban-card { cursor: grab; }
+.kanban-card:active { cursor: grabbing; }
+.kanban-col.drag-over {
+  outline: 2px dashed var(--accent, #6d4acb);
+  outline-offset: -4px;
+  background: rgb(109 74 203 / 0.06);
+  border-radius: 12px;
+}

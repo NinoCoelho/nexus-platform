@@ -13,6 +13,7 @@ export default function Kanban() {
   const [error, setError] = useState("");
   const [newCard, setNewCard] = useState<{ lane: string; title: string } | null>(null);
   const [newBoard, setNewBoard] = useState("");
+  const [dragOver, setDragOver] = useState("");
 
   const refreshBoards = useCallback(async () => {
     const data = await api<{ boards: { path: string; title: string }[] }>("GET", "/api/vault/kanban/boards");
@@ -91,14 +92,33 @@ export default function Kanban() {
         )}
         <div className="kanban-columns">
           {board.lanes.map((lane) => (
-            <div key={lane.id} className="kanban-col">
+            <div
+              key={lane.id}
+              className={`kanban-col${dragOver === lane.id ? " drag-over" : ""}`}
+              onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (dragOver !== lane.id) setDragOver(lane.id); }}
+              onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragOver(""); }}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragOver("");
+                const id = e.dataTransfer.getData("text/plain");
+                if (id && id !== `card:${lane.id}`) void moveCard(id, lane.id);
+              }}
+            >
               <h3>{lane.title} <span className="muted">({lane.cards.length})</span></h3>
               {lane.cards.map((card) => (
-                <div key={card.id} className="kanban-card">
+                <div
+                  key={card.id}
+                  className="kanban-card"
+                  draggable
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData("text/plain", card.id);
+                    e.dataTransfer.effectAllowed = "move";
+                  }}
+                >
                   <div className="kanban-card-title">{card.title}</div>
                   {card.due && <div className="muted">due {card.due}</div>}
                   <div className="kanban-card-actions">
-                    <select value="" onChange={(e) => { if (e.target.value) void moveCard(card.id, e.target.value); }}>
+                    <select value="" onChange={(e) => { if (e.target.value) void moveCard(card.id, e.target.value); }} title="mover (acessível)">
                       <option value="">mover para…</option>
                       {board.lanes.filter((l) => l.id !== lane.id).map((l) => (
                         <option key={l.id} value={l.id}>{l.title}</option>
@@ -108,7 +128,7 @@ export default function Kanban() {
                   </div>
                 </div>
               ))}
-              {lane.cards.length === 0 && <p className="muted">vazio</p>}
+              {lane.cards.length === 0 && <p className="muted">vazio — arraste um card aqui</p>}
             </div>
           ))}
         </div>
