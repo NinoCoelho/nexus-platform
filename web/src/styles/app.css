@@ -670,13 +670,13 @@
   margin: 0;
   padding: 12px 14px;
 }
-.icon-btn.is-active { color: var(--accent, #6d4acb); }
+.icon-btn.is-active { color: var(--accent); }
 .notice-chip {
   position: fixed;
   bottom: 96px;
   left: 50%;
   transform: translateX(-50%);
-  background: var(--accent, #6d4acb);
+  background: var(--accent);
   color: #fff;
   padding: 8px 18px;
   border-radius: 999px;
@@ -693,7 +693,7 @@
   border-radius: 10px;
   border: none;
   background: transparent;
-  color: var(--text, inherit);
+  color: var(--text);
   cursor: pointer;
   text-align: left;
   font-size: 13.5px;
@@ -715,8 +715,88 @@
 .kanban-card { cursor: grab; }
 .kanban-card:active { cursor: grabbing; }
 .kanban-col.drag-over {
-  outline: 2px dashed var(--accent, #6d4acb);
+  outline: 2px dashed var(--accent);
   outline-offset: -4px;
   background: rgb(109 74 203 / 0.06);
   border-radius: 12px;
 }
+
+/* ---- ⌘K command palette ------------------------------------------------- */
+.palette-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.palette-trigger:hover { color: var(--text); border-color: var(--accent); }
+.palette-trigger kbd { font-family: inherit; font-size: 11px; opacity: 0.7; }
+.palette-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 0.5);
+  backdrop-filter: blur(2px);
+  z-index: 200;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 14vh;
+}
+.palette {
+  width: min(520px, 92vw);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 24px 64px rgb(0 0 0 / 0.5);
+  overflow: hidden;
+}
+.palette-input {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+}
+.palette-input input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 14.5px;
+  outline: none;
+}
+.palette-input kbd {
+  font-size: 11px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 1px 5px;
+  opacity: 0.6;
+}
+.palette-list { max-height: 320px; overflow: auto; padding: 6px; }
+.palette-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13.5px;
+  cursor: pointer;
+  text-align: left;
+}
+.palette-item[data-active="1"] { background: rgb(109 74 203 / 0.18); }
+.palette-icon { display: grid; place-items: center; color: var(--text-muted); }
+.palette-item[data-active="1"] .palette-icon { color: var(--accent); }
+.palette-label { flex: 1; }
+.palette-hint { font-size: 11px; color: var(--text-muted); opacity: 0.7; }
+.palette-enter { color: var(--accent); }
+.palette-empty { padding: 18px; text-align: center; color: var(--text-muted); font-size: 13px; }

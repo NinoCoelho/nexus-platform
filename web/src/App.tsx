@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Search,
   CalendarDays,
   Database,
   Columns3,
@@ -14,6 +15,8 @@ import {
 import { api, getToken, setToken } from "./api";
 import type { Me } from "./types";
 import { applyTheme, setThemeSetting, useThemeEffect, type ThemeSetting } from "./styles/theme";
+import { CommandPalette, useCommandPaletteShortcut } from "./components/CommandPalette";
+import { resolvedTheme } from "./styles/theme";
 import { AuthScreen } from "./screens/Auth";
 import Chat from "./screens/Chat";
 import Vault from "./screens/Vault";
@@ -63,6 +66,12 @@ export default function App() {
   const dragRef = useRef<{ startX: number; startW: number } | null>(null);
 
   useThemeEffect();
+
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  useCommandPaletteShortcut(useCallback(() => setPaletteOpen(true), []));
+  const toggleTheme = useCallback(() => {
+    setThemeSetting(resolvedTheme() === "dark" ? "light" : "dark");
+  }, []);
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -210,6 +219,9 @@ export default function App() {
 
       <header className="topbar">
         <span className="view-title">{VIEW_TITLES[view]}</span>
+        <button className="palette-trigger" onClick={() => setPaletteOpen(true)} title="Paleta de comandos">
+          <Search size={13} /> <kbd>⌘K</kbd>
+        </button>
         <ThemeSwitcher />
       </header>
 
@@ -221,6 +233,15 @@ export default function App() {
         {view === "apps" && <Apps />}
         {view === "admin" && meSafe.role === "master" && <Admin />}
       </main>
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        setView={setView}
+        role={meSafe.role}
+        theme={resolvedTheme()}
+        toggleTheme={toggleTheme}
+      />
     </div>
   );
 }
