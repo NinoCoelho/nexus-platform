@@ -182,6 +182,7 @@ class QuotaEngine:
             actual_usd,
             session_id=session_id,
             call_ref=call_ref,
+            ts=now.isoformat(),  # relógio do engine (determinístico p/ janelas)
         )
 
     def release(self, user_id: str, est_usd: float, now: _dt.datetime | None = None) -> None:

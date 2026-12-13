@@ -339,8 +339,8 @@ class PlatformStore:
     def sum_usage(self, user_id: str, start_iso: str, end_iso: str) -> float:
         row = self._conn.execute(
             "SELECT COALESCE(SUM(cost_usd), 0) AS total FROM usage_events"
-            " WHERE user_id = ? AND ts >= ? AND ts < ?",
-            (user_id, start_iso, end_iso),
+            " WHERE user_id = ? AND ts >= ? AND ts <= ?",  # fim inclusivo: gasto
+            (user_id, start_iso, end_iso),  # reconciliado no mesmo instante conta
         ).fetchone()
         return float(row["total"])
 
