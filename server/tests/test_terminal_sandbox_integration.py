@@ -125,3 +125,101 @@ async def test_end_to_end_through_the_gateway_with_real_docker(tmp_path: Path):
         server.should_exit = True
         await asyncio.sleep(0.3)
         await app.state.platform.terminal_sandbox.remove(uid)
+
+
+async def test_jobs_with_real_docker(tmp_path: Path):
+    sb = TerminalSandbox(image=IMAGE)
+    pol = TerminalPolicy(max_jobs=2, job_timeout_s=60)
+    try:
+        # serviço de verdade: roda em segundo plano, loga, é reanexado pelo cursor, e é parado
+        job = await sb.start_job(user_id="inttest", cwd=None, workspace=tmp_path / "ws", policy=pol,
+                                 command="i=0; while true; do echo tick $i; i=$((i+1)); sleep 0.2; done")
+        jid = job["job_id"]
+        await asyncio.sleep(1.2)
+        first = await sb.job_logs("inttest", jid)
+        assert first["state"] == "running" and first["output"].startswith("tick 0\n")
+        await asyncio.sleep(0.8)
+        more = await sb.job_logs("inttest", jid, since=first["next_since"])
+        assert more["output"] and not more["output"].startswith("tick 0\n")  # só o que veio depois
+        assert more["next_since"] > first["next_since"]
+        assert (await sb.list_jobs("inttest"))[0]["job_id"] == jid
+
+        # outro usuário não enxerga nem para o job
+        with pytest.raises(KeyError):
+            await sb.stop_job("outro", jid)
+
+        stopped = await sb.stop_job("inttest", jid)
+        assert stopped["state"] == "stopped"
+        left = await _run(sb, tmp_path, "pgrep -f '[w]hile true' | wc -l", "j1")
+        assert left.stdout.strip() == "0"  # a árvore inteira morreu
+
+        # o comando vai por env: aspas, $ e ; não escapam do wrapper; o exit code é registrado
+        quirky = await sb.start_job(user_id="inttest", cwd=None, workspace=tmp_path / "ws", policy=pol,
+                                    command="echo \"a b\" 'c' $HOME; echo \"$((6*7))\"; exit 3")
+        await asyncio.sleep(1.0)
+        res = await sb.job_logs("inttest", quirky["job_id"])
+        assert res["output"] == "a b c /workspace\n42\n"
+        assert res["state"] == "finished" and res["exit_code"] == 3
+
+        # o timeout do job encerra o serviço sozinho
+        short = await sb.start_job(user_id="inttest", cwd=None, workspace=tmp_path / "ws",
+                                   policy=TerminalPolicy(max_jobs=2, job_timeout_s=2), command="sleep 60")
+        await asyncio.sleep(4.5)
+        view = (await sb.job_logs("inttest", short["job_id"]))
+        assert view["state"] == "finished" and view["exit_code"] == 124
+    finally:
+        await sb.remove("inttest")
+
+
+async def test_filtered_network_with_real_docker(tmp_path: Path):
+    """Rede interna + sidecar: só a lista passa; bypass direto e SSRF são barrados."""
+    import json as _json
+
+    sb = TerminalSandbox(image=IMAGE, egress_dir=tmp_path / "egress")
+    allow = TerminalPolicy(egress_allow=("example.com",))
+
+    async def sh(cmd, op, policy=allow, user="egtest"):
+        return await sb.exec(user_id=user, op_id=op, command=cmd, cwd=None, timeout_s=30,
+                             workspace=tmp_path / f"ws-{user}", policy=policy)
+
+    try:
+        ok = await sh("curl -sS -m 15 -o /dev/null -w '%{http_code}' https://example.com", "e1")
+        assert ok.stdout.strip() == "200", (ok.stdout, ok.stderr)
+
+        denied = await sh("curl -sS -m 15 -o /dev/null https://www.wikipedia.org 2>&1; echo rc=$?", "e2")
+        assert "403" in denied.stdout and "rc=0" not in denied.stdout  # CONNECT recusado pelo proxy
+
+        # contornar o proxy não funciona: a rede é interna (sem DNS/rota para fora)
+        bypass = await sh("curl --noproxy '*' -sS -m 6 https://example.com 2>&1; echo rc=$?", "e3")
+        assert "rc=0" not in bypass.stdout
+        by_ip = await sh("curl --noproxy '*' -sS -m 6 -k https://93.184.216.34 2>&1; echo rc=$?", "e4")
+        assert "rc=0" not in by_ip.stdout
+        # nem o gateway (host) nem outros contêineres são alcançáveis direto
+        host = await sh("curl --noproxy '*' -sS -m 5 http://host.docker.internal:18900/healthz 2>&1; echo rc=$?", "e5")
+        assert "rc=0" not in host.stdout
+        # o sandbox não enxerga as regras (nem o token dos outros)
+        assert "No such file" in (await sh("ls /egress 2>&1", "e6")).stdout
+
+        # SSRF: mesmo se o admin listar destinos internos, o proxy não conecta
+        ssrf = TerminalPolicy(egress_allow=("172.17.0.1:*", "localhost:*", "169.254.169.254:*", "host.docker.internal:*"))
+        for i, url in enumerate(("http://172.17.0.1:18900/healthz", "http://localhost:18900/", "http://169.254.169.254/")):
+            r = await sh(f"curl -sS -m 8 -o /dev/null -w '%{{http_code}}' {url} 2>&1; echo rc=$?", f"s{i}", ssrf, "egssrf")
+            # http:// ⇒ o proxy responde 403 como resposta HTTP (curl sai com 0 mas o código é 403)
+            assert r.stdout.startswith("403"), (url, r.stdout)
+
+        # a lista muda sem reiniciar nada
+        await sh("true", "e7", TerminalPolicy(egress_allow=("example.org",)))
+        after = await sh("curl -sS -m 15 -o /dev/null https://example.com 2>&1; echo rc=$?", "e8",
+                         TerminalPolicy(egress_allow=("example.org",)))
+        assert "rc=0" not in after.stdout
+
+        logs = subprocess.run(["docker", "logs", "nexus-term-egress"], capture_output=True, text=True).stdout
+        decisions = [_json.loads(ln) for ln in logs.splitlines() if ln.startswith("{")]
+        assert any(d.get("decision") == "allow" and d.get("host") == "example.com" for d in decisions)
+        assert any(d.get("decision") == "deny" and "anti-SSRF" in str(d.get("reason")) for d in decisions)
+        assert any(d.get("decision") == "deny" and "lista" in str(d.get("reason")) for d in decisions)
+    finally:
+        await sb.remove("egtest")
+        await sb.remove("egssrf")
+        await sb.shutdown()
+        subprocess.run(["docker", "network", "rm", "nexus-term-internal"], capture_output=True)

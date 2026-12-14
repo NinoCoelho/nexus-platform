@@ -207,3 +207,58 @@ def register_socket_tool(registry: Any, *, gateway_url: str, instance_token: str
         log.exception("bridge: falha ao registrar o stub de socket")
         return False
     return True
+
+
+TERMINAL_JOB_DESCRIPTION = (
+    "Roda um serviço de LONGA duração (dev server, watcher, build demorado) em segundo "
+    "plano no sandbox do servidor e permite reanexar depois, mesmo em outro turno. "
+    "action=start (command, cwd?) devolve um job_id e pede confirmação; "
+    "action=list lista seus jobs; action=logs (job_id, since?) devolve a saída a partir do "
+    "cursor `since` (use `next_since` da resposta anterior); action=stop (job_id) encerra. "
+    "Para comandos curtos use `terminal`."
+)
+
+
+def register_terminal_job_tool(registry: Any, *, gateway_url: str, instance_token: str) -> bool:
+    """Registra o stub ``terminal_job`` (execução SEMPRE no sandbox do gateway).
+
+    Chamado só quando o spawn trouxe ``NEXUS_PLATFORM_TERMINAL_JOBS=1`` (grupo com
+    ``terminal_max_jobs`` > 0). O ``start`` usa a mesma confirmação no chat do
+    ``terminal``. Best-effort: falhar deixa a tool ausente, o que é seguro.
+    """
+    from platform_core.agent._loom_bridge.registry import _SimpleToolHandler
+    from platform_core.agent.llm import ToolSpec
+
+    from .bridge import make_bridge_proxy
+
+    if not gateway_url or registry.has("terminal_job"):
+        return False
+    spec = ToolSpec(
+        name="terminal_job",
+        description=TERMINAL_JOB_DESCRIPTION,
+        parameters={
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["start", "list", "logs", "stop"]},
+                "command": {"type": "string", "description": "Comando do serviço (action=start)."},
+                "cwd": {"type": "string", "description": "Diretório dentro de /workspace (start)."},
+                "job_id": {"type": "string", "description": "Id devolvido por start (logs/stop)."},
+                "since": {"type": "integer", "description": "Cursor de bytes da saída (logs)."},
+                "max_bytes": {"type": "integer", "description": "Máximo a devolver (logs)."},
+            },
+            "required": ["action"],
+        },
+    )
+    try:
+        registry.register(
+            _SimpleToolHandler(
+                spec,
+                make_bridge_proxy(
+                    gateway_url, instance_token, "terminal_job", make_chat_approver(registry)
+                ),
+            )
+        )
+    except Exception:
+        log.exception("bridge: falha ao registrar o stub de terminal_job")
+        return False
+    return True

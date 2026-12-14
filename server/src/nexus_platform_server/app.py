@@ -63,6 +63,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
             image=config.terminal_image,
             docker_bin=config.terminal_docker_bin,
             idle_secs=config.terminal_idle_secs,
+            egress_dir=config.data_dir / "egress",
         )
         if config.terminal_enabled
         else None

@@ -150,6 +150,15 @@ def _apply_capabilities(
 
     if socket_policy(store.get_plan(str(user.get("plan_id") or ""))) is not None:
         env["NEXUS_PLATFORM_SOCKET"] = "1"
+    # `terminal_job`: o stub só existe se o grupo libera jobs (a autorização real
+    # é do gateway a cada chamada — docs/server-terminal.md).
+    from .terminal_sandbox import terminal_policy
+
+    job_policy = terminal_policy(store.get_plan(str(user.get("plan_id") or "")))
+    if job_policy is not None and job_policy.max_jobs > 0 and config.terminal_enabled:
+        env["NEXUS_PLATFORM_TERMINAL_JOBS"] = "1"
+    else:
+        env.pop("NEXUS_PLATFORM_TERMINAL_JOBS", None)
     state_path = capability_state_path(user["home_path"])
     try:
         write_capability_state(state_path, env, disabled_skills=disabled)

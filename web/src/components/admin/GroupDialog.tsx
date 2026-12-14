@@ -56,7 +56,10 @@ export default function GroupDialog({
   const [universe, setUniverse] = useState<string[]>([]);
   // Terminal no servidor (docs/server-terminal.md): flags do plano, mescladas
   // com as existentes (o PATCH de flags SUBSTITUI o objeto inteiro).
-  const [term, setTerm] = useState({ on: false, cpu: "1", mem: "512", timeout: "120", network: false });
+  const [term, setTerm] = useState({
+    on: false, cpu: "1", mem: "512", timeout: "120", network: false,
+    egress: "", jobs: "0", jobTimeout: "3600",
+  });
   const [sock, setSock] = useState({ on: false, allow: "", timeout: "15", bytes: "65536" });
   const [termStatus, setTermStatus] = useState<{ enabled: boolean; available: boolean } | null>(null);
 
@@ -90,6 +93,9 @@ export default function GroupDialog({
         mem: String(f.terminal_mem_mb ?? "512"),
         timeout: String(f.terminal_timeout_s ?? "120"),
         network: f.terminal_network === true,
+        egress: Array.isArray(f.terminal_egress_allow) ? (f.terminal_egress_allow as string[]).join("\n") : "",
+        jobs: String(f.terminal_max_jobs ?? "0"),
+        jobTimeout: String(f.terminal_job_timeout_s ?? "3600"),
       });
     } catch {
       /* flags ilegíveis: mantém os defaults */
@@ -135,10 +141,13 @@ export default function GroupDialog({
         ["terminal_cpu", num(term.cpu)],
         ["terminal_mem_mb", num(term.mem)],
         ["terminal_timeout_s", num(term.timeout)],
+        ["terminal_max_jobs", num(term.jobs)],
+        ["terminal_job_timeout_s", num(term.jobTimeout)],
       ] as const) {
         if (v !== undefined) next[k] = v;
       }
       next.terminal_network = term.network;
+      next.terminal_egress_allow = term.egress.split("\n").map((l) => l.trim()).filter(Boolean);
       const updated = await api<GroupRow>("PATCH", `/admin/groups/${current.id}`, { flags: next });
       setCurrent(updated);
       onGroupsChanged();
@@ -502,13 +511,37 @@ export default function GroupDialog({
                 </label>
               </div>
               <label className="settings-field">
-                <span>Permitir rede (desligada = sem internet no sandbox)</span>
+                <span>Domínios permitidos (um por linha) — rede filtrada por proxy</span>
+                <textarea
+                  rows={4}
+                  value={term.egress}
+                  placeholder={"pypi.org\n*.pythonhosted.org\nregistry.npmjs.org\napi.exemplo.com:8443"}
+                  onChange={(e) => setTerm({ ...term, egress: e.target.value })}
+                />
+                <span className="t-caption">
+                  Vazio = sem rede. <code>*.dominio</code> libera subdomínios (não o próprio
+                  domínio); sem porta = só 80 e 443; <code>host:*</code> qualquer porta. Destinos
+                  internos (IPs privados, metadata) são sempre bloqueados.
+                </span>
+              </label>
+              <label className="settings-field">
+                <span>Rede total, sem filtro (a lista acima, se houver, tem prioridade)</span>
                 <input
                   type="checkbox"
                   checked={term.network}
                   onChange={(e) => setTerm({ ...term, network: e.target.checked })}
                 />
               </label>
+              <div className="admin-form-grid">
+                <label className="settings-field">
+                  <span>Jobs em segundo plano (0 = desligado)</span>
+                  <input value={term.jobs} inputMode="numeric" onChange={(e) => setTerm({ ...term, jobs: e.target.value })} />
+                </label>
+                <label className="settings-field">
+                  <span>Duração máx. de um job (s)</span>
+                  <input value={term.jobTimeout} inputMode="numeric" onChange={(e) => setTerm({ ...term, jobTimeout: e.target.value })} />
+                </label>
+              </div>
               <Button variant="primary" onClick={() => void saveTerminal()} disabled={saving}>
                 {saving ? "Salvando…" : "Salvar terminal"}
               </Button>

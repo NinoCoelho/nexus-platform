@@ -181,6 +181,39 @@ chamando `POST /internal/bridge/dispatch`.
 - Resultado inclui `executed_on {kind: "server", sandbox: true, os, cwd, network}`.
 - Erros: 503 `server_terminal_unavailable`, 429 `busy`, 400 `cwd_outside_sandbox`.
 
+## 14. Jobs reanexáveis (contrato — satélite e dispositivo servidor)
+
+Serviços de longa duração (dev server, watcher) não podem depender do socket do
+turno nem da conexão do satélite. O contrato é o mesmo para o satélite e para o
+sandbox do servidor (que já o implementa como a tool `terminal_job`):
+
+- **Tool `terminal_job`** (`mutable: true` só no `start`), `args.action` ∈
+  `start | list | logs | stop`.
+  - `start {command, cwd?}` ⇒ `{job_id, state: "running", …}`; confirmação como no
+    `terminal` (local no satélite, no chat no servidor).
+  - `list` ⇒ `{jobs: [{job_id, state, exit_code, command, cwd, running_s}]}`;
+    `state` ∈ `running | finished | stopped`.
+  - `logs {job_id, since?, max_bytes?}` ⇒ `{output, next_since, state, exit_code}`;
+    `since` é um **cursor em bytes** do log (idempotente: repetir devolve o mesmo
+    trecho); `max_bytes` ≤ 64 KiB.
+  - `stop {job_id}` ⇒ mata a árvore de processos; `state: "stopped"`.
+- **`job_id` é estável** e pertence ao usuário: outro usuário recebe `job_not_found`
+  (404) — nunca "proibido", para não revelar existência.
+- **Destacado do turno:** o job sobrevive a `cancel`, a Stop na UI, a nova conversa
+  e (no satélite) à queda e volta do WebSocket. O `cancel` do bridge (§6.3) cancela
+  a chamada `terminal_job`, **não** o job.
+- **Satélite, `hello`:** o frame `hello` PODE trazer `jobs: [{job_id, state,
+  started_at}]` dos jobs ainda vivos nesse dispositivo; o gateway reconcilia com o
+  que conhece (órfãos viram `list` do usuário) em vez de reexecutar. Um job que
+  o gateway esperava e o `hello` não lista fica `state: "unknown"`.
+- **Idempotência:** `start` repetido com a mesma `op_id` (reentrega da fila de
+  pendências) devolve o `job_id` já criado em vez de iniciar outro.
+- **Limites** (por plano): jobs simultâneos, duração máxima (`timeout` do wrapper),
+  retenção do log. Estourar o limite de jobs ⇒ `busy` (429).
+- **Segurança:** o comando do job vai por variável de ambiente do processo, nunca
+  interpolado no shell do wrapper; o log é lido pelo próprio dispositivo/contêiner,
+  não por quem hospeda o arquivo.
+
 ## 12. Evolução
 
 - Nova tool: só catálogo + schema — sem mudança de protocolo.

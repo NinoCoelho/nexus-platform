@@ -520,6 +520,23 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
                 confirmed=body.get("confirmed") is True,
                 is_disconnected=request.is_disconnected,
             )
+    # `terminal_job` (serviços de longa duração no sandbox): SEMPRE no gateway,
+    # exige can_server_terminal + terminal_max_jobs > 0 (docs/server-terminal.md).
+    if tool == "terminal_job":
+        from .terminal_dispatch import server_terminal_job
+        from .terminal_sandbox import terminal_policy as _tp
+
+        job_policy = _tp(plan) if user else None
+        if job_policy is None:
+            return _err(
+                403, "terminal_jobs_not_enabled",
+                "jobs de longa duração não estão liberados para o seu grupo — peça ao administrador",
+            )
+        return await server_terminal_job(
+            sandbox=getattr(platform, "terminal_sandbox", None),
+            store=platform.store, user=user, policy=job_policy, args=args,
+            confirmed=body.get("confirmed") is True,
+        )
     # Tool `socket` (docs/server-socket.md): SEMPRE no gateway, nunca no satélite
     # nem no worker. Permissão = flag do grupo + allowlist de destinos.
     if tool == "socket":

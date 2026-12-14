@@ -44,7 +44,11 @@ def main() -> int:
     os.environ.setdefault("NEXUS_SKILLS_SKIP_VENV", "1")
 
     # --- invariante nº 1: ausência física das tools locais -------------
-    from nexus_platform_worker.local_tools import register_socket_tool, strip_machine_tools
+    from nexus_platform_worker.local_tools import (
+        register_socket_tool,
+        register_terminal_job_tool,
+        strip_machine_tools,
+    )
 
     import platform_core.agent._loom_bridge as _bridge
 
@@ -72,6 +76,10 @@ def main() -> int:
                 registry, gateway_url=gateway_url, instance_token=instance_token
             ):
                 bridged.append("socket")
+            if os.environ.get("NEXUS_PLATFORM_TERMINAL_JOBS") == "1" and register_terminal_job_tool(
+                registry, gateway_url=gateway_url, instance_token=instance_token
+            ):
+                bridged.append("terminal_job")
         except RuntimeError:
             # Fail-closed: um registry com tool de máquina não pode servir
             # turnos. Abortar o boot é o comportamento correto.

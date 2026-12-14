@@ -72,13 +72,56 @@ Fixa no código (`terminal_sandbox.run_args`), não configurável por plano:
 | Capabilities | `--cap-drop ALL`, `no-new-privileges` |
 | Sistema de arquivos | `--read-only`; `/tmp` em `tmpfs` (256 MB); único bind mount: `/workspace` |
 | Processos / memória | `--pids-limit 256`; `--memory` = `--memory-swap` (sem swap) |
-| Rede | `--network none` por padrão (o plano pode liberar) |
+| Rede | `--network none` por padrão; o plano pode liberar uma **lista de domínios** (rede filtrada por proxy, seção 2.1) ou a rede total |
 | Segredos | nenhum: sem chaves de provedor, sem `env` do agente, sem socket do Docker |
 | Tempo | `timeout -k 2 <s>` dentro do contêiner; teto do plano |
 
 Limites por plano (campos de `flags` do grupo): `can_server_terminal` (default
 **falso**), `terminal_cpu` (1.0), `terminal_mem_mb` (512), `terminal_timeout_s`
-(120), `terminal_network` (falso), `terminal_max_concurrent` (2).
+(120), `terminal_network` (falso), `terminal_max_concurrent` (2),
+`terminal_egress_allow` (lista de domínios, vazia), `terminal_max_jobs` (0 =
+jobs desligados), `terminal_job_timeout_s` (3600).
+
+### 2.1 Rede: três modos
+
+| Modo | Quando | O que o sandbox alcança |
+|---|---|---|
+| **Sem rede** (padrão) | `terminal_egress_allow` vazio e `terminal_network` falso | nada (`--network none`) |
+| **Filtrada** (recomendado quando precisa de rede) | `terminal_egress_allow` com domínios | só os domínios da lista, via proxy |
+| **Total** | `terminal_network: true` e lista vazia | a internet inteira (e a rede do host que o Docker rotear) |
+
+A lista **vence** a rede total: com os dois, vale a filtrada (o mais restritivo).
+
+Como a rede filtrada funciona:
+
+```
+sandbox ──(rede interna "nexus-term-internal", sem rota para fora)──▶ proxy "nexus-term-egress" ──▶ internet
+```
+
+- O contêiner do sandbox fica numa rede `--internal` do Docker: não tem DNS nem
+  rota para fora. `curl --noproxy '*'`, acesso por IP e acesso ao gateway falham.
+- O único caminho é o **proxy** (um contêiner "sidecar" com a mesma imagem,
+  ligado à rede interna e à bridge). O sandbox recebe `HTTP(S)_PROXY` com um
+  **token por contêiner**; o proxy exige esse token, só abre conexão para o que
+  estiver na lista do grupo e registra cada decisão (`docker logs nexus-term-egress`,
+  uma linha JSON por conexão: `allow`/`deny`, usuário, host, porta, motivo).
+- **Lista:** `pypi.org` (exato), `*.pythonhosted.org` (subdomínios, **não** o
+  próprio domínio), `host:8443`, `host:*`. Sem porta = só 80 e 443.
+- **Anti-SSRF:** o proxy resolve o host e conecta ao IP já validado. Qualquer IP
+  não público (loopback, RFC1918, link-local/metadata `169.254.169.254`, CGNAT,
+  IPv6 local) é recusado **sempre**, mesmo que o admin o liste — o proxy está na
+  mesma máquina do gateway. Consequência: **não dá para liberar serviços da rede
+  interna da empresa** por este caminho.
+- Mudar a lista vale no próximo comando do usuário (o proxy recarrega
+  `<data>/egress/rules.json`, que só o gateway escreve, modo 0600). Mudar o
+  **modo** (sem rede ↔ filtrada ↔ total) vale quando o contêiner for recriado
+  (inatividade ou `docker rm -f nexus-term-<id>`).
+- O sandbox não monta `<data>/egress`: ele não vê as regras nem o token dos outros.
+- Requisitos: a imagem precisa ter `python` (a do repositório tem); o diretório
+  de dados do gateway precisa ser compartilhável com o Docker (no Docker Desktop,
+  `/Users` já é).
+- Teste local: `GET /admin/terminal/status` e, com um usuário do grupo, peça
+  `curl https://pypi.org` (passa) e `curl https://example.net` (403 do proxy).
 
 ## 3. O que precisa existir no servidor
 
@@ -95,8 +138,9 @@ Checklist (Linux de produção):
    ainda — planeje cota por volume ou monitoramento).
 5. **Backup/retention** do `terminal-workspace` se o conteúdo importar: ele é
    dado do usuário.
-6. Se for liberar rede por plano: um **proxy de saída** com lista de domínios é
-   a recomendação (ainda não incluído nesta entrega — veja "Limitações").
+6. Rede por plano: prefira a **lista de domínios** (seção 2.1); ela cria, na
+   primeira vez, a rede `nexus-term-internal` e o contêiner `nexus-term-egress`.
+   O host precisa deixar contêineres da bridge padrão chegarem à internet.
 
 macOS (desenvolvimento): Docker Desktop basta; o contêiner usa UID 1000.
 
@@ -204,8 +248,9 @@ curl -H "Authorization: Bearer $MASTER_JWT" "$GATEWAY/admin/terminal/status"
 
 Com um usuário do grupo e sem satélite conectado, peça ao agente: "rode `ls` e
 `curl example.com`". Esperado: card de confirmação citando o servidor, execução
-de `ls` em `/workspace`, `curl` falhando por falta de rede (se `terminal_network`
-estiver desligado) e uma linha em `GET /admin/terminal/audit`.
+de `ls` em `/workspace`, `curl` falhando por falta de rede (sem lista de
+domínios e com `terminal_network` desligado) e uma linha em
+`GET /admin/terminal/audit`.
 
 Teste automatizado de isolamento (precisa de Docker e da imagem; é pulado sem
 eles): `cd server && uv run pytest tests/test_terminal_sandbox_integration.py -q`.
@@ -226,20 +271,40 @@ eles): `cd server && uv run pytest tests/test_terminal_sandbox_integration.py -q
   - Arquivos do workspace sem permissão de escrita: o contêiner roda com o UID
     do gateway no Linux; o diretório `terminal-workspace` precisa pertencer a ele.
 
-## 6. Limitações desta entrega (etapa 1)
+## 6. Jobs de longa duração (`terminal_job`)
+
+Para serviços (dev server, watcher, build demorado) que precisam sobreviver ao
+turno. **Opt-in por grupo:** `terminal_max_jobs` > 0 (padrão 0) e o sandbox
+ligado; o worker só ganha a tool depois de reiniciar.
+
+- `action=start` (`command`, `cwd?`) — pede a mesma confirmação do `terminal`,
+  nomeando o destino e que o serviço continuará em segundo plano; devolve `job_id`.
+- `action=list` — jobs do usuário (`running` / `finished` / `stopped`, `exit_code`).
+- `action=logs` (`job_id`, `since?`) — saída a partir do cursor `since`; a
+  resposta traz `next_since`, então **reanexar em outro turno ou conversa** é só
+  chamar de novo com o último cursor. Até 64 KB por chamada.
+- `action=stop` (`job_id`) — mata a árvore inteira (varredura de `/proc` por
+  `NEXUS_OP=job-<id>`).
+- O comando vai por variável de ambiente (`NEXUS_JOB_CMD`), nunca interpolado no
+  shell do wrapper; o `timeout` do grupo (`terminal_job_timeout_s`) encerra o job
+  sozinho. O log é lido **dentro** do contêiner — o gateway nunca lê arquivos do
+  workspace pelo host (o sandbox poderia trocá-los por um symlink).
+- Um job vivo adia a remoção do contêiner por inatividade. **Reiniciar o gateway
+  ou desligar o sandbox encerra os jobs** (o estado é do gateway, em memória).
+- Isolamento: um usuário nunca vê nem para o job de outro.
+
+## 7. Limitações
 
 - **Sem fallback automático.** Tarefas agendadas e skills "independentes da
   máquina" ainda não caem sozinhas no servidor: todo comando sem satélite passa
   pelo card. (Fallback automático exige o campo `runs_on` nas skills — fora desta
   entrega.)
 - **Comando já em voo quando o satélite cai:** o resultado fica `unknown` e o
-  gateway não reexecuta sozinho (mutável não é idempotente); a idempotência por
-  `op_id` e os jobs reanexáveis dependem do satélite (etapa 3).
-- **Sem streaming parcial de saída** (`tool_progress`): o resultado chega ao fim
-  do comando (ou do timeout).
-- **Sem proxy de egress com lista de domínios:** a rede é tudo (`bridge`) ou
-  nada. Para planos com rede, restrinja pelo firewall do host.
-- **Sem cota de disco** para `/workspace`.
-- **Serviços de longa duração** (dev server, watcher) não são reanexados: o
-  comando é encerrado no timeout do plano. O contrato de jobs reanexáveis (`hello` lista os
-  jobs vivos, `job_id`, reanexar/parar) é a etapa 3 do plano e vale para o satélite.
+  gateway não reexecuta sozinho (mutável não é idempotente). A idempotência por
+  `op_id` e os jobs reanexáveis do **satélite** estão especificados em
+  `bridge-protocol.md` §14 e dependem de o satélite os implementar.
+- **Sem streaming parcial de saída** (`tool_progress`) no `terminal`: o resultado
+  chega ao fim do comando (ou do timeout). Para acompanhar algo longo, use um job.
+- **Sem cota de disco** para `/workspace` nem para o log dos jobs.
+- **Rede filtrada não alcança a rede interna da empresa** (anti-SSRF, por desenho).
+- **Estado dos jobs só em memória:** não sobrevive a reinício do gateway.

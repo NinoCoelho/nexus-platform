@@ -202,3 +202,105 @@ async def server_terminal(
     if result.error:
         payload["error"] = result.error
     return JSONResponse({"ok": result.ok, "call_id": op_id, "result": payload}, status_code=200)
+
+
+# --- terminal_job: serviços de longa duração no sandbox ---------------------------
+_JOB_ACTIONS = ("start", "list", "logs", "stop")
+
+
+async def server_terminal_job(
+    *,
+    sandbox: TerminalSandbox | None,
+    store: Any,
+    user: dict[str, Any],
+    policy: TerminalPolicy,
+    args: dict[str, Any],
+    confirmed: bool,
+) -> JSONResponse:
+    """start (pede confirmação) / list / logs (cursor `since`) / stop.
+
+    O job é destacado do turno: sobrevive a Stop, recarga da página e novos
+    turnos; o agente (ou o usuário, em outra conversa) o reanexa pelo `job_id`.
+    """
+    if policy.max_jobs <= 0:
+        return _err(
+            403,
+            "terminal_jobs_not_enabled",
+            "jobs de longa duração não estão liberados para o seu grupo — peça ao administrador",
+        )
+    action = args.get("action")
+    if action not in _JOB_ACTIONS:
+        return _err(400, "invalid_request", f"`action` deve ser um de {', '.join(_JOB_ACTIONS)}")
+    if sandbox is None or not await sandbox.available():
+        return _err(
+            503,
+            "server_terminal_unavailable",
+            "o terminal no servidor não está disponível agora (sandbox desligado).",
+        )
+    user_id = str(user["id"])
+    home = Path(str(user["home_path"]))
+    container = sandbox.container_name(user_id)
+    executed_on = {"kind": "server", "sandbox": True, "os": "linux", "network": policy.network}
+
+    def _audit(command: str, status: str, job_id: str) -> None:
+        store.insert_terminal_audit(
+            user_id=user_id, op_id=job_id, command=command, cwd="", exit_code=None,
+            status=status, duration_ms=0, out_bytes=0, container=container,
+        )
+
+    if action == "start":
+        command = args.get("command")
+        if not isinstance(command, str) or not command.strip():
+            return _err(400, "invalid_request", "`command` é obrigatório")
+        command = command.strip()
+        cwd = _workspace_cwd(args.get("cwd"))
+        if isinstance(cwd, JSONResponse):
+            return cwd
+        if not confirmed:
+            return _err(
+                409,
+                "confirmation_required",
+                DESTINATION_NOTICE
+                + f" O serviço continua em SEGUNDO PLANO até terminar, ser parado ou "
+                f"completar {policy.job_timeout_s // 60} min.",
+                destination="server",
+                command=command,
+                cwd=cwd or WORKSPACE,
+                options=["server", "cancel"],
+                device_name=None,
+            )
+        try:
+            job = await sandbox.start_job(
+                user_id=user_id, command=command, cwd=cwd,
+                workspace=home / "terminal-workspace", policy=policy,
+            )
+        except SandboxBusy as exc:
+            return _err(429, "busy", str(exc))
+        except SandboxUnavailable as exc:
+            return _err(503, "server_terminal_unavailable", str(exc))
+        _audit(command, "job_started", job["job_id"])
+        return JSONResponse(
+            {"ok": True, "call_id": job["job_id"], "result": {**job, "executed_on": executed_on}}
+        )
+
+    if action == "list":
+        return JSONResponse(
+            {"ok": True, "call_id": "", "result": {"jobs": await sandbox.list_jobs(user_id),
+                                                  "executed_on": executed_on}}
+        )
+
+    job_id = str(args.get("job_id") or "")
+    try:
+        if action == "logs":
+            view = await sandbox.job_logs(
+                user_id, job_id, since=int(args.get("since") or 0),
+                max_bytes=int(args.get("max_bytes") or 64_000),
+            )
+        else:
+            view = await sandbox.stop_job(user_id, job_id)
+            _audit(str(view.get("command") or ""), "job_stopped", job_id)
+    except KeyError:
+        return _err(404, "job_not_found", f"job {job_id!r} não existe (ou já foi descartado)")
+    except (TypeError, ValueError):
+        return _err(400, "invalid_request", "`since`/`max_bytes` devem ser números")
+    return JSONResponse({"ok": True, "call_id": job_id, "result": {**view, "executed_on": executed_on}})
