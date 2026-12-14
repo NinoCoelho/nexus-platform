@@ -111,6 +111,7 @@ def test_store_migration_idempotent(tmp_path: Path) -> None:
     PlatformStore(db)  # segunda passada — no-op, sem erro
     assert "provider_id" in _columns(db, "models")
     assert "strategy" in _columns(db, "usage_events")
+    assert {"upstream_model", "provider_id"} <= _columns(db, "usage_events")
     store = PlatformStore(db)
     assert store.list_providers() == []  # estratégias/providers nascem vazios
     assert store.get_strategy("economy") is None

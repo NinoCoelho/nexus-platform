@@ -59,7 +59,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from .capabilities import plan_flags
 from .config import ModelEntry
-from .db import USAGE_STRATEGY
+from .db import USAGE_STRATEGY, USAGE_UPSTREAM
 from .quota import QuotaDecision
 from .security import decrypt_secret
 
@@ -145,6 +145,7 @@ def _entry_from_row(platform: Any, row: dict[str, Any]) -> ModelEntry | None:
         input_price_per_mtok=float(row["input_price"] or 0),
         output_price_per_mtok=float(row["output_price"] or 0),
         default=bool(row["is_default"]),
+        provider_id=str(provider_id or ""),
     )
 
 
@@ -469,18 +470,13 @@ def upstream_auth_token(platform: Any, entry: ModelEntry) -> str | None:
     usa APENAS a auth do provedor (ele vence na resolução, como base_url);
     linha legada sem provedor usa o próprio api_key_env — como sempre. O
     plaintext existe só na memória do request — nunca em disco/log/erro."""
-    row = platform.store.get_model(entry.name)
-    if row is None:  # espelho toml (DB vazio) — env do entry, como sempre
-        env_name = entry.api_key_env
-        return os.environ.get(env_name) if env_name else None
-    provider_id = row.get("provider_id")
-    if provider_id:
-        provider = platform.store.get_provider(str(provider_id))
+    if entry.provider_id:  # carimbado por _entry_from_row na resolução
+        provider = platform.store.get_provider(entry.provider_id)
         if provider is not None:
             return _provider_auth(platform, provider)
-        # provedor apagado sob a linha — resolução já devolve 404 antes daqui;
-        # o legado da linha é a graça restante
-    env_name = str(row.get("api_key_env") or "")
+        # provedor apagado entre a resolução e o envio — cai no env do entry
+    # linha legada sem provedor ou espelho toml: env do próprio entry
+    env_name = entry.api_key_env
     return os.environ.get(env_name) if env_name else None
 
 
@@ -525,6 +521,10 @@ async def chat_completions(request: Request) -> Response:
         # estratégia é o do pedido (o fallback não muda a estratégia) — vai
         # via USAGE_STRATEGY porque o QuotaEngine não sabe de estratégias.
         token = USAGE_STRATEGY.set(strategy)
+        # Quem atendeu DE FATO (fallback incluso): upstream_model + provedor.
+        # O `model` continua o nome lógico (tracking estável); isto é o
+        # rastro "pedido × efetivo" que semeia o audit do NAIE (§0.1).
+        up_token = USAGE_UPSTREAM.set((used.upstream_model, used.provider_id))
         try:
             platform.quota.reconcile(
                 user_id,
@@ -535,6 +535,7 @@ async def chat_completions(request: Request) -> Response:
                 output_tokens=output_tokens,
             )
         finally:
+            USAGE_UPSTREAM.reset(up_token)
             USAGE_STRATEGY.reset(token)
 
     def _release() -> None:

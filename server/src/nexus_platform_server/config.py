@@ -23,6 +23,9 @@ class ModelEntry:
     input_price_per_mtok: float = 0.0
     output_price_per_mtok: float = 0.0
     default: bool = False
+    # Provedor que atendeu (v2.1) — "" em linha legada/espelho toml. Carrega
+    # a auth (key do provedor) e o rastro de usage sem reler o DB por tentativa.
+    provider_id: str = ""
 
 
 @dataclass

@@ -48,7 +48,8 @@ CREATE TABLE IF NOT EXISTS usage_events(
   id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, ts TEXT NOT NULL,
   kind TEXT NOT NULL, model TEXT, input_tokens INTEGER DEFAULT 0,
   output_tokens INTEGER DEFAULT 0, cost_usd REAL DEFAULT 0,
-  session_id TEXT, call_ref TEXT, strategy TEXT NOT NULL DEFAULT ''
+  session_id TEXT, call_ref TEXT, strategy TEXT NOT NULL DEFAULT '',
+  upstream_model TEXT NOT NULL DEFAULT '', provider_id TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ix_usage_user_ts ON usage_events(user_id, ts);
 CREATE TABLE IF NOT EXISTS quota_state(
@@ -141,6 +142,11 @@ def _now_iso() -> str:
 USAGE_STRATEGY: contextvars.ContextVar[str] = contextvars.ContextVar(
     "usage_strategy", default=""
 )
+# Mesmo mecanismo para (upstream_model, provider_id) EFETIVOS — publicado
+# pelo proxy no reconcile; ("", "") fora do proxy (embedding, testes).
+USAGE_UPSTREAM: contextvars.ContextVar[tuple[str, str]] = contextvars.ContextVar(
+    "usage_upstream", default=("", "")
+)
 
 
 class PlatformStore:
@@ -161,6 +167,9 @@ class PlatformStore:
             self._ensure_column("devices", "expires_at", "TEXT")  # §14.1
             self._ensure_column("models", "provider_id", "TEXT")  # fase 5
             self._ensure_column("usage_events", "strategy", "TEXT NOT NULL DEFAULT ''")
+            # NAIE §0.1: quem atendeu de fato (nome lógico fica em `model`)
+            self._ensure_column("usage_events", "upstream_model", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column("usage_events", "provider_id", "TEXT NOT NULL DEFAULT ''")
             self._ensure_column("providers", "api_key_enc", "TEXT")  # v2.1 §7.5
             self._conn.commit()
 
@@ -489,14 +498,22 @@ class PlatformStore:
         call_ref: str | None = None,
         ts: str | None = None,
         strategy: str | None = None,
+        upstream_model: str | None = None,
+        provider_id: str | None = None,
     ) -> None:
         if strategy is None:
             strategy = USAGE_STRATEGY.get()  # rótulo publicado pelo proxy LLM
+        ambient_upstream, ambient_provider = USAGE_UPSTREAM.get()
+        if upstream_model is None:
+            upstream_model = ambient_upstream
+        if provider_id is None:
+            provider_id = ambient_provider
         with self.write_lock:
             self._conn.execute(
                 "INSERT INTO usage_events(user_id, ts, kind, model, input_tokens,"
-                " output_tokens, cost_usd, session_id, call_ref, strategy)"
-                " VALUES(?,?,?,?,?,?,?,?,?,?)",
+                " output_tokens, cost_usd, session_id, call_ref, strategy,"
+                " upstream_model, provider_id)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     user_id,
                     ts or _now_iso(),
@@ -508,6 +525,8 @@ class PlatformStore:
                     session_id,
                     call_ref,
                     strategy,
+                    upstream_model,
+                    provider_id,
                 ),
             )
             self._conn.commit()
@@ -1029,12 +1048,6 @@ class PlatformStore:
             query += " WHERE enabled = 1"
         rows = self._conn.execute(query + " ORDER BY name").fetchall()
         return [dict(r) for r in rows]
-
-    def get_model(self, name: str) -> dict[str, Any] | None:
-        """Uma linha por PK — o hot path do proxy (auth por tentativa) não
-        varre o catálogo inteiro."""
-        row = self._conn.execute("SELECT * FROM models WHERE name = ?", (name,)).fetchone()
-        return dict(row) if row else None
 
     def delete_model(self, name: str) -> bool:
         """Remove o modelo e limpa referências órfãs na mesma transação —

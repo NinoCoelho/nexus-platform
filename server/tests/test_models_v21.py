@@ -387,6 +387,51 @@ async def test_fallback_model_uses_its_own_provider_key(tmp_path: Path) -> None:
     assert upstream.calls[1]["auth"] == "Bearer sk-backup"
 
 
+
+async def test_usage_records_effective_upstream_and_provider(tmp_path: Path) -> None:
+    """NAIE §0.1: o usage guarda o nome LÓGICO em `model` e quem atendeu DE
+    FATO (upstream_model + provider_id) — no fallback, os do fallback."""
+    upstream = _ScriptedTwoStep()
+    platform = _with_auth(
+        _llm_platform(
+            tmp_path / "u",
+            models=[{"name": "primary", "default": True}, {"name": "backup"}],
+            upstream=upstream,
+        )
+    )
+    store = platform.store
+    store.set_router_config("primary", "backup", False, None)
+    p1 = _provider_with_key(store, name="a", key="sk-primary")
+    p2 = _provider_with_key(store, name="b", base_url="https://b.dev/v1", key="sk-backup")
+    _amend(platform, "primary", p1, upstream_model="glm-5.3", default=True)
+    _amend(platform, "backup", p2, upstream_model="gpt-x-2026")
+    fake = platform.quota
+
+    class _RecordingQuota:  # reconcile grava pelo insert_usage REAL (lê o ambiente)
+        check_and_reserve = fake.check_and_reserve
+        release = fake.release
+
+        def reconcile(self, user_id: str, est: float, actual: float, **kw: Any) -> None:
+            store.insert_usage(
+                user_id, "llm", kw["model"], kw["input_tokens"], kw["output_tokens"], actual
+            )
+
+    platform.quota = _RecordingQuota()
+
+    resp = await _chat_from(platform, {"messages": [{"role": "user", "content": "oi"}]})
+
+    assert resp.status_code == 200
+    row = store._conn.execute(
+        "SELECT model, upstream_model, provider_id FROM usage_events"
+    ).fetchone()
+    assert dict(row) == {"model": "backup", "upstream_model": "gpt-x-2026", "provider_id": p2}
+    # fora do proxy (embedding etc.) o ambiente é vazio — nada vaza entre pedidos
+    store.insert_usage("u1", "embedding", "emb", 1, 0, 0.0)
+    last = store._conn.execute(
+        "SELECT upstream_model, provider_id FROM usage_events ORDER BY id DESC"
+    ).fetchone()
+    assert dict(last) == {"upstream_model": "", "provider_id": ""}
+
 class _ScriptedTwoStep:
     """Duas chamadas: 500 na primeira, 200 na segunda (para o fallback)."""
 
