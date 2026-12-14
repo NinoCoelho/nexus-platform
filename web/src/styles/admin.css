@@ -1,0 +1,5 @@
+/* Admin (backoffice): shell de sub-abas. Importado por screens/Admin.tsx —
+   o resto do Admin continua usando as classes globais de app.css. */
+
+/* A barra de sub-abas ocupa a linha inteira do grid do .admin. */
+.admin .tabs.admin-tabs { grid-column: 1 / -1; }
