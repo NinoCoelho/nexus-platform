@@ -1,0 +1,165 @@
+import { useEffect, useState } from "react";
+import { Button } from "../Button";
+import { Input } from "../Input";
+import { Dialog } from "../ui";
+import { kanban, type Board, type Lane } from "./api";
+import { COLOR_LABEL, LANE_COLORS, type LaneMeta } from "./meta";
+
+/** Prompt do board: contexto comum a todas as execuções de agente dos cards, mais renomear o board. */
+export function BoardDialog({ board, onClose, onSaved }: { board: Board; onClose: () => void; onSaved: () => void | Promise<void> }) {
+  const [title, setTitle] = useState(board.title);
+  const [prompt, setPrompt] = useState(board.board_prompt ?? "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  async function save() {
+    setBusy(true);
+    setErr("");
+    try {
+      await kanban.patchBoard(board.path, { title: title.trim() || board.title, board_prompt: prompt.trim() || null });
+      await onSaved();
+      onClose();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open wide title="Configurar board" onClose={onClose} actions={
+      <>
+        <Button variant="ghost" disabled={busy} onClick={onClose}>Cancelar</Button>
+        <Button variant="primary" loading={busy} onClick={() => void save()}>Salvar</Button>
+      </>
+    }>
+      {err && <p className="banner kbx-err" role="alert">{err}</p>}
+      <div className="kbx-form">
+        <label className="kbx-field"><span>Nome</span><Input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+        <label className="kbx-field">
+          <span>Prompt do board</span>
+          <textarea className="input kbx-textarea" rows={6} value={prompt} onChange={(e) => setPrompt(e.target.value)}
+            placeholder="Ex.: Este board acompanha o lançamento do produto. Responda em português e seja objetivo." />
+        </label>
+        <p className="kbx-help">Contexto enviado ao agente em toda execução de card deste board.</p>
+        <p className="kbx-help mono">{board.path}</p>
+      </div>
+    </Dialog>
+  );
+}
+
+/** Ajustes da coluna: nome, automação (prompt + modelo), limite WIP, cor e webhook. */
+export function LaneDialog({ boardPath, lane, meta, onClose, onSaved }: {
+  boardPath: string;
+  lane: Lane;
+  meta: LaneMeta;
+  onClose: () => void;
+  onSaved: (laneMeta: LaneMeta) => void | Promise<void>;
+}) {
+  const [title, setTitle] = useState(lane.title);
+  const [prompt, setPrompt] = useState(lane.prompt ?? "");
+  const [model, setModel] = useState(lane.model ?? "");
+  const [wip, setWip] = useState(meta.wip ? String(meta.wip) : "");
+  const [color, setColor] = useState(meta.color ?? "");
+  const [models, setModels] = useState<string[]>([]);
+  const [hook, setHook] = useState<{ enabled: boolean; url: string | null } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    void kanban.models().then(setModels).catch(() => {});
+    void kanban.getWebhook(boardPath, lane.id).then(setHook).catch(() => setHook({ enabled: false, url: null }));
+  }, [boardPath, lane.id]);
+
+  const guard = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setErr("");
+    try { await fn(); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+  };
+
+  const save = () => guard(async () => {
+    await kanban.patchLane(boardPath, lane.id, {
+      title: title.trim() || lane.title,
+      prompt: prompt.trim() || null,
+      model: model.trim() || null,
+    });
+    const n = parseInt(wip, 10);
+    await onSaved({ wip: n > 0 ? n : undefined, color: color || undefined });
+    onClose();
+  });
+
+  const toggleHook = () => guard(async () => {
+    setHook(await kanban.setWebhook(boardPath, lane.id, !hook?.enabled));
+  });
+  const removeHook = () => guard(async () => {
+    await kanban.deleteWebhook(boardPath, lane.id);
+    setHook({ enabled: false, url: null });
+  });
+  const copy = () => {
+    if (!hook?.url) return;
+    void navigator.clipboard.writeText(hook.url).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1800); }).catch(() => {});
+  };
+
+  return (
+    <Dialog open wide title={`Coluna — ${lane.title}`} onClose={onClose} actions={
+      <>
+        <Button variant="ghost" disabled={busy} onClick={onClose}>Cancelar</Button>
+        <Button variant="primary" loading={busy} onClick={() => void save()}>Salvar</Button>
+      </>
+    }>
+      {err && <p className="banner kbx-err" role="alert">{err}</p>}
+      <div className="kbx-form">
+        <label className="kbx-field"><span>Nome</span><Input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+        <div className="kbx-grid">
+          <label className="kbx-field">
+            <span>Limite WIP</span>
+            <input className="input" type="number" min={1} placeholder="sem limite" value={wip} onChange={(e) => setWip(e.target.value)} />
+          </label>
+          <label className="kbx-field">
+            <span>Cor</span>
+            <select className="input" value={color} onChange={(e) => setColor(e.target.value)}>
+              {LANE_COLORS.map((c) => <option key={c} value={c}>{COLOR_LABEL[c]}</option>)}
+            </select>
+          </label>
+        </div>
+        <p className="kbx-help">Limite WIP e cor são preferências guardadas neste navegador.</p>
+
+        <label className="kbx-field">
+          <span>Prompt de automação</span>
+          <textarea className="input kbx-textarea" rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)}
+            placeholder="Ex.: Resuma o que foi feito neste card e liste os próximos passos." />
+        </label>
+        <label className="kbx-field">
+          <span>Modelo</span>
+          {models.length > 0 ? (
+            <select className="input" value={model} onChange={(e) => setModel(e.target.value)}>
+              <option value="">padrão</option>
+              {model && !models.includes(model) && <option value={model}>{model}</option>}
+              {models.map((m) => <option key={m} value={m}>{m}</option>)}
+            </select>
+          ) : (
+            <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder="id do modelo (vazio = padrão)" />
+          )}
+        </label>
+        <p className="kbx-help">Quando um card é solto nesta coluna, o agente roda com o prompt acima (e este modelo, se houver).</p>
+
+        <div className="kbx-hook">
+          <div className="kbx-hook-head">
+            <strong>Webhook</strong>
+            <Button size="compact" variant="secondary" disabled={busy || !hook} onClick={() => void toggleHook()}>
+              {hook?.enabled ? "Desativar" : "Ativar"}
+            </Button>
+            {hook?.url && <Button size="compact" variant="ghost" disabled={busy} onClick={() => void removeHook()}>Revogar URL</Button>}
+          </div>
+          <p className="kbx-help">Serviços externos podem enviar um POST para criar cards nesta coluna.</p>
+          {hook?.enabled && hook.url && (
+            <div className="kbx-hook-url">
+              <code>{hook.url}</code>
+              <Button size="compact" variant="ghost" onClick={copy}>{copied ? "Copiado" : "Copiar"}</Button>
+            </div>
+          )}
+        </div>
+      </div>
+    </Dialog>
+  );
+}

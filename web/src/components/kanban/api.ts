@@ -1,0 +1,104 @@
+// Cliente das rotas /vault/kanban* do engine (via gateway, sempre autenticado).
+import { BASE, appFetch } from "../apps/http";
+
+export type CardStatus = "running" | "done" | "failed";
+export type Priority = "low" | "med" | "high" | "urgent";
+
+export interface Card {
+  id: string;
+  title: string;
+  body?: string;
+  session_id?: string;
+  status?: CardStatus;
+  due?: string;
+  priority?: Priority;
+  labels?: string[];
+  assignees?: string[];
+}
+export interface Lane {
+  id: string;
+  title: string;
+  cards: Card[];
+  prompt?: string;
+  model?: string;
+}
+export interface Board {
+  path: string;
+  title: string;
+  lanes: Lane[];
+  board_prompt?: string;
+}
+export interface BoardSummary { path: string; title: string }
+export interface WebhookInfo { enabled: boolean; url: string | null; token: string | null }
+
+export interface CardPatch {
+  title?: string;
+  body?: string;
+  lane?: string;
+  position?: number;
+  due?: string | null;
+  priority?: Priority | "" | null;
+  labels?: string[];
+  assignees?: string[];
+}
+
+async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const res = await appFetch(`${BASE}${url}`, {
+    method,
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const j = (await res.json().catch(() => ({}))) as { detail?: unknown };
+    throw new Error(typeof j.detail === "string" ? j.detail : `Erro ${res.status}`);
+  }
+  if (res.status === 204) return undefined as T;
+  return (await res.json().catch(() => undefined)) as T;
+}
+
+const q = (path: string) => `path=${encodeURIComponent(path)}`;
+const e = encodeURIComponent;
+
+export const kanban = {
+  listBoards: () => call<{ boards: BoardSummary[] }>("GET", "/vault/kanban/boards").then((r) => r.boards ?? []),
+  getBoard: (path: string) => call<Board>("GET", `/vault/kanban?${q(path)}`),
+  createBoard: (path: string, title: string, columns: string[]) =>
+    call<Board>("POST", "/vault/kanban", { path, title, columns }),
+  /** Apaga o arquivo do board no vault. */
+  deleteBoard: (path: string) => call<void>("DELETE", `/vault/file?${q(path)}`),
+  patchBoard: (path: string, patch: { title?: string; board_prompt?: string | null }) =>
+    call<Board>("PATCH", `/vault/kanban?${q(path)}`, patch),
+  addCard: (path: string, c: { lane: string; title: string; body?: string }) =>
+    call<Card>("POST", `/vault/kanban/cards?${q(path)}`, c),
+  patchCard: (path: string, id: string, patch: CardPatch) =>
+    call<Card>("PATCH", `/vault/kanban/cards/${e(id)}?${q(path)}`, patch),
+  deleteCard: (path: string, id: string) => call<void>("DELETE", `/vault/kanban/cards/${e(id)}?${q(path)}`),
+  cancelCard: (path: string, id: string) => call<unknown>("POST", `/vault/kanban/cards/${e(id)}/cancel?${q(path)}`),
+  retryCard: (path: string, id: string) => call<unknown>("POST", `/vault/kanban/cards/${e(id)}/retry?${q(path)}`),
+  /** Executa o card em segundo plano com o agente (usa prompt/modelo da coluna). */
+  dispatchCard: (path: string, id: string) =>
+    call<{ session_id: string }>("POST", "/vault/dispatch", { path, card_id: id, mode: "background" }),
+  addLane: (path: string, title: string) => call<Lane>("POST", `/vault/kanban/lanes?${q(path)}`, { title }),
+  patchLane: (path: string, id: string, patch: { title?: string; prompt?: string | null; model?: string | null; position?: number }) =>
+    call<Lane>("PATCH", `/vault/kanban/lanes/${e(id)}?${q(path)}`, patch),
+  deleteLane: (path: string, id: string) => call<void>("DELETE", `/vault/kanban/lanes/${e(id)}?${q(path)}`),
+  getWebhook: (path: string, id: string) => call<WebhookInfo>("GET", `/vault/kanban/lanes/${e(id)}/webhook?${q(path)}`),
+  setWebhook: (path: string, id: string, enabled: boolean) =>
+    call<WebhookInfo>("POST", `/vault/kanban/lanes/${e(id)}/webhook?${q(path)}`, { enabled }),
+  deleteWebhook: (path: string, id: string) =>
+    call<{ ok: boolean }>("DELETE", `/vault/kanban/lanes/${e(id)}/webhook?${q(path)}`),
+  models: () => call<{ available_models?: string[] }>("GET", "/routing").then((r) => r.available_models ?? []),
+  sessions: (path: string, cardId: string) =>
+    call<{ id: string; title: string; model: string | null; updated_at: string }[]>(
+      "GET", `/vault/dispatch/sessions?${q(path)}&card_id=${e(cardId)}`,
+    ).catch(() => []),
+  session: (id: string) =>
+    call<{ messages: SessionMsg[] }>("GET", `/sessions/${e(id)}?include_tools=true&limit=0`),
+};
+
+export interface SessionMsg {
+  role: string;
+  content?: string | null;
+  tool_calls?: { id?: string; name?: string; arguments?: unknown }[] | null;
+  tool_call_id?: string | null;
+}
