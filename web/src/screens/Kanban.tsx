@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { Button } from "../components/Button";
 import { Input } from "../components/Input";
+import { ConfirmDialog, Dialog } from "../components/ui";
+import "../styles/kanban.css";
 
 type Card = { id: string; title: string; body?: string; due?: string; priority?: string };
 type Lane = { id: string; title: string; cards: Card[] };
@@ -14,10 +16,16 @@ export default function Kanban() {
   const [newCard, setNewCard] = useState<{ lane: string; title: string } | null>(null);
   const [newBoard, setNewBoard] = useState("");
   const [dragOver, setDragOver] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const [openCard, setOpenCard] = useState<{ card: Card; lane: string } | null>(null);
+  const [confirmDel, setConfirmDel] = useState<Card | null>(null);
 
   const refreshBoards = useCallback(async () => {
-    const data = await api<{ boards: { path: string; title: string }[] }>("GET", "/api/vault/kanban/boards");
-    setBoards(data.boards ?? []);
+    try {
+      const data = await api<{ boards: { path: string; title: string }[] }>("GET", "/api/vault/kanban/boards");
+      setBoards(data.boards ?? []);
+    } catch (e) { setError(String(e)); }
+    finally { setLoaded(true); }
   }, []);
   useEffect(() => { void refreshBoards(); }, [refreshBoards]);
 
@@ -72,29 +80,23 @@ export default function Kanban() {
   }
 
   if (board) {
+    const total = board.lanes.reduce((n, l) => n + l.cards.length, 0);
+    const openLane = openCard ? board.lanes.find((l) => l.id === openCard.lane) : undefined;
     return (
-      <div className="kanban-wrap">
-        <div className="kanban-toolbar">
-          <Button variant="ghost" size="compact" onClick={() => setBoard(null)}>← Boards</Button>
-          <strong>{board.title}</strong>
-          <Button variant="secondary" size="compact" onClick={() => setNewCard({ lane: board.lanes[0]?.id ?? "", title: "" })}>+ Card</Button>
+      <div className="kanban-wrap kb">
+        <div className="kanban-toolbar kb-toolbar">
+          <Button variant="ghost" size="compact" onClick={() => { setBoard(null); setError(""); }}>← Boards</Button>
+          <h2 className="kb-title">{board.title}</h2>
+          <span className="kb-total">{total} {total === 1 ? "card" : "cards"}</span>
+          <Button variant="primary" size="compact" onClick={() => setNewCard({ lane: board.lanes[0]?.id ?? "", title: "" })}>+ Card</Button>
         </div>
-        {error && <p className="error" style={{ padding: "0 1rem" }}>{error}</p>}
-        {newCard && (
-          <div className="row" style={{ padding: "0.6rem 1rem" }}>
-            <select value={newCard.lane} onChange={(e) => setNewCard({ ...newCard, lane: e.target.value })}>
-              {board.lanes.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}
-            </select>
-            <Input placeholder="título do card" value={newCard.title} onChange={(e) => setNewCard({ ...newCard, title: e.target.value })} />
-            <Button variant="primary" size="compact" onClick={() => void addCard()}>Criar</Button>
-            <Button variant="ghost" size="compact" onClick={() => setNewCard(null)}>Cancelar</Button>
-          </div>
-        )}
-        <div className="kanban-columns">
+        {error && <p className="banner kb-banner" role="alert">{error}</p>}
+        <div className="kanban-columns kb-columns">
           {board.lanes.map((lane) => (
-            <div
+            <section
               key={lane.id}
-              className={`kanban-col${dragOver === lane.id ? " drag-over" : ""}`}
+              className={`kanban-col kb-col${dragOver === lane.id ? " drag-over" : ""}`}
+              aria-label={lane.title}
               onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (dragOver !== lane.id) setDragOver(lane.id); }}
               onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragOver(""); }}
               onDrop={(e) => {
@@ -104,54 +106,155 @@ export default function Kanban() {
                 if (id && id !== `card:${lane.id}`) void moveCard(id, lane.id);
               }}
             >
-              <h3>{lane.title} <span className="muted">({lane.cards.length})</span></h3>
+              <h3 className="kb-col-head">
+                <span>{lane.title}</span>
+                <span className="kb-count">{lane.cards.length}</span>
+              </h3>
               {lane.cards.map((card) => (
                 <div
                   key={card.id}
-                  className="kanban-card"
+                  className="kanban-card kb-card"
+                  role="button"
+                  tabIndex={0}
                   draggable
+                  onClick={() => setOpenCard({ card, lane: lane.id })}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpenCard({ card, lane: lane.id }); } }}
                   onDragStart={(e) => {
                     e.dataTransfer.setData("text/plain", card.id);
                     e.dataTransfer.effectAllowed = "move";
                   }}
                 >
-                  <div className="kanban-card-title">{card.title}</div>
-                  {card.due && <div className="muted">due {card.due}</div>}
-                  <div className="kanban-card-actions">
-                    <select value="" onChange={(e) => { if (e.target.value) void moveCard(card.id, e.target.value); }} title="mover (acessível)">
-                      <option value="">mover para…</option>
-                      {board.lanes.filter((l) => l.id !== lane.id).map((l) => (
-                        <option key={l.id} value={l.id}>{l.title}</option>
-                      ))}
-                    </select>
-                    <Button variant="destructive" size="compact" onClick={() => void deleteCard(card.id)}>✕</Button>
-                  </div>
+                  <div className="kanban-card-title kb-card-title">{card.title}</div>
+                  {(card.due || card.priority) && (
+                    <div className="kb-card-meta">
+                      {card.priority && <span className="kb-chip">{card.priority}</span>}
+                      {card.due && <span className="kb-due">prazo {card.due}</span>}
+                    </div>
+                  )}
                 </div>
               ))}
-              {lane.cards.length === 0 && <p className="muted">vazio — arraste um card aqui</p>}
-            </div>
+              {lane.cards.length === 0 && <p className="kb-lane-empty">Vazia. Arraste um card até aqui.</p>}
+            </section>
           ))}
         </div>
+
+        <Dialog
+          open={newCard !== null}
+          wide
+          title="Novo card"
+          onClose={() => setNewCard(null)}
+          actions={
+            <>
+              <Button variant="ghost" onClick={() => setNewCard(null)}>Cancelar</Button>
+              <Button variant="primary" disabled={!newCard?.title.trim()} onClick={() => void addCard()}>Criar card</Button>
+            </>
+          }
+        >
+          {newCard && (
+            <form className="kb-form" onSubmit={(e) => { e.preventDefault(); if (newCard.title.trim()) void addCard(); }}>
+              <label className="kb-field">
+                <span>Coluna</span>
+                <select className="input" value={newCard.lane} onChange={(e) => setNewCard({ ...newCard, lane: e.target.value })}>
+                  {board.lanes.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}
+                </select>
+              </label>
+              <label className="kb-field">
+                <span>Título</span>
+                <Input autoFocus placeholder="título do card" value={newCard.title} onChange={(e) => setNewCard({ ...newCard, title: e.target.value })} />
+              </label>
+            </form>
+          )}
+        </Dialog>
+
+        <Dialog
+          open={openCard !== null}
+          wide
+          title={openCard?.card.title ?? ""}
+          onClose={() => setOpenCard(null)}
+          actions={
+            <>
+              <Button variant="destructive" onClick={() => openCard && setConfirmDel(openCard.card)}>Excluir</Button>
+              <span className="kb-spacer" />
+              <Button variant="ghost" onClick={() => setOpenCard(null)}>Fechar</Button>
+            </>
+          }
+        >
+          {openCard && (
+            <div className="kb-detail">
+              <p className="kb-detail-lane">em <strong>{openLane?.title}</strong>{openCard.card.priority ? ` · prioridade ${openCard.card.priority}` : ""}{openCard.card.due ? ` · prazo ${openCard.card.due}` : ""}</p>
+              {openCard.card.body && <p className="kb-detail-body">{openCard.card.body}</p>}
+              <label className="kb-field">
+                <span>Mover para</span>
+                <select
+                  className="input"
+                  value=""
+                  onChange={(e) => {
+                    if (e.target.value) { void moveCard(openCard.card.id, e.target.value); setOpenCard(null); }
+                  }}
+                >
+                  <option value="">escolher coluna…</option>
+                  {board.lanes.filter((l) => l.id !== openCard.lane).map((l) => (
+                    <option key={l.id} value={l.id}>{l.title}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
+        </Dialog>
+
+        <ConfirmDialog
+          open={confirmDel !== null}
+          title="Excluir card"
+          message={`Excluir "${confirmDel?.title ?? ""}"? Esta ação não pode ser desfeita.`}
+          confirmLabel="Excluir"
+          destructive
+          onConfirm={() => { if (confirmDel) { void deleteCard(confirmDel.id); setOpenCard(null); } }}
+          onClose={() => setConfirmDel(null)}
+        />
       </div>
     );
   }
 
+  const createForm = (
+    <form className="kb-create" onSubmit={(e) => { e.preventDefault(); void createBoard(); }}>
+      <Input aria-label="novo board" placeholder="novo board (ex.: projetos/board.md)" value={newBoard} onChange={(e) => setNewBoard(e.target.value)} />
+      <Button type="submit" variant="primary" size="compact" disabled={!newBoard.trim()}>Criar board</Button>
+    </form>
+  );
+
   return (
-    <div className="placeholder" style={{ padding: "var(--space-6)", display: "flex", flexDirection: "column", gap: "var(--space-4)", alignItems: "flex-start" }}>
-      <h2 style={{ margin: 0 }}>Kanban</h2>
-      {error && <p className="error">{error}</p>}
-      <div className="row" style={{ margin: "0.8rem 0" }}>
-        <input placeholder="novo board (ex.: projetos/board.md)" value={newBoard} onChange={(e) => setNewBoard(e.target.value)} />
-        <Button variant="primary" size="compact" onClick={() => void createBoard()}>Criar board</Button>
-      </div>
-      <ul>
-        {boards.map((b) => (
-          <li key={b.path}>
-            <button className="link" onClick={() => void openBoard(b.path)}>{b.title || b.path}</button>
-          </li>
-        ))}
-      </ul>
-      {boards.length === 0 && <p className="muted">Nenhum board no vault — crie o primeiro acima.</p>}
+    <div className="kb kb-home">
+      <header className="kb-home-head">
+        <h2 className="kb-title">Kanban</h2>
+        {boards.length > 0 && createForm}
+      </header>
+      {error && <p className="banner kb-banner" role="alert">{error}</p>}
+      {!loaded && !error && <p className="kb-loading">Carregando boards…</p>}
+      {loaded && boards.length === 0 && (
+        <div className="kb-empty">
+          <div className="kb-empty-art" aria-hidden>
+            <span /><span /><span />
+          </div>
+          <h3>Um quadro para o que está em andamento</h3>
+          <p>
+            Um board organiza tarefas em colunas, como A fazer, Fazendo e Feito. Cada card é um arquivo
+            de texto no seu vault, e você o move de coluna arrastando. Comece criando o primeiro.
+          </p>
+          {createForm}
+        </div>
+      )}
+      {boards.length > 0 && (
+        <ul className="kb-boards">
+          {boards.map((b) => (
+            <li key={b.path}>
+              <button className="kb-board" onClick={() => void openBoard(b.path)}>
+                <span className="kb-board-title">{b.title || b.path}</span>
+                <span className="kb-board-path">{b.path}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

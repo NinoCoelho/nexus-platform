@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { Button } from "../components/Button";
 import { Input } from "../components/Input";
+import { Dialog } from "../components/ui";
+import "../styles/apps.css";
 
 type Table = { path: string; title?: string };
 type Row = Record<string, unknown>;
@@ -14,6 +16,8 @@ export default function Apps() {
   const [rows, setRows] = useState<Row[]>([]);
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [activeDb, setActiveDb] = useState<string | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
 
   const loadTables = useCallback(async (folder: string) => {
@@ -29,6 +33,7 @@ export default function Apps() {
         const data = await api<{ databases: string[] }>("GET", "/api/vault/datatable/databases");
         setDatabases(Array.isArray(data.databases) ? data.databases : []);
       } catch (e) { setError(String(e)); }
+      finally { setLoaded(true); }
     })();
   }, []);
 
@@ -49,49 +54,54 @@ export default function Apps() {
     try {
       await api("POST", `/api/vault/datatable/rows?path=${encodeURIComponent(selected)}`, { row: form });
       setForm({});
+      setCreating(false);
       await openTable(selected);
     } catch (e) { setError(String(e)); }
   }
 
+  const tableName = selected ? selected.split("/").pop() : "";
+
   return (
-    <div className="apps-wrap">
-      <aside className="apps-sidebar">
-        <h3 className="muted">Bases de dados</h3>
-        {databases.length === 0 && <p className="muted">nenhuma base (data-tables no vault)</p>}
+    <div className="apps-wrap ap">
+      <aside className="apps-sidebar ap-side">
+        <h3 className="ap-label">Bases de dados</h3>
+        {!loaded && !error && <p className="ap-note">Carregando…</p>}
+        {loaded && databases.length === 0 && (
+          <p className="ap-note">Nenhuma base ainda. Tabelas CSV ou parquet colocadas no vault aparecem aqui.</p>
+        )}
         {databases.map((db) => (
-          <button key={db} className="vault-item" onClick={() => void loadTables(db)}>
+          <button
+            key={db}
+            className={`vault-item ap-item${db === activeDb ? " active" : ""}`}
+            onClick={() => { setActiveDb(db); void loadTables(db); }}
+          >
             {db}
           </button>
         ))}
         {tables.length > 0 && (
           <>
-            <h3 className="muted" style={{ marginTop: "0.8rem" }}>Tabelas</h3>
+            <h3 className="ap-label ap-label-gap">Tabelas</h3>
             {tables.map((t) => (
-              <button key={t.path} className={`vault-item ${t.path === selected ? "active" : ""}`} onClick={() => void openTable(t.path)}>
+              <button key={t.path} className={`vault-item ap-item${t.path === selected ? " active" : ""}`} onClick={() => void openTable(t.path)}>
                 {t.title || t.path.split("/").pop()}
               </button>
             ))}
           </>
         )}
-        {error && <p className="error">{error}</p>}
+        {activeDb && tables.length === 0 && <p className="ap-note">Esta base não tem tabelas.</p>}
       </aside>
-      <div className="apps-main">
+      <div className="apps-main ap-main">
+        {error && <p className="banner ap-banner" role="alert">{error}</p>}
         {selected ? (
           <>
-            <div className="vault-toolbar">
-              <strong>{selected}</strong>
-              <Button variant="secondary" size="compact" onClick={() => setCreating((v) => !v)}>+ Linha</Button>
-            </div>
-            {creating && (
-              <div className="row" style={{ flexWrap: "wrap", padding: "0.6rem 1rem" }}>
-                {columns.map((col) => (
-                  <Input key={col} placeholder={col} value={form[col] ?? ""} onChange={(e) => setForm({ ...form, [col]: e.target.value })} />
-                ))}
-                <Button variant="primary" size="compact" onClick={() => void addRow()}>Adicionar</Button>
-                <Button variant="ghost" size="compact" onClick={() => setCreating(false)}>Cancelar</Button>
+            <div className="vault-toolbar ap-toolbar">
+              <div className="ap-heading">
+                <h2 className="ap-title">{tableName}</h2>
+                <span className="ap-path">{selected} · {rows.length} {rows.length === 1 ? "linha" : "linhas"}</span>
               </div>
-            )}
-            <div className="apps-table">
+              <Button variant="primary" size="compact" onClick={() => setCreating(true)} disabled={columns.length === 0}>+ Linha</Button>
+            </div>
+            <div className="apps-table ap-table">
               <table>
                 <thead>
                   <tr>{columns.map((c) => <th key={c}>{c}</th>)}</tr>
@@ -100,15 +110,49 @@ export default function Apps() {
                   {rows.map((row, i) => (
                     <tr key={i}>{columns.map((c) => <td key={c}>{String(row[c] ?? "")}</td>)}</tr>
                   ))}
-                  {rows.length === 0 && <tr><td className="muted" colSpan={columns.length}>sem linhas</td></tr>}
+                  {rows.length === 0 && (
+                    <tr>
+                      <td className="ap-empty" colSpan={Math.max(columns.length, 1)}>
+                        Esta tabela ainda não tem linhas.
+                        {columns.length > 0 && (
+                          <> <button className="link" onClick={() => setCreating(true)}>Adicionar a primeira linha</button></>
+                        )}
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
+            <Dialog
+              open={creating}
+              wide
+              title="Nova linha"
+              onClose={() => setCreating(false)}
+              actions={
+                <>
+                  <Button variant="ghost" onClick={() => setCreating(false)}>Cancelar</Button>
+                  <Button variant="primary" onClick={() => void addRow()}>Adicionar</Button>
+                </>
+              }
+            >
+              <div className="ap-form">
+                {columns.map((col) => (
+                  <label key={col} className="ap-field">
+                    <span>{col}</span>
+                    <Input value={form[col] ?? ""} onChange={(e) => setForm({ ...form, [col]: e.target.value })} />
+                  </label>
+                ))}
+              </div>
+            </Dialog>
           </>
         ) : (
-          <p className="muted" style={{ padding: "1.5rem" }}>
-            Selecione uma base e uma tabela (data-tables CSV/parquet no vault — mini-apps DuckDB).
-          </p>
+          <div className="ap-welcome">
+            <h2 className="ap-title">Apps</h2>
+            <p>
+              Aqui ficam as tabelas de dados do vault, as mesmas que alimentam os mini-apps. Escolha uma
+              base na lateral e depois uma tabela para ver e acrescentar linhas.
+            </p>
+          </div>
         )}
       </div>
     </div>

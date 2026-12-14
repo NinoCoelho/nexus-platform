@@ -1,0 +1,108 @@
+/* Calendário — planner de papel */
+.cal-wrap { background: var(--bg); }
+.cal-wrap .cal-toolbar {
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-6) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+.cal-wrap .cal-title {
+  margin: 0 auto 0 0;
+  font-family: var(--font-reading);
+  font-weight: 450;
+  font-size: var(--text-xl);
+  line-height: var(--leading-tight);
+  letter-spacing: -0.015em;
+  text-transform: capitalize;
+}
+.cal-year { color: var(--text-muted); font-weight: 400; }
+.cal-nav { display: flex; align-items: center; gap: var(--space-1); }
+.cal-banner { margin: var(--space-3) var(--space-6) 0; padding: var(--space-2) var(--space-3); font-size: var(--text-sm); }
+.cal-hint {
+  margin: var(--space-3) var(--space-6) 0;
+  font-family: var(--font-reading);
+  font-style: italic;
+  color: var(--text-secondary);
+}
+.cal-wrap .cal-grid { padding: 0 var(--space-6) var(--space-6); grid-template-rows: 38px repeat(6, minmax(104px, 1fr)); }
+.cal-wrap .cal-dow {
+  text-align: left;
+  padding: var(--space-3) var(--space-2) var(--space-2);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  border-bottom: 1px solid var(--border-strong);
+}
+.cal-wrap .cal-cell {
+  border-right: none;
+  border-bottom: 1px solid var(--border);
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  gap: 3px;
+  min-width: 0;
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--ease-out);
+}
+.cal-wrap .cal-cell:hover { background: color-mix(in srgb, var(--hover) 55%, transparent); }
+.cal-wrap .cal-cell:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: var(--radius-control); }
+.cal-wrap .cal-cell .day-num {
+  width: auto;
+  height: auto;
+  min-width: 24px;
+  padding: 1px 0;
+  display: block;
+  border-radius: 0;
+  font-family: var(--font-reading);
+  font-size: var(--text-md);
+  font-weight: 450;
+  color: var(--text);
+}
+.cal-wrap .cal-cell.other .day-num { color: var(--text-muted); opacity: 0.55; }
+.cal-wrap .cal-cell.today .day-num {
+  background: none;
+  color: var(--accent);
+  font-weight: 650;
+  box-shadow: 0 2px 0 var(--accent);
+  width: fit-content;
+  padding: 1px 2px;
+}
+.cal-wrap .cal-cell.today { background: color-mix(in srgb, var(--accent-subtle) 45%, transparent); }
+.cal-wrap .cal-event {
+  display: flex;
+  gap: 6px;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--text);
+  border-left: 2px solid var(--text-muted);
+  border-radius: 3px;
+  padding: 1px 6px;
+  font-size: 11.5px;
+  line-height: 17px;
+}
+.cal-event-time { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted); flex: none; }
+.cal-more { font-size: 11px; color: var(--text-muted); padding-left: 2px; }
+
+.cal-form { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); margin-bottom: var(--space-4); }
+.cal-form > :nth-child(2) { grid-column: 1 / -1; }
+.cal-form-actions { grid-column: 1 / -1; display: flex; gap: var(--space-2); }
+.cal-agenda { list-style: none; margin: 0; padding: 0; }
+.cal-agenda li {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border);
+  align-items: baseline;
+}
+.cal-agenda-time { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--accent); }
+.cal-agenda-title { font-family: var(--font-reading); font-size: var(--text-md); }
+.cal-empty { margin: var(--space-3) 0; }
+
+@media (max-width: 620px) {
+  .cal-wrap .cal-toolbar { padding: var(--space-4); flex-wrap: wrap; gap: var(--space-2); }
+  .cal-wrap .cal-title { flex-basis: 100%; }
+  .cal-wrap .cal-grid { padding: 0 var(--space-2) var(--space-4); grid-template-rows: 38px repeat(6, minmax(64px, 1fr)); }
+  .cal-wrap .cal-dow { padding-left: 2px; letter-spacing: 0.02em; }
+  .cal-wrap .cal-cell { padding: var(--space-1) 2px; }
+  .cal-wrap .cal-event { font-size: 0; padding: 0; height: 5px; border-radius: 3px; border-left-width: 0; background: var(--accent); }
+  .cal-wrap .cal-event > * { display: none; }
+  .cal-wrap .cal-event-time { display: none; }
+  .cal-form { grid-template-columns: 1fr; }
+}
