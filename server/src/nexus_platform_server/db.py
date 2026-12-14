@@ -512,6 +512,26 @@ class PlatformStore:
         rows = self._conn.execute(sql + " GROUP BY user_id", args).fetchall()
         return {"rows": [dict(r) for r in rows][:limit]}
 
+    def session_usage(self, user_id: str | None = None) -> dict[str, dict[str, Any]]:
+        """Agregado POR SESSÃO (GROUP BY session_id) — base do merge do
+        overview de sessões: tokens in+out, custo, nº de chamadas e último
+        ts por session_id. Eventos sem session_id (embedding, reconcílio
+        de quota) não criam linha. Filtro opcional por usuário."""
+        sql = (
+            "SELECT session_id,"
+            " COALESCE(SUM(input_tokens + output_tokens), 0) AS tokens,"
+            " COALESCE(SUM(cost_usd), 0) AS cost_usd,"
+            " COUNT(*) AS calls,"
+            " MAX(ts) AS last_ts"
+            " FROM usage_events WHERE session_id IS NOT NULL"
+        )
+        args: list[Any] = []
+        if user_id:
+            sql += " AND user_id = ?"
+            args.append(user_id)
+        rows = self._conn.execute(sql + " GROUP BY session_id", args).fetchall()
+        return {str(r["session_id"]): dict(r) for r in rows}
+
     # --- quota state ---------------------------------------------------------
     def get_quota_state(self, user_id: str, period_key: str) -> dict[str, Any] | None:
         row = self._conn.execute(
