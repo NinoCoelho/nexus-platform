@@ -330,6 +330,10 @@ export default function Chat() {
   const [showCreds, setShowCreds] = useState(false);
   const [creds, setCreds] = useState<{ id: string; name: string; kind: string; origin: string }[]>([]);
   const [skills, setSkills] = useState<{ name: string; enabled: boolean }[]>([]);
+  // §14.1 — card de onboarding do satélite ('conectar meu computador')
+  const [satellite, setSatellite] = useState<{ eligible: boolean; connected: boolean } | null>(null);
+  const [satDismissed, setSatDismissed] = useState(false);
+  const [satPair, setSatPair] = useState<{ deep_link: string; token: string } | null>(null);
   const [credForm, setCredForm] = useState({ name: "", value: "", kind: "api-key" });
   const [notice, setNotice] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
@@ -355,6 +359,35 @@ export default function Chat() {
     }
     setBots(arr);
     return arr;
+  }
+
+  useEffect(() => {
+    let alive = true;
+    async function pollSatellite() {
+      try {
+        const data = await api<{ eligible: boolean; connected: boolean }>(
+          "GET",
+          "/api/satellite/onboarding",
+        );
+        if (alive) setSatellite(data);
+      } catch {
+        /* sem sessão ainda — o card nem aparece */
+      }
+    }
+    void pollSatellite();
+    const t = setInterval(pollSatellite, 3000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, []);
+
+  async function pairSatellite() {
+    try {
+      setSatPair(await api("POST", "/api/satellite/pair"));
+    } catch (e) {
+      setError(String(e));
+    }
   }
 
   useEffect(() => {
@@ -759,6 +792,35 @@ export default function Chat() {
         </div>
       </aside>
       <div className="chat-main">
+        {satellite?.eligible && !satellite.connected && !satDismissed && (
+          <div className="banner" style={{ display: "flex", gap: 10, alignItems: "center" }}>
+            <span style={{ flex: 1 }}>
+              <strong>Conectar meu computador</strong> — habilite o satélite para o
+              agente usar terminal e navegador da SUA máquina. Sem isso, essas
+              habilidades ficam marcadas como indisponíveis.
+            </span>
+            {satPair ? (
+              <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <a href={satPair.deep_link} style={{ fontSize: 12 }}>Abrir Nexus Satellite</a>
+                <button
+                  className="icon-btn"
+                  title="copiar token"
+                  onClick={() => void navigator.clipboard.writeText(satPair.token)}
+                >
+                  ⧉
+                </button>
+                <span className="muted" style={{ fontSize: 11 }}>aguardando conexão…</span>
+              </span>
+            ) : (
+              <Button variant="primary" size="compact" onClick={() => void pairSatellite()}>
+                Conectar satélite
+              </Button>
+            )}
+            <button className="icon-btn" title="dispensar" onClick={() => setSatDismissed(true)}>
+              ×
+            </button>
+          </div>
+        )}
         {quotaHit && <div className="banner">{quotaHit}</div>}
         {error && <div className="banner">{error}</div>}
         {notice && <div className="notice-chip">{notice}</div>}

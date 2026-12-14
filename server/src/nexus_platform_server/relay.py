@@ -384,6 +384,9 @@ async def relay_ws(ws: WebSocket) -> None:
     await ws.accept()
     device_id = str(device["device_id"])
     hub.connect(device_id, str(device["user_id"]), ws)
+    # §14.1 onboarding: o primeiro hello consome a janela de pareamento — o
+    # token deixa de ser "curto" e vira o credential de reconexão do satélite.
+    platform.store.mark_device_paired(device_id)
     try:
         # Pendências parkadas chegam DEPOIS do handshake hello (contrato
         # §14.1: hello → hello_ack → pending_dequeue → catalog) — nunca

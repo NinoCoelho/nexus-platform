@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS auth_sessions(
 CREATE TABLE IF NOT EXISTS devices(
   device_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT, kind TEXT,
   token_hash TEXT NOT NULL, last_seen TEXT, revoked_at TEXT,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL, expires_at TEXT
 );
 CREATE TABLE IF NOT EXISTS usage_events(
   id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, ts TEXT NOT NULL,
@@ -117,6 +117,12 @@ class PlatformStore:
         self.write_lock = threading.RLock()
         with self.write_lock:
             self._conn.executescript(_SCHEMA)
+            # Migração idempotente (homes/DBs criados antes do §14.1
+            # onboarding): janela de validade do token de pareamento.
+            import contextlib as _ctx
+
+            with _ctx.suppress(Exception):
+                self._conn.execute("ALTER TABLE devices ADD COLUMN expires_at TEXT")
             self._conn.commit()
 
     @property
@@ -300,22 +306,43 @@ class PlatformStore:
 
     # --- devices -----------------------------------------------------------
     def create_device(
-        self, device_id: str, user_id: str, name: str, kind: str, token_hash: str
+        self,
+        device_id: str,
+        user_id: str,
+        name: str,
+        kind: str,
+        token_hash: str,
+        expires_at: str | None = None,
     ) -> None:
         with self.write_lock:
             self._conn.execute(
-                "INSERT INTO devices(device_id, user_id, name, kind, token_hash, created_at)"
-                " VALUES(?,?,?,?,?,?)",
-                (device_id, user_id, name, kind, token_hash, _now_iso()),
+                "INSERT INTO devices(device_id, user_id, name, kind, token_hash, "
+                "created_at, expires_at) VALUES(?,?,?,?,?,?,?)",
+                (device_id, user_id, name, kind, token_hash, _now_iso(), expires_at),
             )
             self._conn.commit()
 
     def get_active_device_by_token_hash(self, token_hash: str) -> dict[str, Any] | None:
+        # §14.1 onboarding: token de pareamento tem janela (expires_at) — fora
+        # dela o device não autentica; após o primeiro hello o relo é limpo.
         row = self._conn.execute(
-            "SELECT * FROM devices WHERE token_hash = ? AND revoked_at IS NULL",
-            (token_hash,),
+            "SELECT * FROM devices WHERE token_hash = ? AND revoked_at IS NULL "
+            "AND (expires_at IS NULL OR expires_at > ?)",
+            (token_hash, _now_iso()),
         ).fetchone()
         return dict(row) if row else None
+
+    def mark_device_paired(self, device_id: str) -> None:
+        """Primeiro hello bem-sucedido: consome a janela de pareamento.
+
+        O token passa a ser o credential de reconexão do satélite (sem prazo).
+        """
+        with self.write_lock:
+            self._conn.execute(
+                "UPDATE devices SET expires_at = NULL, last_seen = ? WHERE device_id = ?",
+                (_now_iso(), device_id),
+            )
+            self._conn.commit()
 
     def list_devices(self, user_id: str | None = None) -> list[dict[str, Any]]:
         if user_id:
