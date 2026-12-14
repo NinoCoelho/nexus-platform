@@ -11,6 +11,15 @@ import { Button } from "../Button";
 import { Dialog } from "../ui";
 import { CredentialsSection } from "./sections/CredentialsSection";
 import { SkillsSection } from "./sections/SkillsSection";
+import { AboutSection } from "./sections/AboutSection";
+import { AgentSection } from "./sections/AgentSection";
+import { AppearanceSection } from "./sections/AppearanceSection";
+import { NotificationsSection } from "./sections/NotificationsSection";
+import { SearchSection } from "./sections/SearchSection";
+import { ShortcutsSection } from "./sections/ShortcutsSection";
+import { TranscriptionSection } from "./sections/TranscriptionSection";
+import { VaultHistorySection } from "./sections/VaultHistorySection";
+import "./settings-extra.css";
 
 interface SettingsSectionEntry {
   id: string;
@@ -18,12 +27,18 @@ interface SettingsSectionEntry {
   component: ComponentType;
 }
 
-// slot futuro: Modelo
-// slot futuro: Conta
-// slot futuro: Aparência
+// Modelos/provedores são do admin (gateway) — não entram aqui.
 const SECTIONS: SettingsSectionEntry[] = [
   { id: "credentials", label: "Credenciais", component: CredentialsSection },
   { id: "skills", label: "Skills", component: SkillsSection },
+  { id: "appearance", label: "Aparência", component: AppearanceSection },
+  { id: "agent", label: "Agente", component: AgentSection },
+  { id: "search", label: "Busca", component: SearchSection },
+  { id: "voice", label: "Voz", component: TranscriptionSection },
+  { id: "vault-history", label: "Histórico do vault", component: VaultHistorySection },
+  { id: "notifications", label: "Notificações", component: NotificationsSection },
+  { id: "shortcuts", label: "Atalhos", component: ShortcutsSection },
+  { id: "about", label: "Sobre", component: AboutSection },
 ];
 
 export function SettingsShell({ open, onClose }: { open: boolean; onClose: () => void }) {
