@@ -56,7 +56,7 @@ async def vault_calendar_create(body: dict) -> dict:
 
 @router.patch("/vault/calendar")
 async def vault_calendar_patch(body: dict, path: str) -> dict:
-    """Update calendar-level metadata. Body: {title?, prompt?, timezone?, auto_trigger?, default_duration_min?}."""
+    """Update calendar-level metadata. Body: {title?, prompt?, timezone?, auto_trigger?, default_duration_min?, color?}."""
     from ... import vault_calendar
     try:
         cal = vault_calendar.update_calendar(path, body)

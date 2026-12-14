@@ -40,6 +40,7 @@ export interface CalendarSummary {
   timezone: string;
   auto_trigger: boolean;
   event_count: number;
+  color?: string | null;
 }
 
 export interface CalendarFile {
@@ -49,6 +50,7 @@ export interface CalendarFile {
   timezone?: string;
   auto_trigger?: boolean;
   default_duration_min?: number;
+  color?: string | null;
 }
 
 /** Corpo para criar evento. */
@@ -115,7 +117,7 @@ export function getCalendar(path: string): Promise<CalendarFile> {
 
 export function patchCalendar(
   path: string,
-  updates: { title?: string; prompt?: string; timezone?: string; auto_trigger?: boolean; default_duration_min?: number },
+  updates: { title?: string; prompt?: string; timezone?: string; auto_trigger?: boolean; default_duration_min?: number; color?: string | null },
 ): Promise<CalendarFile> {
   return api("PATCH", `/api/vault/calendar?path=${q(path)}`, updates);
 }

@@ -1,6 +1,8 @@
-// Limite WIP e cor da coluna: o engine ainda não persiste esses campos, então
-// ficam no navegador, por board + coluna.
-import { useCallback, useState } from "react";
+// Limite WIP e cor da coluna vivem no engine (lane.wip_limit / lane.color).
+// Migração única: valores antigos do localStorage (`kanban:lanemeta:<board>`) são
+// enviados ao engine quando a coluna ainda não tem valor no servidor.
+import { useEffect, useMemo } from "react";
+import { kanban, type Lane } from "./api";
 
 export interface LaneMeta { wip?: number; color?: string }
 export const LANE_COLORS = ["", "accent", "success", "warning", "danger", "info"] as const;
@@ -9,17 +11,41 @@ export const COLOR_LABEL: Record<string, string> = {
 };
 
 const key = (path: string) => `kanban:lanemeta:${path}`;
-const read = (path: string): Record<string, LaneMeta> => {
+const readLegacy = (path: string): Record<string, LaneMeta> => {
   try { return JSON.parse(localStorage.getItem(key(path)) ?? "{}") as Record<string, LaneMeta>; } catch { return {}; }
 };
 
-export function useLaneMeta(path: string) {
-  const [state, setState] = useState<{ path: string; meta: Record<string, LaneMeta> }>(() => ({ path, meta: read(path) }));
-  const meta = state.path === path ? state.meta : read(path);
-  const set = useCallback((laneId: string, m: LaneMeta) => {
-    const next = { ...read(path), [laneId]: m };
-    try { localStorage.setItem(key(path), JSON.stringify(next)); } catch { /* sem storage: vale só nesta sessão */ }
-    setState({ path, meta: next });
-  }, [path]);
-  return { meta, set };
+export function useLaneMeta(path: string, lanes: Lane[] | undefined, reload: () => void | Promise<void>) {
+  const meta = useMemo(() => {
+    const out: Record<string, LaneMeta> = {};
+    for (const l of lanes ?? []) out[l.id] = { wip: l.wip_limit || undefined, color: l.color || undefined };
+    return out;
+  }, [lanes]);
+
+  const loaded = !!lanes;
+  useEffect(() => {
+    if (!loaded) return;
+    const legacy = readLegacy(path);
+    if (!Object.keys(legacy).length) return;
+    void (async () => {
+      let ok = true;
+      for (const l of lanes!) {
+        const old = legacy[l.id];
+        if (!old || (l.wip_limit && l.color)) continue;
+        const patch: { wip_limit?: number; color?: string } = {};
+        if (!l.wip_limit && old.wip) patch.wip_limit = old.wip;
+        if (!l.color && old.color) patch.color = old.color;
+        if (!Object.keys(patch).length) continue;
+        try { await kanban.patchLane(path, l.id, patch); } catch { ok = false; }
+      }
+      if (ok) {
+        try { localStorage.removeItem(key(path)); } catch { /* ignora */ }
+        await reload();
+      }
+    })();
+    // só na primeira carga do board
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path, loaded]);
+
+  return { meta };
 }

@@ -21,6 +21,8 @@ export interface Lane {
   cards: Card[];
   prompt?: string;
   model?: string;
+  wip_limit?: number;
+  color?: string;
 }
 export interface Board {
   path: string;
@@ -66,6 +68,8 @@ export const kanban = {
     call<Board>("POST", "/vault/kanban", { path, title, columns }),
   /** Apaga o arquivo do board no vault. */
   deleteBoard: (path: string) => call<void>("DELETE", `/vault/file?${q(path)}`),
+  /** Move/renomeia o arquivo do board (rota genérica do vault). */
+  moveBoard: (from: string, to: string) => call<void>("POST", "/vault/move", { from, to }),
   patchBoard: (path: string, patch: { title?: string; board_prompt?: string | null }) =>
     call<Board>("PATCH", `/vault/kanban?${q(path)}`, patch),
   addCard: (path: string, c: { lane: string; title: string; body?: string }) =>
@@ -79,7 +83,7 @@ export const kanban = {
   dispatchCard: (path: string, id: string) =>
     call<{ session_id: string }>("POST", "/vault/dispatch", { path, card_id: id, mode: "background" }),
   addLane: (path: string, title: string) => call<Lane>("POST", `/vault/kanban/lanes?${q(path)}`, { title }),
-  patchLane: (path: string, id: string, patch: { title?: string; prompt?: string | null; model?: string | null; position?: number }) =>
+  patchLane: (path: string, id: string, patch: { title?: string; prompt?: string | null; model?: string | null; wip_limit?: number | null; color?: string | null; position?: number }) =>
     call<Lane>("PATCH", `/vault/kanban/lanes/${e(id)}?${q(path)}`, patch),
   deleteLane: (path: string, id: string) => call<void>("DELETE", `/vault/kanban/lanes/${e(id)}?${q(path)}`),
   getWebhook: (path: string, id: string) => call<WebhookInfo>("GET", `/vault/kanban/lanes/${e(id)}/webhook?${q(path)}`),

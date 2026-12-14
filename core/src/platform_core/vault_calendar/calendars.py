@@ -19,9 +19,11 @@ class CalendarSummary:
     timezone: str
     auto_trigger: bool
     event_count: int
+    color: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "color": self.color,
             "path": self.path,
             "title": self.title,
             "timezone": self.timezone,
@@ -86,6 +88,12 @@ def update_calendar(path: str, updates: dict[str, Any]) -> Calendar:
             cal.frontmatter["default_duration_min"] = int(updates["default_duration_min"])
         except (TypeError, ValueError):
             pass
+    if "color" in updates:
+        v = updates["color"]
+        if v:
+            cal.frontmatter["color"] = str(v).strip()
+        else:
+            cal.frontmatter.pop("color", None)
     if "default_model" in updates:
         v = updates["default_model"]
         if v:
@@ -130,6 +138,7 @@ def list_calendars() -> list[CalendarSummary]:
                 timezone=cal.timezone,
                 auto_trigger=cal.auto_trigger,
                 event_count=len(cal.events),
+                color=cal.color,
             )
         )
     out.sort(key=lambda s: s.path.lower())

@@ -47,7 +47,7 @@ function moveLocal(board: Board, cardId: string, laneId: string, position?: numb
   };
 }
 
-export function BoardView({ path, onBack, onGone }: { path: string; onBack: () => void; onGone: () => void }) {
+export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onBack: () => void; onGone: () => void; onMoved: (newPath: string) => void }) {
   const [board, setBoard] = useState<Board | null>(null);
   const [error, setError] = useState("");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
@@ -57,8 +57,7 @@ export function BoardView({ path, onBack, onGone }: { path: string; onBack: () =
   const [overLane, setOverLane] = useState("");
   const [overCard, setOverCard] = useState("");
   const dragging = useRef(false);
-  const { meta, set: setMeta } = useLaneMeta(path);
-
+  
   const reload = useCallback(async () => {
     try {
       setBoard(await kanban.getBoard(path));
@@ -68,6 +67,7 @@ export function BoardView({ path, onBack, onGone }: { path: string; onBack: () =
     }
   }, [path]);
   useEffect(() => { void reload(); }, [reload]);
+  const { meta } = useLaneMeta(path, board?.lanes, reload);
 
   // Enquanto há agente rodando em algum card, acompanha o status.
   const anyRunning = !!board?.lanes.some((l) => l.cards.some((c) => c.status === "running"));
@@ -247,10 +247,10 @@ export function BoardView({ path, onBack, onGone }: { path: string; onBack: () =
           lane={dlg.lane}
           meta={meta[dlg.lane.id] ?? {}}
           onClose={() => setDlg(null)}
-          onSaved={async (m) => { setMeta(dlg.lane.id, m); await reload(); }}
+          onSaved={reload}
         />
       )}
-      {dlg?.k === "board" && <BoardDialog board={board} onClose={() => setDlg(null)} onSaved={reload} />}
+      {dlg?.k === "board" && <BoardDialog board={board} onClose={() => setDlg(null)} onSaved={reload} onMoved={onMoved} />}
 
       <Dialog
         open={dlg?.k === "newlane"}

@@ -6,7 +6,7 @@ import { subscribeVaultEvents } from "../components/apps/api/events";
 import * as cal from "../components/calendar/api";
 import type { CalendarEvent, CalendarSummary } from "../components/calendar/api";
 import CalendarDialog from "../components/calendar/CalendarDialog";
-import { CAL_COLORS, colorToken, colorVar, forgetColor, saveColor } from "../components/calendar/colors";
+import { CAL_COLORS, colorToken, colorVar, forgetColor, migrateLegacyColors } from "../components/calendar/colors";
 import { type ViewMode, parseEventDate, shiftView, startOfDay, toDateKey, toIsoUtc, viewLabel, viewWindow } from "../components/calendar/dates";
 import EventDialog, { type EventDraft } from "../components/calendar/EventDialog";
 import { EventIcons } from "../components/calendar/EventChip";
@@ -51,7 +51,12 @@ export default function Calendar() {
 
   const loadCalendars = useCallback(async () => {
     try {
-      setCalendars(await cal.listCalendars());
+      const list = await cal.listCalendars();
+      setCalendars(list);
+      // migração única: cores antigas do navegador -> engine
+      if (await migrateLegacyColors(list, (p, color) => cal.patchCalendar(p, { color }))) {
+        setCalendars(await cal.listCalendars());
+      }
     } catch (e) {
       setError(cal.errMsg(e));
     } finally {
@@ -89,7 +94,7 @@ export default function Calendar() {
 
   const colorOf = useCallback((path: string | undefined) => {
     const i = calendars.findIndex((c) => c.path === path);
-    return colorVar(colorToken(path ?? "", Math.max(0, i)));
+    return colorVar(colorToken(path ?? "", Math.max(0, i), calendars[i]?.color));
   }, [calendars]);
 
   const visibleEvents = useMemo(() => events.filter((e) => !hidden.has(e.path ?? "")), [events, hidden]);
@@ -247,17 +252,17 @@ export default function Calendar() {
     let path = existing?.path ?? "";
     const ok = await run(async () => {
       if (existing) {
-        await cal.patchCalendar(existing.path, { title: v.title });
+        await cal.patchCalendar(existing.path, { title: v.title, color: v.color });
       } else {
         const taken = new Set(calendars.map((c) => c.path.toLowerCase()));
         const slug = slugify(v.title);
         path = `Calendars/${slug}.md`;
         for (let n = 2; taken.has(path.toLowerCase()); n++) path = `Calendars/${slug}-${n}.md`;
         await cal.createCalendar(path, v.title);
+        await cal.patchCalendar(path, { color: v.color });
       }
     });
     if (ok) {
-      saveColor(path, v.color);
       bumpColors((n) => n + 1);
       setCalModal(null);
       void loadCalendars();
@@ -311,7 +316,7 @@ export default function Calendar() {
         <aside className="calx-side" aria-label="calendários">
           <h3>Calendários</h3>
           {calendars.map((c, i) => (
-            <div key={c.path} className="calx-calrow" style={{ ["--cal-color" as string]: colorVar(colorToken(c.path, i)) }}>
+            <div key={c.path} className="calx-calrow" style={{ ["--cal-color" as string]: colorVar(colorToken(c.path, i, c.color)) }}>
               <label title={c.path}>
                 <input type="checkbox" checked={!hidden.has(c.path)} onChange={() => toggleHidden(c.path)} aria-label={`mostrar ${c.title || c.path}`} />
                 <span className="calx-dot" />
@@ -367,7 +372,7 @@ export default function Calendar() {
           onSave={(d) => void saveEvent(d)}
           onDelete={() => setConfirmDeleteEv(true)}
           onFire={() => void fireNow()}
-          onClose={() => setEvModal(null)}
+          onClose={() => { if (!confirmDeleteEv) setEvModal(null); }}
         />
       )}
       <ConfirmDialog
@@ -389,12 +394,12 @@ export default function Calendar() {
           existing={calModal.existing}
           colorToken={
             calModal.existing
-              ? colorToken(calModal.existing.path, calendars.findIndex((c) => c.path === calModal.existing!.path))
+              ? colorToken(calModal.existing.path, calendars.findIndex((c) => c.path === calModal.existing!.path), calModal.existing.color)
               : CAL_COLORS[calendars.length % CAL_COLORS.length].token
           }
           onSave={(v) => void saveCalendar(v)}
           onDelete={() => setConfirmDeleteCal(true)}
-          onClose={() => setCalModal(null)}
+          onClose={() => { if (!confirmDeleteCal) setCalModal(null); }}
         />
       )}
       <ConfirmDialog

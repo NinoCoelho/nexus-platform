@@ -51,6 +51,16 @@ def update_lane(path: str, lane_id: str, updates: dict[str, Any]) -> Lane:
     if "model" in updates:
         raw = updates["model"]
         lane.model = str(raw).strip() if raw else None
+    if "wip_limit" in updates:
+        raw = updates["wip_limit"]
+        try:
+            n = int(raw) if raw not in (None, "") else None
+        except (TypeError, ValueError):
+            raise ValueError("wip_limit must be an integer")
+        lane.wip_limit = n if n and n > 0 else None
+    if "color" in updates:
+        raw = updates["color"]
+        lane.color = str(raw).strip() if raw else None
     if "webhook_token" in updates:
         raw = updates["webhook_token"]
         lane.webhook_token = str(raw).strip() if raw else None

@@ -40,6 +40,7 @@ export default function Kanban() {
         path={open}
         onBack={() => { setOpen(null); void refreshBoards(); }}
         onGone={() => { setOpen(null); void refreshBoards(); }}
+        onMoved={(p) => { setOpen(p); void refreshBoards(); }}
       />
     );
   }

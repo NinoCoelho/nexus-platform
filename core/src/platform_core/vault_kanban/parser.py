@@ -211,6 +211,8 @@ def parse(content: str) -> Board:
     lane_prompts: dict[str, str] = frontmatter.get("lane_prompts") or {}
     lane_models: dict[str, str] = frontmatter.get("lane_models") or {}
     lane_webhooks: dict[str, dict[str, Any]] = frontmatter.get("lane_webhooks") or {}
+    lane_wip: dict[str, Any] = frontmatter.get("lane_wip") or {}
+    lane_colors: dict[str, Any] = frontmatter.get("lane_colors") or {}
     for ln in board.lanes:
         lp = lane_prompts.get(ln.id)
         if lp:
@@ -218,6 +220,15 @@ def parse(content: str) -> Board:
         lm = lane_models.get(ln.id)
         if lm:
             ln.model = str(lm)
+        lw = lane_wip.get(ln.id)
+        try:
+            n = int(lw) if lw is not None else None
+        except (TypeError, ValueError):
+            n = None
+        ln.wip_limit = n if n and n > 0 else None
+        lc = lane_colors.get(ln.id)
+        if lc:
+            ln.color = str(lc)
         wh = lane_webhooks.get(ln.id)
         if wh and isinstance(wh, dict):
             ln.webhook_token = str(wh.get("token", "")) or None
@@ -259,6 +270,16 @@ def serialize(board: Board) -> str:
         fm["lane_models"] = lm
     else:
         fm.pop("lane_models", None)
+    lw = {ln.id: ln.wip_limit for ln in board.lanes if ln.wip_limit}
+    if lw:
+        fm["lane_wip"] = lw
+    else:
+        fm.pop("lane_wip", None)
+    lc = {ln.id: ln.color for ln in board.lanes if ln.color}
+    if lc:
+        fm["lane_colors"] = lc
+    else:
+        fm.pop("lane_colors", None)
     wh: dict[str, dict[str, Any]] = {}
     for ln in board.lanes:
         if ln.webhook_token:

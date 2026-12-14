@@ -6,7 +6,21 @@ import { kanban, type Board, type Lane } from "./api";
 import { COLOR_LABEL, LANE_COLORS, type LaneMeta } from "./meta";
 
 /** Prompt do board: contexto comum a todas as execuções de agente dos cards, mais renomear o board. */
-export function BoardDialog({ board, onClose, onSaved }: { board: Board; onClose: () => void; onSaved: () => void | Promise<void> }) {
+/** Nome de arquivo seguro derivado do título (mesma pasta); null se não der para derivar. */
+function renamedPath(path: string, title: string): string | null {
+  const slug = title.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-");
+  if (!slug) return null;
+  const i = path.lastIndexOf("/");
+  return `${i >= 0 ? path.slice(0, i + 1) : ""}${slug}.md`;
+}
+
+export function BoardDialog({ board, onClose, onSaved, onMoved }: {
+  board: Board;
+  onClose: () => void;
+  onSaved: () => void | Promise<void>;
+  /** Chamado quando o arquivo foi renomeado junto com o título. */
+  onMoved: (newPath: string) => void;
+}) {
   const [title, setTitle] = useState(board.title);
   const [prompt, setPrompt] = useState(board.board_prompt ?? "");
   const [busy, setBusy] = useState(false);
@@ -16,7 +30,16 @@ export function BoardDialog({ board, onClose, onSaved }: { board: Board; onClose
     setBusy(true);
     setErr("");
     try {
-      await kanban.patchBoard(board.path, { title: title.trim() || board.title, board_prompt: prompt.trim() || null });
+      const newTitle = title.trim() || board.title;
+      await kanban.patchBoard(board.path, { title: newTitle, board_prompt: prompt.trim() || null });
+      // Título mudou: renomeia o arquivo também, se o destino estiver livre.
+      const target = newTitle !== board.title ? renamedPath(board.path, newTitle) : null;
+      if (target && target.toLowerCase() !== board.path.toLowerCase()) {
+        const taken = (await kanban.listBoards()).some((b) => b.path.toLowerCase() === target.toLowerCase());
+        if (!taken) {
+          try { await kanban.moveBoard(board.path, target); onMoved(target); onClose(); return; } catch { /* mantém o arquivo */ }
+        }
+      }
       await onSaved();
       onClose();
     } catch (e) {
@@ -53,7 +76,7 @@ export function LaneDialog({ boardPath, lane, meta, onClose, onSaved }: {
   lane: Lane;
   meta: LaneMeta;
   onClose: () => void;
-  onSaved: (laneMeta: LaneMeta) => void | Promise<void>;
+  onSaved: () => void | Promise<void>;
 }) {
   const [title, setTitle] = useState(lane.title);
   const [prompt, setPrompt] = useState(lane.prompt ?? "");
@@ -82,9 +105,10 @@ export function LaneDialog({ boardPath, lane, meta, onClose, onSaved }: {
       title: title.trim() || lane.title,
       prompt: prompt.trim() || null,
       model: model.trim() || null,
+      wip_limit: parseInt(wip, 10) > 0 ? parseInt(wip, 10) : null,
+      color: color || null,
     });
-    const n = parseInt(wip, 10);
-    await onSaved({ wip: n > 0 ? n : undefined, color: color || undefined });
+    await onSaved();
     onClose();
   });
 
@@ -122,7 +146,7 @@ export function LaneDialog({ boardPath, lane, meta, onClose, onSaved }: {
             </select>
           </label>
         </div>
-        <p className="kbx-help">Limite WIP e cor são preferências guardadas neste navegador.</p>
+        <p className="kbx-help">Limite WIP e cor ficam salvos no arquivo do board.</p>
 
         <label className="kbx-field">
           <span>Prompt de automação</span>

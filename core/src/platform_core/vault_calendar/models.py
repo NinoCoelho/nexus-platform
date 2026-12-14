@@ -158,9 +158,15 @@ class Calendar:
         v = self.frontmatter.get("default_model")
         return str(v) if v else None
 
+    @property
+    def color(self) -> str | None:
+        v = self.frontmatter.get("color")
+        return str(v) if v else None
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "title": self.title,
+            "color": self.color,
             "events": [e.to_dict() for e in self.events],
             "calendar_prompt": self.calendar_prompt,
             "timezone": self.timezone,

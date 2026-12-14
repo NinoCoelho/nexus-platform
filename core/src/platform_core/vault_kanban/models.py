@@ -56,6 +56,8 @@ class Lane:
     model: str | None = None
     webhook_token: str | None = None
     webhook_enabled: bool = False
+    wip_limit: int | None = None
+    color: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"id": self.id, "title": self.title, "cards": [c.to_dict() for c in self.cards]}
@@ -63,6 +65,10 @@ class Lane:
             out["prompt"] = self.prompt
         if self.model is not None:
             out["model"] = self.model
+        if self.wip_limit is not None:
+            out["wip_limit"] = self.wip_limit
+        if self.color:
+            out["color"] = self.color
         return out
 
 
