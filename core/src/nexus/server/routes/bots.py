@@ -105,6 +105,62 @@ async def list_bots(request: Request) -> list[dict]:
     return bots
 
 
+@router.post("/bots", status_code=status.HTTP_201_CREATED)
+async def create_bot(body: dict) -> dict:
+    """Create a bot (web/panel composer) — the bots surface of /projects.
+
+    Criação e edição viviam SÓ em /projects; a UI chama /bots (mesma forma
+    do GET) e o POST/PATCH aqui faltavam — os edits de cor/ícone/persona
+    morriam com 404 no worker e nunca persistiam. A resposta segue EXATAMENTE
+    a forma das entradas do GET (o cliente funde o criado na lista).
+    """
+    name = (body.get("name") or "").strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="name is required")
+    pstore = _project_store()
+    project = await asyncio.to_thread(
+        pstore.create,
+        name=name,
+        description=str(body.get("description") or ""),
+        color=str(body.get("color") or ""),
+        icon=str(body.get("icon") or ""),
+        persona=str(body.get("persona") or ""),
+    )
+    return {
+        "id": project.id,
+        "kind": "bot",
+        "name": project.name,
+        "description": project.description,
+        "persona": project.persona,
+        "handle": project.handle,
+        "color": project.color,
+        "icon": project.icon,
+        "session_id": project.main_session_id,
+        "session_count": 0,
+        "vault_path": project.vault_path,
+        "created_at": project.created_at,
+        "updated_at": project.updated_at,
+    }
+
+
+@router.patch("/bots/{bot_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def update_bot(bot_id: str, body: dict) -> None:
+    """Edit bot fields (name/persona/icon/color/description) — o store aplica
+    o whitelist dele e re-deriva o handle quando o nome muda. 204: o cliente
+    recarrega a lista depois de salvar."""
+    pstore = _project_store()
+    project = await asyncio.to_thread(pstore.get, bot_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Bot not found")
+    fields = {
+        k: body[k]
+        for k in ("name", "description", "persona", "icon", "color")
+        if k in body and body[k] is not None
+    }
+    if fields:
+        await asyncio.to_thread(pstore.update, bot_id, **fields)
+
+
 async def _delete_bot_impl(store: SessionStore, bot_id: str, chats: str) -> dict:
     """Shared bot-deletion core — used by the HTTP route and the coordinator's
     ``bot_config`` tool. ``chats``: archive (default) | delete | keep."""
