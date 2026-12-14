@@ -298,18 +298,39 @@ def handle_tool_search(args: dict[str, Any]) -> str:
     advertised = _surface_filtered(_advertised_names())
     handlers = getattr(reg, "_handlers", {}) or {}
     hidden = {n: h for n, h in handlers.items() if n not in advertised}
-    if not hidden:
-        return json.dumps({"ok": True, "tools": [], "note": "No hidden tools — everything is already advertised."}, ensure_ascii=False)
-
     wanted = [str(n) for n in (args.get("names") or [])]
     query = str(args.get("query") or "").strip()
     selected: dict[str, Any] = {}
     already_advertised: list[str] = []
+    unknown: list[str] = []
     for n in wanted:
         if n in handlers and n not in advertised:
             selected[n] = handlers[n]
         elif n in advertised:
             already_advertised.append(n)
+        else:
+            unknown.append(n)
+    if not hidden:
+        out_none: dict[str, Any] = {"ok": True, "tools": [], "note": "No hidden tools — everything is already advertised."}
+        if already_advertised:
+            out_none["already_advertised"] = already_advertised
+        return json.dumps(out_none, ensure_ascii=False)
+    if wanted and not selected and not query:
+        # Every requested name is either already callable or doesn't exist.
+        # Answer that plainly: falling through to the hidden-tool directory
+        # (where advertised names never appear) read as "not found", and the
+        # model kept searching until it ran out of turn steps.
+        out_names: dict[str, Any] = {"ok": bool(already_advertised), "tools": []}
+        if already_advertised:
+            out_names["already_advertised"] = already_advertised
+            out_names["note"] = (
+                "These tools are already in your tool list — call them directly "
+                "by name. Don't search for them again."
+            )
+        if unknown:
+            out_names["unknown"] = unknown
+            out_names["hint"] = "Unknown tool names. Call tool_search with no arguments for the directory."
+        return json.dumps(out_names, ensure_ascii=False)
     if not selected and query:
         for _, name in _rank_hidden(hidden, query)[:_top_k]:
             selected[name] = hidden[name]
@@ -351,6 +372,8 @@ def handle_tool_search(args: dict[str, Any]) -> str:
     }
     if already_advertised:
         out["already_advertised"] = already_advertised
+    if unknown:
+        out["unknown"] = unknown
     return json.dumps(out, ensure_ascii=False)
 
 

@@ -90,7 +90,7 @@ class ProviderConfig(BaseModel):
 class AgentConfig(BaseModel):
     default_model: str = ""
     last_used_model: str = ""
-    max_iterations: int = 16
+    max_iterations: int = 32
     # Sampling temperature. 0.0 keeps tool-calling deterministic — bumping it
     # introduces creativity at the cost of brittle JSON args, so most users
     # should leave it at 0.
@@ -688,7 +688,7 @@ _DEFAULT_CONFIG = NexusConfig(
     agent=AgentConfig(
         default_model="",
         last_used_model="",
-        max_iterations=16,
+        max_iterations=32,
     ),
     providers={
         "openai": ProviderConfig(

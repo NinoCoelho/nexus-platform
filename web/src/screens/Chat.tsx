@@ -441,6 +441,9 @@ export default function Chat({
   // ao composer. O handler vive num ref porque precisa do `text` do send().
   const [retrying, setRetrying] = useState<string | null>(null);
   const cancelRetryRef = useRef<(() => Promise<void>) | null>(null);
+  // Botão de parar: interrompe o turno em andamento e mantém o que já foi respondido.
+  const stopTurnRef = useRef<(() => Promise<void>) | null>(null);
+  const [stopping, setStopping] = useState(false);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [contextMatches, setContextMatches] = useState<Record<string, string>>({});
@@ -776,6 +779,16 @@ export default function Chat({
     ]);
     let turnSid = sid; // closure stale: a sessão pode nascer DURANTE o turno
     let cancelRequested = false;
+    let stopRequested = false;
+    stopTurnRef.current = async () => {
+      if (!turnSid || stopRequested) return;
+      stopRequested = true;
+      cancelRequested = true;
+      setStopping(true);
+      try {
+        await api("POST", `/api/chat/${turnSid}/cancel`);
+      } catch { /* o turno pode já ter terminado sozinho */ }
+    };
     // "auto" não vai no payload — o roteador do gateway decide; nome
     // explícito é verdade estrita (removido/não-permitido = erro do proxy
     // já no send, antes do stream começar).
@@ -789,7 +802,9 @@ export default function Chat({
       }
       let gotContent = false;
       for await (const frame of sseStream("POST", "/api/chat/stream", payload)) {
-        const obj = JSON.parse(frame.data) as Record<string, unknown>;
+        let obj: Record<string, unknown>;
+        try { obj = JSON.parse(frame.data) as Record<string, unknown>; }
+        catch { continue; } // um frame que não é JSON não derruba o turno
         const kind = frame.event ?? (obj.kind as string | undefined) ?? (obj.type as string | undefined);
         if (kind === "session" && typeof obj.session_id === "string") { turnSid = obj.session_id; setSid(obj.session_id); }
         if (kind === "thinking") { setThinking(true); continue; }
@@ -854,8 +869,16 @@ export default function Chat({
           setRetrying(null);
           const reason = obj.reason as string | undefined;
           if (reason === "cancelled" && cancelRequested) {
-            // Cancelado pelo botão do banner — o rollback no server já
-            // removeu o turno; o texto volta via cancelRetryRef.
+            // Cancelado pelo usuário. Banner de retry: o rollback no server já
+            // removeu o turno e o texto volta via cancelRetryRef. Botão de
+            // parar: o que já foi respondido fica; só a bolha vazia sai.
+            if (stopRequested) {
+              setMessages((prev) => (
+                prev.length > 0 &&
+                prev[prev.length - 1].role === "assistant" &&
+                !prev[prev.length - 1].content
+              ) ? prev.slice(0, -1) : prev);
+            }
             continue;
           }
           setError(String(obj.detail ?? "O modelo não respondeu."));
@@ -888,6 +911,8 @@ export default function Chat({
     } finally {
       setRetrying(null);
       cancelRetryRef.current = null;
+      stopTurnRef.current = null;
+      setStopping(false);
       setThinking(false);
       setBusy(false);
       // snippet + session_id frescos na sidebar (a sessão pode ter nascido agora)
@@ -1488,19 +1513,30 @@ export default function Chat({
             <div className="composer-tools">
               <ContextRing snap={ctx} compactedAt={compactedAt} />
               <ModelPicker value={chatModel} onChange={changeChatModel} />
-              <button
-                className="composer-send"
-                onClick={() => void send()}
-                disabled={
-                  busy ||
-                  pending.some((p) => !p.path && !p.error) ||
-                  (!input.trim() && !pending.some((p) => p.path && !p.error))
-                }
-                aria-label="Enviar"
-                title="Enviar (Enter) · Shift+Enter quebra linha"
-              >
-                <ArrowUp size={17} />
-              </button>
+              {busy ? (
+                <button
+                  className="composer-send composer-stop"
+                  onClick={() => void stopTurnRef.current?.()}
+                  disabled={stopping || !sid}
+                  aria-label="Parar"
+                  title={stopping ? "Parando…" : "Parar a resposta"}
+                >
+                  <Square size={13} fill="currentColor" />
+                </button>
+              ) : (
+                <button
+                  className="composer-send"
+                  onClick={() => void send()}
+                  disabled={
+                    pending.some((p) => !p.path && !p.error) ||
+                    (!input.trim() && !pending.some((p) => p.path && !p.error))
+                  }
+                  aria-label="Enviar"
+                  title="Enviar (Enter) · Shift+Enter quebra linha"
+                >
+                  <ArrowUp size={17} />
+                </button>
+              )}
             </div>
           </div>
           <p className="composer-hint">Enter envia · Shift+Enter quebra linha · cole ou arraste arquivos</p>

@@ -1,0 +1,93 @@
+"""tool_search must say plainly when requested tools are already callable.
+
+Live failure (2026-12-14): the master re-searched tools that were already
+advertised; tool_search fell through to the hidden-tool directory (where they
+never appear), the model read that as "not found" and looped until the turn's
+step limit, never creating the app it had planned.
+"""
+from __future__ import annotations
+
+import json
+
+import pytest
+from loom.tools.registry import ToolRegistry
+
+from platform_core.agent import tool_discovery
+from platform_core.agent._loom_bridge.registry import _SimpleToolHandler
+from platform_core.agent.context import CURRENT_SESSION_ID
+from platform_core.agent.llm import ToolSpec
+
+TOOLS = ("ask_user", "notify_user", "vault_read", "vault_write", "vault_list",
+         "kanban_manage", "ocr_image", "datatable_manage")
+
+
+def _registry() -> ToolRegistry:
+    reg = ToolRegistry()
+    for n in TOOLS:
+        spec = ToolSpec(name=n, description=f"Test tool {n}.", parameters={"type": "object", "properties": {}})
+        reg.register(_SimpleToolHandler(spec, lambda args, _n=n: f"ran {_n}"))
+    return reg
+
+
+@pytest.fixture()
+def reg(monkeypatch):
+    class _Agent:
+        tool_discovery = True
+        tool_advertisement = "sticky"
+        tool_discovery_sticky_max = 28
+        core_tools: list[str] = []
+
+    class _Cfg:
+        agent = _Agent()
+
+    import platform_core.config_file as config_file
+    monkeypatch.setattr(config_file, "load_cached", lambda: _Cfg(), raising=False)
+    monkeypatch.setattr(tool_discovery, "_INSTALLED_REGISTRY", None)
+    monkeypatch.setattr(tool_discovery, "_STICKY", {})
+    monkeypatch.setattr(tool_discovery, "_CORE", tool_discovery._DEFAULT_CORE)
+    monkeypatch.setattr(tool_discovery, "_MODE", "sticky")
+    token = CURRENT_SESSION_ID.set("sess-1")
+    r = _registry()
+    assert tool_discovery.install_tool_discovery(r) is True
+    yield r
+    CURRENT_SESSION_ID.reset(token)
+
+
+def _search(**args) -> dict:
+    return json.loads(tool_discovery.handle_tool_search(args))
+
+
+def test_already_advertised_names_get_a_plain_answer(reg) -> None:
+    first = _search(names=["datatable_manage"])
+    assert [t["name"] for t in first["tools"]] == ["datatable_manage"]
+    again = _search(names=["datatable_manage", "vault_read"])
+    assert "directory" not in again
+    assert again["ok"] is True and again["tools"] == []
+    assert again["already_advertised"] == ["datatable_manage", "vault_read"]
+    assert "call them directly" in again["note"]
+
+
+def test_unknown_names_are_reported(reg) -> None:
+    out = _search(names=["show_data_table"])
+    assert "directory" not in out
+    assert out["unknown"] == ["show_data_table"] and out["ok"] is False
+
+
+def test_mixed_names_fetch_new_and_flag_the_rest(reg) -> None:
+    out = _search(names=["ocr_image", "vault_read", "nope"])
+    assert [t["name"] for t in out["tools"]] == ["ocr_image"]
+    assert out["already_advertised"] == ["vault_read"] and out["unknown"] == ["nope"]
+
+
+def test_bare_call_still_returns_directory(reg) -> None:
+    out = _search()
+    assert "directory" in out
+    assert {d["name"] for d in out["directory"]} >= {"kanban_manage", "ocr_image"}
+
+
+# ── steps per turn ───────────────────────────────────────────────────────
+
+@pytest.mark.parametrize(("raw", "want"), [({"max_iterations": 16}, 32), ({"max_iterations": 20}, 20), ({}, 32)])
+def test_max_iterations_old_default_is_raised(raw: dict, want: int) -> None:
+    from platform_core.config_file import _parse
+    assert _parse({"agent": raw}).agent.max_iterations == want

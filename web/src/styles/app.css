@@ -1343,6 +1343,8 @@
 }
 .composer-send:hover:not(:disabled) { background: var(--primary-fill-hover); transform: translateY(-1px); }
 .composer-send:disabled { background: var(--border-strong); color: var(--surface); opacity: 1; }
+.composer-stop { background: var(--text); color: var(--surface); }
+.composer-stop:hover:not(:disabled) { background: var(--danger, var(--text)); }
 .composer > .composer-hint {
   margin: 6px 0 0;
   text-align: center;

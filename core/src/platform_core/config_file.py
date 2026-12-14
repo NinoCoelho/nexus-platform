@@ -61,6 +61,9 @@ log = logging.getLogger(__name__)
 CONFIG_PATH = Path.home() / ".nexus-platform" / "config.toml"
 
 
+_OLD_DEFAULT_MAX_ITERATIONS = 16
+
+
 def _provider_to_dict(v: ProviderConfig) -> dict[str, Any]:
     """Serialize a ProviderConfig, omitting wizard fields at their defaults.
 
@@ -442,6 +445,11 @@ def _parse(raw: dict[str, Any]) -> NexusConfig:
     # Drop legacy fields that no longer exist on AgentConfig so older
     # config.toml files keep loading.
     agent_raw.pop("routing_mode", None)
+    # 16 was the old default and every existing config.toml has it written
+    # out; it is too few steps to build an app (5 tables + rows + dashboard).
+    # Treat exactly the old default as "unset"; any other value is the user's.
+    if agent_raw.get("max_iterations") == _OLD_DEFAULT_MAX_ITERATIONS:
+        agent_raw.pop("max_iterations")
     agent = AgentConfig(**agent_raw)
     providers: dict[str, ProviderConfig] = {}
     for name, pdata in raw.get("providers", {}).items():

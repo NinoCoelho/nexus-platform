@@ -143,11 +143,18 @@ export async function* sseStream(
       const lines = block.split("\n");
       let event: string | undefined;
       const data: string[] = [];
+      let framed = false;
       for (const line of lines) {
-        if (line.startsWith("event:")) event = line.slice(6).trim();
-        else if (line.startsWith("data:")) data.push(line.slice(5).trim());
+        // ": ping" and any other line starting with ":" is an SSE comment
+        // (keepalive) — never data. Treating it as data broke the chat turn.
+        if (line.startsWith(":")) continue;
+        if (line.startsWith("event:")) { event = line.slice(6).trim(); framed = true; }
+        else if (line.startsWith("data:")) { data.push(line.slice(5).trim()); framed = true; }
       }
-      const raw = data.join("\n") || block;
+      // Bare-JSON guard lines (no SSE prefix) are still delivered; comment-only
+      // blocks are dropped.
+      const bare = framed ? "" : lines.filter((l) => !l.startsWith(":")).join("\n").trim();
+      const raw = data.join("\n") || bare;
       if (raw && raw !== "KEEPALIVE") {
         try {
           const obj = JSON.parse(raw) as Record<string, unknown>;
