@@ -38,6 +38,7 @@ class BotCreatePayload(BaseModel):
     description: str = ""
     icon: str = "Bot"
     color: str = "#6d4acb"
+    model: str = ""
 
 
 class BotPatchPayload(BaseModel):
@@ -46,6 +47,7 @@ class BotPatchPayload(BaseModel):
     description: str | None = None
     icon: str | None = None
     color: str | None = None
+    model: str | None = None
 
 
 @router.post("/bots", status_code=status.HTTP_201_CREATED)
@@ -58,6 +60,7 @@ async def create_bot(body: BotCreatePayload) -> dict:
         description=body.description,
         icon=body.icon,
         color=body.color,
+        model=body.model,
     )
     return {
         "id": project.id,
@@ -67,6 +70,7 @@ async def create_bot(body: BotCreatePayload) -> dict:
         "color": project.color,
         "persona": project.persona,
         "description": project.description,
+        "model": project.model,
         "session_id": "",
     }
 
@@ -87,6 +91,7 @@ async def update_bot(bot_id: str, body: BotPatchPayload) -> dict:
         "color": project.color,
         "persona": project.persona,
         "description": project.description,
+        "model": project.model,
         "session_id": project.main_session_id,
     }
 
@@ -174,6 +179,7 @@ async def list_bots(request: Request) -> list[dict]:
                 "handle": s.handle,
                 "color": s.color,
                 "icon": s.icon,
+                "model": s.model,
                 "session_id": s.main_session_id,
                 "last_message": _last_message(s.main_session_id),
                 "session_count": s.session_count,

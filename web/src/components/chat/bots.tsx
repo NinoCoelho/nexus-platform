@@ -14,6 +14,9 @@ export type BotItem = {
   session_id: string;
   last_message?: string;
   lastMessage?: string;
+  /** Modelo/estratégia do bot ('' = padrão da conta). */
+  model?: string;
+  vault_path?: string;
   working?: boolean;
 };
 

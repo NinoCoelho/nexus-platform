@@ -200,11 +200,11 @@ class ProjectStore:
         try:
             try:
                 rows = conn.execute(
-                    self._LIST_SQL.format(main_session="p.main_session_id"), (limit,)
+                    self._LIST_SQL.format(main_session="p.main_session_id, p.model"), (limit,)
                 ).fetchall()
             except sqlite3.OperationalError:
                 rows = conn.execute(
-                    self._LIST_SQL.format(main_session="'' AS main_session_id"), (limit,)
+                    self._LIST_SQL.format(main_session="'' AS main_session_id, '' AS model"), (limit,)
                 ).fetchall()
         finally:
             conn.close()
@@ -222,6 +222,7 @@ class ProjectStore:
                 handle=r["handle"] or "",
                 vault_path=r["vault_path"] or "",
                 main_session_id=r["main_session_id"] or "",
+                model=r["model"] or "",
             )
             for r in rows
         ]

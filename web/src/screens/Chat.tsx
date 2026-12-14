@@ -8,6 +8,8 @@ import { VaultLinkProvider } from "../components/chat/VaultLink";
 import { BotFormDialog, type BotForm } from "../components/chat/BotFormDialog";
 import { BotSwitcher } from "../components/chat/BotSwitcher";
 import { Composer } from "../components/chat/Composer";
+import { TeamChips } from "../components/bots/TeamChips";
+import { duplicateBot } from "../components/bots/botsApi";
 import { HitlDialog } from "../components/chat/HitlDialog";
 import { PausedBanner } from "../components/chat/PausedBanner";
 import { Thread } from "../components/chat/Thread";
@@ -311,6 +313,7 @@ export default function Chat({
       } else {
         await api("PATCH", `/api/bots/${editing.id}`, {
           name: form.name, persona: form.persona, icon: form.icon, color: form.color,
+          description: form.description, model: form.model,
         });
       }
       setEditing(null);
@@ -343,6 +346,7 @@ export default function Chat({
     try {
       const created = await api<BotItem>("POST", "/api/bots", {
         name: form.name.trim(), persona: form.persona.trim(), icon: form.icon, color: form.color,
+        description: form.description, model: form.model,
       });
       setCreating(false);
       const arr = (await loadBots()) ?? [];
@@ -353,6 +357,25 @@ export default function Chat({
     } catch (e) {
       setPageError(String(e));
     }
+  }
+
+  async function copyBot(b: BotItem) {
+    setPageError("");
+    try {
+      const created = await duplicateBot(b);
+      await loadBots();
+      setSelectedId(created.id);
+    } catch (e) {
+      setPageError(String(e));
+    }
+  }
+
+  // abre o chat de um time: sessão do time + bot líder
+  function openTeam(sessionId: string, leadId: string) {
+    if (!leadId) return;
+    if (leadId === selectedId) { void load(leadId, sessionId); return; }
+    threadOverrideRef.current = sessionId;
+    setSelectedId(leadId);
   }
 
   // busca textual nos CONTEXTOS: FTS das sessões filtra bots com conteúdo
@@ -445,6 +468,8 @@ export default function Chat({
               onSelect={setSelectedId}
               onMenu={(bot, rect) => setMenuBot({ bot, top: rect.bottom + 4, left: rect.right - 190 })}
               onNew={() => setCreating(true)}
+              onDuplicate={(b) => void copyBot(b)}
+              onOpenTeam={openTeam}
             />
             <span className="bot-header-actions">
               <button
@@ -467,6 +492,7 @@ export default function Chat({
             </span>
           </div>
         )}
+        {sid && <TeamChips sessionId={sid} bots={botsView} refreshKey={messages.length} />}
         <Thread
           ref={scroller}
           bot={selected}

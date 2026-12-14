@@ -4,10 +4,16 @@ import remarkGfm from "remark-gfm";
 import { Dialog } from "../ui";
 import { Button } from "../Button";
 import { Input, Textarea } from "../Input";
+import { listModelCatalog, strategyLabel, type ModelCatalog } from "../../apiModels";
 import { COLOR_SET, COLOR_SOFT, COLOR_STRONG, ICON_SET, IconByName, type BotItem } from "./bots";
 
-export type BotForm = { name: string; persona: string; icon: string; color: string };
-const EMPTY: BotForm = { name: "", persona: "", icon: "Bot", color: COLOR_SET[1] };
+export type BotForm = {
+  name: string; persona: string; icon: string; color: string;
+  description: string;
+  /** "" = padrão da conta | "strategy:<id>" | nome do modelo. */
+  model: string;
+};
+const EMPTY: BotForm = { name: "", persona: "", icon: "Bot", color: COLOR_SET[1], description: "", model: "" };
 
 /** Diálogo de criar/editar bot (nome, persona em markdown, ícone e cor). */
 export function BotFormDialog({ open, bot, onClose, onSubmit }: {
@@ -19,11 +25,18 @@ export function BotFormDialog({ open, bot, onClose, onSubmit }: {
 }) {
   const [form, setForm] = useState<BotForm>(EMPTY);
   const [personaView, setPersonaView] = useState<"edit" | "preview">("edit");
+  const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
+  const isMaster = bot?.id === "main";
+
+  useEffect(() => {
+    if (!open || catalog) return;
+    listModelCatalog().then(setCatalog).catch(() => setCatalog({ strategies: [], models: [] }));
+  }, [open, catalog]);
 
   useEffect(() => {
     if (!open) return;
     if (bot) {
-      setForm({ name: bot.name, persona: bot.persona, icon: bot.icon || "Sparkles", color: bot.color || COLOR_SET[0] });
+      setForm({ name: bot.name, persona: bot.persona, icon: bot.icon || "Sparkles", color: bot.color || COLOR_SET[0], description: bot.description ?? "", model: bot.model ?? "" });
       setPersonaView(bot.persona.trim() ? "preview" : "edit");
     } else {
       setForm(EMPTY);
@@ -48,6 +61,35 @@ export function BotFormDialog({ open, bot, onClose, onSubmit }: {
       >
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
           <Input label="Nome do bot" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="ex.: Pesquisador" />
+          {!isMaster && (
+            <Input label="Descrição (o que este bot faz)" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="ex.: pesquisa fontes e resume" />
+          )}
+          {!isMaster && (
+            <label className="bots-field">
+              <span className="t-label-caps">Modelo / estratégia</span>
+              <select className="input" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })}>
+                <option value="">Padrão da conta</option>
+                {(catalog?.strategies ?? []).length > 0 && (
+                  <optgroup label="Estratégias">
+                    {catalog!.strategies.map((id) => <option key={id} value={`strategy:${id}`}>{strategyLabel(id)}</option>)}
+                  </optgroup>
+                )}
+                {(catalog?.models ?? []).length > 0 && (
+                  <optgroup label="Modelos">
+                    {catalog!.models.map((m) => <option key={m.name} value={m.name}>{m.name}</option>)}
+                  </optgroup>
+                )}
+                {form.model && !form.model.startsWith("strategy:") && !catalog?.models.some((m) => m.name === form.model) && (
+                  <option value={form.model}>{form.model}</option>
+                )}
+              </select>
+            </label>
+          )}
+          {bot?.vault_path && (
+            <p className="muted" style={{ margin: 0, fontSize: "var(--text-xs)" }}>
+              Pasta do bot no vault: <code>{bot.vault_path}</code>
+            </p>
+          )}
           <div>
             <span className="t-label-caps">Instruções (persona) — cole markdown e veja formatado</span>
             <div className="persona-editor">

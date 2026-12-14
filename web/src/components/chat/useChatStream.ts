@@ -483,14 +483,14 @@ export function useChatStream(opts: {
       sidRef.current = target;
       setSidState(target);
       const detail = await api<{
-        messages?: { role: string; content: unknown; seq?: number; pinned?: boolean; feedback?: "up" | "down" | null; bot?: BotRef | null }[];
+        messages?: { role: string; content: unknown; seq?: number; pinned?: boolean; feedback?: "up" | "down" | null; bot?: BotRef | null; team_pass?: string }[];
       }>("GET", `/api/sessions/${target}`);
       const history: Msg[] = (detail.messages ?? [])
         .filter((m) => m.role === "user" || m.role === "assistant")
         .map((m) => ({
           role: m.role as Msg["role"],
           ...splitHistoryContent(m.content),
-          seq: m.seq, pinned: m.pinned, feedback: m.feedback ?? null, bot: m.bot ?? null,
+          seq: m.seq, pinned: m.pinned, feedback: m.feedback ?? null, bot: m.bot ?? null, team_pass: m.team_pass,
         }));
       if (run !== loadRef.current) return;
       setMessages(history);

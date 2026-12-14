@@ -4,6 +4,7 @@ import { AssistantMsg, Reasoning } from "./AssistantMessage";
 import { ToolTimeline } from "./ToolTimeline";
 import { AgentStatus, agentStatusText } from "./AgentStatus";
 import { IconByName, type BotItem } from "./bots";
+import { TeamPassRow, isTeamPass } from "../bots/TeamPassRow";
 import { EMPTY_RESPONSE_STAMP, partialStamp, type Msg, type ThreadMark } from "./chatUtils";
 
 /** Divisor no fio: compactação ou contexto novo — marca o que mudou sem
@@ -49,6 +50,10 @@ export const Thread = forwardRef<HTMLDivElement, Props>(function Thread(p, ref) 
     const dividers = marks
       .filter((mk) => mk.at === i)
       .map((mk, k) => <ThreadDivider key={`mk-${i}-${k}`} mark={mk} />);
+
+    if (m.role === "user" && isTeamPass(m)) {
+      return <div key={i}>{dividers}<TeamPassRow handle={m.team_pass ?? ""} /></div>;
+    }
 
     if (m.role === "user") {
       const canRewind = !busy && sid != null && m.seq !== undefined;

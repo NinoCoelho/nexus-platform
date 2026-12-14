@@ -28,6 +28,8 @@ export type Msg = {
   reasoning?: string;
   /** Bot que respondeu quando difere do dono do chat (@menção). */
   bot?: BotRef | null;
+  /** Passagem de bastão em chat de time (@handle de destino). */
+  team_pass?: string;
 };
 
 /** Mensagem enfileirada enquanto um turno roda (chip removível). */

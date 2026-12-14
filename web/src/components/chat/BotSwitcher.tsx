@@ -1,5 +1,9 @@
-import { ChevronDown, MoreHorizontal, Plus } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ChevronDown, Copy, MoreHorizontal, Plus, Users } from "lucide-react";
 import { Input } from "../Input";
+import { TeamDialog } from "../bots/TeamDialog";
+import { applyBotOrder, listTeams, loadBotOrder, moveBefore, saveBotOrder, type TeamSummary } from "../bots/botsApi";
+import "../bots/bots.css";
 import { IconByName, type BotItem } from "./bots";
 
 type Props = {
@@ -15,12 +19,37 @@ type Props = {
   onSelect: (id: string) => void;
   onMenu: (bot: BotItem, rect: DOMRect) => void;
   onNew: () => void;
+  /** Duplica o bot (cria cópia). Sem a prop, o botão não aparece. */
+  onDuplicate?: (bot: BotItem) => void;
+  /** Abre o chat de um time (sessão + bot líder). Sem a prop, a seção de times fica oculta. */
+  onOpenTeam?: (sessionId: string, leadId: string) => void;
 };
 
 /** Seletor de bot do cabeçalho: busca, lista com estado "trabalhando" e menu por bot. */
 export function BotSwitcher(p: Props) {
   const { selected, open, setOpen, search, contextMatches } = p;
   const term = search.trim().toLowerCase();
+  const [order, setOrder] = useState<string[]>(loadBotOrder);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [overId, setOverId] = useState<string | null>(null);
+  const [teams, setTeams] = useState<TeamSummary[]>([]);
+  const [teamDialog, setTeamDialog] = useState(false);
+  const list = applyBotOrder(p.filtered, order);
+
+  useEffect(() => {
+    if (!open || !p.onOpenTeam) return;
+    listTeams().then(setTeams).catch(() => setTeams([]));
+  }, [open, p.onOpenTeam]);
+
+  function drop(target: string) {
+    if (dragId && dragId !== "main" && target !== "main") {
+      const next = moveBefore(applyBotOrder(p.bots, order).map((b) => b.id), dragId, target);
+      setOrder(next);
+      saveBotOrder(next);
+    }
+    setDragId(null);
+    setOverId(null);
+  }
   const icon = (bot: BotItem) => <IconByName name={bot.icon || "Sparkles"} size={16} color={bot.color || "#6d4acb"} />;
   return (
     <div className="bot-switch">
@@ -50,10 +79,15 @@ export function BotSwitcher(p: Props) {
               onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
             />
             <div className="bot-list">
-              {p.filtered.map((b) => (
+              {list.map((b) => (
                 <div
                   key={b.id}
-                  className={`bot-item ${b.id === selected.id ? "active" : ""}`}
+                  className={`bot-item ${b.id === selected.id ? "active" : ""} ${overId === b.id && dragId !== b.id ? "drop-before" : ""}`}
+                  draggable={b.id !== "main" && !term}
+                  onDragStart={() => setDragId(b.id)}
+                  onDragOver={(e) => { if (dragId && b.id !== "main") { e.preventDefault(); setOverId(b.id); } }}
+                  onDrop={(e) => { e.preventDefault(); drop(b.id); }}
+                  onDragEnd={() => { setDragId(null); setOverId(null); }}
                   onClick={() => { p.onSelect(b.id); setOpen(false); }}
                 >
                   <span className={`bot-avatar ${b.working || (b.id === selected.id && p.working) ? "working" : ""}`} style={{ color: b.color || "var(--accent)" }}>
@@ -67,6 +101,16 @@ export function BotSwitcher(p: Props) {
                         : b.lastMessage || "novo bot"}
                     </span>
                   </span>
+                  {p.onDuplicate && b.id !== "main" && (
+                    <button
+                      className="icon-btn bot-more"
+                      title="duplicar bot"
+                      aria-label={`duplicar ${b.name}`}
+                      onClick={(e) => { e.stopPropagation(); p.onDuplicate?.(b); }}
+                    >
+                      <Copy size={14} />
+                    </button>
+                  )}
                   <button
                     className="icon-btn bot-more"
                     title="menu do bot"
@@ -81,11 +125,43 @@ export function BotSwitcher(p: Props) {
               ))}
               {p.filtered.length === 0 && <p className="muted" style={{ padding: "var(--space-2)" }}>nenhum bot</p>}
             </div>
+            {p.onOpenTeam && teams.length > 0 && (
+              <div className="bot-switch-teams">
+                <span className="t-label-caps">Times</span>
+                {teams.map((t) => (
+                  <button
+                    key={t.session_id}
+                    className="team-row"
+                    onClick={() => { setOpen(false); p.onOpenTeam?.(t.session_id, t.members[0]?.id ?? ""); }}
+                    disabled={!t.members[0]}
+                  >
+                    <Users size={14} aria-hidden />
+                    <span className="bot-item-meta">
+                      <span className="bot-item-name">{t.name}</span>
+                      <span className="bot-item-last">{t.members.map((m) => `@${m.handle}`).join(" ")}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
             <button className="bot-switch-new" onClick={() => { setOpen(false); p.onNew(); }}>
               <Plus size={15} /> Novo bot
             </button>
+            {p.onOpenTeam && (
+              <button className="bot-switch-new" onClick={() => { setOpen(false); setTeamDialog(true); }}>
+                <Users size={15} /> Novo time
+              </button>
+            )}
           </div>
         </>
+      )}
+      {p.onOpenTeam && (
+        <TeamDialog
+          open={teamDialog}
+          bots={p.bots}
+          onClose={() => setTeamDialog(false)}
+          onCreated={(sid, lead) => p.onOpenTeam?.(sid, lead)}
+        />
       )}
     </div>
   );
