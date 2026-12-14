@@ -1,172 +1,162 @@
-import { useCallback, useEffect, useState } from "react";
-import { api } from "../api";
-import { Button } from "../components/Button";
-import { Input } from "../components/Input";
-import { Dialog } from "../components/ui";
+/**
+ * Apps — bases de dados (tabelas) do vault. Grade de apps → painel do app
+ * (DashboardView) → tabela (DataTableView), mais o diagrama ER. A seleção vive
+ * no hash: `#/apps/<pasta>` e `#/apps/<pasta>/<caminho da tabela>` (cada
+ * segmento com encodeURIComponent), para que recarregar e voltar funcionem.
+ */
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { ArrowLeft, Database } from "lucide-react";
+import { listDatabases, type DatabaseSummary } from "../components/apps/api/datatable";
+import { useVaultEvents } from "../hooks/useVaultEvents";
 import "../styles/apps.css";
 
-type Table = { path: string; title?: string; row_count?: number };
-type Database = { folder: string; title?: string; icon?: string | null; table_count?: number };
-type Field = { name: string; kind?: string };
-type Row = Record<string, unknown>;
+const DashboardView = lazy(() => import("../components/apps/dashboard/DashboardView"));
+const DataTableView = lazy(() => import("../components/apps/table/DataTableView"));
+const ErDiagram = lazy(() => import("../components/apps/schema/ErDiagram"));
 
-function cell(v: unknown): string {
-  if (v == null) return "";
-  if (typeof v === "object") return Array.isArray(v) ? v.join(", ") : JSON.stringify(v);
-  return String(v);
+const PREFIX = "#/apps";
+
+interface Route { folder: string | null; table: string | null }
+
+function parseHash(): Route {
+  const h = window.location.hash;
+  if (h !== PREFIX && !h.startsWith(`${PREFIX}/`)) return { folder: null, table: null };
+  const [folder, table] = h.slice(PREFIX.length + 1).split("/");
+  try {
+    return {
+      folder: folder ? decodeURIComponent(folder) : null,
+      table: folder && table ? decodeURIComponent(table) : null,
+    };
+  } catch {
+    return { folder: null, table: null };
+  }
 }
 
-export default function Apps() {
-  const [databases, setDatabases] = useState<Database[]>([]);
-  const [tables, setTables] = useState<Table[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [columns, setColumns] = useState<string[]>([]);
-  const [rows, setRows] = useState<Row[]>([]);
-  const [error, setError] = useState("");
-  const [creating, setCreating] = useState(false);
+function hashFor({ folder, table }: Route): string {
+  if (folder === null) return PREFIX;
+  const base = `${PREFIX}/${encodeURIComponent(folder)}`;
+  return table ? `${base}/${encodeURIComponent(table)}` : base;
+}
+
+export default function Apps({ onOpenInVault }: {
+  /** Abre um caminho do vault na tela Vault (ex.: nota ligada a um app). */
+  onOpenInVault?: (path: string) => void;
+} = {}) {
+  const [route, setRoute] = useState<Route>(parseHash);
+  const [diagramFolder, setDiagramFolder] = useState<string | null>(null);
+  const [databases, setDatabases] = useState<DatabaseSummary[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [activeDb, setActiveDb] = useState<string | null>(null);
-  const [form, setForm] = useState<Record<string, string>>({});
+  const [error, setError] = useState("");
 
-  const loadTables = useCallback(async (folder: string) => {
-    try {
-      const data = await api<{ tables: Table[] }>("GET", `/api/vault/datatable/list?folder=${encodeURIComponent(folder)}`);
-      setTables(Array.isArray(data.tables) ? data.tables : []);
-    } catch (e) { setError(String(e)); }
+  const refresh = useCallback(() => {
+    listDatabases()
+      .then((r) => { setDatabases(r.databases); setError(""); })
+      .catch((e) => setError(String(e instanceof Error ? e.message : e)))
+      .finally(() => setLoaded(true));
   }, []);
+  useEffect(refresh, [refresh]);
+  useVaultEvents((ev) => {
+    if (ev.type === "vault.indexed" || ev.type === "vault.removed") refresh();
+  });
 
+  // Hash → estado (botão voltar, links diretos).
   useEffect(() => {
-    (async () => {
-      try {
-        const data = await api<{ databases: Database[] }>("GET", "/api/vault/datatable/databases");
-        setDatabases(Array.isArray(data.databases) ? data.databases : []);
-      } catch (e) { setError(String(e)); }
-      finally { setLoaded(true); }
-    })();
+    const onHash = () => { setRoute(parseHash()); setDiagramFolder(null); };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
-  const openTable = useCallback(async (path: string) => {
-    setError("");
-    setSelected(path);
-    try {
-      const data = await api<Record<string, unknown>>("GET", `/api/vault/datatable?path=${encodeURIComponent(path)}`);
-      // The table's own schema names the columns; fall back to the first row's keys.
-      const fields = ((data.schema as { fields?: Field[] } | undefined)?.fields ?? []).map((f) => f.name).filter(Boolean);
-      const cols = fields.length ? fields : Object.keys((data.rows as Row[] | undefined)?.[0] ?? {}).filter((k) => k !== "_id");
-      setColumns(cols);
-      setRows((data.rows as Row[] | undefined) ?? []);
-    } catch (e) { setError(String(e)); }
+  // Ao sair da tela, não deixa um #/apps/... órfão (um reload cairia aqui).
+  useEffect(() => () => {
+    if (window.location.hash.startsWith(PREFIX)) {
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
   }, []);
 
-  async function addRow() {
-    if (!selected) return;
-    setError("");
-    try {
-      await api("POST", `/api/vault/datatable/rows?path=${encodeURIComponent(selected)}`, { row: form });
-      setForm({});
-      setCreating(false);
-      await openTable(selected);
-    } catch (e) { setError(String(e)); }
-  }
+  // Estado local → hash. Mudar o hash dispara `hashchange`, que atualiza `route`.
+  const go = useCallback((next: Route) => {
+    const h = hashFor(next);
+    if (window.location.hash === h) { setRoute(next); setDiagramFolder(null); }
+    else window.location.hash = h;
+  }, []);
 
-  const tableName = selected ? selected.split("/").pop() : "";
+  const { folder, table } = route;
 
-  return (
-    <div className="apps-wrap ap">
-      <aside className="apps-sidebar ap-side">
-        <h3 className="ap-label">Bases de dados</h3>
-        {!loaded && !error && <p className="ap-note">Carregando…</p>}
-        {loaded && databases.length === 0 && (
-          <p className="ap-note">Nenhuma base ainda. Tabelas CSV ou parquet colocadas no vault aparecem aqui.</p>
-        )}
-        {databases.map((db) => (
-          <button
-            key={db.folder}
-            className={`vault-item ap-item${db.folder === activeDb ? " active" : ""}`}
-            onClick={() => { setActiveDb(db.folder); setSelected(null); void loadTables(db.folder); }}
-            title={db.folder || "raiz do vault"}
-          >
-            {db.icon ? `${db.icon} ` : ""}{db.title || db.folder || "raiz do vault"}
-            {typeof db.table_count === "number" && <span className="ap-count"> · {db.table_count}</span>}
-          </button>
-        ))}
-        {tables.length > 0 && (
-          <>
-            <h3 className="ap-label ap-label-gap">Tabelas</h3>
-            {tables.map((t) => (
-              <button key={t.path} className={`vault-item ap-item${t.path === selected ? " active" : ""}`} onClick={() => void openTable(t.path)}>
-                {t.title || t.path.split("/").pop()}
-              </button>
-            ))}
-          </>
-        )}
-        {activeDb && tables.length === 0 && <p className="ap-note">Esta base não tem tabelas.</p>}
-      </aside>
-      <div className="apps-main ap-main">
-        {error && <p className="banner ap-banner" role="alert">{error}</p>}
-        {selected ? (
-          <>
-            <div className="vault-toolbar ap-toolbar">
-              <div className="ap-heading">
-                <h2 className="ap-title">{tableName}</h2>
-                <span className="ap-path">{selected} · {rows.length} {rows.length === 1 ? "linha" : "linhas"}</span>
-              </div>
-              <Button variant="primary" size="compact" onClick={() => setCreating(true)} disabled={columns.length === 0}>+ Linha</Button>
+  const openTable = (path: string) => {
+    const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+    go({ folder: parent && parent !== folder ? parent : folder, table: path });
+  };
+
+  let content: React.ReactNode;
+  if (diagramFolder !== null) {
+    content = (
+      <Level back="Voltar ao app" onBack={() => setDiagramFolder(null)}>
+        <ErDiagram folder={diagramFolder} />
+      </Level>
+    );
+  } else if (folder !== null && table) {
+    content = (
+      <Level back="Voltar ao painel" onBack={() => go({ folder, table: null })}>
+        <DataTableView key={table} path={table} onOpenTable={openTable} />
+      </Level>
+    );
+  } else if (folder !== null) {
+    content = (
+      <Level back="Todos os apps" onBack={() => go({ folder: null, table: null })}>
+        <DashboardView
+          key={folder}
+          folder={folder}
+          onOpenTable={openTable}
+          onShowSchema={(f) => setDiagramFolder(f)}
+          onDeleted={() => { go({ folder: null, table: null }); refresh(); }}
+          onOpenVaultPath={onOpenInVault}
+        />
+      </Level>
+    );
+  } else {
+    content = (
+      <div className="ax-wrap">
+        <div className="ax-head">
+          <h2 className="ax-title">Apps</h2>
+          <p className="ax-sub">Bases de dados criadas a partir do seu vault</p>
+        </div>
+        <div className="ax-body">
+          {error && <div className="banner ax-banner" role="alert">{error}</div>}
+          {!loaded && !error && <p className="ax-note">Carregando…</p>}
+          {loaded && !error && databases.length === 0 && (
+            <div className="ax-empty">
+              <Database size={26} />
+              <p>Nenhum app ainda.</p>
+              <p className="ax-note">Importe um CSV no Vault e processe-o como app para criar um.</p>
             </div>
-            <div className="apps-table ap-table">
-              <table>
-                <thead>
-                  <tr>{columns.map((c) => <th key={c}>{c}</th>)}</tr>
-                </thead>
-                <tbody>
-                  {rows.map((row, i) => (
-                    <tr key={i}>{columns.map((c) => <td key={c}>{cell(row[c])}</td>)}</tr>
-                  ))}
-                  {rows.length === 0 && (
-                    <tr>
-                      <td className="ap-empty" colSpan={Math.max(columns.length, 1)}>
-                        Esta tabela ainda não tem linhas.
-                        {columns.length > 0 && (
-                          <> <button className="link" onClick={() => setCreating(true)}>Adicionar a primeira linha</button></>
-                        )}
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
+          )}
+          {databases.length > 0 && (
+            <div className="ax-grid">
+              {databases.map((db) => (
+                <button key={db.folder} className="ax-card" onClick={() => go({ folder: db.folder, table: null })}>
+                  <span className="ax-card-icon" aria-hidden="true">{db.icon || (db.title || db.folder).charAt(0).toUpperCase()}</span>
+                  <span className="ax-card-title">{db.title || db.folder}</span>
+                  <span className="ax-card-meta">
+                    {db.table_count} {db.table_count === 1 ? "tabela" : "tabelas"}
+                  </span>
+                </button>
+              ))}
             </div>
-            <Dialog
-              open={creating}
-              wide
-              title="Nova linha"
-              onClose={() => setCreating(false)}
-              actions={
-                <>
-                  <Button variant="ghost" onClick={() => setCreating(false)}>Cancelar</Button>
-                  <Button variant="primary" onClick={() => void addRow()}>Adicionar</Button>
-                </>
-              }
-            >
-              <div className="ap-form">
-                {columns.map((col) => (
-                  <label key={col} className="ap-field">
-                    <span>{col}</span>
-                    <Input value={form[col] ?? ""} onChange={(e) => setForm({ ...form, [col]: e.target.value })} />
-                  </label>
-                ))}
-              </div>
-            </Dialog>
-          </>
-        ) : (
-          <div className="ap-welcome">
-            <h2 className="ap-title">Apps</h2>
-            <p>
-              Aqui ficam as tabelas de dados do vault, as mesmas que alimentam os mini-apps. Escolha uma
-              base na lateral e depois uma tabela para ver e acrescentar linhas.
-            </p>
-          </div>
-        )}
+          )}
+        </div>
       </div>
+    );
+  }
+  return <Suspense fallback={<p className="ax-note ax-loading">Carregando…</p>}>{content}</Suspense>;
+}
+
+function Level({ back, onBack, children }: { back: string; onBack: () => void; children: React.ReactNode }) {
+  return (
+    <div className="ax-wrap">
+      <div className="ax-strip">
+        <button className="ax-back" onClick={onBack}><ArrowLeft size={14} /> {back}</button>
+      </div>
+      <div className="ax-level">{children}</div>
     </div>
   );
 }

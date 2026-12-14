@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   Search,
   History,
@@ -26,7 +26,8 @@ import Chat from "./screens/Chat";
 import Vault from "./screens/Vault";
 import Kanban from "./screens/Kanban";
 import Calendar from "./screens/Calendar";
-import Apps from "./screens/Apps";
+// Apps (painel, gráficos, tabelas) é pesado: só baixa quando o usuário abre a tela.
+const Apps = lazy(() => import("./screens/Apps"));
 import Admin from "./screens/Admin";
 import Sessions from "./screens/Sessions";
 
@@ -116,7 +117,8 @@ export default function App() {
     api<Me>("GET", "/auth/me")
       .then((profile) => {
         setMe(profile);
-        setView("chat");
+        // Link direto para um app (#/apps/<pasta>) abre direto na tela Apps.
+        setView(window.location.hash.startsWith("#/apps") ? "apps" : "chat");
       })
       .catch(() => {
         setToken(null);
@@ -254,7 +256,11 @@ export default function App() {
         )}
         {view === "kanban" && <Kanban />}
         {view === "calendar" && <Calendar />}
-        {view === "apps" && <Apps />}
+        {view === "apps" && (
+          <Suspense fallback={<p className="ax-note ax-loading">Carregando…</p>}>
+            <Apps onOpenInVault={(path) => { setPendingVaultPath(path); setView("vault"); }} />
+          </Suspense>
+        )}
         {view === "admin" && meSafe.role === "master" && <Admin />}
       </main>
 

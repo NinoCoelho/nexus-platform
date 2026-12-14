@@ -134,7 +134,8 @@ export async function* sseStream(
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+    // CRLF → LF no buffer acumulado (um proxy pode reescrever as quebras de linha).
+    buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, "\n");
     let sep = buffer.indexOf("\n\n");
     while (sep !== -1) {
       const block = buffer.slice(0, sep);

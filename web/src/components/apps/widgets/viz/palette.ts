@@ -1,0 +1,34 @@
+// Cores definidas em widgets.css (--aw-c1..8), com variantes para tema claro e escuro.
+export const CHART_PALETTE = [
+  "var(--aw-c1)",
+  "var(--aw-c2)",
+  "var(--aw-c3)",
+  "var(--aw-c4)",
+  "var(--aw-c5)",
+  "var(--aw-c6)",
+  "var(--aw-c7)",
+  "var(--aw-c8)",
+];
+
+export const AXIS_TICK = { fontSize: 11, fill: "var(--text-muted)" };
+export const AXIS_LINE = { stroke: "var(--border)" };
+
+export function formatNumber(value: number): string {
+  if (value == null || Number.isNaN(value)) return "—";
+  const abs = Math.abs(value);
+  const compact = (n: number, suffix: string) =>
+    `${n.toLocaleString("pt-BR", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} ${suffix}`;
+  if (abs >= 1_000_000_000) return compact(value / 1_000_000_000, "bi");
+  if (abs >= 1_000_000) return compact(value / 1_000_000, "mi");
+  if (abs >= 1_000) return compact(value / 1_000, "mil");
+  if (Number.isInteger(value)) return value.toLocaleString("pt-BR");
+  return value.toLocaleString("pt-BR", { maximumFractionDigits: 2, minimumFractionDigits: 2 });
+}
+
+export function formatValue(value: unknown, numberFormat?: string): string {
+  if (value == null) return "—";
+  if (typeof value !== "number") return String(value);
+  if (numberFormat === "currency") return `R$ ${formatNumber(value)}`;
+  if (numberFormat === "percent") return `${value.toLocaleString("pt-BR", { maximumFractionDigits: 1, minimumFractionDigits: 1 })}%`;
+  return formatNumber(value);
+}

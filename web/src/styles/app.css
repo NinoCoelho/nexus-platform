@@ -613,7 +613,7 @@
 .admin .row { display: flex; gap: var(--space-2); align-items: center; margin-bottom: var(--space-2); }
 .admin .row input, .admin .row select { height: 32px; }
 .row { display: flex; gap: var(--space-2); align-items: center; }
-.link { background: none; border: none; color: var(--accent); cursor: pointer; padding: 0; font-size: 13px; }
+.link { background: none; border: none; color: var(--accent); cursor: pointer; padding: 0; font-size: 13px; height: auto; }
 .muted { color: var(--text-muted); }
 .error { color: var(--danger); font-size: 13px; }
 .banner {
@@ -1448,3 +1448,15 @@
   background: var(--attention-bg);
   color: var(--text);
 }
+
+/* Botões dos apps (at-/ax-/ad-/aw-/cbx-) têm tamanho próprio: o fallback global
+   de base.css (height 32px) inflava células, chips e links. Mesma especificidade
+   do "button" global e carregado depois dele — as classes de cada componente
+   (width/height explícitos) continuam valendo. */
+button:where([class^="at-"], [class*=" at-"], [class^="ax-"], [class*=" ax-"],
+             [class^="ad-"], [class*=" ad-"], [class^="aw-"], [class*=" aw-"],
+             [class^="cbx-"], [class*=" cbx-"]) {
+  height: auto;
+  min-height: 0;
+}
+.vault-label-actions { display: inline-flex; align-items: center; gap: var(--space-3); }

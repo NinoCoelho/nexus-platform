@@ -129,6 +129,10 @@ def _materialize_tables(con: Any, tables: list[TableDef]) -> None:
             for f in fields
             if isinstance(f, dict) and f.get("name")
         ]
+        # Refs store the target row's `_id`; without that column a widget
+        # could never JOIN across tables ("Table c does not have _id").
+        if field_specs and all(n != "_id" for n, _ in field_specs):
+            field_specs.insert(0, ("_id", "text"))
         if not field_specs:
             con.execute(f'CREATE TABLE {_quote_ident(tdef.sql_name)} (_empty VARCHAR)')
             continue

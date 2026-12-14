@@ -1,0 +1,241 @@
+/**
+ * SchemaEditor — modal UI for editing a data-table's schema.
+ *
+ * Add/remove/rename columns and change field kinds. Saves via PUT
+ * /vault/datatable/schema. Existing rows are preserved by the backend;
+ * renames here are *not* migrated — the new column appears empty and
+ * the old key is left orphaned in row YAML. Tradeoff for simplicity.
+ */
+
+import { useState } from "react";
+import { Button } from "../../Button";
+import { Dialog } from "../../ui";
+import { ChevronDown, ChevronUp, X } from "lucide-react";
+import "../form/at-form.css";
+import type { FieldKind, FieldSchema, RollupAggregate } from "../types/form";
+
+interface Props {
+  initialTitle?: string;
+  initialFields: FieldSchema[];
+  onSave: (title: string, fields: FieldSchema[]) => void | Promise<void>;
+  onCancel: () => void;
+}
+
+const KINDS: FieldKind[] = [
+  "text", "textarea", "number", "boolean",
+  "select", "multiselect", "date", "vault-link", "formula", "rollup", "ref",
+];
+
+const ROLLUP_AGGREGATES: RollupAggregate[] = ["sum", "count", "avg", "min", "max"];
+
+export default function SchemaEditor({ initialTitle, initialFields, onSave, onCancel }: Props) {
+  const [title, setTitle] = useState(initialTitle ?? "");
+  const [fields, setFields] = useState<FieldSchema[]>(() =>
+    initialFields.map((f) => ({ ...f })),
+  );
+  const [saving, setSaving] = useState(false);
+
+  function update(idx: number, patch: Partial<FieldSchema>) {
+    setFields((arr) => arr.map((f, i) => (i === idx ? { ...f, ...patch } : f)));
+  }
+  function remove(idx: number) {
+    setFields((arr) => arr.filter((_, i) => i !== idx));
+  }
+  function move(idx: number, dir: -1 | 1) {
+    setFields((arr) => {
+      const next = [...arr];
+      const j = idx + dir;
+      if (j < 0 || j >= next.length) return arr;
+      [next[idx], next[j]] = [next[j], next[idx]];
+      return next;
+    });
+  }
+  function add() {
+    setFields((arr) => [...arr, { name: `col${arr.length + 1}`, kind: "text" }]);
+  }
+
+  async function handleSave() {
+    const cleaned = fields
+      .filter((f) => f.name.trim())
+      .map((f) => ({ ...f, name: f.name.trim() }));
+    setSaving(true);
+    try {
+      await onSave(title.trim(), cleaned);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      wide
+      title="Editor de esquema"
+      onClose={onCancel}
+      actions={
+        <>
+          <Button variant="ghost" onClick={onCancel} disabled={saving}>
+            Cancelar
+          </Button>
+          <Button variant="primary" onClick={handleSave} loading={saving}>
+            {saving ? "Salvando…" : "Salvar esquema"}
+          </Button>
+        </>
+      }
+    >
+      <div className="at-dt-schema">
+        <div className="at-dt-schema-row">
+          <label className="at-dt-schema-label">Título</label>
+          <input
+            className="at-input"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Título da tabela"
+          />
+        </div>
+
+        <div className="at-dt-schema-fields">
+          <div className="at-dt-schema-fields-head">
+            <span>Nome</span>
+            <span>Rótulo</span>
+            <span>Tipo</span>
+            <span>Opções / Fórmula / Rollup / Tabela destino</span>
+            <span>Obrig.</span>
+            <span></span>
+          </div>
+          {fields.map((f, i) => (
+            <div key={i} className="at-dt-schema-field">
+              <input
+                className="at-input"
+                value={f.name}
+                onChange={(e) => update(i, { name: e.target.value })}
+                placeholder="nome"
+              />
+              <input
+                className="at-input"
+                value={f.label ?? ""}
+                onChange={(e) => update(i, { label: e.target.value })}
+                placeholder="(rótulo)"
+              />
+              <select
+                className="at-input"
+                value={f.kind ?? "text"}
+                onChange={(e) => update(i, { kind: e.target.value as FieldKind })}
+              >
+                {KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
+              </select>
+              {f.kind === "formula" ? (
+                <input
+                  className="at-input"
+                  value={f.formula ?? ""}
+                  onChange={(e) => update(i, { formula: e.target.value })}
+                  placeholder="ex.: preco * qtd"
+                />
+              ) : f.kind === "rollup" ? (
+                <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                  <div style={{ display: "flex", gap: 4 }}>
+                    <input
+                      className="at-input"
+                      style={{ flex: 2 }}
+                      value={f.rollup_target_table ?? ""}
+                      onChange={(e) => update(i, { rollup_target_table: e.target.value })}
+                      placeholder="./items.md"
+                      title="Caminho da tabela de detalhe"
+                    />
+                    <input
+                      className="at-input"
+                      style={{ flex: 1 }}
+                      value={f.rollup_relation_field ?? ""}
+                      onChange={(e) => update(i, { rollup_relation_field: e.target.value })}
+                      placeholder="campo FK"
+                      title="Campo FK na tabela de detalhe que aponta para esta tabela"
+                    />
+                    <select
+                      className="at-input"
+                      style={{ flex: 1 }}
+                      value={f.rollup_aggregate ?? "sum"}
+                      onChange={(e) => update(i, { rollup_aggregate: e.target.value as RollupAggregate })}
+                      title="Função de agregação"
+                    >
+                      {ROLLUP_AGGREGATES.map((a) => <option key={a} value={a}>{a}</option>)}
+                    </select>
+                    <input
+                      className="at-input"
+                      style={{ flex: 1 }}
+                      value={f.rollup_source_field ?? ""}
+                      onChange={(e) => update(i, { rollup_source_field: e.target.value })}
+                      placeholder="campo"
+                      title="Campo da tabela de detalhe a agregar (não necessário para count)"
+                      disabled={f.rollup_aggregate === "count"}
+                    />
+                  </div>
+                  <input
+                    className="at-input"
+                    value={f.rollup_filter ?? ""}
+                    onChange={(e) => update(i, { rollup_filter: e.target.value || undefined })}
+                    placeholder='filtro: ex. status == "active"'
+                    title="Filtro opcional (fórmula) nas linhas de detalhe; verdadeiro = incluída"
+                  />
+                </div>
+              ) : (f.kind === "select" || f.kind === "multiselect") ? (
+                <input
+                  className="at-input"
+                  value={(f.choices ?? []).join(",")}
+                  onChange={(e) => update(i, {
+                    choices: e.target.value.split(",").map((s) => s.trim()).filter(Boolean),
+                  })}
+                  placeholder="a,b,c"
+                />
+              ) : f.kind === "ref" ? (
+                <div style={{ display: "flex", gap: 4 }}>
+                  <input
+                    className="at-input"
+                    style={{ flex: 2 }}
+                    value={f.target_table ?? ""}
+                    onChange={(e) => update(i, { target_table: e.target.value })}
+                    placeholder="caminho/da/tabela.md"
+                    title="Caminho no vault do arquivo da tabela de destino"
+                  />
+                  <select
+                    className="at-input"
+                    style={{ flex: 1 }}
+                    value={f.cardinality ?? "one"}
+                    onChange={(e) => update(i, { cardinality: e.target.value as "one" | "many" })}
+                    title="one = FK para uma linha; many = N:N"
+                  >
+                    <option value="one">one</option>
+                    <option value="many">many</option>
+                  </select>
+                </div>
+              ) : (
+                <input className="at-input" disabled value="" />
+              )}
+              <input
+                type="checkbox"
+                checked={!!f.required}
+                onChange={(e) => update(i, { required: e.target.checked })}
+              />
+              <div className="at-dt-schema-field-actions">
+                <button className="at-action-btn" type="button" onClick={() => move(i, -1)} aria-label="Mover para cima"><ChevronUp size={14} /></button>
+                <button className="at-action-btn" type="button" onClick={() => move(i, 1)} aria-label="Mover para baixo"><ChevronDown size={14} /></button>
+                <button
+                  className="at-action-btn at-action-btn--delete"
+                  aria-label="Remover coluna"
+                  type="button"
+                  onClick={() => remove(i)}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <button className="at-pill" type="button" onClick={add}>
+          + Adicionar coluna
+        </button>
+
+      </div>
+    </Dialog>
+  );
+}

@@ -1,0 +1,8 @@
+.ax-er { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.ax-er-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-4) var(--space-6); border-bottom: 1px solid var(--border); }
+.ax-er-title { font-family: var(--font-reading); font-size: var(--text-lg); letter-spacing: -0.01em; }
+.ax-er-note { margin: var(--space-4) var(--space-6); font-family: var(--font-reading); font-style: italic; color: var(--text-secondary); }
+.ax-er-note code { font-family: var(--font-mono); font-style: normal; font-size: 0.9em; }
+.ax-er-error { font-style: normal; font-family: var(--font-ui); padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); background: var(--danger-bg); color: var(--danger); }
+.ax-er-svg { flex: 1; min-height: 0; overflow: auto; padding: var(--space-6); text-align: center; }
+.ax-er-svg svg { max-width: none; height: auto; }

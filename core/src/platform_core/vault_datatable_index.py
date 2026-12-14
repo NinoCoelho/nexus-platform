@@ -75,7 +75,8 @@ def _scan_databases(tables: list[dict[str, Any]]) -> list[dict[str, Any]]:
         dash = vault_dashboard.read_dashboard(folder)
         out.append({
             "folder": folder,
-            "title": _database_title(folder),
+            # The app's own title (dashboard `_data.md`) beats the folder name.
+            "title": (str(dash.get("title") or "").strip() or _database_title(folder)),
             "icon": dash.get("icon"),
             "table_count": count,
         })

@@ -1,0 +1,34 @@
+/* Editor de CSV/TSV do Vault — grade quieta sobre papel. */
+.ax-csv { display: flex; flex-direction: column; height: 100%; min-height: 0; font-size: var(--text-sm); }
+.ax-csv-toolbar { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-6); border-bottom: 1px solid var(--border); }
+.ax-csv-spacer { flex: 1; }
+.ax-csv-meta { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.ax-csv-error { margin: var(--space-3) var(--space-6); padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); background: var(--danger-bg); color: var(--danger); }
+.ax-csv-loading { padding: var(--space-6); font-family: var(--font-reading); font-style: italic; color: var(--text-muted); }
+.ax-csv-wrap { flex: 1; min-height: 0; overflow: auto; }
+.ax-csv-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.ax-csv-th {
+  position: sticky; top: 0; z-index: 1; background: var(--bg); text-align: left; white-space: nowrap;
+  padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border-strong);
+  font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted);
+  cursor: pointer; user-select: none;
+}
+.ax-csv-th-act { width: 32px; cursor: default; }
+.ax-csv-sort { color: var(--accent); }
+.ax-csv-td { padding: 0; border-bottom: 1px solid var(--border); }
+.ax-csv-td-act { width: 32px; text-align: center; }
+.ax-csv tbody tr:hover td { background: color-mix(in srgb, var(--hover) 60%, transparent); }
+.ax-csv-cell { width: 100%; background: transparent; border: 0; color: var(--text); padding: var(--space-2) var(--space-3); font: inherit; outline: none; }
+.ax-csv-cell:focus { background: var(--elevated); box-shadow: inset 0 0 0 2px var(--focus); }
+.ax-csv-cell-boxed { border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); }
+.ax-csv-icon { background: none; border: 0; color: var(--text-muted); cursor: pointer; padding: 4px; border-radius: var(--radius-control); display: inline-flex; }
+.ax-csv-icon:hover:not(:disabled) { background: var(--hover); color: var(--danger); }
+.ax-csv-icon:disabled { opacity: 0.4; cursor: default; }
+.ax-csv-pager { display: flex; align-items: center; justify-content: center; gap: var(--space-3); padding: var(--space-3); border-top: 1px solid var(--border); }
+.ax-csv-schema { margin: var(--space-3) var(--space-6); padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); max-height: 45vh; overflow: auto; }
+.ax-csv-schema-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-2); }
+.ax-csv-schema-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.ax-csv-schema-row { display: flex; align-items: center; gap: var(--space-2); }
+.ax-csv-schema-row .ax-csv-cell { flex: 1; min-width: 0; }
+.ax-csv-from { min-width: 90px; display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); font-size: var(--text-xs); }
+.ax-csv-schema-actions { display: flex; justify-content: space-between; margin-top: var(--space-3); }

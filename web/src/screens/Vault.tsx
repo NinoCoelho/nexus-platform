@@ -7,6 +7,8 @@ import { Button } from "../components/Button";
 import { Input } from "../components/Input";
 import { Dialog } from "../components/ui";
 import { MarkdownLink, vaultUrlTransform } from "../components/chat/VaultLink";
+import CsvEditor from "../components/apps/csv/CsvEditor";
+import { useImportFlow } from "../components/apps/import/launcher";
 import "../styles/vault.css";
 
 type TreeEntry = { path: string; type: "file" | "dir"; size: number; mtime: number };
@@ -120,6 +122,8 @@ export default function Vault({
     setTree(Array.isArray(entries) ? entries : []);
   }, []);
   useEffect(() => { void refreshTree(); }, [refreshTree]);
+  const importFlow = useImportFlow(() => void refreshTree());
+  const [dropOver, setDropOver] = useState(false);
 
   const root = useMemo(() => buildTree(tree), [tree]);
 
@@ -302,11 +306,17 @@ export default function Vault({
   const sourceSid = /^conversation:(.+)$/.exec(meta.source ?? "")?.[1] ?? null;
   const title = selected ? (selected.split("/").pop() ?? selected).replace(/\.md$/i, "") : "";
   const dir = selected && selected.includes("/") ? selected.slice(0, selected.lastIndexOf("/")) : "";
+  const isCsv = !!selected && /\.(csv|tsv)$/i.test(selected);
   const hasFiles = tree.some((e) => e.type === "file");
 
   return (
     <div className="vault-wrap">
-      <aside className="vault-sidebar">
+      <aside
+        className={`vault-sidebar${dropOver ? " vault-drop-over" : ""}`}
+        onDragOver={(e) => { e.preventDefault(); setDropOver(true); }}
+        onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as globalThis.Node | null)) setDropOver(false); }}
+        onDrop={(e) => { setDropOver(false); void importFlow.handleDrop(e); }}
+      >
         <div className="vault-search">
           <Input
             placeholder="Buscar nas notas…"
@@ -333,9 +343,14 @@ export default function Vault({
         )}
         <div className="vault-label vault-label-row">
           <span>Notas</span>
-          <button className="link" onClick={() => setCreating((v) => !v)}>
-            {creating ? "Cancelar" : "+ Nova nota"}
-          </button>
+          <span className="vault-label-actions">
+            <button className="link" onClick={importFlow.pickFiles} title="Importar zip, arquivos ou pastas (também dá para arrastar para cá)">
+              Importar
+            </button>
+            <button className="link" onClick={() => setCreating((v) => !v)}>
+              {creating ? "Cancelar" : "+ Nova nota"}
+            </button>
+          </span>
         </div>
         {creating && (
           <div className="vault-search">
@@ -376,6 +391,9 @@ export default function Vault({
               {editing && <Button variant="ghost" size="compact" onClick={() => setEditing(false)}>Cancelar</Button>}
               <Button variant="destructive" size="compact" onClick={() => void remove()}>Apagar</Button>
             </div>
+            {isCsv && !editing ? (
+              <div className="vault-csv"><CsvEditor key={selected} path={selected} /></div>
+            ) : (
             <div className="vault-scroll">
               {editing ? (
                 <textarea
@@ -417,6 +435,7 @@ export default function Vault({
                 </article>
               )}
             </div>
+            )}
           </>
         ) : (
           <div className="vault-empty">
@@ -430,6 +449,7 @@ export default function Vault({
           </div>
         )}
       </div>
+      {importFlow.modal}
       <Dialog
         open={moving}
         title="Mover nota"
