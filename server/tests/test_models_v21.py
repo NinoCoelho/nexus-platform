@@ -424,6 +424,58 @@ def test_patch_model_to_disabled_provider_is_422(tmp_path: Path) -> None:
     assert store.list_models()[0]["provider_id"] == p_ok  # nada mudou
 
 
+
+def test_patch_model_keeping_disabled_provider_is_allowed(tmp_path: Path) -> None:
+    """Review v2.1: reenviar o MESMO provider_id (o diálogo sempre manda) não
+    revalida o provedor — senão um provedor desabilitado trava a edição e
+    até o desligar do próprio modelo (422)."""
+    store = PlatformStore(tmp_path / "platform.db")
+    request = _request(store, _config(tmp_path), auth=_AuthWithSecret())
+    pid = _provider_with_key(store, name="ok")
+    routes_models.create_model(
+        ModelPayload(name="m", provider_id=pid, upstream_model="up"), request
+    )
+    store.update_provider(pid, enabled=False)
+
+    row = routes_models.patch_model(
+        "m", ModelPatch(provider_id=pid, upstream_model="up-2", enabled=False), request
+    )
+    assert row["enabled"] in (0, False) and row["upstream_model"] == "up-2"
+    row = routes_models.patch_model("m", ModelPatch(enabled=True), request)
+    assert row["enabled"] in (1, True)
+
+
+def test_create_provider_key_in_single_insert(tmp_path: Path) -> None:
+    store = PlatformStore(tmp_path / "platform.db")
+    request = _request(store, _config(tmp_path), auth=_AuthWithSecret())
+    calls: list[object] = []
+    original = store.set_provider_api_key
+    store.set_provider_api_key = lambda *a: calls.append(a) or original(*a)  # type: ignore[method-assign]
+
+    created = routes_providers.create_provider(
+        ProviderPayload(name="p", base_url="https://x.ai/v1/", api_key="sk-1"), request
+    )
+    assert created["has_key"] is True
+    assert calls == []  # key veio no INSERT, sem segunda escrita
+    assert created["base_url"] == "https://x.ai/v1"  # "/" final normalizado
+    patched = routes_providers.patch_provider(
+        created["id"], ProviderPatch(base_url="https://y.ai/v1/"), request
+    )
+    assert patched["base_url"] == "https://y.ai/v1"
+
+
+def test_corrupt_stored_key_is_logged_without_secret(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    from nexus_platform_server.llm_proxy import _provider_auth
+
+    platform = SimpleNamespace(auth=_AuthWithSecret())
+    provider = {"id": "prov-1", "api_key_enc": "not-a-fernet-token"}
+    with caplog.at_level("WARNING", logger="nexus_platform_server.llm_proxy"):
+        assert _provider_auth(platform, provider) is None
+    assert "prov-1" in caplog.text
+    assert "not-a-fernet-token" not in caplog.text
+
 # ── migração de boot: nenhum modelo sem provedor ─────────────────────────────
 
 
@@ -480,6 +532,28 @@ def test_boot_migration_derives_providers_once_per_group(tmp_path: Path) -> None
     rows = {r["name"]: r for r in store.list_models()}
     assert rows["glm-novo"]["provider_id"] == rows["glm"]["provider_id"]
 
+
+
+def test_boot_migration_never_reuses_disabled_provider(tmp_path: Path) -> None:
+    """Review v2.1: reusar provedor DESABILITADO deixaria o modelo legado
+    (que resolvia antes do boot) irresolúvel (404) — cria um derivado novo."""
+    store = PlatformStore(tmp_path / "platform.db")
+    off = uuid.uuid4().hex
+    store.create_provider(
+        provider_id=off, name="z.ai", base_url="https://z.ai/api/v1",
+        api_key_env="ZAI_KEY", local=False, enabled=False,
+    )
+    store.upsert_model(
+        name="glm", base_url="https://z.ai/api/v1", api_key_env="ZAI_KEY",
+        upstream_model="glm-5", input_price=1, output_price=1,
+        is_default=False, enabled=True,
+    )
+
+    assert routes_models.derive_providers_from_legacy_models(store) == 1
+    provider = store.get_provider(str(store.list_models()[0]["provider_id"]))
+    assert provider is not None and provider["id"] != off
+    assert provider["enabled"] == 1 and provider["name"] == "z.ai-2"
+    assert routes_models.derive_providers_from_legacy_models(store) == 0
 
 def test_boot_migration_name_collision_gets_suffix(tmp_path: Path) -> None:
     store = PlatformStore(tmp_path / "platform.db")

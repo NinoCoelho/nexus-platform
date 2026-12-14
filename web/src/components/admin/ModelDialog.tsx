@@ -227,14 +227,10 @@ export function ModelDialog({
     if (!model) return;
     setError("");
     try {
-      // provider_id/upstream_model são obrigatórios em QUALQUER PATCH —
-      // usa os valores gravados da row, não os do formulário em edição.
-      const row = await patchModel(model.name, {
-        provider_id: model.provider_id ?? "",
-        upstream_model: model.upstream_model,
-        enabled: !form.enabled,
-      });
-      setForm(formFrom(row));
+      // PATCH parcial: só o estado — funciona mesmo com o provedor
+      // desabilitado e não descarta edições em curso no formulário.
+      const row = await patchModel(model.name, { enabled: !form.enabled });
+      setForm((prev) => ({ ...prev, enabled: formFrom(row).enabled }));
       onSaved();
     } catch (e) {
       setError(describeModelError(e));

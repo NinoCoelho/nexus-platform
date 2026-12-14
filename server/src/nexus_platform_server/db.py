@@ -1030,6 +1030,12 @@ class PlatformStore:
         rows = self._conn.execute(query + " ORDER BY name").fetchall()
         return [dict(r) for r in rows]
 
+    def get_model(self, name: str) -> dict[str, Any] | None:
+        """Uma linha por PK — o hot path do proxy (auth por tentativa) não
+        varre o catálogo inteiro."""
+        row = self._conn.execute("SELECT * FROM models WHERE name = ?", (name,)).fetchone()
+        return dict(row) if row else None
+
     def delete_model(self, name: str) -> bool:
         """Remove o modelo e limpa referências órfãs na mesma transação —
         o roteador nunca aponta para modelo inexistente e as estratégias

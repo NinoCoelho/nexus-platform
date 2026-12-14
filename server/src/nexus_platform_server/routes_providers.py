@@ -105,6 +105,16 @@ def _provider_view(row: dict[str, Any]) -> dict[str, Any]:
     return view
 
 
+def _encrypt_key(request: Request, api_key: str) -> str:
+    return encrypt_secret(request.app.state.platform.auth._secret, api_key)
+
+
+def _norm_base_url(base_url: str | None) -> str | None:
+    """Sem "/" final: o proxy e o probe montam f"{base_url}/…" e um
+    "https://x/v1/" viraria "//models" (alguns upstreams devolvem 404)."""
+    return base_url.rstrip("/") if base_url else base_url
+
+
 def _apply_api_key(request: Request, provider_id: str, api_key: str | None) -> None:
     """Cifra e grava a chave nova; "" explícito REMOVE a armazenada
     (semântica v2.1: null/ausente = não altera — já tratado no exclude_none)."""
@@ -113,8 +123,7 @@ def _apply_api_key(request: Request, provider_id: str, api_key: str | None) -> N
     if api_key == "":
         _store(request).set_provider_api_key(provider_id, None)
         return
-    enc = encrypt_secret(request.app.state.platform.auth._secret, api_key)
-    _store(request).set_provider_api_key(provider_id, enc)
+    _store(request).set_provider_api_key(provider_id, _encrypt_key(request, api_key))
 
 
 # --- CRUD -----------------------------------------------------------------------
@@ -133,15 +142,18 @@ def create_provider(payload: ProviderPayload, request: Request) -> dict[str, Any
     if store.get_provider_by_name(payload.name) is not None:
         raise HTTPException(status_code=409, detail="provider already exists")
     provider_id = uuid.uuid4().hex
+    # Cifra ANTES e grava num INSERT só — nunca existe provedor "sem a key
+    # que o admin mandou" entre duas escritas. "" na criação = sem key.
+    enc = _encrypt_key(request, payload.api_key) if payload.api_key else None
     store.create_provider(
         provider_id=provider_id,
         name=payload.name,
-        base_url=payload.base_url,
+        base_url=_norm_base_url(payload.base_url),
         api_key_env=payload.api_key_env,
         local=payload.local,
         enabled=payload.enabled,
+        api_key_enc=enc,
     )
-    _apply_api_key(request, provider_id, payload.api_key)
     return _provider_view(store.get_provider(provider_id))  # type: ignore[arg-type]
 
 
@@ -160,6 +172,8 @@ def patch_provider(
         if existing is not None and existing["id"] != provider_id:
             raise HTTPException(status_code=409, detail="provider already exists")
     patch.pop("api_key", None)  # auth vai por set_provider_api_key (cifrada)
+    if "base_url" in patch:
+        patch["base_url"] = _norm_base_url(patch["base_url"])
     store.update_provider(provider_id, **patch)
     _apply_api_key(request, provider_id, payload.api_key)
     # re-lê DEPOIS da key: o mesmo PATCH pode ter trocado campo e removido a key
@@ -179,7 +193,7 @@ def delete_provider(provider_id: str, request: Request) -> dict[str, Any]:
             content={
                 "error": {
                     "code": "provider_in_use",
-                    "message": "provider has models referencing it — detach or delete them first",
+                    "message": "provider has models referencing it — re-point them to another provider or delete them first",
                 }
             },
         )
@@ -209,7 +223,7 @@ async def probe_models(provider_id: str, request: Request) -> JSONResponse:
     provider = platform.store.get_provider(provider_id)
     if provider is None:
         raise HTTPException(status_code=404, detail=f"no such provider: {provider_id}")
-    base_url = str(provider.get("base_url") or "")
+    base_url = str(provider.get("base_url") or "").rstrip("/")  # linhas antigas
     if not base_url:
         raise HTTPException(status_code=422, detail="provider has no base_url")
 

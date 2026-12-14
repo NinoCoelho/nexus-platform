@@ -287,7 +287,8 @@ def derive_providers_from_legacy_models(store: PlatformStore) -> int:
             (
                 p
                 for p in store.list_providers()
-                if str(p.get("base_url") or "") == base_url
+                if p.get("enabled")  # desabilitado tornaria a linha irresolúvel
+                and str(p.get("base_url") or "") == base_url
                 and str(p.get("api_key_env") or "") == api_key_env
             ),
             None,
@@ -360,7 +361,10 @@ def patch_model(name: str, payload: ModelPatch, request: Request) -> dict[str, A
         _reject_reserved(new_name)
         if _find_model(store, new_name) is not None:
             raise HTTPException(status_code=409, detail="model already exists")
-    if "provider_id" in patch:  # troca de provedor: existe + habilitado (v2.1)
+    # Valida só a TROCA de provedor (existe + habilitado). Reenviar o mesmo
+    # provider_id (o diálogo sempre manda) não pode travar a edição de um
+    # modelo cujo provedor foi desabilitado — inclusive para desabilitá-lo.
+    if "provider_id" in patch and patch["provider_id"] != row.get("provider_id"):
         _require_provider(store, patch["provider_id"])
     merged = {**row, **patch}
     if merged["is_default"] and not merged["enabled"]:

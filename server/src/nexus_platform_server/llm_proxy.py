@@ -47,6 +47,7 @@ meio do stream libera a reserva como antes.
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import re
@@ -61,6 +62,8 @@ from .config import ModelEntry
 from .db import USAGE_STRATEGY
 from .quota import QuotaDecision
 from .security import decrypt_secret
+
+_log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/internal/llm")
 
@@ -447,6 +450,13 @@ def _provider_auth(platform: Any, provider: dict[str, Any]) -> str | None:
         try:
             return decrypt_secret(platform.auth._secret, enc)
         except Exception:
+            # Só o id vai ao log — nunca chave/ciphertext. Sem isso, secret
+            # rotacionado aparece apenas como "chave inválida" (401 upstream).
+            _log.warning(
+                "provider %s: stored api key could not be decrypted"
+                " (gateway secret rotated?) — sending no Authorization",
+                provider.get("id"),
+            )
             return None
     env_name = str(provider.get("api_key_env") or "")
     return os.environ.get(env_name) if env_name else None
@@ -459,9 +469,7 @@ def upstream_auth_token(platform: Any, entry: ModelEntry) -> str | None:
     usa APENAS a auth do provedor (ele vence na resolução, como base_url);
     linha legada sem provedor usa o próprio api_key_env — como sempre. O
     plaintext existe só na memória do request — nunca em disco/log/erro."""
-    row = next(
-        (r for r in platform.store.list_models() if r["name"] == entry.name), None
-    )
+    row = platform.store.get_model(entry.name)
     if row is None:  # espelho toml (DB vazio) — env do entry, como sempre
         env_name = entry.api_key_env
         return os.environ.get(env_name) if env_name else None

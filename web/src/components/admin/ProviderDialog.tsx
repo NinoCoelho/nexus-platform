@@ -45,10 +45,15 @@ function formFrom(row: ProviderRow | null): FormState {
   };
 }
 
-/** Monta o corpo da escrita com a semântica da chave: em criação só envia
- * api_key quando digitada; em edição só quando o campo foi revelado —
- * ausente não altera, "" remove. O valor digitado vai exato (sem trim). */
-function payloadOf(form: FormState, apiKey: string, keyRevealed: boolean, editing: boolean): ProviderWrite {
+/** Intenção sobre a chave armazenada: manter, substituir (campo digitado)
+ * ou remover — remover é ação EXPLÍCITA, nunca "campo vazio + salvar". */
+type KeyMode = "keep" | "replace" | "remove";
+
+/** Monta o corpo da escrita com a semântica da chave do servidor (ausente =
+ * não altera, "" = remove, valor = cifra e grava): só envia api_key quando
+ * algo foi digitado, ou "" quando o admin escolheu "Remover chave". O valor
+ * digitado vai exato (sem trim). */
+function payloadOf(form: FormState, apiKey: string, keyMode: KeyMode): ProviderWrite {
   const body: ProviderWrite = {
     name: form.name.trim(),
     base_url: form.base_url.trim(),
@@ -56,11 +61,8 @@ function payloadOf(form: FormState, apiKey: string, keyRevealed: boolean, editin
     local: form.local,
     enabled: form.enabled,
   };
-  if (!editing) {
-    if (apiKey.length > 0) body.api_key = apiKey;
-  } else if (keyRevealed) {
-    body.api_key = apiKey;
-  }
+  if (keyMode === "remove") body.api_key = "";
+  else if (apiKey.length > 0) body.api_key = apiKey;
   return body;
 }
 
@@ -81,7 +83,7 @@ export function ProviderDialog({
   // Estado do campo secret — nunca pré-populado: o servidor não devolve a
   // chave (só has_key) e não há como nem motivo reconstruí-la aqui.
   const [apiKey, setApiKey] = useState("");
-  const [keyRevealed, setKeyRevealed] = useState(false);
+  const [keyMode, setKeyMode] = useState<KeyMode>("keep");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -91,7 +93,7 @@ export function ProviderDialog({
     if (open) {
       setForm(formFrom(provider));
       setApiKey("");
-      setKeyRevealed(false);
+      setKeyMode("keep");
       setError("");
       setConfirmDelete(false);
     }
@@ -114,7 +116,7 @@ export function ProviderDialog({
     setSaving(true);
     setError("");
     try {
-      const body = payloadOf(form, apiKey, keyRevealed, editing);
+      const body = payloadOf(form, apiKey, keyMode);
       if (editing && provider) {
         await patchProvider(provider.id, body);
       } else {
@@ -187,44 +189,64 @@ export function ProviderDialog({
               <p className="model-field-hint">O nome é a chave do provedor — não pode ser renomeado.</p>
             )}
           </label>
-          <label className="model-field">
+          {/* div, não label: com botões dentro, clicar no rótulo acionaria
+              o primeiro botão (button é "labelable"). */}
+          <div className="model-field">
             <span>Chave de API</span>
-            {hasKey && !keyRevealed ? (
+            {hasKey && keyMode === "keep" ? (
               <div className="provider-key-row">
                 <span className="provider-key-ok">chave configurada ✓</span>
                 <Button
                   variant="secondary"
                   size="compact"
                   onClick={() => {
-                    setKeyRevealed(true);
+                    setKeyMode("replace");
                     setApiKey("");
                   }}
                 >
                   Substituir
                 </Button>
+                <Button variant="secondary" size="compact" onClick={() => setKeyMode("remove")}>
+                  Remover chave
+                </Button>
+              </div>
+            ) : hasKey && keyMode === "remove" ? (
+              <div className="provider-key-row">
+                <span className="provider-key-removed">a chave será removida ao salvar</span>
+                <Button variant="secondary" size="compact" onClick={() => setKeyMode("keep")}>
+                  Desfazer
+                </Button>
               </div>
             ) : (
-              <input
-                type="password"
-                value={apiKey}
-                autoComplete="new-password"
-                placeholder="sk-… (criptografada no servidor; nunca sai dele)"
-                onChange={(e) => setApiKey(e.target.value)}
-              />
+              <div className="provider-key-row">
+                <input
+                  type="password"
+                  aria-label="Chave de API"
+                  value={apiKey}
+                  autoComplete="new-password"
+                  placeholder="sk-… (criptografada no servidor; nunca sai dele)"
+                  onChange={(e) => setApiKey(e.target.value)}
+                />
+                {hasKey && (
+                  <Button
+                    variant="secondary"
+                    size="compact"
+                    onClick={() => {
+                      setKeyMode("keep");
+                      setApiKey("");
+                    }}
+                  >
+                    Cancelar
+                  </Button>
+                )}
+              </div>
             )}
-            {hasKey && keyRevealed ? (
-              <p className="model-field-hint">
-                Digite a nova chave para substituir — ou deixe vazio e salve
-                para remover a chave configurada.
-              </p>
-            ) : (
-              <p className="model-field-hint">
-                Opcional — provedores locais podem nem ter chave. Fica
-                criptografada no servidor e nunca sai dele: o gateway a usa
-                por dentro (busca de modelos e envio).
-              </p>
-            )}
-          </label>
+            <p className="model-field-hint">
+              {hasKey && keyMode === "replace"
+                ? "Digite a nova chave — vazio ou Cancelar mantém a atual."
+                : "Opcional — provedores locais podem nem ter chave. Fica criptografada no servidor e nunca sai dele: o gateway a usa por dentro (busca de modelos e envio)."}
+            </p>
+          </div>
           <label className="model-field model-span-2">
             <span>Base URL</span>
             <input

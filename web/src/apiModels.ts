@@ -44,12 +44,12 @@ export type ModelPayload = {
   enabled: boolean;
 };
 
-/** PATCH — provider_id/upstream_model também obrigatórios (422 sem).
- * `name` é o renome do nome LÓGICO (ausente = mantém); upstream re-aponta
- * mantendo o nome (§7.5). */
+/** PATCH parcial — campo ausente = mantém. O servidor só valida o provedor
+ * (existe + habilitado) quando provider_id MUDA. `name` é o renome do nome
+ * LÓGICO; upstream_model re-aponta mantendo o nome (§7.5). */
 export type ModelPatch = {
-  provider_id: string;
-  upstream_model: string;
+  provider_id?: string;
+  upstream_model?: string;
   name?: string;
   input_price?: number;
   output_price?: number;
