@@ -39,6 +39,7 @@ def build_worker_env(
     _apply_seams(env, config)
     _apply_capabilities(env, config, store, user_id, user, satellite_status)
     _apply_credentials(env, config, store, user_id)
+    _apply_model_caps(env, config, store, user)
     return env
 
 
@@ -172,3 +173,35 @@ def _apply_credentials(env: dict[str, str], config: Any, store: Any, user_id: st
             env[env_name] = f.decrypt(cred["value_enc"].encode("utf-8")).decode("utf-8")
     except Exception:
         log.exception("credenciais: falha na injeção do spawn (user %s)", user_id)
+
+
+def _apply_model_caps(env: dict[str, str], config: Any, store: Any, user: dict[str, Any]) -> None:
+    """Capacidades dos modelos que o grupo do usuário pode usar, calculadas no
+    spawn: NEXUS_LLM_CONTEXT_WINDOW = MENOR janela conhecida (o roteador pode
+    cair em qualquer um; NULL ignorado — sem nenhuma conhecida não define, o
+    core assume 32K) e NEXUS_LLM_TAGS=vision se algum modelo tem visão."""
+    from types import SimpleNamespace
+
+    from .llm_proxy import _entry_from_row, model_allowed
+
+    # Herdado do ambiente do gateway não pode vazar para o worker.
+    env.pop("NEXUS_LLM_CONTEXT_WINDOW", None)
+    env.pop("NEXUS_LLM_TAGS", None)
+    try:
+        plan = store.get_plan(str(user.get("plan_id") or ""))
+        ns = SimpleNamespace(store=store, config=config)
+        windows: list[int] = []
+        vision = False
+        for row in store.list_models(enabled_only=True):
+            entry = _entry_from_row(ns, row)
+            if entry is None or not model_allowed(plan, entry.name):
+                continue
+            if entry.context_window > 0:
+                windows.append(entry.context_window)
+            vision = vision or entry.vision
+        if windows:
+            env["NEXUS_LLM_CONTEXT_WINDOW"] = str(min(windows))
+        if vision:
+            env["NEXUS_LLM_TAGS"] = "vision"
+    except Exception:
+        log.exception("capacidades de modelo: falha no spawn")

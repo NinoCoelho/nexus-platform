@@ -146,6 +146,8 @@ def _entry_from_row(platform: Any, row: dict[str, Any]) -> ModelEntry | None:
         output_price_per_mtok=float(row["output_price"] or 0),
         default=bool(row["is_default"]),
         provider_id=str(provider_id or ""),
+        vision=bool(row.get("vision")),
+        context_window=int(row.get("context_window") or 0),
     )
 
 
@@ -353,7 +355,87 @@ def _resolve_explicit_strategy(platform: Any, plan: Any, sname: str) -> _Resolve
     return _Resolved(entry, fb_entry, sname, None)
 
 
+_IMAGE_PART_TYPES = ("image_url", "input_image")
+_IMAGE_TOKENS = 1000  # custo fixo estimado por imagem (não mede o base64)
+
+
+def _is_image_part(piece: Any) -> bool:
+    return isinstance(piece, dict) and piece.get("type") in _IMAGE_PART_TYPES
+
+
+def _has_image(messages: Any) -> bool:
+    if not isinstance(messages, list):
+        return False
+    for msg in messages:
+        content = msg.get("content") if isinstance(msg, dict) else None
+        if isinstance(content, list) and any(_is_image_part(p) for p in content):
+            return True
+    return False
+
+
+def _vision_unavailable(detail: str = "") -> JSONResponse:
+    return _err(
+        422,
+        "nenhum modelo com suporte a imagens está disponível para este pedido"
+        + (f" ({detail})" if detail else ""),
+        "vision_unavailable",
+    )
+
+
+def _pick_vision_model(platform: Any, plan: Any, sname: str) -> ModelEntry | None:
+    """Outro modelo habilitado, permitido ao grupo e com visão: o default do
+    roteador se tiver visão, senão o primeiro por nome. Na estratégia local o
+    substituto também precisa ser local (restrição de privacidade)."""
+    cands: list[ModelEntry] = []
+    for row in platform.store.list_models():  # já ordenado por nome
+        if not row["enabled"] or not row.get("vision"):
+            continue
+        entry = _entry_from_row(platform, row)
+        if entry is None or not model_allowed(plan, entry.name):
+            continue
+        if sname == "local" and not _model_is_local(platform, entry.name):
+            continue
+        cands.append(entry)
+    cfg = platform.store.get_router_config()
+    preferred = cfg.get("default_model") if cfg else None
+    for entry in cands:
+        if entry.name == preferred:
+            return entry
+    return cands[0] if cands else None
+
+
 def _resolve_for_turn(
+    platform: Any, plan: Any, requested: Any, messages: Any
+) -> _Resolved:
+    """Resolução + filtro duro de visão: pedido com imagem só roda em modelo
+    (e fallback) com vision=1."""
+    resolved = _resolve_base(platform, plan, requested, messages)
+    if resolved.error is not None or not _has_image(messages):
+        return resolved
+    entry, fb = resolved.entry, resolved.fallback
+    assert entry is not None
+    if fb is not None and not fb.vision:
+        fb = None  # fallback sem visão nunca atende pedido com imagem
+    if not entry.vision:
+        explicit = (
+            isinstance(requested, str)
+            and bool(requested)
+            and requested != AUTO_MODEL
+            and _strategy_name(requested) is None
+        )
+        if explicit:
+            return _Resolved(
+                None, None, "", _vision_unavailable(f"modelo '{entry.name}' sem visão")
+            )
+        entry = _pick_vision_model(platform, plan, resolved.strategy)
+        if entry is None:
+            return _Resolved(None, None, "", _vision_unavailable())
+        if fb is not None and fb.name == entry.name:
+            fb = None
+    return _Resolved(entry, fb, resolved.strategy, None)
+
+
+def _resolve_base(
     platform: Any, plan: Any, requested: Any, messages: Any
 ) -> _Resolved:
     """Pedido do worker → (modelo, fallback elegível, rótulo de estratégia)
@@ -419,7 +501,21 @@ def _resolve_for_turn(
 def _estimate(request_body: dict[str, Any], entry: ModelEntry) -> tuple[int, int, float]:
     """(est_input_tokens, est_output_tokens, est_usd) — reserva conservadora."""
     messages = request_body.get("messages", [])
-    est_in = max(1, math.ceil(len(json.dumps(messages, default=str)) / 4))
+    # Imagem = custo fixo; o base64 não entra na medição.
+    images = 0
+    if isinstance(messages, list):
+        stripped = []
+        for msg in messages:
+            content = msg.get("content") if isinstance(msg, dict) else None
+            if isinstance(content, list) and any(_is_image_part(p) for p in content):
+                kept = [p for p in content if not _is_image_part(p)]
+                images += len(content) - len(kept)
+                msg = {**msg, "content": kept}
+            stripped.append(msg)
+        messages = stripped
+    est_in = max(
+        1, math.ceil(len(json.dumps(messages, default=str)) / 4) + images * _IMAGE_TOKENS
+    )
     est_out = int(request_body.get("max_tokens") or 4096)
     est_usd = (
         est_in / 1e6 * entry.input_price_per_mtok

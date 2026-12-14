@@ -261,10 +261,21 @@ async def probe_models(provider_id: str, request: Request) -> JSONResponse:
     # OpenAI-compat: {"data": [{"id": ...}, ...]}; tolera lista crua também.
     items = data.get("data") if isinstance(data, dict) else data
     models: list[str] = []
+    details: dict[str, dict[str, int]] = {}
     if isinstance(items, list):
         for item in items:
             if isinstance(item, dict) and item.get("id"):
                 models.append(str(item["id"]))
+                # janela de contexto, quando o upstream informa (OpenRouter:
+                # context_length; outros: context_window/max_context_length)
+                for key in ("context_length", "context_window", "max_context_length"):
+                    val = item.get(key)
+                    if isinstance(val, int) and not isinstance(val, bool) and val > 0:
+                        details[str(item["id"])] = {"context_length": val}
+                        break
             elif isinstance(item, str):
                 models.append(item)
-    return JSONResponse({"models": sorted(set(models))})
+    out: dict[str, Any] = {"models": sorted(set(models))}
+    if details:
+        out["details"] = details
+    return JSONResponse(out)

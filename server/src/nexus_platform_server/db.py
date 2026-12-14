@@ -107,7 +107,8 @@ CREATE TABLE IF NOT EXISTS group_skills(
 CREATE TABLE IF NOT EXISTS models(
   name TEXT PRIMARY KEY, base_url TEXT, api_key_env TEXT, upstream_model TEXT,
   input_price REAL, output_price REAL, is_default INTEGER, enabled INTEGER,
-  updated_at TEXT, provider_id TEXT
+  updated_at TEXT, provider_id TEXT,
+  context_window INTEGER, vision INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS router_config(
   id INTEGER PRIMARY KEY CHECK (id=1), default_model TEXT, fallback_model TEXT,
@@ -166,6 +167,10 @@ class PlatformStore:
             # criados antes da coluna ganham aqui):
             self._ensure_column("devices", "expires_at", "TEXT")  # §14.1
             self._ensure_column("models", "provider_id", "TEXT")  # fase 5
+            # Capacidades do modelo: janela de contexto (NULL = desconhecida)
+            # e visão — o spawn repassa ao core, o proxy filtra imagens.
+            self._ensure_column("models", "context_window", "INTEGER")
+            self._ensure_column("models", "vision", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column("usage_events", "strategy", "TEXT NOT NULL DEFAULT ''")
             # NAIE §0.1: quem atendeu de fato (nome lógico fica em `model`)
             self._ensure_column("usage_events", "upstream_model", "TEXT NOT NULL DEFAULT ''")
@@ -1013,20 +1018,24 @@ class PlatformStore:
         is_default: bool,
         enabled: bool,
         provider_id: str | None = None,
+        context_window: int | None = None,
+        vision: bool = False,
     ) -> None:
         with self.write_lock:
             if is_default:
                 self._conn.execute("UPDATE models SET is_default = 0 WHERE is_default = 1")
             self._conn.execute(
                 "INSERT INTO models(name, base_url, api_key_env, upstream_model,"
-                " input_price, output_price, is_default, enabled, updated_at, provider_id)"
-                " VALUES(?,?,?,?,?,?,?,?,?,?)"
+                " input_price, output_price, is_default, enabled, updated_at, provider_id,"
+                " context_window, vision)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"
                 " ON CONFLICT(name) DO UPDATE SET"
                 " base_url=excluded.base_url, api_key_env=excluded.api_key_env,"
                 " upstream_model=excluded.upstream_model, input_price=excluded.input_price,"
                 " output_price=excluded.output_price, is_default=excluded.is_default,"
                 " enabled=excluded.enabled, updated_at=excluded.updated_at,"
-                " provider_id=excluded.provider_id",
+                " provider_id=excluded.provider_id,"
+                " context_window=excluded.context_window, vision=excluded.vision",
                 (
                     name,
                     base_url,
@@ -1038,6 +1047,8 @@ class PlatformStore:
                     1 if enabled else 0,
                     _now_iso(),
                     provider_id,
+                    int(context_window) if context_window else None,
+                    1 if vision else 0,
                 ),
             )
             self._conn.commit()

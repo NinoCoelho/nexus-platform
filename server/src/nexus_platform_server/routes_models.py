@@ -102,6 +102,9 @@ class ModelPayload(BaseModel):
     output_price: float = Field(default=0.0, ge=0)
     is_default: bool = False
     enabled: bool = True
+    # janela de contexto em tokens (None = desconhecida) e suporte a imagens
+    context_window: int | None = Field(default=None, ge=1024, le=10_000_000)
+    vision: bool = False
 
 
 class ModelPatch(BaseModel):
@@ -118,6 +121,9 @@ class ModelPatch(BaseModel):
     output_price: float | None = Field(default=None, ge=0)
     is_default: bool | None = None
     enabled: bool | None = None
+    # context_window aceita null explícito (limpa); ausente mantém — ver patch_model
+    context_window: int | None = Field(default=None, ge=1024, le=10_000_000)
+    vision: bool | None = None
 
 
 class RouterPayload(BaseModel):
@@ -341,6 +347,8 @@ def create_model(payload: ModelPayload, request: Request) -> dict[str, Any]:
         is_default=payload.is_default,
         enabled=payload.enabled,
         provider_id=payload.provider_id,
+        context_window=payload.context_window,
+        vision=payload.vision,
     )
     return _find_model(store, payload.name)  # type: ignore[return-value]
 
@@ -353,6 +361,10 @@ def patch_model(name: str, payload: ModelPatch, request: Request) -> dict[str, A
     if row is None:
         raise HTTPException(status_code=404, detail=f"no such model: {name}")
     patch = payload.model_dump(exclude_none=True)
+    # context_window: null EXPLÍCITO limpa (exclude_none o descartaria);
+    # ausente mantém o valor atual.
+    if "context_window" in payload.model_fields_set and payload.context_window is None:
+        patch["context_window"] = None
     # Renome do NOME LÓGICO (v2.1): campo `name` no PATCH — reservas e
     # colisão validadas ANTES de tocar qualquer tabela (o rename é troca de
     # PK e falha inteiro, nunca pela metade).
@@ -402,6 +414,8 @@ def patch_model(name: str, payload: ModelPatch, request: Request) -> dict[str, A
         is_default=bool(merged["is_default"]),
         enabled=bool(merged["enabled"]),
         provider_id=merged.get("provider_id"),
+        context_window=merged.get("context_window"),
+        vision=bool(merged.get("vision")),
     )
     return _find_model(store, name)  # type: ignore[return-value]
 

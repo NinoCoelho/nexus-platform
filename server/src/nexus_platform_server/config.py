@@ -26,6 +26,9 @@ class ModelEntry:
     # Provedor que atendeu (v2.1) — "" em linha legada/espelho toml. Carrega
     # a auth (key do provedor) e o rastro de usage sem reler o DB por tentativa.
     provider_id: str = ""
+    # Capacidades (0 = janela desconhecida; vision False = sem visão/sem info).
+    vision: bool = False
+    context_window: int = 0
 
 
 @dataclass
