@@ -24,8 +24,10 @@ type Msg = {
 
 // Carimbos de turno parcial persistidos pelo backend (espelho de
 // _PARTIAL_PREFIXES no server). Renderizam como aviso, nunca como fala.
+const EMPTY_RESPONSE_STAMP = "[empty_response]";
+
 const PARTIAL_STAMPS: [string, string][] = [
-  ["[empty_response]", "O modelo não respondeu. Reenvie a mensagem."],
+  [EMPTY_RESPONSE_STAMP, "O modelo não respondeu."],
   ["[cancelled]", "Turno cancelado."],
   ["[interrupted]", "Turno interrompido."],
   ["[context_overflow]", "O contexto estourou — limpe/compacte a conversa."],
@@ -583,10 +585,10 @@ export default function Chat({
     }
   }
 
-  async function send() {
-    const text = input.trim();
+  async function send(forcedText?: string) {
+    const text = (forcedText ?? input).trim();
     if (!text || busy || !selected) return;
-    setInput("");
+    if (!forcedText) setInput("");
     if (composerRef.current) composerRef.current.style.height = "auto";
     setBusy(true);
     setQuotaHit(null);
@@ -731,6 +733,46 @@ export default function Chat({
     try {
       await api("DELETE", `/api/sessions/${sid}/messages/last`);
       await loadThread(selected?.id ?? "");
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  // Reenvio após resposta vazia: remove a troca falhada (assistant + user do
+  // fim) e reenvia o texto do usuário. O rascunho no composer é preservado.
+  async function resendFailed() {
+    if (!sid || busy) return;
+    const lastUser = [...messages].reverse().find((m) => m.role === "user");
+    const text = lastUser?.content.trim();
+    if (!text) return;
+    setError("");
+    try {
+      await api("DELETE", `/api/sessions/${sid}/messages/last`);
+      // espelha a remoção localmente — o append otimista do send() não duplica
+      setMessages((prev) => {
+        const copy = [...prev];
+        while (copy.length && copy[copy.length - 1].role !== "user") copy.pop();
+        if (copy.length) copy.pop();
+        return copy;
+      });
+      await send(text);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  // Rollback de contexto: trunca o histórico para ANTES da mensagem enviada
+  // (PATCH /truncate, before_seq = quantas mensagens manter) e devolve o
+  // texto ao composer — a conversa volta exatamente para aquele momento.
+  async function rewindTo(seq: number | undefined, content: string) {
+    if (!sid || busy || seq === undefined) return;
+    setError("");
+    try {
+      await api("PATCH", `/api/sessions/${sid}/truncate`, { before_seq: seq });
+      setInput(content);
+      await loadThread(selected?.id ?? "");
+      setNotice("Contexto retrocedido — o que veio depois foi removido; sua mensagem voltou no composer.");
+      setTimeout(() => setNotice(""), 4500);
     } catch (e) {
       setError(String(e));
     }
@@ -1015,7 +1057,22 @@ export default function Chat({
           {messages.map((m, i) => {
             const isLast = i === messages.length - 1;
             if (m.role === "user") {
-              return <div key={i} className="msg user">{m.content}</div>;
+              const canRewind = !busy && sid != null && m.seq !== undefined;
+              return (
+                <div key={i} className="msg-user-wrap">
+                  <div className="msg user">{m.content}</div>
+                  {canRewind && (
+                    <button
+                      className="msg-rewind"
+                      title="Retroceder o contexto para este ponto — o que veio depois é removido e a mensagem volta ao composer"
+                      aria-label="Retroceder contexto para antes desta mensagem"
+                      onClick={() => void rewindTo(m.seq, m.content)}
+                    >
+                      <RotateCcw size={13} /> Retroceder
+                    </button>
+                  )}
+                </div>
+              );
             }
             // Carimbo de turno parcial: aviso, não fala do assistente.
             const stamp = partialStamp(m.content);
@@ -1023,7 +1080,12 @@ export default function Chat({
               const rest = stamp.rest;
               return (
                 <div key={i} className="msg assistant">
-                  <div className="partial-note">{stamp.label}</div>
+                  <div className="partial-note">
+                    {stamp.label}
+                    {!busy && m.content.startsWith(EMPTY_RESPONSE_STAMP) && (
+                      <>{" "}<button className="linkish" onClick={() => void resendFailed()}>Reenvie a mensagem</button></>
+                    )}
+                  </div>
                   {rest && (
                     <AssistantMsg
                       content={rest}

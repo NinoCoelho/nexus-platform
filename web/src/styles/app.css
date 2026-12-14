@@ -961,3 +961,58 @@
   }
   .settings-nav-item.active { border-color: var(--accent); }
 }
+
+/* ---- Chat: rollback de contexto + reenvio -------------------------------- */
+
+/* Bolha do usuário dentro de um wrapper em coluna para caber a ação
+   "Retroceder" (aparece no hover — padrão das ações de mensagem). */
+.msg-user-wrap {
+  align-self: flex-end;
+  max-width: 85%;
+  display: flex;
+  flex-direction: column;
+}
+.msg-user-wrap .msg.user {
+  align-self: stretch;
+  max-width: 100%;
+}
+.msg-rewind {
+  align-self: flex-end;
+  margin-top: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: none;
+  border: none;
+  padding: 2px 6px;
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease, color 120ms ease;
+}
+.msg-user-wrap:hover .msg-rewind,
+.msg-rewind:focus-visible {
+  opacity: 1;
+}
+.msg-rewind:hover {
+  color: var(--text-secondary);
+}
+
+/* Link de ação dentro de avisos ("Reenvie a mensagem"). */
+.linkish {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  font-size: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.linkish:hover {
+  color: var(--accent-hover);
+}
