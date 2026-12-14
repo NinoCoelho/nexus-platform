@@ -54,7 +54,8 @@ export default function ModelsSection() {
       <h2>Modelos</h2>
       <p className="muted">
         Catálogo do deployment. Clique numa linha para editar — desabilitar ou
-        excluir o default ativo falha: promova outro modelo primeiro.
+        excluir o default ativo falha: promova outro modelo primeiro. Modelos
+        com provedor herdam base URL e chave dele.
       </p>
 
       {error && <div className="banner">{error}</div>}
@@ -85,6 +86,7 @@ export default function ModelsSection() {
           <thead>
             <tr>
               <th>Nome</th>
+              <th>Provedor</th>
               <th>Upstream (base_url)</th>
               <th className="num">Preço in/out</th>
               <th>Default</th>
@@ -110,6 +112,7 @@ export default function ModelsSection() {
                 <td>
                   <strong>{m.name}</strong>
                 </td>
+                <td className="muted">{m.provider_name ?? "—"}</td>
                 <td className="muted">
                   {m.upstream_model} · {m.base_url}
                 </td>
@@ -128,7 +131,7 @@ export default function ModelsSection() {
             ))}
             {filtered.length === 0 && (
               <tr>
-                <td colSpan={5} className="muted">
+                <td colSpan={6} className="muted">
                   nenhum modelo com esse nome
                 </td>
               </tr>

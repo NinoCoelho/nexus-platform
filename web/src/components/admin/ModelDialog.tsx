@@ -13,8 +13,10 @@ import {
   createModel,
   deleteModel,
   describeModelError,
+  listAdminProviders,
   patchModel,
   type ModelRow,
+  type ProviderRow,
 } from "../../apiModels";
 
 // Mesmos patterns aceitos pelo servidor — validamos local para feedback
@@ -26,6 +28,8 @@ const URL_RE = /^https?:\/\/\S+/;
 
 type FormState = {
   name: string;
+  /** "" = sem provedor (linha legada: resolve os próprios valores). */
+  provider_id: string;
   base_url: string;
   api_key_env: string;
   upstream_model: string;
@@ -38,6 +42,7 @@ type FormState = {
 function formFrom(row: ModelRow | null): FormState {
   return {
     name: row?.name ?? "",
+    provider_id: row?.provider_id ?? "",
     base_url: row?.base_url ?? "",
     api_key_env: row?.api_key_env ?? "",
     upstream_model: row?.upstream_model ?? "",
@@ -67,6 +72,8 @@ export function ModelDialog({
 }) {
   const editing = model !== null;
   const [form, setForm] = useState<FormState>(() => formFrom(model));
+  const [providers, setProviders] = useState<ProviderRow[]>([]);
+  const [providersError, setProvidersError] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -81,12 +88,28 @@ export function ModelDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, model?.name]);
 
+  // Provedores para o select — falha não bloqueia a edição (fica "(sem
+  // provedor)" + aviso local; o motivo completo segue no banner de salvar).
+  useEffect(() => {
+    if (!open || providers.length > 0) return;
+    listAdminProviders()
+      .then((rows) => {
+        setProviders(rows);
+        setProvidersError("");
+      })
+      .catch(() => setProvidersError("não foi possível carregar a lista de provedores"));
+  }, [open, providers.length]);
+
+  const providerLocked = form.provider_id !== "";
+  const selectedProvider = providers.find((p) => p.id === form.provider_id) ?? null;
+
   const nameOk =
     form.name.trim().length > 0 &&
     form.name.trim().length <= NAME_MAX &&
     form.name.trim().toLowerCase() !== "auto";
-  const urlOk = URL_RE.test(form.base_url.trim());
-  const envOk = ENV_RE.test(form.api_key_env.trim());
+  // Com provedor, base_url/api_key_env são dele (read-only): nada a validar.
+  const urlOk = providerLocked || URL_RE.test(form.base_url.trim());
+  const envOk = providerLocked || ENV_RE.test(form.api_key_env.trim());
   const upstreamOk =
     form.upstream_model.trim().length > 0 && form.upstream_model.trim().length <= UPSTREAM_MAX;
   const pricesOk = priceOk(form.input_price) && priceOk(form.output_price);
@@ -101,9 +124,19 @@ export function ModelDialog({
     setSaving(true);
     setError("");
     try {
+      // Com provedor, os campos herdados seguem preenchidos com os valores
+      // dele (o provedor vence no gateway de qualquer forma) — o payload
+      // fica válido tanto no backend novo quanto num ainda-sem-provider_id.
+      const baseUrl = providerLocked
+        ? (selectedProvider?.base_url ?? form.base_url).trim()
+        : form.base_url.trim();
+      const apiKeyEnv = providerLocked
+        ? (selectedProvider?.api_key_env ?? form.api_key_env).trim()
+        : form.api_key_env.trim();
       const payload = {
-        base_url: form.base_url.trim(),
-        api_key_env: form.api_key_env.trim(),
+        provider_id: providerLocked ? form.provider_id : null,
+        base_url: baseUrl,
+        api_key_env: apiKeyEnv,
         upstream_model: form.upstream_model.trim(),
         input_price: parseFloat(form.input_price) || 0,
         output_price: parseFloat(form.output_price) || 0,
@@ -200,33 +233,38 @@ export function ModelDialog({
             {editing && <p className="model-field-hint">O nome é a chave do catálogo — não pode ser renomeado.</p>}
           </label>
           <label className="model-field">
+            <span>Provedor</span>
+            <select
+              value={form.provider_id}
+              onChange={(e) => set("provider_id", e.target.value)}
+            >
+              <option value="">(sem provedor)</option>
+              {providers.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                  {p.local ? " · local" : ""}
+                </option>
+              ))}
+            </select>
+            <p className="model-field-hint">
+              {providersError ? (
+                providersError
+              ) : (
+                <>
+                  Opcional — linhas do seed legado ficam sem provedor e
+                  resolvem os próprios valores. Com provedor, base URL e
+                  chave são dele.
+                </>
+              )}
+            </p>
+          </label>
+          <label className="model-field">
             <span>Modelo upstream</span>
             <input
               value={form.upstream_model}
               placeholder="ex.: claude-sonnet-4-5"
               onChange={(e) => set("upstream_model", e.target.value)}
             />
-          </label>
-          <label className="model-field model-span-2">
-            <span>Base URL</span>
-            <input
-              value={form.base_url}
-              placeholder="https://api.anthropic.com/v1"
-              onChange={(e) => set("base_url", e.target.value)}
-            />
-          </label>
-          <label className="model-field model-span-2">
-            <span>Env var da API key</span>
-            <input
-              value={form.api_key_env}
-              placeholder="ANTHROPIC_API_KEY"
-              onChange={(e) => set("api_key_env", e.target.value)}
-            />
-            <p className="model-field-hint">
-              Guardamos só o NOME da variável de ambiente que contém a chave — o
-              valor nunca é enviado ao servidor nem exibido aqui. Aceita
-              maiúsculas, dígitos e "_" (ex.: ANTHROPIC_API_KEY).
-            </p>
           </label>
           <label className="model-field">
             <span>Preço input (US$/Mtok)</span>
@@ -243,6 +281,36 @@ export function ModelDialog({
               inputMode="decimal"
               onChange={(e) => set("output_price", e.target.value)}
             />
+          </label>
+          <label className="model-field model-span-2">
+            <span>Base URL</span>
+            <input
+              value={providerLocked ? (selectedProvider?.base_url ?? form.base_url) : form.base_url}
+              disabled={providerLocked}
+              placeholder="https://api.anthropic.com/v1"
+              onChange={(e) => set("base_url", e.target.value)}
+            />
+            {providerLocked && (
+              <p className="model-field-hint">Definidos pelo provedor — edite no provedor.</p>
+            )}
+          </label>
+          <label className="model-field model-span-2">
+            <span>Env var da API key</span>
+            <input
+              value={providerLocked ? (selectedProvider?.api_key_env ?? form.api_key_env) : form.api_key_env}
+              disabled={providerLocked}
+              placeholder="ANTHROPIC_API_KEY"
+              onChange={(e) => set("api_key_env", e.target.value)}
+            />
+            {providerLocked ? (
+              <p className="model-field-hint">Definidos pelo provedor — edite no provedor.</p>
+            ) : (
+              <p className="model-field-hint">
+                Guardamos só o NOME da variável de ambiente que contém a chave — o
+                valor nunca é enviado ao servidor nem exibido aqui. Aceita
+                maiúsculas, dígitos e "_" (ex.: ANTHROPIC_API_KEY).
+              </p>
+            )}
           </label>
         </div>
         <div className="model-flags">

@@ -1,16 +1,24 @@
-// Cliente dos endpoints de modelos e router (/admin/models, /admin/router,
-// /api/models) — consumido pelas telas de admin e pelo seletor do composer.
+// Cliente dos endpoints de modelos, provedores, estratégias e router
+// (/admin/models, /admin/providers, /admin/strategies, /admin/router,
+// /api/models, /admin/usage/models) — consumido pelas telas de admin e pelo
+// seletor do composer.
 //
 // Shapes vêm de routes_models.py: a linha do admin é a row da tabela
 // `models` (bools chegam como 0/1 do SQLite — normalizados aqui); o router é
 // {default_model, fallback_model, complex_enabled, complex_model}; o seletor
-// do usuário devolve só {name, default} dos modelos habilitados visíveis ao
-// grupo — sem base_url, sem nome de env var (o valor nunca existe no server).
+// do usuário devolve estratégias (lista fixa) + {name, default} dos modelos
+// habilitados visíveis ao grupo — sem base_url, sem nome de env var (o valor
+// nunca existe no server). Um modelo com provider_id resolvido herda
+// base_url/api_key_env do provedor (o provedor vence sobre a linha).
 
 import { api, ApiError } from "./api";
 
 export type ModelRow = {
   name: string;
+  /** Provedor ligado (null = linha legada do seed toml, resolve os próprios
+   * valores). provider_name vem resolvido pelo GET para a tabela. */
+  provider_id: string | null;
+  provider_name: string | null;
   base_url: string;
   api_key_env: string; // NOME da env var — o valor da chave nunca trafega
   upstream_model: string;
@@ -23,6 +31,8 @@ export type ModelRow = {
 
 export type ModelPayload = {
   name: string;
+  /** null = linha sem provedor (os base_url/api_key_env próprios valem). */
+  provider_id: string | null;
   base_url: string;
   api_key_env: string;
   upstream_model: string;
@@ -32,8 +42,10 @@ export type ModelPayload = {
   enabled: boolean;
 };
 
-/** PATCH parcial — campo ausente permanece como está (o nome não muda). */
+/** PATCH parcial — campo ausente permanece como está (o nome não muda;
+ * provider_id: null remove a ligação com o provedor). */
 export type ModelPatch = {
+  provider_id?: string | null;
   base_url?: string;
   api_key_env?: string;
   upstream_model?: string;
@@ -61,6 +73,8 @@ function asBool(v: unknown): boolean {
 function normalizeModel(row: Record<string, unknown>): ModelRow {
   return {
     name: String(row.name ?? ""),
+    provider_id: typeof row.provider_id === "string" ? row.provider_id : null,
+    provider_name: typeof row.provider_name === "string" ? row.provider_name : null,
     base_url: String(row.base_url ?? ""),
     api_key_env: String(row.api_key_env ?? ""),
     upstream_model: String(row.upstream_model ?? ""),
@@ -117,9 +131,212 @@ export async function putRouter(cfg: RouterConfig): Promise<RouterConfig> {
   };
 }
 
-export async function listUserModels(): Promise<UserModel[]> {
-  const data = await api<{ models?: { name: string; default: boolean }[] }>("GET", "/api/models");
-  return (data.models ?? []).map((m) => ({ name: String(m.name), default: Boolean(m.default) }));
+/** Catálogo do seletor do chat — GET /api/models: lista fixa de estratégias
+ * + {name, default} dos modelos habilitados visíveis ao grupo. Em gateways
+ * sem a rota atualizada, `strategies` vem vazio (o seletor degrada para as
+ * cinco fixas). */
+export type ModelCatalog = { strategies: string[]; models: UserModel[] };
+
+export async function listModelCatalog(): Promise<ModelCatalog> {
+  const data = await api<{
+    strategies?: unknown;
+    models?: { name: unknown; default: unknown }[];
+  }>("GET", "/api/models");
+  return {
+    strategies: Array.isArray(data.strategies)
+      ? data.strategies.filter((s): s is string => typeof s === "string")
+      : [],
+    models: (Array.isArray(data.models) ? data.models : []).map((m) => ({
+      name: String(m.name ?? ""),
+      default: Boolean(m.default),
+    })),
+  };
+}
+
+/* ---- estratégias ("Modelos por tipo") ------------------------------------- */
+//
+// A estratégia automatic vive no router_config (heurística de complexidade);
+// as explícitas (economy/balanced/performance/local) vivem na tabela
+// model_strategies. A UI apresenta as duas fontes como UMA tabela.
+
+export type StrategyId = "automatic" | "economy" | "balanced" | "performance" | "local";
+
+/** Ordem canônica — tabela do admin e menu do seletor. */
+export const ALL_STRATEGIES: StrategyId[] = [
+  "automatic",
+  "economy",
+  "balanced",
+  "performance",
+  "local",
+];
+
+export const STRATEGY_LABELS: Record<StrategyId, string> = {
+  automatic: "Auto",
+  economy: "Econômico",
+  balanced: "Balanceado",
+  performance: "Desempenho",
+  local: "Somente local",
+};
+
+export function strategyLabel(id: string): string {
+  return (STRATEGY_LABELS as Record<string, string>)[id] ?? id;
+}
+
+/** Nota fixa do diálogo de cada estratégia (textos do owner). */
+export const STRATEGY_HELP: Record<StrategyId, string> = {
+  automatic: "Dinâmico: o roteador escolhe por complexidade do pedido, contexto e orçamento.",
+  economy: "O menor custo que atende o pedido.",
+  balanced: "Equilíbrio entre custo e capacidade.",
+  performance: "A melhor capacidade disponível.",
+  local: "Exclui a nuvem — privacidade obrigatória. Sem configuração válida o envio falha com erro claro; nunca cai para um modelo de nuvem.",
+};
+
+/** Valor que a estratégia ocupa no seletor/payload do chat
+ * ("auto" | "strategy:<id>") — o gateway resolve a string do model. */
+export function strategyPickerValue(id: StrategyId): string {
+  return id === "automatic" ? "auto" : `strategy:${id}`;
+}
+
+/** Linha unificada da tabela — automatic: fonte router_config (com os campos
+ * do complexo, sem status); explícitas: model/fallback + status. */
+export type StrategyRow = {
+  id: string;
+  model: string | null;
+  fallback: string | null;
+  /** Só existe na automatic (null nas explícitas). */
+  complex_enabled: boolean | null;
+  complex_model: string | null;
+  /** "router_config" na automatic; null nas explícitas. */
+  source: string | null;
+  /** "configured" | "missing" — null na automatic (a UI deriva do model). */
+  status: "configured" | "missing" | null;
+};
+
+function normalizeStrategy(row: Record<string, unknown>): StrategyRow {
+  return {
+    id: String(row.id ?? ""),
+    model: typeof row.model === "string" ? row.model : null,
+    fallback: typeof row.fallback === "string" ? row.fallback : null,
+    complex_enabled:
+      row.complex_enabled === undefined || row.complex_enabled === null
+        ? null
+        : asBool(row.complex_enabled),
+    complex_model: typeof row.complex_model === "string" ? row.complex_model : null,
+    source: typeof row.source === "string" ? row.source : null,
+    status:
+      row.status === "configured" || row.status === "missing" ? (row.status as StrategyRow["status"]) : null,
+  };
+}
+
+export async function listStrategies(): Promise<StrategyRow[]> {
+  const data = await api<{ strategies?: Record<string, unknown>[] }>("GET", "/admin/strategies");
+  return (Array.isArray(data.strategies) ? data.strategies : []).map(normalizeStrategy);
+}
+
+/** Configura uma estratégia explícita — modelo e fallback têm que existir,
+ * estar habilitados e (na local) pertencer a provedor local. A automatic
+ * NÃO passa por aqui (PUT /admin/strategies/automatic responde 400): use
+ * putRouter. */
+export async function putStrategy(
+  id: string,
+  body: { model: string; fallback: string | null },
+): Promise<StrategyRow> {
+  return normalizeStrategy(
+    (await api<Record<string, unknown>>(
+      "PUT",
+      `/admin/strategies/${encodeURIComponent(id)}`,
+      body,
+    )) ?? {},
+  );
+}
+
+/* ---- provedores ----------------------------------------------------------- */
+//
+// Onde vivem base_url e o NOME da env var da chave. Modelos ligados a um
+// provedor herdam os valores dele (o provedor vence sobre a linha); linhas
+// do seed legado ficam sem provedor. Excluir provedor referenciado por
+// modelos responde 409 {error:{code:"provider_in_use"}}.
+
+export type ProviderRow = {
+  id: string;
+  name: string;
+  base_url: string;
+  api_key_env: string; // NOME da env var — o valor da chave nunca trafega
+  /** Provedor local/privado — insumo da restrição "Somente local". */
+  local: boolean;
+  enabled: boolean;
+  updated_at: string | null;
+  /** Informativo — nem todo deploy devolve o count de modelos ligados. */
+  models_count: number | null;
+};
+
+export type ProviderPayload = {
+  name: string;
+  base_url: string;
+  api_key_env: string;
+  local: boolean;
+  enabled: boolean;
+};
+
+function normalizeProvider(row: Record<string, unknown>): ProviderRow {
+  return {
+    id: String(row.id ?? ""),
+    name: String(row.name ?? ""),
+    base_url: String(row.base_url ?? ""),
+    api_key_env: String(row.api_key_env ?? ""),
+    local: asBool(row.local),
+    enabled: asBool(row.enabled),
+    updated_at: typeof row.updated_at === "string" ? row.updated_at : null,
+    models_count: typeof row.models_count === "number" ? row.models_count : null,
+  };
+}
+
+export async function listAdminProviders(): Promise<ProviderRow[]> {
+  const rows = await api<Record<string, unknown>[]>("GET", "/admin/providers");
+  return (Array.isArray(rows) ? rows : []).map(normalizeProvider);
+}
+
+export async function createProvider(payload: ProviderPayload): Promise<ProviderRow> {
+  return normalizeProvider((await api<Record<string, unknown>>("POST", "/admin/providers", payload)) ?? {});
+}
+
+export async function patchProvider(id: string, patch: Partial<ProviderPayload>): Promise<ProviderRow> {
+  return normalizeProvider(
+    (await api<Record<string, unknown>>(
+      "PATCH",
+      `/admin/providers/${encodeURIComponent(id)}`,
+      patch,
+    )) ?? {},
+  );
+}
+
+export async function deleteProvider(id: string): Promise<void> {
+  await api("DELETE", `/admin/providers/${encodeURIComponent(id)}`);
+}
+
+/* ---- uso por modelo × estratégia ------------------------------------------ */
+
+export type ModelUsageRow = {
+  model: string;
+  /** "" = escolha direta de modelo (sem estratégia); "automatic" = roteado
+   * pela heurística; senão o id da estratégia. */
+  strategy: string;
+  calls: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cost_usd: number;
+};
+
+export async function listUsageByModel(): Promise<ModelUsageRow[]> {
+  const data = await api<{ rows?: Record<string, unknown>[] }>("GET", "/admin/usage/models");
+  return (Array.isArray(data.rows) ? data.rows : []).map((r) => ({
+    model: String(r.model ?? ""),
+    strategy: typeof r.strategy === "string" ? r.strategy : "",
+    calls: Number(r.calls ?? 0),
+    input_tokens: typeof r.input_tokens === "number" ? r.input_tokens : null,
+    output_tokens: typeof r.output_tokens === "number" ? r.output_tokens : null,
+    cost_usd: Number(r.cost_usd ?? 0),
+  }));
 }
 
 /* ---- erros ---------------------------------------------------------------- */
@@ -139,12 +356,18 @@ export function describeModelError(e: unknown): string {
   if (detail.includes("default") && detail.includes("promote another model")) {
     return "Este modelo é o default ativo — promova outro modelo antes de removê-lo ou desabilitá-lo.";
   }
+  if (detail.toLowerCase().includes("provider") && detail.includes("already exists")) {
+    return "Já existe um provedor com esse nome.";
+  }
   if (detail.includes("already exists")) return "Já existe um modelo com esse nome.";
   if (detail.includes("reserved")) return "\"auto\" é um nome reservado do roteador — escolha outro.";
   if (detail.includes("model is disabled")) {
     return "O modelo está desabilitado — habilite-o (ou escolha outro) antes de usar no router.";
   }
   if (detail.includes("no such model")) return "Modelo não encontrado — a lista pode estar desatualizada.";
+  if (code === "provider_in_use") {
+    return "Este provedor tem modelos ligados — edite os modelos para desligar a ligação (ou escolha outro provedor) antes de excluir.";
+  }
   if (code === "model_not_allowed") return "Este grupo não tem acesso ao modelo selecionado.";
   if (code === "unknown_model") return "O modelo não existe mais — atualize a lista e escolha outro.";
   if (code === "quota_exceeded") return "Quota excedida — aguarde a próxima semana ou use um reset.";
@@ -154,6 +377,25 @@ export function describeModelError(e: unknown): string {
   }
   if (e.status === 404) return "Modelo não encontrado.";
   return detail || proxy?.message || String(e);
+}
+
+/** Erros do PUT /admin/strategies/{id} — 400 recusa a configuração (modelo/
+ * fallback inexistentes/desabilitados, ou a própria automatic, que só aceita
+ * PUT /admin/router); 409 com "local provider" é a restrição da estratégia
+ * Somente local (modelo/fallback de nuvem). */
+export function describeStrategyModelError(e: unknown): string {
+  if (e instanceof ApiError) {
+    const detail = ((e.body ?? {}) as Record<string, unknown>).detail;
+    const text = typeof detail === "string" ? detail : "";
+    if (e.status === 409 && text.includes("local provider")) {
+      const name = text.split(":").pop()?.trim();
+      return `${name ? `"${name}" não` : "O modelo não"} pertence a provedor local — na estratégia Somente local, modelo e fallback têm que ser de provedor marcado como “local”.`;
+    }
+    if (e.status === 400) {
+      return "Configuração recusada — confira se modelo e fallback existem e estão habilitados. A estratégia Auto é configurada pelo roteador.";
+    }
+  }
+  return describeModelError(e);
 }
 
 // Erros do ENVIO de chat com model explícito (o proxy responde antes do
@@ -167,10 +409,41 @@ const SEND_MODEL_STATUS: Record<number, string> = {
   502: "O provedor do modelo está inalcançável — tente novamente ou escolha outro modelo.",
 };
 
-export function describeSendModelError(e: unknown): string | null {
-  if (e instanceof ApiError) {
-    const msg = SEND_MODEL_STATUS[e.status];
-    if (msg) return msg;
+/** Corpo do erro do proxy no caminho do send: o ApiError do SSE carrega o
+ * resp.text() CRU (não-JSON vira texto) — parse tolerante para achar
+ * {error:{code,message}}. */
+function proxyErrorOf(body: unknown): { code: string; message: string } {
+  let obj: unknown = body;
+  if (typeof body === "string") {
+    try {
+      obj = JSON.parse(body);
+    } catch {
+      return { code: "", message: "" };
+    }
   }
-  return null;
+  const proxy = (obj as { error?: { code?: unknown; message?: unknown } } | null)?.error;
+  return {
+    code: typeof proxy?.code === "string" ? proxy.code : "",
+    message: typeof proxy?.message === "string" ? proxy.message : "",
+  };
+}
+
+/** 503 strategy_unconfigured: a estratégia escolhida não tem configuração
+ * válida (ex.: Somente local sem modelo de provedor local). Mensagem clara
+ * no banner do chat — o usuário sabe que é configuração de admin, não falha
+ * transitória. Só entra quando o código é exatamente esse: um 503 de outra
+ * causa mantém o comportamento genérico do chamador. */
+function describeStrategyUnconfigured(body: unknown): string | null {
+  const { code, message } = proxyErrorOf(body);
+  if (code !== "strategy_unconfigured") return null;
+  return (
+    message ||
+    "A estratégia selecionada não está configurada — o admin precisa defini-la em Admin → Modelos · Modelos por tipo (ou escolha outro modelo no seletor)."
+  );
+}
+
+export function describeSendModelError(e: unknown): string | null {
+  if (!(e instanceof ApiError)) return null;
+  if (e.status === 503) return describeStrategyUnconfigured(e.body);
+  return SEND_MODEL_STATUS[e.status] ?? null;
 }

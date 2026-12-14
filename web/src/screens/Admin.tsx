@@ -8,7 +8,8 @@ import SessionsSection from "../components/admin/SessionsSection";
 import OrgCredentialsSection from "../components/admin/OrgCredentialsSection";
 import DevicesSection from "../components/admin/DevicesSection";
 import ModelsSection from "../components/admin/ModelsSection";
-import RouterSection from "../components/admin/RouterSection";
+import ProvidersSection from "../components/admin/ProvidersSection";
+import StrategiesSection from "../components/admin/StrategiesSection";
 import UsageSection from "../components/admin/UsageSection";
 import WorkersSection from "../components/admin/WorkersSection";
 
@@ -18,7 +19,7 @@ const TABS = [
   { id: "sessions", label: "Sessões" },
   { id: "credentials", label: "Credenciais org" },
   { id: "devices", label: "Dispositivos" },
-  { id: "models-router", label: "Modelos & Router" },
+  { id: "models-router", label: "Modelos & provedores" },
   { id: "usage", label: "Uso & Quota" },
   { id: "workers", label: "Workers" },
 ] as const;
@@ -101,7 +102,8 @@ export default function Admin() {
       {tab === "models-router" && (
         <>
           <ModelsSection />
-          <RouterSection />
+          <ProvidersSection />
+          <StrategiesSection />
         </>
       )}
       {tab === "usage" && <UsageSection users={users} />}

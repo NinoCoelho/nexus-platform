@@ -1,14 +1,29 @@
-// Seletor compacto de modelo para o composer do chat.
+// Seletor compacto de modelo para o composer do chat — menu de DOIS níveis.
 //
-// Lista vem de GET /api/models ({name, default} dos modelos habilitados
-// visíveis ao grupo — sem segredos nem detalhes de upstream). "auto
-// (roteador)" delega a escolha ao gateway; se a rota falhar ou vier vazia,
-// o picker degrada para só "auto" sem quebrar o chat. O valor persiste em
-// localStorage ("nxp-chat-model") — o Chat decide o que fazer com ele no
-// envio (só inclui `model` no payload quando ≠ "auto").
+// 1º nível: as estratégias (Auto · Econômico · Balanceado · Desempenho ·
+// Somente local) + "Mais modelos…"; 2º nível: flyout com os modelos
+// concretos do catálogo (GET /api/models), marcando "· padrão" no default.
+// A interface continua `<ModelPicker value onChange />` — o menu de dois
+// níveis é interno; o valor segue o contrato do payload do chat:
+// "auto" | "strategy:<id>" | nome real. O Chat persiste em localStorage
+// ("nxp-chat-model") e só inclui `model` no payload quando ≠ "auto".
+//
+// Degradação: se o valor salvo deixou de existir no catálogo (modelo
+// removido/restrito ao grupo, ou estratégia que o gateway não conhece
+// ainda), volta para "auto". Sem catálogo (rota falhou) o menu abre mesmo
+// assim com as cinco estratégias fixas — escolher uma que o gateway não
+// conhece produz erro claro no send, não quebra o composer.
 
-import { useEffect, useState } from "react";
-import { listUserModels, type UserModel } from "../apiModels";
+import { useEffect, useRef, useState } from "react";
+import { ChevronRight } from "lucide-react";
+import {
+  ALL_STRATEGIES,
+  STRATEGY_LABELS,
+  listModelCatalog,
+  strategyLabel,
+  strategyPickerValue,
+  type ModelCatalog,
+} from "../apiModels";
 import "../styles/models.css";
 
 export const CHAT_MODEL_KEY = "nxp-chat-model";
@@ -24,6 +39,13 @@ export function loadChatModel(): string {
   }
 }
 
+/** Rótulo do valor atual no gatilho compacto. */
+function valueLabel(v: string): string {
+  if (v === AUTO_CHAT_MODEL) return STRATEGY_LABELS.automatic;
+  if (v.startsWith("strategy:")) return strategyLabel(v.slice("strategy:".length));
+  return v;
+}
+
 export function ModelPicker({
   value,
   onChange,
@@ -31,46 +53,154 @@ export function ModelPicker({
   value: string;
   onChange: (model: string) => void;
 }) {
-  const [models, setModels] = useState<UserModel[]>([]);
+  const [catalog, setCatalog] = useState<ModelCatalog>({ strategies: [], models: [] });
+  const [open, setOpen] = useState(false);
+  const [showModels, setShowModels] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let alive = true;
-    listUserModels()
-      .then((rows) => {
+    listModelCatalog()
+      .then((data) => {
         if (!alive) return;
-        setModels(rows);
-        // Valor persistido que sumiu do catálogo (removido ou restrito ao
-        // grupo) volta para "auto" — nome explícito falharia no gateway.
-        if (rows.length > 0 && value !== AUTO_CHAT_MODEL && !rows.some((m) => m.name === value)) {
-          onChange(AUTO_CHAT_MODEL);
-        }
+        setCatalog(data);
+        // Valor que saiu do catálogo volta para "auto" — nome explícito ou
+        // estratégia desconhecida falharia no gateway. Só decide DEPOIS do
+        // fetch (um catálogo vazio em carregamento não derruba a escolha).
+        if (value === AUTO_CHAT_MODEL) return;
+        const knownStrategy =
+          value.startsWith("strategy:") && data.strategies.includes(value.slice("strategy:".length));
+        const knownModel = data.models.some((m) => m.name === value);
+        if (!knownStrategy && !knownModel) onChange(AUTO_CHAT_MODEL);
       })
       .catch(() => {
-        /* sem catálogo visível: o picker fica só com "auto" */
+        /* sem catálogo visível: o menu segue com as estratégias fixas */
       });
     return () => {
       alive = false;
     };
-    // one-shot: avalia o valor do primeiro mount
+    // one-shot: valida o valor persistido contra o catálogo do primeiro mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Fecha ao clicar fora ou com Escape (o flyout fecha junto com a raiz).
+  useEffect(() => {
+    if (!open) return;
+    const close = () => {
+      setOpen(false);
+      setShowModels(false);
+    };
+    const onDoc = (e: MouseEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) close();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const close = () => {
+    setOpen(false);
+    setShowModels(false);
+  };
+  const choose = (v: string) => {
+    onChange(v);
+    close();
+  };
+
+  // Estratégias do menu: o que o gateway anuncia (lista fixa no contrato);
+  // sem anúncio (gateway velho / rota falhou), as cinco fixas.
+  const strategies = catalog.strategies.length
+    ? ALL_STRATEGIES.filter((id) => catalog.strategies.includes(id))
+    : ALL_STRATEGIES;
+
   return (
-    <label className="model-picker" title="Modelo desta conversa — “auto” deixa o roteador escolher">
+    <div className="model-picker" ref={rootRef}>
       <span>modelo</span>
-      <select
-        value={value}
+      <button
+        type="button"
+        className="model-picker-btn"
+        aria-haspopup="menu"
+        aria-expanded={open}
         aria-label="Modelo do chat"
-        onChange={(e) => onChange(e.target.value)}
+        title="Modelo desta conversa — “Auto” deixa o roteador escolher"
+        onClick={() => {
+          setOpen(!open);
+          setShowModels(false);
+        }}
       >
-        <option value={AUTO_CHAT_MODEL}>auto (roteador)</option>
-        {models.map((m) => (
-          <option key={m.name} value={m.name}>
-            {m.name}
-            {m.default ? " · padrão" : ""}
-          </option>
-        ))}
-      </select>
-    </label>
+        {valueLabel(value)}
+      </button>
+
+      {open && (
+        <div className="menu model-picker-menu" role="menu" aria-label="Modelo do chat">
+          {strategies.map((id) => {
+            const v = strategyPickerValue(id);
+            return (
+              <button
+                key={id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={value === v}
+                className="menu-item"
+                onClick={() => choose(v)}
+              >
+                {value === v && (
+                  <span className="model-picker-check" aria-hidden>
+                    ✓
+                  </span>
+                )}
+                {STRATEGY_LABELS[id]}
+                {id === "automatic" && <span className="model-picker-tag">padrão</span>}
+              </button>
+            );
+          })}
+          <div className="menu-sep" />
+          <div className="model-picker-more-wrap">
+            <button
+              type="button"
+              role="menuitem"
+              aria-haspopup="menu"
+              aria-expanded={showModels}
+              className="menu-item model-picker-more"
+              onClick={() => setShowModels(!showModels)}
+            >
+              Mais modelos…
+              <ChevronRight size={14} className="model-picker-more-icon" aria-hidden />
+            </button>
+            {showModels && (
+              <div className="menu model-picker-flyout" role="menu" aria-label="Mais modelos">
+                {catalog.models.length === 0 && (
+                  <p className="model-picker-empty">nenhum modelo no catálogo</p>
+                )}
+                {catalog.models.map((m) => (
+                  <button
+                    key={m.name}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={value === m.name}
+                    className="menu-item"
+                    onClick={() => choose(m.name)}
+                  >
+                    {value === m.name && (
+                      <span className="model-picker-check" aria-hidden>
+                        ✓
+                      </span>
+                    )}
+                    {m.name}
+                    {m.default ? " · padrão" : ""}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
