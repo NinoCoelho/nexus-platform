@@ -1,0 +1,172 @@
+"""/admin/groups — "Planos" viraram Grupos configuráveis.
+
+Mesmo registro `plans` (plan_id é a chave em users/invites/grants — sem
+migração de dados): grupo = plano com vocabulário novo e dois extras —
+skills por grupo (group_skills: enabled=1 concede além do seed, enabled=0
+nega) e limite mensal individual (user_limits: ausência = "segue o grupo").
+O gate de modelo por grupo vive em flags_json {"models": [...]}.
+
+Compat: /admin/plans (routes_admin) delega para ESTAS funções — uma
+implementação só, duas URLs.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from .auth import Principal
+
+router = APIRouter(prefix="/admin")
+
+
+def _master(request: Request) -> Principal:
+    principal = request.app.state.platform.auth.principal_from_bearer(request)
+    if principal is None:
+        raise HTTPException(status_code=401, detail="unauthorized")
+    if principal.role != "master":
+        raise HTTPException(status_code=403, detail="master only")
+    return principal
+
+
+class GroupPayload(BaseModel):
+    name: str
+    quota_monthly_usd: float | None = None  # None = ilimitado
+    gate_weekly_pct: float = Field(default=25, gt=0, le=100)
+    resets_per_month: int = Field(default=0, ge=0)
+    reset_release_pct: float = Field(default=20, gt=0, le=100)
+    reset_source: str = Field(default="pool", pattern="^(pool|extra)$")
+    flags: dict[str, Any] | None = None  # {"models": [...]} restringe o catálogo LLM
+
+
+class GroupPatch(BaseModel):
+    """PATCH parcial — campo ausente permanece como está."""
+
+    name: str | None = None
+    quota_monthly_usd: float | None = None
+    gate_weekly_pct: float | None = Field(default=None, gt=0, le=100)
+    resets_per_month: int | None = Field(default=None, ge=0)
+    reset_release_pct: float | None = Field(default=None, gt=0, le=100)
+    reset_source: str | None = Field(default=None, pattern="^(pool|extra)$")
+    flags: dict[str, Any] | None = None
+
+
+class GroupSkillPayload(BaseModel):
+    enabled: bool
+
+
+class UserLimitsPayload(BaseModel):
+    quota_monthly_usd: float | None = Field(default=None, ge=0)  # None = segue o grupo
+
+
+def _store(request: Request):
+    return request.app.state.platform.store
+
+
+# --- implementação compartilhada (compat /admin/plans aponta aqui) ----------
+
+
+def create_group(payload: GroupPayload, request: Request) -> dict[str, Any]:
+    _master(request)
+    store = _store(request)
+    if store.get_plan_by_name(payload.name):
+        raise HTTPException(status_code=409, detail="name already exists")
+    group_id = f"plan-{uuid.uuid4().hex[:10]}"
+    store.create_plan(
+        plan_id=group_id,
+        name=payload.name,
+        quota_monthly_usd=payload.quota_monthly_usd,
+        gate_weekly_pct=payload.gate_weekly_pct,
+        resets_per_month=payload.resets_per_month,
+        reset_release_pct=payload.reset_release_pct,
+        reset_source=payload.reset_source,
+        flags_json=json.dumps(payload.flags or {}, ensure_ascii=False),
+    )
+    group = store.get_plan(group_id)
+    assert group is not None
+    return group
+
+
+def list_groups(request: Request) -> list[dict[str, Any]]:
+    _master(request)
+    return _store(request).list_plans()
+
+
+def patch_group(group_id: str, payload: GroupPatch, request: Request) -> dict[str, Any]:
+    _master(request)
+    store = _store(request)
+    updated = store.update_plan(
+        group_id,
+        name=payload.name,
+        quota_monthly_usd=payload.quota_monthly_usd,
+        gate_weekly_pct=payload.gate_weekly_pct,
+        resets_per_month=payload.resets_per_month,
+        reset_release_pct=payload.reset_release_pct,
+        reset_source=payload.reset_source,
+        flags_json=(
+            json.dumps(payload.flags, ensure_ascii=False)
+            if payload.flags is not None
+            else None
+        ),
+    )
+    if updated is None:
+        raise HTTPException(status_code=404, detail="group not found")
+    return updated
+
+
+# --- rotas -------------------------------------------------------------------
+
+
+@router.get("/groups")
+def list_groups_route(request: Request) -> list[dict[str, Any]]:
+    return list_groups(request)
+
+
+@router.post("/groups")
+def create_group_route(payload: GroupPayload, request: Request) -> dict[str, Any]:
+    return create_group(payload, request)
+
+
+@router.patch("/groups/{group_id}")
+def patch_group_route(
+    group_id: str, payload: GroupPatch, request: Request
+) -> dict[str, Any]:
+    return patch_group(group_id, payload, request)
+
+
+@router.put("/groups/{group_id}/skills/{name}")
+def put_group_skill(
+    group_id: str, name: str, payload: GroupSkillPayload, request: Request
+) -> dict[str, Any]:
+    _master(request)
+    store = _store(request)
+    if store.get_plan(group_id) is None:
+        raise HTTPException(status_code=404, detail="group not found")
+    store.set_group_skill(group_id, name, payload.enabled)
+    return {"group_id": group_id, "skill": name, "enabled": payload.enabled}
+
+
+@router.delete("/groups/{group_id}/skills/{name}")
+def delete_group_skill(group_id: str, name: str, request: Request) -> dict[str, Any]:
+    _master(request)
+    store = _store(request)
+    if store.get_plan(group_id) is None:
+        raise HTTPException(status_code=404, detail="group not found")
+    removed = store.delete_group_skill(group_id, name)
+    return {"group_id": group_id, "skill": name, "removed": removed}
+
+
+@router.put("/users/{user_id}/limits")
+def put_user_limits(
+    user_id: str, payload: UserLimitsPayload, request: Request
+) -> dict[str, Any]:
+    _master(request)
+    store = _store(request)
+    if store.get_user(user_id) is None:
+        raise HTTPException(status_code=404, detail="no such user")
+    store.set_user_limit(user_id, payload.quota_monthly_usd)
+    return {"user_id": user_id, "quota_monthly_usd": payload.quota_monthly_usd}

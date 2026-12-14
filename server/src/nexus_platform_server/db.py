@@ -96,6 +96,14 @@ CREATE TABLE IF NOT EXISTS skill_overrides(
   enabled INTEGER NOT NULL, updated_at TEXT NOT NULL,
   PRIMARY KEY(user_id, skill)
 );
+CREATE TABLE IF NOT EXISTS group_skills(
+  group_id TEXT NOT NULL, skill TEXT NOT NULL,
+  enabled INTEGER NOT NULL, updated_at TEXT NOT NULL,
+  PRIMARY KEY(group_id, skill)
+);
+CREATE TABLE IF NOT EXISTS user_limits(
+  user_id TEXT PRIMARY KEY, quota_monthly_usd REAL NOT NULL
+);
 """
 
 
@@ -227,6 +235,57 @@ class PlatformStore:
         plan_id = "plan-default"
         self.create_plan(plan_id, "default", None, 25, 0, 20, "pool")
         return plan_id
+
+    def update_plan(
+        self,
+        plan_id: str,
+        *,
+        name: str | None = None,
+        quota_monthly_usd: float | None = None,
+        gate_weekly_pct: float | None = None,
+        resets_per_month: int | None = None,
+        reset_release_pct: float | None = None,
+        reset_source: str | None = None,
+        flags_json: str | None = None,
+    ) -> dict[str, Any] | None:
+        """PATCH parcial — campos None permanecem como estão. Retorno None
+        = grupo inexistente."""
+        with self.write_lock:
+            row = self._conn.execute("SELECT * FROM plans WHERE id = ?", (plan_id,)).fetchone()
+            if row is None:
+                return None
+            merged = dict(row)
+            if name is not None:
+                merged["name"] = name
+            if quota_monthly_usd is not None:
+                merged["quota_monthly_usd"] = quota_monthly_usd
+            if gate_weekly_pct is not None:
+                merged["gate_weekly_pct"] = gate_weekly_pct
+            if resets_per_month is not None:
+                merged["resets_per_month"] = resets_per_month
+            if reset_release_pct is not None:
+                merged["reset_release_pct"] = reset_release_pct
+            if reset_source is not None:
+                merged["reset_source"] = reset_source
+            if flags_json is not None:
+                merged["flags_json"] = flags_json
+            self._conn.execute(
+                "UPDATE plans SET name=?, quota_monthly_usd=?, gate_weekly_pct=?,"
+                " resets_per_month=?, reset_release_pct=?, reset_source=?, flags_json=?"
+                " WHERE id=?",
+                (
+                    merged["name"],
+                    merged["quota_monthly_usd"],
+                    merged["gate_weekly_pct"],
+                    merged["resets_per_month"],
+                    merged["reset_release_pct"],
+                    merged["reset_source"],
+                    merged["flags_json"],
+                    plan_id,
+                ),
+            )
+            self._conn.commit()
+            return merged
 
     # --- invites ---------------------------------------------------------
     def create_invite(
@@ -724,3 +783,55 @@ class PlatformStore:
             (user_id,),
         ).fetchall()
         return [str(r["skill"]) for r in rows]
+
+    # --- grupos ("planos") — skills por grupo + limite mensal individual ------
+
+    def set_group_skill(self, group_id: str, skill: str, enabled: bool) -> None:
+        """enabled=1 concede (além do seed); enabled=0 nega (remove do seed)."""
+        with self.write_lock:
+            self._conn.execute(
+                "INSERT INTO group_skills(group_id, skill, enabled, updated_at) "
+                "VALUES(?, ?, ?, ?) ON CONFLICT(group_id, skill) "
+                "DO UPDATE SET enabled=excluded.enabled, updated_at=excluded.updated_at",
+                (group_id, skill, 1 if enabled else 0, _now_iso()),
+            )
+            self._conn.commit()
+
+    def get_group_skills(self, group_id: str) -> dict[str, bool]:
+        """Todos os toggles de skill do grupo (ausência = segue o seed/grants)."""
+        rows = self._conn.execute(
+            "SELECT skill, enabled FROM group_skills WHERE group_id = ?", (group_id,)
+        ).fetchall()
+        return {str(r["skill"]): bool(r["enabled"]) for r in rows}
+
+    def delete_group_skill(self, group_id: str, skill: str) -> bool:
+        """Remove a linha do grupo — volta a valer o universo base (seed ∪ grants)."""
+        with self.write_lock:
+            cur = self._conn.execute(
+                "DELETE FROM group_skills WHERE group_id = ? AND skill = ?",
+                (group_id, skill),
+            )
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    def set_user_limit(self, user_id: str, quota_monthly_usd: float | None) -> None:
+        """Limite mensal individual. None remove a linha — o usuário volta a
+        seguir o teto do grupo (ausência = 'segue o grupo')."""
+        with self.write_lock:
+            if quota_monthly_usd is None:
+                self._conn.execute("DELETE FROM user_limits WHERE user_id = ?", (user_id,))
+            else:
+                self._conn.execute(
+                    "INSERT INTO user_limits(user_id, quota_monthly_usd) VALUES(?, ?)"
+                    " ON CONFLICT(user_id) DO UPDATE SET"
+                    " quota_monthly_usd=excluded.quota_monthly_usd",
+                    (user_id, float(quota_monthly_usd)),
+                )
+            self._conn.commit()
+
+    def get_user_limit(self, user_id: str) -> float | None:
+        """None = sem linha individual (segue o grupo)."""
+        row = self._conn.execute(
+            "SELECT quota_monthly_usd FROM user_limits WHERE user_id = ?", (user_id,)
+        ).fetchone()
+        return float(row["quota_monthly_usd"]) if row else None

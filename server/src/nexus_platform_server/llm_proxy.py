@@ -17,6 +17,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask  # noqa: F401 — reservado p/ reconcile pós-resposta
 
+from .capabilities import plan_flags
 from .quota import QuotaDecision
 
 router = APIRouter(prefix="/internal/llm")
@@ -81,6 +82,17 @@ async def chat_completions(request: Request) -> Response:
 
     user = platform.store.get_user(user_id)
     plan = platform.store.get_plan(user["plan_id"]) if user else None
+    # Gate de modelo por grupo: flags_json {"models": [...]} restringe o
+    # catálogo — lista ausente/vazia = todos permitidos. Checa ANTES da
+    # quota: um modelo negado nunca reserva nem consome.
+    allowed_models = plan_flags(plan).get("models")
+    if isinstance(allowed_models, list) and allowed_models and entry.name not in allowed_models:
+        return _err(
+            403,
+            f"model not allowed for this group: {entry.name}",
+            "model_not_allowed",
+            detail={"model": entry.name},
+        )
     est_in, est_out, est_usd = _estimate(body, entry)
     decision: QuotaDecision = platform.quota.check_and_reserve(user_id, plan, est_usd)
     if not decision.allowed:

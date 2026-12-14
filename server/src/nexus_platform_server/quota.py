@@ -83,10 +83,11 @@ class QuotaEngine:
         """Row do período corrente; None quando o plano é ilimitado."""
         now = now or _now()
         pk = period_key(now)
+        if not plan or plan.get("quota_monthly_usd") is None:
+            # ilimitado NEM com state órfão de um limite individual removido
+            return None
         state = self._store.get_quota_state(user_id, pk)
         if state is None:
-            if not plan or plan.get("quota_monthly_usd") is None:
-                return None
             allowance = float(plan["quota_monthly_usd"])
             pct = float(plan.get("gate_weekly_pct", 25))
             gates = {wk: allowance * pct / 100.0 for wk in _remaining_week_keys(now)}
@@ -116,6 +117,25 @@ class QuotaEngine:
         return gates
 
     # --- check & reserve ---------------------------------------------------
+    def _effective_plan(
+        self, user_id: str, plan: dict[str, Any] | None
+    ) -> dict[str, Any] | None:
+        """Grupo ∩ limite individual — o MAIS RESTRITIVO vence no mensal.
+
+        Sem linha em user_limits vale só o grupo; com linha, o efetivo mensal
+        é min(plan.quota_monthly_usd, limite). Os demais knobs (gate_weekly_pct,
+        resets, flags) continuam vindos do grupo.
+        """
+        limit = self._store.get_user_limit(user_id)
+        if limit is None or plan is None:
+            return plan
+        effective = dict(plan)
+        group_quota = plan.get("quota_monthly_usd")
+        effective["quota_monthly_usd"] = (
+            min(float(group_quota), limit) if group_quota is not None else limit
+        )
+        return effective
+
     def check_and_reserve(
         self,
         user_id: str,
@@ -126,6 +146,8 @@ class QuotaEngine:
         now = now or _now()
         with self._store.write_lock:
             self._expire_reservations(user_id)
+            plan = self._effective_plan(user_id, plan)
+            limit = self._store.get_user_limit(user_id)
             state = self.ensure_state(user_id, plan, now)
             if state is None:
                 return QuotaDecision(True, None)
@@ -137,10 +159,15 @@ class QuotaEngine:
             reserved = float(state["reserved_usd"])
             resets_left = self._resets_left(state, plan)
             # mensal primeiro: quando o gate semanal == allowance (100%), o
-            # rótulo correto é "monthly"
+            # rótulo correto é "monthly". Estado criado antes do limite
+            # individual existe: ele é clampeado AQUI (o limite nunca afrouxa,
+            # mas também não desfaz o crescimento dado por resets 'extra').
+            allowance = float(state["allowance_usd"])
+            if limit is not None:
+                allowance = min(allowance, limit)
             if (
                 float(state["consumed_usd"]) + reserved + est_usd
-                > float(state["allowance_usd"]) + 1e-9
+                > allowance + 1e-9
             ):
                 return QuotaDecision(False, "monthly", resets_left)
             if week_spent + reserved + est_usd > gate + 1e-9:
@@ -196,7 +223,9 @@ class QuotaEngine:
 
     def _plan_of(self, user_id: str) -> dict[str, Any] | None:
         user = self._store.get_user(user_id)
-        return self._store.get_plan(user["plan_id"]) if user else None
+        if not user:
+            return None
+        return self._effective_plan(user_id, self._store.get_plan(user["plan_id"]))
 
     # --- resets --------------------------------------------------------------
     def _resets_left(self, state: dict[str, Any], plan: dict[str, Any] | None) -> int:
@@ -257,6 +286,7 @@ class QuotaEngine:
         self, user_id: str, plan: dict[str, Any] | None, now: _dt.datetime | None = None
     ) -> dict[str, Any]:
         now = now or _now()
+        plan = self._effective_plan(user_id, plan)
         state = self.ensure_state(user_id, plan, now)
         if state is None:
             return {
@@ -268,11 +298,15 @@ class QuotaEngine:
             user_id, _week_start(now).isoformat(), now.isoformat()
         )
         gates = self._gates(state, plan, now)
+        allowance = float(state["allowance_usd"])
+        limit = self._store.get_user_limit(user_id)
+        if limit is not None:
+            allowance = min(allowance, limit)
         return {
             "unlimited": False,
             "period": state["period_key"],
             "week": week_key(now),
-            "allowance_usd": float(state["allowance_usd"]),
+            "allowance_usd": allowance,
             "consumed_usd": float(state["consumed_usd"]),
             "reserved_usd": float(state["reserved_usd"]),
             "week_gate_usd": float(gates.get(week_key(now), 0.0)),

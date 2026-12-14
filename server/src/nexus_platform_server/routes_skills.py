@@ -40,9 +40,21 @@ def _master(request: Request) -> Principal:
 
 
 def _togglable(store: Any, config: Any, user_id: str) -> list[str]:
-    """Seed do deployment ∪ org concedidas a este usuário."""
+    """Universo togglável em 3 camadas: seed do deployment ∪ org concedidas
+    a este usuário; depois o GRUPO do usuário (user.plan_id) molda esse
+    universo — group_skills enabled=1 concede além do seed, enabled=0 nega
+    (remove); sem linhas o universo é exatamente seed ∪ grants. O override
+    individual desliga em cima disso (via _skill_view)."""
     seeded = [s.strip() for s in (config.seed_skills or "").split(",") if s.strip()]
-    return sorted(set(seeded) | set(store.granted_skills(user_id)))
+    universe = set(seeded) | set(store.granted_skills(user_id))
+    plan_id = (store.get_user(user_id) or {}).get("plan_id")
+    if plan_id:
+        for skill, enabled in store.get_group_skills(str(plan_id)).items():
+            if enabled:
+                universe.add(skill)
+            else:
+                universe.discard(skill)
+    return sorted(universe)
 
 
 def _skill_view(store: Any, config: Any, user_id: str) -> dict[str, Any]:

@@ -3,7 +3,6 @@ devices, uso, reset de quota e status de workers."""
 
 from __future__ import annotations
 
-import json
 import uuid
 from typing import Any
 
@@ -12,6 +11,8 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from .auth import Principal
+from .routes_groups import GroupPayload as PlanPayload  # compat: planos = grupos
+from .routes_groups import create_group, list_groups
 from .security import gen_token, sha256_hex
 
 router = APIRouter(prefix="/admin", dependencies=[])
@@ -26,16 +27,6 @@ def _master(request: Request) -> Principal:
     return principal
 
 
-class PlanPayload(BaseModel):
-    name: str
-    quota_monthly_usd: float | None = None  # None = ilimitado
-    gate_weekly_pct: float = Field(default=25, gt=0, le=100)
-    resets_per_month: int = Field(default=0, ge=0)
-    reset_release_pct: float = Field(default=20, gt=0, le=100)
-    reset_source: str = Field(default="pool", pattern="^(pool|extra)$")
-    flags: dict[str, Any] | None = None  # can_satellite, can_create_skills…
-
-
 class InvitePayload(BaseModel):
     email: str
     plan_id: str | None = None
@@ -44,28 +35,13 @@ class InvitePayload(BaseModel):
 
 @router.post("/plans")
 def create_plan(payload: PlanPayload, request: Request) -> dict[str, Any]:
-    _master(request)
-    store = request.app.state.platform.store
-    plan_id = f"plan-{uuid.uuid4().hex[:10]}"
-    store.create_plan(
-        plan_id=plan_id,
-        name=payload.name,
-        quota_monthly_usd=payload.quota_monthly_usd,
-        gate_weekly_pct=payload.gate_weekly_pct,
-        resets_per_month=payload.resets_per_month,
-        reset_release_pct=payload.reset_release_pct,
-        reset_source=payload.reset_source,
-        flags_json=json.dumps(payload.flags or {}, ensure_ascii=False),
-    )
-    plan = store.get_plan(plan_id)
-    assert plan is not None
-    return plan
+    """Compat: "planos" viraram grupos — mesma implementação de /admin/groups."""
+    return create_group(payload, request)
 
 
 @router.get("/plans")
 def list_plans(request: Request) -> list[dict[str, Any]]:
-    _master(request)
-    return request.app.state.platform.store.list_plans()
+    return list_groups(request)
 
 
 @router.post("/invites")
