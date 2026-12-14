@@ -104,6 +104,15 @@ CREATE TABLE IF NOT EXISTS group_skills(
 CREATE TABLE IF NOT EXISTS user_limits(
   user_id TEXT PRIMARY KEY, quota_monthly_usd REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS models(
+  name TEXT PRIMARY KEY, base_url TEXT, api_key_env TEXT, upstream_model TEXT,
+  input_price REAL, output_price REAL, is_default INTEGER, enabled INTEGER,
+  updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS router_config(
+  id INTEGER PRIMARY KEY CHECK (id=1), default_model TEXT, fallback_model TEXT,
+  complex_enabled INTEGER, complex_model TEXT, updated_at TEXT
+);
 """
 
 
@@ -835,3 +844,108 @@ class PlatformStore:
             "SELECT quota_monthly_usd FROM user_limits WHERE user_id = ?", (user_id,)
         ).fetchone()
         return float(row["quota_monthly_usd"]) if row else None
+
+    # --- modelos + roteador (catálogo LLM no DB) -----------------------------
+    #
+    # Política DB × platform.toml (ver llm_proxy.resolve_model): tabela vazia
+    # ⇒ o proxy espelha o toml; populada ⇒ o DB é a fonte da verdade. O seed
+    # do boot (routes_models.seed_models_from_config) preenche a partir do
+    # toml, então em produção o DB nasce populado.
+    #
+    # "Default único": upsert com is_default=1 promove e desmarca os demais
+    # (mesma transação, sob write_lock). `auto` é nome reservado do roteador —
+    # a validação fica na camada de rotas.
+
+    def upsert_model(
+        self,
+        name: str,
+        base_url: str,
+        api_key_env: str,
+        upstream_model: str,
+        input_price: float,
+        output_price: float,
+        is_default: bool,
+        enabled: bool,
+    ) -> None:
+        with self.write_lock:
+            if is_default:
+                self._conn.execute("UPDATE models SET is_default = 0 WHERE is_default = 1")
+            self._conn.execute(
+                "INSERT INTO models(name, base_url, api_key_env, upstream_model,"
+                " input_price, output_price, is_default, enabled, updated_at)"
+                " VALUES(?,?,?,?,?,?,?,?,?)"
+                " ON CONFLICT(name) DO UPDATE SET"
+                " base_url=excluded.base_url, api_key_env=excluded.api_key_env,"
+                " upstream_model=excluded.upstream_model, input_price=excluded.input_price,"
+                " output_price=excluded.output_price, is_default=excluded.is_default,"
+                " enabled=excluded.enabled, updated_at=excluded.updated_at",
+                (
+                    name,
+                    base_url,
+                    api_key_env,
+                    upstream_model,
+                    float(input_price),
+                    float(output_price),
+                    1 if is_default else 0,
+                    1 if enabled else 0,
+                    _now_iso(),
+                ),
+            )
+            self._conn.commit()
+
+    def list_models(self, enabled_only: bool = False) -> list[dict[str, Any]]:
+        query = "SELECT * FROM models"
+        if enabled_only:
+            query += " WHERE enabled = 1"
+        rows = self._conn.execute(query + " ORDER BY name").fetchall()
+        return [dict(r) for r in rows]
+
+    def delete_model(self, name: str) -> bool:
+        """Remove o modelo e limpa referências órfãs no router_config na
+        mesma transação — o roteador nunca aponta para modelo inexistente."""
+        with self.write_lock:
+            cur = self._conn.execute("DELETE FROM models WHERE name = ?", (name,))
+            row = self._conn.execute("SELECT * FROM router_config WHERE id = 1").fetchone()
+            if row is not None:
+                self._conn.execute(
+                    "UPDATE router_config SET"
+                    " default_model = CASE WHEN default_model = ? THEN NULL ELSE default_model END,"
+                    " fallback_model = CASE WHEN fallback_model = ? THEN NULL"
+                    " ELSE fallback_model END,"
+                    " complex_model = CASE WHEN complex_model = ? THEN NULL ELSE complex_model END,"
+                    " updated_at = ?"
+                    " WHERE id = 1",
+                    (name, name, name, _now_iso()),
+                )
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    def get_router_config(self) -> dict[str, Any] | None:
+        row = self._conn.execute("SELECT * FROM router_config WHERE id = 1").fetchone()
+        return dict(row) if row else None
+
+    def set_router_config(
+        self,
+        default_model: str | None,
+        fallback_model: str | None,
+        complex_enabled: bool,
+        complex_model: str | None,
+    ) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "INSERT INTO router_config(id, default_model, fallback_model,"
+                " complex_enabled, complex_model, updated_at)"
+                " VALUES(1, ?, ?, ?, ?, ?)"
+                " ON CONFLICT(id) DO UPDATE SET"
+                " default_model=excluded.default_model, fallback_model=excluded.fallback_model,"
+                " complex_enabled=excluded.complex_enabled, complex_model=excluded.complex_model,"
+                " updated_at=excluded.updated_at",
+                (
+                    default_model,
+                    fallback_model,
+                    1 if complex_enabled else 0,
+                    complex_model,
+                    _now_iso(),
+                ),
+            )
+            self._conn.commit()
