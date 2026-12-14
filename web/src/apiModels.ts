@@ -155,14 +155,23 @@ export async function putRouter(cfg: RouterConfig): Promise<RouterConfig> {
  * + {name, default} dos modelos habilitados visíveis ao grupo. Em gateways
  * sem a rota atualizada, `strategies` vem vazio (o seletor degrada para as
  * cinco fixas). */
-export type ModelCatalog = { strategies: string[]; models: UserModel[] };
+export type ModelCatalog = {
+  strategies: string[];
+  models: UserModel[];
+  /** Estratégias sem modelo utilizável (o seletor as desabilita). */
+  unconfigured?: string[];
+};
 
 export async function listModelCatalog(): Promise<ModelCatalog> {
   const data = await api<{
     strategies?: unknown;
     models?: { name: unknown; default: unknown }[];
+    unconfigured?: unknown;
   }>("GET", "/api/models");
   return {
+    unconfigured: Array.isArray(data.unconfigured)
+      ? data.unconfigured.filter((s): s is string => typeof s === "string")
+      : [],
     strategies: Array.isArray(data.strategies)
       ? data.strategies.filter((s): s is string => typeof s === "string")
       : [],
@@ -352,7 +361,10 @@ export async function probeProviderModels(id: string): Promise<string[]> {
  * provedor informa) — para pré-preencher a janela de contexto. */
 export type ProbeResult = {
   models: string[];
-  details: Record<string, { context_length?: number }>;
+  details: Record<
+    string,
+    { context_length?: number; input_price?: number; output_price?: number }
+  >;
 };
 
 export async function probeProviderDetails(id: string): Promise<ProbeResult> {
@@ -366,8 +378,16 @@ export async function probeProviderDetails(id: string): Promise<ProbeResult> {
   const details: ProbeResult["details"] = {};
   if (data.details && typeof data.details === "object") {
     for (const [k, v] of Object.entries(data.details as Record<string, unknown>)) {
-      const cl = (v as { context_length?: unknown } | null)?.context_length;
-      if (typeof cl === "number" && Number.isFinite(cl)) details[k] = { context_length: cl };
+      const raw = (v ?? {}) as Record<string, unknown>;
+      const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : undefined);
+      const d = {
+        context_length: num(raw.context_length),
+        input_price: num(raw.input_price),
+        output_price: num(raw.output_price),
+      };
+      if (Object.values(d).some((x) => x !== undefined)) {
+        details[k] = Object.fromEntries(Object.entries(d).filter(([, x]) => x !== undefined));
+      }
     }
   }
   return { models, details };

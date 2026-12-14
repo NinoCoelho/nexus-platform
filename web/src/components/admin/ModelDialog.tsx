@@ -29,6 +29,102 @@ import {
   type ProviderRow,
 } from "../../apiModels";
 
+const COMBO_LIMIT = 100;
+
+/** Combobox pesquisável da lista do provedor (OpenRouter chega a centenas
+ * de ids): digitar filtra por substring, ↑/↓/Enter/Esc, no máx. 100 itens
+ * renderizados. Só aceita ids da lista — texto livre é o modo "manual". */
+function UpstreamCombobox({
+  value,
+  options,
+  onPick,
+}: {
+  value: string;
+  options: string[];
+  onPick: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const q = query.trim().toLowerCase();
+  const all = q ? options.filter((o) => o.toLowerCase().includes(q)) : options;
+  const shown = all.slice(0, COMBO_LIMIT);
+
+  function pick(id: string) {
+    onPick(id);
+    setOpen(false);
+    setQuery("");
+  }
+
+  return (
+    <div
+      className="combo"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+          setOpen(false);
+          setQuery("");
+        }
+      }}
+    >
+      <input
+        role="combobox"
+        aria-expanded={open}
+        aria-controls="upstream-listbox"
+        aria-autocomplete="list"
+        aria-label="Modelo no provedor (upstream)"
+        placeholder="Buscar na lista do provedor…"
+        value={open ? query : value}
+        onFocus={() => setOpen(true)}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setActive(0);
+          setOpen(true);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setOpen(true);
+            setActive((a) => Math.min(a + 1, shown.length - 1));
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setActive((a) => Math.max(a - 1, 0));
+          } else if (e.key === "Enter" && open && shown[active]) {
+            e.preventDefault();
+            pick(shown[active]);
+          } else if (e.key === "Escape" && open) {
+            e.stopPropagation();
+            setOpen(false);
+            setQuery("");
+          }
+        }}
+      />
+      {open && (
+        <ul className="combo-list" id="upstream-listbox" role="listbox">
+          {shown.length === 0 && <li className="combo-empty">nenhum modelo para “{query.trim()}”</li>}
+          {shown.map((m, i) => (
+            <li
+              key={m}
+              role="option"
+              aria-selected={m === value}
+              className={`combo-option${i === active ? " active" : ""}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onMouseEnter={() => setActive(i)}
+              onClick={() => pick(m)}
+            >
+              {m}
+            </li>
+          ))}
+          {all.length > shown.length && (
+            <li className="combo-empty">
+              +{all.length - shown.length} — refine a busca para ver mais
+            </li>
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 // Mesmos patterns aceitos pelo servidor — validamos local para feedback
 // imediato, mas o motivo definitivo de qualquer 409 vem do backend.
 const NAME_MAX = 100;
@@ -200,6 +296,10 @@ export function ModelDialog({
     // Janela de contexto: só pré-preenche quando o campo está vazio (nunca
     // sobrescreve o que o admin digitou) e o valor do provedor é válido.
     const probed = probeDetails[upstream]?.context_length;
+    // Preços (US$/Mtok): mesma regra — só preenche campo ainda em 0/vazio.
+    const unset = (v: string) => v.trim() === "" || Number(v) === 0;
+    const pIn = probeDetails[upstream]?.input_price;
+    const pOut = probeDetails[upstream]?.output_price;
     setForm((prev) => ({
       ...prev,
       upstream_model: upstream,
@@ -208,6 +308,8 @@ export function ModelDialog({
         prev.context_window.trim() === "" && probed != null && ctxOk(String(probed))
           ? String(probed)
           : prev.context_window,
+      input_price: pIn != null && unset(prev.input_price) ? String(pIn) : prev.input_price,
+      output_price: pOut != null && unset(prev.output_price) ? String(pOut) : prev.output_price,
     }));
   }
 
@@ -362,17 +464,11 @@ export function ModelDialog({
           <label className="model-field model-span-2">
             <span>Modelo no provedor (upstream)</span>
             {probeState === "ok" ? (
-              <select
+              <UpstreamCombobox
                 value={form.upstream_model}
-                onChange={(e) => onUpstreamPick(e.target.value)}
-              >
-                <option value="">— escolha na lista do provedor —</option>
-                {upstreamOptions.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
+                options={upstreamOptions}
+                onPick={onUpstreamPick}
+              />
             ) : (
               <input
                 value={form.upstream_model}

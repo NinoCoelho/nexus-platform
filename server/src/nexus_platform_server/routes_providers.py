@@ -216,6 +216,20 @@ def _probe_error(status: int, code: str, message: str, **extra: Any) -> JSONResp
     )
 
 
+def _per_mtok(raw: Any) -> float | None:
+    """US$/token (str/num do upstream) → US$/Mtok; inválido/negativo → None
+    (OpenRouter usa "-1" em modelos de preço dinâmico)."""
+    if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+        return None
+    try:
+        val = float(raw)
+    except ValueError:
+        return None
+    if val < 0 or val != val or val == float("inf"):
+        return None
+    return round(val * 1_000_000, 6)
+
+
 @admin_router.post("/providers/{provider_id}/probe-models")
 async def probe_models(provider_id: str, request: Request) -> JSONResponse:
     _master(request)
@@ -261,18 +275,29 @@ async def probe_models(provider_id: str, request: Request) -> JSONResponse:
     # OpenAI-compat: {"data": [{"id": ...}, ...]}; tolera lista crua também.
     items = data.get("data") if isinstance(data, dict) else data
     models: list[str] = []
-    details: dict[str, dict[str, int]] = {}
+    details: dict[str, dict[str, float]] = {}
     if isinstance(items, list):
         for item in items:
             if isinstance(item, dict) and item.get("id"):
                 models.append(str(item["id"]))
                 # janela de contexto, quando o upstream informa (OpenRouter:
                 # context_length; outros: context_window/max_context_length)
+                info: dict[str, float] = {}
                 for key in ("context_length", "context_window", "max_context_length"):
                     val = item.get(key)
                     if isinstance(val, int) and not isinstance(val, bool) and val > 0:
-                        details[str(item["id"])] = {"context_length": val}
+                        info["context_length"] = val
                         break
+                # preços (OpenRouter: pricing.prompt/completion em US$ POR TOKEN,
+                # como string) → US$/Mtok, a unidade do cadastro.
+                pricing = item.get("pricing")
+                if isinstance(pricing, dict):
+                    for src, dst in (("prompt", "input_price"), ("completion", "output_price")):
+                        price = _per_mtok(pricing.get(src))
+                        if price is not None:
+                            info[dst] = price
+                if info:
+                    details[str(item["id"])] = info
             elif isinstance(item, str):
                 models.append(item)
     out: dict[str, Any] = {"models": sorted(set(models))}

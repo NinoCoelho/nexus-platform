@@ -40,6 +40,7 @@ export default function ModelsSection() {
   const [providerFilter, setProviderFilter] = useState("");
   const [stateFilter, setStateFilter] = useState<"" | "enabled" | "disabled">("");
   // null = fechado; "new" = criação; ModelRow = edição.
+  const [capFilter, setCapFilter] = useState<"" | "vision" | "text">("");
   const [dialog, setDialog] = useState<ModelRow | "new" | null>(null);
 
   const refresh = useMemo(
@@ -76,17 +77,20 @@ export default function ModelsSection() {
       if (providerFilter && m.provider_id !== providerFilter) return false;
       if (stateFilter === "enabled" && !m.enabled) return false;
       if (stateFilter === "disabled" && m.enabled) return false;
+      if (capFilter === "vision" && !m.vision) return false;
+      if (capFilter === "text" && m.vision) return false;
       // Busca pelo nome lógico e pelo upstream real.
       return (
         !q || m.name.toLowerCase().includes(q) || m.upstream_model.toLowerCase().includes(q)
       );
     });
-  }, [models, search, providerFilter, stateFilter]);
+  }, [models, search, providerFilter, stateFilter, capFilter]);
 
   const clearFilters = () => {
     setSearch("");
     setProviderFilter("");
     setStateFilter("");
+    setCapFilter("");
   };
 
   const openRow = (m: ModelRow) => setDialog(m);
@@ -131,6 +135,15 @@ export default function ModelsSection() {
           <option value="">Todos os estados</option>
           <option value="enabled">Ativos</option>
           <option value="disabled">Desabilitados</option>
+        </select>
+        <select
+          aria-label="Filtrar por capacidade"
+          value={capFilter}
+          onChange={(e) => setCapFilter(e.target.value as typeof capFilter)}
+        >
+          <option value="">Todas as capacidades</option>
+          <option value="vision">Com visão (imagens)</option>
+          <option value="text">Somente texto</option>
         </select>
         <span className="models-toolbar-spacer" />
         <Button variant="primary" size="compact" onClick={() => setDialog("new")}>

@@ -127,6 +127,22 @@ async def test_probe_returns_context_details(tmp_path: Path) -> None:
     }
 
 
+async def test_probe_returns_prices_per_mtok(tmp_path: Path) -> None:
+    store = PlatformStore(tmp_path / "platform.db")
+    pid = _provider_with_key(store)
+    upstream = _ProbeUpstream(body={"data": [
+        {"id": "a", "context_length": 1000, "pricing": {"prompt": "0.000003", "completion": "0.000015"}},
+        {"id": "b", "pricing": {"prompt": "-1", "completion": "0"}},
+        {"id": "c", "pricing": {"prompt": "abc"}},
+    ]})
+    request = _probe_request(store, tmp_path, upstream)
+    data = json.loads((await routes_providers.probe_models(pid, request)).body)
+    assert data["details"] == {
+        "a": {"context_length": 1000, "input_price": 3.0, "output_price": 15.0},
+        "b": {"output_price": 0.0},
+    }
+
+
 async def test_probe_without_details_keeps_contract(tmp_path: Path) -> None:
     store = PlatformStore(tmp_path / "platform.db")
     pid = _provider_with_key(store)

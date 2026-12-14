@@ -71,7 +71,9 @@ export function ModelPicker({
         const knownStrategy =
           value.startsWith("strategy:") && data.strategies.includes(value.slice("strategy:".length));
         const knownModel = data.models.some((m) => m.name === value);
-        if (!knownStrategy && !knownModel) onChange(AUTO_CHAT_MODEL);
+        const brokenStrategy =
+          knownStrategy && (data.unconfigured ?? []).includes(value.slice("strategy:".length));
+        if ((!knownStrategy && !knownModel) || brokenStrategy) onChange(AUTO_CHAT_MODEL);
       })
       .catch(() => {
         /* sem catálogo visível: o menu segue com as estratégias fixas */
@@ -140,6 +142,7 @@ export function ModelPicker({
         <div className="menu model-picker-menu" role="menu" aria-label="Modelo do chat">
           {strategies.map((id) => {
             const v = strategyPickerValue(id);
+            const unavailable = (catalog.unconfigured ?? []).includes(id);
             return (
               <button
                 key={id}
@@ -147,6 +150,8 @@ export function ModelPicker({
                 role="menuitemradio"
                 aria-checked={value === v}
                 className="menu-item"
+                disabled={unavailable}
+                title={unavailable ? "Sem modelo configurado — peça ao administrador" : undefined}
                 onClick={() => choose(v)}
               >
                 {value === v && (
@@ -155,7 +160,10 @@ export function ModelPicker({
                   </span>
                 )}
                 {STRATEGY_LABELS[id]}
-                {id === "automatic" && <span className="model-picker-tag">padrão</span>}
+                {id === "automatic" && !unavailable && (
+                  <span className="model-picker-tag">padrão</span>
+                )}
+                {unavailable && <span className="model-picker-tag">não configurada</span>}
               </button>
             );
           })}

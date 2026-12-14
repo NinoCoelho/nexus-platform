@@ -577,4 +577,17 @@ def list_my_models(request: Request) -> dict[str, Any]:
         for row in model_catalog(platform)
         if row["enabled"] and model_allowed(plan, str(row["name"]))
     ]
-    return {"strategies": [AUTOMATIC_STRATEGY, *EXPLICIT_STRATEGIES], "models": models}
+    # Estratégias sem modelo utilizável (não configurada, modelo desabilitado,
+    # local fora de provedor local ou fora do gate do grupo): o seletor as
+    # desabilita em vez de deixar falhar no send (503 strategy_unconfigured).
+    # "automatic" só fica indisponível sem NENHUM modelo habilitado visível.
+    unconfigured: list[str] = [] if models else [AUTOMATIC_STRATEGY]
+    for sname in EXPLICIT_STRATEGIES:
+        view = _strategy_view(platform.store, sname)
+        if view["status"] != "configured" or not model_allowed(plan, str(view["model"])):
+            unconfigured.append(sname)
+    return {
+        "strategies": [AUTOMATIC_STRATEGY, *EXPLICIT_STRATEGIES],
+        "models": models,
+        "unconfigured": unconfigured,
+    }

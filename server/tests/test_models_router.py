@@ -868,6 +868,7 @@ def test_api_models_enabled_and_group_filtered_no_secrets(tmp_path: Path) -> Non
     assert view == {
         "strategies": ["automatic", "economy", "balanced", "performance", "local"],
         "models": [{"name": "m1", "default": True}],
+        "unconfigured": ["economy", "balanced", "performance", "local"],
     }
     serialized = json.dumps(view)
     assert "SECRET_KEY_ENV" not in serialized and "base_url" not in serialized
@@ -886,4 +887,24 @@ def test_api_models_empty_group_flag_means_all_enabled(tmp_path: Path) -> None:
     assert routes_models.list_my_models(request) == {
         "strategies": ["automatic", "economy", "balanced", "performance", "local"],
         "models": [{"name": "m1", "default": True}, {"name": "m2", "default": False}],
+        "unconfigured": ["economy", "balanced", "performance", "local"],
     }
+
+
+def test_api_models_flags_unconfigured_strategies(tmp_path: Path) -> None:
+    store = PlatformStore(tmp_path / "platform.db")
+    store.create_plan(
+        "g1", "team", None, 25, 0, 20, "pool", json.dumps({"models": ["m1"]})
+    )
+    store.create_user("u1", "u1@x.com", "h", "user", "g1", str(tmp_path / "home"))
+    for name, enabled in (("m1", True), ("m2", True), ("off", False)):
+        store.upsert_model(
+            name=name, base_url="https://api.x.com/v1", api_key_env="K", upstream_model=name,
+            input_price=1, output_price=1, is_default=(name == "m1"), enabled=enabled,
+        )
+    store.set_strategy("economy", "m1", None)  # ok
+    store.set_strategy("balanced", "off", None)  # desabilitado
+    store.set_strategy("performance", "m2", None)  # fora do gate do grupo
+    request = _user_request(store, _config(tmp_path))
+    view = routes_models.list_my_models(request)
+    assert view["unconfigured"] == ["balanced", "performance", "local"]

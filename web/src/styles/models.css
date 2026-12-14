@@ -227,6 +227,7 @@
   font-size: 10.5px;
   color: var(--muted);
 }
+.model-picker-menu .menu-item:disabled { opacity: 0.55; cursor: not-allowed; }
 .model-picker-more-wrap { position: relative; }
 .model-picker-more .model-picker-more-icon {
   margin-left: auto;
@@ -278,3 +279,32 @@
     padding-left: var(--space-2);
   }
 }
+
+/* combobox pesquisável (lista de modelos do provedor) */
+.combo { position: relative; }
+.combo-list {
+  position: absolute;
+  z-index: 20;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  margin: 0;
+  padding: var(--space-1);
+  list-style: none;
+  max-height: 260px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-md, 0 4px 16px rgba(0, 0, 0, 0.12));
+}
+.combo-option {
+  padding: 6px var(--space-2);
+  font-size: 13px;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  word-break: break-all;
+}
+.combo-option.active { background: var(--hover); }
+.combo-option[aria-selected="true"] { color: var(--accent); }
+.combo-empty { padding: 6px var(--space-2); font-size: 12px; color: var(--muted); }
