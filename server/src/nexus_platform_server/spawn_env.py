@@ -60,7 +60,11 @@ def _apply_base(
             "NEXUS_GATEWAY_IPC": uds_path,
             "NEXUS_LLM_BASE_URL": f"{config.gateway_base_url}/internal/llm/v1",
             "NEXUS_LLM_API_KEY": token,
-            "NEXUS_LLM_MODEL": config.default_model or "platform-default",
+            # O worker NUNCA fixa o model: envia "auto" e o gateway resolve
+            # (DB de modelos → router heurístico → default). Fixar aqui o
+            # default do toml burlava o roteador — toda chamada do worker
+            # nascia com model explícito e era cobrada sem roteamento.
+            "NEXUS_LLM_MODEL": "auto",
             "NEXUS_DISABLE_VAULT_WATCH": "1",
             "NEXUS_DISABLE_OCR": "1",
             "NEXUS_SKILLS_SKIP_VENV": "1",

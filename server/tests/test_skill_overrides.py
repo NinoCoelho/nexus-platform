@@ -105,6 +105,27 @@ def test_full_env_has_the_disable_list(tmp_path: Path, monkeypatch) -> None:
     assert env["NEXUS_SKILLS_DISABLE"] == "deep-research"
 
 
+def test_worker_env_sends_auto_model(tmp_path: Path, monkeypatch) -> None:
+    """O worker nunca fixa o model: envia "auto" e o gateway roteia.
+
+    Fixar o default do toml no spawn burlava o router (que só atua sem
+    model ou com "auto") — toda chamada do worker nascia explícita.
+    """
+    store, config = _Store(), _config(tmp_path)
+    monkeypatch.delenv("NEXUS_PLATFORM_CAPABILITY_STATE", raising=False)
+
+    env = build_worker_env(
+        config,
+        store,
+        "u1",
+        {"id": "u1", "home_path": str(tmp_path / "home")},
+        uds_path="/tmp/u.sock",
+        token="tok",
+        satellite_status=None,
+    )
+    assert env["NEXUS_LLM_MODEL"] == "auto"
+
+
 def test_capability_state_file_carries_disabled(tmp_path: Path) -> None:
     from nexus_platform_server.supervisor import (
         WorkerSupervisor,
