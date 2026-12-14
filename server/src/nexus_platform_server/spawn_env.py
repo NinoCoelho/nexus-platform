@@ -144,6 +144,12 @@ def _apply_capabilities(
     com graça em vez de tomar "tool not found")."""
     cap_env, disabled = capability_snapshot(config, store, user_id, user, satellite_status)
     env.update(cap_env)
+    # Tool `socket`: o worker só registra o stub se o grupo a libera (visibilidade;
+    # a autorização real é do gateway a cada chamada — docs/server-socket.md).
+    from .socket_policy import socket_policy
+
+    if socket_policy(store.get_plan(str(user.get("plan_id") or ""))) is not None:
+        env["NEXUS_PLATFORM_SOCKET"] = "1"
     state_path = capability_state_path(user["home_path"])
     try:
         write_capability_state(state_path, env, disabled_skills=disabled)

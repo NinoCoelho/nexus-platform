@@ -131,3 +131,52 @@ def make_chat_approver(registry: Any) -> Any:
         )
 
     return _approve
+
+
+SOCKET_TOOL_DESCRIPTION = (
+    "Abre UMA conexão TCP/UDP a partir do servidor, envia dados e devolve a resposta "
+    "(ex.: consultas MX). Só destinos na allowlist do seu grupo; o gateway aplica "
+    "as permissões e audita cada chamada."
+)
+
+
+def register_socket_tool(registry: Any, *, gateway_url: str, instance_token: str) -> bool:
+    """Registra o stub proxy ``socket`` (execução SEMPRE no gateway).
+
+    Chamado só quando o spawn trouxe ``NEXUS_PLATFORM_SOCKET=1`` (grupo liberado).
+    Best-effort: falhar deixa a tool ausente, o que é seguro.
+    """
+    from platform_core.agent._loom_bridge.registry import _SimpleToolHandler
+    from platform_core.agent.llm import ToolSpec
+
+    from .bridge import make_bridge_proxy
+
+    if not gateway_url or registry.has("socket"):
+        return False
+    spec = ToolSpec(
+        name="socket",
+        description=SOCKET_TOOL_DESCRIPTION,
+        parameters={
+            "type": "object",
+            "properties": {
+                "host": {"type": "string", "description": "Host ou IP de destino."},
+                "port": {"type": "integer"},
+                "protocol": {"type": "string", "enum": ["tcp", "udp"], "default": "tcp"},
+                "send": {"type": "string", "description": "Texto a enviar (opcional)."},
+                "send_base64": {"type": "string", "description": "Bytes a enviar, em base64."},
+                "until": {"type": "string", "description": "Para de ler ao ver este texto."},
+                "read_bytes": {"type": "integer", "description": "Máximo a ler."},
+                "timeout_s": {"type": "number"},
+                "tls": {"type": "boolean", "description": "TLS direto (só tcp)."},
+            },
+            "required": ["host", "port"],
+        },
+    )
+    try:
+        registry.register(
+            _SimpleToolHandler(spec, make_bridge_proxy(gateway_url, instance_token, "socket"))
+        )
+    except Exception:
+        log.exception("bridge: falha ao registrar o stub de socket")
+        return False
+    return True

@@ -19,6 +19,7 @@ const SECTIONS = [
   { id: "skills", label: "Skills" },
   { id: "modelos", label: "Modelos" },
   { id: "terminal", label: "Terminal" },
+  { id: "socket", label: "Socket" },
 ] as const;
 
 type SectionId = (typeof SECTIONS)[number]["id"];
@@ -56,6 +57,7 @@ export default function GroupDialog({
   // Terminal no servidor (docs/server-terminal.md): flags do plano, mescladas
   // com as existentes (o PATCH de flags SUBSTITUI o objeto inteiro).
   const [term, setTerm] = useState({ on: false, cpu: "1", mem: "512", timeout: "120", network: false });
+  const [sock, setSock] = useState({ on: false, allow: "", timeout: "15", bytes: "65536" });
   const [termStatus, setTermStatus] = useState<{ enabled: boolean; available: boolean } | null>(null);
 
   const creating = current === null;
@@ -95,6 +97,21 @@ export default function GroupDialog({
   }, [current?.id, current?.flags_json]);
 
   useEffect(() => {
+    if (current === null) return;
+    try {
+      const f = JSON.parse(current.flags_json) as Record<string, unknown>;
+      setSock({
+        on: f.can_server_socket === true,
+        allow: Array.isArray(f.socket_allow) ? (f.socket_allow as string[]).join("\n") : "",
+        timeout: String(f.socket_timeout_s ?? "15"),
+        bytes: String(f.socket_max_bytes ?? "65536"),
+      });
+    } catch {
+      /* flags ilegíveis: mantém os defaults */
+    }
+  }, [current?.id, current?.flags_json]);
+
+  useEffect(() => {
     if (section !== "terminal") return;
     api<{ enabled: boolean; available: boolean }>("GET", "/admin/terminal/status")
       .then(setTermStatus)
@@ -122,6 +139,37 @@ export default function GroupDialog({
         if (v !== undefined) next[k] = v;
       }
       next.terminal_network = term.network;
+      const updated = await api<GroupRow>("PATCH", `/admin/groups/${current.id}`, { flags: next });
+      setCurrent(updated);
+      onGroupsChanged();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function saveSocket() {
+    if (!current) return;
+    setSaving(true);
+    setError("");
+    try {
+      let base: Record<string, unknown> = {};
+      try {
+        base = JSON.parse(current.flags_json) as Record<string, unknown>;
+      } catch {
+        /* recomeça de {} */
+      }
+      const next: Record<string, unknown> = {
+        ...base,
+        can_server_socket: sock.on,
+        socket_allow: sock.allow.split("\n").map((l) => l.trim()).filter(Boolean),
+      };
+      const num = (v: string) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : undefined);
+      const t = num(sock.timeout);
+      const b = num(sock.bytes);
+      if (t !== undefined) next.socket_timeout_s = t;
+      if (b !== undefined) next.socket_max_bytes = b;
       const updated = await api<GroupRow>("PATCH", `/admin/groups/${current.id}`, { flags: next });
       setCurrent(updated);
       onGroupsChanged();
@@ -463,6 +511,47 @@ export default function GroupDialog({
               </label>
               <Button variant="primary" onClick={() => void saveTerminal()} disabled={saving}>
                 {saving ? "Salvando…" : "Salvar terminal"}
+              </Button>
+            </section>
+          )}
+          {/* ── Socket no servidor ─────────────────────────────────────── */}
+          {!creating && section === "socket" && (
+            <section className="settings-section admin-dsec">
+              <h3>Socket no servidor</h3>
+              <p className="settings-help">
+                Permite que skills dos membros deste grupo abram uma conexão TCP/UDP a partir do
+                servidor (ex.: consultas MX). Só valem os destinos da lista abaixo; endereços
+                privados/loopback só se o IP for listado literalmente. Cada chamada é auditada.
+              </p>
+              <label className="settings-field">
+                <span>Liberar socket no servidor</span>
+                <input
+                  type="checkbox"
+                  checked={sock.on}
+                  onChange={(e) => setSock({ ...sock, on: e.target.checked })}
+                />
+              </label>
+              <label className="settings-field">
+                <span>Destinos permitidos (um por linha: host:porta, host:*, *.dominio:porta)</span>
+                <textarea
+                  rows={6}
+                  value={sock.allow}
+                  placeholder={"mx.exemplo.com:2000\n*.exemplo.com:25"}
+                  onChange={(e) => setSock({ ...sock, allow: e.target.value })}
+                />
+              </label>
+              <div className="admin-form-grid">
+                <label className="settings-field">
+                  <span>Tempo máx. por chamada (s)</span>
+                  <input value={sock.timeout} inputMode="numeric" onChange={(e) => setSock({ ...sock, timeout: e.target.value })} />
+                </label>
+                <label className="settings-field">
+                  <span>Máx. de bytes lidos</span>
+                  <input value={sock.bytes} inputMode="numeric" onChange={(e) => setSock({ ...sock, bytes: e.target.value })} />
+                </label>
+              </div>
+              <Button variant="primary" onClick={() => void saveSocket()} disabled={saving}>
+                {saving ? "Salvando…" : "Salvar socket"}
               </Button>
             </section>
           )}

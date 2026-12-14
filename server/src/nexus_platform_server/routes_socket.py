@@ -1,0 +1,18 @@
+"""/admin/socket — auditoria da tool ``socket`` executada no gateway. Só master, só leitura."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException, Request
+
+admin_router = APIRouter(prefix="/admin/socket")
+
+
+@admin_router.get("/audit")
+def list_audit(request: Request, limit: int = 100, user_id: str | None = None) -> dict:
+    platform = request.app.state.platform
+    principal = platform.auth.principal_from_bearer(request)
+    if principal is None:
+        raise HTTPException(status_code=401, detail="unauthorized")
+    if principal.role != "master":
+        raise HTTPException(status_code=403, detail="master only")
+    return {"items": platform.store.list_socket_audit(limit=limit, user_id=user_id)}

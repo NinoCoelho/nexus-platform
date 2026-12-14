@@ -513,6 +513,21 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
                 confirmed=body.get("confirmed") is True,
                 is_disconnected=request.is_disconnected,
             )
+    # Tool `socket` (docs/server-socket.md): SEMPRE no gateway, nunca no satélite
+    # nem no worker. Permissão = flag do grupo + allowlist de destinos.
+    if tool == "socket":
+        from .socket_dispatch import server_socket
+        from .socket_policy import socket_policy
+
+        sock_policy = socket_policy(plan)
+        if user is None or sock_policy is None:
+            return _err(
+                403, "socket_not_enabled",
+                "a tool socket não está liberada para o seu grupo — peça ao administrador",
+            )
+        return await server_socket(
+            store=platform.store, user=user, policy=sock_policy, args=args
+        )
     flags: dict[str, Any] = {}
     if plan and plan.get("flags_json"):
         with contextlib.suppress(Exception):

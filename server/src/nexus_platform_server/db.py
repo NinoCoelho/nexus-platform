@@ -80,6 +80,14 @@ CREATE TABLE IF NOT EXISTS terminal_audit(
   out_bytes INTEGER NOT NULL DEFAULT 0, container TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ix_terminal_audit_ts ON terminal_audit(ts);
+CREATE TABLE IF NOT EXISTS socket_audit(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, user_id TEXT NOT NULL,
+  op_id TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL,
+  protocol TEXT NOT NULL DEFAULT 'tcp', ip TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL, duration_ms INTEGER NOT NULL DEFAULT 0,
+  bytes_out INTEGER NOT NULL DEFAULT 0, bytes_in INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_socket_audit_ts ON socket_audit(ts);
 CREATE TABLE IF NOT EXISTS site_credentials(
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL, domain TEXT NOT NULL,
   username TEXT NOT NULL, password_enc TEXT NOT NULL, updated_at TEXT NOT NULL,
@@ -710,6 +718,29 @@ class PlatformStore:
 
     def list_terminal_audit(self, limit: int = 100, user_id: str | None = None) -> list[dict]:
         sql = "SELECT * FROM terminal_audit"
+        params: list = []
+        if user_id:
+            sql += " WHERE user_id = ?"
+            params.append(user_id)
+        sql += " ORDER BY id DESC LIMIT ?"
+        params.append(max(1, min(int(limit), 500)))
+        return [dict(r) for r in self._conn.execute(sql, params).fetchall()]
+
+    def insert_socket_audit(
+        self, *, user_id: str, op_id: str, host: str, port: int, protocol: str,
+        ip: str, status: str, duration_ms: int, bytes_out: int, bytes_in: int,
+    ) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "INSERT INTO socket_audit(ts, user_id, op_id, host, port, protocol, ip,"
+                " status, duration_ms, bytes_out, bytes_in) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (_now_iso(), user_id, op_id, host[:255], port, protocol, ip, status,
+                 duration_ms, bytes_out, bytes_in),
+            )
+            self._conn.commit()
+
+    def list_socket_audit(self, limit: int = 100, user_id: str | None = None) -> list[dict]:
+        sql = "SELECT * FROM socket_audit"
         params: list = []
         if user_id:
             sql += " WHERE user_id = ?"

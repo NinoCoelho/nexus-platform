@@ -26,6 +26,7 @@ from .routes_admin import router as admin_router
 from .routes_auth import router as auth_router
 from .routes_groups import router as groups_router
 from .routes_quota import router as quota_router
+from .routes_socket import admin_router as socket_admin_router
 from .routes_terminal import admin_router as terminal_admin_router
 from .terminal_sandbox import TerminalSandbox
 from .routes_credentials import user_router as credentials_user_router
@@ -142,6 +143,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(sessions_router)  # /api/sessions/overview — antes do catch-all
     app.include_router(satellite_router)
     app.include_router(terminal_admin_router)
+    app.include_router(socket_admin_router)
     app.include_router(llm_proxy_router)
     app.include_router(relay_router)
     # catch-all /api POR ÚLTIMO — tudo que sobra vai pro worker do usuário
