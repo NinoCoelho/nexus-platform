@@ -1,5 +1,7 @@
 /** Cliente da API do gateway — token JWT em localStorage, SSE por fetch. */
 
+import type { QuotaSnapshot, UserRow } from "./types";
+
 const TOKEN_KEY = "nxp_token";
 
 export function getToken(): string | null {
@@ -102,4 +104,22 @@ export async function* sseStream(
       }
     }
   }
+}
+
+/* ── Admin: associação usuário→grupo e superfícies do rework ───────────── */
+
+/** Associa o usuário a um grupo (PUT /admin/users/{id}) — a única forma de
+ * teto/skills; o teto do grupo novo vale imediatamente para baixo. */
+export function putUserGroup(userId: string, groupId: string): Promise<UserRow> {
+  return api<UserRow>("PUT", `/admin/users/${userId}`, { group_id: groupId });
+}
+
+/** Snapshot de quota de um usuário (admin) — "quota restante" no diálogo. */
+export function adminUserQuota(userId: string): Promise<QuotaSnapshot> {
+  return api<QuotaSnapshot>("GET", `/admin/users/${userId}/quota`);
+}
+
+/** Revoga todas as sessões ativas do usuário (ação de admin). */
+export function revokeUserSessions(userId: string): Promise<{ revoked: number }> {
+  return api<{ revoked: number }>("POST", `/admin/users/${userId}/revoke-sessions`);
 }

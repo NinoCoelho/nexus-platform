@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import "../styles/admin.css";
-import UsersSection, { type UserRow } from "../components/admin/UsersSection";
+import type { UserRow } from "../types";
+import UsersSection from "../components/admin/UsersSection";
 import GroupsSection from "../components/admin/GroupsSection";
 import SessionsSection from "../components/admin/SessionsSection";
 import OrgCredentialsSection from "../components/admin/OrgCredentialsSection";
@@ -30,20 +31,29 @@ function tabFromHash(): AdminTab {
   return TABS.some((t) => t.id === id) ? (id as AdminTab) : "users";
 }
 
-/** Shell do Admin: sub-nav por hash + render da seção ativa. Os dados
- * compartilhados (ex.: users) ficam aqui e descem por props. */
+/** Shell do Admin: sub-nav por hash + render da seção ativa. Os usuários
+ * ficam AQUI (fonte única): UsersSection (associação no UserDialog) e
+ * GroupsSection (membros no GroupDialog) pedem refetch após mover membro —
+ * as duas listas precisam refletir a mesma associação. */
 export default function Admin() {
   const [tab, setTab] = useState<AdminTab>(tabFromHash);
   const [users, setUsers] = useState<UserRow[]>([]);
+  const [usersLoading, setUsersLoading] = useState(true);
+  const [usersError, setUsersError] = useState("");
 
-  useEffect(() => {
-    let cancelled = false;
-    api<UserRow[]>("GET", "/admin/users").then(
-      (rows) => { if (!cancelled) setUsers(rows); },
-      () => { /* sem tratamento — a seção mostra tabela vazia */ },
-    );
-    return () => { cancelled = true; };
+  const refreshUsers = useCallback(async () => {
+    setUsersError("");
+    try {
+      setUsers(await api<UserRow[]>("GET", "/admin/users"));
+    } catch (e) {
+      setUsersError(String(e));
+    } finally {
+      setUsersLoading(false);
+    }
   }, []);
+  useEffect(() => {
+    void refreshUsers();
+  }, [refreshUsers]);
 
   useEffect(() => {
     const onHashChange = () => setTab(tabFromHash());
@@ -70,19 +80,32 @@ export default function Admin() {
         ))}
       </nav>
 
-      {tab === "users" && <UsersSection users={users} />}
-      {tab === "groups" && <GroupsSection />}
-      {tab === "sessions" && <SessionsSection />}
-      {tab === "credentials" && <OrgCredentialsSection />}
-      {tab === "devices" && <DevicesSection />}
+      {tab === "users" && (
+        <UsersSection
+          users={users}
+          loading={usersLoading}
+          error={usersError}
+          onRefreshUsers={() => void refreshUsers()}
+        />
+      )}
+      {tab === "groups" && (
+        <GroupsSection
+          users={users}
+          usersLoading={usersLoading}
+          onRefreshUsers={() => void refreshUsers()}
+        />
+      )}
+      {tab === "sessions" && <SessionsSection users={users} />}
+      {tab === "credentials" && <OrgCredentialsSection users={users} />}
+      {tab === "devices" && <DevicesSection users={users} />}
       {tab === "models-router" && (
         <>
           <ModelsSection />
           <RouterSection />
         </>
       )}
-      {tab === "usage" && <UsageSection />}
-      {tab === "workers" && <WorkersSection />}
+      {tab === "usage" && <UsageSection users={users} />}
+      {tab === "workers" && <WorkersSection users={users} />}
     </div>
   );
 }

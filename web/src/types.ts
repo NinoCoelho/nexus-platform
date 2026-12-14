@@ -15,3 +15,89 @@ export type Me = {
 
 export type SessionInfo = { id: string; title?: string };
 export type Msg = { role: "user" | "assistant"; content: string };
+
+/* ── Admin (backoffice) ─────────────────────────────────────────────────── */
+
+/** Linha de /admin/users — quota/skills são do GRUPO; a associação vem
+ * resolvida (group_id/group_name) e não existe knob individual. */
+export type UserRow = {
+  id: string;
+  email: string;
+  role: string;
+  status: string;
+  group_id: string | null;
+  group_name: string | null;
+  created_at: string;
+};
+
+/** Linha de /admin/groups — quota_monthly_usd null = ilimitado. */
+export type GroupRow = {
+  id: string;
+  name: string;
+  quota_monthly_usd: number | null;
+  gate_weekly_pct: number;
+  resets_per_month: number;
+  reset_release_pct: number;
+  reset_source: string;
+  flags_json: string;
+  created_at: string;
+};
+
+/** Snapshot de quota (engine) — base do "quota restante" no UserDialog. */
+export type QuotaSnapshot = {
+  unlimited: boolean;
+  period?: string;
+  week?: string;
+  allowance_usd?: number;
+  consumed_usd?: number;
+  reserved_usd?: number;
+  week_gate_usd?: number;
+  week_spent_usd?: number;
+  gates?: Record<string, number>;
+  resets_used?: number;
+  resets_left?: number;
+};
+
+export type UsageRow = {
+  user_id: string;
+  calls: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cost_usd: number;
+};
+
+export type AuthSessionRow = {
+  id: string;
+  user_id: string;
+  created_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+  user_agent: string | null;
+};
+
+export type DeviceRow = {
+  device_id: string;
+  user_id: string;
+  name: string | null;
+  kind: string | null;
+  last_seen: string | null;
+  revoked_at: string | null;
+};
+
+export type WorkerRow = {
+  user_id: string;
+  pid: number;
+  alive: boolean;
+  uds?: string;
+  idle_secs: number;
+  active_streams?: number;
+};
+
+export type InviteRow = {
+  token: string;
+  email: string;
+  plan_id: string | null;
+  expires_at: string;
+  used_at: string | null;
+  created_at: string;
+};

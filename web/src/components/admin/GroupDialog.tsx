@@ -1,0 +1,380 @@
+// Diálogo do grupo (wide, nav lateral de seções — padrão SettingsShell):
+// Geral (nome/quota/gate) · Membros (associação via PUT /admin/users/{id})
+// · Skills (toggles allow/deny) · Modelos (slot da fase de modelos).
+//
+// Criação e edição compartilham o mesmo diálogo: "Novo grupo" abre com
+// `group=null` e, após o POST, o diálogo migra para o grupo criado.
+
+import { useEffect, useMemo, useState } from "react";
+import { api, putUserGroup } from "../../api";
+import type { GroupRow, UserRow } from "../../types";
+import { Button } from "../Button";
+import { ConfirmDialog, Dialog } from "../ui";
+
+type SkillMap = Record<string, boolean>; // ausente = segue o seed/grants
+
+const SECTIONS = [
+  { id: "geral", label: "Geral" },
+  { id: "membros", label: "Membros" },
+  { id: "skills", label: "Skills" },
+  { id: "modelos", label: "Modelos" },
+] as const;
+
+type SectionId = (typeof SECTIONS)[number]["id"];
+
+export default function GroupDialog({
+  group,
+  groups,
+  users,
+  onClose,
+  onGroupsChanged,
+  onUsersChanged,
+}: {
+  /** null = criação. */
+  group: GroupRow | null;
+  /** Todos os grupos — resolve o "default" ao remover membro. */
+  groups: GroupRow[];
+  users: UserRow[];
+  onClose: () => void;
+  onGroupsChanged: () => void;
+  onUsersChanged: () => void;
+}) {
+  const [current, setCurrent] = useState<GroupRow | null>(group);
+  const [section, setSection] = useState<SectionId>("geral");
+  const [form, setForm] = useState({
+    name: group?.name ?? "",
+    quota: group?.quota_monthly_usd == null ? "" : String(group.quota_monthly_usd),
+    gate: String(group?.gate_weekly_pct ?? 25),
+  });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [addIds, setAddIds] = useState<string[]>([]);
+  const [removeTarget, setRemoveTarget] = useState<UserRow | null>(null);
+  const [skills, setSkills] = useState<SkillMap>({});
+  const [universe, setUniverse] = useState<string[]>([]);
+
+  const creating = current === null;
+
+  // Universo de skills (seed do deployment) + toggles vigentes do grupo.
+  useEffect(() => {
+    if (current === null) return;
+    let cancelled = false;
+    Promise.allSettled([
+      api<{ skills: { name: string }[] }>("GET", "/api/skills"),
+      api<SkillMap>("GET", `/admin/groups/${current.id}/skills`),
+    ]).then(([uni, sk]) => {
+      if (cancelled) return;
+      if (uni.status === "fulfilled") setUniverse(uni.value.skills.map((s) => s.name));
+      if (sk.status === "fulfilled") setSkills(sk.value);
+      if (uni.status === "rejected") setError(String(uni.reason));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [current?.id]);
+
+  const members = useMemo(
+    () => users.filter((u) => u.group_id === current?.id),
+    [users, current?.id],
+  );
+  const nonMembers = useMemo(
+    () => users.filter((u) => u.group_id !== current?.id),
+    [users, current?.id],
+  );
+
+  /** Cria (POST) ou salva (PATCH parcial — campo ausente fica intocado). */
+  async function save() {
+    setSaving(true);
+    setError("");
+    const quota = parseFloat(form.quota);
+    const gate = parseFloat(form.gate);
+    try {
+      if (creating) {
+        const created = await api<GroupRow>("POST", "/admin/groups", {
+          name: form.name.trim(),
+          quota_monthly_usd: Number.isFinite(quota) ? quota : null, // vazio = ilimitado
+          gate_weekly_pct: Number.isFinite(gate) ? gate : 25,
+        });
+        setCurrent(created);
+        onGroupsChanged();
+        onUsersChanged();
+      } else if (current) {
+        const updated = await api<GroupRow>("PATCH", `/admin/groups/${current.id}`, {
+          name: form.name.trim() || undefined,
+          // PATCH parcial: vazio = manter (não dá para voltar a ilimitado — API sem null explícito)
+          ...(Number.isFinite(quota) ? { quota_monthly_usd: quota } : {}),
+          ...(Number.isFinite(gate) ? { gate_weekly_pct: gate } : {}),
+        });
+        setCurrent(updated);
+        onGroupsChanged();
+        onUsersChanged();
+      }
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function addMembers() {
+    if (!current || addIds.length === 0) return;
+    setSaving(true);
+    setError("");
+    try {
+      await Promise.all(addIds.map((id) => putUserGroup(id, current.id)));
+      setAddIds([]);
+      onUsersChanged();
+      onGroupsChanged();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removeMember(u: UserRow) {
+    if (!current) return;
+    const fallback = groups.find((g) => g.name === "default");
+    if (!fallback) {
+      setError("grupo “default” não existe neste deployment — crie-o para remover membros");
+      return;
+    }
+    setError("");
+    try {
+      await putUserGroup(u.id, fallback.id); // sair do grupo = ir para o default (ilimitado)
+      onUsersChanged();
+      onGroupsChanged();
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  async function toggleSkill(name: string, enabled: boolean) {
+    if (!current) return;
+    setError("");
+    try {
+      await api("PUT", `/admin/groups/${current.id}/skills/${encodeURIComponent(name)}`, { enabled });
+      setSkills((prev) => ({ ...prev, [name]: enabled }));
+      onGroupsChanged(); // contagem da coluna "skills ligadas"
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  const flags = useMemo(() => {
+    if (!current) return null;
+    try {
+      return JSON.parse(current.flags_json) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  }, [current]);
+
+  return (
+    <Dialog
+      open
+      wide
+      title={creating ? "Novo grupo" : `Grupo — ${current?.name ?? ""}`}
+      onClose={onClose}
+    >
+      {error && <div className="banner" style={{ marginBottom: "var(--space-3)" }}>{error}</div>}
+
+      <div className="settings-body">
+        {!creating && (
+          <nav className="settings-nav" aria-label="Seções do grupo">
+            {SECTIONS.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                className={`settings-nav-item ${section === s.id ? "active" : ""}`}
+                aria-current={section === s.id}
+                onClick={() => setSection(s.id)}
+              >
+                {s.label}
+              </button>
+            ))}
+          </nav>
+        )}
+
+        <div className="settings-content">
+          {/* ── Geral ──────────────────────────────────────────────────── */}
+          {section === "geral" && (
+            <section className="settings-section">
+              <h3>Geral</h3>
+              <p className="settings-help">
+                Quota mensal em US$ {creating ? "(vazio = ilimitado)" : "(vazio = manter a atual)"};
+                gate semanal = % do teto liberado por semana.
+              </p>
+              <div className="admin-form-grid">
+                <label className="settings-field">
+                  <span>Nome</span>
+                  <input
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    placeholder="ex.: equipe-a"
+                  />
+                </label>
+                <label className="settings-field">
+                  <span>Quota mensal US$</span>
+                  <input
+                    value={form.quota}
+                    inputMode="decimal"
+                    onChange={(e) => setForm({ ...form, quota: e.target.value })}
+                    placeholder={creating ? "vazio = ilimitado" : "—"}
+                  />
+                </label>
+                <label className="settings-field">
+                  <span>Gate semanal %</span>
+                  <input
+                    value={form.gate}
+                    inputMode="decimal"
+                    onChange={(e) => setForm({ ...form, gate: e.target.value })}
+                  />
+                </label>
+              </div>
+              {!creating && flags != null && Object.keys(flags).length > 0 && (
+                <p className="muted t-caption" style={{ marginTop: "var(--space-2)" }}>
+                  flags: <code>{current?.flags_json}</code> — edição completa na fase de modelos
+                </p>
+              )}
+              <div className="row" style={{ justifyContent: "flex-end", marginTop: "var(--space-3)" }}>
+                <Button
+                  variant="primary"
+                  loading={saving}
+                  disabled={!form.name.trim()}
+                  onClick={() => void save()}
+                >
+                  {creating ? "Criar grupo" : "Salvar"}
+                </Button>
+              </div>
+            </section>
+          )}
+
+          {/* ── Membros ────────────────────────────────────────────────── */}
+          {!creating && section === "membros" && current && (
+            <section className="settings-section">
+              <h3>Membros</h3>
+              <p className="settings-help">
+                Associar/remover usa PUT /admin/users/&#123;id&#125; — sair do grupo vai para o
+                grupo “default” (ilimitado). O teto do grupo novo já vale para baixo.
+              </p>
+              <div className="cred-list">
+                {members.map((u) => (
+                  <div key={u.id} className="cred-item">
+                    <span className="cred-name">{u.email}</span>
+                    <button
+                      className="icon-btn danger"
+                      title={`Remover ${u.email} do grupo`}
+                      aria-label={`Remover ${u.email} do grupo`}
+                      onClick={() => setRemoveTarget(u)}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))}
+                {members.length === 0 && <p className="muted">nenhum membro</p>}
+              </div>
+              {nonMembers.length > 0 && (
+                <div className="row" style={{ marginTop: "var(--space-3)" }}>
+                  <select
+                    multiple
+                    size={Math.min(5, nonMembers.length)}
+                    aria-label="Usuários fora do grupo"
+                    value={addIds}
+                    onChange={(e) =>
+                      setAddIds(Array.from(e.target.selectedOptions).map((o) => o.value))
+                    }
+                    style={{ flex: 1, height: "auto", minHeight: 64 }}
+                  >
+                    {nonMembers.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.email}
+                        {u.group_name ? ` (${u.group_name})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <Button
+                    variant="primary"
+                    loading={saving}
+                    disabled={addIds.length === 0}
+                    onClick={() => void addMembers()}
+                  >
+                    Adicionar ({addIds.length || "0"})
+                  </Button>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* ── Skills ─────────────────────────────────────────────────── */}
+          {!creating && section === "skills" && current && (
+            <section className="settings-section">
+              <h3>Skills</h3>
+              <p className="settings-help">
+                Universo = seed do deployment. Ligada, concede além do seed;
+                desligada, a skill sai do catálogo dos membros do grupo.
+              </p>
+              <div className="cred-list">
+                {universe.map((name) => {
+                  const enabled = skills[name] !== false;
+                  return (
+                    <div key={name} className="cred-item">
+                      <span className="cred-name">{name}</span>
+                      <label className="admin-skill-toggle">
+                        <input
+                          type="checkbox"
+                          checked={enabled}
+                          onChange={(e) => void toggleSkill(name, e.target.checked)}
+                        />
+                        {enabled ? "permitida" : "negada"}
+                      </label>
+                    </div>
+                  );
+                })}
+                {universe.length === 0 && <p className="muted">nenhuma skill no deployment</p>}
+              </div>
+            </section>
+          )}
+
+          {/* ── Modelos (slot da fase de modelos) ──────────────────────── */}
+          {!creating && section === "modelos" && (
+            <section className="settings-section">
+              <h3>Modelos</h3>
+              <p className="settings-help">
+                Gate de modelos por grupo (flags {"{models: […]}"}): a
+                configuração chega com a fase de modelos.
+              </p>
+              {flags != null && Array.isArray(flags.models) && flags.models.length > 0 ? (
+                <p className="t-caption">
+                  Restrição atual: <code>{(flags.models as string[]).join(", ")}</code>
+                </p>
+              ) : (
+                <p className="muted">nenhuma restrição — todos os modelos do deployment</p>
+              )}
+            </section>
+          )}
+        </div>
+      </div>
+
+      <footer className="settings-footer">
+        <Button onClick={onClose}>Fechar</Button>
+      </footer>
+
+      <ConfirmDialog
+        open={removeTarget !== null}
+        destructive
+        title="Remover do grupo"
+        message={
+          removeTarget
+            ? `Mover ${removeTarget.email} para o grupo “default” (ilimitado)? O teto do grupo atual deixa de valer.`
+            : ""
+        }
+        confirmLabel="Mover para default"
+        onConfirm={() => {
+          if (removeTarget) void removeMember(removeTarget);
+        }}
+        onClose={() => setRemoveTarget(null)}
+      />
+    </Dialog>
+  );
+}
