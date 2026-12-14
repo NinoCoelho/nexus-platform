@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from typing import Any, Callable
 
+from .. import vault as vault_mod
 from ..agent.llm import ToolSpec
 
 DATATABLE_MANAGE_TOOL = ToolSpec(
@@ -644,6 +645,16 @@ _REGISTRY.update({
 })
 
 
+def _normalize_table_path(path: str) -> str:
+    """Tables are ``.md`` files: accept the ``vault://`` form and a missing
+    extension, both of which used to create a table the Apps index never
+    listed (it only scans ``*.md``)."""
+    path = vault_mod.normalize_rel(path or "")
+    if path and not path.rsplit("/", 1)[-1].count("."):
+        path += ".md"
+    return path
+
+
 def handle_datatable_tool(args: dict[str, Any]) -> str:
     """Dispatch the requested data-table action and return serialized JSON.
 
@@ -659,7 +670,11 @@ def handle_datatable_tool(args: dict[str, Any]) -> str:
         for invalid arguments, missing files, or I/O errors.
     """
     action = args.get("action", "")
-    path = args.get("path", "")
+    path = _normalize_table_path(args.get("path", ""))
+    if path:
+        args = {**args, "path": path}
+    if isinstance(args.get("folder"), str):
+        args = {**args, "folder": vault_mod.normalize_rel(args["folder"]).strip("/")}
     if action not in _FOLDER_ACTIONS and not path:
         return json.dumps({"ok": False, "error": f"`path` is required for action '{action}' (use `folder` for er_diagram/suggest_schema/list_databases)"})
     handler = _REGISTRY.get(action)

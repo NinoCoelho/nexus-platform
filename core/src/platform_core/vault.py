@@ -33,8 +33,19 @@ def _vault_root() -> Path:
     return _home.vault_root()
 
 
+def normalize_rel(rel: str) -> str:
+    """Accept the ``vault://path`` form the agent sees in links and compaction
+    stubs: it is the same file as ``path``. Without this, every "read the
+    vault:// link above" hint failed with "no such file"."""
+    rel = (rel or "").strip()
+    if rel.startswith("vault://"):
+        rel = rel[len("vault://"):]
+    return rel.lstrip("/")
+
+
 def _safe_resolve(rel: str, root: Path) -> Path:
     """Resolve rel path under root; raise ValueError if it escapes."""
+    rel = normalize_rel(rel)
     resolved = Path(os.path.realpath(root / rel))
     root_real = Path(os.path.realpath(root))
     try:

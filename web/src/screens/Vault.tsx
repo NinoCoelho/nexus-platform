@@ -5,10 +5,33 @@ import { api } from "../api";
 import { fetchSessionsOverview } from "../apiSessions";
 import { Button } from "../components/Button";
 import { Input } from "../components/Input";
+import { Dialog } from "../components/ui";
+import { MarkdownLink, vaultUrlTransform } from "../components/chat/VaultLink";
 import "../styles/vault.css";
 
 type TreeEntry = { path: string; type: "file" | "dir"; size: number; mtime: number };
 type SearchResult = { path: string; snippet?: string };
+type NoteMeta = {
+  title?: string;
+  tags?: string[];
+  created?: string;
+  updated?: string;
+  source?: string;
+};
+
+/** "2026-12-14" → "14/12/2026"; outros formatos passam como vieram. */
+function fmtDate(v?: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? ""));
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(v ?? "");
+}
+
+function toMeta(fm: unknown): NoteMeta {
+  if (!fm || typeof fm !== "object") return {};
+  const o = fm as Record<string, unknown>;
+  const str = (k: string) => (o[k] == null ? undefined : String(o[k]));
+  const tags = Array.isArray(o.tags) ? o.tags.map(String).filter(Boolean) : [];
+  return { title: str("title"), tags, created: str("created"), updated: str("updated"), source: str("source") };
+}
 type Node = { name: string; path: string; dirs: Node[]; files: TreeEntry[] };
 
 const EXPANDED_KEY = "nxp_vault_expanded";
@@ -64,14 +87,23 @@ const fileLabel = (path: string) => (path.split("/").pop() ?? path).replace(/\.m
 export default function Vault({
   openPath,
   onConsumedOpenPath,
+  onOpenInChat,
 }: {
   /** Arquivo a abrir (popup do chat → "Abrir no Vault"); null quando nada pendente. */
   openPath?: string | null;
   onConsumedOpenPath?: () => void;
+  /** "Conversa de origem" da nota → abre a sessão no Chat. */
+  onOpenInChat?: (sessionId: string) => void;
 } = {}) {
   const [tree, setTree] = useState<TreeEntry[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(loadExpanded);
   const [sessionTitles, setSessionTitles] = useState<Map<string, string>>(new Map());
+  const [sessionBots, setSessionBots] = useState<Map<string, string>>(new Map());
+  const [meta, setMeta] = useState<NoteMeta>({});
+  const [body, setBody] = useState<string | null>(null);
+  const [resultsLabel, setResultsLabel] = useState("Resultados");
+  const [moving, setMoving] = useState(false);
+  const [movePath, setMovePath] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [content, setContent] = useState<string | null>(null);
   const [binary, setBinary] = useState(false);
@@ -97,9 +129,11 @@ export default function Vault({
 
   // Pastas sessions/<sid> ganham o título da conversa (só rótulo: caminho igual).
   useEffect(() => {
-    if (!tree.some((e) => e.path.startsWith("sessions/"))) return;
     fetchSessionsOverview(500)
-      .then((list) => setSessionTitles(new Map(list.map((x) => [x.session_id, x.title]))))
+      .then((list) => {
+        setSessionTitles(new Map(list.map((x) => [x.session_id, x.title])));
+        setSessionBots(new Map(list.filter((x) => x.bot_name).map((x) => [x.session_id, x.bot_name as string])));
+      })
       .catch(() => {});
   }, [tree]);
 
@@ -116,6 +150,8 @@ export default function Vault({
       const isBinary = Boolean(data.binary);
       setBinary(isBinary);
       setContent(typeof data.content === "string" ? data.content : "");
+      setMeta(toMeta(data.frontmatter));
+      setBody(typeof data.body === "string" ? data.body : null);
     } catch (e) {
       setError(String(e));
     }
@@ -127,8 +163,8 @@ export default function Vault({
     try {
       await api("PUT", "/api/vault/file", { path: selected, content: draft });
       setEditing(false);
-      setContent(draft);
       void refreshTree();
+      await openFile(selected); // relê: frontmatter/cabeçalho refletem o que foi salvo
     } catch (e) {
       setError(String(e));
     }
@@ -167,6 +203,33 @@ export default function Vault({
     try {
       const data = await api<{ results: SearchResult[] }>("GET", `/api/vault/search?q=${encodeURIComponent(q.trim())}&limit=30`);
       setResults(Array.isArray(data.results) ? data.results : []);
+      setResultsLabel("Resultados");
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  async function showTag(tag: string) {
+    setError("");
+    try {
+      const data = await api<{ files?: string[] }>("GET", `/api/vault/tags/${encodeURIComponent(tag)}`);
+      setResults((data.files ?? []).map((path) => ({ path })));
+      setResultsLabel(`Notas com #${tag}`);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  async function move() {
+    const target = movePath.trim().replace(/^\/+/, "");
+    if (!selected || !target || target === selected || content === null) { setMoving(false); return; }
+    setError("");
+    try {
+      await api("PUT", "/api/vault/file", { path: target, content });
+      await api("DELETE", `/api/vault/file?path=${encodeURIComponent(selected)}`);
+      setMoving(false);
+      await refreshTree();
+      await openFile(target);
     } catch (e) {
       setError(String(e));
     }
@@ -236,6 +299,7 @@ export default function Vault({
     );
   }
 
+  const sourceSid = /^conversation:(.+)$/.exec(meta.source ?? "")?.[1] ?? null;
   const title = selected ? (selected.split("/").pop() ?? selected).replace(/\.md$/i, "") : "";
   const dir = selected && selected.includes("/") ? selected.slice(0, selected.lastIndexOf("/")) : "";
   const hasFiles = tree.some((e) => e.type === "file");
@@ -255,7 +319,10 @@ export default function Vault({
         </div>
         {results.length > 0 && (
           <div className="vault-results">
-            <div className="vault-label">Resultados</div>
+            <div className="vault-label vault-label-row">
+              <span>{resultsLabel}</span>
+              <button className="link" onClick={() => { setResults([]); setQ(""); }}>Limpar</button>
+            </div>
             {results.map((r) => (
               <button key={r.path} className="vault-item vault-result" onClick={() => void openFile(r.path)}>
                 <span>{r.path.split("/").pop()}</span>
@@ -304,6 +371,7 @@ export default function Vault({
                 <span className="vault-name">{selected.split("/").pop()}</span>
               </div>
               {!binary && !editing && <Button size="compact" onClick={() => { setDraft(content); setEditing(true); }}>Editar</Button>}
+              {!editing && <Button variant="ghost" size="compact" onClick={() => { setMovePath(selected); setMoving(true); }}>Mover</Button>}
               {editing && <Button variant="primary" size="compact" onClick={() => void save()}>Salvar</Button>}
               {editing && <Button variant="ghost" size="compact" onClick={() => setEditing(false)}>Cancelar</Button>}
               <Button variant="destructive" size="compact" onClick={() => void remove()}>Apagar</Button>
@@ -321,7 +389,31 @@ export default function Vault({
                 <p className="vault-empty-note">Este arquivo é binário e não pode ser exibido aqui.</p>
               ) : (
                 <article className="vault-content markdown">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
+                  {(meta.title || meta.tags?.length || meta.source || meta.updated) && (
+                    <header className="vault-meta">
+                      {meta.title && !/^#\s/m.test((body ?? content).slice(0, 400)) && <h1>{meta.title}</h1>}
+                      {meta.tags && meta.tags.length > 0 && (
+                        <div className="vault-tags">
+                          {meta.tags.map((t) => (
+                            <button key={t} className="vault-tag" onClick={() => void showTag(t)} title={`Notas com #${t}`}>#{t}</button>
+                          ))}
+                        </div>
+                      )}
+                      <p className="vault-meta-line">
+                        {sourceSid && sessionBots.get(sourceSid) && <span>por {sessionBots.get(sourceSid)}</span>}
+                        {meta.created && <span>criada em {fmtDate(meta.created)}</span>}
+                        {meta.updated && meta.updated !== meta.created && <span>atualizada em {fmtDate(meta.updated)}</span>}
+                        {sourceSid && onOpenInChat && (
+                          <button className="link" onClick={() => onOpenInChat(sourceSid)}>
+                            {sessionTitles.get(sourceSid) ? `conversa: ${sessionTitles.get(sourceSid)}` : "conversa de origem"} ↗
+                          </button>
+                        )}
+                      </p>
+                    </header>
+                  )}
+                  <ReactMarkdown remarkPlugins={[remarkGfm]} urlTransform={vaultUrlTransform} components={{ a: MarkdownLink }}>
+                    {body ?? content}
+                  </ReactMarkdown>
                 </article>
               )}
             </div>
@@ -338,6 +430,26 @@ export default function Vault({
           </div>
         )}
       </div>
+      <Dialog
+        open={moving}
+        title="Mover nota"
+        onClose={() => setMoving(false)}
+        actions={
+          <>
+            <Button variant="ghost" onClick={() => setMoving(false)}>Cancelar</Button>
+            <Button variant="primary" onClick={() => void move()}>Mover</Button>
+          </>
+        }
+      >
+        <p className="vault-move-hint">Novo caminho no vault (ex.: <code>research/tema.md</code>). Pastas de primeiro nível: notes, research, docs, people, areas, meetings, journal.</p>
+        <Input
+          aria-label="Novo caminho"
+          value={movePath}
+          onChange={(e) => setMovePath(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") void move(); }}
+          autoFocus
+        />
+      </Dialog>
     </div>
   );
 }

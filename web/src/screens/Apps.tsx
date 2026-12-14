@@ -5,11 +5,19 @@ import { Input } from "../components/Input";
 import { Dialog } from "../components/ui";
 import "../styles/apps.css";
 
-type Table = { path: string; title?: string };
+type Table = { path: string; title?: string; row_count?: number };
+type Database = { folder: string; title?: string; icon?: string | null; table_count?: number };
+type Field = { name: string; kind?: string };
 type Row = Record<string, unknown>;
 
+function cell(v: unknown): string {
+  if (v == null) return "";
+  if (typeof v === "object") return Array.isArray(v) ? v.join(", ") : JSON.stringify(v);
+  return String(v);
+}
+
 export default function Apps() {
-  const [databases, setDatabases] = useState<string[]>([]);
+  const [databases, setDatabases] = useState<Database[]>([]);
   const [tables, setTables] = useState<Table[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [columns, setColumns] = useState<string[]>([]);
@@ -30,7 +38,7 @@ export default function Apps() {
   useEffect(() => {
     (async () => {
       try {
-        const data = await api<{ databases: string[] }>("GET", "/api/vault/datatable/databases");
+        const data = await api<{ databases: Database[] }>("GET", "/api/vault/datatable/databases");
         setDatabases(Array.isArray(data.databases) ? data.databases : []);
       } catch (e) { setError(String(e)); }
       finally { setLoaded(true); }
@@ -42,7 +50,9 @@ export default function Apps() {
     setSelected(path);
     try {
       const data = await api<Record<string, unknown>>("GET", `/api/vault/datatable?path=${encodeURIComponent(path)}`);
-      const cols = (data.columns as string[] | undefined) ?? Object.keys((data.rows as Row[] | undefined)?.[0] ?? {});
+      // The table's own schema names the columns; fall back to the first row's keys.
+      const fields = ((data.schema as { fields?: Field[] } | undefined)?.fields ?? []).map((f) => f.name).filter(Boolean);
+      const cols = fields.length ? fields : Object.keys((data.rows as Row[] | undefined)?.[0] ?? {}).filter((k) => k !== "_id");
       setColumns(cols);
       setRows((data.rows as Row[] | undefined) ?? []);
     } catch (e) { setError(String(e)); }
@@ -71,11 +81,13 @@ export default function Apps() {
         )}
         {databases.map((db) => (
           <button
-            key={db}
-            className={`vault-item ap-item${db === activeDb ? " active" : ""}`}
-            onClick={() => { setActiveDb(db); void loadTables(db); }}
+            key={db.folder}
+            className={`vault-item ap-item${db.folder === activeDb ? " active" : ""}`}
+            onClick={() => { setActiveDb(db.folder); setSelected(null); void loadTables(db.folder); }}
+            title={db.folder || "raiz do vault"}
           >
-            {db}
+            {db.icon ? `${db.icon} ` : ""}{db.title || db.folder || "raiz do vault"}
+            {typeof db.table_count === "number" && <span className="ap-count"> · {db.table_count}</span>}
           </button>
         ))}
         {tables.length > 0 && (
@@ -108,7 +120,7 @@ export default function Apps() {
                 </thead>
                 <tbody>
                   {rows.map((row, i) => (
-                    <tr key={i}>{columns.map((c) => <td key={c}>{String(row[c] ?? "")}</td>)}</tr>
+                    <tr key={i}>{columns.map((c) => <td key={c}>{cell(row[c])}</td>)}</tr>
                   ))}
                   {rows.length === 0 && (
                     <tr>

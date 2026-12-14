@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any, Callable
 
+from .. import vault as _vault_mod
 from ..agent.llm import ToolSpec
 
 _SESSION_PREFIX = "sessions/"
@@ -13,23 +14,6 @@ _SESSION_PREFIX = "sessions/"
 def _current_session_id() -> str | None:
     from ..agent.context import CURRENT_SESSION_ID
     return CURRENT_SESSION_ID.get(None)
-
-
-def _top_level_exists(path: str) -> bool:
-    top = path.split("/", 1)[0]
-    if top == path:
-        return False
-    from .. import vault
-    return (vault._vault_root() / top).is_dir()
-
-
-def _scope_write_path(path: str) -> str:
-    sid = _current_session_id()
-    if sid and not path.startswith(_SESSION_PREFIX):
-        if _top_level_exists(path):
-            return path
-        return f"{_SESSION_PREFIX}{sid}/{path}"
-    return path
 
 
 def resolve_scoped(path: str, sid: str | None) -> str:
@@ -217,25 +201,8 @@ _REGISTRY: dict[str, Callable[[dict[str, Any]], str]] = {}
 def _tool_vault_list(args: dict[str, Any]) -> str:
     from .. import vault
 
-    path = args.get("path", "")
+    path = _vault_mod.normalize_rel(args.get("path", ""))
     entries = vault.list_tree()
-    sid = _current_session_id()
-    if sid:
-        scoped_prefix = f"{_SESSION_PREFIX}{sid}/"
-        seen = set()
-        merged: list[dict] = []
-        for e in entries:
-            p = e.path
-            if p.startswith(scoped_prefix):
-                stripped = p[len(scoped_prefix):]
-                if not path or stripped.startswith(path.rstrip("/") + "/") or stripped == path:
-                    seen.add(stripped)
-                    merged.append({"path": stripped, "type": e.type, "size": e.size})
-                    continue
-            if not path or p.startswith(path.rstrip("/") + "/") or p == path:
-                if p not in seen:
-                    merged.append({"path": p, "type": e.type, "size": e.size})
-        return _dumps({"ok": True, "entries": merged})
     if path:
         entries = [e for e in entries if e.path.startswith(path.rstrip("/") + "/") or e.path == path]
     return _dumps({"ok": True, "entries": [{"path": e.path, "type": e.type, "size": e.size} for e in entries]})
@@ -244,7 +211,7 @@ def _tool_vault_list(args: dict[str, Any]) -> str:
 def _tool_vault_read(args: dict[str, Any]) -> str:
     from .. import vault
 
-    path = args.get("path", "")
+    path = _vault_mod.normalize_rel(args.get("path", ""))
     if not path:
         return _dumps({"ok": False, "error": "`path` is required"})
     resolved = _resolve_read_path(path)
@@ -262,7 +229,7 @@ def _tool_vault_read(args: dict[str, Any]) -> str:
         head=int(head) if head is not None else None,
         tail=int(tail) if tail is not None else None,
     )
-    result["path"] = path
+    result["path"] = resolved
     if result.get("truncated"):
         result["hint"] = (
             "Output truncated. Use `head=N`/`tail=N` for line slices, "
@@ -272,22 +239,55 @@ def _tool_vault_read(args: dict[str, Any]) -> str:
     return _dumps({"ok": True, **result})
 
 
+def _known_tags(limit: int = 20) -> list[str]:
+    try:
+        from .. import vault_index
+
+        return [t["tag"] for t in vault_index.list_tags()[:limit]]
+    except Exception:  # noqa: BLE001 — a cold/broken index never blocks a write
+        return []
+
+
 def _tool_vault_write(args: dict[str, Any]) -> str:
     from .. import vault
+    from .. import vault_rules
 
-    path = args.get("path", "")
+    path = _vault_mod.normalize_rel(args.get("path", ""))
     content = args.get("content", "")
     if not path:
         return _dumps({"ok": False, "error": "`path` is required"})
-    scoped = _scope_write_path(path)
-    vault.write_file(scoped, content)
-    _trigger_graphrag_index(scoped, content)
-    return _dumps({
+    root = vault._vault_root()
+    sid = _current_session_id()
+    try:
+        decision = vault_rules.apply_write_rules(
+            path,
+            content,
+            vault_root=root,
+            source=f"conversation:{sid}" if sid else None,
+        )
+    except ValueError as exc:  # ReservedPathError included
+        return _dumps({"ok": False, "error": str(exc)})
+    vault_rules.ensure_rules_file(root)
+    vault.write_file(decision.path, decision.content)
+    _trigger_graphrag_index(decision.path, decision.content)
+    out: dict[str, Any] = {
         "ok": True,
-        "path": scoped,
-        "link": f"vault://{scoped}",
+        "path": decision.path,
+        "link": f"vault://{decision.path}",
         "hint": "When citing this file to the user, use exactly `link` as the markdown href.",
-    })
+        "known_tags": _known_tags(),
+    }
+    if decision.corrected_from:
+        out["corrected_from"] = decision.corrected_from
+        out["warning"] = (
+            f"'{decision.corrected_from}' is outside the vault's top-level folders, so it was "
+            f"saved to inbox/ for the user to triage (suggested folder: {decision.suggestion}/). "
+            "Don't write it again elsewhere — that would duplicate it. Next time, pick one of "
+            "the vault's top-level folders."
+        )
+    if decision.notes:
+        out["notes"] = decision.notes
+    return _dumps(out)
 
 
 def _tool_vault_search(args: dict[str, Any]) -> str:
@@ -318,7 +318,7 @@ def _tool_vault_tags(args: dict[str, Any]) -> str:
 def _tool_vault_backlinks(args: dict[str, Any]) -> str:
     from .. import vault_index
 
-    path = args.get("path", "")
+    path = _vault_mod.normalize_rel(args.get("path", ""))
     if not path:
         return _dumps({"ok": False, "error": "`path` is required"})
     vault_index.ensure_ready()

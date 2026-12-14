@@ -67,11 +67,34 @@ def test_resolve_scoped_cannot_escape_via_session_id(root: Path) -> None:
     assert vault_tool.resolve_scoped("x.md", "../../..") == "x.md"
 
 
-def test_vault_write_returns_exact_link(root: Path) -> None:
+def test_vault_write_lands_at_requested_path_not_session(root: Path) -> None:
     token = CURRENT_SESSION_ID.set(SID)
     try:
         out = json.loads(vault_tool._tool_vault_write({"path": "notes/y.md", "content": "oi"}))
     finally:
         CURRENT_SESSION_ID.reset(token)
-    assert out["path"] == f"sessions/{SID}/notes/y.md"
-    assert out["link"] == f"vault://sessions/{SID}/notes/y.md"
+    assert out["path"] == "notes/y.md"
+    assert out["link"] == "vault://notes/y.md"
+    assert (root / "notes" / "y.md").is_file()
+    assert not (root / "sessions" / SID / "notes").exists()
+
+
+def test_vault_list_shows_real_paths(root: Path) -> None:
+    token = CURRENT_SESSION_ID.set(SID)
+    try:
+        out = json.loads(vault_tool._tool_vault_list({}))
+    finally:
+        CURRENT_SESSION_ID.reset(token)
+    paths = {e["path"] for e in out["entries"]}
+    assert f"sessions/{SID}/research/x.md" in paths
+    assert "research/x.md" not in paths
+
+
+def test_vault_read_short_path_returns_real_path(root: Path) -> None:
+    token = CURRENT_SESSION_ID.set(SID)
+    try:
+        out = json.loads(vault_tool._tool_vault_read({"path": "research/x.md"}))
+    finally:
+        CURRENT_SESSION_ID.reset(token)
+    assert out["ok"] is True
+    assert out["path"] == f"sessions/{SID}/research/x.md"

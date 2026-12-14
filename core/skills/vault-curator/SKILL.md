@@ -18,10 +18,12 @@ Use when the user wants help making a single vault file easier to find and link 
 1. `vault_read` the target file and inspect its frontmatter.
 2. Run `vault_semantic_search` on the file's main topic to find related notes already in the vault. Note 3–6 plausible candidates for cross-linking.
 3. Propose, in this order:
-   - **Tags to add or remove** — keep the list short (≤5 total tags). Justify each with one phrase.
-   - **Wiki-links to add** — ≤4 suggestions, each pointing at an existing vault file by path. Include the anchor text you'd use in prose.
+   - **Folder** — if the note sits outside the vault taxonomy (`notes/`, `research/`, `docs/`, `people/`, `areas/<slug>/`, `meetings/`, `journal/`, `memory/`; `inbox/` is for triage only), propose the right folder. The rules live in `_system/vault-rules.md`.
+   - **Frontmatter** — `title` (human, with accents), `tags`, `created`, `updated`, `source`. Fill what's missing; never delete fields the user wrote.
+   - **Tags to add or remove** — lowercase kebab-case, ≤6 total. Reuse existing vault tags (`known_tags` from `vault_write`, or `vault_search`) before inventing one. Justify each with one phrase.
+   - **Links to add** — ≤4 suggestions as `[anchor](vault://path)`, each pointing at an existing vault file. Include the source file in `uploads/` when the note summarises one.
    - **Section moves / renames** — only when a heading is clearly mis-scoped or duplicated.
-4. Ask "apply these?" before editing. On confirm, write changes via `vault_update`. On decline, leave the file untouched.
+4. Ask "apply these?" before editing. On confirm, write changes with `vault_write`. Moving a note to another folder needs the user (there is no delete tool): tell them where it should go — they can move it in the Vault screen. On decline, leave the file untouched.
 
 ## Constraints
 

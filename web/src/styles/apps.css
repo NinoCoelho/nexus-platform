@@ -65,3 +65,4 @@
   .ap-welcome { padding: var(--space-5) var(--space-4); }
   .ap-banner { margin: var(--space-3) var(--space-4) 0; }
 }
+.ap-count { color: var(--text-muted); font-variant-numeric: tabular-nums; }

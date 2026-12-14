@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from typing import Any, Callable
 
+from .. import vault as vault_mod
 from ..agent.llm import ToolSpec
 
 DASHBOARD_MANAGE_TOOL = ToolSpec(
@@ -431,6 +432,8 @@ def handle_dashboard_tool(args: dict[str, Any]) -> str:
     folder = args.get("folder", "")
     if not isinstance(folder, str):
         return json.dumps({"ok": False, "error": "`folder` must be a string"})
+    folder = vault_mod.normalize_rel(folder).strip("/")
+    args = {**args, "folder": folder}
     handler = _REGISTRY.get(action)
     if not handler:
         return json.dumps({"ok": False, "error": f"unknown action: {action!r}"})

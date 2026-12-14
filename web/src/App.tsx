@@ -246,7 +246,11 @@ export default function App() {
         )}
         {view === "sessions" && <Sessions onOpenInChat={openSessionInChat} />}
         {view === "vault" && (
-          <Vault openPath={pendingVaultPath} onConsumedOpenPath={() => setPendingVaultPath(null)} />
+          <Vault
+            openPath={pendingVaultPath}
+            onConsumedOpenPath={() => setPendingVaultPath(null)}
+            onOpenInChat={openSessionInChat}
+          />
         )}
         {view === "kanban" && <Kanban />}
         {view === "calendar" && <Calendar />}
