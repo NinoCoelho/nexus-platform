@@ -13,10 +13,11 @@ import {
   FolderOpen,
   Menu,
   Settings,
+  LogOut,
 } from "lucide-react";
 import { api, getToken, setToken } from "./api";
 import type { Me } from "./types";
-import { applyTheme, setThemeSetting, useThemeEffect, type ThemeSetting } from "./styles/theme";
+import { applyTheme, getThemeSetting, setThemeSetting, useThemeEffect, type ThemeSetting } from "./styles/theme";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { CommandPalette, useCommandPaletteShortcut } from "./components/CommandPalette";
 import { resolvedTheme } from "./styles/theme";
@@ -68,7 +69,11 @@ export default function App() {
   const [view, setView] = useState<View>("loading");
   const [me, setMe] = useState<Me | null>(null);
   const [acceptToken, setAcceptToken] = useState<string | null>(null);
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1");
+  const [collapsedPref, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1");
+  // Telas estreitas (≤620px) sempre recolhem o trilho — a preferência salva
+  // volta a valer quando a janela alarga.
+  const narrow = useNarrow(620);
+  const collapsed = collapsedPref || narrow;
   const [sidebarW, setSidebarW] = useState(() => Number(localStorage.getItem(SIDEBAR_KEY)) || 240);
   const dragRef = useRef<{ startX: number; startW: number } | null>(null);
 
@@ -170,8 +175,7 @@ export default function App() {
           >
             <Menu size={16} />
           </button>
-          <span className="brand-mark">N</span>
-          <span>Nexus Platform</span>
+          <span className="brand-word">nexus</span>
         </div>
         <nav>
           {NAV.map((item) => (
@@ -196,32 +200,13 @@ export default function App() {
             </button>
           )}
         </nav>
-        {showQuota && (
-          <div className="quota-box">
-            <span className="num">
-              ${(quota.consumed_usd ?? 0).toFixed(2)} / ${(quota.allowance_usd ?? 0).toFixed(2)} · mês
-            </span>
-            <div className="bar"><div style={{ width: `${usedPct}%` }} /></div>
-            <button className="btn compact" onClick={async () => {
-              try {
-                await api("POST", "/quota/reset");
-                window.location.reload();
-              } catch { /* 409 — sem resets */ }
-            }}>
-              Resetar quota ({quota.resets_left})
-            </button>
-          </div>
-        )}
-        <div className="user-box">
-          <span className="avatar">{meSafe.email[0].toUpperCase()}</span>
-          <span className="user-meta">
-            <span className="email">{meSafe.email}</span>
-            <br />
-            <button className="link" onClick={() => { setToken(null); setMe(null); setView("auth"); }}>
-              Sair
-            </button>
-          </span>
-        </div>
+        <UserMenu
+          me={meSafe}
+          collapsed={collapsed}
+          quotaPct={showQuota ? usedPct : null}
+          onSettings={() => setSettingsOpen(true)}
+          onLogout={() => { setToken(null); setMe(null); setView("auth"); }}
+        />
         {!collapsed && (
           <div
             className="sidebar-resize"
@@ -241,18 +226,11 @@ export default function App() {
 
       <header className="topbar">
         <span className="view-title">{VIEW_TITLES[view]}</span>
-        <button className="palette-trigger" onClick={() => setPaletteOpen(true)} title="Paleta de comandos">
-          <Search size={13} /> <kbd>⌘K</kbd>
+        <button className="palette-trigger" onClick={() => setPaletteOpen(true)} title="Buscar ou executar um comando">
+          <Search size={14} />
+          <span className="palette-hint">Buscar, abrir, executar…</span>
+          <kbd>⌘K</kbd>
         </button>
-        <button
-          className="icon-btn"
-          title="Configurações"
-          aria-label="Configurações"
-          onClick={() => setSettingsOpen(true)}
-        >
-          <Settings size={15} />
-        </button>
-        <ThemeSwitcher />
       </header>
 
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
@@ -285,7 +263,7 @@ export default function App() {
 }
 
 function ThemeSwitcher() {
-  const [setting, setSettingState] = useState<ThemeSetting>("system");
+  const [setting, setSettingState] = useState<ThemeSetting>(() => getThemeSetting());
   useEffect(() => {
     applyTheme();
   }, []);
@@ -312,4 +290,108 @@ function ThemeSwitcher() {
       ))}
     </div>
   );
+}
+
+/** Rodapé da sidebar: avatar abre um menu com conta, gasto do mês, tema,
+ * configurações e sair — tira da topbar o que não é navegação. */
+function UserMenu({
+  me,
+  collapsed,
+  quotaPct,
+  onSettings,
+  onLogout,
+}: {
+  me: Me;
+  collapsed: boolean;
+  quotaPct: number | null;
+  onSettings: () => void;
+  onLogout: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  const quota = me.quota;
+  return (
+    <div className="user-menu" ref={ref}>
+      {open && (
+        <div className="user-pop" role="menu">
+          <div className="user-pop-head">
+            <span className="email">{me.email}</span>
+            <span className="muted">{me.role === "master" ? "administrador" : "usuário"}</span>
+          </div>
+          {quotaPct !== null && quota && (
+            <div className="user-pop-quota">
+              <div className="row">
+                <span>Gasto do mês</span>
+                <span className="num">
+                  ${(quota.consumed_usd ?? 0).toFixed(2)} de ${(quota.allowance_usd ?? 0).toFixed(2)}
+                </span>
+              </div>
+              <div className="bar" aria-hidden><div style={{ width: `${quotaPct}%` }} /></div>
+              {(quota.resets_left ?? 0) > 0 && (
+                <button
+                  className="link"
+                  onClick={async () => {
+                    try {
+                      await api("POST", "/quota/reset");
+                      window.location.reload();
+                    } catch { /* 409 — sem resets */ }
+                  }}
+                >
+                  Renovar cota ({quota.resets_left} restantes)
+                </button>
+              )}
+            </div>
+          )}
+          <div className="user-pop-row">
+            <span>Tema</span>
+            <ThemeSwitcher />
+          </div>
+          <button className="user-pop-item" role="menuitem" aria-label="Configurações" onClick={() => { setOpen(false); onSettings(); }}>
+            <Settings size={15} /> Configurações
+          </button>
+          <button className="user-pop-item" role="menuitem" onClick={onLogout}>
+            <LogOut size={15} /> Sair
+          </button>
+        </div>
+      )}
+      <button
+        className="user-box"
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={collapsed ? me.email : undefined}
+      >
+        <span className="avatar">{me.email[0].toUpperCase()}</span>
+        <span className="user-meta">
+          <span className="email">{me.email}</span>
+          {quotaPct !== null && <span className="quota-line"><span style={{ width: `${quotaPct}%` }} /></span>}
+        </span>
+      </button>
+    </div>
+  );
+}
+
+function useNarrow(maxWidth: number): boolean {
+  const query = `(max-width: ${maxWidth}px)`;
+  const [narrow, setNarrow] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setNarrow(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, [query]);
+  return narrow;
 }

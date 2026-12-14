@@ -5,14 +5,18 @@ import {
   Bot, Brain, Code, Book, Sparkles, Search, Mail, CalendarDays,
   PenLine, Briefcase, GraduationCap, Heart, MessageSquare, Eraser, Copy,
   MoreHorizontal, Pencil, Check, RotateCcw, Pin, ThumbsUp, ThumbsDown,
-  Volume2, Square, Forward, FileCode2,
+  Volume2, Square, Forward, FileCode2, Paperclip, ArrowUp, X, ChevronDown,
+  FileText, Image as ImageIcon, Plus,
 } from "lucide-react";
-import { api, sseStream, getToken } from "../api";
+import { api, sseStream, getToken, uploadToVault, ApiError } from "../api";
+import { ContextRing, type ContextSnapshot } from "../components/chat/ContextRing";
 import { describeSendModelError } from "../apiModels";
 import { Button } from "../components/Button";
 import { Input, Textarea } from "../components/Input";
 import { Dialog, ConfirmDialog } from "../components/ui";
 import { ModelPicker, loadChatModel, AUTO_CHAT_MODEL } from "../components/ModelPicker";
+
+type MsgAttachment = { name: string; vaultPath: string; mime?: string };
 
 type Msg = {
   role: "user" | "assistant";
@@ -20,7 +24,70 @@ type Msg = {
   seq?: number;
   pinned?: boolean;
   feedback?: "up" | "down" | null;
+  attachments?: MsgAttachment[];
 };
+
+/** Marco no fio da conversa (não é fala): compactação, contexto limpo.
+ * `at` = quantas mensagens existiam quando aconteceu — o divisor entra
+ * antes da mensagem de índice `at`. */
+type ThreadMark = { at: number; kind: "compacted" | "cleared"; text: string; archivedSid?: string };
+
+/** Anexo no composer, antes do envio: sobe para o vault ao ser escolhido. */
+type PendingAttachment = {
+  id: string;
+  name: string;
+  size: number;
+  mime: string;
+  progress: number; // 0–1
+  path?: string; // vault_path quando o upload termina
+  error?: string;
+  preview?: string; // object URL para imagens
+};
+
+/** Conteúdo do histórico: string, ou partes multimodais {kind,text,vault_path}. */
+function splitHistoryContent(raw: unknown): { content: string; attachments?: MsgAttachment[] } {
+  if (typeof raw === "string") return { content: raw };
+  if (!Array.isArray(raw)) return { content: String(raw ?? "") };
+  const texts: string[] = [];
+  const atts: MsgAttachment[] = [];
+  for (const part of raw as Array<{ kind?: string; text?: string; vault_path?: string; mime_type?: string }>) {
+    if (part?.kind === "text" && typeof part.text === "string") texts.push(part.text);
+    else if (typeof part?.vault_path === "string" && part.vault_path) {
+      atts.push({
+        name: part.vault_path.split("/").pop() ?? part.vault_path,
+        vaultPath: part.vault_path,
+        mime: part.mime_type,
+      });
+    }
+  }
+  return { content: texts.join("\n\n"), attachments: atts.length ? atts : undefined };
+}
+
+function humanSize(n: number): string {
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
+  if (n >= 1024) return `${Math.round(n / 1024)} KB`;
+  return `${n} B`;
+}
+
+/** Normaliza a ocupação vinda do core: `pct` pode chegar como fração (0–1)
+ * e a janela pode vir 0 (worker antigo) — nesse caso deriva de usado/fração. */
+function toSnapshot(
+  used?: number,
+  windowTokens?: number,
+  pct?: number,
+  zone?: string,
+): ContextSnapshot | null {
+  const u = Number(used ?? 0);
+  let w = Number(windowTokens ?? 0);
+  let frac = pct === undefined || pct === null ? NaN : Number(pct);
+  if (frac > 1) frac = frac / 100;
+  if (w <= 0 && frac > 0 && u > 0) w = Math.round(u / frac);
+  if (w <= 0) return null;
+  const p = u > 0 ? (u / w) * 100 : Number.isFinite(frac) ? frac * 100 : 0;
+  return { used: u, window: w, pct: p, zone };
+}
+
+const MAX_UPLOAD_BYTES = 32 * 1024 * 1024; // mesmo limite do vault/gateway
 
 // Carimbos de turno parcial persistidos pelo backend (espelho de
 // _PARTIAL_PREFIXES no server). Renderizam como aviso, nunca como fala.
@@ -379,10 +446,24 @@ export default function Chat({
   const [satDismissed, setSatDismissed] = useState(false);
   const [satPair, setSatPair] = useState<{ deep_link: string; token: string } | null>(null);
   const [notice, setNotice] = useState("");
+  // Anel de contexto + marcos no fio (compactação/limpeza)
+  const [ctx, setCtx] = useState<ContextSnapshot | null>(null);
+  const [compactedAt, setCompactedAt] = useState<Date | null>(null);
+  const [marks, setMarks] = useState<ThreadMark[]>([]);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  // Anexos do composer + arrastar/soltar
+  const [pending, setPending] = useState<PendingAttachment[]>([]);
+  const [dragOver, setDragOver] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [botMenuOpen, setBotMenuOpen] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
 
   const selected = bots.find((b) => b.id === selectedId) ?? null;
+  // Tamanho atual do fio para ancorar marcos vindos do stream (closure do send é velho)
+  const messagesLenRef = useRef(0);
+  messagesLenRef.current = messages.length;
 
   // ---- bootstrap: o Master da UI É o COORDINATOR (main) — sempre presente,
   // sem auto-create (o "+ Novo bot" é para bots adicionais) ------------------
@@ -454,6 +535,9 @@ export default function Chat({
     const run = ++threadRunRef.current;
     setSid(null);
     setMessages([]);
+    setMarks([]);
+    setCtx(null);
+    setCompactedAt(null);
     // Um turno em curso em outro chat não tem banner aqui — limpa o estado
     // do retry para o banner não vazar entre sessões.
     setRetrying(null);
@@ -469,19 +553,20 @@ export default function Chat({
         if (run !== threadRunRef.current) return;
         setSid(target);
         const detail = await api<{
-          messages?: { role: string; content: string; seq?: number; pinned?: boolean; feedback?: "up" | "down" | null }[];
+          messages?: { role: string; content: unknown; seq?: number; pinned?: boolean; feedback?: "up" | "down" | null }[];
         }>("GET", `/api/sessions/${target}`);
         const history = (detail.messages ?? [])
           .filter((m) => m.role === "user" || m.role === "assistant")
           .map((m) => ({
             role: m.role as Msg["role"],
-            content: m.content,
+            ...splitHistoryContent(m.content),
             seq: m.seq,
             pinned: m.pinned,
             feedback: m.feedback ?? null,
           }));
         if (run !== threadRunRef.current) return;
         setMessages(history);
+        void refreshContext(target);
       }
     } catch (e) {
       setError(String(e));
@@ -569,6 +654,80 @@ export default function Chat({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bots.map((b) => b.session_id).join("|")]);
 
+  /** Ocupação do contexto da sessão (mesmo cálculo do evento SSE `context`). */
+  async function refreshContext(sessionId: string | null) {
+    if (!sessionId) return;
+    try {
+      const u = await api<{
+        estimated_context_tokens?: number;
+        context_window_tokens?: number;
+        context_pct?: number;
+        context_zone?: string;
+      }>("GET", `/api/sessions/${sessionId}/usage`);
+      const snap = toSnapshot(u.estimated_context_tokens, u.context_window_tokens, u.context_pct, u.context_zone);
+      if (snap) setCtx(snap);
+    } catch { /* anel some em silêncio — nunca bloqueia o chat */ }
+  }
+
+  function noteCompaction(detail: { messages_before?: number; messages_after?: number }) {
+    const before = Number(detail.messages_before ?? 0);
+    const after = Number(detail.messages_after ?? 0);
+    const n = before > after ? before - after : 0;
+    setCompactedAt(new Date());
+    setMarks((prev) => [
+      ...prev,
+      {
+        at: messagesLenRef.current,
+        kind: "compacted",
+        text: n
+          ? `Conversa resumida · ${n} mensagens antigas viraram resumo — o assistente ainda consegue buscá-las`
+          : "Conversa resumida para caber no contexto — o assistente ainda consegue buscar o que saiu",
+      },
+    ]);
+  }
+
+  function addFiles(files: File[]) {
+    if (!files.length) return;
+    const batch: PendingAttachment[] = files.map((f) => ({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      name: f.name || "colado.png",
+      size: f.size,
+      mime: f.type || "application/octet-stream",
+      progress: 0,
+      preview: f.type.startsWith("image/") ? URL.createObjectURL(f) : undefined,
+      error: f.size > MAX_UPLOAD_BYTES ? "maior que 32 MB" : undefined,
+    }));
+    setPending((prev) => [...prev, ...batch]);
+    batch.forEach((item, i) => {
+      if (item.error) return;
+      const file = files[i];
+      const named = file.name ? file : new File([file], item.name, { type: item.mime });
+      uploadToVault([named], "uploads", (fr) =>
+        setPending((prev) => prev.map((p) => (p.id === item.id ? { ...p, progress: fr } : p))),
+      )
+        .then((up) => {
+          const path = up[0]?.path;
+          setPending((prev) =>
+            prev.map((p) =>
+              p.id === item.id ? { ...p, progress: 1, path, error: path ? undefined : "falhou" } : p,
+            ),
+          );
+        })
+        .catch((e) => {
+          const msg = e instanceof ApiError && e.status === 413 ? "grande demais" : "falhou ao enviar";
+          setPending((prev) => prev.map((p) => (p.id === item.id ? { ...p, error: msg } : p)));
+        });
+    });
+  }
+
+  function removePending(id: string) {
+    setPending((prev) => {
+      const hit = prev.find((p) => p.id === id);
+      if (hit?.preview) URL.revokeObjectURL(hit.preview);
+      return prev.filter((p) => p.id !== id);
+    });
+  }
+
   function grow() {
     const el = composerRef.current;
     if (!el) return;
@@ -587,13 +746,24 @@ export default function Chat({
 
   async function send(forcedText?: string) {
     const text = (forcedText ?? input).trim();
-    if (!text || busy || !selected) return;
-    if (!forcedText) setInput("");
+    const ready = forcedText ? [] : pending.filter((p) => p.path && !p.error);
+    const uploading = !forcedText && pending.some((p) => !p.path && !p.error);
+    if ((!text && ready.length === 0) || busy || !selected || uploading) return;
+    const sentAttachments: MsgAttachment[] = ready.map((p) => ({ name: p.name, vaultPath: p.path!, mime: p.mime }));
+    if (!forcedText) {
+      setInput("");
+      pending.forEach((p) => p.preview && URL.revokeObjectURL(p.preview));
+      setPending([]);
+    }
     if (composerRef.current) composerRef.current.style.height = "auto";
     setBusy(true);
     setQuotaHit(null);
     setError("");
-    setMessages((prev) => [...prev, { role: "user", content: text }, { role: "assistant", content: "" }]);
+    setMessages((prev) => [
+      ...prev,
+      { role: "user", content: text, attachments: sentAttachments.length ? sentAttachments : undefined },
+      { role: "assistant", content: "" },
+    ]);
     let turnSid = sid; // closure stale: a sessão pode nascer DURANTE o turno
     let cancelRequested = false;
     // "auto" não vai no payload — o roteador do gateway decide; nome
@@ -604,12 +774,30 @@ export default function Chat({
       const payload: Record<string, unknown> = { message: text, surface: "web", project_id: selected.id };
       if (turnSid) payload.session_id = turnSid;
       if (explicitModel) payload.model = explicitModel;
+      if (sentAttachments.length) {
+        payload.attachments = sentAttachments.map((a) => ({ vault_path: a.vaultPath, mime_type: a.mime }));
+      }
       let gotContent = false;
       for await (const frame of sseStream("POST", "/api/chat/stream", payload)) {
         const obj = JSON.parse(frame.data) as Record<string, unknown>;
         const kind = frame.event ?? (obj.kind as string | undefined) ?? (obj.type as string | undefined);
         if (kind === "session" && typeof obj.session_id === "string") { turnSid = obj.session_id; setSid(obj.session_id); }
         if (kind === "thinking") { setThinking(true); continue; }
+        if (kind === "context") {
+          const snap = toSnapshot(
+            obj.estimated_context_tokens as number | undefined,
+            obj.context_window_tokens as number | undefined,
+            (obj.pct ?? obj.context_pct) as number | undefined,
+            (obj.zone ?? obj.context_zone) as string | undefined,
+          );
+          if (snap) setCtx(snap);
+          continue;
+        }
+        if (kind === "compacted") { noteCompaction(obj as Record<string, number>); continue; }
+        if (kind === "reconnecting" && String(obj.reason ?? "").startsWith("context_rescue")) {
+          noteCompaction({});
+          continue;
+        }
         if (kind === "retry") {
           // O modelo terminou o turno sem escrever nada; o backend está
           // tentando de novo em silêncio. Banner com opção de cancelar —
@@ -694,6 +882,7 @@ export default function Chat({
       setBusy(false);
       // snippet + session_id frescos na sidebar (a sessão pode ter nascido agora)
       const sidNow = turnSid;
+      void refreshContext(sidNow);
       let snippet = "";
       if (sidNow) {
         try {
@@ -810,15 +999,47 @@ export default function Chat({
     }
   }
 
+  /** Limpar contexto: arquiva a conversa com resumo e começa um contexto
+   * novo no mesmo bot. Só roda depois da confirmação (diálogo). */
   async function clearContext() {
     if (!sid) return;
     setError("");
+    setClearing(true);
     try {
-      const r = await api<{ session_id: string }>("POST", `/api/sessions/${sid}/clear-context`);
+      const r = await api<{ session_id: string; archived?: string; rotated?: boolean; summarized?: boolean }>(
+        "POST",
+        `/api/sessions/${sid}/clear-context`,
+      );
+      setConfirmClear(false);
+      if (r.rotated === false) {
+        setNotice("Nada para limpar ainda — converse primeiro.");
+        setTimeout(() => setNotice(""), 3500);
+        return;
+      }
       setSid(r.session_id);
       setMessages([]);
+      setCtx(null);
+      setCompactedAt(null);
+      setMarks([
+        {
+          at: 0,
+          kind: "cleared",
+          text: r.summarized === false
+            ? "Contexto novo · a conversa anterior foi arquivada (sem resumo; o assistente ainda pode buscá-la)"
+            : "Contexto novo · a conversa anterior foi arquivada com um resumo que o assistente já conhece",
+          archivedSid: r.archived || undefined,
+        },
+      ]);
+      setBots((prev) => prev.map((b) => (b.id === selectedId ? { ...b, session_id: r.session_id, lastMessage: "" } : b)));
     } catch (e) {
-      setError(String(e));
+      setConfirmClear(false);
+      if (e instanceof ApiError && e.status === 409) {
+        setError("Há uma resposta em andamento — espere terminar para limpar o contexto.");
+      } else {
+        setError(String(e));
+      }
+    } finally {
+      setClearing(false);
     }
   }
 
@@ -928,54 +1149,6 @@ export default function Chat({
 
   return (
     <div className="chat-wrap">
-      <aside className="chat-sessions">
-        <Button
-          variant="primary"
-          size="compact"
-          style={{ width: "100%" }}
-          onClick={() => {
-            setForm({ name: "", persona: "", icon: "Bot", color: COLOR_SET[1] });
-            setPersonaView("edit");
-            setCreating(true);
-          }}
-        >
-          + Novo bot
-        </Button>
-        <Input placeholder="buscar bot…" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <div className="bot-list">
-          {filtered.map((b) => (
-            <div
-              key={b.id}
-              className={`bot-item ${b.id === selectedId ? "active" : ""}`}
-              onClick={() => setSelectedId(b.id)}
-            >
-              <span className={`bot-avatar ${b.working || (b.id === selectedId && (busy || thinking)) ? "working" : ""}`} style={{ background: `${b.color || "#6d4acb"}1f`, color: b.color || "#6d4acb" }}>
-                {iconBtnFor(b, 16)}
-              </span>
-              <span className="bot-item-meta">
-                <span className="bot-item-name">{b.name}</span>
-                <span className="bot-item-last">
-                  {term && contextMatches[b.session_id]
-                    ? `no contexto: ${contextMatches[b.session_id]}`
-                    : b.lastMessage || "novo bot"}
-                </span>
-              </span>
-              <button
-                className="icon-btn bot-more"
-                title="menu do bot"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                  setMenuBot({ bot: b, top: rect.bottom + 4, left: rect.right - 190 });
-                }}
-              >
-                <MoreHorizontal size={14} />
-              </button>
-            </div>
-          ))}
-          {filtered.length === 0 && <p className="muted" style={{ padding: "var(--space-2)" }}>nenhum bot</p>}
-        </div>
-      </aside>
       <div className="chat-main">
         {satellite?.eligible && !satellite.connected && !satDismissed && (
           <div className="banner" style={{ display: "flex", gap: 10, alignItems: "center" }}>
@@ -1019,48 +1192,161 @@ export default function Chat({
         {notice && <div className="notice-chip">{notice}</div>}
         {selected && (
           <div className="bot-header">
-            <span className={`bot-avatar ${busy || thinking ? "working" : ""}`} style={{ background: `${selected.color || "#6d4acb"}1f`, color: selected.color || "#6d4acb" }}>
-              {iconBtnFor(selected, 16)}
-            </span>
-            <strong>{selected.name}</strong>
-            <span className="muted" style={{ fontSize: 12 }}>mono chat · contexto com backup</span>
-            <span style={{ marginLeft: "auto", display: "flex", gap: 4 }}>
+            <div className="bot-switch">
+              <button
+                className="bot-switch-btn"
+                onClick={() => setBotMenuOpen((v) => !v)}
+                aria-haspopup="listbox"
+                aria-expanded={botMenuOpen}
+                title="Trocar de bot"
+              >
+                <span className={`bot-avatar ${busy || thinking ? "working" : ""}`} style={{ color: selected.color || "var(--accent)" }}>
+                  {iconBtnFor(selected, 16)}
+                </span>
+                <span className="bot-switch-name">{selected.name}</span>
+                {bots.some((b) => b.working && b.id !== selected.id) && <span className="bot-switch-dot" title="outro bot trabalhando" />}
+                <ChevronDown size={15} />
+              </button>
+              {botMenuOpen && (
+                <>
+                  <div className="bot-switch-scrim" onMouseDown={() => setBotMenuOpen(false)} />
+                  <div className="bot-switch-pop">
+                    <Input
+                      autoFocus
+                      placeholder="buscar bot ou conversa…"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      onKeyDown={(e) => e.key === "Escape" && setBotMenuOpen(false)}
+                    />
+                    <div className="bot-list">
+                      {filtered.map((b) => (
+                        <div
+                          key={b.id}
+                          className={`bot-item ${b.id === selectedId ? "active" : ""}`}
+                          onClick={() => { setSelectedId(b.id); setBotMenuOpen(false); }}
+                        >
+                          <span className={`bot-avatar ${b.working || (b.id === selectedId && (busy || thinking)) ? "working" : ""}`} style={{ color: b.color || "var(--accent)" }}>
+                            {iconBtnFor(b, 16)}
+                          </span>
+                          <span className="bot-item-meta">
+                            <span className="bot-item-name">{b.name}</span>
+                            <span className="bot-item-last">
+                              {term && contextMatches[b.session_id]
+                                ? `no contexto: ${contextMatches[b.session_id]}`
+                                : b.lastMessage || "novo bot"}
+                            </span>
+                          </span>
+                          <button
+                            className="icon-btn bot-more"
+                            title="menu do bot"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                              setMenuBot({ bot: b, top: rect.bottom + 4, left: rect.right - 190 });
+                            }}
+                          >
+                            <MoreHorizontal size={14} />
+                          </button>
+                        </div>
+                      ))}
+                      {filtered.length === 0 && <p className="muted" style={{ padding: "var(--space-2)" }}>nenhum bot</p>}
+                    </div>
+                    <button
+                      className="bot-switch-new"
+                      onClick={() => {
+                        setBotMenuOpen(false);
+                        setForm({ name: "", persona: "", icon: "Bot", color: COLOR_SET[1] });
+                        setPersonaView("edit");
+                        setCreating(true);
+                      }}
+                    >
+                      <Plus size={15} /> Novo bot
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+            <span className="bot-header-actions">
               <button
                 className="icon-btn"
-                title="editar bot"
+                title="Editar bot"
+                aria-label="Editar bot"
                 onClick={() => {
-                  setForm({ name: selected.name, persona: selected.persona, icon: selected.icon || "Sparkles", color: selected.color || "#6d4acb" });
+                  setForm({ name: selected.name, persona: selected.persona, icon: selected.icon || "Sparkles", color: selected.color || COLOR_SET[0] });
                   setPersonaView(selected.persona.trim() ? "preview" : "edit");
                   setEditing({ ...selected });
                 }}
               >
-                <Pencil size={14} />
+                <Pencil size={15} />
               </button>
               <button
                 className="icon-btn"
-                title="limpar contexto (arquiva com resumo; consultável via history_recall)"
-                onClick={() => void clearContext()}
-                disabled={!sid || busy}
+                title={busy ? "Espere a resposta terminar para limpar o contexto" : "Limpar contexto — arquiva esta conversa com um resumo e começa do zero"}
+                aria-label="Limpar contexto"
+                onClick={() => setConfirmClear(true)}
+                disabled={!sid || busy || messages.length === 0}
               >
                 <Eraser size={16} />
               </button>
             </span>
           </div>
         )}
-        <div className="messages" ref={scroller}>
-          {messages.length === 0 && selected && (
-            <p className="muted">
-              Conversa com <strong>{selected.name}</strong>. Limpar contexto arquiva
-              o conteúdo com resumo — o agente consulta depois via history_recall.
-            </p>
+        <div
+          className={`messages ${dragOver ? "drag-over" : ""}`}
+          ref={scroller}
+          onDragOver={(e) => {
+            if (e.dataTransfer.types.includes("Files")) {
+              e.preventDefault();
+              setDragOver(true);
+            }
+          }}
+          onDragLeave={(e) => {
+            if (e.currentTarget === e.target) setDragOver(false);
+          }}
+          onDrop={(e) => {
+            if (!e.dataTransfer.files.length) return;
+            e.preventDefault();
+            setDragOver(false);
+            addFiles(Array.from(e.dataTransfer.files));
+          }}
+        >
+          {dragOver && <div className="drop-hint">Solte para anexar</div>}
+          {messages.length === 0 && marks.length === 0 && selected && (
+            <div className="chat-empty">
+              <span className="chat-empty-mark" style={{ color: selected.color || "var(--accent)" }}>
+                {iconBtnFor(selected, 22)}
+              </span>
+              <h2>{selected.name}</h2>
+              <p>
+                O que vamos fazer hoje? Pode escrever, colar uma imagem ou arrastar
+                um arquivo. O que importar fica guardado no seu vault.
+              </p>
+            </div>
           )}
           {messages.map((m, i) => {
             const isLast = i === messages.length - 1;
+            const before = marks.filter((mk) => mk.at === i);
+            const dividers = before.map((mk, k) => <ThreadDivider key={`mk-${i}-${k}`} mark={mk} />);
             if (m.role === "user") {
               const canRewind = !busy && sid != null && m.seq !== undefined;
               return (
                 <div key={i} className="msg-user-wrap">
-                  <div className="msg user">{m.content}</div>
+                  {dividers}
+                  <div className="msg user">
+                    {m.attachments && m.attachments.length > 0 && (
+                      <span className="msg-attachments">
+                        {m.attachments.map((a) => (
+                          <span key={a.vaultPath} className="att-chip sent" title={a.vaultPath}>
+                            {(a.mime ?? "").startsWith("image/") || /\.(png|jpe?g|gif|webp)$/i.test(a.name)
+                              ? <ImageIcon size={13} />
+                              : <FileText size={13} />}
+                            <span className="att-name">{a.name}</span>
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                    {m.content}
+                  </div>
                   {canRewind && (
                     <button
                       className="msg-rewind"
@@ -1080,6 +1366,7 @@ export default function Chat({
               const rest = stamp.rest;
               return (
                 <div key={i} className="msg assistant">
+                  {dividers}
                   <div className="partial-note">
                     {stamp.label}
                     {!busy && m.content.startsWith(EMPTY_RESPONSE_STAMP) && (
@@ -1102,8 +1389,9 @@ export default function Chat({
             }
             if (m.content) {
               return (
+                <div key={i} className="msg-group">
+                  {dividers}
                 <AssistantMsg
-                  key={i}
                   content={m.content}
                   sid={sid ?? undefined}
                   seq={m.seq}
@@ -1112,29 +1400,73 @@ export default function Chat({
                   onUndo={isLast && !busy ? undoLastTurn : undefined}
                   onForward={() => setFwdMsg({ content: m.content })}
                 />
+                </div>
               );
             }
             return isLast && (thinking || busy) ? (
               <div key={i} className="msg assistant">
+                {dividers}
                 <span className="thinking" aria-label="pensando">
                   <span /><span /><span />
                 </span>
               </div>
-            ) : null;
+            ) : dividers.length ? <div key={i}>{dividers}</div> : null;
           })}
+          {marks.filter((mk) => mk.at >= messages.length).map((mk, k) => (
+            <ThreadDivider key={`tail-${k}`} mark={mk} />
+          ))}
         </div>
         <div className="composer">
-          <div className="composer-top">
-            <p className="composer-hint">Enter envia · Shift+Enter quebra linha</p>
-            <ModelPicker value={chatModel} onChange={changeChatModel} />
-          </div>
+          {pending.length > 0 && (
+            <div className="composer-attachments">
+              {pending.map((a) => (
+                <span key={a.id} className={`att-chip ${a.error ? "error" : a.path ? "ready" : "uploading"}`}>
+                  {a.preview ? <img src={a.preview} alt="" /> : <FileText size={14} />}
+                  <span className="att-name" title={a.name}>{a.name}</span>
+                  <span className="att-meta">{a.error ?? (a.path ? humanSize(a.size) : `${Math.round(a.progress * 100)}%`)}</span>
+                  {!a.path && !a.error && (
+                    <span className="att-progress" style={{ width: `${Math.round(a.progress * 100)}%` }} />
+                  )}
+                  <button className="att-remove" aria-label={`remover ${a.name}`} onClick={() => removePending(a.id)}>
+                    <X size={12} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
           <div className="composer-box">
+            <button
+              className="composer-icon"
+              title="Anexar arquivo ou imagem (ou cole / arraste aqui)"
+              aria-label="Anexar arquivo"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={!selected}
+            >
+              <Paperclip size={17} />
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              hidden
+              onChange={(e) => {
+                addFiles(Array.from(e.target.files ?? []));
+                e.target.value = "";
+              }}
+            />
             <textarea
               ref={composerRef}
-              placeholder={selected ? `Fale com ${selected.name}…` : "Pergunte qualquer coisa…"}
+              placeholder={selected ? `Escreva para ${selected.name}…` : "Pergunte qualquer coisa…"}
               value={input}
               rows={1}
               onChange={(e) => { setInput(e.target.value); grow(); }}
+              onPaste={(e) => {
+                const files = Array.from(e.clipboardData.files ?? []);
+                if (files.length) {
+                  e.preventDefault();
+                  addFiles(files);
+                }
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
@@ -1142,10 +1474,25 @@ export default function Chat({
                 }
               }}
             />
-            <Button variant="primary" size="compact" onClick={() => void send()} disabled={busy || !input.trim()}>
-              Enviar
-            </Button>
+            <div className="composer-tools">
+              <ContextRing snap={ctx} compactedAt={compactedAt} />
+              <ModelPicker value={chatModel} onChange={changeChatModel} />
+              <button
+                className="composer-send"
+                onClick={() => void send()}
+                disabled={
+                  busy ||
+                  pending.some((p) => !p.path && !p.error) ||
+                  (!input.trim() && !pending.some((p) => p.path && !p.error))
+                }
+                aria-label="Enviar"
+                title="Enviar (Enter) · Shift+Enter quebra linha"
+              >
+                <ArrowUp size={17} />
+              </button>
+            </div>
           </div>
+          <p className="composer-hint">Enter envia · Shift+Enter quebra linha · cole ou arraste arquivos</p>
         </div>
       </div>
 
@@ -1307,6 +1654,14 @@ export default function Chat({
         </div>
       </Dialog>
       <ConfirmDialog
+        open={confirmClear}
+        title="Limpar o contexto?"
+        message="A conversa vai para o arquivo e um contexto novo começa neste bot. O assistente guarda um resumo e ainda consegue buscar os detalhes da conversa arquivada quando precisar."
+        confirmLabel={clearing ? "Arquivando…" : "Limpar contexto"}
+        onConfirm={() => void clearContext()}
+        onClose={() => setConfirmClear(false)}
+      />
+      <ConfirmDialog
         open={deleting !== null}
         title={`Apagar ${deleting?.name ?? ""}?`}
         message="As conversas do bot serão arquivadas (o conteúdo permanece no vault/banco). Essa ação não pode ser desfeita."
@@ -1315,6 +1670,24 @@ export default function Chat({
         onConfirm={() => void deleteBot()}
         onClose={() => setDeleting(null)}
       />
+    </div>
+  );
+}
+
+/** Divisor no fio: compactação ou contexto novo — marca o que mudou sem
+ * parecer fala de ninguém. */
+function ThreadDivider({ mark }: { mark: ThreadMark }) {
+  return (
+    <div className={`thread-divider ${mark.kind}`} role="note">
+      <span className="thread-divider-text">
+        {mark.text}
+        {mark.archivedSid && (
+          <>
+            {" · "}
+            <span className="muted">arquivada em Sessões</span>
+          </>
+        )}
+      </span>
     </div>
   );
 }

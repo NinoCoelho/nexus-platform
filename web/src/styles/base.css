@@ -17,10 +17,9 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-ui);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: var(--text-base);
+  line-height: var(--leading-ui);
   font-weight: 400;
-  font-feature-settings: "cv05" 1, "ss01" 1;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -32,6 +31,15 @@ body {
 h1, h2, h3, h4 {
   font-weight: 600;
   margin: 0;
+  letter-spacing: -0.01em;
+  line-height: var(--leading-tight);
+}
+
+/* títulos de página em serifa: o "cabeçalho de caderno" */
+h1 {
+  font-family: var(--font-reading);
+  font-weight: 500;
+  font-size: var(--text-xl);
 }
 
 button,

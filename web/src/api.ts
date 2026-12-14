@@ -53,6 +53,47 @@ export async function api<T = unknown>(
   return handle(resp) as Promise<T>;
 }
 
+/** Arquivo enviado ao vault do usuário (POST /api/vault/upload). */
+export type UploadedFile = { path: string; size: number };
+
+/** Upload multipart para o vault — XHR (fetch não reporta progresso de
+ * envio). Sem Content-Type explícito: o browser monta o boundary. Erros
+ * viram ApiError como no resto do cliente. */
+export function uploadToVault(
+  files: File[],
+  folder = "uploads",
+  onProgress?: (fraction: number) => void,
+): Promise<UploadedFile[]> {
+  return new Promise((resolve, reject) => {
+    const form = new FormData();
+    for (const f of files) form.append("files", f, f.name);
+    form.append("path", folder);
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/vault/upload");
+    const token = getToken();
+    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
+    };
+    xhr.onerror = () => reject(new ApiError(0, "network error"));
+    xhr.onload = () => {
+      let body: unknown = xhr.responseText;
+      try {
+        body = JSON.parse(xhr.responseText);
+      } catch {
+        /* texto cru */
+      }
+      if (xhr.status < 200 || xhr.status >= 300) {
+        reject(new ApiError(xhr.status, body));
+        return;
+      }
+      const uploaded = (body as { uploaded?: UploadedFile[] })?.uploaded ?? [];
+      resolve(uploaded);
+    };
+    xhr.send(form);
+  });
+}
+
 /** SSE autenticado via fetch — EventSource não envia Authorization. */
 export async function* sseStream(
   method: string,

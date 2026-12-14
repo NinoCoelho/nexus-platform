@@ -121,7 +121,6 @@ export function ModelPicker({
 
   return (
     <div className="model-picker" ref={rootRef}>
-      <span>modelo</span>
       <button
         type="button"
         className="model-picker-btn"
