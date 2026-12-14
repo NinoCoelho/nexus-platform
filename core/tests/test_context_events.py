@@ -357,3 +357,20 @@ async def test_clear_context_summary_is_searchable(env) -> None:
     assert mem, hit
     got = _recall({"action": "get", "ref": f"memory:{new_sid}"})
     assert got["ok"] and "xylofonico" in got["content"]
+
+
+def test_env_overlay_is_never_persisted_and_replaces_stale_copies(cfg_home, monkeypatch) -> None:
+    """O overlay `_env` é efêmero: salvar não o grava, e cópias antigas (de um
+    build que gravava) não sombreiam o modelo vivo do ambiente."""
+    from platform_core.config_schema import ModelEntry
+
+    _gateway_env(monkeypatch)
+    cfg = config_file.default_config()
+    cfg.models.append(ModelEntry(id="_env/default", provider="_env", model_name="glm-5.3-flash"))
+    live = config_file.apply_env_overlay(cfg)
+    env_models = [m for m in live.models if m.provider == "_env"]
+    assert [m.model_name for m in env_models] == ["auto"]
+
+    raw = config_file._cfg_to_dict(live)
+    assert "_env" not in raw["providers"]
+    assert all(m["provider"] != "_env" for m in raw["models"])

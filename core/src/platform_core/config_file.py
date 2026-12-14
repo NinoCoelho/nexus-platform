@@ -62,6 +62,7 @@ CONFIG_PATH = Path.home() / ".nexus-platform" / "config.toml"
 
 
 _OLD_DEFAULT_MAX_ITERATIONS = 16
+_ENV_PROVIDER = "_env"
 
 
 def _provider_to_dict(v: ProviderConfig) -> dict[str, Any]:
@@ -106,7 +107,12 @@ def _provider_to_dict(v: ProviderConfig) -> dict[str, Any]:
 def _cfg_to_dict(cfg: NexusConfig) -> dict[str, Any]:
     d: dict[str, Any] = {
         "agent": cfg.agent.model_dump(),
-        "providers": {k: _provider_to_dict(v) for k, v in cfg.providers.items()},
+        # `_env` is the ephemeral NEXUS_LLM_* overlay (apply_env_overlay): it is
+        # rebuilt from the environment at every load and must never be persisted —
+        # stale copies piled up in config.toml and shadowed the live model name.
+        "providers": {
+            k: _provider_to_dict(v) for k, v in cfg.providers.items() if k != _ENV_PROVIDER
+        },
         "models": [],
         "graphrag": {
             "enabled": cfg.graphrag.enabled,
@@ -293,6 +299,8 @@ def _cfg_to_dict(cfg: NexusConfig) -> dict[str, Any]:
         },
     }
     for m in cfg.models:
+        if m.provider == _ENV_PROVIDER:
+            continue
         md: dict[str, Any] = {
             "id": m.id,
             "provider": m.provider,
@@ -613,7 +621,11 @@ def apply_env_overlay(cfg: NexusConfig) -> NexusConfig:
         )
         os.environ["_NEXUS_ENV_KEY"] = api_key
         cfg = cfg.model_copy(deep=True)
-        cfg.providers["_env"] = ProviderConfig(base_url=base_url, api_key_env="_NEXUS_ENV_KEY")
+        cfg.providers[_ENV_PROVIDER] = ProviderConfig(
+            base_url=base_url, api_key_env="_NEXUS_ENV_KEY"
+        )
+        # drop copies an older build persisted: only the live overlay may exist
+        cfg.models = [m for m in cfg.models if m.provider != _ENV_PROVIDER]
         cfg.models.insert(
             0,
             ModelEntry(
