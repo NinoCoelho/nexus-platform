@@ -76,7 +76,7 @@ async def test_disabled_skill_leaves_the_worker_catalog(tmp_path: Path):
             listing = (await user.get("/api/skills")).json()
             assert {s["name"] for s in listing["skills"]} == set(SEED.split(","))
             off = await user.put(
-                "/api/skills/deep-research", json={"enabled": False}
+                "/api/skills/deep-research/enabled", json={"enabled": False}
             )
             assert off.status_code == 200 and off.json()["enabled"] is False
             listing = (await user.get("/api/skills")).json()
@@ -106,7 +106,7 @@ async def test_disabled_skill_leaves_the_worker_catalog(tmp_path: Path):
 
         # --- religar volta ----------------------------------------------------
         async with gw.client(user_token) as user:
-            on = await user.put("/api/skills/deep-research", json={"enabled": True})
+            on = await user.put("/api/skills/deep-research/enabled", json={"enabled": True})
             assert on.status_code == 200
         gw.fake_calls.clear()
         async with gw.client(user_token) as user:

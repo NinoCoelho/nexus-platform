@@ -90,7 +90,9 @@ def list_my_skills(request: Request) -> dict[str, Any]:
     return _skill_view(request.app.state.platform.store, request.app.state.platform.config, principal.user_id)
 
 
-@user_router.put("/{name}")
+# `/{name}/enabled`, não `/{name}`: o gateway tem prioridade sobre o proxy, e
+# `PUT /api/skills/{name}` é a edição de conteúdo do motor (sombreá-la a tornava inalcançável)
+@user_router.put("/{name}/enabled")
 def toggle_my_skill(name: str, payload: SkillTogglePayload, request: Request) -> dict[str, Any]:
     principal = _principal(request)
     return _apply_toggle(request, principal.user_id, name, payload.enabled)

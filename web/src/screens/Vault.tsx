@@ -226,11 +226,12 @@ export default function Vault({
 
   async function move() {
     const target = movePath.trim().replace(/^\/+/, "");
-    if (!selected || !target || target === selected || content === null) { setMoving(false); return; }
+    if (!selected || !target || target === selected) { setMoving(false); return; }
     setError("");
     try {
-      await api("PUT", "/api/vault/file", { path: target, content });
-      await api("DELETE", `/api/vault/file?path=${encodeURIComponent(selected)}`);
+      // move no servidor: preserva binários e arquivos grandes (copiar+apagar
+      // pelo front gravava o conteúdo truncado/vazio e apagava o original)
+      await api("POST", "/api/vault/move", { from: selected, to: target });
       setMoving(false);
       await refreshTree();
       await openFile(target);

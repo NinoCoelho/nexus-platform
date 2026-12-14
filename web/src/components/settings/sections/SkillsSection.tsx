@@ -26,7 +26,7 @@ export function SkillsSection() {
 
   async function toggleSkill(name: string, enabled: boolean) {
     try {
-      await api("PUT", `/api/skills/${encodeURIComponent(name)}`, { enabled });
+      await api("PUT", `/api/skills/${encodeURIComponent(name)}/enabled`, { enabled });
       setSkills((prev) => prev.map((sk) => (sk.name === name ? { ...sk, enabled } : sk)));
     } catch (e) {
       setError(String(e));

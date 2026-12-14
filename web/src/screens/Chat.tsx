@@ -486,9 +486,10 @@ export default function Chat({
       ...b,
       lastMessage: b.last_message ?? b.lastMessage ?? "",
     }));
-    // backfill: Master sem as instruções de coordenador ganha a persona nova
+    // backfill: só quando a persona está vazia (padrão do core); uma persona
+    // editada pelo usuário nunca é sobrescrita
     const master = arr.find((b) => b.id === "main");
-    if (master && !master.persona.includes("ecossistema de bots")) {
+    if (master && !(master.persona ?? "").trim()) {
       try {
         await api("PATCH", "/api/config", { coordinator: { persona: MASTER_BOT.persona } });
         master.persona = MASTER_BOT.persona;
