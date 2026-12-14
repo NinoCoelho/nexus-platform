@@ -4,6 +4,7 @@ import remarkGfm from "remark-gfm";
 import { api } from "../api";
 import { Button } from "../components/Button";
 import { Input } from "../components/Input";
+import "../styles/vault.css";
 
 type TreeEntry = { path: string; type: "file" | "dir"; size: number; mtime: number };
 type SearchResult = { path: string; snippet?: string };
@@ -133,7 +134,7 @@ export default function Vault() {
           style={{ paddingLeft: 8 + depth * 14 }}
           onClick={() => toggleFolder(folder)}
         >
-          {isOpen ? "▾" : "▸"} {folder.split("/").pop()}
+          <span className="vault-caret" aria-hidden="true">{isOpen ? "▾" : "▸"}</span>{folder.split("/").pop()}
         </button>
         {isOpen && (
           <>
@@ -154,29 +155,50 @@ export default function Vault() {
     );
   }
 
+  const title = selected ? (selected.split("/").pop() ?? selected).replace(/\.md$/i, "") : "";
+  const dir = selected && selected.includes("/") ? selected.slice(0, selected.lastIndexOf("/")) : "";
+  const hasFiles = tree.some((e) => e.type === "file");
+
   return (
     <div className="vault-wrap">
       <aside className="vault-sidebar">
-        <div className="row">
-          <Input placeholder="busca no vault (FTS)" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void search(); }} />
+        <div className="vault-search">
+          <Input
+            placeholder="Buscar nas notas…"
+            aria-label="Buscar nas notas"
+            value={q}
+            onChange={(e) => { setQ(e.target.value); if (!e.target.value.trim()) setResults([]); }}
+            onKeyDown={(e) => { if (e.key === "Enter") void search(); }}
+          />
           <Button variant="secondary" size="compact" onClick={() => void search()}>Buscar</Button>
         </div>
         {results.length > 0 && (
           <div className="vault-results">
+            <div className="vault-label">Resultados</div>
             {results.map((r) => (
-              <button key={r.path} className="vault-item" onClick={() => void openFile(r.path)}>
-                {r.path.split("/").pop()}
-                {r.snippet && <span className="muted"> — {String(r.snippet).slice(0, 60)}…</span>}
+              <button key={r.path} className="vault-item vault-result" onClick={() => void openFile(r.path)}>
+                <span>{r.path.split("/").pop()}</span>
+                {r.snippet && <span className="vault-snippet">{String(r.snippet).slice(0, 80)}…</span>}
               </button>
             ))}
           </div>
         )}
-        <div className="row">
-          <Button variant="secondary" size="compact" onClick={() => setCreating((v) => !v)}>+ Novo arquivo</Button>
+        <div className="vault-label vault-label-row">
+          <span>Notas</span>
+          <button className="link" onClick={() => setCreating((v) => !v)}>
+            {creating ? "Cancelar" : "+ Nova nota"}
+          </button>
         </div>
         {creating && (
-          <div className="row">
-            <Input placeholder="caminho/nome.md" value={newPath} onChange={(e) => setNewPath(e.target.value)} />
+          <div className="vault-search">
+            <Input
+              placeholder="pasta/nome.md"
+              aria-label="Caminho da nova nota"
+              value={newPath}
+              onChange={(e) => setNewPath(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") void create(); }}
+              autoFocus
+            />
             <Button variant="primary" size="compact" onClick={() => void create()}>Criar</Button>
           </div>
         )}
@@ -187,39 +209,56 @@ export default function Vault() {
               {f.path}
             </button>
           ))}
+          {!hasFiles && <p className="vault-tree-empty">Nenhuma nota ainda.</p>}
         </div>
-        {error && <p className="error">{error}</p>}
       </aside>
       <div className="vault-main">
+        {error && (
+          <div className="banner vault-banner" role="alert">
+            <span>{error}</span>
+            <button className="banner-dismiss" onClick={() => setError("")} aria-label="dispensar erro">✕</button>
+          </div>
+        )}
         {selected && content !== null ? (
           <>
             <div className="vault-toolbar">
-              <strong>{selected}</strong>
+              <div className="vault-crumb">
+                {dir && <span className="vault-dir">{dir}</span>}
+                <span className="vault-name">{selected.split("/").pop()}</span>
+              </div>
               {!binary && !editing && <Button size="compact" onClick={() => { setDraft(content); setEditing(true); }}>Editar</Button>}
               {editing && <Button variant="primary" size="compact" onClick={() => void save()}>Salvar</Button>}
               {editing && <Button variant="ghost" size="compact" onClick={() => setEditing(false)}>Cancelar</Button>}
               <Button variant="destructive" size="compact" onClick={() => void remove()}>Apagar</Button>
             </div>
-            {editing ? (
-              <textarea
-                className="vault-editor"
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                spellCheck={false}
-              />
-            ) : binary ? (
-              <p className="muted">arquivo binário — visualização não suportada</p>
-            ) : (
-              <div className="vault-content markdown">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
-              </div>
-            )}
+            <div className="vault-scroll">
+              {editing ? (
+                <textarea
+                  className="vault-editor"
+                  aria-label={`Editar ${title}`}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  spellCheck={false}
+                />
+              ) : binary ? (
+                <p className="vault-empty-note">Este arquivo é binário e não pode ser exibido aqui.</p>
+              ) : (
+                <article className="vault-content markdown">
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
+                </article>
+              )}
+            </div>
           </>
         ) : (
-          <p className="muted" style={{ padding: "1.5rem" }}>
-            Selecione um arquivo do vault — ou faça uma busca. O vault é indexado
-            continuamente (FTS + tags + graph).
-          </p>
+          <div className="vault-empty">
+            <h2>Cofre de notas</h2>
+            <p>
+              {hasFiles
+                ? "Escolha uma nota no índice ao lado ou busque por uma palavra. O conteúdo é indexado continuamente."
+                : "Ainda não há notas. Crie a primeira para começar a montar sua base de conhecimento."}
+            </p>
+            {!hasFiles && <Button variant="secondary" size="compact" onClick={() => setCreating(true)}>Criar primeira nota</Button>}
+          </div>
         )}
       </div>
     </div>

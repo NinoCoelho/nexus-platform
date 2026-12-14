@@ -98,6 +98,17 @@ export default function Sessions({ onOpenInChat }: { onOpenInChat: (sessionId: s
     });
   }, [sessions, query, archFilter, botFilter]);
 
+  const groups = useMemo(() => {
+    const out: { key: string; label: string; items: SessionOverview[] }[] = [];
+    for (const s of filtered) {
+      const key = dayKey(s.last_activity);
+      const last = out[out.length - 1];
+      if (last && last.key === key) last.items.push(s);
+      else out.push({ key, label: dayLabel(s.last_activity), items: [s] });
+    }
+    return out;
+  }, [filtered]);
+
   const filteredIds = useMemo(() => filtered.map((s) => s.session_id), [filtered]);
   const allSelected = filteredIds.length > 0 && filteredIds.every((id) => selected.has(id));
   const someSelected = filteredIds.some((id) => selected.has(id));
@@ -229,7 +240,7 @@ export default function Sessions({ onOpenInChat }: { onOpenInChat: (sessionId: s
   return (
     <div className="sessions">
       {loadError && (
-        <div className="sessions-banner error" role="alert">
+        <div className="banner sessions-banner error" role="alert">
           <span>{loadError}</span>
           <button
             className="banner-dismiss"
@@ -242,7 +253,7 @@ export default function Sessions({ onOpenInChat }: { onOpenInChat: (sessionId: s
         </div>
       )}
       {notice && (
-        <div className={`sessions-banner ${notice.tone}`} role="status">
+        <div className={`banner sessions-banner ${notice.tone}`} role="status">
           <span>{notice.text}</span>
           <button
             className="banner-dismiss"
@@ -258,7 +269,7 @@ export default function Sessions({ onOpenInChat }: { onOpenInChat: (sessionId: s
       <div className="sessions-toolbar">
         <Input
           className="sessions-search"
-          placeholder="Buscar por título, bot, usuário ou prévia…"
+          placeholder="Buscar conversas…"
           aria-label="Buscar sessões"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -288,13 +299,13 @@ export default function Sessions({ onOpenInChat }: { onOpenInChat: (sessionId: s
           Atualizar
         </Button>
         <span className="sessions-count">
-          {filtered.length} de {(sessions ?? []).length} sessão(ões)
+          {filtered.length} de {(sessions ?? []).length} conversas
         </span>
       </div>
 
       {selected.size > 0 && (
         <div className="sessions-bulkbar" role="toolbar" aria-label="Ações em massa">
-          <span className="sessions-bulk-note">{selected.size} selecionada(s)</span>
+          <span className="sessions-bulk-note">{selected.size} {selected.size === 1 ? "selecionada" : "selecionadas"}</span>
           <Button size="compact" onClick={() => void bulkArchive()} disabled={busy}>
             Arquivar
           </Button>
@@ -310,7 +321,7 @@ export default function Sessions({ onOpenInChat }: { onOpenInChat: (sessionId: s
             Limpar contexto
           </Button>
           <Button variant="ghost" size="compact" onClick={() => setSelected(new Set())} disabled={busy}>
-            Limpar seleção
+            Desmarcar
           </Button>
         </div>
       )}
@@ -324,13 +335,13 @@ export default function Sessions({ onOpenInChat }: { onOpenInChat: (sessionId: s
           </div>
         ) : sessions === null ? (
           // falha de carga (404 do overview, rede…) — o banner acima explica o porquê
-          <EmptyState message="não foi possível carregar as sessões — tente atualizar quando o backend estiver disponível" />
+          <EmptyState message="Não foi possível carregar as conversas." action={{ label: "Tentar de novo", onClick: () => void load() }} />
         ) : sessions.length === 0 && !loadError ? (
-          <EmptyState message="nenhuma sessão ainda — converse com um bot no Chat para criar a primeira" />
+          <EmptyState message="Nenhuma conversa ainda. Converse com um bot no Chat para criar a primeira." action={{ label: "Atualizar", onClick: () => void load() }} />
         ) : filtered.length === 0 ? (
-          <EmptyState message="nenhuma sessão corresponde aos filtros atuais" />
+          <EmptyState message="Nenhuma conversa corresponde aos filtros." action={{ label: "Limpar filtros", onClick: () => { setQuery(""); setBotFilter(""); setArchFilter("todas"); } }} />
         ) : (
-          <table className="sessions-table">
+          <table className="table sessions-table">
             <thead>
               <tr>
                 <th className="cell-check">
@@ -342,52 +353,63 @@ export default function Sessions({ onOpenInChat }: { onOpenInChat: (sessionId: s
                     aria-label="Selecionar todas as sessões visíveis"
                   />
                 </th>
-                <th>Bot</th>
-                <th>Sessão</th>
+                <th>Conversa</th>
                 <th className="col-user">Usuário</th>
-                <th>Última atividade</th>
+                <th className="col-time">Hora</th>
                 <th className="num col-tokens">Tokens</th>
                 <th className="num col-cost">Custo</th>
               </tr>
             </thead>
-            <tbody>
-              {filtered.map((s) => (
-                <tr
-                  key={s.session_id}
-                  className={s.running ? "is-running" : ""}
-                  tabIndex={0}
-                  aria-label={`Abrir detalhes da sessão: ${s.title || s.session_id}`}
-                  onClick={() => setDialogFor(s)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      setDialogFor(s);
-                    }
-                  }}
-                >
-                  <td className="cell-check" onClick={(e) => e.stopPropagation()}>
-                    <input
-                      type="checkbox"
-                      checked={selected.has(s.session_id)}
-                      onChange={() => toggleOne(s.session_id)}
-                      aria-label={`Selecionar sessão ${s.title || s.session_id}`}
-                    />
-                  </td>
-                  <td className="cell-bot">{s.bot_name ?? "—"}</td>
-                  <td className="cell-title">
-                    <strong>{s.title || "(sem título)"}</strong>
-                    {s.archived && <span className="archived-tag">arquivada</span>}
-                    <span className="cell-preview">{s.last_message_preview || "sem mensagens"}</span>
-                  </td>
-                  <td className="cell-user">{s.email || "—"}</td>
-                  <td className="cell-activity" title={fmtAbsolute(s.last_activity)}>
-                    {fmtRelative(s.last_activity)}
-                  </td>
-                  <td className="num">{fmtTokens(s.tokens)}</td>
-                  <td className="num">{fmtUsd(s.cost_usd)}</td>
+            {groups.map((g) => (
+              <tbody key={g.key}>
+                <tr className="day-row">
+                  <th colSpan={6} scope="colgroup">
+                    {g.label}
+                    <span className="day-count">{g.items.length}</span>
+                  </th>
                 </tr>
-              ))}
-            </tbody>
+                {g.items.map((s) => (
+                  <tr
+                    key={s.session_id}
+                    className={`${s.running ? "is-running" : ""} ${selected.has(s.session_id) ? "is-selected" : ""}`}
+                    tabIndex={0}
+                    role="button"
+                    aria-label={`Abrir detalhes da sessão: ${s.title || s.session_id}`}
+                    onClick={() => setDialogFor(s)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setDialogFor(s);
+                      }
+                    }}
+                  >
+                    <td className="cell-check" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        checked={selected.has(s.session_id)}
+                        onChange={() => toggleOne(s.session_id)}
+                        aria-label={`Selecionar sessão ${s.title || s.session_id}`}
+                      />
+                    </td>
+                    <td className="cell-title">
+                      <span className={`cell-bot${s.bot_name ? "" : " is-none"}`}>{s.bot_name ?? "Sem bot"}</span>
+                      <strong>{s.title || "(sem título)"}</strong>
+                      {s.archived && <span className="archived-tag">arquivada</span>}
+                      {s.last_message_preview && (
+                        <span className="cell-preview">{s.last_message_preview}</span>
+                      )}
+                    </td>
+                    <td className="cell-user">{s.email || "—"}</td>
+                    <td className="cell-activity" title={fmtAbsolute(s.last_activity)}>
+                      {s.running && <span className="running-dot" aria-label="em execução" />}
+                      {fmtTime(s.last_activity)}
+                    </td>
+                    <td className="num">{s.tokens ? fmtTokens(s.tokens) : <span className="zero">—</span>}</td>
+                    <td className="num">{s.cost_usd ? fmtUsd(s.cost_usd) : <span className="zero">—</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            ))}
           </table>
         )}
       </div>
@@ -448,8 +470,8 @@ function SessionDialog({
     >
       <div className="session-dialog-body">
         <section className="session-dialog-section">
-          <h3>Sessão</h3>
-          <p className="session-dialog-help">Metadados da conversa — o transcript fica no Chat.</p>
+          <h3>Conversa</h3>
+          <p className="session-dialog-help">Dados da conversa. O texto completo fica no Chat.</p>
           <div className="session-dialog-grid">
             <div>
               <span className="stat-label">Bot</span>
@@ -496,7 +518,7 @@ function SessionDialog({
         </section>
 
         <section className="session-dialog-section">
-          <h3>Estado</h3>
+          <h3>Situação</h3>
           <div className="session-dialog-badges">
             {session.archived ? <Badge tone="warning">arquivada</Badge> : <Badge tone="success">ativa</Badge>}
             {session.running && <Badge tone="accent">em execução</Badge>}
@@ -560,6 +582,32 @@ const ABSOLUTE_FMT = new Intl.DateTimeFormat("pt-BR", {
 function fmtAbsolute(iso: string): string {
   const d = new Date(iso);
   return Number.isFinite(d.getTime()) ? ABSOLUTE_FMT.format(d) : "—";
+}
+
+function dayKey(iso: string): string {
+  const d = new Date(iso);
+  return Number.isFinite(d.getTime()) ? `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}` : "sem-data";
+}
+
+const DAY_FMT = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" });
+const DAY_YEAR_FMT = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "long", year: "numeric" });
+const TIME_FMT = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
+
+/** "Hoje", "Ontem" ou data por extenso. */
+function dayLabel(iso: string): string {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return "Sem data";
+  const now = new Date();
+  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((start(now) - start(d)) / 86_400_000);
+  if (diff === 0) return "Hoje";
+  if (diff === 1) return "Ontem";
+  return (d.getFullYear() === now.getFullYear() ? DAY_FMT : DAY_YEAR_FMT).format(d);
+}
+
+function fmtTime(iso: string): string {
+  const d = new Date(iso);
+  return Number.isFinite(d.getTime()) ? TIME_FMT.format(d) : "—";
 }
 
 /** Tokens compactos: 1234 → "1,2k". */

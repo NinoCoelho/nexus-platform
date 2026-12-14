@@ -1,0 +1,85 @@
+/* Vault — índice quieto à esquerda, coluna de leitura editorial à direita. */
+.vault-wrap { display: grid; grid-template-columns: 280px minmax(0, 1fr); height: 100%; background: var(--bg); }
+.vault-sidebar {
+  display: flex; flex-direction: column; gap: var(--space-2);
+  padding: var(--space-4) var(--space-3);
+  border-right: 1px solid var(--border);
+  background: transparent;
+  overflow-y: auto;
+}
+.vault-search { display: flex; gap: var(--space-2); align-items: center; }
+.vault-search > :first-child { flex: 1; min-width: 0; }
+.vault-label {
+  font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--text-muted); padding: var(--space-3) var(--space-2) var(--space-1);
+}
+.vault-label-row { display: flex; align-items: baseline; justify-content: space-between; }
+.vault-label-row .link { text-transform: none; letter-spacing: 0; font-weight: 500; font-size: var(--text-xs); }
+.vault-results { border-bottom: 1px solid var(--border); padding-bottom: var(--space-2); }
+.vault-tree { display: flex; flex-direction: column; overflow-y: auto; }
+.vault-sidebar .vault-item {
+  display: block; width: 100%; text-align: left; border: none; background: none;
+  border-radius: var(--radius-control); padding-block: 5px; padding-right: var(--space-2);
+  font-family: var(--font-ui); font-size: var(--text-sm); color: var(--text-secondary);
+  cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  transition: background var(--motion-fast, 120ms) ease, color var(--motion-fast, 120ms) ease;
+}
+.vault-sidebar .vault-item:hover { background: var(--hover); color: var(--text); }
+.vault-sidebar .vault-item.active { background: var(--selected); color: var(--accent); font-weight: 500; }
+.vault-sidebar .vault-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.vault-sidebar .vault-folder { color: var(--text); font-weight: 500; }
+.vault-caret { display: inline-block; width: 1.2em; color: var(--text-muted); font-size: 10px; }
+.vault-sidebar .vault-result { white-space: normal; padding-left: var(--space-2); }
+.vault-snippet { display: block; color: var(--text-muted); font-size: var(--text-xs); }
+.vault-tree-empty { color: var(--text-muted); font-size: var(--text-sm); padding: var(--space-2); margin: 0; }
+
+.vault-main { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.vault-banner { margin: var(--space-3) var(--space-6) 0; padding: var(--space-2) var(--space-3); display: flex; gap: var(--space-3); align-items: center; font-size: var(--text-sm); }
+.vault-banner .banner-dismiss { margin-left: auto; background: none; border: none; color: inherit; cursor: pointer; }
+.vault-toolbar {
+  display: flex; align-items: center; gap: var(--space-2);
+  padding: var(--space-3) var(--space-6); border-bottom: 1px solid var(--border);
+}
+.vault-crumb { margin-right: auto; min-width: 0; display: flex; flex-direction: column; }
+.vault-dir { font-size: var(--text-xs); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-name { font-size: var(--text-sm); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+
+.vault-main .vault-content {
+  max-width: var(--measure); margin: 0 auto; padding: var(--space-10) var(--space-6) var(--space-16);
+  font-family: var(--font-reading); font-size: var(--text-reading); line-height: var(--leading-reading, 1.65);
+  color: var(--text); overflow: visible;
+}
+.vault-content h1, .vault-content h2, .vault-content h3 { font-family: var(--font-reading); font-weight: 500; line-height: 1.2; margin: 1.6em 0 0.5em; }
+.vault-content h1:first-child { margin-top: 0; }
+.vault-content h1 { font-size: var(--text-display); border: none; padding: 0; }
+.vault-content h2 { font-size: var(--text-xl); border: none; padding: 0; }
+.vault-content h3 { font-size: var(--text-lg); }
+.vault-content p, .vault-content ul, .vault-content ol { margin: 0 0 1em; }
+.vault-content a { color: var(--accent); }
+.vault-content blockquote { margin: 1em 0; padding-left: var(--space-4); border-left: 2px solid var(--border-strong); color: var(--text-secondary); font-style: italic; }
+.vault-content hr { border: none; border-top: 1px solid var(--border); margin: 2em 0; }
+.vault-content code { font-family: var(--font-mono); font-size: 0.82em; background: var(--surface); padding: 1px 5px; border-radius: 4px; }
+.vault-content pre { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-control); padding: var(--space-3); overflow-x: auto; }
+.vault-content pre code { background: none; padding: 0; }
+.vault-content table { border-collapse: collapse; font-family: var(--font-ui); font-size: var(--text-sm); width: 100%; margin: 1em 0; }
+.vault-content th, .vault-content td { border: none; border-bottom: 1px solid var(--border); padding: var(--space-2) var(--space-3); text-align: left; }
+.vault-content th { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); border-bottom-color: var(--border-strong); }
+
+.vault-main .vault-editor {
+  display: block; width: 100%; max-width: var(--measure); min-height: 100%; margin: 0 auto;
+  box-sizing: border-box; padding: var(--space-8) var(--space-6);
+  background: transparent; color: var(--text); border: none; outline: none; resize: none;
+  font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.7;
+}
+.vault-empty-note { max-width: var(--measure); margin: var(--space-10) auto; padding: 0 var(--space-6); font-family: var(--font-reading); font-style: italic; color: var(--text-secondary); }
+.vault-empty { max-width: 46ch; margin: auto; padding: var(--space-8); text-align: center; }
+.vault-empty h2 { font-family: var(--font-reading); font-weight: 500; font-size: var(--text-xl); margin: 0 0 var(--space-2); }
+.vault-empty p { font-family: var(--font-reading); font-style: italic; font-size: var(--text-md); color: var(--text-secondary); margin: 0 0 var(--space-4); }
+
+@media (max-width: 620px) {
+  .vault-wrap { grid-template-columns: 1fr; grid-template-rows: minmax(0, 40%) minmax(0, 1fr); }
+  .vault-sidebar { border-right: none; border-bottom: 1px solid var(--border); }
+  .vault-toolbar { padding-inline: var(--space-4); flex-wrap: wrap; }
+  .vault-main .vault-content { padding: var(--space-6) var(--space-4) var(--space-10); font-size: var(--text-md); }
+}
