@@ -37,9 +37,16 @@ def root() -> Path:
     return _base()
 
 
+def _vault_dir() -> Path:
+    """``<home>/vault``, or ``$NEXUS_VAULT_DIR`` when set (test isolation)."""
+    override = os.environ.get("NEXUS_VAULT_DIR")
+    if override:
+        return Path(override)
+    return _base() / "vault"
+
+
 def vault_root() -> Path:
-    p = _base()
-    p = p / "vault"
+    p = _vault_dir()
     p.mkdir(parents=True, exist_ok=True)
     return p
 
@@ -85,31 +92,31 @@ def vault_history_cursors() -> Path:
 
 
 def vault_tool_cache() -> Path:
-    return _base() / "vault" / ".tool-cache"
+    return _vault_dir() / ".tool-cache"
 
 
 def vault_session_memory() -> Path:
-    return _base() / "vault" / ".session-memory"
+    return _vault_dir() / ".session-memory"
 
 
 def vault_coordinator() -> Path:
-    return _base() / "vault" / ".coordinator"
+    return _vault_dir() / ".coordinator"
 
 
 def dreams_dir() -> Path:
-    return _base() / "vault" / "dreams"
+    return _vault_dir() / "dreams"
 
 
 def dream_suggestions_dir() -> Path:
-    return _base() / "vault" / "dreams" / "suggestions"
+    return _vault_dir() / "dreams" / "suggestions"
 
 
 def dream_insights_dir() -> Path:
-    return _base() / "vault" / "memory" / "dream-insights"
+    return _vault_dir() / "memory" / "dream-insights"
 
 
 def precomputed_dir() -> Path:
-    return _base() / "vault" / "memory" / "precomputed"
+    return _vault_dir() / "memory" / "precomputed"
 
 
 def trajectories_dir() -> Path:
