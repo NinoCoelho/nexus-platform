@@ -101,9 +101,6 @@ CREATE TABLE IF NOT EXISTS group_skills(
   enabled INTEGER NOT NULL, updated_at TEXT NOT NULL,
   PRIMARY KEY(group_id, skill)
 );
-CREATE TABLE IF NOT EXISTS user_limits(
-  user_id TEXT PRIMARY KEY, quota_monthly_usd REAL NOT NULL
-);
 CREATE TABLE IF NOT EXISTS models(
   name TEXT PRIMARY KEY, base_url TEXT, api_key_env TEXT, upstream_model TEXT,
   input_price REAL, output_price REAL, is_default INTEGER, enabled INTEGER,
@@ -358,6 +355,18 @@ class PlatformStore:
             self._conn.commit()
             return cur.rowcount > 0
 
+    def revoke_all_sessions(self, user_id: str) -> int:
+        """Revoga TODAS as sessões ativas do usuário (ação de admin) —
+        retorna quantas foram revogadas."""
+        with self.write_lock:
+            cur = self._conn.execute(
+                "UPDATE auth_sessions SET revoked_at = ?"
+                " WHERE user_id = ? AND revoked_at IS NULL",
+                (_now_iso(), user_id),
+            )
+            self._conn.commit()
+            return cur.rowcount
+
     def list_sessions(self, user_id: str | None = None) -> list[dict[str, Any]]:
         if user_id:
             rows = self._conn.execute(
@@ -473,20 +482,34 @@ class PlatformStore:
         ).fetchone()
         return float(row["total"])
 
-    def usage_summary(self, user_id: str | None = None, limit: int = 200) -> dict[str, Any]:
+    def usage_summary(
+        self,
+        user_id: str | None = None,
+        limit: int = 200,
+        start_iso: str | None = None,
+        end_iso: str | None = None,
+    ) -> dict[str, Any]:
+        """Agregado por usuário; start/end (ISO) recortam a janela — a UI do
+        admin usa o mês corrente no diálogo do usuário."""
+        where: list[str] = []
+        args: list[Any] = []
         if user_id:
-            rows = self._conn.execute(
-                "SELECT user_id, COUNT(*) AS calls, SUM(input_tokens) AS input_tokens,"
-                " SUM(output_tokens) AS output_tokens, SUM(cost_usd) AS cost_usd"
-                " FROM usage_events WHERE user_id = ? GROUP BY user_id",
-                (user_id,),
-            ).fetchall()
-        else:
-            rows = self._conn.execute(
-                "SELECT user_id, COUNT(*) AS calls, SUM(input_tokens) AS input_tokens,"
-                " SUM(output_tokens) AS output_tokens, SUM(cost_usd) AS cost_usd"
-                " FROM usage_events GROUP BY user_id"
-            ).fetchall()
+            where.append("user_id = ?")
+            args.append(user_id)
+        if start_iso:
+            where.append("ts >= ?")
+            args.append(start_iso)
+        if end_iso:
+            where.append("ts <= ?")
+            args.append(end_iso)
+        sql = (
+            "SELECT user_id, COUNT(*) AS calls, SUM(input_tokens) AS input_tokens,"
+            " SUM(output_tokens) AS output_tokens, SUM(cost_usd) AS cost_usd"
+            " FROM usage_events"
+        )
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        rows = self._conn.execute(sql + " GROUP BY user_id", args).fetchall()
         return {"rows": [dict(r) for r in rows][:limit]}
 
     # --- quota state ---------------------------------------------------------
@@ -793,7 +816,8 @@ class PlatformStore:
         ).fetchall()
         return [str(r["skill"]) for r in rows]
 
-    # --- grupos ("planos") — skills por grupo + limite mensal individual ------
+    # --- grupos ("planos") — skills por grupo; quota é EXCLUSIVAMENTE do
+    #     grupo (associação usuário→grupo via set_user_group) ---------------
 
     def set_group_skill(self, group_id: str, skill: str, enabled: bool) -> None:
         """enabled=1 concede (além do seed); enabled=0 nega (remove do seed)."""
@@ -823,27 +847,52 @@ class PlatformStore:
             self._conn.commit()
             return cur.rowcount > 0
 
-    def set_user_limit(self, user_id: str, quota_monthly_usd: float | None) -> None:
-        """Limite mensal individual. None remove a linha — o usuário volta a
-        seguir o teto do grupo (ausência = 'segue o grupo')."""
-        with self.write_lock:
-            if quota_monthly_usd is None:
-                self._conn.execute("DELETE FROM user_limits WHERE user_id = ?", (user_id,))
-            else:
-                self._conn.execute(
-                    "INSERT INTO user_limits(user_id, quota_monthly_usd) VALUES(?, ?)"
-                    " ON CONFLICT(user_id) DO UPDATE SET"
-                    " quota_monthly_usd=excluded.quota_monthly_usd",
-                    (user_id, float(quota_monthly_usd)),
-                )
-            self._conn.commit()
+    def set_user_group(self, user_id: str, group_id: str) -> bool:
+        """Associa o usuário a um grupo (users.plan_id). False = usuário ou
+        grupo inexistente — nada muda (a rota desambigua o 404).
 
-    def get_user_limit(self, user_id: str) -> float | None:
-        """None = sem linha individual (segue o grupo)."""
-        row = self._conn.execute(
-            "SELECT quota_monthly_usd FROM user_limits WHERE user_id = ?", (user_id,)
-        ).fetchone()
-        return float(row["quota_monthly_usd"]) if row else None
+        O teto do grupo NOVO vale imediatamente para baixo: se o estado do
+        período corrente carrega allowance do grupo antigo (maior), ele é
+        clampeado — o consumo acumulado não migra. Folga (grupo mais
+        generoso) só abre no período seguinte: allowance é snapshot do
+        período (mesma semântica de editar o plano)."""
+        with self.write_lock:
+            if (
+                self._conn.execute(
+                    "SELECT 1 FROM users WHERE id = ?", (user_id,)
+                ).fetchone() is None
+                or self._conn.execute(
+                    "SELECT 1 FROM plans WHERE id = ?", (group_id,)
+                ).fetchone() is None
+            ):
+                return False
+            self._conn.execute(
+                "UPDATE users SET plan_id = ? WHERE id = ?", (group_id, user_id)
+            )
+            new_quota = self._conn.execute(
+                "SELECT quota_monthly_usd FROM plans WHERE id = ?", (group_id,)
+            ).fetchone()["quota_monthly_usd"]
+            if new_quota is not None:
+                # Clamp só do período corrente (a linha mais recente —
+                # period_key "YYYY-MM" ordena lexicograficamente). Estados
+                # de períodos anteriores estão mortos e não são tocados.
+                row = self._conn.execute(
+                    "SELECT period_key, allowance_usd FROM quota_state"
+                    " WHERE user_id = ? ORDER BY period_key DESC LIMIT 1",
+                    (user_id,),
+                ).fetchone()
+                if (
+                    row is not None
+                    and row["allowance_usd"] is not None
+                    and float(row["allowance_usd"]) > float(new_quota)
+                ):
+                    self._conn.execute(
+                        "UPDATE quota_state SET allowance_usd = ?, updated_at = ?"
+                        " WHERE user_id = ? AND period_key = ?",
+                        (float(new_quota), _now_iso(), user_id, row["period_key"]),
+                    )
+            self._conn.commit()
+            return True
 
     # --- modelos + roteador (catálogo LLM no DB) -----------------------------
     #

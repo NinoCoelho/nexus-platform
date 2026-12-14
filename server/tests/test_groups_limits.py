@@ -1,11 +1,12 @@
-"""Grupos (ex-"planos") + limites individuais — backend sem migração de dados.
+"""Grupos (ex-"planos") + associação usuário→grupo — backend sem migração.
 
-Grupo = registro `plans` (mesmo plan_id) com vocabulário novo e dois extras:
-group_skills (enabled=1 concede além do seed; enabled=0 nega) e user_limits
-(ausência = "segue o grupo"; o MAIS RESTRITIVO vence no mensal). O gate de
-modelo por grupo vive em flags_json {"models": [...]}. Cobertura: CRUD via
-rotas (incl. compat /admin/plans), visibilidade de skills em 3 camadas,
-min-rule na QuotaEngine, gate de modelo e roundtrip do store.
+Grupo = registro `plans` (mesmo plan_id) com vocabulário novo e um extra:
+group_skills (enabled=1 concede além do seed; enabled=0 nega). A quota é
+EXCLUSIVAMENTE do grupo — mover o usuário de grupo troca o teto na hora
+(para baixo; folga só no período seguinte). O gate de modelo por grupo
+vive em flags_json {"models": [...]}. Cobertura: CRUD via rotas (incl.
+compat /admin/plans), visibilidade de skills em 3 camadas, associação de
+usuário via PUT /admin/users/{id}, gate de modelo e roundtrip do store.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ from nexus_platform_server.routes_groups import (
     GroupPatch,
     GroupPayload,
     GroupSkillPayload,
-    UserLimitsPayload,
+    UserGroupPayload,
 )
 from nexus_platform_server.routes_skills import _skill_view, _togglable
 
@@ -209,107 +210,153 @@ def test_group_rows_are_scoped_to_their_group(tmp_path: Path) -> None:
     assert "pesquisa-web" in _togglable(store, config, "u1")
 
 
-# ── user_limits: o MAIS RESTRITIVO vence no mensal ──────────────────────────
+# ── associação usuário→grupo: PUT /admin/users/{id} ─────────────────────────
 
 
-def test_user_limit_smaller_than_group_blocks_earlier(tmp_path: Path) -> None:
+def test_put_user_group_moves_user_and_returns_row(tmp_path: Path) -> None:
+    store = PlatformStore(tmp_path / "platform.db")
+    store.create_plan("g1", "team", 1.00, 25, 0, 20, "pool")
+    store.create_plan("g2", "enterprise", 9.00, 50, 2, 30, "extra")
+    store.create_user("u1", "u1@x.com", "h", "user", "g1", str(tmp_path / "home"))
+    request = _request(store)
+
+    row = routes_groups.put_user_group("u1", UserGroupPayload(group_id="g2"), request)
+
+    assert row["id"] == "u1"
+    assert row["group_id"] == "g2"
+    assert row["group_name"] == "enterprise"
+    assert "quota_limit" not in row  # knob individual não existe mais
+    assert store.get_user("u1")["plan_id"] == "g2"  # persistiu
+
+    # idem pela listagem do admin
+    listed = routes_admin.list_users(request)
+    assert listed[0]["group_id"] == "g2" and listed[0]["group_name"] == "enterprise"
+
+
+def test_put_user_group_validates_user_and_group(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    request = _request(store)
+
+    with pytest.raises(HTTPException) as exc:
+        routes_groups.put_user_group("u-fantasma", UserGroupPayload(group_id="g1"), request)
+    assert exc.value.status_code == 404
+
+    with pytest.raises(HTTPException) as exc:
+        routes_groups.put_user_group("u1", UserGroupPayload(group_id="plan-nope"), request)
+    assert exc.value.status_code == 404
+
+    # nada mudou nos 404
+    assert store.get_user("u1")["plan_id"] == "g1"
+
+
+def test_move_group_clamps_ceiling_immediately(tmp_path: Path) -> None:
+    """Mover para grupo mais restritivo abaixa o teto NA HORA: o allowance do
+    período corrente é clampeado, o consumo NÃO migra."""
     store = PlatformStore(tmp_path / "platform.db")
     engine = QuotaEngine(store)
     store.create_plan("g1", "team", 1.00, 100, 0, 20, "pool")  # weekly = mensal
+    store.create_plan("g2", "apertado", 0.50, 100, 0, 20, "pool")
     store.create_user("u1", "u1@x.com", "h", "user", "g1", str(tmp_path / "home"))
-    plan = store.get_plan("g1")
-    store.set_user_limit("u1", 0.50)
+    request = _request(store)
 
-    assert engine.check_and_reserve("u1", plan, 0.30, NOW).allowed
-    engine.reconcile("u1", 0.30, 0.30, model="m", now=NOW)
-    # sem limite passaria (0.30 + 0.25 ≤ 1.00); com limite 0.50 bloqueia antes
-    decision = engine.check_and_reserve("u1", plan, 0.25, NOW)
-    assert not decision.allowed
-    assert decision.gate == "monthly"
+    assert engine.check_and_reserve("u1", store.get_plan("g1"), 0.40, NOW).allowed
+    engine.reconcile("u1", 0.40, 0.40, model="m", now=NOW)
 
+    routes_groups.put_user_group("u1", UserGroupPayload(group_id="g2"), request)
 
-def test_user_limit_larger_than_group_does_not_loosen(tmp_path: Path) -> None:
-    store = PlatformStore(tmp_path / "platform.db")
-    engine = QuotaEngine(store)
-    store.create_plan("g1", "team", 1.00, 100, 0, 20, "pool")
-    store.create_user("u1", "u1@x.com", "h", "user", "g1", str(tmp_path / "home"))
-    plan = store.get_plan("g1")
-    store.set_user_limit("u1", 5.00)
-
-    assert engine.check_and_reserve("u1", plan, 0.90, NOW).allowed
-    engine.reconcile("u1", 0.90, 0.90, model="m", now=NOW)
-    decision = engine.check_and_reserve("u1", plan, 0.20, NOW)
-    assert not decision.allowed  # teto do grupo (1.00) continua valendo
-    assert decision.gate == "monthly"
-    assert engine.snapshot("u1", plan, NOW)["allowance_usd"] == pytest.approx(1.00)
-
-
-def test_limit_applies_even_to_unlimited_group(tmp_path: Path) -> None:
-    store = PlatformStore(tmp_path / "platform.db")
-    engine = QuotaEngine(store)
-    store.create_plan("g-free", "free", None, 100, 0, 20, "pool")  # ilimitado, weekly=mensal
-    store.create_user("u1", "u1@x.com", "h", "user", "g-free", str(tmp_path / "home"))
-    plan = store.get_plan("g-free")
-    store.set_user_limit("u1", 0.25)
-
-    assert engine.check_and_reserve("u1", plan, 0.20, NOW).allowed
-    engine.reconcile("u1", 0.20, 0.20, model="m", now=NOW)
-    decision = engine.check_and_reserve("u1", plan, 0.10, NOW)
+    snap = engine.snapshot("u1", store.get_plan("g2"), NOW)
+    assert snap["allowance_usd"] == pytest.approx(0.50)  # clamp imediato
+    assert snap["consumed_usd"] == pytest.approx(0.40)  # consumo não migra
+    decision = engine.check_and_reserve("u1", store.get_plan("g2"), 0.20, NOW)
     assert not decision.allowed and decision.gate == "monthly"
 
-    # remover a linha volta a "seguir o grupo" (ilimitado) imediatamente
-    store.set_user_limit("u1", None)
-    assert engine.check_and_reserve("u1", plan, 0.10, NOW).allowed
-    assert engine.snapshot("u1", plan, NOW)["unlimited"] is True
 
-
-def test_removing_limit_on_limited_group_applies_next_period(tmp_path: Path) -> None:
-    """Afrouxar no MEIO do período não reabre o mês corrente: allowance é
-    snapshot do período (mesma semântica de editar o plano). O mês seguinte
-    nasce no teto do grupo."""
+def test_move_group_loosening_applies_next_period(tmp_path: Path) -> None:
+    """Mover para grupo mais generoso NÃO reabre o mês corrente: allowance é
+    snapshot do período; o mês seguinte nasce no teto do grupo novo."""
     store = PlatformStore(tmp_path / "platform.db")
     engine = QuotaEngine(store)
     store.create_plan("g1", "team", 1.00, 100, 0, 20, "pool")
+    store.create_plan("g2", "enterprise", 5.00, 100, 0, 20, "pool")
     store.create_user("u1", "u1@x.com", "h", "user", "g1", str(tmp_path / "home"))
-    plan = store.get_plan("g1")
-    store.set_user_limit("u1", 0.50)
+    request = _request(store)
 
-    assert engine.check_and_reserve("u1", plan, 0.40, NOW).allowed
-    engine.reconcile("u1", 0.40, 0.40, model="m", now=NOW)
-    store.set_user_limit("u1", None)
+    assert engine.check_and_reserve("u1", store.get_plan("g1"), 0.90, NOW).allowed
+    engine.reconcile("u1", 0.90, 0.90, model="m", now=NOW)
+    routes_groups.put_user_group("u1", UserGroupPayload(group_id="g2"), request)
+
+    # mês corrente: continua no snapshot antigo (1.00, com 0.90 comidos)
+    decision = engine.check_and_reserve("u1", store.get_plan("g2"), 0.20, NOW)
+    assert not decision.allowed and decision.gate == "monthly"
 
     next_month = NOW + _dt.timedelta(days=31)
-    snap = engine.snapshot("u1", plan, next_month)
-    assert snap["allowance_usd"] == pytest.approx(1.00)  # de volta ao grupo
-    assert engine.check_and_reserve("u1", plan, 0.30, next_month).allowed
+    snap = engine.snapshot("u1", store.get_plan("g2"), next_month)
+    assert snap["allowance_usd"] == pytest.approx(5.00)  # grupo novo
+    assert engine.check_and_reserve("u1", store.get_plan("g2"), 1.00, next_month).allowed
 
 
-def test_limit_set_mid_period_clamps_existing_state(tmp_path: Path) -> None:
+def test_move_to_unlimited_group_is_unlimited_now(tmp_path: Path) -> None:
     store = PlatformStore(tmp_path / "platform.db")
     engine = QuotaEngine(store)
     store.create_plan("g1", "team", 1.00, 100, 0, 20, "pool")
+    store.create_plan("g-free", "free", None, 100, 0, 20, "pool")
     store.create_user("u1", "u1@x.com", "h", "user", "g1", str(tmp_path / "home"))
-    plan = store.get_plan("g1")
+    request = _request(store)
 
-    assert engine.check_and_reserve("u1", plan, 0.40, NOW).allowed
-    engine.reconcile("u1", 0.40, 0.40, model="m", now=NOW)
-    store.set_user_limit("u1", 0.50)  # estado já existia com allowance 1.00
-    decision = engine.check_and_reserve("u1", plan, 0.20, NOW)
-    assert not decision.allowed and decision.gate == "monthly"
+    assert engine.check_and_reserve("u1", store.get_plan("g1"), 0.90, NOW).allowed
+    engine.reconcile("u1", 0.90, 0.90, model="m", now=NOW)
+    routes_groups.put_user_group("u1", UserGroupPayload(group_id="g-free"), request)
+
+    snap = engine.snapshot("u1", store.get_plan("g-free"), NOW)
+    assert snap["unlimited"] is True
+    assert engine.check_and_reserve("u1", store.get_plan("g-free"), 5.00, NOW).allowed
 
 
-def test_weekly_gate_percentage_stays_with_the_group(tmp_path: Path) -> None:
+def test_user_quota_snapshot_route(tmp_path: Path) -> None:
+    store, config = _store(tmp_path), _config(tmp_path)
+    request = _request(store, quota=QuotaEngine(store), config=config)
+
+    snap = routes_groups.get_user_quota("u1", request)
+    assert snap["allowance_usd"] == pytest.approx(1.00)
+    assert snap["period"] == "2026-12"
+
+    with pytest.raises(HTTPException) as exc:
+        routes_groups.get_user_quota("u-fantasma", request)
+    assert exc.value.status_code == 404
+
+
+def test_revoke_user_sessions_route(tmp_path: Path) -> None:
     store = PlatformStore(tmp_path / "platform.db")
-    engine = QuotaEngine(store)
-    store.create_plan("g1", "team", 1.00, 25, 0, 20, "pool")
-    store.create_user("u1", "u1@x.com", "h", "user", "g1", str(tmp_path / "home"))
-    plan = store.get_plan("g1")
-    store.set_user_limit("u1", 0.50)
+    store.create_user("u1", "u1@x.com", "h", "user", None, str(tmp_path / "home"))
+    store.create_session("s1", "u1", "hash1", "2099-01-01T00:00:00+00:00")
+    store.create_session("s2", "u1", "hash2", "2099-01-01T00:00:00+00:00")
+    store.create_session("s3", "u1", "hash3", "2099-01-01T00:00:00+00:00")
+    store.revoke_session("s3")
+    request = _request(store)
 
-    snap = engine.snapshot("u1", plan, NOW)
-    # allowance efetivo = min(1.00, 0.50); gate semanal = pct do GRUPO × efetivo
-    assert snap["allowance_usd"] == pytest.approx(0.50)
-    assert snap["week_gate_usd"] == pytest.approx(0.125)
+    out = routes_admin.revoke_user_sessions("u1", request)
+    assert out == {"revoked": 2}  # só as ATIVAS
+
+    assert store.get_active_session("s1") is None
+    assert store.get_active_session("s2") is None
+
+    with pytest.raises(HTTPException) as exc:
+        routes_admin.revoke_user_sessions("u-fantasma", request)
+    assert exc.value.status_code == 404
+
+
+def test_usage_summary_window_filters_by_ts(tmp_path: Path) -> None:
+    """Janela start/end da rota /admin/usage — base do 'uso do mês' no
+    diálogo do usuário."""
+    store = PlatformStore(tmp_path / "platform.db")
+    store.create_user("u1", "u1@x.com", "h", "user", None, str(tmp_path / "home"))
+    store.insert_usage("u1", "llm", "m", 10, 10, 0.10, ts="2026-11-20T00:00:00+00:00")
+    store.insert_usage("u1", "llm", "m", 10, 10, 0.30, ts="2026-12-05T00:00:00+00:00")
+
+    assert store.usage_summary("u1")["rows"][0]["cost_usd"] == pytest.approx(0.40)
+    month = store.usage_summary("u1", start_iso="2026-12-01", end_iso="2026-12-31")
+    assert month["rows"][0]["cost_usd"] == pytest.approx(0.30)
+    assert month["rows"][0]["calls"] == 1
 
 
 # ── gate de modelo por grupo (flags_json.models) ─────────────────────────────
@@ -434,12 +481,20 @@ def test_store_roundtrip(tmp_path: Path) -> None:
     assert store.get_group_skills("g1") == {"b": False}
     assert store.get_group_skills("grupo-fantasma") == {}
 
-    assert store.get_user_limit("u-x") is None  # ausência = segue o grupo
-    store.set_user_limit("u-x", 0.5)
-    store.set_user_limit("u-x", 1.5)  # update
-    assert store.get_user_limit("u-x") == 1.5
-    store.set_user_limit("u-x", None)  # None remove a linha
-    assert store.get_user_limit("u-x") is None
+    # associação usuário→grupo: valida existência dos dois lados
+    store.create_user("u-x", "u-x@x.com", "h", "user", None, str(tmp_path / "home"))
+    assert store.set_user_group("u-x", "g1") is True
+    assert store.get_user("u-x")["plan_id"] == "g1"
+    assert store.set_user_group("u-x", "plan-nope") is False
+    assert store.set_user_group("u-fantasma", "g1") is False
+    assert store.get_user("u-x")["plan_id"] == "g1"  # 404 não altera nada
+
+    # revoke_all_sessions conta só as ativas
+    store.create_session("sx1", "u-x", "h1", "2099-01-01T00:00:00+00:00")
+    store.create_session("sx2", "u-x", "h2", "2099-01-01T00:00:00+00:00")
+    store.revoke_session("sx2")
+    assert store.revoke_all_sessions("u-x") == 1
+    assert store.list_sessions("u-x")[0]["revoked_at"] is not None
 
     updated = store.update_plan("g1", quota_monthly_usd=3.0, name="novo")
     assert updated["quota_monthly_usd"] == 3.0

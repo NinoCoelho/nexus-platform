@@ -1,9 +1,10 @@
 """/admin/groups — "Planos" viraram Grupos configuráveis.
 
 Mesmo registro `plans` (plan_id é a chave em users/invites/grants — sem
-migração de dados): grupo = plano com vocabulário novo e dois extras —
-skills por grupo (group_skills: enabled=1 concede além do seed, enabled=0
-nega) e limite mensal individual (user_limits: ausência = "segue o grupo").
+migração de dados): grupo = plano com vocabulário novo e um extra — skills
+por grupo (group_skills: enabled=1 concede além do seed, enabled=0 nega).
+A quota é EXCLUSIVAMENTE do grupo; a associação usuário→grupo é feita por
+PUT /admin/users/{user_id} (associação mora no diálogo da entidade na UI).
 O gate de modelo por grupo vive em flags_json {"models": [...]}.
 
 Compat: /admin/plans (routes_admin) delega para ESTAS funções — uma
@@ -59,12 +60,29 @@ class GroupSkillPayload(BaseModel):
     enabled: bool
 
 
-class UserLimitsPayload(BaseModel):
-    quota_monthly_usd: float | None = Field(default=None, ge=0)  # None = segue o grupo
+class UserGroupPayload(BaseModel):
+    """Associação usuário→grupo — a única forma de teto/skills do usuário."""
+
+    group_id: str
 
 
 def _store(request: Request):
     return request.app.state.platform.store
+
+
+def user_row(store: Any, user: dict[str, Any]) -> dict[str, Any]:
+    """Forma pública de um usuário nas superfícies do admin — grupo
+    resolvido (id + nome); sem knobs individuais de quota/skills."""
+    group = store.get_plan(user.get("plan_id"))
+    return {
+        "id": user["id"],
+        "email": user["email"],
+        "role": user["role"],
+        "status": user["status"],
+        "group_id": user.get("plan_id"),
+        "group_name": group["name"] if group else None,
+        "created_at": user["created_at"],
+    }
 
 
 # --- implementação compartilhada (compat /admin/plans aponta aqui) ----------
@@ -170,13 +188,32 @@ def delete_group_skill(group_id: str, name: str, request: Request) -> dict[str, 
     return {"group_id": group_id, "skill": name, "removed": removed}
 
 
-@router.put("/users/{user_id}/limits")
-def put_user_limits(
-    user_id: str, payload: UserLimitsPayload, request: Request
+@router.put("/users/{user_id}")
+def put_user_group(
+    user_id: str, payload: UserGroupPayload, request: Request
 ) -> dict[str, Any]:
+    """Move o usuário para o grupo indicado — o teto do grupo novo vale
+    imediatamente para baixo (store.set_user_group clampa o allowance do
+    período corrente sem migrar consumo)."""
     _master(request)
     store = _store(request)
-    if store.get_user(user_id) is None:
+    if not store.set_user_group(user_id, payload.group_id):
+        # desambigua o 404: usuário ou grupo inexistente
+        if store.get_user(user_id) is None:
+            raise HTTPException(status_code=404, detail="no such user")
+        raise HTTPException(status_code=404, detail="no such group")
+    updated = store.get_user(user_id)
+    assert updated is not None
+    return user_row(store, updated)
+
+
+@router.get("/users/{user_id}/quota")
+def get_user_quota(user_id: str, request: Request) -> dict[str, Any]:
+    """Snapshot de quota do usuário (UI: 'quota restante' no diálogo)."""
+    _master(request)
+    platform = request.app.state.platform
+    user = platform.store.get_user(user_id)
+    if user is None:
         raise HTTPException(status_code=404, detail="no such user")
-    store.set_user_limit(user_id, payload.quota_monthly_usd)
-    return {"user_id": user_id, "quota_monthly_usd": payload.quota_monthly_usd}
+    plan = platform.store.get_plan(user["plan_id"])
+    return platform.quota.snapshot(user_id, plan)

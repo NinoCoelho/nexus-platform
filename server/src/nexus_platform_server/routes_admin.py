@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from .auth import Principal
 from .routes_groups import GroupPayload as PlanPayload  # compat: planos = grupos
-from .routes_groups import create_group, list_groups
+from .routes_groups import create_group, list_groups, user_row
 from .security import gen_token, sha256_hex
 
 router = APIRouter(prefix="/admin", dependencies=[])
@@ -74,14 +74,20 @@ def list_invites(request: Request) -> list[dict[str, Any]]:
 def list_users(request: Request) -> list[dict[str, Any]]:
     _master(request)
     store = request.app.state.platform.store
-    return [
-        {
-            **{k: u[k] for k in ("id", "email", "role", "status", "plan_id", "created_at")},
-            # None = sem linha individual (segue o teto do grupo)
-            "quota_limit": store.get_user_limit(u["id"]),
-        }
-        for u in store.list_users()
-    ]
+    # Quota/skills são do GRUPO — a linha carrega a associação resolvida
+    # (group_id/group_name) e nenhum knob individual.
+    return [user_row(store, u) for u in store.list_users()]
+
+
+@router.post("/users/{user_id}/revoke-sessions")
+def revoke_user_sessions(user_id: str, request: Request) -> dict[str, Any]:
+    """Revoga todas as sessões ativas do usuário (ação rápida da linha /
+    diálogo do usuário na UI)."""
+    _master(request)
+    store = request.app.state.platform.store
+    if store.get_user(user_id) is None:
+        raise HTTPException(status_code=404, detail="no such user")
+    return {"revoked": store.revoke_all_sessions(user_id)}
 
 
 @router.get("/sessions")
@@ -259,9 +265,18 @@ def revoke_device(device_id: str, request: Request) -> dict[str, Any]:
 
 
 @router.get("/usage")
-def usage(request: Request, user_id: str | None = None) -> dict[str, Any]:
+def usage(
+    request: Request,
+    user_id: str | None = None,
+    start: str | None = None,
+    end: str | None = None,
+) -> dict[str, Any]:
+    """Agregado por usuário; start/end (ISO) recortam a janela — o diálogo
+    do usuário pede o mês corrente."""
     _master(request)
-    return request.app.state.platform.store.usage_summary(user_id)
+    return request.app.state.platform.store.usage_summary(
+        user_id, start_iso=start, end_iso=end
+    )
 
 
 @router.post("/users/{user_id}/quota-reset")
