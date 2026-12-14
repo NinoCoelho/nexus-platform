@@ -6,18 +6,32 @@ VAZIA ⇒ o proxy espelha o [[models]] do toml; POPULADA ⇒ o DB é a fonte da
 verdade e o toml é ignorado. O seed do boot (seed_models_from_config)
 materializa o toml na tabela, então em produção o DB nasce populado e o
 admin edita só pelo DB. O seed NÃO cria provedores nem estratégias — esses
-nascem vazios (estratégia sem linha = unconfigured).
+nascem vazios (estratégia sem linha = unconfigured); a migração de boot
+(derive_providers_from_legacy_models, v2.1 §7.5) dá provedor a TODO modelo.
 
-`api_key_env` é o NOME da env var com a chave — o valor nunca é aceito
-(pattern [A-Z][A-Z0-9_]* rejeita chaves coladas) nem exposto em nenhuma
-rota. `auto` e nomes começados com "strategy:" são reservados do roteador.
+Nome lógico × upstream (v2.1 §7.5): o nome do modelo é LÓGICO (o que o
+usage registra — tracking estável) e `upstream_model` é o id real no
+provedor (o que o proxy envia). POST/PATCH EXIGEM provider_id +
+upstream_model (422 sem) — nenhuma linha nova nasce sem provedor; o
+provedor tem que existir (404) e estar habilitado (422). base_url/
+api_key_env SAÍRAM do payload: quem dono desses valores é o provedor (os
+campos legados continuam nas linhas antigas e na tabela, só não entram mais
+por API). Migração de boot: linhas sem provedor são agrupadas por
+(base_url, api_key_env) e ganham um provedor derivado (nome = host da
+base_url, ex. "z.ai"; colisão → sufixo -2, -3), idempotente.
+
+Renome do nome lógico: PATCH com `name` troca a PK COM CASCATA numa única
+transação (store.rename_model) — model_strategies, router_config e os gates
+{"models": [...]} de todos os grupos passam a apontar para o nome novo;
+usage_events NÃO muda (histórico é fato passado, fica no nome antigo).
+Mesmas reservas do POST: "auto" e prefixo "strategy:" → 409; colisão → 409.
+
+`auto` e nomes começados com "strategy:" são reservados do roteador.
 Default é ÚNICO: criar/editar com is_default promove e desmarca o anterior;
 remover ou DESATIVAR o default ativo falha 409 — promova outro antes (o
 proxy não tem para onde cair sem default habilitado). Remover um modelo
 limpa referências dele no router_config e em model_strategies na mesma
-transação. Modelos podem referenciar um provedor (provider_id): base_url/
-api_key_env do provedor vencem na resolução; o próprio campo do modelo
-continua aceito para compatibilidade com linhas legadas sem provedor.
+transação.
 
 Estratégias (fase 5): "automatic" é a config do roteador por complexidade
 (/admin/router — heurística default/complex/fallback); economy/balanced/
@@ -34,7 +48,9 @@ ENABLED visíveis ao grupo — sem base_url, sem env names (o nome da env var
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -75,28 +91,33 @@ def _master(request: Request) -> Principal:
 
 
 class ModelPayload(BaseModel):
+    """v2.1 §7.5: provider_id e upstream_model OBRIGATÓRIOS (422 sem) — o
+    nome é LÓGICO e o upstream_model é o id real no provedor. base_url/
+    api_key_env saíram do payload: dono desses valores é o provedor."""
+
     name: str = Field(min_length=1, max_length=100)
-    base_url: str = Field(pattern=_BASE_URL_PATTERN)
-    api_key_env: str = Field(pattern=_ENV_NAME_PATTERN)
+    provider_id: str = Field(min_length=1)
     upstream_model: str = Field(min_length=1, max_length=200)
     input_price: float = Field(default=0.0, ge=0)
     output_price: float = Field(default=0.0, ge=0)
     is_default: bool = False
     enabled: bool = True
-    provider_id: str | None = None
 
 
 class ModelPatch(BaseModel):
-    """PATCH parcial — campo ausente permanece como está."""
+    """PATCH parcial — campo ausente permanece como está (provider_id
+    null/ausente = mantém o atual; os campos legados base_url/api_key_env
+    não são mais aceitos aqui — dono deles é o provedor). `name` presente
+    RENOMEIA o modelo (troca de PK com cascata — ver store.rename_model):
+    mesmo PATCH pode renomear e mudar demais campos."""
 
-    base_url: str | None = Field(default=None, pattern=_BASE_URL_PATTERN)
-    api_key_env: str | None = Field(default=None, pattern=_ENV_NAME_PATTERN)
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    provider_id: str | None = Field(default=None, min_length=1)
     upstream_model: str | None = Field(default=None, min_length=1, max_length=200)
     input_price: float | None = Field(default=None, ge=0)
     output_price: float | None = Field(default=None, ge=0)
     is_default: bool | None = None
     enabled: bool | None = None
-    provider_id: str | None = None
 
 
 class RouterPayload(BaseModel):
@@ -147,10 +168,20 @@ def _require_enabled_model(store: PlatformStore, name: str) -> dict[str, Any]:
     return row
 
 
-def _require_provider(store: PlatformStore, provider_id: str | None) -> None:
-    """provider_id opcional, mas quando vem tem que existir (404)."""
-    if provider_id and store.get_provider(provider_id) is None:
+def _require_provider(store: PlatformStore, provider_id: str | None) -> dict[str, Any]:
+    """v2.1 §7.5: o modelo TEM que ter provedor. Ausente ⇒ 422; inexistente
+    ⇒ 404; existente mas DESABILITADO ⇒ 422 — nenhuma linha aponta para
+    provedor fora do ar (o proxy devolveria 404 na resolução)."""
+    if not provider_id:
+        raise HTTPException(status_code=422, detail="provider_id is required")
+    provider = store.get_provider(provider_id)
+    if provider is None:
         raise HTTPException(status_code=404, detail=f"no such provider: {provider_id}")
+    if not provider["enabled"]:
+        raise HTTPException(
+            status_code=422, detail=f"provider is disabled: {provider['name']}"
+        )
+    return provider
 
 
 def _model_is_local(store: PlatformStore, model_row: dict[str, Any]) -> bool:
@@ -201,6 +232,85 @@ def seed_models_from_config(config: Any, store: PlatformStore) -> int:
     return seeded
 
 
+# --- migração de boot v2.1 (§7.5): nenhum modelo sem provedor ---------------------
+
+
+def _provider_name_for_base_url(base_url: str) -> str:
+    """Nome do provedor derivado = host da base_url (ex. "z.ai"), sem o
+    prefixo convencional "api." para ficar apresentável na UI; sem URL
+    utilizável ⇒ "local" (provedor derivado nunca é marcado local=1 —
+    a restrição da estratégia local é opt-in pelo cadastro)."""
+    host = ""
+    if base_url:
+        try:
+            host = urlparse(base_url).hostname or ""
+        except ValueError:
+            host = ""
+    host = host.strip().lower()
+    if host.startswith("api."):
+        host = host[4:]
+    host = host.strip(".")
+    return host or "local"
+
+
+def _unique_provider_name(store: PlatformStore, wanted: str) -> str:
+    """Colisão de nome (providers.name é UNIQUE) ⇒ sufixo -2, -3, …"""
+    if store.get_provider_by_name(wanted) is None:
+        return wanted
+    n = 2
+    while store.get_provider_by_name(f"{wanted}-{n}") is not None:
+        n += 1
+    return f"{wanted}-{n}"
+
+
+def derive_providers_from_legacy_models(store: PlatformStore) -> int:
+    """Boot idempotente (v2.1 §7.5): TODO modelo ganha provedor. Linhas com
+    provider_id NULL são agrupadas por (base_url, api_key_env) distinto;
+    cada grupo ganha UM provedor derivado (nome = host da base_url,
+    colisão → -2/-3; api_key_env herdado; enabled=1; local=0) e as linhas
+    são apontadas para ele. Reuso: se já existe provedor com o MESMO
+    base_url+api_key_env (boot anterior criou, ou admin criou na mão),
+    as linhas apontam para ele em vez de criar duplicado — por isso rodar
+    de novo é no-op. Retorna quantas linhas foram repontadas."""
+    legacy = [row for row in store.list_models() if not row.get("provider_id")]
+    if not legacy:
+        return 0
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for row in legacy:
+        key = (str(row.get("base_url") or ""), str(row.get("api_key_env") or ""))
+        groups.setdefault(key, []).append(row)
+    repointed = 0
+    for (base_url, api_key_env), rows in groups.items():
+        # reuso primeiro (idempotência real: o MESMO grupo nunca gera
+        # segundo provedor, mesmo se o nome derivado original colidiu)
+        provider = next(
+            (
+                p
+                for p in store.list_providers()
+                if str(p.get("base_url") or "") == base_url
+                and str(p.get("api_key_env") or "") == api_key_env
+            ),
+            None,
+        )
+        if provider is None:
+            name = _unique_provider_name(store, _provider_name_for_base_url(base_url))
+            provider_id = uuid.uuid4().hex
+            store.create_provider(
+                provider_id=provider_id,
+                name=name,
+                base_url=base_url or None,
+                api_key_env=api_key_env or None,
+                local=False,
+                enabled=True,
+            )
+            provider = store.get_provider(provider_id)
+            assert provider is not None  # acabou de criar
+        for row in rows:
+            store.set_model_provider(str(row["name"]), str(provider["id"]))
+            repointed += 1
+    return repointed
+
+
 # --- CRUD admin ------------------------------------------------------------------
 
 
@@ -220,8 +330,10 @@ def create_model(payload: ModelPayload, request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail="model already exists")
     store.upsert_model(
         name=payload.name,
-        base_url=payload.base_url,
-        api_key_env=payload.api_key_env,
+        # base_url/api_key_env não vêm mais do payload (v2.1): o dono é o
+        # provedor. Gravados vazios — a resolução SEMPRE usa o provedor.
+        base_url="",
+        api_key_env="",
         upstream_model=payload.upstream_model,
         input_price=payload.input_price,
         output_price=payload.output_price,
@@ -240,7 +352,16 @@ def patch_model(name: str, payload: ModelPatch, request: Request) -> dict[str, A
     if row is None:
         raise HTTPException(status_code=404, detail=f"no such model: {name}")
     patch = payload.model_dump(exclude_none=True)
-    _require_provider(store, patch.get("provider_id"))
+    # Renome do NOME LÓGICO (v2.1): campo `name` no PATCH — reservas e
+    # colisão validadas ANTES de tocar qualquer tabela (o rename é troca de
+    # PK e falha inteiro, nunca pela metade).
+    new_name = patch.pop("name", None)
+    if new_name is not None and new_name != name:
+        _reject_reserved(new_name)
+        if _find_model(store, new_name) is not None:
+            raise HTTPException(status_code=409, detail="model already exists")
+    if "provider_id" in patch:  # troca de provedor: existe + habilitado (v2.1)
+        _require_provider(store, patch["provider_id"])
     merged = {**row, **patch}
     if merged["is_default"] and not merged["enabled"]:
         raise HTTPException(
@@ -260,16 +381,23 @@ def patch_model(name: str, payload: ModelPatch, request: Request) -> dict[str, A
                 status_code=409,
                 detail="cannot demote the only enabled default — promote another model first",
             )
+    if new_name is not None and new_name != name:
+        # cascata numa transação (estratégias, roteador, gates de grupo);
+        # os demais campos do PATCH são aplicados logo depois, já no nome novo
+        store.rename_model(name, new_name)
+        name = new_name
     store.upsert_model(
         name=name,
-        base_url=str(merged["base_url"]),
-        api_key_env=str(merged["api_key_env"]),
-        upstream_model=str(merged["upstream_model"]),
+        # base_url/api_key_env vêm da LINHA (legado) — sem provedor esses
+        # campos continuam valendo na resolução; com provedor são ignorados.
+        base_url=str(merged.get("base_url") or ""),
+        api_key_env=str(merged.get("api_key_env") or ""),
+        upstream_model=str(merged["upstream_model"] or merged["name"]),
         input_price=float(merged["input_price"]),
         output_price=float(merged["output_price"]),
         is_default=bool(merged["is_default"]),
         enabled=bool(merged["enabled"]),
-        provider_id=merged.get("provider_id"),  # None = linha legada sem provedor
+        provider_id=merged.get("provider_id"),
     )
     return _find_model(store, name)  # type: ignore[return-value]
 

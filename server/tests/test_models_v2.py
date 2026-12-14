@@ -247,24 +247,21 @@ def test_model_with_provider_resolution(tmp_path: Path) -> None:
     created = routes_models.create_model(
         ModelPayload(
             name="llama",
-            base_url="http://legado/v1",  # próprio da linha — ignorado na resolução
-            api_key_env="LEGADO_KEY",
             upstream_model="llama:7b",
             provider_id=provider["id"],
         ),
         request,
     )
     assert created["provider_id"] == provider["id"]
+    assert created["base_url"] == "" and created["api_key_env"] == ""
     listing = routes_models.list_models(request)
     assert listing[0]["provider_id"] == provider["id"]
     assert listing[0]["provider_name"] == "box"
+    assert listing[0]["upstream_model"] == "llama:7b"  # upstream visível na listagem
 
     with pytest.raises(HTTPException) as exc:  # provider_id inexistente
         routes_models.create_model(
-            ModelPayload(
-                name="x", base_url="http://x/v1", api_key_env="K",
-                upstream_model="x", provider_id="ghost",
-            ),
+            ModelPayload(name="x", upstream_model="x", provider_id="ghost"),
             request,
         )
     assert exc.value.status_code == 404
@@ -285,15 +282,13 @@ def test_model_with_provider_resolution(tmp_path: Path) -> None:
 
 
 def test_model_without_provider_keeps_own_values(tmp_path: Path) -> None:
-    """Linha legada (sem provider_id) resolve com os próprios valores."""
+    """Linha LEGADA (criada direto no store, sem provider_id) resolve com os
+    próprios valores — por rota não existe mais: POST exige provedor (v2.1)."""
     store = PlatformStore(tmp_path / "platform.db")
-    request = _request(store, _config(tmp_path))
-    routes_models.create_model(
-        ModelPayload(
-            name="legado", base_url="http://legado/v1",
-            api_key_env="LEGADO_KEY", upstream_model="up-legado",
-        ),
-        request,
+    store.upsert_model(
+        name="legado", base_url="http://legado/v1", api_key_env="LEGADO_KEY",
+        upstream_model="up-legado", input_price=1, output_price=1,
+        is_default=False, enabled=True,
     )
     platform = SimpleNamespace(store=store, config=_config(tmp_path / "cfg"))
     entry = resolve_model(platform, "legado")
@@ -311,18 +306,15 @@ def test_strategies_get_put_validations(tmp_path: Path) -> None:
     local_provider = routes_providers.create_provider(
         ProviderPayload(name="box", base_url="http://box/v1", local=True), request
     )
+    # cheap/big são "cloud": linhas legadas direto no store (rota exige
+    # provedor na v2.1 — e aqui o que importa é NÃO ter provedor local)
     for spec in ("cheap", "big"):
-        routes_models.create_model(
-            ModelPayload(
-                name=spec, base_url="http://cloud/v1", api_key_env="K", upstream_model=spec
-            ),
-            request,
+        store.upsert_model(
+            name=spec, base_url="http://cloud/v1", api_key_env="K", upstream_model=spec,
+            input_price=1, output_price=1, is_default=False, enabled=True,
         )
     routes_models.create_model(
-        ModelPayload(
-            name="llama", base_url="http://cloud/v1", api_key_env="K",
-            upstream_model="llama", provider_id=local_provider["id"],
-        ),
+        ModelPayload(name="llama", upstream_model="llama", provider_id=local_provider["id"]),
         request,
     )
 

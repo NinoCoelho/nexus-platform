@@ -61,3 +61,19 @@ def fernet_for(secret: str):
 
     key = base64.urlsafe_b64encode(hashlib.sha256(secret.encode("utf-8")).digest())
     return Fernet(key)
+
+
+def encrypt_secret(secret: str, value: str) -> str:
+    """Cifra um segredo com o Fernet do gateway — MESMO mecanismo das
+    credenciais de site (routes_credentials). O plaintext só existe no
+    request; o que toca o DB é o ciphertext. Helper exposto aqui porque
+    routes_providers (store da key) e llm_proxy (resolução da auth)
+    precisam do par cifra/decifra sem importar um ao outro (ciclo)."""
+    return fernet_for(secret).encrypt(value.encode("utf-8")).decode("utf-8")
+
+
+def decrypt_secret(secret: str, enc: str) -> str:
+    """Decifra um segredo do gateway. Levanta exceção do Fernet quando o
+    ciphertext é ilegível (ex.: secret rotacionado) — o chamador decide a
+    graça (o proxy segue sem Authorization e o upstream devolve 401)."""
+    return fernet_for(secret).decrypt(enc.encode("utf-8")).decode("utf-8")

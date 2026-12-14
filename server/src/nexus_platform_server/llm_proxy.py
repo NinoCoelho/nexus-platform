@@ -1,9 +1,10 @@
 """/internal/llm — proxy LLM do gateway (invariantes nº 2 e nº 11).
 
 Workers NUNCA veem chaves: chamam este proxy com o token efêmero de
-instância; o gateway injeta a chave do upstream (por env name no registry
-de models), mede e reconcilia a quota. Estouro = 402 quota_exceeded —
-NUNCA 429.
+instância; o gateway injeta a chave do upstream (v2.1 §7.5: api_key_enc do
+provedor decifrada em memória > env name legado > sem Authorization para
+provedor local sem key), envia o upstream_model do cadastro e mede e
+reconcilia a quota. Estouro = 402 quota_exceeded — NUNCA 429.
 
 Resolução de modelo (política DB × platform.toml — decisiva, única):
 - Tabela `models` VAZIA ⇒ espelha [[models]] do platform.toml (comportamento
@@ -59,6 +60,7 @@ from .capabilities import plan_flags
 from .config import ModelEntry
 from .db import USAGE_STRATEGY
 from .quota import QuotaDecision
+from .security import decrypt_secret
 
 router = APIRouter(prefix="/internal/llm")
 
@@ -429,9 +431,49 @@ def _actual_cost(entry: ModelEntry, input_tokens: int, output_tokens: int) -> fl
     )
 
 
-def _upstream_headers(entry: ModelEntry) -> dict[str, str]:
-    # api_key_env é o NOME da env var — a chave nunca trafega em config.
-    return {"Authorization": f"Bearer {os.environ.get(entry.api_key_env, '')}"}
+def _upstream_headers(entry: ModelEntry, auth: str | None) -> dict[str, str]:
+    # auth = chave resolvida (upstream_auth_token): decifrada do provedor,
+    # do env legado, ou None — provedor local sem key NÃO envia Authorization.
+    return {"Authorization": f"Bearer {auth}"} if auth else {}
+
+
+def _provider_auth(platform: Any, provider: dict[str, Any]) -> str | None:
+    """Auth de um provedor avulso (v2.1): api_key_enc decifrada > api_key_env
+    (env var legada) > None. O plaintext existe só na memória do request —
+    nunca em disco, log ou erro. Ciphertext ilegível (secret rotacionado) ⇒
+    None: o upstream responde 401 visível em vez de erro criptográfico."""
+    enc = str(provider.get("api_key_enc") or "")
+    if enc:
+        try:
+            return decrypt_secret(platform.auth._secret, enc)
+        except Exception:
+            return None
+    env_name = str(provider.get("api_key_env") or "")
+    return os.environ.get(env_name) if env_name else None
+
+
+def upstream_auth_token(platform: Any, entry: ModelEntry) -> str | None:
+    """Chave do upstream para o modelo resolvido, na ordem v2.1 (§7.5):
+    api_key_enc do provedor (decifrada) > api_key_env (env var, legado S1)
+    > None (sem Authorization — provedor local sem key). Linha com provedor
+    usa APENAS a auth do provedor (ele vence na resolução, como base_url);
+    linha legada sem provedor usa o próprio api_key_env — como sempre. O
+    plaintext existe só na memória do request — nunca em disco/log/erro."""
+    row = next(
+        (r for r in platform.store.list_models() if r["name"] == entry.name), None
+    )
+    if row is None:  # espelho toml (DB vazio) — env do entry, como sempre
+        env_name = entry.api_key_env
+        return os.environ.get(env_name) if env_name else None
+    provider_id = row.get("provider_id")
+    if provider_id:
+        provider = platform.store.get_provider(str(provider_id))
+        if provider is not None:
+            return _provider_auth(platform, provider)
+        # provedor apagado sob a linha — resolução já devolve 404 antes daqui;
+        # o legado da linha é a graça restante
+    env_name = str(row.get("api_key_env") or "")
+    return os.environ.get(env_name) if env_name else None
 
 
 @router.post("/v1/chat/completions")
@@ -493,11 +535,11 @@ async def chat_completions(request: Request) -> Response:
     client: httpx.AsyncClient = platform.upstream_client
 
     if not body.get("stream"):
-        kind, payload = await _post_once(client, body, entry)
+        kind, payload = await _post_once(client, platform, body, entry)
         if kind == "transport" or (kind == "http" and payload.status_code >= 500):
             if fb_entry is not None:  # retry ÚNICO — nunca mais que um
                 entry = fb_entry
-                kind, payload = await _post_once(client, body, entry)
+                kind, payload = await _post_once(client, platform, body, entry)
         if kind == "transport":
             _release()
             return _err(502, "upstream provider unreachable", "upstream_error")
@@ -519,7 +561,7 @@ async def chat_completions(request: Request) -> Response:
     # O retry só vale enquanto a falha é detectada antes do primeiro chunk
     # chegar ao cliente (send inicial ou status não-200). Depois do 200 o
     # stream segue — erro no meio libera a reserva, sem duplicar chunks.
-    kind, payload = await _open_once(client, body, entry)
+    kind, payload = await _open_once(client, platform, body, entry)
     retriable = fb_entry is not None and (
         kind == "transport" or (kind == "http" and payload.status_code >= 500)
     )
@@ -527,7 +569,7 @@ async def chat_completions(request: Request) -> Response:
         if kind == "http":
             await _drain(payload)
         entry = fb_entry
-        kind, payload = await _open_once(client, body, entry)
+        kind, payload = await _open_once(client, platform, body, entry)
     if kind == "transport":
         _release()
         return _err(502, "upstream provider unreachable", "upstream_error")
@@ -583,14 +625,19 @@ async def chat_completions(request: Request) -> Response:
 
 
 async def _post_once(
-    client: httpx.AsyncClient, body: dict[str, Any], entry: ModelEntry
+    client: httpx.AsyncClient,
+    platform: Any,
+    body: dict[str, Any],
+    entry: ModelEntry,
 ) -> tuple[str, Any]:
     """Uma tentativa não-streaming: ("ok", data) | ("http", Response) |
-    ("transport", None)."""
+    ("transport", None). A auth é resolvida POR TENTATIVA — o fallback pode
+    pertencer a outro provedor, com outra chave."""
     payload = {**body, "model": entry.upstream_model}
+    headers = _upstream_headers(entry, upstream_auth_token(platform, entry))
     try:
         resp = await client.post(
-            f"{entry.base_url}/chat/completions", json=payload, headers=_upstream_headers(entry)
+            f"{entry.base_url}/chat/completions", json=payload, headers=headers
         )
     except Exception:
         return "transport", None
@@ -600,15 +647,18 @@ async def _post_once(
 
 
 async def _open_once(
-    client: httpx.AsyncClient, body: dict[str, Any], entry: ModelEntry
+    client: httpx.AsyncClient,
+    platform: Any,
+    body: dict[str, Any],
+    entry: ModelEntry,
 ) -> tuple[str, Any]:
     """Abre o stream upstream: ("ok", Response aberto) | ("http", Response) |
-    ("transport", None)."""
+    ("transport", None). Auth por tentativa, como em _post_once."""
     req = client.build_request(
         "POST",
         f"{entry.base_url}/chat/completions",
         json={**body, "model": entry.upstream_model},
-        headers=_upstream_headers(entry),
+        headers=_upstream_headers(entry, upstream_auth_token(platform, entry)),
         timeout=httpx.Timeout(connect=10.0, read=None, write=60.0, pool=60.0),
     )
     try:

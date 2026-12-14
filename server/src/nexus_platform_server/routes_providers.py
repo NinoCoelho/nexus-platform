@@ -1,12 +1,30 @@
-"""/admin/providers — provedores upstream do catálogo de modelos (fase 5).
+"""/admin/providers — provedores upstream do catálogo de modelos (fase 5 +
+v2.1 §7.5, fluxo nexus-like: a chave mora NO cadastro do provedor).
 
-Um provedor agrupa base_url + o NOME da env var com a chave (mesmo padrão
-de sempre: a chave em si nunca trafega em config nem no DB — `api_key_env`
-passa pelo pattern [A-Z][A-Z0-9_]* que rejeita valores colados). `local`
-marca upstream privado e é o insumo da restrição da estratégia "local"
-(llm_proxy: sem provedor local válido ⇒ 503 strategy_unconfigured, nunca
-cloud). Modelos com provider_id herdam base_url/api_key_env do provedor NA
+Um provedor agrupa base_url + a auth da chave, em duas camadas:
+- `api_key` (payload) — a chave em si, cifrada com o Fernet do gateway
+  (security.encrypt_secret, MESMO mecanismo das credenciais de site) e
+  gravada em `providers.api_key_enc`. O plaintext só existe no request;
+  NENHUMA resposta, log ou erro devolve a chave — o GET devolve apenas
+  `has_key: bool`.
+- `api_key_env` (legado S1) — o NOME da env var com a chave (pattern
+  [A-Z][A-Z0-9_]* rejeita valores colados). Fallback quando o provedor não
+  tem chave armazenada. Resolução completa no llm_proxy: api_key_enc >
+  api_key_env > sem Authorization (provedor local sem key).
+
+Semântica do `api_key` no POST/PATCH: ausente ou null = não altera;
+string vazia "" = REMOVE a chave armazenada; valor = cifra e grava.
+
+`local` marca upstream privado e é o insumo da restrição da estratégia
+"local" (llm_proxy: sem provedor local válido ⇒ 503 strategy_unconfigured,
+nunca cloud). Modelos com provider_id herdam base_url/auth do provedor NA
 RESOLUÇÃO; provedor desabilitado deixa o modelo irresolúvel (404).
+
+POST /admin/providers/{id}/probe-models (v2.1): o gateway chama server-side
+`{base_url}/models` (MESMA derivação de URL que /chat/completions do proxy)
+com a auth resolvida (key armazenada > env), timeout curto, e devolve os
+ids disponíveis — é o insumo do "buscar modelos" da UI. Erros nunca ecoam
+a chave.
 
 Delete com modelos referenciando = 409 provider_in_use — desvincule (ou
 apague) os modelos primeiro; nada é apagado em cascata.
@@ -17,6 +35,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -24,8 +43,13 @@ from pydantic import BaseModel, Field
 from .auth import Principal
 from .db import PlatformStore
 from .routes_models import _BASE_URL_PATTERN, _ENV_NAME_PATTERN
+from .security import encrypt_secret
 
 admin_router = APIRouter(prefix="/admin")
+
+# Timeout curto do probe (§7.5) — a UI espera o "buscar modelos"; o chat
+# usa os timeouts longos do client compartilhado.
+_PROBE_TIMEOUT = httpx.Timeout(10.0)
 
 
 def _principal(request: Request) -> Principal:
@@ -53,18 +77,44 @@ class ProviderPayload(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     base_url: str | None = Field(default=None, pattern=_BASE_URL_PATTERN)
     api_key_env: str | None = Field(default=None, pattern=_ENV_NAME_PATTERN)
+    api_key: str | None = Field(default=None, max_length=8000)  # plaintext → cifra
     local: bool = False
     enabled: bool = True
 
 
 class ProviderPatch(BaseModel):
-    """PATCH parcial — campo ausente permanece como está."""
+    """PATCH parcial — campo ausente permanece como está. `api_key` tem
+    semântica própria: ausente/null = não altera; "" = remove a chave."""
 
     name: str | None = Field(default=None, min_length=1, max_length=100)
     base_url: str | None = Field(default=None, pattern=_BASE_URL_PATTERN)
     api_key_env: str | None = Field(default=None, pattern=_ENV_NAME_PATTERN)
+    api_key: str | None = Field(default=None, max_length=8000)
     local: bool | None = None
     enabled: bool | None = None
+
+
+# --- helpers -------------------------------------------------------------------
+
+
+def _provider_view(row: dict[str, Any]) -> dict[str, Any]:
+    """Linha do DB → resposta: o ciphertext NUNCA sai (só `has_key`) — o
+    plaintext não existe fora do request que o recebeu."""
+    view = {k: v for k, v in row.items() if k != "api_key_enc"}
+    view["has_key"] = bool(row.get("api_key_enc"))
+    return view
+
+
+def _apply_api_key(request: Request, provider_id: str, api_key: str | None) -> None:
+    """Cifra e grava a chave nova; "" explícito REMOVE a armazenada
+    (semântica v2.1: null/ausente = não altera — já tratado no exclude_none)."""
+    if api_key is None:
+        return
+    if api_key == "":
+        _store(request).set_provider_api_key(provider_id, None)
+        return
+    enc = encrypt_secret(request.app.state.platform.auth._secret, api_key)
+    _store(request).set_provider_api_key(provider_id, enc)
 
 
 # --- CRUD -----------------------------------------------------------------------
@@ -73,7 +123,7 @@ class ProviderPatch(BaseModel):
 @admin_router.get("/providers")
 def list_providers(request: Request) -> list[dict[str, Any]]:
     _master(request)
-    return _store(request).list_providers()
+    return [_provider_view(row) for row in _store(request).list_providers()]
 
 
 @admin_router.post("/providers")
@@ -91,7 +141,8 @@ def create_provider(payload: ProviderPayload, request: Request) -> dict[str, Any
         local=payload.local,
         enabled=payload.enabled,
     )
-    return store.get_provider(provider_id)  # type: ignore[return-value]
+    _apply_api_key(request, provider_id, payload.api_key)
+    return _provider_view(store.get_provider(provider_id))  # type: ignore[arg-type]
 
 
 @admin_router.patch("/providers/{provider_id}")
@@ -108,8 +159,11 @@ def patch_provider(
         existing = store.get_provider_by_name(new_name)
         if existing is not None and existing["id"] != provider_id:
             raise HTTPException(status_code=409, detail="provider already exists")
-    updated = store.update_provider(provider_id, **patch)
-    return updated  # type: ignore[return-value]
+    patch.pop("api_key", None)  # auth vai por set_provider_api_key (cifrada)
+    store.update_provider(provider_id, **patch)
+    _apply_api_key(request, provider_id, payload.api_key)
+    # re-lê DEPOIS da key: o mesmo PATCH pode ter trocado campo e removido a key
+    return _provider_view(store.get_provider(provider_id))  # type: ignore[arg-type]
 
 
 @admin_router.delete("/providers/{provider_id}")
@@ -131,3 +185,72 @@ def delete_provider(provider_id: str, request: Request) -> dict[str, Any]:
         )
     store.delete_provider(provider_id)
     return {"deleted": provider_id}
+
+
+# --- probe de modelos (v2.1 §7.5) -------------------------------------------------
+#
+# A UI do cadastro de modelos pede "buscar modelos": o gateway chama o
+# upstream server-side com a auth resolvida do PROVEDOR (não de um modelo)
+# e devolve os ids. Mesma derivação de URL do chat ({base_url}/models — o
+# /v1 já vive no base_url, igual a /chat/completions do llm_proxy).
+
+
+def _probe_error(status: int, code: str, message: str, **extra: Any) -> JSONResponse:
+    return JSONResponse(
+        status_code=status,
+        content={"error": {"code": code, "message": message, **extra}},
+    )
+
+
+@admin_router.post("/providers/{provider_id}/probe-models")
+async def probe_models(provider_id: str, request: Request) -> JSONResponse:
+    _master(request)
+    platform = request.app.state.platform
+    provider = platform.store.get_provider(provider_id)
+    if provider is None:
+        raise HTTPException(status_code=404, detail=f"no such provider: {provider_id}")
+    base_url = str(provider.get("base_url") or "")
+    if not base_url:
+        raise HTTPException(status_code=422, detail="provider has no base_url")
+
+    from .llm_proxy import _provider_auth
+
+    auth = _provider_auth(platform, provider)
+    headers = {"Authorization": f"Bearer {auth}"} if auth else {}
+    client: httpx.AsyncClient | None = getattr(platform, "upstream_client", None)
+    try:
+        if client is not None:
+            resp = await client.get(
+                f"{base_url}/models", headers=headers, timeout=_PROBE_TIMEOUT
+            )
+        else:  # fora do app (testes de rota avulsos) — client derinha, fecha já
+            async with httpx.AsyncClient(timeout=_PROBE_TIMEOUT) as own:
+                resp = await own.get(f"{base_url}/models", headers=headers)
+    except Exception:
+        # Falha de rede/DNS/timeout — mensagem genérica, NUNCA ecoa a chave
+        # nem a URL completa com query (que poderia carregar segredo).
+        return _probe_error(502, "provider_unreachable", "provider could not be reached")
+    if resp.status_code != 200:
+        if resp.status_code in (401, 403):
+            message = "chave inválida ou sem permissão"
+        else:
+            message = "upstream returned an error listing models"
+        return _probe_error(
+            502, "upstream_error", message, upstream_status=resp.status_code
+        )
+    try:
+        data = resp.json()
+    except Exception:
+        return _probe_error(
+            502, "upstream_error", "upstream returned invalid JSON", upstream_status=200
+        )
+    # OpenAI-compat: {"data": [{"id": ...}, ...]}; tolera lista crua também.
+    items = data.get("data") if isinstance(data, dict) else data
+    models: list[str] = []
+    if isinstance(items, list):
+        for item in items:
+            if isinstance(item, dict) and item.get("id"):
+                models.append(str(item["id"]))
+            elif isinstance(item, str):
+                models.append(item)
+    return JSONResponse({"models": sorted(set(models))})

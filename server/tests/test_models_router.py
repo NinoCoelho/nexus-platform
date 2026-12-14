@@ -15,6 +15,7 @@ Hermético: store real em tmp_path, upstream simulado com httpx.MockTransport
 from __future__ import annotations
 
 import json
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -36,7 +37,23 @@ from nexus_platform_server.routes_models import (
     seed_models_from_config,
 )
 
+
 # ── herméticos ───────────────────────────────────────────────────────────────
+
+
+def _add_provider(store: PlatformStore, name: str = "box") -> str:
+    """Provedor habilitado para os modelos criados por rota (v2.1: nenhum
+    modelo nasce sem provedor). Retorna o id."""
+    pid = uuid.uuid4().hex
+    store.create_provider(
+        provider_id=pid,
+        name=name,
+        base_url="https://api.x.com/v1",
+        api_key_env="MY_KEY_ENV",
+        local=False,
+        enabled=True,
+    )
+    return pid
 
 
 class _FakeAuth:
@@ -303,37 +320,33 @@ def test_seed_skips_populated_db(tmp_path: Path) -> None:
 def test_model_crud_create_patch_delete(tmp_path: Path) -> None:
     store = PlatformStore(tmp_path / "platform.db")
     request = _request(store, _config(tmp_path))
+    provider_id = _add_provider(store)
 
     created = routes_models.create_model(
         ModelPayload(
-            name="m1", base_url="https://api.x.com/v1", api_key_env="MY_KEY_ENV",
-            upstream_model="up-m1", is_default=True,
+            name="m1", provider_id=provider_id, upstream_model="up-m1", is_default=True
         ),
         request,
     )
     assert created["is_default"] == 1 and created["enabled"] == 1
+    assert created["provider_id"] == provider_id
+    assert created["base_url"] == ""  # dono dos valores de upstream é o provedor
 
     with pytest.raises(HTTPException) as exc:
         routes_models.create_model(
-            ModelPayload(
-                name="m1", base_url="https://api.x.com/v1", api_key_env="K",
-                upstream_model="up",
-            ),
+            ModelPayload(name="m1", provider_id=provider_id, upstream_model="up"),
             request,
         )
     assert exc.value.status_code == 409  # nome duplicado
 
-    # PATCH parcial: só preço — resto intocado
+    # PATCH parcial: só preço — resto intocado (provider_id ausente = mantém)
     patched = routes_models.patch_model("m1", ModelPatch(input_price=7.5), request)
     assert patched["input_price"] == pytest.approx(7.5)
-    assert patched["api_key_env"] == "MY_KEY_ENV"
+    assert patched["provider_id"] == provider_id
     assert patched["is_default"] == 1
 
     m2 = routes_models.create_model(
-        ModelPayload(
-            name="m2", base_url="https://api.x.com/v1", api_key_env="K", upstream_model="up2"
-        ),
-        request,
+        ModelPayload(name="m2", provider_id=provider_id, upstream_model="up2"), request
     )
     assert m2["is_default"] == 0
 
@@ -350,11 +363,11 @@ def test_model_crud_create_patch_delete(tmp_path: Path) -> None:
 def test_default_is_unique_by_promotion(tmp_path: Path) -> None:
     store = PlatformStore(tmp_path / "platform.db")
     request = _request(store, _config(tmp_path))
+    provider_id = _add_provider(store)
     for name in ("m1", "m2"):
         routes_models.create_model(
             ModelPayload(
-                name=name, base_url="https://api.x.com/v1", api_key_env="K",
-                upstream_model=name, is_default=True,
+                name=name, provider_id=provider_id, upstream_model=name, is_default=True
             ),
             request,
         )
@@ -367,24 +380,28 @@ def test_default_is_unique_by_promotion(tmp_path: Path) -> None:
     assert rows == {"m1": 1, "m2": 0}
 
 
-def test_create_rejects_env_value_and_reserved_name(tmp_path: Path) -> None:
+def test_create_rejects_reserved_name_and_requires_provider(tmp_path: Path) -> None:
     store = PlatformStore(tmp_path / "platform.db")
     request = _request(store, _config(tmp_path))
+    provider_id = _add_provider(store)
 
-    with pytest.raises(ValidationError):  # valor de chave NÃO é aceito nunca
-        ModelPayload(
-            name="m1", base_url="https://api.x.com/v1", api_key_env="sk-super-secret",
-            upstream_model="up",
-        )
-    with pytest.raises(ValidationError):
-        ModelPayload(
-            name="m1", base_url="ftp://api.x.com", api_key_env="K", upstream_model="up"
-        )
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(ValidationError):  # provider_id OBRIGATÓRIO (v2.1 → 422)
+        ModelPayload(name="m1", upstream_model="up")
+    with pytest.raises(HTTPException) as exc:  # provedor inexistente
         routes_models.create_model(
-            ModelPayload(
-                name="auto", base_url="https://api.x.com/v1", api_key_env="K", upstream_model="up"
-            ),
+            ModelPayload(name="m1", provider_id="ghost", upstream_model="up"), request
+        )
+    assert exc.value.status_code == 404
+    store.update_provider(provider_id, enabled=False)
+    with pytest.raises(HTTPException) as exc:  # provedor desabilitado → 422
+        routes_models.create_model(
+            ModelPayload(name="m1", provider_id=provider_id, upstream_model="up"), request
+        )
+    assert exc.value.status_code == 422
+    store.update_provider(provider_id, enabled=True)
+    with pytest.raises(HTTPException) as exc:  # nome reservado do roteador
+        routes_models.create_model(
+            ModelPayload(name="auto", provider_id=provider_id, upstream_model="up"),
             request,
         )
     assert exc.value.status_code == 409
@@ -393,10 +410,10 @@ def test_create_rejects_env_value_and_reserved_name(tmp_path: Path) -> None:
 def test_patch_cannot_disable_or_demote_only_default(tmp_path: Path) -> None:
     store = PlatformStore(tmp_path / "platform.db")
     request = _request(store, _config(tmp_path))
+    provider_id = _add_provider(store)
     routes_models.create_model(
         ModelPayload(
-            name="m1", base_url="https://api.x.com/v1", api_key_env="K",
-            upstream_model="up", is_default=True,
+            name="m1", provider_id=provider_id, upstream_model="up", is_default=True
         ),
         request,
     )
@@ -410,8 +427,7 @@ def test_patch_cannot_disable_or_demote_only_default(tmp_path: Path) -> None:
     # com outro default habilitado, despromover/desativar passa
     routes_models.create_model(
         ModelPayload(
-            name="m2", base_url="https://api.x.com/v1", api_key_env="K",
-            upstream_model="up2", is_default=True,
+            name="m2", provider_id=provider_id, upstream_model="up2", is_default=True
         ),
         request,
     )
@@ -424,12 +440,10 @@ def test_patch_cannot_disable_or_demote_only_default(tmp_path: Path) -> None:
 def test_router_get_put_and_validation(tmp_path: Path) -> None:
     store = PlatformStore(tmp_path / "platform.db")
     request = _request(store, _config(tmp_path))
+    provider_id = _add_provider(store)
     for name in ("fast", "big"):
         routes_models.create_model(
-            ModelPayload(
-                name=name, base_url="https://api.x.com/v1", api_key_env="K", upstream_model=name
-            ),
-            request,
+            ModelPayload(name=name, provider_id=provider_id, upstream_model=name), request
         )
     assert routes_models.get_router(request) == {
         "default_model": None,
@@ -467,18 +481,15 @@ def test_router_get_put_and_validation(tmp_path: Path) -> None:
 def test_delete_model_clears_router_references(tmp_path: Path) -> None:
     store = PlatformStore(tmp_path / "platform.db")
     request = _request(store, _config(tmp_path))
+    provider_id = _add_provider(store)
     routes_models.create_model(
         ModelPayload(
-            name="main", base_url="https://api.x.com/v1", api_key_env="K",
-            upstream_model="main", is_default=True,
+            name="main", provider_id=provider_id, upstream_model="main", is_default=True
         ),
         request,
     )
     routes_models.create_model(
-        ModelPayload(
-            name="spare", base_url="https://api.x.com/v1", api_key_env="K", upstream_model="spare"
-        ),
-        request,
+        ModelPayload(name="spare", provider_id=provider_id, upstream_model="spare"), request
     )
     routes_models.put_router(RouterPayload(default_model="main", fallback_model="spare"), request)
     routes_models.delete_model("spare", request)

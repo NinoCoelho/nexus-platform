@@ -7,6 +7,7 @@ escrita passa por `write_lock`; leituras aproveitam WAL sem lock.
 from __future__ import annotations
 
 import contextvars
+import json
 import sqlite3
 import threading
 from pathlib import Path
@@ -114,7 +115,8 @@ CREATE TABLE IF NOT EXISTS router_config(
 CREATE TABLE IF NOT EXISTS providers(
   id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, base_url TEXT,
   api_key_env TEXT, local INTEGER NOT NULL DEFAULT 0,
-  enabled INTEGER NOT NULL DEFAULT 1, updated_at TEXT
+  enabled INTEGER NOT NULL DEFAULT 1, updated_at TEXT,
+  api_key_enc TEXT
 );
 CREATE TABLE IF NOT EXISTS model_strategies(
   strategy TEXT PRIMARY KEY
@@ -159,6 +161,7 @@ class PlatformStore:
             self._ensure_column("devices", "expires_at", "TEXT")  # §14.1
             self._ensure_column("models", "provider_id", "TEXT")  # fase 5
             self._ensure_column("usage_events", "strategy", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column("providers", "api_key_enc", "TEXT")  # v2.1 §7.5
             self._conn.commit()
 
     def _ensure_column(self, table: str, column: str, decl: str) -> None:
@@ -1055,6 +1058,69 @@ class PlatformStore:
             self._conn.commit()
             return cur.rowcount > 0
 
+    def rename_model(self, old: str, new: str) -> bool:
+        """Renomeia o modelo (troca de PK) e CASCEATA as referências numa
+        ÚNICA transação: model_strategies (model e fallback), router_config
+        (default/fallback/complex) e os gates {"models": [...]} de TODOS os
+        grupos (flags_json — JSON surgery no mesmo padrão de
+        capabilities.plan_flags/routes_groups: parse tolerante, reescreve só
+        o grupo cujo gate contém o nome antigo, preserva o resto do objeto).
+        usage_events NÃO muda: o histórico é fato passado e fica no nome
+        antigo — o relatório por modelo mostra os dois nomes lado a lado
+        quando houve rename. False = modelo antigo inexistente OU nome novo
+        já ocupado (a rota valida ambos antes — 404/409; aqui é cinto e
+        suspensor: nenhum UPDATE parcial)."""
+        with self.write_lock:
+            if (
+                self._conn.execute(
+                    "SELECT 1 FROM models WHERE name = ?", (old,)
+                ).fetchone() is None
+                or self._conn.execute(
+                    "SELECT 1 FROM models WHERE name = ?", (new,)
+                ).fetchone() is not None
+            ):
+                return False
+            self._conn.execute(
+                "UPDATE models SET name = ?, updated_at = ? WHERE name = ?",
+                (new, _now_iso(), old),
+            )
+            self._conn.execute(
+                "UPDATE model_strategies SET model = ?, updated_at = ?"
+                " WHERE model = ?",
+                (new, _now_iso(), old),
+            )
+            self._conn.execute(
+                "UPDATE model_strategies SET fallback = ?, updated_at = ?"
+                " WHERE fallback = ?",
+                (new, _now_iso(), old),
+            )
+            self._conn.execute(
+                "UPDATE router_config SET"
+                " default_model = CASE WHEN default_model = ? THEN ? ELSE default_model END,"
+                " fallback_model = CASE WHEN fallback_model = ? THEN ? ELSE fallback_model END,"
+                " complex_model = CASE WHEN complex_model = ? THEN ? ELSE complex_model END,"
+                " updated_at = ?"
+                " WHERE id = 1",
+                (old, new, old, new, old, new, _now_iso()),
+            )
+            for plan in self._conn.execute("SELECT id, flags_json FROM plans").fetchall():
+                try:
+                    flags = json.loads(str(plan["flags_json"] or "{}"))
+                except (json.JSONDecodeError, TypeError, ValueError):
+                    continue  # flags ilegíveis: não corrompe o resto da cascata
+                if not isinstance(flags, dict):
+                    continue
+                gate = flags.get("models")
+                if not isinstance(gate, list) or not any(str(m) == old for m in gate):
+                    continue
+                flags["models"] = [new if str(m) == old else m for m in gate]
+                self._conn.execute(
+                    "UPDATE plans SET flags_json = ? WHERE id = ?",
+                    (json.dumps(flags, ensure_ascii=False), plan["id"]),
+                )
+            self._conn.commit()
+            return True
+
     def get_router_config(self) -> dict[str, Any] | None:
         row = self._conn.execute("SELECT * FROM router_config WHERE id = 1").fetchone()
         return dict(row) if row else None
@@ -1085,13 +1151,18 @@ class PlatformStore:
             )
             self._conn.commit()
 
-    # --- providers (fase 5) ----------------------------------------------------
+    # --- providers (fase 5 + v2.1 §7.5) -----------------------------------------
     #
-    # Provedor agrupa base_url + NOME da env var da chave (o valor nunca
-    # toca o DB). `local` marca upstream privado — insumo da restrição da
-    # estratégia "local" (nunca rotear para cloud). O modelo com provider_id
-    # herda os valores do provedor NA RESOLUÇÃO (llm_proxy._entry_from_row):
-    # provedor ausente/desabilitado deixa o modelo irresolúvel (404).
+    # Provedor agrupa base_url + a auth da chave: `api_key_enc` (ciphertext
+    # Fernet do gateway — MESMO mecanismo das credenciais de site; o
+    # plaintext nunca toca o DB nem sai por API — as listagens devolvem só
+    # has_key) e `api_key_env` (NOME da env var, legado S1, fallback).
+    # Resolução da auth no llm_proxy: api_key_enc > api_key_env > sem
+    # Authorization (provedor local sem key). `local` marca upstream privado
+    # — insumo da restrição da estratégia "local" (nunca rotear para cloud).
+    # O modelo com provider_id herda base_url/auth do provedor NA RESOLUÇÃO
+    # (llm_proxy._entry_from_row): provedor ausente/desabilitado deixa o
+    # modelo irresolúvel (404).
 
     def create_provider(
         self,
@@ -1101,11 +1172,12 @@ class PlatformStore:
         api_key_env: str | None,
         local: bool,
         enabled: bool,
+        api_key_enc: str | None = None,
     ) -> None:
         with self.write_lock:
             self._conn.execute(
                 "INSERT INTO providers(id, name, base_url, api_key_env, local,"
-                " enabled, updated_at) VALUES(?,?,?,?,?,?,?)",
+                " enabled, updated_at, api_key_enc) VALUES(?,?,?,?,?,?,?,?)",
                 (
                     provider_id,
                     name,
@@ -1114,6 +1186,7 @@ class PlatformStore:
                     1 if local else 0,
                     1 if enabled else 0,
                     _now_iso(),
+                    api_key_enc,
                 ),
             )
             self._conn.commit()
@@ -1187,6 +1260,34 @@ class PlatformStore:
     def delete_provider(self, provider_id: str) -> bool:
         with self.write_lock:
             cur = self._conn.execute("DELETE FROM providers WHERE id = ?", (provider_id,))
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    def set_provider_api_key(self, provider_id: str, enc: str | None) -> bool:
+        """Grava (ou, com None, REMOVE) o ciphertext da chave do provedor.
+        False = provedor inexistente. O plaintext nunca passa por aqui —
+        o chamador cifra (security.encrypt_secret) e descarta o original."""
+        with self.write_lock:
+            cur = self._conn.execute(
+                "UPDATE providers SET api_key_enc = ?, updated_at = ? WHERE id = ?",
+                (enc, _now_iso(), provider_id),
+            )
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    # --- models: vínculo com provedor (v2.1 §7.5) -----------------------------
+    #
+    # O modelo nasce SEMPRE com provedor (POST/PATCH exigem provider_id) e
+    # o nome lógico fica estável no usage enquanto o upstream_model muda.
+    # set_model_provider é a peça da migração de boot: reponta linhas legadas
+    # (provider_id NULL) para provedores derivados de (base_url, api_key_env).
+
+    def set_model_provider(self, name: str, provider_id: str | None) -> bool:
+        with self.write_lock:
+            cur = self._conn.execute(
+                "UPDATE models SET provider_id = ?, updated_at = ? WHERE name = ?",
+                (provider_id, _now_iso(), name),
+            )
             self._conn.commit()
             return cur.rowcount > 0
 
