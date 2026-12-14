@@ -90,13 +90,17 @@ class WorkerSupervisor:
         handle = self._workers.get(user_id)
         if handle and handle.proc.poll() is None:
             return handle
-        if handle:
-            await self._cleanup(handle)
         lock = self._locks.setdefault(user_id, asyncio.Lock())
         async with lock:  # single-flight por user_id
             handle = self._workers.get(user_id)
             if handle and handle.proc.poll() is None:
                 return handle
+            if handle:
+                # Cleanup de handle morto DENTRO do single-flight: fora dele,
+                # corrida com o sweep (terminate→await→cleanup) apagava o
+                # registro do worker recém-spawnado — o modo 401 do flake do
+                # test_worker_idle_eviction.
+                await self._cleanup(handle)
             return await self._spawn(user_id)
 
     def _capability_env(self, user_id: str, user: dict[str, Any]) -> dict[str, str]:
@@ -261,10 +265,23 @@ class WorkerSupervisor:
             await handle.client.aclose()
 
     async def _cleanup(self, handle: WorkerHandle) -> None:
+        """Remove o handle morto — idempotente e ciente de identidade.
+
+        O sweep pode levar segundos entre `_terminate` (o drain cede o loop) e
+        o cleanup: nesse meio-tempo um `ensure` pode limpar o mesmo handle e
+        registrar um worker NOVO sob o mesmo uds/pid path. Cleanup de handle
+        velho NUNCA apaga o registro/caminhos do novo (flake
+        test_worker_idle_eviction, modos 401/402). O lock só é descartado
+        quando este handle é o atual e nenhum spawn o segura.
+        """
+        if self._workers.get(handle.user_id) is not handle:
+            return  # outro spawn é o atual — nada deste handle é apagado
         self._workers.pop(handle.user_id, None)
-        self._locks.pop(handle.user_id, None)  # token efêmero morre aqui
         Path(handle.uds_path).unlink(missing_ok=True)
         Path(self._config.ipc_dir / f"{handle.user_id}.pid").unlink(missing_ok=True)
+        lock = self._locks.get(handle.user_id)
+        if lock is not None and not lock.locked():
+            self._locks.pop(handle.user_id, None)
 
     # --- admin -----------------------------------------------------------------
     def status(self) -> list[dict[str, object]]:
