@@ -47,14 +47,17 @@ export function SkillsSection() {
           {skills.map((sk) => (
             <div key={sk.name} className="cred-item skill-row">
               <span className="cred-name">{sk.name}</span>
-              <label className="skill-toggle">
-                <input
-                  type="checkbox"
-                  checked={sk.enabled}
-                  onChange={(e) => void toggleSkill(sk.name, e.target.checked)}
-                />
-                {sk.enabled ? "ligada" : "desligada"}
-              </label>
+              <span className="skill-state">{sk.enabled ? "ligada" : "desligada"}</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={sk.enabled}
+                aria-label={`Skill ${sk.name}`}
+                className="switch"
+                onClick={() => void toggleSkill(sk.name, !sk.enabled)}
+              >
+                <span className="switch-thumb" />
+              </button>
             </div>
           ))}
           {skills.length === 0 && <p className="muted">nenhuma skill no seu plano</p>}

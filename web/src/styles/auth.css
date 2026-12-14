@@ -1,0 +1,91 @@
+/* Login / convite — capa editorial (redesign 2026-12-14) */
+.auth-wrap {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  place-items: stretch;
+  background: var(--bg);
+}
+.auth-cover {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: var(--space-12) var(--space-12) var(--space-16);
+  background: var(--sidebar);
+  border-right: 1px solid var(--border);
+}
+.auth-wrap .auth-wordmark {
+  font-family: var(--font-reading);
+  font-style: italic;
+  font-weight: 500;
+  font-size: 34px;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  color: var(--text);
+}
+.auth-pitch { max-width: 30rem; }
+.auth-lede {
+  margin: 0 0 var(--space-4);
+  font-family: var(--font-reading);
+  font-size: clamp(28px, 3.2vw, 40px);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-weight: 400;
+  color: var(--text);
+  text-wrap: balance;
+}
+.auth-sub {
+  margin: 0;
+  max-width: 28rem;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-strong);
+  font-size: var(--text-base);
+  line-height: var(--leading-reading);
+  color: var(--text-secondary);
+}
+.auth-wrap .auth-card {
+  width: auto;
+  max-width: 400px;
+  width: 100%;
+  justify-self: center;
+  align-self: center;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+  padding: var(--space-8) var(--space-6);
+  gap: var(--space-4);
+  animation: auth-in var(--motion-slow) var(--ease-out) both;
+}
+.auth-wrap .auth-wordmark-small { display: none; }
+.auth-wrap .auth-title {
+  margin: 0;
+  font-family: var(--font-reading);
+  font-weight: 500;
+  font-size: var(--text-xl);
+  letter-spacing: -0.015em;
+  line-height: var(--leading-tight);
+}
+.auth-note { margin: calc(var(--space-2) * -1) 0 0; font-size: var(--text-sm); line-height: var(--leading-ui); }
+.auth-note code { font-family: var(--font-mono); font-size: 12px; }
+.auth-wrap .auth-card form { gap: var(--space-4); margin-top: var(--space-2); }
+.auth-wrap .auth-card .error {
+  margin: 0;
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--attention);
+  color: var(--attention);
+  font-size: var(--text-sm);
+}
+@keyframes auth-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@media (max-width: 860px) {
+  .auth-wrap { grid-template-columns: 1fr; }
+  .auth-cover { display: none; }
+  .auth-wrap .auth-card { max-width: 380px; padding-top: var(--space-6); }
+  .auth-wrap .auth-wordmark-small { display: block; font-size: 30px; margin-bottom: var(--space-2); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-wrap .auth-card { animation: none; }
+}

@@ -1,0 +1,115 @@
+/* Configurações — editorial (redesign 2026-12-14) */
+.dialog.dialog-wide:has(.settings-body) { width: min(620px, 94vw); max-width: 620px; }
+
+.settings-nav { flex-basis: 132px; border-right-color: var(--border); }
+.settings-nav-item { font-size: var(--text-sm); position: relative; }
+.settings-nav-item.active {
+  background: transparent;
+  color: var(--text);
+  font-weight: 600;
+}
+.settings-nav-item.active::before {
+  content: "";
+  position: absolute;
+  left: -1px; top: 6px; bottom: 6px;
+  width: 2px; border-radius: 2px;
+  background: var(--text);
+}
+.settings-nav-item:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+.settings-section h3 {
+  margin: 0 0 var(--space-2);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+.settings-help {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-sm);
+  line-height: var(--leading-ui);
+  color: var(--text-secondary);
+  max-width: 60ch;
+}
+
+/* lista com filetes */
+.settings-section .cred-list { gap: 0; border-top: 1px solid var(--border); max-height: 280px; }
+.settings-section .cred-item {
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-1);
+  border-radius: 0;
+  background: transparent;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-sm);
+}
+.settings-section .cred-item > svg { color: var(--text-muted); flex: none; }
+.settings-section .cred-name { font-weight: 500; font-family: var(--font-mono); font-size: 12.5px; }
+.settings-section .cred-origin {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  padding: 1px 7px;
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--text-muted);
+}
+.settings-section .cred-origin.user { color: var(--text-secondary); background: transparent; }
+.settings-section .cred-origin.org { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); background: transparent; }
+.settings-section .cred-kind { font-family: var(--font-mono); font-size: 11.5px; }
+.settings-section .cred-list > p { margin: 0; padding: var(--space-4) var(--space-1); font-family: var(--font-reading); font-style: italic; border-bottom: 1px solid var(--border); }
+.settings-section .cred-item .icon-btn { color: var(--text-muted); }
+.settings-section .cred-item .icon-btn:hover { color: var(--danger); }
+
+/* formulário de nova credencial */
+.settings-form {
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+  grid-template-columns: 1fr 112px;
+  gap: var(--space-3);
+}
+.settings-field > span { font-size: var(--text-xs); color: var(--text-secondary); }
+.settings-field input,
+.settings-field select { height: 32px; font-size: var(--text-sm); }
+.settings-form > button { height: 32px; }
+.settings-form .settings-field:nth-of-type(3) { grid-column: 1 / 2; }
+.settings-form > button { grid-column: 2; }
+.settings-footer { margin-top: var(--space-5); }
+
+/* skills */
+.settings-section .skill-row { padding-block: var(--space-2); min-height: 44px; }
+.skill-state { margin-left: auto; font-size: var(--text-xs); color: var(--text-muted); }
+.switch {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 34px; height: 20px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--hover);
+  cursor: pointer;
+  transition: background var(--motion-normal) var(--ease-out), border-color var(--motion-normal) var(--ease-out);
+}
+.switch-thumb {
+  position: absolute;
+  top: 2px; left: 2px;
+  width: 14px; height: 14px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  transition: transform var(--motion-normal) var(--ease-out), background var(--motion-normal) var(--ease-out);
+}
+.switch[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
+.switch[aria-checked="true"] .switch-thumb { transform: translateX(14px); background: var(--elevated); }
+.switch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+@media (max-width: 620px) {
+  .settings-form { grid-template-columns: 1fr 1fr; }
+  .settings-form .settings-field:nth-of-type(3) { grid-column: 1 / -1; }
+  .settings-form > button { grid-column: 1 / -1; }
+  .settings-nav-item.active::before { display: none; }
+  .settings-nav-item.active { border-color: var(--text); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .switch, .switch-thumb { transition: none; }
+}

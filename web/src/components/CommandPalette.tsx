@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import "../styles/palette.css";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   MessageSquare, FolderOpen, CalendarDays, Columns3, Database,
   ShieldCheck, Sun, Moon, Search, CornerDownLeft,
@@ -12,6 +13,7 @@ type Command = {
   hint?: string;
   icon: React.ReactNode;
   keywords?: string;
+  group: string;
   run: () => void;
 };
 
@@ -37,7 +39,7 @@ export function CommandPalette({
 
   const commands = useMemo<Command[]>(() => {
     const nav = (id: View, label: string, icon: React.ReactNode, keywords: string) => ({
-      id: `nav:${id}`, label, icon, keywords, hint: "navegar",
+      id: `nav:${id}`, label, icon, keywords, group: "Navegar", hint: "ir para",
       run: () => setView(id),
     });
     const list: Command[] = [
@@ -52,6 +54,7 @@ export function CommandPalette({
     }
     list.push({
       id: "theme",
+      group: "Preferências",
       label: theme === "dark" ? "Tema claro" : "Tema escuro",
       hint: "alternar",
       icon: theme === "dark" ? <Sun size={15} /> : <Moon size={15} />,
@@ -99,7 +102,7 @@ export function CommandPalette({
           <input
             ref={inputRef}
             value={query}
-            placeholder="Ir para… (⌘K)"
+            placeholder="Para onde vamos?"
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, filtered.length - 1)); }
@@ -112,8 +115,9 @@ export function CommandPalette({
         </div>
         <div className="palette-list" ref={listRef}>
           {filtered.map((c, i) => (
+            <Fragment key={c.id}>
+              {c.group !== filtered[i - 1]?.group && <div className="palette-group" role="presentation">{c.group}</div>}
             <button
-              key={c.id}
               data-active={i === active ? "1" : "0"}
               className="palette-item"
               onMouseEnter={() => setActive(i)}
@@ -124,8 +128,14 @@ export function CommandPalette({
               {c.hint && <span className="palette-hint">{c.hint}</span>}
               {i === active && <CornerDownLeft size={13} className="palette-enter" />}
             </button>
+            </Fragment>
           ))}
           {filtered.length === 0 && <p className="palette-empty">nada encontrado</p>}
+        </div>
+        <div className="palette-foot" aria-hidden="true">
+          <span><kbd>↑</kbd><kbd>↓</kbd> navegar</span>
+          <span><kbd>↵</kbd> abrir</span>
+          <span><kbd>esc</kbd> fechar</span>
         </div>
       </div>
     </div>

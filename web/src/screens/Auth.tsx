@@ -1,3 +1,4 @@
+import "../styles/auth.css";
 import { useCallback, useEffect, useState } from "react";
 import { api, setToken } from "../api";
 import type { Me } from "../types";
@@ -25,16 +26,28 @@ export function AuthScreen({
     [onAuthed],
   );
   if (acceptToken) return <Accept tokenParam={acceptToken} onAuthed={done} />;
-  if (bootstrapOpen === null) return <div className="auth-wrap"><div className="auth-card"><p className="muted">…</p></div></div>;
+  if (bootstrapOpen === null) return <Shell><p className="muted">…</p></Shell>;
   if (bootstrapOpen) return <Bootstrap onAuthed={done} />;
   return <Login onAuthed={done} />;
 }
 
-function Brand() {
+function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="auth-brand">
-      <span className="brand-mark">N</span>
-      <span className="auth-wordmark">Nexus Platform</span>
+    <div className="auth-wrap">
+      <aside className="auth-cover">
+        <span className="auth-wordmark">nexus</span>
+        <div className="auth-pitch">
+          <p className="auth-lede">Um agente que trabalha com você e lembra do que importa.</p>
+          <p className="auth-sub">
+            Conversas, notas e tarefas ficam num vault de arquivos seu — o agente lê e escreve ali, então a memória
+            é legível, editável e continua com você de uma sessão para a outra.
+          </p>
+        </div>
+      </aside>
+      <main className="auth-card">
+        <span className="auth-wordmark auth-wordmark-small" aria-hidden="true">nexus</span>
+        {children}
+      </main>
     </div>
   );
 }
@@ -44,11 +57,9 @@ function Bootstrap({ onAuthed }: { onAuthed: (token: string) => void }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   return (
-    <div className="auth-wrap">
-      <div className="auth-card">
-        <Brand />
-        <p className="auth-title">Configuração inicial</p>
-        <p className="muted" style={{ margin: "0 0 16px" }}>
+    <Shell>
+        <h1 className="auth-title">Configuração inicial</h1>
+        <p className="muted auth-note">
           A primeira conta criada torna-se master (administração).
         </p>
         <form
@@ -69,8 +80,7 @@ function Bootstrap({ onAuthed }: { onAuthed: (token: string) => void }) {
           </Button>
         </form>
         {error && <p className="error">{error}</p>}
-      </div>
-    </div>
+    </Shell>
   );
 }
 
@@ -79,10 +89,8 @@ function Login({ onAuthed }: { onAuthed: (token: string) => void }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   return (
-    <div className="auth-wrap">
-      <div className="auth-card">
-        <Brand />
-        <p className="auth-title">Entrar</p>
+    <Shell>
+        <h1 className="auth-title">Entrar</h1>
         <form
           onSubmit={async (e) => {
             e.preventDefault();
@@ -101,8 +109,7 @@ function Login({ onAuthed }: { onAuthed: (token: string) => void }) {
           </Button>
         </form>
         {error && <p className="error">{error}</p>}
-      </div>
-    </div>
+    </Shell>
   );
 }
 
@@ -110,11 +117,9 @@ function Accept({ tokenParam, onAuthed }: { tokenParam: string; onAuthed: (token
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   return (
-    <div className="auth-wrap">
-      <div className="auth-card">
-        <Brand />
-        <p className="auth-title">Aceitar convite</p>
-        <p className="muted" style={{ margin: "0 0 16px" }}>
+    <Shell>
+        <h1 className="auth-title">Aceitar convite</h1>
+        <p className="muted auth-note">
           Defina sua senha para <code>{tokenParam.slice(0, 10)}…</code>
         </p>
         <form
@@ -134,7 +139,6 @@ function Accept({ tokenParam, onAuthed }: { tokenParam: string; onAuthed: (token
           </Button>
         </form>
         {error && <p className="error">{error}</p>}
-      </div>
-    </div>
+    </Shell>
   );
 }
