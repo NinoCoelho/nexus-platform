@@ -76,8 +76,9 @@ export default function App() {
 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  // Sessão escolhida na tela de Sessões para abrir no Chat.
-  // TODO(wave-2): Chat.tsx consome pendingChatSession
+  // Sessão escolhida na tela de Sessões para abrir no Chat — consumida via
+  // openSessionId, com devolutiva onConsumedOpenSession (permite reabrir a
+  // mesma sessão depois; o descarte ao sair da view é a rede de segurança).
   const [pendingChatSession, setPendingChatSession] = useState<string | null>(null);
   const openSessionInChat = useCallback((sessionId: string) => {
     setPendingChatSession(sessionId);
@@ -257,7 +258,12 @@ export default function App() {
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
 
       <main className="main-area">
-        {view === "chat" && <Chat />}
+        {view === "chat" && (
+          <Chat
+            openSessionId={pendingChatSession}
+            onConsumedOpenSession={() => setPendingChatSession(null)}
+          />
+        )}
         {view === "sessions" && <Sessions onOpenInChat={openSessionInChat} />}
         {view === "vault" && <Vault />}
         {view === "kanban" && <Kanban />}

@@ -337,7 +337,15 @@ function AssistantMsg({
   );
 }
 
-export default function Chat() {
+export default function Chat({
+  openSessionId,
+  onConsumedOpenSession,
+}: {
+  /** Sessão a abrir (tela de Sessões → "Abrir no chat"); null quando nada pendente. */
+  openSessionId?: string | null;
+  /** Avisa o App que o id foi consumido — permite reabrir a mesma sessão depois. */
+  onConsumedOpenSession?: () => void;
+}) {
   const [bots, setBots] = useState<BotItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sid, setSid] = useState<string | null>(null);
@@ -436,7 +444,12 @@ export default function Chat() {
   }, []);
 
   // ---- thread do bot selecionado (mono chat) -------------------------------
-  const loadThread = useCallback(async (botId: string) => {
+  // Token da carga de thread em curso — só a carga mais recente aplica
+  // resultado (abrir uma sessão específica pode suplantar a carga padrão
+  // que ainda está em voo).
+  const threadRunRef = useRef(0);
+  const loadThread = useCallback(async (botId: string, sessionOverride?: string) => {
+    const run = ++threadRunRef.current;
     setSid(null);
     setMessages([]);
     // Um turno em curso em outro chat não tem banner aqui — limpa o estado
@@ -444,12 +457,18 @@ export default function Chat() {
     setRetrying(null);
     cancelRetryRef.current = null;
     try {
-      const data = await api<{ session_id?: string }>("GET", `/api/bots/${botId}/thread`);
-      if (data.session_id) {
-        setSid(data.session_id);
+      // Sessão explícita ("Abrir no chat") ou o thread atual do bot.
+      let target = sessionOverride;
+      if (!target) {
+        const data = await api<{ session_id?: string }>("GET", `/api/bots/${botId}/thread`);
+        target = data.session_id;
+      }
+      if (target) {
+        if (run !== threadRunRef.current) return;
+        setSid(target);
         const detail = await api<{
           messages?: { role: string; content: string; seq?: number; pinned?: boolean; feedback?: "up" | "down" | null }[];
-        }>("GET", `/api/sessions/${data.session_id}`);
+        }>("GET", `/api/sessions/${target}`);
         const history = (detail.messages ?? [])
           .filter((m) => m.role === "user" || m.role === "assistant")
           .map((m) => ({
@@ -459,6 +478,7 @@ export default function Chat() {
             pinned: m.pinned,
             feedback: m.feedback ?? null,
           }));
+        if (run !== threadRunRef.current) return;
         setMessages(history);
       }
     } catch (e) {
@@ -466,11 +486,63 @@ export default function Chat() {
     }
   }, []);
 
+  // Override pendente do "Abrir no chat": a sessão específica a abrir quando
+  // a troca de seleção acontecer (em vez do thread atual do bot).
+  const threadOverrideRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (!selectedId) { setSid(null); setMessages([]); return; }
-    void loadThread(selectedId);
+    // Consumido aqui para abrir ESTA sessão em vez do thread atual do bot.
+    const override = threadOverrideRef.current;
+    threadOverrideRef.current = null;
+    void loadThread(selectedId, override ?? undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
+
+  // ---- "Abrir no chat" (tela de Sessões) -----------------------------------
+  // Resolve o dono da sessão com o que já está em memória (bots carregam
+  // session_id do thread atual). Sem match, a própria sessão diz o dono
+  // (project_id = bot) e abre o transcript pedido — mesmo não sendo o thread
+  // atual do bot. Sem dono resolvível, avisa e desiste: sem bot selecionado
+  // o envio já fica bloqueado, e não vale inventar estado paralelo.
+  const consumedOpenRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!openSessionId || consumedOpenRef.current === openSessionId) return;
+    if (bots.length === 0) return; // espera o bootstrap carregar os bots
+    consumedOpenRef.current = openSessionId;
+    const owner = bots.find((b) => b.session_id === openSessionId);
+    if (owner) {
+      // caso comum: é o thread atual do bot — selecioná-lo já abre certo
+      setSelectedId(owner.id);
+      onConsumedOpenSession?.();
+      return;
+    }
+    void (async () => {
+      try {
+        const detail = await api<{ project_id?: string | null }>(
+          "GET",
+          `/api/sessions/${openSessionId}`,
+        );
+        const ownerBot = detail.project_id
+          ? bots.find((b) => b.id === detail.project_id)
+          : undefined;
+        if (ownerBot) {
+          // thread arquivado/antigo do bot — o override faz a troca de
+          // seleção carregar ESTA sessão em vez do thread atual
+          threadOverrideRef.current = openSessionId;
+          setSelectedId(ownerBot.id);
+        } else {
+          setNotice("Essa sessão não pertence a nenhum bot — converse com o bot dela pelo Bots.");
+          setTimeout(() => setNotice(""), 3500);
+        }
+      } catch (e) {
+        setError(String(e));
+      }
+      onConsumedOpenSession?.();
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openSessionId, bots]);
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
