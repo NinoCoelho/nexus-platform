@@ -53,9 +53,30 @@ class SessionSummary:
     archived: int = 0
     origin: str | None = None
     team: str | None = None  # JSON: {"name", "members": [bot_id], "mode"}
+    last_message_preview: str = ""  # snippet of the latest user message
 
 
 # ── Type conversion helpers ───────────────────────────────────────────────────
+
+PREVIEW_MAX_CHARS = 140
+
+
+def _preview(content: Any) -> str:
+    """One-line snippet of a stored message ``content`` (plain text or the
+    JSON list of multipart blocks) for the sessions listing."""
+    if not content:
+        return ""
+    text = str(content)
+    if text.startswith("["):
+        try:
+            blocks = json.loads(text)
+            text = " ".join(
+                b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text"
+            )
+        except (ValueError, TypeError, AttributeError):
+            pass
+    text = " ".join(text.split())
+    return text if len(text) <= PREVIEW_MAX_CHARS else text[: PREVIEW_MAX_CHARS - 1] + "…"
 
 
 def _content_to_loom(content: Any) -> Any:

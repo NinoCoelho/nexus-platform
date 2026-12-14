@@ -18,7 +18,7 @@ asyncio.gather(return_exceptions=True) e segue com o resto.
 
 Campos que o core NÃO entrega na listagem GET /sessions (routes/sessions.py)
 e o contrato do front exige — valor preenchido com o mínimo honesto:
-- last_message_preview: o core não expõe preview na listagem ⇒ "" sempre;
+- last_message_preview: vem do core (GET /sessions) ⇒ "" se o core não mandar;
 - running: a listagem não tem flag de turno (sondar /turn/active por sessão
   não é fonte barata) ⇒ False sempre;
 - bot_name: não vem da listagem, mas GET /bots do worker dá de verdade —
@@ -134,9 +134,9 @@ async def _collect_user(supervisor: Any, user_id: str, limit: int) -> list[dict[
                 "bot_id": str(bot_id) if bot_id else None,
                 "bot_name": bots.get(str(bot_id)) if bot_id else None,
                 "title": str(s.get("title") or ""),
-                # o core não expõe preview nem flag de turno na listagem —
-                # valores mínimos do contrato (ver docstring do módulo)
-                "last_message_preview": "",
+                # preview vem da listagem do core (último texto do usuário);
+                # flag de turno segue fora (ver docstring do módulo)
+                "last_message_preview": str(s.get("last_message_preview") or ""),
                 "created_at": _iso_ts(s.get("created_at")),
                 "last_activity": _iso_ts(s.get("updated_at")),
                 "archived": bool(s.get("archived")),

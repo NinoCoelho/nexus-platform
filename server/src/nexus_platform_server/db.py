@@ -148,6 +148,11 @@ USAGE_STRATEGY: contextvars.ContextVar[str] = contextvars.ContextVar(
 USAGE_UPSTREAM: contextvars.ContextVar[tuple[str, str]] = contextvars.ContextVar(
     "usage_upstream", default=("", "")
 )
+# Sessão de chat do worker (header X-Nexus-Session-Id) — publicada pelo proxy
+# no reconcile; "" fora do proxy ⇒ session_id NULL (embedding, testes).
+USAGE_SESSION: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "usage_session", default=""
+)
 
 
 class PlatformStore:
@@ -175,6 +180,9 @@ class PlatformStore:
             # NAIE §0.1: quem atendeu de fato (nome lógico fica em `model`)
             self._ensure_column("usage_events", "upstream_model", "TEXT NOT NULL DEFAULT ''")
             self._ensure_column("usage_events", "provider_id", "TEXT NOT NULL DEFAULT ''")
+            # Bancos antigos já têm session_id (CREATE original); o ensure
+            # cobre os criados sem a coluna.
+            self._ensure_column("usage_events", "session_id", "TEXT")
             self._ensure_column("providers", "api_key_enc", "TEXT")  # v2.1 §7.5
             self._conn.commit()
 
@@ -506,6 +514,8 @@ class PlatformStore:
         upstream_model: str | None = None,
         provider_id: str | None = None,
     ) -> None:
+        if session_id is None:
+            session_id = USAGE_SESSION.get() or None
         if strategy is None:
             strategy = USAGE_STRATEGY.get()  # rótulo publicado pelo proxy LLM
         ambient_upstream, ambient_provider = USAGE_UPSTREAM.get()

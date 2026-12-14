@@ -25,7 +25,7 @@ from typing import Any
 from loom.store.session import SessionStore as LoomSessionStore
 
 from ...agent.llm import ChatMessage, Role, ToolCall
-from .models import Session, SessionSummary, _from_loom_msg, _to_loom_msg, _ts_to_int
+from .models import Session, SessionSummary, _from_loom_msg, _preview, _to_loom_msg, _ts_to_int
 from .pubsub import PubSubMixin
 from .query import QueryMixin
 from .schema import init_fts, migrate_legacy_schema
@@ -409,7 +409,10 @@ class SessionStore(PubSubMixin, QueryMixin):
             f"""
             SELECT s.id, s.title, s.created_at, s.updated_at,
                    COUNT(m.seq) AS message_count,
-                   s.project_id, s.archived, s.origin, s.team
+                   s.project_id, s.archived, s.origin, s.team,
+                   (SELECT u.content FROM messages u
+                     WHERE u.session_id = s.id AND u.role = 'user'
+                     ORDER BY u.seq DESC LIMIT 1) AS last_user
             FROM sessions s
             LEFT JOIN messages m ON m.session_id = s.id
             {where}
@@ -430,6 +433,7 @@ class SessionStore(PubSubMixin, QueryMixin):
                 archived=r[6] or 0,
                 origin=r[7],
                 team=r[8],
+                last_message_preview=_preview(r[9]),
             )
             for r in rows
         ]

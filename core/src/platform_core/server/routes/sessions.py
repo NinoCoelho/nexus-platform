@@ -156,6 +156,7 @@ async def list_sessions(
             "archived": s.archived,
             "origin": s.origin,
             "team": s.team,
+            "last_message_preview": s.last_message_preview,
         }
         for s in merged
     ]

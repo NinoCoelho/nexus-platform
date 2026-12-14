@@ -59,7 +59,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from .capabilities import plan_flags
 from .config import ModelEntry
-from .db import USAGE_STRATEGY, USAGE_UPSTREAM
+from .db import USAGE_SESSION, USAGE_STRATEGY, USAGE_UPSTREAM
 from .quota import QuotaDecision
 from .security import decrypt_secret
 
@@ -598,6 +598,9 @@ async def chat_completions(request: Request) -> Response:
     entry = resolved.entry
     assert entry is not None
     strategy = resolved.strategy
+    # Sessão de chat que originou o pedido (header setado pelo cliente LLM
+    # do core) — limitado em tamanho; ausente ⇒ "" ⇒ usage sem sessão.
+    session_id = (request.headers.get("x-nexus-session-id") or "").strip()[:128]
 
     est_in, est_out, est_usd = _estimate(body, entry)
     decision: QuotaDecision = platform.quota.check_and_reserve(user_id, plan, est_usd)
@@ -621,6 +624,7 @@ async def chat_completions(request: Request) -> Response:
         # O `model` continua o nome lógico (tracking estável); isto é o
         # rastro "pedido × efetivo" que semeia o audit do NAIE (§0.1).
         up_token = USAGE_UPSTREAM.set((used.upstream_model, used.provider_id))
+        sess_token = USAGE_SESSION.set(session_id)
         try:
             platform.quota.reconcile(
                 user_id,
@@ -631,6 +635,7 @@ async def chat_completions(request: Request) -> Response:
                 output_tokens=output_tokens,
             )
         finally:
+            USAGE_SESSION.reset(sess_token)
             USAGE_UPSTREAM.reset(up_token)
             USAGE_STRATEGY.reset(token)
 

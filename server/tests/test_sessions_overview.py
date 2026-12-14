@@ -293,3 +293,27 @@ async def test_limit_cuts_merged_result(tmp_path: Path) -> None:
     _, _, request = _overview_platform(tmp_path)
     resp = await routes_sessions.sessions_overview(request, limit=1)
     assert [s["session_id"] for s in resp["sessions"]] == ["s-1"]
+
+
+def test_overview_row_carries_core_preview() -> None:
+    import asyncio
+
+    class _H:
+        client = httpx.AsyncClient(
+            transport=httpx.MockTransport(
+                lambda r: httpx.Response(
+                    200,
+                    json=[
+                        {"id": "s1", "title": "t", "created_at": 1, "updated_at": 2,
+                         "last_message_preview": "olá mundo"}
+                    ]
+                    if r.url.path == "/sessions" and "archived" not in str(r.url)
+                    else [],
+                )
+            ),
+            base_url="http://w",
+        )
+
+    sup = _FakeSupervisor({"u1": _H()})
+    rows = asyncio.run(routes_sessions._collect_user(sup, "u1", 10))
+    assert rows[0]["last_message_preview"] == "olá mundo"

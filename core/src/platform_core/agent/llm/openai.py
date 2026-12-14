@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
+from loom.hitl.broker import CURRENT_SESSION_ID
 from loom.types import ToolSpec, Usage
 
 from ._payload import prepare_messages, resolve_model
@@ -50,6 +51,8 @@ _FINISH_MAP = {
     "function_call": StopReason.TOOL_USE,
     "length": StopReason.LENGTH,
 }
+
+SESSION_ID_HEADER = "X-Nexus-Session-Id"
 
 log = logging.getLogger(__name__)
 
@@ -264,6 +267,15 @@ class OpenAIProvider(LLMProvider):
             timeout=httpx.Timeout(connect=10.0, read=read_timeout, write=60.0, pool=10.0)
         )
 
+    async def _request_headers(self) -> dict[str, str]:
+        """Base + auth headers, plus the current chat session id so the
+        gateway proxy can attribute usage to the conversation."""
+        headers = {**self._base_headers, **(await self._auth.headers())}
+        session_id = CURRENT_SESSION_ID.get(None)
+        if session_id:
+            headers[SESSION_ID_HEADER] = str(session_id)
+        return headers
+
     def _build_payload(
         self,
         resolved_model: str,
@@ -336,7 +348,7 @@ class OpenAIProvider(LLMProvider):
             resp = await self._client.post(
                 f"{self._base_url}/chat/completions",
                 json=payload,
-                headers={**self._base_headers, **(await self._auth.headers())},
+                headers=await self._request_headers(),
             )
         except httpx.HTTPError as exc:
             # Transport-layer failure — no status code / body to attach.
@@ -386,8 +398,7 @@ class OpenAIProvider(LLMProvider):
                     resp = await self._client.post(
                         f"{self._base_url}/chat/completions",
                         json=payload,
-                        headers={**self._base_headers,
-                                 **(await self._auth.headers())},
+                        headers=await self._request_headers(),
                     )
                 except httpx.HTTPError as exc:
                     raise LLMTransportError(str(exc)) from exc
@@ -412,8 +423,7 @@ class OpenAIProvider(LLMProvider):
                     resp = await self._client.post(
                         f"{self._base_url}/chat/completions",
                         json=payload,
-                        headers={**self._base_headers,
-                                 **(await self._auth.headers())},
+                        headers=await self._request_headers(),
                     )
                 except httpx.HTTPError as exc:
                     raise LLMTransportError(str(exc)) from exc
@@ -497,7 +507,7 @@ class OpenAIProvider(LLMProvider):
                 "POST",
                 f"{self._base_url}/chat/completions",
                 json=payload,
-                headers={**self._base_headers, **(await self._auth.headers())},
+                headers=await self._request_headers(),
             ) as resp:
                 if resp.status_code >= 400:
                     raw = await resp.aread()
