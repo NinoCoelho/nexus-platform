@@ -354,7 +354,21 @@ async def launch_turn(
     ``chain_only`` marks the message as a team/cascade pass when the session
     already has a running turn (its own turn, never a mid-turn injection).
     """
-    from .chat_turn_runner import ChatTurnRunner, get_running_turn
+    from .chat_turn_runner import (
+        ChatTurnRunner,
+        SessionClearingError,
+        get_running_turn,
+        is_clearing,
+    )
+
+    # Sessão em rotação (clear-context): mesma semântica de recusa de um
+    # turno em andamento — nada é persistido.
+    if is_clearing(session.id):
+        return LaunchOutcome(
+            error="session_clearing: the session context is being cleared",
+            error_payload={"reason": "session_clearing", "session_id": session.id},
+            session_id=session.id,
+        )
 
     # Lazy capability probe (providers/probe.py): fire-and-forget enqueue.
     # The turn itself keeps using the static capability resolution; the
@@ -572,7 +586,19 @@ async def launch_turn(
             routing_result.as_event_payload() if routing_result else None
         ),
     )
-    runner.start()
+    try:
+        runner.start()
+    except SessionClearingError:
+        # clear-context começou entre a checagem e o start.
+        try:
+            tracker.done(turn_job_id, publish_fn=publish_job_event)
+        except Exception:  # noqa: BLE001
+            pass
+        return LaunchOutcome(
+            error="session_clearing: the session context is being cleared",
+            error_payload={"reason": "session_clearing", "session_id": session.id},
+            session_id=session.id,
+        )
 
     # Team (group chat) round passes — same as the web route: queue a
     # synthetic mention pass per non-lead member so each answers in turn.

@@ -21,6 +21,7 @@ carries:
 from __future__ import annotations
 
 import json
+import os
 import re
 from functools import lru_cache
 from importlib.resources import files
@@ -251,13 +252,22 @@ def _user_config_capabilities(model_name: str) -> set[str]:
     set up with ``--mmproj``, the upstream call will fail loudly,
     which is better than us silently dropping the bytes.
     """
+    out: set[str] = set()
+    # Overlay NEXUS_LLM_*: o modelo do gateway ("auto") não está no TOML; as
+    # tags vêm de NEXUS_LLM_TAGS e valem para o model_name do overlay.
+    try:
+        from ..config_file import env_llm_tags
+
+        if model_name and model_name == os.environ.get("NEXUS_LLM_MODEL", ""):
+            out |= {t for t in env_llm_tags() if t in _KNOWN_CAPABILITY_TAGS}
+    except Exception:  # noqa: BLE001
+        pass
     try:
         from ..config_file import load as load_config
 
         cfg = load_config()
     except Exception:  # noqa: BLE001 — startup races / missing file
-        return set()
-    out: set[str] = set()
+        return out
     for m in cfg.models:
         candidates = {m.model_name, m.id}
         if "/" in m.id:

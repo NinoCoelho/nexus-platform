@@ -111,6 +111,56 @@ def reset_turn_overflow_rescues() -> None:
     """Start a fresh overflow-rescue budget (call at every turn entry)."""
     _OVERFLOW_RESCUES.set([0])
 
+# Avisos de compactação do turno (viram o evento SSE ``compacted``). Lista
+# dentro de um ContextVar, mesmo formato dos contadores acima: o compactor do
+# loom roda numa task filha (contexto copiado) e a lista mutável compartilhada
+# é como o aviso chega ao gerador do turno, que drena e emite.
+_TURN_NOTICES: ContextVar[object] = ContextVar("nexus_turn_notices", default=None)
+
+
+def reset_turn_notices() -> None:
+    """Começa uma fila nova de avisos (chamar na entrada de cada turno)."""
+    _TURN_NOTICES.set([])
+
+
+def push_compaction_notice(
+    session_id: str | None,
+    kind: str,
+    messages_before: int,
+    messages_after: int,
+    *,
+    archived: bool,
+    tokens_after: int | None = None,
+) -> None:
+    """Enfileira um evento ``compacted`` para o gerador do turno emitir."""
+    from datetime import UTC, datetime
+
+    queue = _TURN_NOTICES.get()
+    if not isinstance(queue, list):
+        return  # fora de um turno com stream (rota manual, testes): sem canal
+    queue.append({
+        "type": "compacted",
+        "session_id": session_id or "",
+        "kind": kind,
+        "messages_before": messages_before,
+        "messages_after": messages_after,
+        "archived": bool(archived),
+        "at": datetime.now(UTC).isoformat(),
+        # Extra (não faz parte do contrato público): estimativa pós-compactação,
+        # para o evento `context` refletir o histórico novo antes de persistir.
+        **({"tokens_after": int(tokens_after)} if tokens_after is not None else {}),
+    })
+
+
+def drain_turn_notices() -> list[dict]:
+    queue = _TURN_NOTICES.get()
+    if not isinstance(queue, list) or not queue:
+        return []
+    out = list(queue)
+    queue.clear()
+    return out
+
+
 # Tracks the chain of card_ids whose lane-prompts have been auto-dispatched
 # *into* the current execution context. Used by the lane-change hook to
 # detect cycles (A→B→A) and cap cascade depth so a misconfigured set of

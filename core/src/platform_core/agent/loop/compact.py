@@ -611,6 +611,7 @@ async def compact_and_summarize(
     strategy: str = "auto",
     force_summarize: bool = False,
     guarantee_fit: bool = False,
+    event_kind: str | None = None,
 ) -> tuple[list[ChatMessage], CompactAndSummarizeReport]:
     """Shrink ``history`` to fit ``context_window``.
 
@@ -619,6 +620,10 @@ async def compact_and_summarize(
     summarizer failed or was unavailable. ``strategy="aggressive"`` implies
     it — that's the "make it fit" path the UI button and the final compaction
     attempt both want.
+
+    ``event_kind`` ("soft" | "hard" | "tool_budget" | "message_cap"): quando o
+    histórico realmente muda, empilha um aviso ``compacted`` para o SSE do
+    turno (ver ``context.push_compaction_notice``).
     """
     from .zones import classify_zone
     from .summarize import summarize_older_turns
@@ -754,6 +759,25 @@ async def compact_and_summarize(
     report.tokens_after = final_tokens
     report.zone_after = final_zone
     report.still_overflowed = final_tokens > budget
+
+    if event_kind and (
+        report.compact_report.compacted > 0
+        or report.summarized
+        or report.hard_trimmed
+        or report.messages_after != report.messages_before
+    ):
+        from ..context import push_compaction_notice
+
+        push_compaction_notice(
+            session_id,
+            # hard_trim real (descarte determinístico) vira "hard".
+            "hard" if (report.hard_trimmed and event_kind == "soft") else event_kind,
+            report.messages_before,
+            report.messages_after,
+            # arquivado = removido e journalado em .parts (resumo ou hard_trim)
+            archived=bool(session_id) and bool(report.summarized or report.hard_trimmed),
+            tokens_after=report.tokens_after,
+        )
 
     return result, report
 

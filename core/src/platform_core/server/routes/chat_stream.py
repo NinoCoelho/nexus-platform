@@ -132,7 +132,18 @@ async def chat_stream_route(
     # is a short SSE carrying a single ``queued`` ack; the running turn's
     # own stream delivers ``user_injected`` / chained-turn events.
     from ..services.chat_turn_runner import get_running_turn as _get_running_turn
+    from ..services.chat_turn_runner import is_clearing as _is_clearing
     from .chat_slash import is_slash_command as _is_slash_command
+    # clear-context em curso: recusa como um turno ativo (409), com razão própria.
+    if _is_clearing(session.id):
+        raise HTTPException(
+            status_code=_status.HTTP_409_CONFLICT,
+            detail={
+                "reason": "session_clearing",
+                "session_id": session.id,
+                "message": "the session context is being cleared; retry in a moment",
+            },
+        )
     _active_runner = _get_running_turn(session.id)
     if _active_runner is not None:
         if _is_slash_command(req.message) or req.attachments:
@@ -523,7 +534,7 @@ async def chat_stream_route(
             log.debug("Model routing failed, using default model", exc_info=True)
             # On error, keep using the original resolved_model_id
 
-        from ..services.chat_turn_runner import ChatTurnRunner
+        from ..services.chat_turn_runner import ChatTurnRunner, SessionClearingError
         runner = ChatTurnRunner(
             agent=a,
             store=store,
@@ -543,7 +554,22 @@ async def chat_stream_route(
                 routing_result.as_event_payload() if routing_result else None
             ),
         )
-        runner.start()
+        try:
+            runner.start()
+        except SessionClearingError:
+            # clear-context começou entre a checagem e o start.
+            try:
+                tracker.done(turn_job_id, publish_fn=_publish_job_event)
+            except Exception:
+                pass
+            raise HTTPException(
+                status_code=_status.HTTP_409_CONFLICT,
+                detail={
+                    "reason": "session_clearing",
+                    "session_id": session.id,
+                    "message": "the session context is being cleared; retry in a moment",
+                },
+            )
 
         # Mention routing marker: when this message @mentions another bot
         # (or the coordinator by name), its persona answers. Published on the

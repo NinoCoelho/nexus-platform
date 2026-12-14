@@ -14,9 +14,9 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
 
-from ...agent.loop.overflow import known_context_window as _known_context_window
 from ...i18n import t
 from ..deps import get_agent, get_locale, get_sessions
+from ..services.context_usage import compute_context_usage, configured_context_window
 from ..schemas import CompactRequest, TruncateRequest
 from ..session_store import SessionStore
 
@@ -438,13 +438,33 @@ async def clear_session_context(
     note; an empty conversation is a polite no-op. A session with a turn in
     flight cannot rotate.
     """
-    from ..services.chat_turn_runner import get_running_turn
+    from ..services.chat_turn_runner import begin_clearing, end_clearing, get_running_turn
 
     if get_running_turn(session_id) is not None:
         raise HTTPException(
             status_code=409, detail="a turn is running in this session — stop it first"
         )
+    # Marca "clearing" até a rotação terminar: um turno que comece no meio
+    # (chat_stream/turn_launcher) é recusado com 409 reason=session_clearing.
+    # Sem await entre o check acima e o mark, então não há janela.
+    if not begin_clearing(session_id):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "reason": "session_clearing",
+                "session_id": session_id,
+                "message": "this session is already being cleared",
+            },
+        )
+    try:
+        return await _clear_session_context(session_id, request, store, locale)
+    finally:
+        end_clearing(session_id)
 
+
+async def _clear_session_context(
+    session_id: str, request: Request, store: SessionStore, locale: str
+) -> dict:
     session = await asyncio.to_thread(store.get, session_id)
     if session is None:
         raise HTTPException(status_code=404, detail=t("errors.sessions.not_found", locale))
@@ -502,9 +522,15 @@ async def clear_session_context(
     )
     if session.title:
         await asyncio.to_thread(store.rename, new.id, session.title)
-    from ...agent.loop.summarize import persist_session_summary
+    from ...agent.loop.parts_index import index_session_memory
+    from ...agent.loop.summarize import persist_session_summary, redact_secrets
 
+    # A nota é persistente e re-injetada: o texto do LLM também passa pelo
+    # redator (o transcript já foi redigido antes de ir ao summarizer).
+    summary = redact_secrets(summary)
     await asyncio.to_thread(persist_session_summary, new.id, summary)
+    # Indexa a nota para que history_recall (search) a encontre.
+    await asyncio.to_thread(index_session_memory, new.id, summary)
 
     # ── rotate the owner's pointer, then archive the outgoing session ──────
     if _is_coordinator_master(session_id):
@@ -601,36 +627,6 @@ async def get_session_trajectories(
 
 
 
-# Context-size estimate cache: session_id -> (updated_at, tokens). Keyed on
-# the row's ``updated_at`` so any history write invalidates it naturally.
-# Bounded; the UI only ever polls the session the user is looking at.
-_CTX_ESTIMATE_CACHE: dict[str, tuple[str, int]] = {}
-_CTX_ESTIMATE_CACHE_MAX = 128
-
-
-async def _cached_context_estimate(
-    store: SessionStore,
-    session_id: str,
-    updated_at: str,
-    estimate_tokens: Any,
-) -> int:
-    """Estimated context tokens for a session, memoized on ``updated_at``."""
-    cached = _CTX_ESTIMATE_CACHE.get(session_id)
-    if cached is not None and cached[0] == updated_at:
-        return cached[1]
-    session_obj = await asyncio.to_thread(store.get, session_id)
-    tokens = (
-        estimate_tokens(session_obj.history)
-        if session_obj and session_obj.history
-        else 0
-    )
-    if len(_CTX_ESTIMATE_CACHE) >= _CTX_ESTIMATE_CACHE_MAX:
-        for stale in list(_CTX_ESTIMATE_CACHE)[: _CTX_ESTIMATE_CACHE_MAX // 4]:
-            _CTX_ESTIMATE_CACHE.pop(stale, None)
-    _CTX_ESTIMATE_CACHE[session_id] = (updated_at, tokens)
-    return tokens
-
-
 @router.get("/sessions/{session_id}/usage")
 async def get_session_usage(
     session_id: str,
@@ -666,41 +662,8 @@ async def get_session_usage(
     if model:
         cost, cost_status = estimate_cost(model, input_tokens=in_tok, output_tokens=out_tok)
 
-    context_window_tokens = 0
-    estimated_context_tokens = 0
-    context_pct = 0.0
-    context_zone = "unknown"
-    try:
-        from ...config_file import load as load_config
-        from ...agent.loop.overflow import (
-            effective_context_window,
-            estimate_tokens,
-        )
-        from ...agent.loop.zones import classify_zone
-
-        cfg = load_config()
-        for entry in cfg.models:
-            if entry.id == model or entry.model_name == model:
-                context_window_tokens = int(entry.context_window or 0)
-                break
-        if context_window_tokens == 0:
-            context_window_tokens = _known_context_window(model)
-        effective_window = effective_context_window(model, context_window_tokens)
-
-        # The UI polls this endpoint every 8s. Loading and re-scanning the
-        # whole transcript on each poll is the single most expensive thing a
-        # long session does while idle, so memoize on the session's
-        # ``updated_at`` — which changes on every history write.
-        estimated_context_tokens = await _cached_context_estimate(
-            store, session_id, updated_at, estimate_tokens
-        )
-        if estimated_context_tokens:
-            context_pct = round(
-                min(estimated_context_tokens / effective_window, 1.0), 4
-            )
-            context_zone = classify_zone(estimated_context_tokens, effective_window)
-    except Exception:
-        log.debug("context-zone enrichment failed", exc_info=True)
+    # Conta compartilhada com o evento SSE `context` (services/context_usage).
+    ctx = await compute_context_usage(store, session_id, model, updated_at)
 
     return {
         "model": model or None,
@@ -709,10 +672,10 @@ async def get_session_usage(
         "tool_call_count": tool_calls,
         "estimated_cost_usd": cost,
         "cost_status": cost_status,
-        "context_window_tokens": context_window_tokens,
-        "estimated_context_tokens": estimated_context_tokens,
-        "context_pct": context_pct,
-        "context_zone": context_zone,
+        "context_window_tokens": ctx["context_window_tokens"],
+        "estimated_context_tokens": ctx["estimated_context_tokens"],
+        "context_pct": ctx["context_pct"],
+        "context_zone": ctx["context_zone"],
     }
 
 
@@ -745,7 +708,6 @@ async def get_context_stats(
         tools_and_system_overhead,
     )
     from ...agent.loop.zones import classify_zone
-    from ...config_file import load as load_config
 
     model = ""
     row = await asyncio.to_thread(
@@ -757,14 +719,7 @@ async def get_context_stats(
     if row:
         model = row[0] or ""
 
-    context_window_tokens = 0
-    cfg = load_config()
-    for entry in cfg.models:
-        if entry.id == model or entry.model_name == model:
-            context_window_tokens = int(entry.context_window or 0)
-            break
-    if context_window_tokens == 0:
-        context_window_tokens = _known_context_window(model)
+    context_window_tokens = configured_context_window(model)
     effective_window = effective_context_window(model, context_window_tokens)
 
     role_tokens: dict[str, int] = {"user": 0, "assistant": 0, "tool": 0, "system": 0}
@@ -869,6 +824,23 @@ async def set_message_feedback(
         raise HTTPException(status_code=422, detail=str(exc))
 
 
+def _journal_removed(session_id: str, removed: list, reason: str) -> None:
+    """Arquiva (.parts + FTS) as mensagens que truncate/rollback vão remover.
+
+    Mesmo diário da sumarização, então ``history_recall`` ainda as encontra.
+    Best-effort — nunca bloqueia a operação —, mas falha é logada.
+    """
+    if not removed:
+        return
+    from ...agent.loop.summarize import persist_summary_part
+
+    if persist_summary_part(session_id, list(removed), reason=reason) is None:
+        log.warning(
+            "could not journal %d message(s) removed by %s on session %s",
+            len(removed), reason, session_id,
+        )
+
+
 @router.patch("/sessions/{session_id}/truncate", status_code=status.HTTP_204_NO_CONTENT)
 async def truncate_session(
     session_id: str,
@@ -880,6 +852,9 @@ async def truncate_session(
     if session is None:
         raise HTTPException(status_code=404, detail=t("errors.sessions.not_found", locale))
     truncated = session.history[: body.before_seq]
+    await asyncio.to_thread(
+        _journal_removed, session_id, session.history[body.before_seq:], "truncated"
+    )
     await asyncio.to_thread(store.replace_history, session_id, truncated)
 
 
@@ -915,6 +890,10 @@ async def rollback_last_message(
         elif isinstance(last_user.content, list):
             parts = [p.text for p in last_user.content if getattr(p, "kind", None) == "text" and p.text]
             user_content = " ".join(parts) if parts else None
+    if removed:
+        await asyncio.to_thread(
+            _journal_removed, session_id, list(session.history)[len(history):], "rollback"
+        )
     await asyncio.to_thread(store.replace_history, session_id, history)
     return {"removed_count": removed, "remaining_messages": len(history), "removed_user_content": user_content}
 

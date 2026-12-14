@@ -574,6 +574,26 @@ def _parse(raw: dict[str, Any]) -> NexusConfig:
     )
 
 
+def env_llm_tags() -> list[str]:
+    """Tags declaradas pelo gateway em ``NEXUS_LLM_TAGS`` (lista separada por vírgula)."""
+    raw = os.environ.get("NEXUS_LLM_TAGS", "")
+    out: list[str] = []
+    for t in raw.split(","):
+        t = t.strip().lower()
+        if t and t not in out:
+            out.append(t)
+    return out
+
+
+def env_llm_context_window() -> int:
+    """Janela de contexto de ``NEXUS_LLM_CONTEXT_WINDOW``; 0 se ausente/inválida/≤0."""
+    try:
+        n = int(os.environ.get("NEXUS_LLM_CONTEXT_WINDOW", "").strip())
+    except ValueError:
+        return 0
+    return n if n > 0 else 0
+
+
 def apply_env_overlay(cfg: NexusConfig) -> NexusConfig:
     """If legacy NEXUS_LLM_* vars are set, synthesize ephemeral _env provider+model."""
     base_url = os.environ.get("NEXUS_LLM_BASE_URL", "")
@@ -592,8 +612,9 @@ def apply_env_overlay(cfg: NexusConfig) -> NexusConfig:
                 id="_env/default",
                 provider="_env",
                 model_name=model,
-                tags=["env"],
+                tags=["env", *[t for t in env_llm_tags() if t != "env"]],
                 tier="balanced",
+                context_window=env_llm_context_window(),
             ),
         )
         cfg.agent.default_model = "_env/default"

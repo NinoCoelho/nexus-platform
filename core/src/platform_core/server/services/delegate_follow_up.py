@@ -25,7 +25,7 @@ import logging
 from typing import Any
 
 from ...config_file import load_cached as _load_cfg
-from .chat_turn_runner import ChatTurnRunner, get_running_turn
+from .chat_turn_runner import ChatTurnRunner, get_running_turn, is_clearing
 from ..events import SessionEvent
 
 log = logging.getLogger(__name__)
@@ -91,6 +91,10 @@ def wire_delegate_follow_up(
 
         # 2) Follow-up report turn.
         prompt = _report_prompt(event)
+        if is_clearing(sid):
+            # Sessão sendo rotacionada: o relatório não tem onde pousar.
+            log.info("[delegate] report skipped: session %s is being cleared", sid)
+            return
         runner = get_running_turn(sid)
         if runner is not None:
             # Race-free: lands before the runner's final drain check →

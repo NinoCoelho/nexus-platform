@@ -29,10 +29,14 @@ import json
 import logging
 import sqlite3
 import threading
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 log = logging.getLogger(__name__)
+
+# ``reason`` das linhas que indexam a nota de memória (e não um registro .parts).
+_MEMORY_REASON = "session_memory"
 
 # Live SessionStore, injected at server startup (same pattern as
 # ``context_tool.set_session_store``: the tool handlers are sync and
@@ -140,6 +144,35 @@ def index_record(session_id: str, path: Path | str, line_no: int, record: dict) 
             db.commit()
     except Exception:  # noqa: BLE001 — indexing must never break compaction
         log.debug("parts_fts: index_record failed for %s:%s", session_id, line_no, exc_info=True)
+
+
+def index_session_memory(session_id: str, text: str) -> None:
+    """Indexa a nota de memória da sessão (``.session-memory/{sid}.md``).
+
+    Sem isso o resumo do clear-context só chegava ao agente injetado na sessão
+    sucessora; a busca do ``history_recall`` não o achava. Linha única por
+    sessão (reindexar substitui): ``line_no=0`` marca "nota", e a busca devolve
+    o ref ``memory:{sid}`` (``history_recall get`` relê o arquivo). Best-effort.
+    """
+    db = _db()
+    if db is None or not (text or "").strip():
+        return
+    lock = _store_lock()
+    try:
+        with lock:
+            _ensure(db)
+            db.execute(
+                "DELETE FROM parts_fts WHERE session_id = ? AND reason = ?",
+                (session_id, _MEMORY_REASON),
+            )
+            db.execute(
+                "INSERT INTO parts_fts(content, session_id, line_no, msg_idx, role, ts, reason) "
+                "VALUES (?, ?, 0, 0, 'memory', ?, ?)",
+                (text, session_id, datetime.now(UTC).isoformat(), _MEMORY_REASON),
+            )
+            db.commit()
+    except Exception:  # noqa: BLE001
+        log.warning("parts_fts: index_session_memory failed for %s", session_id, exc_info=True)
 
 
 def remove_session(session_id: str) -> None:
@@ -286,7 +319,10 @@ def search(
     for r in rows:
         sid, line_no, msg_idx, m_role, ts, reason, snip, score = r
         out.append({
-            "ref": f"part:{sid}:{line_no}:{msg_idx}",
+            "ref": (
+                f"memory:{sid}" if reason == _MEMORY_REASON
+                else f"part:{sid}:{line_no}:{msg_idx}"
+            ),
             "session_id": sid,
             "ts": ts or "",
             "role": m_role or "",

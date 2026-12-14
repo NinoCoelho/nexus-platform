@@ -172,6 +172,7 @@ class NexusCompactor:
                 # overflowed: the deterministic trimmer forces a fit even
                 # when the summarizer is unavailable.
                 guarantee_fit=request.attempt >= 3,
+                event_kind="soft",
             )
         except Exception:
             log.warning(

@@ -87,6 +87,8 @@ class ChatTurnRunner:
     # turns when the current turn ends first (``_next_queued``).
     queue: list[QueuedInput] = field(default_factory=list)
     _finalized: bool = False
+    # True quando o `context` de fim de turno já saiu (ver _run).
+    _context_published: bool = False
     # Cancel-with-rollback: after the cancelled-status persist lands, history
     # is rewritten back to ``pre_turn_history`` so the user's message leaves
     # the transcript (the retry banner's "Cancelar" puts it back in the
@@ -103,6 +105,10 @@ class ChatTurnRunner:
 
     def start(self) -> asyncio.Task[Any]:
         """Spawn the runner as a detached task and register it."""
+        # Última barreira contra a corrida com clear-context (os chamadores
+        # checam antes, mas há awaits entre a checagem e o start).
+        if self.session_id in _clearing:
+            raise SessionClearingError(self.session_id)
         # Announce the turn (and its origin) before the first delta so bus
         # subscribers can prepare per-turn state. The runner keeps the
         # full text for the LLM.
@@ -361,6 +367,9 @@ class ChatTurnRunner:
                 # but the last (the lead's answer vanished from round
                 # fan-outs and bot→bot cascades).
                 self._persist()
+                # Ocupação de contexto ao fim de cada turno (já persistido).
+                await self._publish_context()
+                self._context_published = True
                 # Bot→bot cascade: when the settled reply @mentions team
                 # colleagues, queue their turn so the conversation between
                 # bots continues until a reply mentions nobody new —
@@ -383,6 +392,7 @@ class ChatTurnRunner:
                 self._begin_chained_turn(nxt)
                 if nxt.origin == "team":
                     self._cascade_budget = max(0, self._cascade_budget - 1)
+                self._context_published = False
                 await self._drive_loop()
         except asyncio.CancelledError:
             self.acc.partial_status = "cancelled"
@@ -406,6 +416,12 @@ class ChatTurnRunner:
                 self._persist()
             except Exception:
                 log.exception("turn persist failed")
+            if not self._context_published:
+                # Cancelado/crash: o laço não chegou ao `context` do fim de turno.
+                try:
+                    await self._publish_context()
+                except Exception:
+                    pass
             if self._rollback_requested:
                 # Cancel-with-rollback: the stamped partial (user message +
                 # `[cancelled]` assistant) just persisted above; rewrite back
@@ -549,6 +565,13 @@ class ChatTurnRunner:
                             cfg=cfg,
                         ))
 
+                elif etype == "compacted":
+                    # `tokens_after` é detalhe interno: alimenta o `context`
+                    # logo abaixo, mas não faz parte do payload público.
+                    pub = {k: v for k, v in event.items() if k != "tokens_after"}
+                    self._publish(pub)
+                    await self._publish_context(event.get("tokens_after"))
+
                 elif etype == "error":
                     reason = event.get("reason")
                     if reason and reason not in ("interrupted", "cancelled"):
@@ -636,6 +659,19 @@ class ChatTurnRunner:
             SessionEvent(kind=event.get("type", "message"), data=json_safe(event)),
         )
 
+    async def _publish_context(self, estimated_tokens: int | None = None) -> None:
+        """Publica o evento SSE ``context`` (mesma conta do GET /usage)."""
+        try:
+            from .context_usage import build_context_event
+
+            payload = await build_context_event(
+                self.store, self.session_id, estimated_tokens=estimated_tokens
+            )
+            if payload is not None:
+                self._publish(payload)
+        except Exception:
+            log.debug("context event publish failed", exc_info=True)
+
     def _publish_terminal_error(
         self,
         *,
@@ -686,6 +722,32 @@ class ChatTurnRunner:
 # ── Module-level registry ──────────────────────────────────────────────
 
 _running_turns: dict[str, ChatTurnRunner] = {}
+
+# Sessões em rotação (clear-context). Um turno não pode começar nelas — o
+# transcript está sendo resumido/arquivado e o histórico novo seria perdido.
+# Só é tocado no event loop (check+add sem await no meio), então um set puro
+# basta.
+_clearing: set[str] = set()
+
+
+class SessionClearingError(RuntimeError):
+    """Turno recusado: a sessão está sendo rotacionada (clear-context)."""
+
+
+def is_clearing(session_id: str) -> bool:
+    return session_id in _clearing
+
+
+def begin_clearing(session_id: str) -> bool:
+    """Marca a sessão como 'clearing'. False se já estava (outro clear em curso)."""
+    if session_id in _clearing:
+        return False
+    _clearing.add(session_id)
+    return True
+
+
+def end_clearing(session_id: str) -> None:
+    _clearing.discard(session_id)
 
 
 def get_running_turn(session_id: str) -> ChatTurnRunner | None:

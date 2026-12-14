@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 from datetime import UTC, datetime
 
 from platform_core.agent.loop.relevance import _content_text, score_messages
@@ -349,6 +350,42 @@ async def summarize_older_turns(
     return summary, [messages[i] for i in kept_idx]
 
 
+_BEARER_RE = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{10,}")
+_CRED_ENV_PREFIX = "NEXUS_PLATFORM_CRED_"
+_CRED_MIN_LEN = 6
+
+
+def redact_secrets(text: str) -> str:
+    """Mascara segredos antes que o texto vá a um LLM ou para uma nota em disco.
+
+    1. valores de ``NEXUS_PLATFORM_CRED_*`` do ambiente (>= 6 chars) — o
+       segredo literal, onde quer que apareça;
+    2. padrões comuns (sk-…, ghp_…, AKIA…, ``Bearer …``) — máscara TOTAL
+       (``[REDACTED]``), sem preservar prefixo/sufixo como o redator de logs;
+    3. o redator geral de ``redact.py`` (env assigns, JWT, connstrings…).
+    """
+    if not text:
+        return text
+    import os
+
+    from ...redact import _PREFIX_RE, redact_sensitive_text
+
+    # Valores mais longos primeiro: um valor que contém outro não deve sobrar.
+    values = sorted(
+        {
+            v for k, v in os.environ.items()
+            if k.startswith(_CRED_ENV_PREFIX) and len(v) >= _CRED_MIN_LEN
+        },
+        key=len,
+        reverse=True,
+    )
+    for v in values:
+        text = text.replace(v, "[REDACTED]")
+    text = _PREFIX_RE.sub("[REDACTED]", text)
+    text = _BEARER_RE.sub("Bearer [REDACTED]", text)
+    return redact_sensitive_text(text)
+
+
 async def summarize_for_archival(
     messages: list[ChatMessage],
     provider: LLMProvider,
@@ -365,7 +402,9 @@ async def summarize_for_archival(
     Returns "" on failure (no content, summarizer unavailable) so the caller
     can degrade to a minimal note instead of blocking the rotation.
     """
-    conversation_text = _format_for_summarization(messages)
+    # Redação ANTES do LLM: o transcript pode carregar credenciais coladas ou
+    # lidas por ferramentas, e o resumo vira nota persistente.
+    conversation_text = redact_secrets(_format_for_summarization(messages))
     if not conversation_text.strip():
         return ""
     return await _call_summarizer(

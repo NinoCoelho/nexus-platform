@@ -16,6 +16,7 @@ from ...skills.registry import SkillRegistry
 from ..ask_user_tool import AskUserHandler, parse_parked_sentinel
 from ..context import (
     current_chosen_model,
+    drain_turn_notices,
     reset_turn_compaction_rounds,
     set_chosen_model,
 )
@@ -661,10 +662,15 @@ class Agent:
             drain_pending_inputs=drain_pending_inputs,
         )
         try:
+            # Avisos da compactação pré-turno (e, no laço, da mid-turn do loom).
+            for _n in drain_turn_notices():
+                yield _n
             while st.loom_task is not None:
                 done, _pending = await asyncio.wait(
                     {st.loom_task, st.q_task}, return_when=asyncio.FIRST_COMPLETED
                 )
+                for _n in drain_turn_notices():
+                    yield _n
                 if st.q_task in done:
                     text = st.q_task.result()
                     if text:
@@ -892,8 +898,10 @@ class Agent:
             CURRENT_HISTORY,
             DEGRADED_CONTEXT,
             TOOL_BUDGET_EXCEEDED,
+            reset_turn_notices,
             reset_turn_overflow_rescues,
         )
+        reset_turn_notices()
         CURRENT_HISTORY.set(stripped_history)
         CURRENT_CONTEXT_WINDOW.set(effective_window)
         TOOL_BUDGET_EXCEEDED.set(False)
@@ -1003,6 +1011,12 @@ class Agent:
             # same resolution every other compact_and_summarize caller uses.
             _cp_model = model_id or self._chosen_model
             _cp_provider, _cp_upstream = self._resolve_provider(_cp_model)
+            if _trigger_reason.startswith("cross-turn tool budget"):
+                _ev_kind = "tool_budget"
+            elif _force_summarize:
+                _ev_kind = "message_cap"
+            else:
+                _ev_kind = "soft"
             compacted, _cs_report = await compact_and_summarize(
                 stripped_history,
                 context_window=effective_window,
@@ -1011,6 +1025,7 @@ class Agent:
                 provider=_cp_provider,
                 strategy="auto",
                 force_summarize=_force_summarize,
+                event_kind=_ev_kind,
             )
             if _cs_report.compact_report.compacted > 0 or _cs_report.summarized:
                 log.info(
@@ -1452,6 +1467,16 @@ class Agent:
             "delay_seconds": 0.0,
             "reason": f"context_rescue_{rung}",
         }
+        from ..context import push_compaction_notice
+        from .overflow import estimate_tokens as _estimate_tokens_rescue
+
+        push_compaction_notice(
+            st.session_id, "rescue", before, len(trimmed),
+            archived=bool(st.session_id) and bool(elided),
+            tokens_after=_estimate_tokens_rescue(trimmed),
+        )
+        for _n in drain_turn_notices():
+            yield _n
         st.tr.working_messages = self._rebuild_loom_messages(
             trimmed, st.tr.working_messages
         )

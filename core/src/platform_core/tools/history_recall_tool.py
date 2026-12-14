@@ -100,7 +100,7 @@ HISTORY_RECALL_TOOL = ToolSpec(
             },
             "ref": {
                 "type": "string",
-                "description": "get: a ref returned by search (live:... or part:...)",
+                "description": "get: a ref returned by search (live:..., part:... or memory:...)",
             },
             "n": {
                 "type": "integer",
@@ -396,8 +396,27 @@ def _handle_get(args: dict[str, Any]) -> str:
             "content": text[:_GET_CHAR_CAP],
             "truncated": truncated,
         }, ensure_ascii=False)
+    if kind == "memory":
+        # Nota de memória da sessão (resumo do clear-context), relida do arquivo.
+        from ..agent.loop.summarize import load_session_summary
+
+        text = load_session_summary(rest) or ""
+        if not text:
+            return json.dumps(
+                {"ok": False, "error": f"no session memory note at {ref!r}"},
+                ensure_ascii=False,
+            )
+        return json.dumps({
+            "ok": True,
+            "ref": ref,
+            "session_id": rest,
+            "role": "memory",
+            "archived": True,
+            "content": text[:_GET_CHAR_CAP],
+            "truncated": len(text) > _GET_CHAR_CAP,
+        }, ensure_ascii=False)
     return json.dumps(
-        {"ok": False, "error": f"unknown ref kind {kind!r} (expected live: or part:)"},
+        {"ok": False, "error": f"unknown ref kind {kind!r} (expected live:, part: or memory:)"},
         ensure_ascii=False,
     )
 
