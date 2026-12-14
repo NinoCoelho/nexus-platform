@@ -1,0 +1,106 @@
+"""§14.1 — capability tags: a decisão de que capabilities um worker pode oferecer.
+
+O satélite é uma permissão de plano (``can_satellite``) executada por bridge
+(``bridge_tools``) e condicionada à presença real do dispositivo (relay). Só o
+gateway sabe esses três fatos — o core nunca sonda o satélite; ele lê o que
+este módulo decide no spawn e reescreve quando o relay avisa.
+
+Estado vivo: um env de spawn nunca muda em processo rodando, então a decisão
+também é persistida em ``capability-state.json`` no home do worker
+(:func:`write_capability_state`). O supervisor reescreve o arquivo quando um
+satélite conecta/desconecta (hook do RelayHub) e o worker re-espelha lazy a
+cada leitura do catálogo — disponibilidade nova vale no próximo turno, sem
+respawn.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+from typing import Any
+
+log = logging.getLogger(__name__)
+
+# §14.1 — capability tags the worker's skill catalog understands. The satellite
+# is a plan permission (`can_satellite`); a skill tagged `requires: satellite`
+# enters the catalog but does not run until this says otherwise.
+SATELLITE_CAPABILITY = "satellite"
+
+# §14.1 (live) — a spawn-scoped env cannot change while the worker runs, so the
+# capability decision is also persisted here and re-read lazily by the worker
+# (``availability.capability_state``). The supervisor rewrites it whenever the
+# relay says a device connected or disconnected, so a satellite that connects
+# mid-session flips the skill to available on the next turn — no respawn.
+CAPABILITY_STATE_FILE = "capability-state.json"
+
+
+def plan_flags(plan: dict[str, Any] | None) -> dict[str, Any]:
+    """Decode ``plans.flags_json`` (absent/malformed → empty flags)."""
+    raw = plan.get("flags_json") if plan else None
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def capability_env(
+    plan: dict[str, Any] | None,
+    *,
+    satellite_connected: bool,
+    bridge_enabled: bool,
+) -> dict[str, str]:
+    """Env vars that tell the worker which capabilities exist (and why not).
+
+    Always sets ``NEXUS_PLATFORM_CAPABILITIES``, so an empty value unambiguously
+    means "none" — never "host did not say" (which the core reads as standalone
+    local tools). Reasons are host-authored: they are sentences the agent can
+    relay to the user, per §14.1.
+    """
+    if plan_flags(plan).get("can_satellite") is False:
+        reason = "needs the satellite app, which is not enabled on this plan — ask your admin"
+    elif not bridge_enabled:
+        reason = "needs the satellite app — local tool execution is disabled on this server"
+    elif not satellite_connected:
+        reason = (
+            "needs the satellite app — no computer of yours is connected yet. "
+            "Offer to connect one instead of retrying the work here."
+        )
+    else:
+        return {"NEXUS_PLATFORM_CAPABILITIES": SATELLITE_CAPABILITY}
+    return {
+        "NEXUS_PLATFORM_CAPABILITIES": "",
+        "NEXUS_PLATFORM_CAPABILITY_REASONS": json.dumps(
+            {SATELLITE_CAPABILITY: reason}, ensure_ascii=False
+        ),
+    }
+
+
+def capability_state_path(user_home: str | Path) -> Path:
+    """Where the live capability state lives inside a worker's home."""
+    return Path(user_home) / ".nexus-platform" / CAPABILITY_STATE_FILE
+
+
+def write_capability_state(path: Path, env: dict[str, str]) -> Path:
+    """Persist the spawn-decision capability env as JSON the worker re-reads.
+
+    Atomic replace so a worker reading mid-write never sees half a document.
+    Failure is logged by the caller — a stale file degrades to the spawn env,
+    which is the same answer it gave before (§14.1 keeps working).
+    """
+    payload = {
+        "capabilities": [
+            part.strip()
+            for part in (env.get("NEXUS_PLATFORM_CAPABILITIES") or "").split(",")
+            if part.strip()
+        ],
+        "reasons": json.loads(env.get("NEXUS_PLATFORM_CAPABILITY_REASONS") or "{}"),
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(path)
+    return path

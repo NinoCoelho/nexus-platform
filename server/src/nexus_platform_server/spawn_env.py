@@ -1,0 +1,137 @@
+"""Env do spawn do worker — tudo que o processo do usuário enxerga ao nascer.
+
+Um lugar só para o contrato de env (o supervisor só o consome): base do nexus
+headless, seam de plataforma (bridge/skills), §14.1 capabilities (+ estado
+vivo) e §7.1 credenciais de serviço. Valores de credencial existem apenas
+neste dict em memória e no processo do worker — nunca em API de cliente,
+prompt ou transcrição (invariante nº 15); revogação vale no próximo spawn.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from platform_core.secrets import platform_env_name
+
+from .capabilities import capability_env, capability_state_path, write_capability_state
+
+log = logging.getLogger(__name__)
+
+
+def build_worker_env(
+    config: Any,
+    store: Any,
+    user_id: str,
+    user: dict[str, Any],
+    *,
+    uds_path: str,
+    token: str,
+    satellite_status: Callable[[str], bool] | None,
+) -> dict[str, str]:
+    """The complete env for a `nexus_platform_worker` process."""
+    env = os.environ.copy()
+    _apply_base(env, config, user_id, user, uds_path=uds_path, token=token)
+    _apply_seams(env, config)
+    _apply_capabilities(env, config, store, user_id, user, satellite_status)
+    _apply_credentials(env, config, store, user_id)
+    return env
+
+
+def _apply_base(
+    env: dict[str, str],
+    config: Any,
+    user_id: str,
+    user: dict[str, Any],
+    *,
+    uds_path: str,
+    token: str,
+) -> None:
+    env.update(
+        {
+            "HOME": str(user["home_path"]),
+            "NEXUS_USER_ID": user_id,
+            "NEXUS_USER_HOME": str(user["home_path"]),
+            "NEXUS_INSTANCE_TOKEN": token,
+            "NEXUS_GATEWAY_IPC": uds_path,
+            "NEXUS_LLM_BASE_URL": f"{config.gateway_base_url}/internal/llm/v1",
+            "NEXUS_LLM_API_KEY": token,
+            "NEXUS_LLM_MODEL": config.default_model or "platform-default",
+            "NEXUS_DISABLE_VAULT_WATCH": "1",
+            "NEXUS_DISABLE_OCR": "1",
+            "NEXUS_SKILLS_SKIP_VENV": "1",
+            "NEXUS_HEADLESS_BOOT": "1",
+            # Modelos (HF/fastembed/spaCy) são recursos de HOST — cache
+            # compartilhado, não re-download por usuário (invariante nº 2
+            # em espírito: infra no control plane, não no home do usuário)
+            "HF_HOME": str(config.cache_dir / "huggingface"),
+            "XDG_CACHE_HOME": str(config.cache_dir / "xdg"),
+            "NEXUS_PLATFORM_IPC_DIR": str(config.ipc_dir),
+            "NEXUS_PLATFORM_GATEWAY_URL": config.gateway_base_url,
+            # Seam de plataforma: usuário = master do próprio worker
+            # (libera bot_config/teams/session_dispatch — coordinator_tools)
+            "NEXUS_PLATFORM_MASTER": "1",
+        }
+    )
+
+
+def _apply_seams(env: dict[str, str], config: Any) -> None:
+    if config.seed_skills:
+        # Semeia só as builtin listadas — deployment enxuto (revisão do
+        # owner); unset semeia todas (padrão do nexus local).
+        env["NEXUS_SKILLS_SEED_ONLY"] = config.seed_skills
+    if config.bridge_tools:
+        # Tools locais que o worker expõe como PROXY STUBS (dispatch pelo
+        # bridge até o satélite). Vazio = desligado (invariante nº 1).
+        env["NEXUS_PLATFORM_BRIDGE_TOOLS"] = ",".join(config.bridge_tools)
+
+
+def _apply_capabilities(
+    env: dict[str, str],
+    config: Any,
+    store: Any,
+    user_id: str,
+    user: dict[str, Any],
+    satellite_status: Callable[[str], bool] | None,
+) -> None:
+    """§14.1 — capability tags: o catálogo do worker marca `requires:
+    satellite` como indisponível quando o plano não permite, o bridge está
+    desligado ou nenhum satélite do usuário está conectado (o agente responde
+    com graça em vez de tomar "tool not found")."""
+    plan = store.get_plan(str(user.get("plan_id") or ""))
+    connected = bool(satellite_status and satellite_status(user_id))
+    env.update(
+        capability_env(plan, satellite_connected=connected, bridge_enabled=bool(config.bridge_tools))
+    )
+    state_path = capability_state_path(user["home_path"])
+    try:
+        write_capability_state(state_path, env)
+    except Exception:  # estado vivo é otimização — o env do spawn basta
+        log.exception("capabilities: falha ao gravar o estado vivo (user %s)", user_id)
+    env["NEXUS_PLATFORM_CAPABILITY_STATE"] = str(state_path)
+
+
+def _apply_credentials(env: dict[str, str], config: Any, store: Any, user_id: str) -> None:
+    """§7.1 — credenciais de serviço: resolve o SET ENTITULADO (privadas do
+    usuário ∪ org concedidas a ele/plano ∪ org concedidas a skills) e injeta
+    no env, memory-only, por NOME."""
+    try:
+        user_row = store.get_user(user_id)
+        if user_row is None:
+            return
+        # mesmo segredo do auth (jwt_secret no data_dir) — a chave Fernet de
+        # credenciais deriva dele, igual no gateway.
+        from .security import fernet_for
+
+        secret = (Path(config.data_dir) / "jwt_secret").read_text(encoding="utf-8").strip()
+        f = fernet_for(secret)
+        for cred in store.resolve_credentials_for_user(user_row):
+            # nome → env var é contrato único no core (`env_key`), o mesmo que
+            # o `$NAME` das skills resolve no worker.
+            env_name = platform_env_name(str(cred["name"]))
+            env[env_name] = f.decrypt(cred["value_enc"].encode("utf-8")).decode("utf-8")
+    except Exception:
+        log.exception("credenciais: falha na injeção do spawn (user %s)", user_id)
