@@ -38,6 +38,7 @@ from .config import PlatformConfig
 from .db import PlatformStore
 from .org_skills import sync_org_skills
 from .orphans import reap_orphans, reap_stray_pid_files
+from .seed_skills import migrate_legacy_skills
 from .spawn_env import build_worker_env
 from .worker_handle import WorkerHandle, busy_with_turn, make_client, wait_ready
 
@@ -149,6 +150,10 @@ class WorkerSupervisor:
             satellite_status=self._satellite_status,
         )
         sync_org_skills(self._config, self._store, user_id, str(user["home_path"]))
+        # BUG A: home pré-existente com seed legado (`.nexus/skills`) precisa da
+        # cópia aditiva para o platform_core enxergar o catálogo — homes novas
+        # são semeadas pelo próprio registry a partir do bundle.
+        migrate_legacy_skills(user["home_path"])
         self._config.cache_dir.mkdir(parents=True, exist_ok=True)
         log_file = open(log_path, "wb")  # noqa: SIM115 — vive enquanto o worker vive
         proc = subprocess.Popen(

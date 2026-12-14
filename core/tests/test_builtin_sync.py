@@ -158,3 +158,11 @@ def test_second_boot_is_a_no_op(tmp_path: Path) -> None:
 
     SkillRegistry(tmp_path / "skills")
     assert (tmp_path / "skills" / "alpha" / "SKILL.md").read_bytes() == first
+
+
+def test_bundled_default_points_at_repo_core_skills() -> None:
+    """BUG A: o default vivia cinco níveis acima (fora do repo) e o seed do
+    worker nascia vazio. Tem de apontar para core/skills do checkout."""
+    from platform_core.skills.registry import _BUNDLED_SKILLS_DIR
+
+    assert (_BUNDLED_SKILLS_DIR / "coding-agents" / "SKILL.md").is_file()

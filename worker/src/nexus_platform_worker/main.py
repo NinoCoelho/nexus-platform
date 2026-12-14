@@ -135,7 +135,16 @@ def main() -> int:
 
     import uvicorn
 
-    uvicorn.run(nexus_app, uds=uds, log_level="warning", access_log=False)
+    # timeout_graceful_shutdown: SSE preso sem timeout segurava o shutdown
+    # gracioso para sempre — worker órfão sobrevivia ao reaper do gateway
+    # (metade do conserto; a outra metade é o SIGKILL em orphans.py).
+    uvicorn.run(
+        nexus_app,
+        uds=uds,
+        log_level="warning",
+        access_log=False,
+        timeout_graceful_shutdown=10,
+    )
     return 0
 
 

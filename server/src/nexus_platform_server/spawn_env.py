@@ -18,6 +18,7 @@ from typing import Any
 from platform_core.secrets import platform_env_name
 
 from .capabilities import capability_env, capability_state_path, write_capability_state
+from .seed_skills import bundled_skills_dir
 
 log = logging.getLogger(__name__)
 
@@ -87,6 +88,16 @@ def _apply_seams(env: dict[str, str], config: Any) -> None:
         # Tools locais que o worker expõe como PROXY STUBS (dispatch pelo
         # bridge até o satélite). Vazio = desligado (invariante nº 1).
         env["NEXUS_PLATFORM_BRIDGE_TOOLS"] = ",".join(config.bridge_tools)
+    # Catálogo de skills com um dono só: o diretório que o platform_core lê
+    # (SKILLS_DIR, sob o HOME do usuário) e a fonte bundled resolvida PELO
+    # GATEWAY — BUG A (2026-12-13) mostrou o worker nascendo com 0 skills
+    # quando o default do core não achava o bundle. Explicito > implícito.
+    user_home = env.get("NEXUS_USER_HOME", "")
+    if user_home:
+        env["NEXUS_SKILLS_DIR"] = str(Path(user_home) / ".nexus-platform" / "skills")
+    bundled = bundled_skills_dir()
+    if bundled is not None:
+        env["NEXUS_BUILTIN_SKILLS_DIR"] = str(bundled)
 
 
 def _apply_capabilities(

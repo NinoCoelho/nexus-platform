@@ -27,10 +27,12 @@ _CAPABILITY_RE = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
 _CREDENTIAL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 # Tool names are the registry's snake_case keys (``browser``, ``agent_delegate``).
 _TOOL_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
-# Dev-checkout default: <repo>/skills, five levels up from this file.
-# The packaged .app overrides this via NEXUS_BUILTIN_SKILLS_DIR (set by
-# bootstrap.py) because the bundle layout doesn't match the repo layout.
-_BUNDLED_SKILLS_DIR = Path(__file__).parent.parent.parent.parent.parent / "skills"
+# Dev-checkout default: <repo>/core/skills, three levels up from this file
+# (core/src/platform_core/skills/registry.py → core/skills). The gateway also
+# pins NEXUS_BUILTIN_SKILLS_DIR at spawn (see server/seed_skills.py) so a
+# packaged layout can never depend on this arithmetic; this default just has
+# to be right for the checkout, which is where the gateway runs.
+_BUNDLED_SKILLS_DIR = Path(__file__).resolve().parents[3] / "skills"
 _SEEDED_MARKER = ".seeded-builtins.json"
 
 
