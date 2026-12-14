@@ -8,9 +8,11 @@ import {
   Volume2, Square, Forward, FileCode2,
 } from "lucide-react";
 import { api, sseStream, getToken } from "../api";
+import { describeSendModelError } from "../apiModels";
 import { Button } from "../components/Button";
 import { Input, Textarea } from "../components/Input";
 import { Dialog, ConfirmDialog } from "../components/ui";
+import { ModelPicker, loadChatModel, AUTO_CHAT_MODEL } from "../components/ModelPicker";
 
 type Msg = {
   role: "user" | "assistant";
@@ -341,6 +343,9 @@ export default function Chat() {
   const [sid, setSid] = useState<string | null>(null);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
+  // Modelo do composer: "auto" delega ao roteador do gateway; nome explícito
+  // vai no payload do envio (e o erro do proxy volta como banner do chat).
+  const [chatModel, setChatModel] = useState<string>(loadChatModel);
   const [busy, setBusy] = useState(false);
   const [thinking, setThinking] = useState(false);
   const [quotaHit, setQuotaHit] = useState<string | null>(null);
@@ -497,6 +502,15 @@ export default function Chat() {
     el.style.height = Math.min(220, el.scrollHeight) + "px";
   }
 
+  function changeChatModel(m: string) {
+    setChatModel(m);
+    try {
+      localStorage.setItem("nxp-chat-model", m);
+    } catch {
+      /* Storage cheio/bloqueado — segue só em memória */
+    }
+  }
+
   async function send() {
     const text = input.trim();
     if (!text || busy || !selected) return;
@@ -508,9 +522,14 @@ export default function Chat() {
     setMessages((prev) => [...prev, { role: "user", content: text }, { role: "assistant", content: "" }]);
     let turnSid = sid; // closure stale: a sessão pode nascer DURANTE o turno
     let cancelRequested = false;
+    // "auto" não vai no payload — o roteador do gateway decide; nome
+    // explícito é verdade estrita (removido/não-permitido = erro do proxy
+    // já no send, antes do stream começar).
+    const explicitModel = chatModel !== AUTO_CHAT_MODEL ? chatModel : "";
     try {
       const payload: Record<string, unknown> = { message: text, surface: "web", project_id: selected.id };
       if (turnSid) payload.session_id = turnSid;
+      if (explicitModel) payload.model = explicitModel;
       let gotContent = false;
       for await (const frame of sseStream("POST", "/api/chat/stream", payload)) {
         const obj = JSON.parse(frame.data) as Record<string, unknown>;
@@ -588,7 +607,12 @@ export default function Chat() {
         if (kind === "turn_settled") break;
       }
     } catch (e) {
-      setQuotaHit(String(e));
+      // Erros de seleção de modelo do proxy (402/403/404/502) ganham mensagem
+      // própria no banner de erro do chat; o resto segue o comportamento de
+      // antes (banner de quota). O stream não chega a abrir nesses casos.
+      const modelErr = explicitModel ? describeSendModelError(e) : null;
+      if (modelErr) setError(modelErr);
+      else setQuotaHit(String(e));
     } finally {
       setRetrying(null);
       cancelRetryRef.current = null;
@@ -966,7 +990,10 @@ export default function Chat() {
           })}
         </div>
         <div className="composer">
-          <p className="composer-hint">Enter envia · Shift+Enter quebra linha</p>
+          <div className="composer-top">
+            <p className="composer-hint">Enter envia · Shift+Enter quebra linha</p>
+            <ModelPicker value={chatModel} onChange={changeChatModel} />
+          </div>
           <div className="composer-box">
             <textarea
               ref={composerRef}

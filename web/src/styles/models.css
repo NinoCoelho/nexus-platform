@@ -1,0 +1,160 @@
+/* Telas de Modelos/Router do admin + seletor de modelo do composer.
+   Importado por ModelsSection/RouterSection/ModelPicker. Só tokens var(--*)
+   ⇒ claro/escuro valem por construção; ≤620px os grids viram 1 coluna. */
+
+/* ── toolbar da seção (busca + ação) ─────────────────────────────────────── */
+.models-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 var(--space-3);
+}
+.models-toolbar input {
+  flex: 1;
+  max-width: 260px;
+  min-width: 0;
+}
+.models-toolbar .models-toolbar-spacer {
+  flex: 1;
+}
+
+/* ── linha clicável da tabela (abre diálogo — zero edição inline) ────────── */
+tr.row-link {
+  cursor: pointer;
+}
+tr.row-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* ── diálogo wide: grid de campos rotulados ──────────────────────────────── */
+.model-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+.model-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.model-field > span {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.model-field input,
+.model-field select {
+  width: 100%;
+}
+.model-field-hint {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+.model-span-2 {
+  grid-column: 1 / -1;
+}
+
+/* checkboxes de default/habilitado */
+.model-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-top: var(--space-3);
+}
+.model-flags label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+/* rodapé do diálogo: slots à esquerda (testar/excluir), Fechar+Salvar à direita */
+.model-dialog-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  width: 100%;
+}
+.model-dialog-actions .model-dialog-grow {
+  flex: 1;
+}
+
+/* ── cartão do router ────────────────────────────────────────────────────── */
+.router-card {
+  display: block;
+  width: 100%;
+  height: auto;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: var(--space-4);
+  transition: border-color var(--motion-fast) var(--ease-out);
+}
+.router-card:hover {
+  border-color: var(--accent);
+}
+.router-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text);
+}
+.router-card-head .router-card-hint {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.router-card-body {
+  margin-top: var(--space-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.router-card-body strong {
+  color: var(--text);
+}
+
+/* campos de seleção do diálogo do router */
+.router-selects {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+/* ── seletor do composer ─────────────────────────────────────────────────── */
+.composer-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.model-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.model-picker select {
+  height: 26px;
+  font-size: 12px;
+  padding: 0 6px;
+  max-width: 190px;
+}
+
+@media (max-width: 620px) {
+  .model-form,
+  .router-selects {
+    grid-template-columns: 1fr;
+  }
+  .model-picker select {
+    max-width: 130px;
+  }
+}
