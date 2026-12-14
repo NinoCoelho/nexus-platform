@@ -1,0 +1,195 @@
+import { useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { Paperclip, ArrowUp, Square, X, FileText } from "lucide-react";
+import { ContextRing, type ContextSnapshot } from "./ContextRing";
+import { ModelPicker } from "../ModelPicker";
+import { MicButton } from "./voice/MicButton";
+import { QueueChips } from "./QueueChips";
+import { usePicker } from "./usePicker";
+import { humanSize, type MsgAttachment, type QueuedItem } from "./chatUtils";
+import type { Attachments } from "./useAttachments";
+import type { BotItem } from "./bots";
+
+type Props = {
+  bot: BotItem | null;
+  bots: BotItem[];
+  input: string;
+  setInput: Dispatch<SetStateAction<string>>;
+  att: Attachments;
+  busy: boolean;
+  stopping: boolean;
+  sid: string | null;
+  ctx: ContextSnapshot | null;
+  compactedAt: Date | null;
+  chatModel: string;
+  onModel: (m: string) => void;
+  queued: QueuedItem[];
+  onRemoveQueued: (qid: string) => void;
+  onSend: (text: string, attachments: MsgAttachment[]) => void;
+  onStop: () => void;
+};
+
+/** Caixa de composição: anexos, @menções, comandos "/", fila e envio/parada. */
+export function Composer(p: Props) {
+  const { bot, input, att, busy } = p;
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [caret, setCaret] = useState(0);
+  const picker = usePicker(input, caret, p.bots);
+
+  // cresce com o conteúdo (inclusive quando o texto volta por rewind/cancelar)
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    if (input) el.style.height = Math.min(220, el.scrollHeight) + "px";
+  }, [input]);
+
+  const canSend = !att.uploading && (input.trim() !== "" || att.ready.length > 0);
+
+  function submit() {
+    if (!bot || !canSend) return;
+    p.onSend(input.trim(), att.ready);
+    p.setInput("");
+    att.clear();
+  }
+
+  function pick(i: number) {
+    const r = picker.choose(picker.items[i]);
+    if (!r) return;
+    p.setInput(r.text);
+    requestAnimationFrame(() => {
+      ref.current?.focus();
+      ref.current?.setSelectionRange(r.caret, r.caret);
+      setCaret(r.caret);
+    });
+  }
+
+  function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (picker.open) {
+      if (e.key === "ArrowDown") { e.preventDefault(); picker.move(1); return; }
+      if (e.key === "ArrowUp") { e.preventDefault(); picker.move(-1); return; }
+      if (e.key === "Escape") { e.preventDefault(); picker.close(); return; }
+      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+        e.preventDefault();
+        pick(picker.active);
+        return;
+      }
+    }
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      submit();
+    }
+  }
+
+  return (
+    <div className="composer">
+      <QueueChips items={p.queued} onRemove={p.onRemoveQueued} />
+      {att.pending.length > 0 && (
+        <div className="composer-attachments">
+          {att.pending.map((a) => (
+            <span key={a.id} className={`att-chip ${a.error ? "error" : a.path ? "ready" : "uploading"}`}>
+              {a.preview ? <img src={a.preview} alt="" /> : <FileText size={14} />}
+              <span className="att-name" title={a.name}>{a.name}</span>
+              <span className="att-meta">{a.error ?? (a.path ? humanSize(a.size) : `${Math.round(a.progress * 100)}%`)}</span>
+              {!a.path && !a.error && (
+                <span className="att-progress" style={{ width: `${Math.round(a.progress * 100)}%` }} />
+              )}
+              <button className="att-remove" aria-label={`remover ${a.name}`} onClick={() => att.remove(a.id)}>
+                <X size={12} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="composer-box">
+        {picker.open && (
+          <ul className="picker" role="listbox">
+            {picker.items.map((it, i) => (
+              <li
+                key={it.key}
+                role="option"
+                aria-selected={i === picker.active}
+                className={`picker-item ${i === picker.active ? "active" : ""}`}
+                onMouseDown={(e) => { e.preventDefault(); pick(i); }}
+                onMouseEnter={() => picker.setActive(i)}
+              >
+                <span className="picker-label" style={it.color ? { color: it.color } : undefined}>{it.label}</span>
+                {it.hint && <span className="picker-hint">{it.hint}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+        <button
+          className="composer-icon"
+          title="Anexar arquivo ou imagem (ou cole / arraste aqui)"
+          aria-label="Anexar arquivo"
+          onClick={() => fileRef.current?.click()}
+          disabled={!bot}
+        >
+          <Paperclip size={17} />
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          multiple
+          hidden
+          onChange={(e) => {
+            att.add(Array.from(e.target.files ?? []));
+            e.target.value = "";
+          }}
+        />
+        <textarea
+          ref={ref}
+          placeholder={bot ? `Escreva para ${bot.name}…` : "Pergunte qualquer coisa…"}
+          value={input}
+          rows={1}
+          onChange={(e) => { p.setInput(e.target.value); setCaret(e.target.selectionStart); }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+          onPaste={(e) => {
+            const files = Array.from(e.clipboardData.files ?? []);
+            if (files.length) {
+              e.preventDefault();
+              att.add(files);
+            }
+          }}
+          onKeyDown={onKeyDown}
+        />
+        <div className="composer-tools">
+          <ContextRing snap={p.ctx} compactedAt={p.compactedAt} />
+          <ModelPicker value={p.chatModel} onChange={p.onModel} />
+          <MicButton
+            disabled={!bot}
+            onText={(t) => p.setInput((cur) => (cur.trim() ? `${cur.trimEnd()} ${t}` : t))}
+          />
+          {busy && (
+            <button
+              className="composer-send composer-stop"
+              onClick={p.onStop}
+              disabled={p.stopping || !p.sid}
+              aria-label="Parar"
+              title={p.stopping ? "Parando…" : "Parar a resposta"}
+            >
+              <Square size={13} fill="currentColor" />
+            </button>
+          )}
+          {(!busy || canSend) && (
+            <button
+              className="composer-send"
+              onClick={submit}
+              disabled={!canSend}
+              aria-label={busy ? "Enfileirar" : "Enviar"}
+              title={busy ? "Enfileirar para depois da resposta atual (Enter)" : "Enviar (Enter) · Shift+Enter quebra linha"}
+            >
+              <ArrowUp size={17} />
+            </button>
+          )}
+        </div>
+      </div>
+      <p className="composer-hint">
+        {busy
+          ? "Enter enfileira a mensagem · ela entra na próxima pausa do agente"
+          : "Enter envia · Shift+Enter quebra linha · @ menciona um bot · / comandos · cole ou arraste arquivos"}
+      </p>
+    </div>
+  );
+}

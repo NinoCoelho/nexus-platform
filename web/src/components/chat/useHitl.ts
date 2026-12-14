@@ -1,0 +1,101 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, ApiError } from "../../api";
+import { toast } from "../ui";
+import type { UserRequest } from "./chatUtils";
+
+type Pending = UserRequest & { session_id?: string };
+
+/**
+ * Fila de pedidos `ask_user` da sessão aberta. Os pedidos chegam pelo canal
+ * /chat/{sid}/events (alimentado por `onEvent`); ao abrir a sessão também
+ * recuperamos o que já estava pendente (recarga de página): o pedido vivo
+ * em /chat/{sid}/pending e os "estacionados" em /notifications/pending.
+ */
+export function useHitl(sid: string | null, onAnswered: () => void) {
+  const [queue, setQueue] = useState<UserRequest[]>([]);
+  const [minimized, setMinimized] = useState(false);
+  const [answering, setAnswering] = useState(false);
+  const answeredRef = useRef(onAnswered);
+  answeredRef.current = onAnswered;
+
+  const add = useCallback((r: UserRequest) => {
+    if (!r?.request_id) return;
+    setQueue((q) => (q.some((x) => x.request_id === r.request_id) ? q : [...q, r]));
+    setMinimized(false);
+  }, []);
+
+  const drop = useCallback((requestId: string) => {
+    setQueue((q) => q.filter((x) => x.request_id !== requestId));
+  }, []);
+
+  // Nota: /chat/{sid}/events e /chat/{sid}/pending NÃO são filtrados por
+  // `suppress_web_prompt` de propósito (hitl_routing.py): numa sessão do painel
+  // do Chrome aberta na web o prompt tem de ser respondível aqui. O filtro vale
+  // só para o canal global e para /notifications/pending, que já saem filtrados.
+  const sidRef = useRef(sid);
+  sidRef.current = sid;
+  /** Recupera pendências da sessão (abertura e reconexão do canal /events). */
+  const recover = useCallback(async () => {
+    const s = sidRef.current;
+    if (!s) return;
+    const stale = () => sidRef.current !== s;
+    try {
+      const live = await api<{ pending: UserRequest | null }>("GET", `/api/chat/${s}/pending`);
+      if (!stale() && live.pending) add(live.pending);
+    } catch { /* sem pendência recuperável */ }
+    try {
+      const all = await api<{ pending: Pending[] }>("GET", "/api/notifications/pending");
+      if (stale()) return;
+      for (const p of all.pending ?? []) if (p.session_id === s) add(p);
+    } catch { /* idem */ }
+  }, [add]);
+
+  useEffect(() => {
+    setQueue([]);
+    setMinimized(false);
+    void recover();
+  }, [sid, recover]);
+
+  const onEvent = useCallback((kind: string, data: Record<string, unknown>) => {
+    if (kind === "user_request") add(data as unknown as UserRequest);
+    else if (kind === "user_request_cancelled") drop(String(data.request_id ?? ""));
+  }, [add, drop]);
+
+  const current = queue[0] ?? null;
+
+  const inflightRef = useRef(false);
+  const answer = useCallback(async (value: string | Record<string, unknown>) => {
+    if (!sid || !current || inflightRef.current) return;
+    inflightRef.current = true;
+    const encoded = typeof value === "string" ? value : JSON.stringify(value);
+    setAnswering(true);
+    try {
+      await api("POST", `/api/chat/${sid}/respond`, { request_id: current.request_id, answer: encoded });
+      drop(current.request_id);
+      answeredRef.current();
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 404 || e.status === 409)) {
+        toast("Esse pedido já expirou ou foi resolvido.", "error");
+        drop(current.request_id);
+      } else {
+        toast("Não foi possível enviar a resposta. Tente de novo.", "error");
+      }
+    } finally {
+      inflightRef.current = false;
+      setAnswering(false);
+    }
+  }, [sid, current, drop]);
+
+  /** Cancela a operação inteira (derruba o pedido e o turno que espera). */
+  const cancel = useCallback(async () => {
+    if (!sid || !current) return;
+    setAnswering(true);
+    try {
+      await api("POST", `/api/chat/${sid}/hitl/${current.request_id}/cancel`);
+    } catch { /* já resolvido */ }
+    drop(current.request_id);
+    setAnswering(false);
+  }, [sid, current, drop]);
+
+  return { current, minimized, setMinimized, answering, answer, cancel, onEvent, recover };
+}

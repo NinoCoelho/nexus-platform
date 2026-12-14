@@ -1,0 +1,21 @@
+.mic-btn, .mic-cancel, .mic-stop {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; padding: 0;
+  background: transparent; color: var(--text-secondary);
+  border: none; border-radius: var(--radius-control); cursor: pointer;
+}
+.mic-btn:hover:not(:disabled), .mic-cancel:hover { background: var(--hover); color: var(--text); }
+.mic-btn:disabled { opacity: 0.5; cursor: default; }
+.mic-recording {
+  display: inline-flex; align-items: center; gap: var(--space-1);
+  padding: 0 var(--space-1); height: 32px;
+  border: 1px solid var(--border-strong); border-radius: 999px;
+  font-family: var(--font-ui); font-size: var(--text-sm);
+}
+.mic-stop { width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-contrast, #fff); }
+.mic-dot { width: 8px; height: 8px; border-radius: 50%; background: #c0392b; animation: mic-pulse 1.1s ease-in-out infinite; }
+.mic-time { font-variant-numeric: tabular-nums; min-width: 2.4em; }
+.mic-spin { animation: mic-rot 0.9s linear infinite; }
+@keyframes mic-pulse { 50% { opacity: 0.25; } }
+@keyframes mic-rot { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .mic-dot, .mic-spin { animation: none; } }

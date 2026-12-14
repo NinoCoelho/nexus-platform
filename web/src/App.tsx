@@ -30,6 +30,8 @@ import Calendar from "./screens/Calendar";
 const Apps = lazy(() => import("./screens/Apps"));
 import Admin from "./screens/Admin";
 import Sessions from "./screens/Sessions";
+import { NotificationsProvider } from "./components/notifications/NotificationsProvider";
+import { NotificationsHeader } from "./components/notifications/NotificationsHeader";
 
 type View =
   | "loading"
@@ -162,6 +164,7 @@ export default function App() {
     : { width: `${sidebarW}px` };
 
   return (
+    <NotificationsProvider openSession={openSessionInChat}>
     <div className={`layout ${collapsed ? "collapsed" : ""}`} style={{ gridTemplateColumns: `${sidebarStyle.width} 1fr` }}>
       <aside className={`sidebar ${collapsed ? "collapsed" : ""}`} style={{ width: sidebarStyle.width }}>
         <div className="brand">
@@ -234,6 +237,7 @@ export default function App() {
           <span className="palette-hint">Buscar, abrir, executar…</span>
           <kbd>⌘K</kbd>
         </button>
+        <NotificationsHeader />
       </header>
 
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
@@ -273,6 +277,7 @@ export default function App() {
         toggleTheme={toggleTheme}
       />
     </div>
+    </NotificationsProvider>
   );
 }
 

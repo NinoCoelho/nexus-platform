@@ -85,7 +85,7 @@ export function MarkdownLink({ href, children }: { href?: string; children?: Rea
   );
 }
 
-function VaultPreview({ path, onClose }: { path: string; onClose: () => void }) {
+export function VaultPreview({ path, onClose }: { path: string; onClose: () => void }) {
   const { sessionId, onOpenInVault } = useContext(VaultLinkContext);
   const [effective, setEffective] = useState(path);
   const [text, setText] = useState<string | null>(null);

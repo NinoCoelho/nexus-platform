@@ -1,0 +1,30 @@
+/* RichMarkdown — blocos de mermaid, gráfico e links do vault. */
+:root {
+  --rm-c1: #3b6ea8; --rm-c2: #4f8a6b; --rm-c3: #c58a2b; --rm-c4: #b9503f;
+  --rm-c5: #7a5aa8; --rm-c6: #b25a85; --rm-c7: #3f8f94; --rm-c8: #c06a2f;
+}
+:root[data-theme="dark"] {
+  --rm-c1: #6e9bd1; --rm-c2: #6fb08e; --rm-c3: #dcaa55; --rm-c4: #d57c6b;
+  --rm-c5: #a68bd1; --rm-c6: #d68aae; --rm-c7: #6cb5ba; --rm-c8: #e0905a;
+}
+.rm-mermaid, .rm-chart {
+  margin: var(--space-3) 0;
+  padding: var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  overflow-x: auto;
+}
+.rm-mermaid svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.rm-chart { margin-left: 0; margin-right: 0; font-family: var(--font-ui); }
+.rm-chart figcaption { font-family: var(--font-reading); font-weight: 600; text-align: center; margin-bottom: var(--space-2); }
+.rm-loading { color: var(--text-muted); font-family: var(--font-ui); font-size: var(--text-sm); }
+.rm-error {
+  color: var(--text-secondary);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-control);
+  padding: var(--space-3);
+  overflow-x: auto;
+  white-space: pre-wrap;
+}
+a.rm-vault-link { cursor: pointer; }

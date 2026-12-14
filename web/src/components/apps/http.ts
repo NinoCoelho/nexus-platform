@@ -28,18 +28,26 @@ export type SseHandler = (kind: string, data: Record<string, unknown>) => void;
 
 /**
  * Assina um canal SSE GET autenticado. Reconecta com backoff (1s → 15s) se a
- * conexão cair; para de vez ao chamar a função devolvida.
+ * conexão cair (o backoff volta a 1s quando a conexão ficou aberta >5s, mesmo
+ * sem frames); para de vez ao chamar a função devolvida. `onReconnect` roda a
+ * cada nova tentativa depois de uma queda, para o chamador recuperar o que
+ * possa ter perdido no intervalo.
  *
  * `kind` vem do `event:` do frame ou, na falta dele, de `data.kind`/`data.type`.
  */
-export function subscribeSse(path: string, onEvent: SseHandler): () => void {
+export function subscribeSse(path: string, onEvent: SseHandler, onReconnect?: () => void): () => void {
   let stopped = false;
   let ctrl: AbortController | null = null;
   let delay = 1000;
+  let reconnecting = false;
 
   const loop = async () => {
     while (!stopped) {
       ctrl = new AbortController();
+      if (reconnecting) {
+        try { onReconnect?.(); } catch { /* callback com erro não derruba o canal */ }
+      }
+      const openedAt = Date.now();
       try {
         for await (const frame of sseStream("GET", path, undefined, ctrl.signal)) {
           delay = 1000;
@@ -60,6 +68,8 @@ export function subscribeSse(path: string, onEvent: SseHandler): () => void {
         /* conexão caiu ou foi abortada */
       }
       if (stopped) break;
+      if (Date.now() - openedAt > 5000) delay = 1000;
+      reconnecting = true;
       await new Promise((r) => setTimeout(r, delay));
       delay = Math.min(delay * 2, 15000);
     }

@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { api } from "../api";
 import { fetchSessionsOverview } from "../apiSessions";
 import { Button } from "../components/Button";
 import { Input } from "../components/Input";
 import { Dialog } from "../components/ui";
-import { MarkdownLink, vaultUrlTransform } from "../components/chat/VaultLink";
+import { RichMarkdown } from "../components/markdown/RichMarkdown";
 import CsvEditor from "../components/apps/csv/CsvEditor";
 import { useImportFlow } from "../components/apps/import/launcher";
 import "../styles/vault.css";
@@ -430,9 +428,7 @@ export default function Vault({
                       </p>
                     </header>
                   )}
-                  <ReactMarkdown remarkPlugins={[remarkGfm]} urlTransform={vaultUrlTransform} components={{ a: MarkdownLink }}>
-                    {body ?? content}
-                  </ReactMarkdown>
+                  <RichMarkdown text={body ?? content} onVaultLink={(p) => void openFile(p)} />
                 </article>
               )}
             </div>
