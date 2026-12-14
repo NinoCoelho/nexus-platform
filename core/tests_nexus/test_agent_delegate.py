@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 from unittest.mock import AsyncMock
 
 import pytest
@@ -22,14 +23,14 @@ from nexus.tools import agent_delegate as ad
 def _cfg(**overrides: object) -> DelegateConfig:
     agents = overrides.pop("agents", None) or {
         "echo": DelegateAgentConfig(
-            command=["python", "-c", "import sys; print('delegated:', sys.argv[1])", "{task}"],
+            command=[sys.executable, "-c", "import sys; print('delegated:', sys.argv[1])", "{task}"],
         ),
         "claude": DelegateAgentConfig(
             command=["claude", "-p", "{task}", "--output-format", "json"],
             default_model="claude-sonnet-4-5",
         ),
         "sleeper": DelegateAgentConfig(command=["sleep", "30"]),
-        "spiller": DelegateAgentConfig(command=["python", "-c", "print('x' * 500)"]),
+        "spiller": DelegateAgentConfig(command=[sys.executable, "-c", "print('x' * 500)"]),
     }
     # These tests cover the sync (blocking) path; async-by-default is
     # exercised separately below.
@@ -123,7 +124,7 @@ async def test_dangerous_flag_requires_approval(monkeypatch: pytest.MonkeyPatch)
     cfg = _cfg(
         agents={
             "codex": DelegateAgentConfig(
-                command=["python", "-c", "print('ran')", "--full-auto", "{task}"]
+                command=[sys.executable, "-c", "print('ran')", "--full-auto", "{task}"]
             )
         },
         dangerous_flags=["--full-auto"],
@@ -407,7 +408,7 @@ async def test_async_dangerous_flag_still_gated(monkeypatch: pytest.MonkeyPatch)
     cfg = _cfg(
         agents={
             "codex": DelegateAgentConfig(
-                command=["python", "-c", "print('ran')", "--full-auto", "{task}"]
+                command=[sys.executable, "-c", "print('ran')", "--full-auto", "{task}"]
             )
         },
         dangerous_flags=["--full-auto"],

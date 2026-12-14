@@ -23,10 +23,16 @@ def test_is_configured_requires_all_fields(tmp_path: Path) -> None:
 
     key = _make_key_file(tmp_path)
     full = _settings(key_path=str(key))
-    assert apns.is_configured() is False  # nothing set in the real config
-
-    # Full settings → configured (monkeypatch the loader).
+    # Hermetic: never read the developer's real config — an install with APNs
+    # set up (iOS pairing on a dev machine) must not flip this test.
+    empty = _settings(
+        key_path="", key_id="", team_id="", bundle_id=""
+    )
     with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(apns, "_apns_settings", lambda: empty)
+        assert apns.is_configured() is False
+
+        # Full settings → configured (monkeypatch the loader).
         mp.setattr(apns, "_apns_settings", lambda: full)
         assert apns.is_configured() is True
         missing_key = _settings(key_path="")
