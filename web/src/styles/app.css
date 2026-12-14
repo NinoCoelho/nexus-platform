@@ -1181,6 +1181,34 @@
   padding: var(--space-8) max(var(--space-6), calc((100% - var(--reading-max)) / 2)) var(--space-6);
   gap: var(--space-6);
 }
+.scroll-jump {
+  position: sticky;
+  bottom: var(--space-2);
+  align-self: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface, var(--bg));
+  color: var(--fg);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--fg) 18%, transparent);
+  cursor: pointer;
+  z-index: 3;
+}
+.scroll-jump:hover { border-color: var(--accent); color: var(--accent); }
+.scroll-jump-live {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
 .messages.drag-over { background: color-mix(in srgb, var(--accent-subtle) 50%, var(--bg)); }
 .drop-hint {
   position: sticky;

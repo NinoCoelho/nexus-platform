@@ -1,5 +1,5 @@
 import { forwardRef, useState } from "react";
-import { RotateCcw, FileText, Image as ImageIcon } from "lucide-react";
+import { RotateCcw, FileText, Image as ImageIcon, ArrowDown } from "lucide-react";
 import { AssistantMsg, Reasoning } from "./AssistantMessage";
 import { ToolTimeline } from "./ToolTimeline";
 import { AgentStatus, agentStatusText } from "./AgentStatus";
@@ -38,6 +38,11 @@ type Props = {
   onForward: (content: string) => void;
   /** Arquivos soltos na área da conversa. */
   onDropFiles: (files: File[]) => void;
+  /** Mostra o atalho "ir ao final" (o usuário rolou para cima). */
+  showJump?: boolean;
+  onJump?: () => void;
+  /** Rolagem do contêiner (para detectar leitura de mensagens anteriores). */
+  onScroll?: () => void;
 };
 
 /** Fio da conversa: bolhas, carimbos de turno parcial, marcos e status do agente. */
@@ -151,6 +156,7 @@ export const Thread = forwardRef<HTMLDivElement, Props>(function Thread(p, ref) 
     <div
       className={`messages ${dragOver ? "drag-over" : ""}`}
       ref={ref}
+      onScroll={p.onScroll}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes("Files")) {
           e.preventDefault();
@@ -185,6 +191,12 @@ export const Thread = forwardRef<HTMLDivElement, Props>(function Thread(p, ref) 
         <ThreadDivider key={`tail-${k}`} mark={mk} />
       ))}
       <AgentStatus text={agentStatusText(messages, busy, thinking)} />
+      {p.showJump && (
+        <button type="button" className="scroll-jump" onClick={p.onJump} aria-label="Ir para o final da conversa" title="Ir para o final">
+          <ArrowDown size={16} />
+          {busy && <span className="scroll-jump-live" aria-hidden />}
+        </button>
+      )}
     </div>
   );
 });

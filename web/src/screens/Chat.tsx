@@ -191,7 +191,35 @@ export default function Chat({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openSessionId, bots]);
 
+  // Rolagem: só acompanha o fim enquanto o usuário está no fim. Rolar para cima
+  // (ler o raciocínio, mensagens antigas) solta o acompanhamento e mostra o
+  // atalho "ir ao final"; enviar uma mensagem ou trocar de conversa volta a colar.
+  const stickRef = useRef(true);
+  const [showJump, setShowJump] = useState(false);
+  const NEAR_BOTTOM = 80;
+
+  const onThreadScroll = useCallback(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const near = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM;
+    stickRef.current = near;
+    setShowJump(!near);
+  }, []);
+
+  const jumpToEnd = useCallback(() => {
+    stickRef.current = true;
+    setShowJump(false);
+    scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
+  }, []);
+
   useEffect(() => {
+    stickRef.current = true;
+    setShowJump(false);
+  }, [selectedId, sid]);
+
+  useEffect(() => {
+    if (messages[messages.length - 1]?.role === "user") stickRef.current = true;
+    if (!stickRef.current) return;
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
   }, [messages, thinking]);
 
@@ -506,6 +534,9 @@ export default function Chat({
           onUndo={() => void chat.undoLastTurn()}
           onForward={(content) => setFwdMsg({ content })}
           onDropFiles={att.add}
+          showJump={showJump}
+          onJump={jumpToEnd}
+          onScroll={onThreadScroll}
         />
         <HitlDialog
           request={chat.hitl.current}
