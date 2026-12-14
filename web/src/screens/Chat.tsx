@@ -5,7 +5,7 @@ import {
   Bot, Brain, Code, Book, Sparkles, Search, Mail, CalendarDays,
   PenLine, Briefcase, GraduationCap, Heart, MessageSquare, Eraser, Copy,
   MoreHorizontal, Pencil, Check, RotateCcw, Pin, ThumbsUp, ThumbsDown,
-  Volume2, Square, Forward, FileCode2, Settings, KeyRound, Trash2,
+  Volume2, Square, Forward, FileCode2,
 } from "lucide-react";
 import { api, sseStream, getToken } from "../api";
 import { Button } from "../components/Button";
@@ -327,14 +327,10 @@ export default function Chat() {
   const [personaView, setPersonaView] = useState<"edit" | "preview">("edit");
   const [menuBot, setMenuBot] = useState<{ bot: BotItem; top: number; left: number } | null>(null);
   const [fwdMsg, setFwdMsg] = useState<{ content: string } | null>(null);
-  const [showCreds, setShowCreds] = useState(false);
-  const [creds, setCreds] = useState<{ id: string; name: string; kind: string; origin: string }[]>([]);
-  const [skills, setSkills] = useState<{ name: string; enabled: boolean }[]>([]);
   // §14.1 — card de onboarding do satélite ('conectar meu computador')
   const [satellite, setSatellite] = useState<{ eligible: boolean; connected: boolean } | null>(null);
   const [satDismissed, setSatDismissed] = useState(false);
   const [satPair, setSatPair] = useState<{ deep_link: string; token: string } | null>(null);
-  const [credForm, setCredForm] = useState({ name: "", value: "", kind: "api-key" });
   const [notice, setNotice] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -580,46 +576,6 @@ export default function Chat() {
     }
   }
 
-  async function openCreds() {
-    setShowCreds(true);
-    try {
-      setCreds(await api("GET", "/api/credentials"));
-      const data = await api<{ skills: { name: string; enabled: boolean }[] }>("GET", "/api/skills");
-      setSkills(data.skills ?? []);
-    } catch (e) {
-      setError(String(e));
-    }
-  }
-
-  async function toggleSkill(name: string, enabled: boolean) {
-    try {
-      await api("PUT", `/api/skills/${encodeURIComponent(name)}`, { enabled });
-      setSkills((prev) => prev.map((sk) => (sk.name === name ? { ...sk, enabled } : sk)));
-    } catch (e) {
-      setError(String(e));
-    }
-  }
-
-  async function addCred() {
-    if (!credForm.name.trim() || !credForm.value) return;
-    try {
-      await api("POST", "/api/credentials", credForm);
-      setCredForm({ name: "", value: "", kind: "api-key" });
-      await openCreds();
-    } catch (e) {
-      setError(String(e));
-    }
-  }
-
-  async function delCred(id: string) {
-    try {
-      await api("DELETE", `/api/credentials/${id}`);
-      await openCreds();
-    } catch (e) {
-      setError(String(e));
-    }
-  }
-
   async function clearContext() {
     if (!sid) return;
     setError("");
@@ -751,12 +707,7 @@ export default function Chat() {
         >
           + Novo bot
         </Button>
-        <div className="row" style={{ gap: "var(--space-1)" }}>
-          <Input placeholder="buscar bot…" value={search} onChange={(e) => setSearch(e.target.value)} />
-          <button className="icon-btn" title="Configurações (credenciais)" onClick={() => void openCreds()}>
-            <Settings size={15} />
-          </button>
-        </div>
+        <Input placeholder="buscar bot…" value={search} onChange={(e) => setSearch(e.target.value)} />
         <div className="bot-list">
           {filtered.map((b) => (
             <div
@@ -1040,78 +991,7 @@ export default function Chat() {
         </div>
       </Dialog>
 
-      <Dialog
-        open={showCreds}
-        title="Configurações — Minhas credenciais"
-        onClose={() => setShowCreds(false)}
-      >
-        <p className="muted" style={{ marginTop: 0, fontSize: 12.5 }}>
-          Chaves de acesso e tokens que suas skills usam. Valores nunca são
-          exibidos de volta — salvar substitui. Credenciais <strong>org</strong>{" "}
-          foram concedidas pelo admin (leitura: só metadados).
-        </p>
-        <div className="cred-list">
-          {creds.map((cr) => (
-            <div key={cr.id} className="cred-item">
-              <KeyRound size={14} />
-              <span className="cred-name">{cr.name}</span>
-              <span className={`cred-origin ${cr.origin}`}>{cr.origin}</span>
-              <span className="cred-kind">{cr.kind}</span>
-              {cr.origin === "user" && (
-                <button className="icon-btn" title="remover" onClick={() => void delCred(cr.id)}>
-                  <Trash2 size={13} />
-                </button>
-              )}
-            </div>
-          ))}
-          {creds.length === 0 && <p className="muted">nenhuma credencial ainda</p>}
-        </div>
-        <div className="row" style={{ marginTop: "var(--space-3)", alignItems: "center" }}>
-          <input
-            placeholder="nome (ex.: jira-token)"
-            value={credForm.name}
-            onChange={(e) => setCredForm({ ...credForm, name: e.target.value })}
-            style={{ width: 170 }}
-          />
-          <select value={credForm.kind} onChange={(e) => setCredForm({ ...credForm, kind: e.target.value })}>
-            <option value="api-key">api-key</option>
-            <option value="token">token</option>
-            <option value="secret">secret</option>
-            <option value="login">login</option>
-          </select>
-          <input
-            type="password"
-            placeholder="valor (salvo criptografado)"
-            value={credForm.value}
-            onChange={(e) => setCredForm({ ...credForm, value: e.target.value })}
-            style={{ flex: 1 }}
-          />
-          <Button variant="primary" size="compact" onClick={() => void addCred()} disabled={!credForm.name.trim() || !credForm.value}>
-            Adicionar
-          </Button>
-        </div>
-        <hr style={{ border: 0, borderTop: "1px solid var(--border)", margin: "var(--space-4) 0" }} />
-        <p className="muted" style={{ marginTop: 0, fontSize: 12.5 }}>
-          <strong>Minhas skills</strong> — desligue o que você não usa. A skill
-          sai do catálogo do agente na próxima mensagem (religar devolve).
-        </p>
-        <div className="cred-list">
-          {skills.map((sk) => (
-            <div key={sk.name} className="cred-item">
-              <span className="cred-name">{sk.name}</span>
-              <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  checked={sk.enabled}
-                  onChange={(e) => void toggleSkill(sk.name, e.target.checked)}
-                />
-                {sk.enabled ? "ligada" : "desligada"}
-              </label>
-            </div>
-          ))}
-          {skills.length === 0 && <p className="muted">nenhuma skill no seu plano</p>}
-        </div>
-      </Dialog>
+
       <Dialog
         open={fwdMsg !== null}
         title="Encaminhar para outro bot"

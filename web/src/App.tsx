@@ -11,10 +11,12 @@ import {
   Sun,
   FolderOpen,
   Menu,
+  Settings,
 } from "lucide-react";
 import { api, getToken, setToken } from "./api";
 import type { Me } from "./types";
 import { applyTheme, setThemeSetting, useThemeEffect, type ThemeSetting } from "./styles/theme";
+import { SettingsDialog } from "./components/SettingsDialog";
 import { CommandPalette, useCommandPaletteShortcut } from "./components/CommandPalette";
 import { resolvedTheme } from "./styles/theme";
 import { AuthScreen } from "./screens/Auth";
@@ -68,6 +70,7 @@ export default function App() {
   useThemeEffect();
 
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   useCommandPaletteShortcut(useCallback(() => setPaletteOpen(true), []));
   const toggleTheme = useCallback(() => {
     setThemeSetting(resolvedTheme() === "dark" ? "light" : "dark");
@@ -222,8 +225,18 @@ export default function App() {
         <button className="palette-trigger" onClick={() => setPaletteOpen(true)} title="Paleta de comandos">
           <Search size={13} /> <kbd>⌘K</kbd>
         </button>
+        <button
+          className="icon-btn"
+          title="Configurações"
+          aria-label="Configurações"
+          onClick={() => setSettingsOpen(true)}
+        >
+          <Settings size={15} />
+        </button>
         <ThemeSwitcher />
       </header>
+
+      <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
 
       <main className="main-area">
         {view === "chat" && <Chat />}
