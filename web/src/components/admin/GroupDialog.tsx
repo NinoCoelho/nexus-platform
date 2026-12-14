@@ -18,6 +18,7 @@ const SECTIONS = [
   { id: "membros", label: "Membros" },
   { id: "skills", label: "Skills" },
   { id: "modelos", label: "Modelos" },
+  { id: "terminal", label: "Terminal" },
 ] as const;
 
 type SectionId = (typeof SECTIONS)[number]["id"];
@@ -52,6 +53,10 @@ export default function GroupDialog({
   const [removeTarget, setRemoveTarget] = useState<UserRow | null>(null);
   const [skills, setSkills] = useState<SkillMap>({});
   const [universe, setUniverse] = useState<string[]>([]);
+  // Terminal no servidor (docs/server-terminal.md): flags do plano, mescladas
+  // com as existentes (o PATCH de flags SUBSTITUI o objeto inteiro).
+  const [term, setTerm] = useState({ on: false, cpu: "1", mem: "512", timeout: "120", network: false });
+  const [termStatus, setTermStatus] = useState<{ enabled: boolean; available: boolean } | null>(null);
 
   const creating = current === null;
 
@@ -72,6 +77,60 @@ export default function GroupDialog({
       cancelled = true;
     };
   }, [current?.id]);
+
+  useEffect(() => {
+    if (current === null) return;
+    try {
+      const f = JSON.parse(current.flags_json) as Record<string, unknown>;
+      setTerm({
+        on: f.can_server_terminal === true,
+        cpu: String(f.terminal_cpu ?? "1"),
+        mem: String(f.terminal_mem_mb ?? "512"),
+        timeout: String(f.terminal_timeout_s ?? "120"),
+        network: f.terminal_network === true,
+      });
+    } catch {
+      /* flags ilegíveis: mantém os defaults */
+    }
+  }, [current?.id, current?.flags_json]);
+
+  useEffect(() => {
+    if (section !== "terminal") return;
+    api<{ enabled: boolean; available: boolean }>("GET", "/admin/terminal/status")
+      .then(setTermStatus)
+      .catch(() => setTermStatus(null));
+  }, [section]);
+
+  async function saveTerminal() {
+    if (!current) return;
+    setSaving(true);
+    setError("");
+    try {
+      let base: Record<string, unknown> = {};
+      try {
+        base = JSON.parse(current.flags_json) as Record<string, unknown>;
+      } catch {
+        /* recomeça de {} */
+      }
+      const next: Record<string, unknown> = { ...base, can_server_terminal: term.on };
+      const num = (v: string) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : undefined);
+      for (const [k, v] of [
+        ["terminal_cpu", num(term.cpu)],
+        ["terminal_mem_mb", num(term.mem)],
+        ["terminal_timeout_s", num(term.timeout)],
+      ] as const) {
+        if (v !== undefined) next[k] = v;
+      }
+      next.terminal_network = term.network;
+      const updated = await api<GroupRow>("PATCH", `/admin/groups/${current.id}`, { flags: next });
+      setCurrent(updated);
+      onGroupsChanged();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setSaving(false);
+    }
+  }
 
   const members = useMemo(
     () => users.filter((u) => u.group_id === current?.id),
@@ -351,6 +410,60 @@ export default function GroupDialog({
               ) : (
                 <p className="muted">nenhuma restrição — todos os modelos do deployment</p>
               )}
+            </section>
+          )}
+          {/* ── Terminal no servidor ───────────────────────────────────── */}
+          {!creating && section === "terminal" && (
+            <section className="settings-section admin-dsec">
+              <h3>Terminal no servidor</h3>
+              <p className="settings-help">
+                Sem o satélite conectado, os membros deste grupo podem rodar comandos num
+                sandbox isolado no servidor (sem acesso à máquina deles). Cada comando pede
+                confirmação no chat. Com o satélite conectado, ele sempre tem prioridade.
+              </p>
+              {termStatus && (
+                <p className="t-caption">
+                  Sandbox do servidor:{" "}
+                  {!termStatus.enabled
+                    ? "desligado no platform.toml ([terminal] enabled)"
+                    : termStatus.available
+                      ? "pronto"
+                      : "Docker ou imagem indisponível — veja docs/server-terminal.md"}
+                </p>
+              )}
+              <label className="settings-field">
+                <span>Liberar terminal no servidor</span>
+                <input
+                  type="checkbox"
+                  checked={term.on}
+                  onChange={(e) => setTerm({ ...term, on: e.target.checked })}
+                />
+              </label>
+              <div className="admin-form-grid">
+                <label className="settings-field">
+                  <span>CPUs</span>
+                  <input value={term.cpu} inputMode="decimal" onChange={(e) => setTerm({ ...term, cpu: e.target.value })} />
+                </label>
+                <label className="settings-field">
+                  <span>Memória (MB)</span>
+                  <input value={term.mem} inputMode="numeric" onChange={(e) => setTerm({ ...term, mem: e.target.value })} />
+                </label>
+                <label className="settings-field">
+                  <span>Tempo máx. por comando (s)</span>
+                  <input value={term.timeout} inputMode="numeric" onChange={(e) => setTerm({ ...term, timeout: e.target.value })} />
+                </label>
+              </div>
+              <label className="settings-field">
+                <span>Permitir rede (desligada = sem internet no sandbox)</span>
+                <input
+                  type="checkbox"
+                  checked={term.network}
+                  onChange={(e) => setTerm({ ...term, network: e.target.checked })}
+                />
+              </label>
+              <Button variant="primary" onClick={() => void saveTerminal()} disabled={saving}>
+                {saving ? "Salvando…" : "Salvar terminal"}
+              </Button>
             </section>
           )}
         </div>

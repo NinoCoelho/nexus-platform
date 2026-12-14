@@ -81,12 +81,53 @@ def strip_machine_tools(
         removed.append(name)
         if name in bridge_tools and gateway_url:
             try:
+                approve = make_chat_approver(registry) if name == "terminal" else None
                 registry.register(
                     _SimpleToolHandler(
-                        specs[name], make_bridge_proxy(gateway_url, instance_token, name)
+                        specs[name],
+                        make_bridge_proxy(gateway_url, instance_token, name, approve),
                     )
                 )
                 bridged.append(name)
             except Exception:  # bridge é best-effort — ausente é seguro
                 log.exception("bridge: falha ao registrar proxy stub de %s", name)
     return removed, bridged
+
+
+def make_chat_approver(registry: Any) -> Any:
+    """Confirmação no chat para o terminal que roda no SERVIDOR.
+
+    Reusa o ``ask_user`` (HITL do worker: card no chat, park, YOLO). O prompt
+    nomeia o destino explicitamente. Retorna ``None`` quando aprovado; senão o
+    texto final da tool (recusa/expiração ou o sentinel de "parked", que o
+    loop sabe tratar).
+    """
+    import json as _json
+
+    async def _approve(info: dict[str, Any]) -> str | None:
+        handler = getattr(registry, "_handlers", {}).get("ask_user")
+        if handler is None:
+            return _json.dumps(
+                {"ok": False, "error": {"code": "approval_unavailable",
+                 "message": "sem canal de confirmação — o comando não foi executado"}}
+            )
+        prompt = (
+            f"{info.get('notice', '')}\n\n"
+            f"    {info.get('command', '')}\n\n"
+            f"Diretório no sandbox: {info.get('cwd', '')}\n\n"
+            "Executar este comando?"
+        )
+        result = await handler.invoke({"prompt": prompt, "kind": "confirm"})
+        text = getattr(result, "text", str(result))
+        try:
+            data = _json.loads(text)
+        except ValueError:
+            return text  # sentinel "parked": o loop encerra o turno e retoma depois
+        if data.get("ok") and data.get("answer") == "yes":
+            return None
+        why = "tempo esgotado" if data.get("timed_out") else "recusado pelo usuário"
+        return _json.dumps(
+            {"ok": False, "error": {"code": "denied", "message": f"comando não executado ({why})"}}
+        )
+
+    return _approve

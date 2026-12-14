@@ -7,6 +7,8 @@ atualizar os documentos primeiro.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
@@ -24,6 +26,8 @@ from .routes_admin import router as admin_router
 from .routes_auth import router as auth_router
 from .routes_groups import router as groups_router
 from .routes_quota import router as quota_router
+from .routes_terminal import admin_router as terminal_admin_router
+from .terminal_sandbox import TerminalSandbox
 from .routes_credentials import user_router as credentials_user_router
 from .routes_credentials import admin_router as credentials_admin_router
 from .routes_models import admin_router as models_admin_router
@@ -53,6 +57,15 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     auth = AuthService(config, store)
     quota = QuotaEngine(store)
     relay_hub = RelayHub(config.bridge_tools, store)
+    terminal_sandbox = (
+        TerminalSandbox(
+            image=config.terminal_image,
+            docker_bin=config.terminal_docker_bin,
+            idle_secs=config.terminal_idle_secs,
+        )
+        if config.terminal_enabled
+        else None
+    )
     supervisor = WorkerSupervisor(
         config,
         store,
@@ -66,9 +79,25 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         supervisor.start()
+        sweep_task = None
+        if terminal_sandbox is not None:
+            await terminal_sandbox.reap_orphans()
+
+            async def _terminal_sweep() -> None:
+                while True:
+                    await asyncio.sleep(max(30, config.sweep_secs))
+                    with contextlib.suppress(Exception):
+                        await terminal_sandbox.sweep()
+
+            sweep_task = asyncio.create_task(_terminal_sweep())
         try:
             yield
         finally:
+            if sweep_task is not None:
+                sweep_task.cancel()
+            if terminal_sandbox is not None:
+                with contextlib.suppress(Exception):
+                    await terminal_sandbox.shutdown()
             await supervisor.shutdown()
             await upstream_client.aclose()
 
@@ -86,6 +115,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
         quota=quota,
         supervisor=supervisor,
         relay_hub=relay_hub,
+        terminal_sandbox=terminal_sandbox,
         upstream_client=upstream_client,
     )
 
@@ -111,6 +141,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(providers_admin_router)  # /admin/providers — antes do catch-all
     app.include_router(sessions_router)  # /api/sessions/overview — antes do catch-all
     app.include_router(satellite_router)
+    app.include_router(terminal_admin_router)
     app.include_router(llm_proxy_router)
     app.include_router(relay_router)
     # catch-all /api POR ÚLTIMO — tudo que sobra vai pro worker do usuário

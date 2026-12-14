@@ -18,7 +18,7 @@ Na dúvida: LOCAL. Reduzir o poder do worker é sempre a direção segura.
 
 | tool | recurso local | notas |
 |---|---|---|
-| `terminal` | processos da máquina | streaming/cancel ponta a ponta (bridge §6) |
+| `terminal` | processos da máquina (satélite) **ou sandbox do servidor** (plano `can_server_terminal`, sem satélite — bridge §13) | streaming/cancel ponta a ponta (bridge §6); no servidor: sem streaming parcial ainda |
 | filesystem (read/write/list) | arquivos do usuário | paths resolvidos no satélite |
 | `browser` (CDP / managed Chrome) | browser dedicado por contexto | perfis dedicados continuam no satélite |
 | `page` | aba real do Chrome do usuário | na fase 4, entregue via extensão remote-aware |

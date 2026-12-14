@@ -496,6 +496,23 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
     # (flag ausente/true); plano pode restringir explicitamente com false.
     user = platform.store.get_user(handle.user_id)
     plan = platform.store.get_plan(user["plan_id"]) if user else None
+    # Terminal no servidor (docs/server-terminal.md): satélite conectado SEMPRE
+    # vence; sem ele, o plano com can_server_terminal usa o sandbox do gateway.
+    if tool == "terminal" and user and not platform.relay_hub.user_devices_connected(handle.user_id):
+        from .terminal_dispatch import server_terminal
+        from .terminal_sandbox import terminal_policy
+
+        policy = terminal_policy(plan)
+        if policy is not None:
+            return await server_terminal(
+                sandbox=getattr(platform, "terminal_sandbox", None),
+                store=platform.store,
+                user=user,
+                policy=policy,
+                args=args,
+                confirmed=body.get("confirmed") is True,
+                is_disconnected=request.is_disconnected,
+            )
     flags: dict[str, Any] = {}
     if plan and plan.get("flags_json"):
         with contextlib.suppress(Exception):

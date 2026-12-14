@@ -156,6 +156,23 @@ Contrato completo em `pending-ops.md`. Resumo: tool local com satélite offline 
 | `credential_denied` | ticket inválido/expirado/domínio divergente | não |
 | `internal` | erro não classificado | decisão do loop |
 
+## 13. Dispositivo servidor (terminal no sandbox)
+
+Exceção controlada à regra "terminal só no satélite": para planos com
+`can_server_terminal`, **sem satélite conectado**, o gateway executa `terminal`
+num contêiner por usuário (ver `docs/server-terminal.md`). O worker não muda: continua
+chamando `POST /internal/bridge/dispatch`.
+
+- Satélite conectado **sempre** vence. Sem a flag do plano, vale o comportamento
+  normal (`device_offline` + fila de pendências).
+- O gateway responde **409 `confirmation_required`** (`destination: "server"`,
+  `command`, `cwd`); o worker confirma com o usuário no chat e reenvia com
+  `confirmed: true` no **corpo** do dispatch (nunca em `args`).
+- `args.env` é ignorado no servidor (segredos não entram no sandbox); `cwd`
+  fora de `/workspace` → 400 `cwd_outside_sandbox`.
+- Resultado inclui `executed_on {kind: "server", sandbox: true, os, cwd, network}`.
+- Erros: 503 `server_terminal_unavailable`, 429 `busy`, 400 `cwd_outside_sandbox`.
+
 ## 12. Evolução
 
 - Nova tool: só catálogo + schema — sem mudança de protocolo.

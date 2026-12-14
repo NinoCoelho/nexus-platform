@@ -45,6 +45,11 @@ class PlatformConfig:
     default_model: str | None
     models: dict[str, ModelEntry] = field(default_factory=dict)
     web_dist: str | None = None  # override do dir da UI buildada ([server] web_dist)
+    # [terminal] — sandbox do terminal no servidor (docs/server-terminal.md)
+    terminal_enabled: bool = False
+    terminal_image: str = "nexus-terminal:latest"
+    terminal_docker_bin: str = "docker"
+    terminal_idle_secs: int = 900
 
     @classmethod
     def load(cls) -> "PlatformConfig":
@@ -57,6 +62,7 @@ class PlatformConfig:
             raw = tomllib.loads(cfg_path.read_text(encoding="utf-8"))
         server_cfg = raw.get("server", {})
         workers_cfg = raw.get("workers", {})
+        terminal_cfg = raw.get("terminal", {})
         models: dict[str, ModelEntry] = {}
         default_model: str | None = None
         for m in raw.get("models", []):
@@ -89,6 +95,10 @@ class PlatformConfig:
                 t.strip() for t in str(workers_cfg.get("bridge_tools", "")).split(",") if t.strip()
             ],
             web_dist=server_cfg.get("web_dist"),
+            terminal_enabled=bool(terminal_cfg.get("enabled", False)),
+            terminal_image=str(terminal_cfg.get("image", "nexus-terminal:latest")),
+            terminal_docker_bin=str(terminal_cfg.get("docker_bin", "docker")),
+            terminal_idle_secs=int(terminal_cfg.get("idle_secs", 900)),
             default_model=default_model,
             models=models,
         )

@@ -72,6 +72,14 @@ CREATE TABLE IF NOT EXISTS pending_ops(
   result TEXT, origin_session_id TEXT, updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_pending_device ON pending_ops(device_id, status);
+CREATE TABLE IF NOT EXISTS terminal_audit(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, user_id TEXT NOT NULL,
+  op_id TEXT NOT NULL, destination TEXT NOT NULL DEFAULT 'server',
+  command TEXT NOT NULL, cwd TEXT NOT NULL DEFAULT '', exit_code INTEGER,
+  status TEXT NOT NULL, duration_ms INTEGER NOT NULL DEFAULT 0,
+  out_bytes INTEGER NOT NULL DEFAULT 0, container TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_terminal_audit_ts ON terminal_audit(ts);
 CREATE TABLE IF NOT EXISTS site_credentials(
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL, domain TEXT NOT NULL,
   username TEXT NOT NULL, password_enc TEXT NOT NULL, updated_at TEXT NOT NULL,
@@ -674,6 +682,42 @@ class PlatformStore:
         return [dict(r) for r in rows]
 
     # --- pending_local_op (pendências de satélite) -------------------------
+    def insert_terminal_audit(
+        self,
+        *,
+        user_id: str,
+        op_id: str,
+        command: str,
+        cwd: str,
+        exit_code: int | None,
+        status: str,
+        duration_ms: int,
+        out_bytes: int,
+        container: str,
+        destination: str = "server",
+    ) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "INSERT INTO terminal_audit(ts, user_id, op_id, destination, command,"
+                " cwd, exit_code, status, duration_ms, out_bytes, container)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    _now_iso(), user_id, op_id, destination, command[:4000], cwd,
+                    exit_code, status, duration_ms, out_bytes, container,
+                ),
+            )
+            self._conn.commit()
+
+    def list_terminal_audit(self, limit: int = 100, user_id: str | None = None) -> list[dict]:
+        sql = "SELECT * FROM terminal_audit"
+        params: list = []
+        if user_id:
+            sql += " WHERE user_id = ?"
+            params.append(user_id)
+        sql += " ORDER BY id DESC LIMIT ?"
+        params.append(max(1, min(int(limit), 500)))
+        return [dict(r) for r in self._conn.execute(sql, params).fetchall()]
+
     def insert_pending_op(
         self,
         op_id: str,
