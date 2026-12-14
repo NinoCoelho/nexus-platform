@@ -87,6 +87,11 @@ class ChatTurnRunner:
     # turns when the current turn ends first (``_next_queued``).
     queue: list[QueuedInput] = field(default_factory=list)
     _finalized: bool = False
+    # Cancel-with-rollback: after the cancelled-status persist lands, history
+    # is rewritten back to ``pre_turn_history`` so the user's message leaves
+    # the transcript (the retry banner's "Cancelar" puts it back in the
+    # composer and a resend doesn't duplicate it).
+    _rollback_requested: bool = False
     # ── Bot→bot cascade state (team sessions only) ─────────────────────
     # Budget of team passes (round fan-out + mention cascade) this runner
     # may still chain; when it hits 0 mid-cascade the cap event fires and
@@ -133,6 +138,16 @@ class ChatTurnRunner:
             self.task.cancel()
             return True
         return False
+
+    def request_rollback(self) -> None:
+        """Ask the settle path to drop this turn's messages from history.
+
+        Set BEFORE ``cancel()`` so the ``finally`` block sees the flag: after
+        the cancelled-status persist lands, history is rewritten back to the
+        pre-turn prefix — the cancel-with-retry flow hands the message back
+        to the composer, and a resend must not duplicate it.
+        """
+        self._rollback_requested = True
 
     # ── Queue (messages sent while this turn runs) ──────────────────────
 
@@ -391,6 +406,23 @@ class ChatTurnRunner:
                 self._persist()
             except Exception:
                 log.exception("turn persist failed")
+            if self._rollback_requested:
+                # Cancel-with-rollback: the stamped partial (user message +
+                # `[cancelled]` assistant) just persisted above; rewrite back
+                # to the pre-turn prefix so the turn vanishes from the
+                # transcript entirely. The UI restored the composer text, so
+                # a resend starts clean instead of duplicating the prompt.
+                try:
+                    self.store.replace_history(
+                        self.session_id, list(self.pre_turn_history)
+                    )
+                    self._publish({
+                        "type": "turn_rolled_back",
+                        "session_id": self.session_id,
+                        "origin": self.origin,
+                    })
+                except Exception:
+                    log.exception("turn rollback rewrite failed")
             try:
                 self.tracker.done(self.turn_job_id, publish_fn=self.publish_job_event)
             except Exception:
@@ -664,9 +696,15 @@ def get_running_turn(session_id: str) -> ChatTurnRunner | None:
     return None
 
 
-def cancel_running_turn(session_id: str) -> bool:
-    """Cancel the active turn for a session. Returns True if something was cancelled."""
+def cancel_running_turn(session_id: str, *, rollback: bool = False) -> bool:
+    """Cancel the active turn for a session. Returns True if something was cancelled.
+
+    ``rollback`` additionally asks the runner to drop the turn's messages
+    from history on settle (cancel-with-retry "Cancelar" flow).
+    """
     runner = _running_turns.get(session_id)
     if runner is not None:
+        if rollback:
+            runner.request_rollback()
         return runner.cancel()
     return False

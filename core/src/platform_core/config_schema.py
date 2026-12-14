@@ -116,6 +116,13 @@ class AgentConfig(BaseModel):
     # banner. 0 disables; 2 recovers ~98% of truncations without risking the
     # runaway loop a repetitive model could otherwise produce.
     auto_continue_max: int = 2
+    # Silent retries when a turn ends with zero output (``stop`` and not a
+    # single delta — the failure shape of flaky local OpenAI-compat servers
+    # like mlx/llama.cpp). The retry re-runs the same context on a fresh
+    # stream; the UI may surface a cancellable "retrying" notice. Overflow-
+    # shaped empties (history near the window) never retry — replaying the
+    # same tokens cannot fix a window problem. 0 disables.
+    empty_retry_max: int = 1
     # Model id (matches a [[models]] entry) designated as the OCR / vision
     # worker. Empty = no model is wired up; nexus.ocr falls back to whatever
     # else is in [ocr] or returns no-op. Set via the "Vision" toggle in the

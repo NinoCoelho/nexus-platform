@@ -303,6 +303,9 @@ class _StreamTurnState:
     drain_pending_inputs: Callable[[], list[dict[str, str]]] | None = None
     # Auto-continue rounds consumed this turn (stop_reason=length recovery).
     auto_continue_used: int = 0
+    # Silent retries consumed this turn after a zero-output turn (``stop``
+    # with no delta at all — the flaky-local-server failure shape).
+    empty_retry_used: int = 0
 
 
 class Agent:
@@ -1729,6 +1732,21 @@ class Agent:
                 st.loom_messages, context_window=st.ctx_window or 0
             ).estimated_input_tokens
             likely_overflow = st.ctx_window > 0 and est_in > st.ctx_window * 70 // 100
+            # Silent retry first: flaky local OpenAI-compat servers (mlx,
+            # llama.cpp) occasionally end the turn with ``stop`` and zero
+            # output — every logged empty-reply incident traced to one. A
+            # fresh call on the same context usually recovers, so the user
+            # never sees the failure. Overflow-shaped empties are excluded —
+            # replaying the same history cannot fix a window problem, and
+            # the stamp below is what drives the Retry UI.
+            if not likely_overflow and self._maybe_empty_retry(st):
+                yield {
+                    "type": "retry",
+                    "reason": "empty_response",
+                    "attempt": st.empty_retry_used,
+                    "session_id": st.session_id,
+                }
+                return
             err: dict[str, Any] = {
                 "type": "error",
                 "detail": "The model returned an empty response.",
@@ -1821,6 +1839,39 @@ class Agent:
             lt.ChatMessage(role=lt.Role.USER, content=_CONTINUE_INSTRUCTION)
         )
         st.auto_continue_used += 1
+        self._restart_loom_stream(st)
+        return True
+
+    def _empty_retry_budget(self) -> int:
+        """``[agent].empty_retry_max`` — silent retries when the turn ends
+        without a single token of output. Read per turn so config edits
+        apply without a restart."""
+        agent_cfg = getattr(self._nexus_cfg, "agent", None)
+        try:
+            return int(getattr(agent_cfg, "empty_retry_max", 1) or 0)
+        except (TypeError, ValueError):
+            return 1
+
+    def _maybe_empty_retry(self, st: _StreamTurnState) -> bool:
+        """Restart the stream when the model ended the turn having written
+        nothing at all.
+
+        Local OpenAI-compat servers (mlx, llama.cpp) occasionally answer
+        with ``stop`` and zero deltas — every logged ``empty_response``
+        incident traced to one. The retry re-runs the same context on a
+        fresh stream; deltas flow into the same reply, so a recovery is
+        invisible apart from the ``retry`` event the UI may render.
+        False when the budget is spent, tool calls are pending (a cut
+        batch can't be replayed), or the caller already excluded the
+        overflow-shaped case — replaying identical tokens cannot fix a
+        window problem.
+        """
+        budget = self._empty_retry_budget()
+        if budget <= 0 or st.empty_retry_used >= budget:
+            return False
+        if st.tr.pending_tcs:
+            return False
+        st.empty_retry_used += 1
         self._restart_loom_stream(st)
         return True
 

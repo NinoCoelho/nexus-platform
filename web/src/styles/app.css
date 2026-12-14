@@ -526,6 +526,26 @@
   color: var(--warning);
   font-size: 13px;
 }
+.banner-btn {
+  margin-left: var(--space-3);
+  background: none;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm, 6px);
+  color: inherit;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 2px 10px;
+}
+/* Aviso de turno parcial persistido pelo backend ([empty_response],
+   [cancelled], …) — renderiza como nota, nunca como fala do assistente. */
+.partial-note {
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm, 6px);
+  color: var(--text-muted);
+  font-size: 12px;
+  margin-bottom: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
 
 /* ---- auth ---- */
 .auth-wrap {

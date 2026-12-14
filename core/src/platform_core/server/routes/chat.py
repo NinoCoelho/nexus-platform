@@ -513,6 +513,7 @@ async def chat_hitl_cancel(
 @router.post("/chat/{session_id}/cancel")
 async def chat_cancel(
     session_id: str,
+    rollback: bool = False,
     store: SessionStore = Depends(get_sessions),
 ) -> dict[str, bool]:
     """Interrupt the currently-streaming turn for this session.
@@ -522,6 +523,13 @@ async def chat_cancel(
     the ChatTurnRunner's detached task; for HITL-resume / slash commands,
     it falls back to the SSE generator task. The client will see an
     ``error`` (reason=cancelled) + ``done`` before the stream closes.
+
+    ``rollback=true`` (the empty-retry banner's "Cancelar") additionally
+    rewrites history back to the pre-turn prefix once the cancelled turn
+    settles, so the user's message leaves the transcript — the client
+    restores it to the composer and a resend doesn't duplicate it.
+    Runner-path only; the inline SSE fallback keeps plain-cancel
+    semantics (that path has no retry banner).
     """
     from ..services.chat_turn_runner import cancel_running_turn
 
@@ -532,7 +540,7 @@ async def chat_cancel(
         log.exception("broker.cancel_session failed")
 
     # Try the detached ChatTurnRunner first (main chat path).
-    cancelled = cancel_running_turn(session_id)
+    cancelled = cancel_running_turn(session_id, rollback=rollback)
 
     # Fall back to inline SSE task (HITL-resume, slash commands).
     if not cancelled:

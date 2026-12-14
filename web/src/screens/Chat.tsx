@@ -19,6 +19,33 @@ type Msg = {
   pinned?: boolean;
   feedback?: "up" | "down" | null;
 };
+
+// Carimbos de turno parcial persistidos pelo backend (espelho de
+// _PARTIAL_PREFIXES no server). Renderizam como aviso, nunca como fala.
+const PARTIAL_STAMPS: [string, string][] = [
+  ["[empty_response]", "O modelo não respondeu. Reenvie a mensagem."],
+  ["[cancelled]", "Turno cancelado."],
+  ["[interrupted]", "Turno interrompido."],
+  ["[context_overflow]", "O contexto estourou — limpe/compacte a conversa."],
+  ["[message_too_large]", "A mensagem é grande demais para o modelo."],
+  ["[llm_error]", "O modelo retornou um erro."],
+  ["[crashed]", "O turno falhou inesperadamente."],
+  ["[upstream_timeout]", "O modelo demorou demais e o turno expirou."],
+  ["[rate_limited]", "Limite de requisições do provedor atingido."],
+  ["[iteration_limit]", "O turno atingiu o limite de iterações."],
+  ["[budget_exceeded]", "O orçamento de tokens do turno foi excedido."],
+];
+function partialStamp(content: string | null | undefined): { label: string; rest: string } | null {
+  // Mensagens só-de-tool-call chegam com content null do banco, e multipart
+  // chega como lista — nada disso é carimbável.
+  if (!content || typeof content !== "string") return null;
+  for (const [prefix, label] of PARTIAL_STAMPS) {
+    if (content === prefix || content.startsWith(prefix + " ")) {
+      return { label, rest: content.slice(prefix.length).trim() };
+    }
+  }
+  return null;
+}
 type BotItem = {
   id: string;
   name: string;
@@ -317,6 +344,11 @@ export default function Chat() {
   const [busy, setBusy] = useState(false);
   const [thinking, setThinking] = useState(false);
   const [quotaHit, setQuotaHit] = useState<string | null>(null);
+  // Banner "tentando de novo" do retry automático de resposta vazia — o
+  // botão Cancelar desfaz o turno (rollback no server) e devolve a mensagem
+  // ao composer. O handler vive num ref porque precisa do `text` do send().
+  const [retrying, setRetrying] = useState<string | null>(null);
+  const cancelRetryRef = useRef<(() => Promise<void>) | null>(null);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [contextMatches, setContextMatches] = useState<Record<string, string>>({});
@@ -402,6 +434,10 @@ export default function Chat() {
   const loadThread = useCallback(async (botId: string) => {
     setSid(null);
     setMessages([]);
+    // Um turno em curso em outro chat não tem banner aqui — limpa o estado
+    // do retry para o banner não vazar entre sessões.
+    setRetrying(null);
+    cancelRetryRef.current = null;
     try {
       const data = await api<{ session_id?: string }>("GET", `/api/bots/${botId}/thread`);
       if (data.session_id) {
@@ -468,8 +504,10 @@ export default function Chat() {
     if (composerRef.current) composerRef.current.style.height = "auto";
     setBusy(true);
     setQuotaHit(null);
+    setError("");
     setMessages((prev) => [...prev, { role: "user", content: text }, { role: "assistant", content: "" }]);
     let turnSid = sid; // closure stale: a sessão pode nascer DURANTE o turno
+    let cancelRequested = false;
     try {
       const payload: Record<string, unknown> = { message: text, surface: "web", project_id: selected.id };
       if (turnSid) payload.session_id = turnSid;
@@ -479,8 +517,38 @@ export default function Chat() {
         const kind = frame.event ?? (obj.kind as string | undefined) ?? (obj.type as string | undefined);
         if (kind === "session" && typeof obj.session_id === "string") { turnSid = obj.session_id; setSid(obj.session_id); }
         if (kind === "thinking") { setThinking(true); continue; }
+        if (kind === "retry") {
+          // O modelo terminou o turno sem escrever nada; o backend está
+          // tentando de novo em silêncio. Banner com opção de cancelar —
+          // cancelar desfaz o turno e devolve a mensagem ao composer.
+          if (typeof obj.session_id === "string" && obj.session_id) {
+            turnSid = obj.session_id;
+          }
+          setThinking(false);
+          setRetrying("O modelo não respondeu — tentando de novo…");
+          cancelRetryRef.current = async () => {
+            cancelRequested = true;
+            cancelRetryRef.current = null;
+            setRetrying(null);
+            try {
+              await api("POST", `/api/chat/${turnSid}/cancel?rollback=true`);
+            } catch { /* o turno pode já ter terminado sozinho */ }
+            // Bolhas otimistas (user + assistant vazia) saem; o texto volta
+            // pro composer para edição/reenvio sem duplicar no histórico.
+            setMessages((prev) => (
+              prev.length >= 2 &&
+              prev[prev.length - 2].role === "user" &&
+              prev[prev.length - 2].content === text &&
+              prev[prev.length - 1].role === "assistant" &&
+              !prev[prev.length - 1].content
+            ) ? prev.slice(0, -2) : prev);
+            setInput(text);
+          };
+          continue;
+        }
         if (kind === "delta" && typeof obj.text === "string" && obj.text) {
           gotContent = true;
+          setRetrying(null);
           setThinking(false);
           setMessages((prev) => {
             const last = prev[prev.length - 1];
@@ -491,7 +559,25 @@ export default function Chat() {
         if (text0.includes("quota_exceeded")) {
           setQuotaHit("Quota excedida — aguarde a próxima semana ou use um reset.");
         }
+        if (kind === "error") {
+          setRetrying(null);
+          const reason = obj.reason as string | undefined;
+          if (reason === "cancelled" && cancelRequested) {
+            // Cancelado pelo botão do banner — o rollback no server já
+            // removeu o turno; o texto volta via cancelRetryRef.
+            continue;
+          }
+          setError(String(obj.detail ?? "O modelo não respondeu."));
+          // A bolha assistente vazia é ruído quando há erro — remove.
+          setMessages((prev) => (
+            prev.length > 0 &&
+            prev[prev.length - 1].role === "assistant" &&
+            !prev[prev.length - 1].content
+          ) ? prev.slice(0, -1) : prev);
+          continue;
+        }
         if (kind === "done") {
+          setRetrying(null);
           const reply = obj.reply as string | undefined;
           if (!gotContent && reply) {
             setMessages((prev) => [...prev.slice(0, -1), { role: "assistant", content: reply }]);
@@ -504,6 +590,8 @@ export default function Chat() {
     } catch (e) {
       setQuotaHit(String(e));
     } finally {
+      setRetrying(null);
+      cancelRetryRef.current = null;
       setThinking(false);
       setBusy(false);
       // snippet + session_id frescos na sidebar (a sessão pode ter nascido agora)
@@ -517,7 +605,15 @@ export default function Chat() {
           );
           const msgs = detail.messages ?? [];
           const last = msgs[msgs.length - 1];
-          if (last) snippet = String(last.content).replace(/\s+/g, " ").slice(0, 90);
+          if (last) {
+            // Carimbo de turno parcial não deve virar snippet — mostra o
+            // texto útil depois dele, ou o rótulo amigável.
+            const raw = String(last.content);
+            const stamped = partialStamp(raw);
+            snippet = (stamped ? stamped.rest || stamped.label : raw)
+              .replace(/\s+/g, " ")
+              .slice(0, 90);
+          }
         } catch { /* ignora */ }
       }
       const arr = await loadBots();
@@ -773,6 +869,14 @@ export default function Chat() {
           </div>
         )}
         {quotaHit && <div className="banner">{quotaHit}</div>}
+        {retrying && (
+          <div className="banner">
+            {retrying}
+            <button className="banner-btn" onClick={() => void cancelRetryRef.current?.()}>
+              Cancelar
+            </button>
+          </div>
+        )}
         {error && <div className="banner">{error}</div>}
         {notice && <div className="notice-chip">{notice}</div>}
         {selected && (
@@ -816,6 +920,27 @@ export default function Chat() {
             const isLast = i === messages.length - 1;
             if (m.role === "user") {
               return <div key={i} className="msg user">{m.content}</div>;
+            }
+            // Carimbo de turno parcial: aviso, não fala do assistente.
+            const stamp = partialStamp(m.content);
+            if (stamp) {
+              const rest = stamp.rest;
+              return (
+                <div key={i} className="msg assistant">
+                  <div className="partial-note">{stamp.label}</div>
+                  {rest && (
+                    <AssistantMsg
+                      content={rest}
+                      sid={sid ?? undefined}
+                      seq={m.seq}
+                      pinned={m.pinned}
+                      feedback={m.feedback}
+                      onUndo={isLast && !busy ? undoLastTurn : undefined}
+                      onForward={() => setFwdMsg({ content: rest })}
+                    />
+                  )}
+                </div>
+              );
             }
             if (m.content) {
               return (
