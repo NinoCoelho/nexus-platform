@@ -84,10 +84,49 @@ class SkillTogglePayload(BaseModel):
     enabled: bool
 
 
+async def _engine_catalog(request: Request, user_id: str) -> list[dict[str, Any]]:
+    """Catálogo do motor (GET /skills do worker): descrição, trust, tags e
+    chaves. O gateway sombreia `GET /api/skills`, então enriquece aqui em vez
+    de deixar a rota do motor inalcançável. Best-effort: worker fora do ar →
+    lista vazia e a visão do gateway segue valendo."""
+    supervisor = getattr(request.app.state.platform, "supervisor", None)
+    if supervisor is None:
+        return []
+    try:
+        handle = await supervisor.ensure(user_id)
+        supervisor.touch(handle)
+        resp = await handle.client.get("/skills")
+        data = resp.json() if resp.status_code == 200 else []
+    except Exception:
+        return []
+    return [e for e in data if isinstance(e, dict) and isinstance(e.get("name"), str)]
+
+
+def _merge_catalog(view: dict[str, Any], catalog: list[dict[str, Any]], overrides: dict[str, bool]) -> dict[str, Any]:
+    """Soma metadados do motor às skills togglaveis; skills do motor fora do
+    universo togglável (criadas pelo usuário) entram com `togglable: false`
+    — o toggle delas é 404 por desenho (o agente sempre as vê)."""
+    by_name = {e["name"]: e for e in catalog}
+    meta = ("description", "trust", "tags", "requires_keys", "derived_from")
+    out: list[dict[str, Any]] = []
+    for sk in view["skills"]:
+        extra = by_name.pop(sk["name"], {})
+        out.append({**sk, "togglable": True, **{k: extra[k] for k in meta if k in extra}})
+    for name, extra in sorted(by_name.items()):
+        out.append(
+            {"name": name, "enabled": overrides.get(name, True), "togglable": False,
+             **{k: extra[k] for k in meta if k in extra}}
+        )
+    return {**view, "skills": out}
+
+
 @user_router.get("")
-def list_my_skills(request: Request) -> dict[str, Any]:
+async def list_my_skills(request: Request) -> dict[str, Any]:
     principal = _principal(request)
-    return _skill_view(request.app.state.platform.store, request.app.state.platform.config, principal.user_id)
+    store = request.app.state.platform.store
+    view = _skill_view(store, request.app.state.platform.config, principal.user_id)
+    catalog = await _engine_catalog(request, principal.user_id)
+    return _merge_catalog(view, catalog, store.skill_overrides(principal.user_id))
 
 
 # `/{name}/enabled`, não `/{name}`: o gateway tem prioridade sobre o proxy, e

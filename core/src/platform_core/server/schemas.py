@@ -64,11 +64,19 @@ class DerivedFromDTO(BaseModel):
     sources: list[DerivedFromSourceDTO] = Field(default_factory=list)
 
 
+class SkillKeyDTO(BaseModel):
+    name: str
+    help: str | None = None
+    url: str | None = None
+
+
 class SkillInfo(BaseModel):
     name: str
     description: str
     trust: str
     derived_from: DerivedFromDTO | None = None
+    tags: list[str] = Field(default_factory=list)
+    requires_keys: list[SkillKeyDTO] = Field(default_factory=list)
 
 
 class SkillDetail(BaseModel):
@@ -77,6 +85,11 @@ class SkillDetail(BaseModel):
     trust: str
     body: str
     derived_from: DerivedFromDTO | None = None
+    tags: list[str] = Field(default_factory=list)
+    requires_keys: list[SkillKeyDTO] = Field(default_factory=list)
+    # SKILL.md completo (frontmatter + corpo): `body` vem sem frontmatter, mas
+    # o PUT/POST exige o arquivo inteiro — o editor parte daqui.
+    raw: str = ""
 
 
 class Health(BaseModel):

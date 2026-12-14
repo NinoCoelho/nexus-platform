@@ -184,3 +184,23 @@ def test_store_roundtrip(tmp_path: Path) -> None:
 
     store.set_skill_override("u-1", "alpha", False)
     assert store.disabled_skills("u-1") == ["alpha"]
+
+
+def test_merge_catalog_enriches_and_adds_user_skills() -> None:
+    from nexus_platform_server.routes_skills import _merge_catalog
+
+    view = {"user_id": "u1", "skills": [{"name": "alpha", "enabled": False}]}
+    catalog = [
+        {"name": "alpha", "description": "A", "trust": "builtin", "tags": ["x"]},
+        {"name": "mine", "description": "M", "trust": "user"},
+    ]
+    out = _merge_catalog(view, catalog, {"alpha": False})["skills"]
+    assert out[0] == {
+        "name": "alpha", "enabled": False, "togglable": True,
+        "description": "A", "trust": "builtin", "tags": ["x"],
+    }
+    assert out[1]["name"] == "mine" and out[1]["togglable"] is False and out[1]["enabled"] is True
+    # sem catálogo (worker fora do ar) a visão do gateway fica intacta
+    assert _merge_catalog(view, [], {})["skills"] == [
+        {"name": "alpha", "enabled": False, "togglable": True}
+    ]

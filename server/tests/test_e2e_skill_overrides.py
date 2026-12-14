@@ -80,7 +80,7 @@ async def test_disabled_skill_leaves_the_worker_catalog(tmp_path: Path):
             )
             assert off.status_code == 200 and off.json()["enabled"] is False
             listing = (await user.get("/api/skills")).json()
-            assert {"name": "deep-research", "enabled": False} in listing["skills"]
+            assert any(s["name"] == "deep-research" and s["enabled"] is False for s in listing["skills"])
 
         # O estado vivo já foi reescrito (mesmo mecanismo das capabilities).
         state_file = (

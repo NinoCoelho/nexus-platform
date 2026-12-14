@@ -32,6 +32,7 @@ from ..schemas import (
     RespondPayload,
     SkillDetail,
     SkillInfo,
+    SkillKeyDTO,
 )
 from ._sse import keepalive
 from ._streaming import TurnAccumulator
@@ -46,6 +47,11 @@ from ..session_store import SessionStore
 
 class SkillUpdate(BaseModel):
     body: str
+
+
+class SkillCreate(BaseModel):
+    name: str
+    content: str  # SKILL.md completo, com frontmatter
 
 # Mirrors ``nexus.skills.registry._NAME_RE`` — kept local so the import
 # route can validate without reaching into a private module attribute.
@@ -92,6 +98,60 @@ def _derived_from_dto(skill: _SkillModel) -> DerivedFromDTO | None:
     )
 
 
+def _skill_raw(skill: _SkillModel) -> str:
+    try:
+        return (skill.source_dir / "SKILL.md").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def _skill_tags(skill: _SkillModel) -> list[str]:
+    """`tags:` do frontmatter (lista ou string separada por vírgula)."""
+    import frontmatter  # type: ignore[import]
+
+    try:
+        raw = frontmatter.loads(_skill_raw(skill)).metadata.get("tags")
+    except Exception:
+        return []
+    if isinstance(raw, str):
+        raw = raw.split(",")
+    if not isinstance(raw, list):
+        return []
+    return [str(t).strip() for t in raw if str(t).strip()]
+
+
+def _key_dtos(skill: _SkillModel) -> list[SkillKeyDTO]:
+    return [SkillKeyDTO(name=k.name, help=k.help, url=k.url) for k in skill.requires_keys]
+
+
+def _skill_detail(s: _SkillModel) -> SkillDetail:
+    return SkillDetail(
+        name=s.name,
+        description=s.description,
+        trust=s.trust,
+        body=s.body,
+        derived_from=_derived_from_dto(s),
+        tags=_skill_tags(s),
+        requires_keys=_key_dtos(s),
+        raw=_skill_raw(s),
+    )
+
+
+@router.post("/skills", response_model=SkillDetail, status_code=status.HTTP_201_CREATED)
+async def create_skill(
+    payload: SkillCreate,
+    registry: SkillRegistry = Depends(get_registry),
+) -> SkillDetail:
+    """Cria uma skill (SKILL.md completo) com o mesmo guard e validação do
+    `skill_manage` do agente; 400 se recusada, 409 se o nome já existe."""
+    if payload.name in registry:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"skill {payload.name!r} already exists")
+    result = SkillManager(registry).invoke("create", {"name": payload.name, "content": payload.content, "trust": "user"})
+    if not result.ok:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=result.message)
+    return _skill_detail(registry.get(payload.name))
+
+
 @router.get("/skills", response_model=list[SkillInfo])
 async def list_skills(registry: SkillRegistry = Depends(get_registry)) -> list[SkillInfo]:
     return [
@@ -100,6 +160,8 @@ async def list_skills(registry: SkillRegistry = Depends(get_registry)) -> list[S
             description=s.description,
             trust=s.trust,
             derived_from=_derived_from_dto(s),
+            tags=_skill_tags(s),
+            requires_keys=_key_dtos(s),
         )
         for s in registry.list()
     ]
@@ -111,13 +173,7 @@ async def get_skill(name: str, registry: SkillRegistry = Depends(get_registry)) 
         s = registry.get(name)
     except KeyError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"no such skill: {name!r}")
-    return SkillDetail(
-        name=s.name,
-        description=s.description,
-        trust=s.trust,
-        body=s.body,
-        derived_from=_derived_from_dto(s),
-    )
+    return _skill_detail(s)
 
 
 @router.put("/skills/{name}", response_model=SkillDetail)
@@ -138,13 +194,7 @@ async def update_skill(
     if not result.ok:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=result.message)
     s = registry.get(name)
-    return SkillDetail(
-        name=s.name,
-        description=s.description,
-        trust=s.trust,
-        body=s.body,
-        derived_from=_derived_from_dto(s),
-    )
+    return _skill_detail(s)
 
 
 @router.delete("/skills/{name}", status_code=status.HTTP_204_NO_CONTENT)
