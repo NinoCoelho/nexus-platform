@@ -103,13 +103,26 @@ async def server_terminal(
     if isinstance(cwd, JSONResponse):
         return cwd
     if not confirmed:
+        # Destino é parte da operação: o worker mostra as opções ao usuário no
+        # chat. "wait" só existe se o usuário TEM computador pareado (senão não
+        # há o que esperar).
+        devices = [
+            d for d in store.list_devices(str(user["id"])) if not d.get("revoked_at")
+        ]
+        options = ["server", "wait", "cancel"] if devices else ["server", "cancel"]
+        notice = DESTINATION_NOTICE
+        if devices:
+            name = devices[0].get("name") or "seu computador"
+            notice = f"{name} está offline. " + DESTINATION_NOTICE
         return _err(
             409,
             "confirmation_required",
-            DESTINATION_NOTICE,
+            notice,
             destination="server",
             command=command,
             cwd=cwd or WORKSPACE,
+            options=options,
+            device_name=(devices[0].get("name") if devices else None),
         )
     try:
         timeout_s = int(args.get("timeout_seconds") or policy.timeout_s)

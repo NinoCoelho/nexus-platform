@@ -17,9 +17,56 @@ import httpx
 _DEFAULT_TIMEOUT_MS = 600_000
 
 
-# Decide a confirmação do usuário: None = aprovado; texto = resultado final
-# da tool (negado, expirado ou "parked" — o loop trata o sentinel do ask_user).
+# Decide a confirmação do usuário: None = rodar no servidor; APPROVE_WAIT =
+# esperar o computador (park, como sempre); outro texto = resultado final da
+# tool (negado, expirado ou "parked" — o loop trata o sentinel do ask_user).
+APPROVE_WAIT = "__wait_for_device__"
 Approver = Callable[[dict[str, Any]], Awaitable[str | None]]
+
+
+def _session_id() -> str:
+    """Sessão do turno em curso (contextvar do core); "" fora de um turno."""
+    try:
+        from platform_core.agent.context import CURRENT_SESSION_ID
+
+        return str(CURRENT_SESSION_ID.get() or "")
+    except Exception:
+        return ""
+
+
+def _annotate_destination(text: str, last: dict[str, str], sid: str) -> str:
+    """Destino é parte da operação: marca de onde veio o resultado e, se mudou
+    em relação ao comando anterior da conversa, avisa o modelo — nada de
+    `cd`/env/processo de fundo "sumindo" sem explicação."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return text
+    if not isinstance(data, dict) or not data.get("ok"):
+        return text
+    result = data.get("result")
+    if not isinstance(result, dict):
+        return text
+    executed = result.get("executed_on")
+    kind = executed.get("kind") if isinstance(executed, dict) else "device"
+    if not isinstance(executed, dict):
+        result["executed_on"] = {"kind": "device"}
+    prev = last.get(sid)
+    last[sid] = kind
+    if prev and prev != kind:
+        where = (
+            "o SANDBOX DO SERVIDOR (sem os arquivos, programas e rede do computador do usuário; "
+            "só /workspace é gravável)"
+            if kind == "server"
+            else "o COMPUTADOR do usuário"
+        )
+        data["destination_changed"] = {
+            "from": prev,
+            "to": kind,
+            "note": f"Este comando rodou em {where}. O diretório, as variáveis e os "
+            "processos da execução anterior não existem aqui.",
+        }
+    return json.dumps(data, ensure_ascii=False)
 
 
 def make_bridge_proxy(
@@ -35,11 +82,21 @@ def make_bridge_proxy(
     pergunta ao usuário no chat e reenvia com ``confirmed=true`` no CORPO do
     dispatch — nunca em ``args``, que o modelo controla.
     """
+    last_destination: dict[str, str] = {}
 
-    async def _post(client: httpx.AsyncClient, args: dict[str, Any], timeout_ms: int, confirmed: bool) -> httpx.Response:
+    async def _post(
+        client: httpx.AsyncClient,
+        args: dict[str, Any],
+        timeout_ms: int,
+        *,
+        confirmed: bool = False,
+        park: bool = False,
+    ) -> httpx.Response:
         body: dict[str, Any] = {"tool": tool, "args": args, "timeout_ms": timeout_ms}
         if confirmed:
             body["confirmed"] = True
+        if park:
+            body["on_offline"] = "park"
         return await client.post(
             f"{gateway_url}/internal/bridge/dispatch",
             headers={"Authorization": f"Bearer {instance_token}"},
@@ -52,17 +109,22 @@ def make_bridge_proxy(
         args = {k: v for k, v in args.items() if k != "confirmed"}
         try:
             async with httpx.AsyncClient(timeout=timeout_ms / 1000.0 + 10.0) as client:
-                resp = await _post(client, args, timeout_ms, confirmed=False)
+                resp = await _post(client, args, timeout_ms)
                 if resp.status_code == 409 and approve is not None:
                     err = _error_of(resp)
                     if err.get("code") == "confirmation_required":
                         verdict = await approve(_confirmation_payload(resp, args))
-                        if verdict is not None:
+                        if verdict == APPROVE_WAIT:
+                            resp = await _post(client, args, timeout_ms, park=True)
+                        elif verdict is not None:
                             return verdict
-                        resp = await _post(client, args, timeout_ms, confirmed=True)
+                        else:
+                            resp = await _post(client, args, timeout_ms, confirmed=True)
         except Exception as exc:  # rede/gateway fora — erro claro pro loop
             return json.dumps({"ok": False, "error": {"code": "bridge_unreachable", "message": str(exc)}})
         if resp.status_code == 200:
+            if tool == "terminal":
+                return _annotate_destination(resp.text, last_destination, _session_id())
             return resp.text
         # device_offline / timeout / protocol_mismatch etc. — texto do erro
         return json.dumps({"ok": False, "error": _error_of(resp)})
@@ -80,6 +142,8 @@ def _confirmation_payload(resp: httpx.Response, args: dict[str, Any]) -> dict[st
         "destination": err.get("destination") or "server",
         "command": err.get("command") or str(args.get("command") or ""),
         "cwd": err.get("cwd") or "",
+        "options": err.get("options") or ["server", "cancel"],
+        "device_name": err.get("device_name"),
     }
 
 

@@ -166,8 +166,16 @@ chamando `POST /internal/bridge/dispatch`.
 - Satélite conectado **sempre** vence. Sem a flag do plano, vale o comportamento
   normal (`device_offline` + fila de pendências).
 - O gateway responde **409 `confirmation_required`** (`destination: "server"`,
-  `command`, `cwd`); o worker confirma com o usuário no chat e reenvia com
-  `confirmed: true` no **corpo** do dispatch (nunca em `args`).
+  `command`, `cwd`, `options`, `device_name`). `options` é `["server","wait","cancel"]`
+  se o usuário tem um computador pareado (offline) e `["server","cancel"]` caso
+  contrário. O worker pergunta no chat e: *servidor* ⇒ reenvia com
+  `confirmed: true`; *esperar* ⇒ reenvia com `on_offline: "park"` (comportamento
+  normal: `device_offline` + fila); *cancelar* ⇒ não reenvia. `confirmed` e
+  `on_offline` vão no **corpo** do dispatch (nunca em `args`).
+- **Recusa no satélite nunca cai no servidor:** o roteamento só considera o
+  sandbox quando NÃO há satélite conectado.
+- O worker anota o destino de cada resultado (`executed_on`) e, se mudou em
+  relação ao comando anterior da conversa, acrescenta `destination_changed`.
 - `args.env` é ignorado no servidor (segredos não entram no sandbox); `cwd`
   fora de `/workspace` → 400 `cwd_outside_sandbox`.
 - Resultado inclui `executed_on {kind: "server", sandbox: true, os, cwd, network}`.

@@ -19,14 +19,30 @@ worker ──POST /internal/bridge/dispatch (tool=terminal)──▶ gateway
                                                            │ não
             plano com can_server_terminal? ──não──▶ device_offline (fila de pendências, 24 h)
                                                            │ sim
-            gateway responde 409 confirmation_required ──▶ worker pergunta no chat
-            usuário aprova ──▶ worker reenvia confirmed=true ──▶ gateway executa no sandbox
+            gateway responde 409 confirmation_required ──▶ worker mostra o card de destino no chat
+              ├─ "Rodar no servidor" ──▶ worker reenvia confirmed=true ──▶ gateway executa no sandbox
+              ├─ "Esperar meu computador" ──▶ reenvia on_offline=park ──▶ fila de pendências (24 h)
+              └─ "Cancelar" ──▶ nada roda
 ```
 
 - **Satélite conectado sempre vence.** O sandbox é só o plano B.
 - **Confirmação por comando, no chat**, com o destino explícito ("vai rodar no
-  SERVIDOR, num sandbox"). O campo `confirmed` é definido pelo código do worker
-  no corpo do dispatch; o modelo não consegue forjá-lo pelos `args`.
+  SERVIDOR, num sandbox"). O card oferece: *Rodar no servidor*, *Rodar no
+  servidor e não perguntar de novo nesta conversa*, *Esperar meu computador
+  voltar* (só aparece se o usuário tem um computador pareado e não revogado) e
+  *Cancelar*. O campo `confirmed` é definido pelo código do worker no corpo do
+  dispatch; o modelo não consegue forjá-lo pelos `args`.
+- **"Não perguntar de novo" vale só para a conversa** e só enquanto o worker
+  vive; nunca vira padrão do usuário, e a escolha do destino de uma conversa
+  nunca afeta as outras.
+- **Recusa nunca cai no servidor.** O fallback só vale para "computador
+  offline/ausente". Se o usuário recusou o comando no satélite conectado, o
+  resultado volta como está.
+- **O destino é parte da operação.** Todo resultado traz `executed_on`
+  (`device` ou `server`). Quando o destino muda em relação ao comando anterior
+  da conversa, o resultado ganha `destination_changed` (de, para e uma nota
+  dizendo que o diretório, as variáveis e os processos anteriores não existem
+  ali), para o modelo não supor o estado da outra máquina.
 - **Um contêiner por usuário**, de longa duração, criado no primeiro comando e
   removido por inatividade (`idle_secs`). O `/workspace` do usuário **persiste**
   em `<home do usuário>/terminal-workspace`.
@@ -212,10 +228,13 @@ eles): `cd server && uv run pytest tests/test_terminal_sandbox_integration.py -q
 
 ## 6. Limitações desta entrega (etapa 1)
 
-- **Sem o card de fallback com "esperar o computador / cancelar"** e sem
-  `executed_on` na troca de destino da sessão — etapa 2. Hoje, sem satélite e
-  com a flag, a confirmação já cita o servidor, mas a escolha é só
-  executar/recusar.
+- **Sem fallback automático.** Tarefas agendadas e skills "independentes da
+  máquina" ainda não caem sozinhas no servidor: todo comando sem satélite passa
+  pelo card. (Fallback automático exige o campo `runs_on` nas skills — fora desta
+  entrega.)
+- **Comando já em voo quando o satélite cai:** o resultado fica `unknown` e o
+  gateway não reexecuta sozinho (mutável não é idempotente); a idempotência por
+  `op_id` e os jobs reanexáveis dependem do satélite (etapa 3).
 - **Sem streaming parcial de saída** (`tool_progress`): o resultado chega ao fim
   do comando (ou do timeout).
 - **Sem proxy de egress com lista de domínios:** a rede é tudo (`bridge`) ou

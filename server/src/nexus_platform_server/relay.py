@@ -498,7 +498,14 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
     plan = platform.store.get_plan(user["plan_id"]) if user else None
     # Terminal no servidor (docs/server-terminal.md): satélite conectado SEMPRE
     # vence; sem ele, o plano com can_server_terminal usa o sandbox do gateway.
-    if tool == "terminal" and user and not platform.relay_hub.user_devices_connected(handle.user_id):
+    # `on_offline: "park"` = o usuário escolheu ESPERAR o computador: segue o
+    # caminho normal (device_offline + fila de pendências), sem sandbox.
+    if (
+        tool == "terminal"
+        and user
+        and body.get("on_offline") != "park"
+        and not platform.relay_hub.user_devices_connected(handle.user_id)
+    ):
         from .terminal_dispatch import server_terminal
         from .terminal_sandbox import terminal_policy
 

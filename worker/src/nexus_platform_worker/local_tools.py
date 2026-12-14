@@ -94,41 +94,68 @@ def strip_machine_tools(
     return removed, bridged
 
 
-def make_chat_approver(registry: Any) -> Any:
-    """Confirmação no chat para o terminal que roda no SERVIDOR.
+CHOICE_SERVER = "Rodar no servidor (sandbox)"
+CHOICE_SERVER_ALWAYS = "Rodar no servidor e não perguntar de novo nesta conversa"
+CHOICE_WAIT = "Esperar meu computador voltar"
+CHOICE_CANCEL = "Cancelar"
 
-    Reusa o ``ask_user`` (HITL do worker: card no chat, park, YOLO). O prompt
-    nomeia o destino explicitamente. Retorna ``None`` quando aprovado; senão o
-    texto final da tool (recusa/expiração ou o sentinel de "parked", que o
-    loop sabe tratar).
+
+def make_chat_approver(registry: Any) -> Any:
+    """Escolha do destino no chat para o terminal SEM satélite conectado.
+
+    Reusa o ``ask_user`` (HITL do worker: card no chat, park, YOLO) em modo
+    ``choice``. O prompt nomeia o destino. Retorna ``None`` = rodar no
+    servidor, ``APPROVE_WAIT`` = esperar o computador (fila de pendências),
+    ou o texto final da tool (cancelado/expirado, ou o sentinel de "parked",
+    que o loop sabe tratar). "Não perguntar de novo" vale só para a conversa
+    (e para o tempo de vida deste worker) — nunca vira padrão do usuário.
     """
     import json as _json
 
+    from .bridge import APPROVE_WAIT, _session_id
+
+    always_server: set[str] = set()
+
+    def _final(code: str, message: str) -> str:
+        return _json.dumps({"ok": False, "error": {"code": code, "message": message}})
+
     async def _approve(info: dict[str, Any]) -> str | None:
+        sid = _session_id()
+        if sid and sid in always_server:
+            return None
         handler = getattr(registry, "_handlers", {}).get("ask_user")
         if handler is None:
-            return _json.dumps(
-                {"ok": False, "error": {"code": "approval_unavailable",
-                 "message": "sem canal de confirmação — o comando não foi executado"}}
+            return _final(
+                "approval_unavailable", "sem canal de confirmação — o comando não foi executado"
             )
+        options = info.get("options") or ["server", "cancel"]
+        choices = [CHOICE_SERVER, CHOICE_SERVER_ALWAYS]
+        if "wait" in options:
+            choices.append(CHOICE_WAIT)
+        choices.append(CHOICE_CANCEL)
         prompt = (
             f"{info.get('notice', '')}\n\n"
             f"    {info.get('command', '')}\n\n"
             f"Diretório no sandbox: {info.get('cwd', '')}\n\n"
-            "Executar este comando?"
+            "Onde executar este comando?"
         )
-        result = await handler.invoke({"prompt": prompt, "kind": "confirm"})
+        result = await handler.invoke({"prompt": prompt, "kind": "choice", "choices": choices})
         text = getattr(result, "text", str(result))
         try:
             data = _json.loads(text)
         except ValueError:
             return text  # sentinel "parked": o loop encerra o turno e retoma depois
-        if data.get("ok") and data.get("answer") == "yes":
+        answer = data.get("answer") if data.get("ok") else None
+        if answer == CHOICE_SERVER:
             return None
-        why = "tempo esgotado" if data.get("timed_out") else "recusado pelo usuário"
-        return _json.dumps(
-            {"ok": False, "error": {"code": "denied", "message": f"comando não executado ({why})"}}
-        )
+        if answer == CHOICE_SERVER_ALWAYS:
+            if sid:
+                always_server.add(sid)
+            return None
+        if answer == CHOICE_WAIT:
+            return APPROVE_WAIT
+        why = "tempo esgotado" if data.get("timed_out") else "cancelado pelo usuário"
+        return _final("denied", f"comando não executado ({why})")
 
     return _approve
 
