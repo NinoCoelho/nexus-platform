@@ -13,11 +13,14 @@ nexus (segurança por ausência física, não por permissão).
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
 import threading
 import time
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 
 def _fail(msg: str) -> int:
@@ -41,7 +44,7 @@ def main() -> int:
     os.environ.setdefault("NEXUS_SKILLS_SKIP_VENV", "1")
 
     # --- invariante nº 1: ausência física das tools locais -------------
-    from nexus_platform_worker.local_tools import LOCAL_TOOLS
+    from nexus_platform_worker.local_tools import strip_machine_tools
 
     import platform_core.agent._loom_bridge as _bridge
 
@@ -58,32 +61,23 @@ def main() -> int:
     def _without_local_tools(*args, **kwargs):
         registry = _orig(*args, **kwargs)
         try:
-            specs = {spec.name: spec for spec in registry.specs()}
+            _, bridged_names = strip_machine_tools(
+                registry,
+                bridge_tools=bridge_tools,
+                gateway_url=gateway_url,
+                instance_token=instance_token,
+            )
+            bridged.extend(bridged_names)
+        except RuntimeError:
+            # Fail-closed: um registry com tool de máquina não pode servir
+            # turnos. Abortar o boot é o comportamento correto.
+            raise
         except Exception:
-            specs = {}
-        for name in list(specs):
-            if name not in LOCAL_TOOLS:
-                continue
-            try:
-                registry.unregister(name)
-            except Exception:
-                pass
-            if name in bridge_tools and gateway_url:
-                # PROXY STUB: mesmo spec (o LLM vê a tool normal), execução
-                # no satélite via bridge — ausência física segue valendo:
-                # nada deste processo executa a tool.
-                from nexus.agent._loom_bridge.registry import _SimpleToolHandler
-                from nexus_platform_worker.bridge import make_bridge_proxy
-
-                try:
-                    registry.register(
-                        _SimpleToolHandler(specs[name], make_bridge_proxy(gateway_url, instance_token, name))
-                    )
-                    bridged.append(name)
-                except Exception:
-                    pass
+            log.exception("worker: falha ao remover tools de máquina — abortando")
+            raise
         try:
-            built.append(sorted(spec.name for spec in registry.specs()))
+            # Handlers registrados, não `specs()` (filtrado pela descoberta).
+            built.append(sorted(registry.list_handlers()))
         except Exception:
             pass
         return registry
