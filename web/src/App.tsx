@@ -5,6 +5,7 @@ import {
   CalendarDays,
   Database,
   Columns3,
+  Brain,
   MessageSquare,
   Monitor,
   Moon,
@@ -30,6 +31,8 @@ import Calendar from "./screens/Calendar";
 const Apps = lazy(() => import("./screens/Apps"));
 import Admin from "./screens/Admin";
 import Sessions from "./screens/Sessions";
+// Mente (grafos, heartbeat, sonhos) é pesada: só baixa ao abrir.
+const Mente = lazy(() => import("./screens/Mente"));
 import { NotificationsProvider } from "./components/notifications/NotificationsProvider";
 import { NotificationsHeader } from "./components/notifications/NotificationsHeader";
 
@@ -42,6 +45,7 @@ type View =
   | "calendar"
   | "kanban"
   | "apps"
+  | "mente"
   | "admin";
 
 const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
@@ -51,6 +55,7 @@ const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
   { id: "calendar", label: "Calendário", icon: <CalendarDays size={16} /> },
   { id: "kanban", label: "Kanban", icon: <Columns3 size={16} /> },
   { id: "apps", label: "Apps", icon: <Database size={16} /> },
+  { id: "mente", label: "Mente", icon: <Brain size={16} /> },
 ];
 
 const VIEW_TITLES: Record<View, string> = {
@@ -62,6 +67,7 @@ const VIEW_TITLES: Record<View, string> = {
   calendar: "Calendário",
   kanban: "Kanban",
   apps: "Apps",
+  mente: "Mente",
   admin: "Admin",
 };
 
@@ -263,6 +269,11 @@ export default function App() {
         {view === "apps" && (
           <Suspense fallback={<p className="ax-note ax-loading">Carregando…</p>}>
             <Apps onOpenInVault={(path) => { setPendingVaultPath(path); setView("vault"); }} />
+          </Suspense>
+        )}
+        {view === "mente" && (
+          <Suspense fallback={<p className="ax-note ax-loading">Carregando…</p>}>
+            <Mente onOpenInVault={(path) => { setPendingVaultPath(path); setView("vault"); }} />
           </Suspense>
         )}
         {view === "admin" && meSafe.role === "master" && <Admin />}

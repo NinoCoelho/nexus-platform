@@ -1,11 +1,11 @@
 import "../styles/palette.css";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
-  MessageSquare, FolderOpen, CalendarDays, Columns3, Database,
+  MessageSquare, FolderOpen, CalendarDays, Columns3, Database, Brain,
   ShieldCheck, Sun, Moon, Search, CornerDownLeft,
 } from "lucide-react";
 
-type View = "loading" | "auth" | "chat" | "vault" | "calendar" | "kanban" | "apps" | "admin";
+type View = "loading" | "auth" | "chat" | "vault" | "calendar" | "kanban" | "apps" | "mente" | "admin";
 
 type Command = {
   id: string;
@@ -48,6 +48,7 @@ export function CommandPalette({
       nav("calendar", "Calendário", <CalendarDays size={15} />, "agenda eventos"),
       nav("kanban", "Kanban", <Columns3 size={15} />, "boards tarefas"),
       nav("apps", "Apps", <Database size={15} />, "dados tabelas duckdb"),
+      nav("mente", "Mente", <Brain size={15} />, "grafo conhecimento heartbeat sonhos dream push"),
     ];
     if (role === "master") {
       list.push(nav("admin", "Admin", <ShieldCheck size={15} />, "usuários planos convites credenciais"));

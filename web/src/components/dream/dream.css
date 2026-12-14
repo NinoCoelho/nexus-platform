@@ -1,0 +1,20 @@
+.dr { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-5) var(--space-6) var(--space-10); max-width: 960px; margin: 0 auto; width: 100%; }
+.dr-banner { padding: var(--space-2) var(--space-3); font-size: var(--text-sm); }
+.dr-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); }
+.dr-row { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.dr-main { flex: 1; min-width: 200px; }
+.dr-h { margin: 0; font-family: var(--font-reading); font-weight: 450; font-size: var(--text-lg); }
+.dr-name { margin: 0; font-size: var(--text-base); font-weight: 600; }
+.dr-muted { color: var(--text-muted); font-size: var(--text-sm); margin: 2px 0 0; }
+.dr-err { color: var(--danger); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.dr-section { margin: var(--space-5) 0 0; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
+.dr-select { border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--elevated); color: var(--text); font: inherit; font-size: var(--text-sm); padding: 4px 8px; }
+.dr-budget { display: flex; align-items: center; gap: var(--space-3); }
+.dr-bar { flex: 1; height: 6px; border-radius: var(--radius-pill); background: var(--zone-track); overflow: hidden; }
+.dr-bar i { display: block; height: 100%; background: var(--zone-ok); }
+.dr-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.dr-entry { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; background: none; border: none; border-top: 1px solid var(--border); padding: var(--space-2) var(--space-1); font: inherit; color: var(--text-secondary); cursor: pointer; }
+.dr-entry:hover { background: var(--hover); }
+.dr-entry strong { color: var(--text); font-size: var(--text-sm); }
+.dr-entry span { font-family: var(--font-reading); font-size: var(--text-sm); color: var(--text-muted); }
+.dr-run { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); border-top: 1px solid var(--border); padding: 6px var(--space-1); font-size: var(--text-sm); }
