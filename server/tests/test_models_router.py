@@ -27,7 +27,7 @@ from pydantic import ValidationError
 from nexus_platform_server import routes_models
 from nexus_platform_server.auth import Principal
 from nexus_platform_server.config import ModelEntry, PlatformConfig
-from nexus_platform_server.db import PlatformStore
+from nexus_platform_server.db import USAGE_STRATEGY, PlatformStore
 from nexus_platform_server.llm_proxy import chat_completions, resolve_model, route_is_complex
 from nexus_platform_server.routes_models import (
     ModelPatch,
@@ -58,7 +58,18 @@ class _FakeQuota:
         return SimpleNamespace(allowed=True, gate=None, resets_left=0)
 
     def reconcile(self, user_id: str, est_usd: float, actual_usd: float, **kw) -> None:
-        self.reconciled.append({"user_id": user_id, "est": est_usd, "actual": actual_usd, **kw})
+        # O rótulo ambiente é o que o insert_usage real adota (USAGE_STRATEGY
+        # publicado pelo proxy em volta do reconcile) — o fake registra o
+        # mesmo valor para os testes poderem afirmar o label do usage.
+        self.reconciled.append(
+            {
+                "user_id": user_id,
+                "est": est_usd,
+                "actual": actual_usd,
+                "strategy": USAGE_STRATEGY.get(),
+                **kw,
+            }
+        )
 
     def release(self, user_id: str, est_usd: float) -> None:
         self.released.append((user_id, est_usd))
@@ -843,7 +854,10 @@ def test_api_models_enabled_and_group_filtered_no_secrets(tmp_path: Path) -> Non
     request = _user_request(store, config)
 
     view = routes_models.list_my_models(request)
-    assert view == {"models": [{"name": "m1", "default": True}]}
+    assert view == {
+        "strategies": ["automatic", "economy", "balanced", "performance", "local"],
+        "models": [{"name": "m1", "default": True}],
+    }
     serialized = json.dumps(view)
     assert "SECRET_KEY_ENV" not in serialized and "base_url" not in serialized
 
@@ -859,5 +873,6 @@ def test_api_models_empty_group_flag_means_all_enabled(tmp_path: Path) -> None:
         )
     request = _user_request(store, _config(tmp_path))
     assert routes_models.list_my_models(request) == {
-        "models": [{"name": "m1", "default": True}, {"name": "m2", "default": False}]
+        "strategies": ["automatic", "economy", "balanced", "performance", "local"],
+        "models": [{"name": "m1", "default": True}, {"name": "m2", "default": False}],
     }

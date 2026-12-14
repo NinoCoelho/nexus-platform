@@ -29,6 +29,7 @@ from .routes_credentials import admin_router as credentials_admin_router
 from .routes_models import admin_router as models_admin_router
 from .routes_models import seed_models_from_config
 from .routes_models import user_router as models_user_router
+from .routes_providers import admin_router as providers_admin_router
 from .routes_skills import user_router as skills_user_router
 from .routes_skills import admin_router as skills_admin_router
 from .routes_satellite import router as satellite_router
@@ -102,6 +103,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(skills_admin_router)
     app.include_router(models_user_router)  # /api/models — antes do catch-all
     app.include_router(models_admin_router)
+    app.include_router(providers_admin_router)  # /admin/providers — antes do catch-all
     app.include_router(sessions_router)  # /api/sessions/overview — antes do catch-all
     app.include_router(satellite_router)
     app.include_router(llm_proxy_router)

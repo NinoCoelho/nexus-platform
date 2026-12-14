@@ -18,6 +18,23 @@ model explícito (ou com "auto") passam por heurística local determinística
 sobre as mensagens (route_is_complex — sem chamada LLM) e vão para
 complex_model ou default_model. Model explícito real nunca é re-roteado.
 
+Estratégias (fase 5, plano §7.2) — o model do pedido pode ser "strategy:<id>":
+- automatic: a heurística de complexidade de sempre (router_config); também
+  cobre "auto" e model ausente. Rótulo no usage: "automatic".
+- economy/balanced/performance: modelo (+ fallback) fixos da linha em
+  model_strategies — escolha do admin, SEM heurística.
+- local: modelo e fallback têm que pertencer a provedor com local=1; sem
+  config válida ⇒ 503 strategy_unconfigured — NUNCA re-roteia para cloud
+  (restrição de privacidade, não preferência). O fallback do fluxo normal
+  (router_config) não se aplica: o dela também é local, ou não há retry.
+- nome real explícito: verdade estrita de sempre (404 desconhecido);
+  rótulo de estratégia vazio.
+Config quebrada (modelo da estratégia apagado/desabilitado, provedor
+deixou de ser local) ⇒ 503 strategy_unconfigured — visível de propósito,
+nunca degrada silenciosamente para o default. "strategy:<desconhecido>" é
+404 unknown_model. O gate de grupo (flags_json.models) vale para modelo e
+fallback resolvidos por QUALQUER caminho.
+
 Fallback: falha de transporte ou status >= 500 do upstream cai UMA vez no
 fallback_model (quando configurado e diferente do modelo usado) com a MESMA
 reserva de quota — o reconcile final usa os preços do modelo que atendeu.
@@ -32,7 +49,7 @@ import json
 import math
 import os
 import re
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, NamedTuple
 
 import httpx
 from fastapi import APIRouter, Request
@@ -40,6 +57,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from .capabilities import plan_flags
 from .config import ModelEntry
+from .db import USAGE_STRATEGY
 from .quota import QuotaDecision
 
 router = APIRouter(prefix="/internal/llm")
@@ -49,6 +67,13 @@ _DROP_REQ_HEADERS = {"authorization", "host", "content-length", "connection", "c
 # Modelo cujo nome significa "deixa o gateway escolher" — reservado ao
 # roteador; o CRUD de /admin/models o rejeita.
 AUTO_MODEL = "auto"
+
+# Estratégias (fase 5): o model viaja como "strategy:<id>" e o gateway
+# resolve. "automatic" é o roteador de sempre (router_config); as explícitas
+# têm linha própria em model_strategies.
+STRATEGY_PREFIX = "strategy:"
+AUTOMATIC_STRATEGY = "automatic"
+EXPLICIT_STRATEGIES = ("economy", "balanced", "performance", "local")
 
 # Heurística do roteador (porta enxuta do padrão de routing/auto.py do
 # nexus): sinais de código, sinais de análise e prompt longo ⇒ complexo.
@@ -93,11 +118,24 @@ def _instance_handle(request: Request):
 # --- catálogo: resolução DB → toml ------------------------------------------
 
 
-def _entry_from_row(row: dict[str, Any]) -> ModelEntry:
+def _entry_from_row(platform: Any, row: dict[str, Any]) -> ModelEntry | None:
+    """Linha do DB → ModelEntry. Com provider_id, base_url/api_key_env vêm
+    do provedor (vencem os próprios da linha, que ficam como fallback de
+    configuração legada); provedor ausente ou desabilitado ⇒ None — o modelo
+    não resolve (404 no proxy), nunca sai com configuração incompleta."""
+    base_url = row["base_url"]
+    api_key_env = row["api_key_env"]
+    provider_id = row.get("provider_id")
+    if provider_id:
+        provider = platform.store.get_provider(str(provider_id))
+        if provider is None or not provider["enabled"]:
+            return None
+        base_url = provider["base_url"]
+        api_key_env = provider["api_key_env"]
     return ModelEntry(
         name=str(row["name"]),
-        base_url=str(row["base_url"] or ""),
-        api_key_env=str(row["api_key_env"] or ""),
+        base_url=str(base_url or ""),
+        api_key_env=str(api_key_env or ""),
         upstream_model=str(row["upstream_model"] or row["name"]),
         input_price_per_mtok=float(row["input_price"] or 0),
         output_price_per_mtok=float(row["output_price"] or 0),
@@ -146,11 +184,11 @@ def resolve_model(platform: Any, name: Any) -> ModelEntry | None:
     if not isinstance(name, str) or not name or name == AUTO_MODEL:
         for row in enabled:
             if row["is_default"]:
-                return _entry_from_row(row)
+                return _entry_from_row(platform, row)
         return None
     for row in enabled:
         if row["name"] == name:
-            return _entry_from_row(row)
+            return _entry_from_row(platform, row)
     return None
 
 
@@ -214,6 +252,161 @@ def _route_model_name(platform: Any, requested: Any, messages: Any) -> Any:
     return name  # None/auto → resolve para o default
 
 
+# --- estratégias (fase 5) ------------------------------------------------------
+
+
+def _strategy_name(requested: Any) -> str | None:
+    """"strategy:x" → "x" (normalizado); None quando o pedido não é estratégia."""
+    if isinstance(requested, str) and requested.startswith(STRATEGY_PREFIX):
+        return requested[len(STRATEGY_PREFIX) :].strip().lower()
+    return None
+
+
+def _model_is_local(platform: Any, model_name: str) -> bool:
+    """O modelo pertence a provedor HABILITADO com local=1? Sem provedor
+    (linha legada) nunca é local — a restrição é opt-in pelo cadastro."""
+    for row in platform.store.list_models():
+        if row["name"] == model_name:
+            provider_id = row.get("provider_id")
+            if not provider_id:
+                return False
+            provider = platform.store.get_provider(str(provider_id))
+            return bool(provider and provider["enabled"] and provider["local"])
+    return False
+
+
+def _strategy_unconfigured(sname: str, reason: str) -> JSONResponse:
+    """Config quebrada é visível (503), nunca degrada silenciosamente — e na
+    estratégia local isso é restrição de privacidade, não preferência."""
+    return _err(
+        503,
+        f"strategy '{sname}' is not usable: {reason}",
+        "strategy_unconfigured",
+        detail={"strategy": sname},
+    )
+
+
+class _Resolved(NamedTuple):
+    """Resultado da resolução do turno: modelo, fallback elegível, rótulo de
+    estratégia para o usage e erro pronto (exatamente um de entry/erro)."""
+
+    entry: ModelEntry | None
+    fallback: ModelEntry | None
+    strategy: str
+    error: JSONResponse | None
+
+
+def _resolve_explicit_strategy(platform: Any, plan: Any, sname: str) -> _Resolved:
+    """economy/balanced/performance/local: modelo (+ fallback) da linha em
+    model_strategies — sem heurística. Fallback elegível nas mesmas falhas
+    do fluxo normal (transporte/5xx pré-primeiro-chunk), gated pelo grupo
+    e, na local, também obrigado a ser local."""
+    store = platform.store
+    row = store.get_strategy(sname)
+    target = str(row["model"]) if row and row["model"] else None
+    if not target:
+        return _Resolved(None, None, "", _strategy_unconfigured(sname, "not configured"))
+    entry = resolve_model(platform, target)
+    if entry is None:
+        # configurada mas o modelo saiu/desabilitou — 503, não degrada
+        return _Resolved(
+            None,
+            None,
+            "",
+            _strategy_unconfigured(sname, f"model '{target}' is missing or disabled"),
+        )
+    if not model_allowed(plan, entry.name):
+        return _Resolved(
+            None,
+            None,
+            "",
+            _err(
+                403,
+                f"model not allowed for this group: {entry.name}",
+                "model_not_allowed",
+                detail={"model": entry.name, "strategy": sname},
+            ),
+        )
+    if sname == "local" and not _model_is_local(platform, target):
+        return _Resolved(
+            None,
+            None,
+            "",
+            _strategy_unconfigured(sname, f"model '{target}' is not on a local provider"),
+        )
+    fb_entry = None
+    fb_name = str(row["fallback"]) if row and row["fallback"] else None
+    if fb_name and fb_name != target:
+        candidate = resolve_model(platform, fb_name)
+        if (
+            candidate is not None
+            and model_allowed(plan, candidate.name)
+            and (sname != "local" or _model_is_local(platform, fb_name))
+        ):
+            fb_entry = candidate
+    return _Resolved(entry, fb_entry, sname, None)
+
+
+def _resolve_for_turn(
+    platform: Any, plan: Any, requested: Any, messages: Any
+) -> _Resolved:
+    """Pedido do worker → (modelo, fallback elegível, rótulo de estratégia)
+    ou erro pronto. Ver semântica completa no docstring do módulo."""
+    sname = _strategy_name(requested)
+    if sname is not None:
+        if sname == AUTOMATIC_STRATEGY:
+            requested = AUTO_MODEL  # mesma heurística do "auto"
+        elif sname in EXPLICIT_STRATEGIES:
+            return _resolve_explicit_strategy(platform, plan, sname)
+        else:
+            return _Resolved(
+                None,
+                None,
+                "",
+                _err(404, f"unknown model: {requested!r}", "unknown_model"),
+            )
+    name = _route_model_name(platform, requested, messages)
+    entry = resolve_model(platform, name)
+    if entry is None:
+        return _Resolved(
+            None, None, "", _err(404, f"unknown model: {name!r}", "unknown_model")
+        )    # Gate de modelo por grupo: flags_json {"models": [...]} restringe o
+    # catálogo — lista ausente/vazia = todos permitidos. Checa ANTES da
+    # quota: um modelo negado nunca reserva nem consome.
+    if not model_allowed(plan, entry.name):
+        return _Resolved(
+            None,
+            None,
+            "",
+            _err(
+                403,
+                f"model not allowed for this group: {entry.name}",
+                "model_not_allowed",
+                detail={"model": entry.name},
+            ),
+        )
+    # Fallback do roteador (caminho automático/direto): candidato resolvido
+    # e permitido para o grupo — um modelo negado nunca executa, nem via
+    # retry. Comparação por NOME (o mesmo modelo resolvido de novo não é um
+    # fallback real). Estratégias explícitas trazem o fallback DA LINHA.
+    fb_entry = None
+    cfg = platform.store.get_router_config()
+    fb_name = cfg.get("fallback_model") if cfg else None
+    candidate = resolve_model(platform, fb_name) if fb_name else None
+    if (
+        candidate is not None
+        and candidate.name != entry.name
+        and model_allowed(plan, candidate.name)
+    ):
+        fb_entry = candidate
+    # Rótulo do usage: "automatic" quando o nome veio do roteador (auto/
+    # ausente/strategy:automatic); nome real explícito é escolha direta ("").
+    explicit = isinstance(requested, str) and bool(requested) and requested != AUTO_MODEL
+    return _Resolved(
+        entry, fb_entry, "" if explicit else AUTOMATIC_STRATEGY, None
+    )
+
+
 # --- proxy -------------------------------------------------------------------
 
 
@@ -257,21 +450,12 @@ async def chat_completions(request: Request) -> Response:
     plan = platform.store.get_plan(user["plan_id"]) if user else None
 
     messages = body.get("messages", [])
-    name = _route_model_name(platform, body.get("model"), messages)
-    entry = resolve_model(platform, name)
-    if entry is None:
-        return _err(404, f"unknown model: {name!r}", "unknown_model")
-
-    # Gate de modelo por grupo: flags_json {"models": [...]} restringe o
-    # catálogo — lista ausente/vazia = todos permitidos. Checa ANTES da
-    # quota: um modelo negado nunca reserva nem consome.
-    if not model_allowed(plan, entry.name):
-        return _err(
-            403,
-            f"model not allowed for this group: {entry.name}",
-            "model_not_allowed",
-            detail={"model": entry.name},
-        )
+    resolved = _resolve_for_turn(platform, plan, body.get("model"), messages)
+    if resolved.error is not None:
+        return resolved.error
+    entry = resolved.entry
+    assert entry is not None
+    strategy = resolved.strategy
 
     est_in, est_out, est_usd = _estimate(body, entry)
     decision: QuotaDecision = platform.quota.check_and_reserve(user_id, plan, est_usd)
@@ -283,31 +467,25 @@ async def chat_completions(request: Request) -> Response:
             detail={"gate": decision.gate, "resets_left": decision.resets_left},
         )
 
-    # Fallback: candidato resolvido e permitido para o grupo — um modelo
-    # negado nunca executa, nem via retry. Comparação por NOME (o mesmo
-    # modelo resolvido de novo não é um fallback real).
-    fb_entry = None
-    cfg = platform.store.get_router_config()
-    fb_name = cfg.get("fallback_model") if cfg else None
-    candidate = resolve_model(platform, fb_name) if fb_name else None
-    if (
-        candidate is not None
-        and candidate.name != entry.name
-        and model_allowed(plan, candidate.name)
-    ):
-        fb_entry = candidate
+    fb_entry = resolved.fallback
 
     def _reconcile(used: ModelEntry, input_tokens: int, output_tokens: int) -> None:
         # A reserva é a est do pedido ORIGINAL (mesma reserva, sem double-
-        # booking); o custo real usa os preços de quem atendeu.
-        platform.quota.reconcile(
-            user_id,
-            est_usd,
-            _actual_cost(used, input_tokens, output_tokens),
-            model=used.name,
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-        )
+        # booking); o custo real usa os preços de quem atendeu. O rótulo de
+        # estratégia é o do pedido (o fallback não muda a estratégia) — vai
+        # via USAGE_STRATEGY porque o QuotaEngine não sabe de estratégias.
+        token = USAGE_STRATEGY.set(strategy)
+        try:
+            platform.quota.reconcile(
+                user_id,
+                est_usd,
+                _actual_cost(used, input_tokens, output_tokens),
+                model=used.name,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+            )
+        finally:
+            USAGE_STRATEGY.reset(token)
 
     def _release() -> None:
         platform.quota.release(user_id, est_usd)

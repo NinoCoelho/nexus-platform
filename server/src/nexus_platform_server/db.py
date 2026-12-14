@@ -6,6 +6,7 @@ escrita passa por `write_lock`; leituras aproveitam WAL sem lock.
 
 from __future__ import annotations
 
+import contextvars
 import sqlite3
 import threading
 from pathlib import Path
@@ -46,7 +47,7 @@ CREATE TABLE IF NOT EXISTS usage_events(
   id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, ts TEXT NOT NULL,
   kind TEXT NOT NULL, model TEXT, input_tokens INTEGER DEFAULT 0,
   output_tokens INTEGER DEFAULT 0, cost_usd REAL DEFAULT 0,
-  session_id TEXT, call_ref TEXT
+  session_id TEXT, call_ref TEXT, strategy TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ix_usage_user_ts ON usage_events(user_id, ts);
 CREATE TABLE IF NOT EXISTS quota_state(
@@ -104,11 +105,21 @@ CREATE TABLE IF NOT EXISTS group_skills(
 CREATE TABLE IF NOT EXISTS models(
   name TEXT PRIMARY KEY, base_url TEXT, api_key_env TEXT, upstream_model TEXT,
   input_price REAL, output_price REAL, is_default INTEGER, enabled INTEGER,
-  updated_at TEXT
+  updated_at TEXT, provider_id TEXT
 );
 CREATE TABLE IF NOT EXISTS router_config(
   id INTEGER PRIMARY KEY CHECK (id=1), default_model TEXT, fallback_model TEXT,
   complex_enabled INTEGER, complex_model TEXT, updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS providers(
+  id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, base_url TEXT,
+  api_key_env TEXT, local INTEGER NOT NULL DEFAULT 0,
+  enabled INTEGER NOT NULL DEFAULT 1, updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS model_strategies(
+  strategy TEXT PRIMARY KEY
+    CHECK (strategy IN ('economy','balanced','performance','local')),
+  model TEXT, fallback TEXT, updated_at TEXT
 );
 """
 
@@ -117,6 +128,17 @@ def _now_iso() -> str:
     import datetime as _dt
 
     return _dt.datetime.now(_dt.UTC).isoformat()
+
+
+# Rótulo de estratégia do turno em curso (fase 5): o QuotaEngine escreve o
+# usage sem saber de estratégias (quota.py fora do escopo deste uplift),
+# então o proxy LLM publica o rótulo AQUI em volta do reconcile e o
+# insert_usage o adota quando o parâmetro não vem. ContextVar é task-local
+# no asyncio — pedidos concorrentes não se cruzam; o parâmetro explícito
+# sempre vence sobre o valor ambiente.
+USAGE_STRATEGY: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "usage_strategy", default=""
+)
 
 
 class PlatformStore:
@@ -131,13 +153,21 @@ class PlatformStore:
         self.write_lock = threading.RLock()
         with self.write_lock:
             self._conn.executescript(_SCHEMA)
-            # Migração idempotente (homes/DBs criados antes do §14.1
-            # onboarding): janela de validade do token de pareamento.
-            import contextlib as _ctx
-
-            with _ctx.suppress(Exception):
-                self._conn.execute("ALTER TABLE devices ADD COLUMN expires_at TEXT")
+            # Migrações idempotentes (PRAGMA table_info antes do ALTER —
+            # rodar o boot duas vezes sobre o mesmo banco é no-op; bancos
+            # criados antes da coluna ganham aqui):
+            self._ensure_column("devices", "expires_at", "TEXT")  # §14.1
+            self._ensure_column("models", "provider_id", "TEXT")  # fase 5
+            self._ensure_column("usage_events", "strategy", "TEXT NOT NULL DEFAULT ''")
             self._conn.commit()
+
+    def _ensure_column(self, table: str, column: str, decl: str) -> None:
+        cols = {
+            str(r["name"])
+            for r in self._conn.execute(f"PRAGMA table_info({table})").fetchall()
+        }
+        if column not in cols:
+            self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
 
     @property
     def _conn(self) -> sqlite3.Connection:
@@ -455,11 +485,15 @@ class PlatformStore:
         session_id: str | None = None,
         call_ref: str | None = None,
         ts: str | None = None,
+        strategy: str | None = None,
     ) -> None:
+        if strategy is None:
+            strategy = USAGE_STRATEGY.get()  # rótulo publicado pelo proxy LLM
         with self.write_lock:
             self._conn.execute(
                 "INSERT INTO usage_events(user_id, ts, kind, model, input_tokens,"
-                " output_tokens, cost_usd, session_id, call_ref) VALUES(?,?,?,?,?,?,?,?,?)",
+                " output_tokens, cost_usd, session_id, call_ref, strategy)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?)",
                 (
                     user_id,
                     ts or _now_iso(),
@@ -470,6 +504,7 @@ class PlatformStore:
                     cost_usd,
                     session_id,
                     call_ref,
+                    strategy,
                 ),
             )
             self._conn.commit()
@@ -531,6 +566,26 @@ class PlatformStore:
             args.append(user_id)
         rows = self._conn.execute(sql + " GROUP BY session_id", args).fetchall()
         return {str(r["session_id"]): dict(r) for r in rows}
+
+    def usage_by_model_strategy(self, user_id: str | None = None) -> dict[str, Any]:
+        """Agregado POR MODELO × ESTRATÉGIA (fase 5) — base do relatório
+        /admin/usage/models. strategy '' = escolha direta de modelo;
+        'automatic' = roteador por complexidade; senão a estratégia explícita
+        (economy/balanced/performance/local) que resolveu o pedido."""
+        sql = (
+            "SELECT model, strategy, COUNT(*) AS calls,"
+            " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
+            " COALESCE(SUM(output_tokens), 0) AS output_tokens,"
+            " COALESCE(SUM(cost_usd), 0) AS cost_usd"
+            " FROM usage_events"
+        )
+        args: list[Any] = []
+        if user_id:
+            sql += " WHERE user_id = ?"
+            args.append(user_id)
+        sql += " GROUP BY model, strategy ORDER BY calls DESC"
+        rows = self._conn.execute(sql, args).fetchall()
+        return {"rows": [dict(r) for r in rows]}
 
     # --- quota state ---------------------------------------------------------
     def get_quota_state(self, user_id: str, period_key: str) -> dict[str, Any] | None:
@@ -935,19 +990,21 @@ class PlatformStore:
         output_price: float,
         is_default: bool,
         enabled: bool,
+        provider_id: str | None = None,
     ) -> None:
         with self.write_lock:
             if is_default:
                 self._conn.execute("UPDATE models SET is_default = 0 WHERE is_default = 1")
             self._conn.execute(
                 "INSERT INTO models(name, base_url, api_key_env, upstream_model,"
-                " input_price, output_price, is_default, enabled, updated_at)"
-                " VALUES(?,?,?,?,?,?,?,?,?)"
+                " input_price, output_price, is_default, enabled, updated_at, provider_id)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?)"
                 " ON CONFLICT(name) DO UPDATE SET"
                 " base_url=excluded.base_url, api_key_env=excluded.api_key_env,"
                 " upstream_model=excluded.upstream_model, input_price=excluded.input_price,"
                 " output_price=excluded.output_price, is_default=excluded.is_default,"
-                " enabled=excluded.enabled, updated_at=excluded.updated_at",
+                " enabled=excluded.enabled, updated_at=excluded.updated_at,"
+                " provider_id=excluded.provider_id",
                 (
                     name,
                     base_url,
@@ -958,6 +1015,7 @@ class PlatformStore:
                     1 if is_default else 0,
                     1 if enabled else 0,
                     _now_iso(),
+                    provider_id,
                 ),
             )
             self._conn.commit()
@@ -970,8 +1028,10 @@ class PlatformStore:
         return [dict(r) for r in rows]
 
     def delete_model(self, name: str) -> bool:
-        """Remove o modelo e limpa referências órfãs no router_config na
-        mesma transação — o roteador nunca aponta para modelo inexistente."""
+        """Remove o modelo e limpa referências órfãs na mesma transação —
+        o roteador nunca aponta para modelo inexistente e as estratégias
+        que o usavam como principal deixam de existir (missing); quando ele
+        era só fallback, o campo volta a NULL sem desconfigurar a estratégia."""
         with self.write_lock:
             cur = self._conn.execute("DELETE FROM models WHERE name = ?", (name,))
             row = self._conn.execute("SELECT * FROM router_config WHERE id = 1").fetchone()
@@ -986,6 +1046,12 @@ class PlatformStore:
                     " WHERE id = 1",
                     (name, name, name, _now_iso()),
                 )
+            self._conn.execute("DELETE FROM model_strategies WHERE model = ?", (name,))
+            self._conn.execute(
+                "UPDATE model_strategies SET fallback = NULL, updated_at = ?"
+                " WHERE fallback = ?",
+                (_now_iso(), name),
+            )
             self._conn.commit()
             return cur.rowcount > 0
 
@@ -1018,3 +1084,135 @@ class PlatformStore:
                 ),
             )
             self._conn.commit()
+
+    # --- providers (fase 5) ----------------------------------------------------
+    #
+    # Provedor agrupa base_url + NOME da env var da chave (o valor nunca
+    # toca o DB). `local` marca upstream privado — insumo da restrição da
+    # estratégia "local" (nunca rotear para cloud). O modelo com provider_id
+    # herda os valores do provedor NA RESOLUÇÃO (llm_proxy._entry_from_row):
+    # provedor ausente/desabilitado deixa o modelo irresolúvel (404).
+
+    def create_provider(
+        self,
+        provider_id: str,
+        name: str,
+        base_url: str | None,
+        api_key_env: str | None,
+        local: bool,
+        enabled: bool,
+    ) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "INSERT INTO providers(id, name, base_url, api_key_env, local,"
+                " enabled, updated_at) VALUES(?,?,?,?,?,?,?)",
+                (
+                    provider_id,
+                    name,
+                    base_url,
+                    api_key_env,
+                    1 if local else 0,
+                    1 if enabled else 0,
+                    _now_iso(),
+                ),
+            )
+            self._conn.commit()
+
+    def get_provider(self, provider_id: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT * FROM providers WHERE id = ?", (provider_id,)
+        ).fetchone()
+        return dict(row) if row else None
+
+    def get_provider_by_name(self, name: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT * FROM providers WHERE name = ?", (name,)
+        ).fetchone()
+        return dict(row) if row else None
+
+    def list_providers(self) -> list[dict[str, Any]]:
+        rows = self._conn.execute("SELECT * FROM providers ORDER BY name").fetchall()
+        return [dict(r) for r in rows]
+
+    def update_provider(
+        self,
+        provider_id: str,
+        *,
+        name: str | None = None,
+        base_url: str | None = None,
+        api_key_env: str | None = None,
+        local: bool | None = None,
+        enabled: bool | None = None,
+    ) -> dict[str, Any] | None:
+        """PATCH parcial — campo None permanece. Retorno None = inexistente."""
+        with self.write_lock:
+            row = self._conn.execute(
+                "SELECT * FROM providers WHERE id = ?", (provider_id,)
+            ).fetchone()
+            if row is None:
+                return None
+            merged = dict(row)
+            if name is not None:
+                merged["name"] = name
+            if base_url is not None:
+                merged["base_url"] = base_url
+            if api_key_env is not None:
+                merged["api_key_env"] = api_key_env
+            if local is not None:
+                merged["local"] = 1 if local else 0
+            if enabled is not None:
+                merged["enabled"] = 1 if enabled else 0
+            self._conn.execute(
+                "UPDATE providers SET name=?, base_url=?, api_key_env=?, local=?,"
+                " enabled=?, updated_at=? WHERE id=?",
+                (
+                    merged["name"],
+                    merged["base_url"],
+                    merged["api_key_env"],
+                    merged["local"],
+                    merged["enabled"],
+                    _now_iso(),
+                    provider_id,
+                ),
+            )
+            self._conn.commit()
+            return merged
+
+    def provider_in_use(self, provider_id: str) -> bool:
+        row = self._conn.execute(
+            "SELECT 1 FROM models WHERE provider_id = ? LIMIT 1", (provider_id,)
+        ).fetchone()
+        return row is not None
+
+    def delete_provider(self, provider_id: str) -> bool:
+        with self.write_lock:
+            cur = self._conn.execute("DELETE FROM providers WHERE id = ?", (provider_id,))
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    # --- model_strategies (fase 5) ----------------------------------------------
+    #
+    # Uma linha por estratégia explícita (economy/balanced/performance/local);
+    # "automatic" continua no router_config (heurística de complexidade).
+
+    def set_strategy(self, strategy: str, model: str, fallback: str | None) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "INSERT INTO model_strategies(strategy, model, fallback, updated_at)"
+                " VALUES(?,?,?,?)"
+                " ON CONFLICT(strategy) DO UPDATE SET"
+                " model=excluded.model, fallback=excluded.fallback,"
+                " updated_at=excluded.updated_at",
+                (strategy, model, fallback, _now_iso()),
+            )
+            self._conn.commit()
+
+    def get_strategy(self, strategy: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT * FROM model_strategies WHERE strategy = ?", (strategy,)
+        ).fetchone()
+        return dict(row) if row else None
+
+    def list_strategies(self) -> list[dict[str, Any]]:
+        rows = self._conn.execute("SELECT * FROM model_strategies").fetchall()
+        return [dict(r) for r in rows]
