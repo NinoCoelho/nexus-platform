@@ -2,9 +2,9 @@
 // diálogo de criação/edição. Mesmo padrão das outras listas do admin:
 // nenhuma edição inline, banner LOCAL de erro, vazio com ação.
 //
-// A coluna "modelos" mostra quantos modelos estão ligados ao provedor
-// (quando o gateway devolve o count; sem count, "—"). Excluir com modelos
-// ligados falha 409 provider_in_use — explicado no diálogo.
+// A coluna "Chave" mostra has_key (a chave em si NUNCA volta do servidor —
+// fica criptografada nele). Excluir provedor com modelos ligados falha
+// 409 provider_in_use — explicado no diálogo.
 
 import { useEffect, useMemo, useState } from "react";
 import { Badge, EmptyState } from "../ui";
@@ -52,9 +52,10 @@ export default function ProvidersSection() {
     <section className="wide">
       <h2>Provedores</h2>
       <p className="muted">
-        Onde vivem a base URL e o NOME da env var da chave. Modelos ligados a
-        um provedor herdam os valores dele; linhas sem provedor resolvem os
-        próprios.
+        Onde vivem a base URL e a chave de API — criptografada no servidor,
+        que nunca a devolve (só se existe). Modelos ligados a um provedor
+        herdam os valores dele; a busca de modelos do diálogo de modelo
+        acontece no servidor, com a chave dele.
       </p>
 
       {error && <div className="banner">{error}</div>}
@@ -87,8 +88,8 @@ export default function ProvidersSection() {
               <th>Nome</th>
               <th>Base URL</th>
               <th>Local</th>
+              <th>Chave</th>
               <th>Estado</th>
-              <th>Modelos</th>
             </tr>
           </thead>
           <tbody>
@@ -111,7 +112,12 @@ export default function ProvidersSection() {
                   <strong>{p.name}</strong>
                 </td>
                 <td className="muted">{p.base_url}</td>
-                <td>{p.local ? <Badge tone="accent">local</Badge> : <span className="muted">—</span>}</td>
+                <td>
+                  {p.local ? <Badge tone="accent">local</Badge> : <span className="muted">—</span>}
+                </td>
+                <td>
+                  {p.has_key ? <Badge tone="success">configurada</Badge> : <span className="muted">—</span>}
+                </td>
                 <td>
                   {p.enabled ? (
                     <Badge tone="success">ativo</Badge>
@@ -119,7 +125,6 @@ export default function ProvidersSection() {
                     <Badge tone="warning">desabilitado</Badge>
                   )}
                 </td>
-                <td className="num">{p.models_count ?? "—"}</td>
               </tr>
             ))}
             {filtered.length === 0 && (

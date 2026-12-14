@@ -1,8 +1,13 @@
-// Diálogo wide de criação/edição de um provedor (base_url + o NOME da env
-// var da chave + flag local/privado). Espelha as políticas do ModelDialog:
-// api_key_env aceita só o NOME da variável (o valor da chave nunca é enviado
-// ao servidor nem exibido); excluir provedor com modelos ligados falha 409
-// provider_in_use e o motivo aparece no banner local do diálogo.
+// Diálogo wide de criação/edição de um provedor (base URL + chave de API +
+// flag local/privado + fallback legado de env var).
+//
+// A chave nunca volta do servidor: o GET só traz has_key e aqui não há
+// pré-população — "chave configurada ✓" + "Substituir" revelam o campo
+// secret. Na escrita, api_key ausente/null não altera a chave existente e
+// "" remove (explicado no help do campo). O valor fica criptografado
+// (Fernet) no servidor e só sai dele para chamar o provedor por dentro.
+// Excluir provedor com modelos ligados falha 409 provider_in_use — o
+// motivo aparece no banner local do diálogo.
 
 import { useEffect, useState } from "react";
 import { ConfirmDialog, Dialog } from "../ui";
@@ -12,8 +17,8 @@ import {
   deleteProvider,
   describeModelError,
   patchProvider,
-  type ProviderPayload,
   type ProviderRow,
+  type ProviderWrite,
 } from "../../apiModels";
 
 // Mesmos patterns aceitos pelo servidor — validamos local para feedback
@@ -40,14 +45,23 @@ function formFrom(row: ProviderRow | null): FormState {
   };
 }
 
-function payloadOf(form: FormState): ProviderPayload {
-  return {
+/** Monta o corpo da escrita com a semântica da chave: em criação só envia
+ * api_key quando digitada; em edição só quando o campo foi revelado —
+ * ausente não altera, "" remove. O valor digitado vai exato (sem trim). */
+function payloadOf(form: FormState, apiKey: string, keyRevealed: boolean, editing: boolean): ProviderWrite {
+  const body: ProviderWrite = {
     name: form.name.trim(),
     base_url: form.base_url.trim(),
     api_key_env: form.api_key_env.trim(),
     local: form.local,
     enabled: form.enabled,
   };
+  if (!editing) {
+    if (apiKey.length > 0) body.api_key = apiKey;
+  } else if (keyRevealed) {
+    body.api_key = apiKey;
+  }
+  return body;
 }
 
 export function ProviderDialog({
@@ -64,6 +78,10 @@ export function ProviderDialog({
 }) {
   const editing = provider !== null;
   const [form, setForm] = useState<FormState>(() => formFrom(provider));
+  // Estado do campo secret — nunca pré-populado: o servidor não devolve a
+  // chave (só has_key) e não há como nem motivo reconstruí-la aqui.
+  const [apiKey, setApiKey] = useState("");
+  const [keyRevealed, setKeyRevealed] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -72,6 +90,8 @@ export function ProviderDialog({
   useEffect(() => {
     if (open) {
       setForm(formFrom(provider));
+      setApiKey("");
+      setKeyRevealed(false);
       setError("");
       setConfirmDelete(false);
     }
@@ -80,7 +100,9 @@ export function ProviderDialog({
 
   const nameOk = form.name.trim().length > 0 && form.name.trim().length <= NAME_MAX;
   const urlOk = URL_RE.test(form.base_url.trim());
-  const envOk = ENV_RE.test(form.api_key_env.trim());
+  // Env var virou fallback legado — vazio vale (a chave configurada ou a
+  // ausência de auth de provedores locais cobre o resto).
+  const envOk = form.api_key_env.trim() === "" || ENV_RE.test(form.api_key_env.trim());
   const canSave = nameOk && urlOk && envOk && !saving;
 
   function set<K extends keyof FormState>(key: K, value: FormState[K]) {
@@ -92,10 +114,11 @@ export function ProviderDialog({
     setSaving(true);
     setError("");
     try {
+      const body = payloadOf(form, apiKey, keyRevealed, editing);
       if (editing && provider) {
-        await patchProvider(provider.id, payloadOf(form));
+        await patchProvider(provider.id, body);
       } else {
-        await createProvider(payloadOf(form));
+        await createProvider(body);
       }
       onSaved();
       onClose();
@@ -118,6 +141,8 @@ export function ProviderDialog({
       setError(describeModelError(e));
     }
   }
+
+  const hasKey = editing && provider?.has_key === true;
 
   return (
     <>
@@ -145,9 +170,9 @@ export function ProviderDialog({
       >
         {error && <div className="banner">{error}</div>}
         <p className="muted settings-help">
-          O provedor guarda a base URL e o NOME da env var da chave. Modelos
-          ligados a ele herdam esses valores — a ligação vence sobre os campos
-          próprios do modelo.
+          O provedor guarda a base URL e a chave de API dos modelos ligados a
+          ele. A chave fica criptografada no servidor e nunca sai dele —
+          nenhuma tela aqui mostra ou devolve o valor.
         </p>
         <div className="model-form">
           <label className="model-field">
@@ -163,17 +188,42 @@ export function ProviderDialog({
             )}
           </label>
           <label className="model-field">
-            <span>Env var da API key</span>
-            <input
-              value={form.api_key_env}
-              placeholder="OPENROUTER_API_KEY"
-              onChange={(e) => set("api_key_env", e.target.value)}
-            />
-            <p className="model-field-hint">
-              Guardamos só o NOME da variável de ambiente que contém a chave —
-              o valor nunca é enviado ao servidor nem exibido aqui. Aceita
-              maiúsculas, dígitos e "_" (ex.: OPENROUTER_API_KEY).
-            </p>
+            <span>Chave de API</span>
+            {hasKey && !keyRevealed ? (
+              <div className="provider-key-row">
+                <span className="provider-key-ok">chave configurada ✓</span>
+                <Button
+                  variant="secondary"
+                  size="compact"
+                  onClick={() => {
+                    setKeyRevealed(true);
+                    setApiKey("");
+                  }}
+                >
+                  Substituir
+                </Button>
+              </div>
+            ) : (
+              <input
+                type="password"
+                value={apiKey}
+                autoComplete="new-password"
+                placeholder="sk-… (criptografada no servidor; nunca sai dele)"
+                onChange={(e) => setApiKey(e.target.value)}
+              />
+            )}
+            {hasKey && keyRevealed ? (
+              <p className="model-field-hint">
+                Digite a nova chave para substituir — ou deixe vazio e salve
+                para remover a chave configurada.
+              </p>
+            ) : (
+              <p className="model-field-hint">
+                Opcional — provedores locais podem nem ter chave. Fica
+                criptografada no servidor e nunca sai dele: o gateway a usa
+                por dentro (busca de modelos e envio).
+              </p>
+            )}
           </label>
           <label className="model-field model-span-2">
             <span>Base URL</span>
@@ -182,6 +232,18 @@ export function ProviderDialog({
               placeholder="https://openrouter.ai/api/v1"
               onChange={(e) => set("base_url", e.target.value)}
             />
+          </label>
+          <label className="model-field model-span-2">
+            <span>Env var da API key (fallback legado)</span>
+            <input
+              value={form.api_key_env}
+              placeholder="OPENROUTER_API_KEY"
+              onChange={(e) => set("api_key_env", e.target.value)}
+            />
+            <p className="model-field-hint">
+              Opcional — só entra quando não há chave configurada acima.
+              Guardamos o NOME da variável de ambiente, nunca o valor.
+            </p>
           </label>
         </div>
         <div className="model-flags">

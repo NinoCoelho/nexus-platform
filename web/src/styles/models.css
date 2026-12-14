@@ -73,6 +73,53 @@ tr.row-link:focus-visible {
   cursor: pointer;
 }
 
+/* provedor (select) + botão "Buscar modelos" na mesma linha (ModelDialog) */
+.model-prov-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.model-prov-row select {
+  flex: 1;
+  min-width: 0;
+}
+.model-prov-row .model-prov-fetch {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* linha "chave configurada ✓ + Substituir" (ProviderDialog) */
+.provider-key-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 30px;
+}
+.provider-key-ok {
+  font-size: 12.5px;
+  color: var(--success);
+}
+
+/* ação-em-link dentro do hint (ex.: "digitar outro manualmente") */
+.model-field-hint .linklike {
+  padding: 0;
+  font: inherit;
+  color: var(--accent);
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.model-field-hint .linklike:hover {
+  color: var(--text);
+}
+
+/* upstream muted junto ao nome lógico na célula da tabela */
+.model-cell-upstream {
+  font-size: 12px;
+}
+
 /* rodapé do diálogo: slots à esquerda (testar/excluir), Fechar+Salvar à direita */
 .model-dialog-actions {
   display: flex;
@@ -215,6 +262,13 @@ tr.row-link:focus-visible {
   .model-form,
   .router-selects {
     grid-template-columns: 1fr;
+  }
+  /* estreito: o botão de busca cobra linha própria quando não cabe */
+  .model-prov-row {
+    flex-wrap: wrap;
+  }
+  .model-prov-row select {
+    flex: 1 1 160px;
   }
   .model-picker-btn {
     max-width: 130px;

@@ -1,21 +1,30 @@
-// Diálogo wide de criação/edição de um modelo do catálogo.
+// Diálogo wide de criação/edição de um modelo do catálogo — fluxo v2.1:
+// escolhe o PROVEDOR → "Buscar modelos" (proxy server-side com a chave dele;
+// a chave nunca vai ao browser) → escolhe o MODELO NO PROVEDOR (upstream) →
+// o NOME lógico vem pré-preenchido e fica editável (ex.: upstream
+// "GLM5.3-Flash" → lógico "GLM-Flash"). Provedor e upstream são
+// obrigatórios (422 sem); base_url/chave saem do provedor, não daqui.
 //
-// Políticas do backend (routes_models.py) espelhadas aqui: "auto" é nome
-// reservado; api_key_env aceita só o NOME da env var (o valor da chave nunca
-// é enviado ao servidor nem exibido); default é único — promover desmarca o
-// anterior; remover/desabilitar o default ativo falha 409 e o motivo aparece
-// no banner local do diálogo.
+// Quando o fetch não rodou ou falhou (provedores sem listagem), o campo de
+// upstream vira input de texto livre — ninguém fica travado. Erros do probe
+// viram banner LOCAL no diálogo. "auto" é nome reservado; default é único —
+// promover desmarca o anterior; remover/desabilitar o default ativo falha
+// 409 e o motivo aparece no banner.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ConfirmDialog, Dialog } from "../ui";
 import { Button } from "../Button";
 import {
   createModel,
   deleteModel,
   describeModelError,
+  describeProbeError,
   listAdminProviders,
   patchModel,
+  probeProviderModels,
+  type ModelPatch,
   type ModelRow,
+  type ModelPayload,
   type ProviderRow,
 } from "../../apiModels";
 
@@ -23,15 +32,12 @@ import {
 // imediato, mas o motivo definitivo de qualquer 409 vem do backend.
 const NAME_MAX = 100;
 const UPSTREAM_MAX = 200;
-const ENV_RE = /^[A-Z][A-Z0-9_]*$/;
-const URL_RE = /^https?:\/\/\S+/;
 
 type FormState = {
+  /** Nome LÓGICO — identificador único; usage/tracking usam ele. */
   name: string;
-  /** "" = sem provedor (linha legada: resolve os próprios valores). */
   provider_id: string;
-  base_url: string;
-  api_key_env: string;
+  /** Nome real do modelo no provedor. */
   upstream_model: string;
   input_price: string;
   output_price: string;
@@ -43,8 +49,6 @@ function formFrom(row: ModelRow | null): FormState {
   return {
     name: row?.name ?? "",
     provider_id: row?.provider_id ?? "",
-    base_url: row?.base_url ?? "",
-    api_key_env: row?.api_key_env ?? "",
     upstream_model: row?.upstream_model ?? "",
     input_price: row ? String(row.input_price) : "0",
     output_price: row ? String(row.output_price) : "0",
@@ -52,6 +56,8 @@ function formFrom(row: ModelRow | null): FormState {
     enabled: row?.enabled ?? true,
   };
 }
+
+type ProbeState = "idle" | "ok" | "error" | "manual";
 
 function priceOk(v: string): boolean {
   const n = parseFloat(v);
@@ -72,8 +78,17 @@ export function ModelDialog({
 }) {
   const editing = model !== null;
   const [form, setForm] = useState<FormState>(() => formFrom(model));
+  // O nome pré-preenchido pelo upstream pode ser sobrescrito livremente;
+  // depois da primeira edição manual o select para de pré-preencher.
+  const [nameTouched, setNameTouched] = useState(editing);
   const [providers, setProviders] = useState<ProviderRow[]>([]);
   const [providersError, setProvidersError] = useState("");
+  // Probe server-side da lista de modelos do provedor.
+  const [probeState, setProbeState] = useState<ProbeState>("idle");
+  const [probeModels, setProbeModels] = useState<string[]>([]);
+  const [probeError, setProbeError] = useState("");
+  const [probing, setProbing] = useState(false);
+  const probeSeq = useRef(0);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -82,14 +97,19 @@ export function ModelDialog({
   useEffect(() => {
     if (open) {
       setForm(formFrom(model));
+      setNameTouched(model !== null);
+      setProbeState("idle");
+      setProbeModels([]);
+      setProbeError("");
+      setProbing(false);
       setError("");
       setConfirmDelete(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, model?.name]);
 
-  // Provedores para o select — falha não bloqueia a edição (fica "(sem
-  // provedor)" + aviso local; o motivo completo segue no banner de salvar).
+  // Provedores para o select — falha não bloqueia (aviso local; o motivo
+  // completo segue no banner de salvar).
   useEffect(() => {
     if (!open || providers.length > 0) return;
     listAdminProviders()
@@ -100,23 +120,74 @@ export function ModelDialog({
       .catch(() => setProvidersError("não foi possível carregar a lista de provedores"));
   }, [open, providers.length]);
 
-  const providerLocked = form.provider_id !== "";
+  // Habilitados primeiro; na edição o provedor atual aparece mesmo
+  // desabilitado (senão o select mostraria vazio).
+  const providerOptions = providers.filter((p) => p.enabled || p.id === model?.provider_id);
   const selectedProvider = providers.find((p) => p.id === form.provider_id) ?? null;
 
   const nameOk =
     form.name.trim().length > 0 &&
     form.name.trim().length <= NAME_MAX &&
     form.name.trim().toLowerCase() !== "auto";
-  // Com provedor, base_url/api_key_env são dele (read-only): nada a validar.
-  const urlOk = providerLocked || URL_RE.test(form.base_url.trim());
-  const envOk = providerLocked || ENV_RE.test(form.api_key_env.trim());
+  const providerOk = form.provider_id !== "";
   const upstreamOk =
     form.upstream_model.trim().length > 0 && form.upstream_model.trim().length <= UPSTREAM_MAX;
   const pricesOk = priceOk(form.input_price) && priceOk(form.output_price);
-  const canSave = nameOk && urlOk && envOk && upstreamOk && pricesOk && !saving;
+  const canSave = nameOk && providerOk && upstreamOk && pricesOk && !saving;
 
   function set<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
+  }
+
+  /** Busca a lista server-side (com a chave do provedor, sem passá-la ao
+   * browser). Descarta respostas atrasadas de um provedor anterior. */
+  async function runProbe(providerId: string) {
+    if (!providerId) return;
+    const seq = ++probeSeq.current;
+    setProbing(true);
+    setProbeError("");
+    try {
+      const list = await probeProviderModels(providerId);
+      if (seq !== probeSeq.current) return;
+      setProbeModels(list);
+      setProbeState("ok");
+    } catch (e) {
+      if (seq !== probeSeq.current) return;
+      setProbeModels([]);
+      setProbeState("error");
+      setProbeError(describeProbeError(e));
+    } finally {
+      if (seq === probeSeq.current) setProbing(false);
+    }
+  }
+
+  function onProviderChange(id: string) {
+    setForm((prev) => ({ ...prev, provider_id: id }));
+    // A lista anterior era de outro provedor — volta ao estado inicial
+    // (input livre) e, se um provedor válido ficou selecionado, dispara a
+    // busca dele na hora.
+    setProbeModels([]);
+    setProbeState("idle");
+    setProbeError("");
+    if (id) void runProbe(id);
+  }
+
+  /** Escolha na lista do provedor: preenche o upstream e pré-preenche o
+   * nome lógico (que continua editável). O placeholder vazio não zera o
+   * nome — só uma escolha real pré-preenche. */
+  function onUpstreamPick(upstream: string) {
+    setForm((prev) => ({
+      ...prev,
+      upstream_model: upstream,
+      name: nameTouched || !upstream ? prev.name : upstream,
+    }));
+  }
+
+  /** Opções do select de upstream — injeta o valor atual da edição quando
+   * não veio na lista (provedor pode ter removido o id desde o cadastro). */
+  const upstreamOptions = [...probeModels];
+  if (form.upstream_model && !upstreamOptions.includes(form.upstream_model)) {
+    upstreamOptions.unshift(form.upstream_model);
   }
 
   async function save() {
@@ -124,19 +195,8 @@ export function ModelDialog({
     setSaving(true);
     setError("");
     try {
-      // Com provedor, os campos herdados seguem preenchidos com os valores
-      // dele (o provedor vence no gateway de qualquer forma) — o payload
-      // fica válido tanto no backend novo quanto num ainda-sem-provider_id.
-      const baseUrl = providerLocked
-        ? (selectedProvider?.base_url ?? form.base_url).trim()
-        : form.base_url.trim();
-      const apiKeyEnv = providerLocked
-        ? (selectedProvider?.api_key_env ?? form.api_key_env).trim()
-        : form.api_key_env.trim();
-      const payload = {
-        provider_id: providerLocked ? form.provider_id : null,
-        base_url: baseUrl,
-        api_key_env: apiKeyEnv,
+      const core: Omit<ModelPayload, "name"> = {
+        provider_id: form.provider_id,
         upstream_model: form.upstream_model.trim(),
         input_price: parseFloat(form.input_price) || 0,
         output_price: parseFloat(form.output_price) || 0,
@@ -144,9 +204,15 @@ export function ModelDialog({
         enabled: form.enabled,
       };
       if (editing && model) {
-        await patchModel(model.name, payload);
+        const patch: ModelPatch = { ...core };
+        // Renome do nome LÓGICO — só vai quando mudou (o nome da URL é o
+        // original; um backend que ainda não aceita renome só 422 com o
+        // motivo no banner).
+        const newName = form.name.trim();
+        if (newName !== model.name) patch.name = newName;
+        await patchModel(model.name, patch);
       } else {
-        await createModel({ name: form.name.trim(), ...payload });
+        await createModel({ name: form.name.trim(), ...core });
       }
       onSaved();
       onClose();
@@ -161,7 +227,13 @@ export function ModelDialog({
     if (!model) return;
     setError("");
     try {
-      const row = await patchModel(model.name, { enabled: !form.enabled });
+      // provider_id/upstream_model são obrigatórios em QUALQUER PATCH —
+      // usa os valores gravados da row, não os do formulário em edição.
+      const row = await patchModel(model.name, {
+        provider_id: model.provider_id ?? "",
+        upstream_model: model.upstream_model,
+        enabled: !form.enabled,
+      });
       setForm(formFrom(row));
       onSaved();
     } catch (e) {
@@ -217,54 +289,121 @@ export function ModelDialog({
       >
         {error && <div className="banner">{error}</div>}
         <p className="muted settings-help">
-          O catálogo no banco é a verdade: depois de criado, o modelo vale para
-          todos os envios (o proxy ignora o platform.toml). Preços são US$ por
-          milhão de tokens, usados na medição de quota.
+          Cada modelo é um NOME lógico que aponta para um modelo real
+          (upstream) num provedor. Sair uma versão nova = re-apontar o
+          upstream mantendo o nome — o rastreio de uso continua pelo nome.
+          Preços são US$ por milhão de tokens, usados na medição de quota.
         </p>
+        {probeError && <div className="banner">{probeError}</div>}
         <div className="model-form">
-          <label className="model-field">
-            <span>Nome</span>
-            <input
-              value={form.name}
-              disabled={editing}
-              placeholder="ex.: claude-sonnet"
-              onChange={(e) => set("name", e.target.value)}
-            />
-            {editing && <p className="model-field-hint">O nome é a chave do catálogo — não pode ser renomeado.</p>}
-          </label>
-          <label className="model-field">
+          <label className="model-field model-span-2">
             <span>Provedor</span>
-            <select
-              value={form.provider_id}
-              onChange={(e) => set("provider_id", e.target.value)}
-            >
-              <option value="">(sem provedor)</option>
-              {providers.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                  {p.local ? " · local" : ""}
-                </option>
-              ))}
-            </select>
+            <div className="model-prov-row">
+              <select
+                value={form.provider_id}
+                onChange={(e) => onProviderChange(e.target.value)}
+              >
+                <option value="">— escolha o provedor —</option>
+                {providerOptions.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                    {p.local ? " · local" : ""}
+                    {!p.enabled ? " · desabilitado" : ""}
+                  </option>
+                ))}
+              </select>
+              <Button
+                variant="secondary"
+                size="compact"
+                className="model-prov-fetch"
+                disabled={!form.provider_id || probing}
+                loading={probing}
+                aria-label="Buscar modelos do provedor"
+                onClick={() => void runProbe(form.provider_id)}
+              >
+                Buscar modelos
+              </Button>
+            </div>
             <p className="model-field-hint">
               {providersError ? (
                 providersError
               ) : (
                 <>
-                  Opcional — linhas do seed legado ficam sem provedor e
-                  resolvem os próprios valores. Com provedor, base URL e
-                  chave são dele.
+                  Obrigatório — a base URL e a chave vêm dele. “Buscar modelos”
+                  lista no servidor, com a chave dele (que nunca vem para cá);
+                  trocar de provedor busca de novo.
                 </>
               )}
             </p>
           </label>
-          <label className="model-field">
-            <span>Modelo upstream</span>
+          <label className="model-field model-span-2">
+            <span>Modelo no provedor (upstream)</span>
+            {probeState === "ok" ? (
+              <select
+                value={form.upstream_model}
+                onChange={(e) => onUpstreamPick(e.target.value)}
+              >
+                <option value="">— escolha na lista do provedor —</option>
+                {upstreamOptions.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                value={form.upstream_model}
+                placeholder="ex.: GLM5.3-Flash"
+                onChange={(e) => set("upstream_model", e.target.value)}
+              />
+            )}
+            <p className="model-field-hint">
+              {probeState === "ok" ? (
+                <>
+                  {probeModels.length} modelo(s) listados pelo provedor —{" "}
+                  <button
+                    type="button"
+                    className="linklike"
+                    onClick={() => setProbeState("manual")}
+                  >
+                    digitar outro manualmente
+                  </button>
+                </>
+              ) : probeState === "manual" ? (
+                <>
+                  Digitação manual —{" "}
+                  <button
+                    type="button"
+                    className="linklike"
+                    onClick={() => void runProbe(form.provider_id)}
+                  >
+                    voltar para a lista do provedor
+                  </button>
+                </>
+              ) : probing ? (
+                "buscando a lista do provedor…"
+              ) : (
+                selectedProvider
+                  ? "Use “Buscar modelos” para listar — ou digite o nome real aqui (provedores sem listagem continuam usáveis)."
+                  : "Escolha o provedor para buscar a lista — ou digite o nome real depois."
+              )}
+            </p>
+          </label>
+          <label className="model-field model-span-2">
+            <span>Nome</span>
             <input
-              value={form.upstream_model}
-              placeholder="ex.: claude-sonnet-4-5"
-              onChange={(e) => set("upstream_model", e.target.value)}
+              value={form.name}
+              placeholder="ex.: GLM-Flash"
+              onChange={(e) => {
+                setNameTouched(true);
+                set("name", e.target.value);
+              }}
             />
+            <p className="model-field-hint">
+              Nome exibido e usado no rastreio; pode diferir do modelo real no
+              provedor (ex.: upstream “GLM5.3-Flash” → lógico “GLM-Flash”).
+              {editing && " Renomear não re-aponta o histórico de uso — ele fica pelo nome antigo."}
+            </p>
           </label>
           <label className="model-field">
             <span>Preço input (US$/Mtok)</span>
@@ -281,36 +420,6 @@ export function ModelDialog({
               inputMode="decimal"
               onChange={(e) => set("output_price", e.target.value)}
             />
-          </label>
-          <label className="model-field model-span-2">
-            <span>Base URL</span>
-            <input
-              value={providerLocked ? (selectedProvider?.base_url ?? form.base_url) : form.base_url}
-              disabled={providerLocked}
-              placeholder="https://api.anthropic.com/v1"
-              onChange={(e) => set("base_url", e.target.value)}
-            />
-            {providerLocked && (
-              <p className="model-field-hint">Definidos pelo provedor — edite no provedor.</p>
-            )}
-          </label>
-          <label className="model-field model-span-2">
-            <span>Env var da API key</span>
-            <input
-              value={providerLocked ? (selectedProvider?.api_key_env ?? form.api_key_env) : form.api_key_env}
-              disabled={providerLocked}
-              placeholder="ANTHROPIC_API_KEY"
-              onChange={(e) => set("api_key_env", e.target.value)}
-            />
-            {providerLocked ? (
-              <p className="model-field-hint">Definidos pelo provedor — edite no provedor.</p>
-            ) : (
-              <p className="model-field-hint">
-                Guardamos só o NOME da variável de ambiente que contém a chave — o
-                valor nunca é enviado ao servidor nem exibido aqui. Aceita
-                maiúsculas, dígitos e "_" (ex.: ANTHROPIC_API_KEY).
-              </p>
-            )}
           </label>
         </div>
         <div className="model-flags">
@@ -331,6 +440,12 @@ export function ModelDialog({
             habilitado
           </label>
         </div>
+        {selectedProvider && (
+          <p className="model-field-hint">
+            Base URL e chave são do provedor{" "}
+            <strong>{selectedProvider.name}</strong> — edite lá.
+          </p>
+        )}
       </Dialog>
 
       <ConfirmDialog

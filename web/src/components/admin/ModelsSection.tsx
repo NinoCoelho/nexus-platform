@@ -1,8 +1,9 @@
 // Modelos do deployment — toolbar (busca + novo), tabela clicável e diálogo
 // de criação/edição. Nenhuma edição inline: a linha inteira abre o diálogo.
 //
-// Erros de carregamento/ação viram banner LOCAL da seção (nada de toast
-// global) e o vazio oferece a ação "Novo modelo".
+// O nome na tabela é o NOME LÓGICO; o upstream real aparece junto, muted
+// ("GLM-Flash · GLM5.3-Flash"). Erros de carregamento/ação viram banner
+// LOCAL da seção (nada de toast global) e o vazio oferece "Novo modelo".
 
 import { useEffect, useMemo, useState } from "react";
 import { Badge, EmptyState } from "../ui";
@@ -44,7 +45,11 @@ export default function ModelsSection() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return models;
-    return models.filter((m) => m.name.toLowerCase().includes(q));
+    // Busca pelo nome lógico e pelo upstream real.
+    return models.filter(
+      (m) =>
+        m.name.toLowerCase().includes(q) || m.upstream_model.toLowerCase().includes(q),
+    );
   }, [models, search]);
 
   const openRow = (m: ModelRow) => setDialog(m);
@@ -53,9 +58,10 @@ export default function ModelsSection() {
     <section className="wide">
       <h2>Modelos</h2>
       <p className="muted">
-        Catálogo do deployment. Clique numa linha para editar — desabilitar ou
-        excluir o default ativo falha: promova outro modelo primeiro. Modelos
-        com provedor herdam base URL e chave dele.
+        Catálogo do deployment. Cada linha é um nome lógico que aponta para um
+        modelo real (upstream) num provedor — clique para editar; trocar de
+        versão é re-apontar o upstream mantendo o nome. Desabilitar ou excluir
+        o default ativo falha: promova outro modelo primeiro.
       </p>
 
       {error && <div className="banner">{error}</div>}
@@ -63,8 +69,8 @@ export default function ModelsSection() {
       <div className="models-toolbar">
         <input
           type="search"
-          placeholder="Buscar por nome…"
-          aria-label="Buscar modelo por nome"
+          placeholder="Buscar por nome ou upstream…"
+          aria-label="Buscar modelo por nome ou upstream"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -85,9 +91,8 @@ export default function ModelsSection() {
         <table className="table">
           <thead>
             <tr>
-              <th>Nome</th>
+              <th>Modelo · upstream</th>
               <th>Provedor</th>
-              <th>Upstream (base_url)</th>
               <th className="num">Preço in/out</th>
               <th>Default</th>
               <th>Estado</th>
@@ -111,11 +116,11 @@ export default function ModelsSection() {
               >
                 <td>
                   <strong>{m.name}</strong>
+                  {m.upstream_model && (
+                    <span className="muted model-cell-upstream"> · {m.upstream_model}</span>
+                  )}
                 </td>
                 <td className="muted">{m.provider_name ?? "—"}</td>
-                <td className="muted">
-                  {m.upstream_model} · {m.base_url}
-                </td>
                 <td className="num">
                   {fmtPrice(m.input_price)} / {fmtPrice(m.output_price)}
                 </td>
@@ -131,8 +136,8 @@ export default function ModelsSection() {
             ))}
             {filtered.length === 0 && (
               <tr>
-                <td colSpan={6} className="muted">
-                  nenhum modelo com esse nome
+                <td colSpan={5} className="muted">
+                  nenhum modelo com esse nome ou upstream
                 </td>
               </tr>
             )}

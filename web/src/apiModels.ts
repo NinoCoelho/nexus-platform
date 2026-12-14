@@ -14,13 +14,16 @@
 import { api, ApiError } from "./api";
 
 export type ModelRow = {
+  /** Nome LÓGICO — identificador único do catálogo; usage/tracking usam ele. */
   name: string;
-  /** Provedor ligado (null = linha legada do seed toml, resolve os próprios
-   * valores). provider_name vem resolvido pelo GET para a tabela. */
+  /** Provedor ligado — obrigatório no v2.1 (null só em gateways atrasados
+   * na migração; a UI pede para escolher). provider_name vem resolvido. */
   provider_id: string | null;
   provider_name: string | null;
+  /** Resolvidos do provedor pelo GET (informativos — não vão no payload). */
   base_url: string;
   api_key_env: string; // NOME da env var — o valor da chave nunca trafega
+  /** Nome real do modelo no provedor — o que o gateway envia ao upstream. */
   upstream_model: string;
   input_price: number; // US$ / Mtok
   output_price: number; // US$ / Mtok
@@ -31,10 +34,9 @@ export type ModelRow = {
 
 export type ModelPayload = {
   name: string;
-  /** null = linha sem provedor (os base_url/api_key_env próprios valem). */
-  provider_id: string | null;
-  base_url: string;
-  api_key_env: string;
+  /** Obrigatório (422 sem) — todo modelo vive num provedor; base_url e a
+   * chave saem dele, não do payload. */
+  provider_id: string;
   upstream_model: string;
   input_price: number;
   output_price: number;
@@ -42,13 +44,13 @@ export type ModelPayload = {
   enabled: boolean;
 };
 
-/** PATCH parcial — campo ausente permanece como está (o nome não muda;
- * provider_id: null remove a ligação com o provedor). */
+/** PATCH — provider_id/upstream_model também obrigatórios (422 sem).
+ * `name` é o renome do nome LÓGICO (ausente = mantém); upstream re-aponta
+ * mantendo o nome (§7.5). */
 export type ModelPatch = {
-  provider_id?: string | null;
-  base_url?: string;
-  api_key_env?: string;
-  upstream_model?: string;
+  provider_id: string;
+  upstream_model: string;
+  name?: string;
   input_price?: number;
   output_price?: number;
   is_default?: boolean;
@@ -252,10 +254,11 @@ export async function putStrategy(
 
 /* ---- provedores ----------------------------------------------------------- */
 //
-// Onde vivem base_url e o NOME da env var da chave. Modelos ligados a um
-// provedor herdam os valores dele (o provedor vence sobre a linha); linhas
-// do seed legado ficam sem provedor. Excluir provedor referenciado por
-// modelos responde 409 {error:{code:"provider_in_use"}}.
+// Onde vivem a base URL e a chave de API do deployment. A chave é
+// criptografada no servidor (Fernet) e NUNCA volta em leitura — o GET só
+// traz `has_key`. `api_key_env` é fallback legado (usado quando não há
+// chave configurada). Modelos ligados herdam os valores dele; excluir
+// provedor referenciado por modelos responde 409 provider_in_use.
 
 export type ProviderRow = {
   id: string;
@@ -266,8 +269,8 @@ export type ProviderRow = {
   local: boolean;
   enabled: boolean;
   updated_at: string | null;
-  /** Informativo — nem todo deploy devolve o count de modelos ligados. */
-  models_count: number | null;
+  /** Há chave criptografada no servidor — a chave em si NUNCA volta. */
+  has_key: boolean;
 };
 
 export type ProviderPayload = {
@@ -278,6 +281,11 @@ export type ProviderPayload = {
   enabled: boolean;
 };
 
+/** Corpo de POST/PATCH provider — `api_key` opcional: null/ausente não
+ * altera a chave existente; "" remove. O valor só trafega na escrita e
+ * fica criptografado no servidor. */
+export type ProviderWrite = ProviderPayload & { api_key?: string | null };
+
 function normalizeProvider(row: Record<string, unknown>): ProviderRow {
   return {
     id: String(row.id ?? ""),
@@ -287,7 +295,7 @@ function normalizeProvider(row: Record<string, unknown>): ProviderRow {
     local: asBool(row.local),
     enabled: asBool(row.enabled),
     updated_at: typeof row.updated_at === "string" ? row.updated_at : null,
-    models_count: typeof row.models_count === "number" ? row.models_count : null,
+    has_key: asBool(row.has_key),
   };
 }
 
@@ -296,11 +304,11 @@ export async function listAdminProviders(): Promise<ProviderRow[]> {
   return (Array.isArray(rows) ? rows : []).map(normalizeProvider);
 }
 
-export async function createProvider(payload: ProviderPayload): Promise<ProviderRow> {
+export async function createProvider(payload: ProviderWrite): Promise<ProviderRow> {
   return normalizeProvider((await api<Record<string, unknown>>("POST", "/admin/providers", payload)) ?? {});
 }
 
-export async function patchProvider(id: string, patch: Partial<ProviderPayload>): Promise<ProviderRow> {
+export async function patchProvider(id: string, patch: Partial<ProviderWrite>): Promise<ProviderRow> {
   return normalizeProvider(
     (await api<Record<string, unknown>>(
       "PATCH",
@@ -312,6 +320,20 @@ export async function patchProvider(id: string, patch: Partial<ProviderPayload>)
 
 export async function deleteProvider(id: string): Promise<void> {
   await api("DELETE", `/admin/providers/${encodeURIComponent(id)}`);
+}
+
+/** Lista de modelos do provedor, buscada SERVER-SIDE com a chave dele
+ * (POST /admin/providers/{id}/probe-models) — a chave nunca vai ao browser.
+ * 502 provider_unreachable (rede) / upstream_error (hint de chave inválida
+ * no 401/403 upstream) / 422 sem base_url. */
+export async function probeProviderModels(id: string): Promise<string[]> {
+  const data = await api<{ models?: unknown }>(
+    "POST",
+    `/admin/providers/${encodeURIComponent(id)}/probe-models`,
+  );
+  return Array.isArray(data.models)
+    ? data.models.filter((m): m is string => typeof m === "string")
+    : [];
 }
 
 /* ---- uso por modelo × estratégia ------------------------------------------ */
@@ -373,10 +395,35 @@ export function describeModelError(e: unknown): string {
   if (code === "quota_exceeded") return "Quota excedida — aguarde a próxima semana ou use um reset.";
   if (code === "upstream_error") return "Provedor do modelo inalcançável — tente de novo ou troque de modelo.";
   if (e.status === 422) {
-    return "Dados inválidos — confira a base URL (http/https), o NOME da env var (MAIÚSCULAS_E_) e preços ≥ 0.";
+    return "Dados inválidos — provedor e modelo upstream são obrigatórios; confira também os preços (≥ 0).";
   }
   if (e.status === 404) return "Modelo não encontrado.";
   return detail || proxy?.message || String(e);
+}
+
+/** Erros do POST /admin/providers/{id}/probe-models — o motivo do contrato
+ * vem no corpo (provider_unreachable = rede; upstream_error com hint de
+ * chave inválida no 401/403 upstream; 422 = provedor sem base_url). A
+ * mensagem do servidor tem prioridade; os textos abaixo são o fallback
+ * quando ela não chega. */
+export function describeProbeError(e: unknown): string {
+  if (!(e instanceof ApiError)) return String(e);
+  const body = (e.body ?? {}) as Record<string, unknown>;
+  const detail = typeof body.detail === "string" ? body.detail : "";
+  const proxy = body.error as { code?: string; message?: string } | undefined;
+  const code = proxy?.code ?? "";
+  const serverMsg = proxy?.message || detail;
+  if (code === "upstream_error") {
+    return serverMsg || "O provedor recusou a listagem — provavelmente a chave está inválida ou sem permissão.";
+  }
+  if (code === "provider_unreachable" || e.status === 502) {
+    return serverMsg || "Provedor inalcançável — confira a base URL e a rede do servidor.";
+  }
+  if (e.status === 422) {
+    return serverMsg || "Provedor sem base URL — salve a base URL dele antes de buscar modelos.";
+  }
+  if (e.status === 404) return "Provedor não encontrado — a lista pode estar desatualizada.";
+  return serverMsg || "Falha ao buscar modelos no provedor.";
 }
 
 /** Erros do PUT /admin/strategies/{id} — 400 recusa a configuração (modelo/
