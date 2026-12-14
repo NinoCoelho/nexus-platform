@@ -108,7 +108,7 @@ export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
           aria-label="Buscar credenciais"
           onChange={(e) => setSearch(e.target.value)}
         />
-        <Button variant="primary" onClick={() => setCreateOpen(true)}>
+        <Button variant="primary" size="compact" onClick={() => setCreateOpen(true)}>
           Nova credencial
         </Button>
       </div>
@@ -260,7 +260,7 @@ export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
               </label>
             </div>
 
-            <section className="settings-section" style={{ marginTop: "var(--space-4)" }}>
+            <section className="settings-section admin-dsec" style={{ marginTop: "var(--space-4)" }}>
               <h3>Grants</h3>
               <p className="settings-help">
                 Quem resolve esta credencial: usuários (id), grupos (id) ou

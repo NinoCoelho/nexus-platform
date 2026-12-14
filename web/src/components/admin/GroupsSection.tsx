@@ -87,7 +87,7 @@ export default function GroupsSection({
           aria-label="Buscar grupos"
           onChange={(e) => setSearch(e.target.value)}
         />
-        <Button variant="primary" onClick={() => setDialog({ group: null })}>
+        <Button variant="primary" size="compact" onClick={() => setDialog({ group: null })}>
           Novo grupo
         </Button>
       </div>

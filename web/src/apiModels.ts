@@ -29,6 +29,10 @@ export type ModelRow = {
   output_price: number; // US$ / Mtok
   is_default: boolean;
   enabled: boolean;
+  /** Janela de contexto em tokens (1024–10.000.000); null = desconhecida. */
+  context_window: number | null;
+  /** Aceita imagens (GET devolve 0/1 — normalizado). */
+  vision: boolean;
   updated_at: string | null;
 };
 
@@ -42,6 +46,9 @@ export type ModelPayload = {
   output_price: number;
   is_default: boolean;
   enabled: boolean;
+  /** Omitido/null = desconhecida. */
+  context_window?: number | null;
+  vision?: boolean;
 };
 
 /** PATCH parcial — campo ausente = mantém. O servidor só valida o provedor
@@ -55,6 +62,9 @@ export type ModelPatch = {
   output_price?: number;
   is_default?: boolean;
   enabled?: boolean;
+  /** null explícito limpa (volta a "desconhecida"); ausente mantém. */
+  context_window?: number | null;
+  vision?: boolean;
 };
 
 export type RouterConfig = {
@@ -84,6 +94,11 @@ function normalizeModel(row: Record<string, unknown>): ModelRow {
     output_price: Number(row.output_price ?? 0),
     is_default: asBool(row.is_default),
     enabled: asBool(row.enabled),
+    context_window:
+      typeof row.context_window === "number" && Number.isFinite(row.context_window)
+        ? row.context_window
+        : null,
+    vision: asBool(row.vision),
     updated_at: typeof row.updated_at === "string" ? row.updated_at : null,
   };
 }
@@ -327,13 +342,32 @@ export async function deleteProvider(id: string): Promise<void> {
  * 502 provider_unreachable (rede) / upstream_error (hint de chave inválida
  * no 401/403 upstream) / 422 sem base_url. */
 export async function probeProviderModels(id: string): Promise<string[]> {
-  const data = await api<{ models?: unknown }>(
+  return (await probeProviderDetails(id)).models;
+}
+
+/** Probe + detalhes por modelo (`details[modelId].context_length`, quando o
+ * provedor informa) — para pré-preencher a janela de contexto. */
+export type ProbeResult = {
+  models: string[];
+  details: Record<string, { context_length?: number }>;
+};
+
+export async function probeProviderDetails(id: string): Promise<ProbeResult> {
+  const data = await api<{ models?: unknown; details?: unknown }>(
     "POST",
     `/admin/providers/${encodeURIComponent(id)}/probe-models`,
   );
-  return Array.isArray(data.models)
+  const models = Array.isArray(data.models)
     ? data.models.filter((m): m is string => typeof m === "string")
     : [];
+  const details: ProbeResult["details"] = {};
+  if (data.details && typeof data.details === "object") {
+    for (const [k, v] of Object.entries(data.details as Record<string, unknown>)) {
+      const cl = (v as { context_length?: unknown } | null)?.context_length;
+      if (typeof cl === "number" && Number.isFinite(cl)) details[k] = { context_length: cl };
+    }
+  }
+  return { models, details };
 }
 
 /* ---- uso por modelo × estratégia ------------------------------------------ */

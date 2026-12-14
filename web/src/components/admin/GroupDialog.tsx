@@ -199,7 +199,7 @@ export default function GroupDialog({
         <div className="settings-content">
           {/* ── Geral ──────────────────────────────────────────────────── */}
           {section === "geral" && (
-            <section className="settings-section">
+            <section className="settings-section admin-dsec">
               <h3>Geral</h3>
               <p className="settings-help">
                 Quota mensal em US$ {creating ? "(vazio = ilimitado)" : "(vazio = manter a atual)"};
@@ -252,7 +252,7 @@ export default function GroupDialog({
 
           {/* ── Membros ────────────────────────────────────────────────── */}
           {!creating && section === "membros" && current && (
-            <section className="settings-section">
+            <section className="settings-section admin-dsec">
               <h3>Membros</h3>
               <p className="settings-help">
                 Associar/remover usa PUT /admin/users/&#123;id&#125; — sair do grupo vai para o
@@ -308,7 +308,7 @@ export default function GroupDialog({
 
           {/* ── Skills ─────────────────────────────────────────────────── */}
           {!creating && section === "skills" && current && (
-            <section className="settings-section">
+            <section className="settings-section admin-dsec">
               <h3>Skills</h3>
               <p className="settings-help">
                 Universo = seed do deployment. Ligada, concede além do seed;
@@ -338,7 +338,7 @@ export default function GroupDialog({
 
           {/* ── Modelos (slot da fase de modelos) ──────────────────────── */}
           {!creating && section === "modelos" && (
-            <section className="settings-section">
+            <section className="settings-section admin-dsec">
               <h3>Modelos</h3>
               <p className="settings-help">
                 Gate de modelos por grupo (flags {"{models: […]}"}): a

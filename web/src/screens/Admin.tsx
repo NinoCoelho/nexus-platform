@@ -13,18 +13,34 @@ import StrategiesSection from "../components/admin/StrategiesSection";
 import UsageSection from "../components/admin/UsageSection";
 import WorkersSection from "../components/admin/WorkersSection";
 
-const TABS = [
-  { id: "users", label: "Usuários" },
-  { id: "groups", label: "Grupos" },
-  { id: "sessions", label: "Sessões" },
-  { id: "credentials", label: "Credenciais org" },
-  { id: "devices", label: "Dispositivos" },
-  { id: "models-router", label: "Modelos & provedores" },
-  { id: "usage", label: "Uso & Quota" },
-  { id: "workers", label: "Workers" },
+/** Índice do caderno: seções agrupadas por assunto (ids = hash #/admin/<id>). */
+const NAV_GROUPS = [
+  {
+    title: "Pessoas",
+    tabs: [
+      { id: "users", label: "Usuários" },
+      { id: "groups", label: "Grupos" },
+      { id: "sessions", label: "Sessões" },
+      { id: "devices", label: "Dispositivos" },
+    ],
+  },
+  {
+    title: "Plataforma",
+    tabs: [
+      { id: "models-router", label: "Modelos & provedores" },
+      { id: "credentials", label: "Credenciais org" },
+      { id: "workers", label: "Workers" },
+    ],
+  },
+  {
+    title: "Consumo",
+    tabs: [{ id: "usage", label: "Uso & Quota" }],
+  },
 ] as const;
 
-type AdminTab = (typeof TABS)[number]["id"];
+const TABS = NAV_GROUPS.flatMap((g) => [...g.tabs] as { id: string; label: string }[]);
+
+type AdminTab = (typeof NAV_GROUPS)[number]["tabs"][number]["id"];
 
 /** Lê a sub-aba ativa do location.hash (#/admin/<id>); default: usuários. */
 function tabFromHash(): AdminTab {
@@ -68,19 +84,28 @@ export default function Admin() {
   }, []);
 
   return (
-    <div className="admin">
-      <nav className="tabs admin-tabs" aria-label="Seções do admin">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            className={`tab ${tab === t.id ? "active" : ""}`}
-            onClick={() => selectTab(t.id)}
-          >
-            {t.label}
-          </button>
+    <div className="admin admin-shell">
+      <nav className="admin-nav" aria-label="Seções do admin">
+        <h1 className="admin-nav-title">Administração</h1>
+        {NAV_GROUPS.map((g) => (
+          <div key={g.title} className="admin-nav-group">
+            <span className="admin-nav-label">{g.title}</span>
+            {g.tabs.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={`admin-nav-item ${tab === t.id ? "active" : ""}`}
+                aria-current={tab === t.id ? "page" : undefined}
+                onClick={() => selectTab(t.id)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
         ))}
       </nav>
 
+      <div className="admin-content">
       {tab === "users" && (
         <UsersSection
           users={users}
@@ -108,6 +133,7 @@ export default function Admin() {
       )}
       {tab === "usage" && <UsageSection users={users} />}
       {tab === "workers" && <WorkersSection users={users} />}
+      </div>
     </div>
   );
 }

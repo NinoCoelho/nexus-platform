@@ -18,6 +18,8 @@ export default function ProvidersSection() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [stateFilter, setStateFilter] = useState<"" | "enabled" | "disabled">("");
+  const [keyFilter, setKeyFilter] = useState<"" | "with" | "without">("");
   // null = fechado; "new" = criação; ProviderRow = edição.
   const [dialog, setDialog] = useState<ProviderRow | "new" | null>(null);
 
@@ -40,18 +42,27 @@ export default function ProvidersSection() {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return providers;
-    return providers.filter(
-      (p) => p.name.toLowerCase().includes(q) || p.base_url.toLowerCase().includes(q),
-    );
-  }, [providers, search]);
+    return providers.filter((p) => {
+      if (stateFilter === "enabled" && !p.enabled) return false;
+      if (stateFilter === "disabled" && p.enabled) return false;
+      if (keyFilter === "with" && !p.has_key) return false;
+      if (keyFilter === "without" && p.has_key) return false;
+      return !q || p.name.toLowerCase().includes(q) || p.base_url.toLowerCase().includes(q);
+    });
+  }, [providers, search, stateFilter, keyFilter]);
+
+  const clearFilters = () => {
+    setSearch("");
+    setStateFilter("");
+    setKeyFilter("");
+  };
 
   const openRow = (p: ProviderRow) => setDialog(p);
 
   return (
     <section className="wide">
       <h2>Provedores</h2>
-      <p className="muted">
+      <p className="admin-lede">
         Onde vivem a base URL e a chave de API — criptografada no servidor,
         que nunca a devolve (só se existe). Modelos ligados a um provedor
         herdam os valores dele; a busca de modelos do diálogo de modelo
@@ -63,11 +74,29 @@ export default function ProvidersSection() {
       <div className="models-toolbar">
         <input
           type="search"
-          placeholder="Buscar por nome ou base URL…"
+          placeholder="Buscar provedor…"
           aria-label="Buscar provedor por nome ou base URL"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
+        <select
+          aria-label="Filtrar por estado"
+          value={stateFilter}
+          onChange={(e) => setStateFilter(e.target.value as typeof stateFilter)}
+        >
+          <option value="">Todos os estados</option>
+          <option value="enabled">Ativos</option>
+          <option value="disabled">Desabilitados</option>
+        </select>
+        <select
+          aria-label="Filtrar por chave"
+          value={keyFilter}
+          onChange={(e) => setKeyFilter(e.target.value as typeof keyFilter)}
+        >
+          <option value="">Qualquer chave</option>
+          <option value="with">Com chave</option>
+          <option value="without">Sem chave</option>
+        </select>
         <span className="models-toolbar-spacer" />
         <Button variant="primary" size="compact" onClick={() => setDialog("new")}>
           Novo provedor
@@ -80,6 +109,15 @@ export default function ProvidersSection() {
         <EmptyState
           message="nenhum provedor ainda"
           action={{ label: "Novo provedor", onClick: () => setDialog("new") }}
+        />
+      ) : filtered.length === 0 ? (
+        <EmptyState
+          message={
+            search.trim()
+              ? `nenhum resultado para “${search.trim()}”`
+              : "nenhum provedor com esses filtros"
+          }
+          action={{ label: "Limpar busca e filtros", onClick: clearFilters }}
         />
       ) : (
         <table className="table">
@@ -116,7 +154,7 @@ export default function ProvidersSection() {
                   {p.local ? <Badge tone="accent">local</Badge> : <span className="muted">—</span>}
                 </td>
                 <td>
-                  {p.has_key ? <Badge tone="success">configurada</Badge> : <span className="muted">—</span>}
+                  {p.has_key ? <Badge tone="success">configurada</Badge> : <span className="muted">sem chave</span>}
                 </td>
                 <td>
                   {p.enabled ? (
@@ -127,13 +165,6 @@ export default function ProvidersSection() {
                 </td>
               </tr>
             ))}
-            {filtered.length === 0 && (
-              <tr>
-                <td colSpan={5} className="muted">
-                  nenhum provedor com esse nome ou base URL
-                </td>
-              </tr>
-            )}
           </tbody>
         </table>
       )}

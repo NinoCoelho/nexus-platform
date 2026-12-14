@@ -1,16 +1,14 @@
 // Usuários + Convites — um padrão: toolbar (busca + "Novo convite"),
-// tabela clicável (linha abre o UserDialog), ações rápidas na linha como
-// ícone + ConfirmDialog. Skills e quota NUNCA se configuram por usuário:
+// tabela clicável (linha abre o UserDialog — revogar sessões e resetar quota
+// vivem lá, não na linha). Skills e quota NUNCA se configuram por usuário:
 // tudo vive no grupo (UserDialog/GroupDialog).
 
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api";
 import type { GroupRow, InviteRow, UserRow } from "../../types";
 import { Button } from "../Button";
-import { ConfirmDialog, Dialog, EmptyState, Skeleton, toast } from "../ui";
+import { Badge, Dialog, EmptyState, Skeleton, toast } from "../ui";
 import UserDialog from "./UserDialog";
-
-type QuickAction = { kind: "revoke" | "quota"; user: UserRow };
 
 /** dd/mm/aaaa curto — colunas de data das listas do admin. */
 export function dateBr(iso: string | null): string {
@@ -36,7 +34,6 @@ export default function UsersSection({
   const [invitesError, setInvitesError] = useState("");
   const [search, setSearch] = useState("");
   const [dialogUser, setDialogUser] = useState<UserRow | null>(null);
-  const [quick, setQuick] = useState<QuickAction | null>(null);
   const [actionError, setActionError] = useState("");
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
@@ -89,25 +86,6 @@ export default function UsersSection({
     [users, term],
   );
 
-  async function runQuick() {
-    if (!quick) return;
-    setActionError("");
-    try {
-      if (quick.kind === "revoke") {
-        const out = await api<{ revoked: number }>(
-          "POST",
-          `/admin/users/${quick.user.id}/revoke-sessions`,
-        );
-        toast(`${out.revoked} sessão(ões) revogada(s)`);
-      } else {
-        await api("POST", `/admin/users/${quick.user.id}/quota-reset`);
-        toast("Quota do mês resetada");
-      }
-    } catch (e) {
-      setActionError(String(e));
-    }
-  }
-
   async function createInvite() {
     setActionError("");
     try {
@@ -132,7 +110,7 @@ export default function UsersSection({
           aria-label="Buscar usuários"
           onChange={(e) => setSearch(e.target.value)}
         />
-        <Button variant="primary" onClick={() => { setInviteLink(""); setInviteOpen(true); }}>
+        <Button variant="primary" size="compact" onClick={() => { setInviteLink(""); setInviteOpen(true); }}>
           Novo convite
         </Button>
       </div>
@@ -152,14 +130,13 @@ export default function UsersSection({
           action={users.length === 0 ? { label: "Novo convite", onClick: () => setInviteOpen(true) } : undefined}
         />
       ) : (
-        <table>
+        <table className="table">
           <thead>
             <tr>
               <th>Email</th>
               <th>Grupo</th>
               <th>Papel</th>
               <th>Criado em</th>
-              <th aria-label="Ações" />
             </tr>
           </thead>
           <tbody>
@@ -174,39 +151,15 @@ export default function UsersSection({
               >
                 <td>{u.email}</td>
                 <td>{u.group_name ?? <span className="muted">sem grupo</span>}</td>
-                <td>{u.role}</td>
+                <td>{u.role === "admin" ? <Badge tone="accent">{u.role}</Badge> : <span className="muted">{u.role}</span>}</td>
                 <td className="muted">{dateBr(u.created_at)}</td>
-                <td className="admin-actions-cell">
-                  <button
-                    className="icon-btn"
-                    title="Revogar sessões ativas"
-                    aria-label={`Revogar sessões de ${u.email}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setQuick({ kind: "revoke", user: u });
-                    }}
-                  >
-                    ⏻
-                  </button>
-                  <button
-                    className="icon-btn"
-                    title="Resetar quota do mês"
-                    aria-label={`Resetar quota de ${u.email}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setQuick({ kind: "quota", user: u });
-                    }}
-                  >
-                    ↺
-                  </button>
-                </td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
 
-      <h2 style={{ marginTop: "var(--space-4)" }}>Convites</h2>
+      <h2 className="admin-h2-sub">Convites</h2>
       {invitesError && <div className="banner">{invitesError}</div>}
       {invitesLoading ? (
         <div className="admin-loading">
@@ -215,7 +168,7 @@ export default function UsersSection({
       ) : invites.length === 0 ? (
         <EmptyState message="nenhum convite" action={{ label: "Novo convite", onClick: () => setInviteOpen(true) }} />
       ) : (
-        <table>
+        <table className="table">
           <thead>
             <tr>
               <th>Email</th>
@@ -235,7 +188,7 @@ export default function UsersSection({
                 onKeyDown={(e) => e.key === "Enter" && setInviteDetail(inv)}
               >
                 <td>{inv.email}</td>
-                <td>{inv.used_at ? "usado" : "pendente"}</td>
+                <td>{inv.used_at ? <Badge tone="success">usado</Badge> : <Badge tone="warning">pendente</Badge>}</td>
                 <td className="muted">{dateBr(inv.created_at)}</td>
                 <td className="muted">{dateBr(inv.expires_at)}</td>
               </tr>
@@ -330,22 +283,6 @@ export default function UsersSection({
           </>
         )}
       </Dialog>
-
-      <ConfirmDialog
-        open={quick !== null}
-        destructive
-        title={quick?.kind === "revoke" ? "Revogar sessões" : "Resetar quota"}
-        message={
-          quick === null
-            ? ""
-            : quick.kind === "revoke"
-              ? `Revogar todas as sessões ativas de ${quick.user.email}?`
-              : `Aplicar o reset de quota do mês corrente de ${quick.user.email}?`
-        }
-        confirmLabel={quick?.kind === "revoke" ? "Revogar" : "Resetar"}
-        onConfirm={() => void runQuick()}
-        onClose={() => setQuick(null)}
-      />
     </section>
   );
 }

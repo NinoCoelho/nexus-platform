@@ -3,30 +3,7 @@
    ModelPicker/UsageSection. Só tokens var(--*) ⇒ claro/escuro valem por
    construção; ≤620px os grids viram 1 coluna. */
 
-/* ── toolbar da seção (busca + ação) ─────────────────────────────────────── */
-.models-toolbar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin: var(--space-2) 0 var(--space-3);
-}
-.models-toolbar input {
-  flex: 1;
-  max-width: 260px;
-  min-width: 0;
-}
-.models-toolbar .models-toolbar-spacer {
-  flex: 1;
-}
-
-/* ── linha clicável da tabela (abre diálogo — zero edição inline) ────────── */
-tr.row-link {
-  cursor: pointer;
-}
-tr.row-link:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
+/* toolbar e linha clicável: ver admin.css (padrão único do admin). */
 
 /* ── diálogo wide: grid de campos rotulados ──────────────────────────────── */
 .model-form {
@@ -42,8 +19,9 @@ tr.row-link:focus-visible {
   min-width: 0;
 }
 .model-field > span {
-  font-size: 11.5px;
-  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--text-secondary);
 }
 .model-field input,
 .model-field select {
@@ -51,8 +29,9 @@ tr.row-link:focus-visible {
 }
 .model-field-hint {
   margin: 0;
-  font-size: 11px;
-  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-muted);
 }
 .model-span-2 {
   grid-column: 1 / -1;
@@ -62,14 +41,16 @@ tr.row-link:focus-visible {
 .model-flags {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-4);
-  margin-top: var(--space-3);
+  gap: var(--space-2) var(--space-5);
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
 }
 .model-flags label {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
+  gap: 8px;
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 
@@ -146,14 +127,16 @@ tr.row-link:focus-visible {
   width: 100%;
   height: auto;
   text-align: left;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  padding: var(--space-4);
-  transition: border-color var(--motion-fast) var(--ease-out);
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  padding: var(--space-4) var(--space-2);
+  transition: background var(--motion-fast) var(--ease-out);
 }
 .router-card:hover {
-  border-color: var(--accent);
+  background: color-mix(in srgb, var(--hover) 60%, transparent);
 }
 .router-card-head {
   display: flex;
@@ -190,11 +173,10 @@ tr.row-link:focus-visible {
   border-top: 1px solid var(--border);
 }
 .usage-by-model h3 {
-  font-size: 12px;
+  font-family: var(--font-reading);
+  font-size: var(--text-lg);
   font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-muted);
+  color: var(--text);
   margin: 0 0 var(--space-2);
 }
 

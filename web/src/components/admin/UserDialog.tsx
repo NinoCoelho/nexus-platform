@@ -115,7 +115,7 @@ export default function UserDialog({
       {error && <div className="banner" style={{ marginBottom: "var(--space-3)" }}>{error}</div>}
 
       {/* ── Conta ────────────────────────────────────────────────────── */}
-      <section className="settings-section">
+      <section className="settings-section admin-dsec">
         <h3>Conta</h3>
         <p className="settings-help">
           Email e papel vêm do convite/autenticação. O grupo define o teto
@@ -150,17 +150,17 @@ export default function UserDialog({
       </section>
 
       {/* ── Skills visíveis (herdadas do grupo; read-only) ───────────── */}
-      <section className="settings-section">
+      <section className="settings-section admin-dsec">
         <h3>Skills visíveis</h3>
         <p className="settings-help">
           Herdadas do grupo (+ ajustes do próprio usuário em Configurações).
           Para ligar/desligar, configure no grupo — não há toggle por usuário.
         </p>
-        <div className="cred-list">
+        <div className="cred-list admin-chips">
           {skills.map((sk) => (
             <div key={sk.name} className="cred-item">
               <span className="cred-name">{sk.name}</span>
-              <span className="badge">{sk.enabled ? "ligada" : "desligada pelo usuário"}</span>
+              {!sk.enabled && <span className="badge warning">desligada pelo usuário</span>}
             </div>
           ))}
           {skills.length === 0 && <p className="muted">nenhuma skill visível</p>}
@@ -168,7 +168,7 @@ export default function UserDialog({
       </section>
 
       {/* ── Uso (mês corrente) ───────────────────────────────────────── */}
-      <section className="settings-section">
+      <section className="settings-section admin-dsec">
         <h3>Uso do mês</h3>
         <p className="settings-help">
           Chamadas, tokens e custo do mês corrente; quota restante vem do
@@ -205,7 +205,7 @@ export default function UserDialog({
       </section>
 
       {/* ── Ações ────────────────────────────────────────────────────── */}
-      <section className="settings-section">
+      <section className="settings-section admin-dsec">
         <h3>Ações</h3>
         <p className="settings-help">
           Revogar sessões derruba todos os logins do usuário; reset devolve

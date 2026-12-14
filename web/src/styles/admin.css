@@ -1,52 +1,204 @@
-/* Admin (backoffice): shell de sub-abas. Importado por screens/Admin.tsx —
-   o resto do Admin continua usando as classes globais de app.css. */
+/* Admin (backoffice) — editorial / papel. Índice de seções à esquerda (como
+   o índice de um caderno), conteúdo em coluna de leitura larga, listas
+   separadas por filetes e espaço — sem caixa dentro de caixa. Importado por
+   screens/Admin.tsx; sobrescreve as regras `.admin section` de app.css. */
 
-/* A barra de sub-abas ocupa a linha inteira do grid do .admin. */
-.admin .tabs.admin-tabs { grid-column: 1 / -1; }
-
-/* ── padrão R1 (contrato de UX): toolbar · linha clicável · diálogos ────── */
-
-/* Toolbar padrão das listas: busca à esquerda, ação "Novo" à direita. */
-.admin-toolbar {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--space-3);
+/* ── casca: índice + conteúdo ───────────────────────────────────────────── */
+.admin.admin-shell {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: var(--space-10);
+  align-content: start;
+  align-items: start;
+  padding: var(--space-8) var(--space-10) var(--space-12);
+  background: var(--bg);
 }
-.admin-search { flex: 0 1 280px; min-width: 0; }
+.admin-content {
+  min-width: 0;
+  max-width: 1000px;
+  width: 100%;
+}
 
-/* Linha de lista inteira clicável — abre o diálogo de detalhe. */
-tr.admin-row { cursor: pointer; }
-tr.admin-row:hover td { background: var(--hover); }
-
-.admin table th {
-  text-align: left;
+/* índice (sub-navegação) */
+.admin-nav {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+.admin-nav-title {
+  margin: 0;
+  font-family: var(--font-reading);
   font-weight: 500;
-  font-size: 11.5px;
-  letter-spacing: 0.04em;
+  font-size: var(--text-lg);
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+.admin-nav-group { display: flex; flex-direction: column; }
+.admin-nav-label {
+  margin-bottom: var(--space-1);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-muted);
-  padding: var(--space-1) var(--space-2);
-  border-bottom: 1px solid var(--border);
 }
-.admin table td { padding: var(--space-2) var(--space-2); border-bottom: 1px solid var(--border); }
+.admin-nav-item {
+  appearance: none;
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 5px 0 5px var(--space-3);
+  margin: 0;
+  background: none;
+  border: none;
+  border-left: 2px solid var(--border);
+  border-radius: 0;
+  font-family: var(--font-reading);
+  font-size: var(--text-md);
+  line-height: 1.3;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out);
+}
+.admin-nav-item:hover { color: var(--text); border-left-color: var(--border-strong); }
+.admin-nav-item.active {
+  color: var(--text);
+  font-weight: 600;
+  border-left-color: var(--accent);
+}
+.admin-nav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-/* Ações rápidas da linha (ícone + ConfirmDialog no handler). */
+/* ── seções: sem cartão, só espaço e filete ─────────────────────────────── */
+.admin .admin-content section {
+  background: none;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+}
+.admin .admin-content section + section {
+  margin-top: var(--space-12);
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--border);
+}
+.admin h2 {
+  margin: 0 0 var(--space-2);
+  font-family: var(--font-reading);
+  font-weight: 500;
+  font-size: var(--text-xl);
+  line-height: var(--leading-tight);
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+.admin h2.admin-h2-sub {
+  margin-top: var(--space-10);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--border);
+  font-size: var(--text-lg);
+}
+.admin .admin-lede,
+.admin section > p.muted {
+  max-width: var(--measure);
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-sm);
+  line-height: var(--leading-ui);
+  color: var(--text-secondary);
+}
+
+/* ── toolbar única: busca + filtros + ação primária ─────────────────────── */
+.admin-toolbar,
+.models-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin: var(--space-4) 0 var(--space-4);
+}
+.admin-toolbar { justify-content: space-between; }
+.admin-search { flex: 0 1 280px; min-width: 0; }
+.models-toolbar input { flex: 1 1 200px; max-width: 280px; }
+.models-toolbar select { flex: 0 1 auto; min-width: 0; max-width: 190px; }
+
+/* ── listas: filetes, cabeçalho discreto, linha clicável com marca ──────── */
+.admin table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.admin table th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  background: transparent;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-strong);
+}
+.admin table td {
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+.admin table th.num,
+.admin table td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.admin table tbody tr:last-child td { border-bottom-color: var(--border); }
+
+/* Linha inteira clicável — abre o diálogo de detalhe. */
+.admin tr.admin-row,
+.admin tr.row-link { cursor: pointer; }
+.admin tr.admin-row:hover td,
+.admin tr.row-link:hover td { background: color-mix(in srgb, var(--hover) 60%, transparent); }
+.admin tr.admin-row:hover td:first-child,
+.admin tr.row-link:hover td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.admin tr.admin-row:focus-visible,
+.admin tr.row-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* Ações rápidas de linha (Sessões/Credenciais): discretas, alinhadas à direita. */
 .admin-actions-cell { text-align: right; white-space: nowrap; width: 1%; }
-.admin .icon-btn { font-size: 13px; }
+.admin .icon-btn { font-size: 13px; color: var(--text-muted); }
+.admin .icon-btn:hover { color: var(--text); }
 .admin .icon-btn.danger { color: var(--danger); }
 .admin .icon-btn.danger:hover { background: var(--danger-bg); color: var(--danger); }
 
-/* Loading padronizado das listas. */
-.admin-loading {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+/* Estados */
+.admin-loading { display: flex; flex-direction: column; gap: var(--space-2); }
+.admin .empty { padding: var(--space-6) 0; text-align: left; align-items: flex-start; }
+.admin .empty p { margin: 0 0 var(--space-3); }
+.admin .banner { margin-bottom: var(--space-3); }
+
+/* ── modelos: contexto, visão ───────────────────────────────────────────── */
+.admin .model-vision {
+  margin-left: var(--space-2);
+  padding: 0 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: var(--radius-pill);
+  vertical-align: 1px;
+}
+.admin td.num { font-family: var(--font-mono); font-size: 12.5px; }
+
+/* ── diálogos: seções separadas por filete, rótulo em caixa-alta ────────── */
+.dialog .admin-dsec { margin-bottom: 0; }
+.dialog .admin-dsec + .admin-dsec {
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+.dialog .admin-dsec h3 {
+  margin: 0 0 var(--space-1);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
 }
 
-/* Campos rotulados em grid dentro dos diálogos — 1 coluna em largura
-   estreita (≤620px), replicando o comportamento do SettingsDialog. */
+/* Campos rotulados em grid dentro dos diálogos — 1 coluna ≤620px. */
 .admin-form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
@@ -57,12 +209,13 @@ tr.admin-row:hover td { background: var(--hover); }
 .admin-form-grid .settings-field > select { width: 100%; }
 
 /* Métricas do bloco "Uso" no diálogo do usuário. */
-.admin-stats-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-}
+.admin-stats-row { display: flex; flex-wrap: wrap; gap: var(--space-8); }
 .admin-stat { display: flex; flex-direction: column; gap: 2px; min-width: 90px; }
+.admin-stat strong {
+  font-family: var(--font-reading);
+  font-weight: 500;
+  font-size: var(--text-lg);
+}
 
 /* Toggle de skill no GroupDialog (allow/deny por linha). */
 .admin-skill-toggle {
@@ -73,3 +226,66 @@ tr.admin-row:hover td { background: var(--hover); }
   cursor: pointer;
   color: var(--muted);
 }
+
+/* "Testar conexão" no rodapé do ProviderDialog */
+.provider-test-result { font-size: var(--text-xs); }
+.provider-test-result.ok { color: var(--success); }
+.provider-test-result.fail { color: var(--attention); max-width: 360px; }
+
+/* ── estreito: o índice vira faixa horizontal rolável ───────────────────── */
+@media (max-width: 860px) {
+  .admin.admin-shell {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-5);
+    padding: var(--space-4) var(--space-4) var(--space-8);
+  }
+  .admin-nav {
+    position: static;
+    flex-direction: row;
+    align-items: flex-end;
+    gap: var(--space-4);
+    overflow-x: auto;
+    border-bottom: 1px solid var(--border);
+    scrollbar-width: none;
+  }
+  .admin-nav::-webkit-scrollbar { display: none; }
+  .admin-nav-title,
+  .admin-nav-label { display: none; }
+  .admin-nav-group { flex-direction: row; gap: var(--space-4); }
+  .admin-nav-item {
+    width: auto;
+    white-space: nowrap;
+    padding: var(--space-2) 0;
+    border-left: none;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+  }
+  .admin-nav-item:hover { border-left-color: transparent; border-bottom-color: var(--border-strong); }
+  .admin-nav-item.active { border-left-color: transparent; border-bottom-color: var(--accent); }
+  .admin h2 { font-size: var(--text-lg); }
+  .admin table th, .admin table td { padding: var(--space-2); }
+  .admin .admin-content { overflow-x: auto; }
+}
+
+.models-toolbar .models-toolbar-spacer { flex: 1 1 0; }
+
+/* skills visíveis do usuário: chips de leitura em vez de uma linha por skill */
+.admin-chips { flex-direction: row !important; flex-wrap: wrap; gap: var(--space-2) !important; max-height: none !important; }
+.admin-chips .cred-item {
+  padding: 2px 10px;
+  gap: var(--space-2);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+}
+.admin-chips .cred-name { font-family: var(--font-mono); font-size: 12px; font-weight: 500; }
+
+/* credenciais/grants: tokens em vez de roxo legado */
+.admin .cred-origin.user,
+.admin .cred-origin.org,
+.dialog .cred-origin.user,
+.dialog .cred-origin.org { background: var(--accent-subtle); color: var(--accent); }
+.admin .grant-chip,
+.dialog .grant-chip { background: var(--accent-subtle); color: var(--accent); }
+.dialog .cred-item { background: transparent; border-bottom: 1px solid var(--border); border-radius: 0; padding: var(--space-2) 0; }
+.dialog .admin-chips .cred-item { border: 1px solid var(--border); border-radius: var(--radius-pill); padding: 2px 10px; background: var(--surface); }

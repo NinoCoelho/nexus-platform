@@ -16,7 +16,9 @@ import {
   createProvider,
   deleteProvider,
   describeModelError,
+  describeProbeError,
   patchProvider,
+  probeProviderModels,
   type ProviderRow,
   type ProviderWrite,
 } from "../../apiModels";
@@ -87,6 +89,9 @@ export function ProviderDialog({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // "Testar conexão": probe server-side com a chave JÁ SALVA do provedor.
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Re-sincroniza quando o diálogo abre para outro provedor (ou p/ criação).
   useEffect(() => {
@@ -96,6 +101,8 @@ export function ProviderDialog({
       setKeyMode("keep");
       setError("");
       setConfirmDelete(false);
+      setTesting(false);
+      setTestResult(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, provider?.id]);
@@ -131,6 +138,23 @@ export function ProviderDialog({
     }
   }
 
+  async function testConnection() {
+    if (!provider) return;
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const list = await probeProviderModels(provider.id);
+      setTestResult({
+        ok: true,
+        text: `${list.length} ${list.length === 1 ? "modelo encontrado" : "modelos encontrados"} ✓`,
+      });
+    } catch (e) {
+      setTestResult({ ok: false, text: describeProbeError(e) });
+    } finally {
+      setTesting(false);
+    }
+  }
+
   async function remove() {
     if (!provider) return;
     setError("");
@@ -155,6 +179,23 @@ export function ProviderDialog({
         wide
         actions={
           <div className="model-dialog-actions">
+            <Button
+              variant="ghost"
+              disabled={!editing || testing}
+              loading={testing}
+              title={editing ? undefined : "Salve o provedor para testar a conexão"}
+              onClick={() => void testConnection()}
+            >
+              Testar conexão
+            </Button>
+            {testResult && (
+              <span
+                className={`provider-test-result ${testResult.ok ? "ok" : "fail"}`}
+                role="status"
+              >
+                {testResult.text}
+              </span>
+            )}
             {editing && (
               <Button variant="destructive" onClick={() => setConfirmDelete(true)}>
                 Excluir

@@ -21,9 +21,10 @@ import {
   describeProbeError,
   listAdminProviders,
   patchModel,
-  probeProviderModels,
+  probeProviderDetails,
   type ModelPatch,
   type ModelRow,
+  type ProbeResult,
   type ModelPayload,
   type ProviderRow,
 } from "../../apiModels";
@@ -43,7 +44,19 @@ type FormState = {
   output_price: string;
   is_default: boolean;
   enabled: boolean;
+  /** Janela de contexto em tokens; "" = desconhecida. */
+  context_window: string;
+  vision: boolean;
 };
+
+const CTX_MIN = 1024;
+const CTX_MAX = 10_000_000;
+
+function ctxOk(v: string): boolean {
+  if (v.trim() === "") return true;
+  const n = Number(v);
+  return Number.isInteger(n) && n >= CTX_MIN && n <= CTX_MAX;
+}
 
 function formFrom(row: ModelRow | null): FormState {
   return {
@@ -54,6 +67,8 @@ function formFrom(row: ModelRow | null): FormState {
     output_price: row ? String(row.output_price) : "0",
     is_default: row?.is_default ?? false,
     enabled: row?.enabled ?? true,
+    context_window: row?.context_window != null ? String(row.context_window) : "",
+    vision: row?.vision ?? false,
   };
 }
 
@@ -86,6 +101,7 @@ export function ModelDialog({
   // Probe server-side da lista de modelos do provedor.
   const [probeState, setProbeState] = useState<ProbeState>("idle");
   const [probeModels, setProbeModels] = useState<string[]>([]);
+  const [probeDetails, setProbeDetails] = useState<ProbeResult["details"]>({});
   const [probeError, setProbeError] = useState("");
   const [probing, setProbing] = useState(false);
   const probeSeq = useRef(0);
@@ -100,6 +116,7 @@ export function ModelDialog({
       setNameTouched(model !== null);
       setProbeState("idle");
       setProbeModels([]);
+      setProbeDetails({});
       setProbeError("");
       setProbing(false);
       setError("");
@@ -133,7 +150,8 @@ export function ModelDialog({
   const upstreamOk =
     form.upstream_model.trim().length > 0 && form.upstream_model.trim().length <= UPSTREAM_MAX;
   const pricesOk = priceOk(form.input_price) && priceOk(form.output_price);
-  const canSave = nameOk && providerOk && upstreamOk && pricesOk && !saving;
+  const ctxValid = ctxOk(form.context_window);
+  const canSave = nameOk && providerOk && upstreamOk && pricesOk && ctxValid && !saving;
 
   function set<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -147,13 +165,15 @@ export function ModelDialog({
     setProbing(true);
     setProbeError("");
     try {
-      const list = await probeProviderModels(providerId);
+      const res = await probeProviderDetails(providerId);
       if (seq !== probeSeq.current) return;
-      setProbeModels(list);
+      setProbeModels(res.models);
+      setProbeDetails(res.details);
       setProbeState("ok");
     } catch (e) {
       if (seq !== probeSeq.current) return;
       setProbeModels([]);
+      setProbeDetails({});
       setProbeState("error");
       setProbeError(describeProbeError(e));
     } finally {
@@ -167,6 +187,7 @@ export function ModelDialog({
     // (input livre) e, se um provedor válido ficou selecionado, dispara a
     // busca dele na hora.
     setProbeModels([]);
+    setProbeDetails({});
     setProbeState("idle");
     setProbeError("");
     if (id) void runProbe(id);
@@ -176,10 +197,17 @@ export function ModelDialog({
    * nome lógico (que continua editável). O placeholder vazio não zera o
    * nome — só uma escolha real pré-preenche. */
   function onUpstreamPick(upstream: string) {
+    // Janela de contexto: só pré-preenche quando o campo está vazio (nunca
+    // sobrescreve o que o admin digitou) e o valor do provedor é válido.
+    const probed = probeDetails[upstream]?.context_length;
     setForm((prev) => ({
       ...prev,
       upstream_model: upstream,
       name: nameTouched || !upstream ? prev.name : upstream,
+      context_window:
+        prev.context_window.trim() === "" && probed != null && ctxOk(String(probed))
+          ? String(probed)
+          : prev.context_window,
     }));
   }
 
@@ -202,9 +230,12 @@ export function ModelDialog({
         output_price: parseFloat(form.output_price) || 0,
         is_default: form.is_default,
         enabled: form.enabled,
+        vision: form.vision,
       };
+      const ctx = form.context_window.trim() === "" ? null : Number(form.context_window);
       if (editing && model) {
-        const patch: ModelPatch = { ...core };
+        // null explícito limpa a janela (volta a "desconhecida").
+        const patch: ModelPatch = { ...core, context_window: ctx };
         // Renome do nome LÓGICO — só vai quando mudou (o nome da URL é o
         // original; um backend que ainda não aceita renome só 422 com o
         // motivo no banner).
@@ -212,7 +243,7 @@ export function ModelDialog({
         if (newName !== model.name) patch.name = newName;
         await patchModel(model.name, patch);
       } else {
-        await createModel({ name: form.name.trim(), ...core });
+        await createModel({ name: form.name.trim(), ...core, context_window: ctx });
       }
       onSaved();
       onClose();
@@ -259,10 +290,6 @@ export function ModelDialog({
         wide
         actions={
           <div className="model-dialog-actions">
-            {/* slot futuro: ping no upstream com a chave resolvida server-side */}
-            <Button variant="ghost" disabled title="em breve">
-              Testar conexão
-            </Button>
             {editing && (
               <Button variant="ghost" onClick={() => void toggleEnabled()}>
                 {form.enabled ? "Desabilitar" : "Habilitar"}
@@ -417,6 +444,21 @@ export function ModelDialog({
               onChange={(e) => set("output_price", e.target.value)}
             />
           </label>
+          <label className="model-field">
+            <span>Janela de contexto (tokens)</span>
+            <input
+              value={form.context_window}
+              inputMode="numeric"
+              placeholder="desconhecida"
+              aria-invalid={!ctxValid}
+              onChange={(e) => set("context_window", e.target.value.replace(/[^\d]/g, ""))}
+            />
+            <p className="model-field-hint">
+              {ctxValid
+                ? "Vazio = desconhecida. Ao escolher o upstream na lista, vem do provedor quando ele informa."
+                : `Use um inteiro entre ${CTX_MIN.toLocaleString("pt-BR")} e ${CTX_MAX.toLocaleString("pt-BR")}.`}
+            </p>
+          </label>
         </div>
         <div className="model-flags">
           <label>
@@ -426,6 +468,14 @@ export function ModelDialog({
               onChange={(e) => set("is_default", e.target.checked)}
             />
             default (promove e desmarca o anterior)
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={form.vision}
+              onChange={(e) => set("vision", e.target.checked)}
+            />
+            Aceita imagens (visão)
           </label>
           <label>
             <input
