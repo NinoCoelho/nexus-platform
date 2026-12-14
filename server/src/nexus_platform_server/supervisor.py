@@ -88,7 +88,7 @@ class WorkerSupervisor:
     # --- spawn / ensure ------------------------------------------------------
     async def ensure(self, user_id: str) -> WorkerHandle:
         handle = self._workers.get(user_id)
-        if handle and handle.proc.poll() is None:
+        if handle and handle.ready and handle.proc.poll() is None:
             return handle
         lock = self._locks.setdefault(user_id, asyncio.Lock())
         async with lock:  # single-flight por user_id
@@ -185,6 +185,7 @@ class WorkerSupervisor:
                 await self._terminate(handle)
             await self._cleanup(handle)
             raise
+        handle.ready = True
         return handle
 
     # --- token efêmero -------------------------------------------------------

@@ -29,6 +29,10 @@ class WorkerHandle:
     started_at: float
     last_active: float = field(default_factory=time.monotonic)
     active_streams: int = 0
+    # True só depois do /health responder. O handle é registrado ANTES (o worker
+    # chama o gateway com o token ainda no boot), então quem chega durante o spawn
+    # não pode pegá-lo pela via rápida do ensure().
+    ready: bool = False
 
 
 def make_client(uds_path: str) -> httpx.AsyncClient:

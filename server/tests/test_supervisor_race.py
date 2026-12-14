@@ -195,3 +195,38 @@ async def test_cleanup_of_current_handle_still_cleans(tmp_path: Path) -> None:
     assert "u1" not in sup._workers
     assert not (ipc_dir / "u1.pid").exists()
     assert not (ipc_dir / "u1.sock").exists()
+
+
+@pytest.mark.timeout(30)
+async def test_ensure_waits_for_a_spawning_worker(tmp_path: Path) -> None:
+    """Login dispara várias requisições de uma vez: a primeira faz o spawn, as
+    outras NÃO podem receber o handle ainda não pronto (socket inexistente →
+    503 "worker unreachable" na tela, que depois some sozinho)."""
+    sup = WorkerSupervisor(_config(tmp_path), _FakeStore(), satellite_status=None)
+    ipc_dir = tmp_path / "ipc"
+    ipc_dir.mkdir(parents=True)
+    registered = asyncio.Event()
+    release = asyncio.Event()
+    spawns: list[WorkerHandle] = []
+
+    async def slow_spawn(uid: str) -> WorkerHandle:
+        handle = _handle(uid, 333, ipc_dir, "tok")
+        sup._workers[uid] = handle  # registrado antes do /health, como o real
+        registered.set()
+        await release.wait()  # "wait_ready"
+        handle.ready = True
+        spawns.append(handle)
+        return handle
+
+    sup._spawn = slow_spawn  # type: ignore[method-assign]
+
+    first = asyncio.create_task(sup.ensure("u1"))
+    await registered.wait()
+    second = asyncio.create_task(sup.ensure("u1"))
+    await asyncio.sleep(0.05)
+    assert not second.done(), "ensure devolveu um worker que ainda não está pronto"
+
+    release.set()
+    h1, h2 = await asyncio.wait_for(asyncio.gather(first, second), 5)
+    assert h1 is h2 and h2.ready
+    assert len(spawns) == 1
