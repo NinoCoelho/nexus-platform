@@ -1,0 +1,41 @@
+import { useEffect, useState } from "react";
+import { api } from "../../api";
+
+type Links = { back: string[]; fwd: string[] };
+const label = (p: string) => p.replace(/\.md$/i, "");
+
+/** Backlinks (quem aponta para a nota) e links de saída. */
+export default function LinksPanel({ path, reloadKey, onOpen }: { path: string; reloadKey: number; onOpen: (p: string) => void }) {
+  const [links, setLinks] = useState<Links | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    const q = encodeURIComponent(path);
+    Promise.all([
+      api<{ backlinks?: string[] }>("GET", `/api/vault/backlinks?path=${q}`),
+      api<{ forward_links?: string[] }>("GET", `/api/vault/forward-links?path=${q}`),
+    ])
+      .then(([b, f]) => { if (alive) setLinks({ back: b.backlinks ?? [], fwd: f.forward_links ?? [] }); })
+      .catch(() => { if (alive) setLinks({ back: [], fwd: [] }); });
+    return () => { alive = false; };
+  }, [path, reloadKey]);
+
+  if (!links || (!links.back.length && !links.fwd.length)) return null;
+  const list = (title: string, items: string[]) =>
+    items.length > 0 && (
+      <div className="vault-links-col">
+        <h3>{title} <span>{items.length}</span></h3>
+        <ul>
+          {items.map((p) => (
+            <li key={p}><button className="link" onClick={() => onOpen(p)} title={p}>{label(p)}</button></li>
+          ))}
+        </ul>
+      </div>
+    );
+  return (
+    <aside className="vault-links" aria-label="Conexões da nota">
+      {list("Citada por", links.back)}
+      {list("Links de saída", links.fwd)}
+    </aside>
+  );
+}
