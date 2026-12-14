@@ -53,6 +53,19 @@ export async function api<T = unknown>(
   return handle(resp) as Promise<T>;
 }
 
+/** Bytes de um arquivo do vault (GET /api/vault/raw) — o raw exige Bearer,
+ * então <img>/<iframe> recebem um object URL em vez da URL direta. Quem
+ * chama revoga o URL. */
+export async function fetchVaultBlob(path: string, sessionId?: string | null): Promise<Blob> {
+  const token = getToken();
+  const qs = `path=${encodeURIComponent(path)}${sessionId ? `&session_id=${encodeURIComponent(sessionId)}` : ""}`;
+  const resp = await fetch(`/api/vault/raw?${qs}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  return resp.blob();
+}
+
 /** Arquivo enviado ao vault do usuário (POST /api/vault/upload). */
 export type UploadedFile = { path: string; size: number };
 

@@ -1,17 +1,77 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api } from "../api";
+import { fetchSessionsOverview } from "../apiSessions";
 import { Button } from "../components/Button";
 import { Input } from "../components/Input";
 import "../styles/vault.css";
 
 type TreeEntry = { path: string; type: "file" | "dir"; size: number; mtime: number };
 type SearchResult = { path: string; snippet?: string };
+type Node = { name: string; path: string; dirs: Node[]; files: TreeEntry[] };
 
-export default function Vault() {
+const EXPANDED_KEY = "nxp_vault_expanded";
+
+/** Árvore aninhada a partir da lista plana do /vault/tree (pastas implícitas
+ * nos caminhos de arquivo também viram nós). Pastas primeiro, por nome. */
+function buildTree(entries: TreeEntry[]): Node {
+  const root: Node = { name: "", path: "", dirs: [], files: [] };
+  const byPath = new Map<string, Node>([["", root]]);
+  const ensure = (path: string): Node => {
+    const hit = byPath.get(path);
+    if (hit) return hit;
+    const cut = path.lastIndexOf("/");
+    const parent = ensure(cut === -1 ? "" : path.slice(0, cut));
+    const node: Node = { name: path.slice(cut + 1), path, dirs: [], files: [] };
+    parent.dirs.push(node);
+    byPath.set(path, node);
+    return node;
+  };
+  for (const e of entries) {
+    if (e.type === "dir") ensure(e.path);
+    else {
+      const cut = e.path.lastIndexOf("/");
+      ensure(cut === -1 ? "" : e.path.slice(0, cut)).files.push(e);
+    }
+  }
+  const sort = (n: Node) => {
+    n.dirs.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+    n.files.sort((a, b) => a.path.localeCompare(b.path, "pt-BR"));
+    n.dirs.forEach(sort);
+  };
+  sort(root);
+  return root;
+}
+
+/** Pastas que contêm o caminho (para expandir até um arquivo aberto). */
+function ancestors(path: string): string[] {
+  const parts = path.split("/").slice(0, -1);
+  return parts.map((_, i) => parts.slice(0, i + 1).join("/"));
+}
+
+function loadExpanded(): Set<string> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(EXPANDED_KEY) ?? "[]");
+    return new Set(Array.isArray(raw) ? raw.filter((x) => typeof x === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+const fileLabel = (path: string) => (path.split("/").pop() ?? path).replace(/\.mdx?$/i, "");
+
+export default function Vault({
+  openPath,
+  onConsumedOpenPath,
+}: {
+  /** Arquivo a abrir (popup do chat → "Abrir no Vault"); null quando nada pendente. */
+  openPath?: string | null;
+  onConsumedOpenPath?: () => void;
+} = {}) {
   const [tree, setTree] = useState<TreeEntry[]>([]);
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [expanded, setExpanded] = useState<Set<string>>(loadExpanded);
+  const [sessionTitles, setSessionTitles] = useState<Map<string, string>>(new Map());
   const [selected, setSelected] = useState<string | null>(null);
   const [content, setContent] = useState<string | null>(null);
   const [binary, setBinary] = useState(false);
@@ -29,16 +89,29 @@ export default function Vault() {
   }, []);
   useEffect(() => { void refreshTree(); }, [refreshTree]);
 
-  const folders = useMemo(
-    () => tree.filter((e) => e.type === "dir").map((e) => e.path).sort(),
-    [tree],
-  );
+  const root = useMemo(() => buildTree(tree), [tree]);
+
+  useEffect(() => {
+    localStorage.setItem(EXPANDED_KEY, JSON.stringify([...expanded]));
+  }, [expanded]);
+
+  // Pastas sessions/<sid> ganham o título da conversa (só rótulo: caminho igual).
+  useEffect(() => {
+    if (!tree.some((e) => e.path.startsWith("sessions/"))) return;
+    fetchSessionsOverview(500)
+      .then((list) => setSessionTitles(new Map(list.map((x) => [x.session_id, x.title]))))
+      .catch(() => {});
+  }, [tree]);
 
   async function openFile(path: string) {
     setError("");
     try {
       const data = await api<Record<string, unknown>>("GET", `/api/vault/file?path=${encodeURIComponent(path)}`);
       setSelected(path);
+      setExpanded((prev) => {
+        const up = ancestors(path).filter((a) => !prev.has(a));
+        return up.length ? new Set([...prev, ...up]) : prev;
+      });
       setEditing(false);
       const isBinary = Boolean(data.binary);
       setBinary(isBinary);
@@ -99,20 +172,13 @@ export default function Vault() {
     }
   }
 
-  const filesByFolder = useMemo(() => {
-    const map = new Map<string, TreeEntry[]>();
-    for (const e of tree.filter((x) => x.type === "file")) {
-      const folder = e.path.includes("/") ? e.path.slice(0, e.path.lastIndexOf("/")) : "";
-      if (!map.has(folder)) map.set(folder, []);
-      map.get(folder)!.push(e);
-    }
-    return map;
-  }, [tree]);
-
-  const visibleFolders = useMemo(() => {
-    if (expanded.size === 0) return folders.filter((f) => !f.includes("/"));
-    return folders;
-  }, [folders, expanded]);
+  useEffect(() => {
+    if (!openPath) return;
+    void openFile(openPath);
+    onConsumedOpenPath?.();
+    // openFile é estável o bastante: depende só de setters
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openPath]);
 
   function toggleFolder(path: string) {
     setExpanded((prev) => {
@@ -123,32 +189,47 @@ export default function Vault() {
     });
   }
 
-  function renderFolder(folder: string, depth: number) {
-    const isOpen = expanded.has(folder);
-    const files = filesByFolder.get(folder) ?? [];
-    const children = folders.filter((f) => f.startsWith(folder + "/") && f.slice(folder.length + 1).indexOf("/") === -1);
+  function folderLabel(node: Node): string {
+    if (node.path === "sessions") return "Conversas";
+    if (node.path.startsWith("sessions/") && !node.path.slice(9).includes("/")) {
+      const t = sessionTitles.get(node.name)?.trim();
+      return t || `Conversa ${node.name.slice(0, 8)}`;
+    }
+    return node.name;
+  }
+
+  function renderFile(f: TreeEntry, depth: number) {
     return (
-      <div key={folder}>
+      <button
+        key={f.path}
+        className={`vault-item ${f.path === selected ? "active" : ""}`}
+        style={{ paddingLeft: 8 + depth * 14 }}
+        onClick={() => void openFile(f.path)}
+        title={f.path}
+        aria-current={f.path === selected ? "true" : undefined}
+      >
+        {fileLabel(f.path)}
+      </button>
+    );
+  }
+
+  function renderFolder(node: Node, depth: number): ReactElement {
+    const isOpen = expanded.has(node.path);
+    return (
+      <div key={node.path} role="group">
         <button
           className="vault-item vault-folder"
           style={{ paddingLeft: 8 + depth * 14 }}
-          onClick={() => toggleFolder(folder)}
+          onClick={() => toggleFolder(node.path)}
+          aria-expanded={isOpen}
+          title={node.path}
         >
-          <span className="vault-caret" aria-hidden="true">{isOpen ? "▾" : "▸"}</span>{folder.split("/").pop()}
+          <span className="vault-caret" aria-hidden="true">{isOpen ? "▾" : "▸"}</span>{folderLabel(node)}
         </button>
         {isOpen && (
           <>
-            {children.map((child) => renderFolder(child, depth + 1))}
-            {files.map((f) => (
-              <button
-                key={f.path}
-                className={`vault-item ${f.path === selected ? "active" : ""}`}
-                style={{ paddingLeft: 8 + (depth + 1) * 14 }}
-                onClick={() => void openFile(f.path)}
-              >
-                {f.path.split("/").pop()}
-              </button>
-            ))}
+            {node.dirs.map((d) => renderFolder(d, depth + 1))}
+            {node.files.map((f) => renderFile(f, depth + 1))}
           </>
         )}
       </div>
@@ -203,12 +284,8 @@ export default function Vault() {
           </div>
         )}
         <div className="vault-tree">
-          {visibleFolders.map((folder) => renderFolder(folder, 0))}
-          {(filesByFolder.get("") ?? []).map((f) => (
-            <button key={f.path} className={`vault-item ${f.path === selected ? "active" : ""}`} onClick={() => void openFile(f.path)}>
-              {f.path}
-            </button>
-          ))}
+          {root.dirs.map((d) => renderFolder(d, 0))}
+          {root.files.map((f) => renderFile(f, 0))}
           {!hasFiles && <p className="vault-tree-empty">Nenhuma nota ainda.</p>}
         </div>
       </aside>

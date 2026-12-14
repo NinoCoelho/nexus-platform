@@ -85,6 +85,7 @@ export default function App() {
   // openSessionId, com devolutiva onConsumedOpenSession (permite reabrir a
   // mesma sessão depois; o descarte ao sair da view é a rede de segurança).
   const [pendingChatSession, setPendingChatSession] = useState<string | null>(null);
+  const [pendingVaultPath, setPendingVaultPath] = useState<string | null>(null);
   const openSessionInChat = useCallback((sessionId: string) => {
     setPendingChatSession(sessionId);
     setView("chat");
@@ -240,10 +241,13 @@ export default function App() {
           <Chat
             openSessionId={pendingChatSession}
             onConsumedOpenSession={() => setPendingChatSession(null)}
+            onOpenInVault={(path) => { setPendingVaultPath(path); setView("vault"); }}
           />
         )}
         {view === "sessions" && <Sessions onOpenInChat={openSessionInChat} />}
-        {view === "vault" && <Vault />}
+        {view === "vault" && (
+          <Vault openPath={pendingVaultPath} onConsumedOpenPath={() => setPendingVaultPath(null)} />
+        )}
         {view === "kanban" && <Kanban />}
         {view === "calendar" && <Calendar />}
         {view === "apps" && <Apps />}

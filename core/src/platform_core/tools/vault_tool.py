@@ -32,19 +32,33 @@ def _scope_write_path(path: str) -> str:
     return path
 
 
-def _resolve_read_path(path: str) -> str:
-    sid = _current_session_id()
-    if sid and not path.startswith(_SESSION_PREFIX):
-        if _top_level_exists(path):
-            return path
-        scoped = f"{_SESSION_PREFIX}{sid}/{path}"
+def resolve_scoped(path: str, sid: str | None) -> str:
+    """Resolve ``path`` the way the agent's own writes scope it.
+
+    The agent's writes land under ``sessions/{sid}/`` when the top-level
+    folder doesn't exist yet (see ``_scope_write_path``), and the model often
+    cites the short path. The plain file wins when it exists; otherwise the
+    session-scoped copy when *that* exists; otherwise ``path`` unchanged (so
+    the caller reports "not found" on the path it was given).
+    """
+    if not sid or path.startswith(_SESSION_PREFIX):
+        return path
+    from .. import vault
+
+    def _is_file(rel: str) -> bool:
         try:
-            from .. import vault
-            vault.resolve_path(scoped)
-            return scoped
+            return vault.resolve_path(rel).is_file()
         except (FileNotFoundError, ValueError):
-            pass
-    return path
+            return False
+
+    if _is_file(path):
+        return path
+    scoped = f"{_SESSION_PREFIX}{sid}/{path}"
+    return scoped if _is_file(scoped) else path
+
+
+def _resolve_read_path(path: str) -> str:
+    return resolve_scoped(path, _current_session_id())
 
 
 def _dumps(obj: dict) -> str:
@@ -268,7 +282,12 @@ def _tool_vault_write(args: dict[str, Any]) -> str:
     scoped = _scope_write_path(path)
     vault.write_file(scoped, content)
     _trigger_graphrag_index(scoped, content)
-    return _dumps({"ok": True, "path": scoped})
+    return _dumps({
+        "ok": True,
+        "path": scoped,
+        "link": f"vault://{scoped}",
+        "hint": "When citing this file to the user, use exactly `link` as the markdown href.",
+    })
 
 
 def _tool_vault_search(args: dict[str, Any]) -> str:

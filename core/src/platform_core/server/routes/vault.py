@@ -97,7 +97,7 @@ async def vault_forward_links_endpoint(path: str) -> dict:
 
 
 @router.get("/vault/raw")
-async def vault_read_raw(path: str):
+async def vault_read_raw(path: str, session_id: str | None = None):
     """Stream raw file bytes from the vault with a guessed Content-Type.
 
     Used by the UI to render images, PDFs, video, audio, and to provide
@@ -105,8 +105,10 @@ async def vault_read_raw(path: str):
     """
     import mimetypes
     from ...vault import resolve_path
+    from ...tools.vault_tool import resolve_scoped
 
     try:
+        path = await asyncio.to_thread(resolve_scoped, path, session_id)
         full = await asyncio.to_thread(resolve_path, path)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
@@ -174,11 +176,17 @@ async def vault_transcribe(path: str) -> dict:
 
 
 @router.get("/vault/file")
-async def vault_read_file(path: str) -> dict:
+async def vault_read_file(path: str, session_id: str | None = None) -> dict:
+    """Read a vault file. With ``session_id``, a short path the agent cited
+    (``research/x.md``) also resolves to its session-scoped copy
+    (``sessions/{sid}/research/x.md``); ``path`` in the reply is the
+    effective one."""
     from ...vault import read_file
     from ... import vault_index
+    from ...tools.vault_tool import resolve_scoped
 
     try:
+        path = await asyncio.to_thread(resolve_scoped, path, session_id)
         result = await asyncio.to_thread(read_file, path)
     except FileNotFoundError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"not found: {path}")

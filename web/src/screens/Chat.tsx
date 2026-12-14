@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { MarkdownLink, VaultLinkProvider, VaultSessionScope, vaultUrlTransform } from "../components/chat/VaultLink";
 import {
   Bot, Brain, Code, Book, Sparkles, Search, Mail, CalendarDays,
   PenLine, Briefcase, GraduationCap, Heart, MessageSquare, Eraser, Copy,
@@ -339,9 +340,15 @@ function AssistantMsg({
         {raw ? (
           <pre className="msg-raw">{content}</pre>
         ) : (
-          <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ pre: CodeBlock }}>
-            {content}
-          </ReactMarkdown>
+          <VaultSessionScope sessionId={sid}>
+            <ReactMarkdown
+              remarkPlugins={[remarkGfm]}
+              urlTransform={vaultUrlTransform}
+              components={{ pre: CodeBlock, a: MarkdownLink }}
+            >
+              {content}
+            </ReactMarkdown>
+          </VaultSessionScope>
         )}
       </div>
       <div className="msg-actions">
@@ -409,11 +416,14 @@ function AssistantMsg({
 export default function Chat({
   openSessionId,
   onConsumedOpenSession,
+  onOpenInVault,
 }: {
   /** Sessão a abrir (tela de Sessões → "Abrir no chat"); null quando nada pendente. */
   openSessionId?: string | null;
   /** Avisa o App que o id foi consumido — permite reabrir a mesma sessão depois. */
   onConsumedOpenSession?: () => void;
+  /** Popup de nota → "Abrir no Vault" (caminho efetivo, já resolvido). */
+  onOpenInVault?: (path: string) => void;
 }) {
   const [bots, setBots] = useState<BotItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -1148,6 +1158,7 @@ export default function Chat({
   );
 
   return (
+    <VaultLinkProvider value={{ sessionId: sid, onOpenInVault }}>
     <div className="chat-wrap">
       <div className="chat-main">
         {satellite?.eligible && !satellite.connected && !satDismissed && (
@@ -1671,6 +1682,7 @@ export default function Chat({
         onClose={() => setDeleting(null)}
       />
     </div>
+    </VaultLinkProvider>
   );
 }
 
