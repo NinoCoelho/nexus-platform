@@ -128,8 +128,15 @@ async def _stop_gateway(gw: GatewayProcess) -> None:
             break
         await asyncio.sleep(0.2)
     if gw.proc.returncode is None:
+        # SIGKILL no teto: o supervisor.shutdown() do lifespan não chegou a
+        # rodar (ou foi interrompido) — os workers ficam órfãos (PPID 1),
+        # exatamente o vazamento observado em 2026-12-13. O pid files do ipc
+        # dir deste gateway são a fonte da verdade sobre o que ficou vivo.
         gw.proc.kill()
     await stop_fake_llm(gw.fake_server)  # type: ignore[attr-defined]
+    from nexus_platform_server.orphans import reap_orphans
+
+    reap_orphans(gw.data_dir / "ipc")
 
 
 async def _user_id_for(gw: GatewayProcess, master_token: str, email: str) -> str:
@@ -378,3 +385,66 @@ async def test_worker_idle_eviction_respects_open_streams(tmp_path: Path):
             assert await workers_alive(), "worker não voltou ao admin após re-spawn"
     finally:
         await _stop_gateway(gw)
+
+
+def _pid_alive(pid: int) -> bool:
+    import os
+
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return False  # EPERM seria 'vivo', mas o pid é filho deste teste
+
+
+def _wait_pid_gone(pid: int, timeout: float = 8.0) -> bool:
+    import time
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not _pid_alive(pid):
+            return True
+        time.sleep(0.1)
+    return False
+
+
+@pytest.mark.timeout(300)
+async def test_gateway_sigkill_leaves_no_orphan_workers(tmp_path: Path):
+    """Vazamento de workers PPID 1 (observado 2026-12-13): quando o gateway é
+    morto SEM shutdown gracioso (SIGKILL no teto do teardown / crash),
+    ``supervisor.shutdown()`` não roda e os workers ficam órfãos. O teardown
+    reapa os pid files do gateway morto — prova determinística dos dois
+    lados: o worker sobrevive ao kill do gateway (o vazamento) e o reap do
+    teardown o mata."""
+    from nexus_platform_server.orphans import reap_orphans
+
+    gw = await _start_gateway(tmp_path, tool_script=[{"content": "ok"}])
+    ipc_dir = gw.data_dir / "ipc"
+    try:
+        master_token = await _master_session(gw)
+        async with gw.client(master_token) as master:
+            await stream_chat(master, "acorda worker", model="platform-test")
+
+        pid_files = list(ipc_dir.glob("*.pid"))
+        assert pid_files, "worker não deixou pid file"
+        pid = int(pid_files[0].read_text(encoding="utf-8").strip())
+        assert _pid_alive(pid), "worker não está vivo após o turno"
+
+        # O caminho que vaza: gateway morto SEM shutdown (SIGKILL direto).
+        gw.proc.kill()
+        await gw.proc.wait()
+        await stop_fake_llm(gw.fake_server)  # type: ignore[attr-defined]
+
+        # O worker sobrevive órfão (reparented para init/launchd)…
+        assert _pid_alive(pid), (
+            "worker morreu sozinho — o cenário de vazamento não se reproduziu"
+        )
+
+        # …e o reap do teardown o mata (SIGTERM → carência → SIGKILL).
+        reap_orphans(ipc_dir)
+        assert _wait_pid_gone(pid), "reap do teardown não matou o worker órfão"
+    finally:
+        # Se o teste falhou antes do reap, não deixar órfão para trás.
+        reap_orphans(ipc_dir)

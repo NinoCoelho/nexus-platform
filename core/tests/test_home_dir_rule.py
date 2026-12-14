@@ -32,11 +32,12 @@ _SCAN_DIRS = (
     "worker/src",
     "web/src",
     "admin/src",
+    "satellite",
     "core/skills",
     "scripts",
     "chrome",
 )
-_SCAN_SUFFIXES = {".py", ".md", ".ts", ".tsx", ".js", ".mjs", ".sh", ".toml", ".json"}
+_SCAN_SUFFIXES = {".py", ".md", ".ts", ".tsx", ".js", ".mjs", ".rs", ".sh", ".toml", ".json"}
 
 # `.nexus` NÃO seguido de continuação de identificador e NÃO seguido de
 # "-platform" = caminho de filesystem legado.
