@@ -14,6 +14,7 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..skills.availability import Availability as SkillAvailability
 from ..skills.registry import SkillRegistry
 from ..home import vault_root
 
@@ -697,6 +698,36 @@ def _skill_blurb(desc: str, limit: int = _SKILL_BLURB_CHARS) -> str:
     return f"{clipped}…"
 
 
+def _skills_catalog(registry: SkillRegistry, *, austere: bool) -> list[str]:
+    """Catalog lines for the system prompt, with degraded skills flagged inline.
+
+    A skill whose capability or credential is unavailable stays visible: the
+    agent must know it exists and *why* it cannot run (§14.1), so it answers
+    gracefully instead of calling a tool that is not there.
+    """
+    lines: list[str] = []
+    blocked: list[tuple[str, SkillAvailability]] = []
+    for name, desc in registry.descriptions():
+        skill = registry.get(name)
+        state = registry.availability(name)
+        if not state.available:
+            blocked.append((name, state))
+        tag = " [venv]" if skill.has_requirements else ""
+        note = " [unavailable]" if not state.available else ""
+        if austere:
+            lines.append(f"- {name}{tag}{note}")
+        else:
+            lines.append(f"- **{name}**{tag}{note} — {_skill_blurb(desc)}")
+    if blocked:
+        lines.append("")
+        lines.append(
+            "**Unavailable in this environment** — installed, but they cannot run "
+            "here. Tell the user why and offer the fix; never try to use them:"
+        )
+        lines.extend(f"- `{name}` — {state.reason}" for name, state in blocked)
+    return lines
+
+
 def build_system_prompt(
     registry: SkillRegistry,
     *,
@@ -772,15 +803,7 @@ def build_system_prompt(
                 "descriptions when choosing, `skill_view` to load one."
             )
             parts.append("")
-            for name, _desc in descs:
-                skill = registry.get(name)
-                tag = " [venv]" if skill.has_requirements else ""
-                parts.append(f"- {name}{tag}")
-        else:
-            for name, desc in descs:
-                skill = registry.get(name)
-                tag = " [venv]" if skill.has_requirements else ""
-                parts.append(f"- **{name}**{tag} — {_skill_blurb(desc)}")
+        parts.extend(_skills_catalog(registry, austere=austere))
     else:
         parts.append("## Available skills")
         parts.append("")

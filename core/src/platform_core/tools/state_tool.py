@@ -1,5 +1,11 @@
 """Internal state tools: skills_list and skill_view.
 
+``skills_list`` and ``skill_view`` both report *availability*: a skill that
+declares a capability (``requires:``, §14.1) or a service credential
+(``credentials:``, §7.1) that this spawn does not have stays in the catalog but
+cannot be opened — ``skill_view`` returns the reason instead of a body whose
+steps would call a tool or credential that does not exist.
+
 ``skill_view`` is also the central choke point for skill credential
 prompts. Skills declare ``requires_keys`` in frontmatter; when the
 agent fetches the body, missing keys (neither in env nor in
@@ -17,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..agent.llm import ToolSpec
 from ..skills.registry import SkillRegistry
+from ..skills.types import Skill
 
 if TYPE_CHECKING:
     from ..agent.ask_user_tool import AskUserHandler
@@ -73,11 +80,43 @@ class StateToolHandler:
         return ToolResult(ok=False, data=None, error=f"unknown tool: {tool_name!r}")
 
     def _skills_list(self) -> ToolResult:
-        entries = [
-            {"name": s.name, "description": s.description, "trust": s.trust}
-            for s in self._registry.list()
-        ]
+        entries: list[dict[str, Any]] = []
+        for skill in self._registry.list():
+            state = self._registry.availability(skill.name)
+            entry: dict[str, Any] = {
+                "name": skill.name,
+                "description": skill.description,
+                "trust": skill.trust,
+                "available": state.available,
+            }
+            if not state.available:
+                entry["unavailable"] = {
+                    "kind": state.kind,
+                    "subject": state.subject,
+                    "reason": state.reason,
+                }
+            entries.append(entry)
         return ToolResult(ok=True, data={"skills": entries, "count": len(entries)})
+
+    def _unavailable(self, skill: Skill) -> ToolResult | None:
+        """Refuse a degraded skill with the reason, instead of handing out a body
+        whose steps would call a tool/credential that does not exist here."""
+        state = self._registry.availability(skill.name)
+        if state.available:
+            return None
+        return ToolResult(
+            ok=False,
+            data={
+                "name": skill.name,
+                "available": False,
+                "unavailable": {
+                    "kind": state.kind,
+                    "subject": state.subject,
+                    "reason": state.reason,
+                },
+            },
+            error=f"skill {skill.name!r} is not available in this environment: {state.reason}",
+        )
 
     async def _skill_view(self, args: dict[str, Any]) -> ToolResult:
         from .. import secrets
@@ -89,6 +128,10 @@ class StateToolHandler:
             skill = self._registry.get(name)
         except KeyError:
             return ToolResult(ok=False, data=None, error=f"no such skill: {name!r}")
+
+        blocked = self._unavailable(skill)
+        if blocked is not None:
+            return blocked
 
         missing = [req for req in skill.requires_keys if not secrets.exists(req.name)]
         if missing:

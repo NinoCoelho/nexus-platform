@@ -61,6 +61,12 @@ class Skill(BaseModel):
     source_dir: Path
     trust: Literal["builtin", "user", "agent"] = "user"
     requires_keys: tuple[KeyRequirement, ...] = ()
+    # §14.1 — capabilities the host must offer for the skill to run
+    # (e.g. ``satellite``). Catalog marks it unavailable when the host says so.
+    requires: tuple[str, ...] = ()
+    # §7.1 — service credentials the skill uses, referenced by NAME. The value
+    # is resolved server-side; the body only carries ``$NAME`` placeholders.
+    credentials: tuple[str, ...] = ()
     derived_from: DerivedFrom | None = None
     python_version: str | None = None
     has_requirements: bool = False

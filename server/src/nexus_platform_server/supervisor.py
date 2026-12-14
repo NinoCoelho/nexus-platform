@@ -11,19 +11,75 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import os
 import signal
 import subprocess
 import sys
 import time
 import urllib.parse
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import httpx
 
+from platform_core.secrets import platform_env_name
+
 from .config import PlatformConfig
 from .db import PlatformStore
+
+log = logging.getLogger(__name__)
+
+# §14.1 — capability tags the worker's skill catalog understands. The satellite
+# is a plan permission (`can_satellite`); a skill tagged `requires: satellite`
+# enters the catalog but does not run until this says otherwise.
+SATELLITE_CAPABILITY = "satellite"
+
+
+def plan_flags(plan: dict[str, Any] | None) -> dict[str, Any]:
+    """Decode ``plans.flags_json`` (absent/malformed → empty flags)."""
+    raw = plan.get("flags_json") if plan else None
+    if not raw:
+        return {}
+    with contextlib.suppress(Exception):
+        flags = json.loads(str(raw))
+        if isinstance(flags, dict):
+            return flags
+    return {}
+
+
+def capability_env(
+    plan: dict[str, Any] | None,
+    *,
+    satellite_connected: bool,
+    bridge_enabled: bool,
+) -> dict[str, str]:
+    """Env describing which capabilities this worker may offer (§14.1).
+
+    The core never probes the satellite — the gateway knows the entitlement and
+    the relay state, so it declares the answer (and the reason the agent should
+    relay) at spawn time. ``NEXUS_PLATFORM_CAPABILITIES`` is always present, so
+    an empty value unambiguously means "none", never "host did not say".
+    """
+    if plan_flags(plan).get("can_satellite") is False:
+        reason = "needs the satellite app, which is not enabled on this plan — ask your admin"
+    elif not bridge_enabled:
+        reason = "needs the satellite app — local tool execution is disabled on this server"
+    elif not satellite_connected:
+        reason = (
+            "needs the satellite app — no computer of yours is connected yet. "
+            "Offer to connect one instead of retrying the work here."
+        )
+    else:
+        return {"NEXUS_PLATFORM_CAPABILITIES": SATELLITE_CAPABILITY}
+    return {
+        "NEXUS_PLATFORM_CAPABILITIES": "",
+        "NEXUS_PLATFORM_CAPABILITY_REASONS": json.dumps(
+            {SATELLITE_CAPABILITY: reason}, ensure_ascii=False
+        ),
+    }
 
 
 @dataclass
@@ -40,9 +96,18 @@ class WorkerHandle:
 
 
 class WorkerSupervisor:
-    def __init__(self, config: PlatformConfig, store: PlatformStore) -> None:
+    def __init__(
+        self,
+        config: PlatformConfig,
+        store: PlatformStore,
+        *,
+        satellite_status: Callable[[str], bool] | None = None,
+    ) -> None:
         self._config = config
         self._store = store
+        # Injetado pelo app: ``relay_hub.user_devices_connected`` → bool.
+        # Ausente = nenhum satélite (worker nunca declara a capability).
+        self._satellite_status = satellite_status
         self._locks: dict[str, asyncio.Lock] = {}
         self._workers: dict[str, WorkerHandle] = {}
         self._sweep_task: asyncio.Task | None = None
@@ -105,6 +170,16 @@ class WorkerSupervisor:
             elif dst.exists():
                 shutil.rmtree(dst)
 
+    def _capability_env(self, user_id: str, user: dict[str, Any]) -> dict[str, str]:
+        """§14.1 — capabilities this worker may offer (plan + relay + bridge)."""
+        plan = self._store.get_plan(str(user.get("plan_id") or ""))
+        connected = bool(self._satellite_status and self._satellite_status(user_id))
+        return capability_env(
+            plan,
+            satellite_connected=connected,
+            bridge_enabled=bool(self._config.bridge_tools),
+        )
+
     async def _spawn(self, user_id: str) -> WorkerHandle:
         user = self._store.get_user(user_id)
         if not user:
@@ -151,6 +226,11 @@ class WorkerSupervisor:
             # Tools locais que o worker expõe como PROXY STUBS (dispatch pelo
             # bridge até o satélite). Vazio = desligado (invariante nº 1).
             env["NEXUS_PLATFORM_BRIDGE_TOOLS"] = ",".join(self._config.bridge_tools)
+        # §14.1 — capability tags: o catálogo do worker marca `requires:
+        # satellite` como indisponível quando o plano não permite, o bridge está
+        # desligado ou nenhum satélite do usuário está conectado (o agente
+        # responde com graça em vez de tomar "tool not found").
+        env.update(self._capability_env(user_id, user))
         # §7.1 — credenciais de serviço: resolve o SET ENTITULADO (privadas do
         # usuário ∪ org concedidas a ele/plano ∪ org concedidas a skills) e
         # injeta no env, memory-only, por NOME. Valores nunca cruzam API de
@@ -167,9 +247,9 @@ class WorkerSupervisor:
                 ).strip()
                 f = fernet_for(secret)
                 for cred in self._store.resolve_credentials_for_user(user_row):
-                    env_name = "NEXUS_PLATFORM_CRED_" + "".join(
-                        ch if ch.isalnum() else "_" for ch in cred["name"]
-                    ).upper()
+                    # nome → env var é contrato único no core (`env_key`), o
+                    # mesmo que o `$NAME` das skills resolve no worker.
+                    env_name = platform_env_name(str(cred["name"]))
                     env[env_name] = f.decrypt(cred["value_enc"].encode("utf-8")).decode("utf-8")
         except Exception:
             log.exception("credenciais: falha na injeção do spawn (user %s)", user_id)

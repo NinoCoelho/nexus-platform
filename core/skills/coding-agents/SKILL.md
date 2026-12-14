@@ -7,6 +7,7 @@ platform: nexus
 platform_version: "0.1"
 nexus_status: stable
 nexus_authored_by: builtin
+requires: [satellite]
 ---
 
 # coding-agents

@@ -13,12 +13,18 @@ from typing import Any
 
 import frontmatter  # type: ignore[import]
 
+from . import availability as skill_availability
+from .availability import Availability as SkillAvailability
 from .types import DerivedFrom, DerivedFromSource, KeyRequirement, Skill
 
 log = logging.getLogger(__name__)
 
 _NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
 _KEY_NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
+# §14.1 capability slugs and §7.1 credential names — validated at load time so a
+# typo surfaces as a skipped skill with a clear log line, never as a silent gap.
+_CAPABILITY_RE = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
+_CREDENTIAL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 # Dev-checkout default: <repo>/skills, five levels up from this file.
 # The packaged .app overrides this via NEXUS_BUILTIN_SKILLS_DIR (set by
 # bootstrap.py) because the bundle layout doesn't match the repo layout.
@@ -194,6 +200,11 @@ class SkillRegistry:
         """(name, description) pairs for system prompt injection."""
         return [(s.name, s.description) for s in self.list()]
 
+    def availability(self, name: str) -> SkillAvailability:
+        """Whether the named skill can run in this spawn (§14.1 + §7.1)."""
+        skill = self.get(name)
+        return skill_availability.check(skill.requires, skill.credentials)
+
     def __contains__(self, name: str) -> bool:
         return name in self._by_name
 
@@ -211,6 +222,12 @@ def _load_skill(skill_dir: Path) -> Skill:
     if not _NAME_RE.match(name):
         raise ValueError(f"invalid skill name: {name!r}")
     requires_keys = _parse_requires_keys(post.metadata.get("requires_keys"))
+    requires = _parse_str_list(
+        post.metadata.get("requires"), field="requires", pattern=_CAPABILITY_RE
+    )
+    credentials = _parse_str_list(
+        post.metadata.get("credentials"), field="credentials", pattern=_CREDENTIAL_NAME_RE
+    )
     python_version: str | None = post.metadata.get("python_version")
     if python_version is not None:
         python_version = str(python_version)
@@ -225,6 +242,8 @@ def _load_skill(skill_dir: Path) -> Skill:
         source_dir=skill_dir,
         trust=trust,
         requires_keys=requires_keys,
+        requires=requires,
+        credentials=credentials,
         derived_from=derived_from,
         python_version=python_version,
         has_requirements=has_requirements,
@@ -292,6 +311,26 @@ def _parse_requires_keys(raw: Any) -> tuple[KeyRequirement, ...]:
                 f"requires_keys[].name must match ^[A-Z][A-Z0-9_]*$, got {req.name!r}"
             )
         out.append(req)
+    return tuple(out)
+
+
+def _parse_str_list(raw: Any, *, field: str, pattern: re.Pattern[str]) -> tuple[str, ...]:
+    """Parse a frontmatter list of validated slugs (``requires``/``credentials``).
+
+    Raises ValueError on a non-list or an invalid entry so the registry skips
+    the skill with a clear log line — a malformed requirement must never be
+    dropped silently (the skill would then claim to run).
+    """
+    if raw is None or raw == "":
+        return ()
+    if not isinstance(raw, list):
+        raise ValueError(f"{field} must be a list")
+    out: list[str] = []
+    for entry in raw:
+        value = entry.strip() if isinstance(entry, str) else ""
+        if not pattern.match(value):
+            raise ValueError(f"{field} entry must match {pattern.pattern}, got {entry!r}")
+        out.append(value)
     return tuple(out)
 
 

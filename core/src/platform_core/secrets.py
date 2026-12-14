@@ -17,8 +17,15 @@ Storage shape on disk (TOML)::
 
 Resolution rules:
 - ``get(name)``: file-only (back-compat for provider routing).
-- ``resolve(name)``: env var first, then file. Used by ``$NAME`` substitution.
+- ``resolve(name)``: env var first, then the platform credential namespace
+  (§7.1), then file. Used by ``$NAME`` substitution.
 - ``exists(name)``: true if env or file has it. Used by first-use prompts.
+
+Platform credentials (§7.1) are injected by the supervisor at spawn under
+``NEXUS_PLATFORM_CRED_<NAME>`` (memory-only, regenerated per spawn). Skills
+reference the plain ``NAME``; the fallback in :func:`resolve` bridges the two
+so a granted credential works with an ordinary ``$NAME`` placeholder without
+the value ever entering the prompt.
 """
 
 from __future__ import annotations
@@ -37,6 +44,20 @@ import tomllib
 from pydantic import BaseModel, ValidationError
 
 SECRETS_PATH = Path.home() / ".nexus-platform" / "secrets.toml"
+
+# §7.1 — namespace the platform supervisor uses for the entitled credential
+# set it injects into the worker's env at spawn.
+PLATFORM_CRED_PREFIX = "NEXUS_PLATFORM_CRED_"
+
+
+def env_key(name: str) -> str:
+    """Normalize a credential name to env-var form (``jira-token`` → ``JIRA_TOKEN``)."""
+    return "".join(ch if ch.isalnum() else "_" for ch in name).upper()
+
+
+def platform_env_name(name: str) -> str:
+    """Env var the platform injects for credential ``name`` (``NEXUS_PLATFORM_CRED_<NAME>``)."""
+    return PLATFORM_CRED_PREFIX + env_key(name)
 
 
 def _load_raw() -> dict[str, dict[str, Any]]:
@@ -79,10 +100,19 @@ def get(name: str) -> str | None:
 
 
 def resolve(name: str) -> str | None:
-    """Env var first, then file-stored value. Used by ``$NAME`` substitution."""
+    """Env var first, then the platform credential namespace, then file.
+
+    Used by ``$NAME`` substitution. The platform namespace is the set the
+    supervisor injected for this spawn (org grants + the user's private
+    credentials) — a revoked grant disappears on the next spawn, so the value
+    is always the current entitlement, never a stale local copy.
+    """
     env_val = os.environ.get(name)
     if env_val:
         return env_val
+    platform_val = os.environ.get(platform_env_name(name))
+    if platform_val:
+        return platform_val
     return get(name)
 
 
