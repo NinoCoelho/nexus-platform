@@ -1,7 +1,7 @@
 """Cookie import API for the Chrome cookie export extension.
 
 Stores cookies in Netscape HTTP Cookie File format at
-``~/.nexus/cookies/<domain>.cookies.txt`` — the same format and
+``~/.nexus-platform/cookies/<domain>.cookies.txt`` — the same format and
 directory already read by Loom's ``FilesystemCookieStore``.
 
 Two consumers read what this writes: the web-scrape tool (via loom's

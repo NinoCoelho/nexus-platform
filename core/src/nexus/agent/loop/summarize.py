@@ -592,7 +592,7 @@ def persist_summary_part(
 
     Summarization is lossy by design, but it shouldn't be a black hole: every
     collapse is journaled as one JSONL record under
-    ``~/.nexus/vault/.session-memory/.parts/{session_id}.jsonl`` so a dropped
+    ``~/.nexus-platform/vault/.session-memory/.parts/{session_id}.jsonl`` so a dropped
     detail can always be recovered. Mirrors the ``.tool-cache`` reversibility
     the tool-shrink path already provides.
 

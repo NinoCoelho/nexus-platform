@@ -58,7 +58,7 @@ SKILL_MANAGE_TOOL = ToolSpec(
         "Optional frontmatter field:\n"
         "- `requires_keys`: list of UPPER_CASE credential names the skill needs. On first use, "
         "the user is prompted to provide each value (masked form, stored locally in "
-        "~/.nexus/secrets.toml, never visible to the LLM). Use `$NAME` placeholders in the "
+        "~/.nexus-platform/secrets.toml, never visible to the LLM). Use `$NAME` placeholders in the "
         "skill body for both `http_call` args (server substitutes the value at the tool "
         "boundary) and `terminal` commands (the shell expands `$NAME` naturally via env var "
         "injection). Only declare keys the skill actually uses.\n\n"

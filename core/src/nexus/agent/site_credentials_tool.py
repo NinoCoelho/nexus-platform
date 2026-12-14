@@ -30,7 +30,7 @@ SITE_CREDENTIALS_TOOL = ToolSpec(
     name="site_credentials",
     description=(
         "Manage saved site logins (username + password, Fernet-encrypted at "
-        "rest in ~/.nexus/site_credentials.db) and fill them into browsers. "
+        "rest in ~/.nexus-platform/site_credentials.db) and fill them into browsers. "
         "Multiple logins per site are supported (one entry per username). "
         "You NEVER see a password: 'save' opens a masked form for the user "
         "and stores the answer encrypted; 'fill' resolves the credential "
@@ -201,7 +201,7 @@ class SiteCredentialsHandler:
             },
         ]
         description = (
-            f"Stored Fernet-encrypted in ~/.nexus/site_credentials.db and used "
+            f"Stored Fernet-encrypted in ~/.nexus-platform/site_credentials.db and used "
             f"only to fill login forms for {site}. The agent never sees the "
             "password."
         )

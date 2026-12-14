@@ -1,7 +1,7 @@
 """Per-skill Python virtual-environment manager.
 
 Each skill that ships a ``requirements.txt`` gets an isolated venv under
-``~/.nexus/venvs/<skill-name>/``.  Venvs are created eagerly (at seed /
+``~/.nexus-platform/venvs/<skill-name>/``.  Venvs are created eagerly (at seed /
 install time) and re-synced when the requirements file changes (content-hash
 check).  They are intentionally kept outside the skill directory so the skill
 folder stays portable — copy it to another host, and the venv is recreated
@@ -19,7 +19,7 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-_VENVS_DIR = Path.home() / ".nexus" / "venvs"
+_VENVS_DIR = Path.home() / ".nexus-platform" / "venvs"
 
 
 def _venv_root(skill_name: str) -> Path:

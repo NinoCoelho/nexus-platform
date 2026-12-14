@@ -1,7 +1,7 @@
 """Read an MLX model snapshot off disk: capabilities, context window, size.
 
 An "installed MLX model" is a Hugging Face snapshot directory under
-``~/.nexus/models/mlx/<slug>/`` — unlike llama.cpp, where the unit of identity
+``~/.nexus-platform/models/mlx/<slug>/`` — unlike llama.cpp, where the unit of identity
 is a single ``.gguf`` file. Everything we need is in that directory, offline:
 
 * ``config.json`` → architecture, context window, quantization, vision-ness

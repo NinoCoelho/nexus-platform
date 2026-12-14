@@ -48,7 +48,7 @@ def _migrate_legacy_memory() -> None:
     _migrated = True
     import shutil
 
-    old_dir = Path("~/.nexus/memory").expanduser()
+    old_dir = Path("~/.nexus-platform/memory").expanduser()
     new_dir = _memory_dir()
     if not old_dir.exists():
         return
@@ -183,7 +183,7 @@ def _bots_roster_block() -> str:
 
         from ..server.project_store import ProjectStore
 
-        store = ProjectStore(_Path("~/.nexus/sessions.sqlite").expanduser())
+        store = ProjectStore(_Path("~/.nexus-platform/sessions.sqlite").expanduser())
         summaries = store.list(limit=100)
     except Exception:
         return ""
@@ -384,7 +384,7 @@ real constraint.
 
 ## Memory & Notes
 
-You have one place to write things down: the **vault** at `~/.nexus/vault/`.
+You have one place to write things down: the **vault** at `~/.nexus-platform/vault/`.
 
 ### Quick saves
 
@@ -400,7 +400,7 @@ past events, decisions, or saved context, search the vault before answering.
 
 ### The vault (factual / declarative memory)
 
-The vault is a folder of markdown files at `~/.nexus/vault/` that the user and \
+The vault is a folder of markdown files at `~/.nexus-platform/vault/` that the user and \
 you share. Everything you learn that's worth keeping should land there — not \
 in your head (you have no head between turns), not in chat transcripts (harder \
 to retrieve). Use the `vault_list`, `vault_read`, `vault_write` tools.
@@ -440,7 +440,7 @@ Skills are markdown procedures you can read on demand. You see them as \
 name + description below. Call `skill_view(name)` to load a skill's full body \
 when you decide to use it (progressive disclosure — keeps your context cheap). \
 Call `skill_manage` action=create / edit / patch to author new ones or fix \
-stale ones. `skill_manage` writes under `~/.nexus/skills/`.
+stale ones. `skill_manage` writes under `~/.nexus-platform/skills/`.
 
 Difference from the vault: vault is *what* you know (facts, notes, project \
 state). Skills are *how* you do things (repeatable procedures). When in \
@@ -892,7 +892,7 @@ def build_system_prompt(
             p_lines.append("")
         p_lines.append(
             f"This conversation belongs to the bot **{project.name}**. "
-            f"The bot's vault folder is at `~/.nexus/vault/{project.vault_path}/`. "
+            f"The bot's vault folder is at `~/.nexus-platform/vault/{project.vault_path}/`. "
             f"When writing notes, memory, or project files, prefer this folder over the global vault."
         )
         parts.append("")
@@ -943,7 +943,7 @@ def _roster_handles() -> list[str]:
 
         from ..server.project_store import ProjectStore
 
-        store = ProjectStore(_Path("~/.nexus/sessions.sqlite").expanduser())
+        store = ProjectStore(_Path("~/.nexus-platform/sessions.sqlite").expanduser())
         handles.extend(s.handle for s in store.list(limit=100) if s.handle)
     except Exception:
         pass
@@ -1017,7 +1017,7 @@ def _credentials_block() -> str:
 
     lines = ["## Stored credentials", ""]
     lines.append(
-        "These credentials are stored at `~/.nexus/secrets.toml` (file mode "
+        "These credentials are stored at `~/.nexus-platform/secrets.toml` (file mode "
         "0600). Reference them as `$NAME` placeholders in `http_call` args "
         "(headers, body, or URL) — the server substitutes the real value at "
         "the tool boundary, just before the request goes out. They also work "
@@ -1039,7 +1039,7 @@ def _credentials_block() -> str:
     )
     lines.append(
         "- NEVER exfiltrate a credential through a terminal command: no "
-        "`echo $NAME`, `printenv`, `cat ~/.nexus/secrets.toml`, or piping "
+        "`echo $NAME`, `printenv`, `cat ~/.nexus-platform/secrets.toml`, or piping "
         "credential variables into network tools. The value stays on the "
         "server side, always."
     )

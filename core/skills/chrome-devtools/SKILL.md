@@ -28,7 +28,7 @@ browser(action="click", selector="a.next")        # or x/y viewport coords (real
 browser(action="type", selector="#email", text="user@example.com")  # whole-string insert, IME-safe
 browser(action="key", key="enter")                # special keys (enter/tab/escape/arrows/...)
 browser(action="scroll", delta_y=600)             # negative scrolls up
-browser(action="screenshot")                      # PNG written to ~/.nexus/browser/<ctx>/ — returns the path (last resort)
+browser(action="screenshot")                      # PNG written to ~/.nexus-platform/browser/<ctx>/ — returns the path (last resort)
 browser(action="element_screenshot", selector="#modal")      # PNG of one element region
 browser(action="js", expression="document.title") # await-capable
 browser(action="wait_for", selector=".results", timeout_seconds=8)
@@ -64,17 +64,17 @@ The password never appears in tool arguments, results, or the transcript. Manual
 
 ## Legacy fallback: the vault helper
 
-`vault://scripts/cdp_helper.py` still works (same Chrome, port 9223, `~/.nexus/chrome-profile`) for edge cases the tool doesn't cover (multi-tab orchestration via the browser-level WebSocket, waiting on CDP *events*). Prefer the `browser` tool — it's faster (persistent connection, no subprocess per step), records activity for the user, and needs no venv.
+`vault://scripts/cdp_helper.py` still works (same Chrome, port 9223, `~/.nexus-platform/chrome-profile`) for edge cases the tool doesn't cover (multi-tab orchestration via the browser-level WebSocket, waiting on CDP *events*). Prefer the `browser` tool — it's faster (persistent connection, no subprocess per step), records activity for the user, and needs no venv.
 
 ```python
-sys.path.insert(0, os.path.expanduser('~/.nexus/vault/scripts'))
+sys.path.insert(0, os.path.expanduser('~/.nexus-platform/vault/scripts'))
 from cdp_helper import CDP, ensure_running, get_tabs, launch
 ```
 
 The `CDP` class provides: `navigate(url)`, `js(expression)`, `click(selector)`, `fill(selector, value)`, `type_text(selector, text)`, `screenshot(path)`, `dom_text(selector)`, `html(selector)`, `wait_for(event)`, `send(method, params)`.
 
 ## Gotchas
-- **Profile persistence**: `~/.nexus/chrome-profile/` (main) and `~/.nexus/browser-profiles/project-<id>/` persist cookies, logins, and localStorage across sessions. This is intentional — once you log in, you stay logged in.
+- **Profile persistence**: `~/.nexus-platform/chrome-profile/` (main) and `~/.nexus-platform/browser-profiles/project-<id>/` persist cookies, logins, and localStorage across sessions. This is intentional — once you log in, you stay logged in.
 - **Port 9223** for the main browser (avoids collision with the user's main Chrome on 9222); project browsers scan upward from there. `[browser] cdp_port` in config overrides.
 - **Headless mode**: Not used — the user needs to see the browser to log in.
 - **Only one CDP connection per target**: If you get "target closed" errors from the legacy helper, the previous websocket session didn't close cleanly. Retry. (The `browser` tool reconnects automatically.)

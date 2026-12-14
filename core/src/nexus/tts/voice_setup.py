@@ -7,7 +7,7 @@ so the user gets a "feels embedded" experience: by the time they click
 Play in settings or send a voice message, synthesis is instant.
 
 Subsequent starts are no-ops (the files persist under
-``~/.nexus/tts/piper/``).
+``~/.nexus-platform/tts/piper/``).
 """
 
 from __future__ import annotations

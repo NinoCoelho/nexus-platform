@@ -34,7 +34,7 @@ def pair(
 
     Requires the Nexus server to be running (`nexus daemon start`). The
     phone must be on your tailnet (e.g. Tailscale) and the server bound to
-    it: set `[server] bind = "tailscale"` in ~/.nexus/config.toml (or run
+    it: set `[server] bind = "tailscale"` in ~/.nexus-platform/config.toml (or run
     `nexus serve --bind tailscale`), then restart.
     """
     if rotate:

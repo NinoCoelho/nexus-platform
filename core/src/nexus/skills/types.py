@@ -12,7 +12,7 @@ class KeyRequirement(BaseModel):
     """A credential a skill needs to function.
 
     Drives the first-use prompt: when the agent runs ``skill_view`` and a
-    declared key is neither in the env nor in ``~/.nexus/secrets.toml``,
+    declared key is neither in the env nor in ``~/.nexus-platform/secrets.toml``,
     the user is prompted via a masked HITL form. ``help`` and ``url``
     customize the prompt copy and the "Get it here →" link.
     """

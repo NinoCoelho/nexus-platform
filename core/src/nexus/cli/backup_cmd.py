@@ -1,6 +1,6 @@
 """Nexus CLI — backup / restore command.
 
-Bundles the user's ~/.nexus/ directory into a single tar.gz so it can be
+Bundles the user's ~/.nexus-platform/ directory into a single tar.gz so it can be
 moved between machines or rolled back. Includes config, vault, sessions
 DB, skills, and other writable state. Excludes large/derived directories
 (``cookies/``, ``trajectories/`` rotated logs, ``models/`` cache) by
@@ -16,10 +16,10 @@ from pathlib import Path
 
 import typer
 
-backup_app = typer.Typer(help="Backup and restore ~/.nexus/.", no_args_is_help=True)
+backup_app = typer.Typer(help="Backup and restore ~/.nexus-platform/.", no_args_is_help=True)
 
-_NEXUS_HOME = Path("~/.nexus").expanduser()
-_DEFAULT_OUT = Path("~/.nexus/backups").expanduser()
+_NEXUS_HOME = Path("~/.nexus-platform").expanduser()
+_DEFAULT_OUT = Path("~/.nexus-platform/backups").expanduser()
 
 # Skipped unless --full is passed: caches and rotated/derived data.
 _HEAVY_DIRS = {"cookies", "models", "graphrag_cache"}
@@ -33,7 +33,7 @@ def _iso_stamp() -> str:
 def list_backups(
     directory: Path = typer.Option(
         None, "--dir", "-d",
-        help="Directory to list (default: ~/.nexus/backups).",
+        help="Directory to list (default: ~/.nexus-platform/backups).",
     ),
 ) -> None:
     """List archives produced by `nexus backup create`, newest first."""
@@ -69,16 +69,16 @@ def list_backups(
 def create(
     output: Path = typer.Option(
         None, "--output", "-o",
-        help="Output path for the archive. Defaults to ~/.nexus/backups/nexus-<ts>.tar.gz.",
+        help="Output path for the archive. Defaults to ~/.nexus-platform/backups/nexus-<ts>.tar.gz.",
     ),
     full: bool = typer.Option(
         False, "--full",
         help="Include caches (cookies/, models/, graphrag_cache/). Larger archive.",
     ),
 ) -> None:
-    """Create a tar.gz of ~/.nexus/ in OUTPUT."""
+    """Create a tar.gz of ~/.nexus-platform/ in OUTPUT."""
     if not _NEXUS_HOME.exists():
-        typer.echo("~/.nexus does not exist — nothing to back up.")
+        typer.echo("~/.nexus-platform does not exist — nothing to back up.")
         raise typer.Exit(code=1)
 
     if output is None:
@@ -110,9 +110,9 @@ def restore(
     archive: Path = typer.Argument(..., help="Path to the .tar.gz produced by `nexus backup create`."),
     yes: bool = typer.Option(False, "--yes", "-y", help="Skip the confirmation prompt."),
 ) -> None:
-    """Replace ~/.nexus/ with the contents of ARCHIVE.
+    """Replace ~/.nexus-platform/ with the contents of ARCHIVE.
 
-    The current ~/.nexus is moved to ~/.nexus.before-restore-<ts> first so
+    The current ~/.nexus-platform is moved to ~/.nexus-platform.before-restore-<ts> first so
     nothing is lost on a botched restore.
     """
     archive = archive.expanduser().resolve()
@@ -126,10 +126,10 @@ def restore(
             abort=True,
         )
 
-    backup_dir = _NEXUS_HOME.with_name(f".nexus.before-restore-{_iso_stamp()}")
+    backup_dir = _NEXUS_HOME.with_name(f".nexus-platform.before-restore-{_iso_stamp()}")
     if _NEXUS_HOME.exists():
         shutil.move(str(_NEXUS_HOME), str(backup_dir))
-        typer.echo(f"Existing ~/.nexus moved to {backup_dir}")
+        typer.echo(f"Existing ~/.nexus-platform moved to {backup_dir}")
 
     _NEXUS_HOME.parent.mkdir(parents=True, exist_ok=True)
     with tarfile.open(archive, "r:gz") as tf:
@@ -148,7 +148,7 @@ def restore(
 
     # Archives created by `create` use arcname=_NEXUS_HOME.name. If the
     # archive comes from a different layout, the post-extract layout may
-    # not match — fall back to extracting next to .nexus and let the user
+    # not match — fall back to extracting next to .nexus-platform and let the user
     # rename, but at least surface the mismatch.
     if not _NEXUS_HOME.exists():
         typer.echo(

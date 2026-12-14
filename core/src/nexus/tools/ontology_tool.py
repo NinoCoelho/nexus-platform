@@ -1,6 +1,6 @@
 """``ontology_manage`` tool — vault-backed ontology CRUD + propose flow.
 
-The ontology lives at ``~/.nexus/vault/_system/ontology/`` and is the source
+The ontology lives at ``~/.nexus-platform/vault/_system/ontology/`` and is the source
 of truth for entity types and relations used by GraphRAG. This tool is the
 agent's editing surface; manual users can also just edit the CSVs directly
 and run ``uv run nexus graphrag reindex``.
@@ -32,7 +32,7 @@ ONTOLOGY_MANAGE_TOOL = ToolSpec(
     name="ontology_manage",
     description=(
         "Inspect or update the GraphRAG ontology stored as plain CSV/MD at "
-        "~/.nexus/vault/_system/ontology/. The ontology controls which entity "
+        "~/.nexus-platform/vault/_system/ontology/. The ontology controls which entity "
         "types and relations the extractor uses to populate the knowledge "
         "graph. Always start with action='view' to read the current state and "
         "INSTRUCTIONS.md before proposing changes — adding too many types "
@@ -364,7 +364,7 @@ async def _propose(
 
 def _make_store(vault_root: Path | None) -> Any:
     from ..agent.ontology_store import OntologyStore
-    root = vault_root or (Path.home() / ".nexus" / "vault")
+    root = vault_root or (Path.home() / ".nexus-platform" / "vault")
     return OntologyStore(root)
 
 

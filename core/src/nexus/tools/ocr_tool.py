@@ -171,7 +171,7 @@ async def handle_ocr_image_tool(args: dict[str, Any]) -> str:
             ok=False,
             error=(
                 "no OCR engine configured; set [ocr] engine in "
-                "~/.nexus/config.toml"
+                "~/.nexus-platform/config.toml"
             ),
         ).to_text()
 

@@ -27,7 +27,7 @@ def config_show() -> None:
 
 @config_app.command("init")
 def config_init() -> None:
-    """Write default config to ~/.nexus/config.toml."""
+    """Write default config to ~/.nexus-platform/config.toml."""
     from ..config_file import CONFIG_PATH, default_config, save
     if CONFIG_PATH.exists():
         typer.echo(f"Config already exists at {CONFIG_PATH}. Delete it first to reinit.")
@@ -38,7 +38,7 @@ def config_init() -> None:
 
 @config_app.command("edit")
 def config_edit() -> None:
-    """Open ~/.nexus/config.toml in $EDITOR (defaults to vi)."""
+    """Open ~/.nexus-platform/config.toml in $EDITOR (defaults to vi)."""
     import os
     import subprocess
     from ..config_file import CONFIG_PATH, default_config, load, save

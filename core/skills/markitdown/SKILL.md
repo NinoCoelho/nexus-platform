@@ -37,7 +37,7 @@ that writes the result straight into the vault.
 This skill has an isolated Python environment. After calling `skill_view(name="markitdown")`, use the `python.path` from the response (referred to as `$SKILL_PYTHON` below).
 
 ```bash
-"$SKILL_PYTHON" ~/.nexus/skills/markitdown/scripts/markitdown.py convert <path-or-url>
+"$SKILL_PYTHON" ~/.nexus-platform/skills/markitdown/scripts/markitdown.py convert <path-or-url>
 ```
 
 Output is Markdown on stdout. Pipe to `wc -l` first if the file is huge — the
@@ -46,16 +46,16 @@ agent loop has limited context.
 ### 2. Convert and save to a file
 
 ```bash
-"$SKILL_PYTHON" ~/.nexus/skills/markitdown/scripts/markitdown.py convert <input> -o <output.md>
+"$SKILL_PYTHON" ~/.nexus-platform/skills/markitdown/scripts/markitdown.py convert <input> -o <output.md>
 ```
 
 ### 3. Convert and write straight into the vault
 
 ```bash
-"$SKILL_PYTHON" ~/.nexus/skills/markitdown/scripts/markitdown.py convert <input> --vault inbox/<name>.md
+"$SKILL_PYTHON" ~/.nexus-platform/skills/markitdown/scripts/markitdown.py convert <input> --vault inbox/<name>.md
 ```
 
-This writes to `~/.nexus/vault/<rel-path>` and emits frontmatter with `source:`
+This writes to `~/.nexus-platform/vault/<rel-path>` and emits frontmatter with `source:`
 pointing at the original file plus a `tags: [imported]` marker so the
 vault-curator can find it later. Use a subfolder (`inbox/`, `research/`, …)
 that already exists in the user's vault layout when possible.
@@ -63,7 +63,7 @@ that already exists in the user's vault layout when possible.
 ### 4. Batch a directory
 
 ```bash
-"$SKILL_PYTHON" ~/.nexus/skills/markitdown/scripts/markitdown.py batch <dir> --out-dir <dest>
+"$SKILL_PYTHON" ~/.nexus-platform/skills/markitdown/scripts/markitdown.py batch <dir> --out-dir <dest>
 ```
 
 Walks `<dir>` recursively, converts every supported file, mirrors the tree
@@ -72,13 +72,13 @@ under `<dest>`. Add `--vault inbox/` to mirror into the vault instead.
 ### 5. List supported formats
 
 ```bash
-"$SKILL_PYTHON" ~/.nexus/skills/markitdown/scripts/markitdown.py formats
+"$SKILL_PYTHON" ~/.nexus-platform/skills/markitdown/scripts/markitdown.py formats
 ```
 
 ## Flags
 
 - `-o, --output PATH` — write to a regular file.
-- `--vault REL` — write under `~/.nexus/vault/REL`. Mutually exclusive with `-o`.
+- `--vault REL` — write under `~/.nexus-platform/vault/REL`. Mutually exclusive with `-o`.
 - `--stdout` — force stdout even when `--vault`/`-o` is set (also writes the file).
 - `--max-bytes N` — refuse files larger than N (default 50 MiB) to protect the loop.
 - `--quiet` — suppress progress notes on stderr.

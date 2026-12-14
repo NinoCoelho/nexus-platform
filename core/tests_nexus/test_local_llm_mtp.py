@@ -180,7 +180,7 @@ class TestAddToConfigMtp:
         assert model_id == "local-qwen36-27b-mtp-q8-0/qwen36-27b-mtp-q8-0"
 
         import tomllib
-        cfg_path = tmp_path / ".nexus" / "config.toml"
+        cfg_path = tmp_path / ".nexus-platform" / "config.toml"
         raw = tomllib.loads(cfg_path.read_text())
         entry = raw["models"][0]
         assert "mtp" in entry["tags"]
@@ -193,7 +193,7 @@ class TestAddToConfigMtp:
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
         manager.add_to_config(slug="qwen36-27b", port=53000)
         import tomllib
-        cfg_path = tmp_path / ".nexus" / "config.toml"
+        cfg_path = tmp_path / ".nexus-platform" / "config.toml"
         raw = tomllib.loads(cfg_path.read_text())
         entry = raw["models"][0]
         assert "mtp" not in entry["tags"]

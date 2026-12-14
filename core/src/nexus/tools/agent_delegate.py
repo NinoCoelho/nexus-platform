@@ -2,7 +2,7 @@
 
 Wraps configured headless CLIs (``claude``, ``codex``, ``opencode``, …) as a
 single tool call. Config lives in ``[delegate.agents.<name>]`` of
-``~/.nexus/config.toml``::
+``~/.nexus-platform/config.toml``::
 
     [delegate.agents.claude]
     command = ["claude", "-p", "{task}", "--output-format", "json"]

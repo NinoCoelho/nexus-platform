@@ -434,7 +434,7 @@ def build_tool_registry(
         from loom.store.cookies import FilesystemCookieStore
         from loom.tools.scrape import WebScrapeTool
 
-        cookie_dir = Path.home() / ".nexus" / "cookies"
+        cookie_dir = Path.home() / ".nexus-platform" / "cookies"
         cookie_store = FilesystemCookieStore(cookie_dir)
         registry.register(
             WebScrapeTool.from_config(
@@ -609,7 +609,7 @@ _EXEC_ALIAS_HINT = (
     "Tool {name!r} doesn't exist in Nexus. To run code, call `terminal` "
     "with command=\"python3 -c '...'\" (or write the script to a temp file "
     "first via `vault_write` and run it with `terminal` "
-    'command="python3 ~/.nexus/vault/<path>"). To create a file, use '
+    'command="python3 ~/.nexus-platform/vault/<path>"). To create a file, use '
     "`vault_write` for vault paths, or `terminal` with `cat > /path << EOF` "
     "for arbitrary paths. Retry the original intent using one of these tools."
 )

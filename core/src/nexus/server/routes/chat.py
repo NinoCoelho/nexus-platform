@@ -176,7 +176,7 @@ async def delete_skill(
 async def export_skills_archive(
     registry: SkillRegistry = Depends(get_registry),
 ) -> Response:
-    """Stream a ZIP of every skill directory under ``~/.nexus/skills/``.
+    """Stream a ZIP of every skill directory under ``~/.nexus-platform/skills/``.
 
     Bundled, user-edited, and agent-authored skills all ride in the same
     archive so the round-trip via :func:`import_skills_archive` produces
@@ -226,7 +226,7 @@ async def import_skills_archive(
     request: Request,
     registry: SkillRegistry = Depends(get_registry),
 ) -> dict[str, Any]:
-    """Extract an uploaded ZIP into ``~/.nexus/skills/`` and reload.
+    """Extract an uploaded ZIP into ``~/.nexus-platform/skills/`` and reload.
 
     Accepts ``multipart/form-data`` with a single ``file`` field. The
     archive's top-level entries are treated as skill directory names —

@@ -36,7 +36,7 @@ import tomli_w
 import tomllib
 from pydantic import BaseModel, ValidationError
 
-SECRETS_PATH = Path.home() / ".nexus" / "secrets.toml"
+SECRETS_PATH = Path.home() / ".nexus-platform" / "secrets.toml"
 
 
 def _load_raw() -> dict[str, dict[str, Any]]:

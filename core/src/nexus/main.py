@@ -19,7 +19,7 @@ from .redact import install_redaction
 from .server.app import create_app
 from .skills.registry import SkillRegistry
 
-_PORT_FILE = Path.home() / ".nexus" / "port"
+_PORT_FILE = Path.home() / ".nexus-platform" / "port"
 
 
 _NEXUS_USER_DEFAULT = """\
@@ -31,11 +31,11 @@ _NEXUS_USER_DEFAULT = """\
 
 
 def _build_agent_home() -> tuple[AgentHome, AgentPermissions]:
-    """Initialize ~/.nexus/USER.md (Loom AgentHome) without touching the
+    """Initialize ~/.nexus-platform/USER.md (Loom AgentHome) without touching the
     other Loom-managed paths Nexus already manages on its own (skills/,
     vault/, memory/). Defaults: only USER.md is writable by the agent.
     """
-    home_path = Path("~/.nexus").expanduser()
+    home_path = Path("~/.nexus-platform").expanduser()
     home_path.mkdir(parents=True, exist_ok=True)
     home = AgentHome(home_path, name="nexus")
     if not home.user_path.exists():
@@ -82,7 +82,7 @@ def build_app():
             )
             log.warning(
                 "Default model %r not registered — using %r as the Agent's fallback provider. "
-                "Fix by updating agent.default_model in ~/.nexus/config.toml or picking one in Settings.",
+                "Fix by updating agent.default_model in ~/.nexus-platform/config.toml or picking one in Settings.",
                 cfg.agent.default_model, fallback_id,
             )
             default_provider, _ = provider_registry.get_for_model(fallback_id)
@@ -172,7 +172,7 @@ def _run_dream() -> None:
     cfg = apply_env_overlay(load_config())
     dream_cfg = getattr(cfg, "dream", None)
     if dream_cfg is None or not dream_cfg.enabled:
-        print("Dreaming is disabled. Enable it in ~/.nexus/config.toml with [dream] enabled = true")
+        print("Dreaming is disabled. Enable it in ~/.nexus-platform/config.toml with [dream] enabled = true")
         return
 
     provider, upstream_model = _resolve_dream_provider(cfg)

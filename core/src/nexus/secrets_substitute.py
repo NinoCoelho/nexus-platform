@@ -1,7 +1,7 @@
 """Tool-boundary ``$NAME`` substitution.
 
 The agent loop and skill bodies use ``$UPPERCASE_NAME`` placeholders for
-credentials. Real values live in env vars or ``~/.nexus/secrets.toml``
+credentials. Real values live in env vars or ``~/.nexus-platform/secrets.toml``
 and are looked up by :func:`nexus.secrets.resolve` (env first, store
 fallback). The LLM never sees the resolved value — substitution is a
 last-mile transform applied to the args of outbound tool calls

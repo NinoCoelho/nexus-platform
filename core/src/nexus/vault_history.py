@@ -1,8 +1,8 @@
-"""Vault history — opt-in git-backed snapshots of ~/.nexus/vault/.
+"""Vault history — opt-in git-backed snapshots of ~/.nexus-platform/vault/.
 
 When enabled (config: ``vault.history.enabled``), every successful vault
 mutation (write/delete/move) appends a commit to a private git work-tree
-at ``~/.nexus/.vault-history``. The vault directory itself is the
+at ``~/.nexus-platform/.vault-history``. The vault directory itself is the
 work-tree, so no ``.git`` folder appears inside the vault.
 
 Undo is per-path: each call steps the file/folder back one *real* commit

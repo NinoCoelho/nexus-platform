@@ -2,7 +2,7 @@
 
 Compaction is lossy for the context window but never for the record: every
 summarized/elided batch of messages is journaled verbatim to
-``~/.nexus/vault/.session-memory/.parts/<session_id>.jsonl`` (see
+``~/.nexus-platform/vault/.session-memory/.parts/<session_id>.jsonl`` (see
 :func:`nexus.agent.loop.summarize.persist_summary_part`). Until now that
 archive had no reader — nothing the *agent* could call. This module gives the
 archive a search index so ``history_recall`` can find and fetch what

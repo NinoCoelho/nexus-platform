@@ -52,7 +52,7 @@ __all__ = [
 ]
 
 #: Where downloaded snapshots live. One directory per model, named by slug.
-MLX_MODELS_DIR = Path.home() / ".nexus" / "models" / "mlx"
+MLX_MODELS_DIR = Path.home() / ".nexus-platform" / "models" / "mlx"
 
 _PROVIDER_PREFIX = "mlx-"
 

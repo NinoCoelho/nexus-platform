@@ -82,7 +82,7 @@ class NotifyUserHandler:
         speak = input_mode == "voice" or ack_mode == "always"
 
         # WARNING-level so it survives the daemon's default log filter and
-        # the user can grep ``~/.nexus/nexus-daemon.log`` to verify the
+        # the user can grep ``~/.nexus-platform/nexus-daemon.log`` to verify the
         # detected mode when "toast appeared but no audio" happens.
         log.warning(
             "[notify_user] invoke sess=%s input_mode=%s speak=%s ack_mode=%s source=%s msg=%r",

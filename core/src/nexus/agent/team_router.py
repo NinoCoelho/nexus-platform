@@ -37,7 +37,7 @@ MARGIN: float = 0.08      # min gap between top-1 and top-2 for a single pick
 MAX_LATENCY_SECONDS: float = 1.5  # hard budget; never blocks the turn
 RECENT_LINES: int = 6     # chat lines appended as context
 
-ROUTER_DIR = Path.home() / ".nexus" / "team-router"
+ROUTER_DIR = Path.home() / ".nexus-platform" / "team-router"
 
 
 def _configured_thresholds() -> tuple[float, float, bool]:

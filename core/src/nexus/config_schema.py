@@ -55,7 +55,7 @@ class ProviderConfig(BaseModel):
     base_url: str = ""
     api_key_env: str = ""
     use_inline_key: bool = False
-    # Name of an entry in the credential store (~/.nexus/secrets.toml) to use
+    # Name of an entry in the credential store (~/.nexus-platform/secrets.toml) to use
     # for this provider's API key. When set, takes precedence over the legacy
     # ``use_inline_key`` and ``api_key_env`` paths — the resolver consults
     # ``secrets.resolve(credential_ref)`` (env-first, store fallback). Older
@@ -245,7 +245,7 @@ class GraphRAGExtractionConfig(BaseModel):
 
 class GraphRAGOntologyConfig(BaseModel):
     # Source of truth for the ontology lives at
-    # ``~/.nexus/vault/_system/ontology/`` (entity_types.csv,
+    # ``~/.nexus-platform/vault/_system/ontology/`` (entity_types.csv,
     # relations.csv, INSTRUCTIONS.md, meta.json) and is editable by the
     # user and the agent (via the ``ontology_manage`` tool). The fields
     # below are kept ONLY as the seed used the first time the vault
@@ -361,13 +361,13 @@ class TTSConfig(BaseModel):
     # Set to a 2-letter code (e.g. "pt") to skip detection and always use
     # that language — useful when langdetect misidentifies short utterances.
     voice_language: str = ""
-    # Where the downloaded ONNX voice files live. Empty → ~/.nexus/tts/piper/.
+    # Where the downloaded ONNX voice files live. Empty → ~/.nexus-platform/tts/piper/.
     voices_dir: str = ""
 
 
 class VaultHistoryConfig(BaseModel):
     # When enabled, every vault mutation (write/delete/move) produces a git
-    # commit in a separate work-tree at ~/.nexus/.vault-history. Disabled by
+    # commit in a separate work-tree at ~/.nexus-platform/.vault-history. Disabled by
     # default — most users won't need it. See vault_history.py.
     enabled: bool = False
 
@@ -504,8 +504,8 @@ class BrowserConfig(BaseModel):
 
     One Chrome process per context: ``main`` (coordinator master chat +
     unprojected sessions, on ``cdp_port`` with the legacy
-    ``~/.nexus/chrome-profile`` profile) and one per project (dedicated
-    profiles under ``~/.nexus/browser-profiles/``, ports allocated above
+    ``~/.nexus-platform/chrome-profile`` profile) and one per project (dedicated
+    profiles under ``~/.nexus-platform/browser-profiles/``, ports allocated above
     ``cdp_port``)."""
 
     enabled: bool = True
@@ -559,7 +559,7 @@ class PushConfig(BaseModel):
     """Push notification delivery channels.
 
     Web Push (VAPID) needs no config — keys are auto-generated at
-    ``~/.nexus/push.json``. APNs (native iOS) is configured here.
+    ``~/.nexus-platform/push.json``. APNs (native iOS) is configured here.
     """
 
     apns: ApnsSettings = Field(default_factory=ApnsSettings)
@@ -573,7 +573,7 @@ class ServerConfig(BaseModel):
     * ``"loopback"`` (default) — 127.0.0.1 only; no remote access.
     * ``"tailscale"`` — the machine's Tailscale IPv4 (100.64.0.0/10) only.
       Unreachable from the LAN/public internet; tailnet devices must still
-      present the pairing token (``~/.nexus/client_token``, see pairing.py).
+      present the pairing token (``~/.nexus-platform/client_token``, see pairing.py).
     * an IP/hostname literal — power users; the token gate still applies.
 
     Resolution lives in ``nexus.server.bind`` (tailscale CLI + interface
@@ -627,7 +627,7 @@ class AutoRoutingConfig(BaseModel):
     rules_first: bool = False
     # Model ids the auto engine must never pick.
     exclude: list[str] = Field(default_factory=list)
-    # Daily-spend USD threshold (CostTracker, ``~/.nexus/routing_costs.db``).
+    # Daily-spend USD threshold (CostTracker, ``~/.nexus-platform/routing_costs.db``).
     # 0 = budget guard off. When the day's spend reaches this, the engine
     # demotes to the cheapest capable model.
     budget_usd: float = 0.0

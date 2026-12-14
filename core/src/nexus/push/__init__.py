@@ -6,7 +6,7 @@ that subscribes to a push endpoint; the backend POSTs encrypted
 payloads through the browser's push service (FCM/Mozilla/Apple), which
 delivers them to the OS notification center.
 
-Keys live in ``~/.nexus/push.json`` (auto-generated on first use) so
+Keys live in ``~/.nexus-platform/push.json`` (auto-generated on first use) so
 they survive across restarts. Subscriptions live in the sessions DB.
 """
 

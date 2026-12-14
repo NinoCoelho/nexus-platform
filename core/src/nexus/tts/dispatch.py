@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 # ISO-639-1 → bundled Piper voice id. Adding a new language here means
 # (a) adding it to ``voice_setup.DEFAULT_VOICES`` so the daemon prefetches
 # it on startup, and (b) shipping the .onnx + .onnx.json under
-# ``~/.nexus/tts/piper/``.
+# ``~/.nexus-platform/tts/piper/``.
 DEFAULT_VOICES: dict[str, str] = {
     "en": "en_US-bryce-medium",
     "pt": "pt_BR-faber-medium",

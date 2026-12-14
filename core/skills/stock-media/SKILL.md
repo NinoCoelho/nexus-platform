@@ -22,19 +22,19 @@ requires_keys:
 ### 1. Search for media
 
 ```bash
-python3 ~/.nexus/vault/scripts/stock-media.py search "mountain sunset" --output json
+python3 ~/.nexus-platform/vault/scripts/stock-media.py search "mountain sunset" --output json
 
 # Table output for quick scanning
-python3 ~/.nexus/vault/scripts/stock-media.py search "office desk" --per-page 10
+python3 ~/.nexus-platform/vault/scripts/stock-media.py search "office desk" --per-page 10
 
 # Video search
-python3 ~/.nexus/vault/scripts/stock-media.py search "ocean waves" --type video --source pexels
+python3 ~/.nexus-platform/vault/scripts/stock-media.py search "ocean waves" --type video --source pexels
 
 # With filters
-python3 ~/.nexus/vault/scripts/stock-media.py search "team meeting" --orientation landscape --per-page 10
+python3 ~/.nexus-platform/vault/scripts/stock-media.py search "team meeting" --orientation landscape --per-page 10
 
 # Single source only
-python3 ~/.nexus/vault/scripts/stock-media.py search "coffee" --source pixabay --output json
+python3 ~/.nexus-platform/vault/scripts/stock-media.py search "coffee" --source pixabay --output json
 ```
 
 **Flags:**
@@ -50,10 +50,10 @@ python3 ~/.nexus/vault/scripts/stock-media.py search "coffee" --source pixabay -
 
 ```bash
 # Download by URL
-python3 ~/.nexus/vault/scripts/stock-media.py download "https://images.pexels.com/photos/1234/photo.jpeg" --filename cover.jpg --dir ./assets
+python3 ~/.nexus-platform/vault/scripts/stock-media.py download "https://images.pexels.com/photos/1234/photo.jpeg" --filename cover.jpg --dir ./assets
 
 # Batch: search + download top N results
-python3 ~/.nexus/vault/scripts/stock-media.py download-batch "coffee shop" --count 5 --size large --dir ./assets
+python3 ~/.nexus-platform/vault/scripts/stock-media.py download-batch "coffee shop" --count 5 --size large --dir ./assets
 ```
 
 **Batch download flags:**
@@ -67,8 +67,8 @@ Search returns JSON with download URLs, dimensions, likes, and page URLs. Pick t
 
 ## Gotchas
 - **Pexels requires User-Agent** -- already handled in the script. If you ever rewrite the HTTP layer, make sure to include `User-Agent` header or Pexels returns 403.
-- **Round-robin state is persisted** to `~/.nexus/vault/scripts/.stock-media-state.json` so key rotation survives across invocations.
+- **Round-robin state is persisted** to `~/.nexus-platform/vault/scripts/.stock-media-state.json` so key rotation survives across invocations.
 - **Pixabay rate limit**: ~5000 requests/hour per key. Pexels: ~200 requests/hour per key. With round-robin this gives good headroom.
 - **Pexels videos**: the script picks HD quality by default; all quality options are in `all_qualities`.
 - **No external dependencies** -- uses only Python stdlib (`urllib`, `json`, `argparse`).
-- **API keys**: The script reads keys from environment variables (`PIXABAY_API_KEY`, `PEXELS_API_KEY`). Ensure these are set in `~/.nexus/secrets.toml` or your shell environment.
+- **API keys**: The script reads keys from environment variables (`PIXABAY_API_KEY`, `PEXELS_API_KEY`). Ensure these are set in `~/.nexus-platform/secrets.toml` or your shell environment.

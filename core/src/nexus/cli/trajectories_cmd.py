@@ -21,7 +21,7 @@ def trajectories_list(
     from rich.console import Console
     from rich.table import Table
 
-    base = Path("~/.nexus/trajectories").expanduser()
+    base = Path("~/.nexus-platform/trajectories").expanduser()
     if not base.is_dir():
         typer.echo("No trajectories — set NEXUS_TRAJECTORIES=1 to start logging.")
         return

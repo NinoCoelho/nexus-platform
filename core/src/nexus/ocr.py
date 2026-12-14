@@ -6,7 +6,7 @@ photo, or scanned PDF — there is no implicit "auto-OCR" path on the
 chat hot loop. The breadcrumbs emitted by ``multimodal.materialize_message``
 nudge the agent toward calling the tool.
 
-Engine selected via ``[ocr]`` in ``~/.nexus/config.toml``. Degrades
+Engine selected via ``[ocr]`` in ``~/.nexus-platform/config.toml``. Degrades
 gracefully — no engine configured / dep not installed / engine raised →
 returns an empty :class:`OcrResult` and the tool surfaces a helpful
 "configure the Vision role" error instead of crashing.
@@ -70,13 +70,13 @@ class OcrResult:
 
 
 def _read_ocr_section() -> dict[str, Any]:
-    """Return just the ``[ocr]`` block from ``~/.nexus/config.toml``.
+    """Return just the ``[ocr]`` block from ``~/.nexus-platform/config.toml``.
 
     Avoids extending NexusConfig because OCR settings are sparse and
     optional — users without an ``[ocr]`` block keep the existing
     breadcrumb behavior with zero configuration.
     """
-    path = Path.home() / ".nexus" / "config.toml"
+    path = Path.home() / ".nexus-platform" / "config.toml"
     if not path.exists():
         return {}
     try:

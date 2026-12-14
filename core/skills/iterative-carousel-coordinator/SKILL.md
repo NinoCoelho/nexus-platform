@@ -193,7 +193,7 @@ Return in this format:
 
 **Render command:**
 ```bash
-python3 ~/.nexus/vault/scripts/carousel-pdf-builder.py [carousel.md] --design-spec [spec.json] --auto-bg
+python3 ~/.nexus-platform/vault/scripts/carousel-pdf-builder.py [carousel.md] --design-spec [spec.json] --auto-bg
 ```
 
 ### Description Options (max 58 chars)

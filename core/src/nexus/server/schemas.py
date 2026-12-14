@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 class Attachment(BaseModel):
     """One file attached to a chat message.
 
-    The UI uploads files to ``~/.nexus/vault/uploads/`` first (via
+    The UI uploads files to ``~/.nexus-platform/vault/uploads/`` first (via
     ``POST /vault/upload``) and then references them here by their
     vault-relative path. The chat route resolves each path into a
     ``ContentPart`` (image / audio / document) before handing the

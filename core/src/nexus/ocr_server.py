@@ -2,7 +2,7 @@
 
 Manages a dedicated llama-server for the bundled OCR model (chandra-ocr-2)
 that is invisible to the model picker, settings UI, and provider registry.
-The server lives in ``~/.nexus/ocr-model/`` and is started/stopped
+The server lives in ``~/.nexus-platform/ocr-model/`` and is started/stopped
 independently of any chat models the user installs.
 
 Resolution order for OCR:
@@ -29,7 +29,7 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
-_OCR_MODEL_DIR = Path.home() / ".nexus" / "ocr-model"
+_OCR_MODEL_DIR = Path.home() / ".nexus-platform" / "ocr-model"
 _MODEL_FILENAME = "chandra-ocr-2.Q8_0.gguf"
 _MMPROJ_FILENAME = "chandra-ocr-2.mmproj-q8_0.gguf"
 _REPO_ID = "prithivMLmods/chandra-ocr-2-GGUF"
@@ -281,7 +281,7 @@ async def download_if_missing_async() -> bool:
 
 
 def migrate_from_local_llm() -> bool:
-    old_dir = Path.home() / ".nexus" / "models" / "llm"
+    old_dir = Path.home() / ".nexus-platform" / "models" / "llm"
     moved = False
 
     for filename in (_MODEL_FILENAME, _MMPROJ_FILENAME):

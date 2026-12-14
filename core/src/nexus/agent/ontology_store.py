@@ -2,7 +2,7 @@
 
 The ontology — entity types, core relations, and the bilingual prototype
 phrases used by the builtin extractor — lives as plain files under
-``~/.nexus/vault/_system/ontology/``:
+``~/.nexus-platform/vault/_system/ontology/``:
 
   entity_types.csv  — columns: type, description, prototypes_en, prototypes_pt
   relations.csv     — columns: relation, description, prototypes_en, prototypes_pt

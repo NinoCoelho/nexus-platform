@@ -2,7 +2,7 @@
 
 Ships as the default embedding + routing-classifier backend so Nexus works
 out of the box without Ollama or a remote embeddings endpoint. The ONNX
-model downloads on first use and is cached under ``~/.nexus/models/fastembed/``.
+model downloads on first use and is cached under ``~/.nexus-platform/models/fastembed/``.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ class BuiltinEmbedder:
 
     def _cache_dir(self) -> Path:
         base = os.environ.get("NEXUS_MODELS_DIR")
-        root = Path(base) if base else Path.home() / ".nexus" / "models"
+        root = Path(base) if base else Path.home() / ".nexus-platform" / "models"
         d = root / "fastembed"
         d.mkdir(parents=True, exist_ok=True)
         return d

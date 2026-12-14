@@ -23,15 +23,15 @@ pdf-maker.py (generic engine)
 ## Requirements
 
 This skill has an isolated Python environment managed by Nexus (provides `Pillow` + `fpdf2`). After calling `skill_view(name="pdf-maker")`, use the `python.path` from the response (referred to as `$SKILL_PYTHON` below).
-- Inter + Montserrat fonts at `~/.nexus/fonts/` (optional — falls back to Arial)
-- Script (bundled with this skill): `~/.nexus/skills/pdf-maker/scripts/pdf-maker.py`
+- Inter + Montserrat fonts at `~/.nexus-platform/fonts/` (optional — falls back to Arial)
+- Script (bundled with this skill): `~/.nexus-platform/skills/pdf-maker/scripts/pdf-maker.py`
 
 ## Steps
 
 ### 1. From Markdown (quick)
 
 ```bash
-"$SKILL_PYTHON" ~/.nexus/skills/pdf-maker/scripts/pdf-maker.py from-md <input.md> -o output.pdf [options]
+"$SKILL_PYTHON" ~/.nexus-platform/skills/pdf-maker/scripts/pdf-maker.py from-md <input.md> -o output.pdf [options]
 ```
 
 Options:
@@ -45,7 +45,7 @@ Markdown parsing: extracts `# Title`, `> subtitle`, `## Section` headers, and `-
 ### 2. From JSON Blueprint (full control)
 
 ```bash
-"$SKILL_PYTHON" ~/.nexus/skills/pdf-maker/scripts/pdf-maker.py build blueprint.json -o output.pdf
+"$SKILL_PYTHON" ~/.nexus-platform/skills/pdf-maker/scripts/pdf-maker.py build blueprint.json -o output.pdf
 ```
 
 **Blueprint format:**

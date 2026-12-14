@@ -1,8 +1,8 @@
 """Nexus home directory resolution.
 
-In single-user mode (the default) every path resolves to ``~/.nexus/`` directly —
+In single-user mode (the default) every path resolves to ``~/.nexus-platform/`` directly —
 identical to the pre-multi-user behaviour.  In multi-user mode each user gets
-an isolated subtree at ``~/.nexus/users/<user_id>/``.
+an isolated subtree at ``~/.nexus-platform/users/<user_id>/``.
 
 The switch is driven entirely by the ``CURRENT_USER_ID`` ContextVar set by the
 multi-user auth middleware.  When it is ``None`` (single-user, or a test that
@@ -14,7 +14,7 @@ from __future__ import annotations
 from contextvars import ContextVar
 from pathlib import Path
 
-_ROOT = Path.home() / ".nexus"
+_ROOT = Path.home() / ".nexus-platform"
 
 _USER_HOME_DIR: ContextVar[Path | None] = ContextVar(
     "nexus_user_home_dir", default=None,

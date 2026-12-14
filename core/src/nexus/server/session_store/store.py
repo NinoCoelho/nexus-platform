@@ -32,7 +32,7 @@ from .schema import init_fts, migrate_legacy_schema
 
 log = logging.getLogger(__name__)
 
-_DB_PATH = Path("~/.nexus/sessions.sqlite").expanduser()
+_DB_PATH = Path("~/.nexus-platform/sessions.sqlite").expanduser()
 
 
 class SessionStore(PubSubMixin, QueryMixin):

@@ -1,6 +1,6 @@
 """Vault file watcher — keeps indexes fresh for externally-synced files.
 
-Syncthing/rsync/Obsidian write directly into ``~/.nexus/vault/``, bypassing
+Syncthing/rsync/Obsidian write directly into ``~/.nexus-platform/vault/``, bypassing
 ``vault.write_file()``'s post-write hooks (FTS, tags/links, graph cache,
 GraphRAG). This module runs a watchdog observer on the vault root and,
 after a short quiet period, mirrors those hooks for the externally changed

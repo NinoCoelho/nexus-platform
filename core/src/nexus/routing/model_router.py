@@ -684,7 +684,7 @@ class ModelRouter:
                 cheap_model="gpt-4o-mini",
                 expensive_model="gpt-4o",
                 daily_budget=5.0,
-                cost_db_path="~/.nexus/routing_costs.db"
+                cost_db_path="~/.nexus-platform/routing_costs.db"
             )
         """
         rules = [

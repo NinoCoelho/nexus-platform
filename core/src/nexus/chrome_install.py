@@ -1,6 +1,6 @@
 """``nexus chrome install | doctor`` — side-panel extension setup.
 
-Local-only distribution: the extension lives at ``~/.nexus/chrome-extension``
+Local-only distribution: the extension lives at ``~/.nexus-platform/chrome-extension``
 (loaded unpacked by the user); installers call ``nexus chrome install`` in
 their post-install step, which copies the bundled files and opens the guided
 ``/ext`` page. ``doctor`` verifies server, files, and extension heartbeat.
@@ -19,7 +19,7 @@ import webbrowser
 from pathlib import Path
 
 DEFAULT_PORT = 18989
-DEST_DIR = Path.home() / ".nexus" / "chrome-extension"
+DEST_DIR = Path.home() / ".nexus-platform" / "chrome-extension"
 
 
 def _source_dir() -> Path | None:
@@ -39,7 +39,7 @@ def _source_dir() -> Path | None:
 
 
 def _server_port() -> int:
-    port_file = Path.home() / ".nexus" / "port"
+    port_file = Path.home() / ".nexus-platform" / "port"
     try:
         return int(port_file.read_text().strip())
     except (OSError, ValueError):

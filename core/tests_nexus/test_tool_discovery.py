@@ -226,11 +226,19 @@ def test_advertised_spec_names_filters_to_core_on_unreadable_config(monkeypatch)
     """Unreadable config filters to the core set — the safe direction:
     under-counting the overhead costs an early compaction, over-counting it
     refuses every turn."""
+    import nexus.agent.tool_discovery as td
     import nexus.config_file as config_file
 
     def _boom():
         raise RuntimeError("config mid-rewrite")
 
+    # Hermético: o estado sticky/global de testes anteriores não pode vazar
+    # para aqui (com o config real de ~/.nexus-platform agora existente na
+    # máquina, testes sem isolamento carregam-no e deixam _STICKY/_MODE).
+    monkeypatch.setattr(td, "_INSTALLED_REGISTRY", None, raising=False)
+    monkeypatch.setattr(td, "_STICKY", {}, raising=False)
+    monkeypatch.setattr(td, "_CORE", td._DEFAULT_CORE, raising=False)
+    monkeypatch.setattr(td, "_MODE", "sticky", raising=False)
     monkeypatch.setattr(config_file, "load_cached", _boom, raising=False)
     names = tool_discovery.advertised_spec_names()
     assert names == (tool_discovery._DEFAULT_CORE - {"page"})

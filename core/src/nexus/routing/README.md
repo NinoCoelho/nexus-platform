@@ -4,7 +4,7 @@ The model routing system automatically selects the most appropriate model for ea
 
 ## Configuration
 
-Routing is configured in `~/.nexus/config.toml`:
+Routing is configured in `~/.nexus-platform/config.toml`:
 
 ```toml
 [routing]
@@ -90,7 +90,7 @@ surface = "telegram"            # Message from Telegram
 
 ## Cost Tracking
 
-Usage costs are automatically tracked in `~/.nexus/routing_costs.db` for analytics.
+Usage costs are automatically tracked in `~/.nexus-platform/routing_costs.db` for analytics.
 
 ## Examples
 

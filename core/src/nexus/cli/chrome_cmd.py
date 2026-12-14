@@ -12,7 +12,7 @@ def chrome_install(
     port: int = typer.Option(None, "--port", "-p", help="Server port (default: auto-detect, else 18989)"),
     no_browser: bool = typer.Option(False, "--no-browser", help="Do not open the guided install page"),
 ) -> None:
-    """Copy the bundled extension to ~/.nexus/chrome-extension and open the
+    """Copy the bundled extension to ~/.nexus-platform/chrome-extension and open the
     guided install page (load-unpacked steps + connection check)."""
     from .. import chrome_install as impl
 

@@ -815,7 +815,7 @@ async def graphrag_reindex(
         elif not health.get("enabled"):
             detail = (
                 "GraphRAG is disabled. Set `graphrag.enabled = true` in "
-                "~/.nexus/config.toml and restart Nexus."
+                "~/.nexus-platform/config.toml and restart Nexus."
             )
         else:
             detail = "GraphRAG not ready"

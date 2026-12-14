@@ -22,7 +22,7 @@ Four exclusions are load-bearing and must not be relaxed:
 * **``project_id IS NULL``** — the unprojected chats and the coordinator
   master, which do not belong to a bot at all.
 
-Run with ``dry_run=True`` first. There is no ``~/.nexus`` on a dev box, so the
+Run with ``dry_run=True`` first. There is no ``~/.nexus-platform`` on a dev box, so the
 real blast radius is unknown until it runs against a live store.
 """
 

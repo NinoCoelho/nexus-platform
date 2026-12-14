@@ -1,6 +1,6 @@
 """Local Piper TTS engine — the only engine Nexus ships.
 
-Voice files live under ``~/.nexus/tts/piper/`` (or ``cfg.voices_dir`` when
+Voice files live under ``~/.nexus-platform/tts/piper/`` (or ``cfg.voices_dir`` when
 set). The two default voices (``en_GB-northern_english_male-medium``,
 ``pt_BR-faber-medium``) auto-download on first daemon start via
 ``voice_setup.bootstrap_default_voices``;
@@ -35,7 +35,7 @@ VOICE_BASE_URL = "https://huggingface.co/rhasspy/piper-voices/resolve/main"
 def voices_dir(cfg: TTSConfig) -> Path:
     if cfg.voices_dir:
         return Path(cfg.voices_dir).expanduser()
-    return Path.home() / ".nexus" / "tts" / "piper"
+    return Path.home() / ".nexus-platform" / "tts" / "piper"
 
 
 def voice_paths(cfg: TTSConfig, voice_id: str) -> tuple[Path, Path]:

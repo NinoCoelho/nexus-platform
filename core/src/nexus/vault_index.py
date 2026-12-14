@@ -1,6 +1,6 @@
 """vault_index — SQLite-backed tags and backlinks index for the vault.
 
-Index lives at ~/.nexus/vault_meta.sqlite (separate from FTS index).
+Index lives at ~/.nexus-platform/vault_meta.sqlite (separate from FTS index).
 Thread-safe via a module-level Lock.
 
 Tag sources (both are indexed):

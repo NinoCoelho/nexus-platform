@@ -1,4 +1,4 @@
-"""Vault — user-editable markdown file store under ~/.nexus/vault/."""
+"""Vault — user-editable markdown file store under ~/.nexus-platform/vault/."""
 
 from __future__ import annotations
 

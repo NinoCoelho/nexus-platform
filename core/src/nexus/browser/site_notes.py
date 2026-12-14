@@ -30,7 +30,7 @@ EPISODE_IDLE_SECONDS = 300.0
 
 
 def sites_dir() -> Path:
-    d = Path.home() / ".nexus" / "vault" / "sites"
+    d = Path.home() / ".nexus-platform" / "vault" / "sites"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

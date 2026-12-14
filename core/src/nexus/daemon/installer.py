@@ -16,7 +16,7 @@ class ServiceInstaller:
     def __init__(self):
         self.console = Console()
         self.system = platform.system()
-        self.data_dir = Path.home() / ".nexus"
+        self.data_dir = Path.home() / ".nexus-platform"
 
     def get_service_name(self) -> str:
         """Get platform-specific service name."""
@@ -97,14 +97,14 @@ WantedBy=multi-user.target
         else:
             plist_dir = Path("/Library" / "LaunchDaemons")
 
-        plist_file = plist_dir / f"com.nexus.{service_name}.plist"
+        plist_file = plist_dir / f"com.nexus-platform.{service_name}.plist"
 
         plist_content = f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.nexus.{service_name}</string>
+    <string>com.nexus-platform.{service_name}</string>
     <key>ProgramArguments</key>
     <array>
         <string>{sys.executable}</string>
@@ -133,11 +133,11 @@ WantedBy=multi-user.target
             if user:
                 subprocess.run(["launchctl", "load", str(plist_file)], check=True)
                 self.console.print("[green]Launch agent installed successfully[/green]")
-                self.console.print(f"[dim]Run: launchctl start com.nexus.{service_name}[/dim]")
+                self.console.print(f"[dim]Run: launchctl start com.nexus-platform.{service_name}[/dim]")
             else:
                 subprocess.run(["launchctl", "load", str(plist_file)], check=True)
                 self.console.print("[green]Launch daemon installed successfully[/green]")
-                self.console.print(f"[dim]Run: launchctl start com.nexus.{service_name}[/dim]")
+                self.console.print(f"[dim]Run: launchctl start com.nexus-platform.{service_name}[/dim]")
 
             return True
 
@@ -205,9 +205,9 @@ WantedBy=multi-user.target
         service_name = self.get_service_name()
 
         if user:
-            plist_file = Path.home() / "Library" / "LaunchAgents" / f"com.nexus.{service_name}.plist"
+            plist_file = Path.home() / "Library" / "LaunchAgents" / f"com.nexus-platform.{service_name}.plist"
         else:
-            plist_file = Path("/Library" / "LaunchDaemons") / f"com.nexus.{service_name}.plist"
+            plist_file = Path("/Library" / "LaunchDaemons") / f"com.nexus-platform.{service_name}.plist"
 
         try:
             if plist_file.exists():

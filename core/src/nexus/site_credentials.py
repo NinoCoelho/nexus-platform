@@ -7,8 +7,8 @@ into a browser. The plaintext password is never returned to the LLM — the
 only readers are server-side fill code and the Settings UI (which only ever
 sees usernames).
 
-Storage shape (Fernet-encrypted JSON at ``~/.nexus/site_credentials.db``,
-key at ``~/.nexus/keys/site_credentials.key``, both mode 0600). **v2 —
+Storage shape (Fernet-encrypted JSON at ``~/.nexus-platform/site_credentials.db``,
+key at ``~/.nexus-platform/keys/site_credentials.key``, both mode 0600). **v2 —
 multiple logins per site** (one entry per ``(site, username)`` pair)::
 
     {
@@ -49,8 +49,8 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
-SITE_CREDS_PATH = Path.home() / ".nexus" / "site_credentials.db"
-SITE_CREDS_KEY_PATH = Path.home() / ".nexus" / "keys" / "site_credentials.key"
+SITE_CREDS_PATH = Path.home() / ".nexus-platform" / "site_credentials.db"
+SITE_CREDS_KEY_PATH = Path.home() / ".nexus-platform" / "keys" / "site_credentials.key"
 
 
 @dataclass(frozen=True)

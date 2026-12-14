@@ -4,7 +4,7 @@ markitdown — Nexus wrapper around Microsoft's markitdown library.
 
 Converts files (PDF / DOCX / PPTX / XLSX / HTML / images / audio / …) to clean
 Markdown. Can dump to stdout, write to a file, or land directly inside
-~/.nexus/vault/.
+~/.nexus-platform/vault/.
 
 Usage:
   markitdown.py convert <input> [-o OUT | --vault REL] [--stdout]
@@ -66,7 +66,7 @@ def vault_root() -> Path:
     env = os.environ.get("NEXUS_VAULT_DIR")
     if env:
         return Path(env).expanduser()
-    return Path.home() / ".nexus" / "vault"
+    return Path.home() / ".nexus-platform" / "vault"
 
 
 def write_vault(rel: str, body: str, *, source: str) -> Path:
@@ -210,14 +210,14 @@ def build_parser() -> argparse.ArgumentParser:
     c = sub.add_parser("convert", help="convert one file or URL")
     c.add_argument("input", help="path or http(s) URL")
     c.add_argument("-o", "--output", help="write Markdown to this file")
-    c.add_argument("--vault", help="write to ~/.nexus/vault/<this rel path>")
+    c.add_argument("--vault", help="write to ~/.nexus-platform/vault/<this rel path>")
     c.add_argument("--stdout", action="store_true", help="also dump to stdout")
     c.set_defaults(func=cmd_convert)
 
     b = sub.add_parser("batch", help="convert every supported file in a directory")
     b.add_argument("input", help="source directory")
     b.add_argument("--out-dir", help="mirror tree under this directory")
-    b.add_argument("--vault", help="mirror tree under ~/.nexus/vault/<rel>")
+    b.add_argument("--vault", help="mirror tree under ~/.nexus-platform/vault/<rel>")
     b.set_defaults(func=cmd_batch)
 
     f = sub.add_parser("formats", help="list supported extensions")

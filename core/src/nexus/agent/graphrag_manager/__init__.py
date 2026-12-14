@@ -59,7 +59,7 @@ _index_semaphore: asyncio.Semaphore | None = None
 def get_home() -> Path:
     if _home is not None:
         return _home
-    return Path.home() / ".nexus"
+    return Path.home() / ".nexus-platform"
 
 
 def get_engine() -> Any | None:
@@ -226,7 +226,7 @@ async def _initialize_engine(cfg: Any, graphrag_cfg: Any) -> None:
         ResolutionConfig,
     )
 
-    # Ontology source of truth is the vault (~/.nexus/vault/_system/ontology/).
+    # Ontology source of truth is the vault (~/.nexus-platform/vault/_system/ontology/).
     # Seed it from config defaults the first time around, then read through
     # the store for entity_types / core_relations / allow_custom_relations.
     from nexus.agent.builtin_extractor import RELATION_PROTOTYPES, TYPE_PROTOTYPES
@@ -453,7 +453,7 @@ async def index_vault_streaming(cfg: Any, *, full: bool = False) -> Iterator[str
 
 
 def drop_data() -> int:
-    """Delete all GraphRAG SQLite databases under ~/.nexus/graphrag/.
+    """Delete all GraphRAG SQLite databases under ~/.nexus-platform/graphrag/.
 
     Returns the number of database files removed.
     """

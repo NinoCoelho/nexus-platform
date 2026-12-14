@@ -11,7 +11,7 @@ from xml.etree.ElementTree import fromstring, ParseError
 import markdown
 from fpdf import FPDF
 
-FONTS_DIR = Path.home() / ".nexus" / "fonts"
+FONTS_DIR = Path.home() / ".nexus-platform" / "fonts"
 
 _FONT_FAMILIES = {
     "Inter": [

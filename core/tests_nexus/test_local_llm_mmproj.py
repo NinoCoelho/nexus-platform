@@ -72,7 +72,7 @@ def test_add_to_config_tags_vision_models(
     capability detection (``capabilities_for_model_name``) treats them
     as image-capable without separate plumbing."""
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
-    cfg_path = tmp_path / ".nexus" / "config.toml"
+    cfg_path = tmp_path / ".nexus-platform" / "config.toml"
 
     model_id = manager.add_to_config(
         slug="chandra-ocr-2-q8-0", port=51156, is_vision=True,
@@ -91,7 +91,7 @@ def test_add_to_config_omits_vision_tag_for_text_only_models(
 ) -> None:
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
     manager.add_to_config(slug="phi-3-5-mini", port=51200, is_vision=False)
-    cfg_path = tmp_path / ".nexus" / "config.toml"
+    cfg_path = tmp_path / ".nexus-platform" / "config.toml"
     raw = tomllib.loads(cfg_path.read_text(encoding="utf-8"))
     assert "vision" not in raw["models"][0]["tags"]
 
@@ -108,7 +108,7 @@ def test_restart_local_models_skips_mmproj_sidecars(
     manager.add_to_config(slug="text-model", port=51000)
 
     # Place both the language GGUF and a stray mmproj on disk.
-    mdir = tmp_path / ".nexus" / "models" / "llm"
+    mdir = tmp_path / ".nexus-platform" / "models" / "llm"
     mdir.mkdir(parents=True, exist_ok=True)
     (mdir / "text-model.gguf").touch()
     (mdir / "stray.mmproj-q8_0.gguf").touch()

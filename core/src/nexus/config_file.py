@@ -1,6 +1,6 @@
 """Nexus TOML config file management.
 
-Config stored plaintext at ~/.nexus/config.toml — no secret manager; keep this file private.
+Config stored plaintext at ~/.nexus-platform/config.toml — no secret manager; keep this file private.
 Schema models live in config_schema.py and are re-exported here for backward compatibility.
 """
 
@@ -58,7 +58,7 @@ from .config_schema import (  # noqa: F401
 
 log = logging.getLogger(__name__)
 
-CONFIG_PATH = Path.home() / ".nexus" / "config.toml"
+CONFIG_PATH = Path.home() / ".nexus-platform" / "config.toml"
 
 
 def _provider_to_dict(v: ProviderConfig) -> dict[str, Any]:

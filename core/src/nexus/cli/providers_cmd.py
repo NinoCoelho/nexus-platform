@@ -84,7 +84,7 @@ def providers_update(
 
 @providers_app.command("set-key")
 def providers_set_key(name: str = typer.Argument(...)) -> None:
-    """Set an inline API key for a provider (stored in ~/.nexus/secrets.toml)."""
+    """Set an inline API key for a provider (stored in ~/.nexus-platform/secrets.toml)."""
     import getpass
     from ..config_file import load, save
     from .. import secrets as _secrets

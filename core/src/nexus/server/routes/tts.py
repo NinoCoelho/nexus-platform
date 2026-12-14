@@ -1,7 +1,7 @@
 """TTS routes — synthesize text + list available voices.
 
 The engine is fixed (bundled Piper). Default voices auto-download to
-``~/.nexus/tts/piper`` on first daemon start (see ``tts.voice_setup``),
+``~/.nexus-platform/tts/piper`` on first daemon start (see ``tts.voice_setup``),
 so by the time the user clicks Play in settings the synth call returns
 audio bytes immediately.
 

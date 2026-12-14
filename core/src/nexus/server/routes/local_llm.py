@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 
 router = APIRouter()
 
-_MODELS_DIR = Path.home() / ".nexus" / "models" / "llm"
+_MODELS_DIR = Path.home() / ".nexus-platform" / "models" / "llm"
 
 
 class DownloadRequest(BaseModel):
@@ -173,7 +173,7 @@ async def binary_update() -> dict[str, Any]:
 
 @router.get("/local/installed")
 async def list_installed() -> list[dict[str, Any]]:
-    """List GGUF models installed in ~/.nexus/models/llm/.
+    """List GGUF models installed in ~/.nexus-platform/models/llm/.
 
     Sharded models (``<base>-00001-of-00004.gguf`` …) are collapsed into a
     single entry: ``filename`` is the first present part, ``size_bytes`` the
@@ -245,7 +245,7 @@ async def start_model(
     """Spawn a llama-server for the given GGUF file (idempotent).
 
     Adds the corresponding ``providers.local-<slug>`` and ``[[models]]`` entries
-    to ``~/.nexus/config.toml`` and rebuilds the provider registry so the model
+    to ``~/.nexus-platform/config.toml`` and rebuilds the provider registry so the model
     becomes selectable in the chat picker and routable for GraphRAG extraction.
     """
     from ...local_llm import manager

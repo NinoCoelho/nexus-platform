@@ -3,7 +3,7 @@
 ``skill_view`` is also the central choke point for skill credential
 prompts. Skills declare ``requires_keys`` in frontmatter; when the
 agent fetches the body, missing keys (neither in env nor in
-``~/.nexus/secrets.toml``) trigger a masked HITL form. Stored values
+``~/.nexus-platform/secrets.toml``) trigger a masked HITL form. Stored values
 are then available to ``$NAME`` substitution at the tool boundary —
 the body itself is returned with placeholders intact, so the LLM
 never sees the raw values.
@@ -192,7 +192,7 @@ class StateToolHandler:
                 "fields": fields,
                 "title": f"Credentials required for skill: {skill_name}",
                 "description": (
-                    "These values are stored locally in ~/.nexus/secrets.toml "
+                    "These values are stored locally in ~/.nexus-platform/secrets.toml "
                     "(file mode 0600). The LLM never sees the raw values — they "
                     "are substituted into outgoing tool calls via $NAME placeholders."
                 ),

@@ -1,6 +1,6 @@
 """Persistent UI state: which folder graphs are currently pinned as tabs.
 
-Stored in ``~/.nexus/folder_graphs.json``. Source of truth for graph data
+Stored in ``~/.nexus-platform/folder_graphs.json``. Source of truth for graph data
 remains the per-folder ``.nexus-graph/`` directory; this file is only the
 list of folders the user wants the UI to remember between sessions.
 """

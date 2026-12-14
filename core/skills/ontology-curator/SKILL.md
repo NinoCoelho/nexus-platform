@@ -11,7 +11,7 @@ nexus_authored_by: builtin
 
 # ontology-curator
 
-Use whenever the user asks about the GraphRAG ontology — listing it, adding/removing types, or analyzing vault content to suggest improvements. The ontology lives at `~/.nexus/vault/_system/ontology/` (CSV + INSTRUCTIONS.md). Both the user and you can edit it via `ontology_manage`.
+Use whenever the user asks about the GraphRAG ontology — listing it, adding/removing types, or analyzing vault content to suggest improvements. The ontology lives at `~/.nexus-platform/vault/_system/ontology/` (CSV + INSTRUCTIONS.md). Both the user and you can edit it via `ontology_manage`.
 
 ## When to use
 

@@ -1,6 +1,6 @@
 """FTS5-backed full-text search index for the vault.
 
-Index lives at ~/.nexus/vault_index.sqlite.
+Index lives at ~/.nexus-platform/vault_index.sqlite.
 Thread-safe via a module-level Lock.
 """
 

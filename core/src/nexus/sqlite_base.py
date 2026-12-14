@@ -1,6 +1,6 @@
 """Tiny SQLite base class for Nexus stores.
 
-Each store creates its own DB file under ``~/.nexus/`` with the same
+Each store creates its own DB file under ``~/.nexus-platform/`` with the same
 boilerplate: ``mkdir -p``, ``connect``, ``PRAGMA journal_mode=WAL``,
 ``CREATE TABLE IF NOT EXISTS``, ``commit``. This mixin removes that
 repetition.

@@ -17,7 +17,7 @@ from ..agent.llm import ToolSpec
 
 log = logging.getLogger(__name__)
 
-KB_PATH = Path.home() / ".nexus" / "skills" / "nexus" / "knowledge.md"
+KB_PATH = Path.home() / ".nexus-platform" / "skills" / "nexus" / "knowledge.md"
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 
@@ -127,7 +127,7 @@ NEXUS_KB_TOOL = ToolSpec(
     description=(
         "Search the bundled Nexus knowledge base for an answer to a "
         "'how do I X in Nexus?' question. Returns the top-k sections of "
-        "~/.nexus/skills/nexus/knowledge.md ranked by BM25 over the user's "
+        "~/.nexus-platform/skills/nexus/knowledge.md ranked by BM25 over the user's "
         "query. Each result is a self-contained section with its header. "
         "Call this from the `nexus` skill before answering meta-questions "
         "about Nexus configuration, settings, or features."

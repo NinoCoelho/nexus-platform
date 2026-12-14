@@ -1,7 +1,7 @@
 """Auto-generate per-database skills so the agent has instant context.
 
 Every database folder (one with a ``_data.md``) gets a companion skill
-named ``db-<folder>`` in ``~/.nexus/skills/``. The skill body summarises
+named ``db-<folder>`` in ``~/.nexus-platform/skills/``. The skill body summarises
 all tables, operations, screens, flows, and links — the agent loads it
 on demand and immediately knows the schema without discovery calls.
 
@@ -22,7 +22,7 @@ from typing import Any
 
 import yaml
 
-_SKILLS_DIR = Path.home() / ".nexus" / "skills"
+_SKILLS_DIR = Path.home() / ".nexus-platform" / "skills"
 _SKILL_NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
 
 

@@ -407,10 +407,10 @@ result = PlayWrightFetcher.fetch(
 ```python
 from scrapling import StealthyFetcher
 
-# Cookies exported via the Nexus Chrome extension live at ~/.nexus/cookies/
+# Cookies exported via the Nexus Chrome extension live at ~/.nexus-platform/cookies/
 # as Netscape-format files named <domain>.cookies.txt — parse them directly.
 import os
-cookie_dir = os.path.expanduser('~/.nexus/cookies/')
+cookie_dir = os.path.expanduser('~/.nexus-platform/cookies/')
 cookie_file = os.path.join(cookie_dir, 'www.example.com.cookies.txt')
 
 cookie_pairs = []
@@ -451,7 +451,7 @@ page = StealthyFetcher.fetch(
 ```
 
 > **Tip:** Use the Nexus Cookie Export Chrome extension to populate
-> `~/.nexus/cookies/` with a single click. Run `nexus cookies setup-chrome`
+> `~/.nexus-platform/cookies/` with a single click. Run `nexus cookies setup-chrome`
 > to install it.
 
 ## Tips

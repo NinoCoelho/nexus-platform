@@ -18,7 +18,7 @@ from . import vault, vault_datatable
 
 log = logging.getLogger(__name__)
 
-_CACHE_PATH = Path.home() / ".nexus" / ".datatable_cache.json"
+_CACHE_PATH = Path.home() / ".nexus-platform" / ".datatable_cache.json"
 
 
 def _table_title(schema: dict[str, Any], path: str) -> str:

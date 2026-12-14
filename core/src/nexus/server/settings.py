@@ -1,7 +1,7 @@
 """User-preference settings — separate from the LLM ``NexusConfig``
 (which holds provider / model state).
 
-Lives at ``~/.nexus/settings.json``. No secrets in this file, so it's
+Lives at ``~/.nexus-platform/settings.json``. No secrets in this file, so it's
 safe for endpoints to read and write without going through the secret-
 aware code path that guards provider keys.
 
@@ -22,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 def default_settings_path() -> Path:
     """Default on-disk location. Overridable by passing ``path=`` to
     :class:`SettingsStore` — used in tests to isolate a tmp file."""
-    return Path.home() / ".nexus" / "settings.json"
+    return Path.home() / ".nexus-platform" / "settings.json"
 
 
 class Settings(BaseModel):

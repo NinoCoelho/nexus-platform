@@ -23,7 +23,7 @@ Delegate self-contained coding tasks to external coding agents running headlessl
 
 ## Preferred path: `agent_delegate` → `delegate_status`
 
-If `[delegate]` is configured in `~/.nexus/config.toml`, both tools are core (always visible).
+If `[delegate]` is configured in `~/.nexus-platform/config.toml`, both tools are core (always visible).
 
 ### Async by default (builds, edits, anything > ~2 min)
 

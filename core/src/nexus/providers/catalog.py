@@ -240,7 +240,7 @@ _KNOWN_CAPABILITY_TAGS: frozenset[str] = frozenset(
 
 
 def _user_config_capabilities(model_name: str) -> set[str]:
-    """Pull capability-like tags from the user's ``~/.nexus/config.toml``
+    """Pull capability-like tags from the user's ``~/.nexus-platform/config.toml``
     ``[[models]]`` entries whose ``model_name`` (or trailing-path id)
     matches.
 
@@ -328,7 +328,7 @@ def capabilities_for_model_name(model_name: str) -> set[str]:
     2. Heuristic pattern matching for model families whose dated API
        names (e.g. ``claude-sonnet-4-20250514``) differ from the
        catalog's short-form IDs (e.g. ``claude-sonnet-4-6``).
-    3. The user's ``~/.nexus/config.toml`` ``[[models]]`` ``tags`` —
+    3. The user's ``~/.nexus-platform/config.toml`` ``[[models]]`` ``tags`` —
        overrides for local GGUFs and unknown models.
 
     Returns an empty set for fully-unknown models — the encoder then

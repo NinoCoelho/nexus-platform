@@ -98,7 +98,7 @@ def _require_remote_control(request: Request, action: str) -> None:
             status_code=403,
             detail=(
                 "remote browser control is disabled on this server — enable it "
-                "with [browser] remote_control = true in ~/.nexus/config.toml"
+                "with [browser] remote_control = true in ~/.nexus-platform/config.toml"
             ),
         )
 

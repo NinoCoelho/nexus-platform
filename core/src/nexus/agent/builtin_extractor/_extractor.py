@@ -94,7 +94,7 @@ class BuiltinExtractor:
         import spacy
 
         # Try loading from our cache first
-        cache = Path.home() / ".nexus" / "models" / "spacy" / model_name
+        cache = Path.home() / ".nexus-platform" / "models" / "spacy" / model_name
         if cache.is_dir():
             try:
                 return spacy.load(str(cache))
@@ -145,7 +145,7 @@ class BuiltinExtractor:
         rel_protos: dict[str, list[str]] = RELATION_PROTOTYPES
         try:
             from nexus.agent.ontology_store import OntologyStore
-            store = OntologyStore(Path.home() / ".nexus" / "vault")
+            store = OntologyStore(Path.home() / ".nexus-platform" / "vault")
             if store.exists():
                 snap = store.load()
                 type_protos = snap.type_prototypes()

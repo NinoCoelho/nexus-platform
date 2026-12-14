@@ -89,7 +89,7 @@ class LoopbackOrTokenMiddleware(BaseHTTPMiddleware):
        working with zero config.
     4. **Static-token gate** for direct non-loopback clients (the paired
        native app over the tailnet bind). Accepted credentials, timing-safe
-       compares: the pairing client token (``~/.nexus/client_token``, minted
+       compares: the pairing client token (``~/.nexus-platform/client_token``, minted
        by ``nexus pair`` / ``GET /pair`` — see :mod:`nexus.pairing`; read
        lazily with an mtime check so mint and ``--rotate`` apply without a
        restart) and the packaged-app ``NEXUS_ACCESS_TOKEN`` env. The legacy
@@ -192,7 +192,7 @@ def create_app(
         agent: Agent instance (created in main.py before the app).
         registry: Skill registry; passed to routes via app.state.
         sessions: Session store; created internally if not provided.
-        nexus_cfg: Configuration loaded from ``~/.nexus/config.toml``.
+        nexus_cfg: Configuration loaded from ``~/.nexus-platform/config.toml``.
         provider_registry: LLM provider registry; None disables multi-provider routing.
         settings_store: Runtime settings store; created internally if None.
         graphrag_cfg: If present, the GraphRAG engine is initialized during lifespan.

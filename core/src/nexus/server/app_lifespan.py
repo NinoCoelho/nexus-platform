@@ -85,7 +85,7 @@ def _shutdown_vault_watcher() -> None:
 def _startup_tmp_dir_sweep() -> None:
     # Sweep orphaned import temp dirs. vault_import tracks these in an
     # in-memory dict that's lost on restart, so any crashed/abandoned
-    # import leaves a full extracted tree under ~/.nexus/tmp/ forever.
+    # import leaves a full extracted tree under ~/.nexus-platform/tmp/ forever.
     # The import flow recreates subdirs on demand, so removing the whole
     # tmp root is safe.
     try:
@@ -498,9 +498,9 @@ def _startup_heartbeat_calendar(
             sessions.publish("__calendar__", event)
         _set_cal_notifier(_calendar_notifier)
 
-        heartbeats_dir = Path("~/.nexus/heartbeats").expanduser()
+        heartbeats_dir = Path("~/.nexus-platform/heartbeats").expanduser()
         heartbeats_dir.mkdir(parents=True, exist_ok=True)
-        db_path = Path("~/.nexus/heartbeat.db").expanduser()
+        db_path = Path("~/.nexus-platform/heartbeat.db").expanduser()
         registry = HeartbeatRegistry(
             heartbeats_dir=heartbeats_dir,
             additional_dirs=[DRIVERS_DIR],

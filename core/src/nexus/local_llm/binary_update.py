@@ -1,7 +1,7 @@
 """Self-update mechanism for the llama.cpp server binary.
 
 Checks the latest llama.cpp GitHub release, downloads the platform-appropriate
-archive into ``~/.nexus/llama/``, and cleans up old versions.  Rate-limited
+archive into ``~/.nexus-platform/llama/``, and cleans up old versions.  Rate-limited
 to at most one remote check per 24 hours.
 """
 
@@ -21,7 +21,7 @@ from urllib.request import urlopen, Request
 
 log = logging.getLogger(__name__)
 
-_LLAMA_DIR = Path.home() / ".nexus" / "llama"
+_LLAMA_DIR = Path.home() / ".nexus-platform" / "llama"
 _CHECK_FILE = _LLAMA_DIR / ".last-check"
 _CHECK_INTERVAL = 86400  # 24 h
 
@@ -142,7 +142,7 @@ def needs_update() -> dict[str, Any] | None:
 
 
 def download_and_install(url: str, tag: str, dist: str) -> Path:
-    """Download a llama-server release and install it under ``~/.nexus/llama/``.
+    """Download a llama-server release and install it under ``~/.nexus-platform/llama/``.
 
     Returns the path to the installed ``llama-server`` binary.
     Raises on failure.

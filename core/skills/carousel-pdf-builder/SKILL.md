@@ -32,8 +32,8 @@ The carousel builder is a thin layer on top of `pdf-maker.py`. All rendering, fo
 This skill has an isolated Python environment managed by Nexus (provides `Pillow` + `fpdf2`). After calling `skill_view(name="carousel-pdf-builder")`, use the `python.path` from the response (referred to as `$SKILL_PYTHON` below).
 
 ```bash
-ls ~/.nexus/fonts/Inter-ExtraBold.ttf ~/.nexus/fonts/Montserrat-Regular.ttf 2>/dev/null || { echo "missing: Inter + Montserrat fonts at ~/.nexus/fonts/"; exit 1; }
-ls ~/.nexus/vault/scripts/pdf-maker.py 2>/dev/null || { echo "missing: pdf-maker.py in vault scripts"; exit 1; }
+ls ~/.nexus-platform/fonts/Inter-ExtraBold.ttf ~/.nexus-platform/fonts/Montserrat-Regular.ttf 2>/dev/null || { echo "missing: Inter + Montserrat fonts at ~/.nexus-platform/fonts/"; exit 1; }
+ls ~/.nexus-platform/vault/scripts/pdf-maker.py 2>/dev/null || { echo "missing: pdf-maker.py in vault scripts"; exit 1; }
 ```
 
 ## Steps
@@ -41,14 +41,14 @@ ls ~/.nexus/vault/scripts/pdf-maker.py 2>/dev/null || { echo "missing: pdf-maker
 ### 1. Verify dependencies
 
 ```bash
-ls ~/.nexus/fonts/Inter-ExtraBold.ttf ~/.nexus/fonts/Montserrat-Regular.ttf
-ls ~/.nexus/vault/scripts/pdf-maker.py
+ls ~/.nexus-platform/fonts/Inter-ExtraBold.ttf ~/.nexus-platform/fonts/Montserrat-Regular.ttf
+ls ~/.nexus-platform/vault/scripts/pdf-maker.py
 ```
 
 ### 2. Run
 
 ```bash
-"$SKILL_PYTHON" ~/.nexus/vault/scripts/carousel-pdf-builder.py <carousel.md> [options]
+"$SKILL_PYTHON" ~/.nexus-platform/vault/scripts/carousel-pdf-builder.py <carousel.md> [options]
 ```
 
 **Options:**
@@ -87,7 +87,7 @@ ls ~/.nexus/vault/scripts/pdf-maker.py
 When the coordinator produces a design spec via the `carousel-designer` skill:
 
 ```bash
-"$SKILL_PYTHON" ~/.nexus/vault/scripts/carousel-pdf-builder.py carousel.md \
+"$SKILL_PYTHON" ~/.nexus-platform/vault/scripts/carousel-pdf-builder.py carousel.md \
   --design-spec carousel-design-spec.json --auto-bg
 ```
 

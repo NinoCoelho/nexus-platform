@@ -13,7 +13,7 @@ def _env(key: str, default: str) -> str:
 LLM_BASE_URL: str = _env("NEXUS_LLM_BASE_URL", "https://api.openai.com/v1")
 LLM_API_KEY: str = _env("NEXUS_LLM_API_KEY", "")
 LLM_MODEL: str = _env("NEXUS_LLM_MODEL", "gpt-4o-mini")
-SKILLS_DIR: Path = Path(_env("NEXUS_SKILLS_DIR", "~/.nexus/skills")).expanduser()
+SKILLS_DIR: Path = Path(_env("NEXUS_SKILLS_DIR", "~/.nexus-platform/skills")).expanduser()
 PORT: int = int(_env("NEXUS_PORT", "18989"))
 # Package-relative default — works when running from a source checkout
 # (agent/src/nexus/config.py → ../../../../ui). Falls back to None when
@@ -41,7 +41,7 @@ def _iter_candidate_frontend_dirs() -> list[Path]:
     1. Explicit NEXUS_FRONTEND_DIR env var (honoured by ``FRONTEND_DIR``).
     2. Package-relative ``../../../ui`` — only meaningful when running from
        a source checkout; a no-op under ``uv tool`` installs.
-    3. An override the user persisted in ``~/.nexus/config.toml`` under
+    3. An override the user persisted in ``~/.nexus-platform/config.toml`` under
        ``[agent] frontend_dir``.
     4. Common checkout locations (~/Code/nexus/ui, ~/code/nexus/ui,
        ~/src/nexus/ui, ~/projects/nexus/ui, ~/dev/nexus/ui).

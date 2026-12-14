@@ -5,7 +5,7 @@ under a name and re-executed later in ONE tool call — even in a fresh
 session, even after a daemon restart. This collapses "do what we did
 yesterday" from N model round-trips to one.
 
-Storage: ``~/.nexus/browser/flows/<sanitized-name>.json`` —
+Storage: ``~/.nexus-platform/browser/flows/<sanitized-name>.json`` —
 ``{name, surface: ext|cdp, created, steps: [{action, args, needs_value?}]}``.
 
 Safety:
@@ -52,7 +52,7 @@ _SECRET_ARGS = ("text", "password", "value")
 
 
 def flows_dir() -> Path:
-    d = Path.home() / ".nexus" / "browser" / "flows"
+    d = Path.home() / ".nexus-platform" / "browser" / "flows"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

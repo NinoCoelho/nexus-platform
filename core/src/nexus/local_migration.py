@@ -7,7 +7,7 @@ left behind:
 * ``[nexus_account]`` section + ``[server].multi_user`` in config.toml
 * hosted ``nexus`` provider entries and their ``nexus`` / ``nexus-vision``
   models (plus dangling model references to the removed provider)
-* ``~/.nexus/account.json``, ``feature_cache.json``, ``.feature_cache_key``
+* ``~/.nexus-platform/account.json``, ``feature_cache.json``, ``.feature_cache_key``
 * ``nexus_api_key`` and ``broker_api_key`` in secrets.toml
 
 Idempotent — a clean install or an already-migrated one is a no-op.
@@ -30,7 +30,7 @@ _REMOVED_MODEL_IDS = {"nexus", "nexus-vision"}
 
 
 def _root() -> Path:
-    return Path.home() / ".nexus"
+    return Path.home() / ".nexus-platform"
 
 
 def _migrate_config(path: Path) -> bool:

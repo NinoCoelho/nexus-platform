@@ -2,7 +2,7 @@
 
 Supports multiple concurrent servers — one per installed GGUF file. Each
 running server gets its own port and is registered as ``providers.local-<slug>``
-in ``~/.nexus/config.toml`` while the process is alive. State is module-level
+in ``~/.nexus-platform/config.toml`` while the process is alive. State is module-level
 so it persists across requests within a server process.
 """
 
@@ -163,7 +163,7 @@ def is_mmproj_file(path: Path) -> bool:
 
     These files aren't models on their own — they pair with a language
     GGUF and feed llama-server through ``--mmproj``. Callers that scan
-    ``~/.nexus/models/llm/`` for installable models must skip them so
+    ``~/.nexus-platform/models/llm/`` for installable models must skip them so
     each projector doesn't get treated as its own runnable model.
     """
     return "mmproj" in path.name.lower() and path.suffix.lower() == ".gguf"
@@ -385,7 +385,7 @@ def discover_binary() -> Path | None:
     Search order:
     1. ``NEXUS_LLAMA_BIN`` environment variable.
     2. Bundled binary relative to ``NEXUS_BUNDLE_DIR`` (macOS .app).
-    3. Newest ``llama-server`` found across ``~/.nexus/llama/`` and ``PATH``.
+    3. Newest ``llama-server`` found across ``~/.nexus-platform/llama/`` and ``PATH``.
 
     Returns:
         Path to the binary, or None if not found.
@@ -405,7 +405,7 @@ def discover_binary() -> Path | None:
 
     candidates: list[tuple[int, Path]] = []
 
-    user_llama = Path.home() / ".nexus" / "llama"
+    user_llama = Path.home() / ".nexus-platform" / "llama"
     if user_llama.is_dir():
         for candidate in user_llama.glob("**/llama-server"):
             if candidate.is_file():
@@ -504,7 +504,7 @@ def start(
     if binary is None:
         raise RuntimeError(
             "llama-server binary not found. Set NEXUS_LLAMA_BIN, install "
-            "llama.cpp, or place the binary under ~/.nexus/llama/.",
+            "llama.cpp, or place the binary under ~/.nexus-platform/llama/.",
         )
 
     _validate_shard_set(model_path)
@@ -744,7 +744,7 @@ def _load_config() -> tuple[Path, dict]:
     except ImportError:  # pragma: no cover
         import tomli as tomllib  # type: ignore
 
-    cfg_path = Path.home() / ".nexus" / "config.toml"
+    cfg_path = Path.home() / ".nexus-platform" / "config.toml"
     cfg_path.parent.mkdir(parents=True, exist_ok=True)
 
     raw: dict = {}
@@ -772,7 +772,7 @@ def add_to_config(
     is_mtp: bool = False,
     spec_draft_n_max: int = 0,
 ) -> str:
-    """Register a running local model in ``~/.nexus/config.toml``.
+    """Register a running local model in ``~/.nexus-platform/config.toml``.
 
     Adds (or refreshes) ``providers.local-<slug>`` and a corresponding
     ``[[models]]`` entry. Preserves all other providers, models, and settings.
@@ -950,7 +950,7 @@ def restart_local_models(models_dir: Path | None = None) -> int:
     its config entry via ``add_to_config`` so the registry sees the live URL.
 
     For each ``providers.local-<slug>`` in config, we look up the matching
-    GGUF in ``models_dir`` (default: ``~/.nexus/models/llm/``) by slugifying
+    GGUF in ``models_dir`` (default: ``~/.nexus-platform/models/llm/``) by slugifying
     the file stem. Missing GGUF, missing binary, or a server that fails to
     come up → the entry is removed instead of left to dangle.
 
@@ -985,7 +985,7 @@ def restart_local_models(models_dir: Path | None = None) -> int:
     if not targets:
         return 0
 
-    mdir = models_dir or (Path.home() / ".nexus" / "models" / "llm")
+    mdir = models_dir or (Path.home() / ".nexus-platform" / "models" / "llm")
     # Filter out mmproj sidecars — those aren't runnable models.
     ggufs: list[Path] = (
         sorted(p for p in mdir.glob("*.gguf") if not is_mmproj_file(p))
@@ -1047,9 +1047,9 @@ def reap_orphans() -> list[int]:
     on new ports, leaving the old ones consuming GPU/RAM indefinitely.
 
     This function scans the process table for ``llama-server`` binaries
-    under ``~/.nexus/llama/`` whose parent is not the current process
+    under ``~/.nexus-platform/llama/`` whose parent is not the current process
     (or PID 1) and terminates them.  Only processes launched from the
-    user's own ``~/.nexus/llama/`` directory are considered — a system
+    user's own ``~/.nexus-platform/llama/`` directory are considered — a system
     ``llama-server`` started manually by the user is left alone.
 
     Returns:
@@ -1059,7 +1059,7 @@ def reap_orphans() -> list[int]:
 
     reaped: list[int] = []
     my_pid = os.getpid()
-    llama_prefix = str(Path.home() / ".nexus" / "llama")
+    llama_prefix = str(Path.home() / ".nexus-platform" / "llama")
 
     try:
         for proc in psutil.process_iter(["pid", "ppid", "exe", "cmdline"]):

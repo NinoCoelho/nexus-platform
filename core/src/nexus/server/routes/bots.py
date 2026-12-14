@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 
 router = APIRouter()
 
-_DB_PATH = Path("~/.nexus/sessions.sqlite").expanduser()
+_DB_PATH = Path("~/.nexus-platform/sessions.sqlite").expanduser()
 
 MAIN_BOT_ID = "main"
 

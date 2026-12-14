@@ -15,7 +15,7 @@ The whole CDP surface is ~15 methods over two channels:
   with id-matched futures resolved by a single reader task.
 
 The ``main`` instance intentionally reuses the legacy chrome-devtools
-port (9223) and profile (``~/.nexus/chrome-profile``) so saved logins
+port (9223) and profile (``~/.nexus-platform/chrome-profile``) so saved logins
 survive and ``cdp_fill`` (site-credentials fill) keeps working against
 the same Chrome.
 """
@@ -1378,7 +1378,7 @@ class BrowserManager:
         # inspect text-first. Not syncthing-replicated, dies with the
         # process: this is a live dashboard, not an audit log.
         self.nbie_events: deque[dict[str, Any]] = deque(maxlen=2000)
-        self._root = Path.home() / ".nexus" / "browser"
+        self._root = Path.home() / ".nexus-platform" / "browser"
         self._registry: dict[str, dict[str, Any]] | None = None
 
     # ── context keys ─────────────────────────────────────────────────────────
@@ -1397,8 +1397,8 @@ class BrowserManager:
         if key == "main":
             # Legacy chrome-devtools profile — keeps saved logins and the
             # cdp_fill (site credentials) flow working on the same Chrome.
-            return Path.home() / ".nexus" / "chrome-profile"
-        return Path.home() / ".nexus" / "browser-profiles" / _sanitize(key)
+            return Path.home() / ".nexus-platform" / "chrome-profile"
+        return Path.home() / ".nexus-platform" / "browser-profiles" / _sanitize(key)
 
     def shots_dir(self, key: str) -> Path:
         return self._root / "shots" / _sanitize(key)

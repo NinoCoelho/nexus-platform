@@ -1,9 +1,9 @@
 """Retention for the files compaction leaves behind.
 
 Compaction is deliberately reversible: shrunk tool results are written to
-``~/.nexus/vault/.tool-cache/``, the rolling session summary to
-``~/.nexus/vault/.session-memory/<sid>.md``, and every collapsed or elided
-message to ``~/.nexus/vault/.session-memory/.parts/<sid>.jsonl``.
+``~/.nexus-platform/vault/.tool-cache/``, the rolling session summary to
+``~/.nexus-platform/vault/.session-memory/<sid>.md``, and every collapsed or elided
+message to ``~/.nexus-platform/vault/.session-memory/.parts/<sid>.jsonl``.
 
 Nothing used to clean any of it up, and all three live **inside the vault**,
 which Syncthing replicates (``.stignore`` excludes ``*.db*`` and runtime

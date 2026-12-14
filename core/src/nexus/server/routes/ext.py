@@ -108,7 +108,7 @@ async def ext_install_page() -> HTMLResponse:
 <h2>Install (one time)</h2>
 <div id="prepare" class="wait" style="display:none; padding:10px 14px; border:1px solid #2c303a; border-radius:8px; margin-bottom:8px;">
   <button id="prepareBtn">Prepare extension files</button>
-  <span id="prepareNote"> — copies the bundled extension to <code>~/.nexus/chrome-extension</code></span>
+  <span id="prepareNote"> — copies the bundled extension to <code>~/.nexus-platform/chrome-extension</code></span>
 </div>
 <ol>
   <li>Open <code>chrome://extensions</code> <button data-copy="chrome://extensions">copy</button></li>
@@ -155,7 +155,7 @@ async def ext_install_page() -> HTMLResponse:
       prepareNote.textContent = ` failed: ${{e}}`;
     }}
     prepareBtn.disabled = false;
-    setTimeout(() => {{ prepareNote.textContent = " — copies the bundled extension to ~/.nexus/chrome-extension"; }}, 4000);
+    setTimeout(() => {{ prepareNote.textContent = " — copies the bundled extension to ~/.nexus-platform/chrome-extension"; }}, 4000);
   }};
   const tick = async () => {{
     try {{

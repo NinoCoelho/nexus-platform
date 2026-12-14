@@ -17,7 +17,7 @@ Apple specifics implemented here:
 * **Payload** — notification-only: title/body + opaque ids. Content stays
   on the server; the app fetches state on tap.
 
-Config (``[push].apns`` in ``~/.nexus/config.toml``): ``key_path``,
+Config (``[push].apns`` in ``~/.nexus-platform/config.toml``): ``key_path``,
 ``key_id``, ``team_id``, ``bundle_id``, ``environment``. Any missing field
 disables the channel — ``is_configured()`` is the cheap gate.
 """

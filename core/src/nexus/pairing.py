@@ -1,7 +1,7 @@
 """Native-client pairing — persistent bearer token + machine identity.
 
 The native iOS client (and any API client on the tailnet) authenticates with
-a persistent token minted here: ``~/.nexus/client_token`` (urlsafe 32-byte,
+a persistent token minted here: ``~/.nexus-platform/client_token`` (urlsafe 32-byte,
 0600). This complements the ``NEXUS_ACCESS_TOKEN`` flow (env-only, set by
 the packaged launcher) — the back-compat credential for non-loopback binds.
 
@@ -13,7 +13,7 @@ encryption key is needed.
 Security invariants:
 
 * The token is stored with 0600 perms next to the other nexus state; the
-  ``.nexus`` dir is 0700.
+  ``.nexus-platform`` dir is 0700.
 * The token is only ever shown over **loopback** routes (``GET /pair``) or
   the terminal — never in a response to a non-loopback client.
 * Rotation is loopback-only, takes effect immediately (mtime-checked lazy
@@ -32,7 +32,7 @@ from urllib.parse import urlencode
 
 log = logging.getLogger(__name__)
 
-HOME_DIR = Path.home() / ".nexus"
+HOME_DIR = Path.home() / ".nexus-platform"
 TOKEN_PATH = HOME_DIR / "client_token"
 
 DEEP_LINK_SCHEME = "nexus"

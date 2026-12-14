@@ -6,7 +6,7 @@ and answers from one or two of them at a time.
 
 ## configure a new model
 
-Models are declared in `~/.nexus/config.toml` and registered against a
+Models are declared in `~/.nexus-platform/config.toml` and registered against a
 provider. The fastest path is the **Settings → Models** drawer in the UI:
 search Hugging Face / OpenRouter, click *Register*, enter your API key,
 and the model appears in the model picker.
@@ -42,11 +42,11 @@ Two ways to give a provider its API key:
 - `api_key_env = "OPENAI_API_KEY"` — Nexus reads from the named environment
   variable at startup. Best when you already manage secrets via your shell.
 - `use_inline_key = true` (and leave `api_key_env = ""`) — Nexus reads from
-  `~/.nexus/secrets.toml` under the provider's name. Mode is enforced to
+  `~/.nexus-platform/secrets.toml` under the provider's name. Mode is enforced to
   `0600`. Set via Settings → Models → key field, or directly:
 
   ```toml
-  # ~/.nexus/secrets.toml
+  # ~/.nexus-platform/secrets.toml
   [keys]
   openai = "sk-..."
   ```
@@ -57,7 +57,7 @@ habit.
 ## change theme / colors / appearance
 
 Open Settings → Appearance. The dropdown sets the active theme; the
-chosen value persists to `~/.nexus/ui_settings.json` and is applied as a
+chosen value persists to `~/.nexus-platform/ui_settings.json` and is applied as a
 `data-theme` attribute on `<html>` so all components pick it up. Custom
 themes live as CSS files under `ui/src/themes/` in a dev checkout — add
 your `.css`, register it in the theme registry, and rebuild the UI
@@ -85,11 +85,11 @@ models, or editing the ontology. Status shows in the UI's GraphRAG tab.
 
 ## manage skills
 
-Skills live as directories in `~/.nexus/skills/<name>/SKILL.md`. The agent
+Skills live as directories in `~/.nexus-platform/skills/<name>/SKILL.md`. The agent
 discovers them by scanning that folder; only `name` + `description` enter
 the system prompt — full bodies are loaded on demand.
 
-- **List:** `nexus skills list` (or look at `~/.nexus/skills/`).
+- **List:** `nexus skills list` (or look at `~/.nexus-platform/skills/`).
 - **Install from path or git:** `nexus skills install ./path/to/skill`
   or `nexus skills install https://github.com/you/repo.git --subdir skills/foo`.
 - **Remove:** `nexus skills remove <name>`. Bundled skills get re-seeded
@@ -112,7 +112,7 @@ auth. There is no public tunnel sharing. The single remote-access path is
 a direct bind to the tailnet IP, for paired native clients (the iOS app):
 
 ```toml
-# ~/.nexus/config.toml
+# ~/.nexus-platform/config.toml
 [server]
 bind = "tailscale"
 ```
@@ -121,7 +121,7 @@ bind = "tailscale"
 the machine's Tailscale IPv4, unreachable from the LAN or public internet.
 
 - `nexus pair` — print the pairing QR; the paired client authenticates with
-  the client token (`~/.nexus/client_token`) as `Authorization: Bearer`.
+  the client token (`~/.nexus-platform/client_token`) as `Authorization: Bearer`.
   `nexus pair --rotate` revokes.
 - `NEXUS_ACCESS_TOKEN` is the env-var alternative to the pairing token.
 
@@ -156,12 +156,12 @@ Notifications.
 ## backup and restore
 
 ```
-uv run nexus backup create        # writes ~/.nexus/backups/<timestamp>.tar.gz
+uv run nexus backup create        # writes ~/.nexus-platform/backups/<timestamp>.tar.gz
 uv run nexus backup list
 uv run nexus backup restore <file>
 ```
 
-A backup contains the entire `~/.nexus/` tree: vault, skills, sessions
+A backup contains the entire `~/.nexus-platform/` tree: vault, skills, sessions
 DB, config, secrets, GraphRAG store. Restore is destructive — it wipes
 the existing tree before extracting. Use `--dry-run` to preview.
 
@@ -173,7 +173,7 @@ folders to markdown bundles.
 Run Nexus headless in the background:
 
 ```
-uv run nexus daemon start    # writes pid + log to ~/.nexus/
+uv run nexus daemon start    # writes pid + log to ~/.nexus-platform/
 uv run nexus daemon status
 uv run nexus daemon logs     # tails the log
 uv run nexus daemon stop
@@ -185,7 +185,7 @@ handles its own autostart via Login Items + a menu bar tile.
 
 ## demo model (`tags: ["demo"]`)
 
-If your `~/.nexus/config.toml` was seeded with a `demo` provider and a
+If your `~/.nexus-platform/config.toml` was seeded with a `demo` provider and a
 `demo/<name>` model tagged `["demo"]`, you're using a temporary demo LLM
 the maintainer ships with the bundle. It's intended for evaluation and
 asking questions about Nexus itself — not for production workloads.
@@ -202,18 +202,18 @@ order (highest wins):
 1. Environment variables (only the legacy three: `NEXUS_LLM_BASE_URL`,
    `NEXUS_LLM_API_KEY`, `NEXUS_LLM_MODEL` — overrides only when **all
    three** are set).
-2. `~/.nexus/config.toml` — canonical source for everything else.
+2. `~/.nexus-platform/config.toml` — canonical source for everything else.
 3. Built-in defaults from `agent/src/nexus/config_schema.py`.
 
-Per-session UI tweaks (theme, layout) live in `~/.nexus/ui_settings.json`
-and are independent. Secrets always come from `~/.nexus/secrets.toml`
+Per-session UI tweaks (theme, layout) live in `~/.nexus-platform/ui_settings.json`
+and are independent. Secrets always come from `~/.nexus-platform/secrets.toml`
 (via `use_inline_key`) or the named env var (`api_key_env`), never from
 `config.toml`.
 
 ## where things live on disk
 
 ```
-~/.nexus/
+~/.nexus-platform/
 ├── config.toml          # providers, models, agent settings
 ├── secrets.toml         # mode 0600 — inline API keys
 ├── ui_settings.json     # theme, density, layout

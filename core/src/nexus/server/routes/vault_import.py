@@ -34,8 +34,8 @@ log = logging.getLogger(__name__)
 
 router = APIRouter()
 
-_TEMP_BASE = Path("~/.nexus/tmp/zip-import").expanduser()
-_CSV_TEMP_BASE = Path("~/.nexus/tmp/csv-app").expanduser()
+_TEMP_BASE = Path("~/.nexus-platform/tmp/zip-import").expanduser()
+_CSV_TEMP_BASE = Path("~/.nexus-platform/tmp/csv-app").expanduser()
 _MAX_ZIP_SIZE = 500 * 1024 * 1024
 _MAX_EXTRACTED_SIZE = 2 * 1024 * 1024 * 1024
 _PREVIEW_TTL = 3600

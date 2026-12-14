@@ -5,7 +5,7 @@ backend to browser push services. They're a fixed P-256 keypair, the
 public key is shared with the browser at subscription time, and the
 private key signs each push request.
 
-Stored at ``~/.nexus/push.json``. Auto-generated on first read so a
+Stored at ``~/.nexus-platform/push.json``. Auto-generated on first read so a
 fresh install Just Works. The subject (``mailto:`` or origin URL) is
 required by the spec for push services to contact the operator.
 """
@@ -24,7 +24,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 log = logging.getLogger(__name__)
 
-_KEYS_PATH = Path("~/.nexus/push.json").expanduser()
+_KEYS_PATH = Path("~/.nexus-platform/push.json").expanduser()
 _DEFAULT_SUBJECT = "mailto:admin@example.com"
 
 

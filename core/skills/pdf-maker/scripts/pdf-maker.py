@@ -24,7 +24,7 @@ from fpdf import FPDF
 
 # ─── CONFIG ────────────────────────────────────────────────────
 
-FONT_DIR = os.path.expanduser("~/.nexus/fonts")
+FONT_DIR = os.path.expanduser("~/.nexus-platform/fonts")
 DPI = 150
 
 # ─── FONTS ─────────────────────────────────────────────────────
@@ -474,7 +474,7 @@ def main():
         sizes = {"portrait": [1080, 1350], "landscape": [1350, 1080], "square": [1080, 1080]}
         ps = sizes[args.page_size]
         out = args.output or os.path.join(
-            os.path.expanduser("~/.nexus/vault"),
+            os.path.expanduser("~/.nexus-platform/vault"),
             Path(args.input).stem + ".pdf"
         )
 

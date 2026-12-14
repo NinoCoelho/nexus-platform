@@ -153,7 +153,7 @@ description: Read, search, and write notes in the Nexus vault via the `nexus vau
 
 # Nexus vault access
 
-The vault is a folder of markdown notes (`~/.nexus/vault/`) with FTS5
+The vault is a folder of markdown notes (`~/.nexus-platform/vault/`) with FTS5
 full-text search, tags, and backlinks. All commands below work offline
 (direct file access) — the daemon does not need to be running.
 

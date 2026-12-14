@@ -1,7 +1,7 @@
 """Atropos-compatible RL trajectory logger.
 
 Records every agent turn as (state, action, reward) to
-~/.nexus/trajectories/trajectories-YYYY-MM-DD.jsonl.
+~/.nexus-platform/trajectories/trajectories-YYYY-MM-DD.jsonl.
 
 Enabled by setting NEXUS_TRAJECTORIES=1 or config key
 nexus.agent.record_trajectories = true.
@@ -15,7 +15,7 @@ from pathlib import Path
 
 
 class TrajectoryLogger:
-    def __init__(self, base_dir: Path = Path("~/.nexus/trajectories").expanduser()):
+    def __init__(self, base_dir: Path = Path("~/.nexus-platform/trajectories").expanduser()):
         self._dir = base_dir
         self._dir.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()

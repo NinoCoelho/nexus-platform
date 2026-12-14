@@ -1,7 +1,7 @@
 """Netscape cookie jars → CDP cookie params, for the managed browsers.
 
 Cookies exported from the user's real Chrome land in
-``~/.nexus/cookies/<domain>.cookies.txt`` (Netscape HTTP Cookie File format,
+``~/.nexus-platform/cookies/<domain>.cookies.txt`` (Netscape HTTP Cookie File format,
 written by ``POST /cookies/import``). Until this module existed they were read
 by exactly one consumer — loom's ``FilesystemCookieStore``, feeding the
 web-scrape tool, and only when ``[scrape].enabled``. The per-bot managed Chrome
