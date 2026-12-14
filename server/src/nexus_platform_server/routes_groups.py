@@ -138,6 +138,16 @@ def patch_group_route(
     return patch_group(group_id, payload, request)
 
 
+@router.get("/groups/{group_id}/skills")
+def get_group_skills(group_id: str, request: Request) -> dict[str, bool]:
+    """Toggles vigentes do grupo ({skill: enabled}) — ausência = segue o seed/grants."""
+    _master(request)
+    store = _store(request)
+    if store.get_plan(group_id) is None:
+        raise HTTPException(status_code=404, detail="group not found")
+    return store.get_group_skills(group_id)
+
+
 @router.put("/groups/{group_id}/skills/{name}")
 def put_group_skill(
     group_id: str, name: str, payload: GroupSkillPayload, request: Request

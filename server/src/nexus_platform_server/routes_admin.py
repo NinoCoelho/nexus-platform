@@ -73,9 +73,14 @@ def list_invites(request: Request) -> list[dict[str, Any]]:
 @router.get("/users")
 def list_users(request: Request) -> list[dict[str, Any]]:
     _master(request)
+    store = request.app.state.platform.store
     return [
-        {k: u[k] for k in ("id", "email", "role", "status", "plan_id", "created_at")}
-        for u in request.app.state.platform.store.list_users()
+        {
+            **{k: u[k] for k in ("id", "email", "role", "status", "plan_id", "created_at")},
+            # None = sem linha individual (segue o teto do grupo)
+            "quota_limit": store.get_user_limit(u["id"]),
+        }
+        for u in store.list_users()
     ]
 
 

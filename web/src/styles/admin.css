@@ -3,3 +3,28 @@
 
 /* A barra de sub-abas ocupa a linha inteira do grid do .admin. */
 .admin .tabs.admin-tabs { grid-column: 1 / -1; }
+
+/* ── Grupos (GroupsSection): linha expandida de detalhe ─────────────────── */
+tr.group-detail > td { padding: 10px 8px; }
+
+.group-edit-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.group-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.group-skill-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
