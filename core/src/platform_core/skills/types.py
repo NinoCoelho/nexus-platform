@@ -67,6 +67,10 @@ class Skill(BaseModel):
     # §7.1 — service credentials the skill uses, referenced by NAME. The value
     # is resolved server-side; the body only carries ``$NAME`` placeholders.
     credentials: tuple[str, ...] = ()
+    # Tools the skill drives (``browser``, ``terminal``…). Measured against the
+    # tools this deployment actually bridges, so a partial bridge never
+    # advertises a skill that would fail with "tool not found".
+    tools: tuple[str, ...] = ()
     derived_from: DerivedFrom | None = None
     python_version: str | None = None
     has_requirements: bool = False

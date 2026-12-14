@@ -25,6 +25,8 @@ _KEY_NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 # typo surfaces as a skipped skill with a clear log line, never as a silent gap.
 _CAPABILITY_RE = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
 _CREDENTIAL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
+# Tool names are the registry's snake_case keys (``browser``, ``agent_delegate``).
+_TOOL_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 # Dev-checkout default: <repo>/skills, five levels up from this file.
 # The packaged .app overrides this via NEXUS_BUILTIN_SKILLS_DIR (set by
 # bootstrap.py) because the bundle layout doesn't match the repo layout.
@@ -84,6 +86,7 @@ class SkillRegistry:
             log.info("builtin seed filter: %d skill(s) allowed", len(allowed))
 
         changed = False
+        frontmatter_map = dict(self._load_marker_data() or {}).get("frontmatter") or {}
         for child in bundled.iterdir():
             if not (child / "SKILL.md").is_file():
                 continue
@@ -100,30 +103,41 @@ class SkillRegistry:
                     log.warning("skipping unreadable builtin skill %s: %s", name, exc)
                     continue
                 _write_meta(dest, trust="builtin")
+                frontmatter_map[name] = _bundled_frontmatter(child)
                 log.info("seeded builtin skill: %s", name)
                 _seed_venv(dest, name)
             seeded.add(name)
             changed = True
 
         if changed or self._load_seeded_marker() is None:
-            self._write_seeded_marker(seeded)
+            self._write_seeded_marker(seeded, frontmatter_map)
 
     def _sync_builtins(self) -> None:
-        """Sync files from bundled builtins into already-installed skills.
+        """Sync bundled changes into already-installed builtin skills.
 
-        Compares ``requirements.txt`` (and other managed files) between the
-        bundled source and the installed copy.  If the bundled version differs,
-        the file is re-copied and the skill's venv is re-synced.  SKILL.md
-        and user-authored files (scripts/, references/, etc.) are **not**
-        touched — users may have local edits.
+        Two managed pieces are kept up to date, both safely:
+
+        * ``requirements.txt`` — re-copied when it differs, then the venv is
+          re-synced.
+        * **frontmatter metadata** — a new upstream key (``requires:``,
+          ``credentials:``…) must reach homes seeded before it existed, or the
+          capability tag silently never applies. The merge is per key and
+          non-destructive: a key missing in the installed copy is added, a key
+          the user never touched (tracked in the seed marker) follows upstream,
+          and anything the user edited is kept. The **body** is never touched —
+          that is where user edits live — and a skill whose ``.meta.json``
+          trust is not ``builtin`` is a user override: leave it alone entirely.
         """
         bundled = _bundled_skills_dir()
         if not bundled.is_dir():
             return
 
-        meta = self._load_seeded_marker()
-        if meta is None:
+        marker = self._load_marker_data()
+        if marker is None:
             return
+        seeded = set(marker.get("seeded", []))
+        frontmatter_map = dict(marker.get("frontmatter") or {})
+        marker_changed = False
 
         from .venv_manager import ensure_venv
 
@@ -131,11 +145,16 @@ class SkillRegistry:
             if not (child / "SKILL.md").is_file():
                 continue
             name = child.name
-            if name not in meta:
+            if name not in seeded:
                 continue
             dest = self._dir / name
             if not dest.is_dir():
                 continue
+
+            merged = _sync_builtin_frontmatter(child, dest, frontmatter_map.get(name))
+            if merged is not None and merged != frontmatter_map.get(name):
+                frontmatter_map[name] = merged
+                marker_changed = True
 
             req_src = child / "requirements.txt"
             req_dst = dest / "requirements.txt"
@@ -160,22 +179,45 @@ class SkillRegistry:
             except Exception as exc:
                 log.warning("failed to sync venv for %s: %s", name, exc)
 
+        if marker_changed:
+            self._write_seeded_marker(seeded, frontmatter_map)
+
     def _seeded_marker_path(self) -> Path:
         return self._dir / _SEEDED_MARKER
 
-    def _load_seeded_marker(self) -> set[str] | None:
+    def _load_marker_data(self) -> dict[str, Any] | None:
         path = self._seeded_marker_path()
         if not path.is_file():
             return None
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            return set(data.get("seeded", []))
         except Exception:
             return None
+        return data if isinstance(data, dict) else None
 
-    def _write_seeded_marker(self, seeded: set[str]) -> None:
+    def _load_seeded_marker(self) -> set[str] | None:
+        data = self._load_marker_data()
+        if data is None:
+            return None
+        seeded = data.get("seeded")
+        if not isinstance(seeded, list):
+            return set()
+        return set(str(name) for name in seeded)
+
+    def _write_seeded_marker(
+        self, seeded: set[str], frontmatter_map: dict[str, Any] | None = None
+    ) -> None:
+        """Persist seeded names **and** the frontmatter we wrote for each.
+
+        The frontmatter half is what makes the next sync non-destructive: it
+        records the last upstream values, so a key the user edited is
+        distinguishable from one we own.
+        """
         path = self._seeded_marker_path()
-        path.write_text(json.dumps({"seeded": sorted(seeded)}, indent=2), encoding="utf-8")
+        payload: dict[str, Any] = {"seeded": sorted(seeded)}
+        if frontmatter_map:
+            payload["frontmatter"] = frontmatter_map
+        path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
 
     def reload(self) -> None:
         self._by_name = {}
@@ -203,7 +245,7 @@ class SkillRegistry:
     def availability(self, name: str) -> SkillAvailability:
         """Whether the named skill can run in this spawn (§14.1 + §7.1)."""
         skill = self.get(name)
-        return skill_availability.check(skill.requires, skill.credentials)
+        return skill_availability.check(skill.requires, skill.credentials, skill.tools)
 
     def __contains__(self, name: str) -> bool:
         return name in self._by_name
@@ -228,6 +270,7 @@ def _load_skill(skill_dir: Path) -> Skill:
     credentials = _parse_str_list(
         post.metadata.get("credentials"), field="credentials", pattern=_CREDENTIAL_NAME_RE
     )
+    tools = _parse_str_list(post.metadata.get("tools"), field="tools", pattern=_TOOL_NAME_RE)
     python_version: str | None = post.metadata.get("python_version")
     if python_version is not None:
         python_version = str(python_version)
@@ -244,6 +287,7 @@ def _load_skill(skill_dir: Path) -> Skill:
         requires_keys=requires_keys,
         requires=requires,
         credentials=credentials,
+        tools=tools,
         derived_from=derived_from,
         python_version=python_version,
         has_requirements=has_requirements,
@@ -349,6 +393,78 @@ def _write_meta(skill_dir: Path, **kwargs: Any) -> None:
     existing = _read_meta(skill_dir)
     existing.update(kwargs)
     meta_path.write_text(json.dumps(existing, indent=2), encoding="utf-8")
+
+
+def _jsonable(value: Any) -> Any:
+    """Normalize YAML values for the marker (dates and tuples become JSON)."""
+    try:
+        return json.loads(json.dumps(value, default=str))
+    except (TypeError, ValueError):
+        return str(value)
+
+
+def _bundled_frontmatter(skill_dir: Path) -> dict[str, Any]:
+    """Frontmatter of a bundled skill, JSON-normalized (``{}`` if unreadable)."""
+    try:
+        raw = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+        return _jsonable(dict(frontmatter.loads(raw).metadata))
+    except Exception:
+        return {}
+
+
+def _merge_builtin_frontmatter(
+    installed: dict[str, Any],
+    recorded: dict[str, Any] | None,
+    bundled: dict[str, Any],
+) -> dict[str, Any]:
+    """Per-key, non-destructive frontmatter merge (see ``_sync_builtins``)."""
+    merged = dict(installed)
+    for key, value in bundled.items():
+        if key not in installed:
+            merged[key] = value  # new upstream metadata always lands
+            continue
+        if recorded is None:
+            continue  # legacy home with no baseline: never overwrite
+        if _jsonable(installed.get(key)) == _jsonable(recorded.get(key)):
+            merged[key] = value  # we own it and the user never touched it
+    return merged
+
+
+def _sync_builtin_frontmatter(
+    bundled_dir: Path, dest_dir: Path, recorded: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    """Merge bundled frontmatter into an installed builtin; keep the body.
+
+    Returns the frontmatter now in the installed copy (also the new marker
+    baseline), or ``None`` when the skill is a user override / unreadable.
+    """
+    meta = _read_meta(dest_dir)
+    if meta.get("trust", "builtin") != "builtin":
+        return None  # user override — the platform does not own this copy
+
+    dest_md = dest_dir / "SKILL.md"
+    src_md = bundled_dir / "SKILL.md"
+    try:
+        raw = dest_md.read_text(encoding="utf-8")
+        installed_post = frontmatter.loads(raw)
+        bundled_post = frontmatter.loads(src_md.read_text(encoding="utf-8"))
+    except Exception as exc:
+        log.warning("skipping frontmatter sync for %s: %s", dest_dir.name, exc)
+        return None
+
+    installed = dict(installed_post.metadata)
+    bundled = _jsonable(dict(bundled_post.metadata))
+    merged = _merge_builtin_frontmatter(installed, recorded, bundled)
+    if _jsonable(merged) == _jsonable(installed):
+        return merged
+
+    installed_post.metadata = merged
+    text = frontmatter.dumps(installed_post)
+    if raw.endswith("\n") and not text.endswith("\n"):
+        text += "\n"
+    dest_md.write_text(text, encoding="utf-8")
+    log.info("synced frontmatter for builtin skill: %s", dest_dir.name)
+    return merged
 
 
 def _seed_venv(skill_dir: Path, name: str) -> None:

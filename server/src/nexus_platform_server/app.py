@@ -40,6 +40,9 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
         store,
         satellite_status=lambda uid: bool(relay_hub.user_devices_connected(uid)),
     )
+    # §14.1 (live): a satellite connecting/disconnecting rewrites the worker's
+    # capability state file, so the next turn's catalog already reflects it.
+    relay_hub.set_connection_listener(supervisor.refresh_capability_state)
     upstream_client = httpx.AsyncClient(timeout=httpx.Timeout(600.0))
 
     @asynccontextmanager

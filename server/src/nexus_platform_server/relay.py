@@ -12,13 +12,17 @@ import asyncio
 import contextlib
 import datetime as _dt
 import json
+import logging
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
 from .security import sha256_hex
+
+log = logging.getLogger(__name__)
 
 PROTOCOL_VERSION = 1
 
@@ -91,12 +95,27 @@ class RelayHub:
         self._pending: dict[str, asyncio.Future] = {}
         self._inflight_device: dict[str, str] = {}  # call_id → device_id
         self._tickets: dict[str, dict[str, Any]] = {}  # ticket → bind
+        # §14.1 (live): gateway callback fired when a device connects/disconnects,
+        # so a running worker's capability state is refreshed without a respawn.
+        self._connection_listener: Callable[[str], None] | None = None
+
+    def set_connection_listener(self, fn: Callable[[str], None] | None) -> None:
+        self._connection_listener = fn
+
+    def _notify_connection(self, user_id: str) -> None:
+        if self._connection_listener is None:
+            return
+        try:
+            self._connection_listener(user_id)
+        except Exception:  # listener é best-effort — nunca derruba o relay
+            log.exception("relay: connection listener falhou (user %s)", user_id)
 
     # --- conexões -------------------------------------------------------
     def connect(self, device_id: str, user_id: str, ws: WebSocket) -> None:
         old = self._conns.get(device_id)
         self._conns[device_id] = ws
         self._user_of[device_id] = user_id
+        self._notify_connection(user_id)
         if old is not None and old is not ws:
             with contextlib.suppress(Exception):
                 asyncio.create_task(
@@ -113,7 +132,9 @@ class RelayHub:
     def disconnect(self, device_id: str, ws: WebSocket) -> None:
         if self._conns.get(device_id) is ws:
             self._conns.pop(device_id, None)
-            self._user_of.pop(device_id, None)
+            user_id = self._user_of.pop(device_id, None)
+            if user_id:
+                self._notify_connection(user_id)
 
     def dequeue_for_user(self, device_id: str, user_id: str) -> list[dict[str, Any]]:
         """Expira antigas + entrega as queued do usuário no device que acabou

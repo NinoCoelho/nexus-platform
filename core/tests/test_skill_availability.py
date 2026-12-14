@@ -242,3 +242,105 @@ async def test_skill_view_serves_available_skill_and_hides_values(tmp_path: Path
     assert result.ok is True
     assert "$JIRA_TOKEN" in result.data["body"]
     assert "super-secret-value" not in result.to_text()
+
+
+# ── tools (§14.1c) — capability por tool, não só por skill ──────────────────
+
+
+def test_tools_frontmatter_is_parsed(tmp_path: Path) -> None:
+    _write_skill(
+        tmp_path, "alpha", front="requires: [satellite]\ntools: [browser, terminal]\n"
+    )
+    skill = _registry(tmp_path).get("alpha")
+    assert skill.tools == ("browser", "terminal")
+
+
+def test_invalid_tools_entry_skips_skill(tmp_path: Path) -> None:
+    _write_skill(tmp_path, "alpha", front="tools: [Not-A-Tool]\n")
+    assert "alpha" not in _registry(tmp_path)
+
+
+def test_bridge_env_absent_means_local_tools(tmp_path: Path, monkeypatch) -> None:
+    _write_skill(tmp_path, "alpha", front="requires: [satellite]\ntools: [browser]\n")
+    _set_capabilities(monkeypatch, ["satellite"])
+    assert _registry(tmp_path).availability("alpha").available
+
+
+def test_partial_bridge_degrades_by_tool(tmp_path: Path, monkeypatch) -> None:
+    """Satélite conectado, mas o bridge só expõe `terminal`: a skill que pede
+    `browser` não pode entrar como executável — viraria 'tool not found'."""
+    _write_skill(tmp_path, "alpha", front="requires: [satellite]\ntools: [browser]\n")
+    _set_capabilities(monkeypatch, ["satellite"])
+    monkeypatch.setenv(availability.BRIDGE_TOOLS_ENV, "terminal")
+
+    state = _registry(tmp_path).availability("alpha")
+
+    assert state.available is False
+    assert state.kind == "tool"
+    assert state.subject == "browser"
+    assert "browser" in (state.reason or "")
+
+
+def test_declared_tool_present_in_partial_bridge_runs(tmp_path: Path, monkeypatch) -> None:
+    _write_skill(tmp_path, "alpha", front="requires: [satellite]\ntools: [terminal]\n")
+    _set_capabilities(monkeypatch, ["satellite"])
+    monkeypatch.setenv(availability.BRIDGE_TOOLS_ENV, "terminal,browser")
+    assert _registry(tmp_path).availability("alpha").available
+
+
+# ── estado vivo (§14.1b) — satélite conecta no meio da sessão ───────────────
+
+
+def _write_state(path: Path, caps: list[str], reasons: dict | None = None) -> None:
+    payload = {"capabilities": caps, "reasons": reasons or {}}
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def test_state_file_wins_over_env(tmp_path: Path, monkeypatch) -> None:
+    """O env congela a decisão do spawn; o arquivo é o que muda em produção."""
+    _set_capabilities(monkeypatch, ["satellite"])  # spawn dizia: disponível
+    state_file = tmp_path / "capability-state.json"
+    _write_state(
+        state_file, [], {"satellite": "satellite went offline mid-session"}
+    )
+    monkeypatch.setenv(availability.CAPABILITY_STATE_ENV, str(state_file))
+    availability._state_cache = None
+
+    state = availability.check(("satellite",))
+
+    assert state.available is False
+    assert "went offline" in (state.reason or "")
+
+
+def test_state_file_reread_after_supervisor_rewrite(tmp_path: Path, monkeypatch) -> None:
+    state_file = tmp_path / "capability-state.json"
+    monkeypatch.setenv(availability.CAPABILITY_STATE_ENV, str(state_file))
+    availability._state_cache = None
+
+    _write_state(state_file, [])
+    state = availability.check(("satellite",))
+    assert state.available is False
+
+    # O supervisor reescreve o arquivo quando o satélite conecta — mesma rota,
+    # conteúdo novo. mtime/size mudam, o cache invalida.
+    _write_state(state_file, ["satellite"])
+    st = state_file.stat()
+    os.utime(state_file, ns=(st.st_atime_ns + 1_000_000, st.st_mtime_ns + 1_000_000))
+
+    assert availability.check(("satellite",)).available is True
+
+
+def test_state_file_missing_falls_back_to_env(tmp_path: Path, monkeypatch) -> None:
+    _set_capabilities(monkeypatch, ["satellite"])
+    monkeypatch.setenv(availability.CAPABILITY_STATE_ENV, str(tmp_path / "nope.json"))
+    availability._state_cache = None
+    assert availability.check(("satellite",)).available is True
+
+
+def test_malformed_state_file_falls_back_to_env(tmp_path: Path, monkeypatch) -> None:
+    _set_capabilities(monkeypatch, [], {"satellite": "offline"})
+    state_file = tmp_path / "capability-state.json"
+    state_file.write_text("{not json", encoding="utf-8")
+    monkeypatch.setenv(availability.CAPABILITY_STATE_ENV, str(state_file))
+    availability._state_cache = None
+    assert availability.check(("satellite",)).available is False

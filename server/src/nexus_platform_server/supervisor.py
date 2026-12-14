@@ -37,6 +37,13 @@ log = logging.getLogger(__name__)
 # enters the catalog but does not run until this says otherwise.
 SATELLITE_CAPABILITY = "satellite"
 
+# §14.1 (live) — a spawn-scoped env cannot change while the worker runs, so the
+# capability decision is also persisted here and re-read lazily by the worker
+# (``availability.capability_state``). The supervisor rewrites it whenever the
+# relay says a device connected or disconnected, so a satellite that connects
+# mid-session flips the skill to available on the next turn — no respawn.
+CAPABILITY_STATE_FILE = "capability-state.json"
+
 
 def plan_flags(plan: dict[str, Any] | None) -> dict[str, Any]:
     """Decode ``plans.flags_json`` (absent/malformed → empty flags)."""
@@ -80,6 +87,33 @@ def capability_env(
             {SATELLITE_CAPABILITY: reason}, ensure_ascii=False
         ),
     }
+
+
+def capability_state_path(user_home: str | Path) -> Path:
+    """Where the live capability state lives inside a worker's home."""
+    return Path(user_home) / ".nexus-platform" / CAPABILITY_STATE_FILE
+
+
+def write_capability_state(path: Path, env: dict[str, str]) -> Path:
+    """Persist the spawn-decision capability env as JSON the worker re-reads.
+
+    Atomic replace so a worker reading mid-write never sees half a document.
+    Failure is logged by the caller — a stale file degrades to the spawn env,
+    which is the same answer it gave before (§14.1 keeps working).
+    """
+    payload = {
+        "capabilities": [
+            part.strip()
+            for part in (env.get("NEXUS_PLATFORM_CAPABILITIES") or "").split(",")
+            if part.strip()
+        ],
+        "reasons": json.loads(env.get("NEXUS_PLATFORM_CAPABILITY_REASONS") or "{}"),
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(path)
+    return path
 
 
 @dataclass
@@ -180,6 +214,25 @@ class WorkerSupervisor:
             bridge_enabled=bool(self._config.bridge_tools),
         )
 
+    def refresh_capability_state(self, user_id: str) -> None:
+        """Rewrite a running worker's live capability state (relay hook).
+
+        Called when the user's satellite connects or disconnects. The worker
+        holds its env from the spawn, so the file is the only channel that can
+        change under it; the next turn's catalog read picks it up. Best-effort:
+        no worker, unknown user or an IO error must never break the relay.
+        """
+        try:
+            user = self._store.get_user(user_id)
+            if not user:
+                return
+            path = capability_state_path(user["home_path"])
+            if not path.parent.is_dir():
+                return  # worker nunca subiu — o próximo spawn grava
+            write_capability_state(path, self._capability_env(user_id, user))
+        except Exception:
+            log.exception("capabilities: falha ao atualizar o estado vivo (user %s)", user_id)
+
     async def _spawn(self, user_id: str) -> WorkerHandle:
         user = self._store.get_user(user_id)
         if not user:
@@ -231,6 +284,12 @@ class WorkerSupervisor:
         # desligado ou nenhum satélite do usuário está conectado (o agente
         # responde com graça em vez de tomar "tool not found").
         env.update(self._capability_env(user_id, user))
+        state_path = capability_state_path(user["home_path"])
+        try:
+            write_capability_state(state_path, env)
+        except Exception:  # estado vivo é otimização — o env do spawn basta
+            log.exception("capabilities: falha ao gravar o estado vivo (user %s)", user_id)
+        env["NEXUS_PLATFORM_CAPABILITY_STATE"] = str(state_path)
         # §7.1 — credenciais de serviço: resolve o SET ENTITULADO (privadas do
         # usuário ∪ org concedidas a ele/plano ∪ org concedidas a skills) e
         # injeta no env, memory-only, por NOME. Valores nunca cruzam API de
