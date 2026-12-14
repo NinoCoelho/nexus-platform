@@ -186,6 +186,19 @@ def test_spawn_env_unset_when_unknown(tmp_path: Path, monkeypatch) -> None:
     assert "NEXUS_LLM_TAGS" not in env
 
 
+def test_spawn_env_estimates_window_from_upstream(tmp_path: Path, monkeypatch) -> None:
+    """Sem janela no Admin, vale a conhecida pelo core para o modelo upstream
+    (glm-5.x → 200K), em vez do fallback de 32K do worker."""
+    p = _llm_platform(tmp_path, models=[{"name": "GLM", "default": True}])
+    p.store._conn.execute("UPDATE models SET upstream_model = 'glm-5.3' WHERE name = 'GLM'")
+    p.store._conn.commit()
+    env = _spawn(p, tmp_path, monkeypatch)
+    assert env["NEXUS_LLM_CONTEXT_WINDOW"] == "200000"
+    _set(p.store, "GLM", ctx=64000)  # a cadastrada ganha da estimada
+    env = _spawn(p, tmp_path, monkeypatch)
+    assert env["NEXUS_LLM_CONTEXT_WINDOW"] == "64000"
+
+
 # ── filtro de visão ──────────────────────────────────────────────────────────
 
 

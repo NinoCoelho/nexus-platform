@@ -31,6 +31,8 @@ export type ModelRow = {
   enabled: boolean;
   /** Janela de contexto em tokens (1024–10.000.000); null = desconhecida. */
   context_window: number | null;
+  /** Janela que o worker usa: a cadastrada ou a estimada pelo core (0 = desconhecida). */
+  context_window_effective: number;
   /** Aceita imagens (GET devolve 0/1 — normalizado). */
   vision: boolean;
   updated_at: string | null;
@@ -98,6 +100,7 @@ function normalizeModel(row: Record<string, unknown>): ModelRow {
       typeof row.context_window === "number" && Number.isFinite(row.context_window)
         ? row.context_window
         : null,
+    context_window_effective: Number(row.context_window_effective ?? row.context_window ?? 0) || 0,
     vision: asBool(row.vision),
     updated_at: typeof row.updated_at === "string" ? row.updated_at : null,
   };

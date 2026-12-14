@@ -455,7 +455,9 @@ export function ModelDialog({
             />
             <p className="model-field-hint">
               {ctxValid
-                ? "Vazio = desconhecida. Ao escolher o upstream na lista, vem do provedor quando ele informa."
+                ? model?.context_window_effective && !model?.context_window
+                  ? `Vazio = estimada pelo modelo upstream (${model.context_window_effective.toLocaleString("pt-BR")} tokens). Preencha para fixar.`
+                  : "Vazio = estimada pelo modelo upstream quando conhecido; senão o worker usa 32k."
                 : `Use um inteiro entre ${CTX_MIN.toLocaleString("pt-BR")} e ${CTX_MAX.toLocaleString("pt-BR")}.`}
             </p>
           </label>

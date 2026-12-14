@@ -562,11 +562,15 @@ def usable_tokens(
     """
     window = context_window if context_window > 0 else DEFAULT_FALLBACK_WINDOW
     headroom = output_headroom_for(window) if output_headroom is None else output_headroom
-    overhead = (
-        tools_and_system_overhead(profile_for_window(window))
-        if tools_overhead is None
-        else tools_overhead
-    )
+    if tools_overhead is None:
+        # A session the rescue ladder degraded runs on the minimal tier: its
+        # fixed cost is that tier's, not the window's default profile.
+        from ..context import DEGRADED_CONTEXT
+
+        profile = "minimal" if DEGRADED_CONTEXT.get(False) else profile_for_window(window)
+        overhead = tools_and_system_overhead(profile)
+    else:
+        overhead = tools_overhead
     return max(0, window - headroom - overhead)
 
 

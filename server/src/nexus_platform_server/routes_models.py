@@ -49,6 +49,7 @@ ENABLED visíveis ao grupo — sem base_url, sem env names (o nome da env var
 from __future__ import annotations
 
 import uuid
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlparse
 
@@ -64,6 +65,7 @@ from .llm_proxy import (
     model_allowed,
     model_catalog,
 )
+from .spawn_env import effective_context_window
 
 user_router = APIRouter(prefix="/api")
 admin_router = APIRouter(prefix="/admin")
@@ -209,6 +211,13 @@ def _with_provider_names(
     for row in rows:
         provider_id = row.get("provider_id")
         row["provider_name"] = names.get(str(provider_id)) if provider_id else None
+        # janela que o worker vai usar: a cadastrada ou a estimada pelo core
+        row["context_window_effective"] = effective_context_window(
+            SimpleNamespace(
+                context_window=int(row.get("context_window") or 0),
+                upstream_model=row.get("upstream_model") or row.get("name") or "",
+            )
+        )
     return rows
 
 

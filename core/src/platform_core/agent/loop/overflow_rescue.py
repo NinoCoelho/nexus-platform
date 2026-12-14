@@ -47,6 +47,9 @@ from collections import OrderedDict
 RUNG_TRIM = "trim"
 RUNG_DEGRADE = "degrade"
 RUNG_CHECKPOINT = "checkpoint"
+# Not a ladder rung: the per-turn last resort after the ladder is spent —
+# trim to fit and answer without tools (see Agent._handle_context_overflow).
+RUNG_FINISH = "finish"
 _LADDER: tuple[str, ...] = (RUNG_TRIM, RUNG_DEGRADE, RUNG_CHECKPOINT)
 
 # Two rescues per turn. One is not enough in the case that matters: when the
@@ -153,9 +156,10 @@ def exhausted_detail(estimated: int, window: int, rungs_tried: list[str]) -> str
     """User-facing message for an overflow no rung could rescue."""
     tried = ", ".join(rungs_tried) if rungs_tried else "none"
     return (
-        f"This conversation no longer fits the model's context window "
+        f"This turn no longer fits the model's context window "
         f"(~{estimated:,} tokens vs {window:,}) and automatic recovery is "
-        f"exhausted (tried: {tried}). The history is archived and searchable, "
-        f"so nothing is lost — switch to a model with a larger window, or "
-        f"start a new chat to continue."
+        f"exhausted (tried: {tried}). Nothing is lost: the history stays in this "
+        f"chat and is searchable. If the window looks too small, set the model's "
+        f"context window in Admin → Models or switch to a larger model, then "
+        f"ask again — the next turn starts with a compacted history."
     )

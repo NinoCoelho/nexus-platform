@@ -175,6 +175,18 @@ def _apply_credentials(env: dict[str, str], config: Any, store: Any, user_id: st
         log.exception("credenciais: falha na injeção do spawn (user %s)", user_id)
 
 
+def effective_context_window(entry: Any) -> int:
+    """Janela que o worker deve usar para um modelo do gateway: a cadastrada
+    no Admin ou, vazia, a conhecida pelo core para o modelo upstream (ex.:
+    glm-5.x → 200K). Sem isso o worker caía no fallback de 32K, porque pede
+    "auto"/"strategy:*", nomes que a tabela do core não reconhece. 0 = desconhecida."""
+    if getattr(entry, "context_window", 0) > 0:
+        return int(entry.context_window)
+    from platform_core.agent.loop.overflow import known_context_window
+
+    return known_context_window(str(getattr(entry, "upstream_model", "") or ""))
+
+
 def _apply_model_caps(env: dict[str, str], config: Any, store: Any, user: dict[str, Any]) -> None:
     """Capacidades dos modelos que o grupo do usuário pode usar, calculadas no
     spawn: NEXUS_LLM_CONTEXT_WINDOW = MENOR janela conhecida (o roteador pode
@@ -196,8 +208,9 @@ def _apply_model_caps(env: dict[str, str], config: Any, store: Any, user: dict[s
             entry = _entry_from_row(ns, row)
             if entry is None or not model_allowed(plan, entry.name):
                 continue
-            if entry.context_window > 0:
-                windows.append(entry.context_window)
+            window = effective_context_window(entry)
+            if window > 0:
+                windows.append(window)
             vision = vision or entry.vision
         if windows:
             env["NEXUS_LLM_CONTEXT_WINDOW"] = str(min(windows))

@@ -294,6 +294,8 @@ class _StreamTurnState:
     restart: bool = False
     finished: bool = False
     _fallback_attempted: bool = False
+    # one last "answer now, no tools" pass after the rescue ladder is spent
+    _finish_pass_used: bool = False
     thinking_q: asyncio.Queue[str] = field(default_factory=asyncio.Queue)
     q_task: asyncio.Task[str] | None = None
     had_sink_attr: bool = False
@@ -1337,6 +1339,7 @@ class Agent:
         # both guards live in overflow_rescue, which is also what stops the
         # ladder from being re-climbed every turn.
         from .overflow_rescue import (
+            RUNG_FINISH,
             exhausted_detail,
             record_rescue,
             rescue_budget_exhausted,
@@ -1360,6 +1363,20 @@ class Agent:
             if st.restart:
                 return
 
+        # Ladder or per-turn budget spent: before giving up, trim to fit once
+        # more and make the model answer with what it already has (no tools).
+        # The turn usually overflowed because each tool iteration regrew the
+        # history; a final synthesis call does not regrow it. Only one per turn.
+        if rescue_enabled and not st._finish_pass_used:
+            st._finish_pass_used = True
+            from ..context import TOOL_BUDGET_EXCEEDED
+
+            TOOL_BUDGET_EXCEEDED.set(True)
+            async for sse_ev in self._rescue_context_overflow(st, ev, RUNG_FINISH):
+                yield sse_ev
+            if st.restart:
+                return
+
         est = int(ev.get("estimated_input_tokens", 0) or 0)
         window = int(ev.get("context_window", 0) or 0) or st.ctx_window
         tried = self._rescue_ladder.rungs_used(st.session_id)
@@ -1372,7 +1389,7 @@ class Agent:
             "status_code": None,
             "estimated_input_tokens": est,
             "context_window": window,
-            "actions": ["compact_history", "new_session", "switch_model"],
+            "actions": ["compact_history", "switch_model"],
             "rescues_tried": tried,
         }
 
@@ -1390,7 +1407,7 @@ class Agent:
         from .._loom_bridge.message import _loom_to_nexus_message
         from .compact import compact_and_summarize, hard_trim
         from .overflow import usable_tokens
-        from .overflow_rescue import RUNG_DEGRADE, RUNG_CHECKPOINT
+        from .overflow_rescue import RUNG_CHECKPOINT, RUNG_DEGRADE, RUNG_FINISH
 
         est = int(ev.get("estimated_input_tokens", 0) or 0)
         window = int(ev.get("context_window", 0) or 0) or st.ctx_window
@@ -1438,7 +1455,7 @@ class Agent:
             )
 
         before = len(st.tr.working_messages)
-        if rung != RUNG_DEGRADE and len(trimmed) >= before and not elided:
+        if rung not in (RUNG_DEGRADE, RUNG_FINISH) and len(trimmed) >= before and not elided:
             # Nothing to give: let the caller report exhaustion rather than
             # restarting into the identical overflow.
             log.warning(

@@ -202,8 +202,21 @@ export default function ModelsSection() {
                     </>
                   )}
                 </td>
-                <td className="num" title={m.context_window ? `${m.context_window.toLocaleString("pt-BR")} tokens` : "janela desconhecida"}>
-                  {fmtCtx(m.context_window)}
+                <td
+                  className="num"
+                  title={
+                    m.context_window
+                      ? `${m.context_window.toLocaleString("pt-BR")} tokens`
+                      : m.context_window_effective
+                        ? `estimada pelo modelo upstream: ${m.context_window_effective.toLocaleString("pt-BR")} tokens (edite para fixar)`
+                        : "janela desconhecida — o worker usa 32k"
+                  }
+                >
+                  {m.context_window
+                    ? fmtCtx(m.context_window)
+                    : m.context_window_effective
+                      ? <span className="muted">{fmtCtx(m.context_window_effective)} (estimada)</span>
+                      : "—"}
                 </td>
                 <td className="num">
                   {fmtPrice(m.input_price)} / {fmtPrice(m.output_price)}
