@@ -1,7 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 export type ThemeSetting = "light" | "dark" | "system";
 const KEY = "nxp-theme";
+const CHANGE_EVENT = "nxp-theme-change";
 
 export function getThemeSetting(): ThemeSetting {
   return (localStorage.getItem(KEY) as ThemeSetting) || "system";
@@ -10,6 +11,18 @@ export function getThemeSetting(): ThemeSetting {
 export function setThemeSetting(theme: ThemeSetting) {
   localStorage.setItem(KEY, theme);
   applyTheme();
+  window.dispatchEvent(new Event(CHANGE_EVENT));
+}
+
+/** Setting reativo: re-renderiza quando o tema muda em qualquer lugar do app. */
+export function useThemeSetting(): ThemeSetting {
+  const [setting, set] = useState<ThemeSetting>(getThemeSetting);
+  useEffect(() => {
+    const on = () => set(getThemeSetting());
+    window.addEventListener(CHANGE_EVENT, on);
+    return () => window.removeEventListener(CHANGE_EVENT, on);
+  }, []);
+  return setting;
 }
 
 export function resolvedTheme(): "light" | "dark" {

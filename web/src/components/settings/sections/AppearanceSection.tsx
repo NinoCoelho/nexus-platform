@@ -2,14 +2,14 @@
 
 import { useState } from "react";
 
-import { getThemeSetting, setThemeSetting, type ThemeSetting } from "../../../styles/theme";
+import { setThemeSetting, useThemeSetting, type ThemeSetting } from "../../../styles/theme";
 import { SectionFrame, Segmented } from "../common";
 import {
   getDensity, getFontSize, setDensity, setFontSize, type Density, type FontSize,
 } from "../prefs";
 
 export function AppearanceSection() {
-  const [theme, setTheme] = useState<ThemeSetting>(getThemeSetting);
+  const theme = useThemeSetting();
   const [density, setDens] = useState<Density>(getDensity);
   const [font, setFont] = useState<FontSize>(getFontSize);
 
@@ -19,7 +19,7 @@ export function AppearanceSection() {
         label="Tema"
         value={theme}
         options={[{ id: "light", label: "Claro" }, { id: "dark", label: "Escuro" }, { id: "system", label: "Sistema" }]}
-        onChange={(v) => { setTheme(v); setThemeSetting(v); }}
+        onChange={(v) => setThemeSetting(v)}
       />
       <Segmented<Density>
         label="Densidade"

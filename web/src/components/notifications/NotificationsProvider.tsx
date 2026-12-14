@@ -4,11 +4,12 @@
  * calendário e tarefas perdidas — exposto via `useNotifications()`.
  */
 import { createContext, useContext, type ReactNode } from "react";
-import { GlobalEventsProvider } from "../../hooks/useGlobalEvents";
+import { GlobalEventsProvider, useGlobalEvents } from "../../hooks/useGlobalEvents";
 import { useNotificationCenter } from "../../hooks/useNotificationCenter";
 import { useRunningJobs } from "../../hooks/useRunningJobs";
 import { useCalendarAlarms } from "../../hooks/useCalendarAlarms";
 import { useMissedTasks } from "../../hooks/useMissedTasks";
+import { notify } from "./notify";
 import { AlarmPopups } from "./AlarmPopups";
 import { MissedTasksDialog } from "./MissedTasksDialog";
 import "./notifications.css";
@@ -35,6 +36,13 @@ function Inner({ openSession, children }: { openSession: (id: string) => void; c
   const jobs = useRunningJobs();
   const alarms = useCalendarAlarms();
   const missed = useMissedTasks();
+  useGlobalEvents((e) => {
+    const d = e.data;
+    const open = e.sessionId && e.sessionId !== "__calendar__" ? () => openSession(e.sessionId!) : undefined;
+    if (e.kind === "user_request") notify("O agente precisa de você", String(d.prompt ?? ""), open);
+    else if (e.kind === "calendar_alarm") notify(String(d.title ?? "Alarme"), String(d.body ?? ""));
+    else if (e.kind === "job_done") notify("Tarefa concluída", String(d.title ?? d.type ?? ""), open);
+  });
   return (
     <Ctx.Provider value={{ center, jobs, alarms, missed, openSession }}>
       {children}

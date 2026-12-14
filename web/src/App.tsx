@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { api, getToken, setToken } from "./api";
 import type { Me } from "./types";
-import { applyTheme, getThemeSetting, setThemeSetting, useThemeEffect, type ThemeSetting } from "./styles/theme";
+import { setThemeSetting, useThemeEffect, useThemeSetting, type ThemeSetting } from "./styles/theme";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { CommandPalette, useCommandPaletteShortcut } from "./components/CommandPalette";
 import { resolvedTheme } from "./styles/theme";
@@ -87,6 +87,7 @@ export default function App() {
   const dragRef = useRef<{ startX: number; startW: number } | null>(null);
 
   useThemeEffect();
+  useThemeSetting(); // re-renderiza o shell quando o tema muda (ex.: em Configurações)
 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -293,10 +294,7 @@ export default function App() {
 }
 
 function ThemeSwitcher() {
-  const [setting, setSettingState] = useState<ThemeSetting>(() => getThemeSetting());
-  useEffect(() => {
-    applyTheme();
-  }, []);
+  const setting = useThemeSetting();
   const options: { id: ThemeSetting; icon: React.ReactNode; label: string }[] = [
     { id: "light", icon: <Sun size={14} />, label: "claro" },
     { id: "dark", icon: <Moon size={14} />, label: "escuro" },
@@ -309,7 +307,6 @@ function ThemeSwitcher() {
           key={opt.id}
           className={setting === opt.id ? "active" : ""}
           onClick={() => {
-            setSettingState(opt.id);
             setThemeSetting(opt.id);
           }}
           aria-label={`tema ${opt.label}`}

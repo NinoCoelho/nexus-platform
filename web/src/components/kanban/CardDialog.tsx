@@ -3,6 +3,7 @@ import { Button } from "../Button";
 import { Input } from "../Input";
 import { Dialog } from "../ui";
 import { RichMarkdown } from "../markdown/RichMarkdown";
+import { useNotifications } from "../notifications/NotificationsProvider";
 import { kanban, type Card, type Lane, type Priority } from "./api";
 
 export const PRIORITY_LABEL: Record<Priority, string> = { low: "baixa", med: "média", high: "alta", urgent: "urgente" };
@@ -25,6 +26,7 @@ interface Props {
 }
 
 export function CardDialog({ boardPath, lanes, card, laneId, onClose, onChanged, onDelete, onActivity }: Props) {
+  const { openSession } = useNotifications();
   const create = !card;
   const [edit, setEdit] = useState(create);
   const [title, setTitle] = useState(card?.title ?? "");
@@ -83,6 +85,9 @@ export function CardDialog({ boardPath, lanes, card, laneId, onClose, onChanged,
       <Button variant="destructive" disabled={busy} onClick={() => card && onDelete(card)}>Excluir</Button>
       <span className="kbx-spacer" />
       {card?.session_id && <Button variant="ghost" onClick={() => onActivity(card)}>Atividade</Button>}
+      {card?.session_id && (
+        <Button variant="ghost" onClick={() => { onClose(); openSession(card.session_id!); }}>Abrir no chat</Button>
+      )}
       {card && st === "running" && (
         <Button variant="secondary" disabled={busy} onClick={() => void run(() => kanban.cancelCard(boardPath, card.id))}>Parar</Button>
       )}
