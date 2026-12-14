@@ -1,0 +1,90 @@
+/* Calendário — visões, diálogos e barra lateral (prefixo calx-) */
+.calx-body { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--space-5); padding: var(--space-4) var(--space-6) var(--space-6); align-items: start; }
+.calx-side { display: flex; flex-direction: column; gap: var(--space-1); position: sticky; top: var(--space-4); }
+.calx-side h3 { margin: 0 0 var(--space-2); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
+.calx-calrow { display: flex; align-items: center; gap: var(--space-2); padding: 2px 0; min-width: 0; }
+.calx-calrow label { display: flex; align-items: center; gap: var(--space-2); flex: 1; min-width: 0; cursor: pointer; font-size: var(--text-sm); }
+.calx-calrow .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calx-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--cal-color); flex: none; }
+.calx-legend { margin-top: var(--space-4); font-size: 11.5px; line-height: 1.7; color: var(--text-muted); }
+.calx-legend span { display: flex; align-items: center; gap: 6px; }
+
+.calx-seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--radius-control); overflow: hidden; }
+.calx-seg button { border: 0; background: transparent; color: var(--text-secondary); font: inherit; font-size: var(--text-sm); padding: 4px 12px; cursor: pointer; }
+.calx-seg button + button { border-left: 1px solid var(--border-strong); }
+.calx-seg button.on { background: var(--primary-fill); color: var(--on-primary); }
+.calx-seg button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+/* mês */
+.calx-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: 34px repeat(6, minmax(104px, 1fr)); min-width: 0; }
+.calx-dow { padding: var(--space-2); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); border-bottom: 1px solid var(--border-strong); }
+.calx-cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: var(--space-2) var(--space-2) var(--space-1); border-bottom: 1px solid var(--border); cursor: pointer; transition: background var(--motion-fast) var(--ease-out); }
+.calx-cell:hover { background: color-mix(in srgb, var(--hover) 55%, transparent); }
+.calx-cell:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: var(--radius-control); }
+.calx-cell.other { opacity: 0.55; }
+.calx-cell.today { background: color-mix(in srgb, var(--accent-subtle) 45%, transparent); }
+.calx-cell.drop { background: var(--accent-subtle); outline: 2px dashed var(--accent); outline-offset: -2px; }
+.calx-daynum { font-family: var(--font-reading); font-size: var(--text-md); color: var(--text); width: fit-content; }
+.calx-cell.today .calx-daynum { color: var(--accent); font-weight: 650; box-shadow: 0 2px 0 var(--accent); }
+.calx-more { font-size: 11px; color: var(--text-muted); padding-left: 2px; }
+
+.calx-chip { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; text-align: left; font: inherit; font-size: 11.5px; line-height: 17px; padding: 1px 6px; color: var(--text); background: color-mix(in srgb, var(--cal-color) 14%, transparent); border: 0; border-left: 2px solid var(--cal-color); border-radius: 3px; cursor: pointer; }
+.calx-chip:hover { background: color-mix(in srgb, var(--cal-color) 26%, transparent); }
+.calx-chip:focus-visible, .calx-block:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.calx-chip[draggable="true"] { cursor: grab; }
+.calx-chip-time { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted); flex: none; }
+.calx-chip-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calx-chip svg, .calx-block svg { flex: none; color: var(--text-muted); }
+.st-done .calx-chip-title, .st-cancelled .calx-chip-title { text-decoration: line-through; }
+.st-done, .st-cancelled { opacity: 0.6; }
+.st-failed, .st-missed { border-left-color: var(--danger); }
+
+/* semana / dia */
+.calx-time { min-width: 0; border-top: 1px solid var(--border-strong); }
+.calx-time-head, .calx-time-allday, .calx-time-body { display: grid; grid-template-columns: 52px repeat(var(--cols), minmax(0, 1fr)); }
+.calx-gutter { font-size: 10.5px; font-family: var(--font-mono); color: var(--text-muted); text-align: right; padding-right: var(--space-2); }
+.calx-hour { transform: translateY(-7px); }
+.calx-colhead { display: flex; flex-direction: column; align-items: flex-start; padding: var(--space-2); border-left: 1px solid var(--border); font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); }
+.calx-colhead strong { font-family: var(--font-reading); font-size: var(--text-lg); font-weight: 450; color: var(--text); letter-spacing: 0; }
+.calx-colhead.today strong { color: var(--accent); box-shadow: 0 2px 0 var(--accent); }
+.calx-time-allday { border-bottom: 1px solid var(--border); }
+.calx-time-allday .calx-gutter { padding-top: 4px; }
+.calx-allday-col { display: flex; flex-direction: column; gap: 2px; padding: 3px 2px; border-left: 1px solid var(--border); min-height: 8px; }
+.calx-col { position: relative; border-left: 1px solid var(--border); background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 43px, var(--border) 43px, var(--border) 44px); cursor: pointer; }
+.calx-col.today { background-color: color-mix(in srgb, var(--accent-subtle) 35%, transparent); }
+.calx-now { position: absolute; left: 0; right: 0; height: 0; border-top: 2px solid var(--danger); z-index: 3; pointer-events: none; }
+.calx-block { position: absolute; display: flex; flex-direction: column; gap: 1px; overflow: hidden; text-align: left; font: inherit; font-size: 11.5px; padding: 2px 6px; color: var(--text); background: color-mix(in srgb, var(--cal-color) 18%, var(--surface)); border: 0; border-left: 3px solid var(--cal-color); border-radius: 4px; cursor: pointer; z-index: 1; }
+.calx-block[draggable="true"] { cursor: grab; }
+.calx-block:hover { background: color-mix(in srgb, var(--cal-color) 30%, var(--surface)); }
+.calx-block-meta { display: flex; align-items: center; gap: 4px; font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); }
+
+/* formulário */
+.calx-form { display: flex; flex-direction: column; gap: var(--space-3); }
+.calx-row { display: flex; gap: var(--space-3); align-items: flex-end; flex-wrap: wrap; }
+.calx-row > .calx-field { flex: 1; min-width: 150px; }
+.calx-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.calx-field > span, .calx-fieldset legend { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
+.calx-check { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); cursor: pointer; }
+.calx-fieldset { display: flex; flex-direction: column; gap: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-control); padding: var(--space-3); margin: 0; }
+.calx-fieldset legend { padding: 0 var(--space-2); }
+.calx-hint { margin: 0; font-size: var(--text-xs); color: var(--text-muted); }
+.calx-notes { height: auto; font-family: var(--font-ui); resize: vertical; }
+.calx-repeat, .calx-custom { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.calx-repeat { flex-direction: column; align-items: stretch; }
+.calx-custom { font-size: var(--text-sm); }
+.calx-num { width: 72px; }
+.calx-days { display: flex; gap: 4px; flex-wrap: wrap; }
+.calx-days button { font: inherit; font-size: var(--text-xs); padding: 3px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: transparent; color: var(--text-secondary); cursor: pointer; }
+.calx-days button.on { background: var(--accent); border-color: var(--accent); color: var(--on-primary); }
+.calx-swatches { display: flex; gap: var(--space-2); }
+.calx-swatch { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--bg); box-shadow: 0 0 0 1px var(--border-strong); cursor: pointer; padding: 0; }
+.calx-swatch.on { box-shadow: 0 0 0 2px var(--text); }
+.calx-swatch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+@media (max-width: 860px) {
+  .calx-body { grid-template-columns: 1fr; padding: var(--space-3); }
+  .calx-side { position: static; flex-direction: row; flex-wrap: wrap; gap: var(--space-3); }
+  .calx-side h3, .calx-legend { display: none; }
+  .calx-month { grid-template-rows: 34px repeat(6, minmax(64px, 1fr)); }
+  .calx-chip-time { display: none; }
+}

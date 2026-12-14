@@ -1,239 +1,411 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
-import { api } from "../api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, Pencil, Plus } from "lucide-react";
 import { Button } from "../components/Button";
-import { Input } from "../components/Input";
-import { Dialog } from "../components/ui";
+import { ConfirmDialog } from "../components/ui";
+import { subscribeVaultEvents } from "../components/apps/api/events";
+import * as cal from "../components/calendar/api";
+import type { CalendarEvent, CalendarSummary } from "../components/calendar/api";
+import CalendarDialog from "../components/calendar/CalendarDialog";
+import { CAL_COLORS, colorToken, colorVar, forgetColor, saveColor } from "../components/calendar/colors";
+import { type ViewMode, parseEventDate, shiftView, startOfDay, toDateKey, toIsoUtc, viewLabel, viewWindow } from "../components/calendar/dates";
+import EventDialog, { type EventDraft } from "../components/calendar/EventDialog";
+import { EventIcons } from "../components/calendar/EventChip";
+import MonthView from "../components/calendar/MonthView";
+import TimeGrid from "../components/calendar/TimeGrid";
 import "../styles/calendar.css";
+import "../components/calendar/calendar-ext.css";
 
-type Cal = { path: string; title?: string };
-type Ev = { id?: string; title?: string; start?: string; path?: string };
+type EventModal = { event?: CalendarEvent; start: Date } | null;
+type CalModal = { existing?: CalendarSummary } | null;
 
-const DOW = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
-const MONTHS = [
-  "janeiro", "fevereiro", "março", "abril", "maio", "junho",
-  "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+const VIEWS: { mode: ViewMode; label: string; key: string }[] = [
+  { mode: "day", label: "Dia", key: "d" },
+  { mode: "week", label: "Semana", key: "w" },
+  { mode: "month", label: "Mês", key: "m" },
 ];
+const HIDDEN_KEY = "nxp_calendar_hidden";
 
-function pad(n: number): string {
-  return String(n).padStart(2, "0");
-}
-
-function dayKey(y: number, m: number, d: number): string {
-  return `${y}-${pad(m + 1)}-${pad(d)}`;
-}
-
-function iso(y: number, m: number, d: number, time = "00:00"): string {
-  return `${y}-${pad(m + 1)}-${pad(d)}T${time}:00`;
+function slugify(s: string): string {
+  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w-]+/g, "_").replace(/^_+|_+$/g, "") || "calendario";
 }
 
 export default function Calendar() {
-  const today = new Date();
-  const [cursor, setCursor] = useState({ y: today.getFullYear(), m: today.getMonth() });
-  const [calendars, setCalendars] = useState<Cal[]>([]);
-  const [events, setEvents] = useState<Ev[]>([]);
-  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [mode, setMode] = useState<ViewMode>("month");
+  const [anchor, setAnchor] = useState(() => new Date());
+  const [calendars, setCalendars] = useState<CalendarSummary[]>([]);
+  const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [hidden, setHidden] = useState<Set<string>>(() => {
+    try { return new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? "[]") as string[]); } catch { return new Set(); }
+  });
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
-  const [form, setForm] = useState({ path: "", title: "", start: "" });
-  const [creating, setCreating] = useState(false);
+  const [evModal, setEvModal] = useState<EventModal>(null);
+  const [calModal, setCalModal] = useState<CalModal>(null);
+  const [confirmDeleteEv, setConfirmDeleteEv] = useState(false);
+  const [confirmDeleteCal, setConfirmDeleteCal] = useState(false);
+  const [, bumpColors] = useState(0);
 
-  const load = useCallback(async () => {
-    setError("");
+  const win = useMemo(() => viewWindow(mode, anchor), [mode, anchor]);
+  const fromIso = toIsoUtc(win.from);
+  const toIso = toIsoUtc(win.to);
+
+  const loadCalendars = useCallback(async () => {
     try {
-      const cals = await api<{ calendars: Cal[] }>("GET", "/api/vault/calendar/list");
-      setCalendars((cals.calendars ?? []).map((c) => ({ path: c.path, title: c.title })));
+      setCalendars(await cal.listCalendars());
     } catch (e) {
-      setError(String(e));
+      setError(cal.errMsg(e));
     } finally {
       setLoaded(true);
     }
   }, []);
-  useEffect(() => { void load(); }, [load]);
-
-  // janela visível: do primeiro ao último dia da grade (6 semanas)
-  const grid = useMemo(() => {
-    const first = new Date(cursor.y, cursor.m, 1);
-    const offset = (first.getDay() + 6) % 7; // segunda = 0
-    const start = new Date(cursor.y, cursor.m, 1 - offset);
-    const cells: { y: number; m: number; d: number; other: boolean }[] = [];
-    for (let i = 0; i < 42; i++) {
-      const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
-      cells.push({ y: d.getFullYear(), m: d.getMonth(), d: d.getDate(), other: d.getMonth() !== cursor.m });
-    }
-    return cells;
-  }, [cursor]);
-
-  const from = iso(grid[0].y, grid[0].m, grid[0].d);
-  const to = iso(grid[41].y, grid[41].m, grid[41].d, "23:59");
 
   const loadEvents = useCallback(async () => {
     try {
-      const data = await api<{ events: Ev[] }>(
-        "GET",
-        `/api/vault/calendar/events?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
-      );
-      setEvents(Array.isArray(data.events) ? data.events : []);
+      setEvents(await cal.queryEvents(fromIso, toIso));
     } catch (e) {
-      setError(String(e));
+      setError(cal.errMsg(e));
     }
-  }, [from, to]);
+  }, [fromIso, toIso]);
+
+  useEffect(() => { void loadCalendars(); }, [loadCalendars]);
   useEffect(() => { void loadEvents(); }, [loadEvents]);
 
-  const eventsByDay = useMemo(() => {
-    const map = new Map<string, Ev[]>();
-    for (const ev of events) {
-      const day = String(ev.start ?? "").slice(0, 10);
-      if (!day) continue;
-      if (!map.has(day)) map.set(day, []);
-      map.get(day)!.push(ev);
-    }
-    return map;
-  }, [events]);
+  // O agente/heartbeat também grava nos calendários: recarrega ao mudar no disco.
+  const reloadRef = useRef({ loadCalendars, loadEvents, paths: new Set<string>() });
+  reloadRef.current = { loadCalendars, loadEvents, paths: new Set(calendars.map((c) => c.path)) };
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const unsub = subscribeVaultEvents((ev) => {
+      if (!ev.path || !ev.path.endsWith(".md")) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const r = reloadRef.current;
+        if (!r.paths.has(ev.path!)) void r.loadCalendars();
+        void r.loadEvents();
+      }, 300);
+    });
+    return () => { clearTimeout(timer); unsub(); };
+  }, []);
 
-  const selectedEvents = selectedDay
-    ? events
-        .filter((e) => String(e.start ?? "").slice(0, 10) === selectedDay)
-        .sort((a, b) => String(a.start).localeCompare(String(b.start)))
-    : [];
-  const selectedCalendar = calendars.find((c) => c.path === form.path) ?? calendars[0];
+  const colorOf = useCallback((path: string | undefined) => {
+    const i = calendars.findIndex((c) => c.path === path);
+    return colorVar(colorToken(path ?? "", Math.max(0, i)));
+  }, [calendars]);
 
-  async function create() {
-    if (!form.path || !form.title || !form.start) return;
+  const visibleEvents = useMemo(() => events.filter((e) => !hidden.has(e.path ?? "")), [events, hidden]);
+
+  function toggleHidden(path: string) {
+    setHidden((h) => {
+      const n = new Set(h);
+      if (n.has(path)) n.delete(path); else n.add(path);
+      localStorage.setItem(HIDDEN_KEY, JSON.stringify([...n]));
+      return n;
+    });
+  }
+
+  const openCreate = useCallback((day: Date) => {
+    const start = new Date(day);
+    if (start.getHours() === 0 && start.getMinutes() === 0) start.setHours(9, 0, 0, 0);
+    setEvModal({ start });
+  }, []);
+
+  // Navegação por teclado: ←/→ período, T hoje, D/W/M visão, N novo evento.
+  const modalOpen = evModal !== null || calModal !== null || confirmDeleteEv || confirmDeleteCal;
+  useEffect(() => {
+    if (modalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      const k = e.key.toLowerCase();
+      if (e.key === "ArrowLeft") setAnchor((a) => shiftView(mode, a, -1));
+      else if (e.key === "ArrowRight") setAnchor((a) => shiftView(mode, a, 1));
+      else if (k === "t") setAnchor(new Date());
+      else if (k === "n" && calendars.length > 0) openCreate(startOfDay(anchor));
+      else {
+        const v = VIEWS.find((x) => x.key === k);
+        if (!v) return;
+        setMode(v.mode);
+      }
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [modalOpen, mode, anchor, calendars.length, openCreate]);
+
+  async function run(fn: () => Promise<unknown>) {
     setError("");
     try {
-      await api(
-        "POST",
-        `/api/vault/calendar/events?path=${encodeURIComponent(form.path)}`,
-        { title: form.title, start: form.start },
-      );
-      setCreating(false);
-      void loadEvents();
+      await fn();
+      return true;
     } catch (e) {
-      setError(String(e));
+      setError(cal.errMsg(e));
+      return false;
     }
   }
 
-  const todayKey = dayKey(today.getFullYear(), today.getMonth(), today.getDate());
-  const prev = () => setCursor((c) => (c.m === 0 ? { y: c.y - 1, m: 11 } : { y: c.y, m: c.m - 1 }));
-  const next = () => setCursor((c) => (c.m === 11 ? { y: c.y + 1, m: 0 } : { y: c.y, m: c.m + 1 }));
-
-  function startCreate(day: string) {
-    setForm({ path: selectedCalendar?.path ?? "", title: "", start: `${day}T09:00` });
-    setSelectedDay(day);
-    setCreating(true);
+  async function saveEvent(d: EventDraft) {
+    const target = evModal?.event;
+    const ok = await run(async () => {
+      if (!target) {
+        await cal.addEvent(d.path, {
+          title: d.title,
+          start: d.start,
+          end: d.end ?? undefined,
+          body: d.body,
+          trigger: d.trigger || undefined,
+          rrule: d.rrule || undefined,
+          all_day: d.all_day,
+          status: d.status,
+          fire_from: d.fire_from ?? undefined,
+          fire_to: d.fire_to ?? undefined,
+          fire_every_min: d.fire_every_min ?? undefined,
+          model: d.model ?? undefined,
+          assignee: d.assignee ?? undefined,
+          remind_before_min: d.remind_before_min,
+        });
+        return;
+      }
+      const updates: cal.EventPatch = {
+        title: d.title,
+        body: d.body,
+        start: d.start,
+        end: d.end,
+        trigger: d.trigger,
+        rrule: d.rrule || null,
+        all_day: d.all_day,
+        fire_from: d.fire_from,
+        fire_to: d.fire_to,
+        fire_every_min: d.fire_every_min,
+        model: d.model,
+        assignee: d.assignee,
+        remind_before_min: d.remind_before_min,
+      };
+      // "Concluído" numa ocorrência de série vale só para ela; o pai segue agendado.
+      const occ = target.occurrence_start;
+      if (target.rrule && occ) {
+        const wasDone = (target.completed_occurrences ?? []).includes(occ);
+        if (d.status === "done" && !wasDone) updates.complete_occurrence = occ;
+        else if (d.status !== "done" && wasDone) {
+          updates.uncomplete_occurrence = occ;
+          if (d.status !== "scheduled") updates.status = d.status;
+        } else if (d.status !== "done") updates.status = d.status;
+      } else {
+        updates.status = d.status;
+      }
+      await cal.patchEvent(d.path, target.id, updates);
+    });
+    if (ok) {
+      setEvModal(null);
+      void loadEvents();
+      void loadCalendars();
+    }
   }
 
-  function closeDay() {
-    setSelectedDay(null);
-    setCreating(false);
+  async function removeEvent() {
+    const ev = evModal?.event;
+    if (!ev?.path) return;
+    if (await run(() => cal.deleteEvent(ev.path!, ev.id))) {
+      setEvModal(null);
+      void loadEvents();
+      void loadCalendars();
+    }
   }
 
-  function dayTitle(key: string): string {
-    const [y, m, d] = key.split("-").map(Number);
-    return new Date(y, m - 1, d).toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  async function fireNow() {
+    const ev = evModal?.event;
+    if (!ev?.path) return;
+    if (await run(() => cal.fireEvent(ev.path!, ev.id))) {
+      setEvModal(null);
+      void loadEvents();
+    }
   }
+
+  /** Arrastar e soltar: só muda o início; o engine preserva a duração. */
+  async function moveEvent(ref: { path: string; id: string }, when: Date) {
+    const ev = events.find((e) => e.path === ref.path && e.id === ref.id);
+    if (!ev || ev.rrule) return;
+    let start: string;
+    if (ev.all_day) {
+      start = toDateKey(when);
+    } else {
+      const old = parseEventDate(ev.start);
+      const next = new Date(when);
+      // mês: mantém o horário original; semana/dia: usa o horário solto
+      if (mode === "month") next.setHours(old.getHours(), old.getMinutes(), 0, 0);
+      start = toIsoUtc(next);
+    }
+    if (start === ev.start) return;
+    // atualização otimista; recarrega logo depois com a verdade do engine
+    setEvents((list) => list.map((e) => (e === ev ? { ...e, start, occurrence_start: undefined } : e)));
+    await run(() => cal.patchEvent(ref.path, ref.id, { start }));
+    void loadEvents();
+  }
+
+  async function saveCalendar(v: { title: string; color: string }) {
+    const existing = calModal?.existing;
+    let path = existing?.path ?? "";
+    const ok = await run(async () => {
+      if (existing) {
+        await cal.patchCalendar(existing.path, { title: v.title });
+      } else {
+        const taken = new Set(calendars.map((c) => c.path.toLowerCase()));
+        const slug = slugify(v.title);
+        path = `Calendars/${slug}.md`;
+        for (let n = 2; taken.has(path.toLowerCase()); n++) path = `Calendars/${slug}-${n}.md`;
+        await cal.createCalendar(path, v.title);
+      }
+    });
+    if (ok) {
+      saveColor(path, v.color);
+      bumpColors((n) => n + 1);
+      setCalModal(null);
+      void loadCalendars();
+      void loadEvents();
+    }
+  }
+
+  async function removeCalendar() {
+    const ex = calModal?.existing;
+    if (!ex) return;
+    if (await run(() => cal.deleteCalendar(ex.path))) {
+      forgetColor(ex.path);
+      setCalModal(null);
+      void loadCalendars();
+      void loadEvents();
+    }
+  }
+
+  const defaultPath = calendars.find((c) => !hidden.has(c.path))?.path ?? calendars[0]?.path ?? "";
+  const label = viewLabel(mode, anchor);
 
   return (
     <div className="cal-wrap">
       <div className="cal-toolbar">
-        <h2 className="cal-title">
-          <span className="cal-month">{MONTHS[cursor.m]}</span> <span className="cal-year">{cursor.y}</span>
-        </h2>
+        <h2 className="cal-title">{label}</h2>
         <div className="cal-nav">
-          <Button variant="ghost" size="compact" onClick={prev} aria-label="mês anterior">
+          <Button variant="ghost" size="compact" onClick={() => setAnchor((a) => shiftView(mode, a, -1))} aria-label="período anterior">
             <ChevronLeft size={16} />
           </Button>
-          <Button variant="secondary" size="compact" onClick={() => setCursor({ y: today.getFullYear(), m: today.getMonth() })}>
-            Hoje
-          </Button>
-          <Button variant="ghost" size="compact" onClick={next} aria-label="próximo mês">
+          <Button variant="secondary" size="compact" onClick={() => setAnchor(new Date())} title="Ir para hoje (T)">Hoje</Button>
+          <Button variant="ghost" size="compact" onClick={() => setAnchor((a) => shiftView(mode, a, 1))} aria-label="próximo período">
             <ChevronRight size={16} />
           </Button>
         </div>
-        <Button variant="primary" size="compact" onClick={() => startCreate(todayKey)} disabled={calendars.length === 0}>
+        <div className="calx-seg" role="group" aria-label="visão">
+          {VIEWS.map((v) => (
+            <button key={v.mode} type="button" className={mode === v.mode ? "on" : ""} aria-pressed={mode === v.mode} title={`${v.label} (${v.key.toUpperCase()})`} onClick={() => setMode(v.mode)}>
+              {v.label}
+            </button>
+          ))}
+        </div>
+        <Button variant="primary" size="compact" onClick={() => openCreate(startOfDay(anchor))} disabled={calendars.length === 0} title="Novo evento (N)">
           + Evento
         </Button>
       </div>
       {error && <p className="banner cal-banner" role="alert">{error}</p>}
       {loaded && calendars.length === 0 && !error && (
-        <p className="cal-hint">
-          Nenhum calendário no vault ainda. Adicione um para poder registrar eventos.
-        </p>
+        <p className="cal-hint">Nenhum calendário no vault ainda. Crie um para poder registrar eventos.</p>
       )}
-      <div className="cal-grid" role="grid" aria-label={`${MONTHS[cursor.m]} ${cursor.y}`}>
-        {DOW.map((d) => (
-          <div key={d} className="cal-dow" role="columnheader">{d}</div>
-        ))}
-        {grid.map((cell, i) => {
-          const key = dayKey(cell.y, cell.m, cell.d);
-          const evs = eventsByDay.get(key) ?? [];
-          const isToday = key === todayKey;
-          return (
-            <div
-              key={i}
-              className={`cal-cell${cell.other ? " other" : ""}${isToday ? " today" : ""}`}
-              role="gridcell"
-              tabIndex={0}
-              aria-label={dayTitle(key)}
-              aria-current={isToday ? "date" : undefined}
-              onClick={() => setSelectedDay(key)}
-              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelectedDay(key); } }}
-            >
-              <span className="day-num">{cell.d}</span>
-              {evs.slice(0, 3).map((ev, j) => (
-                <span key={j} className="cal-event" title={ev.title}>
-                  {String(ev.start).slice(11, 16) && <span className="cal-event-time">{String(ev.start).slice(11, 16)}</span>}
-                  {ev.title}
-                </span>
-              ))}
-              {evs.length > 3 && <span className="cal-more">+{evs.length - 3} mais</span>}
-            </div>
-          );
-        })}
-      </div>
-      <Dialog
-        open={selectedDay !== null}
-        wide
-        title={selectedDay ? dayTitle(selectedDay) : ""}
-        onClose={closeDay}
-        actions={
-          <>
-            <Button variant="ghost" onClick={closeDay}>Fechar</Button>
-            {!creating && selectedDay && (
-              <Button variant="primary" onClick={() => startCreate(selectedDay)} disabled={calendars.length === 0}>
-                + Evento neste dia
+      <div className="calx-body">
+        <aside className="calx-side" aria-label="calendários">
+          <h3>Calendários</h3>
+          {calendars.map((c, i) => (
+            <div key={c.path} className="calx-calrow" style={{ ["--cal-color" as string]: colorVar(colorToken(c.path, i)) }}>
+              <label title={c.path}>
+                <input type="checkbox" checked={!hidden.has(c.path)} onChange={() => toggleHidden(c.path)} aria-label={`mostrar ${c.title || c.path}`} />
+                <span className="calx-dot" />
+                <span className="name">{c.title || c.path}</span>
+              </label>
+              <Button variant="ghost" size="compact" aria-label={`editar ${c.title || c.path}`} onClick={() => setCalModal({ existing: c })}>
+                <Pencil size={13} />
               </Button>
-            )}
-          </>
-        }
-      >
-        {creating && (
-          <div className="cal-form">
-            <select className="input" aria-label="calendário" value={form.path} onChange={(e) => setForm({ ...form, path: e.target.value })}>
-              {calendars.map((c) => <option key={c.path} value={c.path}>{c.title || c.path}</option>)}
-            </select>
-            <Input placeholder="título do evento" aria-label="título" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
-            <Input type="datetime-local" aria-label="início" value={form.start} onChange={(e) => setForm({ ...form, start: e.target.value })} />
-            <div className="cal-form-actions">
-              <Button variant="primary" onClick={() => void create()} disabled={!form.title || !form.start || !form.path}>Criar</Button>
-              <Button variant="ghost" onClick={() => setCreating(false)}>Cancelar</Button>
             </div>
+          ))}
+          <Button variant="ghost" size="compact" onClick={() => setCalModal({})} style={{ justifyContent: "flex-start" }}>
+            <Plus size={14} /> Novo calendário
+          </Button>
+          <div className="calx-legend" aria-hidden>
+            <span><EventIcons ev={{ id: "", title: "", start: "", status: "scheduled", assignee: "agent" }} /> agente</span>
+            <span><EventIcons ev={{ id: "", title: "", start: "", status: "scheduled", assignee: "user" }} /> alarme</span>
+            <span><EventIcons ev={{ id: "", title: "", start: "", status: "scheduled", rrule: "FREQ=DAILY" }} /> recorrente</span>
+            <span>Setas: navegar · T: hoje · D/W/M: visão · N: novo</span>
           </div>
-        )}
-        {selectedEvents.length === 0 ? (
-          <p className="empty cal-empty">Sem eventos neste dia.</p>
-        ) : (
-          <ul className="cal-agenda">
-            {selectedEvents.map((ev, i) => (
-              <li key={i}>
-                <span className="cal-agenda-time">{String(ev.start).slice(11, 16) || "dia todo"}</span>
-                <span className="cal-agenda-title">{ev.title}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Dialog>
+        </aside>
+        <main>
+          {mode === "month" ? (
+            <MonthView
+              anchor={anchor}
+              events={visibleEvents}
+              colorOf={colorOf}
+              onDayClick={openCreate}
+              onEventClick={(ev) => setEvModal({ event: ev, start: parseEventDate(ev.start) })}
+              onMove={(r, d) => void moveEvent(r, d)}
+            />
+          ) : (
+            <TimeGrid
+              mode={mode}
+              anchor={anchor}
+              events={visibleEvents}
+              colorOf={colorOf}
+              onSlotClick={openCreate}
+              onEventClick={(ev) => setEvModal({ event: ev, start: parseEventDate(ev.start) })}
+              onMove={(r, d) => void moveEvent(r, d)}
+            />
+          )}
+        </main>
+      </div>
+
+      {evModal && (
+        <EventDialog
+          key={evModal.event ? `${evModal.event.path}:${evModal.event.id}:${evModal.event.occurrence_start}` : "new"}
+          event={evModal.event}
+          defaultStart={evModal.start}
+          defaultDurationMin={60}
+          calendars={calendars}
+          defaultPath={defaultPath}
+          onSave={(d) => void saveEvent(d)}
+          onDelete={() => setConfirmDeleteEv(true)}
+          onFire={() => void fireNow()}
+          onClose={() => setEvModal(null)}
+        />
+      )}
+      <ConfirmDialog
+        open={confirmDeleteEv}
+        destructive
+        title="Excluir evento"
+        message={
+          evModal?.event?.rrule
+            ? `Excluir "${evModal.event.title}"? Isso remove a série inteira, não só esta ocorrência.`
+            : `Excluir "${evModal?.event?.title ?? ""}"?`
+        }
+        confirmLabel="Excluir"
+        onConfirm={() => void removeEvent()}
+        onClose={() => setConfirmDeleteEv(false)}
+      />
+      {calModal && (
+        <CalendarDialog
+          key={calModal.existing?.path ?? "new"}
+          existing={calModal.existing}
+          colorToken={
+            calModal.existing
+              ? colorToken(calModal.existing.path, calendars.findIndex((c) => c.path === calModal.existing!.path))
+              : CAL_COLORS[calendars.length % CAL_COLORS.length].token
+          }
+          onSave={(v) => void saveCalendar(v)}
+          onDelete={() => setConfirmDeleteCal(true)}
+          onClose={() => setCalModal(null)}
+        />
+      )}
+      <ConfirmDialog
+        open={confirmDeleteCal}
+        destructive
+        title="Excluir calendário"
+        message={`Excluir "${calModal?.existing?.title ?? ""}" e seus ${calModal?.existing?.event_count ?? 0} evento(s)? O arquivo é removido do vault.`}
+        confirmLabel="Excluir"
+        onConfirm={() => void removeCalendar()}
+        onClose={() => setConfirmDeleteCal(false)}
+      />
     </div>
   );
 }

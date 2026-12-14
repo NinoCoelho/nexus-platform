@@ -1,0 +1,28 @@
+import type { DragEvent } from "react";
+import { Bell, Repeat, Zap } from "lucide-react";
+import type { CalendarEvent } from "./api";
+
+export const DRAG_MIME = "application/x-nexus-calendar-event";
+
+export function eventKey(ev: CalendarEvent): string {
+  return `${ev.path}::${ev.id}::${ev.occurrence_start ?? ""}`;
+}
+
+export function startDrag(e: DragEvent, ev: CalendarEvent) {
+  e.dataTransfer.setData(DRAG_MIME, JSON.stringify({ path: ev.path, id: ev.id }));
+  e.dataTransfer.effectAllowed = "move";
+}
+
+/** Marcadores: agente, alarme do usuário, recorrência. */
+export function EventIcons({ ev }: { ev: CalendarEvent }) {
+  return (
+    <>
+      {ev.assignee?.includes("agent") && <Zap size={11} aria-label="agente" />}
+      {ev.assignee?.includes("user") && <Bell size={11} aria-label="alarme" />}
+      {ev.rrule && <Repeat size={11} aria-label="recorrente" />}
+    </>
+  );
+}
+
+/** Eventos recorrentes não são arrastáveis: mover mexeria na série inteira. */
+export const isDraggable = (ev: CalendarEvent) => !ev.rrule;
