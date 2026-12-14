@@ -61,6 +61,13 @@ def configured_context_window(model: str) -> int:
     if window == 0 and model and model == os.environ.get("NEXUS_LLM_MODEL", ""):
         window = env_llm_context_window()
     if window == 0:
+        # Plataforma: o gateway roteia QUALQUER nome (lógico, "strategy:*" ou
+        # sessão sem modelo fixado) e informa a janela efetiva do grupo no
+        # spawn. Vem ANTES da tabela por nome: "GLM+" casaria com a família
+        # "glm" (128K) mesmo sendo um nome lógico. Sem isto o chat mostrava 32K
+        # para sessões em automático (model vazio).
+        window = env_llm_context_window()
+    if window == 0:
         window = _known_context_window(model)
     return window
 

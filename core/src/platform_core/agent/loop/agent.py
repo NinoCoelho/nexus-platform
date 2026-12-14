@@ -460,6 +460,15 @@ class Agent:
                     cw = int(getattr(m, "context_window", 0) or 0)
                     if cw > 0:
                         return cw
+        # Janela informada pelo host (gateway da plataforma) para qualquer
+        # modelo que o roteador possa escolher; 0 quando standalone. Antes da
+        # tabela por nome (que adivinha por substring em nomes lógicos).
+        from ...config_file import env_llm_context_window
+
+        host = env_llm_context_window()
+        if host > 0:
+            return host
+        if cfg and resolved:
             fallback = known_context_window(resolved)
             if fallback > 0:
                 return fallback
