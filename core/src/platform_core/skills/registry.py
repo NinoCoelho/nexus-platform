@@ -27,6 +27,18 @@ _CAPABILITY_RE = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
 _CREDENTIAL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 # Tool names are the registry's snake_case keys (``browser``, ``agent_delegate``).
 _TOOL_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+# §14.1c — fixed machine-tool set a skill body can reference. When the
+# frontmatter declares no ``tools:``, a mention in the body IS the dependency:
+# the skill will try to call it, so availability must measure it.
+_MACHINE_TOOLS = (
+    "terminal",
+    "browser",
+    "page",
+    "site_credentials",
+    "agent_delegate",
+    "delegate_status",
+    "acp_call",
+)
 # Dev-checkout default: <repo>/core/skills, three levels up from this file
 # (core/src/platform_core/skills/registry.py → core/skills). The gateway also
 # pins NEXUS_BUILTIN_SKILLS_DIR at spawn (see server/seed_skills.py) so a
@@ -285,6 +297,9 @@ def _load_skill(skill_dir: Path) -> Skill:
         post.metadata.get("credentials"), field="credentials", pattern=_CREDENTIAL_NAME_RE
     )
     tools = _parse_str_list(post.metadata.get("tools"), field="tools", pattern=_TOOL_NAME_RE)
+    if not tools:
+        # Frontmatter silent (or empty) → the body is the source of truth.
+        tools = _derive_tools_from_body(post.content)
     python_version: str | None = post.metadata.get("python_version")
     if python_version is not None:
         python_version = str(python_version)
@@ -390,6 +405,18 @@ def _parse_str_list(raw: Any, *, field: str, pattern: re.Pattern[str]) -> tuple[
             raise ValueError(f"{field} entry must match {pattern.pattern}, got {entry!r}")
         out.append(value)
     return tuple(out)
+
+
+def _derive_tools_from_body(body: str) -> tuple[str, ...]:
+    """Machine tools the skill body mentions — sorted, deduplicated.
+
+    Word-boundary match only ("browsers" never implies ``browser``) and the
+    description is deliberately not scanned — only the body drives the skill.
+    """
+    mentioned = {
+        name for name in _MACHINE_TOOLS if re.search(rf"\b{re.escape(name)}\b", body)
+    }
+    return tuple(sorted(mentioned))
 
 
 def _read_meta(skill_dir: Path) -> dict[str, Any]:
