@@ -131,6 +131,9 @@ class _FakeStore:
     def get_plan(self, plan_id: str):
         return self._plans.get(plan_id)
 
+    def disabled_skills(self, user_id: str) -> list[str]:
+        return []  # §14.1 overrides — nenhum toggle nestes testes
+
 
 def _supervisor(tmp_path: Path, store, online: dict):
     config = PlatformConfig(
@@ -156,7 +159,7 @@ def test_capability_state_file_roundtrip(tmp_path: Path) -> None:
     }
     path = write_capability_state(tmp_path / "home" / ".nexus-platform" / "cap.json", env)
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert data == {"capabilities": [SATELLITE_CAPABILITY], "reasons": {}}
+    assert data == {"capabilities": [SATELLITE_CAPABILITY], "reasons": {}, "disabled_skills": []}
 
     off = write_capability_state(
         path,
@@ -170,6 +173,7 @@ def test_capability_state_file_roundtrip(tmp_path: Path) -> None:
     data = json.loads(off.read_text(encoding="utf-8"))
     assert data["capabilities"] == []
     assert data["reasons"][SATELLITE_CAPABILITY] == "offline"
+    assert data["disabled_skills"] == []
 
 
 def test_refresh_flips_live_state_without_respawn(tmp_path: Path) -> None:

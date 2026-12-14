@@ -344,3 +344,68 @@ def test_malformed_state_file_falls_back_to_env(tmp_path: Path, monkeypatch) -> 
     monkeypatch.setenv(availability.CAPABILITY_STATE_ENV, str(state_file))
     availability._state_cache = None
     assert availability.check(("satellite",)).available is False
+
+
+# ── overrides por usuário (§14.1) — skill desligada some do catálogo ────────
+
+
+def test_disabled_skill_leaves_the_catalog(tmp_path: Path, monkeypatch) -> None:
+    _write_skill(tmp_path, "alpha", front="")
+    _write_skill(tmp_path, "beta", front="")
+    monkeypatch.setenv(availability.DISABLED_SKILLS_ENV, "alpha")
+
+    registry = _registry(tmp_path)
+
+    assert [s.name for s in registry.list()] == ["beta"]
+    assert [n for n, _ in registry.descriptions()] == ["beta"]
+    assert "alpha" not in registry
+
+
+async def test_disabled_skill_view_has_its_own_message(tmp_path: Path, monkeypatch) -> None:
+    """Desligada ≠ indisponível: mensagem própria, sem corpo, sem [unavailable]."""
+    _write_skill(tmp_path, "alpha", front="requires: [satellite]\n")
+    monkeypatch.setenv(availability.DISABLED_SKILLS_ENV, "alpha")
+
+    result = await StateToolHandler(_registry(tmp_path)).invoke("skill_view", {"name": "alpha"})
+
+    assert result.ok is False
+    assert result.data == {"name": "alpha", "disabled": True}
+    assert "Minhas skills" in (result.error or "")
+
+
+def test_disabled_skill_state_file_path(tmp_path: Path, monkeypatch) -> None:
+    """Mesmo mecanismo do estado vivo: arquivo ganha disabled_skills."""
+    _write_skill(tmp_path, "alpha", front="")
+    state_file = tmp_path / "state.json"
+    state_file.write_text(
+        json.dumps({"capabilities": [], "reasons": {}, "disabled_skills": ["alpha"]}),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv(availability.CAPABILITY_STATE_ENV, str(state_file))
+    availability._state_cache = None
+
+    registry = _registry(tmp_path)
+    assert registry.list() == []
+    assert availability.is_disabled("alpha") and not availability.is_disabled("ghost")
+
+
+def test_disabled_wins_over_unavailable_in_list(tmp_path: Path, monkeypatch) -> None:
+    """Uma skill desligada não aparece nem como [unavailable] — some de vez."""
+    _write_skill(tmp_path, "alpha", front="requires: [satellite]\n")
+    _set_capabilities(monkeypatch, [], {"satellite": "offline"})
+    monkeypatch.setenv(availability.DISABLED_SKILLS_ENV, "alpha")
+
+    entries = _registry(tmp_path).list()
+    assert [s.name for s in entries] == []
+
+
+@pytest.mark.asyncio
+async def test_skills_list_omits_disabled(tmp_path: Path, monkeypatch) -> None:
+    _write_skill(tmp_path, "alpha", front="")
+    _write_skill(tmp_path, "beta", front="")
+    monkeypatch.setenv(availability.DISABLED_SKILLS_ENV, "beta")
+
+    result = await StateToolHandler(_registry(tmp_path)).invoke("skills_list", {})
+
+    names = [e["name"] for e in result.data["skills"]]
+    assert names == ["alpha"]

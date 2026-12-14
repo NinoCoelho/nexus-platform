@@ -84,12 +84,15 @@ def capability_state_path(user_home: str | Path) -> Path:
     return Path(user_home) / ".nexus-platform" / CAPABILITY_STATE_FILE
 
 
-def write_capability_state(path: Path, env: dict[str, str]) -> Path:
+def write_capability_state(
+    path: Path, env: dict[str, str], disabled_skills: list[str] | tuple[str, ...] = ()
+) -> Path:
     """Persist the spawn-decision capability env as JSON the worker re-reads.
 
-    Atomic replace so a worker reading mid-write never sees half a document.
-    Failure is logged by the caller — a stale file degrades to the spawn env,
-    which is the same answer it gave before (§14.1 keeps working).
+    ``disabled_skills`` ride the same file (§14.1 user overrides): one atomic
+    rewrite carries both live facts to the worker. Failure is logged by the
+    caller — a stale file degrades to the spawn env, which is the same answer
+    it gave before (§14.1 keeps working).
     """
     payload = {
         "capabilities": [
@@ -98,6 +101,7 @@ def write_capability_state(path: Path, env: dict[str, str]) -> Path:
             if part.strip()
         ],
         "reasons": json.loads(env.get("NEXUS_PLATFORM_CAPABILITY_REASONS") or "{}"),
+        "disabled_skills": sorted(disabled_skills),
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")

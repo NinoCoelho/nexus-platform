@@ -124,6 +124,21 @@ class StateToolHandler:
         name = args.get("name")
         if not isinstance(name, str) or not name:
             return ToolResult(ok=False, data=None, error="`name` is required")
+        # §14.1 overrides: desligada pelo usuário ≠ indisponível. Mensagem
+        # própria (a skill nem está no catálogo — mas o agente pode ter o nome
+        # de uma sessão antiga; a resposta ensina onde religar).
+        from ..skills import availability as skill_availability
+
+        if skill_availability.is_disabled(name):
+            return ToolResult(
+                ok=False,
+                data={"name": name, "disabled": True},
+                error=(
+                    f"skill {name!r} is turned off in the user's settings "
+                    "(Settings → Minhas skills). Don't retry here; mention they "
+                    "can re-enable it there if they want this."
+                ),
+            )
         try:
             skill = self._registry.get(name)
         except KeyError:

@@ -91,6 +91,11 @@ CREATE TABLE IF NOT EXISTS credential_grants(
   subject_id TEXT NOT NULL, created_at TEXT NOT NULL,
   PRIMARY KEY(credential_id, subject_type, subject_id)
 );
+CREATE TABLE IF NOT EXISTS skill_overrides(
+  user_id TEXT NOT NULL, skill TEXT NOT NULL,
+  enabled INTEGER NOT NULL, updated_at TEXT NOT NULL,
+  PRIMARY KEY(user_id, skill)
+);
 """
 
 
@@ -664,5 +669,31 @@ class PlatformStore:
     def granted_skills(self, user_id: str) -> list[str]:
         rows = self._conn.execute(
             "SELECT skill FROM skill_grants WHERE user_id = ?", (user_id,)
+        ).fetchall()
+        return [str(r["skill"]) for r in rows]
+
+    # --- §14.1 overrides de skills por usuário -------------------------------
+
+    def set_skill_override(self, user_id: str, skill: str, enabled: bool) -> None:
+        """Toggle explícito do usuário (ligado ou desligado persistem)."""
+        self._conn.execute(
+            "INSERT INTO skill_overrides(user_id, skill, enabled, updated_at) "
+            "VALUES(?, ?, ?, ?) ON CONFLICT(user_id, skill) "
+            "DO UPDATE SET enabled=excluded.enabled, updated_at=excluded.updated_at",
+            (user_id, skill, 1 if enabled else 0, _now_iso()),
+        )
+        self._conn.commit()
+
+    def skill_overrides(self, user_id: str) -> dict[str, bool]:
+        """Todos os toggles explícitos do usuário (para a UI)."""
+        rows = self._conn.execute(
+            "SELECT skill, enabled FROM skill_overrides WHERE user_id = ?", (user_id,)
+        ).fetchall()
+        return {str(r["skill"]): bool(r["enabled"]) for r in rows}
+
+    def disabled_skills(self, user_id: str) -> list[str]:
+        rows = self._conn.execute(
+            "SELECT skill FROM skill_overrides WHERE user_id = ? AND enabled = 0",
+            (user_id,),
         ).fetchall()
         return [str(r["skill"]) for r in rows]

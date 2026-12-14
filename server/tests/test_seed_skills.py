@@ -159,6 +159,9 @@ def test_spawn_env_pins_the_skill_dirs(monkeypatch, tmp_path: Path) -> None:
         def resolve_credentials_for_user(self, user):
             return []
 
+        def disabled_skills(self, user_id: str) -> list[str]:
+            return []
+
     monkeypatch.setenv("NEXUS_PLATFORM_BRIDGE_TOOLS", "")
     env = build_worker_env(
         type("C", (), {"seed_skills": None, "bridge_tools": [], "data_dir": tmp_path,

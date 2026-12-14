@@ -329,6 +329,7 @@ export default function Chat() {
   const [fwdMsg, setFwdMsg] = useState<{ content: string } | null>(null);
   const [showCreds, setShowCreds] = useState(false);
   const [creds, setCreds] = useState<{ id: string; name: string; kind: string; origin: string }[]>([]);
+  const [skills, setSkills] = useState<{ name: string; enabled: boolean }[]>([]);
   const [credForm, setCredForm] = useState({ name: "", value: "", kind: "api-key" });
   const [notice, setNotice] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
@@ -550,6 +551,17 @@ export default function Chat() {
     setShowCreds(true);
     try {
       setCreds(await api("GET", "/api/credentials"));
+      const data = await api<{ skills: { name: string; enabled: boolean }[] }>("GET", "/api/skills");
+      setSkills(data.skills ?? []);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  async function toggleSkill(name: string, enabled: boolean) {
+    try {
+      await api("PUT", `/api/skills/${encodeURIComponent(name)}`, { enabled });
+      setSkills((prev) => prev.map((sk) => (sk.name === name ? { ...sk, enabled } : sk)));
     } catch (e) {
       setError(String(e));
     }
@@ -1015,6 +1027,27 @@ export default function Chat() {
           <Button variant="primary" size="compact" onClick={() => void addCred()} disabled={!credForm.name.trim() || !credForm.value}>
             Adicionar
           </Button>
+        </div>
+        <hr style={{ border: 0, borderTop: "1px solid var(--border)", margin: "var(--space-4) 0" }} />
+        <p className="muted" style={{ marginTop: 0, fontSize: 12.5 }}>
+          <strong>Minhas skills</strong> — desligue o que você não usa. A skill
+          sai do catálogo do agente na próxima mensagem (religar devolve).
+        </p>
+        <div className="cred-list">
+          {skills.map((sk) => (
+            <div key={sk.name} className="cred-item">
+              <span className="cred-name">{sk.name}</span>
+              <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={sk.enabled}
+                  onChange={(e) => void toggleSkill(sk.name, e.target.checked)}
+                />
+                {sk.enabled ? "ligada" : "desligada"}
+              </label>
+            </div>
+          ))}
+          {skills.length === 0 && <p className="muted">nenhuma skill no seu plano</p>}
         </div>
       </Dialog>
       <Dialog

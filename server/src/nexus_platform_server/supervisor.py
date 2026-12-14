@@ -39,7 +39,7 @@ from .db import PlatformStore
 from .org_skills import sync_org_skills
 from .orphans import reap_orphans, reap_stray_pid_files
 from .seed_skills import migrate_legacy_skills
-from .spawn_env import build_worker_env
+from .spawn_env import build_worker_env, capability_snapshot
 from .worker_handle import WorkerHandle, busy_with_turn, make_client, wait_ready
 
 log = logging.getLogger(__name__)
@@ -102,21 +102,20 @@ class WorkerSupervisor:
 
     def _capability_env(self, user_id: str, user: dict[str, Any]) -> dict[str, str]:
         """§14.1 — capabilities this worker may offer (plan + relay + bridge)."""
-        plan = self._store.get_plan(str(user.get("plan_id") or ""))
-        connected = bool(self._satellite_status and self._satellite_status(user_id))
-        return capability_env(
-            plan,
-            satellite_connected=connected,
-            bridge_enabled=bool(self._config.bridge_tools),
+        env, _disabled = capability_snapshot(
+            self._config, self._store, user_id, user, self._satellite_status
         )
+        return env
 
     def refresh_capability_state(self, user_id: str) -> None:
-        """Rewrite a running worker's live capability state (relay hook).
+        """Rewrite a running worker's live capability state (relay hook, API).
 
-        Called when the user's satellite connects or disconnects. The worker
-        holds its env from the spawn, so the file is the only channel that can
-        change under it; the next turn's catalog read picks it up. Best-effort:
-        no worker, unknown user or an IO error must never break the relay.
+        Called when the user's satellite connects/disconnects AND when a skill
+        override changes (§14.1): both live facts ride the same file. The
+        worker holds its env from the spawn, so the file is the only channel
+        that can change under it; the next turn's catalog read picks it up.
+        Best-effort: no worker, unknown user or an IO error must never break
+        the relay.
         """
         try:
             user = self._store.get_user(user_id)
@@ -125,7 +124,10 @@ class WorkerSupervisor:
             path = capability_state_path(user["home_path"])
             if not path.parent.is_dir():
                 return  # worker nunca subiu — o próximo spawn grava
-            write_capability_state(path, self._capability_env(user_id, user))
+            env, disabled = capability_snapshot(
+                self._config, self._store, user_id, user, self._satellite_status
+            )
+            write_capability_state(path, env, disabled_skills=disabled)
         except Exception:
             log.exception("capabilities: falha ao atualizar o estado vivo (user %s)", user_id)
 

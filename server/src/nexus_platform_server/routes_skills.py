@@ -1,0 +1,104 @@
+"""§14.1 — overrides de skills POR USUÁRIO: o usuário decide o que não quer ver.
+
+Visibilidade = seed do deployment ∩ overrides do usuário ∩ grants org. A
+skill desligada some do catálogo do worker (não é `[unavailable]` — aquela
+fica listada com motivo; desligada não existe para o agente). O toggle é
+persistido no control plane (SQLite) e aplicado por dois caminhos: no spawn
+(`NEXUS_SKILLS_DISABLE`) e AO VIVO pelo capability-state.json (mesmo
+mecanismo das capabilities — o worker re-espelha no próximo turno).
+
+API: o usuário lê/altera os PRÓPRIOS toggles; master lê/altera os de qualquer
+usuário. A lista de togglável é a união seed ∪ org concedidas — toggle de
+skill inexistente no deployment é 404 (o agente nunca vê lixo).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
+
+from .auth import Principal
+
+user_router = APIRouter(prefix="/api/skills")
+admin_router = APIRouter(prefix="/admin/users")
+
+
+def _principal(request: Request) -> Principal:
+    principal = request.app.state.platform.auth.principal_from_bearer(request)
+    if principal is None:
+        raise HTTPException(status_code=401, detail="unauthorized")
+    return principal
+
+
+def _master(request: Request) -> Principal:
+    principal = _principal(request)
+    if principal.role != "master":
+        raise HTTPException(status_code=403, detail="master only")
+    return principal
+
+
+def _togglable(store: Any, config: Any, user_id: str) -> list[str]:
+    """Seed do deployment ∪ org concedidas a este usuário."""
+    seeded = [s.strip() for s in (config.seed_skills or "").split(",") if s.strip()]
+    return sorted(set(seeded) | set(store.granted_skills(user_id)))
+
+
+def _skill_view(store: Any, config: Any, user_id: str) -> dict[str, Any]:
+    overrides = store.skill_overrides(user_id)
+    skills = [
+        {"name": name, "enabled": overrides.get(name, True)}
+        for name in _togglable(store, config, user_id)
+    ]
+    return {"user_id": user_id, "skills": skills}
+
+
+def _apply_toggle(request: Request, user_id: str, name: str, enabled: bool) -> dict[str, Any]:
+    store = request.app.state.platform.store
+    config = request.app.state.platform.config
+    if name not in _togglable(store, config, user_id):
+        raise HTTPException(status_code=404, detail=f"no such skill: {name}")
+    store.set_skill_override(user_id, name, enabled)
+    # Vale ao vivo no próximo turno (mesmo mecanismo do capability-state.json);
+    # o worker que ainda não subiu pega o env no spawn.
+    supervisor = getattr(request.app.state.platform, "supervisor", None)
+    if supervisor is not None:
+        supervisor.refresh_capability_state(user_id)
+    return {"user_id": user_id, "skill": name, "enabled": enabled}
+
+
+class SkillTogglePayload(BaseModel):
+    enabled: bool
+
+
+@user_router.get("")
+def list_my_skills(request: Request) -> dict[str, Any]:
+    principal = _principal(request)
+    return _skill_view(request.app.state.platform.store, request.app.state.platform.config, principal.user_id)
+
+
+@user_router.put("/{name}")
+def toggle_my_skill(name: str, payload: SkillTogglePayload, request: Request) -> dict[str, Any]:
+    principal = _principal(request)
+    return _apply_toggle(request, principal.user_id, name, payload.enabled)
+
+
+@admin_router.get("/{user_id}/skills")
+def list_user_skills(user_id: str, request: Request) -> dict[str, Any]:
+    _master(request)
+    store = request.app.state.platform.store
+    if store.get_user(user_id) is None:
+        raise HTTPException(status_code=404, detail="no such user")
+    return _skill_view(store, request.app.state.platform.config, user_id)
+
+
+@admin_router.put("/{user_id}/skills/{name}")
+def toggle_user_skill(
+    user_id: str, name: str, payload: SkillTogglePayload, request: Request
+) -> dict[str, Any]:
+    _master(request)
+    store = request.app.state.platform.store
+    if store.get_user(user_id) is None:
+        raise HTTPException(status_code=404, detail="no such user")
+    return _apply_toggle(request, user_id, name, payload.enabled)

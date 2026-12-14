@@ -100,6 +100,29 @@ def _apply_seams(env: dict[str, str], config: Any) -> None:
         env["NEXUS_BUILTIN_SKILLS_DIR"] = str(bundled)
 
 
+def capability_snapshot(
+    config: Any,
+    store: Any,
+    user_id: str,
+    user: dict[str, Any],
+    satellite_status: Callable[[str], bool] | None,
+) -> tuple[dict[str, str], list[str]]:
+    """§14.1 + overrides: o env de capabilities e as skills desligadas do usuário.
+
+    Uma função só para os dois consumidores (spawn e refresh ao vivo) —
+    nunca divergem sobre o que o worker deve ver.
+    """
+    plan = store.get_plan(str(user.get("plan_id") or ""))
+    connected = bool(satellite_status and satellite_status(user_id))
+    env = capability_env(plan, satellite_connected=connected, bridge_enabled=bool(config.bridge_tools))
+    disabled = sorted(store.disabled_skills(user_id))
+    if disabled:
+        env["NEXUS_SKILLS_DISABLE"] = ",".join(disabled)
+    else:
+        env.pop("NEXUS_SKILLS_DISABLE", None)
+    return env, disabled
+
+
 def _apply_capabilities(
     env: dict[str, str],
     config: Any,
@@ -112,14 +135,11 @@ def _apply_capabilities(
     satellite` como indisponível quando o plano não permite, o bridge está
     desligado ou nenhum satélite do usuário está conectado (o agente responde
     com graça em vez de tomar "tool not found")."""
-    plan = store.get_plan(str(user.get("plan_id") or ""))
-    connected = bool(satellite_status and satellite_status(user_id))
-    env.update(
-        capability_env(plan, satellite_connected=connected, bridge_enabled=bool(config.bridge_tools))
-    )
+    cap_env, disabled = capability_snapshot(config, store, user_id, user, satellite_status)
+    env.update(cap_env)
     state_path = capability_state_path(user["home_path"])
     try:
-        write_capability_state(state_path, env)
+        write_capability_state(state_path, env, disabled_skills=disabled)
     except Exception:  # estado vivo é otimização — o env do spawn basta
         log.exception("capabilities: falha ao gravar o estado vivo (user %s)", user_id)
     env["NEXUS_PLATFORM_CAPABILITY_STATE"] = str(state_path)

@@ -25,6 +25,8 @@ from .routes_auth import router as auth_router
 from .routes_quota import router as quota_router
 from .routes_credentials import user_router as credentials_user_router
 from .routes_credentials import admin_router as credentials_admin_router
+from .routes_skills import user_router as skills_user_router
+from .routes_skills import admin_router as skills_admin_router
 from .supervisor import WorkerSupervisor
 
 
@@ -85,6 +87,8 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(quota_router)
     app.include_router(credentials_user_router)
     app.include_router(credentials_admin_router)
+    app.include_router(skills_user_router)
+    app.include_router(skills_admin_router)
     app.include_router(llm_proxy_router)
     app.include_router(relay_router)
     # catch-all /api POR ÚLTIMO — tudo que sobra vai pro worker do usuário

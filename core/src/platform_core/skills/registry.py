@@ -233,11 +233,23 @@ class SkillRegistry:
                 log.warning("skipping malformed skill %s: %s", child, exc)
 
     def list(self) -> list[Skill]:
-        return sorted(self._by_name.values(), key=lambda s: s.name)
+        """Visible skills — user overrides (§14.1) remove theirs entirely.
+
+        Diferente de ``[unavailable]``: aquela fica listada com o motivo (o
+        agente explica e oferece o conserto); uma skill desligada pelo usuário
+        NÃO existe para o agente — nem no catálogo, nem na lista, nem no view.
+        """
+        disabled = skill_availability.disabled_skills()
+        visible = (s for s in self._by_name.values() if s.name not in disabled)
+        return sorted(visible, key=lambda s: s.name)
 
     def get(self, name: str) -> Skill:
         if name not in self._by_name:
             raise KeyError(f"no such skill: {name!r}")
+        if skill_availability.is_disabled(name):
+            raise KeyError(
+                f"skill {name!r} is disabled in the user's settings (Minhas skills)"
+            )
         return self._by_name[name]
 
     def descriptions(self) -> list[tuple[str, str]]:
@@ -250,7 +262,7 @@ class SkillRegistry:
         return skill_availability.check(skill.requires, skill.credentials, skill.tools)
 
     def __contains__(self, name: str) -> bool:
-        return name in self._by_name
+        return name in self._by_name and not skill_availability.is_disabled(name)
 
 
 def _load_skill(skill_dir: Path) -> Skill:

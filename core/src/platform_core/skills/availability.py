@@ -48,6 +48,10 @@ CAPABILITIES_ENV = "NEXUS_PLATFORM_CAPABILITIES"
 CAPABILITY_REASONS_ENV = "NEXUS_PLATFORM_CAPABILITY_REASONS"
 CAPABILITY_STATE_ENV = "NEXUS_PLATFORM_CAPABILITY_STATE"
 BRIDGE_TOOLS_ENV = "NEXUS_PLATFORM_BRIDGE_TOOLS"
+# §14.1 — overrides POR USUÁRIO: skills que o usuário desligou. Injetada no
+# spawn e espelhada no estado vivo (mesmo arquivo das capabilities); uma skill
+# desligada some do catálogo (≠ [unavailable], que fica listada com motivo).
+DISABLED_SKILLS_ENV = "NEXUS_SKILLS_DISABLE"
 
 # Capability slugs are lowercase kebab (``satellite``, ``local-tools``…).
 CAPABILITY_RE = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
@@ -82,6 +86,7 @@ class Availability:
 class _State:
     capabilities: frozenset[str] | None
     reasons: dict[str, str]
+    disabled: frozenset[str]
 
 
 # (path, mtime_ns, size) → parsed state. One worker process serves one user, so
@@ -109,7 +114,13 @@ def _parse_state(raw: str) -> _State | None:
         if isinstance(raw_reasons, dict)
         else {}
     )
-    return _State(capabilities=capabilities, reasons=reasons)
+    raw_disabled = data.get("disabled_skills")
+    disabled = (
+        frozenset(str(d).strip() for d in raw_disabled if str(d).strip())
+        if isinstance(raw_disabled, list)
+        else frozenset()
+    )
+    return _State(capabilities=capabilities, reasons=reasons, disabled=disabled)
 
 
 def _state_from_file(path: Path) -> _State | None:
@@ -147,7 +158,9 @@ def _state_from_env() -> _State:
             data = {}
         if isinstance(data, dict):
             reasons = {str(k): str(v) for k, v in data.items() if v}
-    return _State(capabilities=capabilities, reasons=reasons)
+    disabled_raw = os.environ.get(DISABLED_SKILLS_ENV) or ""
+    disabled = frozenset(part.strip() for part in disabled_raw.split(",") if part.strip())
+    return _State(capabilities=capabilities, reasons=reasons, disabled=disabled)
 
 
 def capability_state() -> _State:
@@ -187,6 +200,15 @@ def bridged_tools() -> frozenset[str] | None:
     if raw is None:
         return None
     return frozenset(part.strip() for part in raw.split(",") if part.strip())
+
+
+def disabled_skills() -> frozenset[str]:
+    """Skills the user switched off (§14.1 overrides) — they leave the catalog."""
+    return capability_state().disabled
+
+
+def is_disabled(name: str) -> bool:
+    return name in disabled_skills()
 
 
 def credential_placeholder(name: str) -> str:
