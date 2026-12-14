@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Search,
+  History,
   CalendarDays,
   Database,
   Columns3,
@@ -26,11 +27,13 @@ import Kanban from "./screens/Kanban";
 import Calendar from "./screens/Calendar";
 import Apps from "./screens/Apps";
 import Admin from "./screens/Admin";
+import Sessions from "./screens/Sessions";
 
 type View =
   | "loading"
   | "auth"
   | "chat"
+  | "sessions"
   | "vault"
   | "calendar"
   | "kanban"
@@ -39,6 +42,7 @@ type View =
 
 const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
   { id: "chat", label: "Chat", icon: <MessageSquare size={16} /> },
+  { id: "sessions", label: "Sessões", icon: <History size={16} /> },
   { id: "vault", label: "Vault", icon: <FolderOpen size={16} /> },
   { id: "calendar", label: "Calendário", icon: <CalendarDays size={16} /> },
   { id: "kanban", label: "Kanban", icon: <Columns3 size={16} /> },
@@ -49,6 +53,7 @@ const VIEW_TITLES: Record<View, string> = {
   loading: "",
   auth: "",
   chat: "Chat",
+  sessions: "Sessões",
   vault: "Vault",
   calendar: "Calendário",
   kanban: "Kanban",
@@ -71,6 +76,19 @@ export default function App() {
 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Sessão escolhida na tela de Sessões para abrir no Chat.
+  // TODO(wave-2): Chat.tsx consome pendingChatSession
+  const [pendingChatSession, setPendingChatSession] = useState<string | null>(null);
+  const openSessionInChat = useCallback((sessionId: string) => {
+    setPendingChatSession(sessionId);
+    setView("chat");
+  }, []);
+
+  // O id pendente vale só até o Chat montar — ao sair da view, descarta para
+  // o consumo futuro (Chat.tsx, wave-2) não reabrir uma sessão antiga.
+  useEffect(() => {
+    if (view !== "chat" && pendingChatSession) setPendingChatSession(null);
+  }, [view, pendingChatSession]);
   useCommandPaletteShortcut(useCallback(() => setPaletteOpen(true), []));
   const toggleTheme = useCallback(() => {
     setThemeSetting(resolvedTheme() === "dark" ? "light" : "dark");
@@ -240,6 +258,7 @@ export default function App() {
 
       <main className="main-area">
         {view === "chat" && <Chat />}
+        {view === "sessions" && <Sessions onOpenInChat={openSessionInChat} />}
         {view === "vault" && <Vault />}
         {view === "kanban" && <Kanban />}
         {view === "calendar" && <Calendar />}

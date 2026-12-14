@@ -1,0 +1,261 @@
+/* Tela de Sessões (#/sessions) — namespace próprio .sessions-*.
+   Só toca em classes com esse prefixo (admin.css/app.css são de outros agentes).
+   Claro/escuro herdam tokens (var(--*)) — nada de cor literal aqui. */
+
+.sessions {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow-y: auto;
+  padding: var(--space-4);
+  gap: var(--space-3);
+}
+
+/* ---- toolbar: busca + filtros ---------------------------------------- */
+.sessions-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.sessions-toolbar .sessions-search {
+  flex: 1 1 220px;
+  min-width: 180px;
+}
+.sessions-toolbar select {
+  height: 32px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control, 8px);
+  padding: 0 var(--space-2);
+  font-size: 13px;
+}
+.sessions-count {
+  color: var(--text-muted);
+  font-size: 12px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+/* ---- barra de ações em massa ------------------------------------------ */
+.sessions-bulkbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-card, 12px);
+  background: var(--accent-subtle);
+  font-size: 13px;
+}
+.sessions-bulkbar .sessions-bulk-note {
+  color: var(--text-secondary, var(--text));
+  margin-right: var(--space-2);
+}
+.sessions-bulkbar button { margin-left: 0; }
+
+/* ---- banner local da tela (erro/resultado) ----------------------------- */
+.sessions-banner {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--warning);
+  border-radius: var(--radius-sm, 6px);
+  padding: var(--space-2) var(--space-3);
+  font-size: 13px;
+  color: var(--text-secondary, var(--text));
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.sessions-banner.success { border-left-color: var(--success); }
+.sessions-banner.error { border-left-color: var(--danger); }
+.sessions-banner .banner-dismiss {
+  margin-left: auto;
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  font-size: 14px;
+  padding: 0 var(--space-1);
+}
+
+/* ---- tabela ------------------------------------------------------------ */
+.sessions-tablewrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card, 12px);
+  background: var(--surface);
+}
+.sessions-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.sessions-table th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--text-muted);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  z-index: 1;
+  white-space: nowrap;
+}
+.sessions-table th.num,
+.sessions-table td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sessions-table td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+/* linha inteira clicável — NUNCA edição inline */
+.sessions-table tbody tr {
+  cursor: pointer;
+}
+.sessions-table tbody tr:hover td { background: var(--hover); }
+.sessions-table tbody tr:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.sessions-table .cell-check { width: 36px; white-space: nowrap; }
+.sessions-table .cell-title strong {
+  display: block;
+  font-weight: 600;
+}
+.sessions-table .cell-preview {
+  display: block;
+  color: var(--text-muted);
+  font-size: 12px;
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sessions-table .cell-bot { white-space: nowrap; }
+.sessions-table .cell-user {
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.sessions-table .cell-activity { white-space: nowrap; }
+.sessions-table .cell-archived .archived-tag {
+  color: var(--text-muted);
+  font-size: 11px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm, 6px);
+  padding: 1px 6px;
+  margin-left: var(--space-2);
+}
+.sessions-table tr.is-running .cell-activity::before {
+  content: "●";
+  color: var(--success);
+  margin-right: var(--space-2);
+  animation: sessions-pulse 1.6s ease-in-out infinite;
+}
+@keyframes sessions-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+/* checkbox da linha não herda o cursor de clique da linha */
+.sessions-table input[type="checkbox"] { cursor: pointer; accent-color: var(--accent); }
+
+/* ---- skeleton de carregamento ------------------------------------------ */
+.sessions-loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+}
+.sessions-loading .skeleton-row {
+  height: 36px;
+  border-radius: var(--radius-sm, 6px);
+  background: var(--hover);
+  opacity: 0.7;
+  animation: sessions-shimmer 1.2s ease-in-out infinite;
+}
+@keyframes sessions-shimmer {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.85; }
+}
+
+/* ---- diálogo de sessão (wide) ------------------------------------------ */
+.session-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.session-dialog-section h3 {
+  margin: 0 0 var(--space-1);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+.session-dialog-section .settings-help,
+.session-dialog-help {
+  margin: 0 0 var(--space-2);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.session-dialog-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2) var(--space-4);
+  font-size: 13px;
+}
+.session-dialog-grid .stat-label {
+  display: block;
+  color: var(--text-muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.session-dialog-grid .stat-value {
+  font-variant-numeric: tabular-nums;
+}
+.session-dialog-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+.session-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
+.session-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-3);
+  margin-top: var(--space-2);
+}
+
+/* ---- responsivo: ≤620px vira 1 coluna por construção -------------------- */
+@media (max-width: 620px) {
+  .sessions { padding: var(--space-3); }
+  .sessions-toolbar { flex-direction: column; align-items: stretch; }
+  .sessions-toolbar .sessions-search { flex-basis: auto; }
+  .sessions-count { margin-left: 0; }
+  .sessions-dialog-grid-1col,
+  .session-dialog-grid { grid-template-columns: 1fr; }
+  /* colunas que somem no estreito — o essencial continua legível */
+  .sessions-table .col-user,
+  .sessions-table .col-tokens,
+  .sessions-table .col-cost,
+  .sessions-table .cell-user { display: none; }
+  .sessions-table .cell-preview { max-width: 60vw; }
+}
