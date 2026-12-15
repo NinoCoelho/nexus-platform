@@ -144,7 +144,14 @@ export function retryErrorMessage(e: unknown): string | null {
 
 /* ---- admin: observabilidade ------------------------------------------------- */
 
-export type RoutingStatus = { shadow: boolean; max_total_attempts: number | null; retention_days: number | null };
+export type ClassifierDownload = { state: string; reason: string | null };
+export type RoutingStatus = {
+  shadow: boolean;
+  max_total_attempts: number | null;
+  retention_days: number | null;
+  classifier_impl: string | null;
+  classifier_download: ClassifierDownload | null;
+};
 
 export type RoutingCandidate = { model: string; score: number | null; discarded?: boolean | string; reason?: string };
 
@@ -198,6 +205,18 @@ export async function getRoutingStatus(): Promise<RoutingStatus> {
     shadow: d.shadow === true,
     max_total_attempts: numOrNull(d.max_total_attempts),
     retention_days: numOrNull(d.retention_days),
+    ...classifierInfo(d.classifier),
+  };
+}
+
+function classifierInfo(c: unknown): Pick<RoutingStatus, "classifier_impl" | "classifier_download"> {
+  const o = (c && typeof c === "object" ? c : {}) as Record<string, unknown>;
+  const dl = o.download && typeof o.download === "object" ? (o.download as Record<string, unknown>) : null;
+  return {
+    classifier_impl: typeof o.implementation === "string" ? o.implementation : null,
+    classifier_download: dl
+      ? { state: String(dl.state ?? ""), reason: typeof dl.reason === "string" ? dl.reason : null }
+      : null,
   };
 }
 

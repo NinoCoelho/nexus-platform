@@ -47,6 +47,7 @@ from nexus_platform_server.classifier import (
     ClassifierContext,
     HeuristicClassifier,
     OnnxClassifier,
+    SpawnRouterClassifier,
     select_text,
 )
 from nexus_platform_server.config import ClassifierConfig, ModelEntry
@@ -243,6 +244,12 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="NAIE classifier benchmark (heuristic vs optional ONNX)")
     ap.add_argument("--dataset", type=Path, required=True, help="JSONL dataset (schema in the module docstring)")
     ap.add_argument("--toml", type=Path, default=None, help="platform.toml with [routing.classifier] (default: $NEXUS_PLATFORM_HOME)")
+    ap.add_argument(
+        "--impl",
+        choices=("auto", "spawn_router"),
+        default="auto",
+        help="spawn_router = modelo real em <home>/models/spawn-router (ignora o toml)",
+    )
     ap.add_argument("--no-onnx", action="store_true", help="skip the ONNX classifier even if configured")
     args = ap.parse_args(argv)
 
@@ -251,7 +258,23 @@ def main(argv: list[str] | None = None) -> int:
     results = [evaluate("heuristic", HeuristicClassifier(), rows, catalog)]
 
     cfg = _load_cfg(args.toml)
-    if cfg.model_path and not args.no_onnx:
+    if args.impl == "spawn_router":
+        from nexus_platform_server.model_fetch import (
+            MODEL_FILE, SPM_FILE, TEMPERATURE_FILE, ModelFetcher, default_models_dir,
+        )
+
+        d = default_models_dir()
+        fetcher = ModelFetcher(d)
+        if not fetcher.ensure(download=False):  # só verifica; o benchmark não baixa
+            print(f"spawn_router: modelo indisponível em {d}: {fetcher.status()['reason']}", file=sys.stderr)
+            return 1
+        sr = SpawnRouterClassifier(
+            str(d / MODEL_FILE), str(d / SPM_FILE), str(d / TEMPERATURE_FILE),
+            timeout_ms=5000, cache_ttl=0,  # latência real; timeout folgado p/ a 1a carga
+        )
+        sr.classify("warm-up", context=ClassifierContext())  # carrega o modelo fora da medição
+        results.append(evaluate(f"onnx spawn_router ({sr.version})", sr, rows, catalog))
+    elif cfg.model_path and not args.no_onnx:
         onnx = OnnxClassifier(
             cfg.model_path,
             cfg.tokenizer_path or None,

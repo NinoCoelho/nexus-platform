@@ -51,7 +51,7 @@ _SHADOW_RESULTS_MAX = 256
 
 SOURCE_HEURISTIC = "heuristic"
 SOURCE_ONNX = "onnx"
-SOURCE_FALLBACK = "heuristic_fallback"  # o ONNX falhou/estava em circuito aberto
+SOURCE_FALLBACK = "heuristic_fallback"  # o ONNX falhou/estava em circuito aberto/não pronto
 
 
 @dataclass(frozen=True)
@@ -422,7 +422,15 @@ class OnnxClassifier:
             raise TimeoutError(f"inference exceeded {self.timeout_ms} ms")
         if "error" in box:
             raise box["error"]
-        return float(box["score"])
+        return box["score"]
+
+    def _ready(self) -> bool:
+        """Gancho: False = o artefato ainda não pode servir (nada é falha)."""
+        return True
+
+    def _decode(self, raw: Any) -> tuple[str, float]:
+        """Saída de `_infer` -> (tier, score)."""
+        return score_to_tier(float(raw), self.thresholds), float(raw)  # type: ignore[arg-type]
 
     def _fallback(self, text: str, context: ClassifierContext, t0: float) -> ClassifierResult:
         base = self._heuristic.classify(text, context=context)
@@ -457,13 +465,16 @@ class OnnxClassifier:
         try:
             if not text.strip():
                 return self._fallback(text, context, t0)  # nada a classificar (não é falha)
+            if not self._ready():
+                return self._fallback(text, context, t0)  # baixando/ausente: sem falha, sem cache
             cached = self._cache_get(text)
             if cached is not None:
                 return cached
             if self.circuit_open:
                 return self._fallback(text, context, t0)
             try:
-                score = self._infer_with_timeout(text)
+                raw = self._infer_with_timeout(text)
+                tier, score = self._decode(raw)
             except Exception as exc:  # qualquer falha cai no heurístico
                 self._record_failure(exc)
                 res = self._fallback(text, context, t0)
@@ -472,7 +483,7 @@ class OnnxClassifier:
                 self._record_success(latency)
                 domain = self._heuristic.classify(text, context=context).domain
                 res = ClassifierResult(
-                    score_to_tier(score, self.thresholds),  # type: ignore[arg-type]
+                    tier,
                     domain,
                     score,
                     SOURCE_ONNX,
@@ -484,6 +495,138 @@ class OnnxClassifier:
         except Exception:  # defesa final: o caminho do pedido nunca quebra
             _log.warning("classifier crashed, using heuristic", exc_info=True)
             return self._fallback(text, context, t0)
+
+
+# --- spawn-router ----------------------------------------------------------------
+
+_SR_COMPLEXITY_TIER = {"easy": "simple", "medium": "medium", "hard": "complex"}
+_SR_MAX_LEN = 256  # inclui [CLS] e [SEP]
+_SR_CLS, _SR_SEP = 1, 2
+_SR_PREFIX = "Current: "
+_SR_DEFAULT_TEMPERATURE = 1.0
+
+
+class SpawnRouterClassifier(OnnxClassifier):
+    """Adaptador do modelo spawn-router (DeBERTa-v3-small int8, Apache-2.0).
+
+    Só a COMPLEXIDADE vem do modelo (easy/medium/hard -> simple/medium/complex;
+    `advanced` só pelo heurístico) e o domínio continua do heurístico. As
+    sub-regressões (reasoning_depth etc.) e as demais cabeças são ignoradas.
+    Entrada sem histórico: `"Current: " + texto`, SentencePiece, [CLS]/[SEP],
+    ação/resultado/recência/interação constantes. Enquanto o `fetcher` não
+    estiver `ready` (baixando/erro), serve o heurístico sem contar falha."""
+
+    def __init__(
+        self,
+        model_path: str,
+        spm_path: str,
+        temperature_path: str = "",
+        timeout_ms: int = 500,
+        *,
+        fetcher: Any = None,
+        session_factory: Callable[[str], Any] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        cache_ttl: float = _CACHE_TTL_SECS,
+    ) -> None:
+        self.spm_path = spm_path
+        self.temperature_path = temperature_path
+        self.fetcher = fetcher
+        self._sp: Any = None
+        self._temperature = _SR_DEFAULT_TEMPERATURE
+        self._labels_cfg: tuple[str, ...] = ("easy", "medium", "hard")
+        super().__init__(
+            model_path,
+            None,
+            ("input_ids", "attention_mask"),
+            "logits",
+            ("simple", "medium", "complex"),
+            max_tokens=_SR_MAX_LEN,
+            timeout_ms=timeout_ms,
+            session_factory=session_factory,
+            clock=clock,
+            cache_ttl=cache_ttl,
+        )
+
+    def _compute_version(self) -> str:
+        from .model_fetch import MODEL_FILE, PINNED_FILES
+
+        pin = PINNED_FILES[MODEL_FILE]
+        if self.fetcher is not None:  # arquivo verificado contra o pin
+            return "spawn-router-" + pin.sha256[:8]
+        try:
+            st = Path(self.model_path).stat()
+            artifact = f"{st.st_size}:{st.st_mtime_ns}"
+        except OSError:
+            artifact = "missing"
+        return "spawn-router-" + hashlib.sha256(artifact.encode()).hexdigest()[:8]
+
+    def _ready(self) -> bool:
+        return self.fetcher is None or self.fetcher.ready
+
+    def status(self) -> dict[str, Any]:
+        out = super().status()
+        out["name"] = "spawn_router"
+        if self.fetcher is not None:
+            out["download"] = self.fetcher.status()
+        return out
+
+    def _load(self) -> None:
+        with self._load_lock:
+            if self._session is not None:
+                return
+            try:
+                import sentencepiece as spm
+            except ImportError as exc:
+                raise RuntimeError("sentencepiece is not installed (required by spawn_router)") from exc
+            for label, path in (("model", self.model_path), ("spm", self.spm_path)):
+                if not Path(path).is_file():
+                    raise FileNotFoundError(f"{label} not found: {path}")
+            self._sp = spm.SentencePieceProcessor(model_file=self.spm_path)
+            self._temperature = self._read_temperature()
+            self._session = self._factory(self.model_path)
+            self._version = self._compute_version()
+
+    def _read_temperature(self) -> float:
+        import json
+
+        if not self.temperature_path or not Path(self.temperature_path).is_file():
+            return _SR_DEFAULT_TEMPERATURE
+        raw = json.loads(Path(self.temperature_path).read_text(encoding="utf-8"))
+        t = float(raw["per_head"]["complexity"])
+        if not (t > 0.0 and t < 100.0):
+            raise ValueError(f"invalid complexity temperature: {t}")
+        return t
+
+    def _encode_ids(self, text: str) -> list[int]:
+        pieces = self._sp.encode(_SR_PREFIX + text, out_type=int)[: _SR_MAX_LEN - 2]
+        return [_SR_CLS, *pieces, _SR_SEP]
+
+    def _infer(self, text: str) -> Any:
+        """Texto -> (índice da classe, score esperado 0..1). Levanta em qualquer problema."""
+        import numpy as np
+
+        self._load()
+        ids = self._encode_ids(text)
+        feeds = {
+            "input_ids": np.asarray([ids], dtype=np.int64),
+            "attention_mask": np.ones((1, len(ids)), dtype=np.int64),
+            "previous_action_id": np.zeros((1,), dtype=np.int64),
+            "previous_outcome_id": np.full((1,), 4, dtype=np.int64),
+            "log_recency_seconds": np.zeros((1,), dtype=np.float32),
+            "has_interaction": np.zeros((1,), dtype=np.int64),
+            "has_recency": np.zeros((1,), dtype=np.int64),
+        }
+        out = self._session.run(["complexity_logits"], feeds)
+        logits = np.asarray(out[0], dtype=np.float64).reshape(-1) / self._temperature
+        if logits.size != len(self._labels_cfg) or not np.all(np.isfinite(logits)):
+            raise ValueError(f"unexpected complexity_logits: {logits.tolist()}")
+        e = np.exp(logits - logits.max())
+        probs = e / e.sum()
+        return int(probs.argmax()), float(sum(p * i for i, p in enumerate(probs)) / (logits.size - 1))
+
+    def _decode(self, raw: Any) -> tuple[str, float]:
+        idx, score = raw
+        return _SR_COMPLEXITY_TIER[self._labels_cfg[idx]], score
 
 
 # --- registry/runtime ----------------------------------------------------------
@@ -499,6 +642,21 @@ def _build_onnx(cfg: ClassifierConfig) -> OnnxClassifier:
         cfg.thresholds,
         cfg.max_tokens,
         cfg.timeout_ms,
+    )
+
+
+def _build_spawn_router(cfg: ClassifierConfig) -> SpawnRouterClassifier:
+    from .model_fetch import MODEL_FILE, SPM_FILE, TEMPERATURE_FILE, default_models_dir, get_fetcher
+
+    d = Path(cfg.models_dir) if cfg.models_dir else default_models_dir()
+    # model_path explícito = artefato do operador (sem download/hash fixado)
+    fetcher = None if cfg.model_path else get_fetcher(d, cfg.download_base)
+    return SpawnRouterClassifier(
+        cfg.model_path or str(d / MODEL_FILE),
+        cfg.spm_path or str(d / SPM_FILE),
+        cfg.temperature_path or str(d / TEMPERATURE_FILE),
+        cfg.timeout_ms,
+        fetcher=fetcher,
     )
 
 
@@ -518,6 +676,11 @@ class ClassifierRuntime:
                 self.served = _build_onnx(cfg)
             except Exception:
                 _log.warning("invalid onnx classifier config, using heuristic", exc_info=True)
+        elif cfg.implementation == "spawn_router":
+            try:
+                self.served = _build_spawn_router(cfg)
+            except Exception:
+                _log.warning("invalid spawn_router config, using heuristic", exc_info=True)
         elif cfg.model_path and cfg.shadow_compare:
             try:
                 self.shadow = _build_onnx(cfg)
@@ -533,6 +696,12 @@ class ClassifierRuntime:
     @property
     def version(self) -> str:
         return self.served.version
+
+    def prepare(self) -> None:
+        """Gateway: verifica/baixa o modelo em segundo plano (spawn_router)."""
+        f = getattr(self.served, "fetcher", None)
+        if f is not None:
+            f.start(download=self.cfg.auto_download)
 
     # -- classificação ----------------------------------------------------------
 
@@ -612,9 +781,10 @@ class ClassifierRuntime:
     def status(self) -> dict[str, Any]:
         served = self.served
         onnx = served if isinstance(served, OnnxClassifier) else None
+        sr = isinstance(served, SpawnRouterClassifier)
         info = onnx.status() if onnx else {}
         out: dict[str, Any] = {
-            "implementation": "onnx" if onnx else "heuristic",
+            "implementation": "spawn_router" if sr else "onnx" if onnx else "heuristic",
             "name": served.name,
             "version": served.version,
             "loaded": onnx.loaded if onnx else True,
@@ -623,6 +793,10 @@ class ClassifierRuntime:
             "avg_latency_ms": info.get("avg_latency_ms"),
             "last_error": info.get("last_error"),
         }
+        if sr:
+            out["download"] = info.get("download")
+            if info.get("download") and info["download"]["state"] == "error":
+                out["last_error"] = out["last_error"] or info["download"]["reason"]
         if onnx is None and self.cfg.implementation == "onnx":
             out["last_error"] = "onnx classifier not usable (missing model_path or invalid config)"
         if self.shadow is not None:

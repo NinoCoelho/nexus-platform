@@ -18,6 +18,9 @@ dependencies = [
     # nexus_platform_worker) — dependência real de runtime. Sem ela, um
     # `uv sync` de membro poda o worker do ambiente.
     "nexus-platform-worker",
+    "sentencepiece>=0.2.3",
+    "onnxruntime>=1.32.0",
+    "numpy>=2.5.5",
 ]
 
 [tool.uv.sources]

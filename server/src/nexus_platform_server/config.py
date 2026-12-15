@@ -48,7 +48,7 @@ class ClassifierConfig:
     um upgrade OPCIONAL (o artefato, o tokenizer e os nomes de I/O são do
     operador — nada é baixado nem embarcado)."""
 
-    implementation: str = "heuristic"  # "heuristic" | "onnx"
+    implementation: str = "heuristic"  # "heuristic" | "onnx" | "spawn_router"
     model_path: str = ""
     tokenizer_path: str = ""
     input_names: tuple[str, ...] = ("input_ids", "attention_mask")
@@ -58,9 +58,15 @@ class ClassifierConfig:
     max_tokens: int = 512
     timeout_ms: int = DEFAULT_CLASSIFIER_TIMEOUT_MS
     shadow_compare: bool = False
+    # implementation = "spawn_router" (modelo ONNX público, baixado sob demanda)
+    spm_path: str = ""  # vazio = <models_dir>/spm.model
+    temperature_path: str = ""  # vazio = <models_dir>/temperature_scaling.json
+    auto_download: bool = True
+    download_base: str = ""  # espelho opcional (padrão: huggingface.co, revisão fixada)
+    models_dir: str = ""  # <home da plataforma>/models/spawn-router (derivado)
 
     @classmethod
-    def from_raw(cls, raw: object) -> "ClassifierConfig":
+    def from_raw(cls, raw: object, home: Path | None = None) -> "ClassifierConfig":
         """Tolerante como o resto do [routing]: valor inválido volta ao padrão
         em vez de derrubar o boot (implementation desconhecida = heuristic)."""
         if not isinstance(raw, dict):
@@ -94,7 +100,7 @@ class ClassifierConfig:
             except (TypeError, ValueError):
                 pass
         return cls(
-            implementation=impl if impl in ("heuristic", "onnx") else "heuristic",
+            implementation=impl if impl in ("heuristic", "onnx", "spawn_router") else "heuristic",
             model_path=str(raw.get("model_path", "") or ""),
             tokenizer_path=str(raw.get("tokenizer_path", "") or ""),
             input_names=_str_list("input_names", d.input_names),
@@ -104,6 +110,11 @@ class ClassifierConfig:
             max_tokens=_int("max_tokens", d.max_tokens, 1),
             timeout_ms=_int("timeout_ms", d.timeout_ms, 1),
             shadow_compare=raw.get("shadow_compare", False) is True,
+            spm_path=str(raw.get("spm_path", "") or ""),
+            temperature_path=str(raw.get("temperature_path", "") or ""),
+            auto_download=raw.get("auto_download", True) is not False,
+            download_base=str(raw.get("download_base", "") or "").strip(),
+            models_dir=str(home / "models" / "spawn-router") if home is not None else "",
         )
 
 
@@ -232,7 +243,7 @@ class PlatformConfig:
             terminal_idle_secs=int(terminal_cfg.get("idle_secs", 900)),
             max_total_attempts=_clamp_attempts(routing_cfg.get("max_total_attempts", 4)),
             shadow=routing_cfg.get("shadow", False) is True,
-            classifier=ClassifierConfig.from_raw(routing_cfg.get("classifier")),
+            classifier=ClassifierConfig.from_raw(routing_cfg.get("classifier"), data_dir),
             catalog_enabled=catalog_cfg.get("enabled", True) is not False,
             catalog_ttl_hours=_catalog_ttl(catalog_cfg.get("ttl_hours", 6)),
             enterprise=EnterpriseConfig.from_toml(raw),

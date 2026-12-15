@@ -16,6 +16,7 @@ import httpx
 from fastapi import FastAPI
 
 from .auth import AuthService
+from .classifier import get_runtime
 from .config import PlatformConfig
 from .db import PlatformStore
 from .llm_proxy import router as llm_proxy_router
@@ -97,6 +98,9 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     async def lifespan(_app: FastAPI):
         supervisor.start()
         enterprise.start()
+        if config.classifier.implementation == "spawn_router":
+            with contextlib.suppress(Exception):  # download em segundo plano; nunca barra o boot
+                get_runtime(config.classifier).prepare()
         sweep_task = None
         if terminal_sandbox is not None:
             await terminal_sandbox.reap_orphans()

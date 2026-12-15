@@ -96,6 +96,17 @@ export default function RoutingSection() {
           Modo sombra: <strong>{status.shadow ? "ligado" : "desligado"}</strong>
           {status.max_total_attempts != null && <> · máx. {status.max_total_attempts} tentativas por turno</>}
           {status.retention_days != null && <> · decisões guardadas por {status.retention_days} dias</>}
+          {status.classifier_download && (
+            <>
+              {" "}· classificador {status.classifier_impl}: modelo{" "}
+              <strong>
+                {{ idle: "aguardando", downloading: "baixando", ready: "pronto", error: "com erro" }[
+                  status.classifier_download.state
+                ] ?? status.classifier_download.state}
+              </strong>
+              {status.classifier_download.reason && <> ({status.classifier_download.reason})</>}
+            </>
+          )}
         </p>
       )}
 
