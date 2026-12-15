@@ -187,6 +187,71 @@ function normalizeModel(row: Record<string, unknown>): ModelRow {
   };
 }
 
+/* ---- sugestão de valores (catálogo externo) ------------------------------- */
+
+export type SuggestMatch = {
+  source: string;
+  id: string;
+  name: string;
+  /** 0..1 */
+  score: number;
+  context_window: number | null;
+  input_price: number | null;
+  output_price: number | null;
+  cached_input_price: number | null;
+  vision: boolean | null;
+  reasoning_levels: ReasoningLevel[];
+  open_weight: boolean | null;
+};
+
+export type SuggestResult = {
+  matches: SuggestMatch[];
+  fetched_at: string | null;
+  stale: boolean;
+  /** "disabled" | "offline" | "upstream_error" | outro texto; null = ok. */
+  error: string | null;
+};
+
+function numOrNull(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
+}
+
+/** GET /admin/models/suggest — 404/405 (gateway antigo) sobem como ApiError. */
+export async function suggestModelValues(q: string, limit = 5): Promise<SuggestResult> {
+  const data = await api<Record<string, unknown>>(
+    "GET",
+    `/admin/models/suggest?q=${encodeURIComponent(q)}&limit=${limit}`,
+  );
+  const raw = Array.isArray(data?.matches) ? (data.matches as unknown[]) : [];
+  const matches: SuggestMatch[] = [];
+  for (const r of raw) {
+    if (!r || typeof r !== "object") continue;
+    const m = r as Record<string, unknown>;
+    const id = typeof m.id === "string" ? m.id : "";
+    const name = typeof m.name === "string" && m.name ? m.name : id;
+    if (!id && !name) continue;
+    matches.push({
+      source: typeof m.source === "string" ? m.source : "",
+      id,
+      name,
+      score: Math.min(1, Math.max(0, Number(m.score) || 0)),
+      context_window: numOrNull(m.context_window),
+      input_price: numOrNull(m.input_price),
+      output_price: numOrNull(m.output_price),
+      cached_input_price: numOrNull(m.cached_input_price),
+      vision: typeof m.vision === "boolean" ? m.vision : m.vision == null ? null : asBool(m.vision),
+      reasoning_levels: normalizeLevels(m.reasoning_levels),
+      open_weight: typeof m.open_weight === "boolean" ? m.open_weight : null,
+    });
+  }
+  return {
+    matches: matches.slice(0, limit),
+    fetched_at: typeof data?.fetched_at === "string" ? data.fetched_at : null,
+    stale: data?.stale === true,
+    error: typeof data?.error === "string" && data.error ? data.error : null,
+  };
+}
+
 /* ---- chamadas ------------------------------------------------------------- */
 
 export async function listAdminModels(): Promise<ModelRow[]> {

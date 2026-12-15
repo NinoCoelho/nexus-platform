@@ -33,7 +33,12 @@ import {
   type ProbeResult,
   type ModelPayload,
   type ProviderRow,
+  type SuggestMatch,
+  type SuggestResult,
 } from "../../apiModels";
+import { StarRating } from "./StarRating";
+import { SuggestValues } from "./SuggestValues";
+import { draftFromSuggestion, type SuggestedField } from "./modelDraft";
 
 const COMBO_LIMIT = 100;
 
@@ -150,8 +155,9 @@ type FormState = {
   context_window: string;
   vision: boolean;
   reasoning_levels: ReasoningLevel[];
-  /** Nota 0–1 por eixo como texto; "" = não avaliado (chave omitida). */
-  quality: Record<QualityAxis, string>;
+  /** Nota 0–1 por eixo (float guardado, intocado até o admin mexer nas
+   * estrelas); null = não avaliado (chave omitida). */
+  quality: Record<QualityAxis, number | null>;
   deployment: Deployment;
   routing_enabled: boolean;
   allow_fallback: boolean;
@@ -177,22 +183,16 @@ const DEPLOYMENT_LABELS: Record<string, string> = {
   private: "Privado",
 };
 
-/** Nota válida: vazio (não avaliado) ou número entre 0 e 1. */
-function qualityOk(v: string): boolean {
-  if (v.trim() === "") return true;
-  const n = Number(v.replace(",", "."));
-  return Number.isFinite(n) && n >= 0 && n <= 1;
-}
-
 /** Vazio (desconhecido) ou número ≥ 0. */
 function optPriceOk(v: string): boolean {
   return v.trim() === "" || priceOk(v.replace(",", "."));
 }
 
-function qualityToPayload(q: Record<QualityAxis, string>): ModelQuality {
+function qualityToPayload(q: Record<QualityAxis, number | null>): ModelQuality {
   const out: ModelQuality = {};
   for (const ax of QUALITY_AXES) {
-    if (q[ax].trim() !== "") out[ax] = Number(q[ax].replace(",", "."));
+    const v = q[ax];
+    if (v != null) out[ax] = v;
   }
   return out;
 }
@@ -223,10 +223,10 @@ function formFrom(row: ModelRow | null): FormState {
     vision: row?.vision ?? false,
     reasoning_levels: row?.reasoning_levels ?? [],
     quality: {
-      coding: row?.quality.coding != null ? String(row.quality.coding) : "",
-      reasoning: row?.quality.reasoning != null ? String(row.quality.reasoning) : "",
-      writing: row?.quality.writing != null ? String(row.quality.writing) : "",
-      general: row?.quality.general != null ? String(row.quality.general) : "",
+      coding: row?.quality.coding ?? null,
+      reasoning: row?.quality.reasoning ?? null,
+      writing: row?.quality.writing ?? null,
+      general: row?.quality.general ?? null,
     },
     deployment: row?.deployment ?? "",
     routing_enabled: row?.routing_enabled ?? true,
@@ -271,6 +271,9 @@ export function ModelDialog({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Rascunho vindo do catálogo: campos marcados "sugerido" até o admin editar.
+  const [suggested, setSuggested] = useState<SuggestedField[]>([]);
+  const [suggestNote, setSuggestNote] = useState("");
 
   // Re-sincroniza quando o diálogo abre para outro modelo (ou p/ criação).
   useEffect(() => {
@@ -284,6 +287,8 @@ export function ModelDialog({
       setProbing(false);
       setError("");
       setConfirmDelete(false);
+      setSuggested([]);
+      setSuggestNote("");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, model?.name]);
@@ -315,15 +320,37 @@ export function ModelDialog({
   const pricesOk = priceOk(form.input_price) && priceOk(form.output_price);
   const ctxValid = ctxOk(form.context_window);
   const cachedOk = optPriceOk(form.cached_input_price);
-  const qualityValid = QUALITY_AXES.every((ax) => qualityOk(form.quality[ax]));
   const canSave =
-    nameOk && providerOk && upstreamOk && pricesOk && ctxValid && cachedOk && qualityValid && !saving;
+    nameOk && providerOk && upstreamOk && pricesOk && ctxValid && cachedOk && !saving;
 
   function set<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
+    setSuggested((prev) => prev.filter((f) => f !== key));
+  }
+
+  /** Aplica a sugestão do catálogo como rascunho (nunca salva, nunca toca
+   * nas estrelas de qualidade). */
+  function applySuggestion(m: SuggestMatch, res: SuggestResult) {
+    const { values, fields } = draftFromSuggestion(m);
+    setForm((prev) => ({ ...prev, ...values }));
+    setSuggested(fields);
+    const when = res.fetched_at ? new Date(res.fetched_at) : null;
+    const date =
+      when && !Number.isNaN(when.getTime()) ? ` (${when.toLocaleDateString("pt-BR")})` : "";
+    setSuggestNote(
+      `Sugestão de ${m.source || "catálogo"}${date} — revise antes de salvar.` +
+        (fields.includes("reasoning_levels")
+          ? " Os níveis de raciocínio são só uma dica do catálogo."
+          : ""),
+    );
+  }
+
+  function tag(f: SuggestedField) {
+    return suggested.includes(f) ? <em className="suggest-tag">sugerido</em> : null;
   }
 
   function toggleLevel(l: ReasoningLevel, on: boolean) {
+    setSuggested((prev) => prev.filter((f) => f !== "reasoning_levels"));
     setForm((prev) => ({
       ...prev,
       reasoning_levels: REASONING_LEVELS.filter((x) =>
@@ -626,8 +653,17 @@ export function ModelDialog({
               {editing && " Renomear não re-aponta o histórico de uso — ele fica pelo nome antigo."}
             </p>
           </label>
+          <SuggestValues query={form.upstream_model.trim() || form.name} onApply={applySuggestion} />
+          {suggestNote && (
+            <div className="model-span-2 suggest-note" role="status">
+              <span>{suggestNote}</span>
+              <button type="button" className="linklike" onClick={() => setSuggestNote("")}>
+                dispensar
+              </button>
+            </div>
+          )}
           <label className="model-field">
-            <span>Preço input (US$/Mtok)</span>
+            <span>Preço input (US$/Mtok){tag("input_price")}</span>
             <input
               value={form.input_price}
               inputMode="decimal"
@@ -635,7 +671,7 @@ export function ModelDialog({
             />
           </label>
           <label className="model-field">
-            <span>Preço output (US$/Mtok)</span>
+            <span>Preço output (US$/Mtok){tag("output_price")}</span>
             <input
               value={form.output_price}
               inputMode="decimal"
@@ -643,7 +679,7 @@ export function ModelDialog({
             />
           </label>
           <label className="model-field">
-            <span>Preço de entrada em cache (por M tokens)</span>
+            <span>Preço de entrada em cache (por M tokens){tag("cached_input_price")}</span>
             <input
               value={form.cached_input_price}
               inputMode="decimal"
@@ -658,7 +694,7 @@ export function ModelDialog({
             </p>
           </label>
           <label className="model-field">
-            <span>Janela de contexto (tokens)</span>
+            <span>Janela de contexto (tokens){tag("context_window")}</span>
             <input
               value={form.context_window}
               inputMode="numeric"
@@ -690,7 +726,7 @@ export function ModelDialog({
               checked={form.vision}
               onChange={(e) => set("vision", e.target.checked)}
             />
-            Aceita imagens (visão)
+            Aceita imagens (visão){tag("vision")}
           </label>
           <label>
             <input
@@ -705,7 +741,7 @@ export function ModelDialog({
         <h3>ROTEAMENTO E RACIOCÍNIO</h3>
         <div className="model-form">
           <div className="model-field model-span-2">
-            <span>Níveis de raciocínio</span>
+            <span>Níveis de raciocínio{tag("reasoning_levels")}</span>
             <div className="model-flags">
               {REASONING_LEVELS.map((l) => (
                 <label key={l}>
@@ -722,27 +758,22 @@ export function ModelDialog({
               Marque os níveis que o modelo aceita; vazio = não é modelo de raciocínio.
             </p>
           </div>
-          {QUALITY_AXES.map((ax) => {
-            const ok = qualityOk(form.quality[ax]);
-            return (
-              <label className="model-field" key={ax}>
-                <span>Qualidade — {QUALITY_LABELS[ax]} (0–1)</span>
-                <input
-                  value={form.quality[ax]}
-                  inputMode="decimal"
-                  placeholder="não avaliado"
-                  aria-invalid={!ok}
-                  onChange={(e) =>
-                    setForm((prev) => ({
-                      ...prev,
-                      quality: { ...prev.quality, [ax]: e.target.value },
-                    }))
-                  }
-                />
-                {!ok && <p className="model-field-hint">Use um número entre 0 e 1 ou deixe vazio.</p>}
-              </label>
-            );
-          })}
+          {QUALITY_AXES.map((ax) => (
+            <div className="model-field" key={ax}>
+              <span>Qualidade — {QUALITY_LABELS[ax]}</span>
+              <StarRating
+                label={QUALITY_LABELS[ax]}
+                value={form.quality[ax]}
+                onChange={(v) =>
+                  setForm((prev) => ({ ...prev, quality: { ...prev.quality, [ax]: v } }))
+                }
+              />
+            </div>
+          ))}
+          <p className="model-field-hint model-span-2">
+            O catálogo público não informa qualidade — estas notas são o seu julgamento e
+            orientam o roteamento automático. Sem nota = não avaliado.
+          </p>
           <label className="model-field model-span-2">
             <span>Implantação</span>
             <select

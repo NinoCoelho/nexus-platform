@@ -93,6 +93,18 @@ export const SOURCE_LABELS: Record<string, string> = {
 };
 export const sourceLabel = (s: string) => SOURCE_LABELS[s] ?? s;
 
+/** O que cada origem significa, para o tooltip da legenda. */
+export const SOURCE_HINTS: Record<string, string> = {
+  affinity:
+    "Afinidade de sessão: o gateway manteve o modelo já escolhido nesta conversa, em vez de reavaliar a cada mensagem. Só troca quando o pedido fica mais difícil que o anterior.",
+  classified:
+    "Classificado: o gateway avaliou a dificuldade do pedido (domínio e complexidade) e escolheu o modelo pela política.",
+  pinned:
+    "Fixado: a estratégia escolhida (Econômico, Balanceado, Desempenho…) tem um modelo definido pelo administrador.",
+  explicit: "Escolhido: você selecionou este modelo pelo nome.",
+};
+export const sourceHint = (s: string) => SOURCE_HINTS[s] ?? "";
+
 /** "~US$ 0,003" — 3 casas (4 abaixo de um milésimo). */
 export function formatUsd(v: number | null | undefined, approx = false): string {
   if (v == null || !Number.isFinite(v)) return "—";

@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, TrendingUp } from "lucide-react";
-import { formatUsd, reasoningWord, sourceLabel, type RetryOptions, type RoutingMeta } from "../../apiRouting";
+import { formatUsd, reasoningWord, sourceHint, sourceLabel, type RetryOptions, type RoutingMeta } from "../../apiRouting";
 import "../../styles/models.css";
 
 export function RoutingCaption({
@@ -44,7 +44,14 @@ export function RoutingCaption({
 
   return (
     <div className="routing-caption">
-      <span title={routing.upstream_model ? `Modelo upstream: ${routing.upstream_model}` : undefined}>
+      <span
+        title={
+          [
+            routing.upstream_model ? `Modelo upstream: ${routing.upstream_model}` : "",
+            routing.source ? sourceHint(routing.source) : "",
+          ].filter(Boolean).join("\n") || undefined
+        }
+      >
         {parts.join(" · ")}
       </span>
       {routing.escalated && (
