@@ -20,6 +20,7 @@ from typing import Any
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
+from .routes_satellite_app import app_version_too_old, min_app_version
 from .security import sha256_hex
 
 log = logging.getLogger(__name__)
@@ -35,6 +36,10 @@ TOOL_MUTABILITY: dict[str, bool] = {
     "agent_delegate": True,
     "delegate_status": False,
     "acp_call": True,
+    # tools do satélite (docs/satellite.md): mutabilidade final por `action` é local
+    "terminal_job": True,
+    "filesystem": True,
+    "site_credential_fill": True,
 }
 
 
@@ -52,6 +57,23 @@ def _frame(type_: str, **fields: Any) -> str:
             **fields,
         }
     )
+
+
+def _ticket_domain(tool: str, args: dict[str, Any]) -> str:
+    """Domínio (host) para o ticket de credencial, ou '' se a chamada não o pede.
+
+    Vale para `site_credential_fill {domain|site}` e para o `site_credentials`
+    do nexus com `action: "fill"` e `site` (URL ou host) — o host é normalizado.
+    """
+    if tool == "site_credential_fill" or (tool == "site_credentials" and args.get("action") == "fill"):
+        raw = args.get("domain") or args.get("site")
+        if isinstance(raw, str) and raw.strip():
+            from urllib.parse import urlparse
+
+            text = raw.strip()
+            host = urlparse(text if "://" in text else f"//{text}").hostname
+            return (host or "").lower()
+    return ""
 
 
 class BridgeOffline(Exception):
@@ -210,15 +232,16 @@ class RelayHub:
                     mutable=TOOL_MUTABILITY.get(tool, True),
                 ),
             )
-            if tool == "site_credential_fill" and isinstance(args.get("domain"), str):
-                ticket = self.issue_ticket(call_id, str(args["domain"]), user_id)
+            ticket_domain = _ticket_domain(tool, args)
+            if ticket_domain:
+                ticket = self.issue_ticket(call_id, ticket_domain, user_id)
                 await self._send(
                     self._conns[device_id],
                     _frame(
                         "credential_ticket",
                         ticket=ticket,
                         tool_call_id=call_id,
-                        domain=str(args["domain"]),
+                        domain=ticket_domain,
                         expires_at=_now_iso(),
                     ),
                 )
@@ -332,14 +355,28 @@ class RelayHub:
                 _frame(
                     "hello_ack",
                     supported_protocol_versions=[PROTOCOL_VERSION],
+                    min_app_version=min_app_version(),
                     pending_count=len(ops),
                     server_time=_now_iso(),
                 ),
             )
+            app_version = str(frame.get("app_version") or "")
+            if app_version and app_version_too_old(app_version):
+                await self._send(
+                    ws,
+                    _frame(
+                        "error",
+                        code="upgrade_required",
+                        message=f"app_version {app_version} < min_app_version {min_app_version()}",
+                        in_reply_to=frame.get("msg_id"),
+                    ),
+                )
             if ops:
                 await self._send(ws, _frame("pending_dequeue", ops=ops))
             await self._send(ws, self._catalog_frame())
-        elif ftype in ("pong",):
+        elif ftype in ("pong", "tool_progress"):
+            # tool_progress (§6.4): liveness/streaming parcial aceito; o gateway
+            # ainda não persiste os chunks (o resultado final traz a saída).
             return
         else:
             # aditivo dentro do major: no-op com aviso (bridge §3)
@@ -522,7 +559,7 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
             )
     # `terminal_job` (serviços de longa duração no sandbox): SEMPRE no gateway,
     # exige can_server_terminal + terminal_max_jobs > 0 (docs/server-terminal.md).
-    if tool == "terminal_job":
+    if tool == "terminal_job" and not platform.relay_hub.user_devices_connected(handle.user_id):
         from .terminal_dispatch import server_terminal_job
         from .terminal_sandbox import terminal_policy as _tp
 

@@ -1,0 +1,255 @@
+//! Políticas locais: allowlist de caminhos e regra de confirmação.
+
+use serde::Serialize;
+use std::path::{Component, Path, PathBuf};
+
+#[derive(Debug, thiserror::Error, PartialEq)]
+pub enum PathError {
+    #[error("nenhuma pasta liberada: adicione uma em Configurações")]
+    NoRoots,
+    #[error("caminho fora das pastas liberadas: {0}")]
+    Outside(String),
+    #[error("caminho inválido: {0}")]
+    Invalid(String),
+}
+
+pub fn expand_home(p: &str) -> PathBuf {
+    if p == "~" || p.starts_with("~/") {
+        if let Some(home) = std::env::var_os("HOME") {
+            return Path::new(&home).join(p.trim_start_matches('~').trim_start_matches('/'));
+        }
+    }
+    PathBuf::from(p)
+}
+
+/// Normaliza `.` e `..` lexicalmente (sem tocar o disco).
+fn lexical_normalize(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// Canonicaliza o ancestral existente mais profundo (resolve symlinks) e
+/// reanexa o restante — assim `resolve` funciona também para arquivos novos.
+fn canonicalize_lenient(p: &Path) -> std::io::Result<PathBuf> {
+    let mut existing = p.to_path_buf();
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    loop {
+        match std::fs::canonicalize(&existing) {
+            Ok(c) => {
+                let mut out = c;
+                for t in tail.iter().rev() {
+                    out.push(t);
+                }
+                return Ok(out);
+            }
+            Err(_) => match (existing.file_name().map(|s| s.to_os_string()), existing.parent()) {
+                (Some(name), Some(parent)) => {
+                    tail.push(name);
+                    existing = parent.to_path_buf();
+                }
+                _ => return Err(std::io::Error::from(std::io::ErrorKind::NotFound)),
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct PathPolicy {
+    roots: Vec<PathBuf>,
+}
+
+impl PathPolicy {
+    pub fn new<S: AsRef<str>>(roots: &[S]) -> Self {
+        let roots = roots
+            .iter()
+            .filter_map(|r| std::fs::canonicalize(expand_home(r.as_ref())).ok())
+            .collect();
+        PathPolicy { roots }
+    }
+
+    pub fn roots(&self) -> &[PathBuf] {
+        &self.roots
+    }
+
+    /// Resolve `path` (relativo a `base`, se houver) e garante que fica DENTRO
+    /// de uma pasta liberada, mesmo via `..` ou symlink.
+    pub fn resolve(&self, path: &str, base: Option<&Path>) -> Result<PathBuf, PathError> {
+        if self.roots.is_empty() {
+            return Err(PathError::NoRoots);
+        }
+        if path.contains('\0') {
+            return Err(PathError::Invalid("byte nulo".into()));
+        }
+        let mut p = expand_home(path);
+        if p.is_relative() {
+            let b = base.map(Path::to_path_buf).unwrap_or_else(|| self.roots[0].clone());
+            p = b.join(p);
+        }
+        let norm = lexical_normalize(&p);
+        let canon = canonicalize_lenient(&norm).map_err(|e| PathError::Invalid(e.to_string()))?;
+        if self.roots.iter().any(|r| canon.starts_with(r)) {
+            Ok(canon)
+        } else {
+            Err(PathError::Outside(path.to_string()))
+        }
+    }
+
+    pub fn contains(&self, p: &Path) -> bool {
+        self.roots.iter().any(|r| p.starts_with(r))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConfirmReason {
+    /// Bridge §7: enfileirada offline / parkada > 120 s. NUNCA dispensável.
+    Parked,
+    /// Configuração local estrita (`confirm_live_mutable`). Dispensável por pasta.
+    LocalStrict,
+}
+
+pub const PARK_CONFIRM_SECS: i64 = 120;
+
+pub struct ConfirmInput {
+    pub mutable: bool,
+    /// A chamada veio de `pending_dequeue` (enfileirada com o satélite offline).
+    pub from_pending: bool,
+    pub parked_seconds: Option<i64>,
+    pub server_requires: bool,
+    pub confirm_live_mutable: bool,
+    /// Pasta (cwd efetivo) já marcada como "sempre nesta pasta".
+    pub folder_trusted: bool,
+}
+
+/// `requires_confirmation = mutable AND (offline_queued OR parked > 120s)` (§7),
+/// mais a camada local estrita. Read-only nunca confirma.
+pub fn needs_confirmation(i: &ConfirmInput) -> Option<ConfirmReason> {
+    if !i.mutable {
+        return None;
+    }
+    if i.from_pending || i.server_requires || i.parked_seconds.is_some_and(|s| s > PARK_CONFIRM_SECS) {
+        return Some(ConfirmReason::Parked);
+    }
+    if i.confirm_live_mutable && !i.folder_trusted {
+        return Some(ConfirmReason::LocalStrict);
+    }
+    None
+}
+
+/// Mutabilidade efetiva: o catálogo marca; para as tools cujo `action` o
+/// satélite define, a classificação local por ação é a autoridade (§14: no
+/// `terminal_job` só o `start` é mutável).
+pub fn effective_mutable(tool: &str, args: &serde_json::Value, frame_mutable: bool) -> bool {
+    let action = args.get("action").and_then(|a| a.as_str()).unwrap_or("");
+    match tool {
+        "terminal_job" => action == "start",
+        "filesystem" => !matches!(action, "read" | "list" | "stat"),
+        _ => frame_mutable,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn inp(mutable: bool) -> ConfirmInput {
+        ConfirmInput {
+            mutable,
+            from_pending: false,
+            parked_seconds: None,
+            server_requires: false,
+            confirm_live_mutable: false,
+            folder_trusted: false,
+        }
+    }
+
+    #[test]
+    fn read_only_never_confirms() {
+        let mut i = inp(false);
+        i.from_pending = true;
+        i.server_requires = true;
+        i.confirm_live_mutable = true;
+        assert_eq!(needs_confirmation(&i), None);
+    }
+
+    #[test]
+    fn mutable_live_without_strict_runs() {
+        assert_eq!(needs_confirmation(&inp(true)), None);
+    }
+
+    #[test]
+    fn mutable_queued_offline_always_confirms_even_if_folder_trusted() {
+        let mut i = inp(true);
+        i.from_pending = true;
+        i.folder_trusted = true;
+        assert_eq!(needs_confirmation(&i), Some(ConfirmReason::Parked));
+    }
+
+    #[test]
+    fn parked_over_120s_confirms_boundary() {
+        let mut i = inp(true);
+        i.parked_seconds = Some(120);
+        assert_eq!(needs_confirmation(&i), None);
+        i.parked_seconds = Some(121);
+        assert_eq!(needs_confirmation(&i), Some(ConfirmReason::Parked));
+    }
+
+    #[test]
+    fn strict_mode_confirms_unless_folder_trusted() {
+        let mut i = inp(true);
+        i.confirm_live_mutable = true;
+        assert_eq!(needs_confirmation(&i), Some(ConfirmReason::LocalStrict));
+        i.folder_trusted = true;
+        assert_eq!(needs_confirmation(&i), None);
+    }
+
+    #[test]
+    fn terminal_job_only_start_is_mutable() {
+        assert!(effective_mutable("terminal_job", &json!({"action":"start"}), false));
+        assert!(!effective_mutable("terminal_job", &json!({"action":"logs"}), true));
+        assert!(!effective_mutable("filesystem", &json!({"action":"read"}), true));
+        assert!(effective_mutable("filesystem", &json!({"action":"write"}), false));
+        assert!(effective_mutable("terminal", &json!({}), true));
+    }
+
+    #[test]
+    fn path_allowlist_blocks_escape_and_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("proj");
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        let outside = dir.path().join("fora");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("x.txt"), "x").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
+
+        let pol = PathPolicy::new(&[root.to_str().unwrap()]);
+        assert!(pol.resolve("sub", Some(&root)).is_ok());
+        assert!(pol.resolve("novo/arquivo.txt", Some(&root)).is_ok());
+        assert!(matches!(pol.resolve("../fora/x.txt", Some(&root)), Err(PathError::Outside(_))));
+        assert!(matches!(pol.resolve("/etc/passwd", Some(&root)), Err(PathError::Outside(_))));
+        assert!(matches!(pol.resolve("sub/../../fora", Some(&root)), Err(PathError::Outside(_))));
+        #[cfg(unix)]
+        assert!(matches!(pol.resolve("link/x.txt", Some(&root)), Err(PathError::Outside(_))));
+        // prefixo "irmão" não passa: /proj-evil não está dentro de /proj
+        let evil = dir.path().join("proj-evil");
+        std::fs::create_dir_all(&evil).unwrap();
+        assert!(matches!(pol.resolve(evil.to_str().unwrap(), None), Err(PathError::Outside(_))));
+    }
+
+    #[test]
+    fn no_roots_denies_everything() {
+        let pol = PathPolicy::new::<&str>(&[]);
+        assert_eq!(pol.resolve("/tmp", None), Err(PathError::NoRoots));
+    }
+}

@@ -1,0 +1,450 @@
+//! Janela, bandeja (menu bar do macOS), notificações e deep link.
+
+use crate::config::{default_data_dir, logs_dir, KeychainStore, Settings};
+use crate::core::{ConfirmView, ConnState, Core, Decision, StatusView, UiEvent};
+use crate::pairing::{self, PairLink};
+use std::sync::{Arc, Mutex};
+use tauri::image::Image;
+use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem};
+use tauri::tray::{TrayIcon, TrayIconBuilder};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
+use tauri_plugin_deep_link::DeepLinkExt;
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_notification::NotificationExt;
+
+type Cx<'a> = State<'a, Arc<Core>>;
+
+/// Link `nexus://pair` recebido e AINDA NÃO confirmado pelo usuário.
+#[derive(Default)]
+struct PendingLink(Mutex<Option<PairLink>>);
+
+pub fn install_crypto_provider() {
+    // Um único provider de TLS no processo (reqwest e tokio-tungstenite usam rustls).
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
+// --- ícones da bandeja ---------------------------------------------------------
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TrayKind {
+    Connected,
+    Disconnected,
+    Pending,
+    Paused,
+}
+
+pub fn tray_kind(s: &StatusView) -> TrayKind {
+    if s.awaiting_confirmation > 0 {
+        TrayKind::Pending
+    } else if s.state == ConnState::Paused {
+        TrayKind::Paused
+    } else if s.state == ConnState::Connected {
+        TrayKind::Connected
+    } else {
+        TrayKind::Disconnected
+    }
+}
+
+fn tray_image(k: TrayKind) -> Image<'static> {
+    let bytes: &[u8] = match k {
+        TrayKind::Connected => include_bytes!("../icons/tray/connected.png"),
+        TrayKind::Disconnected => include_bytes!("../icons/tray/disconnected.png"),
+        TrayKind::Pending => include_bytes!("../icons/tray/pending.png"),
+        TrayKind::Paused => include_bytes!("../icons/tray/paused.png"),
+    };
+    Image::from_bytes(bytes).expect("ícone da bandeja embutido")
+}
+
+pub fn status_label(s: &StatusView) -> &'static str {
+    match s.state {
+        ConnState::Unpaired => "Não pareado",
+        ConnState::Connecting => "Conectando…",
+        ConnState::Connected => "Conectado",
+        ConnState::Disconnected => "Desconectado — tentando reconectar",
+        ConnState::Paused => "Pausado",
+        ConnState::UpdateRequired => "Atualização necessária",
+    }
+}
+
+fn build_menu(app: &AppHandle, s: &StatusView) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    let paused = s.state == ConnState::Paused;
+    let paired = s.state != ConnState::Unpaired;
+    let n = s.awaiting_confirmation;
+    MenuBuilder::new(app)
+        .item(&MenuItemBuilder::with_id("status", status_label(s)).enabled(false).build(app)?)
+        .item(&PredefinedMenuItem::separator(app)?)
+        .item(&MenuItemBuilder::with_id("open", "Abrir janela").build(app)?)
+        .item(
+            &MenuItemBuilder::with_id("toggle_pause", if paused { "Retomar" } else { "Pausar" })
+                .enabled(paired)
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("pending", format!("Pendências ({n})"))
+                .enabled(n > 0)
+                .build(app)?,
+        )
+        .item(&PredefinedMenuItem::separator(app)?)
+        .item(&MenuItemBuilder::with_id("logs", "Abrir pasta de logs").build(app)?)
+        .item(&PredefinedMenuItem::separator(app)?)
+        .item(&MenuItemBuilder::with_id("quit", "Sair do Nexus Satélite").build(app)?)
+        .build()
+}
+
+fn refresh_tray(app: &AppHandle, tray: &TrayIcon, s: &StatusView) {
+    let kind = tray_kind(s);
+    let _ = tray.set_icon_templated(Some(tray_image(kind)));
+    if let Ok(menu) = build_menu(app, s) {
+        let _ = tray.set_menu(Some(menu));
+    }
+    let tip = match s.awaiting_confirmation {
+        0 => format!("Nexus Satélite — {}", status_label(s)),
+        n => format!("Nexus Satélite — {n} aguardando confirmação"),
+    };
+    let _ = tray.set_tooltip(Some(tip));
+}
+
+// --- janela ---------------------------------------------------------------------
+
+fn show_window(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+fn hide_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.hide();
+    }
+    // Sem janela: vira app só de bandeja (some do Dock).
+    #[cfg(target_os = "macos")]
+    let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+}
+
+fn handle_link(app: &AppHandle, raw: &str) {
+    match pairing::parse_deep_link(raw) {
+        Ok(link) => {
+            crate::info!("link de pareamento recebido para {}", link.server);
+            // NUNCA pareia sozinho: um link de página web não pode escolher o servidor.
+            if let Ok(mut g) = app.state::<PendingLink>().0.lock() {
+                *g = Some(PairLink { server: link.server.clone(), code: link.code.clone(), device_id: link.device_id.clone() });
+            }
+            let _ = app.emit("pair_link", serde_json::json!({"server": link.server}));
+            show_window(app);
+        }
+        Err(e) => crate::warn!("deep link ignorado: {e}"),
+    }
+}
+
+// --- comandos (frontend) ----------------------------------------------------------
+
+#[tauri::command]
+fn get_status(core: Cx) -> StatusView {
+    core.status_view()
+}
+
+#[tauri::command]
+fn get_confirms(core: Cx) -> Vec<ConfirmView> {
+    core.list_confirms()
+}
+
+#[tauri::command]
+fn get_activity(core: Cx) -> Vec<crate::core::Activity> {
+    core.recent_activity()
+}
+
+#[tauri::command]
+fn get_settings(core: Cx) -> Settings {
+    core.settings()
+}
+
+#[derive(serde::Serialize)]
+struct AppInfo {
+    version: &'static str,
+    data_dir: String,
+    logs_dir: String,
+    platform: &'static str,
+}
+
+#[tauri::command]
+fn app_info(core: Cx) -> AppInfo {
+    AppInfo {
+        version: crate::protocol::APP_VERSION,
+        data_dir: core.data_dir.to_string_lossy().into_owned(),
+        logs_dir: logs_dir(&core.data_dir).to_string_lossy().into_owned(),
+        platform: std::env::consts::OS,
+    }
+}
+
+#[tauri::command]
+fn resolve_confirm(core: Cx, id: String, decision: String) -> bool {
+    let d = match decision.as_str() {
+        "approve" => Decision::Approve,
+        "always" => Decision::Always,
+        _ => Decision::Deny,
+    };
+    core.resolve_confirm(&id, d)
+}
+
+#[tauri::command]
+async fn pair_with_code(core: Cx<'_>, server: String, code: String) -> Result<(), String> {
+    pairing::pair(&core, &server, &code).await
+}
+
+#[tauri::command]
+fn pending_link(app: AppHandle) -> Option<String> {
+    app.state::<PendingLink>().0.lock().ok().and_then(|g| g.as_ref().map(|l| l.server.clone()))
+}
+
+#[tauri::command]
+fn dismiss_link(app: AppHandle) {
+    if let Ok(mut g) = app.state::<PendingLink>().0.lock() {
+        *g = None;
+    }
+}
+
+#[tauri::command]
+async fn confirm_link(app: AppHandle, core: Cx<'_>) -> Result<(), String> {
+    let link = app.state::<PendingLink>().0.lock().ok().and_then(|mut g| g.take()).ok_or("nenhum link pendente")?;
+    pairing::pair(&core, &link.server, &link.code).await
+}
+
+#[tauri::command]
+fn unpair(core: Cx) {
+    pairing::unpair(&core, None);
+}
+
+#[tauri::command]
+fn set_paused(core: Cx, paused: bool) {
+    core.update_settings(|s| s.paused = paused);
+    if paused {
+        core.cancel_all();
+        core.deny_all_confirms();
+        core.set_state(ConnState::Paused, None);
+    } else {
+        core.set_state(ConnState::Disconnected, None);
+    }
+    core.wake.notify_waiters();
+}
+
+#[tauri::command]
+async fn add_allowed_dir(app: AppHandle, core: Cx<'_>) -> Result<Option<String>, String> {
+    let picked = app.dialog().file().set_title("Liberar uma pasta para o Nexus").blocking_pick_folder();
+    let Some(p) = picked else { return Ok(None) };
+    let path = p.into_path().map_err(|e| e.to_string())?;
+    let canon = std::fs::canonicalize(&path).map_err(|e| e.to_string())?;
+    let s = canon.to_string_lossy().into_owned();
+    if canon.parent().is_none() {
+        return Err("não é permitido liberar a raiz do disco".into());
+    }
+    core.update_settings(|st| {
+        if !st.allowed_dirs.contains(&s) {
+            st.allowed_dirs.push(s.clone());
+        }
+    });
+    Ok(Some(s))
+}
+
+#[tauri::command]
+fn remove_allowed_dir(core: Cx, path: String) {
+    core.update_settings(|s| {
+        s.allowed_dirs.retain(|p| *p != path);
+        s.trusted_dirs.retain(|p| !std::path::Path::new(p).starts_with(&path));
+    });
+}
+
+#[tauri::command]
+fn remove_trusted_dir(core: Cx, path: String) {
+    core.update_settings(|s| s.trusted_dirs.retain(|p| *p != path));
+}
+
+#[tauri::command]
+fn set_confirm_live(core: Cx, enabled: bool) {
+    core.update_settings(|s| s.confirm_live_mutable = enabled);
+}
+
+#[tauri::command]
+fn set_device_name(core: Cx, name: String) {
+    core.update_settings(|s| s.device_name = name.trim().chars().take(60).collect());
+}
+
+#[tauri::command]
+fn set_autostart(app: AppHandle, core: Cx, enabled: bool) -> Result<(), String> {
+    let al = app.autolaunch();
+    if enabled { al.enable() } else { al.disable() }.map_err(|e| e.to_string())?;
+    core.update_settings(|s| s.autostart = enabled);
+    Ok(())
+}
+
+fn open_logs(core: &Core) {
+    let dir = logs_dir(&core.data_dir);
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::process::Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" })
+        .arg(dir)
+        .spawn();
+}
+
+#[tauri::command]
+fn open_logs_dir(core: Cx) {
+    open_logs(&core);
+}
+
+// --- bootstrap ------------------------------------------------------------------------
+
+fn notify_confirm(app: &AppHandle, v: &ConfirmView) {
+    let mut cmd: String = crate::redact::redact(&v.command).chars().take(100).collect();
+    if v.command.chars().count() > 100 {
+        cmd.push('…');
+    }
+    let _ = app
+        .notification()
+        .builder()
+        .title("Nexus: confirmação necessária")
+        .body(format!("{} — abra o Nexus Satélite para aprovar ou negar.\n{cmd}", v.tool))
+        .show();
+}
+
+pub fn run() {
+    install_crypto_provider();
+    let data_dir = default_data_dir();
+    let _ = std::fs::create_dir_all(&data_dir);
+    crate::logx::init(&logs_dir(&data_dir));
+    let core = Core::new(data_dir.clone(), Settings::load(&data_dir), Box::new(KeychainStore), false);
+    let start_hidden = std::env::args().any(|a| a == "--hidden");
+
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if let Some(l) = args.iter().find(|a| a.starts_with("nexus://") || a.starts_with("nexusplatform://")) {
+                handle_link(app, l);
+            } else {
+                show_window(app);
+            }
+        }))
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
+        .manage(core.clone())
+        .manage(PendingLink::default())
+        .invoke_handler(tauri::generate_handler![
+            get_status,
+            get_confirms,
+            get_activity,
+            get_settings,
+            app_info,
+            resolve_confirm,
+            pair_with_code,
+            pending_link,
+            dismiss_link,
+            confirm_link,
+            unpair,
+            set_paused,
+            add_allowed_dir,
+            remove_allowed_dir,
+            remove_trusted_dir,
+            set_confirm_live,
+            set_device_name,
+            set_autostart,
+            open_logs_dir,
+        ])
+        .on_window_event(|window, event| {
+            // Fechar a janela NÃO encerra o app: fica na bandeja.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                hide_window(window.app_handle());
+            }
+        })
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            let core = app.state::<Arc<Core>>().inner().clone();
+
+            // Bandeja
+            let status = core.status_view();
+            let tray = TrayIconBuilder::with_id("nexus")
+                .icon_templated(tray_image(tray_kind(&status)))
+                .tooltip("Nexus Satélite")
+                .menu(&build_menu(&handle, &status)?)
+                .on_menu_event(|app, ev| {
+                    let core = app.state::<Arc<Core>>().inner().clone();
+                    match ev.id().as_ref() {
+                        "open" | "pending" => show_window(app),
+                        "toggle_pause" => {
+                            let paused = core.settings().paused;
+                            set_paused(app.state::<Arc<Core>>(), !paused);
+                        }
+                        "logs" => open_logs(&core),
+                        "quit" => {
+                            core.cancel_all();
+                            app.exit(0);
+                        }
+                        _ => {}
+                    }
+                })
+                .build(app)?;
+
+            // Deep link nexus://pair?...
+            let h2 = handle.clone();
+            app.deep_link().on_open_url(move |event| {
+                for u in event.urls() {
+                    handle_link(&h2, u.as_str());
+                }
+            });
+            if let Ok(Some(urls)) = app.deep_link().get_current() {
+                for u in urls {
+                    handle_link(&handle, u.as_str());
+                }
+            }
+
+            // Eventos do Core -> UI, bandeja e notificações
+            let mut rx = core.events.subscribe();
+            let h3 = handle.clone();
+            let c3 = core.clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    match rx.recv().await {
+                        Ok(UiEvent::Status) => {
+                            let s = c3.status_view();
+                            refresh_tray(&h3, &tray, &s);
+                            let _ = h3.emit("status", &s);
+                        }
+                        Ok(UiEvent::Confirms) => {
+                            let _ = h3.emit("confirms", c3.list_confirms());
+                        }
+                        Ok(UiEvent::ConfirmRequested(v)) => notify_confirm(&h3, &v),
+                        Ok(UiEvent::Activity(a)) => {
+                            let _ = h3.emit("activity", &a);
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(_) => break,
+                    }
+                }
+            });
+
+            tauri::async_runtime::spawn(crate::bridge::run(core.clone()));
+
+            if start_hidden && core.settings().server.is_some() {
+                hide_window(&handle);
+            } else {
+                show_window(&handle);
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("erro ao iniciar o Nexus Satélite");
+
+    app.run(|app, event| match event {
+        // Sem janelas visíveis o app continua na bandeja.
+        RunEvent::ExitRequested { api, code, .. } if code.is_none() => api.prevent_exit(),
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => show_window(app),
+        _ => {
+            let _ = app;
+        }
+    });
+}

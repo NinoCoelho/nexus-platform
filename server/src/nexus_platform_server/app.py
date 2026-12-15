@@ -43,6 +43,7 @@ from .routes_providers import admin_router as providers_admin_router
 from .routes_skills import user_router as skills_user_router
 from .routes_skills import admin_router as skills_admin_router
 from .routes_satellite import router as satellite_router
+from .routes_satellite_app import router as satellite_app_router
 from .routes_sessions import router as sessions_router
 from .push_apns import NullPushSender
 from .routes_devices import ensure_schema as ensure_push_schema
@@ -163,6 +164,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(sessions_router)  # /api/sessions/overview — antes do catch-all
     app.include_router(devices_router)  # /api/devices/push — antes do catch-all
     app.include_router(satellite_router)
+    app.include_router(satellite_app_router)  # /relay/version, /relay/whoami, /download/satellite
     app.include_router(terminal_admin_router)
     app.include_router(socket_admin_router)
     app.include_router(oidc_router)  # /auth/oidc/* — login Entra ID

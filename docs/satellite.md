@@ -1,0 +1,118 @@
+# Satélite (app Tauri 2) — arquitetura, segurança e decisões
+
+Implementa o lado satélite do contrato [`bridge-protocol.md`](bridge-protocol.md) (v1), as pendências de
+[`pending-ops.md`](pending-ops.md) e as tools LOCAL de [`tools-classification.md`](tools-classification.md).
+Código: `satellite/` (Rust em `src-tauri/`, frontend TypeScript/Vite sem framework em `src/`). Build/uso: `satellite/README.md`.
+
+## 1. Arquitetura
+
+```
+                 ┌────────────── processo único (Tauri 2) ───────────────┐
+ gateway  ◄─wss──┤ bridge.rs ──► dispatch.rs ──► tools/{terminal,jobs,    │
+ /relay/ws       │  (hello, backoff,  (idempotência,  fs,delegate,        │
+                 │   heartbeat)        catálogo,       credential,browser)│
+                 │        ▲            confirmação)         │             │
+                 │        └── core.rs (estado, confirmações, saída) ◄─────┤
+                 │   gui.rs (janela, bandeja, notificações, deep link)    │
+                 └────────────────────────────────────────────────────────┘
+```
+
+- `core.rs` não depende de Tauri: `--headless` usa o mesmo `Core`/bridge/tools (é o que os testes exercitam).
+- **Stateless** (bridge §10): sem loop, agenda ou fila própria. O que existe localmente é só cache de resultados
+  (idempotência, memória), jobs destacados (consequência do contrato §14) e `settings.json` (pastas, preferências).
+- Módulos: `protocol` (frames/versões), `bridge` (WS), `dispatch` (um `tool_call`), `policy` (allowlist + regra de
+  confirmação), `redact` (segredos), `calls` (idempotência), `pairing`, `config` (settings + Keychain), `logx`.
+
+## 2. Bridge
+
+| Contrato | Implementação |
+|---|---|
+| Outbound-only, `Authorization: Bearer <device token>` | `ws(s)://<servidor>/relay/ws`; TLS obrigatório fora de loopback (`config::normalize_server`) |
+| Reconexão 1 s → 30 s com jitter | dobra até 30 s, jitter ±25 %, zera após 10 s de conexão estável |
+| Heartbeat | `ping` a cada 20 s, `pong` em 10 s, 3 falhas ⇒ derruba e reconecta; latência = RTT do pong (mostrada na UI) |
+| `hello` | `device_id`, `app_version`, `os`, `capabilities`, `supported_protocol_versions`, **`jobs` vivos** (§14) |
+| Versões | `hello_ack.supported_protocol_versions` sem interseção ou `app_version < min_app_version` ⇒ estado **Atualização necessária**: nada é executado (`upgrade_required`). Frame com major desconhecido ⇒ `error{protocol_mismatch}`; tipo desconhecido ⇒ no-op com aviso no log |
+| Idempotência (§6.2) | `calls.rs`: mesmo `call_id` nunca executa 2×; reenvio devolve o resultado **em cache**; resultados não entregues são reenviados após o próximo `hello_ack` |
+| Catálogo (§5) | tool fora do `catalog` do gateway (ou não implementada) ⇒ `unknown_tool`. `pending_dequeue` espera o `catalog` (ou 5 s) antes de executar |
+| `cancel` / timeout (§6.3) | cancel ⇒ mata a **árvore** (SIGTERM ao grupo, 2 s, SIGKILL) ⇒ `cancelled`; estouro ⇒ `timeout`. Teto 3 600 000 ms |
+| Saída longa (§6.4) | `tool_progress` com `chunk_b64` ≤ 256 KiB, `seq` monotônico, flush a cada 150 ms, heartbeat a cada 20 s; total > 1 MiB ⇒ frame com `output_ref` e resultado com cabeça+cauda (32 KiB cada) |
+| Revogação | token inválido (401/403 no handshake ou na re-checagem `GET /relay/whoami` a cada 60 s) ⇒ apaga token do Keychain e vai a **Não pareado** |
+
+## 3. Confirmação local (bridge §7)
+
+`requires_confirmation = mutable AND (enfileirada_offline OR parkada > 120 s)`, implementada em `policy::needs_confirmation`.
+Decisões:
+
+1. **Mutabilidade efetiva**: o catálogo marca; para `terminal_job` (só `start`) e `filesystem` (tudo exceto read/list/stat)
+   a classificação por `action` do satélite é a autoridade (§14). Nunca se rebaixa `mutable:true` das demais.
+2. **Ops de `pending_dequeue` mutáveis SEMPRE confirmam** (o satélite não confia em `requires_confirmation:false`).
+   “Sempre nesta pasta” **não** as dispensa (a regra é objetiva; não existe “o cliente decide”).
+3. **Camada local estrita** (`confirm_live_mutable`, **padrão ligado**): chamadas ao vivo mutáveis também pedem
+   aprovação no Mac — o satélite é a última barreira mesmo se o worker/gateway forem comprometidos. “Sempre nesta
+   pasta” grava a pasta em `trusted_dirs` e só dispensa **esta** camada. Desligável nas Configurações.
+4. A janela mostra o **comando literal** (sem resumo/truncamento), destino e cwd; a notificação nativa traz só uma
+   versão curta e redigida. Sem resposta em 24 h ⇒ recusa. Recusa de op parkada ⇒ `pending_ack{rejected}` (o gateway
+   encerra com `rejected_by_device`); recusa ao vivo ⇒ `tool_result{rejected_by_device}`. Nunca cai no servidor (§13).
+5. O chat também pergunta (aprovador do worker): é dupla confirmação deliberada na camada estrita.
+
+## 4. Tools
+
+| Tool | Notas |
+|---|---|
+| `terminal` | `$SHELL -l -c <comando>` (login shell: apps de GUI não herdam o PATH). **cwd** resolvido dentro das pastas liberadas (sem pasta ⇒ erro). Grupo de processos próprio. Streaming + timeout + cancel. *O comando em si não é sandboxed*: o controle é confirmação + cwd inicial restrito |
+| `terminal_job` | `start/list/logs/stop` (§14). Processo destacado em grupo próprio, saída em `<dados>/jobs/<id>.log`; índice em `jobs/index.json` reanexa jobs após reiniciar o app (processo vivo ⇒ `running`). `start` idempotente por `call_id` (= `op_id` na fila). `logs` com cursor em bytes, ≤ 64 KiB, sem cortar UTF-8. Limite 8 jobs (`busy`). `job_not_found` p/ desconhecido |
+| `filesystem` | `read/write/list/stat`; todo caminho passa por `PathPolicy`: `~`, `..` e **symlinks** resolvidos antes de comparar com as raízes canonicalizadas (prefixo “irmão” `/proj-evil` não passa) |
+| `agent_delegate` / `delegate_status` | CLIs configuradas em `settings.delegate_agents` (claude, codex, opencode por padrão). Template em argv, **a tarefa é sempre UM argumento** (sem interpolação em shell). `wait:false` ⇒ job destacado + `delegate_status` |
+| `site_credentials` (`fill`) / `site_credential_fill` | segredo só via ticket (§4.1). Outras ações ⇒ erro explícito (gestão é no servidor) |
+| `browser` | Chrome com **perfil dedicado** (`<dados>/chrome-profile`), porta de debug aleatória em 127.0.0.1, CDP direto por WebSocket. Ações: `status, navigate, read, click, type, close`. Demais ações do browser do nexus ⇒ erro explícito. Só `http/https` |
+| `page` | **não** é do satélite (extensão Chrome) ⇒ `unknown_tool` |
+
+### 4.1 Credenciais (bridge §8)
+
+O gateway envia `tool_call` e em seguida `credential_ticket{ticket, tool_call_id, domain}`. O satélite faz
+`POST /relay/credential/redeem {ticket, call_id, domain}` (Bearer do device) e preenche o formulário da **página atual**
+pelo CDP local — só se o host dela for exatamente o domínio do ticket. A senha é registrada no *redactor* (mascarada em
+qualquer log), nunca vai a disco, evento de UI, resultado ou notificação; o resultado só diz quais campos foram preenchidos.
+O servidor passa a emitir ticket também para o `site_credentials` do nexus (`action:"fill"` + `site`), normalizando o host.
+
+## 5. Pareamento e segredos
+
+- Três caminhos: link (`nexus://pair?…` ou `nexusplatform://pair?…` do card), campo manual (servidor + código), CLI headless.
+- **O link nunca pareia sozinho**: abre a janela com “Parear com *host*?” e exige clique — um link malicioso de uma página
+  não pode apontar o satélite para um servidor do atacante (que passaria a executar comandos aqui).
+- Validação sem consumir a janela de pareamento: `GET /relay/whoami` (Bearer) devolve `device_id`. O “código” é o token do
+  device (não há código curto no servidor; decisão: não criar outro mecanismo de emparelhamento).
+- Token: Keychain (`keyring`, serviço `br.nexus.satellite`). Headless: só memória, a menos que `--keychain`.
+- Logs sempre redigidos (`redact.rs`: Bearer, `password=`, `token`, chaves `sk-…`, e segredos exatos registrados);
+  testado em `tests/logging.rs`.
+
+## 6. Bandeja e janela
+
+`TrayIconBuilder` com ícones **template** monocromáticos (anel orbital): conectado (anel + ponto), desconectado (anel
+riscado), pendência (ponto + insígnia), pausado (barras). Menu: estado, Abrir janela, Pausar/Retomar, Pendências (N), Abrir
+pasta de logs, Sair. Fechar a janela só a esconde (e o app vira “accessory”, sem ícone no Dock); `RunEvent::ExitRequested`
+sem código é vetado; `Reopen` reabre. Instância única (`single-instance`), início com o sistema via LaunchAgent (`--hidden`).
+UI no estilo Editorial (tokens do web: papel/tinta, Newsreader, IBM Plex), claro/escuro pelo sistema, pt-BR.
+
+## 7. Mudanças no servidor (mínimas)
+
+- **Novo** `routes_satellite_app.py`: `GET /relay/version` (`min_app_version`, `latest_app_version`, `supported_protocol_versions`),
+  `GET /relay/whoami`, `GET /api/satellite/download`, `GET /download/satellite/{arquivo}` (de `<data_dir>/satellite-dist/`).
+  `min_app_version` padrão `0.1.0`, sobrescrevível por `NEXUS_PLATFORM_SATELLITE_MIN_VERSION`.
+- `relay.py`: `min_app_version` no `hello_ack`; `error{upgrade_required}` quando o `app_version` do hello é menor;
+  `tool_progress` aceito (antes caía no “frame desconhecido” com `print`, o que podia derrubar o relay); `terminal_job`
+  vai ao satélite quando há satélite conectado (antes ia sempre ao sandbox); ticket de credencial também para
+  `site_credentials`/`fill`; `TOOL_MUTABILITY` ganhou `terminal_job`, `filesystem`, `site_credential_fill`.
+- `app.py`: um `include_router`. Testes: `server/tests/test_satellite_app.py`.
+
+## 8. Limitações conhecidas / próximos passos
+
+- **Worker**: `filesystem` ainda não tem *proxy stub* no worker (só `terminal`, `browser`, `agent_delegate`, … estão em
+  `LOCAL_TOOLS`) e o stub de `terminal_job` só é registrado para o sandbox de servidor. O satélite já implementa ambos; falta
+  registrá-los no worker e adicionar `terminal_job,filesystem` a `[workers] bridge_tools` para entrarem no catálogo.
+- **Spill**: o satélite transmite os chunks e o `output_ref`, mas o gateway ainda **não persiste** `tool_progress` no
+  tool-cache; hoje a saída completa só existe via chunks (descartados) — o resultado final traz cabeça+cauda.
+- O card de onboarding (`Chat.tsx`) pode usar `GET /api/satellite/download` para o link de download.
+- Roteamento por device de origem (`pending-ops.md`) segue “qualquer device do usuário” no gateway.
+- Sem assinatura/notarização nem auto-update (apenas a consulta de versão mínima); sem Windows/Linux testados.
+- `browser`: subconjunto mínimo; `screenshot`, abas múltiplas e `evaluate` ficam de fora de propósito.

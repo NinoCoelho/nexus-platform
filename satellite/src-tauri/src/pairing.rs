@@ -1,0 +1,151 @@
+//! Pareamento: link `nexus://pair?...`, código manual (servidor + código) e
+//! validação do device token SEM consumir a janela de pareamento.
+
+use crate::config::normalize_server;
+use crate::core::{ConnState, Core};
+use serde_json::Value;
+use std::sync::Arc;
+use std::time::Duration;
+
+#[derive(Debug, PartialEq)]
+pub struct PairLink {
+    pub server: String,
+    pub code: String,
+    pub device_id: Option<String>,
+}
+
+/// `nexus://pair?gateway=…&token=…&device=…` (também aceita `nexusplatform://`,
+/// emitido pelo card de onboarding, e os apelidos `server`/`code`).
+pub fn parse_deep_link(raw: &str) -> Result<PairLink, String> {
+    let u = url::Url::parse(raw.trim()).map_err(|e| format!("link inválido: {e}"))?;
+    if !matches!(u.scheme(), "nexus" | "nexusplatform") || u.host_str() != Some("pair") {
+        return Err("não é um link de pareamento do Nexus".into());
+    }
+    let q: std::collections::HashMap<_, _> = u.query_pairs().into_owned().collect();
+    let get = |keys: &[&str]| keys.iter().find_map(|k| q.get(*k).cloned()).filter(|v| !v.is_empty());
+    let server = get(&["gateway", "server", "servidor"]).ok_or("link sem o endereço do servidor")?;
+    let code = get(&["token", "code", "codigo"]).ok_or("link sem o código de pareamento")?;
+    Ok(PairLink { server, code, device_id: get(&["device", "device_id"]) })
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum TokenStatus {
+    Valid,
+    /// 401/403: token inexistente, expirado ou revogado.
+    Invalid,
+    /// Sem rede / 5xx: não dá para afirmar nada.
+    Unknown,
+}
+
+pub struct Whoami {
+    pub device_id: String,
+    pub name: String,
+}
+
+async fn whoami(server: &str, token: &str) -> Result<Whoami, TokenStatus> {
+    let r = reqwest::Client::new()
+        .get(format!("{server}/relay/whoami"))
+        .bearer_auth(token)
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(|_| TokenStatus::Unknown)?;
+    match r.status().as_u16() {
+        200 => {
+            let v: Value = r.json().await.map_err(|_| TokenStatus::Unknown)?;
+            Ok(Whoami {
+                device_id: v.get("device_id").and_then(Value::as_str).unwrap_or("").to_string(),
+                name: v.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
+            })
+        }
+        401 | 403 => Err(TokenStatus::Invalid),
+        _ => Err(TokenStatus::Unknown),
+    }
+}
+
+pub async fn token_status(server: &str, token: &str) -> TokenStatus {
+    match whoami(server, token).await {
+        Ok(_) => TokenStatus::Valid,
+        Err(s) => s,
+    }
+}
+
+fn computer_name() -> String {
+    std::process::Command::new("scutil")
+        .args(["--get", "ComputerName"])
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| std::env::var("HOSTNAME").ok())
+        .unwrap_or_else(|| "Este computador".into())
+}
+
+/// Valida o código no servidor, guarda o token (Keychain) e liga o bridge.
+pub async fn pair(core: &Arc<Core>, server: &str, code: &str) -> Result<(), String> {
+    let server = normalize_server(server)?;
+    let code = code.trim();
+    if code.is_empty() {
+        return Err("informe o código de pareamento".into());
+    }
+    let who = whoami(&server, code).await.map_err(|s| match s {
+        TokenStatus::Invalid => "código inválido ou expirado — gere outro no site (Conectar meu computador)".to_string(),
+        _ => format!("não foi possível falar com {server}"),
+    })?;
+    // Troca de servidor/dispositivo: limpa o token antigo.
+    if let Some(old) = core.settings().server.filter(|s| *s != server) {
+        core.tokens.delete(&old);
+    }
+    core.tokens.set(&server, code)?;
+    core.update_settings(|s| {
+        s.server = Some(server.clone());
+        s.device_id = Some(who.device_id.clone());
+        if s.device_name.is_empty() {
+            s.device_name = computer_name();
+        }
+        s.paused = false;
+    });
+    crate::info!("pareado com {server} como {}", who.device_id);
+    core.set_state(ConnState::Disconnected, None);
+    core.wake.notify_waiters();
+    Ok(())
+}
+
+/// Esquece o pareamento: apaga o token, derruba conexão e confirmações.
+pub fn unpair(core: &Arc<Core>, reason: Option<String>) {
+    if let Some(server) = core.settings().server {
+        core.tokens.delete(&server);
+    }
+    core.update_settings(|s| {
+        s.server = None;
+        s.device_id = None;
+    });
+    core.cancel_all();
+    core.deny_all_confirms();
+    core.set_out(None);
+    core.set_state(ConnState::Unpaired, reason);
+    core.wake.notify_waiters();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_both_schemes_and_aliases() {
+        let a = parse_deep_link("nexus://pair?gateway=https%3A%2F%2Fnx.example&token=abc123&device=dev-1").unwrap();
+        assert_eq!(a, PairLink { server: "https://nx.example".into(), code: "abc123".into(), device_id: Some("dev-1".into()) });
+        let b = parse_deep_link("nexusplatform://pair?server=http://127.0.0.1:1&code=zzz").unwrap();
+        assert_eq!(b.code, "zzz");
+        assert_eq!(b.device_id, None);
+    }
+
+    #[test]
+    fn rejects_foreign_links() {
+        assert!(parse_deep_link("https://x/pair?token=1").is_err());
+        assert!(parse_deep_link("nexus://other?token=1&gateway=x").is_err());
+        assert!(parse_deep_link("nexus://pair?gateway=x").is_err());
+        assert!(parse_deep_link("lixo").is_err());
+    }
+}

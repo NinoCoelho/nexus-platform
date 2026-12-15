@@ -95,7 +95,7 @@ async def test_park_dequeue_ack_execute(tmp_path):
             r = await client.post(
                 "/internal/bridge/dispatch",
                 headers=headers,
-                json={"tool": "page", "args": {"action": "read"}},
+                json={"tool": "delegate_status", "args": {}},  # `page` agora vai à extensão Chrome
             )
             assert r.status_code == 409
             ws = await websockets.connect(f"ws://127.0.0.1:{port}/relay/ws?token={DEV_TOKEN}")

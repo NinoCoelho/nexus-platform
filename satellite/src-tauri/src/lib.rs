@@ -1,0 +1,18 @@
+//! Nexus Satélite: tool host local do Nexus Platform (stateless, outbound-only).
+//!
+//! A lógica (bridge, tools, políticas) não depende de Tauri: o binário roda com
+//! `--headless` sobre o mesmo `Core` que a janela/bandeja usam.
+
+pub mod bridge;
+pub mod calls;
+pub mod config;
+pub mod core;
+pub mod dispatch;
+pub mod gui;
+pub mod headless;
+pub mod logx;
+pub mod pairing;
+pub mod policy;
+pub mod protocol;
+pub mod redact;
+pub mod tools;

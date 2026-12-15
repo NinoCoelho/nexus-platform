@@ -1,0 +1,58 @@
+[package]
+name = "nexus-satellite"
+version = "0.1.0"
+description = "Satélite do Nexus Platform: tool host local (bridge outbound-only)"
+edition = "2021"
+rust-version = "1.82"
+default-run = "nexus-satellite"
+
+[lib]
+name = "nexus_satellite_lib"
+crate-type = ["rlib"]
+
+[[bin]]
+name = "nexus-satellite"
+path = "src/main.rs"
+
+[features]
+default = ["custom-protocol"]
+# Usa o frontend embutido (frontendDist). Sem o CLI do Tauri, e esta feature que faz
+# `cargo build --release` servir dist/ em vez do devUrl.
+custom-protocol = ["tauri/custom-protocol"]
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+strip = true
+codegen-units = 4
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+anyhow = "1.0.105"
+base64 = "0.23.1"
+chrono = { version = "0.4.46", features = ["serde"] }
+futures-util = "0.3.34"
+keyring = { version = "3.6.3", features = ["apple-native"] }
+libc = "0.2.191"
+rand = "0.9.5"
+regex = "1.13.2"
+reqwest = { version = "0.13.3", default-features = false, features = ["json", "rustls"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tauri = { version = "2.11.6", features = ["tray-icon", "image-png"] }
+tauri-plugin-autostart = "2.5.1"
+tauri-plugin-deep-link = "2.4.10"
+tauri-plugin-dialog = "2.7.3"
+tauri-plugin-notification = "2.4.0"
+tauri-plugin-single-instance = "2.4.5"
+thiserror = "2.0.21"
+tokio = { version = "1.53.4", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util", "fs", "net", "signal"] }
+tokio-tungstenite = { version = "0.29.0", features = ["rustls-tls-webpki-roots"] }
+url = "2.5.9"
+uuid = { version = "1.20.0", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

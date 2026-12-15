@@ -1,0 +1,211 @@
+//! Configurações locais (sem segredos) e armazenamento do device token.
+//!
+//! O device token NUNCA vai para `settings.json`: fica no Keychain do macOS
+//! (crate `keyring`). No modo `--headless` o padrão é guardar só em memória.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+pub const KEYCHAIN_SERVICE: &str = "br.nexus.satellite";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Settings {
+    pub server: Option<String>,
+    pub device_id: Option<String>,
+    pub device_name: String,
+    pub allowed_dirs: Vec<String>,
+    /// Pastas marcadas "Sempre nesta pasta" (só dispensam a confirmação local estrita).
+    pub trusted_dirs: Vec<String>,
+    pub confirm_live_mutable: bool,
+    pub autostart: bool,
+    pub paused: bool,
+    pub lang: String,
+    /// Executável do Chrome (vazio = autodetecção).
+    pub chrome_path: String,
+    /// CLIs de código para `agent_delegate`: nome -> comando com `{task}` e `{model}`.
+    pub delegate_agents: BTreeMap<String, String>,
+    pub max_concurrent_calls: usize,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let mut agents = BTreeMap::new();
+        agents.insert("claude".into(), "claude -p {task}".into());
+        agents.insert("codex".into(), "codex exec {task}".into());
+        agents.insert("opencode".into(), "opencode run {task}".into());
+        Settings {
+            server: None,
+            device_id: None,
+            device_name: String::new(),
+            allowed_dirs: vec![],
+            trusted_dirs: vec![],
+            confirm_live_mutable: true,
+            autostart: false,
+            paused: false,
+            lang: "pt-BR".into(),
+            chrome_path: String::new(),
+            delegate_agents: agents,
+            max_concurrent_calls: 8,
+        }
+    }
+}
+
+impl Settings {
+    pub fn load(dir: &Path) -> Settings {
+        std::fs::read_to_string(dir.join("settings.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self, dir: &Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(dir)?;
+        let tmp = dir.join("settings.json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(self).unwrap_or_default())?;
+        std::fs::rename(tmp, dir.join("settings.json"))
+    }
+}
+
+pub fn default_data_dir() -> PathBuf {
+    if let Some(p) = std::env::var_os("NEXUS_SATELLITE_DATA_DIR") {
+        return PathBuf::from(p);
+    }
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    if cfg!(target_os = "macos") {
+        home.join("Library/Application Support/br.nexus.satellite")
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".local/share"))
+            .join("nexus-satellite")
+    }
+}
+
+pub fn logs_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("logs")
+}
+
+/// Normaliza a URL do servidor: sem barra final, esquema http(s)/ws(s) obrigatório.
+pub fn normalize_server(input: &str) -> Result<String, String> {
+    let t = input.trim().trim_end_matches('/');
+    let with_scheme = if t.contains("://") { t.to_string() } else { format!("https://{t}") };
+    let u = url::Url::parse(&with_scheme).map_err(|e| format!("URL do servidor inválida: {e}"))?;
+    let scheme = match u.scheme() {
+        "https" | "wss" => "https",
+        "http" | "ws" => "http",
+        other => return Err(format!("esquema não suportado: {other}")),
+    };
+    let host = u.host_str().ok_or("URL sem host")?;
+    let loopback = matches!(host, "localhost" | "127.0.0.1" | "::1" | "[::1]");
+    if scheme == "http" && !loopback {
+        return Err("TLS obrigatório fora de loopback: use https://".into());
+    }
+    let port = u.port().map(|p| format!(":{p}")).unwrap_or_default();
+    let host_fmt = if host.contains(':') { format!("[{host}]") } else { host.to_string() };
+    Ok(format!("{scheme}://{host_fmt}{port}{}", u.path().trim_end_matches('/')))
+}
+
+/// `https://x/y` -> `wss://x/y/relay/ws`
+pub fn ws_url(server: &str) -> String {
+    let base = server.trim_end_matches('/');
+    let ws = if let Some(r) = base.strip_prefix("https://") {
+        format!("wss://{r}")
+    } else if let Some(r) = base.strip_prefix("http://") {
+        format!("ws://{r}")
+    } else {
+        base.to_string()
+    };
+    format!("{ws}/relay/ws")
+}
+
+// --- armazenamento do device token --------------------------------------
+
+pub trait TokenStore: Send + Sync {
+    fn get(&self, server: &str) -> Option<String>;
+    fn set(&self, server: &str, token: &str) -> Result<(), String>;
+    fn delete(&self, server: &str);
+}
+
+pub struct KeychainStore;
+
+impl KeychainStore {
+    fn entry(server: &str) -> Result<keyring::Entry, String> {
+        keyring::Entry::new(KEYCHAIN_SERVICE, server).map_err(|e| e.to_string())
+    }
+}
+
+impl TokenStore for KeychainStore {
+    fn get(&self, server: &str) -> Option<String> {
+        Self::entry(server).ok()?.get_password().ok()
+    }
+    fn set(&self, server: &str, token: &str) -> Result<(), String> {
+        Self::entry(server)?.set_password(token).map_err(|e| format!("Keychain: {e}"))
+    }
+    fn delete(&self, server: &str) {
+        if let Ok(e) = Self::entry(server) {
+            let _ = e.delete_credential();
+        }
+    }
+}
+
+/// Só memória (modo headless / testes): o processo é o único dono do token.
+#[derive(Default)]
+pub struct MemoryStore(Mutex<BTreeMap<String, String>>);
+
+impl TokenStore for MemoryStore {
+    fn get(&self, server: &str) -> Option<String> {
+        self.0.lock().ok()?.get(server).cloned()
+    }
+    fn set(&self, server: &str, token: &str) -> Result<(), String> {
+        self.0.lock().map_err(|e| e.to_string())?.insert(server.into(), token.into());
+        Ok(())
+    }
+    fn delete(&self, server: &str) {
+        if let Ok(mut g) = self.0.lock() {
+            g.remove(server);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn server_normalization_enforces_tls_off_loopback() {
+        assert_eq!(normalize_server("nexus.exemplo.com").unwrap(), "https://nexus.exemplo.com");
+        assert_eq!(normalize_server("https://a.b/").unwrap(), "https://a.b");
+        assert_eq!(normalize_server("http://127.0.0.1:18900").unwrap(), "http://127.0.0.1:18900");
+        assert!(normalize_server("http://nexus.exemplo.com").is_err());
+        assert!(normalize_server("ftp://x").is_err());
+    }
+
+    #[test]
+    fn ws_url_mapping() {
+        assert_eq!(ws_url("https://a.b"), "wss://a.b/relay/ws");
+        assert_eq!(ws_url("http://127.0.0.1:1/"), "ws://127.0.0.1:1/relay/ws");
+    }
+
+    #[test]
+    fn settings_roundtrip_has_no_token_field() {
+        let d = tempfile::tempdir().unwrap();
+        let s = Settings { server: Some("https://x".into()), ..Settings::default() };
+        s.save(d.path()).unwrap();
+        let raw = std::fs::read_to_string(d.path().join("settings.json")).unwrap();
+        assert!(!raw.to_lowercase().contains("token"));
+        assert_eq!(Settings::load(d.path()), s);
+    }
+
+    #[test]
+    fn memory_store_roundtrip() {
+        let m = MemoryStore::default();
+        assert!(m.get("s").is_none());
+        m.set("s", "t").unwrap();
+        assert_eq!(m.get("s").as_deref(), Some("t"));
+        m.delete("s");
+        assert!(m.get("s").is_none());
+    }
+}

@@ -1,0 +1,236 @@
+//! Tools locais do satélite. Cada tool devolve `Result<Value, ToolError>`;
+//! o despacho (`dispatch.rs`) cuida de confirmação, idempotência e frames.
+
+pub mod browser;
+pub mod credential;
+pub mod delegate;
+pub mod fs;
+pub mod jobs;
+pub mod terminal;
+
+use crate::core::{CancelRx, Core};
+use crate::protocol::{self, ToolCall};
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ToolError {
+    pub code: String,
+    pub message: String,
+}
+
+impl ToolError {
+    pub fn new(code: &str, message: impl Into<String>) -> Self {
+        ToolError { code: code.into(), message: message.into() }
+    }
+    pub fn failed(message: impl Into<String>) -> Self {
+        Self::new("execution_failed", message)
+    }
+    pub fn bad_args(message: impl Into<String>) -> Self {
+        Self::new("execution_failed", format!("argumentos inválidos: {}", message.into()))
+    }
+}
+
+pub type ToolResult = Result<Value, ToolError>;
+
+/// Tools que este satélite implementa (a interseção com o catálogo do gateway decide o que roda).
+pub const SUPPORTED_TOOLS: &[&str] = &[
+    "terminal",
+    "terminal_job",
+    "filesystem",
+    "agent_delegate",
+    "delegate_status",
+    "site_credentials",
+    "site_credential_fill",
+    "browser",
+];
+
+/// Streaming de saída (`tool_progress`, §6.4) com spill > 1 MiB.
+pub struct Progress {
+    core: Arc<Core>,
+    call_id: String,
+    seq: AtomicUsize,
+    total: AtomicUsize,
+    streamed: AtomicUsize,
+    ticks: AtomicUsize,
+}
+
+/// Teto do que é transmitido por `tool_progress` (acima, só heartbeats).
+const STREAM_CAP: usize = 16 * 1024 * 1024;
+
+impl Progress {
+    pub fn new(core: Arc<Core>, call_id: &str) -> Progress {
+        Progress {
+            core,
+            call_id: call_id.to_string(),
+            seq: AtomicUsize::new(0),
+            total: AtomicUsize::new(0),
+            streamed: AtomicUsize::new(0),
+            ticks: AtomicUsize::new(0),
+        }
+    }
+
+    pub fn emit(&self, data: &[u8]) {
+        self.total.fetch_add(data.len(), Ordering::Relaxed);
+        if self.streamed.load(Ordering::Relaxed) >= STREAM_CAP {
+            return;
+        }
+        for chunk in protocol::chunk_b64(data) {
+            let seq = self.seq.fetch_add(1, Ordering::Relaxed);
+            self.core.send(protocol::frame(
+                "tool_progress",
+                json!({"call_id": self.call_id, "seq": seq, "chunk_b64": chunk}),
+            ));
+        }
+        self.streamed.fetch_add(data.len(), Ordering::Relaxed);
+    }
+
+    /// Liveness da OPERAÇÃO (§2): ao menos a cada 30 s em tarefas longas.
+    pub fn heartbeat(&self) {
+        let seq = self.seq.fetch_add(1, Ordering::Relaxed);
+        self.core.send(protocol::frame(
+            "tool_progress",
+            json!({"call_id": self.call_id, "seq": seq, "heartbeat": true}),
+        ));
+    }
+
+    /// Usado em laços de espera sem saída: o heartbeat real sai a cada ~20 s.
+    pub fn heartbeat_if_due(&self) {
+        let n = self.ticks.fetch_add(1, Ordering::Relaxed) + 1;
+        if n % 80 == 0 {
+            self.heartbeat();
+        }
+    }
+
+    pub fn total_bytes(&self) -> usize {
+        self.total.load(Ordering::Relaxed)
+    }
+
+    /// Fecha o streaming: acima de 1 MiB envia o `output_ref` (spill) e o devolve.
+    pub fn finish(&self) -> Option<String> {
+        let total = self.total_bytes();
+        if total <= protocol::SPILL_THRESHOLD {
+            return None;
+        }
+        let r = format!("satellite://{}/{}", self.core.settings().device_id.unwrap_or_default(), self.call_id);
+        let seq = self.seq.fetch_add(1, Ordering::Relaxed);
+        self.core.send(protocol::frame(
+            "tool_progress",
+            json!({"call_id": self.call_id, "seq": seq, "output_ref": r,
+                   "total_bytes": total, "streamed_bytes": self.streamed.load(Ordering::Relaxed)}),
+        ));
+        Some(r)
+    }
+}
+
+pub struct Ctx {
+    pub core: Arc<Core>,
+    pub call: ToolCall,
+    pub cancel: CancelRx,
+    pub progress: Progress,
+}
+
+pub async fn run(ctx: &Ctx) -> ToolResult {
+    match ctx.call.tool.as_str() {
+        "terminal" => terminal::run(ctx).await,
+        "terminal_job" => jobs::run_tool(ctx).await,
+        "filesystem" => fs::run(ctx).await,
+        "agent_delegate" => delegate::run(ctx).await,
+        "delegate_status" => delegate::status(ctx).await,
+        "site_credentials" | "site_credential_fill" => credential::run(ctx).await,
+        "browser" => browser::run(ctx).await,
+        other => Err(ToolError::new("unknown_tool", format!("tool '{other}' não existe neste satélite"))),
+    }
+}
+
+/// Texto EXATO mostrado na confirmação + cwd efetivo (para "Sempre nesta pasta").
+pub struct Describe {
+    pub command: String,
+    pub cwd: Option<String>,
+}
+
+pub fn describe(core: &Core, call: &ToolCall) -> Describe {
+    let a = &call.args;
+    let s = |k: &str| a.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    let cwd_of = |raw: &str| -> Option<String> {
+        let paths = core.paths();
+        let r = if raw.is_empty() { paths.roots().first().cloned() } else { paths.resolve(raw, None).ok() };
+        r.map(|p| p.to_string_lossy().into_owned())
+    };
+    match call.tool.as_str() {
+        "terminal" => Describe { command: s("command"), cwd: cwd_of(&s("cwd")) },
+        "terminal_job" => Describe { command: s("command"), cwd: cwd_of(&s("cwd")) },
+        "filesystem" => {
+            let path = s("path");
+            let n = a.get("content").and_then(Value::as_str).map(str::len).unwrap_or(0);
+            let parent = std::path::Path::new(&path).parent().map(|p| p.to_string_lossy().into_owned());
+            Describe {
+                command: format!("{} {} ({} bytes)", s("action"), path, n),
+                cwd: parent.and_then(|p| cwd_of(&p)),
+            }
+        }
+        "agent_delegate" => Describe {
+            command: format!("{} :: {}", s("agent"), s("task")),
+            cwd: cwd_of(&s("cwd")),
+        },
+        "browser" => Describe {
+            command: format!("browser {} {}", s("action"), if a.get("url").is_some() { s("url") } else { s("selector") }),
+            cwd: None,
+        },
+        _ => Describe { command: format!("{} {}", call.tool, a), cwd: None },
+    }
+}
+
+/// Versão curta e redigida para a lista de atividade/logs.
+pub fn summarize(call: &ToolCall, d: &Describe) -> String {
+    let mut s = if call.tool == "browser" && call.args.get("action").and_then(Value::as_str) == Some("type") {
+        "browser type (texto oculto)".to_string()
+    } else {
+        d.command.clone()
+    };
+    if s.chars().count() > 160 {
+        s = s.chars().take(160).collect::<String>() + "…";
+    }
+    crate::redact::redact(&s)
+}
+
+pub fn os_label() -> &'static str {
+    std::env::consts::OS
+}
+
+pub fn executed_on(cwd: &str) -> Value {
+    json!({"kind": "satellite", "sandbox": false, "os": os_label(), "cwd": cwd})
+}
+
+pub fn str_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+    args.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())
+}
+
+/// Mata o grupo de processos `pgid` (SIGTERM, grace, SIGKILL).
+#[cfg(unix)]
+pub async fn kill_tree(pgid: i32) {
+    if pgid <= 1 {
+        return;
+    }
+    unsafe {
+        libc::killpg(pgid, libc::SIGTERM);
+    }
+    for _ in 0..20 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        if unsafe { libc::killpg(pgid, 0) } != 0 {
+            return;
+        }
+    }
+    unsafe {
+        libc::killpg(pgid, libc::SIGKILL);
+    }
+}
+
+#[cfg(not(unix))]
+pub async fn kill_tree(_pgid: i32) {}
+
+/// Shell do usuário (para herdar o PATH do login — apps de GUI não herdam).
+pub fn login_shell() -> String {
+    std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/zsh".into())
+}

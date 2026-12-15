@@ -1,0 +1,389 @@
+//! Estado compartilhado do satélite (independente de Tauri: o modo `--headless`
+//! usa exatamente o mesmo `Core`).
+
+use crate::calls::CallTable;
+use crate::config::{Settings, TokenStore};
+use crate::policy::{ConfirmReason, PathPolicy};
+use crate::protocol::APP_VERSION;
+use serde::Serialize;
+use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+use tokio::sync::{broadcast, mpsc, oneshot, watch, Notify};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnState {
+    Unpaired,
+    Connecting,
+    Connected,
+    Disconnected,
+    Paused,
+    UpdateRequired,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StatusView {
+    pub state: ConnState,
+    pub server: Option<String>,
+    pub device_id: Option<String>,
+    pub device_name: String,
+    pub latency_ms: Option<u64>,
+    pub app_version: &'static str,
+    pub protocol_version: u32,
+    pub min_app_version: Option<String>,
+    pub last_error: Option<String>,
+    pub awaiting_confirmation: usize,
+    pub running_calls: usize,
+    pub catalog: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ConfirmView {
+    pub id: String,
+    pub call_id: String,
+    pub tool: String,
+    /// Comando/ação EXATOS, sem resumo nem truncamento.
+    pub command: String,
+    pub destination: String,
+    pub cwd: Option<String>,
+    pub reason: ConfirmReason,
+    pub can_trust: bool,
+    pub created_at: String,
+    pub queued_offline: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Activity {
+    pub ts: String,
+    pub call_id: String,
+    pub tool: String,
+    pub summary: String,
+    /// ok | erro | negado | cancelado | tempo_esgotado
+    pub outcome: String,
+    pub duration_ms: u64,
+}
+
+#[derive(Debug, Clone)]
+pub enum UiEvent {
+    Status,
+    Confirms,
+    ConfirmRequested(ConfirmView),
+    Activity(Activity),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    Approve,
+    Deny,
+    /// Aprova e marca a pasta como confiável (só vale para a camada local estrita).
+    Always,
+}
+
+struct PendingConfirm {
+    view: ConfirmView,
+    tx: oneshot::Sender<Decision>,
+}
+
+/// Receptor de cancelamento por chamada.
+#[derive(Clone)]
+pub struct CancelRx(watch::Receiver<bool>);
+
+impl CancelRx {
+    pub fn is_cancelled(&self) -> bool {
+        *self.0.borrow()
+    }
+    pub async fn cancelled(&mut self) {
+        loop {
+            if *self.0.borrow() {
+                return;
+            }
+            if self.0.changed().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        }
+    }
+}
+
+pub struct Core {
+    pub data_dir: PathBuf,
+    pub settings: RwLock<Settings>,
+    pub tokens: Box<dyn TokenStore>,
+    pub headless: bool,
+    /// Só testes/headless: aprova confirmações automaticamente.
+    pub auto_approve: AtomicBool,
+    pub events: broadcast::Sender<UiEvent>,
+    pub wake: Notify,
+    pub calls: Mutex<CallTable>,
+    status: Mutex<StatusInner>,
+    confirms: Mutex<Vec<PendingConfirm>>,
+    activity: Mutex<VecDeque<Activity>>,
+    out: Mutex<Option<mpsc::UnboundedSender<String>>>,
+    cancels: Mutex<HashMap<String, watch::Sender<bool>>>,
+    seq: AtomicU64,
+    pub jobs: crate::tools::jobs::JobManager,
+}
+
+struct StatusInner {
+    state: ConnState,
+    latency_ms: Option<u64>,
+    min_app_version: Option<String>,
+    last_error: Option<String>,
+    catalog: Vec<String>,
+}
+
+impl Core {
+    pub fn new(data_dir: PathBuf, settings: Settings, tokens: Box<dyn TokenStore>, headless: bool) -> Arc<Core> {
+        let (events, _) = broadcast::channel(256);
+        let state = if settings.server.is_none() {
+            ConnState::Unpaired
+        } else if settings.paused {
+            ConnState::Paused
+        } else {
+            ConnState::Disconnected
+        };
+        Arc::new(Core {
+            data_dir,
+            settings: RwLock::new(settings),
+            tokens,
+            headless,
+            auto_approve: AtomicBool::new(false),
+            events,
+            wake: Notify::new(),
+            calls: Mutex::new(CallTable::default()),
+            status: Mutex::new(StatusInner {
+                state,
+                latency_ms: None,
+                min_app_version: None,
+                last_error: None,
+                catalog: vec![],
+            }),
+            confirms: Mutex::new(vec![]),
+            activity: Mutex::new(VecDeque::new()),
+            out: Mutex::new(None),
+            cancels: Mutex::new(HashMap::new()),
+            seq: AtomicU64::new(0),
+            jobs: crate::tools::jobs::JobManager::default(),
+        })
+    }
+
+    pub fn emit(&self, ev: UiEvent) {
+        let _ = self.events.send(ev);
+    }
+
+    pub fn settings(&self) -> Settings {
+        self.settings.read().map(|s| s.clone()).unwrap_or_default()
+    }
+
+    pub fn update_settings<F: FnOnce(&mut Settings)>(&self, f: F) -> Settings {
+        let snapshot = {
+            let mut g = self.settings.write().expect("settings lock");
+            f(&mut g);
+            g.clone()
+        };
+        if let Err(e) = snapshot.save(&self.data_dir) {
+            crate::error!("não foi possível salvar settings.json: {e}");
+        }
+        self.emit(UiEvent::Status);
+        snapshot
+    }
+
+    pub fn paths(&self) -> PathPolicy {
+        PathPolicy::new(&self.settings().allowed_dirs)
+    }
+
+    pub fn next_seq(&self) -> u64 {
+        self.seq.fetch_add(1, Ordering::Relaxed)
+    }
+
+    // --- status ----------------------------------------------------------
+    pub fn conn_state(&self) -> ConnState {
+        self.status.lock().map(|s| s.state).unwrap_or(ConnState::Disconnected)
+    }
+
+    pub fn set_state(&self, state: ConnState, err: Option<String>) {
+        if let Ok(mut s) = self.status.lock() {
+            s.state = state;
+            if state == ConnState::Connected {
+                s.last_error = None;
+            }
+            if err.is_some() {
+                s.last_error = err;
+            }
+            if state != ConnState::Connected {
+                s.latency_ms = None;
+            }
+        }
+        self.emit(UiEvent::Status);
+    }
+
+    pub fn set_latency(&self, ms: u64) {
+        if let Ok(mut s) = self.status.lock() {
+            s.latency_ms = Some(ms);
+        }
+        self.emit(UiEvent::Status);
+    }
+
+    pub fn set_server_info(&self, min_app_version: Option<String>, catalog: Option<Vec<String>>) {
+        if let Ok(mut s) = self.status.lock() {
+            if min_app_version.is_some() {
+                s.min_app_version = min_app_version;
+            }
+            if let Some(c) = catalog {
+                s.catalog = c;
+            }
+        }
+        self.emit(UiEvent::Status);
+    }
+
+    pub fn catalog(&self) -> Vec<String> {
+        self.status.lock().map(|s| s.catalog.clone()).unwrap_or_default()
+    }
+
+    pub fn status_view(&self) -> StatusView {
+        let st = self.settings();
+        let (state, latency_ms, min_app_version, last_error, catalog) = {
+            let s = self.status.lock().expect("status lock");
+            (s.state, s.latency_ms, s.min_app_version.clone(), s.last_error.clone(), s.catalog.clone())
+        };
+        StatusView {
+            state,
+            server: st.server,
+            device_id: st.device_id,
+            device_name: st.device_name,
+            latency_ms,
+            app_version: APP_VERSION,
+            protocol_version: crate::protocol::PROTOCOL_VERSION,
+            min_app_version,
+            last_error,
+            awaiting_confirmation: self.confirms.lock().map(|c| c.len()).unwrap_or(0),
+            running_calls: self.calls.lock().map(|c| c.running_count()).unwrap_or(0),
+            catalog,
+        }
+    }
+
+    // --- saída (socket atual) ----------------------------------------------
+    pub fn set_out(&self, tx: Option<mpsc::UnboundedSender<String>>) {
+        if let Ok(mut o) = self.out.lock() {
+            *o = tx;
+        }
+    }
+
+    /// Enfileira um frame na conexão atual. `false` = sem conexão (o chamador
+    /// guarda o resultado em cache para reenviar no reconnect).
+    pub fn send(&self, frame: String) -> bool {
+        match self.out.lock() {
+            Ok(o) => o.as_ref().is_some_and(|tx| tx.send(frame).is_ok()),
+            Err(_) => false,
+        }
+    }
+
+    // --- cancelamento ---------------------------------------------------------
+    pub fn register_cancel(&self, call_id: &str) -> CancelRx {
+        let (tx, rx) = watch::channel(false);
+        if let Ok(mut c) = self.cancels.lock() {
+            c.insert(call_id.to_string(), tx);
+        }
+        CancelRx(rx)
+    }
+
+    pub fn cancel(&self, call_id: &str) -> bool {
+        self.cancels
+            .lock()
+            .ok()
+            .and_then(|c| c.get(call_id).map(|tx| tx.send(true).is_ok()))
+            .unwrap_or(false)
+    }
+
+    pub fn cancel_all(&self) {
+        if let Ok(c) = self.cancels.lock() {
+            for tx in c.values() {
+                let _ = tx.send(true);
+            }
+        }
+    }
+
+    pub fn clear_cancel(&self, call_id: &str) {
+        if let Ok(mut c) = self.cancels.lock() {
+            c.remove(call_id);
+        }
+    }
+
+    // --- confirmações -----------------------------------------------------------
+    pub fn list_confirms(&self) -> Vec<ConfirmView> {
+        self.confirms.lock().map(|c| c.iter().map(|p| p.view.clone()).collect()).unwrap_or_default()
+    }
+
+    /// Pede confirmação local e espera a decisão (ou o cancelamento da chamada).
+    pub async fn confirm(&self, view: ConfirmView, mut cancel: CancelRx) -> Decision {
+        if self.auto_approve.load(Ordering::Relaxed) {
+            crate::warn!("auto-approve ativo: aprovando '{}' sem perguntar", view.tool);
+            return Decision::Approve;
+        }
+        let (tx, rx) = oneshot::channel();
+        let id = view.id.clone();
+        if let Ok(mut c) = self.confirms.lock() {
+            c.push(PendingConfirm { view: view.clone(), tx });
+        }
+        self.emit(UiEvent::ConfirmRequested(view));
+        self.emit(UiEvent::Confirms);
+        self.emit(UiEvent::Status);
+        let decision = tokio::select! {
+            d = rx => d.unwrap_or(Decision::Deny),
+            _ = cancel.cancelled() => Decision::Deny,
+            // Sem resposta por 24 h = recusa (nunca executa por omissão).
+            _ = tokio::time::sleep(std::time::Duration::from_secs(24 * 3600)) => Decision::Deny,
+        };
+        if let Ok(mut c) = self.confirms.lock() {
+            c.retain(|p| p.view.id != id);
+        }
+        self.emit(UiEvent::Confirms);
+        self.emit(UiEvent::Status);
+        decision
+    }
+
+    pub fn resolve_confirm(&self, id: &str, decision: Decision) -> bool {
+        let pending = self.confirms.lock().ok().and_then(|mut c| {
+            c.iter().position(|p| p.view.id == id).map(|i| c.remove(i))
+        });
+        match pending {
+            Some(p) => {
+                if decision == Decision::Always {
+                    if let Some(cwd) = p.view.cwd.clone().filter(|_| p.view.can_trust) {
+                        self.update_settings(|s| {
+                            if !s.trusted_dirs.contains(&cwd) {
+                                s.trusted_dirs.push(cwd);
+                            }
+                        });
+                    }
+                }
+                let _ = p.tx.send(decision);
+                self.emit(UiEvent::Confirms);
+                self.emit(UiEvent::Status);
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn deny_all_confirms(&self) {
+        let ids: Vec<String> = self.list_confirms().into_iter().map(|v| v.id).collect();
+        for id in ids {
+            self.resolve_confirm(&id, Decision::Deny);
+        }
+    }
+
+    // --- atividade -----------------------------------------------------------
+    pub fn record(&self, a: Activity) {
+        if let Ok(mut q) = self.activity.lock() {
+            q.push_front(a.clone());
+            q.truncate(100);
+        }
+        self.emit(UiEvent::Activity(a));
+    }
+
+    pub fn recent_activity(&self) -> Vec<Activity> {
+        self.activity.lock().map(|q| q.iter().cloned().collect()).unwrap_or_default()
+    }
+}

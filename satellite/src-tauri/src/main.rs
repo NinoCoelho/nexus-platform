@@ -1,0 +1,13 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--headless") {
+        std::process::exit(nexus_satellite_lib::headless::run(&args));
+    }
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("nexus-satellite {}", nexus_satellite_lib::protocol::APP_VERSION);
+        return;
+    }
+    nexus_satellite_lib::gui::run();
+}

@@ -220,3 +220,19 @@ sandbox do servidor (que já o implementa como a tool `terminal_job`):
 - Campo opcional novo: minor dentro do major 1 (atualizar este doc, bump da versão de doc).
 - Frame novo ou semântica nova em frame existente: minor se aditivo e seguramente ignorável; caso contrário, **major**.
 - Bump de major exige: atualização deste doc + endpoint de versões + release do satélite alinhado (auto-update antes de habilitar no gateway).
+
+## 15. Extensões aditivas implementadas pelo satélite Tauri (minor, ainda `protocol_version = 1`)
+
+Todas ignoráveis por receptores antigos (§3). Detalhes em `docs/satellite.md`.
+
+- `hello` PODE trazer `supported_protocol_versions: [...]` e `capabilities` com os nomes das tools que o app implementa.
+- `hello_ack.min_app_version` é enviado; `app_version` do `hello` menor que ele ⇒ gateway envia `error { code: "upgrade_required" }`
+  e o satélite se recusa a executar (estado "atualização necessária").
+- `tool_progress` PODE trazer `heartbeat: true` (liveness da operação, sem chunk) e, no fechamento de uma saída > 1 MiB,
+  `output_ref`, `total_bytes`, `streamed_bytes`. O gateway PODE ignorar os chunks; o `tool_result` sempre é autossuficiente.
+- `credential_ticket { ticket, tool_call_id, domain, expires_at }` (gateway→satélite) segue o `tool_call` de login em site
+  (§8); o `domain` é o host normalizado. Resgate: `POST /relay/credential/redeem { ticket, call_id, domain }`.
+- Tools do satélite: `terminal`, `terminal_job`, `filesystem {action: read|write|list|stat, path, …}`, `agent_delegate`,
+  `delegate_status`, `site_credentials`/`site_credential_fill`, `browser`. `page` pertence à extensão.
+- HTTP: `GET /relay/version` (público) e `GET /relay/whoami` (Bearer do device; 401 ⇒ revogado) — §3, último item.
+

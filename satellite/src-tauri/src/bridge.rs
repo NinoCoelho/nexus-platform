@@ -1,0 +1,396 @@
+//! Cliente do bridge: WebSocket SAÍDA-apenas para `<servidor>/relay/ws`.
+//!
+//! Reconexão com backoff exponencial + jitter (1 s → 30 s), heartbeat
+//! (`ping` a cada 20 s, `pong` em 10 s, 3 falhas = conexão morta), `hello` com
+//! jobs vivos (§14), `min_app_version`/`supported_protocol_versions` e
+//! revogação remota (token inválido ⇒ volta a "não pareado").
+
+use crate::core::{ConnState, Core};
+use crate::dispatch::{self, Origin};
+use crate::pairing;
+use crate::protocol::{self, Incoming, PendingOp, ToolCall, APP_VERSION, SUPPORTED_PROTOCOLS};
+use futures_util::{SinkExt, StreamExt};
+use rand::Rng;
+use serde_json::{json, Value};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tokio::sync::mpsc;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::Message;
+
+pub const BACKOFF_MIN: Duration = Duration::from_secs(1);
+pub const BACKOFF_MAX: Duration = Duration::from_secs(30);
+const PING_EVERY: Duration = Duration::from_secs(20);
+const PONG_WITHIN: Duration = Duration::from_secs(10);
+const MAX_PING_FAILS: u32 = 3;
+const AUTH_RECHECK_DEFAULT_SECS: u64 = 60;
+
+/// Intervalo da re-checagem do token (revogação remota). Env só para testes.
+fn auth_recheck() -> Duration {
+    let secs = std::env::var("NEXUS_SATELLITE_AUTH_RECHECK_SECS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .filter(|s| *s >= 1)
+        .unwrap_or(AUTH_RECHECK_DEFAULT_SECS);
+    Duration::from_secs(secs)
+}
+
+/// Próximo atraso: dobra até o teto, com jitter de ±25 %.
+pub fn next_backoff(current: Duration) -> Duration {
+    current.saturating_mul(2).min(BACKOFF_MAX)
+}
+
+pub fn with_jitter(d: Duration) -> Duration {
+    let f: f64 = rand::rng().random_range(0.75..=1.25);
+    d.mul_f64(f)
+}
+
+enum End {
+    /// Fim normal/erro de rede: reconectar com backoff.
+    Retry(String),
+    Revoked,
+    UpdateRequired(String),
+    /// Pausa/desparear/trocou o servidor: reavaliar o estado.
+    Stop,
+    /// Outra instância assumiu o device: espera mais antes de tentar.
+    Replaced,
+}
+
+fn should_stop(core: &Core) -> bool {
+    let s = core.settings();
+    s.paused || s.server.is_none()
+}
+
+async fn idle(core: &Core, d: Duration) {
+    tokio::select! {
+        _ = core.wake.notified() => {}
+        _ = tokio::time::sleep(d) => {}
+    }
+}
+
+/// Laço supervisor: roda para sempre (cancelado ao encerrar o processo).
+pub async fn run(core: Arc<Core>) {
+    core.jobs.load(&core);
+    let mut backoff = BACKOFF_MIN;
+    loop {
+        let st = core.settings();
+        let Some(server) = st.server.clone() else {
+            core.set_state(ConnState::Unpaired, None);
+            idle(&core, Duration::from_secs(5)).await;
+            continue;
+        };
+        if st.paused {
+            core.set_state(ConnState::Paused, None);
+            idle(&core, Duration::from_secs(5)).await;
+            continue;
+        }
+        let Some(token) = core.tokens.get(&server) else {
+            crate::warn!("device token ausente do armazenamento seguro: voltando a 'não pareado'");
+            pairing::unpair(&core, Some("token ausente do Keychain".into()));
+            continue;
+        };
+        core.set_state(ConnState::Connecting, None);
+        let started = Instant::now();
+        match session(&core, &server, &token).await {
+            End::Revoked => {
+                crate::warn!("device revogado pelo servidor");
+                pairing::unpair(&core, Some("este dispositivo foi revogado no servidor".into()));
+                backoff = BACKOFF_MIN;
+            }
+            End::UpdateRequired(msg) => {
+                core.set_state(ConnState::UpdateRequired, Some(msg));
+                idle(&core, Duration::from_secs(120)).await;
+            }
+            End::Stop => {
+                backoff = BACKOFF_MIN;
+            }
+            End::Replaced => {
+                core.set_state(ConnState::Disconnected, Some("outra instância assumiu este dispositivo".into()));
+                idle(&core, Duration::from_secs(30)).await;
+            }
+            End::Retry(why) => {
+                crate::warn!("conexão encerrada: {why}");
+                core.set_state(ConnState::Disconnected, Some(why));
+                if started.elapsed() > Duration::from_secs(10) {
+                    backoff = BACKOFF_MIN;
+                }
+                let wait = with_jitter(backoff);
+                backoff = next_backoff(backoff);
+                idle(&core, wait).await;
+            }
+        }
+        core.set_out(None);
+    }
+}
+
+async fn session(core: &Arc<Core>, server: &str, token: &str) -> End {
+    let url = crate::config::ws_url(server);
+    let mut req = match url.as_str().into_client_request() {
+        Ok(r) => r,
+        Err(e) => return End::Retry(format!("URL inválida: {e}")),
+    };
+    match format!("Bearer {token}").parse() {
+        Ok(v) => {
+            req.headers_mut().insert("Authorization", v);
+        }
+        Err(_) => return End::Retry("token com caracteres inválidos".into()),
+    }
+    let ws = match tokio::time::timeout(Duration::from_secs(15), tokio_tungstenite::connect_async(req)).await {
+        Ok(Ok((ws, _))) => ws,
+        Ok(Err(e)) => {
+            // 401/403 no handshake = token inválido/revogado (o gateway fecha antes do accept).
+            if pairing::token_status(server, token).await == pairing::TokenStatus::Invalid {
+                return End::Revoked;
+            }
+            return End::Retry(format!("não foi possível conectar: {e}"));
+        }
+        Err(_) => return End::Retry("tempo esgotado ao conectar".into()),
+    };
+    let (mut sink, mut stream) = ws.split();
+    let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+    core.set_out(Some(tx.clone()));
+    let writer = tokio::spawn(async move {
+        while let Some(f) = rx.recv().await {
+            if sink.send(Message::Text(f.into())).await.is_err() {
+                break;
+            }
+        }
+        let _ = sink.close().await;
+    });
+
+    let settings = core.settings();
+    let hello = protocol::frame(
+        "hello",
+        json!({
+            "device_id": settings.device_id.clone().unwrap_or_default(),
+            "app_version": APP_VERSION,
+            "os": crate::tools::os_label(),
+            "capabilities": crate::tools::SUPPORTED_TOOLS,
+            "supported_protocol_versions": SUPPORTED_PROTOCOLS,
+            "jobs": core.jobs.hello_jobs(),
+        }),
+    );
+    let _ = tx.send(hello);
+
+    let mut tick = tokio::time::interval(Duration::from_secs(1));
+    let mut last_ping = Instant::now() - PING_EVERY;
+    let mut awaiting: Option<Instant> = None;
+    let mut fails = 0u32;
+    let mut last_auth = Instant::now();
+    let recheck = auth_recheck();
+    let mut held_ops: Vec<PendingOp> = Vec::new();
+    let mut catalog_seen = false;
+    let mut hello_at = Instant::now();
+    let mut acked = false;
+
+    let end = loop {
+        tokio::select! {
+            msg = stream.next() => {
+                let text = match msg {
+                    Some(Ok(Message::Text(t))) => t.to_string(),
+                    Some(Ok(Message::Close(c))) => {
+                        let code = c.map(|c| u16::from(c.code)).unwrap_or(1005);
+                        if code == 4401 { break End::Revoked; }
+                        break End::Retry(format!("servidor encerrou a conexão ({code})"));
+                    }
+                    Some(Ok(_)) => continue,
+                    Some(Err(e)) => break End::Retry(format!("erro de socket: {e}")),
+                    None => break End::Retry("conexão fechada".into()),
+                };
+                if text.len() > protocol::MAX_FRAME_BYTES {
+                    let _ = tx.send(protocol::error_frame("output_too_large", "frame acima de 8 MiB", ""));
+                    continue;
+                }
+                let inc = match protocol::parse_incoming(&text) {
+                    Ok(i) => i,
+                    Err(protocol::ProtoError::Mismatch(v)) => {
+                        let _ = tx.send(protocol::error_frame("protocol_mismatch", &format!("protocol_version {v} não suportada"), ""));
+                        crate::warn!("frame com protocol_version {v} descartado");
+                        continue;
+                    }
+                    Err(e) => { crate::warn!("frame inválido descartado: {e}"); continue; }
+                };
+                if let Some(end) = on_frame(core, &tx, inc, &mut ProtoState {
+                    awaiting: &mut awaiting, fails: &mut fails, held_ops: &mut held_ops,
+                    catalog_seen: &mut catalog_seen, acked: &mut acked, hello_at: &mut hello_at,
+                }) { break end; }
+            }
+            _ = tick.tick() => {
+                if should_stop(core) { break End::Stop; }
+                if let Some(t) = awaiting {
+                    if t.elapsed() > PONG_WITHIN {
+                        fails += 1;
+                        awaiting = None;
+                        if fails >= MAX_PING_FAILS { break End::Retry("sem resposta ao heartbeat (3 falhas)".into()); }
+                    }
+                } else if last_ping.elapsed() >= PING_EVERY {
+                    last_ping = Instant::now();
+                    awaiting = Some(Instant::now());
+                    let _ = tx.send(protocol::frame("ping", json!({})));
+                }
+                if !held_ops.is_empty() && hello_at.elapsed() > Duration::from_secs(5) {
+                    // catálogo não chegou: as ops falham fechadas (unknown_tool) em vez de ficarem presas
+                    spawn_ops(core, std::mem::take(&mut held_ops));
+                }
+                if last_auth.elapsed() >= recheck {
+                    last_auth = Instant::now();
+                    if pairing::token_status(server, token).await == pairing::TokenStatus::Invalid { break End::Revoked; }
+                }
+            }
+            _ = core.wake.notified() => {
+                if should_stop(core) { break End::Stop; }
+            }
+        }
+    };
+    core.set_out(None);
+    drop(tx);
+    writer.abort();
+    end
+}
+
+struct ProtoState<'a> {
+    awaiting: &'a mut Option<Instant>,
+    fails: &'a mut u32,
+    held_ops: &'a mut Vec<PendingOp>,
+    catalog_seen: &'a mut bool,
+    acked: &'a mut bool,
+    hello_at: &'a mut Instant,
+}
+
+fn spawn_ops(core: &Arc<Core>, ops: Vec<PendingOp>) {
+    for op in ops {
+        let core = core.clone();
+        tokio::spawn(async move {
+            let origin = Origin::Pending {
+                op_id: op.op_id.clone(),
+                parked_at: op.parked_at.clone(),
+                server_requires: op.requires_confirmation,
+            };
+            dispatch::handle(core, op.call, origin).await;
+        });
+    }
+}
+
+fn on_frame(core: &Arc<Core>, tx: &mpsc::UnboundedSender<String>, inc: Incoming, st: &mut ProtoState) -> Option<End> {
+    let b = &inc.body;
+    match inc.kind.as_str() {
+        "hello_ack" => {
+            *st.acked = true;
+            *st.hello_at = Instant::now();
+            let supported: Vec<u64> = b
+                .get("supported_protocol_versions")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_u64).collect())
+                .unwrap_or_else(|| vec![1]);
+            if !supported.iter().any(|v| SUPPORTED_PROTOCOLS.contains(&(*v as u32))) {
+                return Some(End::UpdateRequired(format!(
+                    "o servidor exige o protocolo {supported:?}; este app fala {SUPPORTED_PROTOCOLS:?} — atualize o app"
+                )));
+            }
+            let min = b.get("min_app_version").and_then(Value::as_str).map(str::to_string);
+            core.set_server_info(min.clone(), None);
+            if let Some(m) = min.filter(|m| protocol::version_lt(APP_VERSION, m)) {
+                return Some(End::UpdateRequired(format!("versão {APP_VERSION} abaixo do mínimo {m} — atualize o app")));
+            }
+            core.set_state(ConnState::Connected, None);
+            // Resultados que não chegaram antes da queda: reentrega (nunca reexecuta, §6.2).
+            let pending = core.calls.lock().map(|c| c.undelivered()).unwrap_or_default();
+            for (id, frame) in pending {
+                if tx.send(frame).is_ok() {
+                    if let Ok(mut c) = core.calls.lock() {
+                        c.mark_delivered(&id);
+                    }
+                }
+            }
+        }
+        "catalog" => {
+            let names: Vec<String> = b
+                .get("tools")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(|t| t.get("name").and_then(Value::as_str).map(str::to_string)).collect())
+                .unwrap_or_default();
+            core.set_server_info(None, Some(names));
+            *st.catalog_seen = true;
+            if !st.held_ops.is_empty() {
+                spawn_ops(core, std::mem::take(st.held_ops));
+            }
+        }
+        "pending_dequeue" => {
+            let ops = protocol::parse_pending_ops(b);
+            if *st.catalog_seen {
+                spawn_ops(core, ops);
+            } else {
+                st.held_ops.extend(ops);
+            }
+        }
+        "tool_call" => match ToolCall::from_value(b) {
+            Some(call) => {
+                let core = core.clone();
+                tokio::spawn(dispatch::handle(core, call, Origin::Live));
+            }
+            None => {
+                let _ = tx.send(protocol::error_frame("protocol_mismatch", "tool_call malformado", &inc.msg_id));
+            }
+        },
+        "credential_ticket" => {
+            if let (Some(id), Some(t), Some(d)) = (
+                b.get("tool_call_id").and_then(Value::as_str),
+                b.get("ticket").and_then(Value::as_str),
+                b.get("domain").and_then(Value::as_str),
+            ) {
+                crate::tools::credential::store_ticket(id, t, d);
+            }
+        }
+        "cancel" => {
+            if let Some(id) = b.get("call_id").and_then(Value::as_str) {
+                crate::info!("cancel recebido para {id}");
+                core.cancel(id);
+            }
+        }
+        "ping" => {
+            let _ = tx.send(protocol::frame("pong", json!({"in_reply_to": inc.msg_id})));
+        }
+        "pong" => {
+            if let Some(t) = st.awaiting.take() {
+                core.set_latency(t.elapsed().as_millis() as u64);
+            }
+            *st.fails = 0;
+        }
+        "error" => {
+            let code = b.get("code").and_then(Value::as_str).unwrap_or("");
+            let msg = b.get("message").and_then(Value::as_str).unwrap_or("");
+            crate::warn!("erro do gateway: {code} — {msg}");
+            match code {
+                "upgrade_required" | "protocol_mismatch" => return Some(End::UpdateRequired(msg.to_string())),
+                "device_replaced" => return Some(End::Replaced),
+                _ => {}
+            }
+        }
+        other => crate::warn!("frame desconhecido ignorado: type={other:?} protocol_version={:?}", b.get("protocol_version")),
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backoff_doubles_and_caps_at_30s() {
+        let mut d = BACKOFF_MIN;
+        let mut seen = vec![];
+        for _ in 0..7 {
+            seen.push(d.as_secs());
+            d = next_backoff(d);
+        }
+        assert_eq!(seen, vec![1, 2, 4, 8, 16, 30, 30]);
+    }
+
+    #[test]
+    fn jitter_stays_within_25_percent() {
+        for _ in 0..200 {
+            let j = with_jitter(Duration::from_secs(8)).as_secs_f64();
+            assert!((6.0..=10.0).contains(&j), "{j}");
+        }
+    }
+}
