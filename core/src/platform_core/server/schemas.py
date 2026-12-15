@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class Attachment(BaseModel):
@@ -35,6 +35,24 @@ class ChatRequest(BaseModel):
     # the session context prefix so any channel can show where each
     # message came from. Unknown values fall back to "web".
     surface: str = "web"
+    # Intenção de inferência do cliente: {"reasoning": "auto|off|low|medium|high|max"}.
+    # Chaves desconhecidas são ignoradas e um nível inválido é descartado em
+    # silêncio (nunca 422) — o gateway decide o que fazer por upstream.
+    inference: dict[str, Any] | None = None
+
+    @field_validator("inference", mode="before")
+    @classmethod
+    def _sanitize_inference(cls, value: Any) -> dict[str, Any] | None:
+        if not isinstance(value, dict):
+            return None
+        from ..agent.llm.reasoning_ctx import normalize_reasoning
+
+        level = normalize_reasoning(value.get("reasoning"))
+        return {"reasoning": level} if level else None
+
+    @property
+    def reasoning(self) -> str | None:
+        return (self.inference or {}).get("reasoning")
 
 
 class ChatReply(BaseModel):

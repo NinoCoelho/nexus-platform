@@ -9,6 +9,8 @@ from typing import Any
 
 import httpx
 from loom.hitl.broker import CURRENT_SESSION_ID
+
+from .reasoning_ctx import CURRENT_REASONING
 from loom.types import ToolSpec, Usage
 
 from ._payload import prepare_messages, resolve_model
@@ -53,6 +55,7 @@ _FINISH_MAP = {
 }
 
 SESSION_ID_HEADER = "X-Nexus-Session-Id"
+REASONING_HEADER = "X-Nexus-Reasoning"
 
 log = logging.getLogger(__name__)
 
@@ -274,6 +277,9 @@ class OpenAIProvider(LLMProvider):
         session_id = CURRENT_SESSION_ID.get(None)
         if session_id:
             headers[SESSION_ID_HEADER] = str(session_id)
+        reasoning = CURRENT_REASONING.get()
+        if reasoning:
+            headers[REASONING_HEADER] = reasoning
         return headers
 
     def _build_payload(

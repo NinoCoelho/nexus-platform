@@ -386,6 +386,9 @@ async def chat(
     # the ContextVar. Reset on exit so follow-up code — and
     # concurrent unrelated requests — don't inherit stale state.
     token = CURRENT_SESSION_ID.set(session.id)
+    from ...agent.llm.reasoning_ctx import CURRENT_REASONING
+
+    reasoning_token = CURRENT_REASONING.set(req.reasoning)
 
     plan_data: list[dict[str, Any]] | None = None
 
@@ -427,6 +430,7 @@ async def chat(
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc))
     finally:
         CURRENT_SESSION_ID.reset(token)
+        CURRENT_REASONING.reset(reasoning_token)
     store.replace_history(session.id, turn.messages)
     # Fold the turn's usage into the session — see session_store.bump_usage.
     store.bump_usage(

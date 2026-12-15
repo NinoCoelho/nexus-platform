@@ -79,6 +79,8 @@ class ChatTurnRunner:
     # {"model", "rule"|"signal", "reason"} when routing picked the model,
     # None otherwise. Published on turn_started for UI visibility.
     routing: dict[str, Any] | None = None
+    # Nível de raciocínio pedido pelo cliente (já normalizado); None = sem pedido.
+    reasoning: str | None = None
     acc: TurnAccumulator = field(default_factory=TurnAccumulator)
     task: asyncio.Task[Any] | None = None
     started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
@@ -342,7 +344,10 @@ class ChatTurnRunner:
 
     async def _run(self) -> None:
         token = CURRENT_SESSION_ID.set(self.session_id)
+        from ...agent.llm.reasoning_ctx import CURRENT_REASONING
         from ...agent.context import TURN_SURFACE
+
+        reasoning_token = CURRENT_REASONING.set(self.reasoning)
 
         surface_token = TURN_SURFACE.set(self.origin)
         self.store._trace_suppressed.add(self.session_id)
@@ -457,6 +462,7 @@ class ChatTurnRunner:
             try:
                 CURRENT_SESSION_ID.reset(token)
                 TURN_SURFACE.reset(surface_token)
+                CURRENT_REASONING.reset(reasoning_token)
             except ValueError:
                 log.debug("CURRENT_SESSION_ID reset across contexts")
 

@@ -553,6 +553,7 @@ async def chat_stream_route(
             routing=(
                 routing_result.as_event_payload() if routing_result else None
             ),
+            reasoning=req.reasoning,
         )
         try:
             runner.start()
