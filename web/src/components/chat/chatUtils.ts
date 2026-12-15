@@ -32,6 +32,8 @@ export type Msg = {
   tools?: ToolStep[];
   /** Texto de raciocínio do modelo (evento `thinking` com texto). */
   reasoning?: string;
+  /** Uma ferramenta rodou depois do último texto: o próximo trecho abre um novo parágrafo. */
+  gapBeforeText?: boolean;
   /** Bot que respondeu quando difere do dono do chat (@menção). */
   bot?: BotRef | null;
   /** Passagem de bastão em chat de time (@handle de destino). */

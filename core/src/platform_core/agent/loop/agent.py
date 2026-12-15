@@ -1789,7 +1789,11 @@ class Agent:
                 return
             yield {
                 "type": "error",
-                "detail": "The response got longer than the model can write in one go.",
+                "detail": (
+                    "A resposta ficou maior do que o modelo consegue escrever de uma vez"
+                    + (" (uma chamada de ferramenta foi cortada no meio)" if st.tr.pending_tcs else "")
+                    + ". Peça para continuar, ou divida o trabalho em partes menores."
+                ),
                 "reason": "length",
                 "retryable": True,
                 "status_code": None,

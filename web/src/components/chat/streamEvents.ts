@@ -17,7 +17,12 @@ export function patchLastAssistant(prev: Msg[], fn: (m: Msg) => Msg): Msg[] {
 }
 
 export const appendDelta = (prev: Msg[], text: string) =>
-  patchLastAssistant(prev, (m) => ({ ...m, content: m.content + text }));
+  patchLastAssistant(prev, (m) => {
+    // Texto que retoma depois de uma ferramenta não pode colar no anterior
+    // ("…referências).Núcleo lido"): abre um parágrafo novo.
+    const glue = m.gapBeforeText && m.content && !/\s$/.test(m.content) && !/^\s/.test(text) ? "\n\n" : "";
+    return { ...m, content: m.content + glue + text, gapBeforeText: false };
+  });
 
 export const appendReasoning = (prev: Msg[], text: string) =>
   patchLastAssistant(prev, (m) => ({ ...m, reasoning: (m.reasoning ?? "") + text }));
@@ -67,7 +72,7 @@ export function applyToolEvent(prev: Msg[], e: ToolEvent, now = Date.now()): Msg
         status: "running",
         startedAt: now,
       };
-      return { ...m, tools: [...tools, step] };
+      return { ...m, tools: [...tools, step], gapBeforeText: m.content ? true : m.gapBeforeText };
     }
     let idx = -1;
     for (let i = tools.length - 1; i >= 0; i--) {
