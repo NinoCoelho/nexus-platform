@@ -17,10 +17,11 @@ import json
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from .auth import Principal
+from .errors import ApiProblem
 
 router = APIRouter(prefix="/admin")
 
@@ -28,9 +29,9 @@ router = APIRouter(prefix="/admin")
 def _master(request: Request) -> Principal:
     principal = request.app.state.platform.auth.principal_from_bearer(request)
     if principal is None:
-        raise HTTPException(status_code=401, detail="unauthorized")
+        raise ApiProblem(401, "unauthorized", code="unauthorized")
     if principal.role != "master":
-        raise HTTPException(status_code=403, detail="master only")
+        raise ApiProblem(403, "master only", code="master_only")
     return principal
 
 
@@ -92,7 +93,7 @@ def create_group(payload: GroupPayload, request: Request) -> dict[str, Any]:
     _master(request)
     store = _store(request)
     if store.get_plan_by_name(payload.name):
-        raise HTTPException(status_code=409, detail="name already exists")
+        raise ApiProblem(409, "a group with this name already exists", code="group_exists")
     group_id = f"plan-{uuid.uuid4().hex[:10]}"
     store.create_plan(
         plan_id=group_id,
@@ -132,7 +133,7 @@ def patch_group(group_id: str, payload: GroupPatch, request: Request) -> dict[st
         ),
     )
     if updated is None:
-        raise HTTPException(status_code=404, detail="group not found")
+        raise ApiProblem(404, "group not found", code="group_not_found")
     return updated
 
 
@@ -162,7 +163,7 @@ def get_group_skills(group_id: str, request: Request) -> dict[str, bool]:
     _master(request)
     store = _store(request)
     if store.get_plan(group_id) is None:
-        raise HTTPException(status_code=404, detail="group not found")
+        raise ApiProblem(404, "group not found", code="group_not_found")
     return store.get_group_skills(group_id)
 
 
@@ -173,7 +174,7 @@ def put_group_skill(
     _master(request)
     store = _store(request)
     if store.get_plan(group_id) is None:
-        raise HTTPException(status_code=404, detail="group not found")
+        raise ApiProblem(404, "group not found", code="group_not_found")
     store.set_group_skill(group_id, name, payload.enabled)
     return {"group_id": group_id, "skill": name, "enabled": payload.enabled}
 
@@ -183,7 +184,7 @@ def delete_group_skill(group_id: str, name: str, request: Request) -> dict[str, 
     _master(request)
     store = _store(request)
     if store.get_plan(group_id) is None:
-        raise HTTPException(status_code=404, detail="group not found")
+        raise ApiProblem(404, "group not found", code="group_not_found")
     removed = store.delete_group_skill(group_id, name)
     return {"group_id": group_id, "skill": name, "removed": removed}
 
@@ -200,8 +201,8 @@ def put_user_group(
     if not store.set_user_group(user_id, payload.group_id):
         # desambigua o 404: usuário ou grupo inexistente
         if store.get_user(user_id) is None:
-            raise HTTPException(status_code=404, detail="no such user")
-        raise HTTPException(status_code=404, detail="no such group")
+            raise ApiProblem(404, "user not found", code="user_not_found")
+        raise ApiProblem(404, "group not found", code="group_not_found")
     updated = store.get_user(user_id)
     assert updated is not None
     return user_row(store, updated)
@@ -214,6 +215,6 @@ def get_user_quota(user_id: str, request: Request) -> dict[str, Any]:
     platform = request.app.state.platform
     user = platform.store.get_user(user_id)
     if user is None:
-        raise HTTPException(status_code=404, detail="no such user")
+        raise ApiProblem(404, "user not found", code="user_not_found")
     plan = platform.store.get_plan(user["plan_id"])
     return platform.quota.snapshot(user_id, plan)

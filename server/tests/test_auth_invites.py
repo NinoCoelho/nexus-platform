@@ -163,10 +163,32 @@ async def test_language_preference_roundtrip_and_validation(tmp_path, app_config
             assert (await client.get("/auth/me", headers=h)).json()["language"] == lang
         bad = await client.patch("/auth/me", headers=h, json={"language": "de"})
         assert bad.status_code == 422
-        assert bad.json()["detail"]["code"] == "language_unsupported"
+        assert bad.json()["code"] == "language_unsupported"
         # voltar ao automático (navegador)
         r = await client.patch("/auth/me", headers=h, json={"language": None})
         assert r.status_code == 200
         assert (await client.get("/auth/me", headers=h)).json()["language"] is None
         # sem token: 401
         assert (await client.patch("/auth/me", json={"language": "en"})).status_code == 401
+
+
+async def test_auth_and_invite_errors_carry_stable_codes_for_the_ui(tmp_path):
+    """i18n: a UI traduz por `code`, nunca pelo texto de `detail`."""
+    from nexus_platform_server.errors import ApiProblem
+    from nexus_platform_server.knowledge import KbError, parse_uri
+    from nexus_platform_server.routes_kb import _err as kb_err
+
+    auth, _ = make_auth(tmp_path)
+    auth.create_user("a@x.com", "pw123456", role="user", plan_id=None)
+
+    def problem(fn, *args):
+        with pytest.raises(ApiProblem) as exc:
+            fn(*args)
+        return exc.value.code, exc.value.status_code
+
+    assert problem(auth.login, "a@x.com", "wrong", "") == ("invalid_credentials", 401)
+    assert problem(auth.accept_invite, "nope", "pw123456") == ("invite_not_found", 404)
+    with pytest.raises(KbError) as kb:
+        parse_uri("http://x")
+    problem_kb = kb_err(kb.value)
+    assert (problem_kb.code, problem_kb.status_code) == ("kb_uri_scheme", 400)

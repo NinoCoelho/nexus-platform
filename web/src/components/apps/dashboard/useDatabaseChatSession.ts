@@ -122,7 +122,7 @@ export function useDatabaseChatSession(
             // A resposta à semente é só preparação de contexto — descartada.
             let failure: string | null = null;
             await runChatTurn(sid, dispatch.seed_message, (kind, d) => {
-              if (kind === "error") failure = String(d.detail ?? "erro");
+              if (kind === "error") failure = frameErrorMessage(d);
             }, ac.signal);
             if (failure) throw new Error(failure);
           }

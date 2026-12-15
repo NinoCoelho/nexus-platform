@@ -1,5 +1,5 @@
 // API client for vault files, tree, search, mentions, backlinks, tags, move, upload.
-import { BASE, appFetch as fetch } from "../http";
+import { BASE, appFetch as fetch, httpError } from "../http";
 import { t } from "../../../i18n";
 
 export interface VaultNode {
@@ -43,8 +43,7 @@ export function vaultRawUrl(path: string): string {
 export async function transcribeVaultAudio(path: string): Promise<{ text: string }> {
   const res = await fetch(`${BASE}/vault/transcribe?path=${encodeURIComponent(path)}`);
   if (!res.ok) {
-    let detail = `${res.status}`;
-    try { const j = await res.json(); if (j?.detail) detail = j.detail; } catch { /* ignore */ }
+    const detail = (await httpError(res, `${res.status}`)).message;
     throw new Error(t("apps.err.transcribe", { detail }));
   }
   return res.json();
@@ -223,9 +222,7 @@ export async function uploadZipPreview(file: File): Promise<ZipPreviewResult> {
   form.append("file", file);
   const res = await fetch(`${BASE}/vault/upload/zip-preview`, { method: "POST", body: form });
   if (!res.ok) {
-    let detail = t("apps.err.server", { status: res.status });
-    try { const j = await res.json(); if (j?.detail) detail = j.detail; } catch { /* ignore */ }
-    throw new Error(detail);
+    throw await httpError(res, t("apps.err.server", { status: res.status }));
   }
   return res.json();
 }
@@ -310,9 +307,7 @@ export async function analyzeCsv(params: {
     body: JSON.stringify({ ...params, source: params.source ?? (params.import_id ? "temp" : "vault") }),
   });
   if (!res.ok) {
-    let detail = t("apps.err.server", { status: res.status });
-    try { const j = await res.json(); if (j?.detail) detail = j.detail; } catch { /* ignore */ }
-    throw new Error(detail);
+    throw await httpError(res, t("apps.err.server", { status: res.status }));
   }
   return res.json();
 }

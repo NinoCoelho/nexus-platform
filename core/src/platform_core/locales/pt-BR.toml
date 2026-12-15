@@ -23,3 +23,31 @@ row_must_be_object = "`row` deve ser um objeto"
 rows_must_be_list = "`rows` deve ser uma lista"
 schema_must_be_object = "`schema` deve ser um objeto"
 views_must_be_list = "`views` deve ser uma lista"
+
+[terminal]
+choice_server = "Rodar no servidor (sandbox)"
+choice_server_always = "Rodar no servidor e não perguntar de novo nesta conversa"
+choice_wait = "Esperar meu computador voltar"
+choice_cancel = "Cancelar"
+prompt_cwd = "Diretório no sandbox: {cwd}"
+prompt_where = "Onde executar este comando?"
+no_channel = "sem canal de confirmação — o comando não foi executado"
+denied = "comando não executado ({why})"
+why_timeout = "tempo esgotado"
+why_cancelled = "cancelado pelo usuário"
+notice_sandbox = "Vai rodar no SERVIDOR, num sandbox isolado (sem acesso aos seus arquivos locais, programas ou rede da sua máquina)."
+notice_offline = "{device} está offline."
+device_default = "seu computador"
+notice_job = "O serviço continua em SEGUNDO PLANO até terminar, ser parado ou completar {minutes} min."
+
+[push]
+needs_input = "O Nexus precisa de uma resposta"
+
+[http_call]
+insecure_once = "Sim, só desta vez"
+insecure_always = "Sim, sempre neste bot para {host}"
+insecure_no = "Não"
+insecure_prompt = "O certificado de {host} está inválido ou expirado. Continuar SEM verificar o TLS? Os dados podem ser interceptados — só faça isso para dados públicos."
+
+[agent_delegate]
+bypass_confirm = "Delegar para `{agent}` com flags que ignoram permissões {flags}? Comando: `{command}`"

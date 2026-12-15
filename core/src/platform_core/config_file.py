@@ -522,7 +522,7 @@ def _parse(raw: dict[str, Any]) -> NexusConfig:
     ui_raw = dict(raw.get("ui", {}))
     # Older configs without [ui] fall back to defaults; an unknown language
     # value (e.g. user typed "fr") is coerced to "en" rather than raising.
-    if ui_raw.get("language") not in ("en", "pt-BR"):
+    if ui_raw.get("language") not in ("en", "pt-BR", "es"):
         ui_raw.pop("language", None)
     ui = UIConfig(**ui_raw)
     location = LocationConfig(**dict(raw.get("location", {})))

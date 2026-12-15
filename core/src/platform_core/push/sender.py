@@ -48,7 +48,9 @@ async def fan_out(
     if not subs:
         return
 
-    title = "Nexus needs input"
+    from ..i18n import current_language, t
+
+    title = t("push.needs_input", current_language())
     body = (request_data.get("prompt") or "").strip()
     if len(body) > 240:
         body = body[:237] + "…"

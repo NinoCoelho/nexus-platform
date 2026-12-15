@@ -36,14 +36,13 @@ import uuid
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request
-
-from .errors import ApiProblem
+from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from .auth import Principal
 from .db import PlatformStore
+from .errors import ApiProblem
 from .routes_models import _BASE_URL_PATTERN, _ENV_NAME_PATTERN
 from .security import encrypt_secret
 
@@ -57,14 +56,14 @@ _PROBE_TIMEOUT = httpx.Timeout(10.0)
 def _principal(request: Request) -> Principal:
     principal = request.app.state.platform.auth.principal_from_bearer(request)
     if principal is None:
-        raise HTTPException(status_code=401, detail="unauthorized")
+        raise ApiProblem(401, "unauthorized", code="unauthorized")
     return principal
 
 
 def _master(request: Request) -> Principal:
     principal = _principal(request)
     if principal.role != "master":
-        raise HTTPException(status_code=403, detail="master only")
+        raise ApiProblem(403, "master only", code="master_only")
     return principal
 
 
@@ -166,7 +165,7 @@ def patch_provider(
     _master(request)
     store = _store(request)
     if store.get_provider(provider_id) is None:
-        raise HTTPException(status_code=404, detail=f"no such provider: {provider_id}")
+        raise ApiProblem(404, f"no such provider: {provider_id}", code="provider_not_found", params={"id": provider_id})
     patch = payload.model_dump(exclude_none=True)
     new_name = patch.get("name")
     if new_name is not None:
@@ -187,7 +186,7 @@ def delete_provider(provider_id: str, request: Request) -> dict[str, Any]:
     _master(request)
     store = _store(request)
     if store.get_provider(provider_id) is None:
-        raise HTTPException(status_code=404, detail=f"no such provider: {provider_id}")
+        raise ApiProblem(404, f"no such provider: {provider_id}", code="provider_not_found", params={"id": provider_id})
     if store.provider_in_use(provider_id):
         # Sem cascata: o admin decide o que fazer com os modelos antes.
         return JSONResponse(
@@ -238,10 +237,10 @@ async def probe_models(provider_id: str, request: Request) -> JSONResponse:
     platform = request.app.state.platform
     provider = platform.store.get_provider(provider_id)
     if provider is None:
-        raise HTTPException(status_code=404, detail=f"no such provider: {provider_id}")
+        raise ApiProblem(404, f"no such provider: {provider_id}", code="provider_not_found", params={"id": provider_id})
     base_url = str(provider.get("base_url") or "").rstrip("/")  # linhas antigas
     if not base_url:
-        raise HTTPException(status_code=422, detail="provider has no base_url")
+        raise ApiProblem(422, "provider has no base_url", code="provider_no_base_url")
 
     from .llm_proxy import _provider_auth
 

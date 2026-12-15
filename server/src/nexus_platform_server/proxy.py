@@ -20,7 +20,13 @@ from .auth import Principal
 
 router = APIRouter()
 
-_DROP_REQ = {"authorization", "host", "content-length", "connection", "cookie", "accept-encoding"}
+_DROP_REQ = {
+    "authorization", "host", "content-length", "connection", "cookie", "accept-encoding",
+    # vem só da conta autenticada (abaixo) — nunca do cliente
+    "x-nexus-lang",
+}
+_LANG_HEADER = "X-Nexus-Lang"
+_ACCOUNT_LANGS = ("pt", "en", "es")
 _DROP_RESP = {"content-length", "transfer-encoding", "connection", "content-encoding", "keep-alive"}
 
 _MAX_BODY = 32 * 1024 * 1024  # 32 MiB
@@ -50,6 +56,17 @@ def _principal(request: Request) -> Principal:
 
         raise HTTPException(status_code=401, detail="unauthorized")
     return principal
+
+
+def _account_language(platform: Any, user_id: str) -> str | None:
+    """Idioma da conta (``pt|en|es``) ou None (seguir o navegador / falha de leitura)."""
+    try:
+        user = platform.store.get_user(user_id)
+    except Exception:  # noqa: BLE001 - idioma nunca derruba o proxy
+        log.exception("proxy: falha ao ler idioma da conta")
+        return None
+    lang = (user or {}).get("language")
+    return lang if lang in _ACCOUNT_LANGS else None
 
 
 _CLEAR_CONTEXT_RE = re.compile(r"^sessions/([^/]+)/clear-context/?$")
@@ -105,6 +122,9 @@ async def proxy_to_worker(path: str, request: Request):
         )
     supervisor.touch(handle)
     headers = {k: v for k, v in request.headers.items() if k.lower() not in _DROP_REQ}
+    lang = _account_language(platform, principal.user_id)
+    if lang:
+        headers[_LANG_HEADER] = lang
     handle.active_streams += 1
     try:
         req = handle.client.build_request(

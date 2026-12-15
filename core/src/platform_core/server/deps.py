@@ -50,14 +50,19 @@ def get_job_tracker(request: Request) -> Any:
 def get_locale(request: Request) -> str:
     """Resolve the request's preferred language.
 
-    Order: X-Locale request header → ``cfg.ui.language`` → ``"en"``. Coerced
-    to a supported language by ``i18n.normalize`` so a stray header value
-    can't propagate further.
+    Order: ``X-Nexus-Lang`` (account language from the gateway) → ``X-Locale``
+    request header → last account language seen by this worker →
+    ``cfg.ui.language`` → ``"en"``. Coerced to a supported language so a stray
+    header value can't propagate further.
     """
-    from ..i18n import normalize
+    from ..i18n import effective_language, from_account, normalize
 
-    header = request.headers.get("x-locale") or request.headers.get("X-Locale")
+    acct = from_account(request.headers.get("x-nexus-lang"))
+    if acct:
+        return acct
+    header = request.headers.get("x-locale")
     if header:
         return normalize(header)
     cfg = request.app.state.mutable_state.get("cfg") if hasattr(request.app.state, "mutable_state") else None
-    return normalize(getattr(getattr(cfg, "ui", None), "language", None))
+    return effective_language(getattr(getattr(cfg, "ui", None), "language", None))
+

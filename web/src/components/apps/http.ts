@@ -11,7 +11,8 @@
  * `EventSource` não manda o header Authorization, então os canais SSE usam
  * `subscribeSse`, que lê o stream via fetch (`sseStream` de `../../api`).
  */
-import { getToken, sseStream } from "../../api";
+import { ApiError, getToken, sseStream } from "../../api";
+import { errorMessage } from "../../i18n";
 
 /** Prefixo das rotas do engine no gateway. Nunca termina com barra. */
 export const BASE = "/api";
@@ -22,6 +23,15 @@ export function appFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
   const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
   if (token && !headers.has("Authorization")) headers.set("Authorization", `Bearer ${token}`);
   return fetch(input, { ...(init ?? {}), headers });
+}
+
+/** Erro legível de uma resposta HTTP não-ok: `code` do gateway → `err.<code>` traduzido;
+ * sem `code`/`detail` usa `fallback` (se dado) ou o genérico de `errorMessage`. */
+export async function httpError(res: Response, fallback?: string): Promise<Error> {
+  const body: unknown = await res.json().catch(() => ({}));
+  const b = (body && typeof body === "object" ? body : {}) as { code?: unknown; detail?: unknown };
+  if (fallback && !b.code && typeof b.detail !== "string") return new Error(fallback);
+  return new Error(errorMessage(new ApiError(res.status, body)));
 }
 
 export type SseHandler = (kind: string, data: Record<string, unknown>) => void;

@@ -314,6 +314,8 @@ async def _gate_bypass_flags(
     dangerous = _flag_hits(argv, cfg.dangerous_flags)
     if not dangerous:
         return None
+    from ..i18n import current_language, t
+
     if ask_user is None:
         return _error(
             "command contains bypass-permission flags but no approval "
@@ -322,9 +324,12 @@ async def _gate_bypass_flags(
         )
     result = await ask_user.invoke({
         "kind": "confirm",
-        "message": (
-            f"Delegate to `{agent}` with bypass-permission flags "
-            f"{dangerous}? Command: `{shlex.join(argv)}`"
+        "message": t(
+            "agent_delegate.bypass_confirm",
+            current_language(),
+            agent=agent,
+            flags=dangerous,
+            command=shlex.join(argv),
         ),
     })
     answer = str(getattr(result, "answer", "") or "").strip().lower()

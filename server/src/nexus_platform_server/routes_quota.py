@@ -5,9 +5,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 
 from .auth import Principal
+from .errors import ApiProblem
 from .quota import QuotaResetDenied
 
 router = APIRouter(prefix="/quota")
@@ -16,7 +17,7 @@ router = APIRouter(prefix="/quota")
 def _principal(request: Request) -> Principal:
     principal = request.app.state.platform.auth.principal_from_bearer(request)
     if principal is None:
-        raise HTTPException(status_code=401, detail="unauthorized")
+        raise ApiProblem(401, "unauthorized", code="unauthorized")
     return principal
 
 
@@ -36,7 +37,6 @@ def quota_reset(request: Request) -> dict[str, Any]:
     try:
         return platform.quota.reset(principal.user_id, actor="self")
     except QuotaResetDenied as exc:
-        raise HTTPException(
-            status_code=409,
-            detail={"reason": exc.reason, "code": "quota_reset_denied"},
-        )
+        raise ApiProblem(
+            409, f"quota reset denied: {exc.reason}", code=f"quota_reset_{exc.reason}"
+        ) from exc

@@ -6,9 +6,10 @@ Somente master. Só leitura: o registro é gravado pelo gateway no despacho
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 
 from .auth import Principal
+from .errors import ApiProblem
 
 admin_router = APIRouter(prefix="/admin/terminal")
 user_router = APIRouter(prefix="/api/terminal")
@@ -17,9 +18,9 @@ user_router = APIRouter(prefix="/api/terminal")
 def _master(request: Request) -> Principal:
     principal = request.app.state.platform.auth.principal_from_bearer(request)
     if principal is None:
-        raise HTTPException(status_code=401, detail="unauthorized")
+        raise ApiProblem(401, "unauthorized", code="unauthorized")
     if principal.role != "master":
-        raise HTTPException(status_code=403, detail="master only")
+        raise ApiProblem(403, "master only", code="master_only")
     return principal
 
 
@@ -49,7 +50,7 @@ async def status(request: Request) -> dict:
 def _user_principal(request: Request) -> Principal:
     principal = request.app.state.platform.auth.principal_from_bearer(request)
     if principal is None:
-        raise HTTPException(status_code=401, detail="unauthorized")
+        raise ApiProblem(401, "unauthorized", code="unauthorized")
     return principal
 
 
@@ -58,7 +59,7 @@ def _workspace_of(request: Request, user_id: str):
 
     user = request.app.state.platform.store.get_user(user_id)
     if not user:
-        raise HTTPException(status_code=404, detail="user not found")
+        raise ApiProblem(404, "user not found", code="user_not_found")
     return Path(str(user["home_path"])) / "terminal-workspace"
 
 

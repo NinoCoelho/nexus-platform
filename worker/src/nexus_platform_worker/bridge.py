@@ -215,6 +215,8 @@ def _confirmation_payload(resp: httpx.Response, args: dict[str, Any]) -> dict[st
         "cwd": err.get("cwd") or "",
         "options": err.get("options") or ["server", "cancel"],
         "device_name": err.get("device_name"),
+        "notice_code": err.get("notice_code"),
+        "job_minutes": err.get("job_minutes"),
     }
 
 

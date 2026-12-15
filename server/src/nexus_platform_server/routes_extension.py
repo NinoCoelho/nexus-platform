@@ -8,11 +8,12 @@ import re
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
 from .auth import Principal, require_principal
+from .errors import ApiProblem
 from .ext_hub import (
     UNSUPPORTED_ACTIONS,
     ExtBusy,
@@ -65,10 +66,10 @@ async def ext_commands(request: Request, client: str = "", wait: float = 25.0) -
 async def ext_results(payload: ResultPayload, request: Request) -> dict[str, bool]:
     principal = _principal(request)
     if len(str(payload.result)) > _MAX_RESULT_CHARS:
-        raise HTTPException(status_code=413, detail="resultado grande demais")
+        raise ApiProblem(413, "result too large", code="ext_result_too_large")
     body = {"ok": payload.ok, "result": payload.result, "error": payload.error}
     if not _hub(request).submit(principal.user_id, payload.id, body):
-        raise HTTPException(status_code=404, detail="comando desconhecido ou expirado")
+        raise ApiProblem(404, "unknown or expired command", code="ext_command_unknown")
     return {"ok": True}
 
 
@@ -80,7 +81,7 @@ def ext_refresh(request: Request) -> dict[str, Any]:
     principal = _principal(request)
     user = platform.store.get_user(principal.user_id)
     if not user or user["status"] != "active":
-        raise HTTPException(status_code=401, detail="unauthorized")
+        raise ApiProblem(401, "unauthorized", code="unauthorized")
     return platform.auth._issue_session(user, request.headers.get("user-agent", ""))
 
 
@@ -147,7 +148,7 @@ def download_chrome() -> FileResponse:
         key=_version_key,
     ) if dist.is_dir() else []
     if not zips:
-        raise HTTPException(status_code=404, detail="pacote da extensão não disponível neste servidor")
+        raise ApiProblem(404, "extension package not available on this server", code="ext_package_unavailable")
     latest = zips[-1]
     return FileResponse(latest, media_type="application/zip", filename=latest.name)
 

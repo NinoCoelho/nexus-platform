@@ -615,7 +615,7 @@ def _has_image(messages: Any) -> bool:
 def _vision_unavailable(detail: str = "") -> JSONResponse:
     return _err(
         422,
-        "nenhum modelo com suporte a imagens está disponível para este pedido"
+        "no model with image support is available for this request"
         + (f" ({detail})" if detail else ""),
         "vision_unavailable",
     )

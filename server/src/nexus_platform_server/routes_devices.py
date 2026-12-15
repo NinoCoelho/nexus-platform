@@ -15,8 +15,10 @@ import datetime as _dt
 import re
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
+
+from .errors import ApiProblem
 
 router = APIRouter(prefix="/api/devices")
 
@@ -63,7 +65,7 @@ class PushUnregister(BaseModel):
 def _principal(request: Request):
     principal = request.app.state.platform.auth.principal_from_bearer(request)
     if principal is None:
-        raise HTTPException(status_code=401, detail="unauthorized")
+        raise ApiProblem(401, "unauthorized", code="unauthorized")
     return principal
 
 
@@ -82,11 +84,11 @@ def register_push(payload: PushRegistration, request: Request) -> dict[str, Any]
     store = request.app.state.platform.store
     token = payload.token.strip()
     if not _TOKEN_RE.match(token):
-        raise HTTPException(status_code=422, detail="invalid push token")
+        raise ApiProblem(422, "invalid push token", code="push_token_invalid")
     if payload.platform != "ios":
-        raise HTTPException(status_code=422, detail="unsupported platform")
+        raise ApiProblem(422, "unsupported platform", code="push_platform_unsupported")
     if payload.environment not in ("sandbox", "production"):
-        raise HTTPException(status_code=422, detail="invalid environment")
+        raise ApiProblem(422, "invalid environment", code="push_environment_invalid")
     token = token.lower()
     now = _now()
     with store.write_lock:

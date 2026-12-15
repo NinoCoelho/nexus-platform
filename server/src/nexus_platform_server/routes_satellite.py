@@ -23,10 +23,11 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 
 from .auth import Principal
 from .capabilities import plan_flags
+from .errors import ApiProblem
 from .security import gen_token, sha256_hex
 
 router = APIRouter(prefix="/api/satellite")
@@ -39,7 +40,7 @@ PAIRING_WINDOW_MINUTES = 15
 def _principal(request: Request) -> Principal:
     principal = request.app.state.platform.auth.principal_from_bearer(request)
     if principal is None:
-        raise HTTPException(status_code=401, detail="unauthorized")
+        raise ApiProblem(401, "unauthorized", code="unauthorized")
     return principal
 
 
@@ -77,7 +78,7 @@ def pair_satellite(request: Request) -> dict[str, Any]:
     platform = request.app.state.platform
     if not _satellite_enabled(platform, principal.user_id):
         # Negação limpa: plano sem satélite (ou bridge desligado) não mints.
-        raise HTTPException(status_code=403, detail="satellite not enabled for this plan")
+        raise ApiProblem(403, "satellite not enabled for this plan", code="satellite_not_enabled")
 
     import datetime as _dt
 
@@ -134,7 +135,7 @@ async def revoke_my_device(device_id: str, request: Request) -> dict[str, Any]:
     platform = request.app.state.platform
     mine = {d["device_id"] for d in platform.store.list_devices(principal.user_id)}
     if device_id not in mine:  # de outro usuário = inexistente (sem vazar)
-        raise HTTPException(status_code=404, detail="device not found")
+        raise ApiProblem(404, "device not found", code="device_not_found")
     revoked = platform.store.revoke_device(device_id)
     await platform.relay_hub.kick(device_id)
     return {"revoked": revoked}

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
+
+from .errors import ApiProblem
 
 admin_router = APIRouter(prefix="/admin/socket")
 
@@ -12,7 +14,7 @@ def list_audit(request: Request, limit: int = 100, user_id: str | None = None) -
     platform = request.app.state.platform
     principal = platform.auth.principal_from_bearer(request)
     if principal is None:
-        raise HTTPException(status_code=401, detail="unauthorized")
+        raise ApiProblem(401, "unauthorized", code="unauthorized")
     if principal.role != "master":
-        raise HTTPException(status_code=403, detail="master only")
+        raise ApiProblem(403, "master only", code="master_only")
     return {"items": platform.store.list_socket_audit(limit=limit, user_id=user_id)}

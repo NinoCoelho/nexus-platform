@@ -635,6 +635,7 @@ def _user_block(home: "AgentHome | None") -> str:
 _LANGUAGE_NAMES = {
     "en": "English",
     "pt-BR": "Brazilian Portuguese (português brasileiro)",
+    "es": "Spanish (español)",
 }
 
 

@@ -392,7 +392,7 @@ class UIConfig(BaseModel):
     # LLM's user-facing replies. The agent receives this via the system prompt
     # so chat replies and ask_user form labels come back in the right language
     # without us having to translate model output. Defaults to English.
-    language: Literal["en", "pt-BR"] = "en"
+    language: Literal["en", "pt-BR", "es"] = "en"
 
 
 class LocationConfig(BaseModel):

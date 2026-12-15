@@ -3,14 +3,15 @@ devices, uso, reset de quota e status de workers."""
 
 from __future__ import annotations
 
+import datetime as _dt
 import uuid
 from typing import Any
 
-import datetime as _dt
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from .auth import Principal
+from .errors import ApiProblem
 from .routes_groups import GroupPayload as PlanPayload  # compat: planos = grupos
 from .routes_groups import create_group, list_groups, user_row
 from .security import gen_token, sha256_hex
@@ -21,9 +22,9 @@ router = APIRouter(prefix="/admin", dependencies=[])
 def _master(request: Request) -> Principal:
     principal = request.app.state.platform.auth.principal_from_bearer(request)
     if principal is None:
-        raise HTTPException(status_code=401, detail="unauthorized")
+        raise ApiProblem(401, "unauthorized", code="unauthorized")
     if principal.role != "master":
-        raise HTTPException(status_code=403, detail="master only")
+        raise ApiProblem(403, "master only", code="master_only")
     return principal
 
 
@@ -49,7 +50,7 @@ def create_invite(payload: InvitePayload, request: Request) -> dict[str, Any]:
     principal = _master(request)
     store = request.app.state.platform.store
     if payload.plan_id and not store.get_plan(payload.plan_id):
-        raise HTTPException(status_code=404, detail="plan not found")
+        raise ApiProblem(404, "plan not found", code="plan_not_found")
     token = gen_token(24)
     expires_at = (
         _dt.datetime.now(_dt.UTC) + _dt.timedelta(hours=payload.ttl_hours)
@@ -86,7 +87,7 @@ def revoke_user_sessions(user_id: str, request: Request) -> dict[str, Any]:
     _master(request)
     store = request.app.state.platform.store
     if store.get_user(user_id) is None:
-        raise HTTPException(status_code=404, detail="no such user")
+        raise ApiProblem(404, "user not found", code="user_not_found")
     return {"revoked": store.revoke_all_sessions(user_id)}
 
 
@@ -288,7 +289,9 @@ def admin_quota_reset(user_id: str, request: Request) -> dict[str, Any]:
     try:
         return platform.quota.reset(user_id, actor="admin")
     except QuotaResetDenied as exc:
-        raise HTTPException(status_code=409, detail=exc.reason)
+        raise ApiProblem(
+            409, f"quota reset denied: {exc.reason}", code=f"quota_reset_{exc.reason}"
+        ) from exc
 
 
 @router.get("/workers")
@@ -307,5 +310,5 @@ async def restart_worker(user_id: str, request: Request, force: bool = False) ->
     _master(request)
     result = await request.app.state.platform.supervisor.restart(user_id, force=force)
     if result == "busy":
-        raise HTTPException(status_code=409, detail="worker_busy")
+        raise ApiProblem(409, "worker is busy with a running turn", code="worker_busy")
     return {"status": result}

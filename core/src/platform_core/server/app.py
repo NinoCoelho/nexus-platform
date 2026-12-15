@@ -44,6 +44,27 @@ def _is_proxied(request: Request) -> bool:
     )
 
 
+class AccountLanguageMiddleware:
+    """Pure-ASGI: guarda o ``X-Nexus-Lang`` (idioma da conta, vindo do gateway).
+
+    O worker é por usuário, então o último valor válido serve aos turnos sem
+    request (heartbeat, tarefas agendadas). Pure ASGI para não bufferizar SSE.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            from ..i18n import ACCOUNT_LANG_HEADER, remember_account_language
+
+            for k, v in scope.get("headers", ()):
+                if k == ACCOUNT_LANG_HEADER.encode():
+                    remember_account_language(v.decode("latin-1"))
+                    break
+        await self.app(scope, receive, send)
+
+
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     """Set baseline security response headers on every response.
 
@@ -481,6 +502,7 @@ def create_app(
         LoopbackOrTokenMiddleware, access_token=_access_token, client_store=ClientTokenStore()
     )
     app.add_middleware(SecurityHeadersMiddleware)
+    app.add_middleware(AccountLanguageMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origin_regex=r"http://localhost:\d+|http://127\.0\.0\.1:\d+",

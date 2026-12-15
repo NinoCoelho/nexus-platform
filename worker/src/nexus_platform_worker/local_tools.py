@@ -94,10 +94,21 @@ def strip_machine_tools(
     return removed, bridged
 
 
+# Rótulos do card de destino, no idioma do usuário (catálogo ``terminal.*`` do
+# core). As constantes abaixo são o texto pt-BR, mantido por compatibilidade.
 CHOICE_SERVER = "Rodar no servidor (sandbox)"
 CHOICE_SERVER_ALWAYS = "Rodar no servidor e não perguntar de novo nesta conversa"
 CHOICE_WAIT = "Esperar meu computador voltar"
 CHOICE_CANCEL = "Cancelar"
+
+
+def _labels(lang: str) -> dict[str, str]:
+    from platform_core.i18n import t
+
+    return {
+        k: t(f"terminal.choice_{k}", lang)
+        for k in ("server", "server_always", "wait", "cancel")
+    }
 
 
 def make_chat_approver(registry: Any) -> Any:
@@ -112,6 +123,8 @@ def make_chat_approver(registry: Any) -> Any:
     """
     import json as _json
 
+    from platform_core.i18n import current_language, t
+
     from .bridge import APPROVE_WAIT, _session_id
 
     always_server: set[str] = set()
@@ -119,25 +132,38 @@ def make_chat_approver(registry: Any) -> Any:
     def _final(code: str, message: str) -> str:
         return _json.dumps({"ok": False, "error": {"code": code, "message": message}})
 
+    def _notice(info: dict[str, Any], lang: str) -> str:
+        """Aviso de destino no idioma do usuário; sem código (gateway antigo), o texto do gateway."""
+        code = info.get("notice_code")
+        if code not in ("server_sandbox", "server_offline", "server_job"):
+            return str(info.get("notice", ""))
+        text = t("terminal.notice_sandbox", lang)
+        if code == "server_offline":
+            name = info.get("device_name") or t("terminal.device_default", lang)
+            text = t("terminal.notice_offline", lang, device=name) + " " + text
+        elif code == "server_job":
+            text += " " + t("terminal.notice_job", lang, minutes=info.get("job_minutes") or 0)
+        return text
+
     async def _approve(info: dict[str, Any]) -> str | None:
         sid = _session_id()
         if sid and sid in always_server:
             return None
+        lang = current_language()
         handler = getattr(registry, "_handlers", {}).get("ask_user")
         if handler is None:
-            return _final(
-                "approval_unavailable", "sem canal de confirmação — o comando não foi executado"
-            )
+            return _final("approval_unavailable", t("terminal.no_channel", lang))
         options = info.get("options") or ["server", "cancel"]
-        choices = [CHOICE_SERVER, CHOICE_SERVER_ALWAYS]
+        lb = _labels(lang)
+        choices = [lb["server"], lb["server_always"]]
         if "wait" in options:
-            choices.append(CHOICE_WAIT)
-        choices.append(CHOICE_CANCEL)
+            choices.append(lb["wait"])
+        choices.append(lb["cancel"])
         prompt = (
-            f"{info.get('notice', '')}\n\n"
+            f"{_notice(info, lang)}\n\n"
             f"    {info.get('command', '')}\n\n"
-            f"Diretório no sandbox: {info.get('cwd', '')}\n\n"
-            "Onde executar este comando?"
+            f"{t('terminal.prompt_cwd', lang, cwd=info.get('cwd', ''))}\n\n"
+            f"{t('terminal.prompt_where', lang)}"
         )
         result = await handler.invoke({"prompt": prompt, "kind": "choice", "choices": choices})
         text = getattr(result, "text", str(result))
@@ -146,16 +172,16 @@ def make_chat_approver(registry: Any) -> Any:
         except ValueError:
             return text  # sentinel "parked": o loop encerra o turno e retoma depois
         answer = data.get("answer") if data.get("ok") else None
-        if answer == CHOICE_SERVER:
+        if answer == lb["server"]:
             return None
-        if answer == CHOICE_SERVER_ALWAYS:
+        if answer == lb["server_always"]:
             if sid:
                 always_server.add(sid)
             return None
-        if answer == CHOICE_WAIT:
+        if answer == lb["wait"]:
             return APPROVE_WAIT
-        why = "tempo esgotado" if data.get("timed_out") else "cancelado pelo usuário"
-        return _final("denied", f"comando não executado ({why})")
+        why = t("terminal.why_timeout" if data.get("timed_out") else "terminal.why_cancelled", lang)
+        return _final("denied", t("terminal.denied", lang, why=why))
 
     return _approve
 

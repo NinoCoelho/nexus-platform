@@ -24,3 +24,31 @@ row_must_be_object = "`row` must be an object"
 rows_must_be_list = "`rows` must be a list"
 schema_must_be_object = "`schema` must be an object"
 views_must_be_list = "`views` must be a list"
+
+[terminal]
+choice_server = "Run on the server (sandbox)"
+choice_server_always = "Run on the server and don't ask again in this conversation"
+choice_wait = "Wait for my computer to come back"
+choice_cancel = "Cancel"
+prompt_cwd = "Directory in the sandbox: {cwd}"
+prompt_where = "Where should this command run?"
+no_channel = "no confirmation channel — the command was not run"
+denied = "command not run ({why})"
+why_timeout = "timed out"
+why_cancelled = "cancelled by the user"
+notice_sandbox = "It will run on the SERVER, in an isolated sandbox (no access to your local files, programs or network)."
+notice_offline = "{device} is offline."
+device_default = "your computer"
+notice_job = "The service keeps running in the BACKGROUND until it finishes, is stopped or reaches {minutes} min."
+
+[push]
+needs_input = "Nexus needs input"
+
+[http_call]
+insecure_once = "Yes, just this once"
+insecure_always = "Yes, always in this bot for {host}"
+insecure_no = "No"
+insecure_prompt = "The certificate of {host} is invalid or expired. Continue WITHOUT verifying TLS? The data may be intercepted — only do this for public data."
+
+[agent_delegate]
+bypass_confirm = "Delegate to `{agent}` with bypass-permission flags {flags}? Command: `{command}`"

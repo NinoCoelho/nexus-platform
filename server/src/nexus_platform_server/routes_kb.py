@@ -11,11 +11,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from .auth import Principal
+from .errors import ApiProblem
 from .knowledge import KbError
 
 router = APIRouter()
@@ -51,28 +52,28 @@ def _platform(request: Request):
 def _principal(request: Request) -> Principal:
     principal = _platform(request).auth.principal_from_bearer(request)
     if principal is None:
-        raise HTTPException(status_code=401, detail="unauthorized")
+        raise ApiProblem(401, "unauthorized", code="unauthorized")
     return principal
 
 
 def _writer(request: Request) -> Principal:
     principal = _principal(request)
     if principal.role not in ("master", "kb-editor"):
-        raise HTTPException(status_code=403, detail="kb-editor or master only")
+        raise ApiProblem(403, "kb-editor or master only", code="kb_editor_required")
     return principal
 
 
 def _master(request: Request) -> Principal:
     principal = _principal(request)
     if principal.role != "master":
-        raise HTTPException(status_code=403, detail="master only")
+        raise ApiProblem(403, "master only", code="master_only")
     return principal
 
 
 def _enabled(request: Request):
     ent = _platform(request).enterprise
     if not ent.config.enterprise.kb.enabled:
-        raise HTTPException(status_code=404, detail="kb disabled")
+        raise ApiProblem(404, "knowledge base disabled", code="kb_disabled")
     return ent
 
 
@@ -81,8 +82,8 @@ def _access(request: Request, user_id: str):
     return ent, ent.access_for(_platform(request).store.get_user(user_id))
 
 
-def _err(exc: KbError) -> HTTPException:
-    return HTTPException(status_code=exc.status, detail=str(exc))
+def _err(exc: KbError) -> ApiProblem:
+    return ApiProblem(exc.status, str(exc), code=exc.code, params=exc.params)
 
 
 # --- usuário ---------------------------------------------------------------
@@ -138,7 +139,7 @@ def kb_delete(request: Request, uri: str) -> dict[str, Any]:
     try:
         source, ns, path = parse_uri(uri)
         if source != "kb":
-            raise KbError("só documentos da KB são editáveis", 400)
+            raise KbError("only KB documents are editable", 400, code="kb_only_kb_docs")
         return {"deleted": ent.kb.delete_doc(ns, path)}
     except KbError as exc:
         raise _err(exc) from exc
@@ -185,11 +186,11 @@ def kb_set_grants(space: str, payload: GrantsPayload, request: Request) -> dict[
     except KbError as exc:
         raise _err(exc) from exc
     if name not in ent.kb.spaces():
-        raise HTTPException(status_code=404, detail="espaço inexistente")
+        raise ApiProblem(404, "knowledge space not found", code="kb_space_not_found")
     store = _platform(request).store
     for subj in payload.subjects:
         if subj != "*" and store.get_plan(subj) is None:
-            raise HTTPException(status_code=404, detail=f"grupo inexistente: {subj}")
+            raise ApiProblem(404, f"no such group: {subj}", code="group_not_found", params={"id": subj})
     ent.estore.kb_set_grants(name, payload.subjects)
     return {"space": name, "subjects": sorted(set(payload.subjects))}
 

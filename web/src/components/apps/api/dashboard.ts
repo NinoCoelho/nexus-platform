@@ -1,5 +1,5 @@
 // API client for vault data-dashboards (per-database `_data.md`).
-import { BASE, appFetch as fetch } from "../http";
+import { BASE, appFetch as fetch, httpError } from "../http";
 import { t } from "../../../i18n";
 
 export type OperationKind = "chat" | "form";
@@ -122,8 +122,7 @@ export async function putDashboard(
     body: JSON.stringify({ folder, ...patch }),
   });
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error((body as { detail?: string }).detail ?? t("apps.err.server", { status: res.status }));
+    throw await httpError(res, t("apps.err.server", { status: res.status }));
   }
   return res.json();
 }
@@ -138,8 +137,7 @@ export async function addOperation(
     body: JSON.stringify({ folder, operation }),
   });
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error((body as { detail?: string }).detail ?? t("apps.err.server", { status: res.status }));
+    throw await httpError(res, t("apps.err.server", { status: res.status }));
   }
   return res.json();
 }
@@ -199,8 +197,7 @@ export async function runOperation(
     body: JSON.stringify({ folder, op_id: opId }),
   });
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error((body as { detail?: string }).detail ?? t("apps.err.server", { status: res.status }));
+    throw await httpError(res, t("apps.err.server", { status: res.status }));
   }
   return res.json();
 }
@@ -220,8 +217,7 @@ export async function planOperation(
     body: JSON.stringify({ folder, op_id: opId }),
   });
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error((body as { detail?: string }).detail ?? t("apps.err.server", { status: res.status }));
+    throw await httpError(res, t("apps.err.server", { status: res.status }));
   }
   return res.json();
 }
@@ -241,8 +237,7 @@ export async function executeOperation(
     body: JSON.stringify({ folder, op_id: opId, approved_plan: approvedPlan }),
   });
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error((body as { detail?: string }).detail ?? t("apps.err.server", { status: res.status }));
+    throw await httpError(res, t("apps.err.server", { status: res.status }));
   }
   return res.json();
 }
@@ -287,8 +282,7 @@ export async function addWidget(
     body: JSON.stringify({ folder, widget }),
   });
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error((body as { detail?: string }).detail ?? t("apps.err.server", { status: res.status }));
+    throw await httpError(res, t("apps.err.server", { status: res.status }));
   }
   return res.json();
 }
@@ -326,8 +320,7 @@ export async function executeWidget(
     },
   );
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error((body as { detail?: string }).detail ?? t("apps.err.server", { status: res.status }));
+    throw await httpError(res, t("apps.err.server", { status: res.status }));
   }
   return res.json();
 }
@@ -361,8 +354,7 @@ export async function previewWidget(
     body: JSON.stringify({ folder, ...widget }),
   });
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error((body as { detail?: string }).detail ?? t("apps.err.server", { status: res.status }));
+    throw await httpError(res, t("apps.err.server", { status: res.status }));
   }
   const data = await res.json();
   return data.result as WidgetQueryResult;
@@ -382,8 +374,7 @@ export async function designWidget(
     },
   );
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error((body as { detail?: string }).detail ?? t("apps.err.server", { status: res.status }));
+    throw await httpError(res, t("apps.err.server", { status: res.status }));
   }
   return res.json();
 }
@@ -420,8 +411,7 @@ export async function startWizard(
     body: JSON.stringify({ folder, kind, goal }),
   });
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error((body as { detail?: string }).detail ?? t("apps.err.server", { status: res.status }));
+    throw await httpError(res, t("apps.err.server", { status: res.status }));
   }
   return res.json();
 }
@@ -435,8 +425,7 @@ export async function deleteDatabase(
     { method: "DELETE" },
   );
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error((body as { detail?: string }).detail ?? t("apps.err.server", { status: res.status }));
+    throw await httpError(res, t("apps.err.server", { status: res.status }));
   }
   return res.json();
 }

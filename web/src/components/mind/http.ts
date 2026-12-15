@@ -1,5 +1,5 @@
 /** JSON sobre o gateway autenticado; erros viram Error com o `detail` do engine. */
-import { appFetch, BASE } from "../apps/http";
+import { appFetch, BASE, httpError } from "../apps/http";
 import { errorMessage, fmtDate, t } from "../../i18n";
 
 export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -9,8 +9,7 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) {
-    const j = (await res.json().catch(() => ({}))) as { detail?: unknown };
-    throw new Error(typeof j.detail === "string" ? j.detail : t("mind.http.error", { status: res.status }));
+    throw await httpError(res, t("mind.http.error", { status: res.status }));
   }
   return (await res.json()) as T;
 }

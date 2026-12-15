@@ -11,10 +11,11 @@ import logging
 from typing import Any
 from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 
+from .errors import ApiProblem
 from .oidc import OidcError
 
 router = APIRouter(prefix="/auth/oidc")
@@ -70,4 +71,6 @@ def oidc_exchange(payload: ExchangePayload, request: Request) -> dict[str, Any]:
     try:
         return _ent(request).oidc.exchange(payload.code, request.headers.get("user-agent", ""))
     except OidcError as exc:
-        raise HTTPException(status_code=exc.status, detail=exc.code) from exc
+        raise ApiProblem(
+            exc.status, f"oidc exchange failed: {exc.code}", code="oidc_exchange_failed"
+        ) from exc

@@ -12,10 +12,11 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from .auth import Principal
+from .errors import ApiProblem
 from .security import fernet_for
 
 user_router = APIRouter(prefix="/api/credentials")
@@ -27,14 +28,14 @@ _VALID_KINDS = {"api-key", "token", "secret", "login"}
 def _principal(request: Request) -> Principal:
     principal = request.app.state.platform.auth.principal_from_bearer(request)
     if principal is None:
-        raise HTTPException(status_code=401, detail="unauthorized")
+        raise ApiProblem(401, "unauthorized", code="unauthorized")
     return principal
 
 
 def _master(request: Request) -> Principal:
     principal = _principal(request)
     if principal.role != "master":
-        raise HTTPException(status_code=403, detail="master only")
+        raise ApiProblem(403, "master only", code="master_only")
     return principal
 
 
@@ -79,7 +80,7 @@ def list_my_credentials(request: Request) -> list[dict[str, Any]]:
     principal = _principal(request)
     user = platform.store.get_user(principal.user_id)
     if user is None:
-        raise HTTPException(status_code=401, detail="unauthorized")
+        raise ApiProblem(401, "unauthorized", code="unauthorized")
     out: list[dict[str, Any]] = []
     for cred in platform.store.resolve_credentials_for_user(user):
         out.append({
@@ -98,7 +99,7 @@ def create_my_credential(payload: CredentialPayload, request: Request) -> dict[s
     platform = request.app.state.platform
     principal = _principal(request)
     if payload.kind not in _VALID_KINDS:
-        raise HTTPException(status_code=422, detail="kind inválido")
+        raise ApiProblem(422, "invalid credential kind", code="credential_kind_invalid")
     cred_id = f"cred-{uuid.uuid4().hex[:10]}"
     platform.store.upsert_credential(
         cred_id=cred_id,
@@ -118,7 +119,7 @@ def update_my_credential(cred_id: str, payload: CredentialPayload, request: Requ
     principal = _principal(request)
     cred = platform.store.get_credential(cred_id)
     if cred is None or cred["scope"] != "user" or cred["owner_id"] != principal.user_id:
-        raise HTTPException(status_code=404, detail="credential not found")
+        raise ApiProblem(404, "credential not found", code="credential_not_found")
     platform.store.upsert_credential(
         cred_id=cred_id,
         scope="user",
@@ -136,7 +137,7 @@ def delete_my_credential(cred_id: str, request: Request) -> None:
     principal = _principal(request)
     cred = platform.store.get_credential(cred_id)
     if cred is None or cred["scope"] != "user" or cred["owner_id"] != principal.user_id:
-        raise HTTPException(status_code=404, detail="credential not found")
+        raise ApiProblem(404, "credential not found", code="credential_not_found")
     platform.store.delete_credential(cred_id)
 
 
@@ -162,7 +163,7 @@ def put_org_credential(payload: CredentialPayload, request: Request) -> dict[str
     platform = request.app.state.platform
     _master(request)
     if payload.kind not in _VALID_KINDS:
-        raise HTTPException(status_code=422, detail="kind inválido")
+        raise ApiProblem(422, "invalid credential kind", code="credential_kind_invalid")
     cred_id = platform.store.upsert_credential(
         cred_id=f"cred-{uuid.uuid4().hex[:10]}",
         scope="org",
@@ -180,7 +181,7 @@ def delete_org_credential(cred_id: str, request: Request) -> None:
     _master(request)
     cred = platform.store.get_credential(cred_id)
     if cred is None or cred["scope"] != "org":
-        raise HTTPException(status_code=404, detail="credential not found")
+        raise ApiProblem(404, "credential not found", code="credential_not_found")
     platform.store.delete_credential(cred_id)
 
 
@@ -192,7 +193,7 @@ def set_org_grants(cred_id: str, payload: GrantsPayload, request: Request) -> di
     _master(request)
     cred = platform.store.get_credential(cred_id)
     if cred is None or cred["scope"] != "org":
-        raise HTTPException(status_code=404, detail="credential not found")
+        raise ApiProblem(404, "credential not found", code="credential_not_found")
     platform.store.set_credential_grants(
         cred_id,
         [{"subject_type": g.subject_type, "subject_id": g.subject_id} for g in payload.grants],

@@ -16,10 +16,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
 from .auth import Principal
+from .errors import ApiProblem
 
 user_router = APIRouter(prefix="/api/skills")
 admin_router = APIRouter(prefix="/admin/users")
@@ -28,14 +29,14 @@ admin_router = APIRouter(prefix="/admin/users")
 def _principal(request: Request) -> Principal:
     principal = request.app.state.platform.auth.principal_from_bearer(request)
     if principal is None:
-        raise HTTPException(status_code=401, detail="unauthorized")
+        raise ApiProblem(401, "unauthorized", code="unauthorized")
     return principal
 
 
 def _master(request: Request) -> Principal:
     principal = _principal(request)
     if principal.role != "master":
-        raise HTTPException(status_code=403, detail="master only")
+        raise ApiProblem(403, "master only", code="master_only")
     return principal
 
 
@@ -70,7 +71,7 @@ def _apply_toggle(request: Request, user_id: str, name: str, enabled: bool) -> d
     store = request.app.state.platform.store
     config = request.app.state.platform.config
     if name not in _togglable(store, config, user_id):
-        raise HTTPException(status_code=404, detail=f"no such skill: {name}")
+        raise ApiProblem(404, f"no such skill: {name}", code="skill_not_found", params={"name": name})
     store.set_skill_override(user_id, name, enabled)
     # Vale ao vivo no próximo turno (mesmo mecanismo do capability-state.json);
     # o worker que ainda não subiu pega o env no spawn.
@@ -142,7 +143,7 @@ def list_user_skills(user_id: str, request: Request) -> dict[str, Any]:
     _master(request)
     store = request.app.state.platform.store
     if store.get_user(user_id) is None:
-        raise HTTPException(status_code=404, detail="no such user")
+        raise ApiProblem(404, "user not found", code="user_not_found")
     return _skill_view(store, request.app.state.platform.config, user_id)
 
 
@@ -153,5 +154,5 @@ def toggle_user_skill(
     _master(request)
     store = request.app.state.platform.store
     if store.get_user(user_id) is None:
-        raise HTTPException(status_code=404, detail="no such user")
+        raise ApiProblem(404, "user not found", code="user_not_found")
     return _apply_toggle(request, user_id, name, payload.enabled)

@@ -59,9 +59,18 @@ CREATE VIRTUAL TABLE IF NOT EXISTS kfts USING fts5(
 class KbError(Exception):
     """Erro de domínio da KB; `status` é o HTTP sugerido."""
 
-    def __init__(self, message: str, status: int = 400) -> None:
+    def __init__(
+        self,
+        message: str,
+        status: int = 400,
+        *,
+        code: str = "kb_invalid",
+        params: dict[str, object] | None = None,
+    ) -> None:
         super().__init__(message)
         self.status = status
+        self.code = code  # estável p/ a UI traduzir (`err.<code>`); message = fallback em inglês
+        self.params = params or {}
 
 
 @dataclass(frozen=True)
@@ -365,37 +374,39 @@ def make_uri(source: str, ns: str, path: str) -> str:
 def parse_uri(uri: str) -> tuple[str, str, str]:
     """`kb://…` → (source, ns, path). Levanta KbError em URI malformada."""
     if not uri.startswith("kb://"):
-        raise KbError("uri deve começar com kb://", 400)
+        raise KbError("uri must start with kb://", 400, code="kb_uri_scheme")
     rest = uri[5:].split("#", 1)[0].strip("/")
     parts = rest.split("/")
     if parts and parts[0] == SP_NS:
         if len(parts) < 3:
-            raise KbError("uri inválida", 400)
+            raise KbError("invalid uri", 400, code="kb_uri_invalid")
         return "sp", parts[1], "/".join(parts[2:])
     if len(parts) < 2:
-        raise KbError("uri inválida", 400)
+        raise KbError("invalid uri", 400, code="kb_uri_invalid")
     return "kb", parts[0], "/".join(parts[1:])
 
 
 def clean_doc_path(path: str) -> str:
     path = path.strip()
     if path.startswith("/"):
-        raise KbError("caminho deve ser relativo ao espaço", 400)
+        raise KbError("path must be relative to the space", 400, code="kb_path_not_relative")
     path = path.rstrip("/")
     if not path or "\x00" in path or "\\" in path:
-        raise KbError("caminho inválido", 400)
+        raise KbError("invalid path", 400, code="kb_path_invalid")
     segs = path.split("/")
     if len(segs) > _MAX_DEPTH or any(s in ("", ".", "..") or len(s) > 100 for s in segs):
-        raise KbError("caminho inválido", 400)
+        raise KbError("invalid path", 400, code="kb_path_invalid")
     if not segs[-1].lower().endswith(".md"):
-        raise KbError("documentos da KB terminam em .md", 400)
+        raise KbError("KB documents must end in .md", 400, code="kb_doc_not_md")
     return "/".join(segs)
 
 
 def clean_space(name: str) -> str:
     name = name.strip().lower()
     if not _SPACE_RE.match(name) or name == SP_NS:
-        raise KbError("nome de espaço inválido (a-z, 0-9, _ e -; 'sp' é reservado)", 400)
+        raise KbError(
+            "invalid space name (a-z, 0-9, _ and -; 'sp' is reserved)", 400, code="kb_space_name_invalid"
+        )
     return name
 
 
@@ -454,7 +465,7 @@ class KnowledgeBase:
         base = self._space_dir(space).resolve()
         target = (base / clean_doc_path(path)).resolve()
         if base not in target.parents:  # realpath dentro do espaço (inv. nº 9)
-            raise KbError("caminho fora do espaço", 400)
+            raise KbError("path outside the space", 400, code="kb_path_outside")
         return target
 
     def spaces(self) -> list[str]:
@@ -476,9 +487,14 @@ class KnowledgeBase:
     def put_doc(self, space: str, path: str, content: str) -> dict[str, Any]:
         data = content.encode("utf-8")
         if len(data) > self.max_doc_bytes:
-            raise KbError(f"documento acima do limite de {self.max_doc_bytes // 1024} KB", 413)
+            raise KbError(
+                f"document exceeds the {self.max_doc_bytes // 1024} KB limit",
+                413,
+                code="kb_doc_too_large",
+                params={"kb": self.max_doc_bytes // 1024},
+            )
         if not (self.root / clean_space(space)).is_dir():
-            raise KbError("espaço inexistente", 404)
+            raise KbError("knowledge space not found", 404, code="kb_space_not_found")
         target = self._doc_file(space, path)
         target.parent.mkdir(parents=True, exist_ok=True)
         tmp = target.with_name(target.name + ".tmp")
@@ -533,7 +549,7 @@ class KnowledgeBase:
         doc = self.index.find(source, ns, path)
         # 404 idêntico para "não existe" e "sem permissão": não vaza existência
         if doc is None or not self.index.readable(doc, access):
-            raise KbError("documento não encontrado", 404)
+            raise KbError("document not found", 404, code="kb_doc_not_found")
         return {
             "uri": make_uri(source, ns, path),
             "title": doc["title"],

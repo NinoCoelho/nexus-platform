@@ -251,7 +251,11 @@ def build_loom_agent(
         _iter_counter[0] += 1
         on_trace_event("iter", {"n": _iter_counter[0]})
         nexus_cfg = get_nexus_cfg()
-        language = getattr(getattr(nexus_cfg, "ui", None), "language", None) if nexus_cfg else None
+        from ...i18n import effective_language
+
+        language = effective_language(
+            getattr(getattr(nexus_cfg, "ui", None), "language", None) if nexus_cfg else None
+        )
         project = None
         coordinator = False
         try:

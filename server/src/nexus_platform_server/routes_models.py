@@ -53,20 +53,13 @@ from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, HTTPException, Request
-
-from .errors import ApiProblem
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field, field_validator
 
 from . import model_catalog as public_catalog
 from .auth import Principal
 from .db import PlatformStore
-from .model_caps import (
-    deployment_effective,
-    normalize_deployment,
-    normalize_levels,
-    normalize_quality,
-)
+from .errors import ApiProblem
 from .llm_proxy import (
     AUTO_MODEL,
     AUTOMATIC_STRATEGY,
@@ -74,6 +67,12 @@ from .llm_proxy import (
     model_allowed,
     model_catalog,
     policy_preview,
+)
+from .model_caps import (
+    deployment_effective,
+    normalize_deployment,
+    normalize_levels,
+    normalize_quality,
 )
 from .spawn_env import effective_context_window
 
@@ -88,14 +87,14 @@ _STRATEGY_ORDER = ("economy", "balanced", "performance", "local")
 def _principal(request: Request) -> Principal:
     principal = request.app.state.platform.auth.principal_from_bearer(request)
     if principal is None:
-        raise HTTPException(status_code=401, detail="unauthorized")
+        raise ApiProblem(401, "unauthorized", code="unauthorized")
     return principal
 
 
 def _master(request: Request) -> Principal:
     principal = _principal(request)
     if principal.role != "master":
-        raise HTTPException(status_code=403, detail="master only")
+        raise ApiProblem(403, "master only", code="master_only")
     return principal
 
 
@@ -415,7 +414,7 @@ async def suggest_models(request: Request, q: str, limit: int = 5) -> dict[str, 
     buscado nunca sai do gateway — ver model_catalog)."""
     _master(request)
     if not q.strip():
-        raise HTTPException(status_code=422, detail="q must not be blank")
+        raise ApiProblem(422, "q must not be blank", code="query_blank")
     config = request.app.state.platform.config
     return await public_catalog.suggest(
         config.data_dir,
@@ -657,11 +656,11 @@ def put_strategy(
     _master(request)
     store = _store(request)
     if strategy_id == AUTOMATIC_STRATEGY:
-        raise HTTPException(
-            status_code=400, detail="automatic is configured via /admin/router"
+        raise ApiProblem(
+            400, "automatic is configured via /admin/router", code="strategy_automatic_readonly"
         )
     if strategy_id not in EXPLICIT_STRATEGIES:
-        raise HTTPException(status_code=404, detail=f"unknown strategy: {strategy_id}")
+        raise ApiProblem(404, f"unknown strategy: {strategy_id}", code="strategy_not_found", params={"id": strategy_id})
     model_row = _require_enabled_model(store, payload.model)
     fallback_row = (
         _require_enabled_model(store, payload.fallback) if payload.fallback else None
@@ -670,9 +669,11 @@ def put_strategy(
         # os DOIS têm que pertencer a provedor local — cloud nem como fallback
         for row in (model_row, fallback_row):
             if row is not None and not _model_is_local(store, row):
-                raise HTTPException(
-                    status_code=409,
-                    detail=f"model needs a local provider: {row['name']}",
+                raise ApiProblem(
+                    409,
+                    f"model needs a local provider: {row['name']}",
+                    code="model_needs_local_provider",
+                    params={"name": row["name"]},
                 )
     store.set_strategy(strategy_id, payload.model, payload.fallback)
     return _strategy_view(store, strategy_id)

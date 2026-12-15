@@ -37,9 +37,10 @@ import logging
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 
 from .auth import Principal
+from .errors import ApiProblem
 
 log = logging.getLogger(__name__)
 
@@ -55,7 +56,7 @@ _LIMIT_MAX = 500
 def _principal(request: Request) -> Principal:
     principal = request.app.state.platform.auth.principal_from_bearer(request)
     if principal is None:
-        raise HTTPException(status_code=401, detail="unauthorized")
+        raise ApiProblem(401, "unauthorized", code="unauthorized")
     return principal
 
 

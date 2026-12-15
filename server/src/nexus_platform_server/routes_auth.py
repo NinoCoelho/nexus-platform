@@ -5,10 +5,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
 from .auth import Principal
+from .errors import ApiProblem
 
 router = APIRouter(prefix="/auth")
 
@@ -38,7 +39,7 @@ def status(request: Request) -> dict[str, Any]:
 def bootstrap(payload: Credentials, request: Request) -> dict[str, Any]:
     platform = _platform(request)
     if platform.store.count_users() > 0:
-        raise HTTPException(status_code=403, detail="bootstrap closed — use invite")
+        raise ApiProblem(403, "bootstrap closed, use an invite", code="bootstrap_closed")
     user = platform.auth.create_user(
         email=payload.email, password=payload.password, role="master", plan_id=None
     )
@@ -72,10 +73,10 @@ def me(request: Request) -> dict[str, Any]:
     platform = _platform(request)
     principal = platform.auth.principal_from_bearer(request)
     if principal is None:
-        raise HTTPException(status_code=401, detail="unauthorized")
+        raise ApiProblem(401, "unauthorized", code="unauthorized")
     user = platform.store.get_user(principal.user_id)
     if not user:
-        raise HTTPException(status_code=404, detail="user not found")
+        raise ApiProblem(404, "user not found", code="user_not_found")
     plan = platform.store.get_plan(user["plan_id"])
     quota = platform.quota.snapshot(principal.user_id, plan)
     return {
@@ -102,13 +103,10 @@ def patch_me(payload: MePatch, request: Request) -> dict[str, Any]:
     platform = _platform(request)
     principal = platform.auth.principal_from_bearer(request)
     if principal is None:
-        raise HTTPException(status_code=401, detail="unauthorized")
+        raise ApiProblem(401, "unauthorized", code="unauthorized")
     language = payload.language
     if language is not None and language not in SUPPORTED_UI_LANGUAGES:
-        raise HTTPException(
-            status_code=422,
-            detail={"reason": "unsupported language", "code": "language_unsupported"},
-        )
+        raise ApiProblem(422, "unsupported language", code="language_unsupported")
     if not platform.store.set_user_language(principal.user_id, language):
-        raise HTTPException(status_code=404, detail="user not found")
+        raise ApiProblem(404, "user not found", code="user_not_found")
     return {"ok": True, "language": language}

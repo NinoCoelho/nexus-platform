@@ -130,6 +130,7 @@ async def server_terminal(
             cwd=cwd or WORKSPACE,
             options=options,
             device_name=(devices[0].get("name") if devices else None),
+            notice_code="server_offline" if devices else "server_sandbox",
         )
     try:
         timeout_s = int(args.get("timeout_seconds") or policy.timeout_s)
@@ -378,6 +379,8 @@ async def server_terminal_job(
                 cwd=cwd or WORKSPACE,
                 options=["server", "cancel"],
                 device_name=None,
+                notice_code="server_job",
+                job_minutes=policy.job_timeout_s // 60,
             )
         try:
             job = await sandbox.start_job(

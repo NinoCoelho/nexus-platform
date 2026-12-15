@@ -1,0 +1,53 @@
+# Catálogo es (español) para mensajes de error HTTP del backend y textos
+# que el servidor/worker escribe por sí mismos. Misma estructura de claves
+# que en.toml; las claves ausentes caen al inglés.
+
+[errors.providers]
+api_key_required = "api_key obligatorio"
+not_found = "proveedor {name!r} no encontrado"
+credential_ref_invalid = "credential_ref debe ser una cadena no vacía o null"
+
+[errors.credentials]
+bad_name = "name debe cumplir ^[A-Z][A-Z0-9_]*$"
+value_required = "value (cadena no vacía) es obligatorio"
+bad_kind = "kind debe ser uno de: generic, skill, provider"
+
+[errors.sessions]
+not_found_named = "sesión {session_id!r} no encontrada"
+not_found = "Sesión no encontrada"
+bad_feedback = "value debe ser 'up', 'down' o null"
+
+[errors.vault_datatable]
+file_not_found = "archivo no encontrado"
+row_must_be_object = "`row` debe ser un objeto"
+rows_must_be_list = "`rows` debe ser una lista"
+schema_must_be_object = "`schema` debe ser un objeto"
+views_must_be_list = "`views` debe ser una lista"
+
+[terminal]
+choice_server = "Ejecutar en el servidor (sandbox)"
+choice_server_always = "Ejecutar en el servidor y no volver a preguntar en esta conversación"
+choice_wait = "Esperar a que mi ordenador vuelva"
+choice_cancel = "Cancelar"
+prompt_cwd = "Directorio en el sandbox: {cwd}"
+prompt_where = "¿Dónde ejecutar este comando?"
+no_channel = "sin canal de confirmación — el comando no se ejecutó"
+denied = "comando no ejecutado ({why})"
+why_timeout = "tiempo agotado"
+why_cancelled = "cancelado por el usuario"
+notice_sandbox = "Se ejecutará en el SERVIDOR, en un sandbox aislado (sin acceso a tus archivos locales, programas ni a la red de tu equipo)."
+notice_offline = "{device} está sin conexión."
+device_default = "tu equipo"
+notice_job = "El servicio sigue en SEGUNDO PLANO hasta que termine, se detenga o complete {minutes} min."
+
+[push]
+needs_input = "Nexus necesita una respuesta"
+
+[http_call]
+insecure_once = "Sí, solo esta vez"
+insecure_always = "Sí, siempre en este bot para {host}"
+insecure_no = "No"
+insecure_prompt = "El certificado de {host} no es válido o ha caducado. ¿Continuar SIN verificar TLS? Los datos podrían ser interceptados — hazlo solo con datos públicos."
+
+[agent_delegate]
+bypass_confirm = "¿Delegar en `{agent}` con flags que omiten permisos {flags}? Comando: `{command}`"

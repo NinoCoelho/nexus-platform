@@ -18,7 +18,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-SUPPORTED_LANGUAGES: tuple[str, ...] = ("en", "pt-BR")
+SUPPORTED_LANGUAGES: tuple[str, ...] = ("en", "pt-BR", "es")
 DEFAULT_LANGUAGE = "en"
 
 _LOCALES_DIR = Path(__file__).parent / "locales"
@@ -57,6 +57,56 @@ def normalize(lang: str | None) -> str:
         if cand.split("-", 1)[0].lower() == primary:
             return cand
     return DEFAULT_LANGUAGE
+
+
+# Idioma da conta (gateway) -> código do core. Cabeçalho ``X-Nexus-Lang``.
+ACCOUNT_LANG_HEADER = "x-nexus-lang"
+_ACCOUNT_TO_CORE = {"pt": "pt-BR", "en": "en", "es": "es"}
+
+# O worker é um processo por usuário: o último idioma de conta visto num request
+# vale para turnos sem request (heartbeat, tarefas agendadas, subagentes).
+# Vazio até o primeiro request com o cabeçalho (ou após restart do worker).
+_account_language: str | None = None
+
+
+def from_account(value: str | None) -> str | None:
+    """Mapeia ``pt|en|es`` (conta) para o código do core; inválido -> None."""
+    if not value:
+        return None
+    return _ACCOUNT_TO_CORE.get(value.strip().lower())
+
+
+def remember_account_language(value: str | None) -> str | None:
+    """Registra o idioma da conta vindo do gateway (ignora valor inválido)."""
+    global _account_language
+    code = from_account(value)
+    if code:
+        _account_language = code
+    return code
+
+
+def account_language() -> str | None:
+    return _account_language
+
+
+def effective_language(cfg_language: str | None = None, header: str | None = None) -> str:
+    """Cabeçalho válido › último idioma da conta › ``cfg.ui.language`` › ``en``."""
+    code = from_account(header) or _account_language
+    if code:
+        return code
+    return normalize(cfg_language)
+
+
+def current_language() -> str:
+    """Idioma para textos sem request (worker/tools): conta › cfg.ui › en."""
+    cfg_lang = None
+    try:
+        from .config_file import load_cached
+
+        cfg_lang = getattr(getattr(load_cached(), "ui", None), "language", None)
+    except Exception:  # noqa: BLE001 - config ilegível nunca derruba um prompt
+        pass
+    return effective_language(cfg_lang)
 
 
 def t(key: str, lang: str | None = None, /, **kwargs: Any) -> str:

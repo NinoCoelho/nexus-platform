@@ -303,7 +303,7 @@ async def test_smoke_two_concurrent_users(tmp_path: Path):
             assert hit2 and gate2 in ("weekly", "monthly")
             denied = await alice.post("/quota/reset")
             assert denied.status_code == 409
-            assert denied.json()["detail"]["reason"] == "resets_exhausted"
+            assert denied.json()["code"] == "quota_reset_resets_exhausted"
 
         # --- 8. bob esgota o MÊS (gate 100% → rótulo monthly) ------------------
         async with gw.client(bob_token) as bob:

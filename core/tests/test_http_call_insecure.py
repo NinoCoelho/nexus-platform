@@ -18,6 +18,14 @@ from cryptography.x509.oid import NameOID
 from platform_core.tools.http_call import HttpCallHandler
 
 
+@pytest.fixture(autouse=True)
+def _lang_pt(monkeypatch):
+    # os rótulos do card seguem o idioma do usuário; estes testes usam pt-BR
+    from platform_core import i18n
+
+    monkeypatch.setattr(i18n, "_account_language", "pt-BR")
+
+
 @pytest.fixture(scope="module")
 def expired_https(tmp_path_factory):
     d = tmp_path_factory.mktemp("tls")

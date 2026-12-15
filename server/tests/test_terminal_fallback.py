@@ -194,6 +194,14 @@ def _registry(answers):
     return SimpleNamespace(_handlers={"ask_user": ask}), ask
 
 
+@pytest.fixture(autouse=True)
+def _lang_pt(monkeypatch):
+    # os rótulos do card seguem o idioma da conta; estes testes usam pt-BR
+    from platform_core import i18n
+
+    monkeypatch.setattr(i18n, "_account_language", "pt-BR")
+
+
 INFO = {"notice": "MacBook está offline. Vai rodar no SERVIDOR…", "command": "ls", "cwd": "/workspace",
         "options": ["server", "wait", "cancel"], "device_name": "MacBook"}
 

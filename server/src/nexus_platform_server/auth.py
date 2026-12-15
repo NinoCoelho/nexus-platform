@@ -9,12 +9,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from fastapi import HTTPException, Request
+from fastapi import Request
 
 from .config import PlatformConfig
 from .db import PlatformStore
+from .errors import ApiProblem
 from .homes import ensure_user_home
-from .security import gen_token, hash_password, mint_jwt, sha256_hex, verify_password, verify_jwt
+from .security import gen_token, hash_password, mint_jwt, sha256_hex, verify_jwt, verify_password
 
 _JWT_SECRET_FILE = "jwt_secret"
 
@@ -43,7 +44,7 @@ class LoginRateLimiter:
         now = time.monotonic()
         hits = [t for t in self._hits.get(key, []) if now - t < self._window]
         if len(hits) >= self._max:
-            raise HTTPException(status_code=429, detail="too many login attempts")
+            raise ApiProblem(429, "too many login attempts", code="too_many_login_attempts")
         hits.append(now)
         self._hits[key] = hits
 
@@ -91,7 +92,7 @@ class AuthService:
         self.rate_limiter.check(email)
         user = self._store.get_user_by_email(email)
         if not user or not verify_password(str(user["password_hash"]), password):
-            raise HTTPException(status_code=401, detail="invalid credentials")
+            raise ApiProblem(401, "invalid credentials", code="invalid_credentials")
         return self._issue_session(user, user_agent)
 
     def accept_invite(
@@ -100,13 +101,13 @@ class AuthService:
 
         invite = self._store.get_invite(invite_token)
         if not invite:
-            raise HTTPException(status_code=404, detail="invite not found")
+            raise ApiProblem(404, "invite not found", code="invite_not_found")
         if invite["used_at"]:
-            raise HTTPException(status_code=400, detail="invite already used")
+            raise ApiProblem(400, "invite already used", code="invite_used")
         if str(invite["expires_at"]) <= _dt.datetime.now(_dt.UTC).isoformat():
-            raise HTTPException(status_code=400, detail="invite expired")
+            raise ApiProblem(400, "invite expired", code="invite_expired")
         if self._store.get_user_by_email(str(invite["email"])):
-            raise HTTPException(status_code=400, detail="email already registered")
+            raise ApiProblem(400, "email already registered", code="email_registered")
         user = self.create_user(
             email=str(invite["email"]),
             password=password,
@@ -175,11 +176,11 @@ class AuthService:
 def require_principal(auth: AuthService, request: Request) -> Principal:
     principal = auth.principal_from_bearer(request)
     if principal is None:
-        raise HTTPException(status_code=401, detail="unauthorized")
+        raise ApiProblem(401, "unauthorized", code="unauthorized")
     return principal
 
 
 def require_master(principal: Principal) -> Principal:
     if principal.role != "master":
-        raise HTTPException(status_code=403, detail="master only")
+        raise ApiProblem(403, "master only", code="master_only")
     return principal

@@ -140,19 +140,16 @@ async def _confirm_insecure(url: str, headers: dict, ask_user: Any | None) -> Ht
     host = urlsplit(url).hostname or url
     if tls_grants.is_granted(host):
         return None
-    once, always, no = (
-        "Sim, só desta vez",
-        f"Sim, sempre neste bot para {host}",
-        "Não",
-    )
+    from ..i18n import current_language, t
+
+    lang = current_language()
+    once = t("http_call.insecure_once", lang)
+    always = t("http_call.insecure_always", lang, host=host)
+    no = t("http_call.insecure_no", lang)
     result = await ask_user.invoke({
         "kind": "choice",
         "choices": [once, always, no],
-        "prompt": (
-            f"O certificado de {host} está inválido ou expirado. Continuar SEM verificar o "
-            "TLS? Os dados podem ser interceptados — só faça isso para dados públicos.\n\n"
-            f"    {url}"
-        ),
+        "prompt": t("http_call.insecure_prompt", lang, host=host) + f"\n\n    {url}",
     })
     answer = str(getattr(result, "answer", "") or "").strip()
     if answer == always:

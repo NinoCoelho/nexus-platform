@@ -1,7 +1,7 @@
 /** Botão de microfone: grava com MediaRecorder, transcreve no engine (POST /api/transcribe). */
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Mic, X } from "lucide-react";
-import { appFetch } from "../../apps/http";
+import { appFetch, httpError } from "../../apps/http";
 import { toast } from "../../ui";
 import { useT } from "../../../i18n";
 import "./voice.css";
@@ -10,14 +10,6 @@ const MIME_CANDIDATES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "a
 
 function fmt(s: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
-
-async function errorDetail(res: Response): Promise<string> {
-  try {
-    const body = (await res.json()) as { detail?: unknown };
-    if (typeof body.detail === "string") return body.detail;
-  } catch { /* sem corpo JSON */ }
-  return `HTTP ${res.status}`;
 }
 
 export function MicButton({ onText, disabled }: { onText: (t: string) => void; disabled?: boolean }) {
@@ -57,7 +49,7 @@ export function MicButton({ onText, disabled }: { onText: (t: string) => void; d
       const form = new FormData();
       form.append("file", blob, `audio.${ext}`);
       const res = await appFetch("/api/transcribe", { method: "POST", body: form });
-      if (!res.ok) throw new Error(await errorDetail(res));
+      if (!res.ok) throw await httpError(res, `HTTP ${res.status}`);
       const { text } = (await res.json()) as { text?: string };
       const heard = (text ?? "").trim();
       if (heard) onTextRef.current(heard);

@@ -10,12 +10,13 @@ import asyncio
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from .auth import Principal
 from .enterprise import ORG_OWNER
 from .enterprise_config import OidcConfig, SharepointConfig
+from .errors import ApiProblem
 from .graph import GraphError
 from .security import encrypt_secret
 
@@ -25,9 +26,9 @@ router = APIRouter(prefix="/admin")
 def _master(request: Request) -> Principal:
     principal = request.app.state.platform.auth.principal_from_bearer(request)
     if principal is None:
-        raise HTTPException(status_code=401, detail="unauthorized")
+        raise ApiProblem(401, "unauthorized", code="unauthorized")
     if principal.role != "master":
-        raise HTTPException(status_code=403, detail="master only")
+        raise ApiProblem(403, "master only", code="master_only")
     return principal
 
 
@@ -171,7 +172,7 @@ def put_group_map(payload: GroupMapPayload, request: Request) -> list[dict[str, 
     _master(request)
     ent = _ent(request)
     if payload.plan_id and request.app.state.platform.store.get_plan(payload.plan_id) is None:
-        raise HTTPException(status_code=404, detail="grupo do platform inexistente")
+        raise ApiProblem(404, "group not found", code="group_not_found")
     ent.estore.put_group_map(
         payload.entra_group_id.strip(), payload.label, payload.plan_id, payload.grant_role
     )
@@ -189,11 +190,14 @@ async def run_directory_sync(request: Request) -> dict[str, Any]:
     _master(request)
     ent = _ent(request)
     if not ent.oidc_config().ready:
-        raise HTTPException(status_code=409, detail="OIDC não configurado")
+        raise ApiProblem(409, "OIDC not configured", code="oidc_not_configured")
     try:
         return await ent.run_directory_sync()
     except GraphError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        raise ApiProblem(
+            502, f"directory sync failed: {exc}", code="directory_sync_failed",
+            params={"reason": str(exc)},
+        ) from exc
 
 
 @router.post("/sharepoint/sync")
@@ -201,14 +205,17 @@ async def run_sharepoint_sync(request: Request, wait: bool = False) -> dict[str,
     _master(request)
     ent = _ent(request)
     if not ent.sp_config().ready:
-        raise HTTPException(status_code=409, detail="SharePoint não configurado")
+        raise ApiProblem(409, "SharePoint not configured", code="sharepoint_not_configured")
     if ent.estore.get_sync("sharepoint")["running"]:
         return {"started": False, "reason": "já em execução"}
     if wait:
         try:
             return {"started": True, "stats": await ent.sharepoint.run()}
         except GraphError as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
+            raise ApiProblem(
+                502, f"sharepoint sync failed: {exc}", code="sharepoint_sync_failed",
+                params={"reason": str(exc)},
+            ) from exc
 
     async def _bg() -> None:
         try:
@@ -237,9 +244,9 @@ def put_user_role(user_id: str, payload: RolePayload, request: Request) -> dict[
     ent = _ent(request)
     user = request.app.state.platform.store.get_user(user_id)
     if user is None:
-        raise HTTPException(status_code=404, detail="no such user")
+        raise ApiProblem(404, "user not found", code="user_not_found")
     if user["role"] == "master":
-        raise HTTPException(status_code=409, detail="o role master não é alterado aqui")
+        raise ApiProblem(409, "the master role cannot be changed here", code="master_role_locked")
     ent.estore.set_user_role(user_id, payload.role)
     ent.estore.set_role_managed(user_id, False)  # decisão manual vence o mapa de grupos
     return {"id": user_id, "role": payload.role}
@@ -251,9 +258,9 @@ def put_user_status(user_id: str, payload: StatusPayload, request: Request) -> d
     platform = request.app.state.platform
     user = platform.store.get_user(user_id)
     if user is None:
-        raise HTTPException(status_code=404, detail="no such user")
+        raise ApiProblem(404, "user not found", code="user_not_found")
     if user_id == principal.user_id and payload.status != "active":
-        raise HTTPException(status_code=409, detail="não é possível desativar a si mesmo")
+        raise ApiProblem(409, "cannot deactivate yourself", code="cannot_deactivate_self")
     platform.enterprise.estore.set_user_status(user_id, payload.status)
     revoked = platform.store.revoke_all_sessions(user_id) if payload.status != "active" else 0
     return {"id": user_id, "status": payload.status, "revoked": revoked}

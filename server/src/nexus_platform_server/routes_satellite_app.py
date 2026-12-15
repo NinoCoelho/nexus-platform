@@ -23,9 +23,10 @@ import re
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse
 
+from .errors import ApiProblem
 from .security import sha256_hex
 
 router = APIRouter()
@@ -132,9 +133,9 @@ def satellite_download_list(request: Request) -> dict[str, Any]:
 @router.get("/download/satellite/{filename}")
 def satellite_download(filename: str, request: Request) -> FileResponse:
     if not _FILENAME_RE.match(filename):
-        raise HTTPException(status_code=404, detail="not found")
+        raise ApiProblem(404, "file not found", code="file_not_found")
     target = _dist_dir(request) / filename
     if not target.is_file() or target.name not in {p.name for p in _files(request)}:
-        raise HTTPException(status_code=404, detail="not found")
+        raise ApiProblem(404, "file not found", code="file_not_found")
     digest = hashlib.sha256(target.read_bytes()).hexdigest()
     return FileResponse(target, filename=filename, headers={"X-Content-SHA256": digest})

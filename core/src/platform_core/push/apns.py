@@ -175,13 +175,15 @@ async def fan_out_apns(
     if not devices:
         return
 
+    from ..i18n import current_language, t
+
     settings = _apns_settings()
     body = (request_data.get("prompt") or "").strip()
     if len(body) > 240:
         body = body[:237] + "…"
     payload = {
         "aps": {
-            "alert": {"title": "Nexus needs input", "body": body},
+            "alert": {"title": t("push.needs_input", current_language()), "body": body},
             "sound": "default",
             "thread-id": session_id[:64],
         },
