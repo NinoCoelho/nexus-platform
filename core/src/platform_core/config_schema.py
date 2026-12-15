@@ -91,6 +91,10 @@ class AgentConfig(BaseModel):
     default_model: str = ""
     last_used_model: str = ""
     max_iterations: int = 32
+    # When a turn hits ``max_iterations`` in an interactive chat, ask the
+    # user (HITL) whether to keep going instead of ending the turn. This is
+    # the max number of such extensions per turn; 0 disables the prompt.
+    max_limit_extensions: int = 3
     # Sampling temperature. 0.0 keeps tool-calling deterministic — bumping it
     # introduces creativity at the cost of brittle JSON args, so most users
     # should leave it at 0.

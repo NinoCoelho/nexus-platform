@@ -312,6 +312,8 @@ class _StreamTurnState:
     # Silent retries consumed this turn after a zero-output turn (``stop``
     # with no delta at all — the flaky-local-server failure shape).
     empty_retry_used: int = 0
+    # HITL "keep going?" extensions granted after hitting max_iterations.
+    limit_extensions_used: int = 0
 
 
 class Agent:
@@ -736,6 +738,11 @@ class Agent:
 
                 elif etype == "limit_reached":
                     yield {"type": "limit_reached", "iterations": ev.get("iterations", 0)}
+                    if await self._ask_continue_after_limit(st, ev.get("iterations", 0)):
+                        # Fresh iteration budget on the same working messages;
+                        # the pending ``done`` of the old stream is cancelled.
+                        self._restart_loom_stream(st)
+                        continue
 
                 elif etype == "context_overflow":
                     async for sse_ev in self._handle_context_overflow(st, ev):
@@ -1196,6 +1203,52 @@ class Agent:
             st.tr.working_messages, model_id=st.model_id
         ).__aiter__()
         st.loom_task = asyncio.ensure_future(st.loom_iter.__anext__())
+
+    async def _ask_continue_after_limit(
+        self, st: _StreamTurnState, iterations: int
+    ) -> bool:
+        """HITL on ``max_iterations``: True when the user chose to continue.
+
+        Only asks in interactive chat turns (``drain_pending_inputs`` is
+        wired by the chat runner only), within ``max_limit_extensions`` per
+        turn. Any failure/timeout/"stop" falls back to ending the turn.
+        """
+        cap = int(
+            getattr(getattr(self._nexus_cfg, "agent", None), "max_limit_extensions", 3)
+            or 0
+        )
+        if cap <= 0 or st.limit_extensions_used >= cap or st.drain_pending_inputs is None:
+            return False
+        ask_user = getattr(self._handlers, "ask_user", None)
+        if ask_user is None:
+            return False
+        cont, stop = "Continuar", "Parar"
+        try:
+            result = await ask_user.invoke({
+                "kind": "choice",
+                "prompt": (
+                    f"O agente atingiu o limite de {iterations} iterações neste turno. "
+                    "Continuar de onde parou (mesmo contexto) ou parar?\n"
+                    f"(The agent hit its {iterations}-iteration limit. Continue or stop?)"
+                ),
+                "choices": [cont, stop],
+                "default": stop,
+                "timeout_seconds": 300,
+            })
+        except Exception:
+            log.exception("limit HITL failed; ending turn")
+            return False
+        answer = getattr(result, "answer", None)
+        if not getattr(result, "ok", False) or getattr(result, "timed_out", False):
+            return False
+        if not isinstance(answer, str) or answer.strip() != cont:
+            return False
+        st.limit_extensions_used += 1
+        log.info(
+            "iteration limit: user chose to continue (session=%s, extension %d)",
+            st.session_id, st.limit_extensions_used,
+        )
+        return True
 
     @staticmethod
     def _tool_batch_complete(working: list[lt.ChatMessage]) -> bool:
