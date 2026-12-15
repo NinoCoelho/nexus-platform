@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from dataclasses import dataclass
@@ -9,6 +10,7 @@ from typing import Any
 
 import httpx
 
+from . import _tls_chain
 from ..agent.llm import ToolSpec
 
 _STRIP_HTML_RE = re.compile(
@@ -37,6 +39,9 @@ def _strip_html(text: str) -> str:
     cleaned = _WS_RE.sub(" ", cleaned).strip()
     return cleaned
 
+_MAX_DOWNLOAD_BYTES = 200 * 1024 * 1024
+_DOWNLOAD_TIMEOUT = 300.0
+
 HTTP_CALL_TOOL = ToolSpec(
     name="http_call",
     description=(
@@ -44,7 +49,14 @@ HTTP_CALL_TOOL = ToolSpec(
         "Use ONLY for external APIs or web services. Do NOT use `http_call` to "
         "read local files or vault content — always use `vault_read`/`vault_list`/`vault_csv` "
         "for that. Do NOT use `http_call` to reach localhost services; the agent runs "
-        "alongside the Nexus server and should use internal tools instead."
+        "alongside the Nexus server and should use internal tools instead.\n\n"
+        "For large files (CSV/ZIP/JSON datasets) pass `save_to` (a vault path, e.g. "
+        "`data/comex.csv`): the response is streamed to the vault instead of returned, "
+        "and you get back the path and size. Then read it with `vault_csv` / "
+        "`datatable_manage import_csv`. Never try DuckDB `httpfs` or network access "
+        "from the analyze sandbox — it has no reliable network and a 30s limit. "
+        "TLS is always verified; hosts that omit their intermediate certificate "
+        "(common on .gov.br) are handled automatically."
     ),
     parameters={
         "type": "object",
@@ -53,6 +65,13 @@ HTTP_CALL_TOOL = ToolSpec(
             "url": {"type": "string", "description": "Full URL to call."},
             "headers": {"type": "object", "description": "Optional request headers."},
             "body": {"type": "object", "description": "Optional JSON body for POST."},
+            "save_to": {
+                "type": "string",
+                "description": (
+                    "Vault-relative path. When set, stream the response body to this "
+                    "file (up to 200 MB, 300s) instead of returning it as text."
+                ),
+            },
         },
         "required": ["method", "url"],
     },
@@ -73,6 +92,10 @@ class HttpResult:
         )
 
 
+def _is_cert_error(exc: BaseException) -> bool:
+    return "CERTIFICATE_VERIFY_FAILED" in str(exc) or "issuer certificate" in str(exc)
+
+
 class HttpCallHandler:
     def __init__(self) -> None:
         self._client = httpx.AsyncClient(timeout=30.0)
@@ -90,6 +113,9 @@ class HttpCallHandler:
         body = args.get("body")
         if not url:
             return HttpResult(status=None, ok=False, body="", error="`url` is required")
+        save_to = args.get("save_to")
+        if save_to:
+            return await self._download(method, url, headers, body, str(save_to))
         try:
             if method == "POST":
                 resp = await self._client.post(url, json=body, headers=headers)
@@ -101,7 +127,68 @@ class HttpCallHandler:
                 body=_strip_html(resp.text)[:10_000],
             )
         except httpx.HTTPError as exc:
+            if _is_cert_error(exc):
+                ctx = await asyncio.to_thread(_tls_chain.context_for, url)
+                if ctx is not None:
+                    try:
+                        async with httpx.AsyncClient(timeout=30.0, verify=ctx) as c:
+                            resp = await (c.post(url, json=body, headers=headers)
+                                          if method == "POST" else c.get(url, headers=headers))
+                        return HttpResult(
+                            status=resp.status_code, ok=resp.is_success,
+                            body=_strip_html(resp.text)[:10_000],
+                        )
+                    except httpx.HTTPError as exc2:
+                        exc = exc2
             return HttpResult(status=None, ok=False, body="", error=str(exc))
+
+    async def _download(
+        self, method: str, url: str, headers: dict, body: Any, save_to: str,
+    ) -> HttpResult:
+        from .. import vault
+
+        try:
+            dest = vault.resolve_path(save_to)
+        except ValueError as exc:
+            return HttpResult(status=None, ok=False, body="", error=str(exc))
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_name(dest.name + ".part")
+
+        async def _run(verify: Any) -> HttpResult:
+            size = 0
+            async with httpx.AsyncClient(timeout=_DOWNLOAD_TIMEOUT, verify=verify,
+                                         follow_redirects=True) as c:
+                async with c.stream(method, url, headers=headers,
+                                    json=body if method == "POST" else None) as resp:
+                    if not resp.is_success:
+                        return HttpResult(status=resp.status_code, ok=False, body="",
+                                          error=f"HTTP {resp.status_code}")
+                    with tmp.open("wb") as f:
+                        async for chunk in resp.aiter_bytes():
+                            size += len(chunk)
+                            if size > _MAX_DOWNLOAD_BYTES:
+                                raise ValueError(
+                                    f"download exceeds {_MAX_DOWNLOAD_BYTES // 1024 // 1024} MB limit")
+                            f.write(chunk)
+            tmp.replace(dest)
+            rel = vault.normalize_rel(save_to)
+            return HttpResult(status=resp.status_code, ok=True,
+                              body=json.dumps({"saved_to": rel, "bytes": size}))
+
+        try:
+            try:
+                return await _run(True)
+            except httpx.HTTPError as exc:
+                if not _is_cert_error(exc):
+                    raise
+                ctx = await asyncio.to_thread(_tls_chain.context_for, url)
+                if ctx is None:
+                    raise
+                return await _run(ctx)
+        except (httpx.HTTPError, ValueError, OSError) as exc:
+            return HttpResult(status=None, ok=False, body="", error=str(exc))
+        finally:
+            tmp.unlink(missing_ok=True)
 
     async def aclose(self) -> None:
         await self._client.aclose()
