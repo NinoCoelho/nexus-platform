@@ -22,6 +22,8 @@ interface Props {
   onCancel: () => void;
 }
 
+import { fieldKindLabel, rollupAggLabel } from "../types/labels";
+
 const KINDS: FieldKind[] = [
   "text", "textarea", "number", "boolean",
   "select", "multiselect", "date", "vault-link", "formula", "rollup", "ref",
@@ -124,7 +126,7 @@ export default function SchemaEditor({ initialTitle, initialFields, onSave, onCa
                 value={f.kind ?? "text"}
                 onChange={(e) => update(i, { kind: e.target.value as FieldKind })}
               >
-                {KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
+                {KINDS.map((k) => <option key={k} value={k}>{fieldKindLabel(k, t)}</option>)}
               </select>
               {f.kind === "formula" ? (
                 <input
@@ -159,7 +161,7 @@ export default function SchemaEditor({ initialTitle, initialFields, onSave, onCa
                       onChange={(e) => update(i, { rollup_aggregate: e.target.value as RollupAggregate })}
                       title={t("apps.schema.aggTitle")}
                     >
-                      {ROLLUP_AGGREGATES.map((a) => <option key={a} value={a}>{a}</option>)}
+                      {ROLLUP_AGGREGATES.map((a) => <option key={a} value={a}>{rollupAggLabel(a, t)}</option>)}
                     </select>
                     <input
                       className="at-input"

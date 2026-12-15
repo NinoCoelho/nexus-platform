@@ -3,6 +3,7 @@ import { Check, Circle, Loader, X } from "lucide-react";
 import { Button } from "../../Button";
 import type { CsvProposal } from "../api/vault";
 import { useT } from "../../../i18n";
+import { fieldKindLabel } from "../types/labels";
 
 export interface ImportLogEntry {
   path: string;
@@ -91,7 +92,7 @@ export function CsvReviewPanel({ proposal, analyzing, onApprove, onSkip }: {
             <div className="ax-imp-strong">{en.name}</div>
             <div className="ax-imp-tags">
               {en.fields.map((f, j) => (
-                <span key={j} className="ax-imp-tag">{f.name}<em>{f.kind}</em></span>
+                <span key={j} className="ax-imp-tag">{f.name}<em>{fieldKindLabel(f.kind, t)}</em></span>
               ))}
             </div>
           </div>

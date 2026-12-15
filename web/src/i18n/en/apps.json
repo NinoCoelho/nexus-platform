@@ -402,5 +402,22 @@
   "apps.csv.cellAria": "{col}, row {n}",
   "apps.ops.added": "\"{label}\" added",
   "apps.drawer.saveFailed": "Failed to save row: {error}",
-  "apps.refSearch.searchBy": "Search by {cols}…"
+  "apps.refSearch.searchBy": "Search by {cols}…",
+  "apps.fieldKind.text": "Text",
+  "apps.fieldKind.textarea": "Long text",
+  "apps.fieldKind.number": "Number",
+  "apps.fieldKind.boolean": "Yes/No",
+  "apps.fieldKind.select": "Choice (one)",
+  "apps.fieldKind.multiselect": "Choice (many)",
+  "apps.fieldKind.date": "Date",
+  "apps.fieldKind.vault-link": "Vault link",
+  "apps.fieldKind.formula": "Formula",
+  "apps.fieldKind.rollup": "Rollup",
+  "apps.fieldKind.ref": "Reference",
+  "apps.rollupAgg.sum": "Sum",
+  "apps.rollupAgg.count": "Count",
+  "apps.rollupAgg.avg": "Average",
+  "apps.rollupAgg.min": "Minimum",
+  "apps.rollupAgg.max": "Maximum",
+  "apps.form.computed": "(computed)"
 }

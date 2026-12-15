@@ -402,5 +402,22 @@
   "apps.csv.cellAria": "{col}, linha {n}",
   "apps.ops.added": "\"{label}\" adicionada",
   "apps.drawer.saveFailed": "Falha ao salvar linha: {error}",
-  "apps.refSearch.searchBy": "Buscar por {cols}…"
+  "apps.refSearch.searchBy": "Buscar por {cols}…",
+  "apps.fieldKind.text": "Texto",
+  "apps.fieldKind.textarea": "Texto longo",
+  "apps.fieldKind.number": "Número",
+  "apps.fieldKind.boolean": "Sim/Não",
+  "apps.fieldKind.select": "Lista (uma opção)",
+  "apps.fieldKind.multiselect": "Lista (várias opções)",
+  "apps.fieldKind.date": "Data",
+  "apps.fieldKind.vault-link": "Link para o vault",
+  "apps.fieldKind.formula": "Fórmula",
+  "apps.fieldKind.rollup": "Totalização",
+  "apps.fieldKind.ref": "Referência",
+  "apps.rollupAgg.sum": "Soma",
+  "apps.rollupAgg.count": "Contagem",
+  "apps.rollupAgg.avg": "Média",
+  "apps.rollupAgg.min": "Mínimo",
+  "apps.rollupAgg.max": "Máximo",
+  "apps.form.computed": "(calculado)"
 }

@@ -249,7 +249,7 @@ function FieldInput({ field, value, onChange, hostPath }: FieldInputProps) {
         placeholder={
           field.formula ? `= ${field.formula}` :
           field.rollup_aggregate ? `${field.rollup_aggregate}(${field.rollup_source_field ?? ""})` :
-          "(calculado)"
+          t("apps.form.computed")
         }
         title={t("apps.form.formulaTitle")}
       />
