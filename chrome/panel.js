@@ -8,6 +8,7 @@ import { createConfigStore, normalizeOrigin, originPattern, KEYS } from "./lib/c
 import { AuthEventSource, readSse as readSseRaw, eventData } from "./lib/sse.js";
 import { startCommandLoop } from "./lib/commands.js";
 import { decide, unsupportedReason, describeAction, isMutable } from "./lib/policy.js";
+import { t, initLang, applyAccountLanguage, applyDom, onLangChange } from "./lib/i18n.js";
 
 // ── Conexão com o gateway ────────────────────────────────────────────────
 // Origem + token vêm do chrome.storage (lib/config.js). Todas as chamadas
@@ -137,9 +138,9 @@ function status(text) {
 }
 
 function onServerUnreachable(detail) {
-  status("Não foi possível falar com o servidor" + (detail ? ` (${detail})` : "") + ".");
+  status(detail ? t("status.unreachableDetail", { detail }) : t("status.unreachable"));
   els.statusBar.classList.add("is-error");
-  const retry = el("button", null, "Tentar de novo");
+  const retry = el("button", null, t("common.retry"));
   retry.onclick = () => startChat();
   els.statusBar.appendChild(retry);
 }
@@ -151,7 +152,7 @@ function setHeader(url, title) {
   } catch (_) {
     host = url || "";
   }
-  els.pageTitle.textContent = title || host || "No page";
+  els.pageTitle.textContent = title || host || t("common.noPage");
   els.pageTitle.title = title || "";
   els.pageUrl.textContent = host;
 }
@@ -255,9 +256,9 @@ function updateModelChip() {
     return;
   }
   els.modelChip.innerHTML = "";
-  els.modelChip.appendChild(el("span", "model-chip-label", state.modelId ? modelShortName(state.modelId) : "Auto"));
+  els.modelChip.appendChild(el("span", "model-chip-label", state.modelId ? modelShortName(state.modelId) : t("common.auto")));
   els.modelChip.appendChild(el("span", "chip-caret", "▾"));
-  els.modelChip.title = state.modelId || "Auto — server default model";
+  els.modelChip.title = state.modelId || t("composer.model.autoTitle");
 }
 
 async function refreshRouting() {
@@ -300,7 +301,7 @@ function openModelPop() {
   if (els.modelChip.hidden || !els.modelPop.hidden) return;
   els.modelPop.innerHTML = "";
   const rows = [
-    { id: "", label: "Auto", desc: "server default model" },
+    { id: "", label: t("common.auto"), desc: t("composer.model.default") },
     ...state.models.map((m) => ({ id: m, label: modelShortName(m), desc: m })),
   ];
   for (const r of rows) {
@@ -308,7 +309,7 @@ function openModelPop() {
     row.appendChild(el("span", "model-check", state.modelId === r.id ? "✔" : ""));
     row.appendChild(el("span", "mention-handle", r.label));
     row.appendChild(el("span", "mention-name", r.desc));
-    row.title = r.id || "Auto — server default model";
+    row.title = r.id || t("composer.model.autoTitle");
     row.addEventListener("click", () => {
       state.modelId = r.id;
       chrome.storage.local.set({ nexusModel: r.id });
@@ -339,7 +340,7 @@ function updateBotChip() {
     els.botAvatar.style.boxShadow = "none";
   }
   if (state.team) {
-    els.botName.textContent = `⚑ ${state.team.name || "Team"}`;
+    els.botName.textContent = `⚑ ${state.team.name || t("common.team")}`;
   } else if (bot) {
     els.botName.textContent = (bot.kind === "coordinator" ? "★ @" : "@") + bot.handle;
   } else {
@@ -478,9 +479,9 @@ function wrapCodeBlocks(root) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "code-copy-btn";
-    btn.title = "Copiar código";
-    btn.setAttribute("aria-label", "Copiar bloco de código");
-    btn.textContent = "Copiar";
+    btn.title = t("msg.copyCode");
+    btn.setAttribute("aria-label", t("msg.copyCode.aria"));
+    btn.textContent = t("common.copy");
     pre.replaceWith(wrap);
     wrap.appendChild(pre);
     wrap.appendChild(btn);
@@ -494,9 +495,9 @@ function wrapCodeBlocks(root) {
 // VaultFilePreview at side-panel scale. Backlinks nest another popup.
 
 const VP_PLUGIN_META = [
-  { key: "kanban-plugin", label: "Kanban" },
-  { key: "data-table-plugin", label: "Data table" },
-  { key: "calendar-plugin", label: "Calendar" },
+  { key: "kanban-plugin", label: "vp.plugin.kanban" },
+  { key: "data-table-plugin", label: "vp.plugin.table" },
+  { key: "calendar-plugin", label: "vp.plugin.calendar" },
 ];
 
 const VP_IMAGE_EXT = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico", "avif"]);
@@ -587,13 +588,13 @@ function openVaultPreview(path) {
   titleRow.appendChild(pathEl);
   header.appendChild(titleRow);
   const actions = el("div", "vp-actions");
-  const bCopy = el("button", null, "Copy");
-  bCopy.title = "Copiar o conteúdo do arquivo";
+  const bCopy = el("button", null, t("vp.copy"));
+  bCopy.title = t("vp.copy.title");
   bCopy.onclick = async () => {
     try {
       await navigator.clipboard.writeText(vpCurrentText || "");
-      bCopy.textContent = "Copied";
-      setTimeout(() => { bCopy.textContent = "Copy"; }, 1200);
+      bCopy.textContent = t("common.copied");
+      setTimeout(() => { bCopy.textContent = t("vp.copy"); }, 1200);
     } catch (_) {}
   };
   actions.appendChild(bCopy);
@@ -602,13 +603,13 @@ function openVaultPreview(path) {
   aRaw.href = "#";
   aRaw.onclick = (e) => {
     e.preventDefault();
-    vaultBlobUrl(path).then((u) => window.open(u, "_blank", "noopener")).catch(() => status("Não foi possível abrir o arquivo."));
+    vaultBlobUrl(path).then((u) => window.open(u, "_blank", "noopener")).catch(() => status(t("status.openFile")));
   };
-  aRaw.textContent = "Abrir original";
-  aRaw.title = "Abrir o arquivo original em uma nova aba";
+  aRaw.textContent = t("vp.openRaw");
+  aRaw.title = t("vp.openRaw.title");
   actions.appendChild(aRaw);
   const bClose = el("button", "vp-close", "×");
-  bClose.title = "Close";
+  bClose.title = t("common.close");
   bClose.onclick = close;
   actions.appendChild(bClose);
   header.appendChild(actions);
@@ -616,7 +617,7 @@ function openVaultPreview(path) {
   dlg.appendChild(badgeRow);
 
   const body = el("div", "vp-body");
-  body.appendChild(el("p", "vp-dim", "Carregando…"));
+  body.appendChild(el("p", "vp-dim", t("common.loading")));
   dlg.appendChild(body);
 
   (async () => {
@@ -624,14 +625,14 @@ function openVaultPreview(path) {
     try {
       file = await vaultFetchJson(path, "vault/file");
     } catch (err) {
-      body.replaceChildren(el("p", "vp-error", `Could not load: ${err.message}`));
+      body.replaceChildren(el("p", "vp-error", t("vp.loadFailed", { detail: err.message })));
       bCopy.disabled = true;
       return;
     }
     vpCurrentText = file.content || "";
     if (file.binary) {
       badgeRow.appendChild(el("span", "nx-badge", "binary"));
-      body.replaceChildren(el("p", "vp-dim", "Arquivo binário — use “Abrir original” para ver ou baixar."));
+      body.replaceChildren(el("p", "vp-dim", t("vp.binary")));
       bCopy.disabled = true;
       return;
     }
@@ -639,7 +640,7 @@ function openVaultPreview(path) {
     // Plugin badges in the header.
     if (fm) {
       for (const meta of VP_PLUGIN_META) {
-        if (meta.key in fm) badgeRow.appendChild(el("span", "nx-badge vp-badge-plugin", meta.label));
+        if (meta.key in fm) badgeRow.appendChild(el("span", "nx-badge vp-badge-plugin", t(meta.label)));
       }
     }
     const content = await renderVaultContent(path, file, fm);
@@ -670,7 +671,7 @@ async function renderVaultContent(path, file, fm) {
   if (vaultKind(path) === "csv") {
     try {
       const csv = await vaultFetchJson(path, "vault/csv");
-      wrap.appendChild(renderRowsTable(csv.columns || [], csv.rows || [], `total: ${csv.total_rows ?? "?"} linhas`));
+      wrap.appendChild(renderRowsTable(csv.columns || [], csv.rows || [], t("vp.totalRows", { n: csv.total_rows ?? "?" })));
       return wrap;
     } catch (_) { /* fall through */ }
   }
@@ -691,7 +692,7 @@ async function renderVaultContent(path, file, fm) {
     return wrap;
   }
   if (vaultKind(path) === "pdf") {
-    wrap.appendChild(el("p", "vp-dim", "PDF — use “Open raw” to view it in a tab."));
+    wrap.appendChild(el("p", "vp-dim", t("vp.pdf")));
     return wrap;
   }
   // Markdown-ish default: frontmatter summary + rendered body (+ tags /
@@ -708,7 +709,7 @@ async function renderVaultContent(path, file, fm) {
     if (fmBox.childNodes.length) wrap.appendChild(fmBox);
   }
   const bodyText = file.body != null ? file.body : file.content || "";
-  const clipped = bodyText.length > 120000 ? `${bodyText.slice(0, 120000)}\n\n[… truncated]` : bodyText;
+  const clipped = bodyText.length > 120000 ? `${bodyText.slice(0, 120000)}\n\n${t("vp.truncated")}` : bodyText;
   const md = el("div", "vp-markdown");
   md.appendChild(renderMarkdownSafe(clipped));
   wrap.appendChild(md);
@@ -720,7 +721,7 @@ async function renderVaultContent(path, file, fm) {
   }
   if (Array.isArray(file.backlinks) && file.backlinks.length) {
     const box = el("div", "vp-backlinks");
-    box.appendChild(el("div", "vp-section-label", "Links de retorno"));
+    box.appendChild(el("div", "vp-section-label", t("vp.backlinks")));
     for (const bl of file.backlinks) {
       const btn = el("button", "vp-backlink", bl);
       btn.setAttribute("data-vault", bl);
@@ -764,7 +765,7 @@ function renderKanbanBoard(board) {
     if (!(lane.cards || []).length) col.appendChild(el("div", "vp-lane-empty", "vazio"));
     laneRow.appendChild(col);
   }
-  if (!lanes.length) wrap.appendChild(el("p", "vp-dim", "Board sem colunas."));
+  if (!lanes.length) wrap.appendChild(el("p", "vp-dim", t("vp.noLanes")));
   else wrap.appendChild(laneRow);
   return wrap;
 }
@@ -808,7 +809,7 @@ function renderDataTable(tbl) {
     for (const c of fields.length ? fields : Object.keys(r)) o[(schema[c] && schema[c].label) || c] = r[c];
     return o;
   });
-  const box = renderRowsTable(columns, plainRows, `${rows.length} linha(s)`);
+  const box = renderRowsTable(columns, plainRows, t("vp.rows", { n: rows.length }));
   box.classList.add("vp-datatable");
   return box;
 }
@@ -840,30 +841,32 @@ function shortUrl(u) {
   }
 }
 
-// Friendly pt-BR phrasing for page actions, straight from the structured
+// Friendly phrasing (pt/en/es via t()) for page actions, straight from the structured
 // request (no string parsing of the raw "page · …" format).
 function friendlyPageAction(p) {
   const params = p.params || {};
-  const tab = params.tab ? ` (aba: ${params.tab})` : "";
+  const tab = params.tab ? t("act.tabSuffix", { tab: params.tab }) : "";
   switch (p.action) {
     case "read":
-      return params.selector ? `Lendo ${params.selector}` : `Lendo a página${params.full ? " (completa)" : ""}`;
+      return params.selector
+        ? t("act.read", { selector: params.selector })
+        : t(params.full ? "act.readPageFull" : "act.readPage");
     case "click":
-      return `Clicando em ${params.selector || JSON.stringify(params.text) || "elemento"}${tab}`;
+      return t("act.click", { target: params.selector || JSON.stringify(params.text) || t("act.clickElement") }) + tab;
     case "type":
-      return `Digitando em ${params.selector || "campo focado"}${params.submit ? " + Enter" : ""}${tab}`;
+      return t("act.type", { target: params.selector || t("act.typeFocused") }) + (params.submit ? t("act.typeSubmit") : "") + tab;
     case "scroll":
-      return `Rolando a página${tab}`;
+      return t("act.scroll") + tab;
     case "navigate":
-      return `Navegando para ${shortUrl(params.url)}`;
+      return t("act.navigate", { url: shortUrl(params.url) });
     case "js":
-      return `Executando script na página${tab}`;
+      return t("act.js") + tab;
     case "transcript":
-      return `Lendo legendas do vídeo${tab}`;
+      return t("act.transcript") + tab;
     case "fill_login":
-      return `Preenchendo login de ${params.site || "?"}${tab}`;
+      return t("act.fillLogin", { site: params.site || "?" }) + tab;
     default:
-      return `Ação na página: ${p.action}${tab}`;
+      return t("act.other", { action: p.action }) + tab;
   }
 }
 
@@ -888,13 +891,13 @@ function settleActivity(errText) {
     activity.current = null;
     renderActivityBar();
   } else if (errText) {
-    const label = activity.current ? activity.current.text : "Ação";
+    const label = activity.current ? activity.current.text : t("act.action");
     activity.current = null;
     renderActivityBar();
     chat.messages.push({
       role: "info",
       bad: true,
-      text: `⚠ ${label} — falhou`,
+      text: t("act.failed", { label }),
       detail: String(errText),
     });
     renderAll();
@@ -928,14 +931,14 @@ function openErrorDetail(title, detail) {
   titleEl.title = title;
   header.appendChild(titleEl);
   const actions = el("div", "vp-actions");
-  const copy = el("button", null, "Copiar");
+  const copy = el("button", null, t("common.copy"));
   copy.onclick = () => {
     navigator.clipboard.writeText(detail).then(() => {
-      copy.textContent = "Copiado ✓";
-      setTimeout(() => { copy.textContent = "Copiar"; }, 1200);
+      copy.textContent = t("common.copied");
+      setTimeout(() => { copy.textContent = t("common.copy"); }, 1200);
     });
   };
-  const bClose = el("button", null, "Fechar");
+  const bClose = el("button", null, t("common.close"));
   bClose.onclick = close;
   actions.appendChild(copy);
   actions.appendChild(bClose);
@@ -946,8 +949,8 @@ function openErrorDetail(title, detail) {
 }
 
 function activityTrustChip(entry, compact) {
-  const chip = el("span", "activity-trust" + (compact ? " compact" : ""), `permitido em ${entry.trustedHost}`);
-  chip.title = "Clique para revogar a permissão deste site";
+  const chip = el("span", "activity-trust" + (compact ? " compact" : ""), t("act.trustedChip", { host: entry.trustedHost }));
+  chip.title = t("act.trustedChip.title");
   chip.onclick = (e) => {
     e.stopPropagation();
     if (entry.revokeOrigin) revokeOrigin(entry.revokeOrigin);
@@ -977,13 +980,13 @@ function renderActivityBar() {
   } else {
     bar.appendChild(el("span", "activity-gear", "✓"));
     const lastDone = activity.done[activity.done.length - 1];
-    const label = total === 1 && lastDone ? lastDone.text : `Concluído — ${total} ação${total === 1 ? "" : "ões"}`;
+    const label = total === 1 && lastDone ? lastDone.text : t("act.done", { n: total });
     bar.appendChild(el("span", "activity-text", label));
   }
   if (total > 1) bar.appendChild(el("span", "activity-count", String(total)));
-  if (activity.autoCount) bar.appendChild(el("span", "activity-auto", `auto: ${activity.autoCount}`));
+  if (activity.autoCount) bar.appendChild(el("span", "activity-auto", t("act.auto", { n: activity.autoCount })));
   bar.appendChild(el("span", "activity-caret" + (activityPopOpen ? " open" : ""), "▸"));
-  bar.title = "Ações desta conversa — clique para ver o histórico";
+  bar.title = t("act.title");
   if (activityPopOpen) fillActivityPop();
 }
 
@@ -1012,7 +1015,7 @@ function fillActivityPop() {
   if (activity.autoCount) {
     const row = el("div", "activity-row");
     row.appendChild(el("span", "activity-row-mark", "⚙"));
-    row.appendChild(el("span", "activity-row-text", `${activity.autoCount} resposta${activity.autoCount === 1 ? "" : "s"} automática${activity.autoCount === 1 ? "" : "s"} (yolo)`));
+    row.appendChild(el("span", "activity-row-text", t("act.autoReplies", { n: activity.autoCount })));
     pop.appendChild(row);
   }
 }
@@ -1073,7 +1076,7 @@ function renderMessage(item) {
       // Compact error chip — click opens the full detail popup; the raw
       // dump never floods the chat.
       line.classList.add("detailable");
-      line.title = "Clique para ver os detalhes do erro";
+      line.title = t("msg.errorDetails");
       line.onclick = () => openErrorDetail(item.text, item.detail);
     }
     return { wrap: line, refs: null };
@@ -1095,7 +1098,7 @@ function renderMessage(item) {
   const refs = { tools: null, thinkText: null, body: null, nameEl, avatarEl: avatar, botKey: identity.key };
   if (item.thinking) {
     const d = el("details", "think");
-    d.appendChild(el("summary", null, "Raciocínio"));
+    d.appendChild(el("summary", null, t("turn.reasoning")));
     refs.thinkText = el("div", "ttext", item.thinking);
     d.appendChild(refs.thinkText);
     wrap.appendChild(d);
@@ -1122,14 +1125,14 @@ function renderMessage(item) {
 // audio infrastructure, so no Speak here — Copy + Select only.
 function renderMsgActions(item) {
   const footer = el("div", "asst-footer");
-  const select = el("button", "bubble-action-btn", "Selecionar");
-  select.title = "Selecionar parte do texto para copiar";
+  const select = el("button", "bubble-action-btn", t("msg.select"));
+  select.title = t("msg.selectTitle");
   select.onclick = () => openTextSelect(item.text);
-  const copy = el("button", "bubble-action-btn", "Copiar");
+  const copy = el("button", "bubble-action-btn", t("common.copy"));
   copy.onclick = () => {
     navigator.clipboard.writeText(item.text).then(() => {
-      copy.textContent = "Copiado ✓";
-      setTimeout(() => { copy.textContent = "Copiar"; }, 1200);
+      copy.textContent = t("common.copied");
+      setTimeout(() => { copy.textContent = t("common.copy"); }, 1200);
     });
   };
   footer.appendChild(select);
@@ -1165,24 +1168,24 @@ function openTextSelect(text) {
   ta.spellcheck = false;
   ta.value = text;
   const flash = (btn, label) => {
-    btn.textContent = "Copiado ✓";
+    btn.textContent = t("common.copied");
     setTimeout(() => { btn.textContent = label; }, 1200);
   };
-  const copySel = el("button", null, "Copiar seleção");
+  const copySel = el("button", null, t("msg.copySelection"));
   copySel.onclick = () => {
     const picked = ta.value.slice(ta.selectionStart, ta.selectionEnd);
     if (!picked) return;
-    navigator.clipboard.writeText(picked).then(() => flash(copySel, "Copiar seleção"));
+    navigator.clipboard.writeText(picked).then(() => flash(copySel, t("msg.copySelection")));
   };
-  const copyAll = el("button", null, "Copiar tudo");
+  const copyAll = el("button", null, t("msg.copyAll"));
   copyAll.onclick = () => {
     ta.select();
-    navigator.clipboard.writeText(text).then(() => flash(copyAll, "Copiar tudo"));
+    navigator.clipboard.writeText(text).then(() => flash(copyAll, t("msg.copyAll")));
   };
-  const bClose = el("button", null, "Fechar");
+  const bClose = el("button", null, t("common.close"));
   bClose.onclick = close;
   const header = el("div", "err-header");
-  header.appendChild(el("span", "err-title", "Selecionar texto"));
+  header.appendChild(el("span", "err-title", t("msg.selectText")));
   const actions = el("div", "vp-actions");
   actions.appendChild(copySel);
   actions.appendChild(copyAll);
@@ -1221,18 +1224,18 @@ function renderAll() {
 // than a dialog at side-panel size.
 function renderUndoRow() {
   const row = el("div", "undo-row");
-  const btn = el("button", "undo-btn", "↺ Desfazer último turno");
-  btn.title = "Remove a última resposta e a sua mensagem; o texto volta na caixa de entrada";
+  const btn = el("button", "undo-btn", t("msg.undo"));
+  btn.title = t("msg.undo.title");
   const reset = () => {
     delete btn.dataset.confirming;
     btn.classList.remove("confirming");
-    btn.textContent = "↺ Desfazer último turno";
+    btn.textContent = t("msg.undo");
   };
   btn.onclick = () => {
     if (!btn.dataset.confirming) {
       btn.dataset.confirming = "1";
       btn.classList.add("confirming");
-      btn.textContent = "Confirma? Clique de novo";
+      btn.textContent = t("msg.undo.confirm");
       setTimeout(() => {
         if (btn.isConnected) reset();
       }, 3000);
@@ -1251,11 +1254,11 @@ async function undoLastTurn() {
   try {
     res = await apiFetch(`/sessions/${state.sessionId}/messages/last`, { method: "DELETE" });
   } catch (_) {
-    status("Não foi possível desfazer: falha de rede");
+    status(t("status.undoNet"));
     return;
   }
   if (!res.ok) {
-    status(`Não foi possível desfazer (HTTP ${res.status})`);
+    status(t("status.undoHttp", { status: res.status }));
     return;
   }
   const out = await res.json();
@@ -1500,18 +1503,18 @@ function runPageAction(p) {
 
 function renderPageConfirm(p) {
   const card = el("div", "hitl confirm");
-  card.appendChild(el("div", "hkicker", "O agente quer agir nesta página"));
+  card.appendChild(el("div", "hkicker", t("hitl.kicker")));
   card.appendChild(el("div", "hprompt", describeAction(p.action, p.params)));
   if (p.trust && p.trust.host) card.appendChild(el("div", "hhost", p.trust.host));
   const row = el("div", "hrow");
-  const bOk = el("button", "primary", "Permitir");
-  const bNo = el("button", null, "Negar");
+  const bOk = el("button", "primary", t("hitl.allow"));
+  const bNo = el("button", null, t("hitl.deny"));
   bOk.onclick = () => {
     runPageAction(p);
   };
   bNo.onclick = () => {
     settleActivity();
-    chat.messages.push({ role: "info", text: "Ação negada por você." });
+    chat.messages.push({ role: "info", text: t("info.denied") });
     respondPage(p.request_id, { ok: false, code: "user_denied", error: "o usuário negou a ação" });
     pendingPage = null;
     renderAll();
@@ -1519,8 +1522,8 @@ function renderPageConfirm(p) {
   row.appendChild(bOk);
   // Escolha explícita e revogável do usuário: lembrar esta ação neste site.
   if (p.trust && p.trust.origin && p.trust.host) {
-    const bAlways = el("button", "ghost", `Sempre em ${p.trust.host}`);
-    bAlways.title = "Próximas ações deste tipo neste site rodam sem perguntar (revogável na barra de atividade)";
+    const bAlways = el("button", "ghost", t("hitl.always", { host: p.trust.host }));
+    bAlways.title = t("hitl.always.title");
     bAlways.onclick = () => {
       trustOrigin(p.trust.origin, p.action).then(() => runPageAction(p));
     };
@@ -1609,21 +1612,21 @@ function respond(requestId, answer, card, buttons) {
   }).then(async (res) => {
     if (res.status === 204) {
       card.classList.add("done");
-      card.appendChild(el("div", "hstate", "answered"));
+      card.appendChild(el("div", "hstate", t("hitl.answered")));
       chat.pendingHitl = null;
       return;
     }
     if (res.status === 409) {
       card.classList.add("done");
-      card.appendChild(el("div", "hstate", "parked — resume this session in the Nexus UI"));
+      card.appendChild(el("div", "hstate", t("hitl.parked")));
       chat.pendingHitl = null;
       return;
     }
-    const t = await res.text().catch(() => "");
-    card.appendChild(el("div", "hstate", `respond failed (${res.status}): ${t}`));
+    const detail = await res.text().catch(() => "");
+    card.appendChild(el("div", "hstate", t("hitl.respondFailed", { status: res.status, detail })));
     for (const b of buttons) b.disabled = false;
   }).catch((err) => {
-    card.appendChild(el("div", "hstate", `respond failed: ${err.message}`));
+    card.appendChild(el("div", "hstate", t("hitl.respondFailedNet", { detail: err.message })));
     for (const b of buttons) b.disabled = false;
   });
 }
@@ -1633,7 +1636,7 @@ function renderHitl(p) {
   card.appendChild(el("div", "hprompt", p.prompt));
   if (p.form_title) card.appendChild(el("div", "note", p.form_title));
   if (p.state === "cancelled") {
-    card.appendChild(el("div", "hstate", "cancelled"));
+    card.appendChild(el("div", "hstate", t("hitl.cancelled")));
     return card;
   }
   const row = el("div", "hrow");
@@ -1641,9 +1644,9 @@ function renderHitl(p) {
   const submit = (answer) => respond(p.request_id, answer, card, buttons);
   const kind = p.kind || "text";
   if (kind === "confirm") {
-    for (const label of ["Yes", "No"]) {
-      const b = el("button", null, label);
-      b.onclick = () => submit(label === "Yes");
+    for (const yes of [true, false]) {
+      const b = el("button", null, t(yes ? "hitl.yes" : "hitl.no"));
+      b.onclick = () => submit(yes);
       buttons.push(b);
       row.appendChild(b);
     }
@@ -1673,7 +1676,7 @@ function renderHitl(p) {
       row.appendChild(box);
       fields.push({ name: f.name, ta });
     }
-    const b = el("button", null, "Submit");
+    const b = el("button", null, t("hitl.submit"));
     b.onclick = () => {
       const answer = {};
       for (const f of fields) answer[f.name] = f.ta.value;
@@ -1684,7 +1687,7 @@ function renderHitl(p) {
   } else {
     const ta = el("textarea");
     ta.rows = 2;
-    const b = el("button", null, "Enviar");
+    const b = el("button", null, t("hitl.submit"));
     b.onclick = () => submit(ta.value);
     buttons.push(b);
     row.appendChild(ta);
@@ -1767,7 +1770,7 @@ function send() {
       if (changed) {
         chat.messages.push({
           role: "info",
-          text: `page changed — now on ${state.url}`,
+          text: t("info.pageChanged", { url: state.url }),
         });
       }
       chat.snapshotUrl = (ctx && ctx.page && ctx.page.url) || state.url;
@@ -1859,7 +1862,7 @@ function sendQueued(text) {
     chat.queue = chat.queue.filter((q) => !(q.text === text && !q.qid));
     els.input.value = text;
     renderQueue();
-    status(`Não foi possível enfileirar a mensagem: ${err.message}`);
+    status(t("status.queue", { detail: err.message }));
   });
 }
 
@@ -1879,7 +1882,7 @@ function renderQueue() {
     chip.appendChild(el("span", "qchip-text", q.text));
     if (q.qid) {
       const x = el("button", "qchip-x", "×");
-      x.title = "Remover da fila";
+      x.title = t("msg.queue.remove");
       x.onclick = () => removeQueued(q.qid);
       chip.appendChild(x);
     } else {
@@ -2049,7 +2052,7 @@ function handleEvent(sink, ev, data) {
   } else if (ev === "team_cascade_capped") {
     chat.messages.push({
       role: "info",
-      text: `team cascade stopped at the ${data.max}-pass cap`,
+      text: t("turn.cascadeCapped", { max: data.max }),
     });
     renderAll();
   } else if (ev === "thinking") {
@@ -2064,11 +2067,11 @@ function handleEvent(sink, ev, data) {
     if (data.name && !asst.tools.includes(data.name)) asst.tools.push(data.name);
     liveUpdate(asst);
   } else if (ev === "limit_reached") {
-    asst.note = `iteration limit reached (${data.iterations})`;
+    asst.note = t("turn.limitReached", { n: data.iterations });
   } else if (ev === "reconnecting" || ev === "paused_for_cooldown") {
     status(ev === "reconnecting"
-      ? `reconnecting (attempt ${data.attempt}/${data.max_attempts})…`
-      : `paused ${data.estimated_seconds}s — ${data.reason || "cooldown"}`);
+      ? t("turn.reconnecting", { attempt: data.attempt, max: data.max_attempts })
+      : t("turn.paused", { seconds: data.estimated_seconds, reason: data.reason || t("turn.cooldown") }));
   } else if (ev === "done") {
     if (data.reply) asst.text = data.reply;
     asst.model = data.model || (data.usage && data.usage.model) || asst.model;
@@ -2083,8 +2086,8 @@ function handleEvent(sink, ev, data) {
     asst.streaming = false;
     liveUpdate(asst);
   } else if (ev === "error") {
-    asst.error = data.detail || data.reason || "unknown error";
-    status(`Erro: ${asst.error}`);
+    asst.error = data.detail || data.reason || t("common.unknownError");
+    status(t("status.error", { detail: asst.error }));
     liveUpdate(asst);
   }
 }
@@ -2102,7 +2105,7 @@ async function loadHistory() {
     return;
   }
   if (!res.ok) {
-    status(`Não foi possível carregar o histórico (HTTP ${res.status})`);
+    status(t("status.loadHistory", { status: res.status }));
     return;
   }
   const sess = await res.json();
@@ -2154,8 +2157,8 @@ async function refreshGroup() {
     if (info.inGroup) {
       els.btnGroup.hidden = true;
       els.groupBadge.hidden = false;
-      els.groupBadge.textContent = `Group · ${info.others.length + 1} tab${info.others.length ? "s" : ""}`;
-      els.groupBadge.title = info.others.map((t) => t.title || t.url).join("\n") || "only this tab";
+      els.groupBadge.textContent = t("hdr.groupBadge", { n: info.others.length + 1 });
+      els.groupBadge.title = info.others.map((o) => o.title || o.url).join("\n") || t("hdr.groupBadge.only");
     } else {
       els.btnGroup.hidden = false;
       els.groupBadge.hidden = true;
@@ -2168,12 +2171,12 @@ async function addToGroup() {
   try {
     const res = await chrome.runtime.sendMessage({ type: "GROUP_ADD", tabId: state.tabId });
     if (res && res.error) {
-      status(`Não foi possível agrupar a aba: ${res.error}`);
+      status(t("status.groupTab", { detail: res.error }));
       return;
     }
     refreshGroup();
   } catch (err) {
-    status(`Não foi possível agrupar a aba: ${err.message}`);
+    status(t("status.groupTab", { detail: err.message }));
   }
 }
 
@@ -2211,7 +2214,7 @@ function onWorkerMessage(msg) {
       chat.es.close();
       chat.es = null;
     }
-    els.msgs.appendChild(el("div", "info", "Aba fechada."));
+    els.msgs.appendChild(el("div", "info", t("info.tabClosed")));
     setBusy(true);
   }
 }
@@ -2235,7 +2238,7 @@ async function openBotThread(botId) {
   if (chat.streaming || state.closed) return;
   const sid = await threadIdFor(botId);
   if (!sid) {
-    status("Não foi possível abrir a conversa desse bot");
+    status(t("status.openBot"));
     return;
   }
   await switchSession(sid, botId === MAIN_BOT_ID ? null : botId);
@@ -2256,14 +2259,14 @@ function disarmClear() {
     clearArmTimer = null;
   }
   els.btnClear.classList.remove("armed");
-  els.btnClear.textContent = "Clear";
+  els.btnClear.textContent = t("hdr.clear");
 }
 
 async function clearContext() {
   if (chat.streaming || state.closed || !state.sessionId) return;
   if (!els.btnClear.classList.contains("armed")) {
     els.btnClear.classList.add("armed");
-    els.btnClear.textContent = "Sure?";
+    els.btnClear.textContent = t("hdr.clear.sure");
     clearArmTimer = setTimeout(disarmClear, 4000);
     return;
   }
@@ -2275,22 +2278,22 @@ async function clearContext() {
     });
     if (!r.ok) {
       const body = await r.json().catch(() => null);
-      status(body?.detail || `clear failed (${r.status})`);
+      status(body?.detail || t("status.clearFailed", { status: r.status }));
       return;
     }
     out = await r.json();
   } catch (_) {
-    status("Não foi possível limpar o contexto. O servidor está acessível?");
+    status(t("status.clearNet"));
     return;
   }
   if (!out.rotated) {
-    status("Ainda não há nada para limpar — escreva algo primeiro");
+    status(t("status.clearNothing"));
     return;
   }
   // The thread id changed; rebind the tab exactly like a bot switch. The
   // owning bot is the same, so the project id carries over.
   await switchSession(out.session_id, state.projectId);
-  status("Contexto limpo — a conversa anterior está no arquivo");
+  status(t("status.cleared"));
 }
 
 // Rebind the tab to a server-known session (a bot's thread or a team chat) —
@@ -2395,7 +2398,7 @@ async function openForward() {
   await refreshBotsData();
   updateBotChip();
   if (!botsCache.length) {
-    status("Não foi possível carregar os bots. Verifique a conexão com o servidor.");
+    status(t("status.loadBots"));
     return;
   }
   const lastAsst = [...chat.messages]
@@ -2419,7 +2422,7 @@ async function runForward({ bot, text }) {
   const projectId = bot.kind === "coordinator" ? null : bot.id;
   const targetSid = await threadIdFor(bot.id);
   if (!targetSid) {
-    status("Não foi possível abrir a conversa desse bot");
+    status(t("status.openBot"));
     return;
   }
   try {
@@ -2474,7 +2477,7 @@ async function runForward({ bot, text }) {
     }
     await readSse(res, (ev, data) => handleEvent(sink, ev, data));
   } catch (err) {
-    if (err && err.name !== "AbortError") status(`Falha ao encaminhar: ${err.message}`);
+    if (err && err.name !== "AbortError") status(t("status.forward", { detail: err.message }));
   } finally {
     const last = chat.messages[chat.messages.length - 1];
     if (last && last.role === "assistant") last.streaming = false;
@@ -2508,7 +2511,7 @@ async function openBotPicker() {
 async function openNewGroup() {
   await refreshBotsData();
   if (!botsCache.length) {
-    status("Não foi possível carregar os bots. Verifique a conexão com o servidor.");
+    status(t("status.loadBots"));
     return;
   }
   openNewGroupDialog({
@@ -2526,13 +2529,13 @@ async function openNewGroup() {
             const j = await res.json();
             detail = j.detail || detail;
           } catch (_) {}
-          status(`Não foi possível criar o grupo: ${detail}`);
+          status(t("status.createGroup", { detail }));
           return;
         }
         const created = await res.json();
         switchSession(created.session_id, null);
       } catch (err) {
-        status(`Não foi possível criar o grupo: ${err.message}`);
+        status(t("status.createGroup", { detail: err.message }));
       }
     },
   });
@@ -2636,7 +2639,7 @@ async function grantAccess() {
     const granted = await chrome.permissions.request({ origins: ["<all_urls>"] });
     if (granted) els.btnGrant.hidden = true;
   } catch (err) {
-    status(`Falha ao pedir a permissão: ${err.message}`);
+    status(t("status.permission", { detail: err.message }));
   }
 }
 
@@ -2666,11 +2669,11 @@ function reportBadge() {
     chrome.runtime.sendMessage({ type: "BADGE", state: b }).catch(() => {});
   } catch (_) {}
 }
-function setLink(st) {
-  if (st === linkState) return;
+function setLink(st, force) {
+  if (st === linkState && !force) return;
   linkState = st;
   els.link.classList.toggle("is-offline", st === "offline");
-  els.link.title = st === "offline" ? "Sem conexão com o servidor" : "Conectado";
+  els.link.title = t(st === "offline" ? "hdr.link.offline" : "hdr.link.online");
   reportBadge();
 }
 
@@ -2692,7 +2695,9 @@ function stopSession() {
   for (const u of vaultBlobUrls.splice(0)) URL.revokeObjectURL(u);
 }
 
+let connectExpired = false;
 function showConnect(opts = {}) {
+  connectExpired = Boolean(opts.expired);
   els.connect.hidden = false;
   document.body.classList.add("is-connecting");
   els.cxOrigin.value = conn.origin || els.cxOrigin.value;
@@ -2701,7 +2706,7 @@ function showConnect(opts = {}) {
   els.cxPass.value = "";
   els.cxNote.hidden = !opts.expired;
   els.cxError.textContent = "";
-  els.cxTitle.textContent = opts.expired ? "Sua sessão expirou" : "Conectar ao Nexus";
+  els.cxTitle.textContent = t(opts.expired ? "cx.title.expired" : "cx.title");
   (conn.origin ? (conn.email ? els.cxPass : els.cxEmail) : els.cxOrigin).focus();
 }
 
@@ -2746,7 +2751,7 @@ async function submitConnect(e) {
   const email = els.cxEmail.value.trim();
   const password = els.cxPass.value;
   if (!email || !password) {
-    els.cxError.textContent = "Informe e-mail e senha.";
+    els.cxError.textContent = t("cx.err.missing");
     return;
   }
   els.cxSubmit.disabled = true;
@@ -2755,7 +2760,7 @@ async function submitConnect(e) {
     // Primeiro await: precisa acontecer dentro do gesto do usuário (o clique).
     const granted = await chrome.permissions.request({ origins: [originPattern(n.origin)] });
     if (!granted) {
-      els.cxError.textContent = "Sem a permissão de acesso a este servidor a extensão não consegue conectar.";
+      els.cxError.textContent = t("cx.err.noPermission");
       return;
     }
     await configStore.changeOrigin(n.origin);
@@ -2774,7 +2779,7 @@ async function submitConnect(e) {
     await startChat();
   } catch (err) {
     els.cxError.textContent =
-      err && err.status === 401 ? "E-mail ou senha incorretos." : describeError(err);
+      err && err.status === 401 ? t("cx.err.badLogin") : describeError(err);
   } finally {
     els.cxSubmit.disabled = false;
   }
@@ -2839,8 +2844,8 @@ function bindUi() {
   els.btnRevoke.addEventListener("click", async () => {
     autoAllowCache = {};
     await chrome.storage.local.set({ pageAutoAllow: {} });
-    els.btnRevoke.textContent = "Sites revogados";
-    setTimeout(() => { els.btnRevoke.textContent = "Revogar sites confiáveis"; }, 1500);
+    els.btnRevoke.textContent = t("acct.revoked");
+    setTimeout(() => { els.btnRevoke.textContent = t("acct.revoke"); }, 1500);
   });
   for (const b of els.account.querySelectorAll("[data-theme-pref]")) {
     b.addEventListener("click", () => {
@@ -2871,8 +2876,8 @@ function bindUi() {
       const text = pre ? pre.textContent : "";
       if (!text) return;
       navigator.clipboard.writeText(text).then(() => {
-        copyBtn.textContent = "Copiado ✓";
-        setTimeout(() => { copyBtn.textContent = "Copiar"; }, 1200);
+        copyBtn.textContent = t("common.copied");
+        setTimeout(() => { copyBtn.textContent = t("common.copy"); }, 1200);
       });
       return;
     }
@@ -2917,19 +2922,48 @@ function bindUi() {
       }
     }
     if (area === "local" && changes.nxTheme) applyTheme(changes.nxTheme.newValue);
+    if (area === "local" && changes.nxLang) initLang(chrome.storage.local);
     // Saiu (ou a sessão caiu) em outra janela: este painel acompanha.
     if (changes[KEYS.token] && !changes[KEYS.token].newValue && conn.token) onAuthLost();
   });
 }
 
+// Idioma: conta (GET /auth/me → language; null = seguir o navegador) › navegador
+// › inglês. O resultado fica em chrome.storage.local (nxLang) para o próximo
+// painel abrir já no idioma certo e para o service worker (menus, selo).
+async function syncAccountLanguage() {
+  try {
+    const me = await client.me();
+    if (me && "language" in me) await applyAccountLanguage(chrome.storage.local, me.language);
+  } catch (_) {
+    // offline/401: segue com o idioma guardado
+  }
+}
+
+// Troca de idioma em tempo de execução: refaz o que o JS escreve à mão.
+onLangChange(() => {
+  applyDom();
+  disarmClear();
+  setHeader(state.url, state.title);
+  if (!els.connect.hidden) els.cxTitle.textContent = t(connectExpired ? "cx.title.expired" : "cx.title");
+  setLink(linkState || "online", true);
+  if (conn.token) {
+    updateBotChip();
+    updateModelChip();
+    renderAll();
+    renderActivityBar();
+  }
+});
+
 // Carrega o chat do servidor conectado e liga os canais ao vivo.
 async function startChat() {
+  syncAccountLanguage();
   stopSession();
   resetChatState();
   status("");
   const st = await chrome.runtime.sendMessage({ type: "GET_STATE", windowId: state.windowId });
   if (!st || st.error) {
-    status(st && st.error ? st.error : "Não foi possível ler o estado da aba.");
+    status(st && st.error ? st.error : t("status.tabState"));
     return;
   }
   state.tabId = st.tabId;
@@ -2978,6 +3012,7 @@ async function startChat() {
 }
 
 async function init() {
+  await initLang(chrome.storage.local);
   const win = await chrome.windows.getCurrent();
   state.windowId = win.id;
   bindUi();
@@ -2999,7 +3034,7 @@ async function init() {
     const ok = await chrome.permissions.contains({ origins: [originPattern(conn.origin)] });
     if (!ok) {
       showConnect();
-      els.cxError.textContent = "A permissão de acesso ao servidor foi removida. Conecte de novo.";
+      els.cxError.textContent = t("cx.err.permissionRemoved");
       return;
     }
   } catch (_) {}

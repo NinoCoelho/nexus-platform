@@ -3,6 +3,7 @@ import "@fontsource-variable/newsreader/wght-italic.css";
 import "@fontsource-variable/ibm-plex-sans";
 import "@fontsource/ibm-plex-mono/400.css";
 import "./styles.css";
+import { LANG_LABELS, LOCALES, getLang, matchLang, rich, setLanguage, t, type Key } from "./i18n";
 import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type Settings, type Status } from "./api";
 
 type View = "status" | "confirm" | "activity" | "settings";
@@ -26,21 +27,18 @@ const q = new URLSearchParams(location.search);
 if (q.get("theme")) document.documentElement.dataset.theme = q.get("theme")!;
 
 // ---- textos -----------------------------------------------------------------------------------
-const STATE_TEXT: Record<Status["state"], { title: string; lede: string; dot: string }> = {
-  unpaired: { title: "Este computador ainda não está conectado.", lede: "", dot: "" },
-  connecting: { title: "Conectando ao servidor…", lede: "Só um instante.", dot: "pause" },
-  connected: { title: "Tudo certo por aqui.", lede: "O Nexus pode usar este computador dentro das pastas que você liberou. Nada entra por fora: é o satélite que liga para o servidor.", dot: "on" },
-  disconnected: { title: "Sem conexão com o servidor.", lede: "Vou tentar de novo sozinho, com intervalos crescentes. Pedidos que chegarem enquanto isso ficam na fila do servidor.", dot: "warn" },
-  paused: { title: "Em pausa.", lede: "Você está desconectado de propósito: o Nexus não alcança este computador até você retomar.", dot: "pause" },
-  update_required: { title: "É preciso atualizar o app.", lede: "O servidor exige uma versão mais nova do satélite. Por segurança, nada é executado até a atualização.", dot: "warn" },
+const STATE_DOT: Record<Status["state"], string> = {
+  unpaired: "", connecting: "pause", connected: "on", disconnected: "warn", paused: "pause", update_required: "warn",
 };
-const TOOL_LABEL: Record<string, string> = {
-  terminal: "Terminal", terminal_job: "Processo em segundo plano", filesystem: "Arquivos", browser: "Navegador",
-  agent_delegate: "Agente de código", site_credentials: "Login em site", site_credential_fill: "Login em site",
-};
-const OUTCOME: Record<string, string> = { ok: "concluído", erro: "falhou", negado: "negado", cancelado: "cancelado", tempo_esgotado: "tempo esgotado" };
-const toolLabel = (t: string) => TOOL_LABEL[t] ?? t;
-const hhmm = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+const STATES_WITH_LEDE = new Set<Status["state"]>(["connecting", "connected", "disconnected", "paused", "update_required"]);
+const stateTitle = (st: Status["state"]) => t(`state.${st}.title` as Key);
+const stateLede = (st: Status["state"]) => (STATES_WITH_LEDE.has(st) ? t(`state.${st}.lede` as Key) : "");
+const TOOL_KEYS = new Set(["terminal", "terminal_job", "filesystem", "browser", "agent_delegate", "site_credentials", "site_credential_fill"]);
+const OUTCOMES = new Set(["ok", "erro", "negado", "cancelado", "tempo_esgotado"]);
+// Nome de ferramenta desconhecido volta como veio (não se traduz o que não é nosso).
+const toolLabel = (tool: string) => (TOOL_KEYS.has(tool) ? t(`tool.${tool}` as Key) : tool);
+const outcomeLabel = (o: string) => (OUTCOMES.has(o) ? t(`outcome.${o}` as Key) : o);
+const hhmm = (iso: string) => new Date(iso).toLocaleTimeString(LOCALES[getLang()], { hour: "2-digit", minute: "2-digit" });
 const hostOf = (u: string | null) => { try { return new URL(u ?? "").host; } catch { return u ?? "—"; } };
 const dur = (ms: number) => (ms < 1000 ? `${ms} ms` : ms < 60000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 60000)} min`);
 
@@ -48,94 +46,99 @@ const dur = (ms: number) => (ms < 1000 ? `${ms} ms` : ms < 60000 ? `${(ms / 1000
 function pairView(): string {
   const f = state.form;
   if (state.link) {
-    return `<main><h1>Parear com ${esc(hostOf(state.link))}?</h1>
-      <p class="lede">Um link pediu para conectar este computador a esse servidor. Quem parear poderá pedir para executar comandos aqui, sempre dentro das pastas que você liberar.</p>
-      <div class="notice attn"><b>Só continue se foi você</b> quem clicou em “Conectar meu computador” no site do Nexus.</div>
-      <div class="actions"><button class="btn primary" data-act="link-ok" ${f.busy ? "disabled" : ""}>Parear este computador</button>
-      <button class="btn" data-act="link-no">Cancelar</button></div>
+    return `<main><h1>${esc(t("pair.link.title", { host: hostOf(state.link) }))}</h1>
+      <p class="lede">${esc(t("pair.link.lede"))}</p>
+      <div class="notice attn">${rich("pair.link.warn")}</div>
+      <div class="actions"><button class="btn primary" data-act="link-ok" ${f.busy ? "disabled" : ""}>${esc(t("pair.link.ok"))}</button>
+      <button class="btn" data-act="link-no">${esc(t("pair.link.no"))}</button></div>
       ${f.error ? `<div class="error">${esc(f.error)}</div>` : ""}</main>`;
   }
-  return `<main><h1>Conecte este computador<br>ao Nexus.</h1>
-    <p class="lede">O satélite deixa o Nexus trabalhar nos seus arquivos e no seu terminal, com a sua licença: cada pasta é liberada por você e comandos que mudam algo pedem confirmação.</p>
-    <ol class="steps"><li>No site do Nexus, abra <b>Conectar meu computador</b>.</li>
-      <li>Clique em <b>Abrir no satélite</b> — ou copie o código que aparece lá.</li></ol>
+  return `<main><h1>${rich("pair.title")}</h1>
+    <p class="lede">${esc(t("pair.lede"))}</p>
+    <ol class="steps"><li>${rich("pair.step1")}</li>
+      <li>${rich("pair.step2")}</li></ol>
     <form id="pair-form" autocomplete="off">
-      <label class="field"><span>Endereço do servidor</span><input name="server" type="text" inputmode="url" placeholder="nexus.suaempresa.com.br" value="${esc(f.server)}" spellcheck="false" /></label>
-      <label class="field"><span>Código de pareamento</span><input name="code" class="mono" type="password" placeholder="cole o código aqui" value="${esc(f.code)}" spellcheck="false" /></label>
+      <label class="field"><span>${esc(t("pair.server"))}</span><input name="server" type="text" inputmode="url" placeholder="${esc(t("pair.serverPlaceholder"))}" value="${esc(f.server)}" spellcheck="false" /></label>
+      <label class="field"><span>${esc(t("pair.code"))}</span><input name="code" class="mono" type="password" placeholder="${esc(t("pair.codePlaceholder"))}" value="${esc(f.code)}" spellcheck="false" /></label>
       ${f.error ? `<div class="error" role="alert">${esc(f.error)}</div>` : ""}
-      <div class="actions"><button class="btn primary" type="submit" ${f.busy ? "disabled" : ""}>${f.busy ? "Conectando…" : "Conectar"}</button></div>
+      <div class="actions"><button class="btn primary" type="submit" ${f.busy ? "disabled" : ""}>${esc(f.busy ? t("pair.busy") : t("pair.submit"))}</button></div>
     </form></main>`;
 }
 
 function statusView(s: Status): string {
-  const t = STATE_TEXT[s.state];
   const n = s.awaiting_confirmation;
   const lat = s.latency_ms == null ? "—" : `${s.latency_ms} ms`;
   return `<main>
-    ${n > 0 ? `<div class="notice attn"><b>${n === 1 ? "1 pedido aguarda" : `${n} pedidos aguardam`} a sua decisão.</b> <button class="link" data-view="confirm">Ver agora</button></div>` : ""}
+    ${n > 0 ? `<div class="notice attn">${rich("status.pending", { n })} <button class="link" data-view="confirm">${esc(t("status.pendingView"))}</button></div>` : ""}
     ${s.state === "update_required" && s.last_error ? `<div class="notice">${esc(s.last_error)}</div>` : ""}
-    <h1>${esc(t.title)}</h1><p class="lede">${esc(t.lede)}</p>
+    <h1>${esc(stateTitle(s.state))}</h1><p class="lede">${esc(stateLede(s.state))}</p>
     ${s.state === "disconnected" && s.last_error ? `<p class="small muted selectable">${esc(s.last_error)}</p>` : ""}
-    <h2>Conexão</h2>
+    <h2>${esc(t("status.connection"))}</h2>
     <dl>
-      <div class="row"><dt>Servidor</dt><dd class="selectable">${esc(hostOf(s.server))}</dd></div>
-      <div class="row"><dt>Este computador</dt><dd>${esc(s.device_name || "—")} <span class="mono muted selectable">${esc(s.device_id ?? "")}</span></dd></div>
-      <div class="row"><dt>Latência</dt><dd>${esc(lat)}</dd></div>
-      <div class="row"><dt>Versão</dt><dd>${esc(s.app_version)} <span class="muted">· protocolo ${s.protocol_version}${s.min_app_version ? ` · mínima ${esc(s.min_app_version)}` : ""}</span></dd></div>
-      <div class="row"><dt>Ferramentas</dt><dd>${s.catalog.length ? s.catalog.map((c) => esc(toolLabel(c))).join(", ") : '<span class="muted">aguardando o servidor</span>'}</dd></div>
+      <div class="row"><dt>${esc(t("status.server"))}</dt><dd class="selectable">${esc(hostOf(s.server))}</dd></div>
+      <div class="row"><dt>${esc(t("status.device"))}</dt><dd>${esc(s.device_name || "—")} <span class="mono muted selectable">${esc(s.device_id ?? "")}</span></dd></div>
+      <div class="row"><dt>${esc(t("status.latency"))}</dt><dd>${esc(lat)}</dd></div>
+      <div class="row"><dt>${esc(t("status.version"))}</dt><dd>${esc(s.app_version)} <span class="muted">· ${esc(t("status.protocol", { v: s.protocol_version }))}${s.min_app_version ? ` · ${esc(t("status.minVersion", { v: s.min_app_version }))}` : ""}</span></dd></div>
+      <div class="row"><dt>${esc(t("status.tools"))}</dt><dd>${s.catalog.length ? s.catalog.map((c) => esc(toolLabel(c))).join(", ") : `<span class="muted">${esc(t("status.toolsWaiting"))}</span>`}</dd></div>
     </dl>
     <div class="actions">
-      <button class="btn" data-act="pause">${s.state === "paused" ? "Retomar" : "Pausar"}</button>
+      <button class="btn" data-act="pause">${esc(s.state === "paused" ? t("status.resume") : t("status.pause"))}</button>
       ${state.confirmUnpair
-        ? `<span class="muted small">Desparear apaga o token deste computador.</span> <button class="btn danger" data-act="unpair-yes">Desparear</button> <button class="link" data-act="unpair-no">Cancelar</button>`
-        : `<button class="link danger" data-act="unpair">Desparear este computador…</button>`}
+        ? `<span class="muted small">${esc(t("status.unpairHint"))}</span> <button class="btn danger" data-act="unpair-yes">${esc(t("status.unpairYes"))}</button> <button class="link" data-act="unpair-no">${esc(t("status.unpairNo"))}</button>`
+        : `<button class="link danger" data-act="unpair">${esc(t("status.unpair"))}</button>`}
     </div></main>`;
 }
 
 function confirmView(): string {
   if (!state.confirms.length)
-    return `<main><h1>Nada aguardando.</h1><div class="empty" style="padding-top:8px"><p>Quando o Nexus pedir algo que muda este computador, o pedido aparece aqui — e também como notificação.</p></div></main>`;
+    return `<main><h1>${esc(t("confirm.none"))}</h1><div class="empty" style="padding-top:8px"><p>${esc(t("confirm.noneBody"))}</p></div></main>`;
   const n = state.confirms.length;
-  return `<main><h1>${n === 1 ? "Um pedido espera" : `${n} pedidos esperam`} por você.</h1>
-    <p class="lede">Confira o comando exatamente como será executado.</p><div style="margin-top:22px">
+  return `<main><h1>${esc(t("confirm.title", { n }))}</h1>
+    <p class="lede">${esc(t("confirm.lede"))}</p><div style="margin-top:22px">
     ${state.confirms.map((c) => `<section class="ask" data-id="${esc(c.id)}">
       <div class="tool">${esc(toolLabel(c.tool))}</div>
       <pre class="cmd selectable">${esc(c.command)}</pre>
-      <div class="meta"><span>Destino</span><span>${esc(c.destination)}</span><span>Pasta</span><span class="mono selectable">${esc(c.cwd ?? "—")}</span></div>
-      ${c.queued_offline ? `<div class="why">Chegou enquanto este computador estava desligado ou ocupado — por regra, sempre pergunta.</div>` : ""}
-      <div class="actions"><button class="btn primary" data-dec="approve">Aprovar</button><button class="btn" data-dec="deny">Negar</button>
-        <button class="link" data-dec="always" ${c.can_trust ? "" : "disabled"} title="${c.can_trust ? "Não perguntar de novo para comandos nesta pasta" : "Indisponível para pedidos enfileirados"}">Sempre nesta pasta</button></div>
+      <div class="meta"><span>${esc(t("confirm.destination"))}</span><span>${esc(c.destination)}</span><span>${esc(t("confirm.folder"))}</span><span class="mono selectable">${esc(c.cwd ?? "—")}</span></div>
+      ${c.queued_offline ? `<div class="why">${esc(t("confirm.queued"))}</div>` : ""}
+      <div class="actions"><button class="btn primary" data-dec="approve">${esc(t("confirm.approve"))}</button><button class="btn" data-dec="deny">${esc(t("confirm.deny"))}</button>
+        <button class="link" data-dec="always" ${c.can_trust ? "" : "disabled"} title="${esc(c.can_trust ? t("confirm.alwaysHint") : t("confirm.alwaysOff"))}">${esc(t("confirm.always"))}</button></div>
     </section>`).join("")}</div></main>`;
 }
 
 function activityView(): string {
   if (!state.activity.length)
-    return `<main><h1>Atividade recente</h1><div class="empty"><p>Ainda nada por aqui. O que o Nexus fizer neste computador fica registrado nesta lista.</p></div></main>`;
-  return `<main><h1>Atividade recente</h1><p class="lede">Os últimos pedidos executados (ou recusados) neste computador. Segredos nunca aparecem.</p><div style="margin-top:22px">
+    return `<main><h1>${esc(t("activity.title"))}</h1><div class="empty"><p>${esc(t("activity.empty"))}</p></div></main>`;
+  return `<main><h1>${esc(t("activity.title"))}</h1><p class="lede">${esc(t("activity.lede"))}</p><div style="margin-top:22px">
     ${state.activity.map((a) => `<div class="act"><span class="t">${esc(hhmm(a.ts))}</span>
       <span class="s selectable" title="${esc(a.summary)}"><small>${esc(toolLabel(a.tool))}</small>${esc(a.summary)}</span>
-      <span class="tag ${esc(a.outcome)}">${esc(OUTCOME[a.outcome] ?? a.outcome)} · ${esc(dur(a.duration_ms))}</span></div>`).join("")}</div></main>`;
+      <span class="tag ${esc(a.outcome)}">${esc(outcomeLabel(a.outcome))} · ${esc(dur(a.duration_ms))}</span></div>`).join("")}</div></main>`;
 }
 
 function settingsView(st: Settings): string {
   const dirs = (list: string[], act: string, empty: string) =>
-    list.length ? `<ul class="list">${list.map((d) => `<li><span class="mono selectable" title="${esc(d)}">${esc(d)}</span><button class="link danger" data-act="${act}" data-path="${esc(d)}">Remover</button></li>`).join("")}</ul>` : `<p class="hint">${empty}</p>`;
-  const tog = (id: string, on: boolean, label: string, hint: string) => `<div class="row"><div class="v"><div>${label}</div><p class="hint">${hint}</p></div><button class="toggle end" role="switch" aria-checked="${on}" aria-label="${label}" data-toggle="${id}"></button></div>`;
-  return `<main><h1>Configurações</h1>
-    <h2>Pastas liberadas</h2>
-    <p class="hint" style="margin-bottom:8px">O Nexus só lê, escreve e roda comandos a partir destas pastas (e subpastas). Sem nenhuma pasta, nada é executado.</p>
-    ${dirs(st.allowed_dirs, "rm-dir", "Nenhuma pasta liberada ainda.")}
-    <div class="actions" style="margin-top:14px"><button class="btn" data-act="add-dir">Adicionar pasta…</button></div>
-    <h2>Segurança</h2>
-    ${tog("confirm_live", st.confirm_live_mutable, "Confirmar comandos que alteram este computador", "Ligado, cada comando mutável pede a sua aprovação aqui. Pedidos que ficaram na fila com o computador desligado sempre pedem, independentemente desta opção.")}
-    ${st.trusted_dirs.length ? `<p class="hint" style="margin-top:14px">Pastas em “Sempre nesta pasta”:</p>${dirs(st.trusted_dirs, "rm-trusted", "")}` : ""}
-    <h2>Este computador</h2>
-    <label class="field" style="margin-top:6px"><span>Nome</span><input name="device_name" type="text" value="${esc(st.device_name)}" maxlength="60" /></label>
-    ${tog("autostart", st.autostart, "Iniciar com o sistema", "Abre na barra de status ao entrar no Mac, sem mostrar a janela.")}
-    <div class="row"><div class="k">Idioma</div><div class="v">Português (Brasil)</div></div>
-    <div class="row"><div class="k">Logs</div><div class="v"><button class="link" data-act="logs">Abrir pasta de logs</button></div></div>
-    <div class="row"><div class="k">Versão</div><div class="v muted">${esc(state.info?.version ?? "")} <span class="mono selectable">${esc(state.info?.data_dir ?? "")}</span></div></div>
+    list.length ? `<ul class="list">${list.map((d) => `<li><span class="mono selectable" title="${esc(d)}">${esc(d)}</span><button class="link danger" data-act="${act}" data-path="${esc(d)}">${esc(t("settings.remove"))}</button></li>`).join("")}</ul>` : `<p class="hint">${esc(empty)}</p>`;
+  const tog = (id: string, on: boolean, label: string, hint: string) => `<div class="row"><div class="v"><div>${esc(label)}</div><p class="hint">${esc(hint)}</p></div><button class="toggle end" role="switch" aria-checked="${on}" aria-label="${esc(label)}" data-toggle="${id}"></button></div>`;
+  return `<main><h1>${esc(t("settings.title"))}</h1>
+    <h2>${esc(t("settings.dirs"))}</h2>
+    <p class="hint" style="margin-bottom:8px">${esc(t("settings.dirsHelp"))}</p>
+    ${dirs(st.allowed_dirs, "rm-dir", t("settings.dirsEmpty"))}
+    <div class="actions" style="margin-top:14px"><button class="btn" data-act="add-dir">${esc(t("settings.addDir"))}</button></div>
+    <h2>${esc(t("settings.security"))}</h2>
+    ${tog("confirm_live", st.confirm_live_mutable, t("settings.confirmLive"), t("settings.confirmLiveHint"))}
+    ${st.trusted_dirs.length ? `<p class="hint" style="margin-top:14px">${esc(t("settings.trusted"))}</p>${dirs(st.trusted_dirs, "rm-trusted", "")}` : ""}
+    <h2>${esc(t("settings.device"))}</h2>
+    <label class="field" style="margin-top:6px"><span>${esc(t("settings.name"))}</span><input name="device_name" type="text" value="${esc(st.device_name)}" maxlength="60" /></label>
+    ${tog("autostart", st.autostart, t("settings.autostart"), t("settings.autostartHint"))}
+    <div class="row"><div class="k">${esc(t("settings.language"))}</div><div class="v">${esc(langValue(st))}</div></div>
+    <div class="row"><div class="k">${esc(t("settings.logs"))}</div><div class="v"><button class="link" data-act="logs">${esc(t("settings.openLogs"))}</button></div></div>
+    <div class="row"><div class="k">${esc(t("settings.versionLabel"))}</div><div class="v muted">${esc(state.info?.version ?? "")} <span class="mono selectable">${esc(state.info?.data_dir ?? "")}</span></div></div>
   </main>`;
+}
+
+/** "Português" quando vem da conta; "Português (automático)" quando segue o dispositivo. */
+function langValue(st: Settings): string {
+  const name = LANG_LABELS[getLang()];
+  return matchLang(st.account_lang) ? name : t("settings.languageValue", { lang: name });
 }
 
 // ---- render -------------------------------------------------------------------------------------
@@ -147,9 +150,9 @@ function render(): void {
   const caret = focus?.selectionStart ?? null;
   const unpaired = s.state === "unpaired";
   const n = s.awaiting_confirmation;
-  const dot = STATE_TEXT[s.state].dot;
+  const dot = STATE_DOT[s.state];
   const nav = unpaired ? "" : `<nav>${(["status", "confirm", "activity", "settings"] as View[])
-    .map((v) => `<button data-view="${v}" ${state.view === v ? 'aria-current="page"' : ""}>${{ status: "Estado", confirm: "Confirmações", activity: "Atividade", settings: "Configurações" }[v]}${v === "confirm" && n > 0 ? `<span class="badge">${n}</span>` : ""}</button>`).join("")}</nav>`;
+    .map((v) => `<button data-view="${v}" ${state.view === v ? 'aria-current="page"' : ""}>${esc(t(`nav.${v}` as Key))}${v === "confirm" && n > 0 ? `<span class="badge">${n}</span>` : ""}</button>`).join("")}</nav>`;
   let body = "";
   if (unpaired) body = pairView();
   else if (state.view === "confirm") body = confirmView();
@@ -160,7 +163,7 @@ function render(): void {
   const key = `${unpaired}-${state.view}-${state.link ? 1 : 0}`;
   const same = (app.dataset.key === key);
   app.dataset.key = key;
-  app.innerHTML = `<div class="page"><header class="masthead"><span class="wordmark"><span class="dot ${dot}"></span>Nexus satélite</span>${nav}</header>${body}</div>`;
+  app.innerHTML = `<div class="page"><header class="masthead"><span class="wordmark"><span class="dot ${dot}"></span>${esc(t("brand"))}</span>${nav}</header>${body}</div>`;
   if (same) app.querySelector("main")?.setAttribute("style", "animation:none");
   if (focusName) {
     const el = app.querySelector<HTMLInputElement>(`input[name="${focusName}"]`);
@@ -174,6 +177,7 @@ async function refresh(): Promise<void> {
     call<Status>("get_status"), call<Confirm[]>("get_confirms"), call<Activity[]>("get_activity"),
     call<Settings>("get_settings"), call<string | null>("pending_link"),
   ]);
+  setLanguage(state.settings?.account_lang);
   render();
 }
 
@@ -237,11 +241,12 @@ app.addEventListener("submit", async (ev) => {
   await refresh();
 });
 
-on<Status>("status", (s) => { state.status = s; render(); void call<Settings>("get_settings").then((x) => { state.settings = x; render(); }); });
+on<Status>("status", (s) => { state.status = s; render(); void call<Settings>("get_settings").then((x) => { state.settings = x; setLanguage(x.account_lang); render(); }); });
 on<Confirm[]>("confirms", (c) => { state.confirms = c; if (c.length) state.view = "confirm"; render(); });
 on<Activity>("activity", (a) => { state.activity = [a, ...state.activity].slice(0, 100); if (state.view === "activity") render(); });
 on<{ server: string }>("pair_link", (p) => { state.link = p.server; render(); });
 
+setLanguage(null); // até as configurações chegarem: idioma do dispositivo
 void (async () => {
   state.info = await call<AppInfo>("app_info");
   await refresh();

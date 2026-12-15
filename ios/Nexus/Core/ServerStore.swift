@@ -41,6 +41,8 @@ final class ServerStore: SessionAuthority {
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let auth: AuthClient
+    /// Idioma resolvido (conta › aparelho › inglês); atualizado por `refreshLanguage()`.
+    @ObservationIgnored let languages: LanguageStore
     @ObservationIgnored private let lock = NSLock()
     @ObservationIgnored private var tokenCache: String?
     @ObservationIgnored private var cachedClient: NexusClient?
@@ -51,8 +53,9 @@ final class ServerStore: SessionAuthority {
     var active: ServerProfile? { profile }
     var isSignedIn: Bool { profile != nil && currentToken != nil }
 
-    init(defaults: UserDefaults = .standard, auth: AuthClient = AuthClient(), urlProtocols: [AnyClass]? = nil) {
+    init(defaults: UserDefaults = .standard, auth: AuthClient = AuthClient(), urlProtocols: [AnyClass]? = nil, languages: LanguageStore = .shared) {
         self.defaults = defaults
+        self.languages = languages
         self.auth = auth
         self.urlProtocols = urlProtocols
         self.rememberPassword = defaults.bool(forKey: Self.rememberKey)
@@ -162,6 +165,7 @@ final class ServerStore: SessionAuthority {
         sessionExpired = false
         rememberPassword = false
         defaults.set(false, forKey: Self.rememberKey)
+        languages.setAccount(nil)
     }
 
     // MARK: Status / push
@@ -178,6 +182,18 @@ final class ServerStore: SessionAuthority {
             lastError = error.localizedDescription
             return nil
         }
+    }
+
+    /// Lê o idioma da conta em `/auth/me` e o aplica. Falha de rede mantém o
+    /// último idioma conhecido (guardado no aparelho).
+    func refreshLanguage() async {
+        guard let profile, let token = currentToken else { return }
+        // `do/catch` (e não `try?`): "sem idioma na conta" (nil) é resposta válida
+        // e significa seguir o aparelho; só a falha mantém o idioma atual.
+        do {
+            let language = try await auth.accountLanguage(server: profile.serverURL, token: token)
+            await MainActor.run { languages.setAccount(language) }
+        } catch {}
     }
 
     func registerPushIfPossible() async {

@@ -13,9 +13,9 @@ enum ServerURL {
 
         var errorDescription: String? {
             switch self {
-            case .empty: return "Informe o endereço do servidor."
-            case .invalid: return "Endereço inválido. Exemplo: https://nexus.suaempresa.com.br"
-            case .insecure: return "O servidor precisa usar HTTPS. HTTP só é aceito para localhost em builds de desenvolvimento."
+            case .empty: return L10n.tr("Informe o endereço do servidor.")
+            case .invalid: return L10n.tr("Endereço inválido. Exemplo: https://nexus.suaempresa.com.br")
+            case .insecure: return L10n.tr("O servidor precisa usar HTTPS. HTTP só é aceito para localhost em builds de desenvolvimento.")
             }
         }
     }

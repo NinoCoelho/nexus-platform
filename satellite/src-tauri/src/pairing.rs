@@ -3,6 +3,7 @@
 
 use crate::config::normalize_server;
 use crate::core::{ConnState, Core};
+use crate::i18n::{tr, trv, Lang};
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::Duration;
@@ -40,6 +41,9 @@ pub enum TokenStatus {
 pub struct Whoami {
     pub device_id: String,
     pub name: String,
+    /// Idioma da conta, se o servidor informa: `None` = campo ausente (não mexe),
+    /// `Some(None)` = conta sem idioma (seguir o SO), `Some(Some(x))` = idioma da conta.
+    pub language: Option<Option<String>>,
 }
 
 async fn whoami(server: &str, token: &str) -> Result<Whoami, TokenStatus> {
@@ -56,10 +60,28 @@ async fn whoami(server: &str, token: &str) -> Result<Whoami, TokenStatus> {
             Ok(Whoami {
                 device_id: v.get("device_id").and_then(Value::as_str).unwrap_or("").to_string(),
                 name: v.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
+                language: v.get("language").map(|l| l.as_str().map(str::to_string)),
             })
         }
         401 | 403 => Err(TokenStatus::Invalid),
         _ => Err(TokenStatus::Unknown),
+    }
+}
+
+/// Grava o idioma da conta (normalizado para pt/en/es) só se mudou; o `update_settings` já
+/// emite `UiEvent::Status`, o que reconstrói o menu da bandeja e avisa a janela.
+pub fn apply_account_lang(core: &Core, language: Option<Option<String>>) {
+    let Some(l) = language else { return };
+    let norm = l.as_deref().and_then(crate::i18n::match_lang).map(|x| x.code().to_string());
+    if core.settings().account_lang != norm {
+        core.update_settings(|s| s.account_lang = norm);
+    }
+}
+
+/// Depois de conectar: pergunta de novo o idioma da conta (mudou no site → muda aqui).
+pub async fn refresh_account_lang(core: Arc<Core>, server: String, token: String) {
+    if let Ok(w) = whoami(&server, &token).await {
+        apply_account_lang(&core, w.language);
     }
 }
 
@@ -70,7 +92,7 @@ pub async fn token_status(server: &str, token: &str) -> TokenStatus {
     }
 }
 
-fn computer_name() -> String {
+fn computer_name(lang: Lang) -> String {
     std::process::Command::new("scutil")
         .args(["--get", "ComputerName"])
         .output()
@@ -79,19 +101,20 @@ fn computer_name() -> String {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .or_else(|| std::env::var("HOSTNAME").ok())
-        .unwrap_or_else(|| "Este computador".into())
+        .unwrap_or_else(|| tr(lang, "confirm.thisComputer"))
 }
 
 /// Valida o código no servidor, guarda o token (Keychain) e liga o bridge.
 pub async fn pair(core: &Arc<Core>, server: &str, code: &str) -> Result<(), String> {
-    let server = normalize_server(server)?;
+    let lang = core.lang();
+    let server = normalize_server(server, lang)?;
     let code = code.trim();
     if code.is_empty() {
-        return Err("informe o código de pareamento".into());
+        return Err(tr(lang, "err.codeRequired"));
     }
     let who = whoami(&server, code).await.map_err(|s| match s {
-        TokenStatus::Invalid => "código inválido ou expirado — gere outro no site (Conectar meu computador)".to_string(),
-        _ => format!("não foi possível falar com {server}"),
+        TokenStatus::Invalid => tr(lang, "err.codeInvalid"),
+        _ => trv(lang, "err.cannotReach", &[("server", &server)]),
     })?;
     // Troca de servidor/dispositivo: limpa o token antigo.
     if let Some(old) = core.settings().server.filter(|s| *s != server) {
@@ -102,10 +125,11 @@ pub async fn pair(core: &Arc<Core>, server: &str, code: &str) -> Result<(), Stri
         s.server = Some(server.clone());
         s.device_id = Some(who.device_id.clone());
         if s.device_name.is_empty() {
-            s.device_name = computer_name();
+            s.device_name = computer_name(lang);
         }
         s.paused = false;
     });
+    apply_account_lang(core, who.language.clone());
     crate::info!("pareado com {server} como {}", who.device_id);
     core.set_state(ConnState::Disconnected, None);
     core.wake.notify_waiters();

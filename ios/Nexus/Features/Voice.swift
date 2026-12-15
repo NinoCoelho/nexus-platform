@@ -398,7 +398,7 @@ struct VoiceMemoButton: View {
             : (recorder.permissionDenied ? "mic.slash" : "mic"))
             .font(.system(size: 22))
             .foregroundStyle(recorder.recording ? Color.red : Theme.accent)
-            .accessibilityLabel(recorder.recording ? "Gravando: solte para enviar" : "Gravar nota de voz")
+            .accessibilityLabel(recorder.recording ? L10n.tr("Gravando: solte para enviar") : L10n.tr("Gravar nota de voz"))
     }
 
     private var holdGesture: some Gesture {

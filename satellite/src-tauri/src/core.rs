@@ -176,6 +176,11 @@ impl Core {
         self.settings.read().map(|s| s.clone()).unwrap_or_default()
     }
 
+    /// Idioma efetivo dos textos nativos: conta › SO › inglês.
+    pub fn lang(&self) -> crate::i18n::Lang {
+        crate::i18n::resolve_for_account(self.settings().account_lang.as_deref())
+    }
+
     pub fn update_settings<F: FnOnce(&mut Settings)>(&self, f: F) -> Settings {
         let snapshot = {
             let mut g = self.settings.write().expect("settings lock");

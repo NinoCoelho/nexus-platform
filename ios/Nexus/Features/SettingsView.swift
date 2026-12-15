@@ -36,7 +36,7 @@ struct SettingsView: View {
         Section("Conta") {
             LabeledContent("E-mail", value: servers.profile?.email ?? "—")
             LabeledContent("Sessão") {
-                Text(servers.rememberPassword ? "Renovada automaticamente" : "Expira e pede login")
+                Text(servers.rememberPassword ? L10n.tr("Renovada automaticamente") : L10n.tr("Expira e pede login"))
                     .foregroundStyle(Theme.subtleText)
             }
         }
@@ -67,7 +67,7 @@ struct SettingsView: View {
     private func featureRows(_ features: ServerFeatures?) -> some View {
         if let features {
             LabeledContent("Controle do navegador") {
-                Text(features.browserRemoteControl == true ? "Ativo" : "Desligado")
+                Text(features.browserRemoteControl == true ? L10n.tr("Ativo") : L10n.tr("Desligado"))
                     .foregroundStyle(features.browserRemoteControl == true ? Theme.zoneOk : Theme.subtleText)
             }
         }

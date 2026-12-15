@@ -11,18 +11,18 @@ enum APIError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .unauthorized:
-            return "Sua sessão expirou. Entre novamente."
+            return L10n.tr("Sua sessão expirou. Entre novamente.")
         case .forbidden(let detail):
-            return detail.isEmpty ? "Sem permissão" : detail
+            return detail.isEmpty ? L10n.tr("Sem permissão") : detail
         case .notFound(let detail):
-            return detail.isEmpty ? "Não encontrado" : detail
+            return detail.isEmpty ? L10n.tr("Não encontrado") : detail
         case .badStatus(let code, let body):
             let clipped = String(body.prefix(160))
-            return clipped.isEmpty ? "Erro do servidor (\(code))" : clipped
+            return clipped.isEmpty ? L10n.tr("Erro do servidor (\(code))") : clipped
         case .unreachable(let detail):
-            return "Não foi possível alcançar o servidor: \(detail)"
+            return L10n.tr("Não foi possível alcançar o servidor: \(detail)")
         case .decode(let detail):
-            return "Resposta inesperada: \(detail)"
+            return L10n.tr("Resposta inesperada: \(detail)")
         }
     }
 }

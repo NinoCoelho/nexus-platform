@@ -143,3 +143,5 @@ pre.cmd { font: 400 13px/1.55 var(--font-mono); background: var(--surface); bord
 .toggle[aria-checked="true"]::after { transform: translateX(16px); }
 .hint { font-size: 12.5px; color: var(--text-muted); margin: 4px 0 0; max-width: 56ch; }
 @media (prefers-reduced-motion: reduce) { *, *::after { animation: none !important; transition: none !important; } }
+
+.boot { padding: 40px; color: var(--text-muted); }

@@ -2,6 +2,7 @@
 
 use crate::config::{default_data_dir, logs_dir, KeychainStore, Settings};
 use crate::core::{ConfirmView, ConnState, Core, Decision, StatusView, UiEvent};
+use crate::i18n::{tool_label, tr, trv, Lang};
 use crate::pairing::{self, PairLink};
 use std::sync::{Arc, Mutex};
 use tauri::image::Image;
@@ -57,51 +58,55 @@ fn tray_image(k: TrayKind) -> Image<'static> {
     Image::from_bytes(bytes).expect("ícone da bandeja embutido")
 }
 
-pub fn status_label(s: &StatusView) -> &'static str {
-    match s.state {
-        ConnState::Unpaired => "Não pareado",
-        ConnState::Connecting => "Conectando…",
-        ConnState::Connected => "Conectado",
-        ConnState::Disconnected => "Desconectado — tentando reconectar",
-        ConnState::Paused => "Pausado",
-        ConnState::UpdateRequired => "Atualização necessária",
-    }
+pub fn status_label(s: &StatusView, lang: Lang) -> String {
+    tr(
+        lang,
+        match s.state {
+            ConnState::Unpaired => "tray.unpaired",
+            ConnState::Connecting => "tray.connecting",
+            ConnState::Connected => "tray.connected",
+            ConnState::Disconnected => "tray.disconnected",
+            ConnState::Paused => "tray.paused",
+            ConnState::UpdateRequired => "tray.update_required",
+        },
+    )
 }
 
-fn build_menu(app: &AppHandle, s: &StatusView) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+fn build_menu(app: &AppHandle, s: &StatusView, lang: Lang) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     let paused = s.state == ConnState::Paused;
     let paired = s.state != ConnState::Unpaired;
     let n = s.awaiting_confirmation;
     MenuBuilder::new(app)
-        .item(&MenuItemBuilder::with_id("status", status_label(s)).enabled(false).build(app)?)
+        .item(&MenuItemBuilder::with_id("status", status_label(s, lang)).enabled(false).build(app)?)
         .item(&PredefinedMenuItem::separator(app)?)
-        .item(&MenuItemBuilder::with_id("open", "Abrir janela").build(app)?)
+        .item(&MenuItemBuilder::with_id("open", tr(lang, "tray.open")).build(app)?)
         .item(
-            &MenuItemBuilder::with_id("toggle_pause", if paused { "Retomar" } else { "Pausar" })
+            &MenuItemBuilder::with_id("toggle_pause", tr(lang, if paused { "tray.resume" } else { "tray.pause" }))
                 .enabled(paired)
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("pending", format!("Pendências ({n})"))
+            &MenuItemBuilder::with_id("pending", trv(lang, "tray.pending", &[("n", &n.to_string())]))
                 .enabled(n > 0)
                 .build(app)?,
         )
         .item(&PredefinedMenuItem::separator(app)?)
-        .item(&MenuItemBuilder::with_id("logs", "Abrir pasta de logs").build(app)?)
+        .item(&MenuItemBuilder::with_id("logs", tr(lang, "tray.logs")).build(app)?)
         .item(&PredefinedMenuItem::separator(app)?)
-        .item(&MenuItemBuilder::with_id("quit", "Sair do Nexus Satélite").build(app)?)
+        .item(&MenuItemBuilder::with_id("quit", tr(lang, "tray.quit")).build(app)?)
         .build()
 }
 
-fn refresh_tray(app: &AppHandle, tray: &TrayIcon, s: &StatusView) {
+fn refresh_tray(app: &AppHandle, tray: &TrayIcon, s: &StatusView, lang: Lang) {
     let kind = tray_kind(s);
     let _ = tray.set_icon_templated(Some(tray_image(kind)));
-    if let Ok(menu) = build_menu(app, s) {
+    // O menu é reconstruído a cada evento de status — inclusive quando o idioma da conta muda.
+    if let Ok(menu) = build_menu(app, s, lang) {
         let _ = tray.set_menu(Some(menu));
     }
     let tip = match s.awaiting_confirmation {
-        0 => format!("Nexus Satélite — {}", status_label(s)),
-        n => format!("Nexus Satélite — {n} aguardando confirmação"),
+        0 => trv(lang, "tray.tooltip", &[("status", &status_label(s, lang))]),
+        n => trv(lang, "tray.tooltipPending", &[("n", &n.to_string())]),
     };
     let _ = tray.set_tooltip(Some(tip));
 }
@@ -211,7 +216,7 @@ fn dismiss_link(app: AppHandle) {
 
 #[tauri::command]
 async fn confirm_link(app: AppHandle, core: Cx<'_>) -> Result<(), String> {
-    let link = app.state::<PendingLink>().0.lock().ok().and_then(|mut g| g.take()).ok_or("nenhum link pendente")?;
+    let link = app.state::<PendingLink>().0.lock().ok().and_then(|mut g| g.take()).ok_or_else(|| tr(core.lang(), "err.noPendingLink"))?;
     pairing::pair(&core, &link.server, &link.code).await
 }
 
@@ -235,13 +240,13 @@ fn set_paused(core: Cx, paused: bool) {
 
 #[tauri::command]
 async fn add_allowed_dir(app: AppHandle, core: Cx<'_>) -> Result<Option<String>, String> {
-    let picked = app.dialog().file().set_title("Liberar uma pasta para o Nexus").blocking_pick_folder();
+    let picked = app.dialog().file().set_title(tr(core.lang(), "dialog.pickFolder")).blocking_pick_folder();
     let Some(p) = picked else { return Ok(None) };
     let path = p.into_path().map_err(|e| e.to_string())?;
     let canon = std::fs::canonicalize(&path).map_err(|e| e.to_string())?;
     let s = canon.to_string_lossy().into_owned();
     if canon.parent().is_none() {
-        return Err("não é permitido liberar a raiz do disco".into());
+        return Err(tr(core.lang(), "err.rootDir"));
     }
     core.update_settings(|st| {
         if !st.allowed_dirs.contains(&s) {
@@ -297,7 +302,7 @@ fn open_logs_dir(core: Cx) {
 
 // --- bootstrap ------------------------------------------------------------------------
 
-fn notify_confirm(app: &AppHandle, v: &ConfirmView) {
+fn notify_confirm(app: &AppHandle, v: &ConfirmView, lang: Lang) {
     let mut cmd: String = crate::redact::redact(&v.command).chars().take(100).collect();
     if v.command.chars().count() > 100 {
         cmd.push('…');
@@ -305,8 +310,8 @@ fn notify_confirm(app: &AppHandle, v: &ConfirmView) {
     let _ = app
         .notification()
         .builder()
-        .title("Nexus: confirmação necessária")
-        .body(format!("{} — abra o Nexus Satélite para aprovar ou negar.\n{cmd}", v.tool))
+        .title(tr(lang, "notify.title"))
+        .body(trv(lang, "notify.body", &[("tool", &tool_label(lang, &v.tool)), ("cmd", &cmd)]))
         .show();
 }
 
@@ -369,7 +374,7 @@ pub fn run() {
             let tray = TrayIconBuilder::with_id("nexus")
                 .icon_templated(tray_image(tray_kind(&status)))
                 .tooltip("Nexus Satélite")
-                .menu(&build_menu(&handle, &status)?)
+                .menu(&build_menu(&handle, &status, core.lang())?)
                 .on_menu_event(|app, ev| {
                     let core = app.state::<Arc<Core>>().inner().clone();
                     match ev.id().as_ref() {
@@ -410,13 +415,13 @@ pub fn run() {
                     match rx.recv().await {
                         Ok(UiEvent::Status) => {
                             let s = c3.status_view();
-                            refresh_tray(&h3, &tray, &s);
+                            refresh_tray(&h3, &tray, &s, c3.lang());
                             let _ = h3.emit("status", &s);
                         }
                         Ok(UiEvent::Confirms) => {
                             let _ = h3.emit("confirms", c3.list_confirms());
                         }
-                        Ok(UiEvent::ConfirmRequested(v)) => notify_confirm(&h3, &v),
+                        Ok(UiEvent::ConfirmRequested(v)) => notify_confirm(&h3, &v, c3.lang()),
                         Ok(UiEvent::Activity(a)) => {
                             let _ = h3.emit("activity", &a);
                         }

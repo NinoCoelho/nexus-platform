@@ -3,6 +3,8 @@
 // dialog. Pure DOM + callbacks — panel.js owns all state and networking;
 // these helpers only render what they are handed.
 
+import { t } from "./lib/i18n.js";
+
 function el(tag, cls, text) {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
@@ -14,10 +16,10 @@ function el(tag, cls, text) {
 function fmtAgo(ts) {
   if (!ts) return "";
   const s = Math.max(1, Math.floor((Date.now() - ts * 1000) / 1000));
-  if (s < 60) return `${s}s ago`;
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  return `${Math.floor(s / 86400)}d ago`;
+  if (s < 60) return t("bots.ago.s", { n: s });
+  if (s < 3600) return t("bots.ago.m", { n: Math.floor(s / 60) });
+  if (s < 86400) return t("bots.ago.h", { n: Math.floor(s / 3600) });
+  return t("bots.ago.d", { n: Math.floor(s / 86400) });
 }
 
 function avatarEl(bot) {
@@ -80,7 +82,7 @@ export function openPicker(opts) {
   const panel = el("div", "nx-menu");
   const search = el("input", "nx-menu-search");
   search.type = "search";
-  search.placeholder = "Buscar bots, conversas, equipes…";
+  search.placeholder = t("bots.search");
   panel.appendChild(search);
   const list = el("div", "nx-menu-list");
   panel.appendChild(list);
@@ -111,24 +113,24 @@ export function openPicker(opts) {
     return row;
   }
 
-  function teamRow(t) {
+  function teamRow(tm) {
     const row = el("button", "nx-row nx-row-team");
-    if (t.session_id === opts.currentSessionId) row.classList.add("active");
+    if (tm.session_id === opts.currentSessionId) row.classList.add("active");
     row.appendChild(el("span", "nx-flag", "⚑"));
     const main = el("span", "nx-row-main");
-    main.appendChild(el("span", "nx-row-title", t.name || t.title || "Team"));
+    main.appendChild(el("span", "nx-row-title", tm.name || tm.title || t("common.team")));
     main.appendChild(
       el(
         "span",
         "nx-row-sub",
-        (t.members || []).map((m) => "@" + m.handle).join(" ") + ` · ${t.mode}`
+        (tm.members || []).map((m) => "@" + m.handle).join(" ") + ` · ${tm.mode}`
       )
     );
     row.appendChild(main);
-    row.appendChild(el("span", "nx-ago", fmtAgo(t.updated_at)));
+    row.appendChild(el("span", "nx-ago", fmtAgo(tm.updated_at)));
     row.onclick = () => {
       o.close();
-      opts.onPickTeam(t);
+      opts.onPickTeam(tm);
     };
     return row;
   }
@@ -139,21 +141,21 @@ export function openPicker(opts) {
     const botHits = bots.filter((b) => matches(b.handle, b.name, b.description));
     if (!bots.length) {
       list.appendChild(
-        el("div", "nx-empty", "Não foi possível carregar os bots. Verifique a conexão com o servidor.")
+        el("div", "nx-empty", t("status.loadBots"))
       );
     }
     for (const bot of botHits) list.appendChild(botRow(bot));
 
     const sec = el("div", "nx-sec");
-    sec.appendChild(el("div", "nx-sec-title", "Conversas em grupo"));
-    const teamHits = (opts.teams || []).filter((t) =>
-      matches(t.name, t.title, (t.members || []).map((m) => m.handle).join(" "))
+    sec.appendChild(el("div", "nx-sec-title", t("bots.groups")));
+    const teamHits = (opts.teams || []).filter((tm) =>
+      matches(tm.name, tm.title, (tm.members || []).map((m) => m.handle).join(" "))
     );
     if (!teamHits.length && !q) {
-      sec.appendChild(el("div", "nx-empty", "no group chats yet"));
+      sec.appendChild(el("div", "nx-empty", t("bots.noGroups")));
     }
-    for (const t of teamHits) sec.appendChild(teamRow(t));
-    const newGroup = el("button", "nx-row nx-row-action", "＋ New group…");
+    for (const tm of teamHits) sec.appendChild(teamRow(tm));
+    const newGroup = el("button", "nx-row nx-row-action", t("bots.newGroup"));
     newGroup.onclick = () => {
       o.close();
       opts.onNewGroup();
@@ -178,7 +180,7 @@ export function openPicker(opts) {
 export function openForwardDialog({ bots, defaultText, onSend }) {
   const o = overlay();
   const panel = el("div", "nx-dlg");
-  panel.appendChild(el("div", "nx-dlg-title", "Encaminhar a um bot"));
+  panel.appendChild(el("div", "nx-dlg-title", t("fwd.title")));
 
   const sel = el("select", "nx-dlg-select");
   for (const b of bots || []) {
@@ -188,19 +190,19 @@ export function openForwardDialog({ bots, defaultText, onSend }) {
   }
   panel.appendChild(sel);
   panel.appendChild(
-    el("div", "nx-dlg-hint", "Cai na conversa desse bot, que continua por lá.")
+    el("div", "nx-dlg-hint", t("fwd.hint"))
   );
 
   const ta = el("textarea", "nx-dlg-text");
   ta.rows = 6;
   ta.value = defaultText || "";
-  ta.placeholder = "O que o bot deve retomar? Edite à vontade…";
+  ta.placeholder = t("fwd.placeholder");
   panel.appendChild(ta);
 
   const row = el("div", "nx-dlg-row");
-  const cancel = el("button", null, "Cancelar");
+  const cancel = el("button", null, t("common.cancel"));
   cancel.onclick = () => o.close();
-  const send = el("button", "nx-primary", "Encaminhar");
+  const send = el("button", "nx-primary", t("fwd.submit"));
   send.onclick = () => {
     const bot = (bots || []).find((b) => b.id === sel.value);
     const text = ta.value.trim();
@@ -225,18 +227,18 @@ export function openForwardDialog({ bots, defaultText, onSend }) {
 export function openNewGroupDialog({ bots, onCreate }) {
   const o = overlay();
   const panel = el("div", "nx-dlg");
-  panel.appendChild(el("div", "nx-dlg-title", "Nova conversa em grupo"));
+  panel.appendChild(el("div", "nx-dlg-title", t("grp.title")));
 
   const name = el("input", "nx-dlg-input");
   name.type = "text";
-  name.placeholder = "Nome do grupo";
+  name.placeholder = t("grp.name");
   panel.appendChild(name);
 
   panel.appendChild(
     el(
       "div",
       "nx-dlg-hint",
-      "O primeiro membro é o líder: responde às mensagens que não mencionam ninguém."
+      t("grp.hint")
     )
   );
 
@@ -256,9 +258,9 @@ export function openNewGroupDialog({ bots, onCreate }) {
   panel.appendChild(memberList);
 
   const modeSel = el("select", "nx-dlg-select");
-  const leadOpt = el("option", null, "lead — only the lead answers unless @mentioned");
+  const leadOpt = el("option", null, t("grp.mode.lead"));
   leadOpt.value = "lead";
-  const roundOpt = el("option", null, "round — every member answers in turn");
+  const roundOpt = el("option", null, t("grp.mode.round"));
   roundOpt.value = "round";
   modeSel.appendChild(leadOpt);
   modeSel.appendChild(roundOpt);
@@ -269,16 +271,16 @@ export function openNewGroupDialog({ bots, onCreate }) {
   panel.appendChild(err);
 
   const row = el("div", "nx-dlg-row");
-  const cancel = el("button", null, "Cancelar");
+  const cancel = el("button", null, t("common.cancel"));
   cancel.onclick = () => o.close();
-  const create = el("button", "nx-primary", "Criar");
+  const create = el("button", "nx-primary", t("grp.create"));
   create.onclick = () => {
     const gname = name.value.trim();
     const members = boxes.filter((b) => b.checked).map((b) => b.value);
     if (!gname || members.length < 2) {
       err.textContent = !gname
-        ? "Dê um nome ao grupo."
-        : "Escolha pelo menos dois bots.";
+        ? t("grp.err.name")
+        : t("grp.err.members");
       err.hidden = false;
       return;
     }

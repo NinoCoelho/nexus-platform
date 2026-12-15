@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "Nexus",
+  "default_locale": "en",
+  "name": "__MSG_appName__",
   "version": "1.0.0",
-  "description": "O assistente Nexus da sua organização ao lado de qualquer página: conversa, lê a página e age nela com a sua confirmação.",
+  "description": "__MSG_appDescription__",
   "minimum_chrome_version": "116",
   "permissions": [
     "sidePanel",
@@ -23,7 +24,7 @@
     "service_worker": "service-worker.js"
   },
   "action": {
-    "default_title": "Abrir o Nexus nesta aba",
+    "default_title": "__MSG_actionTitle__",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",

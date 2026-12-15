@@ -39,7 +39,7 @@ struct BotsView: View {
                     }
                 } footer: {
                     if let status = servers.activeStatus {
-                        Text("Conectado a \(servers.profile?.name ?? "servidor")")
+                        Text("Conectado a \(servers.profile?.name ?? L10n.tr("servidor"))")
                     }
                 }
             }
@@ -153,7 +153,7 @@ struct BotRow: View {
                     Text(bot.name)
                         .font(Theme.reading(20, weight: .semibold))
                         .foregroundStyle(Theme.ink)
-                    Text("@\(bot.handle)")
+                    Text(verbatim: "@\(bot.handle)")
                         .font(.caption)
                         .foregroundStyle(Theme.subtleText)
                 }
@@ -206,7 +206,7 @@ struct BotDetailView: View {
                     NavigationLink(value: session) {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
-                                Text(session.title.isEmpty ? "Sem título" : session.title)
+                                Text(session.title.isEmpty ? L10n.tr("Sem título") : session.title)
                                     .font(.body)
                                     .lineLimit(1)
                                 if bot.sessionId == session.id {

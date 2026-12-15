@@ -35,7 +35,8 @@ fi
 if grep -rnE "18989" --include=*.js --include=*.json --include=*.html . --exclude-dir=tests --exclude-dir=dist; then
   echo "referência ao servidor local legado" >&2; exit 1
 fi
-for f in manifest.json panel.html panel.js service-worker.js probes.js lib/client.js \
+for f in manifest.json panel.html panel.js service-worker.js probes.js lib/client.js lib/i18n.js lib/i18n-pt.js lib/i18n-en.js lib/i18n-es.js \
+         _locales/pt_BR/messages.json _locales/en/messages.json _locales/es/messages.json \
          fonts/ibm-plex-sans-latin-wght-normal.woff2 fonts/newsreader-latin-opsz-normal.woff2 \
          icons/icon16.png icons/icon48.png icons/icon128.png; do
   [[ -f "$f" ]] || { echo "faltando: $f" >&2; exit 1; }
@@ -45,7 +46,7 @@ done
 rm -rf dist/unpacked "dist/nexus-chrome-${VERSION}.zip"
 mkdir -p dist/unpacked
 INCLUDE=(manifest.json panel.html panel.js panel.css tokens.css editorial.css \
-         service-worker.js probes.js bots-ui.js lib fonts icons vendor)
+         service-worker.js probes.js bots-ui.js lib _locales fonts icons vendor)
 for item in "${INCLUDE[@]}"; do cp -R "$item" dist/unpacked/; done
 find dist/unpacked -name '.DS_Store' -delete
 

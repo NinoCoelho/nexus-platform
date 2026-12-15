@@ -368,7 +368,7 @@ struct AudioPartView: View {
                         .foregroundStyle(Theme.accent)
                 }
                 .disabled(!player.loaded)
-                .accessibilityLabel(player.playing ? "Pausar" : "Reproduzir")
+                .accessibilityLabel(player.playing ? L10n.tr("Pausar") : L10n.tr("Reproduzir"))
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 4) {
                         Image(systemName: "waveform")

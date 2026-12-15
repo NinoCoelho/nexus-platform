@@ -44,6 +44,8 @@ function extract(name) {
 function makeSandbox() {
   const calls = { setBusy: [], renderAll: 0 };
   const sb = {
+    // i18n: idioma-fonte (pt); o painel real resolve conta › navegador › en
+    t: require("../lib/i18n.js").t,
     chat: { messages: [], streaming: false, settled: false, queue: [], refs: {} },
     TEAM_MARKER: "<!-- nx:team -->",
     renderAll: function () { calls.renderAll++; },
@@ -177,7 +179,7 @@ function check(name, got, want) {
   sb.handleEvent(sink, "team_cascade_capped", { max: 6 });
   check("5b cascade cap is surfaced instead of swallowed",
     shape(sb.chat.messages).slice(-1),
-    ["info:team cascade stopped at the 6-pass cap"]);
+    ["info:a cascata da equipe parou no limite de 6 passagens"]);
 }
 
 // 6 - guards

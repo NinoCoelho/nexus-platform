@@ -19,11 +19,61 @@ const EXT_VERSION = chrome.runtime.getManifest().version;
 // O painel informa o estado (BADGE); o selo é global e sobrevive à
 // suspensão do service worker (estado em storage.session).
 const BADGES = {
-  connected: { text: "●", color: "#2f6b3a", title: "Nexus — conectado" },
-  disconnected: { text: "!", color: "#8a847a", title: "Nexus — desconectado. Abra o painel para entrar." },
-  working: { text: "…", color: "#0f5c57", title: "Nexus — trabalhando na aba" },
-  confirm: { text: "1", color: "#c2410c", title: "Nexus — aguardando a sua confirmação" },
+  connected: { text: "●", color: "#2f6b3a", title: "badgeConnected" },
+  disconnected: { text: "!", color: "#8a847a", title: "badgeDisconnected" },
+  working: { text: "…", color: "#0f5c57", title: "badgeWorking" },
+  confirm: { text: "1", color: "#c2410c", title: "badgeConfirm" },
 };
+
+// ── Idioma (menus, selo) ─────────────────────────────────────────────────
+// Mesma regra do painel: idioma da conta (espelho em storage.local.nxLang,
+// gravado pelo painel a partir de /auth/me; ausente = automático) › idioma do
+// navegador › inglês. chrome.i18n só segue o navegador, então o texto vem de
+// _locales/<dir>/messages.json lido com fetch (o service worker não importa o
+// dicionário ES do painel). Mantenha swResolveLang igual a lib/i18n.js
+// (o teste confere).
+const SW_LOCALE_DIRS = { pt: "pt_BR", en: "en", es: "es" };
+
+function swMatchLang(tag) {
+  const primary = String(tag || "").trim().toLowerCase().split(/[-_]/)[0];
+  return primary in SW_LOCALE_DIRS ? primary : null;
+}
+
+function swResolveLang(stored, browser) {
+  const fromStored = swMatchLang(stored);
+  if (fromStored) return fromStored;
+  for (const tag of browser || []) {
+    const m = swMatchLang(tag);
+    if (m) return m;
+  }
+  return "en";
+}
+
+const swMessageCache = {};
+async function swMessages(lang) {
+  if (!swMessageCache[lang]) {
+    try {
+      const res = await fetch(chrome.runtime.getURL(`_locales/${SW_LOCALE_DIRS[lang]}/messages.json`));
+      swMessageCache[lang] = await res.json();
+    } catch (_) {
+      swMessageCache[lang] = {};
+    }
+  }
+  return swMessageCache[lang];
+}
+
+async function swText(key) {
+  let stored = null;
+  try {
+    stored = (await chrome.storage.local.get("nxLang")).nxLang;
+  } catch (_) {}
+  const browser = [];
+  try { browser.push(chrome.i18n.getUILanguage()); } catch (_) {}
+  const lang = swResolveLang(stored, browser);
+  const m = await swMessages(lang);
+  const en = lang === "en" ? m : await swMessages("en");
+  return (m[key] && m[key].message) || (en[key] && en[key].message) || key;
+}
 
 async function applyBadge(state) {
   const b = BADGES[state] || BADGES.disconnected;
@@ -31,7 +81,7 @@ async function applyBadge(state) {
     await chrome.action.setBadgeText({ text: b.text });
     await chrome.action.setBadgeBackgroundColor({ color: b.color });
     await chrome.action.setBadgeTextColor({ color: "#ffffff" });
-    await chrome.action.setTitle({ title: b.title });
+    await chrome.action.setTitle({ title: await swText(b.title) });
   } catch (_) {}
 }
 
@@ -53,13 +103,27 @@ chrome.runtime.onInstalled.addListener(initBadge);
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => {});
 
-chrome.runtime.onInstalled.addListener(() => {
-  const mk = (id, title, contexts) =>
-    chrome.contextMenus.create({ id, title, contexts }, () => void chrome.runtime.lastError);
-  mk("nexus-open", "Chat with Nexus on this tab", ["action"]);
-  mk("nexus-page", "Open Nexus chat on this tab", ["page"]);
-  mk("nexus-selection", "Ask Nexus about this selection", ["selection"]);
-  mk("nexus-link", "Ask Nexus about this link", ["link"]);
+// Recria os menus no idioma resolvido (instalação, início do navegador e
+// troca de idioma na conta).
+async function buildMenus() {
+  const items = [
+    ["nexus-open", "menuOpenAction", ["action"]],
+    ["nexus-page", "menuOpenPage", ["page"]],
+    ["nexus-selection", "menuAskSelection", ["selection"]],
+    ["nexus-link", "menuAskLink", ["link"]],
+  ];
+  const titles = await Promise.all(items.map(([, key]) => swText(key)));
+  await new Promise((resolve) => chrome.contextMenus.removeAll(resolve));
+  items.forEach(([id, , contexts], i) => {
+    chrome.contextMenus.create({ id, title: titles[i], contexts }, () => void chrome.runtime.lastError);
+  });
+}
+chrome.runtime.onInstalled.addListener(buildMenus);
+chrome.runtime.onStartup.addListener(buildMenus);
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local" || !changes.nxLang) return;
+  buildMenus();
+  chrome.storage.session.get("badgeState").then((d) => applyBadge(d.badgeState || "disconnected"));
 });
 
 async function getMap(key) {
@@ -203,14 +267,15 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
     const sel = (info.selectionText || "").trim();
     onActivateGesture(tab, { toggle: false });
     if (sel) {
-      seedComposer(`About this selection:\n\n> ${sel.replace(/\n/g, "\n> ")}\n\n`);
+      swText("seedSelection").then((label) =>
+        seedComposer(`${label}\n\n> ${sel.replace(/\n/g, "\n> ")}\n\n`));
     }
     return;
   }
   if (info.menuItemId === "nexus-link") {
     const url = info.linkUrl || "";
     onActivateGesture(tab, { toggle: false });
-    if (url) seedComposer(`About this link: ${url}\n\n`);
+    if (url) swText("seedLink").then((label) => seedComposer(`${label} ${url}\n\n`));
   }
 });
 

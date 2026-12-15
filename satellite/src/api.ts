@@ -50,7 +50,10 @@ export interface Settings {
   confirm_live_mutable: boolean;
   autostart: boolean;
   paused: boolean;
+  /** legado (não usado) */
   lang: string;
+  /** Idioma da conta cacheado pelo Rust (`pt`|`en`|`es`); null = seguir o dispositivo. */
+  account_lang: string | null;
 }
 
 export interface AppInfo {
@@ -112,6 +115,7 @@ const mockSettings = (): Settings => ({
   allowed_dirs: ["/Users/ana/Projetos", "/Users/ana/Documentos/contratos"],
   trusted_dirs: ["/Users/ana/Projetos/nexus-api"],
   confirm_live_mutable: true, autostart: true, paused: false, lang: "pt-BR",
+  account_lang: params.get("lang"),
 });
 
 export async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {

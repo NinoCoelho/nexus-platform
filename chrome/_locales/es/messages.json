@@ -1,0 +1,41 @@
+{
+  "appName": {
+    "message": "Nexus"
+  },
+  "appDescription": {
+    "message": "El asistente Nexus de tu organización junto a cualquier página: conversa, lee la página y actúa en ella con tu confirmación."
+  },
+  "actionTitle": {
+    "message": "Abrir Nexus en esta pestaña"
+  },
+  "menuOpenAction": {
+    "message": "Conversar con Nexus en esta pestaña"
+  },
+  "menuOpenPage": {
+    "message": "Abrir el chat de Nexus en esta pestaña"
+  },
+  "menuAskSelection": {
+    "message": "Preguntarle a Nexus sobre esta selección"
+  },
+  "menuAskLink": {
+    "message": "Preguntarle a Nexus sobre este enlace"
+  },
+  "badgeConnected": {
+    "message": "Nexus — conectado"
+  },
+  "badgeDisconnected": {
+    "message": "Nexus — desconectado. Abre el panel para iniciar sesión."
+  },
+  "badgeWorking": {
+    "message": "Nexus — trabajando en la pestaña"
+  },
+  "badgeConfirm": {
+    "message": "Nexus — esperando tu confirmación"
+  },
+  "seedSelection": {
+    "message": "Sobre esta selección:"
+  },
+  "seedLink": {
+    "message": "Sobre este enlace:"
+  }
+}

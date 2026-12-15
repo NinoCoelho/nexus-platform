@@ -12,19 +12,19 @@
 <body>
 <header id="hdr">
   <div id="hdrTop">
-    <button id="botChip" title="Trocar de bot, conversa ou equipe">
+    <button id="botChip" data-i18n-title="hdr.botChip.title" title="Trocar de bot, conversa ou equipe">
       <span id="botAvatar"></span>
       <span id="botName">Nexus</span>
       <span class="chip-caret">▾</span>
     </button>
     <div id="hdrBtns">
-      <button id="btnGrant" hidden title="Permitir ler páginas em que você ainda não clicou no ícone">Dar acesso às páginas</button>
-      <button id="btnGroup" hidden title="Adicionar esta aba ao grupo Nexus — abas agrupadas viram contexto compartilhado">＋ Agrupar</button>
+      <button id="btnGrant" hidden data-i18n="hdr.grant" data-i18n-title="hdr.grant.title" title="Permitir ler páginas em que você ainda não clicou no ícone">Dar acesso às páginas</button>
+      <button id="btnGroup" hidden data-i18n="hdr.group" data-i18n-title="hdr.group.title" title="Adicionar esta aba ao grupo Nexus — abas agrupadas viram contexto compartilhado">＋ Agrupar</button>
       <span id="groupBadge" hidden></span>
-      <button id="btnClear" title="Limpar o contexto — arquiva esta conversa e começa outra (o bot guarda um resumo)">Limpar</button>
-      <button id="btnStop" hidden title="Cancelar o turno em andamento">Parar</button>
-      <span id="linkDot" class="link-dot" title="Conectado"></span>
-      <button id="btnAccount" class="icon" title="Conta" aria-label="Conta">
+      <button id="btnClear" data-i18n="hdr.clear" data-i18n-title="hdr.clear.title" title="Limpar o contexto — arquiva esta conversa e começa outra (o bot guarda um resumo)">Limpar</button>
+      <button id="btnStop" hidden data-i18n="hdr.stop" data-i18n-title="hdr.stop.title" title="Cancelar o turno em andamento">Parar</button>
+      <span id="linkDot" class="link-dot" data-i18n-title="hdr.link.online" title="Conectado"></span>
+      <button id="btnAccount" class="icon" data-i18n-title="hdr.account" data-i18n-aria-label="hdr.account" title="Conta" aria-label="Conta">
         <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="5.5" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M2.8 13.5c.6-2.6 2.6-3.9 5.2-3.9s4.6 1.3 5.2 3.9" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
       </button>
     </div>
@@ -34,18 +34,18 @@
       <div id="acctEmail"></div>
       <div id="acctServer"></div>
     </div>
-    <div class="acct-row" role="group" aria-label="Tema">
-      <button data-theme-pref="auto">Automático</button>
-      <button data-theme-pref="light">Claro</button>
-      <button data-theme-pref="dark">Escuro</button>
+    <div class="acct-row" role="group" data-i18n-aria-label="acct.theme" aria-label="Tema">
+      <button data-theme-pref="auto" data-i18n="acct.theme.auto">Automático</button>
+      <button data-theme-pref="light" data-i18n="acct.theme.light">Claro</button>
+      <button data-theme-pref="dark" data-i18n="acct.theme.dark">Escuro</button>
     </div>
-    <button id="btnOpenWeb" class="acct-link">Abrir o Nexus no navegador</button>
-    <button id="btnRevoke" class="acct-link">Revogar sites confiáveis</button>
-    <button id="btnLogout" class="acct-link danger">Sair</button>
+    <button id="btnOpenWeb" class="acct-link" data-i18n="acct.openWeb">Abrir o Nexus no navegador</button>
+    <button id="btnRevoke" class="acct-link" data-i18n="acct.revoke">Revogar sites confiáveis</button>
+    <button id="btnLogout" class="acct-link danger" data-i18n="acct.logout">Sair</button>
   </div>
   <div id="teamStrip" hidden></div>
   <div id="pageInfo">
-    <div id="pageTitle" title="">Nenhuma página</div>
+    <div id="pageTitle" title="" data-i18n="common.noPage">Nenhuma página</div>
     <div id="pageUrl"></div>
   </div>
 </header>
@@ -59,34 +59,34 @@
   <div id="mentionPop" hidden></div>
   <div id="modelPop" hidden></div>
   <div id="inputWrap">
-    <textarea id="input" rows="3" placeholder="Pergunte sobre esta página… (@ para chamar um bot)"></textarea>
-    <button id="modelChip" hidden title="Modelo desta conversa"></button>
+    <textarea id="input" rows="3" data-i18n-placeholder="composer.placeholder" placeholder="Pergunte sobre esta página… (@ para chamar um bot)"></textarea>
+    <button id="modelChip" hidden data-i18n-title="composer.model.title" title="Modelo desta conversa"></button>
   </div>
   <div id="composerBtns">
-    <button id="btnForward" title="Encaminhar esta conversa a um bot">→</button>
-    <button id="btnSend" title="Enviar (Enter)">Enviar</button>
+    <button id="btnForward" data-i18n-title="composer.forward.title" title="Encaminhar esta conversa a um bot">→</button>
+    <button id="btnSend" data-i18n="composer.send" data-i18n-title="composer.send.title" title="Enviar (Enter)">Enviar</button>
   </div>
 </footer>
 
 <section id="connect" hidden>
   <form id="cxForm" autocomplete="on" novalidate>
     <svg class="cx-mark" viewBox="0 0 48 48" width="40" height="40" aria-hidden="true"><rect class="mk-bg" x="2" y="2" width="44" height="44" rx="11"/><path class="mk-fg" d="M14 35V13h4.2l11.6 15.6V13H34v22h-4.1L18.2 19.3V35z"/></svg>
-    <h1 id="cxTitle">Conectar ao Nexus</h1>
-    <p id="cxNote" class="cx-note" hidden>Por segurança a sessão tem prazo. Entre de novo para continuar de onde parou.</p>
-    <p class="cx-lede">Use o endereço que a sua organização informou e a sua conta do Nexus.</p>
-    <label>Servidor
+    <h1 id="cxTitle" data-i18n="cx.title">Conectar ao Nexus</h1>
+    <p id="cxNote" class="cx-note" hidden data-i18n="cx.note">Por segurança a sessão tem prazo. Entre de novo para continuar de onde parou.</p>
+    <p class="cx-lede" data-i18n="cx.lede">Use o endereço que a sua organização informou e a sua conta do Nexus.</p>
+    <label><span data-i18n="cx.server">Servidor</span>
       <input id="cxOrigin" type="text" inputmode="url" placeholder="https://nexus.suaempresa.com" spellcheck="false" autocapitalize="off">
     </label>
-    <label>E-mail
+    <label><span data-i18n="cx.email">E-mail</span>
       <input id="cxEmail" type="email" autocomplete="username" spellcheck="false" autocapitalize="off">
     </label>
-    <label>Senha
+    <label><span data-i18n="cx.password">Senha</span>
       <input id="cxPass" type="password" autocomplete="current-password">
     </label>
-    <label class="cx-check"><input id="cxRemember" type="checkbox"> Manter conectado neste computador</label>
+    <label class="cx-check"><input id="cxRemember" type="checkbox"><span data-i18n="cx.remember">Manter conectado neste computador</span></label>
     <div id="cxError" class="cx-error" role="alert"></div>
-    <button id="cxSubmit" type="submit" class="primary">Entrar</button>
-    <p class="cx-fine">A senha só é enviada ao seu servidor. O Chrome vai pedir permissão para acessá-lo.</p>
+    <button id="cxSubmit" type="submit" class="primary" data-i18n="cx.submit">Entrar</button>
+    <p class="cx-fine" data-i18n="cx.fine">A senha só é enviada ao seu servidor. O Chrome vai pedir permissão para acessá-lo.</p>
   </form>
 </section>
 

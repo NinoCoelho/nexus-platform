@@ -103,7 +103,8 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
                 tool: call.tool.clone(),
                 command: desc.command.clone(),
                 destination: format!(
-                    "Este computador{}",
+                    "{}{}",
+                    crate::i18n::tr(core.lang(), "confirm.thisComputer"),
                     if settings.device_name.is_empty() { String::new() } else { format!(" ({})", settings.device_name) }
                 ),
                 cwd: desc.cwd.clone(),

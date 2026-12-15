@@ -116,7 +116,7 @@ struct ChatView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: error)
-        .navigationTitle(title.isEmpty ? (bot?.name ?? "Conversa") : title)
+        .navigationTitle(title.isEmpty ? (bot?.name ?? L10n.tr("Conversa")) : title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -242,7 +242,7 @@ struct ChatView: View {
                 }
             }
         } label: {
-            Text(selectedModel ?? "Automático")
+            Text(selectedModel ?? L10n.tr("Automático"))
                 .font(.caption)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -495,13 +495,15 @@ struct ChatView: View {
             f.dateFormat = "yyyy-MM-dd"
             return f
         }()
-        /// "Today", "Yesterday", then a date — localized for free.
-        static let label: DateFormatter = {
+        /// "Hoje", "Ontem", depois a data — no idioma da conta.
+        /// Criado a cada uso: segue o idioma da conta (LanguageStore).
+        static func label() -> DateFormatter {
             let f = DateFormatter()
+            f.locale = LanguageStore.shared.locale
             f.dateStyle = .medium
             f.doesRelativeDateFormatting = true
             return f
-        }()
+        }
     }
 
     /// Server timestamps are ISO strings, occasionally missing the zone
@@ -539,7 +541,7 @@ struct ChatView: View {
            DayFormat.key.string(from: prevDate) == DayFormat.key.string(from: date) {
             return nil
         }
-        return DayFormat.label.string(from: date)
+        return DayFormat.label().string(from: date)
     }
 
     /// Vertical gap above a row: roomy across day boundaries and sender
@@ -643,7 +645,7 @@ struct ChatView: View {
     }
 
     private var searchCounter: String {
-        searchMatches.isEmpty ? "Nada encontrado" : "\(searchCursor + 1)/\(searchMatches.count)"
+        searchMatches.isEmpty ? L10n.tr("Nada encontrado") : "\(searchCursor + 1)/\(searchMatches.count)"
     }
 
     private func toggleSearch() {
@@ -739,7 +741,7 @@ struct ChatView: View {
                     stage(name: media.name, data: media.data)
                 }
             } onOversized: { name in
-                error = "\"\(name)\" é grande demais para anexar (limite ~300 MB)."
+                error = L10n.tr("\"\(name)\" é grande demais para anexar (limite ~300 MB).")
             } onCancel: {}
             .ignoresSafeArea()
         }
@@ -761,7 +763,7 @@ struct ChatView: View {
 
             ComposerTextView(
                 text: $input,
-                placeholder: recorder.recording ? "Gravando…" : (isStreaming ? "Enfileirar uma mensagem…" : "Mensagem"),
+                placeholder: recorder.recording ? L10n.tr("Gravando…") : (isStreaming ? L10n.tr("Enfileirar uma mensagem…") : L10n.tr("Mensagem")),
                 disabled: pendingRequest != nil || recorder.recording,
                 onPasteAttachment: { pasteFromClipboard(menu: false) },
                 onHeightChange: { composerHeight = $0 },
@@ -824,7 +826,7 @@ struct ChatView: View {
             .frame(width: 30, height: 30)
         }
         .disabled(!composerHasContent)
-        .accessibilityLabel(isStreaming ? "Enfileirar mensagem" : "Enviar mensagem")
+        .accessibilityLabel(isStreaming ? L10n.tr("Enfileirar mensagem") : L10n.tr("Enviar mensagem"))
     }
 
     private var attachMenu: some View {
@@ -871,7 +873,7 @@ struct ChatView: View {
             HStack(spacing: 8) {
                 if attachmentUploading {
                     ProgressView()
-                    Text("Uploading…").font(.caption).foregroundStyle(Theme.subtleText)
+                    Text("Enviando…").font(.caption).foregroundStyle(Theme.subtleText)
                 }
                 ForEach(stagedAttachments) { staged in
                     HStack(spacing: 4) {
@@ -1082,7 +1084,7 @@ struct ChatView: View {
                         stage(name: media.name, data: media.data)
                     }
                     if medias.count < providers.count {
-                        error = "Alguns itens da área de transferência não puderam ser lidos."
+                        error = L10n.tr("Alguns itens da área de transferência não puderam ser lidos.")
                     }
                 }
             }
@@ -1096,7 +1098,7 @@ struct ChatView: View {
         }
         if stagedAttachment { return }
         if menu {
-            error = "A área de transferência está vazia."
+            error = L10n.tr("A área de transferência está vazia.")
         }
     }
 
@@ -1268,12 +1270,12 @@ struct ChatView: View {
             if let sid = payload.sessionId { resolvedSessionId = sid }
             settleStream(reply: payload.reply ?? streamingText)
         case .error(let err):
-            self.error = err.detail ?? "O turno falhou."
+            self.error = err.detail ?? L10n.tr("O turno falhou.")
             settleStream()
         case .limitReached:
-            self.error = "Limite de contexto atingido. Limpe o contexto desta conversa."
+            self.error = L10n.tr("Limite de contexto atingido. Limpe o contexto desta conversa.")
         case .reconnecting:
-            toolActivity = "reconectando…"
+            toolActivity = L10n.tr("reconectando…")
         case .queued(let qid):
             // This POST was accepted into the running turn's queue — attach
             // to the turn stream to watch the injection + chained reply.
@@ -1606,7 +1608,7 @@ struct MessageBubble: View {
                     active: message.pinned == true,
                     action: { onPin?() }
                 )
-                .accessibilityLabel(message.pinned == true ? "Desafixar mensagem" : "Fixar mensagem")
+                .accessibilityLabel(message.pinned == true ? L10n.tr("Desafixar mensagem") : L10n.tr("Fixar mensagem"))
                 footerButton(
                     icon: message.feedback == "up" ? "hand.thumbsup.fill" : "hand.thumbsup",
                     active: message.feedback == "up",
@@ -1626,7 +1628,7 @@ struct MessageBubble: View {
                     active: tts.speakingKey == speakKey,
                     action: { tts.toggle(key: speakKey, text: message.content.displayText, client: client) }
                 )
-                .accessibilityLabel(tts.speakingKey == speakKey ? "Parar a leitura" : "Ouvir a mensagem")
+                .accessibilityLabel(tts.speakingKey == speakKey ? L10n.tr("Parar a leitura") : L10n.tr("Ouvir a mensagem"))
             }
             footerButton(icon: "character.cursor.ibeam", active: false, action: { onSelect?() })
                 .accessibilityLabel("Selecionar texto")
@@ -1635,7 +1637,7 @@ struct MessageBubble: View {
                 active: copied,
                 action: { copyMessage() }
             )
-            .accessibilityLabel(copied ? "Copiado" : "Copiar mensagem")
+            .accessibilityLabel(copied ? L10n.tr("Copiado") : L10n.tr("Copiar mensagem"))
         }
         .padding(.top, 7)
         .overlay(alignment: .top) {
@@ -1784,7 +1786,7 @@ struct TextSelectionSheet: View {
                             }
                         } label: {
                             Label(
-                                copiedAll ? "Copiado" : "Copiar tudo",
+                                copiedAll ? L10n.tr("Copiado") : L10n.tr("Copiar tudo"),
                                 systemImage: copiedAll ? "checkmark" : "doc.on.doc"
                             )
                         }
@@ -1837,12 +1839,12 @@ struct HitlSheet: View {
             switch request.kind {
             case "confirm":
                 HStack {
-                    ForEach(["Sim", "Não"], id: \.self) { label in
-                        Button(label) {
-                            onAnswer(label == "Sim" ? "yes" : "no")
+                    ForEach(["yes", "no"], id: \.self) { answer in
+                        Button(answer == "yes" ? L10n.tr("Sim") : L10n.tr("Não")) {
+                            onAnswer(answer)
                         }
                         .buttonStyle(.bordered)
-                        .tint(label == "Sim" ? Theme.accent : Theme.subtleText)
+                        .tint(answer == "yes" ? Theme.accent : Theme.subtleText)
                     }
                     Spacer()
                 }

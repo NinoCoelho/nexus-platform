@@ -92,7 +92,16 @@ O servidor passa a emitir ticket também para o `site_credentials` do nexus (`ac
 riscado), pendência (ponto + insígnia), pausado (barras). Menu: estado, Abrir janela, Pausar/Retomar, Pendências (N), Abrir
 pasta de logs, Sair. Fechar a janela só a esconde (e o app vira “accessory”, sem ícone no Dock); `RunEvent::ExitRequested`
 sem código é vetado; `Reopen` reabre. Instância única (`single-instance`), início com o sistema via LaunchAgent (`--hidden`).
-UI no estilo Editorial (tokens do web: papel/tinta, Newsreader, IBM Plex), claro/escuro pelo sistema, pt-BR.
+UI no estilo Editorial (tokens do web: papel/tinta, Newsreader, IBM Plex), claro/escuro pelo sistema.
+
+**Idioma (pt / en / es).** Regra: idioma da **conta** › idioma do **SO/webview** › inglês (pt-BR→pt, es-MX→es, resto→en;
+mesma regra e glossário do web, `web/src/i18n/glossary.md`). O app lê `language` (`pt|en|es|null`) de `GET /relay/whoami` no
+pareamento e a cada conexão e guarda em `settings.json` (`account_lang`; `null` = seguir o dispositivo). O servidor ainda
+precisa incluir `language` na resposta de `/relay/whoami` — enquanto não incluir, o app segue o SO. Frontend:
+`satellite/src/i18n.ts` (dicionários, `t()`, `data-i18n` no `index.html`); nativo (bandeja, notificação, diálogo de pasta,
+erros e motivos de desconexão): `src-tauri/src/i18n.rs`, que reconstrói o menu a cada evento de status (inclui troca de
+idioma). Não se traduz: nome do produto, nomes de dispositivo, caminhos, comandos, saída de ferramentas, logs. Testes:
+`npm test` (frontend) e `cargo test --lib i18n`.
 
 ## 7. Mudanças no servidor (mínimas)
 

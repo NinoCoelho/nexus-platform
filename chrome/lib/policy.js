@@ -5,6 +5,8 @@
 // nunca reduz. O usuário pode, por escolha explícita, lembrar "sempre neste
 // site" para uma ação (revogável); isso conta como confirmação dele.
 
+import { t } from "./i18n.js";
+
 export const MUTABLE = new Set(["click", "type", "navigate"]);
 export const READ_ONLY = new Set([
   "read", "transcript", "find_element", "inspect_element", "viewport_info",
@@ -53,15 +55,15 @@ export function isSensitiveField({ type = "", autocomplete = "", name = "" } = {
 
 /** Resumo legível da ação, para o cartão de confirmação (sem valores digitados). */
 export function describeAction(action, params = {}) {
-  const alvo = params.selector || params.text || "elemento";
+  const alvo = params.selector || params.text || t("policy.element");
   switch (action) {
     case "click":
-      return `Clicar em "${String(alvo).slice(0, 80)}"`;
+      return t("policy.click", { target: String(alvo).slice(0, 80) });
     case "type":
-      return `Preencher o campo "${String(params.selector || "").slice(0, 80)}"${params.submit ? " e enviar" : ""}`;
+      return t(params.submit ? "policy.typeSubmit" : "policy.type", { target: String(params.selector || "").slice(0, 80) });
     case "navigate":
-      return `Abrir ${String(params.url || "").slice(0, 120)}`;
+      return t("policy.navigate", { url: String(params.url || "").slice(0, 120) });
     default:
-      return `Executar ${action}`;
+      return t("policy.default", { action });
   }
 }

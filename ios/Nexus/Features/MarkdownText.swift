@@ -174,7 +174,7 @@ struct MarkdownText: View {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                     HStack(alignment: .top, spacing: 6) {
-                        Text("•").foregroundStyle(Theme.accent)
+                        Text(verbatim: "•").foregroundStyle(Theme.accent)
                         inline(item)
                     }
                 }
@@ -183,7 +183,7 @@ struct MarkdownText: View {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
                     HStack(alignment: .top, spacing: 6) {
-                        Text("\(idx + 1).").monospacedDigit().foregroundStyle(Theme.accent)
+                        Text(verbatim: "\(idx + 1).").monospacedDigit().foregroundStyle(Theme.accent)
                         inline(item)
                     }
                 }

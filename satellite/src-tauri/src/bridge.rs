@@ -7,6 +7,7 @@
 
 use crate::core::{ConnState, Core};
 use crate::dispatch::{self, Origin};
+use crate::i18n::{tr, trv};
 use crate::pairing;
 use crate::protocol::{self, Incoming, PendingOp, ToolCall, APP_VERSION, SUPPORTED_PROTOCOLS};
 use futures_util::{SinkExt, StreamExt};
@@ -105,7 +106,7 @@ pub async fn run(core: Arc<Core>) {
                 backoff = BACKOFF_MIN;
             }
             End::Replaced => {
-                core.set_state(ConnState::Disconnected, Some("outra instância assumiu este dispositivo".into()));
+                core.set_state(ConnState::Disconnected, Some(tr(core.lang(), "conn.replaced")));
                 idle(&core, Duration::from_secs(30)).await;
             }
             End::Retry(why) => {
@@ -127,13 +128,13 @@ async fn session(core: &Arc<Core>, server: &str, token: &str) -> End {
     let url = crate::config::ws_url(server);
     let mut req = match url.as_str().into_client_request() {
         Ok(r) => r,
-        Err(e) => return End::Retry(format!("URL inválida: {e}")),
+        Err(e) => return End::Retry(trv(core.lang(), "conn.urlInvalid", &[("e", &e.to_string())])),
     };
     match format!("Bearer {token}").parse() {
         Ok(v) => {
             req.headers_mut().insert("Authorization", v);
         }
-        Err(_) => return End::Retry("token com caracteres inválidos".into()),
+        Err(_) => return End::Retry(tr(core.lang(), "conn.tokenChars")),
     }
     let ws = match tokio::time::timeout(Duration::from_secs(15), tokio_tungstenite::connect_async(req)).await {
         Ok(Ok((ws, _))) => ws,
@@ -142,10 +143,12 @@ async fn session(core: &Arc<Core>, server: &str, token: &str) -> End {
             if pairing::token_status(server, token).await == pairing::TokenStatus::Invalid {
                 return End::Revoked;
             }
-            return End::Retry(format!("não foi possível conectar: {e}"));
+            return End::Retry(trv(core.lang(), "conn.cannotConnect", &[("e", &e.to_string())]));
         }
-        Err(_) => return End::Retry("tempo esgotado ao conectar".into()),
+        Err(_) => return End::Retry(tr(core.lang(), "conn.timeout")),
     };
+    // Já conectado: confere se o idioma da conta mudou (best-effort, não bloqueia o bridge).
+    tokio::spawn(pairing::refresh_account_lang(core.clone(), server.to_string(), token.to_string()));
     let (mut sink, mut stream) = ws.split();
     let (tx, mut rx) = mpsc::unbounded_channel::<String>();
     core.set_out(Some(tx.clone()));
@@ -191,11 +194,11 @@ async fn session(core: &Arc<Core>, server: &str, token: &str) -> End {
                     Some(Ok(Message::Close(c))) => {
                         let code = c.map(|c| u16::from(c.code)).unwrap_or(1005);
                         if code == 4401 { break End::Revoked; }
-                        break End::Retry(format!("servidor encerrou a conexão ({code})"));
+                        break End::Retry(trv(core.lang(), "conn.serverClosed", &[("code", &code.to_string())]));
                     }
                     Some(Ok(_)) => continue,
-                    Some(Err(e)) => break End::Retry(format!("erro de socket: {e}")),
-                    None => break End::Retry("conexão fechada".into()),
+                    Some(Err(e)) => break End::Retry(trv(core.lang(), "conn.socketError", &[("e", &e.to_string())])),
+                    None => break End::Retry(tr(core.lang(), "conn.closed")),
                 };
                 if text.len() > protocol::MAX_FRAME_BYTES {
                     let _ = tx.send(protocol::error_frame("output_too_large", "frame acima de 8 MiB", ""));
@@ -221,7 +224,7 @@ async fn session(core: &Arc<Core>, server: &str, token: &str) -> End {
                     if t.elapsed() > PONG_WITHIN {
                         fails += 1;
                         awaiting = None;
-                        if fails >= MAX_PING_FAILS { break End::Retry("sem resposta ao heartbeat (3 falhas)".into()); }
+                        if fails >= MAX_PING_FAILS { break End::Retry(tr(core.lang(), "conn.heartbeat")); }
                     }
                 } else if last_ping.elapsed() >= PING_EVERY {
                     last_ping = Instant::now();
@@ -283,14 +286,16 @@ fn on_frame(core: &Arc<Core>, tx: &mpsc::UnboundedSender<String>, inc: Incoming,
                 .map(|a| a.iter().filter_map(Value::as_u64).collect())
                 .unwrap_or_else(|| vec![1]);
             if !supported.iter().any(|v| SUPPORTED_PROTOCOLS.contains(&(*v as u32))) {
-                return Some(End::UpdateRequired(format!(
-                    "o servidor exige o protocolo {supported:?}; este app fala {SUPPORTED_PROTOCOLS:?} — atualize o app"
+                return Some(End::UpdateRequired(trv(
+                    core.lang(),
+                    "conn.protocol",
+                    &[("need", &format!("{supported:?}")), ("have", &format!("{SUPPORTED_PROTOCOLS:?}"))],
                 )));
             }
             let min = b.get("min_app_version").and_then(Value::as_str).map(str::to_string);
             core.set_server_info(min.clone(), None);
             if let Some(m) = min.filter(|m| protocol::version_lt(APP_VERSION, m)) {
-                return Some(End::UpdateRequired(format!("versão {APP_VERSION} abaixo do mínimo {m} — atualize o app")));
+                return Some(End::UpdateRequired(trv(core.lang(), "conn.minVersion", &[("v", APP_VERSION), ("min", &m)])));
             }
             core.set_state(ConnState::Connected, None);
             // Resultados que não chegaram antes da queda: reentrega (nunca reexecuta, §6.2).

@@ -113,7 +113,7 @@ struct VaultFolderView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background)
-        .navigationTitle(prefix.isEmpty ? "Cofre" : (prefix as NSString).lastPathComponent)
+        .navigationTitle(prefix.isEmpty ? L10n.tr("Cofre") : (prefix as NSString).lastPathComponent)
         .navigationBarTitleDisplayMode(prefix.isEmpty ? .large : .inline)
         .task { await load() }
     }
@@ -164,7 +164,7 @@ struct VaultFileView: View {
         guard let client = servers.client else { return }
         do {
             let file = try await client.vaultFile(path: path)
-            content = file.content ?? "(arquivo vazio)"
+            content = file.content ?? L10n.tr("(arquivo vazio)")
             error = nil
         } catch {
             self.error = error.localizedDescription

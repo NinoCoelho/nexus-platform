@@ -79,6 +79,7 @@ struct RootView: View {
         .task(id: servers.sessionVersion) {
             if servers.client != nil {
                 await servers.refreshStatus()
+                await servers.refreshLanguage()
             }
         }
     }

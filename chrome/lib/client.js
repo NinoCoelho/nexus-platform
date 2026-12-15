@@ -1,6 +1,8 @@
 // Cliente HTTP do gateway. O token só acompanha requisições à ORIGEM
 // configurada: o caminho é sempre relativo e a URL final é conferida.
 
+import { t } from "./i18n.js";
+
 export class ApiError extends Error {
   constructor(status, body) {
     super(`HTTP ${status}`);
@@ -9,17 +11,17 @@ export class ApiError extends Error {
   }
 }
 
-/** Mensagem em português para erros comuns do gateway. */
+/** Mensagem (no idioma do painel) para erros comuns do gateway. */
 export function describeError(err) {
   if (err instanceof ApiError) {
-    if (err.status === 401) return "Sessão expirada ou credenciais inválidas.";
-    if (err.status === 403) return "Sem permissão para esta ação.";
-    if (err.status === 429) return "Muitas tentativas. Aguarde um instante.";
-    if (err.status >= 500) return "O servidor encontrou um problema. Tente de novo.";
+    if (err.status === 401) return t("net.sessionExpired");
+    if (err.status === 403) return t("net.forbidden");
+    if (err.status === 429) return t("net.tooMany");
+    if (err.status >= 500) return t("net.server");
     const d = err.body && typeof err.body === "object" ? err.body.detail : "";
-    return typeof d === "string" && d ? d : `Erro ${err.status}.`;
+    return typeof d === "string" && d ? d : t("net.http", { status: err.status });
   }
-  return "Não foi possível falar com o servidor. Verifique o endereço e a rede.";
+  return t("net.unreachable");
 }
 
 async function readBody(res) {

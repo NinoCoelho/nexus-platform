@@ -17,11 +17,11 @@ enum AuthError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .invalidCredentials: return "E-mail ou senha incorretos."
-        case .rateLimited: return "Muitas tentativas. Aguarde um instante e tente de novo."
-        case .unreachable(let d): return "Não foi possível alcançar o servidor. Verifique o endereço e a conexão. (\(d))"
-        case .server(let c): return "O servidor respondeu com erro (\(c))."
-        case .malformed: return "Resposta inesperada do servidor. O endereço aponta para um Nexus Platform?"
+        case .invalidCredentials: return L10n.tr("E-mail ou senha incorretos.")
+        case .rateLimited: return L10n.tr("Muitas tentativas. Aguarde um instante e tente de novo.")
+        case .unreachable(let d): return L10n.tr("Não foi possível alcançar o servidor. Verifique o endereço e a conexão. (\(d))")
+        case .server(let c): return L10n.tr("O servidor respondeu com erro (\(c)).")
+        case .malformed: return L10n.tr("Resposta inesperada do servidor. O endereço aponta para um Nexus Platform?")
         }
     }
 }
@@ -75,6 +75,25 @@ struct AuthClient {
             email: reply.user?.email ?? email,
             role: reply.user?.role
         )
+    }
+
+    private struct MeReply: Decodable { var language: String? }
+
+    /// `GET /auth/me`: idioma da conta (`pt`|`en`|`es`; nil = seguir o aparelho).
+    func accountLanguage(server: URL, token: String) async throws -> String? {
+        var req = URLRequest(url: server.appendingPathComponent("auth/me"))
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response): (Data, URLResponse)
+        do {
+            (data, response) = try await session.data(for: req)
+        } catch let e as URLError {
+            throw AuthError.unreachable("\(e.code.rawValue)")
+        }
+        guard let http = response as? HTTPURLResponse else { throw AuthError.malformed }
+        guard (200...299).contains(http.statusCode) else { throw AuthError.server(http.statusCode) }
+        guard let reply = try? JSONDecoder().decode(MeReply.self, from: data) else { throw AuthError.malformed }
+        return reply.language
     }
 
     /// Melhor esforço: revoga a sessão no servidor. Falha de rede não impede o logout local.

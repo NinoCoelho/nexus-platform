@@ -68,6 +68,8 @@ function makeSandbox(chatState, stateVars, fetchFn) {
   const statusMsgs = [];
   const historyLoads = [];
   const sb = {
+    // i18n: idioma-fonte (pt); o painel real resolve conta › navegador › en
+    t: require("../lib/i18n.js").t,
     apiBase: function () { return ""; },
     apiFetch: function (url, opts) { urls.push([url, (opts && opts.method) || "GET"]); return fetchFn(url, opts); },
     status: function (m) { statusMsgs.push(m); },

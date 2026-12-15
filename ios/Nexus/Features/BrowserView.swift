@@ -122,7 +122,7 @@ struct BrowserLiveView: View {
                     } else {
                         VStack(spacing: 10) {
                             ProgressView()
-                            Text(statusNote ?? "Conectando…")
+                            Text(statusNote ?? L10n.tr("Conectando…"))
                                 .font(.caption)
                                 .foregroundStyle(.white.opacity(0.7))
                         }
@@ -271,7 +271,7 @@ struct BrowserLiveView: View {
     private func startStream() {
         guard let client = servers.client else { return }
         streamTask?.cancel()
-        statusNote = "Iniciando o navegador…"
+        statusNote = L10n.tr("Iniciando o navegador…")
         streamTask = Task {
             // Reconnect loop — the stream ends when Chrome dies/restarts.
             while !Task.isCancelled {
@@ -287,7 +287,7 @@ struct BrowserLiveView: View {
                     }
                 } catch {
                     if Task.isCancelled { break }
-                    await MainActor.run { statusNote = "reconectando…" }
+                    await MainActor.run { statusNote = L10n.tr("reconectando…") }
                 }
                 guard !Task.isCancelled else { break }
                 try? await Task.sleep(for: .seconds(2))

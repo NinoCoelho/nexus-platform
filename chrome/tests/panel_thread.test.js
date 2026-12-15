@@ -55,6 +55,8 @@ function extract(name) {
 function makeSandbox(bots, fetchFn) {
   const urls = [];
   const sb = {
+    // i18n: idioma-fonte (pt); o painel real resolve conta › navegador › en
+    t: require("../lib/i18n.js").t,
     MAIN_BOT_ID: "main",
     botsCache: bots,
     apiBase: function () { return ""; },

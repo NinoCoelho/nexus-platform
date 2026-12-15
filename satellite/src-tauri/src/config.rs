@@ -3,6 +3,7 @@
 //! O device token NUNCA vai para `settings.json`: fica no Keychain do macOS
 //! (crate `keyring`). No modo `--headless` o padrão é guardar só em memória.
 
+use crate::i18n::{trv, Lang};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -22,7 +23,10 @@ pub struct Settings {
     pub confirm_live_mutable: bool,
     pub autostart: bool,
     pub paused: bool,
+    /// Legado (não usado): o idioma efetivo vem de `account_lang` › SO › en.
     pub lang: String,
+    /// Idioma da conta (`pt`|`en`|`es`) lido de `/relay/whoami` após conectar; None = seguir o SO.
+    pub account_lang: Option<String>,
     /// Executável do Chrome (vazio = autodetecção).
     pub chrome_path: String,
     /// CLIs de código para `agent_delegate`: nome -> comando com `{task}` e `{model}`.
@@ -46,6 +50,7 @@ impl Default for Settings {
             autostart: false,
             paused: false,
             lang: "pt-BR".into(),
+            account_lang: None,
             chrome_path: String::new(),
             delegate_agents: agents,
             max_concurrent_calls: 8,
@@ -89,19 +94,19 @@ pub fn logs_dir(data_dir: &Path) -> PathBuf {
 }
 
 /// Normaliza a URL do servidor: sem barra final, esquema http(s)/ws(s) obrigatório.
-pub fn normalize_server(input: &str) -> Result<String, String> {
+pub fn normalize_server(input: &str, lang: Lang) -> Result<String, String> {
     let t = input.trim().trim_end_matches('/');
     let with_scheme = if t.contains("://") { t.to_string() } else { format!("https://{t}") };
-    let u = url::Url::parse(&with_scheme).map_err(|e| format!("URL do servidor inválida: {e}"))?;
+    let u = url::Url::parse(&with_scheme).map_err(|e| trv(lang, "err.serverUrl", &[("e", &e.to_string())]))?;
     let scheme = match u.scheme() {
         "https" | "wss" => "https",
         "http" | "ws" => "http",
-        other => return Err(format!("esquema não suportado: {other}")),
+        other => return Err(trv(lang, "err.scheme", &[("scheme", other)])),
     };
-    let host = u.host_str().ok_or("URL sem host")?;
+    let host = u.host_str().ok_or_else(|| trv(lang, "err.noHost", &[]))?;
     let loopback = matches!(host, "localhost" | "127.0.0.1" | "::1" | "[::1]");
     if scheme == "http" && !loopback {
-        return Err("TLS obrigatório fora de loopback: use https://".into());
+        return Err(trv(lang, "err.tlsRequired", &[]));
     }
     let port = u.port().map(|p| format!(":{p}")).unwrap_or_default();
     let host_fmt = if host.contains(':') { format!("[{host}]") } else { host.to_string() };
@@ -176,11 +181,12 @@ mod tests {
 
     #[test]
     fn server_normalization_enforces_tls_off_loopback() {
-        assert_eq!(normalize_server("nexus.exemplo.com").unwrap(), "https://nexus.exemplo.com");
-        assert_eq!(normalize_server("https://a.b/").unwrap(), "https://a.b");
-        assert_eq!(normalize_server("http://127.0.0.1:18900").unwrap(), "http://127.0.0.1:18900");
-        assert!(normalize_server("http://nexus.exemplo.com").is_err());
-        assert!(normalize_server("ftp://x").is_err());
+        assert_eq!(normalize_server("nexus.exemplo.com", Lang::Pt).unwrap(), "https://nexus.exemplo.com");
+        assert_eq!(normalize_server("https://a.b/", Lang::Pt).unwrap(), "https://a.b");
+        assert_eq!(normalize_server("http://127.0.0.1:18900", Lang::Pt).unwrap(), "http://127.0.0.1:18900");
+        assert!(normalize_server("http://nexus.exemplo.com", Lang::Pt).is_err());
+        assert!(normalize_server("http://nexus.exemplo.com", Lang::Es).unwrap_err().contains("TLS es obligatorio"));
+        assert!(normalize_server("ftp://x", Lang::En).is_err());
     }
 
     #[test]

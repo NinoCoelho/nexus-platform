@@ -96,7 +96,7 @@ struct LoginView: View {
                 } label: {
                     HStack(spacing: 8) {
                         if busy { ProgressView().tint(Theme.onPrimary) }
-                        Text(busy ? "Conectando…" : "Entrar")
+                        Text(busy ? L10n.tr("Conectando…") : L10n.tr("Entrar"))
                     }
                     .font(.body.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 50)
@@ -121,9 +121,9 @@ struct LoginView: View {
 
     // MARK: - Pieces
 
-    private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
+    private func field<Content: View>(_ label: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label.uppercased())
+            Text(label).textCase(.uppercase)
                 .font(.caption.weight(.semibold))
                 .tracking(0.8)
                 .foregroundStyle(Theme.subtleText)
@@ -136,7 +136,7 @@ struct LoginView: View {
         }
     }
 
-    private func notice(_ text: String) -> some View {
+    private func notice(_ text: LocalizedStringKey) -> some View {
         Text(text)
             .font(.subheadline)
             .foregroundStyle(Theme.attention)

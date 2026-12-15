@@ -20,6 +20,10 @@ Clique no ícone → painel lateral → tela **Conectar**:
 - *Manter conectado neste computador*: o token vai para `storage.local`; sem marcar, vai para `storage.session` (some ao fechar o navegador). Só um dos dois guarda o token por vez. A senha nunca é guardada.
 - O token é renovado sozinho (`POST /ext/refresh`) enquanto o painel está aberto. Se a sessão cair (revogada, expirada) o painel mostra **"Sua sessão expirou"** com o servidor e o e-mail preenchidos. **Sair** (menu da conta) revoga a sessão no servidor e apaga o token. Trocar de servidor apaga o token do anterior.
 
+## Idioma (pt / en / es)
+
+O painel segue o **idioma da conta** (`GET /auth/me` → `language`; `null` = seguir o dispositivo) › o idioma do navegador (primeiro entre pt/en/es) › inglês. O resultado fica em `chrome.storage.local.nxLang` para o próximo painel abrir já no idioma certo. Textos do painel: `chrome/lib/i18n-{pt,en,es}.js` (`t(chave, vars)` + atributos `data-i18n*` no `panel.html`; mesmas formas do `web/src/i18n/glossary.md`). Nome/descrição do manifesto, menus de contexto, selo da barra e o texto semeado no compositor: `chrome/_locales/{pt_BR,en,es}/messages.json` (o service worker lê o arquivo do idioma resolvido). O preâmbulo `<context>` enviado ao modelo e os erros devolvidos ao agente não são traduzidos. `node chrome/tests/run.mjs` confere paridade de chaves e `{placeholders}` entre os idiomas.
+
 ## Estados do ícone (selo da barra de ferramentas)
 
 | selo | estado |

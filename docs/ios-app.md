@@ -15,7 +15,7 @@ o `Nexus.xcodeproj` também está versionado).
 xcodebuild -project ios/Nexus.xcodeproj -scheme Nexus \
   -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 
-# testes unitários (28). O Keychain só funciona em app assinado — mesmo ad-hoc:
+# testes unitários (38). O Keychain só funciona em app assinado — mesmo ad-hoc:
 xcodebuild test -project ios/Nexus.xcodeproj -scheme Nexus \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
   CODE_SIGN_IDENTITY="-" CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES
@@ -36,6 +36,17 @@ Keychain**: a sessão vive só em memória e se perde ao fechar o app.
 3. Todas as rotas passam a `<servidor>/api/...` (o gateway repassa ao worker do usuário).
 4. Ajustes -> "Sair desta conta": `POST /auth/logout` (revoga no servidor), remove o
    registro de push e apaga token e senha do aparelho.
+
+### Idioma (pt-BR · en · es)
+Regra: idioma da **conta** (`GET /auth/me` -> `language`; `null` = seguir o aparelho) >
+idioma do **aparelho** (primeiro de pt/en/es nas preferências) > inglês. Textos em
+`ios/Nexus/Localizable.xcstrings` (chave = texto em pt-BR; plurais por variação) e
+`InfoPlist.xcstrings` (permissões; seguem só o idioma do aparelho). Literais do SwiftUI
+são localizados pelo `.environment(\.locale, ...)` da raiz; strings montadas em código
+usam `L10n.tr(...)`. A lógica fica em `Support/Localization.swift` (`AppLanguage`,
+`LanguageStore`); `ServerStore.refreshLanguage()` lê `/auth/me`. Glossário e tom: os
+mesmos do web (`web/src/i18n/glossary.md`). Texto novo: adicione a chave com as 3 línguas
+(o `LocalizationTests` falha se faltar alguma).
 
 ### Expiração de sessão
 O gateway não tem refresh token e o JWT dura `jwt_ttl_minutes` (padrão **5256000**, ~10 anos: a sessão só termina no logout ou revogação). Dois modos:

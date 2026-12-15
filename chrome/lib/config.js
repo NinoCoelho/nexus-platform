@@ -3,6 +3,8 @@
 // marque "manter conectado" — aí vai para storage.local. Origem e e-mail ficam
 // em storage.local.
 
+import { t } from "./i18n.js";
+
 export const KEYS = {
   origin: "nxOrigin",
   email: "nxEmail",
@@ -20,7 +22,7 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
  */
 export function normalizeOrigin(input) {
   let raw = String(input || "").trim();
-  if (!raw) return { error: "Informe o endereço do servidor." };
+  if (!raw) return { error: t("origin.empty") };
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) {
     const host = raw.split(/[/:]/)[0].toLowerCase();
     raw = (LOCAL_HOSTS.has(host) ? "http://" : "https://") + raw;
@@ -29,14 +31,14 @@ export function normalizeOrigin(input) {
   try {
     url = new URL(raw);
   } catch (_) {
-    return { error: "Endereço inválido." };
+    return { error: t("origin.invalid") };
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") {
-    return { error: "Use um endereço http(s)." };
+    return { error: t("origin.protocol") };
   }
-  if (url.username || url.password) return { error: "Não inclua usuário/senha no endereço." };
+  if (url.username || url.password) return { error: t("origin.credentials") };
   if (url.protocol === "http:" && !LOCAL_HOSTS.has(url.hostname)) {
-    return { error: "Servidores remotos precisam de https." };
+    return { error: t("origin.https") };
   }
   return { origin: url.origin };
 }

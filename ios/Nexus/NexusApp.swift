@@ -66,11 +66,16 @@ enum BuildInfo {
 struct NexusApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var servers = ServerStore.shared
+    @State private var languages = LanguageStore.shared
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(servers)
+                .environment(\.locale, languages.locale)
+                .onReceive(NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)) { _ in
+                    languages.refresh()
+                }
                 .task(id: servers.isSignedIn) {
                     // Só pede permissão depois de entrar — não no primeiro frame.
                     if servers.isSignedIn { await requestPushIfNeeded() }

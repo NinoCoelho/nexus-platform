@@ -42,6 +42,11 @@ async def test_version_whoami_and_download(tmp_path: Path, monkeypatch):
             assert (await c.get("/relay/whoami", headers={"Authorization": "Bearer nope"})).status_code == 401
             w = await c.get("/relay/whoami", headers={"Authorization": f"Bearer {DEV_TOKEN}"})
             assert w.status_code == 200 and w.json()["device_id"] == "dev-1"
+            assert w.json()["language"] is None  # conta sem idioma = seguir o sistema
+            owner_id = app.state.platform.store.list_devices()[0]["user_id"]
+            app.state.platform.store.set_user_language(owner_id, "es")
+            w2 = await c.get("/relay/whoami", headers={"Authorization": f"Bearer {DEV_TOKEN}"})
+            assert w2.json()["language"] == "es"
             # whoami não consome nem expõe segredo; revogado => 401
             app.state.platform.store.revoke_device("dev-1")
             assert (await c.get("/relay/whoami", headers={"Authorization": f"Bearer {DEV_TOKEN}"})).status_code == 401

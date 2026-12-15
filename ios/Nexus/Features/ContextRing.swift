@@ -38,22 +38,26 @@ struct ContextCard: View {
     let snapshot: ContextSnapshot?
 
     static func compact(_ n: Int) -> String {
-        if n >= 1_000_000 { return String(format: "%.1fM", Double(n) / 1_000_000).replacingOccurrences(of: ".", with: ",") }
+        let locale = LanguageStore.shared.locale
+        func one(_ v: Double, _ suffix: String) -> String {
+            v.formatted(.number.precision(.fractionLength(0...1)).locale(locale)) + suffix
+        }
+        if n >= 1_000_000 { return one(Double(n) / 1_000_000, "M") }
         if n >= 10_000 { return "\(n / 1000)k" }
-        if n >= 1000 { return String(format: "%.1fk", Double(n) / 1000).replacingOccurrences(of: ".", with: ",") }
-        return "\(n)"
+        if n >= 1000 { return one(Double(n) / 1000, "k") }
+        return n.formatted(.number.locale(locale))
     }
 
     static func summary(_ s: ContextSnapshot?) -> String {
-        guard let s else { return "Contexto ainda vazio" }
-        return "Contexto: \(Int(s.pct.rounded()))% usado (\(compact(s.used)) de \(compact(s.window)) tokens)"
+        guard let s else { return L10n.tr("Contexto ainda vazio") }
+        return L10n.tr("Contexto: \(Int(s.pct.rounded()))% usado (\(compact(s.used)) de \(compact(s.window)) tokens)")
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 ContextRing(snapshot: snapshot, size: 28)
-                Text(snapshot.map { "\(Int($0.pct.rounded()))% do contexto" } ?? "Contexto vazio")
+                Text(snapshot.map { L10n.tr("\(Int($0.pct.rounded()))% do contexto") } ?? L10n.tr("Contexto vazio"))
                     .font(.headline)
             }
             if let snapshot {
