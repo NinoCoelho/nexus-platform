@@ -101,3 +101,11 @@ straight into a friendly UI.
 - If `skill_manage` returns an error, reply `Failed: <error message>` and
   stop. Do not retry with a different name unless the error is a slug
   collision; in that case append `-2`, `-3`, … and retry once.
+
+## Replacing or updating skills in bulk
+
+1. If the source is a `.zip` in the vault: `vault_read(path="uploads/x.zip", extract=true)` (the `terminal` sandbox cannot see the vault — do not try to unzip there).
+2. `skills_list`, then `skill_manage view` each existing skill that may be replaced; save a copy under `backup/skills/<name>.md` with `vault_write`.
+3. Present a table (new skill → create | edit | delete old) and get the user's OK when names collide.
+4. Apply only with `skill_manage` (`create`/`edit`/`write_file`/`delete`); never `cp/mv/rm` in the skills directory.
+5. `skills_list` again to verify. Stop after two failed attempts at the same step and report the blocker.

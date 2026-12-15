@@ -121,3 +121,7 @@ To manually trigger venv creation or re-sync:
 ```
 skill_manage(action="ensure_venv", name="my-skill")
 ```
+
+## Importing skills from a zip
+
+`vault_read` on a vault `.zip` lists members; `member=<path>` reads one text file and `extract=true` unpacks into `extracted/<zip-name>/` so each `SKILL.md` can be read and applied with `skill_manage`.

@@ -56,3 +56,7 @@ Good sub-tasks:
 Bad sub-tasks:
 - "Search for X" — too vague, no shape for the return.
 - "Tell me about X" with the user's full message pasted in — the sub-agent doesn't need (or want) the chat history; give it only what it needs to answer.
+
+## When NOT to delegate
+
+Sub-agents have no `terminal` and no `ask_user`. Do not delegate unpacking archives (use `vault_read` on a `.zip` with `extract=true` first), writing to the skill registry in bulk, or anything needing approval. Pass already-extracted vault paths in the prompt. A blocked sub-agent must return the blocker in its final text instead of retrying.

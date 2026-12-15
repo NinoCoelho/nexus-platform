@@ -18,3 +18,6 @@
 - **`uv sync` dentro de um diretório-membro do workspace PODA os pacotes dos outros
   membros.** O server declara `nexus-platform-worker` como dependência (o gateway
   spawniza o worker no mesmo venv) justamente pra isso. Full-sync sempre da raiz.
+- **Agente em beco sem saída: parar após 2 falhas.** O `terminal` do agente roda em sandbox
+  que não enxerga o vault; sondar portas de `host.docker.internal` não resolve. Zips do vault
+  abrem com `vault_read` (`extract=true`). Sub-agentes não têm `terminal`/`ask_user`.

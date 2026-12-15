@@ -56,7 +56,8 @@ VAULT_LIST_TOOL = ToolSpec(
     description=(
         "List files and folders in the vault (or a subdirectory). "
         "Use this to discover valid paths before calling `vault_read`, `vault_write`, "
-        "`vault_csv`, or `datatable_manage`."
+        "`vault_csv`, or `datatable_manage`. User attachments live in `uploads/`; the "
+        "`terminal` sandbox cannot see the vault, so read them with `vault_*` tools."
     ),
     parameters={
         "type": "object",
@@ -86,12 +87,30 @@ VAULT_READ_TOOL = ToolSpec(
         "tokens and increases hallucination risk.\n"
         "- Do NOT use `vault_read` on data-table `.md` files (frontmatter `data-table-plugin: basic`) "
         "for analysis — use `datatable_manage action=view` instead.\n\n"
-        "To discover valid paths, use `vault_list`."
+        "To discover valid paths, use `vault_list`.\n\n"
+        "ZIP archives (`.zip`): with no extra args, returns the member list (name, "
+        "size). Pass `member` to read one text member, or `extract=true` to unpack "
+        "everything into the vault (`dest`, default `extracted/<zip-name>/`) so "
+        "`vault_read`/`skill_manage` can use the files. Other binaries "
+        "(pdf/xlsx/docx) are not readable here; use the `markitdown` skill. The "
+        "`terminal` sandbox cannot see the vault, so never try to unzip there."
     ),
     parameters={
         "type": "object",
         "properties": {
             "path": {"type": "string", "description": "Relative path within the vault."},
+            "member": {
+                "type": "string",
+                "description": "ZIP only: path of one archive member to read as text.",
+            },
+            "extract": {
+                "type": "boolean",
+                "description": "ZIP only: unpack all members into the vault under `dest`.",
+            },
+            "dest": {
+                "type": "string",
+                "description": "ZIP only, with extract: vault folder to unpack into.",
+            },
             "head": {
                 "type": "integer",
                 "description": "Return only the first N lines. Mutually exclusive with tail/offset/limit.",
@@ -227,6 +246,79 @@ def _tool_vault_list(args: dict[str, Any]) -> str:
     return _dumps({"ok": True, "entries": [{"path": e.path, "type": e.type, "size": e.size} for e in entries]})
 
 
+_ZIP_MAX_MEMBERS = 500
+_ZIP_MAX_TOTAL = 64 * 1024 * 1024
+_ZIP_MEMBER_TEXT_CAP = 64 * 1024
+
+
+def _zip_members(zf: Any) -> list[Any]:
+    """Safe, non-directory members (no absolute paths, no ``..``, no __MACOSX)."""
+    out = []
+    for info in zf.infolist():
+        name = info.filename
+        if info.is_dir() or name.startswith("/") or ".." in name.split("/"):
+            continue
+        if name.startswith("__MACOSX/") or name.rsplit("/", 1)[-1] == ".DS_Store":
+            continue
+        out.append(info)
+    return out
+
+
+def _zip_read(resolved: str, path: str, args: dict[str, Any]) -> str:
+    import zipfile
+    from pathlib import PurePosixPath
+
+    from .. import vault
+
+    try:
+        full = vault.resolve_path(resolved)
+        zf = zipfile.ZipFile(full)
+    except (FileNotFoundError, ValueError) as exc:
+        return _dumps({"ok": False, "error": f"cannot open zip: {exc}"})
+    except zipfile.BadZipFile:
+        return _dumps({"ok": False, "error": "not a valid zip archive"})
+
+    with zf:
+        members = _zip_members(zf)
+        if len(members) > _ZIP_MAX_MEMBERS:
+            return _dumps({"ok": False, "error": f"zip has {len(members)} members (max {_ZIP_MAX_MEMBERS})"})
+        if sum(i.file_size for i in members) > _ZIP_MAX_TOTAL:
+            return _dumps({"ok": False, "error": "zip uncompressed size exceeds 64 MiB"})
+
+        member = args.get("member")
+        if member:
+            info = next((i for i in members if i.filename == member), None)
+            if info is None:
+                return _dumps({"ok": False, "error": f"no such member: {member!r}", "hint": "call without `member` to list members"})
+            raw = zf.read(info)
+            try:
+                text = raw[:_ZIP_MEMBER_TEXT_CAP * 2].decode("utf-8") if len(raw) > _ZIP_MEMBER_TEXT_CAP * 2 else raw.decode("utf-8")
+            except UnicodeDecodeError:
+                return _dumps({"ok": False, "error": "member is binary; use extract=true and the markitdown skill"})
+            truncated = len(text.encode("utf-8")) > _ZIP_MEMBER_TEXT_CAP
+            if truncated:
+                text = text.encode("utf-8")[:_ZIP_MEMBER_TEXT_CAP].decode("utf-8", "ignore")
+            return _dumps({"ok": True, "path": path, "member": member, "content": text, "size": info.file_size, "truncated": truncated})
+
+        if args.get("extract"):
+            stem = PurePosixPath(resolved).stem
+            dest = (args.get("dest") or f"extracted/{stem}").strip("/")
+            written: list[dict] = []
+            for info in members:
+                target = f"{_scope_write_path(dest + '/' + info.filename)}"
+                vault.write_file_bytes(target, zf.read(info))
+                written.append({"path": target, "size": info.file_size})
+            return _dumps({"ok": True, "path": path, "extracted": len(written), "files": written})
+
+        return _dumps({
+            "ok": True,
+            "path": path,
+            "archive": True,
+            "members": [{"name": i.filename, "size": i.file_size} for i in members],
+            "hint": "Pass `member` to read one text file, or `extract=true` (optional `dest`) to unpack into the vault.",
+        })
+
+
 def _tool_vault_read(args: dict[str, Any]) -> str:
     from .. import vault
 
@@ -234,6 +326,8 @@ def _tool_vault_read(args: dict[str, Any]) -> str:
     if not path:
         return _dumps({"ok": False, "error": "`path` is required"})
     resolved = _resolve_read_path(path)
+    if resolved.lower().endswith(".zip"):
+        return _zip_read(resolved, path, args)
     head = args.get("head")
     tail = args.get("tail")
     offset = int(args.get("offset", 0) or 0)
