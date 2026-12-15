@@ -1,0 +1,118 @@
+"""POST/DELETE /api/devices/push — registro do token APNs do app iOS.
+
+Rota do GATEWAY (precisa vir antes do catch-all /api do proxy): o token
+pertence ao usuário autenticado e o envio de push parte do control plane,
+não do worker. A tabela `push_devices` é criada aqui (CREATE IF NOT EXISTS,
+idempotente) para não tocar no schema central.
+
+O ENVIO real (APNs) é um adaptador desligado por padrão — ver push_apns.py.
+Esta rota só guarda quem recebe.
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import re
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+
+router = APIRouter(prefix="/api/devices")
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS push_devices(
+  token TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  platform TEXT NOT NULL DEFAULT 'ios',
+  bundle_id TEXT NOT NULL DEFAULT '',
+  environment TEXT NOT NULL DEFAULT 'production',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_push_devices_user ON push_devices(user_id);
+"""
+
+# Token APNs: hex (32 bytes hoje; a Apple avisa que o tamanho pode crescer).
+_TOKEN_RE = re.compile(r"^[0-9a-fA-F]{32,512}$")
+
+
+def ensure_schema(store: Any) -> None:
+    with store.write_lock:
+        store._conn.executescript(_SCHEMA)
+        store._conn.commit()
+
+
+def _now() -> str:
+    return _dt.datetime.now(_dt.UTC).isoformat()
+
+
+class PushRegistration(BaseModel):
+    token: str
+    platform: str = "ios"
+    bundle_id: str = Field(default="", alias="bundleId", max_length=200)
+    environment: str = "production"
+
+    model_config = {"populate_by_name": True}
+
+
+class PushUnregister(BaseModel):
+    token: str
+
+
+def _principal(request: Request):
+    principal = request.app.state.platform.auth.principal_from_bearer(request)
+    if principal is None:
+        raise HTTPException(status_code=401, detail="unauthorized")
+    return principal
+
+
+def list_user_tokens(store: Any, user_id: str) -> list[dict[str, Any]]:
+    """Destinos de push de um usuário (usado pelo adaptador de envio)."""
+    rows = store._conn.execute(
+        "SELECT token, platform, bundle_id, environment FROM push_devices WHERE user_id=?",
+        (user_id,),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+@router.post("/push")
+def register_push(payload: PushRegistration, request: Request) -> dict[str, Any]:
+    principal = _principal(request)
+    store = request.app.state.platform.store
+    token = payload.token.strip()
+    if not _TOKEN_RE.match(token):
+        raise HTTPException(status_code=422, detail="invalid push token")
+    if payload.platform != "ios":
+        raise HTTPException(status_code=422, detail="unsupported platform")
+    if payload.environment not in ("sandbox", "production"):
+        raise HTTPException(status_code=422, detail="invalid environment")
+    token = token.lower()
+    now = _now()
+    with store.write_lock:
+        # O mesmo aparelho trocou de conta: o token passa a ser do usuário atual.
+        store._conn.execute(
+            "INSERT INTO push_devices(token, user_id, platform, bundle_id, environment, "
+            "created_at, updated_at) VALUES(?,?,?,?,?,?,?) "
+            "ON CONFLICT(token) DO UPDATE SET user_id=excluded.user_id, "
+            "platform=excluded.platform, bundle_id=excluded.bundle_id, "
+            "environment=excluded.environment, updated_at=excluded.updated_at",
+            (token, principal.user_id, payload.platform, payload.bundle_id,
+             payload.environment, now, now),
+        )
+        store._conn.commit()
+    sender = getattr(request.app.state.platform, "push_sender", None)
+    return {"ok": True, "deliverable": bool(sender is not None and sender.enabled)}
+
+
+@router.delete("/push")
+def unregister_push(payload: PushUnregister, request: Request) -> dict[str, Any]:
+    principal = _principal(request)
+    store = request.app.state.platform.store
+    with store.write_lock:
+        cur = store._conn.execute(
+            "DELETE FROM push_devices WHERE token=? AND user_id=?",
+            (payload.token.strip().lower(), principal.user_id),
+        )
+        store._conn.commit()
+    return {"ok": True, "removed": cur.rowcount}

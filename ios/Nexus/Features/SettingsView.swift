@@ -1,0 +1,129 @@
+import SwiftUI
+import UserNotifications
+import UIKit
+
+struct SettingsView: View {
+    @Environment(ServerStore.self) private var servers
+    @State private var pushEnabled = false
+    @State private var confirmSignOut = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                accountSection
+                serverSection
+                pushSection
+                aboutSection
+                Section {
+                    Button("Sair desta conta", role: .destructive) { confirmSignOut = true }
+                } footer: {
+                    Text("Revoga a sessão no servidor e apaga o token e a senha deste aparelho.")
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.background)
+            .navigationTitle("Ajustes")
+            .confirmationDialog("Sair desta conta?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+                Button("Sair", role: .destructive) { Task { await servers.signOut() } }
+                Button("Cancelar", role: .cancel) {}
+            }
+        }
+    }
+
+    // MARK: - Conta / servidor
+
+    private var accountSection: some View {
+        Section("Conta") {
+            LabeledContent("E-mail", value: servers.profile?.email ?? "—")
+            LabeledContent("Sessão") {
+                Text(servers.rememberPassword ? "Renovada automaticamente" : "Expira e pede login")
+                    .foregroundStyle(Theme.subtleText)
+            }
+        }
+        .listRowBackground(Theme.panel)
+    }
+
+    private var serverSection: some View {
+        Section("Servidor") {
+            LabeledContent("Endereço", value: servers.profile?.serverURL.absoluteString ?? "—")
+            if let status = servers.activeStatus {
+                if let version = status.version {
+                    LabeledContent("Versão", value: version)
+                }
+                featureRows(status.features)
+            } else {
+                if let error = servers.lastError {
+                    ErrorBanner(message: error)
+                }
+                Button("Tentar de novo") {
+                    Task { await servers.refreshStatus() }
+                }
+            }
+        }
+        .listRowBackground(Theme.panel)
+    }
+
+    @ViewBuilder
+    private func featureRows(_ features: ServerFeatures?) -> some View {
+        if let features {
+            LabeledContent("Controle do navegador") {
+                Text(features.browserRemoteControl == true ? "Ativo" : "Desligado")
+                    .foregroundStyle(features.browserRemoteControl == true ? Theme.zoneOk : Theme.subtleText)
+            }
+        }
+    }
+
+    // MARK: - Notificações
+
+    private var pushSection: some View {
+        Section {
+            Toggle("Avisos de perguntas e confirmações", isOn: $pushEnabled)
+                .tint(Theme.accent)
+                .onChange(of: pushEnabled) { _, enabled in
+                    if enabled {
+                        Task { await registerForPush() }
+                    } else {
+                        UserDefaults.standard.set(false, forKey: "nexus.push.enabled")
+                    }
+                }
+        } header: {
+            Text("Notificações")
+        } footer: {
+            Text("Quando o app está fechado, pedidos de confirmação do bot chegam como notificação. O envio depende de o servidor ter o APNs configurado.")
+        }
+        .listRowBackground(Theme.panel)
+        .onAppear {
+            pushEnabled = UserDefaults.standard.bool(forKey: "nexus.push.enabled")
+        }
+    }
+
+    private func registerForPush() async {
+        UserDefaults.standard.set(pushEnabled, forKey: "nexus.push.enabled")
+        guard pushEnabled else { return }
+        let center = UNUserNotificationCenter.current()
+        guard let granted = try? await center.requestAuthorization(options: [.alert, .sound, .badge]), granted else {
+            pushEnabled = false
+            UserDefaults.standard.set(false, forKey: "nexus.push.enabled")
+            return
+        }
+        await MainActor.run {
+            UIApplication.shared.registerForRemoteNotifications()
+        }
+    }
+
+    // MARK: - Sobre
+
+    private var aboutSection: some View {
+        Section("Sobre") {
+            LabeledContent("Nexus", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
+            LabeledContent("Build", value: BuildInfo.stamp)
+        }
+        .listRowBackground(Theme.panel)
+    }
+}
+
+extension Array {
+    subscript(safe index: Int) -> Element? {
+        indices.contains(index) ? self[index] : nil
+    }
+}

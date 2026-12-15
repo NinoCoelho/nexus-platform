@@ -1,0 +1,121 @@
+# App iOS remoto do Nexus Platform
+
+App nativo (SwiftUI, iOS 17+) que fala com o **gateway** do platform: login por
+e-mail/senha, chat com os bots do usuário, vault, HITL e avisos por push. Nasceu
+do app iOS do nexus original (`/Volumes/Projetos/nexus/ios`), trocando o pareamento
+por QR/tailnet por login no gateway.
+
+Código em `ios/` (projeto Xcode gerado por XcodeGen a partir de `ios/project.yml`;
+o `Nexus.xcodeproj` também está versionado).
+
+## Build
+
+```sh
+# compila para o simulador, sem assinatura
+xcodebuild -project ios/Nexus.xcodeproj -scheme Nexus \
+  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+
+# testes unitários (28). O Keychain só funciona em app assinado — mesmo ad-hoc:
+xcodebuild test -project ios/Nexus.xcodeproj -scheme Nexus \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  CODE_SIGN_IDENTITY="-" CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES
+
+# após editar ios/project.yml
+cd ios && xcodegen generate
+```
+
+Para rodar em aparelho: defina `DEVELOPMENT_TEAM` no Xcode (o `project.yml` não fixa
+time). Bundle id: `br.com.opex.nexus-platform`; nome exibido "Nexus".
+Build sem assinatura (`CODE_SIGNING_ALLOWED=NO`) roda no simulador, mas **sem
+Keychain**: a sessão vive só em memória e se perde ao fechar o app.
+
+## Configuração e uso
+
+1. Primeiro uso: tela "Conectar ao servidor" -> endereço (`https://...`), e-mail, senha.
+2. O app chama `POST <servidor>/auth/login`; o JWT vai para o Keychain.
+3. Todas as rotas passam a `<servidor>/api/...` (o gateway repassa ao worker do usuário).
+4. Ajustes -> "Sair desta conta": `POST /auth/logout` (revoga no servidor), remove o
+   registro de push e apaga token e senha do aparelho.
+
+### Expiração de sessão
+O gateway não tem refresh token e o JWT dura `jwt_ttl_minutes` (padrão **30**). Dois modos:
+- padrão: ao receber 401 o app volta ao login, já com servidor e e-mail preenchidos e o
+  aviso "Sua sessão expirou";
+- opt-in "Manter conectado": a senha fica no Keychain (`ThisDeviceOnly`) e o app faz
+  relogin silencioso no 401 e repete a requisição (uma vez; vale para REST e para a
+  abertura de SSE). Se o relogin falhar, a senha é apagada e cai no login.
+Recomendação: subir `jwt_ttl_minutes` no config do gateway para uso móvel.
+
+## Segurança
+- **HTTPS obrigatório.** `ServerURL.normalize` recusa `http://`. Exceção só em build
+  Debug e só para `localhost`/`127.0.0.1`/`::1`; o ATS espelha isso: `Info.plist`
+  (Release) não tem exceção nenhuma, `Info-Debug.plist` abre `NSExceptionDomains` apenas
+  para esses hosts. Verificado: o Info.plist do .app Release não contém
+  `NSAppTransportSecurity`.
+- Token e senha opcional: Keychain, `AfterFirstUnlockThisDeviceOnly` (não sincroniza
+  nem entra em backup). UserDefaults guarda só endereço e e-mail.
+- Credenciais só vão ao servidor informado; nenhum serviço externo é usado.
+- Hooks de teste (`NEXUS_DEBUG_SERVER/EMAIL/PASSWORD`, `NEXUS_DEBUG_TAB`,
+  `NEXUS_DEBUG_SESSION`, `NEXUS_DEBUG_NOPUSH`) existem só em `#if DEBUG` e leem variáveis
+  de ambiente do simulador (`SIMCTL_CHILD_*`); nunca gravam nem imprimem.
+
+## SSE
+`Core/SSE.swift`: o parser ignora linhas `:` (`: ping` a cada ~15 s), `data: KEEPALIVE`,
+campos desconhecidos e frames inválidos (um `delta` com JSON quebrado vira delta vazio;
+não derruba o turno). Linhas JSON "nuas" viram evento sem nome (como o cliente web).
+`delta` e `thinking` são eventos distintos. A divisão em linhas é feita à mão porque
+`URLSession.AsyncBytes.lines` descarta linhas vazias (que delimitam frames).
+O evento `context` alimenta o anel de contexto (também lido de `GET /api/sessions/{id}/usage`).
+
+## Funcionalidades
+- Conversas: um bot = uma conversa contínua (modelo do app original); histórico e
+  arquivo por bot (toque longo / ícone de relógio); fila de mensagens durante o turno.
+- HITL: `ask_user` (confirmar, escolher, texto, formulário) e confirmação de tool
+  mutável, ao vivo pelo canal de eventos e ao reabrir a sessão (`/pending`).
+- Anexos: câmera, fototeca, arquivos, colar; sobem ao vault e a mensagem referencia o caminho.
+- Cofre: árvore, leitura, busca; links `vault://pasta/nota.md` nas respostas abrem a nota
+  numa folha (espaços e acentos são codificados antes do parse do markdown). Links só
+  funcionam em sintaxe markdown `[texto](vault://...)`, não em texto solto.
+- Seleção de modelo: **removida**. O gateway decide (estratégias/NAIE) e o worker não
+  conhece o catálogo do gateway.
+- Aba Navegador: só aparece se `/api/status` informar `browser_remote_control`.
+- Tema: papel/tinta (`Support/Theme.swift` espelha `web/src/styles/tokens.css`), claro/escuro
+  automático. Newsreader (OFL, instâncias estáticas 400/600 romano e itálico geradas da
+  fonte variável do `@fontsource-variable/newsreader`) nas respostas; SF na interface
+  (Plex não foi empacotada). Ícone "N." e launch screen novos.
+- Textos em pt-BR (literais traduzidos no código; sem Localizable.strings). Alguns textos
+  secundários do app original (BrowserView, partes de Voice/PartViews) podem continuar em inglês.
+
+## Push
+- App: pede permissão **depois** do login, registra no APNs e envia o token a
+  `POST /api/devices/push` `{token, platform:"ios", bundleId, environment}`;
+  `DELETE /api/devices/push` no logout.
+- Servidor (arquivos novos `routes_devices.py`, `push_apns.py`; troca pontual em `app.py`):
+  tabela `push_devices` (token PK, user_id, bundle_id, environment) criada com
+  `CREATE IF NOT EXISTS`; upsert idempotente, o token migra para a conta que registrou por
+  último; DELETE só remove o do próprio usuário. Teste: `server/tests/test_devices_push.py`.
+- **Envio real desligado.** `push_apns.NullPushSender` (`enabled=False`) é o padrão em
+  `app.state.platform.push_sender`; a rota responde `deliverable:false`. Para ligar:
+  implementar `PushSender` (HTTP/2 em api.push.apple.com, JWT ES256 com chave .p8, team id e
+  key id da conta Apple) e plugá-lo; `list_user_tokens(store, user_id)` dá os destinos.
+  O app já abre a conversa certa quando a notificação traz `session_id`.
+- O entitlement `aps-environment` é `development`; builds de distribuição precisam de
+  perfil com Push habilitado.
+
+## Share Extension
+**Não implementada.** Exigiria App Group + keychain access group compartilhados com o
+app (assinatura com time real) para a extensão reaproveitar o token; sem assinatura não
+dá para validar aqui. Caminho: target `NexusShare` em `project.yml`, grupo
+`group.br.com.opex.nexus-platform`, enviar texto/URL/imagem a `POST /api/vault/upload`.
+
+## Servidor falso e screenshots
+`ios/tools/fake_server.py` imita o contrato (login, /api/*, SSE com ping e frame inválido)
+com credenciais por variável de ambiente (`FAKE_EMAIL`, `FAKE_PASSWORD`);
+`ios/tools/shot.sh` relança o app no simulador com os hooks de debug e captura a tela.
+
+## Limitações
+- Não testado contra um gateway real com workers (só servidor falso + testes unitários);
+  não testado em aparelho físico nem com APNs real.
+- Voz (ditado/TTS) e transcrição dependem de rotas do worker que podem não existir no platform.
+- Sem refresh token no gateway (ver "Expiração de sessão").
+- Um único servidor/conta por vez.

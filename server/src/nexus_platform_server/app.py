@@ -40,6 +40,9 @@ from .routes_skills import user_router as skills_user_router
 from .routes_skills import admin_router as skills_admin_router
 from .routes_satellite import router as satellite_router
 from .routes_sessions import router as sessions_router
+from .push_apns import NullPushSender
+from .routes_devices import ensure_schema as ensure_push_schema
+from .routes_devices import router as devices_router
 from .supervisor import WorkerSupervisor
 
 
@@ -56,6 +59,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     # (base_url, api_key_env) e apontadas para provedores derivados. O glm
     # flash semeado passa a aparecer COM provedor na UI.
     derive_providers_from_legacy_models(store)
+    ensure_push_schema(store)  # tabela push_devices (token APNs do app iOS)
     auth = AuthService(config, store)
     quota = QuotaEngine(store)
     relay_hub = RelayHub(config.bridge_tools, store)
@@ -120,6 +124,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
         relay_hub=relay_hub,
         terminal_sandbox=terminal_sandbox,
         upstream_client=upstream_client,
+        push_sender=NullPushSender(),  # envio APNs desligado por padrão
     )
 
     @app.get("/healthz")
@@ -144,6 +149,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(providers_admin_router)  # /admin/providers — antes do catch-all
     app.include_router(routing_admin_router)  # /admin/routing — antes do catch-all
     app.include_router(sessions_router)  # /api/sessions/overview — antes do catch-all
+    app.include_router(devices_router)  # /api/devices/push — antes do catch-all
     app.include_router(satellite_router)
     app.include_router(terminal_admin_router)
     app.include_router(socket_admin_router)
