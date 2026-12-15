@@ -60,6 +60,8 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from .capabilities import plan_flags
 from .config import ModelEntry
 from .db import USAGE_SESSION, USAGE_STRATEGY, USAGE_UPSTREAM
+from .model_caps import deployment_effective, load_levels, load_quality
+from .reasoning import Resolution, parse_reasoning, resolve_reasoning
 from .quota import QuotaDecision
 from .security import decrypt_secret
 
@@ -72,6 +74,9 @@ _DROP_REQ_HEADERS = {"authorization", "host", "content-length", "connection", "c
 # Modelo cujo nome significa "deixa o gateway escolher" — reservado ao
 # roteador; o CRUD de /admin/models o rejeita.
 AUTO_MODEL = "auto"
+
+# Resposta: nível de raciocínio EFETIVO da tentativa vencedora (NAIE)
+REASONING_HEADER = "X-Nexus-Reasoning-Effective"
 
 # Estratégias (fase 5): o model viaja como "strategy:<id>" e o gateway
 # resolve. "automatic" é o roteador de sempre (router_config); as explícitas
@@ -148,6 +153,16 @@ def _entry_from_row(platform: Any, row: dict[str, Any]) -> ModelEntry | None:
         provider_id=str(provider_id or ""),
         vision=bool(row.get("vision")),
         context_window=int(row.get("context_window") or 0),
+        reasoning_levels=tuple(load_levels(row.get("reasoning_levels"))),
+        quality=load_quality(row.get("quality")),
+        deployment=str(row.get("deployment") or ""),
+        routing_enabled=bool(row.get("routing_enabled", 1)),
+        allow_fallback=bool(row.get("allow_fallback", 1)),
+        cached_input_price_per_mtok=(
+            float(row["cached_input_price"])
+            if row.get("cached_input_price") is not None
+            else None
+        ),
     )
 
 
@@ -163,6 +178,12 @@ def _toml_catalog(config: Any) -> list[dict[str, Any]]:
             "output_price": e.output_price_per_mtok,
             "is_default": e.default,
             "enabled": True,
+            "reasoning_levels": list(e.reasoning_levels),
+            "quality": dict(e.quality),
+            "deployment": e.deployment,
+            "routing_enabled": 1 if e.routing_enabled else 0,
+            "allow_fallback": 1 if e.allow_fallback else 0,
+            "cached_input_price": e.cached_input_price_per_mtok,
         }
         for e in config.models.values()
     ]
@@ -271,15 +292,21 @@ def _strategy_name(requested: Any) -> str | None:
 
 
 def _model_is_local(platform: Any, model_name: str) -> bool:
-    """O modelo pertence a provedor HABILITADO com local=1? Sem provedor
-    (linha legada) nunca é local — a restrição é opt-in pelo cadastro."""
+    """deployment_effective == 'local' com provedor HABILITADO? Sem provedor
+    (linha legada) nunca é local — a restrição é opt-in pelo cadastro.
+    'private' conta como NÃO local (fail-closed)."""
     for row in platform.store.list_models():
         if row["name"] == model_name:
             provider_id = row.get("provider_id")
             if not provider_id:
                 return False
             provider = platform.store.get_provider(str(provider_id))
-            return bool(provider and provider["enabled"] and provider["local"])
+            return bool(
+                provider
+                and provider["enabled"]
+                and deployment_effective(row.get("deployment"), bool(provider["local"]))
+                == "local"
+            )
     return False
 
 
@@ -323,6 +350,13 @@ def _resolve_explicit_strategy(platform: Any, plan: Any, sname: str) -> _Resolve
             "",
             _strategy_unconfigured(sname, f"model '{target}' is missing or disabled"),
         )
+    if not entry.routing_enabled:
+        return _Resolved(
+            None,
+            None,
+            "",
+            _strategy_unconfigured(sname, f"model '{target}' is excluded from routing"),
+        )
     if not model_allowed(plan, entry.name):
         return _Resolved(
             None,
@@ -348,6 +382,7 @@ def _resolve_explicit_strategy(platform: Any, plan: Any, sname: str) -> _Resolve
         candidate = resolve_model(platform, fb_name)
         if (
             candidate is not None
+            and candidate.allow_fallback
             and model_allowed(plan, candidate.name)
             and (sname != "local" or _model_is_local(platform, fb_name))
         ):
@@ -391,7 +426,7 @@ def _pick_vision_model(platform: Any, plan: Any, sname: str) -> ModelEntry | Non
         if not row["enabled"] or not row.get("vision"):
             continue
         entry = _entry_from_row(platform, row)
-        if entry is None or not model_allowed(plan, entry.name):
+        if entry is None or not entry.routing_enabled or not model_allowed(plan, entry.name):
             continue
         if sname == "local" and not _model_is_local(platform, entry.name):
             continue
@@ -435,6 +470,23 @@ def _resolve_for_turn(
     return _Resolved(entry, fb, resolved.strategy, None)
 
 
+def _routable_alternative(platform: Any, plan: Any) -> ModelEntry | None:
+    """Substituto da escolha automática quando o alvo tem routing_enabled=0:
+    default do roteador, default do catálogo, depois qualquer habilitado —
+    sempre roteável e permitido ao grupo."""
+    cfg = platform.store.get_router_config() or {}
+    names: list[Any] = [cfg.get("default_model"), cfg.get("complex_model")]
+    names += [r["name"] for r in platform.store.list_models() if r["is_default"]]
+    names += [r["name"] for r in platform.store.list_models()]
+    for name in names:
+        if not name:
+            continue
+        cand = resolve_model(platform, name)
+        if cand is not None and cand.routing_enabled and model_allowed(plan, cand.name):
+            return cand
+    return None
+
+
 def _resolve_base(
     platform: Any, plan: Any, requested: Any, messages: Any
 ) -> _Resolved:
@@ -458,7 +510,27 @@ def _resolve_base(
     if entry is None:
         return _Resolved(
             None, None, "", _err(404, f"unknown model: {name!r}", "unknown_model")
-        )    # Gate de modelo por grupo: flags_json {"models": [...]} restringe o
+        )
+    # Escolha AUTOMÁTICA (auto/ausente/strategy:automatic) nunca cai em modelo
+    # com routing_enabled=0 — esse só é alcançável pelo nome lógico explícito.
+    explicit_name = (
+        isinstance(requested, str) and bool(requested) and requested != AUTO_MODEL
+    )
+    if not explicit_name and not entry.routing_enabled:
+        alt = _routable_alternative(platform, plan)
+        if alt is None:
+            return _Resolved(
+                None,
+                None,
+                "",
+                _err(
+                    503,
+                    "no model available for automatic routing",
+                    "no_routable_model",
+                ),
+            )
+        entry = alt
+    # Gate de modelo por grupo: flags_json {"models": [...]} restringe o
     # catálogo — lista ausente/vazia = todos permitidos. Checa ANTES da
     # quota: um modelo negado nunca reserva nem consome.
     if not model_allowed(plan, entry.name):
@@ -484,6 +556,7 @@ def _resolve_base(
     if (
         candidate is not None
         and candidate.name != entry.name
+        and candidate.allow_fallback
         and model_allowed(plan, candidate.name)
     ):
         fb_entry = candidate
@@ -588,6 +661,16 @@ async def chat_completions(request: Request) -> Response:
     except Exception:
         return _err(400, "invalid JSON body", "invalid_request_error")
 
+    if not isinstance(body, dict):
+        return _err(400, "invalid JSON body", "invalid_request_error")
+    # NAIE: nível de raciocínio pedido — header vence o corpo. `inference` é
+    # SEMPRE removido do corpo (nunca vaza ao upstream), mesmo ignorado.
+    body = dict(body)
+    inference = body.pop("inference", None)
+    reasoning_req = parse_reasoning(request.headers.get("x-nexus-reasoning"))
+    if reasoning_req is None and isinstance(inference, dict):
+        reasoning_req = parse_reasoning(inference.get("reasoning"))
+
     user = platform.store.get_user(user_id)
     plan = platform.store.get_plan(user["plan_id"]) if user else None
 
@@ -644,12 +727,17 @@ async def chat_completions(request: Request) -> Response:
 
     client: httpx.AsyncClient = platform.upstream_client
 
+    # Raciocínio resolvido POR TENTATIVA (primário e fallback declaram níveis
+    # diferentes); `res` guarda a do vencedor para o header de resposta.
+    res = _attempt_reasoning(platform, body, entry, reasoning_req)
+
     if not body.get("stream"):
-        kind, payload = await _post_once(client, platform, body, entry)
+        kind, payload = await _post_once(client, platform, body, entry, res)
         if kind == "transport" or (kind == "http" and payload.status_code >= 500):
             if fb_entry is not None:  # retry ÚNICO — nunca mais que um
                 entry = fb_entry
-                kind, payload = await _post_once(client, platform, body, entry)
+                res = _attempt_reasoning(platform, body, entry, reasoning_req)
+                kind, payload = await _post_once(client, platform, body, entry, res)
         if kind == "transport":
             _release()
             return _err(502, "upstream provider unreachable", "upstream_error")
@@ -665,13 +753,15 @@ async def chat_completions(request: Request) -> Response:
         in_tok = int(usage.get("prompt_tokens") or est_in)
         out_tok = int(usage.get("completion_tokens") or est_out)
         _reconcile(entry, in_tok, out_tok)
-        return JSONResponse(data, status_code=200)
+        return JSONResponse(
+            data, status_code=200, headers={REASONING_HEADER: res.effective}
+        )
 
     # --- streaming -----------------------------------------------------
     # O retry só vale enquanto a falha é detectada antes do primeiro chunk
     # chegar ao cliente (send inicial ou status não-200). Depois do 200 o
     # stream segue — erro no meio libera a reserva, sem duplicar chunks.
-    kind, payload = await _open_once(client, platform, body, entry)
+    kind, payload = await _open_once(client, platform, body, entry, res)
     retriable = fb_entry is not None and (
         kind == "transport" or (kind == "http" and payload.status_code >= 500)
     )
@@ -679,7 +769,8 @@ async def chat_completions(request: Request) -> Response:
         if kind == "http":
             await _drain(payload)
         entry = fb_entry
-        kind, payload = await _open_once(client, platform, body, entry)
+        res = _attempt_reasoning(platform, body, entry, reasoning_req)
+        kind, payload = await _open_once(client, platform, body, entry, res)
     if kind == "transport":
         _release()
         return _err(502, "upstream provider unreachable", "upstream_error")
@@ -730,7 +821,16 @@ async def chat_completions(request: Request) -> Response:
         metered_stream(payload),
         status_code=200,
         media_type="text/event-stream",
-        headers={"cache-control": "no-store"},
+        headers={"cache-control": "no-store", REASONING_HEADER: res.effective},
+    )
+
+
+def _attempt_reasoning(
+    platform: Any, body: dict[str, Any], entry: ModelEntry, requested: str | None
+) -> Resolution:
+    """Resolve o raciocínio para UM modelo (provedor local ⇒ enable_thinking)."""
+    return resolve_reasoning(
+        requested, entry, local=_model_is_local(platform, entry.name), body=body
     )
 
 
@@ -739,11 +839,13 @@ async def _post_once(
     platform: Any,
     body: dict[str, Any],
     entry: ModelEntry,
+    res: Resolution | None = None,
 ) -> tuple[str, Any]:
     """Uma tentativa não-streaming: ("ok", data) | ("http", Response) |
     ("transport", None). A auth é resolvida POR TENTATIVA — o fallback pode
-    pertencer a outro provedor, com outra chave."""
-    payload = {**body, "model": entry.upstream_model}
+    pertencer a outro provedor, com outra chave. `res` = raciocínio resolvido
+    para ESTA tentativa (patch aplicado ao corpo)."""
+    payload = {**body, **(res.payload_patch if res else {}), "model": entry.upstream_model}
     headers = _upstream_headers(entry, upstream_auth_token(platform, entry))
     try:
         resp = await client.post(
@@ -761,13 +863,18 @@ async def _open_once(
     platform: Any,
     body: dict[str, Any],
     entry: ModelEntry,
+    res: Resolution | None = None,
 ) -> tuple[str, Any]:
     """Abre o stream upstream: ("ok", Response aberto) | ("http", Response) |
     ("transport", None). Auth por tentativa, como em _post_once."""
     req = client.build_request(
         "POST",
         f"{entry.base_url}/chat/completions",
-        json={**body, "model": entry.upstream_model},
+        json={
+            **body,
+            **(res.payload_patch if res else {}),
+            "model": entry.upstream_model,
+        },
         headers=_upstream_headers(entry, upstream_auth_token(platform, entry)),
         timeout=httpx.Timeout(connect=10.0, read=None, write=60.0, pool=60.0),
     )

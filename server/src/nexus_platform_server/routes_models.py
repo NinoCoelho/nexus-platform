@@ -54,10 +54,16 @@ from typing import Any
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .auth import Principal
 from .db import PlatformStore
+from .model_caps import (
+    deployment_effective,
+    normalize_deployment,
+    normalize_levels,
+    normalize_quality,
+)
 from .llm_proxy import (
     AUTO_MODEL,
     AUTOMATIC_STRATEGY,
@@ -92,7 +98,26 @@ def _master(request: Request) -> Principal:
 # --- payloads -----------------------------------------------------------------
 
 
-class ModelPayload(BaseModel):
+class _CapsValidators(BaseModel):
+    """Validação compartilhada dos campos NAIE (create e patch)."""
+
+    @field_validator("reasoning_levels", check_fields=False)
+    @classmethod
+    def _levels(cls, value: list[str] | None) -> list[str] | None:
+        return None if value is None else normalize_levels(value)
+
+    @field_validator("quality", check_fields=False)
+    @classmethod
+    def _quality(cls, value: dict[str, float] | None) -> dict[str, float] | None:
+        return None if value is None else normalize_quality(value)
+
+    @field_validator("deployment", check_fields=False)
+    @classmethod
+    def _deployment(cls, value: str | None) -> str | None:
+        return None if value is None else normalize_deployment(value)
+
+
+class ModelPayload(_CapsValidators):
     """v2.1 §7.5: provider_id e upstream_model OBRIGATÓRIOS (422 sem) — o
     nome é LÓGICO e o upstream_model é o id real no provedor. base_url/
     api_key_env saíram do payload: dono desses valores é o provedor."""
@@ -107,9 +132,17 @@ class ModelPayload(BaseModel):
     # janela de contexto em tokens (None = desconhecida) e suporte a imagens
     context_window: int | None = Field(default=None, ge=1024, le=10_000_000)
     vision: bool = False
+    # NAIE fase 1 — capacidades declaradas (validadas em model_caps)
+    reasoning_levels: list[str] = Field(default_factory=list)
+    quality: dict[str, float] = Field(default_factory=dict)
+    deployment: str = ""
+    routing_enabled: bool = True
+    allow_fallback: bool = True
+    cached_input_price: float | None = Field(default=None, ge=0)
 
 
-class ModelPatch(BaseModel):
+
+class ModelPatch(_CapsValidators):
     """PATCH parcial — campo ausente permanece como está (provider_id
     null/ausente = mantém o atual; os campos legados base_url/api_key_env
     não são mais aceitos aqui — dono deles é o provedor). `name` presente
@@ -126,6 +159,14 @@ class ModelPatch(BaseModel):
     # context_window aceita null explícito (limpa); ausente mantém — ver patch_model
     context_window: int | None = Field(default=None, ge=1024, le=10_000_000)
     vision: bool | None = None
+    # NAIE fase 1 — ausente mantém; cached_input_price aceita null (limpa)
+    reasoning_levels: list[str] | None = None
+    quality: dict[str, float] | None = None
+    deployment: str | None = None
+    routing_enabled: bool | None = None
+    allow_fallback: bool | None = None
+    cached_input_price: float | None = Field(default=None, ge=0)
+
 
 
 class RouterPayload(BaseModel):
@@ -199,7 +240,12 @@ def _model_is_local(store: PlatformStore, model_row: dict[str, Any]) -> bool:
     if not provider_id:
         return False
     provider = store.get_provider(str(provider_id))
-    return bool(provider and provider["enabled"] and provider["local"])
+    return bool(
+        provider
+        and provider["enabled"]
+        and deployment_effective(model_row.get("deployment"), bool(provider["local"]))
+        == "local"
+    )
 
 
 def _with_provider_names(
@@ -207,10 +253,17 @@ def _with_provider_names(
 ) -> list[dict[str, Any]]:
     """Enriquece as linhas de modelo com provider_name (join em memória — o
     catálogo é pequeno e a listagem nunca expõe mais que o nome)."""
-    names = {str(p["id"]): str(p["name"]) for p in store.list_providers()}
+    providers = {str(p["id"]): p for p in store.list_providers()}
     for row in rows:
         provider_id = row.get("provider_id")
-        row["provider_name"] = names.get(str(provider_id)) if provider_id else None
+        provider = providers.get(str(provider_id)) if provider_id else None
+        row["provider_name"] = str(provider["name"]) if provider else None
+        # NAIE fase 1: flags como bool real + implantação efetiva
+        row["routing_enabled"] = bool(row.get("routing_enabled", 1))
+        row["allow_fallback"] = bool(row.get("allow_fallback", 1))
+        row["deployment_effective"] = deployment_effective(
+            row.get("deployment"), bool(provider and provider["local"])
+        )
         # janela que o worker vai usar: a cadastrada ou a estimada pelo core
         row["context_window_effective"] = effective_context_window(
             SimpleNamespace(
@@ -242,6 +295,12 @@ def seed_models_from_config(config: Any, store: PlatformStore) -> int:
             output_price=entry.output_price_per_mtok,
             is_default=entry.default or entry.name == config.default_model,
             enabled=True,
+            reasoning_levels=list(entry.reasoning_levels),
+            quality=dict(entry.quality),
+            deployment=entry.deployment,
+            routing_enabled=entry.routing_enabled,
+            allow_fallback=entry.allow_fallback,
+            cached_input_price=entry.cached_input_price_per_mtok,
         )
         seeded += 1
     return seeded
@@ -330,6 +389,14 @@ def derive_providers_from_legacy_models(store: PlatformStore) -> int:
 # --- CRUD admin ------------------------------------------------------------------
 
 
+def _present(store: PlatformStore, name: str) -> dict[str, Any]:
+    """Linha do modelo já com os tipos da API (bools, JSON parseado,
+    deployment_effective) — mesma forma da listagem."""
+    row = _find_model(store, name)
+    assert row is not None  # acabou de gravar
+    return _with_provider_names(store, [row])[0]
+
+
 @admin_router.get("/models")
 def list_models(request: Request) -> list[dict[str, Any]]:
     _master(request)
@@ -358,8 +425,14 @@ def create_model(payload: ModelPayload, request: Request) -> dict[str, Any]:
         provider_id=payload.provider_id,
         context_window=payload.context_window,
         vision=payload.vision,
+        reasoning_levels=payload.reasoning_levels,
+        quality=payload.quality,
+        deployment=payload.deployment,
+        routing_enabled=payload.routing_enabled,
+        allow_fallback=payload.allow_fallback,
+        cached_input_price=payload.cached_input_price,
     )
-    return _find_model(store, payload.name)  # type: ignore[return-value]
+    return _present(store, payload.name)
 
 
 @admin_router.patch("/models/{name}")
@@ -374,6 +447,12 @@ def patch_model(name: str, payload: ModelPatch, request: Request) -> dict[str, A
     # ausente mantém o valor atual.
     if "context_window" in payload.model_fields_set and payload.context_window is None:
         patch["context_window"] = None
+    # idem cached_input_price: null limpa (desconhecido), nunca vira 0
+    if (
+        "cached_input_price" in payload.model_fields_set
+        and payload.cached_input_price is None
+    ):
+        patch["cached_input_price"] = None
     # Renome do NOME LÓGICO (v2.1): campo `name` no PATCH — reservas e
     # colisão validadas ANTES de tocar qualquer tabela (o rename é troca de
     # PK e falha inteiro, nunca pela metade).
@@ -425,8 +504,16 @@ def patch_model(name: str, payload: ModelPatch, request: Request) -> dict[str, A
         provider_id=merged.get("provider_id"),
         context_window=merged.get("context_window"),
         vision=bool(merged.get("vision")),
+        # TODOS os campos NAIE entram aqui — o upsert reconstrói a linha
+        # inteira e esquecer um campo o zeraria em silêncio.
+        reasoning_levels=merged.get("reasoning_levels") or [],
+        quality=merged.get("quality") or {},
+        deployment=str(merged.get("deployment") or ""),
+        routing_enabled=bool(merged.get("routing_enabled")),
+        allow_fallback=bool(merged.get("allow_fallback")),
+        cached_input_price=merged.get("cached_input_price"),
     )
-    return _find_model(store, name)  # type: ignore[return-value]
+    return _present(store, name)
 
 
 @admin_router.delete("/models/{name}")

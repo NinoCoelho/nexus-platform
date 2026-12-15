@@ -11,6 +11,8 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .model_caps import normalize_deployment, normalize_levels, normalize_quality
+
 
 @dataclass(frozen=True)
 class ModelEntry:
@@ -29,6 +31,15 @@ class ModelEntry:
     # Capacidades (0 = janela desconhecida; vision False = sem visão/sem info).
     vision: bool = False
     context_window: int = 0
+    # NAIE fase 1: raciocínio declarado ([] = sem suporte), qualidade por
+    # domínio, implantação ('' = derivar do provedor), flags de roteamento e
+    # preço de input em cache (None = desconhecido — nunca 0).
+    reasoning_levels: tuple[str, ...] = ()
+    quality: dict[str, float] = field(default_factory=dict)
+    deployment: str = ""
+    routing_enabled: bool = True
+    allow_fallback: bool = True
+    cached_input_price_per_mtok: float | None = None
 
 
 @dataclass
@@ -74,6 +85,16 @@ class PlatformConfig:
                 input_price_per_mtok=float(m.get("input_price_per_mtok", 0)),
                 output_price_per_mtok=float(m.get("output_price_per_mtok", 0)),
                 default=bool(m.get("default", False)),
+                reasoning_levels=tuple(normalize_levels(m.get("reasoning_levels", []))),
+                quality=normalize_quality(m.get("quality", {})),
+                deployment=normalize_deployment(m.get("deployment", "")),
+                routing_enabled=bool(m.get("routing_enabled", True)),
+                allow_fallback=bool(m.get("allow_fallback", True)),
+                cached_input_price_per_mtok=(
+                    float(m["cached_input_price_per_mtok"])
+                    if m.get("cached_input_price_per_mtok") is not None
+                    else None
+                ),
             )
             models[entry.name] = entry
             if entry.default:

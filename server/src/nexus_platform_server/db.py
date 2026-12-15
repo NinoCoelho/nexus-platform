@@ -13,6 +13,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from .model_caps import load_levels, load_quality
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS plans(
   id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL,
@@ -124,7 +126,10 @@ CREATE TABLE IF NOT EXISTS models(
   name TEXT PRIMARY KEY, base_url TEXT, api_key_env TEXT, upstream_model TEXT,
   input_price REAL, output_price REAL, is_default INTEGER, enabled INTEGER,
   updated_at TEXT, provider_id TEXT,
-  context_window INTEGER, vision INTEGER NOT NULL DEFAULT 0
+  context_window INTEGER, vision INTEGER NOT NULL DEFAULT 0,
+  reasoning_levels TEXT NOT NULL DEFAULT '[]', quality TEXT NOT NULL DEFAULT '{}',
+  deployment TEXT NOT NULL DEFAULT '', routing_enabled INTEGER NOT NULL DEFAULT 1,
+  allow_fallback INTEGER NOT NULL DEFAULT 1, cached_input_price REAL
 );
 CREATE TABLE IF NOT EXISTS router_config(
   id INTEGER PRIMARY KEY CHECK (id=1), default_model TEXT, fallback_model TEXT,
@@ -192,6 +197,13 @@ class PlatformStore:
             # e visão — o spawn repassa ao core, o proxy filtra imagens.
             self._ensure_column("models", "context_window", "INTEGER")
             self._ensure_column("models", "vision", "INTEGER NOT NULL DEFAULT 0")
+            # NAIE fase 1: capacidades de raciocínio/qualidade/implantação/roteamento
+            self._ensure_column("models", "reasoning_levels", "TEXT NOT NULL DEFAULT '[]'")
+            self._ensure_column("models", "quality", "TEXT NOT NULL DEFAULT '{}'")
+            self._ensure_column("models", "deployment", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column("models", "routing_enabled", "INTEGER NOT NULL DEFAULT 1")
+            self._ensure_column("models", "allow_fallback", "INTEGER NOT NULL DEFAULT 1")
+            self._ensure_column("models", "cached_input_price", "REAL")
             self._ensure_column("usage_events", "strategy", "TEXT NOT NULL DEFAULT ''")
             # NAIE §0.1: quem atendeu de fato (nome lógico fica em `model`)
             self._ensure_column("usage_events", "upstream_model", "TEXT NOT NULL DEFAULT ''")
@@ -1105,6 +1117,12 @@ class PlatformStore:
         provider_id: str | None = None,
         context_window: int | None = None,
         vision: bool = False,
+        reasoning_levels: list[str] | None = None,
+        quality: dict[str, float] | None = None,
+        deployment: str = "",
+        routing_enabled: bool = True,
+        allow_fallback: bool = True,
+        cached_input_price: float | None = None,
     ) -> None:
         with self.write_lock:
             if is_default:
@@ -1112,15 +1130,21 @@ class PlatformStore:
             self._conn.execute(
                 "INSERT INTO models(name, base_url, api_key_env, upstream_model,"
                 " input_price, output_price, is_default, enabled, updated_at, provider_id,"
-                " context_window, vision)"
-                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"
+                " context_window, vision, reasoning_levels, quality, deployment,"
+                " routing_enabled, allow_fallback, cached_input_price)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
                 " ON CONFLICT(name) DO UPDATE SET"
                 " base_url=excluded.base_url, api_key_env=excluded.api_key_env,"
                 " upstream_model=excluded.upstream_model, input_price=excluded.input_price,"
                 " output_price=excluded.output_price, is_default=excluded.is_default,"
                 " enabled=excluded.enabled, updated_at=excluded.updated_at,"
                 " provider_id=excluded.provider_id,"
-                " context_window=excluded.context_window, vision=excluded.vision",
+                " context_window=excluded.context_window, vision=excluded.vision,"
+                " reasoning_levels=excluded.reasoning_levels, quality=excluded.quality,"
+                " deployment=excluded.deployment,"
+                " routing_enabled=excluded.routing_enabled,"
+                " allow_fallback=excluded.allow_fallback,"
+                " cached_input_price=excluded.cached_input_price",
                 (
                     name,
                     base_url,
@@ -1134,6 +1158,12 @@ class PlatformStore:
                     provider_id,
                     int(context_window) if context_window else None,
                     1 if vision else 0,
+                    json.dumps(list(reasoning_levels or [])),
+                    json.dumps(dict(quality or {})),
+                    deployment or "",
+                    1 if routing_enabled else 0,
+                    1 if allow_fallback else 0,
+                    float(cached_input_price) if cached_input_price is not None else None,
                 ),
             )
             self._conn.commit()
@@ -1143,7 +1173,11 @@ class PlatformStore:
         if enabled_only:
             query += " WHERE enabled = 1"
         rows = self._conn.execute(query + " ORDER BY name").fetchall()
-        return [dict(r) for r in rows]
+        out = [dict(r) for r in rows]
+        for row in out:  # colunas JSON saem parseadas (tolerante a lixo)
+            row["reasoning_levels"] = load_levels(row.get("reasoning_levels"))
+            row["quality"] = load_quality(row.get("quality"))
+        return out
 
     def delete_model(self, name: str) -> bool:
         """Remove o modelo e limpa referências órfãs na mesma transação —
