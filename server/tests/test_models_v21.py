@@ -384,7 +384,8 @@ async def test_fallback_model_uses_its_own_provider_key(tmp_path: Path) -> None:
 
     assert resp.status_code == 200
     assert upstream.calls[0]["auth"] == "Bearer sk-primary"
-    assert upstream.calls[1]["auth"] == "Bearer sk-backup"
+    assert upstream.calls[1]["auth"] == "Bearer sk-primary"  # retry no mesmo modelo
+    assert upstream.calls[2]["auth"] == "Bearer sk-backup"
 
 
 
@@ -433,7 +434,8 @@ async def test_usage_records_effective_upstream_and_provider(tmp_path: Path) -> 
     assert dict(last) == {"upstream_model": "", "provider_id": ""}
 
 class _ScriptedTwoStep:
-    """Duas chamadas: 500 na primeira, 200 na segunda (para o fallback)."""
+    """500 nas duas primeiras chamadas (primário + retry no mesmo modelo), 200
+    na terceira (o fallback)."""
 
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
@@ -446,7 +448,7 @@ class _ScriptedTwoStep:
         self.calls.append(
             {"model": body.get("model"), "auth": request.headers.get("authorization", "")}
         )
-        if len(self.calls) == 1:
+        if len(self.calls) <= 2:
             return httpx.Response(500, json={"error": "boom"})
         return httpx.Response(200, json=UPSTREAM_OK)
 

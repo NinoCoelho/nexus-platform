@@ -14,6 +14,21 @@ from pathlib import Path
 from .model_caps import normalize_deployment, normalize_levels, normalize_quality
 
 
+MAX_ATTEMPTS_RANGE = (1, 8)
+
+
+def _clamp_attempts(value: object) -> int:
+    """[routing] max_total_attempts: inteiro limitado a 1..8; valor inválido
+    (texto, bool, None) volta ao padrão 4 em vez de derrubar o boot."""
+    lo, hi = MAX_ATTEMPTS_RANGE
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return 4
+    try:
+        return max(lo, min(hi, int(value)))
+    except ValueError:
+        return 4
+
+
 @dataclass(frozen=True)
 class ModelEntry:
     """Um modelo exposto aos workers via proxy LLM do gateway."""
@@ -61,6 +76,9 @@ class PlatformConfig:
     terminal_image: str = "nexus-terminal:latest"
     terminal_docker_bin: str = "docker"
     terminal_idle_secs: int = 900
+    # [routing] — teto de tentativas por pedido no proxy LLM (escada de
+    # escalonamento, NAIE 3.2): primário + retry + fallback + escalation.
+    max_total_attempts: int = 4
 
     @classmethod
     def load(cls) -> "PlatformConfig":
@@ -74,6 +92,7 @@ class PlatformConfig:
         server_cfg = raw.get("server", {})
         workers_cfg = raw.get("workers", {})
         terminal_cfg = raw.get("terminal", {})
+        routing_cfg = raw.get("routing", {})
         models: dict[str, ModelEntry] = {}
         default_model: str | None = None
         for m in raw.get("models", []):
@@ -120,6 +139,7 @@ class PlatformConfig:
             terminal_image=str(terminal_cfg.get("image", "nexus-terminal:latest")),
             terminal_docker_bin=str(terminal_cfg.get("docker_bin", "docker")),
             terminal_idle_secs=int(terminal_cfg.get("idle_secs", 900)),
+            max_total_attempts=_clamp_attempts(routing_cfg.get("max_total_attempts", 4)),
             default_model=default_model,
             models=models,
         )

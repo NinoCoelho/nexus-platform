@@ -371,7 +371,11 @@ def _used(upstream: _ScriptedUpstream) -> list[str]:
 
 async def test_unpinned_strategy_picks_by_policy_with_fallback(tmp_path: Path) -> None:
     upstream = _ScriptedUpstream(
-        [{"status": 500, "json": {"error": "boom"}}, {"status": 200, "json": _UPSTREAM_OK}]
+        [
+            {"status": 500, "json": {"error": "boom"}},
+            {"status": 500, "json": {"error": "boom"}},  # primário + retry no mesmo modelo
+            {"status": 200, "json": _UPSTREAM_OK},
+        ]
     )
     p = _tiered(tmp_path, upstream)
 
@@ -379,7 +383,7 @@ async def test_unpinned_strategy_picks_by_policy_with_fallback(tmp_path: Path) -
 
     assert resp.status_code == 200
     # economy: cheap vence; o próximo elegível (mid) é o fallback
-    assert _used(upstream) == ["cheap", "mid"]
+    assert _used(upstream) == ["cheap", "cheap", "mid"]  # retry no mesmo modelo antes do fallback
     rec = p.quota.reconciled[0]
     assert rec["model"] == "mid" and rec["strategy"] == "economy"
 
@@ -398,7 +402,7 @@ async def test_fallback_respects_allow_fallback(tmp_path: Path) -> None:
     _set(p.store, "mid", allow_fallback=0)
     _set(p.store, "smart", allow_fallback=0)
     resp = await _chat(p, {"model": "strategy:economy", "messages": _msgs("oi")})
-    assert resp.status_code == 500 and _used(upstream) == ["cheap"]  # ninguém elegível a fallback
+    assert resp.status_code == 500 and _used(upstream) == ["cheap", "cheap"]  # só o retry; ninguém elegível a fallback
 
 
 async def test_pinned_strategy_unchanged(tmp_path: Path) -> None:
@@ -471,7 +475,11 @@ async def test_local_never_picks_cloud_even_when_only_option(tmp_path: Path) -> 
 
 async def test_local_unpinned_has_only_local_fallback(tmp_path: Path) -> None:
     upstream = _ScriptedUpstream(
-        [{"status": 500, "json": {"error": "boom"}}, {"status": 200, "json": _UPSTREAM_OK}]
+        [
+            {"status": 500, "json": {"error": "boom"}},
+            {"status": 500, "json": {"error": "boom"}},  # primário + retry no mesmo modelo
+            {"status": 200, "json": _UPSTREAM_OK},
+        ]
     )
     p = _tiered(tmp_path, upstream)
     box = _add_provider(p.store, "box", local=True)
@@ -479,7 +487,7 @@ async def test_local_unpinned_has_only_local_fallback(tmp_path: Path) -> None:
     _set(p.store, "smart", provider_id=box["id"])  # mid fica cloud
     resp = await _chat(p, {"model": "strategy:local", "messages": _msgs("oi")})
     assert resp.status_code == 200
-    assert _used(upstream) == ["cheap", "smart"]  # nunca mid (cloud)
+    assert _used(upstream) == ["cheap", "cheap", "smart"]  # nunca mid (cloud)
 
 
 async def test_automatic_without_router_config_tiers_by_complexity(tmp_path: Path) -> None:
@@ -516,7 +524,11 @@ async def test_automatic_legacy_router_wins_when_configured(tmp_path: Path) -> N
 
 async def test_automatic_policy_keeps_router_fallback_and_group_gate(tmp_path: Path) -> None:
     upstream = _ScriptedUpstream(
-        [{"status": 500, "json": {"error": "boom"}}, {"status": 200, "json": _UPSTREAM_OK}]
+        [
+            {"status": 500, "json": {"error": "boom"}},
+            {"status": 500, "json": {"error": "boom"}},  # primário + retry no mesmo modelo
+            {"status": 200, "json": _UPSTREAM_OK},
+        ]
     )
     p = _tiered(tmp_path, upstream, plan_flags={"models": ["mid", "smart"]})
     # sem default: só fallback_model no router_config não ativa o legado
@@ -525,7 +537,7 @@ async def test_automatic_policy_keeps_router_fallback_and_group_gate(tmp_path: P
     )
     resp = await _chat(p, {"messages": _msgs("oi")})
     assert resp.status_code == 200
-    assert _used(upstream) == ["mid", "smart"]  # cheap negado; fallback do admin
+    assert _used(upstream) == ["mid", "mid", "smart"]  # cheap negado; fallback do admin
 
 
 async def test_automatic_vision_turn_only_picks_vision_models(tmp_path: Path) -> None:
@@ -576,11 +588,15 @@ async def test_cost_header_non_streaming_and_streaming(tmp_path: Path) -> None:
 
 async def test_cost_header_reflects_model_that_served_after_fallback(tmp_path: Path) -> None:
     upstream = _ScriptedUpstream(
-        [{"status": 500, "json": {"error": "boom"}}, {"status": 200, "json": _UPSTREAM_OK}]
+        [
+            {"status": 500, "json": {"error": "boom"}},
+            {"status": 500, "json": {"error": "boom"}},  # primário + retry no mesmo modelo
+            {"status": 200, "json": _UPSTREAM_OK},
+        ]
     )
     p = _tiered(tmp_path, upstream)
     resp = await _chat(p, {"model": "strategy:economy", "messages": _msgs("oi")})
-    assert _used(upstream) == ["cheap", "mid"]
+    assert _used(upstream) == ["cheap", "cheap", "mid"]
     msgs = _msgs("oi")
     mid = ModelEntry(name="m", base_url="", api_key_env="", upstream_model="m",
                      input_price_per_mtok=5.0, output_price_per_mtok=5.0)

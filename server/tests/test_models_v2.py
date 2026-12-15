@@ -447,6 +447,7 @@ async def test_strategy_row_fallback_on_500(tmp_path: Path) -> None:
     upstream = _ScriptedUpstream(
         [
             {"status": 500, "json": {"error": "boom"}},
+            {"status": 500, "json": {"error": "boom"}},  # retry no mesmo modelo
             {"status": 200, "json": _UPSTREAM_OK},
         ]
     )
@@ -459,7 +460,7 @@ async def test_strategy_row_fallback_on_500(tmp_path: Path) -> None:
     )
 
     assert resp.status_code == 200
-    assert [c["model"] for c in upstream.calls] == ["cheap", "fast"]
+    assert [c["model"] for c in upstream.calls] == ["cheap", "cheap", "fast"]
     rec = platform.quota.reconciled[0]
     assert rec["model"] == "fast"  # quem atendeu
     assert rec["strategy"] == "economy"  # estratégia do pedido não muda
@@ -477,7 +478,8 @@ async def test_strategy_without_row_fallback_ignores_router_fallback(tmp_path: P
     )
 
     assert resp.status_code == 500
-    assert len(upstream.calls) == 1  # sem retry — a linha não configura fallback
+    # só o retry no mesmo modelo — a linha não configura fallback (e o pin não escala)
+    assert [c["model"] for c in upstream.calls] == ["cheap", "cheap"]
     assert len(platform.quota.released) == 1 and platform.quota.reconciled == []
 
 
@@ -546,6 +548,7 @@ async def test_local_strategy_success_and_local_fallback(tmp_path: Path) -> None
     upstream = _ScriptedUpstream(
         [
             {"status": 500, "json": {"error": "boom"}},
+            {"status": 500, "json": {"error": "boom"}},  # retry no mesmo modelo
             {"status": 200, "json": _UPSTREAM_OK},
         ]
     )
@@ -571,7 +574,7 @@ async def test_local_strategy_success_and_local_fallback(tmp_path: Path) -> None
     )
 
     assert resp.status_code == 200
-    assert [c["model"] for c in upstream.calls] == ["llama", "alpaca"]
+    assert [c["model"] for c in upstream.calls] == ["llama", "llama", "alpaca"]
     rec = platform.quota.reconciled[0]
     assert rec["model"] == "alpaca" and rec["strategy"] == "local"
 
@@ -603,7 +606,7 @@ async def test_local_strategy_never_falls_back_to_cloud(tmp_path: Path) -> None:
     )
 
     assert resp.status_code == 500
-    assert [c["model"] for c in upstream.calls] == ["llama"]  # NUNCA cloudcheap
+    assert [c["model"] for c in upstream.calls] == ["llama", "llama"]  # NUNCA cloudcheap
     assert platform.quota.reconciled == []
     assert len(platform.quota.released) == 1
 
@@ -684,7 +687,7 @@ async def test_group_gate_applies_to_strategy(tmp_path: Path) -> None:
         {"model": "strategy:economy", "messages": [{"role": "user", "content": "oi"}]},
     )
     assert resp.status_code == 500
-    assert len(upstream.calls) == 1  # primário rodou; o fallback negado, não
+    assert [c["model"] for c in upstream.calls] == ["fast", "fast"]  # primário + retry; o fallback negado, não
 
 
 # ── usage por modelo × estratégia ────────────────────────────────────────────

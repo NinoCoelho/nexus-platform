@@ -355,7 +355,7 @@ async def test_streaming_header_and_payload(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("stream", [False, True])
 async def test_fallback_attempt_has_own_resolution(tmp_path: Path, stream: bool) -> None:
-    rec = _Recorder(statuses=[500, 200])
+    rec = _Recorder(statuses=[500, 500, 200])  # primário, retry no mesmo modelo, fallback
     p = _plat(tmp_path, rec, [
         {"name": "rm", "default": True, "reasoning_levels": ["low", "high"]},
         {"name": "fb"}],
@@ -365,7 +365,8 @@ async def test_fallback_attempt_has_own_resolution(tmp_path: Path, stream: bool)
         async for _ in resp.body_iterator:
             pass
     assert rec.bodies[0]["reasoning_effort"] == "high"
-    assert "reasoning_effort" not in rec.bodies[1]  # fb não declara suporte
+    assert rec.bodies[1]["reasoning_effort"] == "high"  # retry no mesmo modelo
+    assert "reasoning_effort" not in rec.bodies[2]  # fb não declara suporte
     assert resp.headers["x-nexus-reasoning-effective"] == "unsupported"
 
 
@@ -398,7 +399,8 @@ async def test_allow_fallback_false_is_never_fallback(tmp_path: Path) -> None:
         {"name": "a", "default": True}, {"name": "b", "allow_fallback": False}],
         router=RouterPayload(default_model="a", fallback_model="b"))
     resp = await _call(p, {**_BODY, "model": "a"})
-    assert resp.status_code == 500 and len(rec.bodies) == 1
+    assert resp.status_code == 500 and len(rec.bodies) == 2  # só o retry no mesmo modelo
+    assert {b["model"] for b in rec.bodies} == {"a"}
     # mas continua selecionável por nome
     rec.statuses = [200]
     resp = await _call(p, {**_BODY, "model": "b"})

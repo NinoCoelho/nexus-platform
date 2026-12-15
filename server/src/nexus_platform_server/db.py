@@ -141,6 +141,15 @@ CREATE TABLE IF NOT EXISTS providers(
   enabled INTEGER NOT NULL DEFAULT 1, updated_at TEXT,
   api_key_enc TEXT
 );
+CREATE TABLE IF NOT EXISTS session_routing_state(
+  user_id TEXT NOT NULL, session_id TEXT NOT NULL, requested_key TEXT NOT NULL,
+  selected_model TEXT NOT NULL, fallback_model TEXT,
+  tier TEXT NOT NULL DEFAULT '', domain TEXT NOT NULL DEFAULT '',
+  effective_policy TEXT NOT NULL DEFAULT '',
+  effective_reasoning TEXT NOT NULL DEFAULT '',
+  fail_count INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL,
+  PRIMARY KEY(user_id, session_id, requested_key)
+);
 CREATE TABLE IF NOT EXISTS model_strategies(
   strategy TEXT PRIMARY KEY
     CHECK (strategy IN ('economy','balanced','performance','local')),
@@ -1466,3 +1475,75 @@ class PlatformStore:
     def list_strategies(self) -> list[dict[str, Any]]:
         rows = self._conn.execute("SELECT * FROM model_strategies").fetchall()
         return [dict(r) for r in rows]
+
+    # --- afinidade de sessão (NAIE 3.1) ------------------------------------
+    # Estado de roteamento por (usuário, sessão de chat, pedido normalizado):
+    # o gateway reaproveita o modelo escolhido dentro da conversa (estabilidade
+    # + cache de prompt do provedor). Só o proxy LLM escreve aqui.
+
+    def get_session_routing(
+        self, user_id: str, session_id: str, requested_key: str
+    ) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT * FROM session_routing_state"
+            " WHERE user_id = ? AND session_id = ? AND requested_key = ?",
+            (user_id, session_id, requested_key),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def upsert_session_routing(
+        self,
+        user_id: str,
+        session_id: str,
+        requested_key: str,
+        *,
+        selected_model: str,
+        fallback_model: str | None = None,
+        tier: str = "",
+        domain: str = "",
+        effective_policy: str = "",
+        effective_reasoning: str = "",
+        fail_count: int = 0,
+    ) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "INSERT INTO session_routing_state(user_id, session_id, requested_key,"
+                " selected_model, fallback_model, tier, domain, effective_policy,"
+                " effective_reasoning, fail_count, updated_at)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?)"
+                " ON CONFLICT(user_id, session_id, requested_key) DO UPDATE SET"
+                " selected_model=excluded.selected_model,"
+                " fallback_model=excluded.fallback_model, tier=excluded.tier,"
+                " domain=excluded.domain, effective_policy=excluded.effective_policy,"
+                " effective_reasoning=excluded.effective_reasoning,"
+                " fail_count=excluded.fail_count, updated_at=excluded.updated_at",
+                (
+                    user_id,
+                    session_id,
+                    requested_key,
+                    selected_model,
+                    fallback_model,
+                    tier,
+                    domain,
+                    effective_policy,
+                    effective_reasoning,
+                    int(fail_count),
+                    _now_iso(),
+                ),
+            )
+            self._conn.commit()
+
+    def clear_session_routing(
+        self, user_id: str, session_id: str, requested_key: str | None = None
+    ) -> int:
+        """Apaga o estado da sessão (todas as chaves de pedido, ou só uma).
+        Retorna quantas linhas saíram."""
+        sql = "DELETE FROM session_routing_state WHERE user_id = ? AND session_id = ?"
+        args: tuple[Any, ...] = (user_id, session_id)
+        if requested_key is not None:
+            sql += " AND requested_key = ?"
+            args += (requested_key,)
+        with self.write_lock:
+            cur = self._conn.execute(sql, args)
+            self._conn.commit()
+            return cur.rowcount

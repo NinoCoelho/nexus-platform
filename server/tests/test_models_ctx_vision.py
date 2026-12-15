@@ -274,19 +274,20 @@ async def test_vision_respects_group_gate(tmp_path: Path) -> None:
 async def test_fallback_without_vision_not_used_for_images(tmp_path: Path) -> None:
     from test_models_router import _ScriptedUpstream
 
-    up = _ScriptedUpstream([{"status": 500, "json": {}}, {"status": 200, "json": {"choices": []}}])
+    up = _ScriptedUpstream([{"status": 500, "json": {}}, {"status": 500, "json": {}},
+                            {"status": 200, "json": {"choices": []}}])
     p = _llm_platform(tmp_path, models=[{"name": "a", "default": True}, {"name": "fb"}],
                       router=RouterPayload(default_model="a", fallback_model="fb"),
                       upstream=up)
     _set(p.store, "a", vision=True)
     resp = await _chat(p, {"model": "auto", "messages": IMG})
     assert resp.status_code == 500  # sem retry no fallback sem visão
-    assert [c["model"] for c in up.calls] == ["a"]
+    assert [c["model"] for c in up.calls] == ["a", "a"]  # só o retry no mesmo modelo
     # com visão, o fallback volta a valer
     up.calls.clear()
     _set(p.store, "fb", vision=True)
     resp = await _chat(p, {"model": "auto", "messages": IMG})
-    assert [c["model"] for c in up.calls] == ["a", "fb"]
+    assert [c["model"] for c in up.calls] == ["a", "a", "fb"]
 
 
 # ── estimativa ───────────────────────────────────────────────────────────────

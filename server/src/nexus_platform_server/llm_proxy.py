@@ -43,12 +43,19 @@ nunca degrada silenciosamente para o default. "strategy:<desconhecido>" é
 404 unknown_model. O gate de grupo (flags_json.models) vale para modelo e
 fallback resolvidos por QUALQUER caminho.
 
-Fallback: falha de transporte ou status >= 500 do upstream cai UMA vez no
-fallback_model (quando configurado e diferente do modelo usado) com a MESMA
-reserva de quota — o reconcile final usa os preços do modelo que atendeu.
-Streaming: o retry só acontece enquanto nada chegou ao cliente (decisão no
-send inicial / status); depois do primeiro chunk não há retry — erro no
-meio do stream libera a reserva como antes.
+Escada de tentativas (NAIE 3.2, escalation.plan_attempts): primário → UM retry
+no mesmo modelo → fallback → escalation (só na escolha automática: melhor candidato
+`performance` ainda não tentado, um nível de raciocínio acima). Só avança em falha de transporte,
+5xx ou 429 — outro 4xx volta ao cliente. Teto em [routing] max_total_attempts
+(padrão 4); na estratégia local toda tentativa é local (fail-closed). A MESMA
+reserva de quota serve a todas — o reconcile usa os preços de quem atendeu.
+Streaming: só há nova tentativa enquanto nada chegou ao cliente (send inicial /
+status); depois do primeiro chunk não há retry — erro no meio do stream libera
+a reserva como antes. Resposta: X-Nexus-Attempts e X-Nexus-Route-Source.
+
+Afinidade de sessão (NAIE 3.1): com X-Nexus-Session-Id, a escolha AUTOMÁTICA
+(auto/ausente/policy sem modelo fixado) é guardada em session_routing_state e
+reaproveitada (loop de ferramentas sempre; mensagem nova só sobe de tier).
 """
 
 from __future__ import annotations
@@ -76,12 +83,14 @@ from .cost_estimator import (
     reasoning_allowance,
 )
 from .db import USAGE_SESSION, USAGE_STRATEGY, USAGE_UPSTREAM
-from .model_caps import deployment_effective, load_levels, load_quality
+from .escalation import PRIMARY, DEFAULT_MAX_TOTAL, Attempt, plan_attempts, retriable_failure
+from .model_caps import REASONING_LEVELS, deployment_effective, load_levels, load_quality
 from .policies import (
     COMPLEX_HINTS,
     CODE_DECL_RE,
     CODE_PATH_RE,
     LONG_PROMPT_CHARS,
+    TIERS,
     Candidate,
     TurnSignal,
     classify_turn,
@@ -109,6 +118,12 @@ AUTO_MODEL = "auto"
 REASONING_HEADER = "X-Nexus-Reasoning-Effective"
 # Resposta: custo estimado (USD, 6 casas) do modelo que atendeu — informativo
 COST_HEADER = "X-Nexus-Cost-Estimate"
+# Resposta: origem da escolha do modelo — affinity|classified|pinned|explicit
+ROUTE_SOURCE_HEADER = "X-Nexus-Route-Source"
+# Resposta: quantas tentativas upstream o pedido consumiu (escada 3.2)
+ATTEMPTS_HEADER = "X-Nexus-Attempts"
+# Afinidade de sessão: falhas consecutivas do modelo guardado que o descartam
+AFFINITY_FAIL_RESET = 2
 
 # Estratégias (fase 5): o model viaja como "strategy:<id>" e o gateway
 # resolve. "automatic" é o roteador de sempre (router_config); as explícitas
@@ -336,6 +351,11 @@ class _Resolved(NamedTuple):
     fallback: ModelEntry | None
     strategy: str
     error: JSONResponse | None
+    # Origem da decisão (header X-Nexus-Route-Source): "classified" = escolha
+    # automática (auto/ausente/policy sem modelo fixado — o único caso com
+    # afinidade de sessão); "pinned" = estratégia com modelo fixado;
+    # "explicit" = nome lógico. "affinity" é aplicado depois, pelo proxy.
+    source: str = "classified"
 
 
 class _TurnReq(NamedTuple):
@@ -496,7 +516,7 @@ def _resolve_explicit_strategy(
             and (sname != "local" or _model_is_local(platform, fb_name))
         ):
             fb_entry = candidate
-    return _Resolved(entry, fb_entry, sname, None)
+    return _Resolved(entry, fb_entry, sname, None, "pinned")
 
 
 _IMAGE_PART_TYPES = IMAGE_PART_TYPES
@@ -577,7 +597,7 @@ def _resolve_for_turn(
             return _Resolved(None, None, "", _vision_unavailable())
         if fb is not None and fb.name == entry.name:
             fb = None
-    return _Resolved(entry, fb, resolved.strategy, None)
+    return _Resolved(entry, fb, resolved.strategy, None, resolved.source)
 
 
 def _routable_alternative(platform: Any, plan: Any) -> ModelEntry | None:
@@ -726,8 +746,196 @@ def _resolve_base(
     # ausente/strategy:automatic); nome real explícito é escolha direta ("").
     explicit = isinstance(requested, str) and bool(requested) and requested != AUTO_MODEL
     return _Resolved(
-        entry, fb_entry, "" if explicit else AUTOMATIC_STRATEGY, None
+        entry,
+        fb_entry,
+        "" if explicit else AUTOMATIC_STRATEGY,
+        None,
+        "explicit" if explicit else "classified",
     )
+
+
+# --- afinidade de sessão (NAIE 3.1) -------------------------------------------
+
+
+class _AffinityCtx(NamedTuple):
+    """O que gravar em session_routing_state depois do desfecho do turno."""
+
+    key: str
+    tier: str
+    domain: str
+    policy: str
+    fail_count: int  # contagem ANTERIOR ao turno
+
+
+def _requested_key(requested: Any) -> str:
+    """Pedido normalizado = chave da afinidade: "auto" (ausente/auto),
+    "strategy:<x>" ou o nome lógico."""
+    sname = _strategy_name(requested)
+    if sname is not None:
+        return f"{STRATEGY_PREFIX}{sname}"
+    if isinstance(requested, str) and requested.strip() and requested.strip() != AUTO_MODEL:
+        return requested.strip()
+    return AUTO_MODEL
+
+
+def _last_role(messages: Any) -> str | None:
+    if isinstance(messages, list):
+        for msg in reversed(messages):
+            if isinstance(msg, dict):
+                role = msg.get("role")
+                return role if isinstance(role, str) else None
+    return None
+
+
+def _tier_index(tier: str) -> int:
+    return TIERS.index(tier) if tier in TIERS else -1
+
+
+def _entry_eligible(
+    platform: Any,
+    plan: Any,
+    entry: ModelEntry,
+    messages: Any,
+    turn: _TurnReq,
+    local_only: bool,
+) -> bool:
+    """Mesmos filtros duros do ranking, aplicados a um modelo já conhecido
+    (habilitado/resolvível é checado por quem resolveu o nome)."""
+    if not entry.routing_enabled or not model_allowed(plan, entry.name):
+        return False
+    if _has_image(messages) and not entry.vision:
+        return False
+    if turn.reasoning in REASONING_LEVELS and not entry.reasoning_levels:
+        return False
+    if entry.context_window and estimate_input_tokens(messages) > entry.context_window:
+        return False
+    return not local_only or _model_is_local(platform, entry.name)
+
+
+def _stored_resolved(
+    platform: Any,
+    plan: Any,
+    state: dict[str, Any],
+    messages: Any,
+    turn: _TurnReq,
+    fresh: _Resolved,
+) -> _Resolved | None:
+    """Modelo (+ fallback) guardados da sessão, se ainda elegíveis; None = o
+    modelo saiu do ar/foi restringido (a afinidade se desfaz)."""
+    local_only = fresh.strategy == "local"
+    name = str(state["selected_model"])
+    entry = resolve_model(platform, name)
+    # espelho toml resolve nome desconhecido para o default — não é o mesmo modelo
+    if entry is None or entry.name != name:
+        return None
+    if not _entry_eligible(platform, plan, entry, messages, turn, local_only):
+        return None
+    fb: ModelEntry | None = None
+    fb_name = state.get("fallback_model")
+    if fb_name and fb_name != entry.name:
+        cand = resolve_model(platform, str(fb_name))
+        if (
+            cand is not None
+            and cand.name == fb_name
+            and cand.allow_fallback
+            and _entry_eligible(platform, plan, cand, messages, turn, local_only)
+        ):
+            fb = cand
+    if fb is None and fresh.fallback is not None and fresh.fallback.name != entry.name:
+        fb = fresh.fallback  # já passou nos filtros da resolução do turno
+    return _Resolved(entry, fb, fresh.strategy, None, "affinity")
+
+
+def _apply_affinity(
+    platform: Any,
+    plan: Any,
+    user_id: str,
+    session_id: str,
+    key: str,
+    messages: Any,
+    turn: _TurnReq,
+    fresh: _Resolved,
+) -> tuple[_Resolved, _AffinityCtx]:
+    """Escolha automática dentro de uma sessão: reaproveita o modelo guardado
+    (estabilidade + cache de prompt do provedor). Dentro de um loop de
+    ferramentas (última mensagem não é do usuário) SEMPRE reaproveita; numa
+    mensagem nova só troca se o tier SUBIU (catraca — nunca rebaixa na
+    conversa). Linha descartada: 2 falhas seguidas ou modelo inelegível."""
+    store = platform.store
+    signal = classify_turn(messages)
+    state = store.get_session_routing(user_id, session_id, key)
+    had_row = state is not None
+    stored: _Resolved | None = None
+    if state is not None and int(state["fail_count"]) >= AFFINITY_FAIL_RESET:
+        state = None  # falha repetida: reclassifica do zero
+    if state is not None:
+        stored = _stored_resolved(platform, plan, state, messages, turn, fresh)
+        if stored is None:
+            state = None  # modelo guardado não é mais elegível
+    if state is None:
+        if had_row:
+            store.clear_session_routing(user_id, session_id, key)
+    else:
+        assert stored is not None
+        in_tool_loop = _last_role(messages) not in (None, "user")
+        if in_tool_loop or _tier_index(signal.tier) <= _tier_index(str(state["tier"])):
+            ctx = _AffinityCtx(
+                key,
+                str(state["tier"]),
+                str(state["domain"]),
+                str(state["effective_policy"]),
+                int(state["fail_count"]),
+            )
+            return stored, ctx
+    policy = (
+        policy_for_tier(signal.tier) if fresh.strategy == AUTOMATIC_STRATEGY else fresh.strategy
+    )
+    return fresh, _AffinityCtx(key, signal.tier, signal.domain, policy, 0)
+
+
+def _record_affinity(
+    store: Any,
+    user_id: str,
+    session_id: str,
+    ctx: _AffinityCtx,
+    resolved: _Resolved,
+    effective_reasoning: str,
+    outcome: str,
+) -> None:
+    """Grava o estado após o turno. outcome: "clean" (o primário atendeu de
+    primeira → zera), "degraded" (atendeu outra tentativa, ou todas falharam
+    → +1) ou "neutral" (erro 4xx do cliente — não diz nada do modelo)."""
+    entry = resolved.entry
+    assert entry is not None
+    fail = {"clean": 0, "degraded": ctx.fail_count + 1}.get(outcome, ctx.fail_count)
+    store.upsert_session_routing(
+        user_id,
+        session_id,
+        ctx.key,
+        selected_model=entry.name,
+        fallback_model=resolved.fallback.name if resolved.fallback else None,
+        tier=ctx.tier,
+        domain=ctx.domain,
+        effective_policy=ctx.policy,
+        effective_reasoning=effective_reasoning,
+        fail_count=fail,
+    )
+
+
+def _escalation_pool(
+    platform: Any, plan: Any, messages: Any, turn: _TurnReq, local_only: bool
+) -> list[ModelEntry]:
+    """Candidatos da escalation: ranking `performance` (na estratégia local,
+    o ranking `local` — só modelos locais). Falha ao ranquear = sem escalation
+    (nunca derruba o pedido; na local isso também é fail-closed)."""
+    try:
+        ranking = _policy_ranking(
+            platform, plan, "local" if local_only else "performance", messages, turn
+        )
+    except Exception:
+        _log.warning("escalation ranking failed", exc_info=True)
+        return []
+    return [s.entry for s in survivors(ranking)]
 
 
 # --- proxy -------------------------------------------------------------------
@@ -827,11 +1035,26 @@ async def chat_completions(request: Request) -> Response:
     if resolved.error is not None:
         return resolved.error
     entry = resolved.entry
-    assert entry is not None
-    strategy = resolved.strategy
     # Sessão de chat que originou o pedido (header setado pelo cliente LLM
     # do core) — limitado em tamanho; ausente ⇒ "" ⇒ usage sem sessão.
     session_id = (request.headers.get("x-nexus-session-id") or "").strip()[:128]
+    # Afinidade de sessão (3.1): só na escolha automática e com sessão conhecida.
+    affinity: _AffinityCtx | None = None
+    if session_id and resolved.source == "classified":
+        resolved, affinity = _apply_affinity(
+            platform,
+            plan,
+            user_id,
+            session_id,
+            _requested_key(body.get("model")),
+            messages,
+            turn,
+            resolved,
+        )
+    route_source = resolved.source
+    entry = resolved.entry
+    assert entry is not None
+    strategy = resolved.strategy
 
     est_in, est_out, est_usd = _estimate(body, entry)
     decision: QuotaDecision = platform.quota.check_and_reserve(user_id, plan, est_usd)
@@ -887,26 +1110,76 @@ async def chat_completions(request: Request) -> Response:
         )
         return {COST_HEADER: f"{cost or 0.0:.6f}"}
 
-    # Raciocínio resolvido POR TENTATIVA (primário e fallback declaram níveis
-    # diferentes); `res` guarda a do vencedor para o header de resposta.
-    res = _attempt_reasoning(platform, body, entry, reasoning_req)
+    # Escada de tentativas (3.2): primário → retry no mesmo modelo → fallback →
+    # escalation. A escalation só existe na escolha AUTOMÁTICA: modelo por nome
+    # e estratégia com modelo fixado são escolhas explícitas — trocar de modelo
+    # por conta própria quebraria o pin (retry e fallback configurado seguem).
+    # O pool só é ranqueado se houver orçamento.
+    local_only = strategy == "local"
+    max_total = int(getattr(platform.config, "max_total_attempts", DEFAULT_MAX_TOTAL))
+    attempts = plan_attempts(
+        entry,
+        fb_entry,
+        _escalation_pool(platform, plan, messages, turn, local_only)
+        if max_total >= 3 and route_source in ("classified", "affinity")
+        else [],
+        reasoning_req,
+        max_total,
+        local_only=local_only,
+        is_local=lambda e: _model_is_local(platform, e.name),
+    )
+    if not attempts:  # só ocorre com primário não-local na estratégia local
+        _release()
+        return _strategy_unconfigured(strategy, "no local model is available")
 
+    def _outcome(att: Attempt, kind: str, status: int | None) -> str:
+        # para a afinidade: ver _record_affinity
+        if kind == "ok":
+            return "clean" if att.kind == PRIMARY else "degraded"
+        return "degraded" if retriable_failure(status) else "neutral"
+
+    def _meta(n: int) -> dict[str, str]:
+        return {ATTEMPTS_HEADER: str(n), ROUTE_SOURCE_HEADER: route_source}
+
+    def _remember(outcome: str, effective: str) -> None:
+        if affinity is not None:
+            try:
+                _record_affinity(
+                    platform.store, user_id, session_id, affinity, resolved, effective, outcome
+                )
+            except Exception:  # afinidade é otimização — nunca derruba o pedido
+                _log.warning("session affinity write failed", exc_info=True)
+
+    # Raciocínio resolvido POR TENTATIVA (cada modelo declara níveis próprios;
+    # a escalation sobe um nível); `res` guarda a do vencedor para o header.
+    def _res_for(att: Attempt) -> Resolution:
+        return _attempt_reasoning(
+            platform, body, att.entry, att.reasoning_override or reasoning_req
+        )
+
+    attempted = 0
     if not body.get("stream"):
-        kind, payload = await _post_once(client, platform, body, entry, res)
-        if kind == "transport" or (kind == "http" and payload.status_code >= 500):
-            if fb_entry is not None:  # retry ÚNICO — nunca mais que um
-                entry = fb_entry
-                res = _attempt_reasoning(platform, body, entry, reasoning_req)
-                kind, payload = await _post_once(client, platform, body, entry, res)
+        for att in attempts:
+            attempted += 1
+            entry = att.entry
+            res = _res_for(att)
+            kind, payload = await _post_once(client, platform, body, entry, res)
+            status = payload.status_code if kind == "http" else None
+            if kind == "ok" or not retriable_failure(status):
+                break
+        _remember(_outcome(att, kind, status), res.effective)
         if kind == "transport":
             _release()
-            return _err(502, "upstream provider unreachable", "upstream_error")
+            failure = _err(502, "upstream provider unreachable", "upstream_error")
+            failure.headers.update(_meta(attempted))
+            return failure
         if kind == "http":
             _release()
             return Response(
                 content=payload.content,
                 status_code=payload.status_code,
                 media_type=payload.headers.get("content-type", "application/json"),
+                headers=_meta(attempted),
             )
         data = payload
         usage = data.get("usage") or {}
@@ -916,26 +1189,33 @@ async def chat_completions(request: Request) -> Response:
         return JSONResponse(
             data,
             status_code=200,
-            headers={REASONING_HEADER: res.effective, **_cost_headers(entry, res)},
+            headers={
+                REASONING_HEADER: res.effective,
+                **_cost_headers(entry, res),
+                **_meta(attempted),
+            },
         )
 
     # --- streaming -----------------------------------------------------
     # O retry só vale enquanto a falha é detectada antes do primeiro chunk
     # chegar ao cliente (send inicial ou status não-200). Depois do 200 o
     # stream segue — erro no meio libera a reserva, sem duplicar chunks.
-    kind, payload = await _open_once(client, platform, body, entry, res)
-    retriable = fb_entry is not None and (
-        kind == "transport" or (kind == "http" and payload.status_code >= 500)
-    )
-    if retriable:
-        if kind == "http":
-            await _drain(payload)
-        entry = fb_entry
-        res = _attempt_reasoning(platform, body, entry, reasoning_req)
+    for att in attempts:
+        attempted += 1
+        entry = att.entry
+        res = _res_for(att)
         kind, payload = await _open_once(client, platform, body, entry, res)
+        status = payload.status_code if kind == "http" else None
+        if kind == "ok" or not retriable_failure(status) or att is attempts[-1]:
+            break
+        if kind == "http":
+            await _drain(payload)  # devolve a conexão ao pool antes de retentar
+    _remember(_outcome(att, kind, status), res.effective)
     if kind == "transport":
         _release()
-        return _err(502, "upstream provider unreachable", "upstream_error")
+        failure = _err(502, "upstream provider unreachable", "upstream_error")
+        failure.headers.update(_meta(attempted))
+        return failure
     if kind == "http":
         content = await payload.aread()
         await payload.aclose()
@@ -944,6 +1224,7 @@ async def chat_completions(request: Request) -> Response:
             content=content,
             status_code=payload.status_code,
             media_type=payload.headers.get("content-type", "application/json"),
+            headers=_meta(attempted),
         )
 
     async def metered_stream(upstream: httpx.Response) -> AsyncIterator[bytes]:
@@ -987,6 +1268,7 @@ async def chat_completions(request: Request) -> Response:
             "cache-control": "no-store",
             REASONING_HEADER: res.effective,
             **_cost_headers(entry, res),
+            **_meta(attempted),
         },
     )
 

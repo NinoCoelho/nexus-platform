@@ -691,6 +691,7 @@ async def test_fallback_retries_once_on_500(tmp_path: Path) -> None:
     upstream = _ScriptedUpstream(
         [
             {"status": 500, "json": {"error": "boom"}},
+            {"status": 500, "json": {"error": "boom"}},  # retry no mesmo modelo
             {"status": 200, "json": _UPSTREAM_OK},
         ]
     )
@@ -704,9 +705,8 @@ async def test_fallback_retries_once_on_500(tmp_path: Path) -> None:
     resp = await _chat(platform, {"messages": [{"role": "user", "content": "oi"}]})
 
     assert resp.status_code == 200
-    assert len(upstream.calls) == 2  # UMA tentativa de fallback
-    assert upstream.calls[0]["model"] == "primary"
-    assert upstream.calls[1]["model"] == "backup"
+    assert len(upstream.calls) == 3  # primário, retry no mesmo modelo, UM fallback
+    assert [c["model"] for c in upstream.calls] == ["primary", "primary", "backup"]
     rec = platform.quota.reconciled[0]
     assert rec["model"] == "backup"
     # preços do FALLBACK: (10*10 + 20*20)/1e6 — a reserva única foi da primary
@@ -716,7 +716,9 @@ async def test_fallback_retries_once_on_500(tmp_path: Path) -> None:
 
 
 async def test_fallback_retries_on_transport_error(tmp_path: Path) -> None:
-    upstream = _ScriptedUpstream([{"transport": True}, {"status": 200, "json": _UPSTREAM_OK}])
+    upstream = _ScriptedUpstream(
+        [{"transport": True}, {"transport": True}, {"status": 200, "json": _UPSTREAM_OK}]
+    )
     platform = _llm_platform(
         tmp_path / "h",
         models=_fallback_models(),
@@ -727,7 +729,7 @@ async def test_fallback_retries_on_transport_error(tmp_path: Path) -> None:
     resp = await _chat(platform, {"messages": [{"role": "user", "content": "oi"}]})
 
     assert resp.status_code == 200
-    assert len(upstream.calls) == 2
+    assert [c["model"] for c in upstream.calls] == ["primary", "primary", "backup"]
 
 
 async def test_no_fallback_on_4xx_or_without_config(tmp_path: Path) -> None:
@@ -753,7 +755,7 @@ async def test_no_fallback_on_4xx_or_without_config(tmp_path: Path) -> None:
     )
     resp2 = await _chat(platform2, {"messages": [{"role": "user", "content": "oi"}]})
     assert resp2.status_code == 500
-    assert len(upstream2.calls) == 1
+    assert len(upstream2.calls) == 2  # sem fallback: só o retry no mesmo modelo
     assert len(platform2.quota.released) == 1 and platform2.quota.reconciled == []
 
 
@@ -769,7 +771,7 @@ async def test_fallback_never_more_than_once(tmp_path: Path) -> None:
     resp = await _chat(platform, {"messages": [{"role": "user", "content": "oi"}]})
 
     assert resp.status_code == 500
-    assert len(upstream.calls) == 2
+    assert len(upstream.calls) == 3  # primário + UM retry + UM fallback — nunca mais
     assert len(platform.quota.released) == 1 and platform.quota.reconciled == []
 
 
@@ -786,13 +788,14 @@ async def test_fallback_denied_by_group_does_not_retry(tmp_path: Path) -> None:
     resp = await _chat(platform, {"messages": [{"role": "user", "content": "oi"}]})
 
     assert resp.status_code == 500
-    assert len(upstream.calls) == 1  # modelo negado nunca executa, nem via retry
+    assert [c["model"] for c in upstream.calls] == ["primary", "primary"]  # backup negado nunca executa
 
 
 async def test_stream_fallback_before_first_chunk(tmp_path: Path) -> None:
     upstream = _ScriptedUpstream(
         [
             {"status": 500, "json": {"error": "boom"}},
+            {"status": 500, "json": {"error": "boom"}},  # retry no mesmo modelo
             {
                 "sse": _sse(
                     {"choices": [{"delta": {"content": "olá"}}]},
@@ -821,8 +824,8 @@ async def test_stream_fallback_before_first_chunk(tmp_path: Path) -> None:
         body += chunk
     assert b'ol\\u00e1' in body  # json.dumps escapa não-ASCII
     assert body.count(b"data:") == 3  # 2 frames + [DONE] — sem duplicação
-    assert len(upstream.calls) == 2
-    assert upstream.calls[1]["stream"] is True
+    assert len(upstream.calls) == 3
+    assert upstream.calls[2]["stream"] is True
     rec = platform.quota.reconciled[0]
     assert rec["model"] == "backup"
     assert rec["actual"] == pytest.approx((7 * 10 + 3 * 20) / 1e6)  # usage do stream
