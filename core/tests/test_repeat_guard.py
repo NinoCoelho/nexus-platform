@@ -85,3 +85,52 @@ def test_fold_does_not_swallow_pair_with_assistant_text():
     msgs = _pair(0) + _pair(1) + _pair(2, text="mudei de ideia") + _pair(3)
     out = fold_repeated_tool_pairs(msgs)
     assert out is msgs
+
+
+async def test_stop_removes_tools_for_rest_of_turn_and_new_turn_restores():
+    from loom.types import ToolSpec
+
+    from platform_core.agent.context import CURRENT_SESSION_ID
+    from platform_core.agent.loop.repeat_guard import reset_turn
+
+    reg = _registry(lambda n, a: ToolResult(text="same"))
+    reg.specs = lambda: [ToolSpec(name="a", description="", parameters={})]  # type: ignore[method-assign]
+    install_repeat_guard(reg)
+    tok = CURRENT_SESSION_ID.set("s1")
+    try:
+        for _ in range(STOP_AT - 1):
+            await reg.dispatch("a", {})
+        assert len(reg.specs()) == 1  # ainda não travou
+        await reg.dispatch("a", {})
+        assert reg.specs() == []  # hard-stop: sem tools -> só resposta em texto
+        # outra sessão não é afetada
+        CURRENT_SESSION_ID.set("s2")
+        assert len(reg.specs()) == 1
+        CURRENT_SESSION_ID.set("s1")
+        reset_turn("s1")  # novo turno do usuário
+        assert len(reg.specs()) == 1
+        await reg.dispatch("a", {})  # mesma chamada, mesmo resultado: trava de novo
+        assert reg.specs() == []
+    finally:
+        CURRENT_SESSION_ID.reset(tok)
+
+
+async def test_changed_result_after_reset_does_not_retrip():
+    from platform_core.agent.context import CURRENT_SESSION_ID
+    from platform_core.agent.loop.repeat_guard import reset_turn
+
+    state = {"v": "x"}
+    reg = _registry(lambda n, a: ToolResult(text=state["v"]))
+    reg.specs = lambda: [object()]  # type: ignore[method-assign]
+    install_repeat_guard(reg)
+    tok = CURRENT_SESSION_ID.set("s9")
+    try:
+        for _ in range(STOP_AT):
+            await reg.dispatch("a", {})
+        assert reg.specs() == []
+        reset_turn("s9")
+        state["v"] = "y"  # a causa externa foi corrigida
+        await reg.dispatch("a", {})
+        assert len(reg.specs()) == 1
+    finally:
+        CURRENT_SESSION_ID.reset(tok)

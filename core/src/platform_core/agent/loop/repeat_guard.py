@@ -10,8 +10,9 @@ Duas camadas:
 
 * :func:`install_repeat_guard` — em runtime, conta chamadas consecutivas com
   mesmo nome, mesmos argumentos **e** mesmo resultado. A partir de
-  ``WARN_AT`` anexa um aviso ao resultado; a partir de ``STOP_AT`` devolve um
-  erro mandando parar de chamar tools e responder ao usuário.
+  ``WARN_AT`` anexa um aviso ao resultado; em ``STOP_AT`` devolve um erro e
+  **retira as tools do resto do turno** (``specs()`` vazio), o que força o
+  modelo a responder em texto — aviso sozinho foi ignorado 4x.
 * :func:`fold_repeated_tool_pairs` — no histórico enviado ao modelo, dobra uma
   sequência de pares idênticos num só, com a contagem, para o contexto não
   alimentar o loop.
@@ -21,10 +22,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import weakref
 from typing import Any
 
 from loom.tools import ToolRegistry, ToolResult
 
+from ..context import CURRENT_SESSION_ID
 from ..llm.types import ChatMessage, Role
 
 WARN_AT = 3
@@ -53,32 +56,85 @@ def _digest(text: str) -> str:
     return hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()
 
 
-class RepeatGuard:
-    """Estado de repetição consecutiva; uma instância por registry."""
+class _State:
+    __slots__ = ("last", "streak", "tripped")
 
     def __init__(self) -> None:
-        self._last: tuple[str, str] | None = None
+        self.last: tuple[str, str] | None = None
         self.streak = 0
+        self.tripped = False
 
-    def observe(self, name: str, args: Any, result_text: str) -> int:
+
+_GUARDS: "weakref.WeakSet[RepeatGuard]" = weakref.WeakSet()
+_MAX_SESSIONS = 64
+
+
+class RepeatGuard:
+    """Repetição consecutiva por sessão; uma instância por registry."""
+
+    def __init__(self) -> None:
+        self._by_sid: dict[str, _State] = {}
+        _GUARDS.add(self)
+
+    def _state(self, sid: str) -> _State:
+        st = self._by_sid.get(sid)
+        if st is None:
+            if len(self._by_sid) >= _MAX_SESSIONS:
+                self._by_sid.pop(next(iter(self._by_sid)))
+            st = self._by_sid[sid] = _State()
+        return st
+
+    def observe(self, sid: str, name: str, args: Any, result_text: str) -> int:
         """Registra uma chamada concluída e devolve o tamanho da sequência."""
+        st = self._state(sid)
         key = (name, _canon(args) + "|" + _digest(result_text))
-        if key == self._last:
-            self.streak += 1
+        if key == st.last:
+            st.streak += 1
         else:
-            self._last = key
-            self.streak = 1
-        return self.streak
+            st.last, st.streak = key, 1
+        if st.streak >= STOP_AT:
+            st.tripped = True
+        return st.streak
+
+    def tripped(self, sid: str) -> bool:
+        st = self._by_sid.get(sid)
+        return bool(st and st.tripped)
+
+    def reset_turn(self, sid: str) -> None:
+        """Novo turno: devolve as tools. A sequência é mantida; se a próxima
+        chamada repetir de novo o mesmo resultado, trava outra vez."""
+        st = self._by_sid.get(sid)
+        if st:
+            st.tripped = False
+
+
+def reset_turn(sid: str) -> None:
+    """Chamada no início de cada turno (todas as instâncias vivas)."""
+    for g in list(_GUARDS):
+        g.reset_turn(sid or "")
+
+
+def _sid() -> str:
+    try:
+        return CURRENT_SESSION_ID.get() or ""
+    except LookupError:
+        return ""
 
 
 def install_repeat_guard(registry: ToolRegistry) -> RepeatGuard:
-    """Embrulha ``registry.dispatch``; devolve o guard (útil em testes)."""
+    """Embrulha ``registry.dispatch`` e ``registry.specs``; devolve o guard.
+
+    Na ``STOP_AT``-ésima repetição a sessão fica **sem tools até o fim do
+    turno** (``specs()`` vazio): o modelo só consegue responder em texto, o que
+    encerra o turno. Aviso sozinho não bastou (o modelo o ignorou 4x).
+    """
     guard = RepeatGuard()
     wrapped = registry.dispatch
+    wrapped_specs = registry.specs
 
     async def dispatch(name: str, args: dict) -> ToolResult:
         result = await wrapped(name, args)
-        n = guard.observe(name, args, result.text or "")
+        n = guard.observe(_sid(), name, args, result.text or "")
         if n >= STOP_AT:
             return ToolResult(
                 text=_STOP.format(name=name, n=n), is_error=True, metadata=result.metadata
@@ -92,7 +148,11 @@ def install_repeat_guard(registry: ToolRegistry) -> RepeatGuard:
             )
         return result
 
+    def specs() -> list[Any]:
+        return [] if guard.tripped(_sid()) else wrapped_specs()
+
     registry.dispatch = dispatch  # type: ignore[method-assign]
+    registry.specs = specs  # type: ignore[method-assign]
     return guard
 
 
