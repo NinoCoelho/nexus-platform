@@ -133,10 +133,20 @@ async def _confirm_insecure(url: str, headers: dict, ask_user: Any | None) -> Ht
         ),
     })
     answer = str(getattr(result, "answer", "") or "").strip().lower()
-    if answer not in _APPROVE:
+    if answer in _APPROVE:
+        return None
+    if getattr(result, "timed_out", False):
+        return HttpResult(
+            status=None, ok=False, body="",
+            error=("requisição não executada: a confirmação de ignorar o TLS ficou sem resposta "
+                   "(o card de confirmação aparece no chat e expira em 5 min). Avise o usuário "
+                   "para responder 'Sim' no card e tente de novo."),
+        )
+    if getattr(result, "error", None):
         return HttpResult(status=None, ok=False, body="",
-                          error="requisição não executada: o usuário não aprovou ignorar o TLS")
-    return None
+                          error=f"não foi possível pedir a confirmação: {result.error}")
+    return HttpResult(status=None, ok=False, body="",
+                      error="requisição não executada: o usuário recusou ignorar o TLS")
 
 
 class HttpCallHandler:
