@@ -342,7 +342,10 @@ def rank(
         s.score = sum(weights[k] * v for k, v in s.components.items())
 
     # round evita que ruído de ponto flutuante quebre o desempate por nome
-    survivors.sort(key=lambda s: (-round(s.score, 9), s.entry.name))
+    # Empate (sem preço/qualidade cadastrados todos pontuam igual): vale o modelo
+    # padrão do catálogo — a preferência já declarada do admin — e só depois o nome.
+    # Antes o desempate era só por nome, e "GLM" vencia "GLM-Flash" por ordem alfabética.
+    survivors.sort(key=lambda s: (-round(s.score, 9), not s.entry.default, s.entry.name))
     dropped.sort(key=lambda s: s.entry.name)
     return [*survivors, *dropped]
 

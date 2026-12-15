@@ -672,3 +672,16 @@ def test_classify_turn_ignores_the_agent_system_prompt():
     # um pedido realmente complexo continua complexo, com ou sem system
     hard = {"role": "user", "content": "Analise e compare estas duas arquiteturas passo a passo:\n```py\nclass A: ...\n```"}
     assert classify_turn([system, hard]).tier in ("complex", "advanced")
+
+
+def test_rank_tie_prefers_catalog_default_over_alphabetical():
+    """Achado ao vivo: sem preço/qualidade todos empatam e "GLM" vencia o padrão
+    "GLM-Flash" só por ordem alfabética. Em empate vale o modelo padrão."""
+    cands = [_c("GLM", 0.0), _c("GLM-Flash", 0.0, default=True)]
+    for policy in ("economy", "balanced", "performance"):
+        assert _names(rank(cands, policy, GEN, EST))[0] == "GLM-Flash"
+    # sem padrão declarado, o desempate segue sendo o nome (determinístico)
+    assert _names(rank([_c("B", 0.0), _c("A", 0.0)], "economy", GEN, EST))[0] == "A"
+    # o padrão NÃO vence quando há diferença real de preço
+    cheap = _c("cheap", 0.1)
+    assert _names(rank([_c("GLM-Flash", 5.0, default=True), cheap], "economy", GEN, EST))[0] == "cheap"
