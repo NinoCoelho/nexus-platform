@@ -766,3 +766,16 @@ async def test_response_carries_tier_and_domain_headers(tmp_path: Path) -> None:
     # streaming: os headers saem antes do 1º token
     r3 = await _call(p, COMPLEX, stream=True, session="s-stream")
     assert r3.headers[TIER_HEADER] in {"complex", "advanced"}
+
+
+async def test_affinity_keeps_model_and_tier_but_reports_the_current_domain(tmp_path: Path) -> None:
+    """A dica/auditoria descrevem a mensagem atual: depois de "oi" (general), um pedido de
+    código curto reaproveita o modelo, mas o domínio visto é `coding` — não o da 1ª fala."""
+    up = _Up()
+    p = _tiered(tmp_path, up)
+    r1 = await _call(p, SIMPLE)
+    assert r1.headers[DOMAIN_HEADER] == "general" and _source(r1) == "classified"
+    r2 = await _call(p, [{"role": "user", "content": "Escreva um script Python simples"}])
+    assert _source(r2) == "affinity" and up.models[-1] == "cheap"  # modelo/tier mantidos
+    assert r2.headers[DOMAIN_HEADER] == "coding"
+    assert p.store.get_session_routing("u1", "s1", "auto")["domain"] == "coding"

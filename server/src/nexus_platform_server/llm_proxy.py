@@ -993,10 +993,14 @@ def _apply_affinity(
         assert stored is not None
         in_tool_loop = _last_role(messages) not in (None, "user")
         if in_tool_loop or _tier_index(signal.tier) <= _tier_index(str(state["tier"])):
+            # Modelo e tier ficam (catraca), mas o DOMÍNIO é o do pedido atual: a dica
+            # ("código", "texto"…) e a auditoria descrevem esta mensagem, não a primeira
+            # da conversa. Em loop de ferramentas o último item é resultado de tool,
+            # então vale o domínio guardado.
             ctx = _AffinityCtx(
                 key,
                 str(state["tier"]),
-                str(state["domain"]),
+                str(state["domain"]) if in_tool_loop else signal.domain,
                 str(state["effective_policy"]),
                 int(state["fail_count"]),
                 cls_version,
