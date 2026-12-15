@@ -148,7 +148,7 @@ export default function RoutingSection() {
 
           <div className="routing-block routing-split">
             <Breakdown title="Por origem" data={summary.by_source} label={sourceLabel} />
-            <Breakdown title="Por política" data={summary.by_policy} label={strategyLabel} />
+            <Breakdown title="Por política" data={summary.by_policy} label={(k) => (k === "none" || k === "" ? "sem política (modelo explícito)" : strategyLabel(k))} />
           </div>
 
           {status?.shadow && summary.shadow && (
