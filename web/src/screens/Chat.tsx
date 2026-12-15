@@ -52,7 +52,21 @@ export default function Chat({
   const [workingSids, setWorkingSids] = useState<Set<string>>(new Set());
   // §14.1 — card de onboarding do satélite ('conectar meu computador')
   const [satellite, setSatellite] = useState<{ eligible: boolean; connected: boolean } | null>(null);
-  const [satDismissed, setSatDismissed] = useState(false);
+  const [satDismissed, setSatDismissed] = useState(() => {
+    try {
+      return localStorage.getItem("nxp-sat-banner-dismissed") === "1";
+    } catch {
+      return false;
+    }
+  });
+  function dismissSatBanner() {
+    setSatDismissed(true);
+    try {
+      localStorage.setItem("nxp-sat-banner-dismissed", "1");
+    } catch {
+      /* Storage bloqueado — vale só nesta sessão */
+    }
+  }
   const [satPair, setSatPair] = useState<{ deep_link: string; token: string } | null>(null);
   const [notice, setNotice] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
@@ -130,10 +144,28 @@ export default function Chat({
   }
 
   useEffect(() => {
+    if (!selectedId) return;
+    try {
+      localStorage.setItem("nxp-chat-selected-bot", selectedId);
+    } catch {
+      /* Storage bloqueado */
+    }
+  }, [selectedId]);
+
+  useEffect(() => {
     (async () => {
       try {
         const arr = await loadBots();
-        if (arr.length) setSelectedId((cur) => cur ?? arr[0].id);
+        if (arr.length) {
+          let saved: string | null = null;
+          try {
+            saved = localStorage.getItem("nxp-chat-selected-bot");
+          } catch {
+            /* Storage bloqueado */
+          }
+          const pick = arr.find((b) => b.id === saved)?.id ?? arr[0].id;
+          setSelectedId((cur) => cur ?? pick);
+        }
       } catch (e) {
         setPageError(String(e));
       }
@@ -474,7 +506,7 @@ export default function Chat({
                 Conectar satélite
               </Button>
             )}
-            <button className="icon-btn" title="dispensar" onClick={() => setSatDismissed(true)}>
+            <button className="icon-btn" title="dispensar" onClick={dismissSatBanner}>
               ×
             </button>
           </div>
