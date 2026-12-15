@@ -129,3 +129,12 @@ def test_watermark_only_grows() -> None:
     a._remember_watermark("s1", 5_000)
     a._remember_watermark("s1", 1_000)
     assert a._watermark_for("s1") == 5_000
+
+
+def test_multi_iteration_turn_is_not_calibrated():
+    """Provider usage is summed across a turn's LLM calls; comparing that to a
+    single-call estimate pinned the factor at 2.0 and compacted far too early."""
+    a = _agent()
+    history = _history()
+    a._record_token_calibration("s1", _modelled(history) * 20, history, iterations=26)
+    assert a._calibration_for("s1") == 1.0

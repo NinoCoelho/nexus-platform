@@ -562,6 +562,19 @@ class Agent:
         except Exception:  # noqa: BLE001
             pass
 
+    @property
+    def _provider_registry(self) -> Any:
+        return self.__dict__.get("_provider_registry_obj")
+
+    @_provider_registry.setter
+    def _provider_registry(self, value: Any) -> None:
+        self.__dict__["_provider_registry_obj"] = value
+        # Summarizer fallbacks resolve each candidate model through the
+        # registry so it reaches its own provider. Rebuilt on config reload.
+        from .summarize import set_model_resolver
+
+        set_model_resolver(value.get_for_model if value is not None else None)
+
     def _resolve_provider(self, model_id: str | None) -> tuple[LLMProvider, str | None]:
         """Return (nexus_provider, upstream_model_name). Kept for app.py compat."""
         if self._provider_registry and model_id:
@@ -782,18 +795,31 @@ class Agent:
         return self._token_calibration.get(session_id, 1.0)
 
     def _record_token_calibration(
-        self, session_id: str | None, actual_input_tokens: int, working_messages: Any
+        self,
+        session_id: str | None,
+        actual_input_tokens: int,
+        working_messages: Any,
+        iterations: int = 1,
     ) -> None:
-        """Fold this turn's real input size into the session's correction factor."""
+        """Fold this turn's real input size into the session's correction factor.
+
+        ``actual_input_tokens`` is the provider usage **summed over every LLM
+        call in the turn**, while the model below describes a single call. A
+        26-iteration tool turn reported 489K against a ~25K estimate, pinning
+        the factor at its 2.0 ceiling and firing the soft compaction at ~42%
+        of the window instead of 85%. Only a single-call turn is comparable.
+        """
         if not session_id or not actual_input_tokens or actual_input_tokens <= 0:
             return
+        if iterations > 1:
+            return
         try:
-            from .overflow import TOOLS_AND_SYSTEM_OVERHEAD, estimate_tokens
+            from .overflow import estimate_tokens, tools_and_system_overhead
 
             # What our model *thought* the last call would cost: the working
             # set plus the system-prompt/tool-schema overhead the provider
             # also counts but our message estimate excludes.
-            modelled = estimate_tokens(working_messages or []) + TOOLS_AND_SYSTEM_OVERHEAD
+            modelled = estimate_tokens(working_messages or []) + tools_and_system_overhead()
             if modelled <= 0:
                 return
             observed = actual_input_tokens / modelled
@@ -1760,7 +1786,10 @@ class Agent:
         # decision is corrected for this model's actual tokenization instead
         # of trusting the chars/token heuristic outright.
         self._record_token_calibration(
-            st.session_id, ev.get("input_tokens") or 0, st.tr.working_messages
+            st.session_id,
+            ev.get("input_tokens") or 0,
+            st.tr.working_messages,
+            iterations=int(ev.get("iterations") or 1),
         )
 
         persisted_messages = st.tr.build_persisted_messages(ev)
