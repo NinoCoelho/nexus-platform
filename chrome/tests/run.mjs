@@ -33,7 +33,10 @@ let ok = true;
 
 // 1. Every shipped script parses. Cheap, and it catches the edit that a
 //    behavioural test would never reach because the file no longer loads.
-const scripts = readdirSync(CHROME).filter((f) => f.endsWith(".js"));
+const scripts = [
+  ...readdirSync(CHROME).filter((f) => f.endsWith(".js")),
+  ...readdirSync(path.join(CHROME, "lib")).filter((f) => f.endsWith(".js")).map((f) => `lib/${f}`),
+];
 for (const f of scripts) {
   const r = spawnSync(process.execPath, ["--check", path.join(CHROME, f)], {
     encoding: "utf8",

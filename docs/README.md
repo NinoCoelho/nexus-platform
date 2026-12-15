@@ -9,6 +9,7 @@ Estes documentos são a fonte da verdade. **Código não desvia deles sem atuali
 | [pending-ops.md](pending-ops.md) | ciclo de vida de `pending_local_op` (park, dequeue, confirmação mutável, roteamento por device, expiração) |
 | [skills-lifecycle.md](skills-lifecycle.md) | estados e permissões de skills (private → org → permissionada) |
 | [architecture.md](architecture.md) | gateway, workers, UDS, quota e os 12 invariantes |
+| [chrome-extension.md](chrome-extension.md) | extensão Chrome remota: instalação, segurança, rotas `/ext/*`, page tool |
 
 Palavras-chave **DEVE / NÃO DEVE / PODE** seguem RFC 2119.
 

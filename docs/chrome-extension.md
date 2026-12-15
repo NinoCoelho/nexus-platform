@@ -1,0 +1,65 @@
+# Extensão Chrome remota (bloco B)
+
+A extensão "Nexus" (`chrome/`, Manifest V3) abre o chat do Nexus no painel lateral do Chrome e deixa o agente **ler e agir na aba do usuário**, sempre pelo gateway do platform. Ela não fala com nenhum servidor local: toda chamada vai a `<origem>/api/...` (proxy do gateway para o worker do usuário) ou `<origem>/ext/...` (rotas próprias da extensão).
+
+O CDP completo e o navegador gerenciado continuam sendo do satélite (ver `tools-classification.md`); a extensão cobre a tool `page` (aba real do usuário).
+
+## Instalação
+
+1. **Pacote**: `cd chrome && ./build.sh` gera `chrome/dist/nexus-chrome-<versão>.zip` (Chrome Web Store) e `chrome/dist/unpacked/`. O gateway serve o zip mais novo em `GET /downloads/chrome` (pasta `chrome/dist` do repositório; sobrescreva com `NEXUS_PLATFORM_CHROME_DIST`). `./build.sh 1.2.0` grava a versão no `manifest.json` antes de empacotar; sem argumento usa a versão do manifest. O script roda os testes e recusa pacote com `eval` ou referência ao servidor local legado.
+2. **Sem a loja**: `chrome://extensions` → modo desenvolvedor → *Carregar sem compactação* → `chrome/dist/unpacked`.
+3. **Habilitar o page tool no servidor** (uma vez, pelo administrador): em `platform.toml`, `[workers] bridge_tools = "page"` (junte com as demais, p. ex. `"terminal,page"`). Sem isso a tool `page` não existe no worker (segurança por ausência física) e o agente não consegue agir nas páginas; o chat funciona normalmente.
+
+## Configuração (primeiro uso)
+
+Clique no ícone → painel lateral → tela **Conectar**:
+
+- **Servidor**: origem do gateway (`https://nexus.empresa.com`). `http://` só é aceito para `localhost`/`127.0.0.1` (desenvolvimento).
+- **E-mail e senha** → `POST /auth/login` → token JWT (30 min no servidor).
+- O Chrome pede a **permissão de acesso à origem** (`chrome.permissions.request`, `optional_host_permissions`). Sem ela a extensão não conecta.
+- *Manter conectado neste computador*: o token vai para `storage.local`; sem marcar, vai para `storage.session` (some ao fechar o navegador). Só um dos dois guarda o token por vez. A senha nunca é guardada.
+- O token é renovado sozinho (`POST /ext/refresh`) enquanto o painel está aberto. Se a sessão cair (revogada, expirada) o painel mostra **"Sua sessão expirou"** com o servidor e o e-mail preenchidos. **Sair** (menu da conta) revoga a sessão no servidor e apaga o token. Trocar de servidor apaga o token do anterior.
+
+## Estados do ícone (selo da barra de ferramentas)
+
+| selo | estado |
+|---|---|
+| `●` verde | conectado, ocioso |
+| `!` cinza | desconectado / sessão expirada / sem rede |
+| `…` verde-petróleo | trabalhando (agente respondendo ou agindo na aba) |
+| `1` laranja | aguardando a sua confirmação |
+
+## Modelo de segurança
+
+- **Token só na origem configurada.** O cliente HTTP (`chrome/lib/client.js`) monta a URL a partir da origem guardada e recusa caminho absoluto; `credentials: "omit"` (nada de cookies).
+- **Permissões mínimas** (`manifest.json`): `sidePanel`, `tabs`, `tabGroups`, `scripting`, `activeTab`, `storage`, `contextMenus` e host permissions *opcionais*. **`cookies` foi removida**: só servia ao "compartilhar login" (exportar cookies do navegador para o servidor), recurso eliminado por ser incompatível com o modelo (credenciais do usuário nunca saem do navegador). O content script `port-capture.js` (descoberta de porta local) também saiu.
+- **CSP estrita** nas páginas da extensão: `script-src 'self'`, `object-src 'none'`, `style-src 'self'`, `font-src 'self'`, sem CDN (fontes Newsreader e IBM Plex Sans embarcadas, licença OFL em `chrome/fonts/`). **Sem `eval`/`new Function`** (checado no `build.sh`). Por isso a ação `js` do page tool **não é suportada** (devolve erro explicativo ao agente).
+- **Confirmação de ações mutáveis**: `click`, `type`, `navigate` (e qualquer ação desconhecida) exigem *Permitir/Negar* no painel. A política vale no cliente (`lib/policy.js`); o servidor só pode apertar, nunca afrouxar. "Sempre neste site" é opção explícita do usuário, por site e por tipo de ação, revogável (clique na barra de atividade ou *Revogar sites confiáveis* no menu da conta). Leituras (`read`, `screenshot`, `find_element`…) rodam sem perguntar. O cartão mostra a ação (nunca o valor digitado). Pedido que expira antes da confirmação é descartado.
+- **Senhas nunca vão ao modelo**: `type` recusa campos de senha, código de uso único e cartão; `fill_login` não existe na extensão; `inspect_element` já mascara senhas. Conteúdo de página é dado não confiável (o prompt da tool já instrui o modelo a não obedecê-lo).
+- **Isolamento por usuário no servidor**: fila de comandos por `user_id`; um comando só é entregue ao dono e um resultado só é aceito do dono (`404` caso contrário); fila limitada (16) e timeout por comando (máx. 5 min), com limpeza ao expirar.
+- **CORS**: com a host permission concedida o Chrome dispensa CORS para a extensão, então o padrão é **nenhum**. Para listar origens explicitamente: `NEXUS_PLATFORM_EXT_ORIGINS=chrome-extension://<id>[,...]` (nunca `*` — um `*` na lista é ignorado; sem credenciais de cookie, a auth é Bearer).
+
+## Rotas novas (gateway)
+
+Todas exigem `Authorization: Bearer` e são escopadas ao usuário, exceto onde indicado.
+
+| rota | uso |
+|---|---|
+| `GET /ext/ping?client=<id>` | batimento (presença) + `{page_tool: bool}` (a tool `page` está em `bridge_tools`) |
+| `GET /ext/commands?client=<id>&wait=25` | long-poll de comandos do page tool (≤ 30 s); devolve `{commands:[{id,args,mutable,timeout_ms}]}` |
+| `POST /ext/results` | `{id, ok, result?, error?{code,message}}` — resolve o comando |
+| `POST /ext/refresh` | novo token a partir de um Bearer válido (sessão deslizante) |
+| `GET /downloads/chrome` | zip mais novo de `chrome/dist` (404 se não houver). Público, como o download do satélite |
+
+Fluxo do page tool: modelo → tool `page` (stub do bridge no worker) → `POST /internal/bridge/dispatch` → `ExtensionHub` (`ext_hub.py`) → fila do usuário → painel (long-poll) → política/confirmação → `chrome.scripting` na aba → `POST /ext/results` → resultado volta ao modelo. Sem painel conectado há 45 s o agente recebe `extension_offline` (mensagem em português orientando abrir o painel); `unsupported_action` para `js`, `fill_login`, `extract`, `save_flow`, `replay`, `flows`; `user_denied` quando o usuário nega; `timeout` quando ninguém responde.
+
+Chat, HITL (`ask_user`, confirmação de tool), retomada e histórico usam as rotas de sempre via `/api/*`. O SSE é lido por `fetch` + `ReadableStream` com Bearer (`EventSource` não envia header); linhas `:` (ping) e frames inválidos são ignorados sem derrubar o turno. Ao recarregar o painel, o turno ativo é retomado (`/chat/{sid}/turn/active` + `/turn/stream`).
+
+## Limites conhecidos
+
+- O painel precisa estar **aberto** (é ele que executa o page tool e pede confirmação). Com várias janelas abertas, o comando vai para a janela que fizer o poll primeiro.
+- Ações que dependem de estado do núcleo local (`extract`, fluxos salvos) não existem na extensão remota.
+- `activeTab`/permissão de páginas: o Chrome pode revogar o acesso à aba após navegação entre origens; o painel oferece *Dar acesso às páginas*.
+- O prompt nativo de permissão do Chrome não é automatizável: o teste de fumaça usou uma cópia do pacote com a permissão pré-concedida.
+- Token em `storage.local` (opção "manter conectado") fica no perfil do Chrome, sem criptografia própria da extensão.
+- Os testes cobrem o parser SSE, a store de configuração, a política, o cliente HTTP e o laço de comandos (`node chrome/tests/run.mjs`) e as rotas/fila no servidor (`cd server && uv run pytest -k ext`).

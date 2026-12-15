@@ -2,13 +2,32 @@ import {
   openPicker,
   openForwardDialog,
   openNewGroupDialog,
-  openShareLoginDialog,
 } from "./bots-ui.js";
+import { createClient, describeError } from "./lib/client.js";
+import { createConfigStore, normalizeOrigin, originPattern, KEYS } from "./lib/config.js";
+import { AuthEventSource, readSse as readSseRaw, eventData } from "./lib/sse.js";
+import { startCommandLoop } from "./lib/commands.js";
+import { decide, unsupportedReason, describeAction, isMutable } from "./lib/policy.js";
 
-let apiPort = 18989;
+// ── Conexão com o gateway ────────────────────────────────────────────────
+// Origem + token vêm do chrome.storage (lib/config.js). Todas as chamadas
+// passam por `client`: o caminho é relativo e o Bearer só vai à origem
+// configurada.
+const configStore = createConfigStore({
+  local: chrome.storage.local,
+  session: chrome.storage.session,
+});
+const conn = { origin: "", token: "", expiresAt: "", email: "", remember: false, user: null };
+const CLIENT_ID = (globalThis.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Math.random())).slice(0, 24);
+const client = createClient(() => conn, { onAuthLost: () => onAuthLost() });
 
-function apiBase() {
-  return `http://localhost:${apiPort}`;
+function apiFetch(path, init = {}) {
+  return client.raw(path, {
+    method: init.method,
+    headers: init.headers,
+    body: init.body,
+    signal: init.signal,
+  });
 }
 
 const PREAMBLE_EXCERPT = 800;
@@ -27,7 +46,6 @@ const els = {
   pageUrl: document.getElementById("pageUrl"),
   btnStop: document.getElementById("btnStop"),
   btnGrant: document.getElementById("btnGrant"),
-  btnShareLogin: document.getElementById("btnShareLogin"),
   btnClear: document.getElementById("btnClear"),
   btnGroup: document.getElementById("btnGroup"),
   groupBadge: document.getElementById("groupBadge"),
@@ -42,6 +60,24 @@ const els = {
   statusBar: document.getElementById("statusBar"),
   activityWrap: document.getElementById("activityWrap"),
   activityBar: document.getElementById("activityBar"),
+  link: document.getElementById("linkDot"),
+  btnAccount: document.getElementById("btnAccount"),
+  account: document.getElementById("account"),
+  acctEmail: document.getElementById("acctEmail"),
+  acctServer: document.getElementById("acctServer"),
+  btnLogout: document.getElementById("btnLogout"),
+  btnOpenWeb: document.getElementById("btnOpenWeb"),
+  btnRevoke: document.getElementById("btnRevoke"),
+  connect: document.getElementById("connect"),
+  cxForm: document.getElementById("cxForm"),
+  cxTitle: document.getElementById("cxTitle"),
+  cxNote: document.getElementById("cxNote"),
+  cxOrigin: document.getElementById("cxOrigin"),
+  cxEmail: document.getElementById("cxEmail"),
+  cxPass: document.getElementById("cxPass"),
+  cxRemember: document.getElementById("cxRemember"),
+  cxError: document.getElementById("cxError"),
+  cxSubmit: document.getElementById("cxSubmit"),
 };
 
 const state = {
@@ -90,6 +126,7 @@ function normalizedUrl(u) {
 }
 
 function status(text) {
+  els.statusBar.classList.remove("is-error");
   els.statusBar.hidden = !text;
   els.statusBar.textContent = "";
   if (!text) {
@@ -100,23 +137,11 @@ function status(text) {
 }
 
 function onServerUnreachable(detail) {
-  els.statusBar.hidden = false;
-  els.statusBar.textContent = "";
-  els.statusBar.appendChild(
-    document.createTextNode(`Nexus unreachable at ${apiBase()}` + (detail ? ` (${detail})` : "") + " — wrong port? ")
-  );
-  const input = document.createElement("input");
-  input.type = "number";
-  input.value = apiPort;
-  input.style.width = "70px";
-  input.style.margin = "0 4px";
-  const save = el("button", null, "Set");
-  save.onclick = () => {
-    const port = Number(input.value) || 18989;
-    chrome.storage.local.set({ nexusPort: String(port) });
-  };
-  els.statusBar.appendChild(input);
-  els.statusBar.appendChild(save);
+  status("Não foi possível falar com o servidor" + (detail ? ` (${detail})` : "") + ".");
+  els.statusBar.classList.add("is-error");
+  const retry = el("button", null, "Tentar de novo");
+  retry.onclick = () => startChat();
+  els.statusBar.appendChild(retry);
 }
 
 function setHeader(url, title) {
@@ -160,10 +185,9 @@ let botsCache = [];
 let teamsCache = [];
 
 async function refreshBotsData() {
-  const base = apiBase();
   const [bots, teams] = await Promise.allSettled([
-    fetch(`${base}/bots`).then((r) => (r.ok ? r.json() : [])),
-    fetch(`${base}/teams`).then((r) => (r.ok ? r.json() : [])),
+    apiFetch(`/bots`).then((r) => (r.ok ? r.json() : [])),
+    apiFetch(`/teams`).then((r) => (r.ok ? r.json() : [])),
   ]);
   if (bots.status === "fulfilled" && Array.isArray(bots.value)) botsCache = bots.value;
   if (teams.status === "fulfilled" && Array.isArray(teams.value)) teamsCache = teams.value;
@@ -192,7 +216,7 @@ async function threadIdFor(botId) {
   const bot = botsCache.find((b) => b.id === id);
   if (bot && bot.session_id) return bot.session_id;
   try {
-    const r = await fetch(`${apiBase()}/bots/${encodeURIComponent(id)}/thread`);
+    const r = await apiFetch(`/bots/${encodeURIComponent(id)}/thread`);
     if (!r.ok) return null;
     const j = await r.json();
     return j.session_id || null;
@@ -238,7 +262,7 @@ function updateModelChip() {
 
 async function refreshRouting() {
   try {
-    const res = await fetch(`${apiBase()}/routing`);
+    const res = await apiFetch(`/routing`);
     if (!res.ok) {
       els.modelChip.hidden = true;
       return;
@@ -497,12 +521,19 @@ function vaultKind(path) {
   return "file";
 }
 
-function vaultRawUrl(path) {
-  return `${apiBase()}/vault/raw?path=${encodeURIComponent(path)}`;
+// O /vault/raw exige Bearer — <img>/<audio>/<a> não o enviam, então o arquivo
+// vem por fetch autenticado e vira um object URL (revogado ao fechar).
+async function vaultBlobUrl(path) {
+  const res = await apiFetch(`/vault/raw?path=${encodeURIComponent(path)}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const url = URL.createObjectURL(await res.blob());
+  vaultBlobUrls.push(url);
+  return url;
 }
+const vaultBlobUrls = [];
 
 function vaultFetchJson(path, endpoint) {
-  return fetch(`${apiBase()}/${endpoint}?path=${encodeURIComponent(path)}`).then((res) => {
+  return apiFetch(`/${endpoint}?path=${encodeURIComponent(path)}`).then((res) => {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.json();
   });
@@ -557,7 +588,7 @@ function openVaultPreview(path) {
   header.appendChild(titleRow);
   const actions = el("div", "vp-actions");
   const bCopy = el("button", null, "Copy");
-  bCopy.title = "Copy file contents";
+  bCopy.title = "Copiar o conteúdo do arquivo";
   bCopy.onclick = async () => {
     try {
       await navigator.clipboard.writeText(vpCurrentText || "");
@@ -568,11 +599,13 @@ function openVaultPreview(path) {
   actions.appendChild(bCopy);
   const aRaw = document.createElement("a");
   aRaw.className = "vp-raw-link";
-  aRaw.href = vaultRawUrl(path);
-  aRaw.target = "_blank";
-  aRaw.rel = "noopener noreferrer";
-  aRaw.textContent = "Open raw";
-  aRaw.title = "Open the raw file in a new tab";
+  aRaw.href = "#";
+  aRaw.onclick = (e) => {
+    e.preventDefault();
+    vaultBlobUrl(path).then((u) => window.open(u, "_blank", "noopener")).catch(() => status("Não foi possível abrir o arquivo."));
+  };
+  aRaw.textContent = "Abrir original";
+  aRaw.title = "Abrir o arquivo original em uma nova aba";
   actions.appendChild(aRaw);
   const bClose = el("button", "vp-close", "×");
   bClose.title = "Close";
@@ -583,7 +616,7 @@ function openVaultPreview(path) {
   dlg.appendChild(badgeRow);
 
   const body = el("div", "vp-body");
-  body.appendChild(el("p", "vp-dim", "Loading…"));
+  body.appendChild(el("p", "vp-dim", "Carregando…"));
   dlg.appendChild(body);
 
   (async () => {
@@ -598,7 +631,7 @@ function openVaultPreview(path) {
     vpCurrentText = file.content || "";
     if (file.binary) {
       badgeRow.appendChild(el("span", "nx-badge", "binary"));
-      body.replaceChildren(el("p", "vp-dim", "Binary file — use “Open raw” to view or download it."));
+      body.replaceChildren(el("p", "vp-dim", "Arquivo binário — use “Abrir original” para ver ou baixar."));
       bCopy.disabled = true;
       return;
     }
@@ -644,7 +677,7 @@ async function renderVaultContent(path, file, fm) {
   if (vaultKind(path) === "image") {
     const img = document.createElement("img");
     img.className = "vp-media";
-    img.src = vaultRawUrl(path);
+    vaultBlobUrl(path).then((u) => { img.src = u; }).catch(() => {});
     img.alt = path.split("/").pop();
     wrap.appendChild(img);
     return wrap;
@@ -653,7 +686,7 @@ async function renderVaultContent(path, file, fm) {
     const media = document.createElement(vaultKind(path) === "audio" ? "audio" : "video");
     media.className = "vp-media";
     media.controls = true;
-    media.src = vaultRawUrl(path);
+    vaultBlobUrl(path).then((u) => { media.src = u; }).catch(() => {});
     wrap.appendChild(media);
     return wrap;
   }
@@ -687,7 +720,7 @@ async function renderVaultContent(path, file, fm) {
   }
   if (Array.isArray(file.backlinks) && file.backlinks.length) {
     const box = el("div", "vp-backlinks");
-    box.appendChild(el("div", "vp-section-label", "Backlinks"));
+    box.appendChild(el("div", "vp-section-label", "Links de retorno"));
     for (const bl of file.backlinks) {
       const btn = el("button", "vp-backlink", bl);
       btn.setAttribute("data-vault", bl);
@@ -1062,7 +1095,7 @@ function renderMessage(item) {
   const refs = { tools: null, thinkText: null, body: null, nameEl, avatarEl: avatar, botKey: identity.key };
   if (item.thinking) {
     const d = el("details", "think");
-    d.appendChild(el("summary", null, "Thinking"));
+    d.appendChild(el("summary", null, "Raciocínio"));
     refs.thinkText = el("div", "ttext", item.thinking);
     d.appendChild(refs.thinkText);
     wrap.appendChild(d);
@@ -1180,6 +1213,7 @@ function renderAll() {
     els.msgs.appendChild(renderPageConfirm(pendingPage));
   }
   scrollDown();
+  reportBadge();
 }
 
 // Two-step inline confirm (click → "confirma?" for 3s → click = undo):
@@ -1215,13 +1249,13 @@ async function undoLastTurn() {
   if (chat.streaming || !state.sessionId) return;
   let res;
   try {
-    res = await fetch(`${apiBase()}/sessions/${state.sessionId}/messages/last`, { method: "DELETE" });
+    res = await apiFetch(`/sessions/${state.sessionId}/messages/last`, { method: "DELETE" });
   } catch (_) {
-    status("undo failed: network");
+    status("Não foi possível desfazer: falha de rede");
     return;
   }
   if (!res.ok) {
-    status(`undo failed: HTTP ${res.status}`);
+    status(`Não foi possível desfazer (HTTP ${res.status})`);
     return;
   }
   const out = await res.json();
@@ -1272,7 +1306,11 @@ function liveUpdate(item) {
 
 function ensureEvents() {
   if (chat.es || !state.sessionId) return;
-  const es = new EventSource(`${apiBase()}/chat/${state.sessionId}/events?client=panel`);
+  const sid = state.sessionId;
+  const es = new AuthEventSource(
+    (signal) => client.raw(`/chat/${sid}/events?client=panel`, { signal }),
+    { onclose: (status) => { if (status === 404) chat.es = null; } },
+  );
   for (const kind of ["user_enqueued", "user_injected", "queue_removed"]) {
     es.addEventListener(kind, (e) => {
       let p;
@@ -1319,23 +1357,6 @@ function ensureEvents() {
   es.addEventListener("user_request_cancelled", () => {
     if (chat.pendingHitl) {
       chat.pendingHitl.state = "cancelled";
-      renderAll();
-    }
-  });
-  es.addEventListener("page_request", (e) => {
-    let p;
-    try {
-      p = JSON.parse(e.data);
-    } catch (_) {
-      return;
-    }
-    handlePageRequest(p).catch(() => {});
-  });
-  es.addEventListener("page_request_cancelled", () => {
-    if (pendingPage) {
-      pendingPage = null;
-      // Stop the activity spinner — the action never ran.
-      settleActivity();
       renderAll();
     }
   });
@@ -1420,21 +1441,48 @@ async function targetOriginFor(p) {
   return origin ? { origin, host } : null;
 }
 
+// Comandos do page tool chegam por long-poll (GET /ext/commands) e a resposta
+// volta por POST /ext/results. O laço espera cada comando terminar (um por
+// vez), então `pageWaiters` liga o request_id ao fim da ação.
+const pageWaiters = new Map();
+
 function respondPage(requestId, result) {
-  fetch(`${apiBase()}/chat/${state.sessionId}/respond`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ request_id: requestId, answer: JSON.stringify(result) }),
-  }).catch(() => {});
+  let payload;
+  if (result && result.ok !== false) {
+    payload = { ok: true, result };
+  } else {
+    const err = result && result.error;
+    payload = {
+      ok: false,
+      error: typeof err === "object" && err
+        ? err
+        : { code: (result && result.code) || "page_error", message: String(err || "falhou") },
+    };
+  }
+  client
+    .sendResult(requestId, payload)
+    .catch(() => {})
+    .finally(() => {
+      const done = pageWaiters.get(requestId);
+      pageWaiters.delete(requestId);
+      if (done) done();
+    });
 }
 
 function runPageAction(p) {
+  if (p.expiresAt && Date.now() > p.expiresAt) {
+    settleActivity();
+    pendingPage = null;
+    respondPage(p.request_id, { ok: false, code: "expired", error: "o pedido expirou antes da confirmação" });
+    renderAll();
+    return;
+  }
   p.state = "running";
   renderAll();
   chrome.runtime
     .sendMessage({ type: "PAGE_ACT", tabId: state.tabId, action: p.action, params: p.params })
     .then((result) => {
-      const res = result && result.error ? { ok: false, error: result.error } : result || { ok: false, error: "no result" };
+      const res = result && result.error ? { ok: false, error: result.error } : result || { ok: false, error: "sem resultado" };
       // Success settles the bar silently; failure surfaces as a compact
       // error chip (full detail one click away).
       settleActivity(res.ok ? null : res.error);
@@ -1451,32 +1499,29 @@ function runPageAction(p) {
 }
 
 function renderPageConfirm(p) {
-  const card = el("div", "hitl");
-  card.appendChild(el("div", "hprompt", `Permitir: ${friendlyPageAction(p)}?`));
+  const card = el("div", "hitl confirm");
+  card.appendChild(el("div", "hkicker", "O agente quer agir nesta página"));
+  card.appendChild(el("div", "hprompt", describeAction(p.action, p.params)));
+  if (p.trust && p.trust.host) card.appendChild(el("div", "hhost", p.trust.host));
   const row = el("div", "hrow");
-  const bOk = el("button", null, "Allow");
-  const bNo = el("button", null, "Deny");
+  const bOk = el("button", "primary", "Permitir");
+  const bNo = el("button", null, "Negar");
   bOk.onclick = () => {
     runPageAction(p);
   };
   bNo.onclick = () => {
-    card.classList.add("done");
-    card.appendChild(el("div", "hstate", "denied"));
     settleActivity();
-    chat.messages.push({ role: "info", text: "Ação negada pelo usuário" });
-    respondPage(p.request_id, { ok: false, error: "denied by user" });
+    chat.messages.push({ role: "info", text: "Ação negada por você." });
+    respondPage(p.request_id, { ok: false, code: "user_denied", error: "o usuário negou a ação" });
     pendingPage = null;
     renderAll();
   };
   row.appendChild(bOk);
-  // Remember the decision for this site (js/navigate only — fill_login
-  // never gets a remember button).
+  // Escolha explícita e revogável do usuário: lembrar esta ação neste site.
   if (p.trust && p.trust.origin && p.trust.host) {
-    const bAlways = el("button", null, `Always on ${p.trust.host}`);
-    bAlways.title = "Future js/navigate actions on this site run without asking";
+    const bAlways = el("button", "ghost", `Sempre em ${p.trust.host}`);
+    bAlways.title = "Próximas ações deste tipo neste site rodam sem perguntar (revogável na barra de atividade)";
     bAlways.onclick = () => {
-      card.classList.add("done");
-      card.appendChild(el("div", "hstate", `allowed — ${p.trust.host} remembered`));
       trustOrigin(p.trust.origin, p.action).then(() => runPageAction(p));
     };
     row.appendChild(bAlways);
@@ -1488,36 +1533,68 @@ function renderPageConfirm(p) {
 
 async function handlePageRequest(p) {
   if (state.closed || pendingPage) {
-    respondPage(p.request_id, { ok: false, error: state.closed ? "tab closed" : "another page action is pending" });
+    respondPage(p.request_id, { ok: false, code: "busy", error: state.closed ? "aba fechada" : "outra ação na página está pendente" });
+    return;
+  }
+  const denied = unsupportedReason(p.action);
+  if (denied) {
+    respondPage(p.request_id, { ok: false, code: "unsupported_action", error: denied });
     return;
   }
   pendingPage = p;
   pushActivityStart(p);
-  // fill_login types a stored password into the page — authenticating as
-  // the user deserves the same Allow/Deny gate as navigate/js. Never
-  // auto-executed, and the status bar shows only the site name.
-  if (p.action === "js" || p.action === "navigate" || p.action === "fill_login") {
-    const t = p.action === "fill_login" ? null : await targetOriginFor(p);
-    if (t) {
-      const map = await loadAutoAllow();
-      if ((map[t.origin] || []).includes(p.action)) {
-        // Trusted site for this action — run without the card; the status
-        // bar marks the trust (click the chip to revoke it).
-        if (activity.current) {
-          activity.current.trustedHost = t.host;
-          activity.current.revokeOrigin = t.origin;
-        }
-        renderActivityBar();
-        runPageAction(p);
-        return;
-      }
+  const t = await targetOriginFor(p);
+  const trusted = await loadAutoAllow();
+  const verdict = decide({
+    action: p.action,
+    serverMutable: p.serverMutable,
+    origin: t ? t.origin : "",
+    trusted,
+  });
+  if (verdict === "run") {
+    if (isMutable(p.action, p.serverMutable) && t && activity.current) {
+      // Site confiável por escolha do usuário: a barra marca (clique revoga).
+      activity.current.trustedHost = t.host;
+      activity.current.revokeOrigin = t.origin;
+      renderActivityBar();
     }
-    p.state = "confirm";
-    p.trust = t;
-    renderAll();
+    runPageAction(p);
     return;
   }
-  runPageAction(p);
+  p.state = "confirm";
+  p.trust = t;
+  renderAll();
+}
+
+// Laço do page tool remoto (long-poll). Reiniciado a cada (re)conexão.
+let commandLoop = null;
+function startPageTool() {
+  stopPageTool();
+  commandLoop = startCommandLoop({
+    client,
+    clientId: CLIENT_ID,
+    onState: (st) => {
+      if (st === "auth") onAuthLost();
+      setLink(st === "offline" ? "offline" : "online");
+    },
+    onCommand: (cmd) =>
+      new Promise((resolve) => {
+        const { action, ...params } = cmd.args;
+        const p = {
+          request_id: cmd.id,
+          action: String(action || ""),
+          params,
+          serverMutable: cmd.mutable === true,
+          expiresAt: Date.now() + (Number(cmd.timeout_ms) || 120000),
+        };
+        pageWaiters.set(cmd.id, resolve);
+        handlePageRequest(p).catch((err) => respondPage(cmd.id, { ok: false, error: String(err && err.message) }));
+      }),
+  });
+}
+function stopPageTool() {
+  if (commandLoop) commandLoop.stop();
+  commandLoop = null;
 }
 
 function respond(requestId, answer, card, buttons) {
@@ -1525,7 +1602,7 @@ function respond(requestId, answer, card, buttons) {
   // The server's RespondPayload.answer is a string — objects (form answers)
   // and booleans (confirm) must be JSON-encoded, mirroring the main UI.
   const encoded = typeof answer === "string" ? answer : JSON.stringify(answer);
-  fetch(`${apiBase()}/chat/${state.sessionId}/respond`, {
+  apiFetch(`/chat/${state.sessionId}/respond`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ request_id: requestId, answer: encoded }),
@@ -1607,7 +1684,7 @@ function renderHitl(p) {
   } else {
     const ta = el("textarea");
     ta.rows = 2;
-    const b = el("button", null, "Send");
+    const b = el("button", null, "Enviar");
     b.onclick = () => submit(ta.value);
     buttons.push(b);
     row.appendChild(ta);
@@ -1704,7 +1781,7 @@ function send() {
     chat.settled = false;
     chat.ctrl = new AbortController();
     setBusy(true);
-    return fetch(`${apiBase()}/chat/stream`, {
+    return apiFetch(`/chat/stream`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       // project_id binds a fresh session to the selected bot — no-op on
@@ -1752,7 +1829,7 @@ function sendQueued(text) {
   ensureEvents();
   chat.queue.push({ qid: null, text });
   renderQueue();
-  fetch(`${apiBase()}/chat/stream`, {
+  apiFetch(`/chat/stream`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -1782,14 +1859,14 @@ function sendQueued(text) {
     chat.queue = chat.queue.filter((q) => !(q.text === text && !q.qid));
     els.input.value = text;
     renderQueue();
-    status(`could not queue message: ${err.message}`);
+    status(`Não foi possível enfileirar a mensagem: ${err.message}`);
   });
 }
 
 function removeQueued(qid) {
   chat.queue = chat.queue.filter((q) => q.qid !== qid);
   renderQueue();
-  fetch(`${apiBase()}/chat/${state.sessionId}/queue/${encodeURIComponent(qid)}`, {
+  apiFetch(`/chat/${state.sessionId}/queue/${encodeURIComponent(qid)}`, {
     method: "DELETE",
   }).catch(() => {});
 }
@@ -1802,7 +1879,7 @@ function renderQueue() {
     chip.appendChild(el("span", "qchip-text", q.text));
     if (q.qid) {
       const x = el("button", "qchip-x", "×");
-      x.title = "Remove from queue";
+      x.title = "Remover da fila";
       x.onclick = () => removeQueued(q.qid);
       chip.appendChild(x);
     } else {
@@ -1855,56 +1932,10 @@ function onQueueEvent(kind, data) {
   renderAll();
 }
 
+// Eventos do turno: o parser (lib/sse.js) ignora comentários/ping e frames
+// inválidos; aqui só se converte o corpo em objeto (texto cru vira {text}).
 async function readSse(res, onEvent) {
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = "";
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
-    for (;;) {
-      const idx = buf.indexOf("\n\n");
-      if (idx < 0) break;
-      const frame = buf.slice(0, idx);
-      buf = buf.slice(idx + 2);
-      const parsed = parseFrame(frame);
-      if (parsed) onEvent(parsed.event, parsed.data);
-    }
-  }
-}
-
-function parseFrame(frame) {
-  let event = null;
-  let data = null;
-  for (const line of frame.split("\n")) {
-    if (!line || line.startsWith(":")) continue;
-    if (line.startsWith("event:")) {
-      event = line.slice(6).trim();
-    } else if (line.startsWith("data:")) {
-      const raw = line.slice(5).replace(/^ /, "");
-      data = data == null ? raw : `${data}\n${raw}`;
-    }
-  }
-  if (event || data != null) {
-    let parsed = data;
-    if (data != null) {
-      try {
-        parsed = JSON.parse(data);
-      } catch (_) {
-        parsed = { text: data };
-      }
-    }
-    return { event: event || "message", data: parsed };
-  }
-  const trimmed = frame.trim();
-  if (trimmed.startsWith("{")) {
-    try {
-      const obj = JSON.parse(trimmed);
-      if (obj && obj.type) return { event: obj.type, data: obj };
-    } catch (_) {}
-  }
-  return null;
+  await readSseRaw(res, (ev) => onEvent(ev.event, eventData(ev)));
 }
 
 /**
@@ -2053,7 +2084,7 @@ function handleEvent(sink, ev, data) {
     liveUpdate(asst);
   } else if (ev === "error") {
     asst.error = data.detail || data.reason || "unknown error";
-    status(`error: ${asst.error}`);
+    status(`Erro: ${asst.error}`);
     liveUpdate(asst);
   }
 }
@@ -2061,7 +2092,7 @@ function handleEvent(sink, ev, data) {
 async function loadHistory() {
   let res;
   try {
-    res = await fetch(`${apiBase()}/sessions/${state.sessionId}`);
+    res = await apiFetch(`/sessions/${state.sessionId}`);
   } catch (_) {
     onServerUnreachable();
     return;
@@ -2071,7 +2102,7 @@ async function loadHistory() {
     return;
   }
   if (!res.ok) {
-    status(`could not load history: HTTP ${res.status}`);
+    status(`Não foi possível carregar o histórico (HTTP ${res.status})`);
     return;
   }
   const sess = await res.json();
@@ -2137,12 +2168,12 @@ async function addToGroup() {
   try {
     const res = await chrome.runtime.sendMessage({ type: "GROUP_ADD", tabId: state.tabId });
     if (res && res.error) {
-      status(`could not group tab: ${res.error}`);
+      status(`Não foi possível agrupar a aba: ${res.error}`);
       return;
     }
     refreshGroup();
   } catch (err) {
-    status(`could not group tab: ${err.message}`);
+    status(`Não foi possível agrupar a aba: ${err.message}`);
   }
 }
 
@@ -2180,7 +2211,7 @@ function onWorkerMessage(msg) {
       chat.es.close();
       chat.es = null;
     }
-    els.msgs.appendChild(el("div", "info", "Tab closed."));
+    els.msgs.appendChild(el("div", "info", "Aba fechada."));
     setBusy(true);
   }
 }
@@ -2204,7 +2235,7 @@ async function openBotThread(botId) {
   if (chat.streaming || state.closed) return;
   const sid = await threadIdFor(botId);
   if (!sid) {
-    status("could not open that bot's conversation");
+    status("Não foi possível abrir a conversa desse bot");
     return;
   }
   await switchSession(sid, botId === MAIN_BOT_ID ? null : botId);
@@ -2239,7 +2270,7 @@ async function clearContext() {
   disarmClear();
   let out;
   try {
-    const r = await fetch(`${apiBase()}/sessions/${state.sessionId}/clear-context`, {
+    const r = await apiFetch(`/sessions/${state.sessionId}/clear-context`, {
       method: "POST",
     });
     if (!r.ok) {
@@ -2249,17 +2280,17 @@ async function clearContext() {
     }
     out = await r.json();
   } catch (_) {
-    status("clear failed — is the server reachable?");
+    status("Não foi possível limpar o contexto. O servidor está acessível?");
     return;
   }
   if (!out.rotated) {
-    status("nothing to clear yet — say something first");
+    status("Ainda não há nada para limpar — escreva algo primeiro");
     return;
   }
   // The thread id changed; rebind the tab exactly like a bot switch. The
   // owning bot is the same, so the project id carries over.
   await switchSession(out.session_id, state.projectId);
-  status("context cleared — the previous conversation is in the archive");
+  status("Contexto limpo — a conversa anterior está no arquivo");
 }
 
 // Rebind the tab to a server-known session (a bot's thread or a team chat) —
@@ -2306,7 +2337,7 @@ async function attachActiveTurn(depth) {
   chainHops = depth || 0;
   let running = false;
   try {
-    const r = await fetch(`${apiBase()}/chat/${state.sessionId}/turn/active`);
+    const r = await apiFetch(`/chat/${state.sessionId}/turn/active`);
     running = r.ok && (await r.json()).running;
   } catch (_) {
     return;
@@ -2321,7 +2352,7 @@ async function attachActiveTurn(depth) {
   setBusy(true);
   renderAll();
   try {
-    const res = await fetch(`${apiBase()}/chat/${state.sessionId}/turn/stream?client=panel`);
+    const res = await apiFetch(`/chat/${state.sessionId}/turn/stream?client=panel`);
     await readSse(res, (ev, data) => handleEvent(sink, ev, data));
   } catch (_) {}
   const last = chat.messages[chat.messages.length - 1];
@@ -2346,7 +2377,7 @@ function watchChainedTurn() {
   setTimeout(async () => {
     if (token !== attachToken || state.closed || chat.streaming) return;
     try {
-      const r = await fetch(`${apiBase()}/chat/${state.sessionId}/turn/active`);
+      const r = await apiFetch(`/chat/${state.sessionId}/turn/active`);
       if (r.ok && (await r.json()).running) {
         attachActiveTurn(chainHops + 1);
       }
@@ -2364,7 +2395,7 @@ async function openForward() {
   await refreshBotsData();
   updateBotChip();
   if (!botsCache.length) {
-    status("could not load bots — is the Nexus server running?");
+    status("Não foi possível carregar os bots. Verifique a conexão com o servidor.");
     return;
   }
   const lastAsst = [...chat.messages]
@@ -2388,7 +2419,7 @@ async function runForward({ bot, text }) {
   const projectId = bot.kind === "coordinator" ? null : bot.id;
   const targetSid = await threadIdFor(bot.id);
   if (!targetSid) {
-    status("could not open that bot's conversation");
+    status("Não foi possível abrir a conversa desse bot");
     return;
   }
   try {
@@ -2421,7 +2452,7 @@ async function runForward({ bot, text }) {
   setBusy(true);
   renderAll();
   try {
-    const res = await fetch(`${apiBase()}/chat/stream`, {
+    const res = await apiFetch(`/chat/stream`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -2443,7 +2474,7 @@ async function runForward({ bot, text }) {
     }
     await readSse(res, (ev, data) => handleEvent(sink, ev, data));
   } catch (err) {
-    if (err && err.name !== "AbortError") status(`forward failed: ${err.message}`);
+    if (err && err.name !== "AbortError") status(`Falha ao encaminhar: ${err.message}`);
   } finally {
     const last = chat.messages[chat.messages.length - 1];
     if (last && last.role === "assistant") last.streaming = false;
@@ -2477,14 +2508,14 @@ async function openBotPicker() {
 async function openNewGroup() {
   await refreshBotsData();
   if (!botsCache.length) {
-    status("could not load bots — is the Nexus server running?");
+    status("Não foi possível carregar os bots. Verifique a conexão com o servidor.");
     return;
   }
   openNewGroupDialog({
     bots: botsCache,
     onCreate: async ({ name, members, mode }) => {
       try {
-        const res = await fetch(`${apiBase()}/teams`, {
+        const res = await apiFetch(`/teams`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ name, members, mode }),
@@ -2495,13 +2526,13 @@ async function openNewGroup() {
             const j = await res.json();
             detail = j.detail || detail;
           } catch (_) {}
-          status(`could not create group: ${detail}`);
+          status(`Não foi possível criar o grupo: ${detail}`);
           return;
         }
         const created = await res.json();
         switchSession(created.session_id, null);
       } catch (err) {
-        status(`could not create group: ${err.message}`);
+        status(`Não foi possível criar o grupo: ${err.message}`);
       }
     },
   });
@@ -2596,7 +2627,7 @@ function mentionKeydown(e) {
 
 function stopTurn() {
   if (!chat.streaming) return;
-  fetch(`${apiBase()}/chat/${state.sessionId}/cancel`, { method: "POST" }).catch(() => {});
+  apiFetch(`/chat/${state.sessionId}/cancel`, { method: "POST" }).catch(() => {});
   if (chat.ctrl) chat.ctrl.abort();
 }
 
@@ -2605,204 +2636,223 @@ async function grantAccess() {
     const granted = await chrome.permissions.request({ origins: ["<all_urls>"] });
     if (granted) els.btnGrant.hidden = true;
   } catch (err) {
-    status(`permission request failed: ${err.message}`);
+    status(`Falha ao pedir a permissão: ${err.message}`);
   }
 }
 
-// ── Share a login (cookie export) ────────────────────────────────────────
-//
-// Reads this browser's cookies and POSTs them to /cookies/import, where they
-// become a Netscape jar the managed browsers can inject per bot (see
-// browser/cookies.py). Needs the optional <all_urls> grant — chrome.cookies
-// only returns cookies for hosts the extension may access — so it asks for
-// that first rather than silently returning an empty list.
-
-/** Group this browser's cookies by registrable-ish host, biggest first. */
-async function collectCookieDomains() {
-  const all = await chrome.cookies.getAll({});
-  const byDomain = new Map();
-  for (const c of all) {
-    const d = c.domain.startsWith(".") ? c.domain.slice(1) : c.domain;
-    byDomain.set(d, (byDomain.get(d) || 0) + 1);
-  }
-  return [...byDomain.entries()]
-    .map(([domain, count]) => ({ domain, count }))
-    .sort((a, b) => b.count - a.count);
+// ── Tema ────────────────────────────────────────────────────────────────
+// "auto" segue o sistema; "light"/"dark" forçam (guardado em nxTheme).
+let themePref = "auto";
+function applyTheme(pref) {
+  themePref = pref === "light" || pref === "dark" ? pref : "auto";
+  document.documentElement.setAttribute("data-theme", themePref);
 }
 
-async function shareLogin() {
-  let granted = false;
+// ── Selo da barra de ferramentas + estado do link ────────────────────────
+let linkState = "online";
+let lastBadge = "";
+function badgeState() {
+  if (!conn.token || linkState === "offline") return "disconnected";
+  const hitl = chat.pendingHitl && chat.pendingHitl.state !== "cancelled";
+  if ((pendingPage && pendingPage.state === "confirm") || hitl) return "confirm";
+  if (pendingPage || chat.streaming) return "working";
+  return "connected";
+}
+function reportBadge() {
+  const b = badgeState();
+  if (b === lastBadge) return;
+  lastBadge = b;
   try {
-    granted = await chrome.permissions.contains({ origins: ["<all_urls>"] });
-    if (!granted) {
-      granted = await chrome.permissions.request({ origins: ["<all_urls>"] });
-    }
-  } catch (err) {
-    status(`permission request failed: ${err.message}`);
-    return;
-  }
-  if (!granted) {
-    status("sharing a login needs access to the sites you pick");
-    return;
-  }
-
-  let domains;
-  try {
-    domains = await collectCookieDomains();
-  } catch (err) {
-    status(`could not read cookies: ${err.message}`);
-    return;
-  }
-
-  let currentHost = "";
-  try {
-    currentHost = new URL(state.url).hostname;
+    chrome.runtime.sendMessage({ type: "BADGE", state: b }).catch(() => {});
   } catch (_) {}
-
-  openShareLoginDialog({
-    domains,
-    currentHost,
-    onShare: async (chosen) => {
-      status("sharing login…");
-      try {
-        const all = await chrome.cookies.getAll({});
-        const payload = {
-          domains: chosen.map((domain) => ({
-            domain,
-            // Both the bare and dot-prefixed forms belong to this site.
-            cookies: all
-              .filter((c) => c.domain === domain || c.domain === `.${domain}`)
-              .map((c) => ({
-                name: c.name,
-                value: c.value,
-                domain: c.domain,
-                path: c.path || "/",
-                secure: c.secure,
-                httpOnly: c.httpOnly,
-                expirationDate: c.expirationDate || 0,
-              })),
-          })),
-        };
-        const res = await fetch(`${apiBase()}/cookies/import`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        status(
-          `shared ${data.imported} cookies for ${(data.domains || []).length} site(s) — ` +
-            "pick them up from a bot's Browser tab"
-        );
-      } catch (err) {
-        status(`sharing failed: ${err.message}`);
-      }
-    },
-  });
+}
+function setLink(st) {
+  if (st === linkState) return;
+  linkState = st;
+  els.link.classList.toggle("is-offline", st === "offline");
+  els.link.title = st === "offline" ? "Sem conexão com o servidor" : "Conectado";
+  reportBadge();
 }
 
-/** Theme names tokens.css actually defines — anything else is ignored so a
- *  stale storage value can't leave the panel with no palette at all. */
-const THEMES = new Set(["mermaidcore", "neutrals", "neon", "biophilic"]);
+// ── Conectar / sair ──────────────────────────────────────────────────────
+let authLostHandled = false;
+let timers = [];
 
-/**
- * Match the app's appearance. `data-theme` picks the palette and
- * `--brightness` interpolates dark (0) ↔ light (1) — the same contract as
- * ui/src/tokens.css. Values come from the app's localStorage via
- * port-capture.js; `undefined` means "leave this one alone", so a change to
- * only one of the two keys doesn't reset the other.
- */
-function applyTheme(theme, dark) {
-  const root = document.documentElement;
-  if (typeof theme === "string" && THEMES.has(theme)) {
-    root.setAttribute("data-theme", theme);
+function stopSession() {
+  stopPageTool();
+  for (const t of timers) clearInterval(t);
+  timers = [];
+  if (chat.ctrl) {
+    try { chat.ctrl.abort(); } catch (_) {}
   }
-  if (typeof dark === "boolean") {
-    root.style.setProperty("--brightness", dark ? "0" : "1");
+  if (chat.es) {
+    chat.es.close();
+    chat.es = null;
   }
+  for (const u of vaultBlobUrls.splice(0)) URL.revokeObjectURL(u);
 }
 
-async function init() {
-  const win = await chrome.windows.getCurrent();
-  state.windowId = win.id;
+function showConnect(opts = {}) {
+  els.connect.hidden = false;
+  document.body.classList.add("is-connecting");
+  els.cxOrigin.value = conn.origin || els.cxOrigin.value;
+  els.cxEmail.value = conn.email || els.cxEmail.value;
+  els.cxRemember.checked = Boolean(conn.remember);
+  els.cxPass.value = "";
+  els.cxNote.hidden = !opts.expired;
+  els.cxError.textContent = "";
+  els.cxTitle.textContent = opts.expired ? "Sua sessão expirou" : "Conectar ao Nexus";
+  (conn.origin ? (conn.email ? els.cxPass : els.cxEmail) : els.cxOrigin).focus();
+}
+
+function hideConnect() {
+  els.connect.hidden = true;
+  document.body.classList.remove("is-connecting");
+}
+
+function onAuthLost() {
+  if (authLostHandled || !conn.token) return;
+  authLostHandled = true;
+  conn.token = "";
+  stopSession();
+  configStore.clearSession().catch(() => {});
+  reportBadge();
+  showConnect({ expired: true });
+}
+
+async function logout() {
+  closeAccount();
   try {
-    const data = await chrome.storage.local.get([
-      "nexusPort", "nexusModel", "nexusTheme", "nexusDark",
-    ]);
-    apiPort = Number(data.nexusPort) || 18989;
-    state.modelId = typeof data.nexusModel === "string" ? data.nexusModel : "";
-    applyTheme(data.nexusTheme, data.nexusDark);
+    await client.json("/auth/logout", { method: "POST", prefix: "" });
   } catch (_) {}
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "local" && changes.nexusPort) {
-      apiPort = Number(changes.nexusPort.newValue) || 18989;
-      status(`server port set to ${apiPort}`);
-      // A different server exposes different models — refresh the list
-      // (refreshRouting also drops a choice the new server doesn't know).
-      refreshRouting();
-    }
-    // Follow the app's theme live (captured by port-capture.js on any
-    // Nexus-served page), so switching theme in the app reaches open panels.
-    if (area === "local" && (changes.nexusTheme || changes.nexusDark)) {
-      applyTheme(
-        changes.nexusTheme ? changes.nexusTheme.newValue : undefined,
-        changes.nexusDark ? changes.nexusDark.newValue : undefined,
-      );
-    }
-    // Keep panels in sync when the choice is made from another panel.
-    if (area === "local" && changes.nexusModel) {
-      const next = typeof changes.nexusModel.newValue === "string" ? changes.nexusModel.newValue : "";
-      if (next !== state.modelId) {
-        state.modelId = next;
-        updateModelChip();
-      }
-    }
-  });
-  const st = await chrome.runtime.sendMessage({ type: "GET_STATE", windowId: state.windowId });
-  if (!st || st.error) {
-    status(st && st.error ? st.error : "could not read tab state");
-    return;
-  }
-  state.tabId = st.tabId;
-  state.sessionId = st.sessionId;
-  state.projectId = st.projectId || null;
-  state.url = st.url;
-  state.title = st.title;
-  setHeader(st.url, st.title);
-  // The bots listing is now on the critical path rather than lazy: it carries
-  // each bot's thread id, and the panel no longer mints a session of its own,
-  // so there is nothing to show history for until it has resolved. An
-  // unbound tab opens the coordinator's thread — the panel's equivalent of
-  // the sidebar's topmost "main" row.
-  await refreshBotsData().catch(() => {});
-  if (!state.sessionId) {
-    state.sessionId = await threadIdFor(state.projectId);
-    if (state.sessionId) {
-      try {
-        await chrome.runtime.sendMessage({
-          type: "SET_SESSION",
-          tabId: state.tabId,
-          sessionId: state.sessionId,
-          projectId: state.projectId,
-        });
-      } catch (_) {}
-    }
-  }
-  updateBotChip();
+  authLostHandled = true;
+  conn.token = "";
+  conn.user = null;
+  stopSession();
+  await configStore.clearSession();
+  resetChatState();
   renderAll();
-  if (state.sessionId) {
-    await loadHistory();
-  } else {
-    onServerUnreachable();
+  reportBadge();
+  showConnect();
+}
+
+async function submitConnect(e) {
+  e.preventDefault();
+  const n = normalizeOrigin(els.cxOrigin.value);
+  if (n.error) {
+    els.cxError.textContent = n.error;
+    return;
   }
-  refreshGroup();
+  const email = els.cxEmail.value.trim();
+  const password = els.cxPass.value;
+  if (!email || !password) {
+    els.cxError.textContent = "Informe e-mail e senha.";
+    return;
+  }
+  els.cxSubmit.disabled = true;
+  els.cxError.textContent = "";
+  try {
+    // Primeiro await: precisa acontecer dentro do gesto do usuário (o clique).
+    const granted = await chrome.permissions.request({ origins: [originPattern(n.origin)] });
+    if (!granted) {
+      els.cxError.textContent = "Sem a permissão de acesso a este servidor a extensão não consegue conectar.";
+      return;
+    }
+    await configStore.changeOrigin(n.origin);
+    conn.origin = n.origin;
+    conn.token = "";
+    const r = await client.login(email, password);
+    const remember = els.cxRemember.checked;
+    await configStore.saveSession(
+      { token: r.token, expiresAt: r.expires_at, user: r.user },
+      { email, remember },
+    );
+    Object.assign(conn, { token: r.token, expiresAt: r.expires_at, user: r.user, email, remember });
+    els.cxPass.value = "";
+    authLostHandled = false;
+    hideConnect();
+    await startChat();
+  } catch (err) {
+    els.cxError.textContent =
+      err && err.status === 401 ? "E-mail ou senha incorretos." : describeError(err);
+  } finally {
+    els.cxSubmit.disabled = false;
+  }
+}
+
+// Renova o token no meio da vida (30 min no servidor) enquanto o painel está
+// em uso, sem pedir a senha de novo.
+async function maybeRefreshToken() {
+  const left = Date.parse(conn.expiresAt) - Date.now();
+  if (!conn.token || !(left < 12 * 60 * 1000)) return;
+  try {
+    const r = await client.refresh();
+    await configStore.saveSession(
+      { token: r.token, expiresAt: r.expires_at, user: r.user },
+      { email: conn.email, remember: conn.remember },
+    );
+    Object.assign(conn, { token: r.token, expiresAt: r.expires_at });
+  } catch (_) {
+    // 401 já cai em onAuthLost; falha de rede tenta de novo no próximo ciclo
+  }
+}
+
+async function heartbeat() {
+  if (!conn.token) return;
+  try {
+    await client.ping(CLIENT_ID);
+    setLink("online");
+  } catch (err) {
+    if (!(err && err.status === 401)) setLink("offline");
+  }
+}
+
+// ── Conta (popover) ──────────────────────────────────────────────────────
+function closeAccount() {
+  els.account.hidden = true;
+}
+function openAccount() {
+  els.acctEmail.textContent = (conn.user && conn.user.email) || conn.email || "";
+  els.acctServer.textContent = conn.origin.replace(/^https?:\/\//, "");
+  for (const b of els.account.querySelectorAll("[data-theme-pref]")) {
+    b.classList.toggle("on", b.dataset.themePref === themePref);
+  }
+  els.account.hidden = false;
+}
+
+// ── Início ───────────────────────────────────────────────────────────────
+function bindUi() {
+  els.cxForm.addEventListener("submit", submitConnect);
+  els.btnAccount.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (els.account.hidden) openAccount();
+    else closeAccount();
+  });
+  document.addEventListener("click", (e) => {
+    if (!els.account.hidden && !e.target.closest("#account")) closeAccount();
+  });
+  els.btnLogout.addEventListener("click", logout);
+  els.btnOpenWeb.addEventListener("click", () => {
+    if (conn.origin) chrome.tabs.create({ url: conn.origin });
+    closeAccount();
+  });
+  els.btnRevoke.addEventListener("click", async () => {
+    autoAllowCache = {};
+    await chrome.storage.local.set({ pageAutoAllow: {} });
+    els.btnRevoke.textContent = "Sites revogados";
+    setTimeout(() => { els.btnRevoke.textContent = "Revogar sites confiáveis"; }, 1500);
+  });
+  for (const b of els.account.querySelectorAll("[data-theme-pref]")) {
+    b.addEventListener("click", () => {
+      applyTheme(b.dataset.themePref);
+      chrome.storage.local.set({ nxTheme: themePref });
+      openAccount();
+    });
+  }
   chrome.runtime.onMessage.addListener(onWorkerMessage);
-  drainComposerSeed();
-  refreshRouting().catch(() => {});
   els.btnSend.addEventListener("click", send);
   els.btnStop.addEventListener("click", stopTurn);
   els.btnGrant.addEventListener("click", grantAccess);
-  els.btnShareLogin.addEventListener("click", shareLogin);
   els.btnClear.addEventListener("click", clearContext);
   els.btnGroup.addEventListener("click", addToGroup);
   els.btnForward.addEventListener("click", openForward);
@@ -2856,7 +2906,104 @@ async function init() {
   els.input.addEventListener("input", updateMention);
   els.input.addEventListener("keyup", updateMention);
   els.input.addEventListener("blur", () => setTimeout(closeMention, 150));
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    // Keep panels in sync when the choice is made from another panel.
+    if (area === "local" && changes.nexusModel) {
+      const next = typeof changes.nexusModel.newValue === "string" ? changes.nexusModel.newValue : "";
+      if (next !== state.modelId) {
+        state.modelId = next;
+        updateModelChip();
+      }
+    }
+    if (area === "local" && changes.nxTheme) applyTheme(changes.nxTheme.newValue);
+    // Saiu (ou a sessão caiu) em outra janela: este painel acompanha.
+    if (changes[KEYS.token] && !changes[KEYS.token].newValue && conn.token) onAuthLost();
+  });
+}
+
+// Carrega o chat do servidor conectado e liga os canais ao vivo.
+async function startChat() {
+  stopSession();
+  resetChatState();
+  status("");
+  const st = await chrome.runtime.sendMessage({ type: "GET_STATE", windowId: state.windowId });
+  if (!st || st.error) {
+    status(st && st.error ? st.error : "Não foi possível ler o estado da aba.");
+    return;
+  }
+  state.tabId = st.tabId;
+  state.sessionId = st.sessionId;
+  state.projectId = st.projectId || null;
+  state.url = st.url;
+  state.title = st.title;
+  setHeader(st.url, st.title);
+  // The bots listing is on the critical path: it carries each bot's thread
+  // id, and the panel no longer mints a session of its own, so there is
+  // nothing to show history for until it has resolved. An unbound tab opens
+  // the coordinator's thread.
+  try {
+    await refreshBotsData();
+  } catch (_) {}
+  if (!conn.token) return; // 401 durante o carregamento: onAuthLost já abriu o login
+  if (!state.sessionId) {
+    state.sessionId = await threadIdFor(state.projectId);
+    if (state.sessionId) {
+      try {
+        await chrome.runtime.sendMessage({
+          type: "SET_SESSION",
+          tabId: state.tabId,
+          sessionId: state.sessionId,
+          projectId: state.projectId,
+        });
+      } catch (_) {}
+    }
+  }
+  updateBotChip();
+  renderAll();
+  if (state.sessionId) {
+    await loadHistory();
+  } else {
+    onServerUnreachable();
+  }
+  refreshGroup();
+  drainComposerSeed();
+  refreshRouting().catch(() => {});
+  startPageTool();
+  heartbeat();
+  timers.push(setInterval(heartbeat, 20000), setInterval(maybeRefreshToken, 5 * 60 * 1000));
+  maybeRefreshToken();
+  reportBadge();
   els.input.focus();
+}
+
+async function init() {
+  const win = await chrome.windows.getCurrent();
+  state.windowId = win.id;
+  bindUi();
+  try {
+    const data = await chrome.storage.local.get(["nexusModel", "nxTheme"]);
+    state.modelId = typeof data.nexusModel === "string" ? data.nexusModel : "";
+    applyTheme(data.nxTheme);
+  } catch (_) {}
+  const saved = await configStore.load();
+  Object.assign(conn, saved);
+  conn.email = saved.email;
+  if (!conn.origin || !conn.token) {
+    reportBadge();
+    showConnect();
+    return;
+  }
+  // A permissão da origem pode ter sido retirada em chrome://extensions.
+  try {
+    const ok = await chrome.permissions.contains({ origins: [originPattern(conn.origin)] });
+    if (!ok) {
+      showConnect();
+      els.cxError.textContent = "A permissão de acesso ao servidor foi removida. Conecte de novo.";
+      return;
+    }
+  } catch (_) {}
+  await startChat();
 }
 
 init();

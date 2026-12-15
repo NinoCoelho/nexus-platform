@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "Nexus in Chrome",
-  "version": "0.18.2",
-  "description": "Chat with Nexus about the page you're on. Talks to the local Nexus server on localhost:18989.",
+  "name": "Nexus",
+  "version": "1.0.0",
+  "description": "O assistente Nexus da sua organização ao lado de qualquer página: conversa, lê a página e age nela com a sua confirmação.",
+  "minimum_chrome_version": "116",
   "permissions": [
     "sidePanel",
     "tabs",
@@ -10,21 +11,19 @@
     "scripting",
     "activeTab",
     "storage",
-    "contextMenus",
-    "cookies"
-  ],
-  "host_permissions": [
-    "http://localhost/*",
-    "http://127.0.0.1/*"
+    "contextMenus"
   ],
   "optional_host_permissions": [
     "<all_urls>"
   ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; media-src blob:; connect-src https: http://localhost:* http://127.0.0.1:*"
+  },
   "background": {
     "service_worker": "service-worker.js"
   },
   "action": {
-    "default_title": "Open Nexus chat for this tab",
+    "default_title": "Abrir o Nexus nesta aba",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",
@@ -35,17 +34,5 @@
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
-  },
-  "content_scripts": [
-    {
-      "matches": [
-        "http://localhost/*",
-        "http://127.0.0.1/*"
-      ],
-      "js": [
-        "port-capture.js"
-      ],
-      "run_at": "document_idle"
-    }
-  ]
+  }
 }

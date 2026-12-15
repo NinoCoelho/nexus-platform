@@ -15,26 +15,41 @@ let activatedTabs = {};
 
 const EXT_VERSION = chrome.runtime.getManifest().version;
 
-async function apiBase() {
-  const data = await chrome.storage.local.get("nexusPort");
-  const port = Number(data.nexusPort) || 18989;
-  return `http://localhost:${port}`;
-}
+// ── Selo da barra de ferramentas ──────────────────────────────────────────
+// O painel informa o estado (BADGE); o selo é global e sobrevive à
+// suspensão do service worker (estado em storage.session).
+const BADGES = {
+  connected: { text: "●", color: "#2f6b3a", title: "Nexus — conectado" },
+  disconnected: { text: "!", color: "#8a847a", title: "Nexus — desconectado. Abra o painel para entrar." },
+  working: { text: "…", color: "#0f5c57", title: "Nexus — trabalhando na aba" },
+  confirm: { text: "1", color: "#c2410c", title: "Nexus — aguardando a sua confirmação" },
+};
 
-async function pingServer() {
+async function applyBadge(state) {
+  const b = BADGES[state] || BADGES.disconnected;
   try {
-    const res = await fetch(`${await apiBase()}/ext/ping`, {
-      headers: { "X-Nexus-Extension": EXT_VERSION },
-    });
-    if (res.ok) {
-      await chrome.storage.local.set({ lastPingAt: Date.now() });
-    }
+    await chrome.action.setBadgeText({ text: b.text });
+    await chrome.action.setBadgeBackgroundColor({ color: b.color });
+    await chrome.action.setBadgeTextColor({ color: "#ffffff" });
+    await chrome.action.setTitle({ title: b.title });
   } catch (_) {}
 }
 
-pingServer();
-chrome.runtime.onStartup.addListener(pingServer);
-chrome.runtime.onInstalled.addListener(pingServer);
+async function setBadgeState(state) {
+  await chrome.storage.session.set({ badgeState: state });
+  await applyBadge(state);
+}
+
+// Ao subir o navegador/instalar: sem sessão guardada = desconectado.
+async function initBadge() {
+  const data = await chrome.storage.session.get(["badgeState", "nxToken"]);
+  const local = await chrome.storage.local.get(["nxToken"]);
+  const has = Boolean(data.nxToken || local.nxToken);
+  await setBadgeState(has ? data.badgeState || "connected" : "disconnected");
+}
+initBadge();
+chrome.runtime.onStartup.addListener(initBadge);
+chrome.runtime.onInstalled.addListener(initBadge);
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => {});
 
@@ -432,6 +447,12 @@ function pageType(selector, value, submit) {
     selector || "input:focus, textarea:focus, [contenteditable]:focus"
   );
   if (!el) return { ok: false, error: `element not found: ${selector}` };
+  // Nunca preencher senhas, códigos de uso único nem cartões: o agente não
+  // deve ver nem digitar credenciais (o usuário faz isso).
+  const fieldKind = [el.type, el.getAttribute("autocomplete"), el.name, el.id].join(" ");
+  if (/password|one-time-code|cc-number|cc-csc|current-password|new-password|senha|cvv|cvc/i.test(fieldKind)) {
+    return { ok: false, error: "campo sensível (senha/código/cartão): peça ao usuário para preenchê-lo" };
+  }
   el.focus();
   if (el.isContentEditable) {
     // Editable divs have no value property — set the text and let the
@@ -463,103 +484,9 @@ function pageScroll(dy) {
 // Fill a stored site login (resolved server-side by the site_credentials
 // tool; the panel only ever sees the values transiently). Mirrors the
 // server-side CDP fill in nexus/cdp_fill.py.
-function pageFillLogin(site, username, password, userSelector, passSelector, submit) {
-  const vis = (el) => {
-    if (!el || el.disabled || el.readOnly) return false;
-    const r = el.getBoundingClientRect();
-    if (r.width <= 0 || r.height <= 0) return false;
-    const s = getComputedStyle(el);
-    return s.visibility !== "hidden" && s.display !== "none";
-  };
-  const pass = passSelector
-    ? document.querySelector(passSelector)
-    : [...document.querySelectorAll("input[type=password]")].filter(vis).pop();
-  if (!pass) {
-    return { ok: false, error: "no visible password input found on this page" };
-  }
-  const setVal = (el, val) => {
-    const desc = Object.getOwnPropertyDescriptor(el.constructor.prototype, "value");
-    if (desc && desc.set) desc.set.call(el, val);
-    else el.value = val;
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-    el.dispatchEvent(new Event("change", { bubbles: true }));
-  };
-  let user = userSelector ? document.querySelector(userSelector) : null;
-  if (!user && username) {
-    const inputs = [...document.querySelectorAll("input")].filter(vis);
-    const idx = inputs.indexOf(pass);
-    for (let i = idx - 1; i >= 0; i--) {
-      const t = (inputs[i].type || "text").toLowerCase();
-      if (t === "text" || t === "email" || t === "tel" || t === "") {
-        user = inputs[i];
-        break;
-      }
-    }
-  }
-  const filled = [];
-  if (user && username) {
-    setVal(user, username);
-    filled.push("username");
-  }
-  setVal(pass, password);
-  filled.push("password");
-  let submitted = false;
-  if (submit) {
-    const form = pass.closest("form");
-    if (form) {
-      const btn = form.querySelector(
-        'button[type="submit"], input[type="submit"], button:not([type])'
-      );
-      if (btn) {
-        btn.click();
-        submitted = true;
-      } else if (form.requestSubmit) {
-        form.requestSubmit();
-        submitted = true;
-      }
-    }
-    if (!submitted) {
-      for (const type of ["keydown", "keyup"]) {
-        pass.dispatchEvent(
-          new KeyboardEvent(type, {
-            key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true,
-          })
-        );
-      }
-      submitted = true;
-    }
-  }
-  return { ok: true, site, filled, submitted, url: location.href };
-}
-
 function pageNavigate(url) {
   location.href = url;
   return { ok: true, navigating: url };
-}
-
-function pageJs(code) {
-  try {
-    const r = eval(code);
-    if (r === undefined) return { ok: true };
-    try {
-      return { ok: true, result: JSON.parse(JSON.stringify(r)) };
-    } catch (_) {
-      return { ok: true, result: String(r) };
-    }
-  } catch (err) {
-    let msg = String(err);
-    // eval() inside an injected function is subject to the PAGE's CSP
-    // (the injection itself is exempt) — strict pages (M365 admin, etc.)
-    // forbid 'unsafe-eval'. There is no sanctioned extension path around
-    // it, so tell the agent where to run this instead.
-    if (/EvalError|Content Security Policy|unsafe-eval/i.test(msg)) {
-      msg +=
-        " [this page's CSP blocks dynamic JS evaluation. Prefer selector-based " +
-        "actions (click/type, targets via find_element), or run this JS on the " +
-        "managed browser with the `browser` tool — CDP evaluation ignores page CSP.]";
-    }
-    return { ok: false, error: msg };
-  }
 }
 
 function pageTranscript(lang) {
@@ -657,10 +584,6 @@ const PAGE_ACTIONS = {
   click: { func: pageClick, args: ["selector", "text"] },
   type: { func: pageType, args: ["selector", "value", "submit"] },
   scroll: { func: pageScroll, args: ["dy"] },
-  fill_login: {
-    func: pageFillLogin,
-    args: ["site", "username", "password", "user_selector", "pass_selector", "submit"],
-  },
 };
 
 // Actions implemented by the shared probe library (same source as CDP).
@@ -811,18 +734,9 @@ async function handlePageAct(msg) {
       return { ok: false, error: friendlyInjectError(err) };
     }
   }
-  if (msg.action === "js") {
-    try {
-      const [res] = await chrome.scripting.executeScript({
-        target: { tabId },
-        world: "MAIN",
-        func: pageJs,
-        args: [params.code || ""],
-      });
-      return res && res.result ? res.result : { ok: false, error: "no result" };
-    } catch (err) {
-      return { ok: false, error: friendlyInjectError(err) };
-    }
+  if (msg.action === "js" || msg.action === "fill_login") {
+    // Sem eval e sem senhas: o painel já recusa; defesa em profundidade.
+    return { ok: false, error: "ação não suportada pela extensão" };
   }
   if (msg.action === "transcript") {
     try {
@@ -988,6 +902,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse(await handlePageAct(msg));
       } else if (msg.type === "SET_SESSION") {
         sendResponse(await handleSetSession(msg));
+      } else if (msg.type === "BADGE") {
+        await setBadgeState(String(msg.state || ""));
+        sendResponse({ ok: true });
       } else {
         sendResponse({ error: "unknown message type" });
       }

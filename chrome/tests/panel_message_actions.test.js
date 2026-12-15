@@ -68,8 +68,8 @@ function makeSandbox(chatState, stateVars, fetchFn) {
   const statusMsgs = [];
   const historyLoads = [];
   const sb = {
-    apiBase: function () { return "http://localhost:18989"; },
-    fetch: function (url, opts) { urls.push([url, (opts && opts.method) || "GET"]); return fetchFn(url, opts); },
+    apiBase: function () { return ""; },
+    apiFetch: function (url, opts) { urls.push([url, (opts && opts.method) || "GET"]); return fetchFn(url, opts); },
     status: function (m) { statusMsgs.push(m); },
     els: {
       input: { value: "", focus() {}, setSelectionRange() {} },
@@ -138,7 +138,7 @@ async function check(name, fn) {
   await check("DELETEs the last message and restores the draft", async () => {
     const sb = makeSandbox({ streaming: false, messages: [{ role: "assistant", text: "x" }] }, { sessionId: "s1" }, okJson({ removed_user_content: "my draft" }));
     await sb.undoLastTurn();
-    assert.deepStrictEqual(sb.urls, [["http://localhost:18989/sessions/s1/messages/last", "DELETE"]]);
+    assert.deepStrictEqual(sb.urls, [["/sessions/s1/messages/last", "DELETE"]]);
     assert.strictEqual(sb.els.input.value, "my draft");
     assert.deepStrictEqual(sb.historyLoads, [true]);
   });

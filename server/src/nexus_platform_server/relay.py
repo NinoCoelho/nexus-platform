@@ -552,6 +552,12 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
         return await server_socket(
             store=platform.store, user=user, policy=sock_policy, args=args
         )
+    # Tool `page` (docs/chrome-extension.md): vai ao navegador do usuário pela
+    # extensão Chrome (fila /ext/commands), nunca ao satélite.
+    if tool == "page":
+        from .routes_extension import server_page
+
+        return await server_page(platform.ext_hub, handle.user_id, args, timeout_ms)
     flags: dict[str, Any] = {}
     if plan and plan.get("flags_json"):
         with contextlib.suppress(Exception):

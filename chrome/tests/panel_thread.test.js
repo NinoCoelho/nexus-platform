@@ -57,8 +57,8 @@ function makeSandbox(bots, fetchFn) {
   const sb = {
     MAIN_BOT_ID: "main",
     botsCache: bots,
-    apiBase: function () { return "http://localhost:18989"; },
-    fetch: function (url) { urls.push(url); return fetchFn(url); },
+    apiBase: function () { return ""; },
+    apiFetch: function (url) { urls.push(url); return fetchFn(url); },
     encodeURIComponent: encodeURIComponent,
     urls: urls,
   };
@@ -106,25 +106,25 @@ async function check(name, fn) {
   await check("a bot with no thread yet asks the server", async () => {
     const sb = makeSandbox(BOTS, ok({ session_id: "resolved-sid", project_id: "bot-fresh" }));
     assert.strictEqual(await sb.threadIdFor("bot-fresh"), "resolved-sid");
-    assert.deepStrictEqual(sb.urls, ["http://localhost:18989/bots/bot-fresh/thread"]);
+    assert.deepStrictEqual(sb.urls, ["/bots/bot-fresh/thread"]);
   });
 
   await check("an unknown bot id asks the server for it", async () => {
     const sb = makeSandbox(BOTS, ok({ session_id: "x-sid" }));
     assert.strictEqual(await sb.threadIdFor("bot-zzz"), "x-sid");
-    assert.deepStrictEqual(sb.urls, ["http://localhost:18989/bots/bot-zzz/thread"]);
+    assert.deepStrictEqual(sb.urls, ["/bots/bot-zzz/thread"]);
   });
 
   await check("an empty bots cache still resolves via the endpoint", async () => {
     const sb = makeSandbox([], ok({ session_id: "coord-sid" }));
     assert.strictEqual(await sb.threadIdFor(null), "coord-sid");
-    assert.deepStrictEqual(sb.urls, ["http://localhost:18989/bots/main/thread"]);
+    assert.deepStrictEqual(sb.urls, ["/bots/main/thread"]);
   });
 
   await check("a bot id is URL-encoded", async () => {
     const sb = makeSandbox([], ok({ session_id: "s" }));
     await sb.threadIdFor("a b/c");
-    assert.deepStrictEqual(sb.urls, ["http://localhost:18989/bots/a%20b%2Fc/thread"]);
+    assert.deepStrictEqual(sb.urls, ["/bots/a%20b%2Fc/thread"]);
   });
 
   await check("a 404 yields null, not a throw", async () => {

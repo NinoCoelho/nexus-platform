@@ -80,7 +80,7 @@ export function openPicker(opts) {
   const panel = el("div", "nx-menu");
   const search = el("input", "nx-menu-search");
   search.type = "search";
-  search.placeholder = "Search bots, chats, teams…";
+  search.placeholder = "Buscar bots, conversas, equipes…";
   panel.appendChild(search);
   const list = el("div", "nx-menu-list");
   panel.appendChild(list);
@@ -139,13 +139,13 @@ export function openPicker(opts) {
     const botHits = bots.filter((b) => matches(b.handle, b.name, b.description));
     if (!bots.length) {
       list.appendChild(
-        el("div", "nx-empty", "Could not load bots — is the Nexus server running?")
+        el("div", "nx-empty", "Não foi possível carregar os bots. Verifique a conexão com o servidor.")
       );
     }
     for (const bot of botHits) list.appendChild(botRow(bot));
 
     const sec = el("div", "nx-sec");
-    sec.appendChild(el("div", "nx-sec-title", "Group chats"));
+    sec.appendChild(el("div", "nx-sec-title", "Conversas em grupo"));
     const teamHits = (opts.teams || []).filter((t) =>
       matches(t.name, t.title, (t.members || []).map((m) => m.handle).join(" "))
     );
@@ -178,7 +178,7 @@ export function openPicker(opts) {
 export function openForwardDialog({ bots, defaultText, onSend }) {
   const o = overlay();
   const panel = el("div", "nx-dlg");
-  panel.appendChild(el("div", "nx-dlg-title", "Forward to a bot"));
+  panel.appendChild(el("div", "nx-dlg-title", "Encaminhar a um bot"));
 
   const sel = el("select", "nx-dlg-select");
   for (const b of bots || []) {
@@ -188,19 +188,19 @@ export function openForwardDialog({ bots, defaultText, onSend }) {
   }
   panel.appendChild(sel);
   panel.appendChild(
-    el("div", "nx-dlg-hint", "Lands in that bot's conversation, which continues there.")
+    el("div", "nx-dlg-hint", "Cai na conversa desse bot, que continua por lá.")
   );
 
   const ta = el("textarea", "nx-dlg-text");
   ta.rows = 6;
   ta.value = defaultText || "";
-  ta.placeholder = "What should the bot pick up? Edit freely…";
+  ta.placeholder = "O que o bot deve retomar? Edite à vontade…";
   panel.appendChild(ta);
 
   const row = el("div", "nx-dlg-row");
-  const cancel = el("button", null, "Cancel");
+  const cancel = el("button", null, "Cancelar");
   cancel.onclick = () => o.close();
-  const send = el("button", "nx-primary", "Forward");
+  const send = el("button", "nx-primary", "Encaminhar");
   send.onclick = () => {
     const bot = (bots || []).find((b) => b.id === sel.value);
     const text = ta.value.trim();
@@ -222,156 +222,21 @@ export function openForwardDialog({ bots, defaultText, onSend }) {
 // name + member checkboxes (first checked = lead) + mode.
 // onCreate({name, members, mode}).
 
-// ── Share-a-login dialog ─────────────────────────────────────────────────
-//
-// Lists the cookie domains present in this browser, biggest first with the
-// current tab's host pinned to the top, and hands the chosen ones back.
-// Replaces the separate "Nexus Cookie Export" extension, whose only reason
-// for a nativeMessaging host was discovering the server port — something
-// port-capture.js already does.
-//
-// This moves real credentials, so the copy says plainly what it does and
-// nothing is pre-checked except the site the user is actually looking at.
-
-export function openShareLoginDialog({ domains, currentHost, onShare }) {
-  const all = domains || [];
-  const o = overlay();
-  const panel = el("div", "nx-dlg");
-  panel.appendChild(el("div", "nx-dlg-title", "Share a login with Nexus"));
-  panel.appendChild(
-    el(
-      "div",
-      "nx-dlg-hint",
-      "Copies this browser's cookies for the chosen sites to Nexus, so a bot's " +
-        "own browser can act as you there. Only pick sites you want it signed in to."
-    )
-  );
-
-  // Selection lives here, not in the DOM, so filtering the list never
-  // silently drops a site the user already ticked. Only the site they are
-  // actually looking at starts selected.
-  const chosen = new Set(
-    all.some((d) => d.domain === currentHost) ? [currentHost] : []
-  );
-
-  const filter = el("input", "nx-menu-search");
-  filter.type = "search";
-  filter.placeholder = "Filter sites…";
-  panel.appendChild(filter);
-
-  const tools = el("div", "nx-dlg-tools");
-  const toggle = el("button", "nx-link-btn");
-  const count = el("span", "nx-dlg-hint");
-  tools.appendChild(toggle);
-  tools.appendChild(count);
-  panel.appendChild(tools);
-
-  const list = el("div", "nx-dlg-members");
-  panel.appendChild(list);
-
-  const err = el("div", "nx-dlg-err");
-  err.hidden = true;
-  panel.appendChild(err);
-
-  let shown = all;
-
-  function render() {
-    const q = filter.value.trim().toLowerCase();
-    shown = q ? all.filter((d) => d.domain.toLowerCase().includes(q)) : all;
-
-    // "Select all" is scoped to what the filter is showing — that is the
-    // point of pairing the two ("type google, take all of them"). The label
-    // says the scope out loud so a filtered Select-all can't look global.
-    const allShownPicked = shown.length > 0 && shown.every((d) => chosen.has(d.domain));
-    toggle.textContent = allShownPicked
-      ? q
-        ? `Clear ${shown.length} match${shown.length === 1 ? "" : "es"}`
-        : "Select none"
-      : q
-        ? `Select all ${shown.length} match${shown.length === 1 ? "" : "es"}`
-        : `Select all ${shown.length}`;
-    toggle.disabled = shown.length === 0;
-    count.textContent = chosen.size ? `${chosen.size} selected` : "none selected";
-
-    list.replaceChildren();
-    if (all.length === 0) {
-      list.appendChild(el("div", "nx-dlg-hint", "No cookies found in this browser."));
-      return;
-    }
-    if (shown.length === 0) {
-      list.appendChild(el("div", "nx-dlg-hint", `No site matches "${q}".`));
-      return;
-    }
-    for (const d of shown) {
-      const lab = el("label", "nx-check");
-      const input = document.createElement("input");
-      input.type = "checkbox";
-      input.value = d.domain;
-      input.checked = chosen.has(d.domain);
-      input.onchange = () => {
-        if (input.checked) chosen.add(d.domain);
-        else chosen.delete(d.domain);
-        err.hidden = true;
-        // Re-render for the counter and the toggle's label, both of which
-        // depend on the selection.
-        render();
-      };
-      lab.appendChild(input);
-      lab.appendChild(el("span", "nx-dlg-domain", d.domain));
-      lab.appendChild(el("span", "nx-dlg-count", String(d.count)));
-      list.appendChild(lab);
-    }
-  }
-
-  toggle.onclick = () => {
-    const allShownPicked = shown.length > 0 && shown.every((d) => chosen.has(d.domain));
-    for (const d of shown) {
-      if (allShownPicked) chosen.delete(d.domain);
-      else chosen.add(d.domain);
-    }
-    err.hidden = true;
-    render();
-  };
-  filter.addEventListener("input", render);
-  render();
-
-  const row = el("div", "nx-dlg-row");
-  const cancel = el("button", null, "Cancel");
-  cancel.onclick = () => o.close();
-  const share = el("button", "nx-primary", "Share");
-  share.onclick = () => {
-    if (chosen.size === 0) {
-      err.textContent = "Pick at least one site.";
-      err.hidden = false;
-      return;
-    }
-    o.close();
-    // Order the payload the way the list is ordered (biggest first, current
-    // host pinned) rather than by click order.
-    onShare(all.filter((d) => chosen.has(d.domain)).map((d) => d.domain));
-  };
-  row.appendChild(cancel);
-  row.appendChild(share);
-  panel.appendChild(row);
-  o.back.appendChild(panel);
-  filter.focus();
-}
-
 export function openNewGroupDialog({ bots, onCreate }) {
   const o = overlay();
   const panel = el("div", "nx-dlg");
-  panel.appendChild(el("div", "nx-dlg-title", "New group chat"));
+  panel.appendChild(el("div", "nx-dlg-title", "Nova conversa em grupo"));
 
   const name = el("input", "nx-dlg-input");
   name.type = "text";
-  name.placeholder = "Group name";
+  name.placeholder = "Nome do grupo";
   panel.appendChild(name);
 
   panel.appendChild(
     el(
       "div",
       "nx-dlg-hint",
-      "The first member is the lead — it answers messages that @mention nobody."
+      "O primeiro membro é o líder: responde às mensagens que não mencionam ninguém."
     )
   );
 
@@ -404,16 +269,16 @@ export function openNewGroupDialog({ bots, onCreate }) {
   panel.appendChild(err);
 
   const row = el("div", "nx-dlg-row");
-  const cancel = el("button", null, "Cancel");
+  const cancel = el("button", null, "Cancelar");
   cancel.onclick = () => o.close();
-  const create = el("button", "nx-primary", "Create");
+  const create = el("button", "nx-primary", "Criar");
   create.onclick = () => {
     const gname = name.value.trim();
     const members = boxes.filter((b) => b.checked).map((b) => b.value);
     if (!gname || members.length < 2) {
       err.textContent = !gname
-        ? "Give the group a name."
-        : "Pick at least two bots.";
+        ? "Dê um nome ao grupo."
+        : "Escolha pelo menos dois bots.";
       err.hidden = false;
       return;
     }

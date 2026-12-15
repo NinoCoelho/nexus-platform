@@ -1,0 +1,148 @@
+/* Editorial / papel — camada visual sobre o panel.css.
+   Poucos cartões, poucas bordas, coluna de leitura em serifa (Newsreader),
+   interface em IBM Plex Sans, acento tinta. */
+
+html, body { font-size: 14px; font-feature-settings: "ss01", "tnum"; }
+::selection { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ── botões ─────────────────────────────────────────────────────────── */
+button { font-family: var(--font-ui); }
+#hdr button, #composer button, .hitl button, #connect button, #account button {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--fg-dim);
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background .12s, color .12s, border-color .12s;
+}
+#hdr button:hover, #composer button:hover, .hitl button:hover, #account button:hover {
+  background: var(--bg-hover); color: var(--fg);
+}
+button.primary, #btnSend {
+  background: var(--ink) !important;
+  color: var(--paper) !important;
+  border-color: var(--ink) !important;
+  font-weight: 500;
+}
+button.primary:hover, #btnSend:hover { opacity: .88; }
+button:disabled { opacity: .45; cursor: default; }
+.hitl button.ghost { border-color: transparent; text-decoration: underline; text-underline-offset: 3px; }
+
+/* ── cabeçalho ──────────────────────────────────────────────────────── */
+#hdr { padding: 12px 18px 10px; gap: 8px; background: var(--bg); border-bottom: 1px solid var(--border); position: relative; }
+#botChip { border: 0 !important; padding: 2px 4px !important; font-family: var(--font-reading); font-size: 17px !important; font-weight: 600; color: var(--fg) !important; letter-spacing: -.01em; }
+#botName { font-family: var(--font-reading); }
+#hdrBtns { display: flex; align-items: center; gap: 4px; }
+#hdrBtns .icon { border: 0 !important; padding: 5px !important; line-height: 0; }
+#pageInfo { padding: 0 4px; }
+#pageTitle { font-size: 12.5px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#pageUrl { font-size: 11.5px; color: var(--fg-faint); }
+
+.link-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; margin: 0 4px; }
+.link-dot.is-offline { background: var(--fg-faint); }
+
+#account {
+  position: absolute; right: 14px; top: 46px; z-index: 30; width: 250px;
+  background: var(--bg-panel); border-radius: 12px; box-shadow: var(--shadow);
+  padding: 10px; display: flex; flex-direction: column; gap: 4px;
+}
+#account[hidden] { display: none; }
+.acct-id { padding: 4px 6px 8px; border-bottom: 1px solid var(--border-soft); margin-bottom: 4px; }
+#acctEmail { font-weight: 500; font-size: 13px; overflow-wrap: anywhere; }
+#acctServer { color: var(--fg-faint); font-size: 11.5px; overflow-wrap: anywhere; }
+.acct-row { display: flex; gap: 4px; padding: 2px 0 6px; }
+.acct-row button { flex: 1; padding: 3px 4px !important; }
+#account .acct-row button.on { background: var(--accent-bg); color: var(--accent); border-color: transparent; }
+#account .acct-link { border: 0; text-align: left; padding: 6px !important; }
+#account .acct-link.danger { color: var(--bad); }
+
+/* ── estado/aviso ───────────────────────────────────────────────────── */
+#statusBar { padding: 8px 18px; font-size: 12.5px; color: var(--fg-dim); background: var(--bg-inset); border-bottom: 1px solid var(--border-soft); }
+#statusBar.is-error { color: var(--bad); }
+#statusBar button { margin-left: 8px; }
+
+/* ── conversa: coluna de leitura ────────────────────────────────────── */
+#msgs { padding: 22px 0 12px; gap: 26px; }
+#msgs > * { padding: 0 20px; }
+.user-msg { align-items: stretch; }
+.user-msg-bubble {
+  align-self: flex-end; max-width: 88%;
+  background: var(--bubble-user-bg); border: 0; box-shadow: none;
+  border-radius: 12px; padding: 9px 14px; font-size: 14px;
+}
+.asst-msg { gap: 8px; }
+.asst-avatar { width: 18px; height: 18px; background: var(--accent); box-shadow: none; }
+.asst-name { font-size: 12px; font-weight: 600; letter-spacing: .02em; color: var(--fg-dim); text-transform: none; }
+.asst-card { background: transparent; border: 0; box-shadow: none; padding: 0; border-radius: 0; }
+.asst-body, .asst-card {
+  font-family: var(--font-reading);
+  font-size: 16.5px; line-height: 1.62; color: var(--bubble-fg);
+  font-optical-sizing: auto; hyphens: auto;
+}
+.asst-body p { margin: 0 0 .85em; }
+.asst-body h1, .asst-body h2, .asst-body h3 { font-family: var(--font-reading); font-weight: 600; line-height: 1.25; margin: 1.2em 0 .45em; letter-spacing: -.01em; }
+.asst-body h1 { font-size: 1.35em; } .asst-body h2 { font-size: 1.18em; } .asst-body h3 { font-size: 1.05em; }
+.asst-body a { color: var(--bubble-link); text-underline-offset: 3px; }
+.asst-body code, .asst-body pre { font-family: var(--font-mono); font-size: 12.5px; }
+.asst-body :not(pre) > code { background: var(--bubble-code-bg); padding: 1px 5px; border-radius: 4px; }
+.asst-body pre { background: var(--bubble-code-bg); border-radius: 8px; padding: 10px 12px; border: 1px solid var(--border-soft); }
+.asst-body blockquote { margin: .8em 0; padding-left: 14px; border-left: 2px solid var(--border); color: var(--fg-dim); font-style: italic; }
+.asst-body table { border-collapse: collapse; font-family: var(--font-ui); font-size: 13px; }
+.asst-body th, .asst-body td { border-bottom: 1px solid var(--border); padding: 5px 10px; text-align: left; }
+.info { font-size: 12.5px; color: var(--fg-faint); font-style: italic; text-align: center; }
+.info.bad { color: var(--bad); }
+.chip { border-radius: 6px; background: transparent; border: 1px solid var(--border-soft); color: var(--fg-faint); }
+
+/* ── cartões de confirmação (HITL / ação na página) ─────────────────── */
+#msgs > .hitl { margin: 0 20px; width: auto; padding: 14px 16px; }
+#botAvatar { background: var(--accent); box-shadow: none; }
+.hitl {
+  background: var(--bg-panel); border: 0; border-left: 3px solid var(--accent);
+  border-radius: 6px; padding: 14px 16px; box-shadow: var(--shadow);
+}
+.hitl.confirm { border-left-color: var(--attention); }
+.hitl .hkicker { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-faint); margin-bottom: 4px; }
+.hitl .hprompt { font-family: var(--font-reading); font-size: 16px; font-weight: 500; line-height: 1.4; }
+.hitl .hhost { font-size: 12px; color: var(--fg-faint); margin-bottom: 10px; }
+.hitl .hrow { gap: 8px; margin-top: 10px; }
+
+/* ── compositor ─────────────────────────────────────────────────────── */
+#composer { background: var(--bg); border-top: 1px solid var(--border); padding: 12px 18px 14px; gap: 8px; }
+#inputWrap { background: var(--bg-panel); border: 1px solid var(--border); border-radius: 12px; }
+#inputWrap:focus-within { border-color: var(--accent); }
+#input { font-family: var(--font-ui); font-size: 14px; background: transparent; color: var(--fg); border: 0; outline: 0; resize: none; padding: 10px 12px; }
+#input::placeholder { color: var(--fg-faint); }
+#btnSend { padding: 6px 16px !important; }
+
+/* ── popovers / barra de atividade ──────────────────────────────────── */
+#modelPop, #mentionPop, #activityPop { background: var(--bg-panel); border: 0; box-shadow: var(--shadow); border-radius: 12px; }
+#activityBar { font-size: 12px; color: var(--fg-dim); background: var(--bg-inset); border-top: 1px solid var(--border-soft); }
+
+/* ── tela de conexão ────────────────────────────────────────────────── */
+#connect {
+  position: fixed; inset: 0; z-index: 100; background: var(--bg);
+  display: flex; align-items: center; justify-content: center; padding: 28px 26px; overflow-y: auto;
+}
+#connect[hidden] { display: none; }
+#cxForm { width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 14px; }
+.cx-mark { width: 40px; height: 40px; }
+.mk-bg { fill: var(--ink); } .mk-fg { fill: var(--paper); }
+#cxForm h1 { font-family: var(--font-reading); font-size: 28px; font-weight: 500; line-height: 1.1; letter-spacing: -.02em; margin: 6px 0 0; }
+.cx-lede, .cx-note, .cx-fine { margin: 0; font-size: 13.5px; color: var(--fg-dim); line-height: 1.5; }
+.cx-note { color: var(--attention); }
+.cx-fine { font-size: 12px; color: var(--fg-faint); }
+#cxForm label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--fg-dim); letter-spacing: .02em; }
+#cxForm input[type="text"], #cxForm input[type="email"], #cxForm input[type="password"] {
+  font: inherit; font-size: 14px; color: var(--fg); background: var(--bg-panel);
+  border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; outline: 0;
+}
+#cxForm input:focus { border-color: var(--accent); }
+#cxForm label.cx-check { flex-direction: row; align-items: center; gap: 8px; letter-spacing: 0; font-size: 13px; }
+.cx-error { min-height: 18px; color: var(--bad); font-size: 13px; }
+#cxSubmit { padding: 10px 14px !important; font-size: 14px !important; border-radius: 8px; }
+body.is-connecting #hdr, body.is-connecting #msgs, body.is-connecting #composer { visibility: hidden; }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
