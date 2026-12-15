@@ -447,7 +447,7 @@ def build_tool_registry(
         )
 
     async def _http_call(args: dict) -> str:
-        res = await http.invoke(args)
+        res = await http.invoke(args, ask_user=handlers.ask_user)
         return res.to_text()
 
     async def _vault_semantic_search(args: dict) -> str:

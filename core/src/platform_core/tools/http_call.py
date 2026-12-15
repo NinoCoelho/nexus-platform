@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import httpx
+from urllib.parse import urlsplit
 
 from . import _tls_chain
 from ..agent.llm import ToolSpec
@@ -55,8 +56,11 @@ HTTP_CALL_TOOL = ToolSpec(
         "and you get back the path and size. Then read it with `vault_csv` / "
         "`datatable_manage import_csv`. Never try DuckDB `httpfs` or network access "
         "from the analyze sandbox — it has no reliable network and a 30s limit. "
-        "TLS is always verified; hosts that omit their intermediate certificate "
-        "(common on .gov.br) are handled automatically."
+        "TLS is verified by default; hosts that omit their intermediate certificate "
+        "(common on .gov.br) are handled automatically. If the site's certificate is "
+        "EXPIRED or otherwise invalid and the data is public, retry with "
+        "`insecure_tls: true` — the user is asked to confirm first, and the result "
+        "reports `tls_verified: false`."
     ),
     parameters={
         "type": "object",
@@ -65,6 +69,14 @@ HTTP_CALL_TOOL = ToolSpec(
             "url": {"type": "string", "description": "Full URL to call."},
             "headers": {"type": "object", "description": "Optional request headers."},
             "body": {"type": "object", "description": "Optional JSON body for POST."},
+            "insecure_tls": {
+                "type": "boolean",
+                "description": (
+                    "Skip TLS certificate verification (expired/invalid cert). Requires "
+                    "the user's confirmation in chat. Only for public, non-sensitive data; "
+                    "never send credentials with it."
+                ),
+            },
             "save_to": {
                 "type": "string",
                 "description": (
@@ -84,23 +96,54 @@ class HttpResult:
     ok: bool
     body: str
     error: str | None = None
+    tls_verified: bool = True
 
     def to_text(self) -> str:
-        return json.dumps(
-            {"status": self.status, "ok": self.ok, "body": self.body, "error": self.error},
-            ensure_ascii=False,
-        )
+        out: dict[str, Any] = {
+            "status": self.status, "ok": self.ok, "body": self.body, "error": self.error,
+        }
+        if not self.tls_verified:
+            out["tls_verified"] = False
+        return json.dumps(out, ensure_ascii=False)
 
 
 def _is_cert_error(exc: BaseException) -> bool:
     return "CERTIFICATE_VERIFY_FAILED" in str(exc) or "issuer certificate" in str(exc)
 
 
+_APPROVE = {"yes", "y", "confirm", "approve", "allow", "ok", "true", "1"}
+_CREDENTIAL_HEADERS = {"authorization", "cookie", "x-api-key", "proxy-authorization"}
+
+
+async def _confirm_insecure(url: str, headers: dict, ask_user: Any | None) -> HttpResult | None:
+    """Gate de `insecure_tls`: só com confirmação do usuário e sem credenciais."""
+    if any(str(k).lower() in _CREDENTIAL_HEADERS for k in headers):
+        return HttpResult(status=None, ok=False, body="",
+                          error="insecure_tls não pode ser usado com credenciais nos headers")
+    if ask_user is None:
+        return HttpResult(status=None, ok=False, body="",
+                          error="insecure_tls requer confirmação do usuário, mas não há canal de aprovação")
+    host = urlsplit(url).hostname or url
+    result = await ask_user.invoke({
+        "kind": "confirm",
+        "prompt": (
+            f"O certificado de {host} está inválido ou expirado. Continuar SEM verificar o "
+            "TLS? Os dados podem ser interceptados — só faça isso para dados públicos.\n\n"
+            f"    {url}"
+        ),
+    })
+    answer = str(getattr(result, "answer", "") or "").strip().lower()
+    if answer not in _APPROVE:
+        return HttpResult(status=None, ok=False, body="",
+                          error="requisição não executada: o usuário não aprovou ignorar o TLS")
+    return None
+
+
 class HttpCallHandler:
     def __init__(self) -> None:
         self._client = httpx.AsyncClient(timeout=30.0)
 
-    async def invoke(self, args: dict[str, Any]) -> HttpResult:
+    async def invoke(self, args: dict[str, Any], ask_user: Any | None = None) -> HttpResult:
         # Tool-boundary substitution: ``$NAME`` placeholders in url, headers,
         # or body are resolved against env vars / secrets.toml right before
         # the request goes out. The LLM never sees the raw values.
@@ -114,8 +157,22 @@ class HttpCallHandler:
         if not url:
             return HttpResult(status=None, ok=False, body="", error="`url` is required")
         save_to = args.get("save_to")
+        insecure = args.get("insecure_tls") is True
+        if insecure:
+            refusal = await _confirm_insecure(url, headers, ask_user)
+            if refusal is not None:
+                return refusal
         if save_to:
-            return await self._download(method, url, headers, body, str(save_to))
+            return await self._download(method, url, headers, body, str(save_to), insecure)
+        if insecure:
+            try:
+                async with httpx.AsyncClient(timeout=30.0, verify=False) as c:  # noqa: S501 — confirmado
+                    resp = await (c.post(url, json=body, headers=headers)
+                                  if method == "POST" else c.get(url, headers=headers))
+                return HttpResult(status=resp.status_code, ok=resp.is_success,
+                                  body=_strip_html(resp.text)[:10_000], tls_verified=False)
+            except httpx.HTTPError as exc:
+                return HttpResult(status=None, ok=False, body="", error=str(exc), tls_verified=False)
         try:
             if method == "POST":
                 resp = await self._client.post(url, json=body, headers=headers)
@@ -144,6 +201,7 @@ class HttpCallHandler:
 
     async def _download(
         self, method: str, url: str, headers: dict, body: Any, save_to: str,
+        insecure: bool = False,
     ) -> HttpResult:
         from .. import vault
 
@@ -176,6 +234,10 @@ class HttpCallHandler:
                               body=json.dumps({"saved_to": rel, "bytes": size}))
 
         try:
+            if insecure:
+                res = await _run(False)
+                res.tls_verified = False
+                return res
             try:
                 return await _run(True)
             except httpx.HTTPError as exc:
