@@ -15,6 +15,7 @@ export interface RunningJob {
   label: string;
   session_id: string | null;
   started_at: number;
+  extra?: { index?: number; total?: number; child_session_id?: string; model?: string; prompt?: string } | null;
 }
 
 export interface JobFeedItem {

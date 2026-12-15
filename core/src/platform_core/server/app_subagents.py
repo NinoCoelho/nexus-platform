@@ -47,11 +47,18 @@ def create_subagent_runner(
         child = parent_store.create_child(parent_session_id=parent_session_id, hidden=True)
         child_id = child.id
 
+        try:
+            shown_model = model_id or getattr(agent._nexus_cfg.agent, "default_model", None) or ""
+        except Exception:
+            shown_model = model_id or ""
         job_id = job_tracker.start(
             type="subagent",
             label=task_name,
             session_id=parent_session_id,
-            extra={"child_session_id": child_id, "index": task_index, "total": total_tasks},
+            extra={
+                "child_session_id": child_id, "index": task_index, "total": total_tasks,
+                "model": shown_model, "prompt": _truncate_preview(prompt, 1500),
+            },
             publish_fn=publish_job_event,
         )
 
