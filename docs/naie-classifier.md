@@ -104,3 +104,48 @@ Faça a sua diligência de conformidade antes de adotar em produção.
 O spawn_router quase nunca prevê `complex` (0 de 11 casos `complex` acertados; 7 dos 13
 casos `complex`/`advanced` saíram como `simple`), reprovando o gate de under-routing (53,8% vs. alvo 2%). Reproduza com
 `uv run python scripts/classifier_benchmark.py --dataset tests/data/classifier_sample.jsonl --impl spawn_router`.
+
+## Janela de avaliação, decisão do `auto` e comparação (atualização)
+
+**Uma janela só.** Todo classificador (heurística e modelo) julga o mesmo trecho,
+definido em `ContextAnalyzer.select_text` (`classifier.py`):
+
+- a **fala corrente** do usuário sempre entra;
+- o **contexto** (a fala anterior do usuário + uma linha-resumo da resposta anterior)
+  só entra quando a fala é uma **continuação**: começa com um gatilho ("sim", "continue",
+  "e se…", "y si…", "and also…", PT/EN/ES) ou é **muito curta** (< 12 caracteres). Um pedido
+  completo, ou um cumprimento ("olá"), é julgado sozinho: histórico pesado não o contamina;
+- nunca entram o prompt de sistema nem resultados de ferramenta, e o pedido atual tem
+  prioridade sobre o contexto (até 2000 caracteres para o modelo; a heurística vê até 20 000
+  porque o tamanho do pedido é um sinal).
+
+Como a heurística deixou de ver a conversa inteira, os sinais "8 ou mais mensagens" e
+"resultados de ferramenta" não disparam mais (versão **`heuristic-2`**; a versão invalida a
+afinidade de sessão). A afinidade (nunca descer de tier na conversa) cobre a continuidade.
+
+**Quem decide o `auto`.** Com o roteador do admin ativo (modelo padrão × modelo complexo), a
+pergunta "este turno é complexo?" agora é respondida pelo **classificador configurado**
+(tier `complex` ou `advanced`), não mais por regras fixas de palavras. Com a heurística o
+resultado só se amplia em relação às regras antigas; com `implementation = "spawn_router"`, o
+modelo passa a decidir de verdade. Os dois modelos continuam sendo os do admin.
+
+**Comparação visível.** Quando o classificador em uso não é a heurística, o gateway também
+calcula, no mesmo turno, o que a heurística diria e grava em `routing_decisions`
+(`classifier_shadow_tier`). Em Admin → Roteamento aparecem o painel "Classificador ×
+heurística" (concordância) e, no detalhe de cada decisão, a linha "Classificador" com a
+divergência marcada.
+
+## Resultado do teste multilíngue (60 frases: 20 PT, 20 EN, 20 ES)
+
+Rótulos de julgamento do autor (critério em `server/scripts/classifier_lang_set.jsonl`), não
+verdade de campo; n=20 por idioma só dá indicação. Medido antes da mudança da janela, com o
+modelo real e sem rede:
+
+| classificador | idioma | exato | ±1 | under-routing |
+|---|---|---|---|---|
+| heurística | pt / en / es | 55% / 45% / 35% | 95% / 90% / 70% | 12,5% / 25% / 75% |
+| spawn-router | pt / en / es | 25% / 30% / 25% | 85% / 90% / 75% | 37,5% / 25% / 62,5% |
+
+O modelo acerta as frases simples, mas quase nunca prevê "complexo" e nunca "avançado"; a
+heurística falha mais em espanhol (as palavras-gatilho são PT/EN). Reproduza com
+`uv run python scripts/classifier_benchmark.py --dataset tests/data/classifier_sample.jsonl --impl spawn_router`.

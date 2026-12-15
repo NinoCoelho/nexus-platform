@@ -706,7 +706,7 @@ def test_legacy_router_ignores_agent_system_prompt() -> None:
     assert route_is_complex([{"role": "user", "content": "y" * 2500}])
 
 
-# ── só a ÚLTIMA fala do usuário decide a dificuldade ─────────────────────────
+# ── a janela: fala corrente (+ contexto curto só em continuação) ─────────────
 
 
 def _heavy_history() -> list[dict[str, Any]]:
@@ -719,37 +719,76 @@ def _heavy_history() -> list[dict[str, Any]]:
     ]
 
 
-def test_legacy_router_judges_only_the_last_user_message() -> None:
-    """Conversa pesada + "olá" ⇒ leve; pedido pesado na última fala ⇒ complexo."""
-    from nexus_platform_server.llm_proxy import route_is_complex
-
-    assert route_is_complex([*_heavy_history(), {"role": "user", "content": "olá"}]) is False
-    assert (
-        route_is_complex(
-            [*_heavy_history(), {"role": "user", "content": "compare ```x``` passo a passo"}]
-        )
-        is True
-    )
+def _platform(classifier: Any = None) -> Any:
+    return SimpleNamespace(config=SimpleNamespace(classifier=classifier))
 
 
-def test_classify_uses_only_the_last_user_message() -> None:
+def test_full_request_is_judged_alone_not_with_the_history() -> None:
+    """Pedido completo depois de conversa pesada: só ele conta."""
     from nexus_platform_server.llm_proxy import _classify
 
-    platform = SimpleNamespace(config=SimpleNamespace(classifier=None))
     hist = _heavy_history()
-    assert _classify(platform, [*hist, {"role": "user", "content": "olá"}]).signal.tier == "simple"
+    ask = "Me explique em duas frases o que é um índice de banco de dados, por favor."
+    assert len(ask) > 60
+    assert _classify(_platform(), [*hist, {"role": "user", "content": ask}]).tier == "simple"
     heavy = _classify(
-        platform, [*hist, {"role": "user", "content": "compare ```def f(): pass``` e analise"}]
-    ).signal.tier
+        _platform(), [*hist, {"role": "user", "content": "compare ```def f(): pass``` e analise"}]
+    ).tier
     assert heavy in ("complex", "advanced")
 
 
-def test_only_last_user_edge_cases() -> None:
-    from nexus_platform_server.policies import only_last_user
+def test_short_follow_up_inherits_the_previous_request_context() -> None:
+    """"sim" logo depois de um pedido pesado herda o contexto: a janela inclui a
+    fala anterior do usuário e um resumo da resposta."""
+    from nexus_platform_server.llm_proxy import _classify
 
-    assert only_last_user("não é lista") == "não é lista"
-    assert only_last_user([]) == []
-    only_sys = [{"role": "system", "content": "x"}]
-    assert only_last_user(only_sys) == []  # sem fala de usuário: sem system
-    msgs = [{"role": "user", "content": "a"}, {"role": "tool", "content": "t"}]
-    assert only_last_user(msgs) == [msgs[0]]  # ferramenta depois não vira "a fala"
+    msgs = [
+        {"role": "user", "content": "compare ```def f(): pass``` e analise a arquitetura"},
+        {"role": "assistant", "content": "Posso migrar o módulo. Confirma?"},
+        {"role": "user", "content": "sim"},
+    ]
+    assert _classify(_platform(), msgs).tier in ("complex", "advanced")
+    # sem o contexto (só "sim") seria simples: prova que foi o contexto que pesou
+    assert _classify(_platform(), [{"role": "user", "content": "sim"}]).tier == "simple"
+
+
+def test_legacy_router_picks_complex_model_by_the_configured_classifier() -> None:
+    from nexus_platform_server import llm_proxy
+
+    class _Store:
+        @staticmethod
+        def get_router_config() -> dict[str, Any]:
+            return {
+                "complex_enabled": True,
+                "complex_model": "big",
+                "default_model": "small",
+            }
+
+    platform = SimpleNamespace(
+        store=_Store(), config=SimpleNamespace(classifier=None)
+    )
+    pick = llm_proxy._route_model_name
+    long_hist = _heavy_history()
+    assert pick(platform, None, [*long_hist, {"role": "user", "content": "olá, tudo bem com você hoje?"}]) == "small"
+    assert pick(platform, "auto", [{"role": "user", "content": "compare ```x``` e analise"}]) == "big"
+    assert pick(platform, "explicit-model", []) == "explicit-model"
+
+
+def test_heuristic_opinion_is_recorded_when_the_model_is_served() -> None:
+    from nexus_platform_server import classifier as C
+    from nexus_platform_server.config import ClassifierConfig
+
+    class _Fake:
+        name = "onnx"
+        version = "fake-1"
+
+        def classify(self, text: str, *, context: Any) -> Any:
+            return C.ClassifierResult("simple", None, 0.1, C.SOURCE_ONNX, "fake-1", 0.1)
+
+    rt = C.ClassifierRuntime(ClassifierConfig())
+    rt.served = _Fake()  # type: ignore[assignment]
+    msgs = [{"role": "user", "content": "compare ```x``` e analise a arquitetura"}]
+    res = rt.classify(msgs)
+    assert res.tier == "simple"  # o servido manda
+    other = rt.shadow_result(msgs)
+    assert other is not None and other[0] in ("complex", "advanced")  # a heurística discorda

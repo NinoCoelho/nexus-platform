@@ -66,6 +66,7 @@ from nexus_platform_server.policies import (
     survivors,
 )
 
+DEFAULT_LANG_SET = Path(__file__).with_name("classifier_lang_set.jsonl")
 FULL_DATASET_SAMPLES = 900
 CLASSIFIER_P95_GATE_MS = 150.0  # spec 21.3
 UNDER_ROUTING_GATE = 0.02  # spec 21.3 (informativo: depende do dataset completo)
@@ -221,6 +222,36 @@ def render(r: dict[str, Any]) -> list[str]:
     return out
 
 
+LANG_SET_WARNING = (
+    "ATENÇÃO: os rótulos do conjunto por idioma são JULGAMENTO do autor (critério no topo de "
+    "classifier_lang_set.jsonl), não verdade de campo; n=20 por idioma é só indicativo."
+)
+
+
+def render_by_language(
+    classifiers: list[tuple[str, Any]], rows: list[dict[str, Any]], catalog: list[Candidate]
+) -> list[str]:
+    """Tabela por idioma (campo `lang`): exato, ±1, under-routing (esperado >= complex e
+    previsto >= 2 níveis abaixo, sobre os casos complex/advanced) e latência p50/p95."""
+    out = [f"== por idioma ({len(rows)} amostras) ==", LANG_SET_WARNING]
+    langs = sorted({r.get("lang", "?") for r in rows})
+    out.append(f"{'classifier':<40}{'lang':<6}{'n':>4}  {'exact':>7}  {'within-1':>8}  {'under-rt':>8}  {'p50 ms':>7}  {'p95 ms':>7}")
+    for name, clf in classifiers:
+        groups = [(lg, [r for r in rows if r.get("lang", "?") == lg]) for lg in langs]
+        for lg, sub in [*groups, ("ALL", rows)]:
+            r = evaluate(name, clf, sub, catalog)
+            tot = {"n": 0, "exact": 0, "within1": 0}
+            for c in r["by_category"].values():
+                for k in tot:
+                    tot[k] += c[k]
+            out.append(
+                f"{name[:39]:<40}{lg:<6}{tot['n']:>4}  {_pct(tot['exact'], tot['n']):>7}  "
+                f"{_pct(tot['within1'], tot['n']):>8}  {100 * r['under_routing_rate']:>7.1f}%  "
+                f"{r['p50']:>7.2f}  {r['p95']:>7.2f}"
+            )
+    return out
+
+
 def gates(r: dict[str, Any]) -> tuple[list[str], bool]:
     hard_ok = r["hard_violations"] == 0 and r["privacy_violations"] == 0
     lines = [
@@ -246,9 +277,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--toml", type=Path, default=None, help="platform.toml with [routing.classifier] (default: $NEXUS_PLATFORM_HOME)")
     ap.add_argument(
         "--impl",
-        choices=("auto", "spawn_router"),
+        choices=("auto", "heuristic", "spawn_router"),
         default="auto",
-        help="spawn_router = modelo real em <home>/models/spawn-router (ignora o toml)",
+        help="heuristic = só o heurístico; spawn_router = modelo real em "
+        "<home>/models/spawn-router (ignora o toml); auto = heurístico + ONNX do toml",
+    )
+    ap.add_argument(
+        "--lang-dataset",
+        type=Path,
+        default=DEFAULT_LANG_SET,
+        help="conjunto por idioma (pt/en/es; rótulos = julgamento do autor, NÃO verdade de campo); "
+        "vazio ('') desliga a tabela por idioma",
     )
     ap.add_argument("--no-onnx", action="store_true", help="skip the ONNX classifier even if configured")
     args = ap.parse_args(argv)
@@ -258,7 +297,10 @@ def main(argv: list[str] | None = None) -> int:
     results = [evaluate("heuristic", HeuristicClassifier(), rows, catalog)]
 
     cfg = _load_cfg(args.toml)
-    if args.impl == "spawn_router":
+    classifiers: list[tuple[str, Any]] = [("heuristic", HeuristicClassifier())]
+    if args.impl == "heuristic":
+        pass
+    elif args.impl == "spawn_router":
         from nexus_platform_server.model_fetch import (
             MODEL_FILE, SPM_FILE, TEMPERATURE_FILE, ModelFetcher, default_models_dir,
         )
@@ -274,6 +316,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         sr.classify("warm-up", context=ClassifierContext())  # carrega o modelo fora da medição
         results.append(evaluate(f"onnx spawn_router ({sr.version})", sr, rows, catalog))
+        classifiers.append((f"onnx spawn_router ({sr.version})", sr))
     elif cfg.model_path and not args.no_onnx:
         onnx = OnnxClassifier(
             cfg.model_path,
@@ -287,6 +330,7 @@ def main(argv: list[str] | None = None) -> int:
             cache_ttl=0,  # latência real de cada amostra
         )
         results.append(evaluate(f"onnx ({onnx.version})", onnx, rows, catalog))
+        classifiers.append((f"onnx ({onnx.version})", onnx))
     else:
         print("ONNX: not configured ([routing.classifier] model_path) or --no-onnx; heuristic only.\n")
 
@@ -297,6 +341,10 @@ def main(argv: list[str] | None = None) -> int:
         ok &= hard_ok
         print("gates:")
         print("\n".join("  " + ln for ln in lines))
+        print()
+    if str(args.lang_dataset):
+        lang_rows = load_dataset(args.lang_dataset)
+        print("\n".join(render_by_language(classifiers, lang_rows, catalog)))
         print()
     if len(rows) < FULL_DATASET_SAMPLES:
         print(

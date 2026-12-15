@@ -180,6 +180,10 @@ export type RoutingDecision = {
   http_status: number | null;
   shadow_model: string;
   shadow_policy: string;
+  /** NAIE 5: quem classificou (heuristic / spawn-router-…), o tier dele e a opinião da outra ponta (heurística ou sombra). */
+  classifier: string;
+  classifier_tier: string;
+  classifier_shadow_tier: string;
   candidates: RoutingCandidate[];
 };
 
@@ -192,6 +196,8 @@ export type RoutingSummary = {
   avg_attempts: number | null;
   error_rate: number | null;
   shadow: { compared: number; agree: number; disagree: number } | null;
+  /** tier do classificador servido × opinião da heurística, no mesmo turno */
+  classifier_shadow: { compared: number; agree: number; disagree: number } | null;
 };
 
 export type DecisionFilters = { model?: string; source?: string; status?: string };
@@ -231,6 +237,7 @@ function countMap(v: unknown): Record<string, number> {
 export async function getRoutingSummary(days = 7): Promise<RoutingSummary> {
   const d = await api<Record<string, unknown>>("GET", `/admin/routing/summary?days=${days}`);
   const sh = d.shadow as Record<string, unknown> | null | undefined;
+  const csh = d.classifier_shadow as Record<string, unknown> | null | undefined;
   return {
     total: numOrNull(d.total) ?? 0,
     by_model: (Array.isArray(d.by_model) ? d.by_model : []).map((m: Record<string, unknown>) => ({
@@ -244,6 +251,9 @@ export async function getRoutingSummary(days = 7): Promise<RoutingSummary> {
     error_rate: numOrNull(d.error_rate),
     shadow: sh && typeof sh === "object"
       ? { compared: numOrNull(sh.compared) ?? 0, agree: numOrNull(sh.agree) ?? 0, disagree: numOrNull(sh.disagree) ?? 0 }
+      : null,
+    classifier_shadow: csh && typeof csh === "object"
+      ? { compared: numOrNull(csh.compared) ?? 0, agree: numOrNull(csh.agree) ?? 0, disagree: numOrNull(csh.disagree) ?? 0 }
       : null,
   };
 }
@@ -274,6 +284,9 @@ function toDecision(r: Record<string, unknown>): RoutingDecision {
     http_status: numOrNull(r.http_status),
     shadow_model: str(r.shadow_model),
     shadow_policy: str(r.shadow_policy),
+    classifier: str(r.classifier),
+    classifier_tier: str(r.classifier_tier),
+    classifier_shadow_tier: str(r.classifier_shadow_tier),
     candidates: (Array.isArray(r.candidates) ? r.candidates : []).map((c: Record<string, unknown>) => ({
       model: str(c.model),
       score: numOrNull(c.score),

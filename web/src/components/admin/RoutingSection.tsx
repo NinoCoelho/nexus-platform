@@ -176,6 +176,25 @@ export default function RoutingSection() {
               </div>
             </div>
           )}
+          {summary.classifier_shadow && summary.classifier_shadow.compared > 0 && (
+            <div className="routing-block">
+              <h3>Classificador × heurística</h3>
+              <p className="muted">
+                Em cada turno, o nível de dificuldade que o classificador em uso decidiu
+                comparado ao que a heurística decidiria. Divergências aparecem no detalhe
+                de cada decisão.
+              </p>
+              <div className="admin-stats-row">
+                <Stat label="Comparadas" value={summary.classifier_shadow.compared.toLocaleString("pt-BR")} />
+                <Stat label="Concordam" value={summary.classifier_shadow.agree.toLocaleString("pt-BR")} />
+                <Stat label="Divergem" value={summary.classifier_shadow.disagree.toLocaleString("pt-BR")} />
+                <Stat
+                  label="Concordância"
+                  value={pct(summary.classifier_shadow.agree / summary.classifier_shadow.compared)}
+                />
+              </div>
+            </div>
+          )}
         </>
       ) : null}
 
@@ -295,6 +314,15 @@ function DecisionDetail({ d }: { d: RoutingDecision }) {
     ["Latência", d.latency_ms == null ? "—" : `${d.latency_ms.toLocaleString("pt-BR")} ms`],
   ];
   if (d.http_status != null && d.http_status >= 400) rows.push(["HTTP", String(d.http_status)]);
+  if (d.classifier) {
+    const other = d.classifier_shadow_tier;
+    rows.push([
+      "Classificador",
+      `${d.classifier} · ${d.classifier_tier || d.tier || "—"}${
+        other ? ` · heurística: ${other}${other === (d.classifier_tier || d.tier) ? "" : " (diverge)"}` : ""
+      }`,
+    ]);
+  }
   if (d.shadow_model) rows.push(["Sombra", `${d.shadow_model}${d.shadow_policy ? ` (${strategyLabel(d.shadow_policy)})` : ""}`]);
   const ranked = [...d.candidates].sort((a, b) => Number(!!a.discarded) - Number(!!b.discarded) || (b.score ?? 0) - (a.score ?? 0));
   return (

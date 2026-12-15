@@ -96,7 +96,7 @@ from .cost_estimator import (
 from .db import USAGE_SESSION, USAGE_STRATEGY, USAGE_UPSTREAM
 from .escalation import PRIMARY, DEFAULT_MAX_TOTAL, Attempt, plan_attempts, retriable_failure
 from .model_caps import REASONING_LEVELS, deployment_effective, load_levels, load_quality
-from .classifier import ClassifierResult, HEURISTIC_VERSION, get_runtime
+from .classifier import ClassifierResult, HEURISTIC_VERSION, get_runtime, select_text
 from .policies import (
     COMPLEX_HINTS,
     CODE_DECL_RE,
@@ -106,7 +106,7 @@ from .policies import (
     Candidate,
     TurnSignal,
     message_texts,
-    only_last_user,
+    without_system,
     normalize_policy,
     policy_for_tier,
     rank,
@@ -289,10 +289,11 @@ def model_allowed(plan: dict[str, Any] | None, model_name: str) -> bool:
 
 
 def _message_texts(messages: Any) -> str:
-    # Roteador legado: julga só a ÚLTIMA fala do usuário. O prompt de sistema do
-    # agente (> 2000 chars, igual em todo turno) e o histórico faziam TODO turno
-    # virar "complexo" e ir ao modelo caro.
-    return message_texts(only_last_user(messages))
+    # Regras fixas do roteador legado sobre a MESMA janela do classificador
+    # (select_text: fala corrente + contexto curto em continuações). O prompt de
+    # sistema do agente (> 2000 chars, igual em todo turno) e o histórico faziam
+    # TODO turno virar "complexo" e ir ao modelo caro.
+    return select_text(without_system(messages), 1_000_000)
 
 
 def route_is_complex(messages: Any) -> bool:
@@ -311,15 +312,17 @@ def route_is_complex(messages: Any) -> bool:
 
 def _route_model_name(platform: Any, requested: Any, messages: Any) -> Any:
     """Nome alvo antes da resolução: explícito real passa direto; ausente/
-    auto com roteador ligado escolhe complex×default pela heurística."""
+    auto com roteador ligado escolhe complex×default pelo classificador."""
     name = requested if isinstance(requested, str) and requested else None
     if name is not None and name != AUTO_MODEL:
         return name
     cfg = platform.store.get_router_config()
     if cfg and cfg["complex_enabled"]:
-        target = (
-            cfg["complex_model"] if route_is_complex(messages) else cfg["default_model"]
-        )
+        # Quem decide "complexo?" é o classificador configurado ([routing.
+        # classifier]: heurística por padrão, ou o modelo). Os dois modelos
+        # continuam sendo os do admin.
+        complex_turn = _classify(platform, messages).tier in ("complex", "advanced")
+        target = cfg["complex_model"] if complex_turn else cfg["default_model"]
         if target:
             return target
     return name  # None/auto → resolve para o default
@@ -424,7 +427,7 @@ def _classify(platform: Any, messages: Any) -> ClassifierResult:
     """Classifica o turno com o classificador configurado ([routing.classifier]).
     Nunca levanta: ONNX com falha/timeout já devolve o heurístico."""
     cfg = getattr(getattr(platform, "config", None), "classifier", None)
-    return get_runtime(cfg).classify(only_last_user(messages))
+    return get_runtime(cfg).classify(without_system(messages))
 
 
 def _classifier_version(platform: Any) -> str:

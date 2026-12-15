@@ -158,14 +158,17 @@ _PARITY = [
 
 
 @pytest.mark.parametrize("messages", _PARITY)
-def test_heuristic_matches_classify_turn(messages: list[dict[str, Any]]) -> None:
+def test_heuristic_judges_the_select_text_window(messages: list[dict[str, Any]]) -> None:
+    """A heurística julga a MESMA janela do ONNX (select_text), sem o corte de
+    2000 chars, e não mais a conversa inteira."""
     h = HeuristicClassifier()
     assert isinstance(h, TurnClassifier)
     res = h.classify(select_text(messages), context=ClassifierContext(messages))
-    ref = classify_turn(messages)
+    wide = select_text(messages, 20_000)
+    ref = classify_turn([{"role": "user", "content": wide}] if wide else messages)
     assert (res.tier, res.domain) == (ref.tier, ref.domain)
-    assert HEURISTIC_VERSION == "heuristic-1"
-    assert (res.score, res.source, res.version) == (None, "heuristic", "heuristic-1")
+    assert HEURISTIC_VERSION == "heuristic-2"
+    assert (res.score, res.source, res.version) == (None, "heuristic", "heuristic-2")
     assert res.latency_ms >= 0 and res.signal == ref
 
 
@@ -781,3 +784,29 @@ def test_benchmark_gates_fire_on_a_wrong_choice(monkeypatch: pytest.MonkeyPatch,
     assert bench._violations(row, "simple", "general", catalog) == ["vision", "reasoning", "local_only"]
     assert bench.main(["--dataset", str(SAMPLE), "--toml", "/nonexistent.toml"]) == 1
     assert "[FAIL] local-only privacy violations" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "standalone",
+    [
+        "olá",
+        "Oi, tudo bem?",
+        "hello there",
+        "Hola, buenas tardes",
+        "Me explique em duas frases o que é um índice de banco de dados.",
+        "quais skills você tem?",
+        "Summarize this paragraph in one sentence, please.",
+    ],
+)
+def test_standalone_messages_do_not_inherit_context(standalone: str) -> None:
+    """Pedido completo/cumprimento NÃO puxa a conversa anterior: senão um "olá"
+    depois de uma tarefa pesada herdaria a dificuldade dela."""
+    assert not ContextAnalyzer.looks_like_follow_up(standalone)
+    msgs = [{"role": "user", "content": "compare ```x``` e analise"},
+            {"role": "assistant", "content": "ok"}, {"role": "user", "content": standalone}]
+    assert select_text(msgs) == standalone
+
+
+@pytest.mark.parametrize("follow", ["y si es enorme?", "sí", "vale", "continúa", "dale", "pero el costo?"])
+def test_spanish_follow_up_cues_inherit_context(follow: str) -> None:
+    assert ContextAnalyzer.looks_like_follow_up(follow)

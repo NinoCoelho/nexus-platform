@@ -1,8 +1,9 @@
 """Classificador de complexidade plugável (NAIE fase 5, spec §5 e RT-026).
 
 - `TurnClassifier` (Protocol): texto selecionado + contexto → `ClassifierResult`.
-- `HeuristicClassifier`: embrulha `policies.classify_turn` (comportamento
-  idêntico, versão "heuristic-1"). É o PADRÃO e o fallback de toda falha.
+- `HeuristicClassifier`: embrulha `policies.classify_turn`, julgando a MESMA
+  janela que o ONNX vê (`select_text`), versão "heuristic-2". É o PADRÃO e o
+  fallback de toda falha.
 - `OnnxClassifier`: upgrade OPCIONAL, genérico e configurado — nenhum modelo é
   baixado nem embarcado; artefato, tokenizer, nomes de I/O, labels e limiares
   são do operador. O ONNX só decide a COMPLEXIDADE (tier); o domínio sempre
@@ -40,7 +41,7 @@ from .policies import TIERS, TurnSignal, classify_turn, message_texts
 
 _log = logging.getLogger(__name__)
 
-HEURISTIC_VERSION = "heuristic-1"
+HEURISTIC_VERSION = "heuristic-2"  # 2: julga a janela do select_text, não a conversa
 FAILURE_THRESHOLD = 5  # falhas seguidas que abrem o circuito
 CIRCUIT_OPEN_SECS = 60.0
 _CACHE_TTL_SECS = 30.0
@@ -57,8 +58,7 @@ SOURCE_FALLBACK = "heuristic_fallback"  # o ONNX falhou/estava em circuito abert
 @dataclass(frozen=True)
 class ClassifierContext:
     """O que o classificador pode usar além do texto selecionado. `messages`
-    é a conversa inteira: o heurístico a usa (sinais de histórico/ferramentas)
-    e o ONNX só para tirar o domínio."""
+    é a conversa (sem system) e serve de reserva quando não há fala de usuário."""
 
     messages: Any = None
 
@@ -95,7 +95,7 @@ class TurnClassifier(Protocol):
 
 # --- ContextAnalyzer ----------------------------------------------------------
 
-_SHORT_CHARS = 200
+_SHORT_CHARS = 12  # só mensagens MUITO curtas herdam contexto sem um gatilho de continuação
 _PREV_USER_MAX = 600
 _TRACE_MAX = 160
 _FOLLOW_UP_RE = re.compile(
@@ -106,7 +106,16 @@ _FOLLOW_UP_RE = re.compile(
     r"tamb[eé]m\b|"
     r"and\b|also\b|but\b|then\b|now\b|yes\b|yeah\b|continue\b|go on\b|"
     r"it\b|that\b|this\b|those\b|these\b|they\b|them\b|he\b|she\b|"
-    r"what about\b|how about\b|same\b)",
+    r"what about\b|how about\b|same\b|"
+    r"y\s+si\b|y\s+tambi[eé]n\b|s[ií]\b|vale\b|dale\b|contin[uú]a\b|sigue\b|"
+    r"entonces\b|tambi[eé]n\b|eso\b|esto\b|ese\b|esa\b|pero\b|ahora\b)",
+    re.IGNORECASE,
+)
+# Cumprimentos são pedidos completos, não continuação: "olá" depois de uma
+# conversa pesada não herda a dificuldade dela.
+_GREETING_RE = re.compile(
+    r"^\W*(?:ol[aá]|oi|opa|hello|hi|hey|hola|buenas|bom dia|boa tarde|boa noite|"
+    r"good (?:morning|afternoon|evening)|buenos d[ií]as)\b",
     re.IGNORECASE,
 )
 
@@ -123,6 +132,8 @@ class ContextAnalyzer:
 
     @staticmethod
     def looks_like_follow_up(text: str) -> bool:
+        if _GREETING_RE.match(text):
+            return False
         return len(text) < _SHORT_CHARS or bool(_FOLLOW_UP_RE.match(text))
 
     @staticmethod
@@ -176,22 +187,33 @@ def select_text(messages: Any, max_chars: int = 2000) -> str:
 # --- heurístico ---------------------------------------------------------------
 
 
-def _messages_or_text(text: str, context: ClassifierContext) -> Any:
+_HEURISTIC_MAX_CHARS = 20_000  # o tamanho do pedido é sinal (> 2000 chars): não cortar em 2000
+
+
+def _window(text: str, context: ClassifierContext) -> Any:
+    """O que a heurística julga: a MESMA janela que o ONNX vê (`select_text`: a
+    fala corrente + contexto curto só em continuações), nunca a conversa
+    inteira, mas sem o corte de 2000 chars do ONNX (o comprimento do pedido é um
+    dos sinais). Sem fala de usuário, cai no texto/mensagens."""
     if isinstance(context.messages, list):
-        return context.messages
-    return [{"role": "user", "content": text}]
+        wide = select_text(context.messages, _HEURISTIC_MAX_CHARS)
+        if wide:
+            return [{"role": "user", "content": wide}]
+    if text:
+        return [{"role": "user", "content": text}]
+    return context.messages if isinstance(context.messages, list) else []
 
 
 class HeuristicClassifier:
-    """`policies.classify_turn` por trás da interface plugável (sem mudança
-    de comportamento: usa a conversa inteira de `context.messages`)."""
+    """`policies.classify_turn` por trás da interface plugável. Julga a janela
+    de `select_text` (a mesma que o ONNX vê), não a conversa inteira."""
 
     name = "heuristic"
     version = HEURISTIC_VERSION
 
     def classify(self, text: str, *, context: ClassifierContext) -> ClassifierResult:
         t0 = time.perf_counter()
-        sig = classify_turn(_messages_or_text(text, context))
+        sig = classify_turn(_window(text, context))
         return ClassifierResult(
             sig.tier,
             sig.domain,
@@ -718,7 +740,22 @@ class ClassifierRuntime:
             result = self._heuristic.classify(text, context=ClassifierContext(messages))
         if self.shadow is not None and text:
             self._submit_shadow(text, messages)
+        elif text and self.served is not self._heuristic:
+            self._record_baseline(text, messages)
         return result
+
+    def _record_baseline(self, text: str, messages: Any) -> None:
+        """Servido ≠ heurística: guarda a opinião da heurística (instantânea,
+        sem thread) para o audit comparar os dois no mesmo turno."""
+        try:
+            res = self._heuristic.classify(text, context=ClassifierContext(messages))
+        except Exception:
+            _log.warning("baseline heuristic failed", exc_info=True)
+            return
+        with self._shadow_lock:
+            self._shadow_results[self._key(text)] = (res.tier, None)
+            while len(self._shadow_results) > _SHADOW_RESULTS_MAX:
+                self._shadow_results.popitem(last=False)
 
     # -- sombra -----------------------------------------------------------------
 
@@ -765,10 +802,9 @@ class ClassifierRuntime:
                     self._shadow_pending.discard(key)
 
     def shadow_result(self, messages: Any) -> tuple[str, float | None] | None:
-        """(tier, score) do ONNX-sombra já calculado para este turno, ou None
-        (sombra desligada, ainda na fila, descartada ou o ONNX falhou)."""
-        if self.shadow is None:
-            return None
+        """(tier, score) da OUTRA opinião já calculada para este turno: o ONNX em
+        modo sombra, ou a heurística quando o servido é o modelo. None se não há
+        comparação (ainda na fila, descartada ou o ONNX falhou)."""
         try:
             key = self._key(select_text(messages))
         except Exception:

@@ -109,20 +109,6 @@ def without_system(messages: Any) -> Any:
     ]
 
 
-def only_last_user(messages: Any) -> Any:
-    """Só a ÚLTIMA fala do usuário (sem system/developer, sem histórico, sem
-    ferramentas). A dificuldade do pedido é a do que o usuário acabou de pedir:
-    somar o histórico mandava um "olá" ao modelo caro numa conversa pesada. A
-    continuidade ("sim", "continue") fica por conta da afinidade de sessão, que
-    nunca desce de tier. Sem fala de usuário, devolve as mensagens sem system."""
-    if not isinstance(messages, list):
-        return messages
-    for m in reversed(messages):
-        if isinstance(m, dict) and m.get("role") == "user":
-            return [m]
-    return without_system(messages)
-
-
 def has_code(text: str) -> bool:
     return bool("```" in text or CODE_DECL_RE.search(text) or CODE_PATH_RE.search(text))
 
