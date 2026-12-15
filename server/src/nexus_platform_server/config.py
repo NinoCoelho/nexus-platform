@@ -29,6 +29,13 @@ def _clamp_attempts(value: object) -> int:
         return 4
 
 
+def _catalog_ttl(value: object) -> int:
+    """[catalog] ttl_hours: inteiro 1..720; inválido (texto, bool, <=0) → 6."""
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 720:
+        return 6
+    return value
+
+
 DEFAULT_CLASSIFIER_THRESHOLDS = (0.15, 0.35, 0.60)  # spec §20: simple/medium/complex
 DEFAULT_CLASSIFIER_TIMEOUT_MS = 500
 
@@ -154,6 +161,9 @@ class PlatformConfig:
     shadow: bool = False
     # [routing.classifier] — classificador de complexidade (NAIE fase 5)
     classifier: ClassifierConfig = field(default_factory=ClassifierConfig)
+    # [catalog] — sugestão de valores de modelo via catálogo público (OpenRouter)
+    catalog_enabled: bool = True
+    catalog_ttl_hours: int = 6
 
     @classmethod
     def load(cls) -> "PlatformConfig":
@@ -168,6 +178,9 @@ class PlatformConfig:
         workers_cfg = raw.get("workers", {})
         terminal_cfg = raw.get("terminal", {})
         routing_cfg = raw.get("routing", {})
+        catalog_cfg = raw.get("catalog", {})
+        if not isinstance(catalog_cfg, dict):
+            catalog_cfg = {}
         models: dict[str, ModelEntry] = {}
         default_model: str | None = None
         for m in raw.get("models", []):
@@ -217,6 +230,8 @@ class PlatformConfig:
             max_total_attempts=_clamp_attempts(routing_cfg.get("max_total_attempts", 4)),
             shadow=routing_cfg.get("shadow", False) is True,
             classifier=ClassifierConfig.from_raw(routing_cfg.get("classifier")),
+            catalog_enabled=catalog_cfg.get("enabled", True) is not False,
+            catalog_ttl_hours=_catalog_ttl(catalog_cfg.get("ttl_hours", 6)),
             default_model=default_model,
             models=models,
         )

@@ -56,6 +56,7 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
+from . import model_catalog as public_catalog
 from .auth import Principal
 from .db import PlatformStore
 from .model_caps import (
@@ -402,6 +403,24 @@ def _present(store: PlatformStore, name: str) -> dict[str, Any]:
 def list_models(request: Request) -> list[dict[str, Any]]:
     _master(request)
     return _with_provider_names(_store(request), _store(request).list_models())
+
+
+# Rota estática: declarada ANTES de qualquer /models/{name}.
+@admin_router.get("/models/suggest")
+async def suggest_models(request: Request, q: str, limit: int = 5) -> dict[str, Any]:
+    """Sugere valores de modelo a partir do catálogo público (só dica; o texto
+    buscado nunca sai do gateway — ver model_catalog)."""
+    _master(request)
+    if not q.strip():
+        raise HTTPException(status_code=422, detail="q must not be blank")
+    config = request.app.state.platform.config
+    return await public_catalog.suggest(
+        config.data_dir,
+        q,
+        limit,
+        enabled=bool(getattr(config, "catalog_enabled", True)),
+        ttl_hours=getattr(config, "catalog_ttl_hours", public_catalog.DEFAULT_TTL_HOURS),
+    )
 
 
 @admin_router.post("/models")
