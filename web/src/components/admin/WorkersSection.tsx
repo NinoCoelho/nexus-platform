@@ -2,7 +2,8 @@
 // busca, linha clicável abre o detalhe (pid, streams, idle). Leitura pura.
 
 import { useEffect, useMemo, useState } from "react";
-import { api } from "../../api";
+import { api, ApiError } from "../../api";
+import { Button } from "../Button";
 import type { UserRow, WorkerRow } from "../../types";
 import { Dialog, EmptyState, Skeleton } from "../ui";
 
@@ -12,6 +13,26 @@ export default function WorkersSection({ users }: { users: UserRow[] }) {
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [detail, setDetail] = useState<WorkerRow | null>(null);
+
+  const [restarting, setRestarting] = useState(false);
+  const [busyAsk, setBusyAsk] = useState(false);
+
+  async function restart(force: boolean) {
+    if (!detail) return;
+    setRestarting(true);
+    setError("");
+    try {
+      await api("POST", `/admin/workers/${detail.user_id}/restart${force ? "?force=true" : ""}`);
+      setBusyAsk(false);
+      setDetail(null);
+      await refresh();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) setBusyAsk(true);
+      else setError(String(e));
+    } finally {
+      setRestarting(false);
+    }
+  }
 
   const refresh = useMemo(
     () => async () => {
@@ -98,7 +119,10 @@ export default function WorkersSection({ users }: { users: UserRow[] }) {
       <Dialog
         open={detail !== null}
         title="Worker"
-        onClose={() => setDetail(null)}
+        onClose={() => {
+          setDetail(null);
+          setBusyAsk(false);
+        }}
       >
         {detail && (
           <div className="admin-form-grid">
@@ -118,6 +142,22 @@ export default function WorkersSection({ users }: { users: UserRow[] }) {
               <span>Streams ativos</span>
               <input readOnly className="num" value={detail.active_streams ?? 0} />
             </label>
+            <p className="settings-help">
+              Reiniciar encerra este worker; o próximo uso do usuário sobe um novo, já com as
+              permissões e tools atuais do grupo.
+            </p>
+            {busyAsk && (
+              <div className="banner">
+                O worker está respondendo agora. Forçar interrompe o turno em andamento.
+              </div>
+            )}
+            <Button
+              variant="primary"
+              disabled={restarting}
+              onClick={() => void restart(busyAsk)}
+            >
+              {restarting ? "Reiniciando…" : busyAsk ? "Forçar reinício" : "Reiniciar worker"}
+            </Button>
             {detail.uds && (
               <label className="settings-field">
                 <span>Socket UDS</span>

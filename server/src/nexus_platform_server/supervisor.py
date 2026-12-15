@@ -285,6 +285,21 @@ class WorkerSupervisor:
             self._locks.pop(handle.user_id, None)
 
     # --- admin -----------------------------------------------------------------
+    async def restart(self, user_id: str, *, force: bool = False) -> str:
+        """Encerra o worker do usuário; o próximo uso sobe um novo (env/flags frescos).
+
+        Retorna ``"restarted"``, ``"not_running"`` ou ``"busy"`` (turno/stream em
+        andamento e ``force`` falso — nada é encerrado).
+        """
+        handle = self._workers.get(user_id)
+        if handle is None:
+            return "not_running"
+        if not force and (handle.active_streams > 0 or await busy_with_turn(handle)):
+            return "busy"
+        await self._terminate(handle)
+        await self._cleanup(handle)
+        return "restarted"
+
     def status(self) -> list[dict[str, object]]:
         out: list[dict[str, object]] = []
         now = time.monotonic()

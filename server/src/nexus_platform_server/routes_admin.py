@@ -295,3 +295,17 @@ def admin_quota_reset(user_id: str, request: Request) -> dict[str, Any]:
 def workers(request: Request) -> list[dict[str, Any]]:
     _master(request)
     return request.app.state.platform.supervisor.status()  # type: ignore[return-value]
+
+
+@router.post("/workers/{user_id}/restart")
+async def restart_worker(user_id: str, request: Request, force: bool = False) -> dict[str, str]:
+    """Encerra o worker do usuário; sobe de novo no próximo uso.
+
+    409 ``worker_busy`` se há turno em andamento (use ``?force=true`` para
+    encerrar mesmo assim).
+    """
+    _master(request)
+    result = await request.app.state.platform.supervisor.restart(user_id, force=force)
+    if result == "busy":
+        raise HTTPException(status_code=409, detail="worker_busy")
+    return {"status": result}
