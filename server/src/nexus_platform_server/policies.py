@@ -146,6 +146,14 @@ def classify_turn(messages: Any) -> TurnSignal:
     "complex", então o que o legado manda ao modelo complexo nunca cai abaixo
     disso; histórico longo, passos múltiplos, stack trace e resultados de
     ferramenta empurram para "advanced"."""
+    # O prompt de sistema do agente (milhares de caracteres, igual em todo turno)
+    # não diz nada sobre a dificuldade do pedido — fora do sinal. Sem isto, todo
+    # turno de agente caía em "advanced" e ia para o modelo mais caro.
+    if isinstance(messages, list):
+        messages = [
+            m for m in messages
+            if not (isinstance(m, dict) and m.get("role") in ("system", "developer"))
+        ]
     text = message_texts(messages)
     if not text:
         return TurnSignal("general", "simple")

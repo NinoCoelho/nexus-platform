@@ -657,3 +657,18 @@ def test_strategies_put_response_carries_mode(tmp_path: Path) -> None:
     request = _request(p.store, _config(tmp_path / "cfg"))
     out = routes_models.put_strategy("economy", routes_models.StrategyPayload(model="cheap"), request)
     assert out["mode"] == "pinned"
+
+
+def test_classify_turn_ignores_the_agent_system_prompt():
+    """Achado ao vivo: o prompt de sistema do agente (~9k chars) fazia todo turno
+    virar 'advanced'. Só a conversa conta; o mesmo pedido com ou sem system deve
+    classificar igual."""
+    from nexus_platform_server.policies import classify_turn
+
+    user = {"role": "user", "content": "Responda apenas: ok"}
+    system = {"role": "system", "content": "Você é um agente. " * 600}
+    assert classify_turn([system, user]).tier == "simple"
+    assert classify_turn([system, user]) == classify_turn([user])
+    # um pedido realmente complexo continua complexo, com ou sem system
+    hard = {"role": "user", "content": "Analise e compare estas duas arquiteturas passo a passo:\n```py\nclass A: ...\n```"}
+    assert classify_turn([system, hard]).tier in ("complex", "advanced")
