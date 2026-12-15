@@ -307,11 +307,42 @@ export function useChatStream(opts: {
           restoreRef.current?.(unsent.map((x) => x.text).join("\n"));
           setError("Não foi possível enfileirar a mensagem.");
         }
+        if (t.attached) await resync(t.sid ?? sidRef.current);
         void finishTurn(t.sid ?? sidRef.current);
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handleFrame, setBusy]);
+
+  /**
+   * Reconcilia a thread com o servidor quando o stream não entregou a resposta
+   * (aba em segundo plano, anexo tardio a turno já concluído). Só troca se o
+   * servidor tem uma resposta que a tela não mostra.
+   */
+  async function resync(s: string | null) {
+    if (!s || busyRef.current) return;
+    const run = loadRef.current;
+    try {
+      const d = await api<{ messages?: { role: string; content: unknown; seq?: number; pinned?: boolean; feedback?: "up" | "down" | null; bot?: BotRef | null; team_pass?: string }[] }>(
+        "GET", `/api/sessions/${s}`,
+      );
+      if (busyRef.current || run !== loadRef.current || sidRef.current !== s) return;
+      const history: Msg[] = (d.messages ?? [])
+        .filter((m) => m.role === "user" || m.role === "assistant")
+        .map((m) => ({
+          role: m.role as Msg["role"],
+          ...splitHistoryContent(m.content),
+          seq: m.seq, pinned: m.pinned, feedback: m.feedback ?? null, bot: m.bot ?? null, team_pass: m.team_pass,
+        }));
+      const srvLast = history[history.length - 1];
+      const cur = messagesRef.current;
+      const curLast = cur[cur.length - 1];
+      if (srvLast?.role === "assistant" && srvLast.content
+        && (history.length > cur.length || curLast?.role !== "assistant" || !curLast.content)) {
+        setMessages(history);
+      }
+    } catch { /* mantém o que está na tela */ }
+  }
 
   /** Contexto + trecho da última mensagem (sidebar) depois de cada turno. */
   async function finishTurn(s: string | null) {
@@ -553,6 +584,16 @@ export function useChatStream(opts: {
       if (run === loadRef.current) setError(String(e));
     }
   }, [attach, refreshContext, setBusy, setSid]);
+
+  // Voltou para a aba: se nada está rodando, confere se o servidor respondeu enquanto a aba dormia.
+  useEffect(() => {
+    const onVis = () => {
+      if (document.visibilityState === "visible" && !busyRef.current) void resync(sidRef.current);
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => () => { abortRef.current?.abort(); }, []);
 
