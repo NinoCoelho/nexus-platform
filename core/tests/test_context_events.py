@@ -287,6 +287,28 @@ async def test_clear_context_marks_session_and_refuses_turns(env) -> None:
     assert not is_clearing(s.id)  # sempre desmarca
 
 
+async def test_clear_context_accepts_multipart_content(env) -> None:
+    """Mensagem com content em lista (texto + imagem) não pode dar 500."""
+    sessions = env["sessions"]
+    s = sessions.create()
+    from platform_core.agent.llm.types import ContentPart
+
+    parts = [
+        ContentPart(kind="text", text="olha essa imagem"),
+        ContentPart(kind="image", vault_path="img.png", mime_type="image/png"),
+    ]
+    sessions.replace_history(
+        s.id,
+        [
+            ChatMessage(role=Role.USER, content=parts),
+            ChatMessage(role=Role.ASSISTANT, content="vi"),
+        ],
+    )
+    async with env["build"](_Provider()) as ac:
+        res = await ac.post(f"/sessions/{s.id}/clear-context")
+    assert res.status_code == 200 and res.json()["rotated"] is True
+
+
 async def test_clearing_mark_released_on_failure(env) -> None:
     from platform_core.server.services.chat_turn_runner import is_clearing
 

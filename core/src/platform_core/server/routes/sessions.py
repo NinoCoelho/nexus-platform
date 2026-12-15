@@ -476,7 +476,9 @@ async def _clear_session_context(
         return sum(
             1
             for m in session.history
-            if m.role in (Role.USER, Role.ASSISTANT) and (m.content or "").strip()
+            if m.role in (Role.USER, Role.ASSISTANT)
+            # content pode ser lista de partes (texto + imagem/anexo): conta como turno
+            and (bool(m.content) if isinstance(m.content, list) else (m.content or "").strip())
         )
 
     if await asyncio.to_thread(_turn_count) == 0:
