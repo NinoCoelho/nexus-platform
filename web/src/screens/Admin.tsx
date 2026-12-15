@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
+import { useT, errorMessage, type I18nKey } from "../i18n";
 import "../styles/admin.css";
 import type { UserRow } from "../types";
 import UsersSection from "../components/admin/UsersSection";
@@ -19,37 +20,37 @@ import SharepointSection from "../components/admin/SharepointSection";
 /** Índice do caderno: seções agrupadas por assunto (ids = hash #/admin/<id>). */
 const NAV_GROUPS = [
   {
-    title: "Pessoas",
+    title: "org.nav.people",
     tabs: [
-      { id: "users", label: "Usuários" },
-      { id: "groups", label: "Grupos" },
-      { id: "sessions", label: "Sessões" },
-      { id: "devices", label: "Dispositivos" },
+      { id: "users", label: "org.nav.users" },
+      { id: "groups", label: "org.nav.groups" },
+      { id: "sessions", label: "org.nav.sessions" },
+      { id: "devices", label: "org.nav.devices" },
     ],
   },
   {
-    title: "Plataforma",
+    title: "org.nav.platform",
     tabs: [
-      { id: "models-router", label: "Modelos & provedores" },
-      { id: "routing", label: "Roteamento" },
-      { id: "credentials", label: "Credenciais org" },
-      { id: "workers", label: "Workers" },
+      { id: "models-router", label: "org.nav.models" },
+      { id: "routing", label: "org.nav.routing" },
+      { id: "credentials", label: "org.nav.credentials" },
+      { id: "workers", label: "org.nav.workers" },
     ],
   },
   {
-    title: "Empresa",
+    title: "org.nav.company",
     tabs: [
-      { id: "identity", label: "Identidade (Entra ID)" },
-      { id: "sharepoint", label: "SharePoint" },
+      { id: "identity", label: "org.nav.identity" },
+      { id: "sharepoint", label: "org.nav.sharepoint" },
     ],
   },
   {
-    title: "Consumo",
-    tabs: [{ id: "usage", label: "Uso & Quota" }],
+    title: "org.nav.consumption",
+    tabs: [{ id: "usage", label: "org.nav.usage" }],
   },
 ] as const;
 
-const TABS = NAV_GROUPS.flatMap((g) => [...g.tabs] as { id: string; label: string }[]);
+const TABS = NAV_GROUPS.flatMap((g) => [...g.tabs] as { id: string; label: I18nKey }[]);
 
 type AdminTab = (typeof NAV_GROUPS)[number]["tabs"][number]["id"];
 
@@ -64,6 +65,7 @@ function tabFromHash(): AdminTab {
  * GroupsSection (membros no GroupDialog) pedem refetch após mover membro —
  * as duas listas precisam refletir a mesma associação. */
 export default function Admin() {
+  const { t } = useT();
   const [tab, setTab] = useState<AdminTab>(tabFromHash);
   const [users, setUsers] = useState<UserRow[]>([]);
   const [usersLoading, setUsersLoading] = useState(true);
@@ -74,7 +76,7 @@ export default function Admin() {
     try {
       setUsers(await api<UserRow[]>("GET", "/admin/users"));
     } catch (e) {
-      setUsersError(String(e));
+      setUsersError(errorMessage(e));
     } finally {
       setUsersLoading(false);
     }
@@ -96,20 +98,20 @@ export default function Admin() {
 
   return (
     <div className="admin admin-shell">
-      <nav className="admin-nav" aria-label="Seções do admin">
-        <h1 className="admin-nav-title">Administração</h1>
+      <nav className="admin-nav" aria-label={t("org.nav.aria")}>
+        <h1 className="admin-nav-title">{t("org.nav.title")}</h1>
         {NAV_GROUPS.map((g) => (
           <div key={g.title} className="admin-nav-group">
-            <span className="admin-nav-label">{g.title}</span>
-            {g.tabs.map((t) => (
+            <span className="admin-nav-label">{t(g.title)}</span>
+            {g.tabs.map((tb) => (
               <button
-                key={t.id}
+                key={tb.id}
                 type="button"
-                className={`admin-nav-item ${tab === t.id ? "active" : ""}`}
-                aria-current={tab === t.id ? "page" : undefined}
-                onClick={() => selectTab(t.id)}
+                className={`admin-nav-item ${tab === tb.id ? "active" : ""}`}
+                aria-current={tab === tb.id ? "page" : undefined}
+                onClick={() => selectTab(tb.id)}
               >
-                {t.label}
+                {t(tb.label)}
               </button>
             ))}
           </div>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronDown, ChevronUp, X } from "lucide-react";
 import { Button } from "../../Button";
+import { useT, errorMessage, fmtNumber } from "../../../i18n";
 import { useVaultEvents } from "../../../hooks/useVaultEvents";
 import {
   addVaultCsvRow,
@@ -14,9 +15,10 @@ import "./csv.css";
 
 const PAGE_SIZE = 50;
 
-const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const msg = errorMessage;
 
 export default function CsvEditor({ path }: { path: string }) {
+  const { t } = useT();
   const [page, setPage] = useState<CsvPage | null>(null);
   const [offset, setOffset] = useState(0);
   const [sort, setSort] = useState<string | null>(null);
@@ -69,21 +71,21 @@ export default function CsvEditor({ path }: { path: string }) {
   const currentPage = Math.floor(offset / PAGE_SIZE) + 1;
 
   if (error && !page) return <div className="ax-csv-error" role="alert">{error}</div>;
-  if (!page) return <div className="ax-csv-loading">Carregando…</div>;
+  if (!page) return <div className="ax-csv-loading">{t("common.loading")}</div>;
 
   return (
     <div className="ax-csv">
       <div className="ax-csv-toolbar">
         <span className="ax-csv-meta">
-          {page.total_rows.toLocaleString("pt-BR")} linhas · {page.columns.length} colunas
+          {t("apps.csv.meta", { rows: fmtNumber(page.total_rows), cols: page.columns.length })}
         </span>
         <div className="ax-csv-spacer" />
         <Button size="compact" disabled={busy} onClick={() => void mutate(() => {
           const blank: Record<string, string> = {};
           for (const c of page.columns) blank[c] = "";
           return addVaultCsvRow(path, blank);
-        })}>+ Linha</Button>
-        <Button size="compact" onClick={() => setSchemaOpen((s) => !s)}>Esquema</Button>
+        })}>{t("apps.csv.addRow")}</Button>
+        <Button size="compact" onClick={() => setSchemaOpen((s) => !s)}>{t("apps.csv.schema")}</Button>
       </div>
       {error && <div className="ax-csv-error" role="alert">{error}</div>}
       {schemaOpen && (
@@ -114,7 +116,7 @@ export default function CsvEditor({ path }: { path: string }) {
                   <td key={c} className="ax-csv-td">
                     <input
                       className="ax-csv-cell"
-                      aria-label={`${c}, linha ${offset + i + 1}`}
+                      aria-label={t("apps.csv.cellAria", { col: c, n: offset + i + 1 })}
                       defaultValue={String(row[c] ?? "")}
                       disabled={busy}
                       onBlur={(e) => {
@@ -127,8 +129,8 @@ export default function CsvEditor({ path }: { path: string }) {
                 <td className="ax-csv-td ax-csv-td-act">
                   <button
                     className="ax-csv-icon"
-                    title="Excluir linha"
-                    aria-label="Excluir linha"
+                    title={t("apps.csv.deleteRow")}
+                    aria-label={t("apps.csv.deleteRow")}
                     disabled={busy}
                     onClick={() => void mutate(() => deleteVaultCsvRow(path, offset + i))}
                   >
@@ -141,9 +143,9 @@ export default function CsvEditor({ path }: { path: string }) {
         </table>
       </div>
       <div className="ax-csv-pager">
-        <Button size="compact" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>Anterior</Button>
+        <Button size="compact" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>{t("apps.csv.prev")}</Button>
         <span className="ax-csv-meta">{currentPage} / {totalPages}</span>
-        <Button size="compact" disabled={offset + PAGE_SIZE >= page.total_rows} onClick={() => setOffset(offset + PAGE_SIZE)}>Próxima</Button>
+        <Button size="compact" disabled={offset + PAGE_SIZE >= page.total_rows} onClick={() => setOffset(offset + PAGE_SIZE)}>{t("apps.csv.next")}</Button>
       </div>
     </div>
   );
@@ -155,6 +157,7 @@ function SchemaPanel({ path, columns, onClose, onSaved }: {
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const { t } = useT();
   const [draft, setDraft] = useState<{ name: string; rename_from?: string }[]>(
     () => columns.map((c) => ({ name: c, rename_from: c })),
   );
@@ -178,8 +181,8 @@ function SchemaPanel({ path, columns, onClose, onSaved }: {
   return (
     <div className="ax-csv-schema">
       <div className="ax-csv-schema-head">
-        <strong>Editar esquema</strong>
-        <Button size="compact" variant="ghost" onClick={onClose}>Cancelar</Button>
+        <strong>{t("apps.csv.editSchema")}</strong>
+        <Button size="compact" variant="ghost" onClick={onClose}>{t("common.cancel")}</Button>
       </div>
       {error && <div className="ax-csv-error" role="alert">{error}</div>}
       <ul className="ax-csv-schema-list">
@@ -187,22 +190,22 @@ function SchemaPanel({ path, columns, onClose, onSaved }: {
           <li key={i} className="ax-csv-schema-row">
             <input
               className="ax-csv-cell ax-csv-cell-boxed"
-              aria-label={`Nome da coluna ${i + 1}`}
+              aria-label={t("apps.csv.colName", { n: i + 1 })}
               value={c.name}
               onChange={(e) => setDraft((d) => d.map((x, k) => (k === i ? { ...x, name: e.target.value } : x)))}
             />
             <span className="ax-csv-from">
-              {c.rename_from ? <><ArrowLeft size={12} /> {c.rename_from}</> : "(nova)"}
+              {c.rename_from ? <><ArrowLeft size={12} /> {c.rename_from}</> : t("apps.csv.newCol")}
             </span>
-            <button className="ax-csv-icon" aria-label="Subir coluna" onClick={() => move(i, -1)} disabled={i === 0}><ChevronUp size={14} /></button>
-            <button className="ax-csv-icon" aria-label="Descer coluna" onClick={() => move(i, 1)} disabled={i === draft.length - 1}><ChevronDown size={14} /></button>
-            <button className="ax-csv-icon" title="Remover coluna" aria-label="Remover coluna" onClick={() => setDraft((d) => d.filter((_, k) => k !== i))}><X size={14} /></button>
+            <button className="ax-csv-icon" aria-label={t("apps.csv.colUp")} onClick={() => move(i, -1)} disabled={i === 0}><ChevronUp size={14} /></button>
+            <button className="ax-csv-icon" aria-label={t("apps.csv.colDown")} onClick={() => move(i, 1)} disabled={i === draft.length - 1}><ChevronDown size={14} /></button>
+            <button className="ax-csv-icon" title={t("apps.csv.colRemove")} aria-label={t("apps.csv.colRemove")} onClick={() => setDraft((d) => d.filter((_, k) => k !== i))}><X size={14} /></button>
           </li>
         ))}
       </ul>
       <div className="ax-csv-schema-actions">
-        <Button size="compact" onClick={() => setDraft((d) => [...d, { name: `coluna_${d.length + 1}` }])}>+ Coluna</Button>
-        <Button size="compact" variant="primary" disabled={busy} onClick={() => void save()}>Salvar esquema</Button>
+        <Button size="compact" onClick={() => setDraft((d) => [...d, { name: t("apps.csv.newColName", { n: d.length + 1 }) }])}>{t("apps.csv.addCol")}</Button>
+        <Button size="compact" variant="primary" disabled={busy} onClick={() => void save()}>{t("apps.csv.saveSchema")}</Button>
       </div>
     </div>
   );

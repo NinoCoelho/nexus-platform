@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Check, Circle, Loader, X } from "lucide-react";
 import { Button } from "../../Button";
 import type { CsvProposal } from "../api/vault";
+import { useT } from "../../../i18n";
 
 export interface ImportLogEntry {
   path: string;
@@ -11,20 +12,20 @@ export interface ImportLogEntry {
   size?: number;
 }
 
-const ACTION_LABELS: Record<string, string> = {
-  import: "importado",
-  process: "processando",
-  convert: "convertendo",
-  csv_app_queued: "na fila para análise",
-  create_table: "criando tabela",
-  migrate_data: "migrando dados",
-};
-
 export function ImportProgress({ log, stats, onCancel }: {
   log: ImportLogEntry[];
   stats: { imported: number; processed: number; errors: number } | null;
   onCancel: () => void;
 }) {
+  const { t } = useT();
+  const actionLabels: Record<string, string> = {
+    import: t("apps.import.act.import"),
+    process: t("apps.import.act.process"),
+    convert: t("apps.import.act.convert"),
+    csv_app_queued: t("apps.import.act.queued"),
+    create_table: t("apps.import.act.createTable"),
+    migrate_data: t("apps.import.act.migrate"),
+  };
   const endRef = useRef<HTMLDivElement>(null);
   useEffect(() => { endRef.current?.scrollIntoView({ block: "nearest" }); }, [log]);
 
@@ -35,7 +36,7 @@ export function ImportProgress({ log, stats, onCancel }: {
       <div className="ax-imp-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((done / total) * 100)}>
         <div style={{ width: `${Math.round((done / total) * 100)}%` }} />
       </div>
-      <div className="ax-imp-muted">{stats ? "Concluído" : `${done} de ${total} arquivos`}</div>
+      <div className="ax-imp-muted">{stats ? t("apps.import.progressDone") : t("apps.import.progressOf", { done, total })}</div>
       <div className="ax-imp-log">
         {log.map((e, i) => (
           <div key={i} className={`ax-imp-log-row ${e.status}`}>
@@ -46,13 +47,13 @@ export function ImportProgress({ log, stats, onCancel }: {
               {e.status === "pending" && <Circle size={11} />}
             </span>
             <span className="ax-imp-log-path">{e.path}</span>
-            <span className="ax-imp-muted">{ACTION_LABELS[e.action] ?? ""}</span>
+            <span className="ax-imp-muted">{actionLabels[e.action] ?? ""}</span>
             {e.error && <span className="ax-imp-log-error">{e.error}</span>}
           </div>
         ))}
         <div ref={endRef} />
       </div>
-      {!stats && <div><Button size="compact" onClick={onCancel}>Cancelar</Button></div>}
+      {!stats && <div><Button size="compact" onClick={onCancel}>{t("common.cancel")}</Button></div>}
     </div>
   );
 }
@@ -63,26 +64,27 @@ export function CsvReviewPanel({ proposal, analyzing, onApprove, onSkip }: {
   onApprove: () => void;
   onSkip: () => void;
 }) {
+  const { t } = useT();
   if (analyzing) {
     return (
       <div className="ax-imp-stack ax-imp-center">
         <span className="ax-imp-spinner" aria-hidden="true" />
-        <div className="ax-imp-muted">Analisando estrutura dos dados CSV…</div>
+        <div className="ax-imp-muted">{t("apps.import.analyzing")}</div>
       </div>
     );
   }
   if (!proposal) {
     return (
       <div className="ax-imp-stack">
-        <div className="ax-imp-muted">Não foi possível analisar este arquivo CSV.</div>
-        <div><Button size="compact" onClick={onSkip}>Pular</Button></div>
+        <div className="ax-imp-muted">{t("apps.import.analyzeFailed")}</div>
+        <div><Button size="compact" onClick={onSkip}>{t("apps.import.skip")}</Button></div>
       </div>
     );
   }
   return (
     <div className="ax-imp-stack">
-      <div className="ax-imp-strong">Modelo de dados proposto</div>
-      <div className="ax-imp-muted">Revise as entidades e relacionamentos que o agente identificou. Você pode aprovar ou pular.</div>
+      <div className="ax-imp-strong">{t("apps.import.proposedModel")}</div>
+      <div className="ax-imp-muted">{t("apps.import.reviewHint")}</div>
       <div className="ax-imp-entities">
         {proposal.entities.map((en, i) => (
           <div key={i} className="ax-imp-entity">
@@ -97,7 +99,7 @@ export function CsvReviewPanel({ proposal, analyzing, onApprove, onSkip }: {
       </div>
       {proposal.relationships.length > 0 && (
         <div className="ax-imp-stack">
-          <div className="ax-imp-strong">Relacionamentos</div>
+          <div className="ax-imp-strong">{t("apps.import.relationships")}</div>
           {proposal.relationships.map((r, i) => (
             <div key={i} className="ax-imp-rel">
               <span>{r.from}</span>
@@ -109,8 +111,8 @@ export function CsvReviewPanel({ proposal, analyzing, onApprove, onSkip }: {
         </div>
       )}
       <div className="ax-imp-actions">
-        <Button variant="primary" size="compact" onClick={onApprove}>Aprovar e criar tabelas</Button>
-        <Button size="compact" onClick={onSkip}>Pular</Button>
+        <Button variant="primary" size="compact" onClick={onApprove}>{t("apps.import.approveCreate")}</Button>
+        <Button size="compact" onClick={onSkip}>{t("apps.import.skip")}</Button>
       </div>
     </div>
   );

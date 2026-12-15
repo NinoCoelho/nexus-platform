@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { FieldSchema } from "../types/form";
+import { useT } from "../../../i18n";
 
 interface Props {
   fields: FieldSchema[];
@@ -10,11 +11,12 @@ interface Props {
 }
 
 export default function ColumnVisibilityMenu({ fields, hidden, onToggle }: Props) {
+  const { t } = useT();
   const [open, setOpen] = useState(false);
   return (
     <div className="at-dt-cols-menu">
-      <button className="at-pill" onClick={() => setOpen((o) => !o)} title="Mostrar/ocultar colunas">
-        Colunas ({fields.length - hidden.size}/{fields.length})
+      <button className="at-pill" onClick={() => setOpen((o) => !o)} title={t("apps.toolbar.colsTitle")}>
+        {t("apps.toolbar.cols", { shown: fields.length - hidden.size, total: fields.length })}
       </button>
       {open && (
         <div className="at-dt-cols-popover" onMouseLeave={() => setOpen(false)}>

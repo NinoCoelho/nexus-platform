@@ -7,6 +7,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../../api";
+import { t, errorMessage, frameErrorMessage } from "../../../i18n";
 import { fetchDashboard, putDashboard } from "../api/dashboard";
 import { HIDDEN_SEED_MARKER, getSession, runChatTurn } from "./session";
 
@@ -79,7 +80,7 @@ export function useDatabaseChatSession(
           /* histórico é opcional; o id da sessão continua válido */
         }
       } catch (e) {
-        if (!cancelled) setError((e as Error).message);
+        if (!cancelled) setError(errorMessage(e));
       }
     })();
     return () => {
@@ -143,13 +144,13 @@ export function useDatabaseChatSession(
             patchLast(() => ({ role: "assistant", content: acc }));
             return;
           }
-          const detail = String(d.detail ?? "O modelo não respondeu.");
+          const detail = frameErrorMessage(d);
           setError(detail);
-          patchLast(() => ({ role: "assistant", content: `(erro: ${detail})` }));
+          patchLast(() => ({ role: "assistant", content: t("apps.chat.errorBubble", { detail }) }));
         }
       }, ac.signal);
     } catch (e) {
-      if ((e as Error).name !== "AbortError") setError((e as Error).message);
+      if ((e as Error).name !== "AbortError") setError(errorMessage(e));
     } finally {
       // Resposta vazia (aborto/erro sem texto) não deixa balão pendente.
       setMessages((prev) => {

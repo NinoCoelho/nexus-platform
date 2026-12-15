@@ -11,7 +11,7 @@
 // nunca existe no server). Um modelo com provider_id resolvido herda
 // base_url/api_key_env do provedor (o provedor vence sobre a linha).
 
-import { hasKey, t, type I18nKey } from "./i18n";
+import { errorMessage, hasKey, t, type I18nKey } from "./i18n";
 import { api, ApiError } from "./api";
 
 export type ModelRow = {
@@ -349,26 +349,33 @@ export const ALL_STRATEGIES: StrategyId[] = [
   "local",
 ];
 
-export const STRATEGY_LABELS: Record<StrategyId, string> = {
-  automatic: "Auto",
-  economy: "Econômico",
-  balanced: "Balanceado",
-  performance: "Desempenho",
-  local: "Somente local",
+const STRATEGY_LABEL_KEYS: Record<StrategyId, I18nKey> = {
+  automatic: "api.strategy.automatic",
+  economy: "api.strategy.economy",
+  balanced: "api.strategy.balanced",
+  performance: "api.strategy.performance",
+  local: "api.strategy.local",
 };
 
+/** Rótulo da estratégia no idioma corrente (id desconhecido volta como veio). */
 export function strategyLabel(id: string): string {
-  return (STRATEGY_LABELS as Record<string, string>)[id] ?? id;
+  const key = (STRATEGY_LABEL_KEYS as Record<string, I18nKey | undefined>)[id];
+  return key ? t(key) : id;
 }
 
-/** Nota fixa do diálogo de cada estratégia (textos do owner). */
-export const STRATEGY_HELP: Record<StrategyId, string> = {
-  automatic: "Dinâmico: o roteador escolhe por complexidade do pedido, contexto e orçamento.",
-  economy: "O menor custo que atende o pedido.",
-  balanced: "Equilíbrio entre custo e capacidade.",
-  performance: "A melhor capacidade disponível.",
-  local: "Exclui a nuvem — privacidade obrigatória. Sem configuração válida o envio falha com erro claro; nunca cai para um modelo de nuvem.",
+const STRATEGY_HELP_KEYS: Record<StrategyId, I18nKey> = {
+  automatic: "api.strategy.automatic.help",
+  economy: "api.strategy.economy.help",
+  balanced: "api.strategy.balanced.help",
+  performance: "api.strategy.performance.help",
+  local: "api.strategy.local.help",
 };
+
+/** Nota fixa do diálogo de cada estratégia (textos do owner); "" para id desconhecido. */
+export function strategyHelp(id: string): string {
+  const key = (STRATEGY_HELP_KEYS as Record<string, I18nKey | undefined>)[id];
+  return key ? t(key) : "";
+}
 
 /** Valor que a estratégia ocupa no seletor/payload do chat
  * ("auto" | "strategy:<id>") — o gateway resolve a string do model. */
@@ -586,7 +593,7 @@ export async function listUsageByModel(): Promise<ModelUsageRow[]> {
 // do servidor é o que a UI deve mostrar.
 
 export function describeModelError(e: unknown): string {
-  if (!(e instanceof ApiError)) return String(e);
+  if (!(e instanceof ApiError)) return errorMessage(e);
   const body = (e.body ?? {}) as Record<string, unknown>;
   const detail = typeof body.detail === "string" ? body.detail : "";
   const proxy = body.error as { code?: string; message?: string } | undefined;
@@ -599,31 +606,22 @@ export function describeModelError(e: unknown): string {
   }
   if (code && hasKey(`err.${code}`)) return t(`err.${code}` as I18nKey);
   // Abaixo: gateways antigos, sem `code` — casam por texto (legado; remover depois).
+  // Só o CASAMENTO é por texto do servidor; o que se mostra é sempre `err.*`/`api.err.*`.
 
-  if (detail.includes("default") && detail.includes("promote another model")) {
-    return "Este modelo é o default ativo — promova outro modelo antes de removê-lo ou desabilitá-lo.";
-  }
-  if (detail.toLowerCase().includes("provider") && detail.includes("already exists")) {
-    return "Já existe um provedor com esse nome.";
-  }
-  if (detail.includes("already exists")) return "Já existe um modelo com esse nome.";
-  if (detail.includes("reserved")) return "\"auto\" é um nome reservado do roteador — escolha outro.";
-  if (detail.includes("model is disabled")) {
-    return "O modelo está desabilitado — habilite-o (ou escolha outro) antes de usar no router.";
-  }
-  if (detail.includes("no such model")) return "Modelo não encontrado — a lista pode estar desatualizada.";
-  if (code === "provider_in_use") {
-    return "Este provedor tem modelos ligados — edite os modelos para desligar a ligação (ou escolha outro provedor) antes de excluir.";
-  }
-  if (code === "model_not_allowed") return "Este grupo não tem acesso ao modelo selecionado.";
-  if (code === "unknown_model") return "O modelo não existe mais — atualize a lista e escolha outro.";
-  if (code === "quota_exceeded") return "Quota excedida — aguarde a próxima semana ou use um reset.";
-  if (code === "upstream_error") return "Provedor do modelo inalcançável — tente de novo ou troque de modelo.";
-  if (e.status === 422) {
-    return "Dados inválidos — provedor e modelo upstream são obrigatórios; confira também os preços (≥ 0).";
-  }
-  if (e.status === 404) return "Modelo não encontrado.";
-  return detail || proxy?.message || String(e);
+  if (detail.includes("default") && detail.includes("promote another model")) return t("err.default_active");
+  if (detail.toLowerCase().includes("provider") && detail.includes("already exists")) return t("err.provider_exists");
+  if (detail.includes("already exists")) return t("err.model_exists");
+  if (detail.includes("reserved")) return t("err.name_reserved", { name: "auto" });
+  if (detail.includes("model is disabled")) return t("err.model_disabled");
+  if (detail.includes("no such model")) return t("err.model_not_found");
+  if (code === "provider_in_use") return t("err.provider_in_use");
+  if (code === "model_not_allowed") return t("err.model_not_allowed");
+  if (code === "unknown_model") return t("err.unknown_model");
+  if (code === "quota_exceeded") return t("err.quota");
+  if (code === "upstream_error") return t("api.err.modelUpstream");
+  if (e.status === 422) return t("api.err.invalidData");
+  if (e.status === 404) return t("api.err.modelNotFound");
+  return detail || proxy?.message || errorMessage(e);
 }
 
 /** Erros do POST /admin/providers/{id}/probe-models — o motivo do contrato
@@ -632,23 +630,23 @@ export function describeModelError(e: unknown): string {
  * mensagem do servidor tem prioridade; os textos abaixo são o fallback
  * quando ela não chega. */
 export function describeProbeError(e: unknown): string {
-  if (!(e instanceof ApiError)) return String(e);
+  if (!(e instanceof ApiError)) return errorMessage(e);
   const body = (e.body ?? {}) as Record<string, unknown>;
   const detail = typeof body.detail === "string" ? body.detail : "";
   const proxy = body.error as { code?: string; message?: string } | undefined;
   const code = proxy?.code ?? "";
   const serverMsg = proxy?.message || detail;
   if (code === "upstream_error") {
-    return serverMsg || "O provedor recusou a listagem — provavelmente a chave está inválida ou sem permissão.";
+    return serverMsg || t("api.err.probeRefused");
   }
   if (code === "provider_unreachable" || e.status === 502) {
-    return serverMsg || "Provedor inalcançável — confira a base URL e a rede do servidor.";
+    return serverMsg || t("api.err.probeUnreachable");
   }
   if (e.status === 422) {
-    return serverMsg || "Provedor sem base URL — salve a base URL dele antes de buscar modelos.";
+    return serverMsg || t("api.err.probeNoBaseUrl");
   }
-  if (e.status === 404) return "Provedor não encontrado — a lista pode estar desatualizada.";
-  return serverMsg || "Falha ao buscar modelos no provedor.";
+  if (e.status === 404) return t("err.provider_not_found");
+  return serverMsg || t("api.err.probeFailed");
 }
 
 /** Erros do PUT /admin/strategies/{id} — 400 recusa a configuração (modelo/
@@ -661,10 +659,13 @@ export function describeStrategyModelError(e: unknown): string {
     const text = typeof detail === "string" ? detail : "";
     if (e.status === 409 && text.includes("local provider")) {
       const name = text.split(":").pop()?.trim();
-      return `${name ? `"${name}" não` : "O modelo não"} pertence a provedor local — na estratégia Somente local, modelo e fallback têm que ser de provedor marcado como “local”.`;
+      const strategy = strategyLabel("local");
+      return name
+        ? t("api.err.notLocalNamed", { name, strategy })
+        : t("api.err.notLocal", { strategy });
     }
     if (e.status === 400) {
-      return "Configuração recusada — confira se modelo e fallback existem e estão habilitados. A estratégia Auto é configurada pelo roteador.";
+      return t("api.err.strategyRefused");
     }
   }
   return describeModelError(e);
@@ -674,11 +675,11 @@ export function describeStrategyModelError(e: unknown): string {
 // stream começar — a requisição SSE falha com esses status). Retorna null
 // quando o erro não é de seleção de modelo (o chamador mantém o comportamento
 // de antes, ex.: banner de quota).
-const SEND_MODEL_STATUS: Record<number, string> = {
-  402: "Quota excedida para este modelo — aguarde o próximo período ou escolha outro no seletor.",
-  403: "Este grupo não tem acesso ao modelo selecionado — escolha outro no seletor.",
-  404: "O modelo selecionado não existe mais (removido ou renomeado) — escolha outro no seletor.",
-  502: "O provedor do modelo está inalcançável — tente novamente ou escolha outro modelo.",
+const SEND_MODEL_STATUS: Record<number, I18nKey> = {
+  402: "api.send.quota",
+  403: "api.send.forbidden",
+  404: "api.send.gone",
+  502: "api.send.unreachable",
 };
 
 /** Corpo do erro do proxy no caminho do send: o ApiError do SSE carrega o
@@ -708,14 +709,12 @@ function proxyErrorOf(body: unknown): { code: string; message: string } {
 function describeStrategyUnconfigured(body: unknown): string | null {
   const { code, message } = proxyErrorOf(body);
   if (code !== "strategy_unconfigured") return null;
-  return (
-    message ||
-    "A estratégia selecionada não está configurada — o admin precisa defini-la em Admin → Modelos · Modelos por tipo (ou escolha outro modelo no seletor)."
-  );
+  return message || t("api.send.strategyUnconfigured");
 }
 
 export function describeSendModelError(e: unknown): string | null {
   if (!(e instanceof ApiError)) return null;
   if (e.status === 503) return describeStrategyUnconfigured(e.body);
-  return SEND_MODEL_STATUS[e.status] ?? null;
+  const key = SEND_MODEL_STATUS[e.status];
+  return key ? t(key) : null;
 }

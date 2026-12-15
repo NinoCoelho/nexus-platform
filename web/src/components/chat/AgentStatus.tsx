@@ -1,6 +1,6 @@
 import type { Msg } from "./chatUtils";
 import {
-  digestingWords, hintText, thinkingWords, toolWords, writingWords, type RoutingHint,
+  digestingWords, thinkingWords, toolWords, writingWords,
 } from "./liveWords";
 import { useLang } from "../../i18n";
 import { useRotatingWord } from "./useRotatingWord";
@@ -23,16 +23,14 @@ export function agentStatusInfo(messages: Msg[], busy: boolean, thinking: boolea
   return null;
 }
 
-export function AgentStatus({ info, hint }: { info: AgentStatusInfo | null; hint?: RoutingHint | null }) {
+export function AgentStatus({ info }: { info: AgentStatusInfo | null }) {
   useLang();
   const word = useRotatingWord(info?.words ?? [], !!info);
   if (!info) return null;
-  const h = hintText(hint);
   return (
     <div className="agent-status" role="status" aria-live="polite">
       <span className="agent-status-dot" />
       <span className="agent-status-word" key={word}>{word}{info.suffix ?? ""}…</span>
-      {h && <span className="agent-status-hint">· {h}</span>}
     </div>
   );
 }

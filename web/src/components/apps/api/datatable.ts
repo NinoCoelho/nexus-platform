@@ -1,5 +1,6 @@
 // API client for vault data-table CRUD operations.
 import { BASE, appFetch as fetch } from "../http";
+import { t } from "../../../i18n";
 
 export interface DataTableView {
   name: string;
@@ -35,7 +36,7 @@ export interface DatabaseTableSummary {
 
 export async function listDatabases(): Promise<{ databases: DatabaseSummary[]; count: number }> {
   const res = await fetch(`${BASE}/vault/datatable/databases`);
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   return res.json();
 }
 
@@ -45,7 +46,7 @@ export async function listDatabaseTables(folder: string): Promise<{
   count: number;
 }> {
   const res = await fetch(`${BASE}/vault/datatable/list?folder=${encodeURIComponent(folder)}`);
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   return res.json();
 }
 
@@ -81,7 +82,7 @@ export async function getRelatedRows(path: string, rowId: string): Promise<Relat
   const res = await fetch(
     `${BASE}/vault/datatable/related?path=${encodeURIComponent(path)}&row_id=${encodeURIComponent(rowId)}`,
   );
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   return res.json();
 }
 
@@ -89,13 +90,13 @@ export async function getErDiagram(folder: string): Promise<{ mermaid: string }>
   const res = await fetch(
     `${BASE}/vault/datatable/erdiagram?folder=${encodeURIComponent(folder)}`,
   );
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   return res.json();
 }
 
 export async function getVaultDataTable(path: string): Promise<DataTable> {
   const res = await fetch(`${BASE}/vault/datatable?path=${encodeURIComponent(path)}`);
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   return res.json();
 }
 
@@ -108,7 +109,7 @@ export async function addVaultDataTableRow(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ row }),
   });
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   return res.json();
 }
 
@@ -125,7 +126,7 @@ export async function updateVaultDataTableRow(
       body: JSON.stringify({ row }),
     },
   );
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   return res.json();
 }
 
@@ -134,7 +135,7 @@ export async function deleteVaultDataTableRow(path: string, rowId: string): Prom
     `${BASE}/vault/datatable/rows/${encodeURIComponent(rowId)}?path=${encodeURIComponent(path)}`,
     { method: "DELETE" },
   );
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
 }
 
 export async function bulkAddVaultDataTableRows(
@@ -146,7 +147,7 @@ export async function bulkAddVaultDataTableRows(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ rows }),
   });
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   return res.json();
 }
 
@@ -159,7 +160,7 @@ export async function setVaultDataTableSchema(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ schema }),
   });
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   return res.json();
 }
 
@@ -172,6 +173,6 @@ export async function setVaultDataTableViews(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ views }),
   });
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   return res.json();
 }

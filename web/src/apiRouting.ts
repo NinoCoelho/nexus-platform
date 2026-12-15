@@ -3,25 +3,31 @@
 // tolerante: campo ausente/rota 404 (gateway velho) = recurso escondido.
 
 import { api, ApiError } from "./api";
+import { fmtCurrency, t, type I18nKey } from "./i18n";
 import { listModelCatalog, type UserModel } from "./apiModels";
 
 /* ---- raciocínio no composer ------------------------------------------------ */
 
 export type ReasoningChoice = "auto" | "off" | "low" | "medium" | "high" | "max";
-export const REASONING_CHOICES: { id: ReasoningChoice; label: string }[] = [
-  { id: "auto", label: "Auto" },
-  { id: "off", label: "Desligado" },
-  { id: "low", label: "Baixo" },
-  { id: "medium", label: "Médio" },
-  { id: "high", label: "Alto" },
-  { id: "max", label: "Máximo" },
-];
+const REASONING_IDS: ReasoningChoice[] = ["auto", "off", "low", "medium", "high", "max"];
+const REASONING_LABEL_KEYS: Record<ReasoningChoice, I18nKey> = {
+  auto: "api.reasoning.auto",
+  off: "api.reasoning.off",
+  low: "api.reasoning.low",
+  medium: "api.reasoning.medium",
+  high: "api.reasoning.high",
+  max: "api.reasoning.max",
+};
+/** Opções do seletor de raciocínio, rotuladas no idioma corrente (chamar a cada render). */
+export function reasoningChoices(): { id: ReasoningChoice; label: string }[] {
+  return REASONING_IDS.map((id) => ({ id, label: t(REASONING_LABEL_KEYS[id]) }));
+}
 export const REASONING_KEY = "nxp-chat-reasoning";
 
 export function loadReasoning(): ReasoningChoice {
   try {
     const v = localStorage.getItem(REASONING_KEY);
-    return REASONING_CHOICES.some((c) => c.id === v) ? (v as ReasoningChoice) : "auto";
+    return REASONING_IDS.some((id) => id === v) ? (v as ReasoningChoice) : "auto";
   } catch {
     return "auto";
   }
@@ -35,13 +41,17 @@ export function saveReasoning(v: ReasoningChoice) {
   }
 }
 
-const REASONING_WORD: Record<string, string> = {
-  low: "baixo", medium: "médio", high: "alto", max: "máximo",
+const REASONING_WORD_KEYS: Record<string, I18nKey | undefined> = {
+  low: "api.reasoning.word.low",
+  medium: "api.reasoning.word.medium",
+  high: "api.reasoning.word.high",
+  max: "api.reasoning.word.max",
 };
 
 /** "alto" para um nível efetivo; "" quando desligado/ausente (legenda quieta). */
 export function reasoningWord(level: unknown): string {
-  return typeof level === "string" ? REASONING_WORD[level] ?? "" : "";
+  const key = typeof level === "string" ? REASONING_WORD_KEYS[level] : undefined;
+  return key ? t(key) : "";
 }
 
 let catalogPromise: Promise<UserModel[]> | null = null;
@@ -65,6 +75,8 @@ export type RoutingMeta = {
   cost_estimate_usd?: number | null;
   reasoning_effective?: string | null;
   escalated?: boolean;
+  tier?: string;
+  domain?: string;
 };
 
 /** Normaliza `done.routing`; objeto inválido/sem modelo = undefined (sem legenda). */
@@ -82,35 +94,39 @@ export function parseRouting(raw: unknown): RoutingMeta | undefined {
     cost_estimate_usd: num(r.cost_estimate_usd) ?? null,
     reasoning_effective: typeof r.reasoning_effective === "string" ? r.reasoning_effective : null,
     escalated: r.escalated === true,
+    tier: typeof r.tier === "string" ? r.tier : undefined,
+    domain: typeof r.domain === "string" ? r.domain : undefined,
   };
 }
 
-export const SOURCE_LABELS: Record<string, string> = {
-  affinity: "afinidade de sessão",
-  classified: "classificado",
-  pinned: "fixado",
-  explicit: "escolhido",
+const SOURCE_LABEL_KEYS: Record<string, I18nKey | undefined> = {
+  affinity: "api.source.affinity",
+  classified: "api.source.classified",
+  pinned: "api.source.pinned",
+  explicit: "api.source.explicit",
 };
-export const sourceLabel = (s: string) => SOURCE_LABELS[s] ?? s;
+export const sourceLabel = (s: string) => {
+  const key = SOURCE_LABEL_KEYS[s];
+  return key ? t(key) : s;
+};
 
 /** O que cada origem significa, para o tooltip da legenda. */
-export const SOURCE_HINTS: Record<string, string> = {
-  affinity:
-    "Afinidade de sessão: o gateway manteve o modelo já escolhido nesta conversa, em vez de reavaliar a cada mensagem. Só troca quando o pedido fica mais difícil que o anterior.",
-  classified:
-    "Classificado: o gateway avaliou a dificuldade do pedido (domínio e complexidade) e escolheu o modelo pela política.",
-  pinned:
-    "Fixado: a estratégia escolhida (Econômico, Balanceado, Desempenho…) tem um modelo definido pelo administrador.",
-  explicit: "Escolhido: você selecionou este modelo pelo nome.",
+const SOURCE_HINT_KEYS: Record<string, I18nKey | undefined> = {
+  affinity: "api.source.affinity.hint",
+  classified: "api.source.classified.hint",
+  pinned: "api.source.pinned.hint",
+  explicit: "api.source.explicit.hint",
 };
-export const sourceHint = (s: string) => SOURCE_HINTS[s] ?? "";
+export const sourceHint = (s: string) => {
+  const key = SOURCE_HINT_KEYS[s];
+  return key ? t(key) : "";
+};
 
 /** "~US$ 0,003" — 3 casas (4 abaixo de um milésimo). */
 export function formatUsd(v: number | null | undefined, approx = false): string {
   if (v == null || !Number.isFinite(v)) return "—";
   const digits = v !== 0 && Math.abs(v) < 0.001 ? 4 : 3;
-  const s = v.toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
-  return `${approx ? "~" : ""}US$ ${s}`;
+  return `${approx ? "~" : ""}${fmtCurrency(v, "USD", digits)}`;
 }
 
 /* ---- retry-with ------------------------------------------------------------- */
@@ -123,7 +139,7 @@ export type RetryOptions = {
 /** Mensagem amigável para o erro de um retry-with (409 com detail.reason, 404 = gateway velho). */
 export function retryErrorMessage(e: unknown): string | null {
   if (!(e instanceof ApiError)) return null;
-  if (e.status === 404 || e.status === 405) return "Refazer a resposta ainda não está disponível neste gateway.";
+  if (e.status === 404 || e.status === 405) return t("api.retry.unavailable");
   if (e.status !== 409) return null;
   let body: unknown = e.body;
   if (typeof body === "string") {
@@ -134,11 +150,11 @@ export function retryErrorMessage(e: unknown): string | null {
     ? (detail as { reason?: unknown }).reason
     : undefined;
   switch (reason) {
-    case "turn_active": return "Há uma resposta em andamento — espere terminar para tentar de novo.";
-    case "session_clearing": return "O contexto está sendo limpo — tente de novo em instantes.";
-    case "parked_form": return "Há um formulário aguardando sua resposta — responda antes de tentar de novo.";
-    case "nothing_to_retry": return "Não há resposta para refazer nesta conversa.";
-    default: return "Não foi possível tentar de novo agora.";
+    case "turn_active": return t("api.retry.turnActive");
+    case "session_clearing": return t("api.retry.sessionClearing");
+    case "parked_form": return t("api.retry.parkedForm");
+    case "nothing_to_retry": return t("api.retry.nothing");
+    default: return t("api.retry.default");
   }
 }
 

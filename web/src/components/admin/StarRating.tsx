@@ -3,7 +3,8 @@
 // ativa de novo (ou "limpar") volta a "não avaliado".
 
 import { useRef, useState } from "react";
-import { STAR_MAX, STAR_MEANING, starsFromValue, valueFromStars } from "./modelDraft";
+import { useT } from "../../i18n";
+import { STAR_MAX, starMeaning, starsFromValue, valueFromStars } from "./modelDraft";
 
 export function StarRating({
   label,
@@ -15,6 +16,7 @@ export function StarRating({
   value: number | null;
   onChange: (next: number | null) => void;
 }) {
+  const { t } = useT();
   const stars = starsFromValue(value);
   const [hover, setHover] = useState<number | null>(null);
   const [focused, setFocused] = useState<number | null>(null);
@@ -79,7 +81,7 @@ export function StarRating({
               type="button"
               role="radio"
               aria-checked={stars === n}
-              aria-label={`${label}: ${n} de ${STAR_MAX} estrelas`}
+              aria-label={t("admin.stars.aria", { label, n, max: STAR_MAX })}
               tabIndex={stars === n || (stars == null && n === 1) ? 0 : -1}
               className={`star${shown != null && n <= shown ? " on" : ""}`}
               onClick={() => pick(n)}
@@ -95,11 +97,11 @@ export function StarRating({
           ))}
         </div>
         <span className="star-rating-hint" aria-live="polite">
-          {shown != null ? `${shown} — ${STAR_MEANING[shown - 1]}` : "não avaliado"}
+          {shown != null ? `${shown} — ${starMeaning(shown)}` : t("admin.stars.unrated")}
         </span>
         {stars != null && (
           <button type="button" className="star-rating-clear" onClick={() => onChange(null)}>
-            limpar
+            {t("admin.stars.clear")}
           </button>
         )}
       </div>

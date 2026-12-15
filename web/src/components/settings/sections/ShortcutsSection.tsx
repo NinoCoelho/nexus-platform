@@ -1,41 +1,44 @@
 // Atalhos de teclado (referência). Só lista atalhos que existem no app.
 
+import { useT, type I18nKey } from "../../../i18n";
+
 const MAC = typeof navigator !== "undefined" && /Mac|iP(hone|ad|od)/.test(navigator.platform);
 const MOD = MAC ? "⌘" : "Ctrl";
 
-const GROUPS: { title: string; items: { keys: string[]; label: string }[] }[] = [
+const GROUPS: { title: I18nKey; items: { keys: string[]; label: I18nKey }[] }[] = [
   {
-    title: "Navegação",
+    title: "settings.kbd.nav",
     items: [
-      { keys: [MOD, "K"], label: "Abrir a paleta de comandos" },
-      { keys: ["Esc"], label: "Fechar diálogo ou paleta" },
-      { keys: ["↑", "↓"], label: "Mover na paleta" },
-      { keys: ["Enter"], label: "Confirmar item da paleta" },
+      { keys: [MOD, "K"], label: "settings.kbd.openPalette" },
+      { keys: ["Esc"], label: "settings.kbd.closeDialog" },
+      { keys: ["↑", "↓"], label: "settings.kbd.movePalette" },
+      { keys: ["Enter"], label: "settings.kbd.confirmPalette" },
     ],
   },
   {
-    title: "Chat",
+    title: "settings.kbd.chat",
     items: [
-      { keys: ["Enter"], label: "Enviar mensagem" },
-      { keys: ["Shift", "Enter"], label: "Nova linha" },
+      { keys: ["Enter"], label: "settings.kbd.send" },
+      { keys: ["Shift", "Enter"], label: "settings.kbd.newline" },
     ],
   },
   {
-    title: "Barra lateral",
-    items: [{ keys: ["←", "→"], label: "Redimensionar (com o divisor em foco)" }],
+    title: "settings.kbd.sidebar",
+    items: [{ keys: ["←", "→"], label: "settings.kbd.resize" }],
   },
 ];
 
 export function ShortcutsSection() {
+  const { t } = useT();
   return (
     <section className="settings-section">
-      <h3>Atalhos de teclado</h3>
+      <h3>{t("settings.kbd.title")}</h3>
       {GROUPS.map((g) => (
         <div key={g.title} className="set-kbd-group">
-          <h4>{g.title}</h4>
+          <h4>{t(g.title)}</h4>
           {g.items.map((it) => (
             <div key={it.label} className="set-kbd-row">
-              <span>{it.label}</span>
+              <span>{t(it.label)}</span>
               <span className="set-kbd-keys">{it.keys.map((k) => <kbd key={k}>{k}</kbd>)}</span>
             </div>
           ))}

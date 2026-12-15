@@ -11,6 +11,7 @@ import type { RefLabelLookup } from "../fields/refOptions";
 import InlineEditor from "./InlineEditor";
 import { renderCell } from "./utils";
 import { RefPreviewPopup } from "./RefPreviewPopup";
+import { useT } from "../../../i18n";
 
 type RowRecord = Record<string, unknown>;
 
@@ -78,12 +79,16 @@ export default function DataTableGrid({
   onToggleSort, onStartEdit, onCellDraftChange, onCommitEdit, onCancelEdit,
   onEditRow, onDeleteRow, onRowClick, onPageChange,
 }: Props) {
+  const { t } = useT();
   const [refPreview, setRefPreview] = useState<{ target: string; id: string } | null>(null);
   const handleRefClick = (target: string, id: string) => setRefPreview({ target, id });
   if (fields.length === 0) {
     return (
       <div className="at-dt-empty">
-        Nenhuma coluna ainda — clique em <strong>Esquema</strong> para adicionar colunas.
+        {(() => {
+          const [pre, post] = t("apps.grid.noColumns", { name: "\u0000" }).split("\u0000");
+          return <>{pre}<strong>{t("apps.csv.schema")}</strong>{post}</>;
+        })()}
       </div>
     );
   }
@@ -91,8 +96,8 @@ export default function DataTableGrid({
     return (
       <div className="at-dt-empty">
         {rows.length === 0
-          ? "Nenhuma linha — clique em + Adicionar Linha para começar."
-          : "Nenhuma linha corresponde ao filtro atual."}
+          ? t("apps.grid.noRows", { add: t("apps.toolbar.addRow") })
+          : t("apps.grid.noMatch")}
       </div>
     );
   }
@@ -109,7 +114,7 @@ export default function DataTableGrid({
                   key={f.name}
                   className="at-dt-th-sortable"
                   onClick={() => onToggleSort(f.name)}
-                  title="Clique para ordenar"
+                  title={t("apps.grid.sortTitle")}
                 >
                   {f.label ?? f.name}
                   {sort?.field === f.name && (
@@ -138,14 +143,14 @@ export default function DataTableGrid({
                     <button
                       className="at-dt-icon-btn"
                       onClick={() => onEditRow(row)}
-                      title="Editar esta linha"
+                      title={t("apps.grid.editRow")}
                     >
                       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M11 2.5a1.414 1.414 0 0 1 2 2L5 13H3v-2z" /></svg>
                     </button>
                     <button
                       className="at-dt-icon-btn at-dt-icon-btn--delete"
                       onClick={() => onDeleteRow(rowId)}
-                      title="Excluir esta linha"
+                      title={t("apps.grid.deleteRow")}
                     >
                       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M2 4h12M5.33 4V2.67a1.33 1.33 0 0 1 1.34-1.34h2.66a1.33 1.33 0 0 1 1.34 1.34V4m2 0v9.33a1.33 1.33 0 0 1-1.34 1.34H4.67a1.33 1.33 0 0 1-1.34-1.34V4h9.34z" /></svg>
                     </button>
@@ -160,7 +165,7 @@ export default function DataTableGrid({
                           if (!inlineable) return;
                           onStartEdit(rowId, f, row[f.name] ?? (f.kind === "boolean" ? false : ""));
                         }}
-                        title={inlineable ? "Duplo clique para editar" : undefined}
+                        title={inlineable ? t("apps.grid.dblClick") : undefined}
                       >
                         {isEditing ? (
                           <InlineEditor
@@ -191,17 +196,17 @@ export default function DataTableGrid({
             disabled={safePage === 0}
             onClick={() => onPageChange(Math.max(0, safePage - 1))}
           >
-            ← Anterior
+            {t("apps.grid.prev")}
           </button>
           <span className="at-dt-page-info">
-            Página {safePage + 1} de {pageCount} · {sorted.length} linhas
+            {t("apps.grid.page", { page: safePage + 1, pages: pageCount, rows: t("apps.count.rows", { n: sorted.length }) })}
           </span>
           <button
             className="at-action-btn"
             disabled={safePage >= pageCount - 1}
             onClick={() => onPageChange(Math.min(pageCount - 1, safePage + 1))}
           >
-            Próxima →
+            {t("apps.grid.next")}
           </button>
         </div>
       )}

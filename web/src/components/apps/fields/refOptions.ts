@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import type { FieldSchema } from "../types/form";
 import { getVaultDataTable, type DataTable } from "../api/datatable";
+import { errorMessage } from "../../../i18n";
 
 export interface RefOption {
   id: string;
@@ -213,7 +214,7 @@ export function useRefOptions(field: FieldSchema, hostPath: string): {
         setState({ options: opts, error: null });
       } catch (e) {
         if (cancelled) return;
-        setState({ options: [], error: (e as Error).message ?? "load failed" });
+        setState({ options: [], error: errorMessage(e) });
       }
     })();
     return () => {

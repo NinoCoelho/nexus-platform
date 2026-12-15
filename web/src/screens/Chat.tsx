@@ -122,7 +122,7 @@ export default function Chat({
       } catch { /* a lista se atualiza no próximo ciclo */ }
     },
   });
-  const { sid, messages, busy, thinking, hint } = chat;
+  const { sid, messages, busy, thinking } = chat;
   const error = pageError || chat.error;
   const flashNotice = (msg: string, ms = 3500) => { setNotice(msg); setTimeout(() => setNotice(""), ms); };
 
@@ -615,7 +615,6 @@ export default function Chat({
           marks={chat.marks}
           busy={busy}
           thinking={thinking}
-          hint={hint}
           onRewind={(seq, content) => void chat.rewindTo(seq, content, setInput)}
           onResend={resend}
           onUndo={() => void chat.undoLastTurn()}

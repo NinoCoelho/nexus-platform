@@ -8,6 +8,7 @@
 import { useState, type ComponentType } from "react";
 
 import { Button } from "../Button";
+import { useT, type I18nKey } from "../../i18n";
 import { Dialog } from "../ui";
 import { CredentialsSection } from "./sections/CredentialsSection";
 import { DevicesSection } from "./sections/DevicesSection";
@@ -25,34 +26,35 @@ import "./settings-extra.css";
 
 interface SettingsSectionEntry {
   id: string;
-  label: string;
+  labelKey: I18nKey;
   component: ComponentType;
 }
 
 // Modelos/provedores são do admin (gateway) — não entram aqui.
 const SECTIONS: SettingsSectionEntry[] = [
-  { id: "credentials", label: "Credenciais", component: CredentialsSection },
-  { id: "skills", label: "Skills", component: SkillsSection },
-  { id: "devices", label: "Dispositivos", component: DevicesSection },
-  { id: "terminal", label: "Terminal", component: TerminalWorkspaceSection },
-  { id: "appearance", label: "Aparência", component: AppearanceSection },
-  { id: "agent", label: "Agente", component: AgentSection },
-  { id: "search", label: "Busca", component: SearchSection },
-  { id: "voice", label: "Voz", component: TranscriptionSection },
-  { id: "vault-history", label: "Histórico do vault", component: VaultHistorySection },
-  { id: "notifications", label: "Notificações", component: NotificationsSection },
-  { id: "shortcuts", label: "Atalhos", component: ShortcutsSection },
-  { id: "about", label: "Sobre", component: AboutSection },
+  { id: "credentials", labelKey: "settings.nav.credentials", component: CredentialsSection },
+  { id: "skills", labelKey: "settings.nav.skills", component: SkillsSection },
+  { id: "devices", labelKey: "settings.nav.devices", component: DevicesSection },
+  { id: "terminal", labelKey: "settings.nav.terminal", component: TerminalWorkspaceSection },
+  { id: "appearance", labelKey: "settings.nav.appearance", component: AppearanceSection },
+  { id: "agent", labelKey: "settings.nav.agent", component: AgentSection },
+  { id: "search", labelKey: "settings.nav.search", component: SearchSection },
+  { id: "voice", labelKey: "settings.nav.voice", component: TranscriptionSection },
+  { id: "vault-history", labelKey: "settings.nav.vaultHistory", component: VaultHistorySection },
+  { id: "notifications", labelKey: "settings.nav.notifications", component: NotificationsSection },
+  { id: "shortcuts", labelKey: "settings.nav.shortcuts", component: ShortcutsSection },
+  { id: "about", labelKey: "settings.nav.about", component: AboutSection },
 ];
 
 export function SettingsShell({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { t } = useT();
   const [activeId, setActiveId] = useState(SECTIONS[0].id);
   const ActiveSection = (SECTIONS.find((s) => s.id === activeId) ?? SECTIONS[0]).component;
 
   return (
-    <Dialog open={open} title="Configurações" onClose={onClose} wide>
+    <Dialog open={open} title={t("settings.title")} onClose={onClose} wide>
       <div className="settings-body">
-        <nav className="settings-nav" aria-label="Seções das configurações">
+        <nav className="settings-nav" aria-label={t("settings.nav.aria")}>
           {SECTIONS.map((s) => (
             <button
               key={s.id}
@@ -61,7 +63,7 @@ export function SettingsShell({ open, onClose }: { open: boolean; onClose: () =>
               aria-current={s.id === activeId}
               onClick={() => setActiveId(s.id)}
             >
-              {s.label}
+              {t(s.labelKey)}
             </button>
           ))}
         </nav>
@@ -70,7 +72,7 @@ export function SettingsShell({ open, onClose }: { open: boolean; onClose: () =>
         </div>
       </div>
       <footer className="settings-footer">
-        <Button onClick={onClose}>Fechar</Button>
+        <Button onClick={onClose}>{t("common.close")}</Button>
       </footer>
     </Dialog>
   );

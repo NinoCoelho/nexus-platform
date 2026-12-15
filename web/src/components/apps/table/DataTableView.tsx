@@ -25,6 +25,7 @@ import { useDataTableActions, type DialogSpec } from "./useDataTableActions";
 import { useVaultEvents } from "../../../hooks/useVaultEvents";
 import { Button } from "../../Button";
 import { ConfirmDialog, Dialog } from "../../ui";
+import { useT, errorMessage } from "../../../i18n";
 import "./at-table.css";
 
 interface Props {
@@ -39,6 +40,7 @@ type RowRecord = Record<string, unknown>;
 const PAGE_SIZE = 25;
 
 export default function DataTableView({ path, onOpenTable, onBack }: Props) {
+  const { t } = useT();
   const [table, setTable] = useState<DataTable | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editingRow, setEditingRow] = useState<RowRecord | null>(null);
@@ -65,7 +67,7 @@ export default function DataTableView({ path, onOpenTable, onBack }: Props) {
     getVaultDataTable(path)
       .then(setTable)
       .catch((e: unknown) =>
-        setError(e instanceof Error ? e.message : "Falha ao carregar tabela"),
+        setError(errorMessage(e)),
       );
   }, [path]);
 
@@ -112,7 +114,7 @@ export default function DataTableView({ path, onOpenTable, onBack }: Props) {
   }, []);
 
   if (error) return <div className="at-dt-error">{error}</div>;
-  if (!table) return <div className="at-dt-loading">Carregando…</div>;
+  if (!table) return <div className="at-dt-loading">{t("common.loading")}</div>;
 
   const safePage = Math.min(page, pageCount - 1);
   const pageRows = sorted.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
@@ -127,7 +129,7 @@ export default function DataTableView({ path, onOpenTable, onBack }: Props) {
     <div className="at-dt-container">
       {onBack && (
         <button type="button" className="at-pill at-dt-back" onClick={onBack}>
-          <ArrowLeft size={13} aria-hidden="true" /> Voltar
+          <ArrowLeft size={13} aria-hidden="true" /> {t("common.back")}
         </button>
       )}
       {confirmModal?.kind === "confirm" && (
@@ -148,7 +150,7 @@ export default function DataTableView({ path, onOpenTable, onBack }: Props) {
           onClose={confirmModal.onCancel}
           actions={
             <>
-              <Button variant="ghost" onClick={confirmModal.onCancel}>Cancelar</Button>
+              <Button variant="ghost" onClick={confirmModal.onCancel}>{t("common.cancel")}</Button>
               <Button
                 variant="primary"
                 disabled={!promptValue.trim()}
@@ -211,7 +213,7 @@ export default function DataTableView({ path, onOpenTable, onBack }: Props) {
         const initialValues = next ? { [pkName]: next } : undefined;
         return (
           <div className="at-dt-form-panel">
-            <div className="at-dt-form-heading">Nova linha</div>
+            <div className="at-dt-form-heading">{t("apps.refSearch.newRow")}</div>
             <FormRenderer
               hostPath={path}
               fields={fields.filter((f) => f.kind !== "formula" && f.kind !== "rollup")}
@@ -221,7 +223,7 @@ export default function DataTableView({ path, onOpenTable, onBack }: Props) {
                 if (created) setDetailRow(created);
               }}
               onCancel={() => setShowAddForm(false)}
-              submitLabel="Adicionar"
+              submitLabel={t("apps.rows.add")}
             />
           </div>
         );
@@ -232,14 +234,14 @@ export default function DataTableView({ path, onOpenTable, onBack }: Props) {
         const editingRowId = editingRow[pkName] ?? editingRow._id;
         return (
           <div className="at-dt-form-panel">
-            <div className="at-dt-form-heading">Editar linha</div>
+            <div className="at-dt-form-heading">{t("apps.rows.editRow")}</div>
             <FormRenderer
               hostPath={path}
               fields={fields.filter((f) => f.kind !== "formula" && f.kind !== "rollup")}
               initialValues={editingValues}
               onSubmit={(v) => void actions.handleUpdate(editingRow, v)}
               onCancel={() => setEditingRow(null)}
-              submitLabel="Salvar"
+              submitLabel={t("common.save")}
             />
             {editingRowId !== undefined && editingRowId !== "" && (
               <RelatedRowsPanel

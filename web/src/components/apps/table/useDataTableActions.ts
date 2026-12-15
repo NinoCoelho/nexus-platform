@@ -15,6 +15,7 @@ import {
 } from "../api/datatable";
 import type { FieldSchema } from "../types/form";
 import { toast } from "../../ui";
+import { t, errorMessage } from "../../../i18n";
 import { cmp, coerceCSVValue, stripFormulas } from "./utils";
 
 
@@ -116,7 +117,7 @@ export function useDataTableActions({
       reload();
       return created;
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Falha ao salvar linha");
+      setError(errorMessage(e));
       return null;
     }
   }
@@ -129,16 +130,16 @@ export function useDataTableActions({
       setEditingRow(null);
       reload();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Falha ao salvar linha");
+      setError(errorMessage(e));
     }
   }
 
   function handleDelete(rowId: string) {
     setConfirmModal({
       kind: "confirm",
-      title: "Excluir linha?",
-      message: "Esta linha será removida permanentemente.",
-      confirmLabel: "Excluir",
+      title: t("apps.rows.deleteTitle"),
+      message: t("apps.rows.deleteMsg"),
+      confirmLabel: t("common.delete"),
       danger: true,
       onCancel: () => setConfirmModal(null),
       onSubmit: async () => {
@@ -147,7 +148,7 @@ export function useDataTableActions({
           await deleteVaultDataTableRow(path, rowId);
           reload();
         } catch (e) {
-          setError(e instanceof Error ? e.message : "Falha ao excluir linha");
+          setError(errorMessage(e));
         }
       },
     });
@@ -161,7 +162,7 @@ export function useDataTableActions({
       await updateVaultDataTableRow(path, rowId, { [field]: cellDraft });
       reload();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Falha ao salvar linha");
+      setError(errorMessage(e));
     }
   }
 
@@ -172,7 +173,7 @@ export function useDataTableActions({
       setShowSchemaEditor(false);
       reload();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Falha ao atualizar esquema");
+      setError(errorMessage(e));
     }
   }
 
@@ -189,7 +190,7 @@ export function useDataTableActions({
     reader.onload = async () => {
       try {
         const { headers, rows: csvRows } = parseCSV(String(reader.result ?? ""));
-        if (csvRows.length === 0) { setError("O CSV não tem linhas de dados"); return; }
+        if (csvRows.length === 0) { setError(t("apps.rows.csvEmpty")); return; }
         const knownNames = new Set(fields.map((f) => f.name));
         const cleaned = csvRows.map((r) => {
           const obj: RowRecord = {};
@@ -199,10 +200,10 @@ export function useDataTableActions({
           return obj;
         });
         await bulkAddVaultDataTableRows(path, cleaned);
-        toast(`${cleaned.length} linhas importadas`, "success");
+        toast(t("apps.rows.imported", { n: cleaned.length }), "success");
         reload();
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Falha ao importar");
+        setError(errorMessage(e));
       }
     };
     reader.readAsText(file);
@@ -220,10 +221,10 @@ export function useDataTableActions({
   function saveCurrentAsView() {
     setConfirmModal({
       kind: "prompt",
-      title: "Salvar visão",
-      message: "Salvar o filtro, a ordenação e as colunas atuais como uma visão chamada:",
-      confirmLabel: "Salvar",
-      placeholder: "Nome da visão…",
+      title: t("apps.toolbar.saveView"),
+      message: t("apps.rows.saveViewMsg"),
+      confirmLabel: t("common.save"),
+      placeholder: t("apps.rows.viewNamePh"),
       onCancel: () => setConfirmModal(null),
       onSubmit: async (name: string) => {
         setConfirmModal(null);
@@ -238,10 +239,10 @@ export function useDataTableActions({
         try {
           await setVaultDataTableViews(path, next);
           setActiveView(view.name);
-          toast(`Visão salva: ${view.name}`, "success");
+          toast(t("apps.rows.viewSaved", { name: view.name }), "success");
           reload();
         } catch (e) {
-          setError(e instanceof Error ? e.message : "Falha ao salvar visão");
+          setError(errorMessage(e));
         }
       },
     });
@@ -254,7 +255,7 @@ export function useDataTableActions({
       if (activeView === name) setActiveView("");
       reload();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Falha ao excluir visão");
+      setError(errorMessage(e));
     }
   }
 

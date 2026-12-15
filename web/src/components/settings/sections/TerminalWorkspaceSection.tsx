@@ -6,12 +6,14 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { api } from "../../../api";
+import { errorMessage, useT } from "../../../i18n";
 import { Button } from "../../Button";
 import { ConfirmDialog, toast } from "../../ui";
 
 type Usage = { enabled: boolean; used_mb: number; quota_mb: number };
 
 export function TerminalWorkspaceSection() {
+  const { t } = useT();
   const [usage, setUsage] = useState<Usage | null>(null);
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState(false);
@@ -21,7 +23,7 @@ export function TerminalWorkspaceSection() {
     try {
       setUsage(await api<Usage>("GET", "/api/terminal/workspace"));
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     }
   }, []);
 
@@ -33,10 +35,10 @@ export function TerminalWorkspaceSection() {
     setBusy(true);
     try {
       await api("POST", "/api/terminal/workspace/clear");
-      toast("Workspace limpo", "success");
+      toast(t("settings.terminal.cleared"), "success");
       await load();
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     } finally {
       setBusy(false);
       setConfirming(false);
@@ -47,29 +49,29 @@ export function TerminalWorkspaceSection() {
     <>
       {error && <div className="banner">{error}</div>}
       <section className="settings-section">
-        <h3>Terminal no servidor</h3>
+        <h3>{t("settings.terminal.title")}</h3>
         {usage && !usage.enabled && (
-          <p className="muted settings-help">Seu grupo não tem o terminal no servidor liberado.</p>
+          <p className="muted settings-help">{t("settings.terminal.disabled")}</p>
         )}
         {usage?.enabled && (
           <>
             <p className="muted settings-help">
-              Arquivos que o agente cria ao rodar comandos no servidor ficam no seu /workspace.
-              Uso: <strong>{usage.used_mb} MB</strong>
-              {usage.quota_mb > 0 ? <> de {usage.quota_mb} MB</> : <> (sem cota)</>}. Ao atingir a
-              cota, novos comandos são recusados até você liberar espaço.
+              {t("settings.terminal.help")}{" "}
+              {t("settings.terminal.usage")}: <strong>{usage.used_mb} MB</strong>{" "}
+              {usage.quota_mb > 0 ? t("settings.terminal.ofQuota", { quota: usage.quota_mb }) : t("settings.terminal.noQuota")}.{" "}
+              {t("settings.terminal.quotaHelp")}
             </p>
             <Button variant="destructive" onClick={() => setConfirming(true)} disabled={busy}>
-              Limpar workspace
+              {t("settings.terminal.clear")}
             </Button>
           </>
         )}
       </section>
       <ConfirmDialog
         open={confirming}
-        title="Limpar workspace?"
-        message="Apaga TODOS os arquivos do seu /workspace no servidor e encerra o contêiner e os jobs em andamento. O vault não é afetado."
-        confirmLabel="Limpar"
+        title={t("settings.terminal.clearTitle")}
+        message={t("settings.terminal.clearMsg")}
+        confirmLabel={t("settings.terminal.clearConfirm")}
         destructive
         onConfirm={() => void clear()}
         onClose={() => setConfirming(false)}

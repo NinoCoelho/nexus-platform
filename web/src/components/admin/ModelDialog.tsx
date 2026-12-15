@@ -12,6 +12,7 @@
 // 409 e o motivo aparece no banner.
 
 import { useEffect, useRef, useState } from "react";
+import { fmtDate, fmtNumber, hasKey, t, useT, type I18nKey } from "../../i18n";
 import { ConfirmDialog, Dialog } from "../ui";
 import { Button } from "../Button";
 import {
@@ -40,6 +41,19 @@ import { StarRating } from "./StarRating";
 import { SuggestValues } from "./SuggestValues";
 import { draftFromSuggestion, type SuggestedField } from "./modelDraft";
 
+// Texto traduzido com um trecho em <strong>: a chave leva o marcador no lugar do trecho.
+const SPLIT = "\u0001";
+function withStrong(text: string, strong: string) {
+  const [a, b] = text.split(SPLIT);
+  return (
+    <>
+      {a}
+      <strong>{strong}</strong>
+      {b}
+    </>
+  );
+}
+
 const COMBO_LIMIT = 100;
 
 /** Combobox pesquisável da lista do provedor (OpenRouter chega a centenas
@@ -54,6 +68,7 @@ function UpstreamCombobox({
   options: string[];
   onPick: (id: string) => void;
 }) {
+  const { t } = useT();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -82,8 +97,8 @@ function UpstreamCombobox({
         aria-expanded={open}
         aria-controls="upstream-listbox"
         aria-autocomplete="list"
-        aria-label="Modelo no provedor (upstream)"
-        placeholder="Buscar na lista do provedor…"
+        aria-label={t("admin.modelDialog.upstream.label")}
+        placeholder={t("admin.modelDialog.combo.placeholder")}
         value={open ? query : value}
         onFocus={() => setOpen(true)}
         onChange={(e) => {
@@ -111,7 +126,7 @@ function UpstreamCombobox({
       />
       {open && (
         <ul className="combo-list" id="upstream-listbox" role="listbox">
-          {shown.length === 0 && <li className="combo-empty">nenhum modelo para “{query.trim()}”</li>}
+          {shown.length === 0 && <li className="combo-empty">{t("admin.modelDialog.combo.none", { q: query.trim() })}</li>}
           {shown.map((m, i) => (
             <li
               key={m}
@@ -127,7 +142,7 @@ function UpstreamCombobox({
           ))}
           {all.length > shown.length && (
             <li className="combo-empty">
-              +{all.length - shown.length} — refine a busca para ver mais
+              {t("admin.modelDialog.combo.more", { n: all.length - shown.length })}
             </li>
           )}
         </ul>
@@ -165,23 +180,11 @@ type FormState = {
   cached_input_price: string;
 };
 
-const LEVEL_LABELS: Record<ReasoningLevel, string> = {
-  low: "Baixo",
-  medium: "Médio",
-  high: "Alto",
-  max: "Máximo",
-};
-const QUALITY_LABELS: Record<QualityAxis, string> = {
-  coding: "Código",
-  reasoning: "Raciocínio",
-  writing: "Escrita",
-  general: "Geral",
-};
-const DEPLOYMENT_LABELS: Record<string, string> = {
-  local: "Local",
-  cloud: "Nuvem",
-  private: "Privado",
-};
+// Rótulos por valor (os valores são dados e não se traduzem): resolvidos no uso.
+const levelLabel = (l: ReasoningLevel) => t(`admin.level.${l}` as I18nKey);
+const qualityLabel = (ax: QualityAxis) => t(`admin.quality.${ax}` as I18nKey);
+const deploymentLabel = (d: string) =>
+  hasKey(`admin.deployment.${d}`) ? t(`admin.deployment.${d}` as I18nKey) : d;
 
 /** Vazio (desconhecido) ou número ≥ 0. */
 function optPriceOk(v: string): boolean {
@@ -254,6 +257,7 @@ export function ModelDialog({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const { t } = useT();
   const editing = model !== null;
   const [form, setForm] = useState<FormState>(() => formFrom(model));
   // O nome pré-preenchido pelo upstream pode ser sobrescrito livremente;
@@ -302,7 +306,7 @@ export function ModelDialog({
         setProviders(rows);
         setProvidersError("");
       })
-      .catch(() => setProvidersError("não foi possível carregar a lista de provedores"));
+      .catch(() => setProvidersError(t("admin.modelDialog.providersLoadError")));
   }, [open, providers.length]);
 
   // Habilitados primeiro; na edição o provedor atual aparece mesmo
@@ -336,17 +340,17 @@ export function ModelDialog({
     setSuggested(fields);
     const when = res.fetched_at ? new Date(res.fetched_at) : null;
     const date =
-      when && !Number.isNaN(when.getTime()) ? ` (${when.toLocaleDateString("pt-BR")})` : "";
+      when && !Number.isNaN(when.getTime()) ? ` (${fmtDate(when)})` : "";
     setSuggestNote(
-      `Sugestão de ${m.source || "catálogo"}${date} — revise antes de salvar.` +
+      t("admin.modelDialog.suggestNote", { source: m.source || t("admin.modelDialog.catalog"), date }) +
         (fields.includes("reasoning_levels")
-          ? " Os níveis de raciocínio são só uma dica do catálogo."
+          ? " " + t("admin.modelDialog.suggestReasoningNote")
           : ""),
     );
   }
 
   function tag(f: SuggestedField) {
-    return suggested.includes(f) ? <em className="suggest-tag">sugerido</em> : null;
+    return suggested.includes(f) ? <em className="suggest-tag">{t("admin.modelDialog.suggestedTag")}</em> : null;
   }
 
   function toggleLevel(l: ReasoningLevel, on: boolean) {
@@ -516,53 +520,50 @@ export function ModelDialog({
     <>
       <Dialog
         open={open}
-        title={editing ? `Modelo — ${model?.name ?? ""}` : "Novo modelo"}
+        title={editing ? t("admin.modelDialog.titleEdit", { name: model?.name ?? "" }) : t("admin.models.new")}
         onClose={onClose}
         wide
         actions={
           <div className="model-dialog-actions">
             {editing && (
               <Button variant="ghost" onClick={() => void toggleEnabled()}>
-                {form.enabled ? "Desabilitar" : "Habilitar"}
+                {form.enabled ? t("admin.modelDialog.disable") : t("admin.modelDialog.enable")}
               </Button>
             )}
             {editing && (
               <Button variant="destructive" onClick={() => setConfirmDelete(true)}>
-                Excluir
+                {t("common.delete")}
               </Button>
             )}
             <span className="model-dialog-grow" />
             <Button variant="secondary" onClick={onClose}>
-              Fechar
+              {t("common.close")}
             </Button>
             <Button variant="primary" onClick={() => void save()} disabled={!canSave} loading={saving}>
-              Salvar
+              {t("common.save")}
             </Button>
           </div>
         }
       >
         {error && <div className="banner">{error}</div>}
         <p className="muted settings-help">
-          Cada modelo é um NOME lógico que aponta para um modelo real
-          (upstream) num provedor. Sair uma versão nova = re-apontar o
-          upstream mantendo o nome — o rastreio de uso continua pelo nome.
-          Preços são US$ por milhão de tokens, usados na medição de quota.
+          {t("admin.modelDialog.intro")}
         </p>
         {probeError && <div className="banner">{probeError}</div>}
         <div className="model-form">
           <label className="model-field model-span-2">
-            <span>Provedor</span>
+            <span>{t("admin.modelDialog.provider")}</span>
             <div className="model-prov-row">
               <select
                 value={form.provider_id}
                 onChange={(e) => onProviderChange(e.target.value)}
               >
-                <option value="">— escolha o provedor —</option>
+                <option value="">{t("admin.modelDialog.providerPick")}</option>
                 {providerOptions.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
-                    {p.local ? " · local" : ""}
-                    {!p.enabled ? " · desabilitado" : ""}
+                    {p.local ? ` · ${t("admin.modelDialog.provLocal")}` : ""}
+                    {!p.enabled ? ` · ${t("admin.providers.badge.disabled")}` : ""}
                   </option>
                 ))}
               </select>
@@ -572,26 +573,22 @@ export function ModelDialog({
                 className="model-prov-fetch"
                 disabled={!form.provider_id || probing}
                 loading={probing}
-                aria-label="Buscar modelos do provedor"
+                aria-label={t("admin.modelDialog.fetchAria")}
                 onClick={() => void runProbe(form.provider_id)}
               >
-                Buscar modelos
+                {t("admin.modelDialog.fetch")}
               </Button>
             </div>
             <p className="model-field-hint">
               {providersError ? (
                 providersError
               ) : (
-                <>
-                  Obrigatório — a base URL e a chave vêm dele. “Buscar modelos”
-                  lista no servidor, com a chave dele (que nunca vem para cá);
-                  trocar de provedor busca de novo.
-                </>
+                t("admin.modelDialog.providerHint")
               )}
             </p>
           </label>
           <label className="model-field model-span-2">
-            <span>Modelo no provedor (upstream)</span>
+            <span>{t("admin.modelDialog.upstream.label")}</span>
             {probeState === "ok" ? (
               <UpstreamCombobox
                 value={form.upstream_model}
@@ -601,56 +598,55 @@ export function ModelDialog({
             ) : (
               <input
                 value={form.upstream_model}
-                placeholder="ex.: GLM5.3-Flash"
+                placeholder={t("admin.modelDialog.upstream.placeholder")}
                 onChange={(e) => set("upstream_model", e.target.value)}
               />
             )}
             <p className="model-field-hint">
               {probeState === "ok" ? (
                 <>
-                  {probeModels.length} modelo(s) listados pelo provedor —{" "}
+                  {t("admin.modelDialog.upstream.listed", { n: probeModels.length })}{" "}
                   <button
                     type="button"
                     className="linklike"
                     onClick={() => setProbeState("manual")}
                   >
-                    digitar outro manualmente
+                    {t("admin.modelDialog.upstream.manual")}
                   </button>
                 </>
               ) : probeState === "manual" ? (
                 <>
-                  Digitação manual —{" "}
+                  {t("admin.modelDialog.upstream.manualMode")}{" "}
                   <button
                     type="button"
                     className="linklike"
                     onClick={() => void runProbe(form.provider_id)}
                   >
-                    voltar para a lista do provedor
+                    {t("admin.modelDialog.upstream.backToList")}
                   </button>
                 </>
               ) : probing ? (
-                "buscando a lista do provedor…"
+                t("admin.modelDialog.upstream.fetching")
               ) : (
                 selectedProvider
-                  ? "Use “Buscar modelos” para listar — ou digite o nome real aqui (provedores sem listagem continuam usáveis)."
-                  : "Escolha o provedor para buscar a lista — ou digite o nome real depois."
+                  ? t("admin.modelDialog.upstream.hintSelected")
+                  : t("admin.modelDialog.upstream.hintNone")
               )}
             </p>
           </label>
           <label className="model-field model-span-2">
-            <span>Nome</span>
+            <span>{t("admin.modelDialog.name")}</span>
             <input
               value={form.name}
-              placeholder="ex.: GLM-Flash"
+              placeholder={t("admin.modelDialog.namePlaceholder")}
               onChange={(e) => {
                 setNameTouched(true);
                 set("name", e.target.value);
               }}
             />
             <p className="model-field-hint">
-              Nome exibido e usado no rastreio; pode diferir do modelo real no
-              provedor (ex.: upstream “GLM5.3-Flash” → lógico “GLM-Flash”).
-              {editing && " Renomear não re-aponta o histórico de uso — ele fica pelo nome antigo."}
+              {t("admin.modelDialog.nameHint")}
+              {editing && " " + t("admin.modelDialog.nameRenameHint")}
             </p>
           </label>
           <SuggestValues query={form.upstream_model.trim() || form.name} onApply={applySuggestion} />
@@ -658,12 +654,12 @@ export function ModelDialog({
             <div className="model-span-2 suggest-note" role="status">
               <span>{suggestNote}</span>
               <button type="button" className="linklike" onClick={() => setSuggestNote("")}>
-                dispensar
+                {t("admin.modelDialog.dismiss")}
               </button>
             </div>
           )}
           <label className="model-field">
-            <span>Preço input (US$/Mtok){tag("input_price")}</span>
+            <span>{t("admin.modelDialog.priceIn")}{tag("input_price")}</span>
             <input
               value={form.input_price}
               inputMode="decimal"
@@ -671,7 +667,7 @@ export function ModelDialog({
             />
           </label>
           <label className="model-field">
-            <span>Preço output (US$/Mtok){tag("output_price")}</span>
+            <span>{t("admin.modelDialog.priceOut")}{tag("output_price")}</span>
             <input
               value={form.output_price}
               inputMode="decimal"
@@ -679,35 +675,35 @@ export function ModelDialog({
             />
           </label>
           <label className="model-field">
-            <span>Preço de entrada em cache (por M tokens){tag("cached_input_price")}</span>
+            <span>{t("admin.modelDialog.priceCached")}{tag("cached_input_price")}</span>
             <input
               value={form.cached_input_price}
               inputMode="decimal"
-              placeholder="desconhecido"
+              placeholder={t("admin.modelDialog.unknown")}
               aria-invalid={!cachedOk}
               onChange={(e) => set("cached_input_price", e.target.value)}
             />
             <p className="model-field-hint">
               {cachedOk
-                ? "Vazio = desconhecido (não é o mesmo que grátis); 0 = realmente gratuito."
-                : "Use um número ≥ 0 ou deixe vazio."}
+                ? t("admin.modelDialog.cachedHint")
+                : t("admin.modelDialog.cachedInvalid")}
             </p>
           </label>
           <label className="model-field">
-            <span>Janela de contexto (tokens){tag("context_window")}</span>
+            <span>{t("admin.modelDialog.ctx")}{tag("context_window")}</span>
             <input
               value={form.context_window}
               inputMode="numeric"
-              placeholder="desconhecida"
+              placeholder={t("admin.modelDialog.unknownF")}
               aria-invalid={!ctxValid}
               onChange={(e) => set("context_window", e.target.value.replace(/[^\d]/g, ""))}
             />
             <p className="model-field-hint">
               {ctxValid
                 ? model?.context_window_effective && !model?.context_window
-                  ? `Vazio = estimada pelo modelo upstream (${model.context_window_effective.toLocaleString("pt-BR")} tokens). Preencha para fixar.`
-                  : "Vazio = estimada pelo modelo upstream quando conhecido; senão o worker usa 32k."
-                : `Use um inteiro entre ${CTX_MIN.toLocaleString("pt-BR")} e ${CTX_MAX.toLocaleString("pt-BR")}.`}
+                  ? t("admin.modelDialog.ctxHintEstimated", { v: fmtNumber(model.context_window_effective) })
+                  : t("admin.modelDialog.ctxHint")
+                : t("admin.modelDialog.ctxInvalid", { min: fmtNumber(CTX_MIN), max: fmtNumber(CTX_MAX) })}
             </p>
           </label>
         </div>
@@ -718,7 +714,7 @@ export function ModelDialog({
               checked={form.is_default}
               onChange={(e) => set("is_default", e.target.checked)}
             />
-            default (promove e desmarca o anterior)
+            {t("admin.modelDialog.isDefault")}
           </label>
           <label>
             <input
@@ -726,7 +722,7 @@ export function ModelDialog({
               checked={form.vision}
               onChange={(e) => set("vision", e.target.checked)}
             />
-            Aceita imagens (visão){tag("vision")}
+            {t("admin.modelDialog.vision")}{tag("vision")}
           </label>
           <label>
             <input
@@ -734,14 +730,14 @@ export function ModelDialog({
               checked={form.enabled}
               onChange={(e) => set("enabled", e.target.checked)}
             />
-            habilitado
+            {t("admin.providerDialog.enabled")}
           </label>
         </div>
         <section className="admin-dsec">
-        <h3>ROTEAMENTO E RACIOCÍNIO</h3>
+        <h3>{t("admin.modelDialog.routingHeading")}</h3>
         <div className="model-form">
           <div className="model-field model-span-2">
-            <span>Níveis de raciocínio{tag("reasoning_levels")}</span>
+            <span>{t("admin.modelDialog.levels")}{tag("reasoning_levels")}</span>
             <div className="model-flags">
               {REASONING_LEVELS.map((l) => (
                 <label key={l}>
@@ -750,19 +746,19 @@ export function ModelDialog({
                     checked={form.reasoning_levels.includes(l)}
                     onChange={(e) => toggleLevel(l, e.target.checked)}
                   />
-                  {LEVEL_LABELS[l]}
+                  {levelLabel(l)}
                 </label>
               ))}
             </div>
             <p className="model-field-hint">
-              Marque os níveis que o modelo aceita; vazio = não é modelo de raciocínio.
+              {t("admin.modelDialog.levelsHint")}
             </p>
           </div>
           {QUALITY_AXES.map((ax) => (
             <div className="model-field" key={ax}>
-              <span>Qualidade — {QUALITY_LABELS[ax]}</span>
+              <span>{t("admin.modelDialog.quality", { axis: qualityLabel(ax) })}</span>
               <StarRating
-                label={QUALITY_LABELS[ax]}
+                label={qualityLabel(ax)}
                 value={form.quality[ax]}
                 onChange={(v) =>
                   setForm((prev) => ({ ...prev, quality: { ...prev.quality, [ax]: v } }))
@@ -771,28 +767,27 @@ export function ModelDialog({
             </div>
           ))}
           <p className="model-field-hint model-span-2">
-            O catálogo público não informa qualidade — estas notas são o seu julgamento e
-            orientam o roteamento automático. Sem nota = não avaliado.
+            {t("admin.modelDialog.qualityHint")}
           </p>
           <label className="model-field model-span-2">
-            <span>Implantação</span>
+            <span>{t("admin.modelDialog.deployment")}</span>
             <select
               value={form.deployment}
               onChange={(e) => set("deployment", e.target.value as Deployment)}
             >
-              <option value="">Automático</option>
-              <option value="local">Local</option>
-              <option value="cloud">Nuvem</option>
-              <option value="private">Privado</option>
+              <option value="">{t("admin.modelDialog.deployAuto")}</option>
+              <option value="local">{deploymentLabel("local")}</option>
+              <option value="cloud">{deploymentLabel("cloud")}</option>
+              <option value="private">{deploymentLabel("private")}</option>
             </select>
             <p className="model-field-hint">
               {form.deployment === ""
                 ? model
-                  ? `Automático: derivado do provedor — hoje ${DEPLOYMENT_LABELS[model.deployment_effective] ?? model.deployment_effective}.`
+                  ? t("admin.modelDialog.deployAutoNow", { what: deploymentLabel(model.deployment_effective) })
                   : selectedProvider
-                    ? `Automático: derivado do provedor — ${selectedProvider.local ? "local" : "nuvem"}.`
-                    : "Automático: derivado do provedor."
-                : "Valor fixado manualmente — ignora o provedor."}
+                    ? t("admin.modelDialog.deployAutoProv", { what: selectedProvider.local ? t("admin.modelDialog.deployLc.local") : t("admin.modelDialog.deployLc.cloud") })
+                    : t("admin.modelDialog.deployAutoBare")
+                : t("admin.modelDialog.deployFixed")}
             </p>
           </label>
         </div>
@@ -803,7 +798,7 @@ export function ModelDialog({
               checked={form.routing_enabled}
               onChange={(e) => set("routing_enabled", e.target.checked)}
             />
-            Participa do roteamento automático
+            {t("admin.modelDialog.routingEnabled")}
           </label>
           <label>
             <input
@@ -811,23 +806,22 @@ export function ModelDialog({
               checked={form.allow_fallback}
               onChange={(e) => set("allow_fallback", e.target.checked)}
             />
-            Pode ser usado como fallback
+            {t("admin.modelDialog.allowFallback")}
           </label>
         </div>
         </section>
         {selectedProvider && (
           <p className="model-field-hint">
-            Base URL e chave são do provedor{" "}
-            <strong>{selectedProvider.name}</strong> — edite lá.
+            {withStrong(t("admin.modelDialog.baseUrlFromProvider", { name: SPLIT }), selectedProvider.name)}
           </p>
         )}
       </Dialog>
 
       <ConfirmDialog
         open={confirmDelete}
-        title="Excluir modelo"
-        message={`Remover "${model?.name ?? ""}" do catálogo? Referências a ele no router são limpas junto.`}
-        confirmLabel="Excluir"
+        title={t("admin.modelDialog.deleteTitle")}
+        message={t("admin.modelDialog.deleteMsg", { name: model?.name ?? "" })}
+        confirmLabel={t("common.delete")}
         destructive
         onConfirm={() => void remove()}
         onClose={() => setConfirmDelete(false)}

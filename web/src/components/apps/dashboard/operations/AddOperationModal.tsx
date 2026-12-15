@@ -12,6 +12,7 @@ import FormRenderer from "../../form/FormRenderer";
 import { Button } from "../../../Button";
 import { Input, Textarea } from "../../../Input";
 import { Dialog } from "../../../ui";
+import { useT, errorMessage } from "../../../../i18n";
 
 interface Props {
   folder: string;
@@ -37,6 +38,7 @@ function compact(values: Record<string, unknown>): Record<string, unknown> {
 }
 
 export default function AddOperationModal({ tables, onSubmit, onCancel }: Props) {
+  const { t } = useT();
   const [label, setLabel] = useState("");
   const [kind, setKind] = useState<OperationKind>("chat");
   const [table, setTable] = useState(tables[0]?.path ?? "");
@@ -64,8 +66,8 @@ export default function AddOperationModal({ tables, onSubmit, onCancel }: Props)
     setSchemaLoading(true);
     setSchemaError(null);
     getVaultDataTable(table)
-      .then((t) => { if (!cancelled) setTableSchema(t); })
-      .catch((e) => { if (!cancelled) setSchemaError((e as Error).message ?? "falha ao carregar a tabela"); })
+      .then((tb) => { if (!cancelled) setTableSchema(tb); })
+      .catch((e) => { if (!cancelled) setSchemaError(errorMessage(e)); })
       .finally(() => { if (!cancelled) setSchemaLoading(false); });
     return () => { cancelled = true; };
   }, [kind, table]);
@@ -102,35 +104,35 @@ export default function AddOperationModal({ tables, onSubmit, onCancel }: Props)
     <Dialog
       open
       wide
-      title="Nova ação"
+      title={t("apps.addOp.title")}
       onClose={onCancel}
       actions={
         <>
-          <Button variant="ghost" onClick={onCancel} disabled={saving}>Cancelar</Button>
+          <Button variant="ghost" onClick={onCancel} disabled={saving}>{t("common.cancel")}</Button>
           <Button variant="primary" onClick={() => void handleSubmit()} disabled={!canSubmit} loading={saving}>
-            Adicionar ação
+            {t("apps.addOp.submit")}
           </Button>
         </>
       }
     >
       <div className="ad-form">
-        <Input label="Nome" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Cadastrar cliente" autoFocus />
+        <Input label={t("apps.addOp.name")} value={label} onChange={(e) => setLabel(e.target.value)} placeholder={t("apps.addOp.namePh")} autoFocus />
 
         <div className="field">
-          <label>Tipo</label>
+          <label>{t("apps.addOp.type")}</label>
           <select className="input" value={kind} onChange={(e) => setKind(e.target.value as OperationKind)}>
-            <option value="chat">Chat — executa um prompt com o agente</option>
-            <option value="form">Formulário — abre um formulário de nova linha pré-preenchido</option>
+            <option value="chat">{t("apps.addOp.typeChat")}</option>
+            <option value="form">{t("apps.addOp.typeForm")}</option>
           </select>
         </div>
 
         {kind === "form" && (
           <div className="field">
-            <label>Tabela de destino</label>
+            <label>{t("apps.addOp.target")}</label>
             <select className="input" value={table} onChange={(e) => setTable(e.target.value)}>
-              {tables.length === 0 && <option value="">— nenhuma tabela ainda —</option>}
-              {tables.map((t) => (
-                <option key={t.path} value={t.path}>{t.title} ({t.path})</option>
+              {tables.length === 0 && <option value="">{t("apps.addOp.noTables")}</option>}
+              {tables.map((tb) => (
+                <option key={tb.path} value={tb.path}>{tb.title} ({tb.path})</option>
               ))}
             </select>
           </div>
@@ -139,17 +141,16 @@ export default function AddOperationModal({ tables, onSubmit, onCancel }: Props)
         {kind === "chat" && (
           <>
             <Textarea
-              label="Prompt"
+              label={t("apps.addOp.prompt")}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
-              placeholder="Cadastre um novo cliente chamado {nome}"
+              placeholder={t("apps.addOp.promptPh", { field: `{${t("apps.addOp.promptPhField")}}` })}
               rows={3}
             />
             <label className="ad-check">
               <input type="checkbox" checked={preview} onChange={(e) => setPreview(e.target.checked)} />
               <span>
-                <strong>Planejar antes de executar.</strong> O agente mostra o que faria (uma lista de passos)
-                para você aprovar ou ajustar antes de qualquer escrita. Recomendado para ações que alteram dados.
+                <strong>{t("apps.addOp.planFirst")}</strong> {t("apps.addOp.planFirstDesc")}
               </span>
             </label>
           </>
@@ -157,11 +158,11 @@ export default function AddOperationModal({ tables, onSubmit, onCancel }: Props)
 
         {kind === "form" && (
           <div className="ad-prefill">
-            <div className="ad-eyebrow">Pré-preenchimento (opcional)</div>
+            <div className="ad-eyebrow">{t("apps.addOp.prefill")}</div>
             <p className="ad-hint">
-              Preencha os campos que devem vir prontos quando a ação rodar. Deixe em branco para perguntar a cada vez.
+              {t("apps.addOp.prefillHint")}
             </p>
-            {schemaLoading && <div className="ad-hint">Carregando tabela…</div>}
+            {schemaLoading && <div className="ad-hint">{t("apps.refSearch.loadingTable")}</div>}
             {schemaError && <div className="ad-error">{schemaError}</div>}
             {!schemaLoading && !schemaError && prefillFields.length > 0 && (
               <FormRenderer

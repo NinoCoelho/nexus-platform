@@ -11,6 +11,7 @@ import type { CsvProposal, ImportOptions, ImportSseEvent, ImportStats, ImportTre
 import { analyzeCsv, cancelZipImport, streamBatchImport, streamCsvMigrate, streamZipImport } from "../api/vault";
 import { ConfirmStep, CsvOptionsStep, ExportFormatStep, FileSelectStep, ProcessStep } from "./steps";
 import { CsvReviewPanel, ImportProgress, type ImportLogEntry } from "./progress";
+import { t, useT, errorMessage } from "../../../i18n";
 import "./import.css";
 
 export type ImportSource =
@@ -29,8 +30,6 @@ export interface ImportModalProps {
   onClose: () => void;
   onComplete: () => void;
 }
-
-const errMsg = (prefix: string, e: unknown) => `${prefix}: ${(e as Error).message}`;
 
 function suggestDestDir(source: ImportSource, tree: ImportTreeNode[]): string {
   if (tree.length === 1 && tree[0].type === "dir") return tree[0].name.replace(/[^\w.\-]/g, "_");
@@ -67,7 +66,7 @@ async function analyzeNext(
     });
     setProposal(r.proposal);
   } catch (err) {
-    toast(errMsg("Falha na análise do CSV", err), "error");
+    toast(t("apps.import.csvAnalysisFailed", { error: errorMessage(err) }), "error");
     setProposal(null);
   } finally {
     setAnalyzing(false);
@@ -75,6 +74,7 @@ async function analyzeNext(
 }
 
 export default function ImportModal({ source, initialTree, stats, exportFormat, onClose, onComplete }: ImportModalProps) {
+  const { t } = useT();
   const [step, setStep] = useState<Step>("select");
   const [checkedPaths, setCheckedPaths] = useState<Set<string>>(() => {
     const all = new Set<string>();
@@ -156,7 +156,7 @@ export default function ImportModal({ source, initialTree, stats, exportFormat, 
         if (bid) setBatchId(bid);
       }
     } catch (err) {
-      if ((err as Error).name !== "AbortError") toast(errMsg("Falha na importação", err), "error");
+      if ((err as Error).name !== "AbortError") toast(t("apps.import.failed", { error: errorMessage(err) }), "error");
     }
   };
 
@@ -197,7 +197,7 @@ export default function ImportModal({ source, initialTree, stats, exportFormat, 
         await analyzeNext(rest[0], source, batchId, setCsvAnalyzing, setCsvProposal);
       }
     } catch (err) {
-      toast(errMsg("Falha na migração do CSV", err), "error");
+      toast(t("apps.import.csvMigrateFailed", { error: errorMessage(err) }), "error");
       setStep("done");
     }
   };
@@ -247,12 +247,12 @@ export default function ImportModal({ source, initialTree, stats, exportFormat, 
         return (
           <div className="ax-imp-stack ax-imp-center">
             <span className="ax-imp-done-icon"><Check size={22} /></span>
-            <div className="ax-imp-strong">Importação concluída</div>
+            <div className="ax-imp-strong">{t("apps.import.finished")}</div>
             {importStats && (
               <div className="ax-imp-muted">
-                {importStats.imported} importados
-                {importStats.processed > 0 && ` · ${importStats.processed} processados`}
-                {importStats.errors > 0 && <span className="ax-imp-log-error"> · {importStats.errors} erros</span>}
+                {t("apps.import.statImported", { n: importStats.imported })}
+                {importStats.processed > 0 && ` · ${t("apps.import.statProcessed", { n: importStats.processed })}`}
+                {importStats.errors > 0 && <span className="ax-imp-log-error"> · {t("apps.import.statErrors", { n: importStats.errors })}</span>}
               </div>
             )}
           </div>
@@ -267,16 +267,16 @@ export default function ImportModal({ source, initialTree, stats, exportFormat, 
     <Dialog
       open
       wide
-      title="Importar para o Vault"
+      title={t("apps.import.title")}
       // Durante a importação só o botão Cancelar encerra (Esc/clique fora não).
       onClose={() => { if (!busy) cancel(); }}
       actions={
         <>
-          {showBack && <Button variant="ghost" onClick={prevStep}>Voltar</Button>}
-          {showNext && <Button variant="primary" onClick={nextStep} disabled={fileCount === 0}>Próximo</Button>}
-          {step === "confirm" && <Button variant="primary" onClick={() => void startImport()}>Importar</Button>}
-          {step === "done" && <Button variant="primary" onClick={finish}>Concluir</Button>}
-          {!busy && step !== "done" && <Button variant="ghost" onClick={cancel}>Cancelar</Button>}
+          {showBack && <Button variant="ghost" onClick={prevStep}>{t("common.back")}</Button>}
+          {showNext && <Button variant="primary" onClick={nextStep} disabled={fileCount === 0}>{t("apps.import.next")}</Button>}
+          {step === "confirm" && <Button variant="primary" onClick={() => void startImport()}>{t("apps.import.import")}</Button>}
+          {step === "done" && <Button variant="primary" onClick={finish}>{t("apps.dash.done")}</Button>}
+          {!busy && step !== "done" && <Button variant="ghost" onClick={cancel}>{t("common.cancel")}</Button>}
         </>
       }
     >

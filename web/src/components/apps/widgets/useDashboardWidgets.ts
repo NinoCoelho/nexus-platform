@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { addWidget, deleteWidget, designWidget, type Dashboard, type DashboardWidget } from "../api/dashboard";
 import { toast } from "../../ui";
+import { t, errorMessage } from "../../../i18n";
 
 interface UseDashboardWidgetsParams {
   folder: string;
@@ -10,7 +11,7 @@ interface UseDashboardWidgetsParams {
   toast?: unknown;
 }
 
-const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const errMsg = errorMessage;
 
 export function useDashboardWidgets({ folder, setDashboard, reload }: UseDashboardWidgetsParams) {
   const [showWidgetWizard, setShowWidgetWizard] = useState(false);
@@ -25,20 +26,20 @@ export function useDashboardWidgets({ folder, setDashboard, reload }: UseDashboa
       setDashboard(next);
       setShowWidgetWizard(false);
       setEditingWidget(null);
-      toast(`"${widget.title}" salvo`, "success");
+      toast(t("apps.widget.saved", { title: widget.title }), "success");
     } catch (e) {
-      toast(`Não foi possível salvar o widget: ${errMsg(e)}`, "error");
+      toast(t("apps.widget.saveFailed", { error: errMsg(e) }), "error");
     }
   }, [folder, setDashboard]);
 
   const handleDesignWidget = useCallback((widget: DashboardWidget) => {
-    const goal = widget.prompt || `Redesenhe o widget "${widget.title}" com uma consulta e visualização melhores`;
+    const goal = widget.prompt || t("apps.widget.redesignGoal", { title: widget.title });
     void (async () => {
       try {
         await designWidget(folder, widget.id, goal);
-        toast(`Projetando "${widget.title}"… o agente está analisando o esquema e planejando a consulta.`, "success");
+        toast(t("apps.widget.designing", { title: widget.title }), "success");
       } catch (e) {
-        toast(`Não foi possível iniciar o redesenho: ${errMsg(e)}`, "error");
+        toast(t("apps.widget.redesignFailed", { error: errMsg(e) }), "error");
       }
     })();
   }, [folder]);
@@ -48,9 +49,9 @@ export function useDashboardWidgets({ folder, setDashboard, reload }: UseDashboa
       const next = await addWidget(folder, widget);
       setDashboard(next);
       setSqlEditWidget(null);
-      toast(`"${widget.title}" salvo`, "success");
+      toast(t("apps.widget.saved", { title: widget.title }), "success");
     } catch (e) {
-      toast(`Não foi possível salvar o widget: ${errMsg(e)}`, "error");
+      toast(t("apps.widget.saveFailed", { error: errMsg(e) }), "error");
     }
   }, [folder, setDashboard]);
 
@@ -63,7 +64,7 @@ export function useDashboardWidgets({ folder, setDashboard, reload }: UseDashboa
       const next = await addWidget(folder, { ...widget, size });
       setDashboard(next);
     } catch (e) {
-      toast(`Não foi possível redimensionar o widget: ${errMsg(e)}`, "error");
+      toast(t("apps.widget.resizeFailed", { error: errMsg(e) }), "error");
       void reload();
     }
   }, [folder, reload, setDashboard]);
@@ -73,7 +74,7 @@ export function useDashboardWidgets({ folder, setDashboard, reload }: UseDashboa
       const next = await deleteWidget(folder, widgetId);
       setDashboard(next);
     } catch (e) {
-      toast(`Não foi possível remover o widget: ${errMsg(e)}`, "error");
+      toast(t("apps.widget.removeFailed", { error: errMsg(e) }), "error");
     }
   }, [folder, setDashboard]);
 

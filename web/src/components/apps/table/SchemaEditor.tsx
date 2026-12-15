@@ -11,6 +11,7 @@ import { useState } from "react";
 import { Button } from "../../Button";
 import { Dialog } from "../../ui";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { useT } from "../../../i18n";
 import "../form/at-form.css";
 import type { FieldKind, FieldSchema, RollupAggregate } from "../types/form";
 
@@ -29,6 +30,7 @@ const KINDS: FieldKind[] = [
 const ROLLUP_AGGREGATES: RollupAggregate[] = ["sum", "count", "avg", "min", "max"];
 
 export default function SchemaEditor({ initialTitle, initialFields, onSave, onCancel }: Props) {
+  const { t } = useT();
   const [title, setTitle] = useState(initialTitle ?? "");
   const [fields, setFields] = useState<FieldSchema[]>(() =>
     initialFields.map((f) => ({ ...f })),
@@ -70,37 +72,37 @@ export default function SchemaEditor({ initialTitle, initialFields, onSave, onCa
     <Dialog
       open
       wide
-      title="Editor de esquema"
+      title={t("apps.schema.title")}
       onClose={onCancel}
       actions={
         <>
           <Button variant="ghost" onClick={onCancel} disabled={saving}>
-            Cancelar
+            {t("common.cancel")}
           </Button>
           <Button variant="primary" onClick={handleSave} loading={saving}>
-            {saving ? "Salvando…" : "Salvar esquema"}
+            {saving ? t("apps.widget.saving") : t("apps.csv.saveSchema")}
           </Button>
         </>
       }
     >
       <div className="at-dt-schema">
         <div className="at-dt-schema-row">
-          <label className="at-dt-schema-label">Título</label>
+          <label className="at-dt-schema-label">{t("apps.schema.titleLabel")}</label>
           <input
             className="at-input"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Título da tabela"
+            placeholder={t("apps.schema.titlePh")}
           />
         </div>
 
         <div className="at-dt-schema-fields">
           <div className="at-dt-schema-fields-head">
-            <span>Nome</span>
-            <span>Rótulo</span>
-            <span>Tipo</span>
-            <span>Opções / Fórmula / Rollup / Tabela destino</span>
-            <span>Obrig.</span>
+            <span>{t("apps.addOp.name")}</span>
+            <span>{t("apps.schema.label")}</span>
+            <span>{t("apps.addOp.type")}</span>
+            <span>{t("apps.schema.optionsCol")}</span>
+            <span>{t("apps.schema.required")}</span>
             <span></span>
           </div>
           {fields.map((f, i) => (
@@ -109,13 +111,13 @@ export default function SchemaEditor({ initialTitle, initialFields, onSave, onCa
                 className="at-input"
                 value={f.name}
                 onChange={(e) => update(i, { name: e.target.value })}
-                placeholder="nome"
+                placeholder={t("apps.schema.namePh")}
               />
               <input
                 className="at-input"
                 value={f.label ?? ""}
                 onChange={(e) => update(i, { label: e.target.value })}
-                placeholder="(rótulo)"
+                placeholder={t("apps.schema.labelPh")}
               />
               <select
                 className="at-input"
@@ -129,7 +131,7 @@ export default function SchemaEditor({ initialTitle, initialFields, onSave, onCa
                   className="at-input"
                   value={f.formula ?? ""}
                   onChange={(e) => update(i, { formula: e.target.value })}
-                  placeholder="ex.: preco * qtd"
+                  placeholder={t("apps.schema.formulaPh")}
                 />
               ) : f.kind === "rollup" ? (
                 <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
@@ -140,22 +142,22 @@ export default function SchemaEditor({ initialTitle, initialFields, onSave, onCa
                       value={f.rollup_target_table ?? ""}
                       onChange={(e) => update(i, { rollup_target_table: e.target.value })}
                       placeholder="./items.md"
-                      title="Caminho da tabela de detalhe"
+                      title={t("apps.schema.detailPathTitle")}
                     />
                     <input
                       className="at-input"
                       style={{ flex: 1 }}
                       value={f.rollup_relation_field ?? ""}
                       onChange={(e) => update(i, { rollup_relation_field: e.target.value })}
-                      placeholder="campo FK"
-                      title="Campo FK na tabela de detalhe que aponta para esta tabela"
+                      placeholder={t("apps.schema.fkPh")}
+                      title={t("apps.schema.fkTitle")}
                     />
                     <select
                       className="at-input"
                       style={{ flex: 1 }}
                       value={f.rollup_aggregate ?? "sum"}
                       onChange={(e) => update(i, { rollup_aggregate: e.target.value as RollupAggregate })}
-                      title="Função de agregação"
+                      title={t("apps.schema.aggTitle")}
                     >
                       {ROLLUP_AGGREGATES.map((a) => <option key={a} value={a}>{a}</option>)}
                     </select>
@@ -164,8 +166,8 @@ export default function SchemaEditor({ initialTitle, initialFields, onSave, onCa
                       style={{ flex: 1 }}
                       value={f.rollup_source_field ?? ""}
                       onChange={(e) => update(i, { rollup_source_field: e.target.value })}
-                      placeholder="campo"
-                      title="Campo da tabela de detalhe a agregar (não necessário para count)"
+                      placeholder={t("apps.schema.fieldPh")}
+                      title={t("apps.schema.aggFieldTitle")}
                       disabled={f.rollup_aggregate === "count"}
                     />
                   </div>
@@ -173,8 +175,8 @@ export default function SchemaEditor({ initialTitle, initialFields, onSave, onCa
                     className="at-input"
                     value={f.rollup_filter ?? ""}
                     onChange={(e) => update(i, { rollup_filter: e.target.value || undefined })}
-                    placeholder='filtro: ex. status == "active"'
-                    title="Filtro opcional (fórmula) nas linhas de detalhe; verdadeiro = incluída"
+                    placeholder={t("apps.schema.filterPh")}
+                    title={t("apps.schema.filterTitle")}
                   />
                 </div>
               ) : (f.kind === "select" || f.kind === "multiselect") ? (
@@ -193,15 +195,15 @@ export default function SchemaEditor({ initialTitle, initialFields, onSave, onCa
                     style={{ flex: 2 }}
                     value={f.target_table ?? ""}
                     onChange={(e) => update(i, { target_table: e.target.value })}
-                    placeholder="caminho/da/tabela.md"
-                    title="Caminho no vault do arquivo da tabela de destino"
+                    placeholder={t("apps.schema.targetPh")}
+                    title={t("apps.schema.targetTitle")}
                   />
                   <select
                     className="at-input"
                     style={{ flex: 1 }}
                     value={f.cardinality ?? "one"}
                     onChange={(e) => update(i, { cardinality: e.target.value as "one" | "many" })}
-                    title="one = FK para uma linha; many = N:N"
+                    title={t("apps.schema.cardTitle")}
                   >
                     <option value="one">one</option>
                     <option value="many">many</option>
@@ -216,11 +218,11 @@ export default function SchemaEditor({ initialTitle, initialFields, onSave, onCa
                 onChange={(e) => update(i, { required: e.target.checked })}
               />
               <div className="at-dt-schema-field-actions">
-                <button className="at-action-btn" type="button" onClick={() => move(i, -1)} aria-label="Mover para cima"><ChevronUp size={14} /></button>
-                <button className="at-action-btn" type="button" onClick={() => move(i, 1)} aria-label="Mover para baixo"><ChevronDown size={14} /></button>
+                <button className="at-action-btn" type="button" onClick={() => move(i, -1)} aria-label={t("apps.schema.moveUp")}><ChevronUp size={14} /></button>
+                <button className="at-action-btn" type="button" onClick={() => move(i, 1)} aria-label={t("apps.schema.moveDown")}><ChevronDown size={14} /></button>
                 <button
                   className="at-action-btn at-action-btn--delete"
-                  aria-label="Remover coluna"
+                  aria-label={t("apps.csv.colRemove")}
                   type="button"
                   onClick={() => remove(i)}
                 >
@@ -232,7 +234,7 @@ export default function SchemaEditor({ initialTitle, initialFields, onSave, onCa
         </div>
 
         <button className="at-pill" type="button" onClick={add}>
-          + Adicionar coluna
+          {t("apps.schema.addColumn")}
         </button>
 
       </div>

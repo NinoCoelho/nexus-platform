@@ -1,15 +1,17 @@
 import type { VizProps } from "./types";
 import { formatNumber, formatValue } from "./palette";
 import EmptyViz from "./EmptyViz";
+import { useT } from "../../../../i18n";
 
 export default function KpiCardViz({ rows, config }: VizProps) {
+  const { t } = useT();
   const yField = config.y_field ?? "";
   const labelField = config.label_field ?? config.x_field ?? "";
   const trendField = config.trend_field ?? "";
   const numFormat = config.number_format as string | undefined;
 
   const firstRow = rows[0];
-  if (!firstRow) return <EmptyViz height={100} label="Sem dados" />;
+  if (!firstRow) return <EmptyViz height={100} label={t("apps.viz.noDataShort")} />;
 
   // Sem `y_field` configurado (o agente e o SQL simples costumam omitir),
   // o KPI usa a primeira coluna numérica em vez de mostrar "—".

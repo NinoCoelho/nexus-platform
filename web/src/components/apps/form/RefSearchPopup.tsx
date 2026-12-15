@@ -4,6 +4,7 @@ import type { FieldSchema } from "../types/form";
 import { resolveRefPath, fetchTableCached, deriveLabelInfo, suggestNextPk, invalidateTableCache } from "../fields/refOptions";
 import type { DataTable } from "../api/datatable";
 import { addVaultDataTableRow } from "../api/datatable";
+import { useT, errorMessage } from "../../../i18n";
 import "./at-form.css";
 
 interface Props {
@@ -14,6 +15,7 @@ interface Props {
 }
 
 export default function RefSearchPopup({ field, hostPath, onSelect, onClose }: Props) {
+  const { t } = useT();
   const [query, setQuery] = useState("");
   const [table, setTable] = useState<DataTable | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -30,11 +32,11 @@ export default function RefSearchPopup({ field, hostPath, onSelect, onClose }: P
   useEffect(() => { inputRef.current?.focus(); }, []);
 
   useEffect(() => {
-    if (!targetPath) { setError("Nenhuma tabela de destino configurada"); return; }
+    if (!targetPath) { setError(t("apps.refSearch.noTarget")); return; }
     let cancelled = false;
     fetchTableCached(targetPath)
       .then((tbl) => { if (!cancelled) setTable(tbl); })
-      .catch((e) => { if (!cancelled) setError((e as Error).message ?? "Falha ao carregar a tabela"); });
+      .catch((e) => { if (!cancelled) setError(errorMessage(e)); });
     return () => { cancelled = true; };
   }, [targetPath]);
 
@@ -101,7 +103,7 @@ export default function RefSearchPopup({ field, hostPath, onSelect, onClose }: P
     const fields = table.schema.fields.filter((f) => (f.kind ?? "text") !== "formula" && (f.kind ?? "text") !== "rollup");
     for (const f of fields) {
       if (f.required && !addValues[f.name]) {
-        setAddError(`${f.label ?? f.name} é obrigatório`);
+        setAddError(t("apps.form.required", { name: f.label ?? f.name }));
         return;
       }
     }
@@ -116,11 +118,11 @@ export default function RefSearchPopup({ field, hostPath, onSelect, onClose }: P
       setTable(null);
       fetchTableCached(targetPath).then(setTable).catch(() => {});
     } catch (e) {
-      setAddError((e as Error).message ?? "Falha ao criar a linha");
+      setAddError(errorMessage(e));
     } finally {
       setAddBusy(false);
     }
-  }, [targetPath, table, addValues, pkName, onSelect]);
+  }, [targetPath, table, addValues, pkName, onSelect, t]);
 
   function handleKeyDown(e: React.KeyboardEvent) {
     if (e.key === "ArrowDown") {
@@ -152,20 +154,20 @@ export default function RefSearchPopup({ field, hostPath, onSelect, onClose }: P
               value={query}
               onChange={(e) => { setQuery(e.target.value); setHighlightIdx(-1); }}
               onKeyDown={handleKeyDown}
-              placeholder={`Buscar por ${columns.map((c) => c.label ?? c.name).join(", ")}…`}
+              placeholder={t("apps.refSearch.searchBy", { cols: columns.map((c) => c.label ?? c.name).join(", ") })}
             />
             {!showAddForm && table && (
-              <button className="cbx-add-btn" onClick={handleOpenAdd} title="Nova linha">+ Nova</button>
+              <button className="cbx-add-btn" onClick={handleOpenAdd} title={t("apps.refSearch.newRow")}>{t("apps.refSearch.new")}</button>
             )}
             <button className="cbx-search-close" onClick={onClose}><X size={14} /></button>
           </div>
           <div className="cbx-search-body">
             {error && <div className="cbx-search-empty">{error}</div>}
-            {!error && !table && <div className="cbx-search-loading">Carregando tabela…</div>}
+            {!error && !table && <div className="cbx-search-loading">{t("apps.refSearch.loadingTable")}</div>}
             {!error && table && filtered.length === 0 && !showAddForm && (
               <div className="cbx-search-empty">
-                Nenhuma linha encontrada
-                <button className="cbx-inline-add" onClick={handleOpenAdd}>+ Adicionar</button>
+                {t("apps.refSearch.noRows")}
+                <button className="cbx-inline-add" onClick={handleOpenAdd}>{t("apps.refSearch.add")}</button>
               </div>
             )}
             {!error && table && filtered.length > 0 && (
@@ -226,13 +228,13 @@ export default function RefSearchPopup({ field, hostPath, onSelect, onClose }: P
             </div>
             {addError && <div className="cbx-add-error">{addError}</div>}
             <div className="cbx-add-actions">
-              <button className="cbx-add-cancel" onClick={() => setShowAddForm(false)}>Cancelar</button>
+              <button className="cbx-add-cancel" onClick={() => setShowAddForm(false)}>{t("common.cancel")}</button>
               <button
                 className="cbx-add-submit"
                 onClick={() => void handleAddNew()}
                 disabled={addBusy}
               >
-                {addBusy ? "Adicionando…" : "Adicionar e selecionar"}
+                {addBusy ? t("apps.refSearch.adding") : t("apps.refSearch.addAndSelect")}
               </button>
             </div>
           </div>

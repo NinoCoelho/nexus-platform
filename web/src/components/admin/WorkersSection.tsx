@@ -3,11 +3,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../../api";
+import { errorMessage, useT } from "../../i18n";
 import { Button } from "../Button";
 import type { UserRow, WorkerRow } from "../../types";
 import { Dialog, EmptyState, Skeleton } from "../ui";
 
 export default function WorkersSection({ users }: { users: UserRow[] }) {
+  const { t } = useT();
   const [workers, setWorkers] = useState<WorkerRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -29,7 +31,7 @@ export default function WorkersSection({ users }: { users: UserRow[] }) {
       await refresh();
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) setBusyAsk(true);
-      else setError(String(e));
+      else setError(errorMessage(e));
     } finally {
       setRestarting(false);
     }
@@ -41,7 +43,7 @@ export default function WorkersSection({ users }: { users: UserRow[] }) {
       try {
         setWorkers(await api<WorkerRow[]>("GET", "/admin/workers"));
       } catch (e) {
-        setError(String(e));
+        setError(errorMessage(e));
       } finally {
         setLoading(false);
       }
@@ -67,14 +69,14 @@ export default function WorkersSection({ users }: { users: UserRow[] }) {
 
   return (
     <section className="wide">
-      <h2>Workers</h2>
+      <h2>{t("org.workers.title")}</h2>
 
       <div className="admin-toolbar">
         <input
           className="admin-search"
-          placeholder="buscar por usuário…"
+          placeholder={t("org.workers.searchPh")}
           value={search}
-          aria-label="Buscar workers"
+          aria-label={t("org.workers.searchAria")}
           onChange={(e) => setSearch(e.target.value)}
         />
       </div>
@@ -86,13 +88,13 @@ export default function WorkersSection({ users }: { users: UserRow[] }) {
           <Skeleton style={{ height: 34 }} />
         </div>
       ) : filtered.length === 0 ? (
-        <EmptyState message={workers.length === 0 ? "nenhum worker ativo" : "nenhum worker para a busca"} />
+        <EmptyState message={workers.length === 0 ? t("org.workers.emptyNone") : t("org.workers.emptySearch")} />
       ) : (
         <table>
           <thead>
             <tr>
-              <th>Usuário</th>
-              <th>Estado</th>
+              <th>{t("org.workers.colUser")}</th>
+              <th>{t("org.workers.colState")}</th>
               <th>PID</th>
               <th>Idle</th>
               <th></th>
@@ -104,12 +106,12 @@ export default function WorkersSection({ users }: { users: UserRow[] }) {
                 key={w.user_id}
                 className="admin-row"
                 tabIndex={0}
-                aria-label={`Detalhes do worker de ${emails.get(w.user_id) ?? w.user_id}`}
+                aria-label={t("org.workers.detailAria", { user: emails.get(w.user_id) ?? w.user_id })}
                 onClick={() => setDetail(w)}
                 onKeyDown={(e) => e.key === "Enter" && setDetail(w)}
               >
                 <td>{emails.get(w.user_id) ?? `${w.user_id.slice(0, 8)}…`}</td>
-                <td>{w.alive ? "vivo" : "morto"}</td>
+                <td>{w.alive ? t("org.workers.alive") : t("org.workers.dead")}</td>
                 <td className="num">{w.pid}</td>
                 <td className="num">{w.idle_secs}s</td>
                 <td>
@@ -120,7 +122,7 @@ export default function WorkersSection({ users }: { users: UserRow[] }) {
                       void restart(false, w);
                     }}
                   >
-                    Reiniciar
+                    {t("org.workers.restart")}
                   </Button>
                 </td>
               </tr>
@@ -131,7 +133,7 @@ export default function WorkersSection({ users }: { users: UserRow[] }) {
 
       <Dialog
         open={detail !== null}
-        title="Worker"
+        title={t("org.workers.dialogTitle")}
         onClose={() => {
           setDetail(null);
           setBusyAsk(false);
@@ -140,28 +142,27 @@ export default function WorkersSection({ users }: { users: UserRow[] }) {
         {detail && (
           <div className="admin-form-grid">
             <label className="settings-field">
-              <span>Usuário</span>
+              <span>{t("org.workers.colUser")}</span>
               <input readOnly value={emails.get(detail.user_id) ?? detail.user_id} />
             </label>
             <label className="settings-field">
-              <span>Estado</span>
-              <input readOnly value={detail.alive ? `vivo (idle ${detail.idle_secs}s)` : "morto"} />
+              <span>{t("org.workers.colState")}</span>
+              <input readOnly value={detail.alive ? t("org.workers.aliveIdle", { secs: detail.idle_secs }) : t("org.workers.dead")} />
             </label>
             <label className="settings-field">
               <span>PID</span>
               <input readOnly className="num" value={detail.pid} />
             </label>
             <label className="settings-field">
-              <span>Streams ativos</span>
+              <span>{t("org.workers.activeStreams")}</span>
               <input readOnly className="num" value={detail.active_streams ?? 0} />
             </label>
             <p className="settings-help">
-              Reiniciar encerra este worker; o próximo uso do usuário sobe um novo, já com as
-              permissões e tools atuais do grupo.
+              {t("org.workers.restartHelp")}
             </p>
             {busyAsk && (
               <div className="banner">
-                O worker está respondendo agora. Forçar interrompe o turno em andamento.
+                {t("org.workers.busyAsk")}
               </div>
             )}
             <Button
@@ -169,11 +170,11 @@ export default function WorkersSection({ users }: { users: UserRow[] }) {
               disabled={restarting}
               onClick={() => void restart(busyAsk)}
             >
-              {restarting ? "Reiniciando…" : busyAsk ? "Forçar reinício" : "Reiniciar worker"}
+              {restarting ? t("org.workers.restarting") : busyAsk ? t("org.workers.forceRestart") : t("org.workers.restartWorker")}
             </Button>
             {detail.uds && (
               <label className="settings-field">
-                <span>Socket UDS</span>
+                <span>{t("org.workers.socket")}</span>
                 <input readOnly value={detail.uds} />
               </label>
             )}

@@ -6,6 +6,7 @@
 // /admin/users/{id} direto no select.
 
 import { useEffect, useMemo, useState } from "react";
+import { errorMessage, fmtCurrency, fmtNumber, useT } from "../../i18n";
 import { adminUserQuota, api, putUserGroup, revokeUserSessions } from "../../api";
 import type { GroupRow, QuotaSnapshot, UsageRow, UserRow } from "../../types";
 import { Button } from "../Button";
@@ -33,6 +34,7 @@ export default function UserDialog({
   /** Usuário mudou (grupo/sessões) — o pai revalida as listas. */
   onChanged: () => void;
 }) {
+  const { t } = useT();
   const [groupId, setGroupId] = useState(user.group_id ?? "");
   const [savingGroup, setSavingGroup] = useState(false);
   const [skills, setSkills] = useState<SkillView[]>([]);
@@ -56,7 +58,7 @@ export default function UserDialog({
       if (us.status === "fulfilled") setUsage(us.value.rows[0] ?? null);
       if (q.status === "fulfilled") setQuota(q.value);
       if (sk.status === "rejected" && us.status === "rejected" && q.status === "rejected") {
-        setError(String(sk.reason));
+        setError(errorMessage(sk.reason));
       }
     });
     return () => {
@@ -78,9 +80,9 @@ export default function UserDialog({
       await putUserGroup(user.id, next);
       setGroupId(next);
       onChanged();
-      toast("Usuário movido de grupo — o teto novo já vale (para baixo).");
+      toast(t("org.userDialog.movedToast"));
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     } finally {
       setSavingGroup(false);
     }
@@ -92,7 +94,7 @@ export default function UserDialog({
     try {
       if (confirm === "revoke") {
         const out = await revokeUserSessions(user.id);
-        toast(`${out.revoked} sessão(ões) revogada(s)`);
+        toast(t("org.userDialog.revokedToast", { n: out.revoked }));
       } else {
         await api("POST", `/admin/users/${user.id}/quota-reset`);
         const { start, end } = monthWindow();
@@ -103,42 +105,41 @@ export default function UserDialog({
         ]);
         setQuota(q);
         setUsage(us.rows[0] ?? null);
-        toast("Quota do mês resetada");
+        toast(t("org.userDialog.quotaResetToast"));
       }
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     }
   }
 
   return (
-    <Dialog open title={`Usuário — ${user.email}`} onClose={onClose} wide>
+    <Dialog open title={t("org.userDialog.title", { email: user.email })} onClose={onClose} wide>
       {error && <div className="banner" style={{ marginBottom: "var(--space-3)" }}>{error}</div>}
 
       {/* ── Conta ────────────────────────────────────────────────────── */}
       <section className="settings-section admin-dsec">
-        <h3>Conta</h3>
+        <h3>{t("org.userDialog.account")}</h3>
         <p className="settings-help">
-          Email e papel vêm do convite/autenticação. O grupo define o teto
-          mensal e as skills visíveis — mover já vale na hora.
+          {t("org.userDialog.accountHelp")}
         </p>
         <div className="admin-form-grid">
           <label className="settings-field">
-            <span>Email</span>
-            <input value={user.email} readOnly aria-label="Email do usuário" />
+            <span>{t("org.userDialog.email")}</span>
+            <input value={user.email} readOnly aria-label={t("org.userDialog.emailAria")} />
           </label>
           <label className="settings-field">
-            <span>Papel</span>
-            <input value={user.role} readOnly aria-label="Papel do usuário" />
+            <span>{t("org.userDialog.role")}</span>
+            <input value={user.role} readOnly aria-label={t("org.userDialog.roleAria")} />
           </label>
           <label className="settings-field">
-            <span>Grupo</span>
+            <span>{t("org.userDialog.group")}</span>
             <select
               value={groupId}
               disabled={savingGroup}
-              aria-label="Grupo do usuário"
+              aria-label={t("org.userDialog.groupAria")}
               onChange={(e) => void changeGroup(e.target.value)}
             >
-              {groupId === "" && <option value="">sem grupo</option>}
+              {groupId === "" && <option value="">{t("org.userDialog.noGroup")}</option>}
               {groups.map((g) => (
                 <option key={g.id} value={g.id}>
                   {g.name}
@@ -151,54 +152,52 @@ export default function UserDialog({
 
       {/* ── Skills visíveis (herdadas do grupo; read-only) ───────────── */}
       <section className="settings-section admin-dsec">
-        <h3>Skills visíveis</h3>
+        <h3>{t("org.userDialog.skills")}</h3>
         <p className="settings-help">
-          Herdadas do grupo (+ ajustes do próprio usuário em Configurações).
-          Para ligar/desligar, configure no grupo — não há toggle por usuário.
+          {t("org.userDialog.skillsHelp")}
         </p>
         <div className="cred-list admin-chips">
           {skills.map((sk) => (
             <div key={sk.name} className="cred-item">
               <span className="cred-name">{sk.name}</span>
-              {!sk.enabled && <span className="badge warning">desligada pelo usuário</span>}
+              {!sk.enabled && <span className="badge warning">{t("org.userDialog.skillOff")}</span>}
             </div>
           ))}
-          {skills.length === 0 && <p className="muted">nenhuma skill visível</p>}
+          {skills.length === 0 && <p className="muted">{t("org.userDialog.skillsNone")}</p>}
         </div>
       </section>
 
       {/* ── Uso (mês corrente) ───────────────────────────────────────── */}
       <section className="settings-section admin-dsec">
-        <h3>Uso do mês</h3>
+        <h3>{t("org.userDialog.usage")}</h3>
         <p className="settings-help">
-          Chamadas, tokens e custo do mês corrente; quota restante vem do
-          snapshot do engine (reservas incluídas).
+          {t("org.userDialog.usageHelp")}
         </p>
         <div className="admin-stats-row">
           <div className="admin-stat">
-            <span className="t-label-caps">Chamadas</span>
+            <span className="t-label-caps">{t("org.userDialog.calls")}</span>
             <strong className="num">{usage ? usage.calls : "—"}</strong>
           </div>
           <div className="admin-stat">
-            <span className="t-label-caps">Tokens</span>
+            <span className="t-label-caps">{t("org.userDialog.tokens")}</span>
             <strong className="num">
               {usage
-                ? `${(usage.input_tokens ?? 0).toLocaleString("pt-BR")} / ${(usage.output_tokens ?? 0).toLocaleString("pt-BR")}`
+                ? `${fmtNumber(usage.input_tokens ?? 0)} / ${fmtNumber(usage.output_tokens ?? 0)}`
                 : "—"}
             </strong>
           </div>
           <div className="admin-stat">
-            <span className="t-label-caps">Custo</span>
-            <strong className="num">{usage ? `$${Number(usage.cost_usd).toFixed(4)}` : "—"}</strong>
+            <span className="t-label-caps">{t("org.userDialog.cost")}</span>
+            <strong className="num">{usage ? fmtCurrency(Number(usage.cost_usd), "USD", 4) : "—"}</strong>
           </div>
           <div className="admin-stat">
-            <span className="t-label-caps">Quota restante</span>
+            <span className="t-label-caps">{t("org.userDialog.quotaLeft")}</span>
             <strong className="num">
               {quota == null
                 ? "—"
                 : remaining == null
-                  ? "ilimitado"
-                  : `$${remaining.toFixed(2)}`}
+                  ? t("org.userDialog.unlimited")
+                  : fmtCurrency(remaining)}
             </strong>
           </div>
         </div>
@@ -206,35 +205,34 @@ export default function UserDialog({
 
       {/* ── Ações ────────────────────────────────────────────────────── */}
       <section className="settings-section admin-dsec">
-        <h3>Ações</h3>
+        <h3>{t("org.userDialog.actions")}</h3>
         <p className="settings-help">
-          Revogar sessões derruba todos os logins do usuário; reset devolve
-          parte da quota do mês (regra do grupo).
+          {t("org.userDialog.actionsHelp")}
         </p>
         <div className="row">
           <Button variant="secondary" onClick={() => setConfirm("revoke")}>
-            Revogar sessões ativas
+            {t("org.userDialog.revokeActive")}
           </Button>
           <Button variant="secondary" onClick={() => setConfirm("quota")}>
-            Resetar quota do mês
+            {t("org.userDialog.resetQuota")}
           </Button>
         </div>
       </section>
 
       <footer className="settings-footer">
-        <Button onClick={onClose}>Fechar</Button>
+        <Button onClick={onClose}>{t("common.close")}</Button>
       </footer>
 
       <ConfirmDialog
         open={confirm !== null}
         destructive
-        title={confirm === "revoke" ? "Revogar sessões" : "Resetar quota"}
+        title={confirm === "revoke" ? t("org.userDialog.confirmRevokeTitle") : t("org.userDialog.confirmQuotaTitle")}
         message={
           confirm === "revoke"
-            ? `Revogar todas as sessões ativas de ${user.email}? Os dispositivos precisam autenticar de novo.`
-            : `Aplicar o reset de quota do mês corrente de ${user.email}?`
+            ? t("org.userDialog.confirmRevokeMsg", { email: user.email })
+            : t("org.userDialog.confirmQuotaMsg", { email: user.email })
         }
-        confirmLabel={confirm === "revoke" ? "Revogar" : "Resetar"}
+        confirmLabel={confirm === "revoke" ? t("org.common.revoke") : t("org.userDialog.reset")}
         onConfirm={() => void runConfirm()}
         onClose={() => setConfirm(null)}
       />

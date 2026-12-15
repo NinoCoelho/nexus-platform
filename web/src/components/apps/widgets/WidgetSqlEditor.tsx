@@ -4,6 +4,7 @@ import { Dialog, toast } from "../../ui";
 import { Button } from "../../Button";
 import { getVizComponent } from "./viz";
 import type { VizConfig } from "./viz/types";
+import { useT, errorMessage } from "../../../i18n";
 import "./widgets.css";
 
 interface Props {
@@ -14,6 +15,7 @@ interface Props {
 }
 
 export default function WidgetSqlEditor({ folder, widget, onClose, onSaved }: Props) {
+  const { t } = useT();
   const [sql, setSql] = useState(widget.query ?? "");
   const [queryTables] = useState(widget.query_tables ?? []);
   const [previewResult, setPreviewResult] = useState<WidgetQueryResult | null>(null);
@@ -36,7 +38,7 @@ export default function WidgetSqlEditor({ folder, widget, onClose, onSaved }: Pr
       if (result.error) setPreviewError(result.error);
       else setPreviewResult(result);
     } catch (e) {
-      setPreviewError((e as Error).message);
+      setPreviewError(errorMessage(e));
     } finally {
       setTesting(false);
     }
@@ -48,10 +50,10 @@ export default function WidgetSqlEditor({ folder, widget, onClose, onSaved }: Pr
     try {
       const updated: DashboardWidget = { ...widget, query: sql, user_defined: true };
       await addWidget(folder, updated);
-      toast(`"${widget.title}" salvo`, "success");
+      toast(t("apps.widget.saved", { title: widget.title }), "success");
       onSaved(updated);
     } catch (e) {
-      toast(`Não foi possível salvar "${widget.title}": ${(e as Error).message}`, "error");
+      toast(t("apps.widget.saveOneFailed", { title: widget.title, error: errorMessage(e) }), "error");
     } finally {
       setSaving(false);
     }
@@ -63,16 +65,16 @@ export default function WidgetSqlEditor({ folder, widget, onClose, onSaved }: Pr
     <Dialog
       open
       wide
-      title={`Editar SQL — ${widget.title}`}
+      title={t("apps.widget.sqlTitle", { title: widget.title })}
       onClose={onClose}
       actions={
         <>
-          <Button variant="ghost" onClick={onClose} disabled={saving}>Cancelar</Button>
+          <Button variant="ghost" onClick={onClose} disabled={saving}>{t("common.cancel")}</Button>
           <Button onClick={() => void handleTest()} disabled={testing || saving || !sql.trim()} loading={testing}>
-            {testing ? "Testando…" : "Testar"}
+            {testing ? t("apps.widget.testing") : t("apps.widget.test")}
           </Button>
           <Button variant="primary" onClick={() => void handleSave()} disabled={saving || !sql.trim()} loading={saving}>
-            {saving ? "Salvando…" : "Salvar"}
+            {saving ? t("apps.widget.saving") : t("common.save")}
           </Button>
         </>
       }
@@ -85,7 +87,7 @@ export default function WidgetSqlEditor({ folder, widget, onClose, onSaved }: Pr
         autoFocus
         rows={8}
         placeholder="SELECT ..."
-        aria-label="Consulta SQL"
+        aria-label={t("apps.widget.sqlAria")}
       />
 
       {previewError && <div className="aw-sql-error">{previewError}</div>}
@@ -94,11 +96,11 @@ export default function WidgetSqlEditor({ folder, widget, onClose, onSaved }: Pr
         <div className="aw-sql-preview">
           <div className="aw-sql-preview-head">
             {previewResult.rows.length === 0
-              ? "A consulta não retornou linhas."
-              : `${previewResult.row_count} ${previewResult.row_count === 1 ? "linha" : "linhas"}${previewResult.truncated ? " (truncado)" : ""}`}
+              ? t("apps.widget.noRows")
+              : `${t("apps.count.rows", { n: previewResult.row_count })}${previewResult.truncated ? ` ${t("apps.widget.truncated")}` : ""}`}
           </div>
           {previewResult.rows.length > 0 && (
-            <Suspense fallback={<div className="aw-hint">Carregando…</div>}>
+            <Suspense fallback={<div className="aw-hint">{t("common.loading")}</div>}>
               <Viz columns={previewResult.columns} rows={previewResult.rows} config={(widget.viz_config as VizConfig) ?? {}} />
             </Suspense>
           )}

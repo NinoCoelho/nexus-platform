@@ -7,6 +7,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { api, putUserGroup } from "../../api";
+import { errorMessage, useT, type I18nKey } from "../../i18n";
 import type { GroupRow, UserRow } from "../../types";
 import { Button } from "../Button";
 import { ConfirmDialog, Dialog } from "../ui";
@@ -14,13 +15,13 @@ import { ConfirmDialog, Dialog } from "../ui";
 type SkillMap = Record<string, boolean>; // ausente = segue o seed/grants
 
 const SECTIONS = [
-  { id: "geral", label: "Geral" },
-  { id: "membros", label: "Membros" },
-  { id: "skills", label: "Skills" },
-  { id: "modelos", label: "Modelos" },
-  { id: "terminal", label: "Terminal" },
-  { id: "socket", label: "Socket" },
-] as const;
+  { id: "geral", label: "org.groupDialog.secGeneral" },
+  { id: "membros", label: "org.groupDialog.secMembers" },
+  { id: "skills", label: "org.groupDialog.secSkills" },
+  { id: "modelos", label: "org.groupDialog.secModels" },
+  { id: "terminal", label: "org.groupDialog.secTerminal" },
+  { id: "socket", label: "org.groupDialog.secSocket" },
+] as const satisfies readonly { id: string; label: I18nKey }[];
 
 type SectionId = (typeof SECTIONS)[number]["id"];
 
@@ -44,6 +45,7 @@ export default function GroupDialog({
   onGroupsChanged: () => void;
   onUsersChanged: () => void;
 }) {
+  const { t } = useT();
   const [current, setCurrent] = useState<GroupRow | null>(group);
   const [section, setSection] = useState<SectionId>("geral");
   const [form, setForm] = useState({
@@ -79,7 +81,7 @@ export default function GroupDialog({
       if (cancelled) return;
       if (uni.status === "fulfilled") setUniverse(uni.value.skills.map((s) => s.name));
       if (sk.status === "fulfilled") setSkills(sk.value);
-      if (uni.status === "rejected") setError(String(uni.reason));
+      if (uni.status === "rejected") setError(errorMessage(uni.reason));
     });
     return () => {
       cancelled = true;
@@ -160,7 +162,7 @@ export default function GroupDialog({
       setCurrent(updated);
       onGroupsChanged();
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     } finally {
       setSaving(false);
     }
@@ -186,15 +188,15 @@ export default function GroupDialog({
         ],
       };
       const num = (v: string) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : undefined);
-      const t = num(sock.timeout);
+      const tmo = num(sock.timeout);
       const b = num(sock.bytes);
-      if (t !== undefined) next.socket_timeout_s = t;
+      if (tmo !== undefined) next.socket_timeout_s = tmo;
       if (b !== undefined) next.socket_max_bytes = b;
       const updated = await api<GroupRow>("PATCH", `/admin/groups/${current.id}`, { flags: next });
       setCurrent(updated);
       onGroupsChanged();
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     } finally {
       setSaving(false);
     }
@@ -237,7 +239,7 @@ export default function GroupDialog({
         onUsersChanged();
       }
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     } finally {
       setSaving(false);
     }
@@ -253,7 +255,7 @@ export default function GroupDialog({
       onUsersChanged();
       onGroupsChanged();
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     } finally {
       setSaving(false);
     }
@@ -263,7 +265,7 @@ export default function GroupDialog({
     if (!current) return;
     const fallback = groups.find((g) => g.name === "default");
     if (!fallback) {
-      setError("grupo “default” não existe neste deployment — crie-o para remover membros");
+      setError(t("org.groupDialog.defaultMissing"));
       return;
     }
     setError("");
@@ -272,7 +274,7 @@ export default function GroupDialog({
       onUsersChanged();
       onGroupsChanged();
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     }
   }
 
@@ -284,7 +286,7 @@ export default function GroupDialog({
       setSkills((prev) => ({ ...prev, [name]: enabled }));
       onGroupsChanged(); // contagem da coluna "skills ligadas"
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     }
   }
 
@@ -301,14 +303,14 @@ export default function GroupDialog({
     <Dialog
       open
       wide
-      title={creating ? "Novo grupo" : `Grupo — ${current?.name ?? ""}`}
+      title={creating ? t("org.groupDialog.titleNew") : t("org.groupDialog.title", { name: current?.name ?? "" })}
       onClose={onClose}
     >
       {error && <div className="banner" style={{ marginBottom: "var(--space-3)" }}>{error}</div>}
 
       <div className="settings-body">
         {!creating && (
-          <nav className="settings-nav" aria-label="Seções do grupo">
+          <nav className="settings-nav" aria-label={t("org.groupDialog.navAria")}>
             {SECTIONS.map((s) => (
               <button
                 key={s.id}
@@ -317,7 +319,7 @@ export default function GroupDialog({
                 aria-current={section === s.id}
                 onClick={() => setSection(s.id)}
               >
-                {s.label}
+                {t(s.label)}
               </button>
             ))}
           </nav>
@@ -327,31 +329,30 @@ export default function GroupDialog({
           {/* ── Geral ──────────────────────────────────────────────────── */}
           {section === "geral" && (
             <section className="settings-section admin-dsec">
-              <h3>Geral</h3>
+              <h3>{t("org.groupDialog.secGeneral")}</h3>
               <p className="settings-help">
-                Quota mensal em US$ {creating ? "(vazio = ilimitado)" : "(vazio = manter a atual)"};
-                gate semanal = % do teto liberado por semana.
+                {creating ? t("org.groupDialog.generalHelpCreate") : t("org.groupDialog.generalHelpEdit")}
               </p>
               <div className="admin-form-grid">
                 <label className="settings-field">
-                  <span>Nome</span>
+                  <span>{t("org.common.name")}</span>
                   <input
                     value={form.name}
                     onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    placeholder="ex.: equipe-a"
+                    placeholder={t("org.groupDialog.namePh")}
                   />
                 </label>
                 <label className="settings-field">
-                  <span>Quota mensal US$</span>
+                  <span>{t("org.groupDialog.quotaLabel")}</span>
                   <input
                     value={form.quota}
                     inputMode="decimal"
                     onChange={(e) => setForm({ ...form, quota: e.target.value })}
-                    placeholder={creating ? "vazio = ilimitado" : "—"}
+                    placeholder={creating ? t("org.groupDialog.quotaPhCreate") : "—"}
                   />
                 </label>
                 <label className="settings-field">
-                  <span>Gate semanal %</span>
+                  <span>{t("org.groupDialog.gateLabel")}</span>
                   <input
                     value={form.gate}
                     inputMode="decimal"
@@ -361,7 +362,7 @@ export default function GroupDialog({
               </div>
               {!creating && flags != null && Object.keys(flags).length > 0 && (
                 <p className="muted t-caption" style={{ marginTop: "var(--space-2)" }}>
-                  flags: <code>{current?.flags_json}</code> — edição completa na fase de modelos
+                  flags: <code>{current?.flags_json}</code> {t("org.groupDialog.flagsNote")}
                 </p>
               )}
               <div className="row" style={{ justifyContent: "flex-end", marginTop: "var(--space-3)" }}>
@@ -371,7 +372,7 @@ export default function GroupDialog({
                   disabled={!form.name.trim()}
                   onClick={() => void save()}
                 >
-                  {creating ? "Criar grupo" : "Salvar"}
+                  {creating ? t("org.groupDialog.createGroup") : t("common.save")}
                 </Button>
               </div>
             </section>
@@ -380,10 +381,9 @@ export default function GroupDialog({
           {/* ── Membros ────────────────────────────────────────────────── */}
           {!creating && section === "membros" && current && (
             <section className="settings-section admin-dsec">
-              <h3>Membros</h3>
+              <h3>{t("org.groupDialog.secMembers")}</h3>
               <p className="settings-help">
-                Associar/remover usa PUT /admin/users/&#123;id&#125; — sair do grupo vai para o
-                grupo “default” (ilimitado). O teto do grupo novo já vale para baixo.
+                {t("org.groupDialog.membersHelp", { endpoint: "PUT /admin/users/{id}" })}
               </p>
               <div className="cred-list">
                 {members.map((u) => (
@@ -391,22 +391,22 @@ export default function GroupDialog({
                     <span className="cred-name">{u.email}</span>
                     <button
                       className="icon-btn danger"
-                      title={`Remover ${u.email} do grupo`}
-                      aria-label={`Remover ${u.email} do grupo`}
+                      title={t("org.groupDialog.removeFromGroup", { email: u.email })}
+                      aria-label={t("org.groupDialog.removeFromGroup", { email: u.email })}
                       onClick={() => setRemoveTarget(u)}
                     >
                       ✕
                     </button>
                   </div>
                 ))}
-                {members.length === 0 && <p className="muted">nenhum membro</p>}
+                {members.length === 0 && <p className="muted">{t("org.groupDialog.noMembers")}</p>}
               </div>
               {nonMembers.length > 0 && (
                 <div className="row" style={{ marginTop: "var(--space-3)" }}>
                   <select
                     multiple
                     size={Math.min(5, nonMembers.length)}
-                    aria-label="Usuários fora do grupo"
+                    aria-label={t("org.groupDialog.nonMembersAria")}
                     value={addIds}
                     onChange={(e) =>
                       setAddIds(Array.from(e.target.selectedOptions).map((o) => o.value))
@@ -426,7 +426,7 @@ export default function GroupDialog({
                     disabled={addIds.length === 0}
                     onClick={() => void addMembers()}
                   >
-                    Adicionar ({addIds.length || "0"})
+                    {t("org.groupDialog.addN", { n: addIds.length })}
                   </Button>
                 </div>
               )}
@@ -436,10 +436,9 @@ export default function GroupDialog({
           {/* ── Skills ─────────────────────────────────────────────────── */}
           {!creating && section === "skills" && current && (
             <section className="settings-section admin-dsec">
-              <h3>Skills</h3>
+              <h3>{t("org.groupDialog.secSkills")}</h3>
               <p className="settings-help">
-                Universo = seed do deployment. Ligada, concede além do seed;
-                desligada, a skill sai do catálogo dos membros do grupo.
+                {t("org.groupDialog.skillsHelp")}
               </p>
               <div className="cred-list">
                 {universe.map((name) => {
@@ -453,12 +452,12 @@ export default function GroupDialog({
                           checked={enabled}
                           onChange={(e) => void toggleSkill(name, e.target.checked)}
                         />
-                        {enabled ? "permitida" : "negada"}
+                        {enabled ? t("org.groupDialog.allowed") : t("org.groupDialog.denied")}
                       </label>
                     </div>
                   );
                 })}
-                {universe.length === 0 && <p className="muted">nenhuma skill no deployment</p>}
+                {universe.length === 0 && <p className="muted">{t("org.groupDialog.noSkills")}</p>}
               </div>
             </section>
           )}
@@ -466,41 +465,38 @@ export default function GroupDialog({
           {/* ── Modelos (slot da fase de modelos) ──────────────────────── */}
           {!creating && section === "modelos" && (
             <section className="settings-section admin-dsec">
-              <h3>Modelos</h3>
+              <h3>{t("org.groupDialog.secModels")}</h3>
               <p className="settings-help">
-                Gate de modelos por grupo (flags {"{models: […]}"}): a
-                configuração chega com a fase de modelos.
+                {t("org.groupDialog.modelsHelp", { flags: "{models: […]}" })}
               </p>
               {flags != null && Array.isArray(flags.models) && flags.models.length > 0 ? (
                 <p className="t-caption">
-                  Restrição atual: <code>{(flags.models as string[]).join(", ")}</code>
+                  {t("org.groupDialog.currentRestriction")} <code>{(flags.models as string[]).join(", ")}</code>
                 </p>
               ) : (
-                <p className="muted">nenhuma restrição — todos os modelos do deployment</p>
+                <p className="muted">{t("org.groupDialog.noRestriction")}</p>
               )}
             </section>
           )}
           {/* ── Terminal no servidor ───────────────────────────────────── */}
           {!creating && section === "terminal" && (
             <section className="settings-section admin-dsec">
-              <h3>Terminal no servidor</h3>
+              <h3>{t("org.groupDialog.termTitle")}</h3>
               <p className="settings-help">
-                Sem o satélite conectado, os membros deste grupo podem rodar comandos num
-                sandbox isolado no servidor (sem acesso à máquina deles). Cada comando pede
-                confirmação no chat. Com o satélite conectado, ele sempre tem prioridade.
+                {t("org.groupDialog.termHelp")}
               </p>
               {termStatus && (
                 <p className="t-caption">
-                  Sandbox do servidor:{" "}
+                  {t("org.groupDialog.sandboxLabel")}{" "}
                   {!termStatus.enabled
-                    ? "desligado no platform.toml ([terminal] enabled)"
+                    ? t("org.groupDialog.sandboxOff")
                     : termStatus.available
-                      ? "pronto"
-                      : "Docker ou imagem indisponível — veja docs/server-terminal.md"}
+                      ? t("org.groupDialog.sandboxReady")
+                      : t("org.groupDialog.sandboxUnavailable")}
                 </p>
               )}
               <label className="settings-field">
-                <span>Liberar terminal no servidor</span>
+                <span>{t("org.groupDialog.termEnable")}</span>
                 <input
                   type="checkbox"
                   checked={term.on}
@@ -509,34 +505,33 @@ export default function GroupDialog({
               </label>
               <div className="admin-form-grid">
                 <label className="settings-field">
-                  <span>CPUs</span>
+                  <span>{t("org.groupDialog.cpus")}</span>
                   <input value={term.cpu} inputMode="decimal" onChange={(e) => setTerm({ ...term, cpu: e.target.value })} />
                 </label>
                 <label className="settings-field">
-                  <span>Memória (MB)</span>
+                  <span>{t("org.groupDialog.memory")}</span>
                   <input value={term.mem} inputMode="numeric" onChange={(e) => setTerm({ ...term, mem: e.target.value })} />
                 </label>
                 <label className="settings-field">
-                  <span>Tempo máx. por comando (s)</span>
+                  <span>{t("org.groupDialog.cmdTimeout")}</span>
                   <input value={term.timeout} inputMode="numeric" onChange={(e) => setTerm({ ...term, timeout: e.target.value })} />
                 </label>
               </div>
               <label className="settings-field">
-                <span>Domínios permitidos (um por linha) — rede filtrada por proxy</span>
+                <span>{t("org.groupDialog.egressLabel")}</span>
                 <textarea
                   rows={4}
                   value={term.egress}
-                  placeholder={"pypi.org\n*.pythonhosted.org\nregistry.npmjs.org\napi.exemplo.com:8443"}
+                  placeholder={t("org.groupDialog.egressPh")}
                   onChange={(e) => setTerm({ ...term, egress: e.target.value })}
                 />
                 <span className="t-caption">
-                  Vazio = sem rede. <code>*.dominio</code> libera subdomínios (não o próprio
-                  domínio); sem porta = só 80 e 443; <code>host:*</code> qualquer porta. Destinos
-                  internos (IPs privados, metadata) são sempre bloqueados.
+                  {t("org.groupDialog.egressHelp1")} <code>{t("org.groupDialog.wildcardDomain")}</code>{" "}
+                  {t("org.groupDialog.egressHelp2")} <code>host:*</code> {t("org.groupDialog.egressHelp3")}
                 </span>
               </label>
               <label className="settings-field">
-                <span>Rede total, sem filtro (a lista acima, se houver, tem prioridade)</span>
+                <span>{t("org.groupDialog.fullNetwork")}</span>
                 <input
                   type="checkbox"
                   checked={term.network}
@@ -545,34 +540,32 @@ export default function GroupDialog({
               </label>
               <div className="admin-form-grid">
                 <label className="settings-field">
-                  <span>Jobs em segundo plano (0 = desligado)</span>
+                  <span>{t("org.groupDialog.bgJobs")}</span>
                   <input value={term.jobs} inputMode="numeric" onChange={(e) => setTerm({ ...term, jobs: e.target.value })} />
                 </label>
                 <label className="settings-field">
-                  <span>Duração máx. de um job (s)</span>
+                  <span>{t("org.groupDialog.jobTimeout")}</span>
                   <input value={term.jobTimeout} inputMode="numeric" onChange={(e) => setTerm({ ...term, jobTimeout: e.target.value })} />
                 </label>
                 <label className="settings-field">
-                  <span>Cota de disco do /workspace (MB, 0 = sem cota)</span>
+                  <span>{t("org.groupDialog.diskQuota")}</span>
                   <input value={term.disk} inputMode="numeric" onChange={(e) => setTerm({ ...term, disk: e.target.value })} />
                 </label>
               </div>
               <Button variant="primary" onClick={() => void saveTerminal()} disabled={saving}>
-                {saving ? "Salvando…" : "Salvar terminal"}
+                {saving ? t("org.groupDialog.saving") : t("org.groupDialog.saveTerminal")}
               </Button>
             </section>
           )}
           {/* ── Socket no servidor ─────────────────────────────────────── */}
           {!creating && section === "socket" && (
             <section className="settings-section admin-dsec">
-              <h3>Socket no servidor</h3>
+              <h3>{t("org.groupDialog.socketTitle")}</h3>
               <p className="settings-help">
-                Permite que skills dos membros deste grupo abram uma conexão TCP/UDP a partir do
-                servidor (ex.: consultas MX). Só valem os destinos da lista abaixo; endereços
-                privados/loopback só se o IP for listado literalmente. Cada chamada é auditada.
+                {t("org.groupDialog.socketHelp")}
               </p>
               <label className="settings-field">
-                <span>Liberar socket no servidor</span>
+                <span>{t("org.groupDialog.socketEnable")}</span>
                 <input
                   type="checkbox"
                   checked={sock.on}
@@ -580,38 +573,37 @@ export default function GroupDialog({
                 />
               </label>
               <label className="settings-field">
-                <span>Liberar todos os destinos públicos (sem filtro de host/porta)</span>
+                <span>{t("org.groupDialog.socketAll")}</span>
                 <input
                   type="checkbox"
                   checked={sock.all}
                   onChange={(e) => setSock({ ...sock, all: e.target.checked })}
                 />
                 <span className="t-caption">
-                  IPs privados, loopback e metadata continuam bloqueados, a menos que o IP seja
-                  listado literalmente abaixo.
+                  {t("org.groupDialog.socketAllHelp")}
                 </span>
               </label>
               <label className="settings-field">
-                <span>Destinos permitidos (um por linha: host:porta, host:*, *.dominio:porta)</span>
+                <span>{t("org.groupDialog.socketAllow")}</span>
                 <textarea
                   rows={6}
                   value={sock.allow}
-                  placeholder={"mx.exemplo.com:2000\n*.exemplo.com:25"}
+                  placeholder={t("org.groupDialog.socketAllowPh")}
                   onChange={(e) => setSock({ ...sock, allow: e.target.value })}
                 />
               </label>
               <div className="admin-form-grid">
                 <label className="settings-field">
-                  <span>Tempo máx. por chamada (s)</span>
+                  <span>{t("org.groupDialog.callTimeout")}</span>
                   <input value={sock.timeout} inputMode="numeric" onChange={(e) => setSock({ ...sock, timeout: e.target.value })} />
                 </label>
                 <label className="settings-field">
-                  <span>Máx. de bytes lidos</span>
+                  <span>{t("org.groupDialog.maxBytes")}</span>
                   <input value={sock.bytes} inputMode="numeric" onChange={(e) => setSock({ ...sock, bytes: e.target.value })} />
                 </label>
               </div>
               <Button variant="primary" onClick={() => void saveSocket()} disabled={saving}>
-                {saving ? "Salvando…" : "Salvar socket"}
+                {saving ? t("org.groupDialog.saving") : t("org.groupDialog.saveSocket")}
               </Button>
             </section>
           )}
@@ -619,19 +611,19 @@ export default function GroupDialog({
       </div>
 
       <footer className="settings-footer">
-        <Button onClick={onClose}>Fechar</Button>
+        <Button onClick={onClose}>{t("common.close")}</Button>
       </footer>
 
       <ConfirmDialog
         open={removeTarget !== null}
         destructive
-        title="Remover do grupo"
+        title={t("org.groupDialog.removeTitle")}
         message={
           removeTarget
-            ? `Mover ${removeTarget.email} para o grupo “default” (ilimitado)? O teto do grupo atual deixa de valer.`
+            ? t("org.groupDialog.removeMsg", { email: removeTarget.email })
             : ""
         }
-        confirmLabel="Mover para default"
+        confirmLabel={t("org.groupDialog.moveToDefault")}
         onConfirm={() => {
           if (removeTarget) void removeMember(removeTarget);
         }}

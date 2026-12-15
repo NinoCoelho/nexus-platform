@@ -11,7 +11,7 @@ import {
   splitHistoryContent, toSnapshot, partialStamp,
 } from "./chatUtils";
 import {
-  appendDelta, appendReasoning, applyToolEvent, dropEmptyAssistant, setBot, settleTools,
+  appendDelta, appendReasoning, applyToolEvent, dropEmptyAssistant, setBot, setMsgHint, settleTools,
 } from "./streamEvents";
 import { applyToolProgress } from "./toolProgress";
 import { useHitl } from "./useHitl";
@@ -63,7 +63,6 @@ export function useChatStream(opts: {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [busy, setBusyState] = useState(false);
   const [thinking, setThinking] = useState(false);
-  const [hint, setHint] = useState<{ tier?: string | null; domain?: string | null } | null>(null);
   const [retrying, setRetrying] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState("");
@@ -101,7 +100,7 @@ export function useChatStream(opts: {
   const setSid = useCallback((v: string | null) => {
     sidRef.current = v; setSidState(v); setEventsSid(v);
   }, []);
-  const setBusy = useCallback((v: boolean) => { busyRef.current = v; setBusyState(v); setHint(null); }, []);
+  const setBusy = useCallback((v: boolean) => { busyRef.current = v; setBusyState(v); }, []);
   const flash = useCallback((msg: string, ms = 3500) => {
     setNotice(msg);
     if (noticeTimer.current) clearTimeout(noticeTimer.current);
@@ -144,7 +143,7 @@ export function useChatStream(opts: {
         }
         return;
       case "routing_hint":
-        setHint({ tier: obj.tier as string | null, domain: obj.domain as string | null });
+        setMessages((p) => setMsgHint(p, { tier: obj.tier as string | null, domain: obj.domain as string | null }));
         return;
       case "thinking":
         setThinking(true);
@@ -691,7 +690,7 @@ export function useChatStream(opts: {
   }, [setSid]);
 
   return {
-    sid, messages, marks, ctx, compactedAt, busy, thinking, hint, retrying, stopping, queued, paused, clearing,
+    sid, messages, marks, ctx, compactedAt, busy, thinking, retrying, stopping, queued, paused, clearing,
     error, quotaHit, notice, hitl,
     setError, flash, setMessages,
     load, reload, resetThread, send, retryWith, stop, cancelRetry, removeQueued, resumePaused,

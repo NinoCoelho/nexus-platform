@@ -1,5 +1,6 @@
 // API client for vault files, tree, search, mentions, backlinks, tags, move, upload.
 import { BASE, appFetch as fetch } from "../http";
+import { t } from "../../../i18n";
 
 export interface VaultNode {
   path: string;
@@ -44,14 +45,14 @@ export async function transcribeVaultAudio(path: string): Promise<{ text: string
   if (!res.ok) {
     let detail = `${res.status}`;
     try { const j = await res.json(); if (j?.detail) detail = j.detail; } catch { /* ignore */ }
-    throw new Error(`falha na transcrição: ${detail}`);
+    throw new Error(t("apps.err.transcribe", { detail }));
   }
   return res.json();
 }
 
 export async function getVaultTree(): Promise<VaultNode[]> {
   const res = await fetch(`${BASE}/vault/tree`);
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   return res.json();
 }
 
@@ -63,13 +64,13 @@ export async function uploadVaultFiles(
   for (const f of files) form.append("files", f);
   if (destDir) form.append("path", destDir);
   const res = await fetch(`${BASE}/vault/upload`, { method: "POST", body: form });
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   return res.json();
 }
 
 export async function getVaultFile(path: string): Promise<VaultFile> {
   const res = await fetch(`${BASE}/vault/file?path=${encodeURIComponent(path)}`);
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   return res.json();
 }
 
@@ -79,13 +80,13 @@ export async function putVaultFile(path: string, content: string): Promise<void>
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ path, content }),
   });
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
 }
 
 export async function deleteVaultFile(path: string, recursive = false): Promise<void> {
   const url = `${BASE}/vault/file?path=${encodeURIComponent(path)}${recursive ? "&recursive=true" : ""}`;
   const res = await fetch(url, { method: "DELETE" });
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
 }
 
 export async function postVaultFolder(path: string): Promise<void> {
@@ -94,19 +95,19 @@ export async function postVaultFolder(path: string): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ path }),
   });
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
 }
 
 export async function searchVaultMentions(q: string, limit = 8): Promise<VaultNode[]> {
   const res = await fetch(`${BASE}/vault/mention?q=${encodeURIComponent(q)}&limit=${limit}`);
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   const data = await res.json() as { results: VaultNode[] };
   return data.results;
 }
 
 export async function searchVault(q: string, limit = 50): Promise<VaultSearchResult[]> {
   const res = await fetch(`${BASE}/vault/search?q=${encodeURIComponent(q)}&limit=${limit}`);
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   const data = await res.json() as { results: VaultSearchResult[] };
   return data.results;
 }
@@ -114,7 +115,7 @@ export async function searchVault(q: string, limit = 50): Promise<VaultSearchRes
 export async function reindexVault(full = false): Promise<{ indexed: number; full?: boolean }> {
   const url = `${BASE}/vault/reindex${full ? "?full=1" : ""}`;
   const res = await fetch(url, { method: "POST" });
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   return res.json() as Promise<{ indexed: number; full?: boolean }>;
 }
 
@@ -124,30 +125,30 @@ export async function postVaultMove(from: string, to: string): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ from, to }),
   });
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
 }
 
 export async function getVaultTags(): Promise<VaultTagCount[]> {
   const res = await fetch(`${BASE}/vault/tags`);
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   return res.json() as Promise<VaultTagCount[]>;
 }
 
 export async function getVaultTag(tag: string): Promise<{ tag: string; files: string[] }> {
   const res = await fetch(`${BASE}/vault/tags/${encodeURIComponent(tag)}`);
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   return res.json() as Promise<{ tag: string; files: string[] }>;
 }
 
 export async function getVaultBacklinks(path: string): Promise<{ path: string; backlinks: string[] }> {
   const res = await fetch(`${BASE}/vault/backlinks?path=${encodeURIComponent(path)}`);
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   return res.json() as Promise<{ path: string; backlinks: string[] }>;
 }
 
 export async function getVaultForwardLinks(path: string): Promise<{ path: string; forward_links: string[] }> {
   const res = await fetch(`${BASE}/vault/forward-links?path=${encodeURIComponent(path)}`);
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   return res.json() as Promise<{ path: string; forward_links: string[] }>;
 }
 
@@ -222,7 +223,7 @@ export async function uploadZipPreview(file: File): Promise<ZipPreviewResult> {
   form.append("file", file);
   const res = await fetch(`${BASE}/vault/upload/zip-preview`, { method: "POST", body: form });
   if (!res.ok) {
-    let detail = `erro ${res.status} do servidor`;
+    let detail = t("apps.err.server", { status: res.status });
     try { const j = await res.json(); if (j?.detail) detail = j.detail; } catch { /* ignore */ }
     throw new Error(detail);
   }
@@ -266,7 +267,7 @@ export async function streamZipImport(
     body: JSON.stringify({ import_id: importId, ...options }),
     signal,
   });
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   await _consumeSse(res, onEvent);
 }
 
@@ -287,7 +288,7 @@ export async function streamBatchImport(
     body: form,
     signal,
   });
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   await _consumeSse(res, (ev) => {
     if (ev.event === "done" && "batch_id" in ev.data) {
       batchId = ev.data.batch_id as string;
@@ -309,7 +310,7 @@ export async function analyzeCsv(params: {
     body: JSON.stringify({ ...params, source: params.source ?? (params.import_id ? "temp" : "vault") }),
   });
   if (!res.ok) {
-    let detail = `erro ${res.status} do servidor`;
+    let detail = t("apps.err.server", { status: res.status });
     try { const j = await res.json(); if (j?.detail) detail = j.detail; } catch { /* ignore */ }
     throw new Error(detail);
   }
@@ -334,7 +335,7 @@ export async function streamCsvMigrate(
     body: JSON.stringify({ ...params, source: params.source ?? (params.import_id ? "temp" : "vault") }),
     signal,
   });
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   await _consumeSse(res, onEvent);
 }
 

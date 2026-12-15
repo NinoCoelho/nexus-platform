@@ -3,6 +3,7 @@
 import React from "react";
 import type { FieldSchema } from "../types/form";
 import { MarkdownLink } from "../../chat/VaultLink";
+import { getLang, LOCALES } from "../../../i18n";
 
 export interface RenderCellOptions {
   /** When provided, ref cells render as buttons that invoke this with
@@ -96,7 +97,7 @@ export function cmp(a: unknown, b: unknown): number {
   if (!Number.isNaN(ax) && !Number.isNaN(bx) && /^-?\d/.test(String(a)) && /^-?\d/.test(String(b))) {
     return ax - bx;
   }
-  return String(a).localeCompare(String(b));
+  return String(a).localeCompare(String(b), LOCALES[getLang()]);
 }
 
 export function stripFormulas(values: Record<string, unknown>, fields: FieldSchema[]): Record<string, unknown> {

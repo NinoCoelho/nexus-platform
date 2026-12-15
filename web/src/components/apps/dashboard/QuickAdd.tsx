@@ -9,6 +9,7 @@ import type { FieldSchema } from "../types/form";
 import RefCombobox from "../form/Combobox";
 import { deriveLabelInfo, fetchTableCached, resolveRefPath, suggestNextPk, summarizeRow } from "../fields/refOptions";
 import { Button } from "../../Button";
+import { useT, errorMessage } from "../../../i18n";
 import { toast } from "../../ui";
 
 /** Rótulos legíveis das refs (`campo::id` → texto) para a mini-tabela. */
@@ -58,6 +59,7 @@ interface Props {
 }
 
 export default function QuickAddChildForm({ childPath, fields, fkField, parentPk, disabled, existingRows, onAdded }: Props) {
+  const { t } = useT();
   const [busy, setBusy] = useState(false);
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [addedRows, setAddedRows] = useState<Record<string, unknown>[]>([]);
@@ -78,17 +80,17 @@ export default function QuickAddChildForm({ childPath, fields, fkField, parentPk
     try {
       const row = { ...values, [fkField]: parentPk };
       await addVaultDataTableRow(childPath, row);
-      toast("Linha de detalhe adicionada", "success");
+      toast(t("apps.quickAdd.added"), "success");
       setAddedRows((prev) => [...prev, row]);
       onAdded();
     } catch (e) {
-      toast(`Não foi possível adicionar: ${(e as Error).message}`, "error");
+      toast(t("apps.quickAdd.failed", { error: errorMessage(e) }), "error");
     } finally {
       setBusy(false);
     }
   }, [childPath, fkField, parentPk, values, onAdded]);
 
-  if (disabled) return <p className="ad-hint">Salve a linha principal primeiro para adicionar detalhes.</p>;
+  if (disabled) return <p className="ad-hint">{t("apps.quickAdd.saveFirst")}</p>;
 
   const renderCell = (val: unknown, f: FieldSchema) => {
     if (val == null || val === "") return "—";
@@ -111,7 +113,7 @@ export default function QuickAddChildForm({ childPath, fields, fkField, parentPk
               <tr key={i}>
                 {displayFields.map((f) => <td key={f.name}>{renderCell(r[f.name], f)}</td>)}
                 <td>
-                  <button className="ad-icon-btn" onClick={() => setAddedRows((prev) => prev.filter((_, j) => j !== i))} title="Remover da lista" aria-label="Remover da lista">×</button>
+                  <button className="ad-icon-btn" onClick={() => setAddedRows((prev) => prev.filter((_, j) => j !== i))} title={t("apps.quickAdd.removeFromList")} aria-label={t("apps.quickAdd.removeFromList")}>×</button>
                 </td>
               </tr>
             ))}
@@ -146,7 +148,7 @@ export default function QuickAddChildForm({ childPath, fields, fkField, parentPk
           </div>
         ))}
         <Button variant="secondary" size="compact" onClick={() => void handleSubmit()} loading={busy}>
-          + Adicionar linha
+          {t("apps.quickAdd.addRow")}
         </Button>
       </div>
     </div>

@@ -1,12 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, File, FileSpreadsheet, FileText, Folder, Package, TriangleAlert } from "lucide-react";
 import type { ImportCsvInfo, ImportTreeNode } from "../api/vault";
-
-export function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
+import { useT, fmtBytes, fmtNumber } from "../../../i18n";
 
 export const SOURCE_LABELS: Record<string, string> = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
 
@@ -34,6 +29,7 @@ export function FileSelectStep({ tree, checkedPaths, onCheck, fileCount, totalSi
   fileCount: number;
   totalSize: number;
 }) {
+  const { t } = useT();
   const allPaths = useMemo(() => tree.flatMap(collectPaths), [tree]);
   const allChecked = allPaths.every((p) => checkedPaths.has(p));
 
@@ -52,9 +48,9 @@ export function FileSelectStep({ tree, checkedPaths, onCheck, fileCount, totalSi
     <div className="ax-imp-select">
       <div className="ax-imp-select-head">
         <button className="link" onClick={() => onCheck(allChecked ? new Set() : new Set(allPaths))}>
-          {allChecked ? "Desselecionar tudo" : "Selecionar tudo"}
+          {allChecked ? t("apps.import.deselectAll") : t("apps.import.selectAll")}
         </button>
-        <span className="ax-imp-muted">{fileCount} arquivos · {formatSize(totalSize)}</span>
+        <span className="ax-imp-muted">{t("apps.import.filesTotal", { n: fileCount, size: fmtBytes(totalSize) })}</span>
       </div>
       <div className="ax-imp-tree" role="tree">
         {tree.map((n) => (
@@ -71,6 +67,7 @@ function TreeNode({ node, depth, checked, onToggle }: {
   checked: Set<string>;
   onToggle: (node: ImportTreeNode) => void;
 }) {
+  const { t } = useT();
   const [open, setOpen] = useState(depth < 1);
   const childPaths = node.children ? collectPaths(node) : [];
   const n = childPaths.filter((p) => checked.has(p)).length;
@@ -81,7 +78,7 @@ function TreeNode({ node, depth, checked, onToggle }: {
         {node.type === "dir" ? (
           <button
             className="ax-imp-caret"
-            aria-label={open ? "Recolher" : "Expandir"}
+            aria-label={open ? t("apps.import.collapse") : t("apps.import.expand")}
             onClick={(e) => { e.stopPropagation(); setOpen(!open); }}
           >
             {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
@@ -97,7 +94,7 @@ function TreeNode({ node, depth, checked, onToggle }: {
         />
         <span className="ax-imp-icon"><FileIcon node={node} /></span>
         <span className="ax-imp-name">{node.name}</span>
-        {node.type === "file" && node.size != null && <span className="ax-imp-size">{formatSize(node.size)}</span>}
+        {node.type === "file" && node.size != null && <span className="ax-imp-size">{fmtBytes(node.size)}</span>}
       </div>
       {open && node.children?.map((c) => (
         <TreeNode key={c.path} node={c} depth={depth + 1} checked={checked} onToggle={onToggle} />
@@ -114,18 +111,19 @@ export function ExportFormatStep({ format, count, mode, onChange }: {
   mode: "conversations" | "raw";
   onChange: (m: "conversations" | "raw") => void;
 }) {
+  const { t } = useT();
   const label = SOURCE_LABELS[format] || format;
   const opts: { id: "conversations" | "raw"; title: string; desc: string }[] = [
-    { id: "conversations", title: "Importar como conversas", desc: "Cada conversa se torna um arquivo markdown legível com mensagens formatadas." },
-    { id: "raw", title: "Importar arquivos brutos", desc: "Armazena os arquivos JSON como estão no vault sem conversão." },
+    { id: "conversations", title: t("apps.import.asConversations"), desc: t("apps.import.asConversationsDesc") },
+    { id: "raw", title: t("apps.import.asRaw"), desc: t("apps.import.asRawDesc") },
   ];
   return (
     <div className="ax-imp-stack">
       <div className="ax-imp-banner">
         <Package size={20} />
         <div>
-          <div className="ax-imp-strong">Exportação do {label} detectada — {count} conversas</div>
-          <div className="ax-imp-muted">Este arquivo contém conversas exportadas do {label}.</div>
+          <div className="ax-imp-strong">{t("apps.import.exportDetected", { label, n: count })}</div>
+          <div className="ax-imp-muted">{t("apps.import.exportContains", { label })}</div>
         </div>
       </div>
       {opts.map((o) => (
@@ -148,30 +146,31 @@ export function CsvOptionsStep({ csvs, modes, onChange }: {
   modes: Record<string, "as_is" | "app">;
   onChange: (m: Record<string, "as_is" | "app">) => void;
 }) {
+  const { t } = useT();
   return (
     <div className="ax-imp-stack">
-      <div className="ax-imp-strong">Arquivos CSV detectados</div>
-      <div className="ax-imp-muted">Escolha como lidar com os arquivos CSV desta importação.</div>
+      <div className="ax-imp-strong">{t("apps.import.csvDetected")}</div>
+      <div className="ax-imp-muted">{t("apps.import.csvChoose")}</div>
       <table className="ax-imp-table">
         <thead>
-          <tr><th>Arquivo</th><th>Colunas</th><th>Linhas</th><th>Tamanho</th><th>Ação</th></tr>
+          <tr><th>{t("apps.import.colFile")}</th><th>{t("apps.import.colColumns")}</th><th>{t("apps.import.colRows")}</th><th>{t("apps.import.colSize")}</th><th>{t("apps.import.colAction")}</th></tr>
         </thead>
         <tbody>
           {csvs.map((c) => (
             <tr key={c.path}>
               <td title={c.path}>{c.name}</td>
               <td>{c.column_count}</td>
-              <td>~{c.estimated_rows}</td>
-              <td>{formatSize(c.size)}</td>
+              <td>~{fmtNumber(c.estimated_rows)}</td>
+              <td>{fmtBytes(c.size)}</td>
               <td>
                 <select
                   className="ax-imp-select-ctl"
-                  aria-label={`Ação para ${c.name}`}
+                  aria-label={t("apps.import.actionFor", { name: c.name })}
                   value={modes[c.path] || "as_is"}
                   onChange={(e) => onChange({ ...modes, [c.path]: e.target.value as "as_is" | "app" })}
                 >
-                  <option value="as_is">Importar como está</option>
-                  <option value="app">Processar como app</option>
+                  <option value="as_is">{t("apps.import.asIs")}</option>
+                  <option value="app">{t("apps.import.asApp")}</option>
                 </select>
               </td>
             </tr>
@@ -180,7 +179,7 @@ export function CsvOptionsStep({ csvs, modes, onChange }: {
       </table>
       {csvs.some((c) => modes[c.path] === "app") && (
         <div className="ax-imp-note">
-          O agente analisará a estrutura dos dados, identificará entidades e relacionamentos, e criará tabelas de dados relacionadas no seu vault.
+          {t("apps.import.csvAppNote")}
         </div>
       )}
     </div>
@@ -198,41 +197,42 @@ export function ProcessStep(p: {
   onDestDirChange: (v: string) => void;
   fileCount: number;
 }) {
+  const { t } = useT();
   return (
     <div className="ax-imp-stack">
-      <label className="ax-imp-strong" htmlFor="ax-imp-prompt">Prompt de processamento (opcional)</label>
+      <label className="ax-imp-strong" htmlFor="ax-imp-prompt">{t("apps.import.promptLabel")}</label>
       <textarea
         id="ax-imp-prompt"
         className="ax-imp-textarea"
         value={p.prompt}
         onChange={(e) => p.onPromptChange(e.target.value)}
-        placeholder="ex: Traduzir para inglês, Resumir cada arquivo, Extrair pontos-chave…"
+        placeholder={t("apps.import.promptPh")}
         rows={3}
       />
-      <div className="ax-imp-muted">Deixe vazio para pular o processamento de arquivos.</div>
+      <div className="ax-imp-muted">{t("apps.import.promptEmpty")}</div>
       {p.prompt.trim() && (
         <>
           <div className="ax-imp-banner ax-imp-warn">
             <TriangleAlert size={18} />
             <div>
-              <div>Cada um dos {p.fileCount} arquivos selecionados será processado individualmente pelo modelo configurado.</div>
-              <div className="ax-imp-muted">Se estiver usando um modelo em nuvem, todo o conteúdo dos arquivos será enviado ao provedor da API.</div>
-              <div className="ax-imp-muted">O raciocínio está desativado — apenas conclusão simples de prompt é usada.</div>
+              <div>{t("apps.import.perFile", { n: p.fileCount })}</div>
+              <div className="ax-imp-muted">{t("apps.import.cloudWarn")}</div>
+              <div className="ax-imp-muted">{t("apps.import.noReasoning")}</div>
             </div>
           </div>
           <label className="ax-imp-check">
             <input type="checkbox" checked={p.keepOriginals} onChange={(e) => p.onKeepOriginalsChange(e.target.checked)} />
-            Manter arquivos originais junto com as versões processadas
+            {t("apps.import.keepOriginals")}
           </label>
         </>
       )}
-      <label className="ax-imp-strong" htmlFor="ax-imp-dest">Pasta de destino</label>
+      <label className="ax-imp-strong" htmlFor="ax-imp-dest">{t("apps.import.destFolder")}</label>
       <input
         id="ax-imp-dest"
         className="ax-imp-input"
         value={p.destDir}
         onChange={(e) => p.onDestDirChange(e.target.value)}
-        placeholder="ex: minha-importacao"
+        placeholder={t("apps.import.destPh")}
       />
     </div>
   );
@@ -250,25 +250,26 @@ export function ConfirmStep(p: {
   destDir: string;
   keepOriginals: boolean;
 }) {
+  const { t } = useT();
   const items: { label: string; value: string }[] = [
-    { label: "Arquivos para importar", value: `${p.fileCount} arquivos (${formatSize(p.totalSize)})` },
+    { label: t("apps.import.sumFiles"), value: t("apps.import.sumFilesValue", { n: p.fileCount, size: fmtBytes(p.totalSize) }) },
   ];
   if (p.processPrompt.trim()) {
-    items.push({ label: "Processar com prompt", value: p.keepOriginals ? "Sim — manter originais" : "Sim — substituir originais" });
+    items.push({ label: t("apps.import.sumProcess"), value: p.keepOriginals ? t("apps.import.sumKeep") : t("apps.import.sumReplace") });
   }
   if (p.csvApps.length > 0) {
-    items.push({ label: "CSV como tabelas de dados", value: `${p.csvApps.length} arquivo(s) serão analisados pelo agente` });
+    items.push({ label: t("apps.import.sumCsv"), value: t("apps.import.sumCsvValue", { n: p.csvApps.length }) });
   }
   if (p.exportFormat && p.exportMode === "conversations") {
     items.push({
-      label: "Conversas",
-      value: `${p.exportFormat.conversation_count} do ${SOURCE_LABELS[p.exportFormat.format] || p.exportFormat.format}`,
+      label: t("apps.import.sumConversations"),
+      value: t("apps.import.sumConversationsValue", { n: p.exportFormat.conversation_count, source: SOURCE_LABELS[p.exportFormat.format] || p.exportFormat.format }),
     });
   }
-  items.push({ label: "Destino", value: p.destDir ? `vault/${p.destDir}/` : "vault/" });
+  items.push({ label: t("apps.import.sumDest"), value: p.destDir ? `vault/${p.destDir}/` : "vault/" });
   return (
     <div className="ax-imp-stack">
-      <div className="ax-imp-strong">Pronto para importar</div>
+      <div className="ax-imp-strong">{t("apps.import.ready")}</div>
       <dl className="ax-imp-dl">
         {items.map((it) => (
           <div key={it.label} className="ax-imp-dl-row">

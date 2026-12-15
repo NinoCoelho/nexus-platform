@@ -1,14 +1,17 @@
 import { forwardRef, useState } from "react";
 import { RotateCcw, FileText, Image as ImageIcon, ArrowDown } from "lucide-react";
-import { AssistantMsg, Reasoning } from "./AssistantMessage";
+import { AssistantMsg, ThinkingRow } from "./AssistantMessage";
 import { ToolTimeline } from "./ToolTimeline";
 import { AgentStatus, agentStatusInfo } from "./AgentStatus";
-import type { RoutingHint } from "./liveWords";
 import { IconByName, type BotItem } from "./bots";
 import { TeamPassRow, isTeamPass } from "../bots/TeamPassRow";
 import { RoutingCaption } from "./RoutingCaption";
 import type { RetryOptions } from "../../apiRouting";
 import { EMPTY_RESPONSE_STAMP, partialStamp, type Msg, type ThreadMark } from "./chatUtils";
+
+/** Leitura do pedido: a dica ao vivo, ou tier/domínio do resumo final do turno. */
+const msgHint = (m: Msg) =>
+  m.hint ?? (m.routing?.tier || m.routing?.domain ? { tier: m.routing.tier, domain: m.routing.domain } : undefined);
 import { useT } from "../../i18n";
 
 /** Divisor no fio: compactação ou contexto novo — marca o que mudou sem
@@ -37,8 +40,6 @@ type Props = {
   marks: ThreadMark[];
   busy: boolean;
   thinking: boolean;
-  /** Como o pedido foi lido (evento `routing_hint`), em linguagem amigável. */
-  hint?: RoutingHint | null;
   onRewind: (seq: number | undefined, content: string) => void;
   onResend: () => void;
   onUndo: () => void;
@@ -113,6 +114,7 @@ export const Thread = forwardRef<HTMLDivElement, Props>(function Thread(p, ref) 
       tools: m.tools,
       reasoning: m.reasoning,
       reasoningLive: isLast && busy,
+      hint: msgHint(m),
       onUndo: isLast && !busy ? p.onUndo : undefined,
     };
 
@@ -150,13 +152,13 @@ export const Thread = forwardRef<HTMLDivElement, Props>(function Thread(p, ref) 
       );
     }
     // Sem texto ainda: só raciocínio/ferramentas, ou os três pontinhos.
-    if (m.tools?.length || m.reasoning) {
+    if (m.tools?.length || m.reasoning || m.hint) {
       return (
         <div key={i} className="msg-group">
           {dividers}
           <div className="msg-assistant-wrap">
             {m.bot && <span className="bot-chip">@{m.bot.handle} · {m.bot.name}</span>}
-            {m.reasoning && <Reasoning text={m.reasoning} live={isLast && busy} />}
+            <ThinkingRow text={m.reasoning} live={isLast && busy} hint={msgHint(m)} />
             {m.tools?.length ? <ToolTimeline steps={m.tools} /> : null}
           </div>
         </div>
@@ -207,7 +209,7 @@ export const Thread = forwardRef<HTMLDivElement, Props>(function Thread(p, ref) 
       {marks.filter((mk) => mk.at >= messages.length).map((mk, k) => (
         <ThreadDivider key={`tail-${k}`} mark={mk} />
       ))}
-      <AgentStatus info={agentStatusInfo(messages, busy, thinking)} hint={p.hint} />
+      <AgentStatus info={agentStatusInfo(messages, busy, thinking)} />
       {p.showJump && (
         <button type="button" className="scroll-jump" onClick={p.onJump} aria-label={t("chat.thread.jumpAria")} title={t("chat.thread.jump")}>
           <ArrowDown size={16} />

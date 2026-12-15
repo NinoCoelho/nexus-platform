@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Brain } from "lucide-react";
-import { REASONING_CHOICES, loadModelCatalogOnce, type ReasoningChoice } from "../../apiRouting";
+import { loadModelCatalogOnce, reasoningChoices, type ReasoningChoice } from "../../apiRouting";
 import { useT } from "../../i18n";
 import "../../styles/models.css";
 
@@ -53,7 +53,8 @@ export function ReasoningPicker({
   }, [open]);
 
   if (unsupported) return null;
-  const current = REASONING_CHOICES.find((c) => c.id === value) ?? REASONING_CHOICES[0];
+  const choices = reasoningChoices();
+  const current = choices.find((c) => c.id === value) ?? choices[0];
 
   return (
     <div className="model-picker reasoning-picker" ref={rootRef}>
@@ -71,7 +72,7 @@ export function ReasoningPicker({
       </button>
       {open && (
         <div className="menu model-picker-menu reasoning-picker-menu" role="menu" aria-label={t("chat.reasoning")}>
-          {REASONING_CHOICES.map((c) => (
+          {choices.map((c) => (
             <button
               key={c.id}
               type="button"

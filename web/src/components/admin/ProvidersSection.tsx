@@ -10,10 +10,12 @@ import { useEffect, useMemo, useState } from "react";
 import { Badge, EmptyState } from "../ui";
 import { Button } from "../Button";
 import { ProviderDialog } from "./ProviderDialog";
+import { useT } from "../../i18n";
 import { describeModelError, listAdminProviders, type ProviderRow } from "../../apiModels";
 import "../../styles/models.css";
 
 export default function ProvidersSection() {
+  const { t } = useT();
   const [providers, setProviders] = useState<ProviderRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -61,12 +63,9 @@ export default function ProvidersSection() {
 
   return (
     <section className="wide">
-      <h2>Provedores</h2>
+      <h2>{t("admin.providers.title")}</h2>
       <p className="admin-lede">
-        Onde vivem a base URL e a chave de API — criptografada no servidor,
-        que nunca a devolve (só se existe). Modelos ligados a um provedor
-        herdam os valores dele; a busca de modelos do diálogo de modelo
-        acontece no servidor, com a chave dele.
+        {t("admin.providers.lede")}
       </p>
 
       {error && <div className="banner">{error}</div>}
@@ -74,60 +73,60 @@ export default function ProvidersSection() {
       <div className="models-toolbar">
         <input
           type="search"
-          placeholder="Buscar provedor…"
-          aria-label="Buscar provedor por nome ou base URL"
+          placeholder={t("admin.providers.search.placeholder")}
+          aria-label={t("admin.providers.search.aria")}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
         <select
-          aria-label="Filtrar por estado"
+          aria-label={t("admin.providers.filter.stateAria")}
           value={stateFilter}
           onChange={(e) => setStateFilter(e.target.value as typeof stateFilter)}
         >
-          <option value="">Todos os estados</option>
-          <option value="enabled">Ativos</option>
-          <option value="disabled">Desabilitados</option>
+          <option value="">{t("admin.providers.filter.allStates")}</option>
+          <option value="enabled">{t("admin.providers.filter.enabled")}</option>
+          <option value="disabled">{t("admin.providers.filter.disabled")}</option>
         </select>
         <select
-          aria-label="Filtrar por chave"
+          aria-label={t("admin.providers.filter.keyAria")}
           value={keyFilter}
           onChange={(e) => setKeyFilter(e.target.value as typeof keyFilter)}
         >
-          <option value="">Qualquer chave</option>
-          <option value="with">Com chave</option>
-          <option value="without">Sem chave</option>
+          <option value="">{t("admin.providers.filter.anyKey")}</option>
+          <option value="with">{t("admin.providers.filter.withKey")}</option>
+          <option value="without">{t("admin.providers.filter.withoutKey")}</option>
         </select>
         <span className="models-toolbar-spacer" />
         <Button variant="primary" size="compact" onClick={() => setDialog("new")}>
-          Novo provedor
+          {t("admin.providers.new")}
         </Button>
       </div>
 
       {loading ? (
-        <p className="muted">carregando provedores…</p>
+        <p className="muted">{t("admin.providers.loading")}</p>
       ) : filtered.length === 0 && providers.length === 0 ? (
         <EmptyState
-          message="nenhum provedor ainda"
-          action={{ label: "Novo provedor", onClick: () => setDialog("new") }}
+          message={t("admin.providers.empty")}
+          action={{ label: t("admin.providers.new"), onClick: () => setDialog("new") }}
         />
       ) : filtered.length === 0 ? (
         <EmptyState
           message={
             search.trim()
-              ? `nenhum resultado para “${search.trim()}”`
-              : "nenhum provedor com esses filtros"
+              ? t("admin.providers.noResults", { q: search.trim() })
+              : t("admin.providers.noMatch")
           }
-          action={{ label: "Limpar busca e filtros", onClick: clearFilters }}
+          action={{ label: t("admin.providers.clearFilters"), onClick: clearFilters }}
         />
       ) : (
         <table className="table">
           <thead>
             <tr>
-              <th>Nome</th>
+              <th>{t("admin.providers.col.name")}</th>
               <th>Base URL</th>
-              <th>Local</th>
-              <th>Chave</th>
-              <th>Estado</th>
+              <th>{t("admin.providers.col.local")}</th>
+              <th>{t("admin.providers.col.key")}</th>
+              <th>{t("admin.providers.col.state")}</th>
             </tr>
           </thead>
           <tbody>
@@ -137,7 +136,7 @@ export default function ProvidersSection() {
                 className="row-link"
                 tabIndex={0}
                 role="button"
-                aria-label={`Abrir provedor ${p.name}`}
+                aria-label={t("admin.providers.openAria", { name: p.name })}
                 onClick={() => openRow(p)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
@@ -151,16 +150,16 @@ export default function ProvidersSection() {
                 </td>
                 <td className="muted">{p.base_url}</td>
                 <td>
-                  {p.local ? <Badge tone="accent">local</Badge> : <span className="muted">—</span>}
+                  {p.local ? <Badge tone="accent">{t("admin.providers.badge.local")}</Badge> : <span className="muted">—</span>}
                 </td>
                 <td>
-                  {p.has_key ? <Badge tone="success">configurada</Badge> : <span className="muted">sem chave</span>}
+                  {p.has_key ? <Badge tone="success">{t("admin.providers.badge.keySet")}</Badge> : <span className="muted">{t("admin.providers.badge.noKey")}</span>}
                 </td>
                 <td>
                   {p.enabled ? (
-                    <Badge tone="success">ativo</Badge>
+                    <Badge tone="success">{t("admin.providers.badge.enabled")}</Badge>
                   ) : (
-                    <Badge tone="warning">desabilitado</Badge>
+                    <Badge tone="warning">{t("admin.providers.badge.disabled")}</Badge>
                   )}
                 </td>
               </tr>

@@ -5,16 +5,17 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api";
+import { errorMessage, fmtDate, useT } from "../../i18n";
 import type { GroupRow, InviteRow, UserRow } from "../../types";
 import { Button } from "../Button";
 import { Badge, Dialog, EmptyState, Skeleton, toast } from "../ui";
 import UserDialog from "./UserDialog";
 
-/** dd/mm/aaaa curto — colunas de data das listas do admin. */
-export function dateBr(iso: string | null): string {
+/** Data curta no idioma corrente — colunas de data das listas do admin. */
+export function fmtListDate(iso: string | null): string {
   if (!iso) return "—";
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString("pt-BR");
+  return Number.isNaN(d.getTime()) ? "—" : fmtDate(d, { dateStyle: "short" });
 }
 
 export default function UsersSection({
@@ -28,6 +29,7 @@ export default function UsersSection({
   error: string;
   onRefreshUsers: () => void;
 }) {
+  const { t } = useT();
   const [groups, setGroups] = useState<GroupRow[]>([]);
   const [invites, setInvites] = useState<InviteRow[]>([]);
   const [invitesLoading, setInvitesLoading] = useState(true);
@@ -46,7 +48,7 @@ export default function UsersSection({
       try {
         setInvites(await api<InviteRow[]>("GET", "/admin/invites"));
       } catch (e) {
-        setInvitesError(String(e));
+        setInvitesError(errorMessage(e));
       } finally {
         setInvitesLoading(false);
       }
@@ -94,24 +96,24 @@ export default function UsersSection({
       setInviteEmail("");
       void refreshInvites();
     } catch (e) {
-      setActionError(String(e));
+      setActionError(errorMessage(e));
     }
   }
 
   return (
     <section className="wide">
-      <h2>Usuários</h2>
+      <h2>{t("org.users.title")}</h2>
 
       <div className="admin-toolbar">
         <input
           className="admin-search"
-          placeholder="buscar por email, grupo ou papel…"
+          placeholder={t("org.users.searchPh")}
           value={search}
-          aria-label="Buscar usuários"
+          aria-label={t("org.users.searchAria")}
           onChange={(e) => setSearch(e.target.value)}
         />
         <Button variant="primary" size="compact" onClick={() => { setInviteLink(""); setInviteOpen(true); }}>
-          Novo convite
+          {t("org.users.newInvite")}
         </Button>
       </div>
 
@@ -126,17 +128,17 @@ export default function UsersSection({
         </div>
       ) : filtered.length === 0 ? (
         <EmptyState
-          message={users.length === 0 ? "nenhum usuário — comece convidando pela opção acima" : "nenhum usuário para a busca"}
-          action={users.length === 0 ? { label: "Novo convite", onClick: () => setInviteOpen(true) } : undefined}
+          message={users.length === 0 ? t("org.users.emptyNone") : t("org.users.emptySearch")}
+          action={users.length === 0 ? { label: t("org.users.newInvite"), onClick: () => setInviteOpen(true) } : undefined}
         />
       ) : (
         <table className="table">
           <thead>
             <tr>
-              <th>Email</th>
-              <th>Grupo</th>
-              <th>Papel</th>
-              <th>Criado em</th>
+              <th>{t("org.users.colEmail")}</th>
+              <th>{t("org.users.colGroup")}</th>
+              <th>{t("org.users.colRole")}</th>
+              <th>{t("org.users.colCreated")}</th>
             </tr>
           </thead>
           <tbody>
@@ -145,36 +147,36 @@ export default function UsersSection({
                 key={u.id}
                 className="admin-row"
                 tabIndex={0}
-                aria-label={`Abrir detalhes de ${u.email}`}
+                aria-label={t("org.users.openAria", { email: u.email })}
                 onClick={() => setDialogUser(u)}
                 onKeyDown={(e) => e.key === "Enter" && setDialogUser(u)}
               >
                 <td>{u.email}</td>
-                <td>{u.group_name ?? <span className="muted">sem grupo</span>}</td>
+                <td>{u.group_name ?? <span className="muted">{t("org.users.noGroup")}</span>}</td>
                 <td>{u.role === "admin" ? <Badge tone="accent">{u.role}</Badge> : <span className="muted">{u.role}</span>}</td>
-                <td className="muted">{dateBr(u.created_at)}</td>
+                <td className="muted">{fmtListDate(u.created_at)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
 
-      <h2 className="admin-h2-sub">Convites</h2>
+      <h2 className="admin-h2-sub">{t("org.users.invites")}</h2>
       {invitesError && <div className="banner">{invitesError}</div>}
       {invitesLoading ? (
         <div className="admin-loading">
           <Skeleton style={{ height: 34 }} />
         </div>
       ) : invites.length === 0 ? (
-        <EmptyState message="nenhum convite" action={{ label: "Novo convite", onClick: () => setInviteOpen(true) }} />
+        <EmptyState message={t("org.users.invitesEmpty")} action={{ label: t("org.users.newInvite"), onClick: () => setInviteOpen(true) }} />
       ) : (
         <table className="table">
           <thead>
             <tr>
-              <th>Email</th>
-              <th>Status</th>
-              <th>Criado em</th>
-              <th>Expira</th>
+              <th>{t("org.users.colEmail")}</th>
+              <th>{t("org.common.status")}</th>
+              <th>{t("org.users.colCreated")}</th>
+              <th>{t("org.users.colExpires")}</th>
             </tr>
           </thead>
           <tbody>
@@ -183,14 +185,14 @@ export default function UsersSection({
                 key={inv.token}
                 className="admin-row"
                 tabIndex={0}
-                aria-label={`Detalhes do convite de ${inv.email}`}
+                aria-label={t("org.users.inviteAria", { email: inv.email })}
                 onClick={() => setInviteDetail(inv)}
                 onKeyDown={(e) => e.key === "Enter" && setInviteDetail(inv)}
               >
                 <td>{inv.email}</td>
-                <td>{inv.used_at ? <Badge tone="success">usado</Badge> : <Badge tone="warning">pendente</Badge>}</td>
-                <td className="muted">{dateBr(inv.created_at)}</td>
-                <td className="muted">{dateBr(inv.expires_at)}</td>
+                <td>{inv.used_at ? <Badge tone="success">{t("org.users.used")}</Badge> : <Badge tone="warning">{t("org.users.pending")}</Badge>}</td>
+                <td className="muted">{fmtListDate(inv.created_at)}</td>
+                <td className="muted">{fmtListDate(inv.expires_at)}</td>
               </tr>
             ))}
           </tbody>
@@ -209,29 +211,28 @@ export default function UsersSection({
       {/* Convite: criação em diálogo (nunca inline), link mostrado uma vez. */}
       <Dialog
         open={inviteOpen}
-        title="Novo convite"
+        title={t("org.users.newInvite")}
         onClose={() => setInviteOpen(false)}
         actions={
           <>
             <Button variant="ghost" onClick={() => setInviteOpen(false)}>
-              Fechar
+              {t("common.close")}
             </Button>
             <Button
               variant="primary"
               disabled={!inviteEmail.trim()}
               onClick={() => void createInvite()}
             >
-              Criar convite
+              {t("org.users.createInvite")}
             </Button>
           </>
         }
       >
         <p className="settings-help">
-          O convite define só o email; grupo e papel o usuário completa ao
-          aceitar (grupo pode ser mudado depois no diálogo do usuário).
+          {t("org.users.inviteHelp")}
         </p>
         <label className="settings-field">
-          <span>Email do convidado</span>
+          <span>{t("org.users.inviteeEmail")}</span>
           <input
             value={inviteEmail}
             placeholder="nome@empresa.com"
@@ -240,16 +241,16 @@ export default function UsersSection({
         </label>
         {inviteLink && (
           <div style={{ marginTop: "var(--space-3)" }}>
-            <p className="settings-help">Link de aceite (mostrado uma vez):</p>
+            <p className="settings-help">{t("org.users.acceptLink")}</p>
             <code style={{ wordBreak: "break-all" }}>{inviteLink}</code>{" "}
             <button
               className="link"
               onClick={() => {
                 void navigator.clipboard?.writeText(inviteLink);
-                toast("Link copiado");
+                toast(t("org.users.linkCopied"));
               }}
             >
-              copiar
+              {t("org.users.copyLink")}
             </button>
           </div>
         )}
@@ -258,27 +259,27 @@ export default function UsersSection({
       {/* Detalhe do convite (linha clicável): token + status + expiração. */}
       <Dialog
         open={inviteDetail !== null}
-        title={`Convite — ${inviteDetail?.email ?? ""}`}
+        title={t("org.users.inviteDialog", { email: inviteDetail?.email ?? "" })}
         onClose={() => setInviteDetail(null)}
       >
         {inviteDetail && (
           <>
             <div className="admin-form-grid">
               <label className="settings-field">
-                <span>Status</span>
-                <input readOnly value={inviteDetail.used_at ? "usado" : "pendente"} />
+                <span>{t("org.common.status")}</span>
+                <input readOnly value={inviteDetail.used_at ? t("org.users.used") : t("org.users.pending")} />
               </label>
               <label className="settings-field">
-                <span>Criado em</span>
-                <input readOnly value={dateBr(inviteDetail.created_at)} />
+                <span>{t("org.users.colCreated")}</span>
+                <input readOnly value={fmtListDate(inviteDetail.created_at)} />
               </label>
               <label className="settings-field">
-                <span>Expira em</span>
-                <input readOnly value={dateBr(inviteDetail.expires_at)} />
+                <span>{t("org.users.expiresAt")}</span>
+                <input readOnly value={fmtListDate(inviteDetail.expires_at)} />
               </label>
             </div>
             <p className="settings-help" style={{ marginTop: "var(--space-3)" }}>
-              Token: <code>{inviteDetail.token}</code>
+              {t("org.users.token")} <code>{inviteDetail.token}</code>
             </p>
           </>
         )}

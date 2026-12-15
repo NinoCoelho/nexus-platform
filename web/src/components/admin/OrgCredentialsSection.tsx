@@ -4,10 +4,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api";
+import { errorMessage, useT } from "../../i18n";
 import type { UserRow } from "../../types";
 import { Button } from "../Button";
 import { ConfirmDialog, Dialog, EmptyState, Skeleton, toast } from "../ui";
-import { dateBr } from "./UsersSection";
+import { fmtListDate } from "./UsersSection";
 
 type Grant = { subject_type: "user" | "plan" | "skill"; subject_id: string };
 type OrgCred = {
@@ -22,6 +23,7 @@ type OrgCred = {
 const EMPTY_FORM = { name: "", value: "", kind: "api-key" };
 
 export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
+  const { t } = useT();
   const [creds, setCreds] = useState<OrgCred[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -39,7 +41,7 @@ export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
       try {
         setCreds(await api<OrgCred[]>("GET", "/admin/credentials/service"));
       } catch (e) {
-        setError(String(e));
+        setError(errorMessage(e));
       } finally {
         setLoading(false);
       }
@@ -75,10 +77,10 @@ export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
       await api("PUT", "/admin/credentials/service", form);
       setForm(EMPTY_FORM);
       setCreateOpen(false);
-      toast("Credencial salva — o valor não é exibido novamente");
+      toast(t("org.creds.saved"));
       void refresh();
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     }
   }
 
@@ -92,30 +94,29 @@ export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
       );
       setCreds((prev) => prev.map((c) => (c.id === credId ? { ...c, grants: out.grants } : c)));
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     }
   }
 
   return (
     <section className="wide">
-      <h2>Credenciais da organização</h2>
+      <h2>{t("org.creds.title")}</h2>
 
       <div className="admin-toolbar">
         <input
           className="admin-search"
-          placeholder="buscar por nome ou tipo…"
+          placeholder={t("org.creds.searchPh")}
           value={search}
-          aria-label="Buscar credenciais"
+          aria-label={t("org.creds.searchAria")}
           onChange={(e) => setSearch(e.target.value)}
         />
         <Button variant="primary" size="compact" onClick={() => setCreateOpen(true)}>
-          Nova credencial
+          {t("org.creds.new")}
         </Button>
       </div>
 
       <p className="settings-help" style={{ marginTop: 0 }}>
-        Chaves de serviço concedidas a usuários, grupos ou skills. Valores
-        write-only — salvar substitui, nunca são exibidos de volta.
+        {t("org.creds.help")}
       </p>
 
       {error && <div className="banner">{error}</div>}
@@ -126,18 +127,18 @@ export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
         </div>
       ) : filtered.length === 0 ? (
         <EmptyState
-          message={creds.length === 0 ? "nenhuma credencial org" : "nenhuma credencial para a busca"}
-          action={creds.length === 0 ? { label: "Nova credencial", onClick: () => setCreateOpen(true) } : undefined}
+          message={creds.length === 0 ? t("org.creds.emptyNone") : t("org.creds.emptySearch")}
+          action={creds.length === 0 ? { label: t("org.creds.new"), onClick: () => setCreateOpen(true) } : undefined}
         />
       ) : (
         <table>
           <thead>
             <tr>
-              <th>Nome</th>
-              <th>Tipo</th>
-              <th>Grants</th>
-              <th>Atualizada</th>
-              <th aria-label="Ações" />
+              <th>{t("org.common.name")}</th>
+              <th>{t("org.common.type")}</th>
+              <th>{t("org.creds.colGrants")}</th>
+              <th>{t("org.creds.colUpdated")}</th>
+              <th aria-label={t("org.common.actions")} />
             </tr>
           </thead>
           <tbody>
@@ -146,7 +147,7 @@ export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
                 key={cr.id}
                 className="admin-row"
                 tabIndex={0}
-                aria-label={`Detalhes da credencial ${cr.name}`}
+                aria-label={t("org.creds.detailAria", { name: cr.name })}
                 onClick={() => setDetail(cr)}
                 onKeyDown={(e) => e.key === "Enter" && setDetail(cr)}
               >
@@ -157,18 +158,18 @@ export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
                 <td>
                   {cr.grants.length > 0 ? (
                     <span className="grant-chip" title={cr.grants.map(subjectLabel).join(", ")}>
-                      {cr.grants.length} grant{cr.grants.length > 1 ? "s" : ""}
+                      {t("org.creds.grantCount", { n: cr.grants.length })}
                     </span>
                   ) : (
-                    <span className="muted">sem grant — ninguém resolve</span>
+                    <span className="muted">{t("org.creds.noGrant")}</span>
                   )}
                 </td>
-                <td className="muted">{dateBr(cr.updated_at)}</td>
+                <td className="muted">{fmtListDate(cr.updated_at)}</td>
                 <td className="admin-actions-cell">
                   <button
                     className="icon-btn danger"
-                    title="Excluir credencial"
-                    aria-label={`Excluir credencial ${cr.name}`}
+                    title={t("org.creds.deleteTitle")}
+                    aria-label={t("org.creds.deleteAria", { name: cr.name })}
                     onClick={(e) => {
                       e.stopPropagation();
                       setDeleteTarget(cr);
@@ -186,38 +187,37 @@ export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
       {/* Criação em diálogo — nunca inline na toolbar. */}
       <Dialog
         open={createOpen}
-        title="Nova credencial"
+        title={t("org.creds.new")}
         onClose={() => setCreateOpen(false)}
         actions={
           <>
             <Button variant="ghost" onClick={() => setCreateOpen(false)}>
-              Fechar
+              {t("common.close")}
             </Button>
             <Button
               variant="primary"
               disabled={!form.name.trim() || !form.value}
               onClick={() => void createCredential()}
             >
-              Salvar
+              {t("common.save")}
             </Button>
           </>
         }
       >
         <p className="settings-help">
-          Mesmo nome substitui o valor (write-only). O valor criptografado em
-          repouso nunca volta para a UI.
+          {t("org.creds.createHelp")}
         </p>
         <div className="admin-form-grid">
           <label className="settings-field">
-            <span>Nome</span>
+            <span>{t("org.common.name")}</span>
             <input
               value={form.name}
-              placeholder="ex.: jira-token"
+              placeholder={t("org.creds.namePh")}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
             />
           </label>
           <label className="settings-field">
-            <span>Tipo</span>
+            <span>{t("org.common.type")}</span>
             <select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
               <option value="api-key">api-key</option>
               <option value="token">token</option>
@@ -226,11 +226,11 @@ export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
             </select>
           </label>
           <label className="settings-field">
-            <span>Valor</span>
+            <span>{t("org.creds.value")}</span>
             <input
               type="password"
               value={form.value}
-              placeholder="criptografado em repouso"
+              placeholder={t("org.creds.valuePh")}
               onChange={(e) => setForm({ ...form, value: e.target.value })}
             />
           </label>
@@ -240,31 +240,30 @@ export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
       {/* Detalhe + grants (a associação mora AQUI, não na linha). */}
       <Dialog
         open={detail !== null}
-        title={detail ? `Credencial — ${detail.name}` : "Credencial"}
+        title={detail ? t("org.creds.dialogTitle", { name: detail.name }) : t("org.creds.dialogTitleBare")}
         onClose={() => setDetail(null)}
       >
         {detail && (
           <>
             <div className="admin-form-grid">
               <label className="settings-field">
-                <span>Nome</span>
+                <span>{t("org.common.name")}</span>
                 <input readOnly value={detail.name} />
               </label>
               <label className="settings-field">
-                <span>Tipo</span>
+                <span>{t("org.common.type")}</span>
                 <input readOnly value={detail.kind} />
               </label>
               <label className="settings-field">
-                <span>Criada</span>
-                <input readOnly value={dateBr(detail.created_at)} />
+                <span>{t("org.creds.created")}</span>
+                <input readOnly value={fmtListDate(detail.created_at)} />
               </label>
             </div>
 
             <section className="settings-section admin-dsec" style={{ marginTop: "var(--space-4)" }}>
-              <h3>Grants</h3>
+              <h3>{t("org.creds.grantsTitle")}</h3>
               <p className="settings-help">
-                Quem resolve esta credencial: usuários (id), grupos (id) ou
-                skills (nome). Remover um grant reescreve a lista.
+                {t("org.creds.grantsHelp")}
               </p>
               <div className="cred-list">
                 {detail.grants.map((g, i) => (
@@ -275,8 +274,8 @@ export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
                     </span>
                     <button
                       className="icon-btn danger"
-                      title="Remover grant"
-                      aria-label={`Remover grant ${subjectLabel(g)}`}
+                      title={t("org.creds.removeGrantTitle")}
+                      aria-label={t("org.creds.removeGrantAria", { name: subjectLabel(g) })}
                       onClick={() =>
                         void setGrants(
                           detail.id,
@@ -288,30 +287,30 @@ export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
                     </button>
                   </div>
                 ))}
-                {detail.grants.length === 0 && <p className="muted">sem grant — ninguém resolve</p>}
+                {detail.grants.length === 0 && <p className="muted">{t("org.creds.noGrant")}</p>}
               </div>
 
               <div className="row" style={{ marginTop: "var(--space-3)" }}>
                 <select
                   value={grantType}
-                  aria-label="Tipo de grant"
+                  aria-label={t("org.creds.grantTypeAria")}
                   onChange={(e) => {
                     setGrantType(e.target.value as Grant["subject_type"]);
                     setGrantTarget("");
                   }}
                 >
-                  <option value="user">usuário</option>
-                  <option value="plan">grupo (id)</option>
-                  <option value="skill">skill (nome)</option>
+                  <option value="user">{t("org.creds.typeUser")}</option>
+                  <option value="plan">{t("org.creds.typeGroup")}</option>
+                  <option value="skill">{t("org.creds.typeSkill")}</option>
                 </select>
                 {grantType === "user" ? (
                   <select
                     value={grantTarget}
-                    aria-label="Usuário do grant"
+                    aria-label={t("org.creds.grantUserAria")}
                     onChange={(e) => setGrantTarget(e.target.value)}
                   >
                     <option value="" disabled>
-                      selecionar usuário…
+                      {t("org.creds.selectUser")}
                     </option>
                     {users.map((u) => (
                       <option key={u.id} value={u.id}>
@@ -322,7 +321,7 @@ export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
                 ) : (
                   <input
                     value={grantTarget}
-                    placeholder={grantType === "skill" ? "nome da skill" : "id do grupo"}
+                    placeholder={grantType === "skill" ? t("org.creds.skillNamePh") : t("org.creds.groupIdPh")}
                     onChange={(e) => setGrantTarget(e.target.value)}
                   />
                 )}
@@ -338,7 +337,7 @@ export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
                     setGrantTarget("");
                   }}
                 >
-                  + grant
+                  {t("org.creds.addGrant")}
                 </Button>
               </div>
             </section>
@@ -349,13 +348,13 @@ export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
       <ConfirmDialog
         open={deleteTarget !== null}
         destructive
-        title="Excluir credencial"
+        title={t("org.creds.deleteTitle")}
         message={
           deleteTarget
-            ? `Excluir a credencial org “${deleteTarget.name}”? Quem dependia dela deixa de resolver.`
+            ? t("org.creds.deleteMsg", { name: deleteTarget.name })
             : ""
         }
-        confirmLabel="Excluir"
+        confirmLabel={t("common.delete")}
         onConfirm={() => {
           if (deleteTarget) void api("DELETE", `/admin/credentials/service/${deleteTarget.id}`).then(() => refresh());
         }}

@@ -2,19 +2,21 @@
 
 import { useEffect, useState } from "react";
 
+import { useT, type I18nKey } from "../../../i18n";
 import { SectionFrame, Toggle, useEngineConfig } from "../common";
 
-interface NumField { key: string; label: string; help: string; min: number; max: number; step?: number }
+interface NumField { key: string; label: I18nKey; help: I18nKey; min: number; max: number; step?: number }
 
 const FIELDS: NumField[] = [
-  { key: "max_iterations", label: "Iterações máximas", help: "Limite de passos (chamadas de ferramenta) por turno.", min: 1, max: 200 },
-  { key: "auto_compact_threshold_pct", label: "Compactar contexto em (%)", help: "Resume a conversa quando a janela de contexto atinge essa porcentagem.", min: 20, max: 100 },
-  { key: "auto_continue_max", label: "Continuações automáticas", help: "Retomadas silenciosas quando a resposta é cortada pelo limite de saída. 0 desativa.", min: 0, max: 10 },
-  { key: "empty_retry_max", label: "Novas tentativas se vazio", help: "Tentativas quando o modelo termina sem produzir saída.", min: 0, max: 5 },
-  { key: "temperature", label: "Temperatura", help: "0 mantém chamadas de ferramenta determinísticas.", min: 0, max: 2, step: 0.1 },
+  { key: "max_iterations", label: "settings.agent.maxIterations", help: "settings.agent.maxIterations.help", min: 1, max: 200 },
+  { key: "auto_compact_threshold_pct", label: "settings.agent.compact", help: "settings.agent.compact.help", min: 20, max: 100 },
+  { key: "auto_continue_max", label: "settings.agent.autoContinue", help: "settings.agent.autoContinue.help", min: 0, max: 10 },
+  { key: "empty_retry_max", label: "settings.agent.emptyRetry", help: "settings.agent.emptyRetry.help", min: 0, max: 5 },
+  { key: "temperature", label: "settings.agent.temperature", help: "settings.agent.temperature.help", min: 0, max: 2, step: 0.1 },
 ];
 
 export function AgentSection() {
+  const { t } = useT();
   const { cfg, error, saved, patch } = useEngineConfig();
   const [draft, setDraft] = useState<Record<string, string>>({});
 
@@ -23,7 +25,7 @@ export function AgentSection() {
     setDraft(Object.fromEntries(FIELDS.map((f) => [f.key, String(cfg.agent[f.key] ?? "")])));
   }, [cfg]);
 
-  if (!cfg) return <SectionFrame title="Agente" error={error}>{!error && <p className="muted">carregando…</p>}</SectionFrame>;
+  if (!cfg) return <SectionFrame title={t("settings.agent.title")} error={error}>{!error && <p className="muted">{t("settings.loading")}</p>}</SectionFrame>;
 
   function commit(f: NumField) {
     const n = Number(draft[f.key]);
@@ -37,12 +39,12 @@ export function AgentSection() {
   }
 
   return (
-    <SectionFrame title="Agente" help="Ajustes do comportamento do seu agente. Valem para as próximas mensagens." error={error} saved={saved}>
+    <SectionFrame title={t("settings.agent.title")} help={t("settings.agent.help")} error={error} saved={saved}>
       {FIELDS.map((f) => (
         <label key={f.key} className="set-row">
           <span className="set-row-text">
-            <span className="set-row-label">{f.label}</span>
-            <span className="set-row-help">{f.help}</span>
+            <span className="set-row-label">{t(f.label)}</span>
+            <span className="set-row-help">{t(f.help)}</span>
           </span>
           <input
             type="number"
@@ -56,14 +58,14 @@ export function AgentSection() {
         </label>
       ))}
       <Toggle
-        label="Cache de prompt"
-        help="Reaproveita o prefixo do prompt entre turnos, quando o provedor suporta."
+        label={t("settings.agent.promptCache")}
+        help={t("settings.agent.promptCache.help")}
         checked={cfg.agent.prompt_cache !== false}
         onChange={(v) => void patch({ agent: { prompt_cache: v } })}
       />
       <Toggle
-        label="Recordar histórico"
-        help="Permite ao agente consultar conversas anteriores."
+        label={t("settings.agent.historyRecall")}
+        help={t("settings.agent.historyRecall.help")}
         checked={cfg.agent.history_recall !== false}
         onChange={(v) => void patch({ agent: { history_recall: v } })}
       />

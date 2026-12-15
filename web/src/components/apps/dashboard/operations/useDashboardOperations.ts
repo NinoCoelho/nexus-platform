@@ -11,6 +11,7 @@ import {
 } from "../../api/dashboard";
 import { getVaultDataTable, type DataTable } from "../../api/datatable";
 import { toast } from "../../../ui";
+import { t, errorMessage } from "../../../../i18n";
 import { deleteSession, subscribeSession } from "../session";
 import type { OpRunState } from "./OperationChips";
 
@@ -20,7 +21,7 @@ interface Params {
   onFormOp: (op: DashboardOperation, table: DataTable) => void;
 }
 
-const errMsg = (e: unknown) => (e as Error).message ?? String(e);
+const errMsg = errorMessage;
 
 export function useDashboardOperations({ folder, setDashboard, onFormOp }: Params) {
   const [runState, setRunState] = useState<Record<string, OpRunState>>({});
@@ -112,7 +113,7 @@ export function useDashboardOperations({ folder, setDashboard, onFormOp }: Param
           const { session_id } = await planOperation(folder, op.id);
           setPlanReview({ op, sessionId: session_id });
         } catch (e) {
-          toast(`Não foi possível montar o plano: ${errMsg(e)}`, "error");
+          toast(t("apps.ops.planFailed", { error: errMsg(e) }), "error");
         }
         return;
       }
@@ -120,7 +121,7 @@ export function useDashboardOperations({ folder, setDashboard, onFormOp }: Param
         const result = await runOperation(folder, op.id);
         trackChatOpSession(op, result.session_id);
       } catch (e) {
-        toast(`Não foi possível iniciar a ação: ${errMsg(e)}`, "error");
+        toast(t("apps.ops.startFailed", { error: errMsg(e) }), "error");
         setRunState((s) => {
           const { [op.id]: _gone, ...rest } = s;
           void _gone;
@@ -130,14 +131,14 @@ export function useDashboardOperations({ folder, setDashboard, onFormOp }: Param
       return;
     }
     if (!op.table) {
-      toast("Esta ação não tem tabela de destino.", "error");
+      toast(t("apps.ops.noTarget"), "error");
       return;
     }
     try {
       const tbl = await getVaultDataTable(op.table);
       onFormOp(op, tbl);
     } catch (e) {
-      toast(`Não foi possível carregar a tabela de destino: ${errMsg(e)}`, "error");
+      toast(t("apps.ops.loadTargetFailed", { error: errMsg(e) }), "error");
     }
   }, [folder, trackChatOpSession, onFormOp]);
 
@@ -147,7 +148,7 @@ export function useDashboardOperations({ folder, setDashboard, onFormOp }: Param
       const result = await executeOperation(folder, op.id, approvedPlan);
       trackChatOpSession(op, result.session_id);
     } catch (e) {
-      toast(`Não foi possível iniciar a execução aprovada: ${errMsg(e)}`, "error");
+      toast(t("apps.ops.approvedFailed", { error: errMsg(e) }), "error");
     }
   }, [folder, trackChatOpSession]);
 
@@ -161,9 +162,9 @@ export function useDashboardOperations({ folder, setDashboard, onFormOp }: Param
       const next = await addOperation(folder, op);
       setDashboard(next);
       setShowAddOp(false);
-      toast(`"${op.label}" adicionada`, "success");
+      toast(t("apps.ops.added", { label: op.label }), "success");
     } catch (e) {
-      toast(`Não foi possível adicionar a ação: ${errMsg(e)}`, "error");
+      toast(t("apps.ops.addFailed", { error: errMsg(e) }), "error");
     }
   }, [folder, setDashboard]);
 
@@ -171,7 +172,7 @@ export function useDashboardOperations({ folder, setDashboard, onFormOp }: Param
     try {
       setDashboard(await deleteOperation(folder, opId));
     } catch (e) {
-      toast(`Não foi possível remover a ação: ${errMsg(e)}`, "error");
+      toast(t("apps.ops.removeFailed", { error: errMsg(e) }), "error");
     }
   }, [folder, setDashboard]);
 

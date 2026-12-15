@@ -3,11 +3,13 @@
 import { useEffect, useState } from "react";
 
 import { api } from "../../../api";
+import { useT } from "../../../i18n";
 import { SectionFrame } from "../common";
 
 interface Me { email: string; role: string; plan: string | null }
 
 export function AboutSection() {
+  const { t } = useT();
   const [me, setMe] = useState<Me | null>(null);
   const [check, setCheck] = useState<{ current: string; latest: string; update_available: boolean } | null>(null);
 
@@ -19,16 +21,16 @@ export function AboutSection() {
 
   return (
     <SectionFrame
-      title="Sobre"
-      help="Atualizações do servidor são feitas pelo administrador da plataforma."
+      title={t("settings.about.title")}
+      help={t("settings.about.help")}
     >
       <dl className="set-kv">
-        <dt>Produto</dt><dd>Nexus Platform</dd>
-        {check && (<><dt>Engine</dt><dd>{check.current}</dd></>)}
-        {check?.update_available && (<><dt>Mais recente</dt><dd>{check.latest}</dd></>)}
-        {me?.email && (<><dt>Conta</dt><dd>{me.email}</dd></>)}
-        {me && (<><dt>Papel</dt><dd>{me.role}</dd></>)}
-        {me?.plan && (<><dt>Plano</dt><dd>{me.plan}</dd></>)}
+        <dt>{t("settings.about.product")}</dt><dd>Nexus Platform</dd>
+        {check && (<><dt>{t("settings.about.engine")}</dt><dd>{check.current}</dd></>)}
+        {check?.update_available && (<><dt>{t("settings.about.latest")}</dt><dd>{check.latest}</dd></>)}
+        {me?.email && (<><dt>{t("settings.about.account")}</dt><dd>{me.email}</dd></>)}
+        {me && (<><dt>{t("settings.about.role")}</dt><dd>{me.role}</dd></>)}
+        {me?.plan && (<><dt>{t("settings.about.plan")}</dt><dd>{me.plan}</dd></>)}
       </dl>
     </SectionFrame>
   );

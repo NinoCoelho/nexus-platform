@@ -1,4 +1,5 @@
 import { api } from "../../api";
+import { fmtNumber } from "../../i18n";
 
 /** Resposta de `GET /api/satellite/download`. */
 export type SatelliteDownload = {
@@ -17,5 +18,5 @@ export const revokeSatelliteDevice = (id: string) =>
   api<{ revoked: boolean }>("DELETE", `/api/satellite/devices/${encodeURIComponent(id)}`);
 
 export function fmtMb(bytes: number): string {
-  return `${(bytes / 1048576).toFixed(1).replace(".", ",")} MB`;
+  return `${fmtNumber(bytes / 1048576, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
 }

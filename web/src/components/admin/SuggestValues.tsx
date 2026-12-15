@@ -3,6 +3,7 @@
 // que a aplica como RASCUNHO — este componente nunca salva nada.
 
 import { useRef, useState } from "react";
+import { useT } from "../../i18n";
 import { Button } from "../Button";
 import { ApiError } from "../../api";
 import { suggestModelValues, type SuggestMatch, type SuggestResult } from "../../apiModels";
@@ -21,6 +22,7 @@ export function SuggestValues({
   query: string;
   onApply: (m: SuggestMatch, res: SuggestResult) => void;
 }) {
+  const { t } = useT();
   const [view, setView] = useState<View>({ kind: "idle" });
   const [unsupported, setUnsupported] = useState(false);
   const seq = useRef(0);
@@ -39,38 +41,38 @@ export function SuggestValues({
         setUnsupported(true);
         setView({ kind: "idle" });
       } else {
-        setView({ kind: "error", msg: "catálogo indisponível — tente de novo mais tarde" });
+        setView({ kind: "error", msg: t("admin.suggest.unavailableLater") });
       }
     }
   }
 
   const disabledReason = unsupported
-    ? "Este gateway ainda não oferece sugestões de valores."
+    ? t("admin.suggest.unsupported")
     : q === ""
-      ? "Escolha o modelo no provedor ou digite o nome para sugerir."
+      ? t("admin.suggest.needQuery")
       : "";
 
   let body: React.ReactNode = null;
-  if (view.kind === "loading") body = <p className="model-field-hint">consultando o catálogo…</p>;
+  if (view.kind === "loading") body = <p className="model-field-hint">{t("admin.suggest.loading")}</p>;
   else if (view.kind === "error") body = <p className="model-field-hint">{view.msg}</p>;
   else if (view.kind === "result") {
     const { res } = view;
     if (res.error === "disabled") {
-      body = <p className="model-field-hint">Sugestões desativadas neste gateway.</p>;
+      body = <p className="model-field-hint">{t("admin.suggest.disabled")}</p>;
     } else if (res.error && res.matches.length === 0) {
       body = (
         <p className="model-field-hint">
-          catálogo indisponível{res.stale ? " (sem dados em cache recentes)" : ""}
+          {res.stale ? t("admin.suggest.unavailableStale") : t("admin.suggest.unavailable")}
         </p>
       );
     } else if (res.matches.length === 0) {
-      body = <p className="model-field-hint">nenhum modelo parecido no catálogo</p>;
+      body = <p className="model-field-hint">{t("admin.suggest.noMatches")}</p>;
     } else {
       body = (
         <>
           {(res.stale || res.error) && (
             <p className="model-field-hint">
-              catálogo indisponível — mostrando dados em cache, possivelmente desatualizados
+              {t("admin.suggest.cached")}
             </p>
           )}
           <ul className="suggest-list">
@@ -106,15 +108,15 @@ export function SuggestValues({
           title={disabledReason || undefined}
           onClick={() => void run()}
         >
-          SUGERIR VALORES
+          {t("admin.suggest.button")}
         </Button>
         <span className="model-field-hint">
           {disabledReason ||
-            "Preenche preços, contexto, visão e níveis de raciocínio a partir de um catálogo público — como rascunho, sem salvar."}
+            t("admin.suggest.hint")}
         </span>
         {view.kind === "result" && (
           <button type="button" className="linklike" onClick={() => setView({ kind: "idle" })}>
-            fechar
+            {t("common.close")}
           </button>
         )}
       </div>

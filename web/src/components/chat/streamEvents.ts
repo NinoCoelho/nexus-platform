@@ -25,6 +25,9 @@ export const appendDelta = (prev: Msg[], text: string) =>
     return { ...m, content: m.content + glue + text, gapBeforeText: false };
   });
 
+export const setMsgHint = (prev: Msg[], hint: { tier?: string | null; domain?: string | null }) =>
+  patchLastAssistant(prev, (m) => ({ ...m, hint }));
+
 export const appendReasoning = (prev: Msg[], text: string) =>
   patchLastAssistant(prev, (m) => ({ ...m, reasoning: (m.reasoning ?? "") + text }));
 

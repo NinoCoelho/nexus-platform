@@ -15,6 +15,7 @@ import { getVizComponent } from "./viz";
 import type { VizConfig } from "./viz/types";
 import { toast } from "../../ui";
 import { Button } from "../../Button";
+import { t, useT, errorMessage } from "../../../i18n";
 import "./widgets.css";
 
 interface Props {
@@ -62,13 +63,13 @@ function isoIsToday(iso: string | null): boolean {
 }
 
 function freshness(iso: string | null): string {
-  if (!iso) return "Nunca executado";
+  if (!iso) return t("apps.widget.never");
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "Nunca executado";
+  if (Number.isNaN(d.getTime())) return t("apps.widget.never");
   const hours = Math.floor((Date.now() - d.getTime()) / (60 * 60 * 1000));
-  if (hours < 1) return "Atualizado agora há pouco";
-  if (hours < 24) return `Atualizado há ${hours} h`;
-  return `Atualizado há ${Math.floor(hours / 24)} d`;
+  if (hours < 1) return t("apps.widget.justNow");
+  if (hours < 24) return t("apps.widget.hoursAgo", { n: hours });
+  return t("apps.widget.daysAgo", { n: Math.floor(hours / 24) });
 }
 
 function parseWidgetContent(raw: string): WidgetQueryResult | null {
@@ -83,6 +84,7 @@ function parseWidgetContent(raw: string): WidgetQueryResult | null {
 }
 
 export default function WidgetGrid({ folder, widgets, onAddWizard, onEdit, onRemove, onResize, onDesign, onSqlEdit, onAIFix }: Props) {
+  const { t } = useT();
   const [states, setStates] = useState<Record<string, WidgetState>>({});
   const queueTail = useRef<Promise<void>>(Promise.resolve());
   const [queueLength, setQueueLength] = useState(0);
@@ -128,9 +130,9 @@ export default function WidgetGrid({ folder, widgets, onAddWizard, onEdit, onRem
         } catch (e) {
           setStates((s) => ({
             ...s,
-            [widget.id]: { result: s[widget.id]?.result ?? null, status: "failed", error: (e as Error).message },
+            [widget.id]: { result: s[widget.id]?.result ?? null, status: "failed", error: errorMessage(e) },
           }));
-          toast(`Não foi possível executar "${widget.title}": ${(e as Error).message}`, "error");
+          toast(t("apps.widget.runFailed", { title: widget.title, error: errorMessage(e) }), "error");
         }
         resolve();
       })();
@@ -186,21 +188,24 @@ export default function WidgetGrid({ folder, widgets, onAddWizard, onEdit, onRem
           disabled={widgets.length === 0 || queueLength > 0}
           title={
             queueLength > 0
-              ? `Executando — ${queueLength} ${queueLength === 1 ? "widget restante" : "widgets restantes"}`
-              : "Executar a consulta de todos os widgets deste painel"
+              ? t("apps.widget.remaining", { n: queueLength })
+              : t("apps.widget.refreshAllTitle")
           }
         >
           <RefreshCw size={14} className={queueLength > 0 ? "aw-spin" : undefined} />
-          {queueLength > 0 ? `Executando… (${queueLength})` : "Atualizar tudo"}
+          {queueLength > 0 ? t("apps.widget.runningN", { n: queueLength }) : t("apps.widget.refreshAll")}
         </Button>
-        <Button size="compact" onClick={onAddWizard} title="Descreva o que quer ver e deixe a IA montar">
-          <Plus size={14} /> Widget
+        <Button size="compact" onClick={onAddWizard} title={t("apps.widget.addTitle")}>
+          <Plus size={14} /> {t("apps.widget.add")}
         </Button>
       </div>
 
       {widgets.length === 0 ? (
         <div className="aw-hint">
-          Nenhum widget ainda — clique em <strong>Widget</strong> para descrever um gráfico, tabela ou indicador.
+          {(() => {
+            const [pre, post] = t("apps.widget.empty", { name: "\u0000" }).split("\u0000");
+            return <>{pre}<strong>{t("apps.widget.add")}</strong>{post}</>;
+          })()}
         </div>
       ) : (
         <div className="aw-grid">
@@ -215,17 +220,17 @@ export default function WidgetGrid({ folder, widgets, onAddWizard, onEdit, onRem
                 <header className="aw-head">
                   <Icon size={15} className="aw-head-icon" aria-hidden />
                   <h3 className="aw-title">{w.title}</h3>
-                  <span className="aw-stale" title={w.last_refreshed_at ?? "Nunca"}>
+                  <span className="aw-stale" title={w.last_refreshed_at ?? t("apps.widget.neverShort")}>
                     {freshness(w.last_refreshed_at)}
                   </span>
-                  <div className="aw-sizes" role="group" aria-label="Tamanho do widget">
+                  <div className="aw-sizes" role="group" aria-label={t("apps.widget.sizeGroup")}>
                     {(["sm", "md", "lg"] as WidgetSize[]).map((s) => (
                       <button
                         key={s}
                         type="button"
                         className={`aw-size${size === s ? " is-active" : ""}`}
                         onClick={() => void onResize(w, s)}
-                        title={`Tamanho ${s.toUpperCase()}`}
+                        title={t("apps.widget.size", { size: s.toUpperCase() })}
                         aria-pressed={size === s}
                       >
                         {s.toUpperCase()}
@@ -238,25 +243,25 @@ export default function WidgetGrid({ folder, widgets, onAddWizard, onEdit, onRem
                       className="aw-icon-btn"
                       onClick={() => enqueueExecute(w)}
                       disabled={running}
-                      title={running ? "Executando…" : "Executar consulta"}
-                      aria-label="Executar consulta"
+                      title={running ? t("apps.widget.running") : t("apps.widget.run")}
+                      aria-label={t("apps.widget.run")}
                     >
                       {running ? <Loader2 size={14} className="aw-spin" /> : <RefreshCw size={14} />}
                     </button>
                     {onDesign && (
-                      <button type="button" className="aw-icon-btn" onClick={() => onDesign(w)} title="Redesenhar com IA" aria-label="Redesenhar com IA">
+                      <button type="button" className="aw-icon-btn" onClick={() => onDesign(w)} title={t("apps.widget.redesign")} aria-label={t("apps.widget.redesign")}>
                         <Sparkles size={14} />
                       </button>
                     )}
                     {onSqlEdit && (
-                      <button type="button" className="aw-icon-btn" onClick={() => onSqlEdit(w)} title="Editar SQL" aria-label="Editar SQL">
+                      <button type="button" className="aw-icon-btn" onClick={() => onSqlEdit(w)} title={t("apps.widget.editSql")} aria-label={t("apps.widget.editSql")}>
                         <Settings2 size={14} />
                       </button>
                     )}
-                    <button type="button" className="aw-icon-btn" onClick={() => onEdit(w)} title="Editar widget" aria-label="Editar widget">
+                    <button type="button" className="aw-icon-btn" onClick={() => onEdit(w)} title={t("apps.widget.edit")} aria-label={t("apps.widget.edit")}>
                       <Pencil size={14} />
                     </button>
-                    <button type="button" className="aw-icon-btn aw-icon-btn--danger" onClick={() => onRemove(w.id)} title="Remover widget" aria-label="Remover widget">
+                    <button type="button" className="aw-icon-btn aw-icon-btn--danger" onClick={() => onRemove(w.id)} title={t("apps.widget.remove")} aria-label={t("apps.widget.remove")}>
                       <X size={14} />
                     </button>
                   </div>
@@ -264,19 +269,19 @@ export default function WidgetGrid({ folder, widgets, onAddWizard, onEdit, onRem
                 <div className="aw-body">
                   {failed ? (
                     <WidgetErrorCard
-                      error={state.error ?? "Falha na execução da consulta"}
+                      error={state.error ?? t("apps.widget.queryFailed")}
                       onRetry={() => enqueueExecute(w)}
                       onSqlEdit={onSqlEdit ? () => onSqlEdit(w) : undefined}
-                      onAIFix={onAIFix ? () => onAIFix(w, state.error ?? "Falha na execução da consulta") : undefined}
+                      onAIFix={onAIFix ? () => onAIFix(w, state.error ?? t("apps.widget.queryFailed")) : undefined}
                     />
                   ) : state.result && state.result.rows.length > 0 ? (
                     <WidgetVizRenderer vizType={w.viz_type} result={state.result} config={(w.viz_config as VizConfig) ?? {}} />
                   ) : state.result ? (
-                    <div className="aw-hint">A consulta não retornou linhas.</div>
+                    <div className="aw-hint">{t("apps.widget.noRows")}</div>
                   ) : running ? (
-                    <div className="aw-hint">Executando pela primeira vez…</div>
+                    <div className="aw-hint">{t("apps.widget.firstRun")}</div>
                   ) : (
-                    <div className="aw-hint">Ainda não executado — clique em atualizar.</div>
+                    <div className="aw-hint">{t("apps.widget.notRun")}</div>
                   )}
                 </div>
               </article>
@@ -289,9 +294,10 @@ export default function WidgetGrid({ folder, widgets, onAddWizard, onEdit, onRem
 }
 
 function WidgetVizRenderer({ vizType, result, config }: { vizType: string; result: WidgetQueryResult; config: VizConfig }) {
+  const { t } = useT();
   const Component = getVizComponent(vizType as never);
   return (
-    <Suspense fallback={<div className="aw-hint">Carregando gráfico…</div>}>
+    <Suspense fallback={<div className="aw-hint">{t("common.chart.loading")}</div>}>
       <Component columns={result.columns} rows={result.rows} config={config} />
     </Suspense>
   );
@@ -305,22 +311,23 @@ interface ErrorCardProps {
 }
 
 function WidgetErrorCard({ error, onRetry, onSqlEdit, onAIFix }: ErrorCardProps) {
+  const { t } = useT();
   return (
     <div className="aw-error">
-      <div className="aw-error-msg">Algo deu errado com este widget.</div>
+      <div className="aw-error-msg">{t("apps.widget.wentWrong")}</div>
       <div className="aw-error-detail">{error}</div>
       <div className="aw-error-actions">
-        <Button size="compact" variant="primary" onClick={onRetry} title="Executar a consulta novamente">
-          <RefreshCw size={14} /> Tentar de novo
+        <Button size="compact" variant="primary" onClick={onRetry} title={t("apps.widget.rerun")}>
+          <RefreshCw size={14} /> {t("common.retry")}
         </Button>
         {onSqlEdit && (
-          <Button size="compact" onClick={onSqlEdit} title="Editar a consulta manualmente">
-            <Settings2 size={14} /> Editar consulta
+          <Button size="compact" onClick={onSqlEdit} title={t("apps.widget.editQueryTitle")}>
+            <Settings2 size={14} /> {t("apps.widget.editQuery")}
           </Button>
         )}
         {onAIFix && (
-          <Button size="compact" onClick={onAIFix} title="Pedir à IA para corrigir a consulta">
-            <Sparkles size={14} /> Pedir correção à IA
+          <Button size="compact" onClick={onAIFix} title={t("apps.widget.aiFixTitle")}>
+            <Sparkles size={14} /> {t("apps.widget.aiFix")}
           </Button>
         )}
       </div>

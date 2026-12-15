@@ -5,6 +5,7 @@
  */
 import { useCallback, useState, type DragEvent, type ReactNode } from "react";
 import { toast } from "../../ui";
+import { t, errorMessage } from "../../../i18n";
 import { uploadZipPreview, type ImportStats, type ImportTreeNode } from "../api/vault";
 import ImportModal, { type ImportSource } from "./ImportModal";
 import { buildTreeFromFileList, readDropEntries } from "./readDropEntries";
@@ -44,7 +45,7 @@ export function useImportFlow(onComplete: () => void): {
   const [pending, setPending] = useState<Pending | null>(null);
 
   const fail = (err: unknown) =>
-    toast(`Falha ao enviar${err instanceof Error ? `: ${err.message}` : ""}`, "error");
+    toast(err instanceof Error ? t("apps.import.uploadFailedWith", { error: errorMessage(err) }) : t("apps.import.uploadFailed"), "error");
 
   const openZip = useCallback(async (file: File) => {
     try {
@@ -54,7 +55,7 @@ export function useImportFlow(onComplete: () => void): {
   }, []);
 
   const openDropped = useCallback((tree: ImportTreeNode[], files: Map<string, File>) => {
-    if (tree.length === 0 && files.size === 0) { toast("Falha ao enviar: nenhum arquivo encontrado", "error"); return; }
+    if (tree.length === 0 && files.size === 0) { toast(t("apps.import.noFiles"), "error"); return; }
     setPending({ source: { type: "drop", files }, tree, stats: statsFromTree(tree), exportFormat: null });
   }, []);
 

@@ -16,6 +16,7 @@ import {
 import type { FieldSchema } from "../types/form";
 import FormRenderer from "../form/FormRenderer";
 import { ConfirmDialog, toast } from "../../ui";
+import { useT, errorMessage } from "../../../i18n";
 import type { DataTable } from "../api/datatable";
 
 type RefLookup = Map<string, string>;
@@ -87,6 +88,7 @@ export default function RowDetailDrawer({
   onRefresh,
   refreshKey,
 }: Props) {
+  const { t } = useT();
   const fields: FieldSchema[] = table.schema?.fields ?? [];
   const { pkName } = deriveLabelInfo(fields, table.schema.table);
   const [mode, setMode] = useState<"view" | "edit">("view");
@@ -142,7 +144,7 @@ export default function RowDetailDrawer({
       setMode("view");
       onRefresh();
     } catch (e) {
-      toast(`Falha ao salvar linha: ${(e as Error).message}`, "error");
+      toast(t("apps.drawer.saveFailed", { error: errorMessage(e) }), "error");
     } finally {
       setSaving(false);
     }
@@ -153,11 +155,11 @@ export default function RowDetailDrawer({
     void (async () => {
       try {
         await deleteVaultDataTableRow(path, String(row._id ?? ""));
-        toast("Linha excluída", "success");
+        toast(t("apps.drawer.rowDeleted"), "success");
         onClose();
         onRefresh();
       } catch (e) {
-        toast(`Falha ao excluir linha: ${(e as Error).message}`, "error");
+        toast(t("apps.drawer.deleteFailed", { error: errorMessage(e) }), "error");
       }
     })();
   };
@@ -169,7 +171,7 @@ export default function RowDetailDrawer({
       return resolved ?? String(val);
     }
     if (typeof val === "object") return JSON.stringify(val);
-    if (field.kind === "boolean") return val ? "Sim" : "Não";
+    if (field.kind === "boolean") return val ? t("common.yes") : t("common.no");
     return String(val);
   };
 
@@ -179,18 +181,18 @@ export default function RowDetailDrawer({
     <div className="at-dt-drawer">
       <ConfirmDialog
         open={confirmDelete}
-        title="Excluir linha?"
-        message="Esta linha será removida permanentemente."
-        confirmLabel="Excluir"
+        title={t("apps.rows.deleteTitle")}
+        message={t("apps.rows.deleteMsg")}
+        confirmLabel={t("common.delete")}
         destructive
         onConfirm={handleDelete}
         onClose={() => setConfirmDelete(false)}
       />
       <div className="at-dt-drawer-header">
         <h3 className="at-dt-drawer-title">
-          {table.schema?.title ?? "Linha"}: {String(row[pkName] ?? row._id ?? "")}
+          {table.schema?.title ?? t("apps.dash.rowFallback")}: {String(row[pkName] ?? row._id ?? "")}
         </h3>
-        <button className="at-dt-drawer-close" onClick={onClose} aria-label="Fechar">
+        <button className="at-dt-drawer-close" onClick={onClose} aria-label={t("common.close")}>
           &times;
         </button>
       </div>
@@ -206,10 +208,10 @@ export default function RowDetailDrawer({
             ))}
             <div className="at-dt-drawer-actions">
               <button className="at-action-btn" onClick={() => { setEditValues({ ...row }); setMode("edit"); }}>
-                Editar
+                {t("common.edit")}
               </button>
               <button className="at-action-btn at-action-btn--delete" onClick={() => setConfirmDelete(true)}>
-                Excluir
+                {t("common.delete")}
               </button>
             </div>
           </div>
@@ -221,16 +223,16 @@ export default function RowDetailDrawer({
               initialValues={editValues}
               onSubmit={handleSave}
               onCancel={() => setMode("view")}
-              submitLabel={saving ? "Salvando…" : "Salvar"}
+              submitLabel={saving ? t("apps.widget.saving") : t("common.save")}
             />
           </div>
         )}
 
         {related && (
           <div className="at-dt-drawer-related">
-            <h4 className="at-dt-drawer-related-heading">Registros relacionados</h4>
+            <h4 className="at-dt-drawer-related-heading">{t("apps.drawer.relatedRecords")}</h4>
             {related.one_to_many.length === 0 && related.many_to_many.length === 0 && (
-              <div className="at-dt-drawer-related-empty">Nenhum registro relacionado</div>
+              <div className="at-dt-drawer-related-empty">{t("apps.drawer.noRelated")}</div>
             )}
             {related.one_to_many.map((group) => (
               <OneToManyGroupSection
@@ -333,6 +335,7 @@ function OneToManyGroupSection({
   onRefresh: () => void;
   onOpenTable?: (path: string) => void;
 }) {
+  const { t } = useT();
   const [showAdd, setShowAdd] = useState(false);
   const [pendingDel, setPendingDel] = useState<string | null>(null);
   const rows = group.rows;
@@ -353,11 +356,11 @@ function OneToManyGroupSection({
     try {
       const { addVaultDataTableRow } = await import("../api/datatable");
       await addVaultDataTableRow(group.from_table, { ...values, [group.field_name]: parentRowId });
-      toast("Linha adicionada", "success");
+      toast(t("apps.related.rowAdded"), "success");
       setShowAdd(false);
       onRefresh();
     } catch (e) {
-      toast(`Falha ao adicionar linha: ${(e as Error).message}`, "error");
+      toast(t("apps.related.addFailed", { error: errorMessage(e) }), "error");
     }
   };
 
@@ -365,10 +368,10 @@ function OneToManyGroupSection({
     try {
       const { deleteVaultDataTableRow } = await import("../api/datatable");
       await deleteVaultDataTableRow(group.from_table, targetRowId);
-      toast("Linha excluída", "success");
+      toast(t("apps.drawer.rowDeleted"), "success");
       onRefresh();
     } catch (e) {
-      toast(`Falha ao excluir linha: ${(e as Error).message}`, "error");
+      toast(t("apps.drawer.deleteFailed", { error: errorMessage(e) }), "error");
     }
   };
 
@@ -382,22 +385,22 @@ function OneToManyGroupSection({
     <div className="at-dt-drawer-group">
       <ConfirmDialog
         open={pendingDel !== null}
-        title="Excluir linha?"
-        message="Esta linha será removida permanentemente."
-        confirmLabel="Excluir"
+        title={t("apps.rows.deleteTitle")}
+        message={t("apps.rows.deleteMsg")}
+        confirmLabel={t("common.delete")}
         destructive
         onConfirm={() => void handleDeleteRow(pendingDel ?? "")}
         onClose={() => setPendingDel(null)}
       />
       <div className="at-dt-drawer-group-head">
         <span className="at-dt-drawer-group-title">{group.from_title}</span>
-        <span className="at-dt-drawer-group-meta">{rows.length} {rows.length === 1 ? "registro" : "registros"}</span>
+        <span className="at-dt-drawer-group-meta">{t("apps.drawer.records", { n: rows.length })}</span>
         <div className="at-dt-drawer-group-actions">
           {!showAdd && (
-            <button className="at-action-btn" onClick={() => setShowAdd(true)}>+ Adicionar</button>
+            <button className="at-action-btn" onClick={() => setShowAdd(true)}>{t("apps.refSearch.add")}</button>
           )}
           {onOpenTable && (
-            <button className="at-action-btn" onClick={() => onOpenTable(group.from_table)}>Abrir tabela</button>
+            <button className="at-action-btn" onClick={() => onOpenTable(group.from_table)}>{t("apps.refPreview.openTable")}</button>
           )}
         </div>
       </div>
@@ -410,7 +413,7 @@ function OneToManyGroupSection({
             initialValues={addInitial}
             onSubmit={handleAddRow}
             onCancel={() => setShowAdd(false)}
-            submitLabel="Adicionar"
+            submitLabel={t("apps.rows.add")}
           />
         </div>
       )}
@@ -433,7 +436,7 @@ function OneToManyGroupSection({
                 ))}
                 <td className="at-dt-related-mini-actions">
                   <button className="at-action-btn at-action-btn--delete" onClick={() => setPendingDel(String(r._id ?? ""))}>
-                    Excluir
+                    {t("common.delete")}
                   </button>
                 </td>
               </tr>
@@ -441,7 +444,7 @@ function OneToManyGroupSection({
           </tbody>
         </table>
       ) : (
-        !showAdd && <div className="at-dt-drawer-related-empty">Nenhum registro ainda</div>
+        !showAdd && <div className="at-dt-drawer-related-empty">{t("apps.drawer.noneYet")}</div>
       )}
     </div>
   );
@@ -456,6 +459,7 @@ function ManyToManyGroupSection({
   schema?: { fields: FieldSchema[]; pkName: string };
   onOpenTable?: (path: string) => void;
 }) {
+  const { t } = useT();
   const displayCols = useMemo(() => schema
     ? schema.fields.filter((f) => f.kind !== "formula" && f.kind !== "rollup" && f.kind !== "textarea" && f.name !== "_id").slice(0, MAX_COLS)
     : [], [schema]);
@@ -475,11 +479,11 @@ function ManyToManyGroupSection({
     <div className="at-dt-drawer-group">
       <div className="at-dt-drawer-group-head">
         <span className="at-dt-drawer-group-title">{group.target_title}</span>
-        <span className="at-dt-drawer-group-meta">{group.rows.length} {group.rows.length === 1 ? "registro" : "registros"}</span>
+        <span className="at-dt-drawer-group-meta">{t("apps.drawer.records", { n: group.rows.length })}</span>
         {onOpenTable && (
           <div className="at-dt-drawer-group-actions">
             <button className="at-action-btn" onClick={() => onOpenTable(group.junction_table)}>
-              Abrir tabela
+              {t("apps.refPreview.openTable")}
             </button>
           </div>
         )}
@@ -504,7 +508,7 @@ function ManyToManyGroupSection({
           </tbody>
         </table>
       ) : (
-        <div className="at-dt-drawer-related-empty">Nenhum registro</div>
+        <div className="at-dt-drawer-related-empty">{t("apps.drawer.none")}</div>
       )}
     </div>
   );

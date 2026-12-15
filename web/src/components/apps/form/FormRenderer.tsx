@@ -9,6 +9,7 @@ import { FormEvent, useState } from "react";
 import type { FieldSchema } from "../types/form";
 import { Button } from "../../Button";
 import RefCombobox from "./Combobox";
+import { useT } from "../../../i18n";
 import "./at-form.css";
 
 interface Props {
@@ -31,10 +32,11 @@ export default function FormRenderer({
   onSubmit,
   onChange,
   onCancel,
-  submitLabel = "Enviar",
+  submitLabel,
   hostPath = "",
   hideActions = false,
 }: Props) {
+  const { t } = useT();
   const [values, setValues] = useState<Record<string, unknown>>(() => {
     const init: Record<string, unknown> = {};
     for (const f of fields) {
@@ -80,7 +82,7 @@ export default function FormRenderer({
         val === "" ||
         (Array.isArray(val) && val.length === 0)
       ) {
-        errs[f.name] = `${f.label ?? f.name} é obrigatório`;
+        errs[f.name] = t("apps.form.required", { name: f.label ?? f.name });
       }
     }
     setErrors(errs);
@@ -108,7 +110,7 @@ export default function FormRenderer({
                 <>
                   {f.help ? " " : ""}
                   <a href={f.help_url} target="_blank" rel="noreferrer">
-                    Obtenha aqui →
+                    {t("apps.form.getHere")}
                   </a>
                 </>
               )}
@@ -122,11 +124,11 @@ export default function FormRenderer({
         <div className="at-form-actions">
           {onCancel && (
             <Button type="button" variant="ghost" size="compact" onClick={onCancel}>
-              Cancelar
+              {t("common.cancel")}
             </Button>
           )}
           <Button type="submit" variant="primary" size="compact">
-            {submitLabel}
+            {submitLabel ?? t("apps.form.submit")}
           </Button>
         </div>
       )}
@@ -142,6 +144,7 @@ interface FieldInputProps {
 }
 
 function FieldInput({ field, value, onChange, hostPath }: FieldInputProps) {
+  const { t } = useT();
   const kind = field.kind ?? "text";
 
   if (kind === "ref") {
@@ -175,7 +178,7 @@ function FieldInput({ field, value, onChange, hostPath }: FieldInputProps) {
   if (kind === "select" && field.choices) {
     return (
       <select className="at-input" value={String(value ?? "")} onChange={(e) => onChange(e.target.value)}>
-        <option value="">{field.placeholder ?? "Selecionar…"}</option>
+        <option value="">{field.placeholder ?? t("apps.form.select")}</option>
         {field.choices.map((c) => (
           <option key={c} value={c}>
             {c}
@@ -248,7 +251,7 @@ function FieldInput({ field, value, onChange, hostPath }: FieldInputProps) {
           field.rollup_aggregate ? `${field.rollup_aggregate}(${field.rollup_source_field ?? ""})` :
           "(calculado)"
         }
-        title="Campo de fórmula — valor calculado a partir de outros campos"
+        title={t("apps.form.formulaTitle")}
       />
     );
   }
@@ -259,7 +262,7 @@ function FieldInput({ field, value, onChange, hostPath }: FieldInputProps) {
         type="text"
         className="at-input"
         value={String(value ?? "")}
-        placeholder={field.placeholder ?? "caminho do vault (ex: notas/foo.md)"}
+        placeholder={field.placeholder ?? t("apps.form.vaultPathPh")}
         onChange={(e) => onChange(e.target.value)}
       />
     );

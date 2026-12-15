@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api";
+import { errorMessage, useT } from "../../i18n";
 import type { UserRow } from "../../types";
 import { Button } from "../Button";
 import { Skeleton, toast } from "../ui";
@@ -30,6 +31,7 @@ type Overview = { oidc: Oidc; group_map: MapRow[]; status: { directory: SyncInfo
 type Group = { id: string; name: string };
 
 export default function IdentitySection({ users, onRefreshUsers }: { users: UserRow[]; onRefreshUsers: () => void }) {
+  const { t } = useT();
   const [data, setData] = useState<Overview | null>(null);
   const [groups, setGroups] = useState<Group[]>([]);
   const [error, setError] = useState("");
@@ -51,7 +53,7 @@ export default function IdentitySection({ users, onRefreshUsers }: { users: User
       setDomains(d.oidc.allowed_domains.join(", "));
       setError("");
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     }
   }, []);
   useEffect(() => {
@@ -74,10 +76,10 @@ export default function IdentitySection({ users, onRefreshUsers }: { users: User
         ...(secret ? { client_secret: secret } : {}),
       });
       setSecret("");
-      toast("Configuração do Entra ID salva");
+      toast(t("org.identity.saved"));
       void refresh();
     } catch (e) {
-      toast(String(e), "error");
+      toast(errorMessage(e), "error");
     }
   }
 
@@ -87,7 +89,7 @@ export default function IdentitySection({ users, onRefreshUsers }: { users: User
       setRow({ entra_group_id: "", label: "", plan_id: null, grant_role: "" });
       void refresh();
     } catch (e) {
-      toast(String(e), "error");
+      toast(errorMessage(e), "error");
     }
   }
 
@@ -100,11 +102,11 @@ export default function IdentitySection({ users, onRefreshUsers }: { users: User
     setBusy(true);
     try {
       const r = await api<Record<string, number>>("POST", "/admin/identity/directory-sync");
-      toast(`Diretório sincronizado — ${r.disabled ?? 0} desativada(s), ${r.updated ?? 0} atualizada(s)`);
+      toast(t("org.identity.dirSynced", { disabled: r.disabled ?? 0, updated: r.updated ?? 0 }));
       void refresh();
       onRefreshUsers();
     } catch (e) {
-      toast(String(e), "error");
+      toast(errorMessage(e), "error");
     } finally {
       setBusy(false);
     }
@@ -115,7 +117,7 @@ export default function IdentitySection({ users, onRefreshUsers }: { users: User
       await api("PUT", `/admin/users/${u.id}/role`, { role });
       onRefreshUsers();
     } catch (e) {
-      toast(String(e), "error");
+      toast(errorMessage(e), "error");
     }
   }
 
@@ -124,14 +126,14 @@ export default function IdentitySection({ users, onRefreshUsers }: { users: User
       await api("POST", `/admin/users/${u.id}/status`, { status });
       onRefreshUsers();
     } catch (e) {
-      toast(String(e), "error");
+      toast(errorMessage(e), "error");
     }
   }
 
   if (!data || !form) {
     return (
       <section className="wide">
-        <h2>Identidade (Entra ID)</h2>
+        <h2>{t("org.identity.title")}</h2>
         {error ? <div className="banner">{error}</div> : <Skeleton style={{ height: 34 }} />}
       </section>
     );
@@ -141,37 +143,36 @@ export default function IdentitySection({ users, onRefreshUsers }: { users: User
   return (
     <>
       <section className="wide">
-        <h2>Login com Microsoft (Entra ID)</h2>
+        <h2>{t("org.identity.loginTitle")}</h2>
         <p className="settings-help" style={{ marginTop: 0 }}>
-          Complementa a senha — não a substitui. Registre o app no Entra com o redirect abaixo (guia em
-          docs/enterprise-identity-kb.md). O segredo do app é write-only.
+          {t("org.identity.loginHelp")}
         </p>
         {error && <div className="banner">{error}</div>}
         <div className="admin-form-grid">
           <label className="settings-field">
-            <span>Ligado</span>
+            <span>{t("org.identity.enabled")}</span>
             <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
           </label>
           <label className="settings-field">
-            <span>Tenant (GUID ou domínio)</span>
+            <span>{t("org.identity.tenant")}</span>
             <input value={form.tenant} onChange={(e) => setForm({ ...form, tenant: e.target.value })} />
           </label>
           <label className="settings-field">
-            <span>Client ID</span>
+            <span>{t("org.identity.clientId")}</span>
             <input value={form.client_id} onChange={(e) => setForm({ ...form, client_id: e.target.value })} />
           </label>
           <label className="settings-field">
-            <span>Client secret {form.secret_configured && <em className="muted">(configurado)</em>}</span>
+            <span>{t("org.identity.clientSecret")} {form.secret_configured && <em className="muted">{t("org.identity.configured")}</em>}</span>
             <input
               type="password"
               autoComplete="new-password"
               value={secret}
-              placeholder={form.secret_configured ? "•••••••• — digite para substituir" : "cole o segredo do app"}
+              placeholder={form.secret_configured ? t("org.identity.secretReplacePh") : t("org.identity.secretPastePh")}
               onChange={(e) => setSecret(e.target.value)}
             />
           </label>
           <label className="settings-field">
-            <span>Redirect URI</span>
+            <span>{t("org.identity.redirectUri")}</span>
             <input
               value={form.redirect_uri}
               placeholder={form.redirect_uri_effective}
@@ -179,23 +180,23 @@ export default function IdentitySection({ users, onRefreshUsers }: { users: User
             />
           </label>
           <label className="settings-field">
-            <span>Domínios permitidos (vazio = ninguém)</span>
-            <input value={domains} placeholder="empresa.com, filial.com" onChange={(e) => setDomains(e.target.value)} />
+            <span>{t("org.identity.domains")}</span>
+            <input value={domains} placeholder={t("org.identity.domainsPh")} onChange={(e) => setDomains(e.target.value)} />
           </label>
           <label className="settings-field">
-            <span>Provisionar contas no 1º login</span>
+            <span>{t("org.identity.autoProvision")}</span>
             <input type="checkbox" checked={form.auto_provision} onChange={(e) => setForm({ ...form, auto_provision: e.target.checked })} />
           </label>
           <label className="settings-field">
-            <span>Ligar conta existente pelo e-mail</span>
+            <span>{t("org.identity.linkExisting")}</span>
             <input type="checkbox" checked={form.link_existing} onChange={(e) => setForm({ ...form, link_existing: e.target.checked })} />
           </label>
           <label className="settings-field">
-            <span>Texto do botão</span>
+            <span>{t("org.identity.buttonText")}</span>
             <input value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />
           </label>
           <label className="settings-field">
-            <span>Sincronizar diretório a cada (min, 0 = manual)</span>
+            <span>{t("org.identity.syncEvery")}</span>
             <input
               type="number"
               min={0}
@@ -205,22 +206,21 @@ export default function IdentitySection({ users, onRefreshUsers }: { users: User
           </label>
         </div>
         <div className="admin-toolbar">
-          <Button variant="primary" onClick={() => void saveOidc()}>Salvar</Button>
+          <Button variant="primary" onClick={() => void saveOidc()}>{t("common.save")}</Button>
           <span className="muted">
-            {form.ready ? "Pronto: o botão aparece na tela de login." : "Incompleto: preencha tenant e client ID e ligue."}
+            {form.ready ? t("org.identity.ready") : t("org.identity.incomplete")}
           </span>
         </div>
       </section>
 
       <section className="wide">
-        <h2>Grupos do Entra → grupos do platform</h2>
+        <h2>{t("org.identity.mapTitle")}</h2>
         <p className="settings-help" style={{ marginTop: 0 }}>
-          Aplicado a cada login e na sincronização. Informe o Object ID do grupo no Entra. “Editor da KB” só é
-          concedido (e retirado) quando veio daqui — nunca mexe em administradores.
+          {t("org.identity.mapHelp")}
         </p>
         <table>
           <thead>
-            <tr><th>Grupo Entra (Object ID)</th><th>Rótulo</th><th>Grupo do platform</th><th>Papel</th><th aria-label="Ações" /></tr>
+            <tr><th>{t("org.identity.colEntraGroup")}</th><th>{t("org.identity.colLabel")}</th><th>{t("org.identity.colPlatformGroup")}</th><th>{t("org.identity.colRole")}</th><th aria-label={t("org.common.actions")} /></tr>
           </thead>
           <tbody>
             {data.group_map.map((m) => (
@@ -228,58 +228,61 @@ export default function IdentitySection({ users, onRefreshUsers }: { users: User
                 <td><code>{m.entra_group_id}</code></td>
                 <td>{m.label}</td>
                 <td>{groups.find((g) => g.id === m.plan_id)?.name ?? <span className="muted">—</span>}</td>
-                <td>{m.grant_role === "kb-editor" ? "Editor da KB" : <span className="muted">—</span>}</td>
+                <td>{m.grant_role === "kb-editor" ? t("org.identity.kbEditor") : <span className="muted">—</span>}</td>
                 <td className="admin-actions-cell">
-                  <button className="icon-btn danger" aria-label={`Remover mapeamento ${m.label || m.entra_group_id}`} onClick={() => void removeMapping(m.entra_group_id)}>✕</button>
+                  <button className="icon-btn danger" aria-label={t("org.identity.removeMapAria", { name: m.label || m.entra_group_id })} onClick={() => void removeMapping(m.entra_group_id)}>✕</button>
                 </td>
               </tr>
             ))}
             <tr>
-              <td><input aria-label="Object ID do grupo" value={row.entra_group_id} onChange={(e) => setRow({ ...row, entra_group_id: e.target.value })} /></td>
-              <td><input aria-label="Rótulo" value={row.label} onChange={(e) => setRow({ ...row, label: e.target.value })} /></td>
+              <td><input aria-label={t("org.identity.objectIdAria")} value={row.entra_group_id} onChange={(e) => setRow({ ...row, entra_group_id: e.target.value })} /></td>
+              <td><input aria-label={t("org.identity.labelAria")} value={row.label} onChange={(e) => setRow({ ...row, label: e.target.value })} /></td>
               <td>
-                <select aria-label="Grupo do platform" value={row.plan_id ?? ""} onChange={(e) => setRow({ ...row, plan_id: e.target.value || null })}>
-                  <option value="">— nenhum —</option>
+                <select aria-label={t("org.identity.platformGroupAria")} value={row.plan_id ?? ""} onChange={(e) => setRow({ ...row, plan_id: e.target.value || null })}>
+                  <option value="">{t("org.identity.none")}</option>
                   {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
                 </select>
               </td>
               <td>
-                <select aria-label="Papel" value={row.grant_role} onChange={(e) => setRow({ ...row, grant_role: e.target.value })}>
-                  <option value="">usuário</option>
-                  <option value="kb-editor">Editor da KB</option>
+                <select aria-label={t("org.identity.roleAria")} value={row.grant_role} onChange={(e) => setRow({ ...row, grant_role: e.target.value })}>
+                  <option value="">{t("org.identity.roleUser")}</option>
+                  <option value="kb-editor">{t("org.identity.kbEditor")}</option>
                 </select>
               </td>
-              <td><Button size="compact" variant="primary" disabled={!row.entra_group_id.trim()} onClick={() => void addMapping()}>Adicionar</Button></td>
+              <td><Button size="compact" variant="primary" disabled={!row.entra_group_id.trim()} onClick={() => void addMapping()}>{t("org.identity.add")}</Button></td>
             </tr>
           </tbody>
         </table>
       </section>
 
       <section className="wide">
-        <h2>Diretório</h2>
+        <h2>{t("org.identity.dirTitle")}</h2>
         <p className="settings-help" style={{ marginTop: 0 }}>
-          Contas removidas ou desativadas no Entra são desligadas aqui e têm todas as sessões revogadas. Erros
-          transitórios do Graph nunca desativam ninguém. Administradores não são desativados por este job.
+          {t("org.identity.dirHelp")}
         </p>
         <div className="admin-toolbar">
           <Button variant="secondary" loading={busy} disabled={!form.ready} onClick={() => void syncDirectory()}>
-            Sincronizar agora
+            {t("org.identity.syncNow")}
           </Button>
           <span className="muted">
-            {dir.status === "never" ? "nunca executada" : `última: ${dir.status}${dir.error ? ` — ${dir.error}` : ""}`}
-            {dir.stats && dir.stats.checked !== undefined ? ` · ${dir.stats.checked} verificadas` : ""}
+            {dir.status === "never"
+              ? t("org.identity.neverRun")
+              : dir.error
+                ? t("org.identity.lastRunError", { status: dir.status, error: dir.error })
+                : t("org.identity.lastRun", { status: dir.status })}
+            {dir.stats && dir.stats.checked !== undefined ? t("org.identity.checked", { n: dir.stats.checked }) : ""}
           </span>
         </div>
       </section>
 
       <section className="wide">
-        <h2>Papéis e acesso</h2>
+        <h2>{t("org.identity.rolesTitle")}</h2>
         <p className="settings-help" style={{ marginTop: 0 }}>
-          Editores da KB escrevem na Base de Conhecimento. Desativar revoga as sessões na hora.
+          {t("org.identity.rolesHelp")}
         </p>
         <table>
           <thead>
-            <tr><th>Usuário</th><th>Papel</th><th>Situação</th><th aria-label="Ações" /></tr>
+            <tr><th>{t("org.identity.colUser")}</th><th>{t("org.identity.colRole")}</th><th>{t("org.identity.colSituation")}</th><th aria-label={t("org.common.actions")} /></tr>
           </thead>
           <tbody>
             {users.map((u) => (
@@ -287,19 +290,19 @@ export default function IdentitySection({ users, onRefreshUsers }: { users: User
                 <td>{u.email}</td>
                 <td>
                   {u.role === "master" ? (
-                    <span className="muted">administrador</span>
+                    <span className="muted">{t("org.identity.admin")}</span>
                   ) : (
-                    <select aria-label={`Papel de ${u.email}`} value={u.role} onChange={(e) => void setRole(u, e.target.value)}>
-                      <option value="user">usuário</option>
-                      <option value="kb-editor">editor da KB</option>
+                    <select aria-label={t("org.identity.roleOfAria", { email: u.email })} value={u.role} onChange={(e) => void setRole(u, e.target.value)}>
+                      <option value="user">{t("org.identity.roleUser")}</option>
+                      <option value="kb-editor">{t("org.identity.kbEditorLower")}</option>
                     </select>
                   )}
                 </td>
-                <td>{u.status === "active" ? "ativo" : <strong>{u.status}</strong>}</td>
+                <td>{u.status === "active" ? t("org.common.active") : <strong>{u.status}</strong>}</td>
                 <td>
                   {u.role !== "master" && (
                     <Button size="compact" variant="ghost" onClick={() => void setStatus(u, u.status === "active" ? "disabled" : "active")}>
-                      {u.status === "active" ? "Desativar" : "Reativar"}
+                      {u.status === "active" ? t("org.identity.disable") : t("org.identity.reenable")}
                     </Button>
                   )}
                 </td>

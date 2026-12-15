@@ -15,9 +15,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ApiError } from "../../api";
+import { t, useT } from "../../i18n";
 import {
   ALL_STRATEGIES,
-  STRATEGY_HELP,
   describeModelError,
   describeStrategyModelError,
   getRouter,
@@ -25,6 +25,7 @@ import {
   listStrategies,
   putRouter,
   putStrategy,
+  strategyHelp,
   strategyLabel,
   type StrategyId,
   type StrategyRow,
@@ -32,6 +33,19 @@ import {
 import { Badge, Dialog } from "../ui";
 import { Button } from "../Button";
 import "../../styles/models.css";
+
+// Texto traduzido com um trecho em <strong>: a chave leva o marcador no lugar do trecho.
+const SPLIT = "\u0001";
+function withStrong(text: string, strong: string) {
+  const [a, b] = text.split(SPLIT);
+  return (
+    <>
+      {a}
+      <strong>{strong}</strong>
+      {b}
+    </>
+  );
+}
 
 /** Status exibido: o do backend quando existe; na automatic deriva do
  * default (a router_config não carrega status no contrato). */
@@ -47,7 +61,7 @@ async function loadStrategyRow(id: string): Promise<StrategyRow> {
     const rows = await listStrategies();
     const found = rows.find((r) => r.id === id);
     if (found) return found;
-    if (id !== "automatic") throw new Error("estratégia não retornada pelo gateway");
+    if (id !== "automatic") throw new Error(t("admin.strategies.notReturned"));
   } catch (e) {
     if (id !== "automatic") throw e;
   }
@@ -66,6 +80,7 @@ async function loadStrategyRow(id: string): Promise<StrategyRow> {
 }
 
 export default function StrategiesSection() {
+  const { t } = useT();
   const [rows, setRows] = useState<StrategyRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -79,7 +94,7 @@ export default function StrategiesSection() {
       } catch (e) {
         setError(
           e instanceof ApiError && e.status === 404
-            ? "A tabela de estratégias ainda não existe neste gateway — a estratégia Auto segue configurável pelo roteador."
+            ? t("admin.strategies.noTable")
             : describeModelError(e),
         );
       } finally {
@@ -102,27 +117,25 @@ export default function StrategiesSection() {
 
   return (
     <section className="wide">
-      <h2>Modelos por tipo</h2>
+      <h2>{t("admin.strategies.title")}</h2>
       <p className="muted">
-        Qual modelo atende cada tipo de pedido. Auto é dinâmico (roteador);
-        Econômico, Balanceado, Desempenho e Somente local são escolhas fixas
-        do admin. Clique numa linha para configurar.
+        {t("admin.strategies.lede")}
       </p>
 
       {error && <div className="banner">{error}</div>}
 
       {loading ? (
-        <p className="muted">carregando estratégias…</p>
+        <p className="muted">{t("admin.strategies.loading")}</p>
       ) : ordered.length === 0 ? (
-        <p className="muted">nenhuma estratégia retornada pelo gateway</p>
+        <p className="muted">{t("admin.strategies.none")}</p>
       ) : (
         <table className="table">
           <thead>
             <tr>
-              <th>Tipo</th>
-              <th>Modelo</th>
-              <th>Fallback</th>
-              <th>Status</th>
+              <th>{t("admin.strategies.col.type")}</th>
+              <th>{t("admin.strategies.col.model")}</th>
+              <th>{t("admin.strategies.col.fallback")}</th>
+              <th>{t("admin.strategies.col.status")}</th>
             </tr>
           </thead>
           <tbody>
@@ -132,7 +145,7 @@ export default function StrategiesSection() {
                 className="row-link"
                 tabIndex={0}
                 role="button"
-                aria-label={`Configurar estratégia ${strategyLabel(row.id)}`}
+                aria-label={t("admin.strategies.configureAria", { name: strategyLabel(row.id) })}
                 onClick={() => setOpenId(row.id)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
@@ -144,23 +157,23 @@ export default function StrategiesSection() {
                 <td>
                   <strong>{strategyLabel(row.id)}</strong>
                   {row.complex_enabled && (
-                    <span className="muted"> · complexas: {row.complex_model ?? "ligado"}</span>
+                    <span className="muted"> · {t("admin.strategies.complex", { model: row.complex_model ?? t("admin.strategies.on") })}</span>
                   )}
                 </td>
                 <td className="muted">
                   {row.model ??
                     (row.mode === "policy" && row.preview_model
-                      ? `${row.preview_model} (por política)`
+                      ? t("admin.strategies.byPolicyModel", { model: row.preview_model })
                       : "—")}
                 </td>
-                <td className="muted">{row.fallback ?? (row.mode === "policy" ? "automático" : "—")}</td>
+                <td className="muted">{row.fallback ?? (row.mode === "policy" ? t("admin.strategies.automatic") : "—")}</td>
                 <td>
                   {row.mode === "policy" ? (
-                    <Badge tone="accent">por política</Badge>
+                    <Badge tone="accent">{t("admin.strategies.badge.policy")}</Badge>
                   ) : statusOf(row) === "configured" ? (
-                    <Badge tone="success">configurado</Badge>
+                    <Badge tone="success">{t("admin.strategies.badge.configured")}</Badge>
                   ) : (
-                    <Badge tone="warning">faltando</Badge>
+                    <Badge tone="warning">{t("admin.strategies.badge.missing")}</Badge>
                   )}
                 </td>
               </tr>
@@ -202,7 +215,7 @@ function draftFrom(row: StrategyRow): Draft {
 function modelOptions(current: string | null, enabled: string[]): { value: string; label: string }[] {
   const items = enabled.map((n) => ({ value: n, label: n }));
   if (current && !enabled.includes(current)) {
-    items.push({ value: current, label: `${current} (desabilitado — escolha outro)` });
+    items.push({ value: current, label: t("admin.strategies.disabledOption", { name: current }) });
   }
   return items;
 }
@@ -218,6 +231,7 @@ function StrategyDialog({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const { t } = useT();
   const isAutomatic = strategyId === "automatic";
   const [row, setRow] = useState<StrategyRow | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -271,21 +285,21 @@ function StrategyDialog({
     }
   }
 
-  const help = strategyId ? (STRATEGY_HELP as Record<string, string>)[strategyId] : "";
+  const help = strategyId ? strategyHelp(strategyId) : "";
 
   return (
     <Dialog
       open={open}
-      title={strategyId ? `Estratégia — ${strategyLabel(strategyId)}` : "Estratégia"}
+      title={strategyId ? t("admin.strategies.dialogTitle", { name: strategyLabel(strategyId) }) : t("admin.strategies.dialogTitleBare")}
       onClose={onClose}
       wide
       actions={
         <>
           <Button variant="secondary" onClick={onClose}>
-            Fechar
+            {t("common.close")}
           </Button>
           <Button variant="primary" onClick={() => void save()} disabled={!canSave} loading={saving}>
-            Salvar
+            {t("common.save")}
           </Button>
         </>
       }
@@ -294,20 +308,18 @@ function StrategyDialog({
       {help && <p className="muted settings-help">{help}</p>}
       {strategyId === "local" && (
         <p className="model-field-hint">
-          Modelo e fallback têm que pertencer a provedores locais (flag “local”
-          no provedor). Sem configuração válida o envio falha com erro claro —{" "}
-          <strong>nunca cai para a nuvem</strong>.
+          {withStrong(t("admin.strategies.localHint", { strong: SPLIT }), t("admin.strategies.localHintStrong"))}
         </p>
       )}
 
       {!draft ? (
-        <p className="muted">carregando…</p>
+        <p className="muted">{t("common.loading")}</p>
       ) : (
         <div className="router-selects">
           <label className="model-field">
-            <span>{isAutomatic ? "Modelo padrão" : "Modelo"}</span>
+            <span>{isAutomatic ? t("admin.strategies.defaultModel") : t("admin.strategies.col.model")}</span>
             <select value={draft.model} onChange={(e) => set("model", e.target.value)}>
-              {isAutomatic && <option value="">(nenhum)</option>}
+              {isAutomatic && <option value="">{t("admin.strategies.noneOpt")}</option>}
               {modelOptions(row?.model ?? null, enabledModels).map((o) => (
                 <option key={o.value} value={o.value}>
                   {o.label}
@@ -316,14 +328,14 @@ function StrategyDialog({
             </select>
             <p className="model-field-hint">
               {isAutomatic
-                ? "Usado por todo pedido sem model — sem default, esses pedidos falham."
-                : "Escolha fixa do admin para este tipo de pedido."}
+                ? t("admin.strategies.defaultHint")
+                : t("admin.strategies.fixedHint")}
             </p>
           </label>
           <label className="model-field">
-            <span>Fallback</span>
+            <span>{t("admin.strategies.col.fallback")}</span>
             <select value={draft.fallback} onChange={(e) => set("fallback", e.target.value)}>
-              <option value="">(nenhum)</option>
+              <option value="">{t("admin.strategies.noneOpt")}</option>
               {modelOptions(row?.fallback ?? null, enabledModels).map((o) => (
                 <option key={o.value} value={o.value}>
                   {o.label}
@@ -331,20 +343,19 @@ function StrategyDialog({
               ))}
             </select>
             <p className="model-field-hint">
-              UMA retry única — só falha de transporte/5xx e enquanto nada
-              chegou ao cliente (antes do primeiro chunk).
+              {t("admin.strategies.fallbackHint")}
             </p>
           </label>
           {isAutomatic && (
             <>
               <label className="model-field">
-                <span>Modelo complexo</span>
+                <span>{t("admin.strategies.complexModel")}</span>
                 <select
                   value={draft.complex_model}
                   disabled={!draft.complex_enabled}
                   onChange={(e) => set("complex_model", e.target.value)}
                 >
-                  <option value="">(nenhum)</option>
+                  <option value="">{t("admin.strategies.noneOpt")}</option>
                   {modelOptions(row?.complex_model ?? null, enabledModels).map((o) => (
                     <option key={o.value} value={o.value}>
                       {o.label}
@@ -353,18 +364,17 @@ function StrategyDialog({
                 </select>
               </label>
               <div className="model-field">
-                <span>Tarefas complexas</span>
+                <span>{t("admin.strategies.complexTasks")}</span>
                 <label className="model-flags" style={{ margin: 0 }}>
                   <input
                     type="checkbox"
                     checked={draft.complex_enabled}
                     onChange={(e) => set("complex_enabled", e.target.checked)}
                   />
-                  rotear tarefas complexas
+                  {t("admin.strategies.routeComplex")}
                 </label>
                 <p className="model-field-hint">
-                  Heurística local (sem LLM): código, pedido de análise ou
-                  prompt longo (&gt; ~2000 caracteres) ⇒ modelo complexo.
+                  {t("admin.strategies.complexHint")}
                 </p>
               </div>
             </>

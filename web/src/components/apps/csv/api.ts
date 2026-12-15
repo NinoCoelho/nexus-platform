@@ -1,5 +1,6 @@
 // Cliente da API de CSV/TSV do vault (CRUD simples para o editor).
 import { BASE, appFetch as fetch } from "../http";
+import { t } from "../../../i18n";
 
 export interface CsvPage {
   path: string;
@@ -25,7 +26,7 @@ export async function getVaultCsv(
   if (opts.sort) params.set("sort", opts.sort);
   if (opts.sort_dir) params.set("sort_dir", opts.sort_dir);
   const res = await fetch(`${BASE}/vault/csv?${params.toString()}`);
-  if (!res.ok) throw new Error(`Erro ao carregar o CSV: ${res.status}`);
+  if (!res.ok) throw new Error(t("apps.csv.err.load", { status: res.status }));
   return res.json();
 }
 
@@ -38,7 +39,7 @@ export async function addVaultCsvRow(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ path, values }),
   });
-  if (!res.ok) throw new Error(`Erro ao adicionar linha: ${res.status}`);
+  if (!res.ok) throw new Error(t("apps.csv.err.addRow", { status: res.status }));
   return res.json();
 }
 
@@ -48,13 +49,13 @@ export async function updateVaultCsvCell(path: string, rowIndex: number, column:
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ path, row_index: rowIndex, column, value }),
   });
-  if (!res.ok) throw new Error(`Erro ao atualizar a célula: ${res.status}`);
+  if (!res.ok) throw new Error(t("apps.csv.err.updateCell", { status: res.status }));
 }
 
 export async function deleteVaultCsvRow(path: string, rowIndex: number): Promise<void> {
   const params = new URLSearchParams({ path, row_index: String(rowIndex) });
   const res = await fetch(`${BASE}/vault/csv/row?${params.toString()}`, { method: "DELETE" });
-  if (!res.ok) throw new Error(`Erro ao excluir a linha: ${res.status}`);
+  if (!res.ok) throw new Error(t("apps.csv.err.deleteRow", { status: res.status }));
 }
 
 export async function setVaultCsvSchema(
@@ -66,6 +67,6 @@ export async function setVaultCsvSchema(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ path, columns }),
   });
-  if (!res.ok) throw new Error(`Erro ao salvar o esquema: ${res.status}`);
+  if (!res.ok) throw new Error(t("apps.csv.err.saveSchema", { status: res.status }));
   return res.json();
 }

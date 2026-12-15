@@ -1,5 +1,5 @@
 import { useT } from "../../i18n";
-import { thinkingWords } from "./liveWords";
+import { hintText, thinkingWords, type RoutingHint } from "./liveWords";
 import { useRotatingWord } from "./useRotatingWord";
 import { useRef, useState } from "react";
 import {
@@ -38,6 +38,7 @@ export function AssistantMsg({
   tools,
   reasoning,
   reasoningLive,
+  hint,
 }: {
   content: string;
   sid?: string;
@@ -51,6 +52,7 @@ export function AssistantMsg({
   reasoning?: string;
   /** Raciocínio ainda em curso: o rótulo varia enquanto o modelo pensa. */
   reasoningLive?: boolean;
+  hint?: RoutingHint | null;
 }) {
   const { t } = useT();
   const [copied, setCopied] = useState(false);
@@ -103,7 +105,7 @@ export function AssistantMsg({
   return (
     <div className="msg-assistant-wrap">
       {bot && <span className="bot-chip">@{bot.handle} · {bot.name}</span>}
-      {reasoning && <Reasoning text={reasoning} live={reasoningLive} />}
+      <ThinkingRow text={reasoning} live={reasoningLive} hint={hint} />
       {tools && tools.length > 0 && <ToolTimeline steps={tools} />}
       <div className={`msg assistant ${raw ? "raw" : "md"}`}>
         {raw ? (
@@ -177,19 +179,29 @@ export function AssistantMsg({
   );
 }
 
-/** Raciocínio do modelo (evento `thinking` com texto) — recolhido por padrão.
- * Enquanto `live`, o rótulo varia ("Matutando…", "Ruminando…"); depois, "Raciocínio". */
-export function Reasoning({ text, live }: { text: string; live?: boolean }) {
+/** Linha de raciocínio: à esquerda as palavras que variam enquanto o modelo trabalha
+ * (ou "Raciocínio ▸", que abre o texto); à direita, como o pedido foi lido
+ * ("Entendi: código — um trabalho elaborado"), desde o início do turno. */
+export function ThinkingRow({ text, live, hint }: { text?: string; live?: boolean; hint?: RoutingHint | null }) {
   const [open, setOpen] = useState(false);
   const { t } = useT();
   const word = useRotatingWord(thinkingWords(), !!live, 2400);
+  const h = hintText(hint);
+  if (!text && !live && !h) return null;
+  const label = live ? <span className="reasoning-word" key={word}>{word}…</span> : t("chat.reasoning");
   return (
     <div className="reasoning">
-      <button className="reasoning-head" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <Brain size={13} />{" "}
-        {live ? <span className="reasoning-word" key={word}>{word}…</span> : t("chat.reasoning")} {open ? "▾" : "▸"}
-      </button>
-      {open && <p className="reasoning-text">{text}</p>}
+      <div className="thinking-row">
+        {text ? (
+          <button className="reasoning-head" onClick={() => setOpen(!open)} aria-expanded={open}>
+            <Brain size={13} />{" "}{label} {open ? "▾" : "▸"}
+          </button>
+        ) : live ? (
+          <span className="reasoning-head reasoning-idle"><Brain size={13} />{" "}{label}</span>
+        ) : <span />}
+        {h && <span className="thinking-hint">{h}</span>}
+      </div>
+      {open && text && <p className="reasoning-text">{text}</p>}
     </div>
   );
 }

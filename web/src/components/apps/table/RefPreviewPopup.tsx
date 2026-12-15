@@ -20,6 +20,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
+import { useT, errorMessage } from "../../../i18n";
 import type { FieldSchema } from "../types/form";
 import {
   deriveLabelInfo,
@@ -64,6 +65,7 @@ export function RefPreviewPopup({
   onOpenTable,
   trail,
 }: Props) {
+  const { t } = useT();
   const [state, setState] = useState<State>({
     loading: true,
     error: null,
@@ -106,7 +108,7 @@ export function RefPreviewPopup({
         setState((s) => ({
           ...s,
           loading: false,
-          error: err instanceof Error ? err.message : String(err),
+          error: errorMessage(err),
         }));
       }
     })();
@@ -143,7 +145,7 @@ export function RefPreviewPopup({
       <div
         className="at-dt-ref-popup"
         role="dialog"
-        aria-label={`Prévia da referência ${refId}`}
+        aria-label={t("apps.refPreview.aria", { id: refId })}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="at-dt-ref-popup-header">
@@ -165,14 +167,14 @@ export function RefPreviewPopup({
             type="button"
             className="at-dt-ref-popup-close"
             onClick={onClose}
-            aria-label="Fechar prévia"
+            aria-label={t("apps.refPreview.close")}
           >
             <X size={14} />
           </button>
         </div>
 
         <div className="at-dt-ref-popup-body">
-          {state.loading && <div className="at-dt-ref-popup-status">Carregando…</div>}
+          {state.loading && <div className="at-dt-ref-popup-status">{t("common.loading")}</div>}
           {state.error && (
             <div className="at-dt-ref-popup-status at-dt-ref-popup-status--error">
               {state.error}
@@ -180,7 +182,10 @@ export function RefPreviewPopup({
           )}
           {!state.loading && !state.error && !state.row && (
             <div className="at-dt-ref-popup-status">
-              Nenhuma linha com id <code>{refId}</code> nesta tabela.
+              {(() => {
+                const [pre, post] = t("apps.refPreview.noRow", { id: "\u0000" }).split("\u0000");
+                return <>{pre}<code>{refId}</code>{post}</>;
+              })()}
             </div>
           )}
           {!state.loading && !state.error && state.row && (
@@ -214,11 +219,11 @@ export function RefPreviewPopup({
               className="at-dt-ref-popup-action"
               onClick={() => onOpenTable(targetPath, refId)}
             >
-              Abrir tabela
+              {t("apps.refPreview.openTable")}
             </button>
           )}
           <button type="button" className="at-dt-ref-popup-action" onClick={onClose}>
-            Fechar
+            {t("common.close")}
           </button>
         </div>
       </div>
@@ -283,6 +288,7 @@ interface RefValueLinkProps {
  * the user can still click and drill.
  */
 function RefValueLink({ targetPath, refId, onPick }: RefValueLinkProps) {
+  const { t } = useT();
   const [label, setLabel] = useState<string>(refId);
 
   useEffect(() => {
@@ -308,7 +314,7 @@ function RefValueLink({ targetPath, refId, onPick }: RefValueLinkProps) {
       type="button"
       className="at-dt-ref-popup-link"
       onClick={() => onPick({ targetPath, refId })}
-      title={`Abrir ${targetPath}#${refId}`}
+      title={t("apps.refPreview.open", { target: `${targetPath}#${refId}` })}
     >
       {label}
     </button>

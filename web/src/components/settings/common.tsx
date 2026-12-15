@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { api } from "../../api";
+import { errorMessage, useT } from "../../i18n";
 
 export interface EngineConfig {
   agent: Record<string, number | string | boolean>;
@@ -30,7 +31,7 @@ export function useEngineConfig() {
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    api<EngineConfig>("GET", "/api/config").then(setCfg).catch((e) => setError(String(e)));
+    api<EngineConfig>("GET", "/api/config").then(setCfg).catch((e) => setError(errorMessage(e)));
   }, []);
 
   const patch = useCallback(async (body: Record<string, unknown>) => {
@@ -40,7 +41,7 @@ export function useEngineConfig() {
       setSaved(true);
       setTimeout(() => setSaved(false), 1500);
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     }
   }, []);
   return { cfg, error, saved, patch };
@@ -87,11 +88,12 @@ export function Segmented<T extends string>({
 export function SectionFrame({
   title, help, error, saved, children,
 }: { title: string; help?: string; error?: string; saved?: boolean; children: ReactNode }) {
+  const { t } = useT();
   return (
     <>
       {error && <div className="banner">{error}</div>}
       <section className="settings-section">
-        <h3>{title}{saved && <span className="set-saved"> · salvo</span>}</h3>
+        <h3>{title}{saved && <span className="set-saved"> · {t("settings.saved")}</span>}</h3>
         {help && <p className="muted settings-help">{help}</p>}
         {children}
       </section>

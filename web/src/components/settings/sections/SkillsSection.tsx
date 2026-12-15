@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Download, Plus, Sparkles, Upload } from "lucide-react";
 
+import { useT } from "../../../i18n";
 import { Button } from "../../Button";
 import {
   errText,
@@ -28,6 +29,7 @@ type EditorState =
   | { kind: "new"; initial?: SkillForm };
 
 export function SkillsSection() {
+  const { t } = useT();
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -65,14 +67,16 @@ export function SkillsSection() {
       if (/\.md$/i.test(file.name)) {
         const raw = await file.text();
         const p = parseSkill(raw);
-        if (!p) throw new Error("SKILL.md sem name/description legíveis no frontmatter");
+        if (!p) throw new Error(t("settings.skills.badFrontmatter"));
         await skillsApi.create(p.name, raw);
-        setNotice(`Importada: ${p.name}`);
+        setNotice(t("settings.skills.imported", { name: p.name }));
       } else {
         const r = await importSkillsArchive(file);
+        const n = r.imported.length;
         setNotice(
-          `Importadas: ${r.imported.length}` +
-            (r.skipped.length ? ` · ignoradas: ${r.skipped.map((s) => `${s.name} (${s.reason})`).join(", ")}` : ""),
+          r.skipped.length
+            ? t("settings.skills.importedSkipped", { n, skipped: r.skipped.map((s) => `${s.name} (${s.reason})`).join(", ") })
+            : t("settings.skills.importedCount", { n }),
         );
       }
       await reload();
@@ -123,26 +127,24 @@ export function SkillsSection() {
       {notice && <p className="sk-muted" role="status">{notice}</p>}
 
       <section className="settings-section">
-        <h3>Skills</h3>
+        <h3>{t("settings.skills.title")}</h3>
         <p className="muted settings-help">
-          Desligue o que você não usa: a skill sai do catálogo do agente na
-          próxima mensagem (religar devolve). Clique numa skill para ver o
-          conteúdo, os segredos que ela exige e editar.
+          {t("settings.skills.help")}
         </p>
 
         <div className="sk-toolbar">
           <input
             className="input"
             type="search"
-            aria-label="Buscar skills"
-            placeholder="Buscar por nome ou descrição…"
+            aria-label={t("settings.skills.searchAria")}
+            placeholder={t("settings.skills.searchPlaceholder")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-          <Button size="compact" variant="primary" onClick={() => setWizard(true)}><Sparkles size={13} /> Assistente</Button>
-          <Button size="compact" onClick={() => setEditor({ kind: "new" })}><Plus size={13} /> Nova</Button>
-          <Button size="compact" onClick={() => fileRef.current?.click()}><Upload size={13} /> Importar</Button>
-          <Button size="compact" onClick={() => void onExportAll()}><Download size={13} /> Exportar tudo</Button>
+          <Button size="compact" variant="primary" onClick={() => setWizard(true)}><Sparkles size={13} /> {t("settings.skills.wizard")}</Button>
+          <Button size="compact" onClick={() => setEditor({ kind: "new" })}><Plus size={13} /> {t("settings.skills.new")}</Button>
+          <Button size="compact" onClick={() => fileRef.current?.click()}><Upload size={13} /> {t("settings.skills.import")}</Button>
+          <Button size="compact" onClick={() => void onExportAll()}><Download size={13} /> {t("settings.skills.exportAll")}</Button>
           <input
             ref={fileRef}
             type="file"
@@ -157,10 +159,10 @@ export function SkillsSection() {
         </div>
 
         {allTags.length > 0 && (
-          <div className="sk-filter" role="group" aria-label="Filtrar por tag">
-            <button type="button" className={`sk-chip ${tag === "" ? "on" : ""}`} aria-pressed={tag === ""} onClick={() => setTag("")}>todas</button>
-            {allTags.map((t) => (
-              <button key={t} type="button" className={`sk-chip ${tag === t ? "on" : ""}`} aria-pressed={tag === t} onClick={() => setTag(tag === t ? "" : t)}>{t}</button>
+          <div className="sk-filter" role="group" aria-label={t("settings.skills.filterAria")}>
+            <button type="button" className={`sk-chip ${tag === "" ? "on" : ""}`} aria-pressed={tag === ""} onClick={() => setTag("")}>{t("settings.skills.allTags")}</button>
+            {allTags.map((tg) => (
+              <button key={tg} type="button" className={`sk-chip ${tag === tg ? "on" : ""}`} aria-pressed={tag === tg} onClick={() => setTag(tag === tg ? "" : tg)}>{tg}</button>
             ))}
           </div>
         )}
@@ -178,19 +180,19 @@ export function SkillsSection() {
                   type="button"
                   role="switch"
                   aria-checked={sk.enabled}
-                  aria-label={`Skill ${sk.name}`}
+                  aria-label={t("settings.skills.itemAria", { name: sk.name })}
                   className="switch"
                   onClick={() => void toggleSkill(sk.name, !sk.enabled)}
                 >
                   <span className="switch-thumb" />
                 </button>
               ) : (
-                <span className="sk-muted">sempre ligada</span>
+                <span className="sk-muted">{t("settings.skills.alwaysOn")}</span>
               )}
             </div>
           ))}
-          {skills.length === 0 && <p className="muted">nenhuma skill no seu plano</p>}
-          {skills.length > 0 && shown.length === 0 && <p className="muted">nenhuma skill corresponde ao filtro</p>}
+          {skills.length === 0 && <p className="muted">{t("settings.skills.empty")}</p>}
+          {skills.length > 0 && shown.length === 0 && <p className="muted">{t("settings.skills.noMatch")}</p>}
         </div>
       </section>
 
@@ -202,7 +204,7 @@ export function SkillsSection() {
           togglable={current?.togglable !== false}
           onToggle={(v) => void toggleSkill(open, v)}
           onEdit={editFrom}
-          onDeleted={(n) => { setOpen(null); setNotice(`Excluída: ${n}`); void reload(); }}
+          onDeleted={(n) => { setOpen(null); setNotice(t("settings.skills.deleted", { name: n })); void reload(); }}
           onClose={() => setOpen(null)}
         />
       )}

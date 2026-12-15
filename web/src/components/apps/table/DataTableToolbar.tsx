@@ -4,6 +4,7 @@ import { useRef } from "react";
 import type { DataTableView } from "../api/datatable";
 import type { FieldSchema } from "../types/form";
 import ColumnVisibilityMenu from "./ColumnVisibilityMenu";
+import { useT } from "../../../i18n";
 
 interface Props {
   title: string | undefined;
@@ -29,16 +30,17 @@ export default function DataTableToolbar({
   onSearchChange, onApplyView, onClearView, onSaveView, onDeleteView,
   onToggleHidden, onExportCSV, onImportCSV, onOpenSchema, onAddRow,
 }: Props) {
+  const { t } = useT();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   return (
     <div className="at-dt-header">
-      <span className="at-dt-title">{title ?? "Tabela de Dados"}</span>
+      <span className="at-dt-title">{title ?? t("apps.toolbar.defaultTitle")}</span>
       <div className="at-dt-header-actions">
         <input
           type="search"
           className="at-search"
-          placeholder="Buscar…"
+          placeholder={t("apps.toolbar.search")}
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
         />
@@ -52,32 +54,32 @@ export default function DataTableToolbar({
               else onClearView();
             }}
           >
-            <option value="">Todas as linhas</option>
+            <option value="">{t("apps.toolbar.allRows")}</option>
             {views.map((v) => <option key={v.name} value={v.name}>{v.name}</option>)}
           </select>
         )}
-        <button className="at-pill" onClick={onSaveView} title="Salvar filtro/ordenação atual como visão">
-          Salvar visão
+        <button className="at-pill" onClick={onSaveView} title={t("apps.toolbar.saveViewTitle")}>
+          {t("apps.toolbar.saveView")}
         </button>
         {activeView && (
           <button
             className="at-action-btn at-action-btn--delete"
             onClick={onDeleteView}
-            title="Excluir a visão ativa"
+            title={t("apps.toolbar.deleteViewTitle")}
           >
-            Excluir visão
+            {t("apps.toolbar.deleteView")}
           </button>
         )}
         <ColumnVisibilityMenu fields={fields} hidden={hidden} onToggle={onToggleHidden} />
-        <button className="at-pill" onClick={onExportCSV} title="Baixar como CSV">
-          Exportar
+        <button className="at-pill" onClick={onExportCSV} title={t("apps.toolbar.exportTitle")}>
+          {t("apps.toolbar.export")}
         </button>
         <button
           className="at-pill"
           onClick={() => fileInputRef.current?.click()}
-          title="Importar linhas de CSV"
+          title={t("apps.toolbar.importTitle")}
         >
-          Importar
+          {t("apps.toolbar.import")}
         </button>
         <input
           ref={fileInputRef}
@@ -90,11 +92,11 @@ export default function DataTableToolbar({
             e.target.value = "";
           }}
         />
-        <button className="at-pill" onClick={onOpenSchema} title="Editar esquema">
-          Esquema
+        <button className="at-pill" onClick={onOpenSchema} title={t("apps.toolbar.editSchema")}>
+          {t("apps.csv.schema")}
         </button>
         <button className="at-pill" onClick={onAddRow}>
-          + Adicionar Linha
+          {t("apps.toolbar.addRow")}
         </button>
       </div>
     </div>

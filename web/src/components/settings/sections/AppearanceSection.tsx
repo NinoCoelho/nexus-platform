@@ -46,29 +46,30 @@ function LanguagePicker() {
 }
 
 export function AppearanceSection() {
+  const { t } = useT();
   const theme = useThemeSetting();
   const [density, setDens] = useState<Density>(getDensity);
   const [font, setFont] = useState<FontSize>(getFontSize);
 
   return (
-    <SectionFrame title="Aparência" help="Preferências deste navegador; não afetam outros dispositivos.">
+    <SectionFrame title={t("settings.appearance.title")} help={t("settings.appearance.help")}>
       {i18nEnabled() && <LanguagePicker />}
       <Segmented<ThemeSetting>
-        label="Tema"
+        label={t("settings.appearance.theme")}
         value={theme}
-        options={[{ id: "light", label: "Claro" }, { id: "dark", label: "Escuro" }, { id: "system", label: "Sistema" }]}
+        options={[{ id: "light", label: t("settings.appearance.theme.light") }, { id: "dark", label: t("settings.appearance.theme.dark") }, { id: "system", label: t("settings.appearance.theme.system") }]}
         onChange={(v) => setThemeSetting(v)}
       />
       <Segmented<Density>
-        label="Densidade"
+        label={t("settings.appearance.density")}
         value={density}
-        options={[{ id: "compact", label: "Compacta" }, { id: "comfortable", label: "Confortável" }, { id: "spacious", label: "Ampla" }]}
+        options={[{ id: "compact", label: t("settings.appearance.density.compact") }, { id: "comfortable", label: t("settings.appearance.density.comfortable") }, { id: "spacious", label: t("settings.appearance.density.spacious") }]}
         onChange={(v) => { setDens(v); setDensity(v); }}
       />
       <Segmented<FontSize>
-        label="Tamanho da fonte"
+        label={t("settings.appearance.font")}
         value={font}
-        options={[{ id: "small", label: "Pequena" }, { id: "medium", label: "Média" }, { id: "large", label: "Grande" }]}
+        options={[{ id: "small", label: t("settings.appearance.font.small") }, { id: "medium", label: t("settings.appearance.font.medium") }, { id: "large", label: t("settings.appearance.font.large") }]}
         onChange={(v) => { setFont(v); setFontSize(v); }}
       />
     </SectionFrame>

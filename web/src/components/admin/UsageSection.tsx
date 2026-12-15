@@ -5,6 +5,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../../api";
+import { errorMessage, fmtCurrency, fmtNumber, useT } from "../../i18n";
 import {
   listUsageByModel,
   strategyLabel,
@@ -15,6 +16,7 @@ import { Dialog, EmptyState, Skeleton } from "../ui";
 import "../../styles/models.css";
 
 export default function UsageSection({ users }: { users: UserRow[] }) {
+  const { t } = useT();
   const [usage, setUsage] = useState<UsageRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -27,7 +29,7 @@ export default function UsageSection({ users }: { users: UserRow[] }) {
       try {
         setUsage((await api<{ rows: UsageRow[] }>("GET", "/admin/usage")).rows);
       } catch (e) {
-        setError(String(e));
+        setError(errorMessage(e));
       } finally {
         setLoading(false);
       }
@@ -53,14 +55,14 @@ export default function UsageSection({ users }: { users: UserRow[] }) {
 
   return (
     <section className="wide">
-      <h2>Uso</h2>
+      <h2>{t("org.usage.title")}</h2>
 
       <div className="admin-toolbar">
         <input
           className="admin-search"
-          placeholder="buscar por usuário…"
+          placeholder={t("org.usage.searchPh")}
           value={search}
-          aria-label="Buscar uso por usuário"
+          aria-label={t("org.usage.searchAria")}
           onChange={(e) => setSearch(e.target.value)}
         />
       </div>
@@ -73,14 +75,14 @@ export default function UsageSection({ users }: { users: UserRow[] }) {
           <Skeleton style={{ height: 34 }} />
         </div>
       ) : filtered.length === 0 ? (
-        <EmptyState message={usage.length === 0 ? "nenhum uso registrado" : "nenhum resultado para a busca"} />
+        <EmptyState message={usage.length === 0 ? t("org.usage.emptyNone") : t("org.usage.emptySearch")} />
       ) : (
         <table>
           <thead>
             <tr>
-              <th>Usuário</th>
-              <th>Chamadas</th>
-              <th>Custo</th>
+              <th>{t("org.usage.colUser")}</th>
+              <th>{t("org.usage.colCalls")}</th>
+              <th>{t("org.usage.colCost")}</th>
             </tr>
           </thead>
           <tbody>
@@ -89,13 +91,13 @@ export default function UsageSection({ users }: { users: UserRow[] }) {
                 key={row.user_id}
                 className="admin-row"
                 tabIndex={0}
-                aria-label={`Detalhes de uso de ${emails.get(row.user_id) ?? row.user_id}`}
+                aria-label={t("org.usage.detailAria", { user: emails.get(row.user_id) ?? row.user_id })}
                 onClick={() => setDetail(row)}
                 onKeyDown={(e) => e.key === "Enter" && setDetail(row)}
               >
                 <td>{emails.get(row.user_id) ?? `${row.user_id.slice(0, 8)}…`}</td>
                 <td className="num">{row.calls}</td>
-                <td className="num">${Number(row.cost_usd).toFixed(4)}</td>
+                <td className="num">{fmtCurrency(Number(row.cost_usd), "USD", 4)}</td>
               </tr>
             ))}
           </tbody>
@@ -106,30 +108,30 @@ export default function UsageSection({ users }: { users: UserRow[] }) {
 
       <Dialog
         open={detail !== null}
-        title="Uso acumulado"
+        title={t("org.usage.dialogTitle")}
         onClose={() => setDetail(null)}
       >
         {detail && (
           <div className="admin-form-grid">
             <label className="settings-field">
-              <span>Usuário</span>
+              <span>{t("org.usage.colUser")}</span>
               <input readOnly value={emails.get(detail.user_id) ?? detail.user_id} />
             </label>
             <label className="settings-field">
-              <span>Chamadas</span>
+              <span>{t("org.usage.colCalls")}</span>
               <input readOnly className="num" value={detail.calls} />
             </label>
             <label className="settings-field">
-              <span>Tokens de entrada</span>
-              <input readOnly className="num" value={(detail.input_tokens ?? 0).toLocaleString("pt-BR")} />
+              <span>{t("org.usage.tokensIn")}</span>
+              <input readOnly className="num" value={fmtNumber(detail.input_tokens ?? 0)} />
             </label>
             <label className="settings-field">
-              <span>Tokens de saída</span>
-              <input readOnly className="num" value={(detail.output_tokens ?? 0).toLocaleString("pt-BR")} />
+              <span>{t("org.usage.tokensOut")}</span>
+              <input readOnly className="num" value={fmtNumber(detail.output_tokens ?? 0)} />
             </label>
             <label className="settings-field">
-              <span>Custo</span>
-              <input readOnly className="num" value={`$${Number(detail.cost_usd).toFixed(4)}`} />
+              <span>{t("org.usage.colCost")}</span>
+              <input readOnly className="num" value={fmtCurrency(Number(detail.cost_usd), "USD", 4)} />
             </label>
           </div>
         )}
@@ -145,6 +147,7 @@ export default function UsageSection({ users }: { users: UserRow[] }) {
  * heurística). Leitura pura; rota pode não existir num gateway velho — 404
  * vira aviso local, o resto da seção segue de pé. */
 function UsageByModel() {
+  const { t } = useT();
   const [rows, setRows] = useState<ModelUsageRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -158,8 +161,8 @@ function UsageByModel() {
       } catch (e) {
         setError(
           e instanceof ApiError && e.status === 404
-            ? "Visão por modelo ainda não disponível neste gateway."
-            : String(e),
+            ? t("org.usage.noModelView")
+            : errorMessage(e),
         );
       } finally {
         setLoading(false);
@@ -184,14 +187,14 @@ function UsageByModel() {
 
   return (
     <div className="usage-by-model">
-      <h3>Por modelo e estratégia</h3>
+      <h3>{t("org.usage.byModel")}</h3>
 
       <div className="admin-toolbar">
         <input
           className="admin-search"
-          placeholder="buscar por modelo ou estratégia…"
+          placeholder={t("org.usage.modelSearchPh")}
           value={search}
-          aria-label="Buscar uso por modelo ou estratégia"
+          aria-label={t("org.usage.modelSearchAria")}
           onChange={(e) => setSearch(e.target.value)}
         />
       </div>
@@ -205,17 +208,17 @@ function UsageByModel() {
         </div>
       ) : filtered.length === 0 ? (
         <EmptyState
-          message={rows.length === 0 ? "nenhum uso registrado por modelo" : "nenhum resultado para a busca"}
+          message={rows.length === 0 ? t("org.usage.modelEmptyNone") : t("org.usage.emptySearch")}
         />
       ) : (
         <table>
           <thead>
             <tr>
-              <th>Modelo</th>
-              <th>Estratégia</th>
-              <th>Chamadas</th>
-              <th>Tokens</th>
-              <th>Custo</th>
+              <th>{t("org.usage.colModel")}</th>
+              <th>{t("org.usage.colStrategy")}</th>
+              <th>{t("org.usage.colCalls")}</th>
+              <th>{t("org.usage.colTokens")}</th>
+              <th>{t("org.usage.colCost")}</th>
             </tr>
           </thead>
           <tbody>
@@ -225,13 +228,13 @@ function UsageByModel() {
                   <strong>{r.model}</strong>
                 </td>
                 <td className="muted">
-                  {r.strategy === "" ? "direto (sem estratégia)" : strategyLabel(r.strategy)}
+                  {r.strategy === "" ? t("org.usage.direct") : strategyLabel(r.strategy)}
                 </td>
                 <td className="num">{r.calls}</td>
                 <td className="num">
-                  {((r.input_tokens ?? 0) + (r.output_tokens ?? 0)).toLocaleString("pt-BR")}
+                  {fmtNumber((r.input_tokens ?? 0) + (r.output_tokens ?? 0))}
                 </td>
-                <td className="num">${Number(r.cost_usd).toFixed(4)}</td>
+                <td className="num">{fmtCurrency(Number(r.cost_usd), "USD", 4)}</td>
               </tr>
             ))}
           </tbody>

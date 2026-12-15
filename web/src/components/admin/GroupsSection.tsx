@@ -5,11 +5,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api";
+import { errorMessage, fmtNumber, useT } from "../../i18n";
 import type { GroupRow, UserRow } from "../../types";
 import { Button } from "../Button";
 import { EmptyState, Skeleton } from "../ui";
 import GroupDialog from "./GroupDialog";
-import { dateBr } from "./UsersSection";
+import { fmtListDate } from "./UsersSection";
 
 export default function GroupsSection({
   users,
@@ -21,6 +22,7 @@ export default function GroupsSection({
   /** Membros mudaram nos diálogos — o Admin revalida a lista de usuários. */
   onRefreshUsers: () => void;
 }) {
+  const { t } = useT();
   const [groups, setGroups] = useState<GroupRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -52,7 +54,7 @@ export default function GroupsSection({
         }
         setSkillCounts(counts);
       } catch (e) {
-        setError(String(e));
+        setError(errorMessage(e));
       } finally {
         setLoading(false);
       }
@@ -77,18 +79,18 @@ export default function GroupsSection({
 
   return (
     <section className="wide">
-      <h2>Grupos</h2>
+      <h2>{t("org.groups.title")}</h2>
 
       <div className="admin-toolbar">
         <input
           className="admin-search"
-          placeholder="buscar por nome…"
+          placeholder={t("org.groups.searchPh")}
           value={search}
-          aria-label="Buscar grupos"
+          aria-label={t("org.groups.searchAria")}
           onChange={(e) => setSearch(e.target.value)}
         />
         <Button variant="primary" size="compact" onClick={() => setDialog({ group: null })}>
-          Novo grupo
+          {t("org.groups.new")}
         </Button>
       </div>
 
@@ -101,19 +103,19 @@ export default function GroupsSection({
         </div>
       ) : filtered.length === 0 ? (
         <EmptyState
-          message={groups.length === 0 ? "nenhum grupo — crie o primeiro para associar usuários" : "nenhum grupo para a busca"}
-          action={groups.length === 0 ? { label: "Novo grupo", onClick: () => setDialog({ group: null }) } : undefined}
+          message={groups.length === 0 ? t("org.groups.emptyNone") : t("org.groups.emptySearch")}
+          action={groups.length === 0 ? { label: t("org.groups.new"), onClick: () => setDialog({ group: null }) } : undefined}
         />
       ) : (
         <table>
           <thead>
             <tr>
-              <th>Nome</th>
-              <th>Membros</th>
-              <th>Quota mensal</th>
-              <th>Gate semanal</th>
-              <th>Skills ligadas</th>
-              <th>Criado em</th>
+              <th>{t("org.common.name")}</th>
+              <th>{t("org.groups.colMembers")}</th>
+              <th>{t("org.groups.colQuota")}</th>
+              <th>{t("org.groups.colGate")}</th>
+              <th>{t("org.groups.colSkills")}</th>
+              <th>{t("org.groups.colCreated")}</th>
             </tr>
           </thead>
           <tbody>
@@ -122,7 +124,7 @@ export default function GroupsSection({
                 key={g.id}
                 className="admin-row"
                 tabIndex={0}
-                aria-label={`Abrir detalhes do grupo ${g.name}`}
+                aria-label={t("org.groups.openAria", { name: g.name })}
                 onClick={() => setDialog({ group: g })}
                 onKeyDown={(e) => e.key === "Enter" && setDialog({ group: g })}
               >
@@ -130,10 +132,10 @@ export default function GroupsSection({
                   <strong>{g.name}</strong>
                 </td>
                 <td className="num">{usersLoading ? "…" : (memberCount[g.id] ?? 0)}</td>
-                <td>{g.quota_monthly_usd == null ? <span className="muted">ilimitado</span> : `$${g.quota_monthly_usd}/mês`}</td>
+                <td>{g.quota_monthly_usd == null ? <span className="muted">{t("org.groups.unlimited")}</span> : t("org.groups.perMonth", { amount: fmtNumber(g.quota_monthly_usd, { style: "currency", currency: "USD", minimumFractionDigits: 0, maximumFractionDigits: 2 }) })}</td>
                 <td>{g.gate_weekly_pct}%</td>
                 <td className="num">{skillCounts[g.id] ?? 0}</td>
-                <td className="muted">{dateBr(g.created_at)}</td>
+                <td className="muted">{fmtListDate(g.created_at)}</td>
               </tr>
             ))}
           </tbody>

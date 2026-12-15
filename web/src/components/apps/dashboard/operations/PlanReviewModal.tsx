@@ -10,6 +10,7 @@ import { Button } from "../../../Button";
 import { Textarea } from "../../../Input";
 import { Dialog } from "../../../ui";
 import { getSession, subscribeSession } from "../session";
+import { useT, errorMessage } from "../../../../i18n";
 
 interface PlanStep {
   action: string;
@@ -49,6 +50,7 @@ function parseSteps(json: string): PlanStep[] | null {
 }
 
 export default function PlanReviewModal({ operation, sessionId, onApprove, onCancel }: Props) {
+  const { t } = useT();
   const [planText, setPlanText] = useState<string | null>(null);
   const [editedPlan, setEditedPlan] = useState("");
   const [prose, setProse] = useState("");
@@ -68,7 +70,7 @@ export default function PlanReviewModal({ operation, sessionId, onApprove, onCan
         const fence = extractPlanFence(content);
         if (!fence) {
           setStatus("failed");
-          setError("O agente não devolveu um plano legível. Tente de novo ou refine o prompt.");
+          setError(t("apps.plan.unreadable"));
           setProse(content);
           return;
         }
@@ -79,7 +81,7 @@ export default function PlanReviewModal({ operation, sessionId, onApprove, onCan
       } catch (e) {
         if (cancelled) return;
         setStatus("failed");
-        setError((e as Error).message);
+        setError(errorMessage(e));
       }
     };
 
@@ -89,7 +91,7 @@ export default function PlanReviewModal({ operation, sessionId, onApprove, onCan
       done = true;
       if (data.status !== "done") {
         setStatus("failed");
-        setError((data.error as string | undefined) ?? "A geração do plano falhou");
+        setError((data.error as string | undefined) ?? t("apps.plan.failed"));
         return;
       }
       void finish();
@@ -134,35 +136,35 @@ export default function PlanReviewModal({ operation, sessionId, onApprove, onCan
     <Dialog
       open
       wide
-      title={`Prévia: ${operation.label}`}
+      title={t("apps.plan.title", { label: operation.label })}
       onClose={onCancel}
       actions={
         <>
-          <Button variant="ghost" onClick={onCancel} disabled={committing}>Cancelar</Button>
+          <Button variant="ghost" onClick={onCancel} disabled={committing}>{t("common.cancel")}</Button>
           <Button
             variant="primary"
             onClick={() => void handleApprove()}
             disabled={status !== "ready"}
             loading={committing}
-            title={status === "ready" ? "Executa a ação seguindo este plano." : "Aguardando o plano…"}
+            title={status === "ready" ? t("apps.plan.approveTitle") : t("apps.plan.waiting")}
           >
-            Aprovar e executar
+            {t("apps.plan.approve")}
           </Button>
         </>
       }
     >
       {status === "running" && (
         <p className="ad-hint">
-          <span className="ad-spin" aria-hidden /> Montando o plano… o agente lê o que precisa sem fazer alterações.
+          <span className="ad-spin" aria-hidden /> {t("apps.plan.building")}
         </p>
       )}
 
       {status === "failed" && (
         <div className="ad-error">
-          {error ?? "A geração do plano falhou"}
+          {error ?? t("apps.plan.failed")}
           {prose && (
             <details>
-              <summary>Mostrar a resposta do agente</summary>
+              <summary>{t("apps.plan.showReply")}</summary>
               <pre className="ad-pre">{prose}</pre>
             </details>
           )}
@@ -178,14 +180,14 @@ export default function PlanReviewModal({ operation, sessionId, onApprove, onCan
                 <li key={i} className={`ad-plan-step${step.mutates ? " ad-plan-step-mutates" : ""}`}>
                   <span className="ad-plan-action">{step.action}</span>
                   {step.target && <span className="ad-plan-target">{step.target}</span>}
-                  {step.mutates && <span className="ad-plan-tag" title="Este passo altera dados.">escrita</span>}
+                  {step.mutates && <span className="ad-plan-tag" title={t("apps.plan.mutatesTitle")}>{t("apps.plan.mutates")}</span>}
                   {step.detail && <div className="ad-plan-detail">{step.detail}</div>}
                 </li>
               ))}
             </ol>
           )}
           <details className="ad-plan-edit">
-            <summary>Editar o JSON do plano</summary>
+            <summary>{t("apps.plan.editJson")}</summary>
             <Textarea
               value={editedPlan}
               onChange={(e) => setEditedPlan(e.target.value)}

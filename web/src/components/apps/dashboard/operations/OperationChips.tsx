@@ -7,6 +7,7 @@
 import type { ReactNode } from "react";
 import { AlertTriangle, Check, FileText, MessageSquare, Sparkles, X } from "lucide-react";
 import type { DashboardOperation } from "../../api/dashboard";
+import { useT } from "../../../../i18n";
 
 export type OpRunStatus = "running" | "done" | "failed";
 
@@ -26,13 +27,13 @@ interface Props {
   onRemoveOperation?: (opId: string) => void;
 }
 
-function indicatorTitle(state?: OpRunState): string {
+function indicatorTitle(state: OpRunState | undefined, t: ReturnType<typeof useT>["t"]): string {
   if (!state) return "";
-  if (state.status === "running") return "Ação em andamento — clique para acompanhar";
+  if (state.status === "running") return t("apps.ops.running");
   if (state.status === "failed") {
-    return state.error ? `Última execução falhou: ${state.error}` : "Última execução falhou — clique para ver o que houve";
+    return state.error ? t("apps.ops.lastFailedWith", { error: state.error }) : t("apps.ops.lastFailed");
   }
-  return "Última execução concluída — clique para ver";
+  return t("apps.ops.lastDone");
 }
 
 function renderIndicator(status: OpRunStatus): ReactNode {
@@ -50,11 +51,12 @@ export default function OperationChips({
   onAddOperationWizard,
   onRemoveOperation,
 }: Props) {
+  const { t } = useT();
   return (
     <div className="ad-chips">
       {operations.map((op) => {
         const state = runState?.[op.id];
-        const title = indicatorTitle(state);
+        const title = indicatorTitle(state, t);
         return (
           <div key={op.id} className={`ad-chip ad-chip-${op.kind}`}>
             <button
@@ -89,8 +91,8 @@ export default function OperationChips({
                   e.stopPropagation();
                   onRemoveOperation(op.id);
                 }}
-                title="Remover ação"
-                aria-label="Remover ação"
+                title={t("apps.ops.remove")}
+                aria-label={t("apps.ops.remove")}
               >
                 <X size={13} />
               </button>
@@ -98,17 +100,17 @@ export default function OperationChips({
           </div>
         );
       })}
-      <button type="button" className="ad-chip ad-chip-add" onClick={onAddOperation} title="Adicionar uma ação (formulário simples)">
-        + Ação
+      <button type="button" className="ad-chip ad-chip-add" onClick={onAddOperation} title={t("apps.ops.addTitle")}>
+        {t("apps.ops.addAction")}
       </button>
       {onAddOperationWizard && (
         <button
           type="button"
           className="ad-chip ad-chip-add"
           onClick={onAddOperationWizard}
-          title="Projete uma ação com o assistente — descreva o que quer e o agente ajuda a montar."
+          title={t("apps.ops.wizardTitle")}
         >
-          <Sparkles size={14} /> Assistente
+          <Sparkles size={14} /> {t("apps.ops.wizard")}
         </button>
       )}
     </div>

@@ -1,5 +1,6 @@
 // API client for vault data-dashboards (per-database `_data.md`).
 import { BASE, appFetch as fetch } from "../http";
+import { t } from "../../../i18n";
 
 export type OperationKind = "chat" | "form";
 
@@ -107,7 +108,7 @@ export interface Dashboard {
 
 export async function fetchDashboard(folder: string): Promise<Dashboard> {
   const res = await fetch(`${BASE}/vault/dashboard?folder=${encodeURIComponent(folder)}`);
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   return res.json();
 }
 
@@ -122,7 +123,7 @@ export async function putDashboard(
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error((body as { detail?: string }).detail ?? `erro ${res.status} do servidor`);
+    throw new Error((body as { detail?: string }).detail ?? t("apps.err.server", { status: res.status }));
   }
   return res.json();
 }
@@ -138,7 +139,7 @@ export async function addOperation(
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error((body as { detail?: string }).detail ?? `erro ${res.status} do servidor`);
+    throw new Error((body as { detail?: string }).detail ?? t("apps.err.server", { status: res.status }));
   }
   return res.json();
 }
@@ -176,7 +177,7 @@ export async function fetchRunHistory(folder: string): Promise<RunHistory> {
   const res = await fetch(
     `${BASE}/vault/dashboard/run-history?folder=${encodeURIComponent(folder)}`,
   );
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   return res.json();
 }
 
@@ -199,7 +200,7 @@ export async function runOperation(
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error((body as { detail?: string }).detail ?? `erro ${res.status} do servidor`);
+    throw new Error((body as { detail?: string }).detail ?? t("apps.err.server", { status: res.status }));
   }
   return res.json();
 }
@@ -220,7 +221,7 @@ export async function planOperation(
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error((body as { detail?: string }).detail ?? `erro ${res.status} do servidor`);
+    throw new Error((body as { detail?: string }).detail ?? t("apps.err.server", { status: res.status }));
   }
   return res.json();
 }
@@ -241,7 +242,7 @@ export async function executeOperation(
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error((body as { detail?: string }).detail ?? `erro ${res.status} do servidor`);
+    throw new Error((body as { detail?: string }).detail ?? t("apps.err.server", { status: res.status }));
   }
   return res.json();
 }
@@ -251,7 +252,7 @@ export async function deleteOperation(folder: string, opId: string): Promise<Das
     `${BASE}/vault/dashboard/operations/${encodeURIComponent(opId)}?folder=${encodeURIComponent(folder)}`,
     { method: "DELETE" },
   );
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   return res.json();
 }
 
@@ -287,7 +288,7 @@ export async function addWidget(
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error((body as { detail?: string }).detail ?? `erro ${res.status} do servidor`);
+    throw new Error((body as { detail?: string }).detail ?? t("apps.err.server", { status: res.status }));
   }
   return res.json();
 }
@@ -297,7 +298,7 @@ export async function deleteWidget(folder: string, widgetId: string): Promise<Da
     `${BASE}/vault/dashboard/widgets/${encodeURIComponent(widgetId)}?folder=${encodeURIComponent(folder)}`,
     { method: "DELETE" },
   );
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   return res.json();
 }
 
@@ -308,7 +309,7 @@ export async function fetchWidgetContent(
   const res = await fetch(
     `${BASE}/vault/dashboard/widgets/${encodeURIComponent(widgetId)}/content?folder=${encodeURIComponent(folder)}`,
   );
-  if (!res.ok) throw new Error(`erro ${res.status} do servidor`);
+  if (!res.ok) throw new Error(t("apps.err.server", { status: res.status }));
   return res.json();
 }
 
@@ -326,7 +327,7 @@ export async function executeWidget(
   );
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error((body as { detail?: string }).detail ?? `erro ${res.status} do servidor`);
+    throw new Error((body as { detail?: string }).detail ?? t("apps.err.server", { status: res.status }));
   }
   return res.json();
 }
@@ -361,7 +362,7 @@ export async function previewWidget(
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error((body as { detail?: string }).detail ?? `erro ${res.status} do servidor`);
+    throw new Error((body as { detail?: string }).detail ?? t("apps.err.server", { status: res.status }));
   }
   const data = await res.json();
   return data.result as WidgetQueryResult;
@@ -382,7 +383,7 @@ export async function designWidget(
   );
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error((body as { detail?: string }).detail ?? `erro ${res.status} do servidor`);
+    throw new Error((body as { detail?: string }).detail ?? t("apps.err.server", { status: res.status }));
   }
   return res.json();
 }
@@ -420,7 +421,7 @@ export async function startWizard(
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error((body as { detail?: string }).detail ?? `erro ${res.status} do servidor`);
+    throw new Error((body as { detail?: string }).detail ?? t("apps.err.server", { status: res.status }));
   }
   return res.json();
 }
@@ -435,7 +436,7 @@ export async function deleteDatabase(
   );
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error((body as { detail?: string }).detail ?? `erro ${res.status} do servidor`);
+    throw new Error((body as { detail?: string }).detail ?? t("apps.err.server", { status: res.status }));
   }
   return res.json();
 }

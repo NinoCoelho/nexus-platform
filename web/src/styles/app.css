@@ -1515,6 +1515,16 @@ button:where([class^="at-"], [class*=" at-"], [class^="ax-"], [class*=" ax-"],
   gap: 6px;
   padding: 0;
 }
+.thinking-row { align-items: baseline; display: flex; gap: var(--space-3); justify-content: space-between; }
+.thinking-hint {
+  color: var(--text-faint, var(--text-muted));
+  font-size: 12px;
+  font-style: italic;
+  margin-left: auto;
+  opacity: 0.9;
+  text-align: right;
+}
+.reasoning-idle { cursor: default; }
 .reasoning-text {
   border-left: 2px solid var(--border);
   color: var(--text-secondary);
@@ -1616,7 +1626,6 @@ button:where([class^="at-"], [class*=" at-"], [class^="ax-"], [class*=" ax-"],
 }
 
 .agent-status-word { animation: status-word-in 0.35s ease both; }
-.agent-status-hint { color: var(--text-faint, var(--text-muted)); font-style: italic; opacity: 0.85; }
 .reasoning-word { animation: status-word-in 0.35s ease both; display: inline-block; }
 @keyframes status-word-in { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .agent-status-word, .reasoning-word { animation: none; } }

@@ -26,6 +26,7 @@ import { getVizComponent } from "../widgets/viz";
 import type { VizConfig as VizVizConfig } from "../widgets/viz/types";
 import Md from "./Md";
 import { getSession, runChatTurn } from "./session";
+import { useT, errorMessage } from "../../../i18n";
 
 const MAX_RETRIES = 3;
 
@@ -49,21 +50,6 @@ interface ChatMessage {
 const PROPOSAL_FENCE: Record<WizardKind, string> = {
   widget: "nexus-widget-proposal",
   operation: "nexus-operation-proposal",
-};
-
-const PLACEHOLDER_CREATE: Record<WizardKind, string> = {
-  widget: "O que você quer ver?\nEx.: \"Consultas por trimestre em gráfico de barras\"",
-  operation: "Que ação você quer adicionar?\nEx.: \"Um botão que resume o último paciente atendido\"",
-};
-
-const VIZ_TYPE_LABEL: Record<string, string> = {
-  bar: "Gráfico de barras",
-  line: "Gráfico de linhas",
-  area: "Gráfico de área",
-  pie: "Gráfico de pizza",
-  donut: "Gráfico de rosca",
-  table: "Tabela",
-  kpi: "Indicador (KPI)",
 };
 
 function slug(s: string): string {
@@ -175,6 +161,7 @@ export default function Wizard({
   onApproveOperation,
   onCancel,
 }: Props) {
+  const { t } = useT();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -220,7 +207,7 @@ export default function Wizard({
       await new Promise((r) => setTimeout(r, 800));
     }
     setBusy(false);
-    toast("O assistente não respondeu a tempo. Tente de novo ou feche.", "error");
+    toast(t("apps.wizard.timeout"), "error");
   }, []);
 
   const resetPreview = () => {
@@ -242,7 +229,7 @@ export default function Wizard({
       void pollFirstReply(session_id);
     } catch (e) {
       setBusy(false);
-      toast(`Não foi possível iniciar o assistente: ${(e as Error).message}`, "error");
+      toast(t("apps.wizard.startFailed", { error: errorMessage(e) }), "error");
     }
   }, [folder, kind, pollFirstReply]);
 
@@ -273,7 +260,7 @@ export default function Wizard({
         }
       });
     } catch (e) {
-      toast(`O turno do assistente falhou: ${(e as Error).message}`, "error");
+      toast(t("apps.wizard.turnFailed", { error: errorMessage(e) }), "error");
       setMessages((m) => {
         if (m.length && m[m.length - 1].role === "assistant" && !m[m.length - 1].content) return m.slice(0, -1);
         return m;
@@ -374,7 +361,7 @@ export default function Wizard({
           setPreviewLoading(false);
         }
       } catch (e) {
-        if (!cancelled) retryOrFail((e as Error).message, "");
+        if (!cancelled) retryOrFail(errorMessage(e), "");
       }
     })();
     return () => { cancelled = true; };
@@ -405,8 +392,12 @@ export default function Wizard({
     return [widgetProposal.viz_type, ...(widgetProposal.alternatives ?? [])];
   }, [widgetProposal]);
   const currentViz = activeVizType ?? widgetProposal?.viz_type ?? null;
-  const title = editing ? `Editar: ${editing.title}` : kind === "widget" ? "Criar widget" : "Criar ação";
-  const placeholder = editing ? "O que você quer mudar neste widget?" : PLACEHOLDER_CREATE[kind];
+  const title = editing ? t("apps.wizard.editTitle", { title: editing.title }) : kind === "widget" ? t("apps.wizard.createWidget") : t("apps.wizard.createAction");
+  const placeholder = editing ? t("apps.wizard.editPh") : kind === "widget" ? t("apps.wizard.createWidgetPh") : t("apps.wizard.createActionPh");
+  const vizLabels: Record<string, string> = {
+    bar: t("apps.viz.bar"), line: t("apps.viz.line"), area: t("apps.viz.area"), pie: t("apps.viz.pie"),
+    donut: t("apps.viz.donut"), table: t("apps.viz.table"), kpi: t("apps.viz.kpi"),
+  };
 
   return (
     <Dialog open wide title={title} onClose={onCancel}>
@@ -423,7 +414,7 @@ export default function Wizard({
           );
         })}
         {busy && !bootstrapped && messages.length === 1 && (
-          <div className="ad-wz-msg ad-wz-msg-assistant"><span className="ad-hint">Pensando…</span></div>
+          <div className="ad-wz-msg ad-wz-msg-assistant"><span className="ad-hint">{t("apps.wizard.thinking")}</span></div>
         )}
       </div>
 
@@ -442,7 +433,7 @@ export default function Wizard({
                   onClick={() => setActiveVizType(vt === widgetProposal.viz_type ? null : vt)}
                   disabled={previewLoading}
                 >
-                  {VIZ_TYPE_LABEL[vt] ?? vt}
+                  {vizLabels[vt] ?? vt}
                 </button>
               ))}
             </div>
@@ -451,17 +442,17 @@ export default function Wizard({
           <div className="ad-wz-preview">
             {(previewLoading || autoRetrying) && !previewError && (
               <p className="ad-hint ad-center">
-                {autoRetrying ? `Corrigindo a consulta… (tentativa ${retryCountRef.current}/${MAX_RETRIES})` : "Carregando prévia…"}
+                {autoRetrying ? t("apps.wizard.fixing", { n: retryCountRef.current, max: MAX_RETRIES }) : t("apps.wizard.loadingPreview")}
               </p>
             )}
             {!previewLoading && !autoRetrying && previewError && (
               <div className="ad-error">
-                <strong>A consulta falhou</strong>
+                <strong>{t("apps.wizard.queryFailed")}</strong>
                 <div className="ad-mono">{previewError}</div>
               </div>
             )}
             {!previewLoading && !autoRetrying && !previewError && previewResult && previewResult.rows.length > 0 && currentViz && (
-              <Suspense fallback={<p className="ad-hint ad-center">Carregando gráfico…</p>}>
+              <Suspense fallback={<p className="ad-hint ad-center">{t("common.chart.loading")}</p>}>
                 <WidgetPreviewRenderer
                   vizType={currentViz}
                   result={previewResult}
@@ -470,7 +461,7 @@ export default function Wizard({
               </Suspense>
             )}
             {!previewLoading && !autoRetrying && !previewError && previewResult && previewResult.rows.length === 0 && (
-              <p className="ad-hint">A consulta retornou 0 linhas.</p>
+              <p className="ad-hint">{t("apps.wizard.zeroRows")}</p>
             )}
           </div>
 
@@ -482,22 +473,22 @@ export default function Wizard({
               loading={committing}
               disabled={previewLoading || autoRetrying || !!previewError || (!!previewResult && previewResult.error !== undefined)}
             >
-              Adicionar ao dashboard
+              {t("apps.wizard.addToDashboard")}
             </Button>
-            <span className="ad-hint">Ou continue conversando para refinar.</span>
+            <span className="ad-hint">{t("apps.wizard.refine")}</span>
           </div>
         </div>
       )}
 
       {proposal?.kind === "operation" && (
         <div className="ad-wz-proposal">
-          <div className="ad-wz-proposal-title">Ação proposta</div>
+          <div className="ad-wz-proposal-title">{t("apps.wizard.proposedAction")}</div>
           <pre className="ad-pre">{JSON.stringify(proposal.operation, null, 2)}</pre>
           <div className="ad-wz-proposal-actions">
             <Button variant="primary" size="compact" onClick={() => void handleApprove()} loading={committing}>
-              Criar ação
+              {t("apps.wizard.createActionBtn")}
             </Button>
-            <span className="ad-hint">Ou continue conversando para refinar.</span>
+            <span className="ad-hint">{t("apps.wizard.refine")}</span>
           </div>
         </div>
       )}
@@ -506,7 +497,7 @@ export default function Wizard({
         <Textarea
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder={messages.length === 0 ? placeholder : "Responda ao assistente…"}
+          placeholder={messages.length === 0 ? placeholder : t("apps.wizard.replyPh")}
           rows={3}
           disabled={busy}
           onKeyDown={(e) => {
@@ -517,9 +508,9 @@ export default function Wizard({
           }}
         />
         <div className="ad-wz-input-actions">
-          <Button variant="ghost" onClick={onCancel} disabled={committing}>Cancelar</Button>
-          <Button variant="primary" onClick={handleSend} disabled={!draft.trim()} loading={busy} title="Enviar (Cmd/Ctrl + Enter)">
-            {sessionId ? "Enviar" : "Começar"}
+          <Button variant="ghost" onClick={onCancel} disabled={committing}>{t("common.cancel")}</Button>
+          <Button variant="primary" onClick={handleSend} disabled={!draft.trim()} loading={busy} title={t("apps.wizard.sendTitle")}>
+            {sessionId ? t("apps.chat.send") : t("apps.wizard.start")}
           </Button>
         </div>
       </div>

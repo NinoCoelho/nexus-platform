@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MessageSquare, Send, Square, X } from "lucide-react";
 import { useDatabaseChatSession, type BubbleMessage } from "./useDatabaseChatSession";
 import Md from "./Md";
+import { useT } from "../../../i18n";
 
 const SIZE_KEY = "nexus.dataBubbleSize";
 const MIN_W = 320;
@@ -35,6 +36,7 @@ interface Props {
 }
 
 export default function AppChat({ folder, databaseTitle, onTurnComplete }: Props) {
+  const { t } = useT();
   const session = useDatabaseChatSession(folder, { onTurnComplete });
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
@@ -87,7 +89,7 @@ export default function AppChat({ folder, databaseTitle, onTurnComplete }: Props
 
   if (!open) {
     return (
-      <button type="button" className="ad-fab" onClick={() => setOpen(true)} title="Conversar sobre este banco" aria-label="Abrir chat do banco">
+      <button type="button" className="ad-fab" onClick={() => setOpen(true)} title={t("apps.chat.fabTitle")} aria-label={t("apps.chat.fabAria")}>
         <MessageSquare size={16} /> Chat
       </button>
     );
@@ -95,28 +97,28 @@ export default function AppChat({ folder, databaseTitle, onTurnComplete }: Props
 
   return (
     <div className="ad-bubble" style={{ width: size.w, height: size.h }}>
-      <div className="ad-bubble-resize" onMouseDown={handleResizeStart} role="separator" aria-label="Redimensionar chat" title="Arraste para redimensionar" />
+      <div className="ad-bubble-resize" onMouseDown={handleResizeStart} role="separator" aria-label={t("apps.chat.resizeAria")} title={t("apps.chat.resizeTitle")} />
       <header className="ad-bubble-head">
         <span className="ad-bubble-title">
           <MessageSquare size={15} />
           {databaseTitle || folder.split("/").pop() || "Banco"}
         </span>
-        <button type="button" className="ad-icon-btn" onClick={() => setOpen(false)} title="Recolher" aria-label="Recolher chat">
+        <button type="button" className="ad-icon-btn" onClick={() => setOpen(false)} title={t("apps.chat.collapse")} aria-label={t("apps.chat.collapseAria")}>
           <X size={15} />
         </button>
       </header>
 
       <div ref={scrollRef} className="ad-bubble-msgs">
         {visible.length === 0 && !session.bootstrapping && !session.thinking && (
-          <p className="ad-bubble-empty">Pergunte qualquer coisa sobre este banco. Eu conheço cada tabela e cada ação salva.</p>
+          <p className="ad-bubble-empty">{t("apps.chat.empty")}</p>
         )}
-        {session.bootstrapping && <p className="ad-bubble-empty">Preparando o contexto…</p>}
+        {session.bootstrapping && <p className="ad-bubble-empty">{t("apps.chat.preparing")}</p>}
         {visible.map((m, i) => (
           <div key={i} className={`ad-msg ad-msg-${m.role}`}>
             {m.role === "assistant"
               ? m.content
                 ? <Md sessionId={session.sessionId}>{m.content}</Md>
-                : <span className="ad-spin" aria-label="pensando" />
+                : <span className="ad-spin" aria-label={t("apps.chat.thinking")} />
               : m.content}
           </div>
         ))}
@@ -128,15 +130,15 @@ export default function AppChat({ folder, databaseTitle, onTurnComplete }: Props
           className="input"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="Pergunte sobre este banco…"
+          placeholder={t("apps.chat.placeholder")}
           disabled={session.thinking}
         />
         {session.thinking ? (
-          <button type="button" className="ad-icon-btn ad-send" onClick={session.stop} aria-label="Parar" title="Parar">
+          <button type="button" className="ad-icon-btn ad-send" onClick={session.stop} aria-label={t("apps.chat.stop")} title={t("apps.chat.stop")}>
             <Square size={14} />
           </button>
         ) : (
-          <button type="submit" className="ad-icon-btn ad-send" disabled={!draft.trim()} aria-label="Enviar" title="Enviar">
+          <button type="submit" className="ad-icon-btn ad-send" disabled={!draft.trim()} aria-label={t("apps.chat.send")} title={t("apps.chat.send")}>
             <Send size={15} />
           </button>
         )}

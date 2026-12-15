@@ -10,6 +10,7 @@
 // motivo aparece no banner local do diálogo.
 
 import { useEffect, useState } from "react";
+import { useT } from "../../i18n";
 import { ConfirmDialog, Dialog } from "../ui";
 import { Button } from "../Button";
 import {
@@ -19,9 +20,23 @@ import {
   describeProbeError,
   patchProvider,
   probeProviderModels,
+  strategyLabel,
   type ProviderRow,
   type ProviderWrite,
 } from "../../apiModels";
+
+// Texto traduzido com um trecho em <strong>: a chave leva o marcador no lugar do trecho.
+const SPLIT = "\u0001";
+function withStrong(text: string, strong: string) {
+  const [a, b] = text.split(SPLIT);
+  return (
+    <>
+      {a}
+      <strong>{strong}</strong>
+      {b}
+    </>
+  );
+}
 
 // Mesmos patterns aceitos pelo servidor — validamos local para feedback
 // imediato, mas o motivo definitivo de qualquer erro vem do backend.
@@ -80,6 +95,7 @@ export function ProviderDialog({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const { t } = useT();
   const editing = provider !== null;
   const [form, setForm] = useState<FormState>(() => formFrom(provider));
   // Estado do campo secret — nunca pré-populado: o servidor não devolve a
@@ -146,7 +162,7 @@ export function ProviderDialog({
       const list = await probeProviderModels(provider.id);
       setTestResult({
         ok: true,
-        text: `${list.length} ${list.length === 1 ? "modelo encontrado" : "modelos encontrados"} ✓`,
+        text: t("admin.providerDialog.testOk", { n: list.length }),
       });
     } catch (e) {
       setTestResult({ ok: false, text: describeProbeError(e) });
@@ -174,7 +190,7 @@ export function ProviderDialog({
     <>
       <Dialog
         open={open}
-        title={editing ? `Provedor — ${provider?.name ?? ""}` : "Novo provedor"}
+        title={editing ? t("admin.providerDialog.titleEdit", { name: provider?.name ?? "" }) : t("admin.providers.new")}
         onClose={onClose}
         wide
         actions={
@@ -183,10 +199,10 @@ export function ProviderDialog({
               variant="ghost"
               disabled={!editing || testing}
               loading={testing}
-              title={editing ? undefined : "Salve o provedor para testar a conexão"}
+              title={editing ? undefined : t("admin.providerDialog.testNeedsSave")}
               onClick={() => void testConnection()}
             >
-              Testar conexão
+              {t("admin.providerDialog.test")}
             </Button>
             {testResult && (
               <span
@@ -198,45 +214,43 @@ export function ProviderDialog({
             )}
             {editing && (
               <Button variant="destructive" onClick={() => setConfirmDelete(true)}>
-                Excluir
+                {t("common.delete")}
               </Button>
             )}
             <span className="model-dialog-grow" />
             <Button variant="secondary" onClick={onClose}>
-              Fechar
+              {t("common.close")}
             </Button>
             <Button variant="primary" onClick={() => void save()} disabled={!canSave} loading={saving}>
-              Salvar
+              {t("common.save")}
             </Button>
           </div>
         }
       >
         {error && <div className="banner">{error}</div>}
         <p className="muted settings-help">
-          O provedor guarda a base URL e a chave de API dos modelos ligados a
-          ele. A chave fica criptografada no servidor e nunca sai dele —
-          nenhuma tela aqui mostra ou devolve o valor.
+          {t("admin.providerDialog.intro")}
         </p>
         <div className="model-form">
           <label className="model-field">
-            <span>Nome</span>
+            <span>{t("admin.providerDialog.name")}</span>
             <input
               value={form.name}
               disabled={editing}
-              placeholder="ex.: openrouter"
+              placeholder={t("admin.providerDialog.namePlaceholder")}
               onChange={(e) => set("name", e.target.value)}
             />
             {editing && (
-              <p className="model-field-hint">O nome é a chave do provedor — não pode ser renomeado.</p>
+              <p className="model-field-hint">{t("admin.providerDialog.nameLocked")}</p>
             )}
           </label>
           {/* div, não label: com botões dentro, clicar no rótulo acionaria
               o primeiro botão (button é "labelable"). */}
           <div className="model-field">
-            <span>Chave de API</span>
+            <span>{t("admin.providerDialog.apiKey")}</span>
             {hasKey && keyMode === "keep" ? (
               <div className="provider-key-row">
-                <span className="provider-key-ok">chave configurada ✓</span>
+                <span className="provider-key-ok">{t("admin.providerDialog.keySet")}</span>
                 <Button
                   variant="secondary"
                   size="compact"
@@ -245,27 +259,27 @@ export function ProviderDialog({
                     setApiKey("");
                   }}
                 >
-                  Substituir
+                  {t("admin.providerDialog.replace")}
                 </Button>
                 <Button variant="secondary" size="compact" onClick={() => setKeyMode("remove")}>
-                  Remover chave
+                  {t("admin.providerDialog.removeKey")}
                 </Button>
               </div>
             ) : hasKey && keyMode === "remove" ? (
               <div className="provider-key-row">
-                <span className="provider-key-removed">a chave será removida ao salvar</span>
+                <span className="provider-key-removed">{t("admin.providerDialog.keyWillRemove")}</span>
                 <Button variant="secondary" size="compact" onClick={() => setKeyMode("keep")}>
-                  Desfazer
+                  {t("admin.providerDialog.undo")}
                 </Button>
               </div>
             ) : (
               <div className="provider-key-row">
                 <input
                   type="password"
-                  aria-label="Chave de API"
+                  aria-label={t("admin.providerDialog.apiKey")}
                   value={apiKey}
                   autoComplete="new-password"
-                  placeholder="sk-… (criptografada no servidor; nunca sai dele)"
+                  placeholder={t("admin.providerDialog.keyPlaceholder")}
                   onChange={(e) => setApiKey(e.target.value)}
                 />
                 {hasKey && (
@@ -277,15 +291,15 @@ export function ProviderDialog({
                       setApiKey("");
                     }}
                   >
-                    Cancelar
+                    {t("common.cancel")}
                   </Button>
                 )}
               </div>
             )}
             <p className="model-field-hint">
               {hasKey && keyMode === "replace"
-                ? "Digite a nova chave — vazio ou Cancelar mantém a atual."
-                : "Opcional — provedores locais podem nem ter chave. Fica criptografada no servidor e nunca sai dele: o gateway a usa por dentro (busca de modelos e envio)."}
+                ? t("admin.providerDialog.keyHintReplace")
+                : t("admin.providerDialog.keyHint")}
             </p>
           </div>
           <label className="model-field model-span-2">
@@ -297,15 +311,14 @@ export function ProviderDialog({
             />
           </label>
           <label className="model-field model-span-2">
-            <span>Env var da API key (fallback legado)</span>
+            <span>{t("admin.providerDialog.envVar")}</span>
             <input
               value={form.api_key_env}
               placeholder="OPENROUTER_API_KEY"
               onChange={(e) => set("api_key_env", e.target.value)}
             />
             <p className="model-field-hint">
-              Opcional — só entra quando não há chave configurada acima.
-              Guardamos o NOME da variável de ambiente, nunca o valor.
+              {t("admin.providerDialog.envHint")}
             </p>
           </label>
         </div>
@@ -316,7 +329,7 @@ export function ProviderDialog({
               checked={form.local}
               onChange={(e) => set("local", e.target.checked)}
             />
-            provedor local/privado
+            {t("admin.providerDialog.local")}
           </label>
           <label>
             <input
@@ -324,21 +337,19 @@ export function ProviderDialog({
               checked={form.enabled}
               onChange={(e) => set("enabled", e.target.checked)}
             />
-            habilitado
+            {t("admin.providerDialog.enabled")}
           </label>
         </div>
         <p className="model-field-hint">
-          “Provedor local/privado” declara que os modelos dele rodam na sua
-          infraestrutura — é o que habilita a estratégia{" "}
-          <strong>Somente local</strong> (modelos de nuvem nunca entram nela).
+          {withStrong(t("admin.providerDialog.localHint", { strategy: SPLIT }), strategyLabel("local"))}
         </p>
       </Dialog>
 
       <ConfirmDialog
         open={confirmDelete}
-        title="Excluir provedor"
-        message={`Remover "${provider?.name ?? ""}"? Só funciona se nenhum modelo estiver ligado a ele.`}
-        confirmLabel="Excluir"
+        title={t("admin.providerDialog.deleteTitle")}
+        message={t("admin.providerDialog.deleteMsg", { name: provider?.name ?? "" })}
+        confirmLabel={t("common.delete")}
         destructive
         onConfirm={() => void remove()}
         onClose={() => setConfirmDelete(false)}

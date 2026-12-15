@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import type { FieldSchema } from "../types/form";
 import { useRefOptions, type RefOption } from "../fields/refOptions";
 import RefSearchPopup from "./RefSearchPopup";
+import { useT } from "../../../i18n";
 import "./at-form.css";
 
 interface RefComboboxProps {
@@ -113,6 +114,7 @@ function SingleRefCombobox({
   onKeyDown,
   onOpenSearch,
 }: SingleRefComboboxProps) {
+  const { t } = useT();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [highlightIdx, setHighlightIdx] = useState(-1);
@@ -212,7 +214,7 @@ function SingleRefCombobox({
         className={className}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        title={`Falha ao carregar: ${error}`}
+        title={t("apps.combo.loadFailed", { error })}
         autoFocus={autoFocus}
         onBlur={onBlur}
         onKeyDown={onKeyDown}
@@ -244,7 +246,7 @@ function SingleRefCombobox({
             }, 150);
           }}
           onKeyDown={handleKeyDown}
-          placeholder={value ? "" : "Digite para filtrar ou buscar…"}
+          placeholder={value ? "" : t("apps.combo.filterPh")}
           autoComplete="off"
         />
         <div className="cbx-icons">
@@ -254,7 +256,7 @@ function SingleRefCombobox({
               className="cbx-icon-btn cbx-clear"
               onMouseDown={(e) => e.preventDefault()}
               onClick={clearValue}
-              title="Limpar"
+              title={t("apps.combo.clear")}
             >
               <X size={14} />
             </button>
@@ -267,7 +269,7 @@ function SingleRefCombobox({
               setOpen(false);
               onOpenSearch();
             }}
-            title="Buscar em todos os campos"
+            title={t("apps.combo.searchAll")}
           >
             ⊞
           </button>
@@ -275,7 +277,7 @@ function SingleRefCombobox({
       </div>
       {open && filtered.length === 0 && query.trim() && (
         <ul className="cbx-list" ref={listRef}>
-          <li className="cbx-empty">Nada encontrado — tente o botão de busca →</li>
+          <li className="cbx-empty">{t("apps.combo.empty")}</li>
         </ul>
       )}
       {open && (filtered.length > 0 || !query.trim()) && (
@@ -290,7 +292,7 @@ function SingleRefCombobox({
                 setQuery("");
               }}
             >
-              — nenhum —
+              {t("apps.combo.none")}
             </li>
           )}
           {filtered.map((opt, idx) => (
@@ -335,6 +337,7 @@ function MultiRefCombobox({
   onKeyDown,
   onOpenSearch,
 }: MultiRefComboboxProps) {
+  const { t } = useT();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -436,7 +439,7 @@ function MultiRefCombobox({
         autoFocus={autoFocus}
         onBlur={onBlur}
         onKeyDown={onKeyDown}
-        placeholder="IDs separados por vírgula"
+        placeholder={t("apps.combo.idsPh")}
       />
     );
   }
@@ -477,7 +480,7 @@ function MultiRefCombobox({
             }, 150);
           }}
           onKeyDown={handleKeyDown}
-          placeholder={selected.length === 0 ? "Digite para filtrar ou buscar…" : ""}
+          placeholder={selected.length === 0 ? t("apps.combo.filterPh") : ""}
           autoComplete="off"
         />
         <button
@@ -488,7 +491,7 @@ function MultiRefCombobox({
             setOpen(false);
             onOpenSearch();
           }}
-          title="Buscar em todos os campos"
+          title={t("apps.combo.searchAll")}
         >
           ⊞
         </button>

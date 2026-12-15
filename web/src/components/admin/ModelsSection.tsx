@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Badge, EmptyState } from "../ui";
 import { Button } from "../Button";
 import { ModelDialog } from "./ModelDialog";
+import { fmtNumber, useT } from "../../i18n";
 import {
   describeModelError,
   listAdminModels,
@@ -32,6 +33,7 @@ function fmtPrice(n: number): string {
 }
 
 export default function ModelsSection() {
+  const { t } = useT();
   const [models, setModels] = useState<ModelRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -97,12 +99,9 @@ export default function ModelsSection() {
 
   return (
     <section className="wide">
-      <h2>Modelos</h2>
+      <h2>{t("admin.models.title")}</h2>
       <p className="admin-lede">
-        Catálogo do deployment. Cada linha é um nome lógico que aponta para um
-        modelo real (upstream) num provedor — clique para editar; trocar de
-        versão é re-apontar o upstream mantendo o nome. Desabilitar ou excluir
-        o default ativo falha: promova outro modelo primeiro.
+        {t("admin.models.lede")}
       </p>
 
       {error && <div className="banner">{error}</div>}
@@ -110,17 +109,17 @@ export default function ModelsSection() {
       <div className="models-toolbar">
         <input
           type="search"
-          placeholder="Buscar por nome ou upstream…"
-          aria-label="Buscar modelo por nome ou upstream"
+          placeholder={t("admin.models.search.placeholder")}
+          aria-label={t("admin.models.search.aria")}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
         <select
-          aria-label="Filtrar por provedor"
+          aria-label={t("admin.models.filter.providerAria")}
           value={providerFilter}
           onChange={(e) => setProviderFilter(e.target.value)}
         >
-          <option value="">Todos os provedores</option>
+          <option value="">{t("admin.models.filter.allProviders")}</option>
           {providers.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
@@ -128,55 +127,55 @@ export default function ModelsSection() {
           ))}
         </select>
         <select
-          aria-label="Filtrar por estado"
+          aria-label={t("admin.providers.filter.stateAria")}
           value={stateFilter}
           onChange={(e) => setStateFilter(e.target.value as typeof stateFilter)}
         >
-          <option value="">Todos os estados</option>
-          <option value="enabled">Ativos</option>
-          <option value="disabled">Desabilitados</option>
+          <option value="">{t("admin.providers.filter.allStates")}</option>
+          <option value="enabled">{t("admin.providers.filter.enabled")}</option>
+          <option value="disabled">{t("admin.providers.filter.disabled")}</option>
         </select>
         <select
-          aria-label="Filtrar por capacidade"
+          aria-label={t("admin.models.filter.capAria")}
           value={capFilter}
           onChange={(e) => setCapFilter(e.target.value as typeof capFilter)}
         >
-          <option value="">Todas as capacidades</option>
-          <option value="vision">Com visão (imagens)</option>
-          <option value="text">Somente texto</option>
+          <option value="">{t("admin.models.filter.allCaps")}</option>
+          <option value="vision">{t("admin.models.filter.vision")}</option>
+          <option value="text">{t("admin.models.filter.textOnly")}</option>
         </select>
         <span className="models-toolbar-spacer" />
         <Button variant="primary" size="compact" onClick={() => setDialog("new")}>
-          Novo modelo
+          {t("admin.models.new")}
         </Button>
       </div>
 
       {loading ? (
-        <p className="muted">carregando modelos…</p>
+        <p className="muted">{t("admin.models.loading")}</p>
       ) : filtered.length === 0 && models.length === 0 ? (
         <EmptyState
-          message="nenhum modelo ainda"
-          action={{ label: "Novo modelo", onClick: () => setDialog("new") }}
+          message={t("admin.models.empty")}
+          action={{ label: t("admin.models.new"), onClick: () => setDialog("new") }}
         />
       ) : filtered.length === 0 ? (
         <EmptyState
           message={
             search.trim()
-              ? `nenhum resultado para “${search.trim()}”`
-              : "nenhum modelo com esses filtros"
+              ? t("admin.providers.noResults", { q: search.trim() })
+              : t("admin.models.noMatch")
           }
-          action={{ label: "Limpar busca e filtros", onClick: clearFilters }}
+          action={{ label: t("admin.providers.clearFilters"), onClick: clearFilters }}
         />
       ) : (
         <table className="table">
           <thead>
             <tr>
-              <th>Modelo · upstream</th>
-              <th>Provedor</th>
-              <th className="num">Contexto</th>
-              <th className="num">Preço in/out</th>
-              <th>Default</th>
-              <th>Estado</th>
+              <th>{t("admin.models.col.model")}</th>
+              <th>{t("admin.models.col.provider")}</th>
+              <th className="num">{t("admin.models.col.context")}</th>
+              <th className="num">{t("admin.models.col.price")}</th>
+              <th>{t("admin.models.col.default")}</th>
+              <th>{t("admin.providers.col.state")}</th>
             </tr>
           </thead>
           <tbody>
@@ -186,7 +185,7 @@ export default function ModelsSection() {
                 className="row-link"
                 tabIndex={0}
                 role="button"
-                aria-label={`Abrir modelo ${m.name}`}
+                aria-label={t("admin.models.openAria", { name: m.name })}
                 onClick={() => openRow(m)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
@@ -203,24 +202,24 @@ export default function ModelsSection() {
                   {m.reasoning_levels.length > 0 && (
                     <span
                       className="model-vision"
-                      title={`Níveis de raciocínio: ${m.reasoning_levels.join(", ")}`}
+                      title={t("admin.models.reasoningLevels", { levels: m.reasoning_levels.join(", ") })}
                     >
-                      raciocínio
+                      {t("admin.models.badge.reasoning")}
                     </span>
                   )}
                   {m.deployment_effective !== "cloud" && (
-                    <span className="model-vision" title="Implantação efetiva">
-                      {m.deployment_effective === "local" ? "local" : "privado"}
+                    <span className="model-vision" title={t("admin.models.deployEffective")}>
+                      {m.deployment_effective === "local" ? t("admin.models.badge.local") : t("admin.models.badge.private")}
                     </span>
                   )}
                   {!m.routing_enabled && (
-                    <span className="model-vision" title="Não participa do roteamento automático">
-                      fora do auto
+                    <span className="model-vision" title={t("admin.models.notAutoTitle")}>
+                      {t("admin.models.badge.notAuto")}
                     </span>
                   )}
                   {m.vision && (
-                    <span className="model-vision" title="Aceita imagens">
-                      visão
+                    <span className="model-vision" title={t("admin.models.visionTitle")}>
+                      {t("admin.models.badge.vision")}
                     </span>
                   )}
                 </td>
@@ -229,7 +228,7 @@ export default function ModelsSection() {
                   {m.provider_id && disabledProviders.has(m.provider_id) && (
                     <>
                       {" "}
-                      <Badge tone="warning">provedor desabilitado</Badge>
+                      <Badge tone="warning">{t("admin.models.providerDisabled")}</Badge>
                     </>
                   )}
                 </td>
@@ -237,16 +236,16 @@ export default function ModelsSection() {
                   className="num"
                   title={
                     m.context_window
-                      ? `${m.context_window.toLocaleString("pt-BR")} tokens`
+                      ? t("admin.models.ctx.tokens", { v: fmtNumber(m.context_window) })
                       : m.context_window_effective
-                        ? `estimada pelo modelo upstream: ${m.context_window_effective.toLocaleString("pt-BR")} tokens (edite para fixar)`
-                        : "janela desconhecida — o worker usa 32k"
+                        ? t("admin.models.ctx.estimatedTitle", { v: fmtNumber(m.context_window_effective) })
+                        : t("admin.models.ctx.unknown")
                   }
                 >
                   {m.context_window
                     ? fmtCtx(m.context_window)
                     : m.context_window_effective
-                      ? <span className="muted">{fmtCtx(m.context_window_effective)} (estimada)</span>
+                      ? <span className="muted">{t("admin.models.ctx.estimated", { v: fmtCtx(m.context_window_effective) })}</span>
                       : "—"}
                 </td>
                 <td className="num">
@@ -255,9 +254,9 @@ export default function ModelsSection() {
                 <td>{m.is_default ? <Badge tone="accent">default</Badge> : <span className="muted">—</span>}</td>
                 <td>
                   {m.enabled ? (
-                    <Badge tone="success">ativo</Badge>
+                    <Badge tone="success">{t("admin.providers.badge.enabled")}</Badge>
                   ) : (
-                    <Badge tone="warning">desabilitado</Badge>
+                    <Badge tone="warning">{t("admin.providers.badge.disabled")}</Badge>
                   )}
                 </td>
               </tr>

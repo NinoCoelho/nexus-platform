@@ -3,6 +3,7 @@
  * O mermaid é carregado sob demanda (chunk próprio).
  */
 import { useEffect, useRef, useState } from "react";
+import { useT, errorMessage } from "../../../i18n";
 import { Button } from "../../Button";
 import { resolvedTheme } from "../../../styles/theme";
 import { getErDiagram } from "../api/datatable";
@@ -32,6 +33,7 @@ function isStaleChunkError(err: unknown): boolean {
 }
 
 export default function ErDiagram({ folder, onClose }: { folder: string; onClose?: () => void }) {
+  const { t } = useT();
   const [error, setError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
   const [empty, setEmpty] = useState(false);
@@ -75,7 +77,7 @@ export default function ErDiagram({ folder, onClose }: { folder: string; onClose
       } catch (e) {
         if (cancelled) return;
         if (isStaleChunkError(e)) { mermaidPromise = null; setStale(true); }
-        else setError((e as Error).message ?? "Falha ao renderizar");
+        else setError(errorMessage(e));
       }
     })();
 
@@ -85,19 +87,22 @@ export default function ErDiagram({ folder, onClose }: { folder: string; onClose
   return (
     <div className="ax-er">
       <div className="ax-er-head">
-        <span className="ax-er-title">Diagrama ER · {folder || "(raiz)"}</span>
-        {onClose && <Button size="compact" onClick={onClose}>Fechar</Button>}
+        <span className="ax-er-title">{t("apps.er.title", { folder: folder || t("apps.er.root") })}</span>
+        {onClose && <Button size="compact" onClick={onClose}>{t("common.close")}</Button>}
       </div>
       {stale && (
         <div className="ax-er-note ax-er-error" role="alert">
-          Há uma versão mais nova — o renderizador do diagrama não corresponde ao que esta aba carregou.{" "}
-          <Button size="compact" onClick={() => window.location.reload()}>Recarregar</Button>
+          {t("apps.er.stale")}{" "}
+          <Button size="compact" onClick={() => window.location.reload()}>{t("apps.er.reload")}</Button>
         </div>
       )}
       {error && !stale && <div className="ax-er-note ax-er-error" role="alert">{error}</div>}
       {empty && !error && (
         <div className="ax-er-note">
-          Ainda não há relações para desenhar nesta base — adicione a uma tabela uma coluna do tipo <code>ref</code>.
+          {(() => {
+            const [pre, post] = t("apps.er.empty", { type: "\u0000" }).split("\u0000");
+            return <>{pre}<code>ref</code>{post}</>;
+          })()}
         </div>
       )}
       <div ref={ref} className="ax-er-svg" />

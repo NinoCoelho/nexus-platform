@@ -7,11 +7,13 @@ import { useEffect, useState } from "react";
 import { KeyRound, Trash2 } from "lucide-react";
 
 import { api } from "../../../api";
+import { errorMessage, useT } from "../../../i18n";
 import { Button } from "../../Button";
 
 type Cred = { id: string; name: string; kind: string; origin: string };
 
 export function CredentialsSection() {
+  const { t } = useT();
   const [creds, setCreds] = useState<Cred[]>([]);
   const [credForm, setCredForm] = useState({ name: "", value: "", kind: "api-key" });
   const [error, setError] = useState("");
@@ -21,7 +23,7 @@ export function CredentialsSection() {
       try {
         setCreds(await api<Cred[]>("GET", "/api/credentials"));
       } catch (e) {
-        setError(String(e));
+        setError(errorMessage(e));
       }
     })();
   }, []);
@@ -33,7 +35,7 @@ export function CredentialsSection() {
       setCredForm({ name: "", value: "", kind: "api-key" });
       setCreds(await api<Cred[]>("GET", "/api/credentials"));
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     }
   }
 
@@ -42,7 +44,7 @@ export function CredentialsSection() {
       await api("DELETE", `/api/credentials/${id}`);
       setCreds((prev) => prev.filter((cr) => cr.id !== id));
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     }
   }
 
@@ -51,11 +53,9 @@ export function CredentialsSection() {
       {error && <div className="banner">{error}</div>}
 
       <section className="settings-section">
-        <h3>Credenciais</h3>
+        <h3>{t("settings.cred.title")}</h3>
         <p className="muted settings-help">
-          Chaves e tokens que suas skills usam. Valores nunca são exibidos de
-          volta — salvar substitui. Credenciais <strong>org</strong> foram
-          concedidas pelo admin (leitura: só metadados).
+          {t("settings.cred.help")}
         </p>
         <div className="cred-list">
           {creds.map((cr) => (
@@ -65,25 +65,25 @@ export function CredentialsSection() {
               <span className={`cred-origin ${cr.origin}`}>{cr.origin}</span>
               <span className="cred-kind">{cr.kind}</span>
               {cr.origin === "user" && (
-                <button className="icon-btn" title="remover" aria-label={`remover ${cr.name}`} onClick={() => void delCred(cr.id)}>
+                <button className="icon-btn" title={t("settings.cred.remove")} aria-label={t("settings.cred.removeNamed", { name: cr.name })} onClick={() => void delCred(cr.id)}>
                   <Trash2 size={13} />
                 </button>
               )}
             </div>
           ))}
-          {creds.length === 0 && <p className="muted">nenhuma credencial ainda</p>}
+          {creds.length === 0 && <p className="muted">{t("settings.cred.empty")}</p>}
         </div>
         <div className="settings-form">
           <label className="settings-field">
-            <span>Nome</span>
+            <span>{t("settings.cred.name")}</span>
             <input
-              placeholder="ex.: jira-token"
+              placeholder={t("settings.cred.namePlaceholder")}
               value={credForm.name}
               onChange={(e) => setCredForm({ ...credForm, name: e.target.value })}
             />
           </label>
           <label className="settings-field">
-            <span>Tipo</span>
+            <span>{t("settings.cred.kind")}</span>
             <select value={credForm.kind} onChange={(e) => setCredForm({ ...credForm, kind: e.target.value })}>
               <option value="api-key">api-key</option>
               <option value="token">token</option>
@@ -92,10 +92,10 @@ export function CredentialsSection() {
             </select>
           </label>
           <label className="settings-field">
-            <span>Valor</span>
+            <span>{t("settings.cred.value")}</span>
             <input
               type="password"
-              placeholder="salvo criptografado"
+              placeholder={t("settings.cred.valuePlaceholder")}
               value={credForm.value}
               onChange={(e) => setCredForm({ ...credForm, value: e.target.value })}
             />
@@ -106,7 +106,7 @@ export function CredentialsSection() {
             onClick={() => void addCred()}
             disabled={!credForm.name.trim() || !credForm.value}
           >
-            Adicionar
+            {t("settings.cred.add")}
           </Button>
         </div>
       </section>

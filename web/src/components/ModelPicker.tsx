@@ -18,7 +18,6 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import {
   ALL_STRATEGIES,
-  STRATEGY_LABELS,
   listModelCatalog,
   strategyLabel,
   strategyPickerValue,
@@ -42,7 +41,7 @@ export function loadChatModel(): string {
 
 /** Rótulo do valor atual no gatilho compacto. */
 function valueLabel(v: string): string {
-  if (v === AUTO_CHAT_MODEL) return STRATEGY_LABELS.automatic;
+  if (v === AUTO_CHAT_MODEL) return strategyLabel("automatic");
   if (v.startsWith("strategy:")) return strategyLabel(v.slice("strategy:".length));
   return v;
 }
@@ -161,7 +160,7 @@ export function ModelPicker({
                     ✓
                   </span>
                 )}
-                {STRATEGY_LABELS[id]}
+                {strategyLabel(id)}
                 {id === "automatic" && !unavailable && (
                   <span className="model-picker-tag">{t("shell.model.default")}</span>
                 )}

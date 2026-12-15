@@ -38,6 +38,8 @@ import {
 } from "../fields/refOptions";
 import type { FieldSchema } from "../types/form";
 import FormRenderer from "../form/FormRenderer";
+import { useT, errorMessage } from "../../../i18n";
+import { richParts, richVars } from "../rich";
 import { ConfirmDialog, Dialog, toast } from "../../ui";
 
 const PAGE_SIZE = 5;
@@ -69,25 +71,33 @@ function UnmatchedHint({
   sample?: string[];
   rowId: string;
 }) {
+  const { t } = useT();
   if (!sample || sample.length === 0) {
-    return <div className="at-dt-related-empty">Nenhuma linha relacionada.</div>;
+    return <div className="at-dt-related-empty">{t("apps.related.none")}</div>;
   }
   return (
     <div className="at-dt-related-empty at-dt-related-unmatched">
-      Nenhuma linha referencia <code>{rowId}</code>. A coluna <code>{fieldName}</code>{" "}
-      armazena{" "}
-      {sample.map((s, i) => (
-        <span key={s}>
-          {i > 0 && ", "}
-          <code>{s}</code>
-        </span>
-      ))}
-      {sample.length === 3 && "…"}.
+      {richParts(t("apps.related.unmatched", richVars("id", "field", "samples")), {
+        id: <code>{rowId}</code>,
+        field: <code>{fieldName}</code>,
+        samples: (
+          <>
+            {sample.map((s, i) => (
+              <span key={s}>
+                {i > 0 && ", "}
+                <code>{s}</code>
+              </span>
+            ))}
+            {sample.length === 3 && "…"}
+          </>
+        ),
+      })}
     </div>
   );
 }
 
 export default function RelatedRowsPanel({ path, rowId, onOpenTable }: Props) {
+  const { t } = useT();
   const [data, setData] = useState<RelatedRows | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [groupSchemas, setGroupSchemas] = useState<Record<string, GroupSchema>>({});
@@ -109,7 +119,7 @@ export default function RelatedRowsPanel({ path, rowId, onOpenTable }: Props) {
       const next = await getRelatedRows(path, rowId);
       setData(next);
     } catch (e) {
-      setError((e as Error).message ?? "falha ao carregar");
+      setError(errorMessage(e));
     }
   }, [path, rowId]);
 
@@ -122,7 +132,7 @@ export default function RelatedRowsPanel({ path, rowId, onOpenTable }: Props) {
     if (!rowId) return;
     getRelatedRows(path, rowId)
       .then((d) => { if (!cancelled) setData(d); })
-      .catch((e) => { if (!cancelled) setError((e as Error).message ?? "falha ao carregar"); });
+      .catch((e) => { if (!cancelled) setError(errorMessage(e)); });
     return () => { cancelled = true; };
   }, [path, rowId]);
 
@@ -151,10 +161,10 @@ export default function RelatedRowsPanel({ path, rowId, onOpenTable }: Props) {
   }, [data, groupSchemas]);
 
   if (error) {
-    return <div className="at-dt-related-error">Falha ao carregar relações: {error}</div>;
+    return <div className="at-dt-related-error">{t("apps.related.relLoadFailed", { error })}</div>;
   }
   if (!data) {
-    return <div className="at-dt-related-loading">Carregando relações…</div>;
+    return <div className="at-dt-related-loading">{t("apps.related.relLoading")}</div>;
   }
 
   const total = data.one_to_many.length + data.many_to_many.length;
@@ -188,11 +198,11 @@ export default function RelatedRowsPanel({ path, rowId, onOpenTable }: Props) {
   ) => {
     try {
       await addVaultDataTableRow(groupTable, { ...values, [fkField]: rowId });
-      toast("Linha adicionada", "success");
+      toast(t("apps.related.rowAdded"), "success");
       setActiveForm(null);
       void reload();
     } catch (e) {
-      toast(`Couldn't add row: ${(e as Error).message}`, "error");
+      toast(t("apps.related.addFailed", { error: errorMessage(e) }), "error");
     }
   };
 
@@ -206,22 +216,22 @@ export default function RelatedRowsPanel({ path, rowId, onOpenTable }: Props) {
       // FK isn't in the form; preserve it on PATCH so the link doesn't break.
       const payload = fkField ? { ...values, [fkField]: rowId } : values;
       await updateVaultDataTableRow(groupTable, editId, payload);
-      toast("Salvo", "success");
+      toast(t("apps.related.saved"), "success");
       setActiveForm(null);
       void reload();
     } catch (e) {
-      toast(`Falha ao salvar: ${(e as Error).message}`, "error");
+      toast(t("apps.related.saveFailed", { error: errorMessage(e) }), "error");
     }
   };
 
   const handleDelete = async (groupTable: string, rowToDelete: string) => {
     try {
       await deleteVaultDataTableRow(groupTable, rowToDelete);
-      toast("Excluído", "success");
+      toast(t("apps.related.deleted"), "success");
       setPendingDelete(null);
       void reload();
     } catch (e) {
-      toast(`Falha ao excluir: ${(e as Error).message}`, "error");
+      toast(t("apps.related.deleteFailed", { error: errorMessage(e) }), "error");
       setPendingDelete(null);
     }
   };
@@ -262,7 +272,7 @@ export default function RelatedRowsPanel({ path, rowId, onOpenTable }: Props) {
           <div className="at-dt-related-group-titles">
             <span className="at-dt-related-group-title">{title}</span>
             <span className="at-dt-related-group-meta">
-              {via} · {count} {count === 1 ? "linha" : "linhas"}
+              {via} · {t("apps.count.rows", { n: count })}
             </span>
           </div>
           <div className="at-dt-related-group-actions">
@@ -271,9 +281,9 @@ export default function RelatedRowsPanel({ path, rowId, onOpenTable }: Props) {
                 type="button"
                 className="at-action-btn"
                 onClick={() => setActiveForm({ groupTable, fkField })}
-                title={`Adicionar uma linha a ${groupTable}`}
+                title={t("apps.related.addTo", { table: groupTable })}
               >
-                + Adicionar
+                {t("apps.refSearch.add")}
               </button>
             )}
             <button
@@ -281,9 +291,9 @@ export default function RelatedRowsPanel({ path, rowId, onOpenTable }: Props) {
               className="at-action-btn"
               onClick={() => onOpenTable?.(groupTable)}
               disabled={!onOpenTable}
-              title={`Abrir ${groupTable}`}
+              title={t("apps.refPreview.open", { target: groupTable })}
             >
-              Abrir tabela
+              {t("apps.refPreview.openTable")}
             </button>
           </div>
         </header>
@@ -295,7 +305,7 @@ export default function RelatedRowsPanel({ path, rowId, onOpenTable }: Props) {
             rowId={rowId}
           />
         ) : !schema ? (
-          <div className="at-dt-related-loading">carregando esquema…</div>
+          <div className="at-dt-related-loading">{t("apps.related.loadingSchema")}</div>
         ) : (
           <>
             <table className="at-dt-related-mini">
@@ -328,18 +338,18 @@ export default function RelatedRowsPanel({ path, rowId, onOpenTable }: Props) {
                                 edit: { _id: editId, values: r },
                               })
                             }
-                            title="Editar linha"
+                            title={t("apps.rows.editRow")}
                           >
-                            Editar
+                            {t("common.edit")}
                           </button>
                           <button
                             type="button"
                             className="at-action-btn at-action-btn--delete"
                             disabled={!editId}
                             onClick={() => setPendingDelete({ groupTable, rowId: editId })}
-                            title="Excluir linha"
+                            title={t("apps.csv.deleteRow")}
                           >
-                            Excluir
+                            {t("common.delete")}
                           </button>
                         </td>
                       )}
@@ -358,10 +368,10 @@ export default function RelatedRowsPanel({ path, rowId, onOpenTable }: Props) {
                     setPages((prev) => ({ ...prev, [key]: Math.max(0, safePage - 1) }))
                   }
                 >
-                  ← Anterior
+                  {t("apps.grid.prev")}
                 </button>
                 <span className="at-dt-related-pagination-info">
-                  Página {safePage + 1} de {pageCount}
+                  {t("apps.related.page", { page: safePage + 1, pages: pageCount })}
                 </span>
                 <button
                   type="button"
@@ -374,7 +384,7 @@ export default function RelatedRowsPanel({ path, rowId, onOpenTable }: Props) {
                     }))
                   }
                 >
-                  Próxima →
+                  {t("apps.grid.next")}
                 </button>
               </div>
             )}
@@ -386,14 +396,14 @@ export default function RelatedRowsPanel({ path, rowId, onOpenTable }: Props) {
 
   return (
     <div className="at-dt-related-panel">
-      <div className="at-dt-related-heading">Relacionados</div>
+      <div className="at-dt-related-heading">{t("apps.related.heading")}</div>
 
       {data.one_to_many.map((g: OneToManyGroup) =>
         renderGroup({
           key: `o2m-${g.from_table}-${g.field_name}`,
           groupTable: g.from_table,
           title: g.from_title,
-          via: `via ${g.field_name}`,
+          via: t("apps.related.via", { name: g.field_name }),
           rows: g.rows,
           count: g.count,
           fkField: g.field_name,
@@ -408,7 +418,7 @@ export default function RelatedRowsPanel({ path, rowId, onOpenTable }: Props) {
           key: `m2m-${g.junction_table}-${g.target_table}`,
           groupTable: g.target_table,
           title: g.target_title,
-          via: `via ${g.junction_title}`,
+          via: t("apps.related.via", { name: g.junction_title }),
           rows: g.rows,
           count: g.count,
           fkField: null,
@@ -432,14 +442,14 @@ export default function RelatedRowsPanel({ path, rowId, onOpenTable }: Props) {
           <Dialog
             open
             wide
-            title={activeForm.edit ? "Editar linha" : "Adicionar linha"}
+            title={activeForm.edit ? t("apps.rows.editRow") : t("apps.related.addRow")}
             onClose={() => setActiveForm(null)}
           >
             <FormRenderer
               hostPath={activeForm.groupTable}
               fields={formFields(gs, activeForm.fkField)}
               initialValues={initialValues}
-              submitLabel={activeForm.edit ? "Salvar" : "Adicionar"}
+              submitLabel={activeForm.edit ? t("common.save") : t("apps.rows.add")}
               onCancel={() => setActiveForm(null)}
               onSubmit={(values) => {
                 if (activeForm.edit) {
@@ -465,9 +475,9 @@ export default function RelatedRowsPanel({ path, rowId, onOpenTable }: Props) {
       {pendingDelete && (
         <ConfirmDialog
           open
-          title="Excluir esta linha?"
-          message="Isso não pode ser desfeito."
-          confirmLabel="Excluir"
+          title={t("apps.related.deleteTitle")}
+          message={t("apps.related.deleteMsg")}
+          confirmLabel={t("common.delete")}
           destructive
           onConfirm={() =>
             void handleDelete(pendingDelete.groupTable, pendingDelete.rowId)

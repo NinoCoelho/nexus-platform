@@ -23,6 +23,7 @@ import {
   summarizeRow,
 } from "../fields/refOptions";
 import type { FieldSchema } from "../types/form";
+import { useT, errorMessage } from "../../../i18n";
 
 const PREVIEW_LIMIT = 5;
 
@@ -38,6 +39,7 @@ interface SchemaInfo {
 }
 
 export default function InlineRelatedSection({ hostPath, rowId, onPickRow }: Props) {
+  const { t } = useT();
   const [data, setData] = useState<RelatedRows | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Per-target-path schema info, populated on demand so each group can format
@@ -54,7 +56,7 @@ export default function InlineRelatedSection({ hostPath, rowId, onPickRow }: Pro
     if (!rowId) return;
     getRelatedRows(hostPath, rowId)
       .then((d) => { if (!cancelled) setData(d); })
-      .catch((e) => { if (!cancelled) setError((e as Error).message ?? "load failed"); });
+      .catch((e) => { if (!cancelled) setError(errorMessage(e)); });
     return () => { cancelled = true; };
   }, [hostPath, rowId]);
 
@@ -86,10 +88,10 @@ export default function InlineRelatedSection({ hostPath, rowId, onPickRow }: Pro
   );
 
   if (error) {
-    return <div className="at-dt-ref-popup-related-error">Falha ao carregar relacionados: {error}</div>;
+    return <div className="at-dt-ref-popup-related-error">{t("apps.related.loadFailed", { error })}</div>;
   }
   if (!data) {
-    return <div className="at-dt-ref-popup-related-loading">Carregando relacionados…</div>;
+    return <div className="at-dt-ref-popup-related-loading">{t("apps.related.loading")}</div>;
   }
   if (totalGroups === 0) return null;
 
@@ -125,7 +127,7 @@ export default function InlineRelatedSection({ hostPath, rowId, onPickRow }: Pro
                   className="at-dt-ref-popup-related-row-btn"
                   onClick={() => onPickRow({ targetPath, refId: id })}
                   disabled={!id}
-                  title={id ? `Abrir ${targetPath}#${id}` : "(sem id)"}
+                  title={id ? t("apps.refPreview.open", { target: `${targetPath}#${id}` }) : t("apps.related.noId")}
                 >
                   {summary}
                 </button>
@@ -154,13 +156,13 @@ export default function InlineRelatedSection({ hostPath, rowId, onPickRow }: Pro
 
   return (
     <div className="at-dt-ref-popup-related">
-      <div className="at-dt-ref-popup-related-heading">Relacionados</div>
+      <div className="at-dt-ref-popup-related-heading">{t("apps.related.heading")}</div>
       {data.one_to_many.map((g: OneToManyGroup) =>
         renderGroup(
           `o2m-${g.from_table}-${g.field_name}`,
           g.from_table,
           g.from_title,
-          `via ${g.field_name}`,
+          t("apps.related.via", { name: g.field_name }),
           g.rows,
         ),
       )}
@@ -169,7 +171,7 @@ export default function InlineRelatedSection({ hostPath, rowId, onPickRow }: Pro
           `m2m-${g.junction_table}-${g.target_table}`,
           g.target_table,
           g.target_title,
-          `via ${g.junction_title}`,
+          t("apps.related.via", { name: g.junction_title }),
           g.rows,
         ),
       )}

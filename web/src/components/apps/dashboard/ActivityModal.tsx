@@ -4,6 +4,7 @@
  * enquanto roda.
  */
 import { useEffect, useRef, useState } from "react";
+import { useT } from "../../../i18n";
 import { Button } from "../../Button";
 import { Dialog } from "../../ui";
 import Md from "./Md";
@@ -26,8 +27,6 @@ interface Live {
   reply: string;
 }
 
-const STATUS_LABEL: Record<OpRunStatus, string> = { running: "Em execução", done: "Concluída", failed: "Falhou" };
-
 function short(v: unknown, max = 600): string {
   if (v == null) return "";
   const s = typeof v === "string" ? v : JSON.stringify(v, null, 2);
@@ -35,6 +34,8 @@ function short(v: unknown, max = 600): string {
 }
 
 export default function ActivityModal({ sessionId, title, status, onClose }: Props) {
+  const { t } = useT();
+  const statusLabel: Record<OpRunStatus, string> = { running: t("apps.run.running"), done: t("apps.run.done"), failed: t("apps.run.failed") };
   const [live, setLive] = useState<Live>({ steps: [], reply: "" });
   const [loading, setLoading] = useState(true);
   const counter = useRef(0);
@@ -136,7 +137,7 @@ export default function ActivityModal({ sessionId, title, status, onClose }: Pro
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId, streaming]);
 
-  const strip = (t: string) => (t.startsWith(HIDDEN_SEED_MARKER) ? t.slice(HIDDEN_SEED_MARKER.length) : t);
+  const strip = (x: string) => (x.startsWith(HIDDEN_SEED_MARKER) ? x.slice(HIDDEN_SEED_MARKER.length) : x);
 
   return (
     <Dialog
@@ -144,19 +145,19 @@ export default function ActivityModal({ sessionId, title, status, onClose }: Pro
       wide
       title={title}
       onClose={onClose}
-      actions={<Button variant="secondary" onClick={onClose}>Fechar</Button>}
+      actions={<Button variant="secondary" onClick={onClose}>{t("common.close")}</Button>}
     >
       {status && (
         <div className={`ad-run-status ad-run-status-${status}`}>
           {streaming && <span className="ad-spin" aria-hidden />}
-          {STATUS_LABEL[status]}
+          {statusLabel[status]}
         </div>
       )}
       <div className="ad-activity">
         {loading && live.steps.length === 0 ? (
-          <p className="ad-hint">Carregando…</p>
+          <p className="ad-hint">{t("common.loading")}</p>
         ) : live.steps.length === 0 ? (
-          <p className="ad-hint">Nenhuma atividade ainda. O agente está na fila…</p>
+          <p className="ad-hint">{t("apps.activity.empty")}</p>
         ) : (
           live.steps.map((s) =>
             s.type === "text" ? (

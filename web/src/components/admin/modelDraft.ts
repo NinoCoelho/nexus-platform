@@ -1,6 +1,7 @@
 // Helpers puros do diálogo de modelo: conversão estrelas <-> nota 0..1 e
 // aplicação (como rascunho) de uma sugestão do catálogo ao formulário.
 
+import { fmtNumber, t, type I18nKey } from "../../i18n";
 import { REASONING_LEVELS, type ReasoningLevel, type SuggestMatch } from "../../apiModels";
 
 export const STAR_MAX = 5;
@@ -17,7 +18,10 @@ export function valueFromStars(n: number): number {
   return Math.round((s / STAR_MAX) * 100) / 100;
 }
 
-export const STAR_MEANING = ["fraco", "limitado", "razoável", "bom", "excelente"];
+/** Rótulo da nota (1..5 estrelas). */
+export function starMeaning(n: number): string {
+  return t(`admin.stars.meaning.${n}` as I18nKey);
+}
 
 export type SuggestedField =
   | "input_price"
@@ -70,7 +74,7 @@ export function draftFromSuggestion(
 }
 
 function fmtPrice(n: number): string {
-  return n.toLocaleString("pt-BR", { maximumFractionDigits: 4 });
+  return fmtNumber(n, { maximumFractionDigits: 4 });
 }
 
 function fmtCtx(n: number): string {
@@ -84,10 +88,10 @@ export function summarizeMatch(m: SuggestMatch): string {
   if (m.input_price != null || m.output_price != null) {
     const i = m.input_price != null ? fmtPrice(m.input_price) : "?";
     const o = m.output_price != null ? fmtPrice(m.output_price) : "?";
-    parts.push(`US$ ${i}/${o} por M`);
+    parts.push(t("admin.suggest.pricePerM", { i, o }));
   }
-  if (m.context_window != null) parts.push(`contexto ${fmtCtx(m.context_window)}`);
-  if (m.vision) parts.push("visão");
-  if (m.reasoning_levels.length > 0) parts.push("raciocínio");
-  return parts.join(" · ") || "sem detalhes";
+  if (m.context_window != null) parts.push(t("admin.suggest.context", { v: fmtCtx(m.context_window) }));
+  if (m.vision) parts.push(t("admin.suggest.vision"));
+  if (m.reasoning_levels.length > 0) parts.push(t("admin.suggest.reasoning"));
+  return parts.join(" · ") || t("admin.suggest.noDetails");
 }
