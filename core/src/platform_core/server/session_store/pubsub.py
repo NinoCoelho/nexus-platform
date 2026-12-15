@@ -448,6 +448,20 @@ class PubSubMixin:
         )
         self._hitl_db().commit()
 
+    def set_hitl_pending_reasoning(self, request_id: str, level: str | None) -> None:
+        """Guarda o nível de raciocínio do turno que estacionou (reaplicado no resume)."""
+        self._hitl_db().execute(
+            "UPDATE hitl_pending SET reasoning = ? WHERE request_id = ?",
+            (level, request_id),
+        )
+        self._hitl_db().commit()
+
+    def get_hitl_pending_reasoning(self, request_id: str) -> str | None:
+        row = self._hitl_db().execute(
+            "SELECT reasoning FROM hitl_pending WHERE request_id = ?", (request_id,)
+        ).fetchone()
+        return row[0] if row and row[0] else None
+
     def update_hitl_pending_snapshot(
         self,
         request_id: str,

@@ -42,3 +42,14 @@ Resolução server-side, determinística, auditável: promote/demote/grant ficam
 ## Credenciais (par próximo)
 
 Escopos `user` (área do usuário no servidor) e `org` (atribuída a plano/skill, resolvida server-side, **nunca** em prompt/transcrição). Acesso de satélite a segredo de site: só via ticket single-use (bridge §8).
+
+## Onde a skill roda (`runs_on`)
+
+Frontmatter opcional `runs_on: any | server | device`:
+
+- `device` — precisa do computador do usuário (padrão para `requires: satellite` ou skills que usam tools de máquina).
+- `any` — independente da máquina; sem satélite, o `terminal` roda no sandbox do servidor **sem perguntar** (plano com `can_server_terminal`).
+- `server` — igual a `any` no despacho (satélite conectado ainda vence).
+- Sem o campo e sem tools de máquina: `any`. Valor inválido: a skill é ignorada (log), nunca ampliada.
+
+A skill "ativa" é a última aberta com `skill_view` na sessão; o worker informa o valor ao gateway no corpo do dispatch. Recusa no satélite nunca cai no servidor (docs/server-terminal.md).

@@ -34,6 +34,64 @@ def _session_id() -> str:
         return ""
 
 
+def _wants_stream() -> bool:
+    """Streaming parcial só quando há para onde mandar (app do core ligou o sink)."""
+    try:
+        from platform_core.agent import tool_progress
+
+        return tool_progress.has_sink() and bool(_session_id())
+    except Exception:
+        return False
+
+
+async def _post_streaming(
+    client: httpx.AsyncClient, url: str, headers: dict[str, str], body: dict[str, Any]
+) -> httpx.Response:
+    """POST com `stream: true`: repassa `tool_progress` ao vivo e devolve o
+    resultado final como uma Response comum (o resto do proxy não muda).
+
+    Respostas que não são NDJSON (409 de confirmação, 413 de cota, erros) vêm
+    como JSON normal e são devolvidas intactas.
+    """
+    import base64
+
+    from platform_core.agent import tool_progress
+
+    sid = _session_id()
+    async with client.stream("POST", url, headers=headers, json=body) as resp:
+        if "ndjson" not in resp.headers.get("content-type", ""):
+            await resp.aread()
+            return httpx.Response(resp.status_code, content=resp.content, headers=resp.headers)
+        final: dict[str, Any] | None = None
+        async for line in resp.aiter_lines():
+            if not line.strip():
+                continue
+            try:
+                frame = json.loads(line)
+            except ValueError:
+                continue
+            kind = frame.get("type")
+            if kind == "tool_progress":
+                try:
+                    text = base64.b64decode(frame.get("chunk_b64") or "").decode("utf-8", "replace")
+                except Exception:
+                    continue
+                tool_progress.emit(
+                    sid,
+                    {"tool": "terminal", "seq": frame.get("seq"),
+                     "stream": frame.get("stream"), "text": text[:8000]},
+                )
+            elif kind == "tool_result":
+                final = frame
+    if final is None:  # gateway caiu no meio do stream
+        return httpx.Response(
+            502,
+            json={"error": {"code": "stream_interrupted",
+                            "message": "a conexão com o gateway caiu durante o comando"}},
+        )
+    return httpx.Response(int(final.get("status") or 200), json=final.get("body"))
+
+
 def _annotate_destination(text: str, last: dict[str, str], sid: str) -> str:
     """Destino é parte da operação: marca de onde veio o resultado e, se mudou
     em relação ao comando anterior da conversa, avisa o modelo — nada de
@@ -97,11 +155,24 @@ def make_bridge_proxy(
             body["confirmed"] = True
         if park:
             body["on_offline"] = "park"
-        return await client.post(
-            f"{gateway_url}/internal/bridge/dispatch",
-            headers={"Authorization": f"Bearer {instance_token}"},
-            json=body,
-        )
+        if tool == "terminal" and _wants_stream():
+            body["stream"] = True
+        if tool == "terminal":
+            # skill ativa da sessão (`runs_on`): o gateway só a usa para decidir
+            # o destino sem perguntar; nunca vem de `args` (modelo).
+            try:
+                from platform_core.skills import active as active_skill
+
+                runs_on = active_skill.runs_on(_session_id())
+            except Exception:
+                runs_on = None
+            if runs_on:
+                body["skill_runs_on"] = runs_on
+        url = f"{gateway_url}/internal/bridge/dispatch"
+        headers = {"Authorization": f"Bearer {instance_token}"}
+        if not body.get("stream"):
+            return await client.post(url, headers=headers, json=body)
+        return await _post_streaming(client, url, headers, body)
 
     async def _bridge_call(args: dict[str, Any]) -> str:
         timeout_ms = int(args.get("timeout_ms") or _DEFAULT_TIMEOUT_MS)

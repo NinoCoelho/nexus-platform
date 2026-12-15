@@ -349,6 +349,9 @@ class ChatTurnRunner:
         from ...agent.context import TURN_SURFACE
 
         reasoning_token = CURRENT_REASONING.set(self.reasoning)
+        from ...agent.llm.reasoning_ctx import remember_reasoning
+
+        remember_reasoning(self.session_id, self.reasoning)
         # Coletor de metadados de roteamento do gateway, isolado por turno.
         routing_meta.begin_turn()
 

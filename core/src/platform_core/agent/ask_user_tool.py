@@ -351,6 +351,11 @@ class AskUserHandler:
                     default=default,
                     timeout_seconds=int(timeout_seconds),
                 )
+                from .llm.reasoning_ctx import CURRENT_REASONING
+
+                level = CURRENT_REASONING.get()
+                if level:
+                    self._sessions.set_hitl_pending_reasoning(request_id, level)
             except Exception:  # noqa: BLE001 — best-effort
                 # Even if persistence fails the parked sentinel still ends
                 # the turn cleanly; we just won't be able to resume.

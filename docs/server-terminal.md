@@ -35,6 +35,15 @@ worker ──POST /internal/bridge/dispatch (tool=terminal)──▶ gateway
 - **"Não perguntar de novo" vale só para a conversa** e só enquanto o worker
   vive; nunca vira padrão do usuário, e a escolha do destino de uma conversa
   nunca afeta as outras.
+- **Skills independentes da máquina (`runs_on`).** Se a skill ativa da conversa
+  (a última aberta com `skill_view`) declara `runs_on: any` (ou `server`) no
+  frontmatter, o `terminal` sem satélite conectado roda no sandbox **sem card**,
+  desde que o plano tenha `can_server_terminal`. O worker manda `skill_runs_on`
+  no CORPO do dispatch (nunca em `args`); o resultado traz
+  `executed_on.auto_confirmed = "skill_runs_on"`. Padrão sem `runs_on`: `device`
+  se a skill exige `requires: satellite` ou usa tool de máquina; senão `any`.
+  Satélite conectado continua vencendo sempre (mesmo para `server`) e uma recusa
+  nele nunca é contornada.
 - **Recusa nunca cai no servidor.** O fallback só vale para "computador
   offline/ausente". Se o usuário recusou o comando no satélite conectado, o
   resultado volta como está.
@@ -51,6 +60,28 @@ worker ──POST /internal/bridge/dispatch (tool=terminal)──▶ gateway
 - **Resultado:** `exit_code`, `stdout`, `stderr` (16 KB inline; acima disso o
   texto completo vai para `vault://.tool-cache/terminal-<op>-stdout.txt`),
   `duration_ms` e `executed_on` (`kind: server`, `sandbox: true`, `network`).
+
+### Cota de disco e limpeza do `/workspace`
+
+- Flag do plano `terminal_disk_mb` (padrão 1024; `0` = sem cota; Admin → Grupos →
+  Terminal). Decisão: fica em `flags_json` como os demais `terminal_*`, sem coluna nova.
+- **Antes de cada comando** o gateway mede o `/workspace` (varredura limitada). Acima
+  da cota: HTTP 413 `workspace_quota_exceeded` (com `used_mb`/`quota_mb` e a
+  instrução para o modelo apagar arquivos ou o usuário usar "Limpar workspace"); o
+  comando não executa. Todo resultado traz `workspace: {used_mb, quota_mb, over_quota}`.
+- O usuário vê o uso e limpa pelo **Configurações → Terminal** (`GET /api/terminal/workspace`,
+  `POST /api/terminal/workspace/clear`): encerra o contêiner/jobs do usuário e apaga só
+  o conteúdo do próprio `terminal-workspace` (nunca o vault).
+
+### Streaming parcial de saída
+
+O worker manda `stream: true` no corpo do dispatch (só quando o core tem sink de
+progresso). O gateway responde `application/x-ndjson`: linhas
+`{"type":"tool_progress","seq","stream":"stdout|stderr","chunk_b64"}` (chunks ≤ 256 KiB,
+`seq` monotônico, bridge-protocol §6.4) e, no fim, `{"type":"tool_result","status","body"}`.
+Respostas pré-execução (409 confirmação, 413 cota, 400) continuam JSON comum. O worker
+republica os chunks como evento de sessão `tool_progress` e devolve ao loop o resultado
+final inalterado (a saída completa/spill continua como antes).
 
 ### O que o sandbox é (e o que não é)
 
@@ -295,16 +326,17 @@ ligado; o worker só ganha a tool depois de reiniciar.
 
 ## 7. Limitações
 
-- **Sem fallback automático.** Tarefas agendadas e skills "independentes da
-  máquina" ainda não caem sozinhas no servidor: todo comando sem satélite passa
-  pelo card. (Fallback automático exige o campo `runs_on` nas skills — fora desta
-  entrega.)
+- **`runs_on` só cobre skills, não tarefas agendadas.** Uma tarefa agendada sem
+  skill ativa `runs_on: any|server` continua passando pelo card de destino.
 - **Comando já em voo quando o satélite cai:** o resultado fica `unknown` e o
   gateway não reexecuta sozinho (mutável não é idempotente). A idempotência por
   `op_id` e os jobs reanexáveis do **satélite** estão especificados em
   `bridge-protocol.md` §14 e dependem de o satélite os implementar.
-- **Sem streaming parcial de saída** (`tool_progress`) no `terminal`: o resultado
-  chega ao fim do comando (ou do timeout). Para acompanhar algo longo, use um job.
-- **Sem cota de disco** para `/workspace` nem para o log dos jobs.
+- **Cota do `/workspace` é checada entre comandos, não durante:** um único
+  comando pode passar da cota (o resultado traz `workspace.over_quota`); os
+  seguintes são recusados até liberar espaço. Não há cota para o log dos jobs.
+- **Streaming parcial só chega ao chat como evento `tool_progress` do bus da
+  sessão** (core publica; o web ainda não renderiza — a UI mostra o resultado
+  final). Com `docker` injetado (testes) os chunks saem ao fim do comando.
 - **Rede filtrada não alcança a rede interna da empresa** (anti-SSRF, por desenho).
 - **Estado dos jobs só em memória:** não sobrevive a reinício do gateway.

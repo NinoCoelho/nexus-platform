@@ -32,6 +32,7 @@ from .routes_identity import router as identity_admin_router
 from .routes_kb import router as kb_router
 from .routes_oidc import router as oidc_router
 from .routes_terminal import admin_router as terminal_admin_router
+from .routes_terminal import user_router as terminal_user_router
 from .terminal_sandbox import TerminalSandbox
 from .routes_credentials import user_router as credentials_user_router
 from .routes_credentials import admin_router as credentials_admin_router
@@ -166,6 +167,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(satellite_router)
     app.include_router(satellite_app_router)  # /relay/version, /relay/whoami, /download/satellite
     app.include_router(terminal_admin_router)
+    app.include_router(terminal_user_router)  # /api/terminal/workspace — antes do catch-all /api
     app.include_router(socket_admin_router)
     app.include_router(oidc_router)  # /auth/oidc/* — login Entra ID
     app.include_router(identity_admin_router)  # /admin/identity, /admin/sharepoint

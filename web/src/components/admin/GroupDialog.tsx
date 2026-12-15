@@ -58,7 +58,7 @@ export default function GroupDialog({
   // com as existentes (o PATCH de flags SUBSTITUI o objeto inteiro).
   const [term, setTerm] = useState({
     on: false, cpu: "1", mem: "512", timeout: "120", network: false,
-    egress: "", jobs: "0", jobTimeout: "3600",
+    egress: "", jobs: "0", jobTimeout: "3600", disk: "1024",
   });
   const [sock, setSock] = useState({ on: false, allow: "", timeout: "15", bytes: "65536" });
   const [termStatus, setTermStatus] = useState<{ enabled: boolean; available: boolean } | null>(null);
@@ -96,6 +96,7 @@ export default function GroupDialog({
         egress: Array.isArray(f.terminal_egress_allow) ? (f.terminal_egress_allow as string[]).join("\n") : "",
         jobs: String(f.terminal_max_jobs ?? "0"),
         jobTimeout: String(f.terminal_job_timeout_s ?? "3600"),
+        disk: String(f.terminal_disk_mb ?? "1024"),
       });
     } catch {
       /* flags ilegíveis: mantém os defaults */
@@ -143,6 +144,7 @@ export default function GroupDialog({
         ["terminal_timeout_s", num(term.timeout)],
         ["terminal_max_jobs", num(term.jobs)],
         ["terminal_job_timeout_s", num(term.jobTimeout)],
+        ["terminal_disk_mb", num(term.disk)],
       ] as const) {
         if (v !== undefined) next[k] = v;
       }
@@ -540,6 +542,10 @@ export default function GroupDialog({
                 <label className="settings-field">
                   <span>Duração máx. de um job (s)</span>
                   <input value={term.jobTimeout} inputMode="numeric" onChange={(e) => setTerm({ ...term, jobTimeout: e.target.value })} />
+                </label>
+                <label className="settings-field">
+                  <span>Cota de disco do /workspace (MB, 0 = sem cota)</span>
+                  <input value={term.disk} inputMode="numeric" onChange={(e) => setTerm({ ...term, disk: e.target.value })} />
                 </label>
               </div>
               <Button variant="primary" onClick={() => void saveTerminal()} disabled={saving}>

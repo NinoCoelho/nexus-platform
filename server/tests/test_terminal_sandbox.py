@@ -164,6 +164,9 @@ class FakeSandbox:
 
     async def exec(self, **kw):
         self.execs.append(kw)
+        if kw.get("on_chunk") is not None:  # streaming parcial (tool_progress)
+            kw["on_chunk"]("stdout", b"hel")
+            kw["on_chunk"]("stdout", b"lo\n")
         if self.hold is not None:  # comando "longo" até o cancel chegar
             await self._cancel_evt.wait()
             return ExecResult(ok=False, exit_code=None, cancelled=True, error="cancelado")

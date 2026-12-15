@@ -13,17 +13,20 @@ Segredos: ``env`` dos args é descartado — o sandbox não recebe credenciais.
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
+import json
 import time
 import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from .terminal_sandbox import (
     WORKSPACE,
+    dir_size_bytes,
     SandboxBusy,
     SandboxUnavailable,
     TerminalPolicy,
@@ -86,6 +89,8 @@ async def server_terminal(
     policy: TerminalPolicy,
     args: dict[str, Any],
     confirmed: bool,
+    auto_confirm: bool = False,
+    stream: bool = False,
     is_disconnected: Callable[[], Awaitable[bool]] | None = None,
 ) -> JSONResponse:
     if sandbox is None or not await sandbox.available():
@@ -102,6 +107,8 @@ async def server_terminal(
     cwd = _workspace_cwd(args.get("cwd"))
     if isinstance(cwd, JSONResponse):
         return cwd
+    auto_confirmed = auto_confirm and not confirmed
+    confirmed = confirmed or auto_confirm
     if not confirmed:
         # Destino é parte da operação: o worker mostra as opções ao usuário no
         # chat. "wait" só existe se o usuário TEM computador pareado (senão não
@@ -129,6 +136,105 @@ async def server_terminal(
     except (TypeError, ValueError):
         return _err(400, "invalid_request", "`timeout_seconds` deve ser número")
 
+    # Cota de disco do /workspace: verificada ANTES de cada comando.
+    workspace = Path(str(user["home_path"])) / "terminal-workspace"
+    quota = await _check_quota(workspace, policy)
+    if isinstance(quota, JSONResponse):
+        return quota
+
+    run_args = dict(
+        sandbox=sandbox, store=store, user=user, policy=policy, command=command, cwd=cwd,
+        timeout_s=timeout_s, is_disconnected=is_disconnected, auto_confirmed=auto_confirmed,
+        workspace=workspace,
+    )
+    if not stream:
+        return await _execute(**run_args)
+    return StreamingResponse(_ndjson(run_args), media_type="application/x-ndjson")
+
+
+async def _workspace_report(workspace: Path, policy: TerminalPolicy) -> dict[str, Any]:
+    """Uso do /workspace DEPOIS do comando (vai no resultado, o modelo vê)."""
+    if not workspace.exists():
+        return {"used_mb": 0.0, "quota_mb": policy.disk_mb, "over_quota": False}
+    limit = policy.disk_mb * 1024 * 1024 if policy.disk_mb > 0 else None
+    used = await asyncio.to_thread(dir_size_bytes, workspace, stop_after=limit)
+    over = limit is not None and used >= limit
+    report: dict[str, Any] = {"used_mb": _mb(used), "quota_mb": policy.disk_mb, "over_quota": over}
+    if over:
+        report["note"] = "cota do /workspace atingida: os próximos comandos serão recusados até liberar espaço"
+    return report
+
+
+def _mb(n: int) -> float:
+    return round(n / (1024 * 1024), 2)
+
+
+async def _check_quota(workspace: Path, policy: TerminalPolicy) -> dict[str, Any] | JSONResponse:
+    """Uso do /workspace antes do comando. Acima da cota: recusa com instrução."""
+    if policy.disk_mb <= 0 or not workspace.exists():
+        return {"quota_mb": policy.disk_mb, "used_mb": 0.0}
+    limit = policy.disk_mb * 1024 * 1024
+    used = await asyncio.to_thread(dir_size_bytes, workspace, stop_after=limit)
+    if used >= limit:
+        return _err(
+            413,
+            "workspace_quota_exceeded",
+            f"o /workspace do terminal no servidor está cheio ({_mb(used)} MB de "
+            f"{policy.disk_mb} MB). Apague arquivos (rm) ou peça ao usuário para usar "
+            "'Limpar workspace' nas configurações.",
+            used_mb=_mb(used),
+            quota_mb=policy.disk_mb,
+        )
+    return {"quota_mb": policy.disk_mb, "used_mb": _mb(used)}
+
+
+async def _ndjson(run_args: dict[str, Any]):
+    """Streaming parcial (bridge §6.4): ``tool_progress`` em chunks + resultado final.
+
+    Linhas NDJSON: ``{"type":"tool_progress","seq","stream","chunk_b64"}`` e, por
+    último, ``{"type":"tool_result","status":<http>,"body":{...}}``.
+    """
+    q: asyncio.Queue[tuple[str, bytes]] = asyncio.Queue()
+    task = asyncio.ensure_future(
+        _execute(**run_args, on_chunk=lambda name, data: q.put_nowait((name, data)))
+    )
+    seq = 0
+    try:
+        while not task.done() or not q.empty():
+            try:
+                name, data = await asyncio.wait_for(q.get(), timeout=0.25)
+            except asyncio.TimeoutError:
+                continue
+            seq += 1
+            yield json.dumps(
+                {"type": "tool_progress", "seq": seq, "stream": name,
+                 "chunk_b64": base64.b64encode(data).decode()}
+            ) + "\n"
+        resp = await task
+        yield json.dumps(
+            {"type": "tool_result", "status": resp.status_code, "body": json.loads(resp.body)}
+        ) + "\n"
+    finally:
+        if not task.done():
+            task.cancel()
+            with contextlib.suppress(BaseException):
+                await task
+
+
+async def _execute(
+    *,
+    sandbox: TerminalSandbox,
+    store: Any,
+    user: dict[str, Any],
+    policy: TerminalPolicy,
+    command: str,
+    cwd: str | None,
+    timeout_s: int,
+    workspace: Path,
+    is_disconnected: Callable[[], Awaitable[bool]] | None,
+    auto_confirmed: bool,
+    on_chunk: Callable[[str, bytes], None] | None = None,
+) -> JSONResponse:
     user_id = str(user["id"])
     home = Path(str(user["home_path"]))
     op_id = uuid.uuid4().hex
@@ -141,9 +247,10 @@ async def server_terminal(
             command=command,
             cwd=cwd,
             timeout_s=timeout_s,
-            workspace=home / "terminal-workspace",
+            workspace=workspace,
             policy=policy,
             spill_dir=home / ".nexus-platform" / "vault" / ".tool-cache",
+            **({"on_chunk": on_chunk} if on_chunk is not None else {}),
         )
     )
     try:
@@ -195,6 +302,9 @@ async def server_terminal(
             "network": _network_mode(policy),
         },
     }
+    payload["workspace"] = await _workspace_report(workspace, policy)
+    if auto_confirmed:
+        payload["executed_on"]["auto_confirmed"] = "skill_runs_on"
     if result.stdout_ref:
         payload["stdout_ref"] = result.stdout_ref
     if result.stderr_ref:

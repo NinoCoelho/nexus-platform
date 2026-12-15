@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Request
 from .auth import Principal
 
 admin_router = APIRouter(prefix="/admin/terminal")
+user_router = APIRouter(prefix="/api/terminal")
 
 
 def _master(request: Request) -> Principal:
@@ -42,3 +43,74 @@ async def status(request: Request) -> dict:
         "available": await sandbox.available(),
         "image": sandbox.image,
     }
+
+
+# --- usuário: workspace do terminal no servidor --------------------------------
+def _user_principal(request: Request) -> Principal:
+    principal = request.app.state.platform.auth.principal_from_bearer(request)
+    if principal is None:
+        raise HTTPException(status_code=401, detail="unauthorized")
+    return principal
+
+
+def _workspace_of(request: Request, user_id: str):
+    from pathlib import Path
+
+    user = request.app.state.platform.store.get_user(user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="user not found")
+    return Path(str(user["home_path"])) / "terminal-workspace"
+
+
+@user_router.get("/workspace")
+async def workspace_usage(request: Request) -> dict:
+    """Uso e cota do /workspace do próprio usuário."""
+    import asyncio
+
+    from .terminal_sandbox import dir_size_bytes, terminal_policy
+
+    principal = _user_principal(request)
+    platform = request.app.state.platform
+    user = platform.store.get_user(principal.user_id)
+    plan = platform.store.get_plan(user["plan_id"]) if user and user.get("plan_id") else None
+    policy = terminal_policy(plan)
+    ws = _workspace_of(request, principal.user_id)
+    used = await asyncio.to_thread(dir_size_bytes, ws) if ws.exists() else 0
+    return {
+        "enabled": policy is not None,
+        "used_mb": round(used / (1024 * 1024), 2),
+        "quota_mb": policy.disk_mb if policy else 0,
+    }
+
+
+@user_router.post("/workspace/clear")
+async def clear_workspace(request: Request) -> dict:
+    """Apaga TODO o conteúdo do /workspace do usuário (e para o contêiner dele).
+
+    Só o próprio usuário, só o próprio workspace; jobs em segundo plano do
+    contêiner são encerrados junto. Não toca o vault nem outros arquivos.
+    """
+    import asyncio
+    import shutil
+
+    principal = _user_principal(request)
+    platform = request.app.state.platform
+    ws = _workspace_of(request, principal.user_id)
+    sandbox = getattr(platform, "terminal_sandbox", None)
+    if sandbox is not None:
+        await sandbox.remove(principal.user_id)
+
+    def _wipe() -> int:
+        removed = 0
+        if not ws.is_dir() or ws.is_symlink():
+            return 0
+        for child in ws.iterdir():
+            if child.is_dir() and not child.is_symlink():
+                shutil.rmtree(child, ignore_errors=True)
+            else:
+                child.unlink(missing_ok=True)
+            removed += 1
+        return removed
+
+    removed = await asyncio.to_thread(_wipe)
+    return {"ok": True, "removed_entries": removed}

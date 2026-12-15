@@ -64,6 +64,10 @@ class Skill(BaseModel):
     # §14.1 — capabilities the host must offer for the skill to run
     # (e.g. ``satellite``). Catalog marks it unavailable when the host says so.
     requires: tuple[str, ...] = ()
+    # Where the skill's machine work may run: ``any`` (machine-independent — the
+    # gateway may use the server sandbox without asking), ``server`` (same, and
+    # never needs the user's computer) or ``device`` (needs the user's machine).
+    runs_on: Literal["any", "server", "device"] = "device"
     # §7.1 — service credentials the skill uses, referenced by NAME. The value
     # is resolved server-side; the body only carries ``$NAME`` placeholders.
     credentials: tuple[str, ...] = ()

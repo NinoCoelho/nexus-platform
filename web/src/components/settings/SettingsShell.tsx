@@ -19,6 +19,7 @@ import { SearchSection } from "./sections/SearchSection";
 import { ShortcutsSection } from "./sections/ShortcutsSection";
 import { TranscriptionSection } from "./sections/TranscriptionSection";
 import { VaultHistorySection } from "./sections/VaultHistorySection";
+import { TerminalWorkspaceSection } from "./sections/TerminalWorkspaceSection";
 import "./settings-extra.css";
 
 interface SettingsSectionEntry {
@@ -31,6 +32,7 @@ interface SettingsSectionEntry {
 const SECTIONS: SettingsSectionEntry[] = [
   { id: "credentials", label: "Credenciais", component: CredentialsSection },
   { id: "skills", label: "Skills", component: SkillsSection },
+  { id: "terminal", label: "Terminal", component: TerminalWorkspaceSection },
   { id: "appearance", label: "Aparência", component: AppearanceSection },
   { id: "agent", label: "Agente", component: AgentSection },
   { id: "search", label: "Busca", component: SearchSection },

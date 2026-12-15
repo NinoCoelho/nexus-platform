@@ -60,6 +60,9 @@ JOBS_DIR = f"{WORKSPACE}/.nexus-jobs"
 JOB_LOG_MAX = 64_000  # bytes devolvidos por chamada de logs
 
 DockerFn = Callable[..., Awaitable[tuple[int, bytes, bytes]]]
+# on_chunk("stdout"|"stderr", bytes) — chamado a cada pedaço lido (<= CHUNK_MAX)
+ChunkFn = Callable[[str, bytes], None]
+CHUNK_MAX = 256 * 1024  # bridge-protocol §6.4: tool_progress <= 256 KiB por chunk
 
 
 @dataclass(frozen=True)
@@ -75,6 +78,7 @@ class TerminalPolicy:
     max_jobs: int = 0  # 0 = jobs de longa duração desligados (opt-in por plano)
     egress_allow: tuple[str, ...] = ()  # não vazio ⇒ rede FILTRADA por este proxy
     job_timeout_s: int = 3600
+    disk_mb: int = 1024  # cota do /workspace; 0 = sem cota
 
 
 def terminal_policy(plan: dict[str, Any] | None) -> TerminalPolicy | None:
@@ -107,7 +111,43 @@ def terminal_policy(plan: dict[str, Any] | None) -> TerminalPolicy | None:
         max_concurrent=int(_num("terminal_max_concurrent", 2, 1, 8)),
         max_jobs=int(_num("terminal_max_jobs", 0, 0, 4)),
         job_timeout_s=int(_num("terminal_job_timeout_s", 3600, 60, 86400)),
+        disk_mb=int(_num("terminal_disk_mb", 1024, 0, 1_048_576)),
     )
+
+
+def dir_size_bytes(root: Path, *, stop_after: int | None = None) -> int:
+    """Bytes ocupados sob ``root`` (symlinks não seguidos; hardlinks contados 1x).
+
+    ``stop_after`` interrompe a varredura quando o total passa do limite — para
+    verificar cota não precisamos do tamanho exato de um workspace gigante.
+    """
+    total = 0
+    seen: set[tuple[int, int]] = set()
+    stack = [str(root)]
+    while stack:
+        try:
+            with os.scandir(stack.pop()) as it:
+                for entry in it:
+                    try:
+                        if entry.is_symlink():
+                            continue
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(entry.path)
+                        elif entry.is_file(follow_symlinks=False):
+                            st = entry.stat(follow_symlinks=False)
+                            if st.st_nlink > 1:
+                                key = (st.st_dev, st.st_ino)
+                                if key in seen:
+                                    continue
+                                seen.add(key)
+                            total += getattr(st, "st_blocks", 0) * 512 or st.st_size
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+        if stop_after is not None and total > stop_after:
+            return total
+    return total
 
 
 @dataclass
@@ -155,6 +195,51 @@ async def _real_docker(
     return proc.returncode if proc.returncode is not None else -1, out, err
 
 
+async def _real_docker_stream(
+    docker_bin: str, *args: str, timeout: float | None = None, on_chunk: ChunkFn | None = None
+) -> tuple[int, bytes, bytes]:
+    """Como ``_real_docker``, mas entrega a saída em pedaços à medida que chega.
+
+    Acumula (até SPILL_LIMIT por stream, o resto é descartado mas drenado) para
+    o resultado final continuar idêntico ao do caminho sem streaming.
+    """
+    proc = await asyncio.create_subprocess_exec(
+        docker_bin,
+        *args,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        stdin=asyncio.subprocess.DEVNULL,
+    )
+    bufs = {"stdout": bytearray(), "stderr": bytearray()}
+
+    async def _pump(name: str, reader: asyncio.StreamReader) -> None:
+        while True:
+            data = await reader.read(CHUNK_MAX)
+            if not data:
+                return
+            room = SPILL_LIMIT - len(bufs[name])
+            if room > 0:
+                bufs[name] += data[:room]
+            if on_chunk is not None:
+                with contextlib.suppress(Exception):  # sink ruim nunca derruba o comando
+                    on_chunk(name, data)
+
+    assert proc.stdout is not None and proc.stderr is not None
+    try:
+        await asyncio.wait_for(
+            asyncio.gather(_pump("stdout", proc.stdout), _pump("stderr", proc.stderr), proc.wait()),
+            timeout=timeout,
+        )
+    except (asyncio.TimeoutError, asyncio.CancelledError):
+        with contextlib.suppress(ProcessLookupError):
+            proc.kill()
+        with contextlib.suppress(Exception):
+            await proc.wait()
+        raise
+    rc = proc.returncode if proc.returncode is not None else -1
+    return rc, bytes(bufs["stdout"]), bytes(bufs["stderr"])
+
+
 def _container_uid_gid() -> str:
     return f"{os.getuid()}:{os.getgid()}" if platform.system() == "Linux" else "1000:1000"
 
@@ -185,6 +270,7 @@ class TerminalSandbox:
         docker_bin: str = "docker",
         idle_secs: int = 900,
         docker: DockerFn | None = None,
+        docker_stream: DockerFn | None = None,
         egress_dir: Path | None = None,
     ) -> None:
         self.image = image
@@ -197,6 +283,16 @@ class TerminalSandbox:
         self._docker: DockerFn = docker or (
             lambda *a, **k: _real_docker(docker_bin, *a, **k)  # type: ignore[misc]
         )
+        # Streaming: com `docker` injetado (testes) e sem `docker_stream`, a saída
+        # é entregue em chunks ao fim do comando (mesma interface, não incremental).
+        if docker_stream is not None:
+            self._docker_stream: DockerFn = docker_stream
+        elif docker is None:
+            self._docker_stream = (
+                lambda *a, **k: _real_docker_stream(docker_bin, *a, **k)  # type: ignore[misc]
+            )
+        else:
+            self._docker_stream = self._replay_stream
         self._locks: dict[str, asyncio.Lock] = {}
         self._sems: dict[str, asyncio.Semaphore] = {}
         self._last_used: dict[str, float] = {}
@@ -206,6 +302,16 @@ class TerminalSandbox:
         self._jobs: dict[str, _Job] = {}
         self._available: bool | None = None
         self._avail_at = 0.0
+
+    async def _replay_stream(
+        self, *args: str, timeout: float | None = None, on_chunk: ChunkFn | None = None
+    ) -> tuple[int, bytes, bytes]:
+        rc, out, err = await self._docker(*args, timeout=timeout)
+        if on_chunk is not None:
+            for name, data in (("stdout", out), ("stderr", err)):
+                for i in range(0, len(data), CHUNK_MAX):
+                    on_chunk(name, data[i : i + CHUNK_MAX])
+        return rc, out, err
 
     # --- disponibilidade ------------------------------------------------
     async def available(self) -> bool:
@@ -387,6 +493,7 @@ class TerminalSandbox:
         workspace: Path,
         policy: TerminalPolicy,
         spill_dir: Path | None = None,
+        on_chunk: ChunkFn | None = None,
     ) -> ExecResult:
         sem = self._sems.setdefault(user_id, asyncio.Semaphore(policy.max_concurrent))
         if sem.locked():
@@ -409,7 +516,12 @@ class TerminalSandbox:
             ]
             started = time.monotonic()
             try:
-                rc, out, err = await self._docker(*argv, timeout=timeout_s + 15)
+                if on_chunk is not None:
+                    rc, out, err = await self._docker_stream(
+                        *argv, timeout=timeout_s + 15, on_chunk=on_chunk
+                    )
+                else:
+                    rc, out, err = await self._docker(*argv, timeout=timeout_s + 15)
             except asyncio.CancelledError:
                 await self.cancel(op_id)
                 raise

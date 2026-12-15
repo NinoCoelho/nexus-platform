@@ -347,6 +347,7 @@ async def launch_turn(
     autotitle_message: str | None = None,
     origin: str = "web",
     chain_only: bool = False,
+    reasoning: str | None = None,
 ) -> LaunchOutcome:
     """Run one chat turn on ``session`` outside of HTTP.
 
@@ -567,11 +568,19 @@ async def launch_turn(
 
     _effective_message = _auto_prefix + message
 
+    # Turno sem cliente (calendário, kanban, delegate, dispatch): herda o nível
+    # de raciocínio que o usuário pediu por último nesta conversa.
+    if reasoning is None:
+        from ...agent.llm.reasoning_ctx import recall_reasoning
+
+        reasoning = recall_reasoning(session.id)
+
     runner = ChatTurnRunner(
         agent=agent,
         store=store,
         session_id=session.id,
         message=_effective_message,
+        reasoning=reasoning,
         context=session.context or "",
         model_id=model_id,
         pre_turn_history=pre_turn_history,

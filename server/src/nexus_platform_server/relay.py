@@ -555,6 +555,12 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
                 policy=policy,
                 args=args,
                 confirmed=body.get("confirmed") is True,
+                # skill ativa `runs_on: any|server` (independente da máquina): o
+                # destino é o servidor, sem card. Só chega aqui SEM satélite
+                # conectado — recusa no satélite nunca cai no servidor.
+                auto_confirm=body.get("skill_runs_on") in ("any", "server"),
+                # `stream: true` (só o worker): resposta NDJSON com tool_progress
+                stream=body.get("stream") is True,
                 is_disconnected=request.is_disconnected,
             )
     # `terminal_job` (serviços de longa duração no sandbox): SEMPRE no gateway,

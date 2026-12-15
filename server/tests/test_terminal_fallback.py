@@ -231,3 +231,88 @@ async def test_always_server_is_remembered_only_for_that_conversation():
         assert await approve(INFO) is None and len(ask.calls) == 2  # outra conversa pergunta de novo
     finally:
         CURRENT_SESSION_ID.reset(tok)
+
+
+# --- skills `runs_on: any|server` → servidor sem perguntar ----------------------
+async def test_runs_on_any_skips_the_card_and_runs_on_the_server(tmp_path: Path):
+    app, server, port = await _serve(tmp_path)
+    try:
+        _user(app, {"can_server_terminal": True})
+        fake = FakeSandbox()
+        app.state.platform.terminal_sandbox = fake
+        r = await _dispatch(port, {"tool": "terminal", "args": {"command": "echo hi"},
+                                   "skill_runs_on": "any"})
+        assert r.status_code == 200 and r.json()["ok"] is True
+        assert r.json()["result"]["executed_on"]["auto_confirmed"] == "skill_runs_on"
+        assert len(fake.execs) == 1
+        # `device` (ou ausente) continua pedindo confirmação
+        for body in ({"skill_runs_on": "device"}, {}):
+            r = await _dispatch(port, {"tool": "terminal", "args": {"command": "echo hi"}, **body})
+            assert r.status_code == 409 and r.json()["error"]["code"] == "confirmation_required"
+        assert len(fake.execs) == 1
+    finally:
+        await _stop(server)
+
+
+async def test_runs_on_any_needs_the_plan_flag(tmp_path: Path):
+    app, server, port = await _serve(tmp_path)
+    try:
+        _user(app, {"can_server_terminal": False})
+        fake = FakeSandbox()
+        app.state.platform.terminal_sandbox = fake
+        r = await _dispatch(port, {"tool": "terminal", "args": {"command": "ls"},
+                                   "skill_runs_on": "any"})
+        assert r.status_code == 409 and r.json()["error"]["code"] == "device_offline"
+        assert fake.execs == []
+    finally:
+        await _stop(server)
+
+
+async def test_runs_on_any_never_bypasses_a_satellite_refusal(tmp_path: Path):
+    app, server, port = await _serve(tmp_path)
+    try:
+        uid = _user(app, {"can_server_terminal": True})
+        fake = FakeSandbox()
+        app.state.platform.terminal_sandbox = fake
+        hub = app.state.platform.relay_hub
+        hub._user_of["dev-1"] = uid
+        hub._conns["dev-1"] = SimpleNamespace()
+
+        async def _send(ws, frame):
+            call_id = json.loads(frame)["call_id"]
+            hub._pending[call_id].set_result(
+                {"ok": False, "call_id": call_id, "error": {"code": "rejected", "message": "no"}}
+            )
+
+        hub._send = _send  # type: ignore[method-assign]
+        r = await _dispatch(port, {"tool": "terminal", "args": {"command": "ls"},
+                                   "skill_runs_on": "any"})
+        assert r.json()["error"]["code"] == "rejected" and fake.execs == []
+    finally:
+        await _stop(server)
+
+
+async def test_worker_sends_skill_runs_on_in_the_body_not_args(monkeypatch):
+    from platform_core.skills import active as active_skill
+
+    sent: list[dict] = []
+
+    class _Client:
+        def __init__(self, *a, **k): ...
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+        async def post(self, url, headers=None, json=None):
+            sent.append(json)
+            return httpx.Response(200, text='{"ok": true, "result": {}}')
+
+    monkeypatch.setattr("nexus_platform_worker.bridge.httpx.AsyncClient", _Client)
+    monkeypatch.setattr("nexus_platform_worker.bridge._session_id", lambda: "s-1")
+    proxy = make_bridge_proxy("http://gw", "tok", "terminal")
+    await proxy({"command": "ls", "skill_runs_on": "any"})  # forjado pelo modelo
+    assert "skill_runs_on" not in sent[-1]
+    active_skill.note("s-1", "any")
+    try:
+        await proxy({"command": "ls"})
+    finally:
+        active_skill.clear("s-1")
+    assert sent[-1]["skill_runs_on"] == "any"

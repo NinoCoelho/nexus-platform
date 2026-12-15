@@ -105,6 +105,7 @@ CREATE TABLE IF NOT EXISTS hitl_pending (
     created_at           TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     parked_messages_json TEXT NOT NULL DEFAULT '[]',
     parked_store_len     INTEGER,
+    reasoning            TEXT,
     model_id             TEXT,
     status               TEXT NOT NULL DEFAULT 'parked',
     answered_at          TEXT,
@@ -219,6 +220,10 @@ def _ensure_hitl_columns(db) -> None:
         return
     if "parked_store_len" not in cols:
         db.execute("ALTER TABLE hitl_pending ADD COLUMN parked_store_len INTEGER")
+        db.commit()
+    # Nível de raciocínio pedido pelo turno que estacionou: reaplicado no resume.
+    if "reasoning" not in cols:
+        db.execute("ALTER TABLE hitl_pending ADD COLUMN reasoning TEXT")
         db.commit()
 
 

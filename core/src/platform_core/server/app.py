@@ -411,6 +411,14 @@ def create_app(
 
     _set_history_store(sessions)
 
+    # Saída parcial de tools de longa duração (terminal no servidor): o proxy do
+    # bridge entrega chunks e eles viram eventos `tool_progress` na sessão.
+    from ..agent import tool_progress as _tool_progress
+
+    _tool_progress.set_sink(
+        lambda sid, data: sessions.publish(sid, SessionEvent(kind="tool_progress", data=data))
+    )
+
     # Trace callback routes every agent event (iter, tool_call,
     # tool_result, reply) into the SSE subscriber fanout for whichever
     # session is currently running the turn. Reads the session_id from

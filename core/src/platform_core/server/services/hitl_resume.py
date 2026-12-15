@@ -56,6 +56,8 @@ class PreparedResume:
     # Session-history length the parking turn persisted (from the row).
     # ``None`` on rows parked by older builds → replace behaviour.
     parked_store_len: int | None = None
+    # Nível de raciocínio do turno que estacionou (None = padrão do gateway).
+    reasoning: str | None = None
 
 
 async def prepare_parked_resume(
@@ -122,7 +124,19 @@ async def prepare_parked_resume(
         prompt=str(row.get("prompt") or ""),
         snapshot_len=len(snapshot),
         parked_store_len=row.get("parked_store_len"),
+        reasoning=_parked_reasoning(store, request_id, session_id),
     )
+
+
+def _parked_reasoning(store: SessionStore, request_id: str, session_id: str) -> str | None:
+    """Nível guardado no estado pendente; sem ele, o último pedido na sessão."""
+    from ...agent.llm.reasoning_ctx import normalize_reasoning, recall_reasoning
+
+    try:
+        stored = normalize_reasoning(store.get_hitl_pending_reasoning(request_id))
+    except Exception:  # noqa: BLE001 — linhas antigas / store sem a coluna
+        stored = None
+    return stored or recall_reasoning(session_id)
 
 
 def _publish_bus_error(store: SessionStore, session_id: str, detail: str) -> None:
@@ -204,8 +218,13 @@ async def drive_parked_resume(
     from ..routes._streaming import TurnAccumulator
     from ..routes.chat_stream_helpers import persist_stream_turn
 
+    from ...agent.llm.reasoning_ctx import CURRENT_REASONING
+
     session_id = prepared.session_id
     token = CURRENT_SESSION_ID.set(session_id)
+    # Reaplica o nível de raciocínio do turno que estacionou: sem isso o resume
+    # saía sem o cabeçalho e o gateway caía no padrão.
+    reasoning_token = CURRENT_REASONING.set(prepared.reasoning)
     current = asyncio.current_task()
     if task_registry is not None and current is not None:
         task_registry[session_id] = current
@@ -315,6 +334,10 @@ async def drive_parked_resume(
             CURRENT_SESSION_ID.reset(token)
         except ValueError:
             log.debug("CURRENT_SESSION_ID reset across contexts (hitl resume)")
+        try:
+            CURRENT_REASONING.reset(reasoning_token)
+        except ValueError:
+            log.debug("CURRENT_REASONING reset across contexts (hitl resume)")
         if task_registry is not None and task_registry.get(session_id) is current:
             task_registry.pop(session_id, None)
         # Terminal marker for bus subscribers — the web UI's turn

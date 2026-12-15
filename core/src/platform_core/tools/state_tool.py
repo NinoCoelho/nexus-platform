@@ -154,6 +154,13 @@ class StateToolHandler:
             if not prompted.ok:
                 return prompted
 
+        try:
+            from ..agent.context import CURRENT_SESSION_ID
+            from ..skills import active as active_skill
+
+            active_skill.note(str(CURRENT_SESSION_ID.get() or ""), skill.runs_on)
+        except Exception:  # best-effort: sem registro o gateway só pergunta
+            pass
         data: dict[str, Any] = {"name": skill.name, "body": skill.body}
         if skill.requires_keys:
             data["credentials"] = {

@@ -300,6 +300,7 @@ def _load_skill(skill_dir: Path) -> Skill:
     if not tools:
         # Frontmatter silent (or empty) → the body is the source of truth.
         tools = _derive_tools_from_body(post.content)
+    runs_on = _parse_runs_on(post.metadata.get("runs_on"), requires=requires, tools=tools)
     python_version: str | None = post.metadata.get("python_version")
     if python_version is not None:
         python_version = str(python_version)
@@ -315,12 +316,32 @@ def _load_skill(skill_dir: Path) -> Skill:
         trust=trust,
         requires_keys=requires_keys,
         requires=requires,
+        runs_on=runs_on,
         credentials=credentials,
         tools=tools,
         derived_from=derived_from,
         python_version=python_version,
         has_requirements=has_requirements,
     )
+
+
+_RUNS_ON_VALUES = ("any", "server", "device")
+
+
+def _parse_runs_on(raw: Any, *, requires: tuple[str, ...], tools: tuple[str, ...]) -> str:
+    """Frontmatter ``runs_on``: ``any`` | ``server`` | ``device``.
+
+    Absent -> ``device`` when the skill requires ``satellite`` or drives a
+    machine tool (it may touch the user's computer, so the gateway keeps asking
+    before falling back to the server); otherwise ``any`` (no machine work to
+    place). An explicit invalid value skips the skill - never silently widened.
+    """
+    if raw is None or raw == "":
+        return "device" if ("satellite" in requires or tools) else "any"
+    value = raw.strip().lower() if isinstance(raw, str) else ""
+    if value not in _RUNS_ON_VALUES:
+        raise ValueError(f"runs_on must be one of {_RUNS_ON_VALUES}, got {raw!r}")
+    return value
 
 
 def _parse_derived_from(raw: Any) -> DerivedFrom | None:

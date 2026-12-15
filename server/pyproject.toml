@@ -36,6 +36,7 @@ line-length = 100
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+markers = ["integration: usa Docker real (pulado sem Docker/imagem nexus-terminal)"]
 
 [dependency-groups]
 dev = ["pytest>=8.0", "pytest-asyncio>=0.24", "pytest-timeout>=2.3"]

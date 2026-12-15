@@ -127,6 +127,8 @@ def wire_delegate_follow_up(
         except Exception:  # noqa: BLE001
             pass
 
+        from ...agent.llm.reasoning_ctx import recall_reasoning
+
         report = ChatTurnRunner(
             agent=agent,
             store=sessions,
@@ -141,6 +143,7 @@ def wire_delegate_follow_up(
             turn_job_id=turn_job_id,
             publish_job_event=publish_job_event,
             origin="web",
+            reasoning=recall_reasoning(sid),
         )
         report.start()
 
