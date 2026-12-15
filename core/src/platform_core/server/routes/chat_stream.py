@@ -104,6 +104,11 @@ async def chat_stream_route(
         project_id=req.project_id,
     )
 
+    # Guarda o raciocínio pedido para o "higher" do retry-with.
+    from .chat_retry import remember_reasoning
+
+    remember_reasoning(session.id, req.reasoning)
+
     # Block if a form is parked on this session — the agent's previous turn
     # is waiting for an async answer, and starting a new turn now would
     # orphan the parked tool_call. Confirm/text/choice timeouts don't

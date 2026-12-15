@@ -526,6 +526,7 @@ def create_app(
     from .routes.chat import router as chat_router
     from .routes.chat_slash import router as chat_slash_router
     from .routes.chat_stream import router as chat_stream_router
+    from .routes.chat_retry import router as chat_retry_router
     from .routes.config import router as config_router
     from .routes.cookies import router as cookies_router
     from .routes.costs import router as costs_router
@@ -567,6 +568,7 @@ def create_app(
     app.include_router(chat_router)
     app.include_router(chat_slash_router)
     app.include_router(chat_stream_router)
+    app.include_router(chat_retry_router)
     app.include_router(settings_router)
     app.include_router(sessions_router)
     app.include_router(sessions_vault_router)
