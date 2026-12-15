@@ -15,6 +15,7 @@ import { PausedBanner } from "../components/chat/PausedBanner";
 import { Thread } from "../components/chat/Thread";
 import { MASTER_BOT, type BotItem } from "../components/chat/bots";
 import { useAttachments } from "../components/chat/useAttachments";
+import { loadReasoning, saveReasoning, type ReasoningChoice } from "../apiRouting";
 import { useChatStream } from "../components/chat/useChatStream";
 import { useGlobalEvents } from "../hooks/useGlobalEvents";
 
@@ -36,6 +37,7 @@ export default function Chat({
   // Modelo do composer: "auto" delega ao roteador do gateway; nome explícito
   // vai no payload do envio (e o erro do proxy volta como banner do chat).
   const [chatModel, setChatModel] = useState<string>(loadChatModel);
+  const [reasoning, setReasoning] = useState<ReasoningChoice>(loadReasoning);
   const [pageError, setPageError] = useState("");
   const [search, setSearch] = useState("");
   const [contextMatches, setContextMatches] = useState<Record<string, string>>({});
@@ -269,9 +271,15 @@ export default function Chat({
     }
   }
 
+  function changeReasoning(r: ReasoningChoice) {
+    setReasoning(r);
+    saveReasoning(r);
+  }
+
   const sendArgs = (extra: { attachments: import("../components/chat/chatUtils").MsgAttachment[] }) => ({
     botId: selected?.id ?? "",
     model: chatModel !== AUTO_CHAT_MODEL ? chatModel : "",
+    reasoning,
     restoreInput: setInput,
     ...extra,
   });
@@ -532,6 +540,7 @@ export default function Chat({
           onRewind={(seq, content) => void chat.rewindTo(seq, content, setInput)}
           onResend={resend}
           onUndo={() => void chat.undoLastTurn()}
+          onRetryWith={(o) => void chat.retryWith(o)}
           onForward={(content) => setFwdMsg({ content })}
           onDropFiles={att.add}
           showJump={showJump}
@@ -559,6 +568,8 @@ export default function Chat({
           compactedAt={chat.compactedAt}
           chatModel={chatModel}
           onModel={changeChatModel}
+          reasoning={reasoning}
+          onReasoning={changeReasoning}
           queued={chat.queued}
           onRemoveQueued={(qid) => void chat.removeQueued(qid)}
           onSend={onSend}

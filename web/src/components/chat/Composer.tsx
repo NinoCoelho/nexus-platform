@@ -2,6 +2,8 @@ import { useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction }
 import { Paperclip, ArrowUp, Square, X, FileText } from "lucide-react";
 import { ContextRing, type ContextSnapshot } from "./ContextRing";
 import { ModelPicker } from "../ModelPicker";
+import { ReasoningPicker } from "./ReasoningPicker";
+import type { ReasoningChoice } from "../../apiRouting";
 import { MicButton } from "./voice/MicButton";
 import { QueueChips } from "./QueueChips";
 import { usePicker } from "./usePicker";
@@ -22,6 +24,8 @@ type Props = {
   compactedAt: Date | null;
   chatModel: string;
   onModel: (m: string) => void;
+  reasoning: ReasoningChoice;
+  onReasoning: (r: ReasoningChoice) => void;
   queued: QueuedItem[];
   onRemoveQueued: (qid: string) => void;
   onSend: (text: string, attachments: MsgAttachment[]) => void;
@@ -157,6 +161,7 @@ export function Composer(p: Props) {
         <div className="composer-tools">
           <ContextRing snap={p.ctx} compactedAt={p.compactedAt} />
           <ModelPicker value={p.chatModel} onChange={p.onModel} />
+          <ReasoningPicker value={p.reasoning} onChange={p.onReasoning} model={p.chatModel} />
           <MicButton
             disabled={!bot}
             onText={(t) => p.setInput((cur) => (cur.trim() ? `${cur.trimEnd()} ${t}` : t))}

@@ -109,7 +109,12 @@ export type RouterConfig = {
   complex_model: string | null;
 };
 
-export type UserModel = { name: string; default: boolean };
+export type UserModel = {
+  name: string;
+  default: boolean;
+  /** Níveis de raciocínio, se o gateway os anuncia ([] = não suporta; ausente = desconhecido). */
+  reasoning_levels?: string[];
+};
 
 /* ---- normalização (0/1 do SQLite → boolean de verdade) ------------------- */
 
@@ -241,7 +246,7 @@ export type ModelCatalog = {
 export async function listModelCatalog(): Promise<ModelCatalog> {
   const data = await api<{
     strategies?: unknown;
-    models?: { name: unknown; default: unknown }[];
+    models?: { name: unknown; default: unknown; reasoning_levels?: unknown }[];
     unconfigured?: unknown;
   }>("GET", "/api/models");
   return {
@@ -254,6 +259,9 @@ export async function listModelCatalog(): Promise<ModelCatalog> {
     models: (Array.isArray(data.models) ? data.models : []).map((m) => ({
       name: String(m.name ?? ""),
       default: Boolean(m.default),
+      ...(Array.isArray(m.reasoning_levels)
+        ? { reasoning_levels: m.reasoning_levels.filter((x): x is string => typeof x === "string") }
+        : {}),
     })),
   };
 }

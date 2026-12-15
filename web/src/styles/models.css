@@ -308,3 +308,59 @@
 .combo-option.active { background: var(--hover); }
 .combo-option[aria-selected="true"] { color: var(--accent); }
 .combo-empty { padding: 6px var(--space-2); font-size: 12px; color: var(--muted); }
+
+/* ── raciocínio no composer + legenda de roteamento (NAIE fase 4) ─────────── */
+.reasoning-picker-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+.reasoning-picker-btn.set { color: var(--text); }
+.reasoning-picker-menu { min-width: 150px; }
+
+.routing-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  font-size: var(--text-xs, 11.5px);
+  color: var(--muted);
+}
+.routing-escalated { display: inline-flex; align-items: center; gap: 3px; font-style: italic; }
+.routing-retry { position: relative; }
+.routing-retry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--muted);
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.routing-retry-btn:hover { color: var(--text); }
+.routing-retry-menu { top: calc(100% + 4px); left: 0; min-width: 210px; white-space: nowrap; }
+
+/* ── admin: Roteamento ───────────────────────────────────────────────────── */
+.routing-block { margin-top: var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--border); }
+.routing-block h3 {
+  font-family: var(--font-reading);
+  font-size: var(--text-lg);
+  font-weight: 500;
+  margin: 0 0 var(--space-2);
+}
+.routing-status { color: var(--muted); font-size: 12.5px; margin: 0 0 var(--space-3); }
+.routing-split { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-5); }
+.routing-detail td { background: color-mix(in srgb, var(--hover) 40%, transparent); font-size: 12.5px; }
+.routing-detail ol { margin: var(--space-1) 0 0; padding-left: var(--space-5); }
+.routing-detail .discarded { color: var(--muted); text-decoration: line-through; }
+.routing-detail dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px var(--space-3); margin: 0 0 var(--space-2); }
+.routing-detail dt { color: var(--muted); }
+.routing-detail dd { margin: 0; }
+.routing-more { margin-top: var(--space-3); }
+@media (max-width: 620px) { .routing-split { grid-template-columns: 1fr; } }

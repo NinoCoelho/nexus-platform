@@ -10,6 +10,7 @@ import DevicesSection from "../components/admin/DevicesSection";
 import ModelsSection from "../components/admin/ModelsSection";
 import ProvidersSection from "../components/admin/ProvidersSection";
 import StrategiesSection from "../components/admin/StrategiesSection";
+import RoutingSection from "../components/admin/RoutingSection";
 import UsageSection from "../components/admin/UsageSection";
 import WorkersSection from "../components/admin/WorkersSection";
 
@@ -28,6 +29,7 @@ const NAV_GROUPS = [
     title: "Plataforma",
     tabs: [
       { id: "models-router", label: "Modelos & provedores" },
+      { id: "routing", label: "Roteamento" },
       { id: "credentials", label: "Credenciais org" },
       { id: "workers", label: "Workers" },
     ],
@@ -131,6 +133,7 @@ export default function Admin() {
           <StrategiesSection />
         </>
       )}
+      {tab === "routing" && <RoutingSection />}
       {tab === "usage" && <UsageSection users={users} />}
       {tab === "workers" && <WorkersSection users={users} />}
       </div>

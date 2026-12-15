@@ -1,0 +1,80 @@
+// Legenda quieta sob a última resposta do assistente: modelo, origem da
+// escolha, raciocínio efetivo, custo estimado, tentativas — e o menu
+// "tentar de novo ▾" (retry-with). Só existe quando o `done` trouxe `routing`.
+
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown, TrendingUp } from "lucide-react";
+import { formatUsd, reasoningWord, sourceLabel, type RetryOptions, type RoutingMeta } from "../../apiRouting";
+import "../../styles/models.css";
+
+export function RoutingCaption({
+  routing,
+  canRetry,
+  onRetry,
+}: {
+  routing: RoutingMeta;
+  canRetry: boolean;
+  onRetry: (o: RetryOptions) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const parts: string[] = [routing.model];
+  if (routing.source) parts.push(sourceLabel(routing.source));
+  const word = reasoningWord(routing.reasoning_effective);
+  if (word) parts.push(`raciocínio ${word}`);
+  if (routing.cost_estimate_usd != null) parts.push(formatUsd(routing.cost_estimate_usd, true));
+  if ((routing.attempts ?? 0) > 1) parts.push(`${routing.attempts} tentativas`);
+
+  const pick = (o: RetryOptions) => { setOpen(false); onRetry(o); };
+
+  return (
+    <div className="routing-caption">
+      <span title={routing.upstream_model ? `Modelo upstream: ${routing.upstream_model}` : undefined}>
+        {parts.join(" · ")}
+      </span>
+      {routing.escalated && (
+        <span className="routing-escalated" title="O roteador subiu de modelo ou de raciocínio durante este turno">
+          <TrendingUp size={11} aria-hidden /> escalado
+        </span>
+      )}
+      {canRetry && (
+        <span className="routing-retry" ref={ref}>
+          <button
+            type="button"
+            className="routing-retry-btn"
+            aria-haspopup="menu"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+          >
+            tentar de novo <ChevronDown size={11} aria-hidden />
+          </button>
+          {open && (
+            <div className="menu routing-retry-menu" role="menu">
+              <button type="button" role="menuitem" className="menu-item" onClick={() => pick({ reasoning: "higher" })}>
+                com mais raciocínio
+              </button>
+              <button type="button" role="menuitem" className="menu-item" onClick={() => pick({ routing: "performance" })}>
+                com a estratégia Desempenho
+              </button>
+            </div>
+          )}
+        </span>
+      )}
+    </div>
+  );
+}

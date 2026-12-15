@@ -5,6 +5,8 @@ import { ToolTimeline } from "./ToolTimeline";
 import { AgentStatus, agentStatusText } from "./AgentStatus";
 import { IconByName, type BotItem } from "./bots";
 import { TeamPassRow, isTeamPass } from "../bots/TeamPassRow";
+import { RoutingCaption } from "./RoutingCaption";
+import type { RetryOptions } from "../../apiRouting";
 import { EMPTY_RESPONSE_STAMP, partialStamp, type Msg, type ThreadMark } from "./chatUtils";
 
 /** Divisor no fio: compactação ou contexto novo — marca o que mudou sem
@@ -35,6 +37,8 @@ type Props = {
   onRewind: (seq: number | undefined, content: string) => void;
   onResend: () => void;
   onUndo: () => void;
+  /** Refaz o último turno (retry-with); ausente = sem menu "tentar de novo". */
+  onRetryWith?: (o: RetryOptions) => void;
   onForward: (content: string) => void;
   /** Arquivos soltos na área da conversa. */
   onDropFiles: (files: File[]) => void;
@@ -128,6 +132,13 @@ export const Thread = forwardRef<HTMLDivElement, Props>(function Thread(p, ref) 
         <div key={i} className="msg-group">
           {dividers}
           <AssistantMsg {...common} content={m.content} onForward={() => p.onForward(m.content)} />
+          {m.routing && (
+            <RoutingCaption
+              routing={m.routing}
+              canRetry={isLast && !busy && sid != null && !!p.onRetryWith}
+              onRetry={(o) => p.onRetryWith?.(o)}
+            />
+          )}
         </div>
       );
     }

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, sseStream, ApiError } from "../../api";
 import { subscribeSse } from "../apps/http";
 import { describeSendModelError } from "../../apiModels";
+import { parseRouting, retryErrorMessage, type RetryOptions } from "../../apiRouting";
+import { toast } from "../ui";
 import type { ContextSnapshot } from "./ContextRing";
 import {
   type Msg, type MsgAttachment, type QueuedItem, type ThreadMark, type BotRef,
@@ -25,6 +27,8 @@ type Turn = {
   attached?: boolean;
   cancelRequested: boolean;
   stopRequested: boolean;
+  /** retry-with: a fala do usuário refeita (reposta no `retry_of`). */
+  retryUser?: Msg;
 };
 
 export type SendArgs = {
@@ -32,6 +36,8 @@ export type SendArgs = {
   botId: string;
   /** Modelo explícito ("" = automático). */
   model: string;
+  /** Raciocínio do composer ("auto"/ausente = não envia). */
+  reasoning?: string;
   attachments: MsgAttachment[];
   restoreInput: (text: string) => void;
 };
@@ -75,6 +81,8 @@ export function useChatStream(opts: {
   const loadRef = useRef(0); // token da carga de thread atual
   const messagesLenRef = useRef(0);
   messagesLenRef.current = messages.length;
+  const messagesRef = useRef<Msg[]>([]);
+  messagesRef.current = messages;
   const stopRef = useRef<(() => Promise<void>) | null>(null);
   const cancelRetryRef = useRef<(() => Promise<void>) | null>(null);
   const settledRef = useRef(opts.onSettled);
@@ -158,6 +166,18 @@ export function useChatStream(opts: {
         setPaused({ retryAt: Number.isFinite(at) ? at : Date.now() + eta, reason: String(obj.reason ?? "") });
         return;
       }
+      case "retry_of":
+        // O servidor já removeu a última troca: some com ela e refaz a fala do usuário.
+        if (t.retryUser) {
+          const user = t.retryUser;
+          setMessages((p) => {
+            const copy = [...p];
+            while (copy.length && copy[copy.length - 1].role !== "user") copy.pop();
+            if (copy.length) copy.pop();
+            return [...copy, user, { role: "assistant", content: "" }];
+          });
+        }
+        return;
       case "turn_bot":
         setMessages((p) => setBot(p, (obj.bot as BotRef | null) ?? null));
         return;
@@ -212,11 +232,14 @@ export function useChatStream(opts: {
         setRetrying(null);
         setThinking(false);
         const reply = obj.reply as string | undefined;
+        const routing = parseRouting(obj.routing);
         setMessages((p) => {
           const last = p[p.length - 1];
-          const filled = reply && last?.role === "assistant" && !last.content
+          let filled = reply && last?.role === "assistant" && !last.content
             ? [...p.slice(0, -1), { ...last, content: reply }]
             : p;
+          const tail = filled[filled.length - 1];
+          if (routing && tail?.role === "assistant") filled = [...filled.slice(0, -1), { ...tail, routing }];
           return settleTools(filled);
         });
         if (typeof obj.session_id === "string" && obj.session_id) { t.sid = obj.session_id; setSid(obj.session_id); }
@@ -259,6 +282,8 @@ export function useChatStream(opts: {
       if (!current()) return;
       // Erros de seleção de modelo do proxy ganham mensagem própria; o resto
       // segue o comportamento de sempre (banner de quota).
+      const retryErr = t.retryUser ? retryErrorMessage(e) : null;
+      if (retryErr) { toast(retryErr, "error"); return; }
       const modelErr = t.explicitModel ? describeSendModelError(e) : null;
       if (modelErr) setError(modelErr);
       else setQuotaHit(String(e));
@@ -349,6 +374,7 @@ export function useChatStream(opts: {
     const payload: Record<string, unknown> = { message: a.text, surface: "web", project_id: a.botId };
     if (sidRef.current) payload.session_id = sidRef.current;
     if (a.model) payload.model = a.model;
+    if (a.reasoning && a.reasoning !== "auto") payload.inference = { reasoning: a.reasoning };
     if (a.attachments.length) {
       payload.attachments = a.attachments.map((x) => ({ vault_path: x.vaultPath, mime_type: x.mime }));
     }
@@ -357,6 +383,17 @@ export function useChatStream(opts: {
       cancelRequested: false, stopRequested: false,
     });
   }, [enqueue, runTurn]);
+
+  /** Refaz o último turno (POST /retry-with). Só com resposta assentada e sem turno rodando. */
+  const retryWith = useCallback(async (o: RetryOptions) => {
+    const s = sidRef.current;
+    if (!s || busyRef.current) return;
+    const user = [...messagesRef.current].reverse().find((m) => m.role === "user");
+    if (!user) return;
+    await runTurn((signal) => sseStream("POST", `${API}/${s}/retry-with`, o, signal), {
+      text: user.content, sid: s, retryUser: user, cancelRequested: false, stopRequested: false,
+    });
+  }, [runTurn]);
 
   /** Anexa a um turno que já roda no servidor (recarga, outra aba/superfície). */
   const attach = useCallback((s: string) => {
@@ -605,7 +642,7 @@ export function useChatStream(opts: {
     sid, messages, marks, ctx, compactedAt, busy, thinking, retrying, stopping, queued, paused, clearing,
     error, quotaHit, notice, hitl,
     setError, flash, setMessages,
-    load, reload, resetThread, send, stop, cancelRetry, removeQueued, resumePaused,
+    load, reload, resetThread, send, retryWith, stop, cancelRetry, removeQueued, resumePaused,
     undoLastTurn, resendFailed, rewindTo, clearContext,
   };
 }

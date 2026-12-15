@@ -1,4 +1,5 @@
 import type { ContextSnapshot } from "./ContextRing";
+import type { RoutingMeta } from "../../apiRouting";
 
 export type MsgAttachment = { name: string; vaultPath: string; mime?: string };
 
@@ -30,6 +31,8 @@ export type Msg = {
   bot?: BotRef | null;
   /** Passagem de bastão em chat de time (@handle de destino). */
   team_pass?: string;
+  /** Metadados de roteamento do `done` (só na resposta recém-gerada). */
+  routing?: RoutingMeta;
 };
 
 /** Mensagem enfileirada enquanto um turno roda (chip removível). */
