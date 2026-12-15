@@ -637,14 +637,39 @@ export default function Chat({
             ))}
         </div>
       </Dialog>
-      <ConfirmDialog
+      <Dialog
         open={confirmClear}
         title="Limpar o contexto?"
-        message="A conversa vai para o arquivo e um contexto novo começa neste bot. O assistente guarda um resumo e ainda consegue buscar os detalhes da conversa arquivada quando precisar."
-        confirmLabel={chat.clearing ? "Arquivando…" : "Limpar contexto"}
-        onConfirm={() => void clearContext()}
-        onClose={() => setConfirmClear(false)}
-      />
+        // enquanto arquiva (resumo via LLM) o diálogo fica aberto com progresso
+        dismissible={!chat.clearing}
+        onClose={() => { if (!chat.clearing) setConfirmClear(false); }}
+        actions={
+          <>
+            <Button variant="ghost" disabled={chat.clearing} onClick={() => setConfirmClear(false)}>
+              Cancelar
+            </Button>
+            <Button variant="primary" disabled={chat.clearing} onClick={() => void clearContext()}>
+              {chat.clearing ? "Arquivando…" : "Limpar contexto"}
+            </Button>
+          </>
+        }
+      >
+        {chat.clearing ? (
+          <div className="clearing-progress" role="status" aria-live="polite">
+            <span className="clearing-spinner" aria-hidden />
+            <div>
+              <strong>Resumindo e arquivando a conversa…</strong>
+              <p>O assistente está escrevendo um resumo para o contexto novo. Pode levar até um minuto em conversas longas — não feche esta janela.</p>
+              <small><ElapsedSeconds /></small>
+            </div>
+          </div>
+        ) : (
+          <p style={{ margin: 0 }}>
+            A conversa vai para o arquivo e um contexto novo começa neste bot. O assistente guarda um resumo e ainda
+            consegue buscar os detalhes da conversa arquivada quando precisar.
+          </p>
+        )}
+      </Dialog>
       <ConfirmDialog
         open={deleting !== null}
         title={`Apagar ${deleting?.name ?? ""}?`}
@@ -657,4 +682,14 @@ export default function Chat({
     </div>
     </VaultLinkProvider>
   );
+}
+
+/** Contador de segundos desde a montagem — feedback de que a operação segue viva. */
+function ElapsedSeconds() {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setN((x) => x + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return <>{n}s decorridos</>;
 }

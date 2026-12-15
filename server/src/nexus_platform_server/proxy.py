@@ -7,6 +7,8 @@ sessões, vault, tudo. Nenhuma regra de negócio do nexus aqui.
 
 from __future__ import annotations
 
+import contextlib
+import logging
 from typing import AsyncIterator
 
 import httpx
@@ -34,6 +36,8 @@ def _too_large() -> JSONResponse:
         status_code=413,
     )
 
+
+log = logging.getLogger(__name__)
 
 _STREAM_TIMEOUT = httpx.Timeout(connect=10.0, read=None, write=60.0, pool=60.0)
 
@@ -96,8 +100,15 @@ async def proxy_to_worker(path: str, request: Request):
                 async for chunk in upstream.aiter_raw():
                     supervisor.touch(handle)
                     yield chunk
+            except httpx.TransportError as exc:
+                # O worker caiu no meio do stream (reinício/eviction/crash): os
+                # cabeçalhos já foram enviados, então só dá para encerrar o corpo.
+                # O cliente SSE reconecta sozinho; subir isto ao ASGI só gera
+                # "Exception in ASGI application" a cada reinício forçado.
+                log.info("worker stream ended abruptly (%s): %s", type(exc).__name__, exc)
             finally:
-                await upstream.aclose()
+                with contextlib.suppress(Exception):
+                    await upstream.aclose()
                 handle.active_streams -= 1
                 supervisor.touch(handle)
 

@@ -24,6 +24,7 @@ from ..llm import ChatMessage, ContentPart, LLMProvider, Role, StreamEvent
 from ._builder import build_loom_agent
 from .budget import check_tool_budget
 from .repeat_guard import fold_repeated_tool_pairs
+from ..tool_discovery import seed_sticky_from_history
 from .helpers import (
     AgentTurn,
     _annotate_short_reply,
@@ -923,6 +924,8 @@ class Agent:
             )
             if session_id:
                 stripped_history = self._seed_session_notes(stripped_history, session_id)
+            if session_id:
+                seed_sticky_from_history(session_id, stripped_history)
 
         ctx_window = self._context_window_for(model_id or self._chosen_model)
         effective_window = ctx_window if ctx_window > 0 else _DEFAULT_FALLBACK_WINDOW

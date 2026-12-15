@@ -91,3 +91,27 @@ def test_bare_call_still_returns_directory(reg) -> None:
 def test_max_iterations_old_default_is_raised(raw: dict, want: int) -> None:
     from platform_core.config_file import _parse
     assert _parse({"agent": raw}).agent.max_iterations == want
+
+
+def _hist(*names):
+    from types import SimpleNamespace
+
+    return [SimpleNamespace(tool_calls=[SimpleNamespace(name=n)]) for n in names]
+
+
+def test_history_tools_are_readvertised_after_restart(reg) -> None:
+    # worker "reiniciou": nada descoberto, mas o histórico já usou tools ocultas
+    assert "kanban_manage" not in tool_discovery.advertised_spec_names()
+    added = tool_discovery.seed_sticky_from_history(
+        "sess-1", _hist("vault_read", "kanban_manage", "ocr_image", "inexistente", "kanban_manage"))
+    assert sorted(added) == ["kanban_manage", "ocr_image"]  # core/desconhecidas/duplicadas fora
+    adv = tool_discovery.advertised_spec_names()
+    assert {"kanban_manage", "ocr_image"} <= adv and "datatable_manage" not in adv
+
+
+def test_seed_is_idempotent_and_respects_cap(reg, monkeypatch) -> None:
+    tool_discovery.seed_sticky_from_history("sess-1", _hist("kanban_manage"))
+    assert tool_discovery.seed_sticky_from_history("sess-1", _hist("kanban_manage")) == []
+    monkeypatch.setattr(tool_discovery, "_STICKY_MAX", len(tool_discovery._CORE) + 1)
+    got = tool_discovery.seed_sticky_from_history("sess-1", _hist("ocr_image", "datatable_manage"))
+    assert got == []  # só 1 vaga e já ocupada por kanban_manage

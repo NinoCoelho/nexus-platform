@@ -219,11 +219,11 @@ def advertised_spec_names() -> set[str]:
     return _surface_filtered(_advertised_names())
 
 
-def _record_discovery(names: list[str]) -> None:
+def _record_discovery(names: list[str], sid: str | None = None) -> None:
     """Session-sticky advertisement (no-op in pure mode)."""
     if _MODE != "sticky" or not names:
         return
-    sid = _current_session_id()
+    sid = sid or _current_session_id()
     if not sid:
         return
     with _lock:
@@ -235,6 +235,44 @@ def _record_discovery(names: list[str]) -> None:
                 log.info("tool discovery: sticky cap %d reached; %s stays result-only", _STICKY_MAX, name)
                 break
             disc.setdefault(name, None)
+
+
+def seed_sticky_from_history(session_id: str, history: list[Any]) -> list[str]:
+    """Re-advertise the hidden tools this session's history already called.
+
+    ``_STICKY`` lives in worker memory, so a restart (restart button, idle
+    eviction, gateway restart) empties it while the transcript still shows the
+    model calling ``http_call``/``vault_csv``/``skill_manage``. The model
+    imitates its history and emits a tool whose schema is absent from this
+    call; providers that constrain generation to declared tools cannot emit it
+    and the model collapses into repeating a core tool (observed: 65x
+    ``vault_read`` while "announcing" a hidden ``vault_csv``). A tool the
+    session has used is, by definition, one it still needs.
+
+    Most recent first, bounded by the sticky cap. Returns the names added.
+    """
+    if _MODE != "sticky" or not session_id or _INSTALLED_REGISTRY is None:
+        return []
+    handlers = getattr(_INSTALLED_REGISTRY, "_handlers", {}) or {}
+    have = _STICKY.get(session_id, {})
+    room = _STICKY_MAX - len(_CORE) - len(have)
+    if room <= 0:
+        return []
+    picked: list[str] = []
+    for msg in reversed(history or []):
+        for tc in reversed(list(getattr(msg, "tool_calls", None) or [])):
+            name = getattr(tc, "name", None)
+            if (name and name in handlers and name not in _CORE
+                    and name not in have and name not in picked):
+                picked.append(name)
+                if len(picked) >= room:
+                    break
+        if len(picked) >= room:
+            break
+    if picked:
+        _record_discovery(picked, session_id)
+        log.info("tool discovery: re-advertised %d tools from history: %s", len(picked), picked)
+    return picked
 
 
 # ── ranking ──────────────────────────────────────────────────────────────────
