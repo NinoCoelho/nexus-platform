@@ -11,7 +11,7 @@ from typing import Any
 import httpx
 from urllib.parse import urlsplit
 
-from . import _tls_chain
+from . import _tls_chain, tls_grants
 from ..agent.llm import ToolSpec
 
 _STRIP_HTML_RE = re.compile(
@@ -124,16 +124,27 @@ async def _confirm_insecure(url: str, headers: dict, ask_user: Any | None) -> Ht
         return HttpResult(status=None, ok=False, body="",
                           error="insecure_tls requer confirmação do usuário, mas não há canal de aprovação")
     host = urlsplit(url).hostname or url
+    if tls_grants.is_granted(host):
+        return None
+    once, always, no = (
+        "Sim, só desta vez",
+        f"Sim, sempre neste bot para {host}",
+        "Não",
+    )
     result = await ask_user.invoke({
-        "kind": "confirm",
+        "kind": "choice",
+        "choices": [once, always, no],
         "prompt": (
             f"O certificado de {host} está inválido ou expirado. Continuar SEM verificar o "
             "TLS? Os dados podem ser interceptados — só faça isso para dados públicos.\n\n"
             f"    {url}"
         ),
     })
-    answer = str(getattr(result, "answer", "") or "").strip().lower()
-    if answer in _APPROVE:
+    answer = str(getattr(result, "answer", "") or "").strip()
+    if answer == always:
+        tls_grants.grant(host)
+        return None
+    if answer == once or answer.lower() in _APPROVE:
         return None
     if getattr(result, "timed_out", False):
         return HttpResult(

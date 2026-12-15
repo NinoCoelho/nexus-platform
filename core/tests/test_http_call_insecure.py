@@ -79,7 +79,7 @@ async def test_insecure_denied_by_user(expired_https):
     res = await HttpCallHandler().invoke(
         {"method": "GET", "url": expired_https, "insecure_tls": True}, ask_user=ask)
     assert not res.ok and "recusou" in res.error and len(ask.calls) == 1
-    assert "localhost" in ask.calls[0]["prompt"] and ask.calls[0]["kind"] == "confirm"
+    assert "localhost" in ask.calls[0]["prompt"] and ask.calls[0]["kind"] == "choice"
 
 
 async def test_insecure_approved_fetches_and_flags(expired_https):
@@ -102,6 +102,53 @@ async def test_verified_result_has_no_flag(expired_https):
     assert "tls_verified" not in json.loads(ok.to_text())
 
 
+@pytest.fixture
+def grants_home(tmp_path, monkeypatch):
+    from platform_core import home
+    monkeypatch.setattr(home, "root", lambda: tmp_path)
+    return tmp_path
+
+
+async def test_always_saves_grant_and_skips_next_prompt(expired_https, grants_home):
+    from platform_core.tools import tls_grants
+    ask = _Ask("Sim, sempre neste bot para localhost")
+    res = await HttpCallHandler().invoke(
+        {"method": "GET", "url": expired_https, "insecure_tls": True}, ask_user=ask)
+    assert res.ok and res.tls_verified is False
+    assert tls_grants.is_granted("localhost", "main")
+    ask2 = _Ask("no")
+    res2 = await HttpCallHandler().invoke(
+        {"method": "GET", "url": expired_https, "insecure_tls": True}, ask_user=ask2)
+    assert res2.ok and ask2.calls == []  # não perguntou de novo
+
+
+async def test_grant_is_per_host_and_per_bot(expired_https, grants_home):
+    from platform_core.tools import tls_grants
+    tls_grants.grant("outro.host", "main")
+    tls_grants.grant("localhost", "bot-x")
+    ask = _Ask("no")
+    res = await HttpCallHandler().invoke(
+        {"method": "GET", "url": expired_https, "insecure_tls": True}, ask_user=ask)
+    assert not res.ok and len(ask.calls) == 1  # outro host / outro bot não valem
+
+
+async def test_grant_never_bypasses_credential_refusal(expired_https, grants_home):
+    from platform_core.tools import tls_grants
+    tls_grants.grant("localhost", "main")
+    res = await HttpCallHandler().invoke(
+        {"method": "GET", "url": expired_https, "insecure_tls": True,
+         "headers": {"Authorization": "Bearer x"}}, ask_user=_Ask("yes"))
+    assert not res.ok and "credenciais" in (res.error or "")
+
+
+async def test_once_choice_does_not_persist(expired_https, grants_home):
+    from platform_core.tools import tls_grants
+    res = await HttpCallHandler().invoke(
+        {"method": "GET", "url": expired_https, "insecure_tls": True},
+        ask_user=_Ask("Sim, só desta vez"))
+    assert res.ok and not tls_grants.is_granted("localhost", "main")
+
+
 async def test_timeout_is_reported_as_no_answer_not_denial(expired_https):
     res = await HttpCallHandler().invoke(
         {"method": "GET", "url": expired_https, "insecure_tls": True},
@@ -114,3 +161,20 @@ async def test_confirmation_channel_error_is_reported(expired_https):
         {"method": "GET", "url": expired_https, "insecure_tls": True},
         ask_user=_Ask(None, timed_out=False, error="ask_user is unavailable outside a /chat turn"))
     assert not res.ok and "não foi possível pedir a confirmação" in res.error
+
+
+def test_bot_key_resolves_project_of_session(monkeypatch):
+    from types import SimpleNamespace
+
+    from platform_core.tools import context_tool, tls_grants
+    from platform_core.tools.tls_grants import CURRENT_SESSION_ID
+
+    store = SimpleNamespace(get=lambda sid: SimpleNamespace(project_id="proj-1" if sid == "s1" else None))
+    monkeypatch.setattr(context_tool, "_STORE_REF", store)
+    tok = CURRENT_SESSION_ID.set("s1")
+    try:
+        assert tls_grants.bot_key() == "proj-1"
+        CURRENT_SESSION_ID.set("s2")
+        assert tls_grants.bot_key() == "main"
+    finally:
+        CURRENT_SESSION_ID.reset(tok)
