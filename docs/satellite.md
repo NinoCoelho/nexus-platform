@@ -82,7 +82,7 @@ O servidor passa a emitir ticket também para o `site_credentials` do nexus (`ac
   não pode apontar o satélite para um servidor do atacante (que passaria a executar comandos aqui).
 - Validação sem consumir a janela de pareamento: `GET /relay/whoami` (Bearer) devolve `device_id`. O “código” é o token do
   device (não há código curto no servidor; decisão: não criar outro mecanismo de emparelhamento).
-- Token: Keychain (`keyring`, serviço `br.nexus.satellite`). Headless: só memória, a menos que `--keychain`.
+- Token: Keychain (`keyring`, serviço `br.com.opex.nexus-platform.satellite`). Headless: só memória, a menos que `--keychain`.
 - Logs sempre redigidos (`redact.rs`: Bearer, `password=`, `token`, chaves `sk-…`, e segredos exatos registrados);
   testado em `tests/logging.rs`.
 

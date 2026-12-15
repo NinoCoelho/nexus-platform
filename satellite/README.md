@@ -41,7 +41,7 @@ NEXUS_SATELLITE_CODE=<código> ./target/release/nexus-satellite --headless \
 
 `--auto-approve` aprova confirmações locais sem perguntar — **só para testes**. O código de pareamento
 vai por env (`NEXUS_SATELLITE_CODE`) para não aparecer em `ps`. Logs: `<dados>/logs/satellite.log`
-(`~/Library/Application Support/br.nexus.satellite/`); `NEXUS_SATELLITE_STDERR=1` também escreve no stderr.
+(`~/Library/Application Support/br.com.opex.nexus-platform.satellite/`); `NEXUS_SATELLITE_STDERR=1` também escreve no stderr.
 
 ### Sem o CLI do Tauri
 
@@ -102,4 +102,4 @@ Nunca toca o gateway do dono (porta 18900) nem usa credenciais reais.
    funciona) → o app mostra “Parear com *servidor*?” e **só pareia após o clique de confirmação**.
 3. Alternativa: colar *servidor + código* (o código é o token) no assistente.
 
-O token vai para o **Keychain** (serviço `br.nexus.satellite`); `settings.json` nunca o contém.
+O token vai para o **Keychain** (serviço `br.com.opex.nexus-platform.satellite`); `settings.json` nunca o contém.

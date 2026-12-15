@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-pub const KEYCHAIN_SERVICE: &str = "br.nexus.satellite";
+pub const KEYCHAIN_SERVICE: &str = "br.com.opex.nexus-platform.satellite";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -75,7 +75,7 @@ pub fn default_data_dir() -> PathBuf {
     }
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     if cfg!(target_os = "macos") {
-        home.join("Library/Application Support/br.nexus.satellite")
+        home.join("Library/Application Support/br.com.opex.nexus-platform.satellite")
     } else {
         std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)

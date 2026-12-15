@@ -121,7 +121,7 @@ export async function call<T>(cmd: string, args?: Record<string, unknown>): Prom
     case "get_confirms": return mockConfirms() as T;
     case "get_activity": return mockActivity() as T;
     case "get_settings": return mockSettings() as T;
-    case "app_info": return { version: "0.1.0", data_dir: "~/Library/Application Support/br.nexus.satellite", logs_dir: "…/logs", platform: "macos" } as T;
+    case "app_info": return { version: "0.1.0", data_dir: "~/Library/Application Support/br.com.opex.nexus-platform.satellite", logs_dir: "…/logs", platform: "macos" } as T;
     case "pending_link": return (mockMode === "link" ? "https://nexus.adimax.com.br" : null) as T;
     default: return undefined as T;
   }
