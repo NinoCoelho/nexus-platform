@@ -113,3 +113,22 @@
 @media (prefers-reduced-motion: reduce) {
   .switch, .switch-thumb { transition: none; }
 }
+
+/* Configurações: título e rodapé fixos; só o conteúdo da seção rola. */
+.dialog.dialog-wide:has(.settings-body) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.dialog:has(.settings-body) .settings-body { flex: 1 1 auto; min-height: 0; }
+.dialog:has(.settings-body) .settings-content {
+  align-self: stretch;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: var(--space-2);
+}
+.dialog:has(.settings-body) .settings-footer { flex: none; }
+@media (max-width: 620px) {
+  .dialog:has(.settings-body) .settings-body { overflow-y: auto; }
+  .dialog:has(.settings-body) .settings-content { overflow: visible; }
+}
