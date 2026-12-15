@@ -106,7 +106,7 @@ from .policies import (
     Candidate,
     TurnSignal,
     message_texts,
-    without_system,
+    only_last_user,
     normalize_policy,
     policy_for_tier,
     rank,
@@ -289,9 +289,10 @@ def model_allowed(plan: dict[str, Any] | None, model_name: str) -> bool:
 
 
 def _message_texts(messages: Any) -> str:
-    # Roteador legado: o prompt de sistema do agente (> 2000 chars, igual em todo
-    # turno) fazia TODO turno de agente virar "complexo" e ir ao modelo caro.
-    return message_texts(without_system(messages))
+    # Roteador legado: julga só a ÚLTIMA fala do usuário. O prompt de sistema do
+    # agente (> 2000 chars, igual em todo turno) e o histórico faziam TODO turno
+    # virar "complexo" e ir ao modelo caro.
+    return message_texts(only_last_user(messages))
 
 
 def route_is_complex(messages: Any) -> bool:
@@ -423,7 +424,7 @@ def _classify(platform: Any, messages: Any) -> ClassifierResult:
     """Classifica o turno com o classificador configurado ([routing.classifier]).
     Nunca levanta: ONNX com falha/timeout já devolve o heurístico."""
     cfg = getattr(getattr(platform, "config", None), "classifier", None)
-    return get_runtime(cfg).classify(messages)
+    return get_runtime(cfg).classify(only_last_user(messages))
 
 
 def _classifier_version(platform: Any) -> str:

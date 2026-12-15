@@ -704,3 +704,52 @@ def test_legacy_router_ignores_agent_system_prompt() -> None:
         [system, {"role": "user", "content": "refatore ```def f(): pass```"}]
     )
     assert route_is_complex([{"role": "user", "content": "y" * 2500}])
+
+
+# ── só a ÚLTIMA fala do usuário decide a dificuldade ─────────────────────────
+
+
+def _heavy_history() -> list[dict[str, Any]]:
+    return [
+        {"role": "system", "content": "s" * 3000},
+        {"role": "user", "content": "analise ```def f(): pass``` e compare as abordagens"},
+        {"role": "assistant", "content": "x" * 2500},
+        {"role": "user", "content": "refatore a/b.py e escreva os testes"},
+        {"role": "assistant", "content": "feito"},
+    ]
+
+
+def test_legacy_router_judges_only_the_last_user_message() -> None:
+    """Conversa pesada + "olá" ⇒ leve; pedido pesado na última fala ⇒ complexo."""
+    from nexus_platform_server.llm_proxy import route_is_complex
+
+    assert route_is_complex([*_heavy_history(), {"role": "user", "content": "olá"}]) is False
+    assert (
+        route_is_complex(
+            [*_heavy_history(), {"role": "user", "content": "compare ```x``` passo a passo"}]
+        )
+        is True
+    )
+
+
+def test_classify_uses_only_the_last_user_message() -> None:
+    from nexus_platform_server.llm_proxy import _classify
+
+    platform = SimpleNamespace(config=SimpleNamespace(classifier=None))
+    hist = _heavy_history()
+    assert _classify(platform, [*hist, {"role": "user", "content": "olá"}]).signal.tier == "simple"
+    heavy = _classify(
+        platform, [*hist, {"role": "user", "content": "compare ```def f(): pass``` e analise"}]
+    ).signal.tier
+    assert heavy in ("complex", "advanced")
+
+
+def test_only_last_user_edge_cases() -> None:
+    from nexus_platform_server.policies import only_last_user
+
+    assert only_last_user("não é lista") == "não é lista"
+    assert only_last_user([]) == []
+    only_sys = [{"role": "system", "content": "x"}]
+    assert only_last_user(only_sys) == []  # sem fala de usuário: sem system
+    msgs = [{"role": "user", "content": "a"}, {"role": "tool", "content": "t"}]
+    assert only_last_user(msgs) == [msgs[0]]  # ferramenta depois não vira "a fala"
