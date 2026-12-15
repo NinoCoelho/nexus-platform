@@ -17,6 +17,7 @@ const SOURCES = ["affinity", "classified", "pinned", "explicit"];
 const STATUSES = [
   { id: "ok", label: "ok" },
   { id: "error", label: "erro" },
+  { id: "client_abort", label: "cancelada" },
 ];
 
 const pct = (v: number | null) => (v == null ? "—" : `${(v * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`);

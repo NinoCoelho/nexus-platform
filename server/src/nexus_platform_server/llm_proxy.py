@@ -53,6 +53,15 @@ Streaming: só há nova tentativa enquanto nada chegou ao cliente (send inicial 
 status); depois do primeiro chunk não há retry — erro no meio do stream libera
 a reserva como antes. Resposta: X-Nexus-Attempts e X-Nexus-Route-Source.
 
+Audit (NAIE 4): uma linha em routing_decisions por pedido que chegou à escada
+(gravada no FIM — desfecho, tentativas, latência e custo real do settle; em
+streaming, depois do stream; client_abort se o cliente desistiu). Só metadados
+de roteamento. Falha ao gravar vira warning. Respostas de sucesso trazem
+X-Nexus-Model e X-Nexus-Upstream-Model. [routing] shadow = true: onde as
+policies preenchem lacunas (auto sem router_config; estratégia sem modelo
+fixado, exceto local) serve a seleção LEGADA e só registra o que a policy
+escolheria (shadow_model/shadow_policy); sem legado utilizável, vale a policy.
+
 Afinidade de sessão (NAIE 3.1): com X-Nexus-Session-Id, a escolha AUTOMÁTICA
 (auto/ausente/policy sem modelo fixado) é guardada em session_routing_state e
 reaproveitada (loop de ferramentas sempre; mensagem nova só sobe de tier).
@@ -63,6 +72,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 from types import SimpleNamespace
 from typing import Any, AsyncIterator, NamedTuple
 
@@ -122,6 +132,13 @@ COST_HEADER = "X-Nexus-Cost-Estimate"
 ROUTE_SOURCE_HEADER = "X-Nexus-Route-Source"
 # Resposta: quantas tentativas upstream o pedido consumiu (escada 3.2)
 ATTEMPTS_HEADER = "X-Nexus-Attempts"
+# Respostas: modelo LÓGICO que atendeu e o id real no provedor (audit NAIE 4)
+MODEL_HEADER = "X-Nexus-Model"
+UPSTREAM_MODEL_HEADER = "X-Nexus-Upstream-Model"
+# Audit trail: tetos do candidates_json (só metadados, tamanho limitado)
+_CAND_TOP = 5
+_CAND_DROPPED = 10
+_CAND_MAX_CHARS = 4000
 # Afinidade de sessão: falhas consecutivas do modelo guardado que o descartam
 AFFINITY_FAIL_RESET = 2
 
@@ -356,6 +373,12 @@ class _Resolved(NamedTuple):
     # afinidade de sessão); "pinned" = estratégia com modelo fixado;
     # "explicit" = nome lógico. "affinity" é aplicado depois, pelo proxy.
     source: str = "classified"
+    # Audit (NAIE 4): ranking que decidiu (ou, no shadow, que SERIA a decisão),
+    # policy efetiva e o vencedor "sombra" — nunca afetam a execução.
+    ranking: list[Any] | None = None
+    policy: str = ""
+    shadow_model: str = ""
+    shadow_policy: str = ""
 
 
 class _TurnReq(NamedTuple):
@@ -363,6 +386,9 @@ class _TurnReq(NamedTuple):
 
     reasoning: str | None = None  # nível pedido (header/inference), já normalizado
     max_tokens: Any = None
+    # [routing] shadow: as policies que preenchem lacunas só ranqueiam e
+    # registram; quem serve é a seleção legada.
+    shadow: bool = False
 
 
 def _row_deployment(store: Any, row: dict[str, Any]) -> str:
@@ -450,7 +476,18 @@ def _resolve_unpinned_strategy(
         )
         return _Resolved(None, None, "", _strategy_unconfigured(sname, reason))
     fb = next((s.entry for s in ok[1:] if s.entry.allow_fallback), None)
-    return _Resolved(ok[0].entry, fb, sname, None)
+    policy_pick = _Resolved(ok[0].entry, fb, sname, None, "classified", ranking, sname)
+    if turn.shadow and sname != "local":  # local é fail-closed: nunca vira legado
+        legacy = _resolve_legacy(platform, plan, AUTO_MODEL, messages)
+        if legacy.error is not None:
+            return policy_pick if _no_legacy_model(legacy) else legacy
+        return legacy._replace(
+            strategy=sname,
+            ranking=ranking,
+            shadow_model=ok[0].entry.name,
+            shadow_policy=sname,
+        )
+    return policy_pick
 
 
 def _resolve_explicit_strategy(
@@ -516,7 +553,7 @@ def _resolve_explicit_strategy(
             and (sname != "local" or _model_is_local(platform, fb_name))
         ):
             fb_entry = candidate
-    return _Resolved(entry, fb_entry, sname, None, "pinned")
+    return _Resolved(entry, fb_entry, sname, None, "pinned", policy=sname)
 
 
 _IMAGE_PART_TYPES = IMAGE_PART_TYPES
@@ -597,7 +634,9 @@ def _resolve_for_turn(
             return _Resolved(None, None, "", _vision_unavailable())
         if fb is not None and fb.name == entry.name:
             fb = None
-    return _Resolved(entry, fb, resolved.strategy, None, resolved.source)
+        # o ranking não decidiu esta troca de modelo: sai do audit
+        return resolved._replace(entry=entry, fallback=fb, ranking=None)
+    return resolved._replace(fallback=fb)
 
 
 def _routable_alternative(platform: Any, plan: Any) -> ModelEntry | None:
@@ -655,7 +694,9 @@ def _resolve_auto_by_tier(
         and model_allowed(plan, fb.name)
     ):
         fb = next((s.entry for s in ok[1:] if s.entry.allow_fallback), None)
-    return _Resolved(entry, fb, AUTOMATIC_STRATEGY, None)
+    return _Resolved(
+        entry, fb, AUTOMATIC_STRATEGY, None, "classified", ranking, policy_for_tier(signal.tier)
+    )
 
 
 def _resolve_base(
@@ -680,13 +721,39 @@ def _resolve_base(
                 "",
                 _err(404, f"unknown model: {requested!r}", "unknown_model"),
             )
+    policy_pick: _Resolved | None = None
     if not (isinstance(requested, str) and requested and requested != AUTO_MODEL):
         # Escolha automática: o roteador complex×default do admin vence; sem
         # ele (e com catálogo no DB) as policies preenchem a lacuna por tier.
         if not _legacy_router_active(platform.store.get_router_config()):
-            by_tier = _resolve_auto_by_tier(platform, plan, messages, turn)
-            if by_tier is not None:
-                return by_tier
+            policy_pick = _resolve_auto_by_tier(platform, plan, messages, turn)
+            if policy_pick is not None and not turn.shadow:
+                return policy_pick
+    legacy = _resolve_legacy(platform, plan, requested, messages)
+    if policy_pick is None:
+        return legacy
+    # Shadow: o legado serve; a policy só é registrada (shadow_*). Legado sem
+    # modelo nenhum (roteador vazio + sem default) = nada a comparar → policy.
+    if legacy.error is not None:
+        return policy_pick if _no_legacy_model(legacy) else legacy
+    return legacy._replace(
+        ranking=policy_pick.ranking,
+        shadow_model=policy_pick.entry.name if policy_pick.entry else "",
+        shadow_policy=policy_pick.policy,
+    )
+
+
+def _no_legacy_model(resolved: _Resolved) -> bool:
+    """O legado não tinha modelo nenhum (roteador vazio + sem default)?"""
+    err = resolved.error
+    return err is not None and err.status_code in (404, 503)
+
+
+def _resolve_legacy(
+    platform: Any, plan: Any, requested: Any, messages: Any
+) -> _Resolved:
+    """Seleção anterior às policies: roteador complex×default (router_config)
+    ou default do catálogo; nome explícito passa direto."""
     name = _route_model_name(platform, requested, messages)
     entry = resolve_model(platform, name)
     if entry is None:
@@ -1006,6 +1073,7 @@ def upstream_auth_token(platform: Any, entry: ModelEntry) -> str | None:
 
 @router.post("/v1/chat/completions")
 async def chat_completions(request: Request) -> Response:
+    started = time.monotonic()
     platform = request.app.state.platform
     handle, auth_error = _instance_handle(request)
     if auth_error is not None:
@@ -1030,7 +1098,11 @@ async def chat_completions(request: Request) -> Response:
     plan = platform.store.get_plan(user["plan_id"]) if user else None
 
     messages = body.get("messages", [])
-    turn = _TurnReq(reasoning_req, body.get("max_tokens"))
+    turn = _TurnReq(
+        reasoning_req,
+        body.get("max_tokens"),
+        getattr(platform.config, "shadow", False) is True,
+    )
     resolved = _resolve_for_turn(platform, plan, body.get("model"), messages, turn)
     if resolved.error is not None:
         return resolved.error
@@ -1040,6 +1112,10 @@ async def chat_completions(request: Request) -> Response:
     session_id = (request.headers.get("x-nexus-session-id") or "").strip()[:128]
     # Afinidade de sessão (3.1): só na escolha automática e com sessão conhecida.
     affinity: _AffinityCtx | None = None
+    # Audit (NAIE 4): o que decidiu/seria decidido, ANTES da afinidade trocar o
+    # _Resolved (a afinidade reaproveita o modelo e não roda ranking).
+    ranking, policy_label = resolved.ranking, resolved.policy
+    shadow_model, shadow_policy = resolved.shadow_model, resolved.shadow_policy
     if session_id and resolved.source == "classified":
         resolved, affinity = _apply_affinity(
             platform,
@@ -1055,6 +1131,10 @@ async def chat_completions(request: Request) -> Response:
     entry = resolved.entry
     assert entry is not None
     strategy = resolved.strategy
+    if route_source == "affinity":
+        assert affinity is not None
+        policy_label = affinity.policy
+        ranking = ranking if shadow_model else None
 
     est_in, est_out, est_usd = _estimate(body, entry)
     decision: QuotaDecision = platform.quota.check_and_reserve(user_id, plan, est_usd)
@@ -1068,6 +1148,9 @@ async def chat_completions(request: Request) -> Response:
 
     fb_entry = resolved.fallback
 
+    # Custo real do settle (o MESMO que o usage_event recebe) — o audit o lê
+    settled: dict[str, float] = {}
+
     def _reconcile(used: ModelEntry, input_tokens: int, output_tokens: int) -> None:
         # A reserva é a est do pedido ORIGINAL (mesma reserva, sem double-
         # booking); o custo real usa os preços de quem atendeu. O rótulo de
@@ -1079,11 +1162,12 @@ async def chat_completions(request: Request) -> Response:
         # rastro "pedido × efetivo" que semeia o audit do NAIE (§0.1).
         up_token = USAGE_UPSTREAM.set((used.upstream_model, used.provider_id))
         sess_token = USAGE_SESSION.set(session_id)
+        settled["cost"] = _actual_cost(used, input_tokens, output_tokens)
         try:
             platform.quota.reconcile(
                 user_id,
                 est_usd,
-                _actual_cost(used, input_tokens, output_tokens),
+                settled["cost"],
                 model=used.name,
                 input_tokens=input_tokens,
                 output_tokens=output_tokens,
@@ -1097,18 +1181,28 @@ async def chat_completions(request: Request) -> Response:
         platform.quota.release(user_id, est_usd)
 
     client: httpx.AsyncClient = platform.upstream_client
-    tier = classify_turn(messages).tier
+    signal = classify_turn(messages)
+    tier = signal.tier
 
-    def _cost_headers(used: ModelEntry, res: Resolution) -> dict[str, str]:
+    def _est_cost(used: ModelEntry, res: Resolution) -> float:
         # Estimativa informativa do modelo que atendeu (fallback incluso). Sem
         # enforcement aqui — ver cost_estimator.
-        cost = estimate_cost(
-            used,
-            est_in,
-            estimate_output_tokens(tier, body.get("max_tokens")),
-            reasoning_allowance(res.effective),
+        return (
+            estimate_cost(
+                used,
+                est_in,
+                estimate_output_tokens(tier, body.get("max_tokens")),
+                reasoning_allowance(res.effective),
+            )
+            or 0.0
         )
-        return {COST_HEADER: f"{cost or 0.0:.6f}"}
+
+    def _cost_headers(used: ModelEntry, res: Resolution) -> dict[str, str]:
+        return {
+            COST_HEADER: f"{_est_cost(used, res):.6f}",
+            MODEL_HEADER: used.name,
+            UPSTREAM_MODEL_HEADER: used.upstream_model,
+        }
 
     # Escada de tentativas (3.2): primário → retry no mesmo modelo → fallback →
     # escalation. A escalation só existe na escolha AUTOMÁTICA: modelo por nome
@@ -1121,7 +1215,8 @@ async def chat_completions(request: Request) -> Response:
         entry,
         fb_entry,
         _escalation_pool(platform, plan, messages, turn, local_only)
-        if max_total >= 3 and route_source in ("classified", "affinity")
+        # shadow: o legado serve — escalation (derivada das policies) fica de fora
+        if max_total >= 3 and route_source in ("classified", "affinity") and not shadow_policy
         else [],
         reasoning_req,
         max_total,
@@ -1140,6 +1235,43 @@ async def chat_completions(request: Request) -> Response:
 
     def _meta(n: int) -> dict[str, str]:
         return {ATTEMPTS_HEADER: str(n), ROUTE_SOURCE_HEADER: route_source}
+
+    primary_name = entry.name
+
+    def _record(
+        status: str, http_status: int | None, used: ModelEntry, res: Resolution, n: int
+    ) -> None:
+        # Audit trail (NAIE 4): só metadados de roteamento — nunca conteúdo.
+        # Nunca derruba nem atrasa o pedido: falha vira warning.
+        try:
+            platform.store.insert_routing_decision(
+                user_id=user_id,
+                session_id=session_id or None,
+                requested=_requested_key(body.get("model")),
+                route_source=route_source,
+                strategy=strategy,
+                domain=affinity.domain if affinity else signal.domain,
+                tier=affinity.tier if affinity else tier,
+                policy=policy_label,
+                reasoning_requested=reasoning_req or "",
+                reasoning_effective=res.effective,
+                model=used.name,
+                upstream_model=used.upstream_model,
+                provider_id=used.provider_id or "",
+                fallback_model=fb_entry.name if fb_entry else None,
+                attempts=n,
+                fallback_used=int(used.name != primary_name),
+                candidates_json=_candidates_json(ranking) if ranking else None,
+                cost_estimate_usd=_est_cost(used, res),
+                cost_actual_usd=settled.get("cost") if status != "error" else None,
+                latency_ms=int((time.monotonic() - started) * 1000),
+                status=status,
+                http_status=http_status,
+                shadow_model=shadow_model or None,
+                shadow_policy=shadow_policy or None,
+            )
+        except Exception:
+            _log.warning("routing decision write failed", exc_info=True)
 
     def _remember(outcome: str, effective: str) -> None:
         if affinity is not None:
@@ -1170,11 +1302,13 @@ async def chat_completions(request: Request) -> Response:
         _remember(_outcome(att, kind, status), res.effective)
         if kind == "transport":
             _release()
+            _record("error", 502, entry, res, attempted)
             failure = _err(502, "upstream provider unreachable", "upstream_error")
             failure.headers.update(_meta(attempted))
             return failure
         if kind == "http":
             _release()
+            _record("error", status, entry, res, attempted)
             return Response(
                 content=payload.content,
                 status_code=payload.status_code,
@@ -1186,6 +1320,7 @@ async def chat_completions(request: Request) -> Response:
         in_tok = int(usage.get("prompt_tokens") or est_in)
         out_tok = int(usage.get("completion_tokens") or est_out)
         _reconcile(entry, in_tok, out_tok)
+        _record("ok", 200, entry, res, attempted)
         return JSONResponse(
             data,
             status_code=200,
@@ -1213,6 +1348,7 @@ async def chat_completions(request: Request) -> Response:
     _remember(_outcome(att, kind, status), res.effective)
     if kind == "transport":
         _release()
+        _record("error", 502, entry, res, attempted)
         failure = _err(502, "upstream provider unreachable", "upstream_error")
         failure.headers.update(_meta(attempted))
         return failure
@@ -1220,6 +1356,7 @@ async def chat_completions(request: Request) -> Response:
         content = await payload.aread()
         await payload.aclose()
         _release()
+        _record("error", status, entry, res, attempted)
         return Response(
             content=content,
             status_code=payload.status_code,
@@ -1231,6 +1368,7 @@ async def chat_completions(request: Request) -> Response:
         buf = b""
         usage: dict[str, Any] | None = None
         completed = False
+        upstream_failed = False
         try:
             async for chunk in upstream.aiter_bytes():
                 buf += chunk
@@ -1238,6 +1376,9 @@ async def chat_completions(request: Request) -> Response:
                     buf = buf[-262_144:]  # só a cauda interessa (usage vem no fim)
                 yield chunk
             completed = True
+        except httpx.HTTPError:
+            upstream_failed = True  # erro do upstream no meio do stream ≠ abort do cliente
+            raise
         finally:
             await upstream.aclose()
             if completed:
@@ -1257,8 +1398,10 @@ async def chat_completions(request: Request) -> Response:
                 in_tok = int((usage or {}).get("prompt_tokens") or est_in)
                 out_tok = int((usage or {}).get("completion_tokens") or est_out)
                 _reconcile(entry, in_tok, out_tok)
+                _record("ok", 200, entry, res, attempted)
             else:
                 _release()
+                _record("error" if upstream_failed else "client_abort", 200, entry, res, attempted)
 
     return StreamingResponse(
         metered_stream(payload),
@@ -1271,6 +1414,34 @@ async def chat_completions(request: Request) -> Response:
             **_meta(attempted),
         },
     )
+
+
+def _candidates_json(ranking: list[Any]) -> str | None:
+    """Audit do ranking: top-N com score/componentes + descartados com motivo,
+    com tamanho limitado (corta componentes e depois descartados). Só
+    metadados do catálogo — nada do conteúdo da conversa."""
+    ranked = [
+        {
+            "model": sc.entry.name,
+            "score": round(sc.score, 4),
+            "components": {k: round(v, 4) for k, v in sc.components.items()},
+        }
+        for sc in survivors(ranking)[:_CAND_TOP]
+    ]
+    dropped = [
+        {"model": sc.entry.name, "reason": sc.discarded}
+        for sc in ranking
+        if sc.discarded is not None
+    ][:_CAND_DROPPED]
+    text = json.dumps({"ranked": ranked, "discarded": dropped}, ensure_ascii=False)
+    if len(text) > _CAND_MAX_CHARS:
+        for item in ranked:
+            item.pop("components", None)
+        text = json.dumps({"ranked": ranked, "discarded": dropped}, ensure_ascii=False)
+    while len(text) > _CAND_MAX_CHARS and dropped:
+        dropped = dropped[: len(dropped) // 2]
+        text = json.dumps({"ranked": ranked, "discarded": dropped}, ensure_ascii=False)
+    return text
 
 
 def _attempt_reasoning(

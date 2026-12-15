@@ -10,6 +10,7 @@ import contextvars
 import json
 import sqlite3
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -150,12 +151,49 @@ CREATE TABLE IF NOT EXISTS session_routing_state(
   fail_count INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL,
   PRIMARY KEY(user_id, session_id, requested_key)
 );
+CREATE TABLE IF NOT EXISTS routing_decisions(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL,
+  user_id TEXT NOT NULL DEFAULT '', session_id TEXT,
+  requested TEXT NOT NULL DEFAULT '', route_source TEXT NOT NULL DEFAULT '',
+  strategy TEXT NOT NULL DEFAULT '', domain TEXT NOT NULL DEFAULT '',
+  tier TEXT NOT NULL DEFAULT '', policy TEXT NOT NULL DEFAULT '',
+  reasoning_requested TEXT NOT NULL DEFAULT '',
+  reasoning_effective TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '', upstream_model TEXT NOT NULL DEFAULT '',
+  provider_id TEXT NOT NULL DEFAULT '', fallback_model TEXT,
+  attempts INTEGER NOT NULL DEFAULT 1, fallback_used INTEGER NOT NULL DEFAULT 0,
+  candidates_json TEXT, cost_estimate_usd REAL NOT NULL DEFAULT 0,
+  cost_actual_usd REAL, latency_ms INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'ok', http_status INTEGER,
+  shadow_model TEXT, shadow_policy TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_routing_decisions_ts ON routing_decisions(ts);
+CREATE INDEX IF NOT EXISTS ix_routing_decisions_user_ts ON routing_decisions(user_id, ts);
+CREATE INDEX IF NOT EXISTS ix_routing_decisions_session ON routing_decisions(session_id);
 CREATE TABLE IF NOT EXISTS model_strategies(
   strategy TEXT PRIMARY KEY
     CHECK (strategy IN ('economy','balanced','performance','local')),
   model TEXT, fallback TEXT, updated_at TEXT
 );
 """
+
+
+# NAIE fase 4: retenção do audit trail de roteamento e colunas graváveis
+ROUTING_RETENTION_DAYS = 30
+_ROUTING_PRUNE_EVERY_SECS = 3600
+_ROUTING_COLUMNS = (
+    "ts", "user_id", "session_id", "requested", "route_source", "strategy",
+    "domain", "tier", "policy", "reasoning_requested", "reasoning_effective",
+    "model", "upstream_model", "provider_id", "fallback_model", "attempts",
+    "fallback_used", "candidates_json", "cost_estimate_usd", "cost_actual_usd",
+    "latency_ms", "status", "http_status", "shadow_model", "shadow_policy",
+)  # fmt: skip
+# o desfecho (preenchido no fim do pedido) é o único subconjunto atualizável
+_ROUTING_OUTCOME_COLUMNS = (
+    "attempts", "fallback_used", "reasoning_effective", "model", "upstream_model",
+    "provider_id", "cost_estimate_usd", "cost_actual_usd", "latency_ms",
+    "status", "http_status",
+)  # fmt: skip
 
 
 def _now_iso() -> str:
@@ -195,6 +233,7 @@ class PlatformStore:
         # sqlite3.InterfaceError de conexão compartilhada. WAL + busy_timeout
         # dão leitores paralelos; o RLock mantém a escrita serializada.
         self.write_lock = threading.RLock()
+        self._routing_pruned_at = 0.0  # monotonic da última poda do audit trail
         with self.write_lock:
             self._conn.executescript(_SCHEMA)
             # Migrações idempotentes (PRAGMA table_info antes do ALTER —
@@ -1547,3 +1586,146 @@ class PlatformStore:
             cur = self._conn.execute(sql, args)
             self._conn.commit()
             return cur.rowcount
+
+    # --- audit trail de roteamento (NAIE fase 4) ----------------------------
+    # Só metadados de roteamento — nunca conteúdo de mensagem nem segredo.
+
+    def insert_routing_decision(self, **fields: Any) -> int:
+        """Grava uma decisão e devolve o id. Colunas desconhecidas = TypeError
+        (typo não pode virar dado perdido). Poda oportunista: no máximo uma
+        vez por hora, no caminho de escrita."""
+        unknown = set(fields) - set(_ROUTING_COLUMNS)
+        if unknown:
+            raise TypeError(f"unknown routing_decisions columns: {sorted(unknown)}")
+        fields.setdefault("ts", _now_iso())
+        cols = list(fields)
+        with self.write_lock:
+            cur = self._conn.execute(
+                f"INSERT INTO routing_decisions({', '.join(cols)})"
+                f" VALUES({', '.join('?' for _ in cols)})",
+                tuple(fields[c] for c in cols),
+            )
+            self._conn.commit()
+            row_id = int(cur.lastrowid or 0)
+            now = time.monotonic()
+            if now - self._routing_pruned_at >= _ROUTING_PRUNE_EVERY_SECS:
+                self._routing_pruned_at = now
+                self.prune_routing_decisions()
+        return row_id
+
+    def update_routing_decision_outcome(self, decision_id: int, **fields: Any) -> bool:
+        """Completa o desfecho de uma decisão já gravada (custo real, status,
+        latência…). Só as colunas de desfecho são aceitas."""
+        unknown = set(fields) - set(_ROUTING_OUTCOME_COLUMNS)
+        if unknown:
+            raise TypeError(f"not an outcome column: {sorted(unknown)}")
+        if not fields:
+            return False
+        sets = ", ".join(f"{c} = ?" for c in fields)
+        with self.write_lock:
+            cur = self._conn.execute(
+                f"UPDATE routing_decisions SET {sets} WHERE id = ?",
+                (*fields.values(), int(decision_id)),
+            )
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    def prune_routing_decisions(self, days: int = ROUTING_RETENTION_DAYS) -> int:
+        """Apaga decisões mais antigas que `days`. Devolve quantas saíram."""
+        import datetime as _dt
+
+        cutoff = (_dt.datetime.now(_dt.UTC) - _dt.timedelta(days=days)).isoformat()
+        with self.write_lock:
+            cur = self._conn.execute("DELETE FROM routing_decisions WHERE ts < ?", (cutoff,))
+            self._conn.commit()
+            return cur.rowcount
+
+    def list_routing_decisions(
+        self,
+        limit: int = 50,
+        before_id: int | None = None,
+        session_id: str | None = None,
+        user_id: str | None = None,
+        model: str | None = None,
+        source: str | None = None,
+        status: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Mais recentes primeiro (id desc), paginação por cursor `before_id`.
+        Resolve o e-mail do usuário (None se o usuário não existe mais)."""
+        where: list[str] = []
+        args: list[Any] = []
+        for col, val in (
+            ("r.id <", before_id),
+            ("r.session_id =", session_id),
+            ("r.user_id =", user_id),
+            ("r.model =", model),
+            ("r.route_source =", source),
+            ("r.status =", status),
+        ):
+            if val is not None and val != "":
+                where.append(f"{col} ?")
+                args.append(val)
+        sql = (
+            "SELECT r.*, u.email AS user_email FROM routing_decisions r"
+            " LEFT JOIN users u ON u.id = r.user_id"
+        )
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        sql += " ORDER BY r.id DESC LIMIT ?"
+        args.append(int(limit))
+        return [dict(r) for r in self._conn.execute(sql, args).fetchall()]
+
+    def routing_summary(self, days: int = 7) -> dict[str, Any]:
+        """Agregados das decisões dos últimos `days` dias."""
+        import datetime as _dt
+
+        since = (_dt.datetime.now(_dt.UTC) - _dt.timedelta(days=days)).isoformat()
+        c = self._conn
+        tot = c.execute(
+            "SELECT COUNT(*) AS n, COALESCE(AVG(attempts), 0) AS avg_att,"
+            " COALESCE(SUM(fallback_used), 0) AS fb,"
+            " COALESCE(SUM(status = 'error'), 0) AS err,"
+            " COALESCE(SUM(shadow_model IS NOT NULL), 0) AS cmp,"
+            " COALESCE(SUM(shadow_model IS NOT NULL AND shadow_model = model), 0) AS agree"
+            " FROM routing_decisions WHERE ts >= ?",
+            (since,),
+        ).fetchone()
+        n = int(tot["n"])
+        by_model = [
+            {
+                "model": r["model"],
+                "count": int(r["n"]),
+                "est_usd": float(r["est"]),
+                "actual_usd": float(r["act"]),
+            }
+            for r in c.execute(
+                "SELECT model, COUNT(*) AS n, COALESCE(SUM(cost_estimate_usd), 0) AS est,"
+                " COALESCE(SUM(cost_actual_usd), 0) AS act FROM routing_decisions"
+                " WHERE ts >= ? GROUP BY model ORDER BY n DESC, model",
+                (since,),
+            ).fetchall()
+        ]
+
+        def _counts(col: str) -> dict[str, int]:
+            rows = c.execute(
+                f"SELECT {col} AS k, COUNT(*) AS n FROM routing_decisions"
+                f" WHERE ts >= ? GROUP BY {col}",
+                (since,),
+            ).fetchall()
+            return {str(r["k"] or "none"): int(r["n"]) for r in rows}
+
+        compared, agree = int(tot["cmp"]), int(tot["agree"])
+        return {
+            "total": n,
+            "by_model": by_model,
+            "by_source": _counts("route_source"),
+            "by_policy": _counts("policy"),
+            "fallback_rate": int(tot["fb"]) / n if n else 0.0,
+            "avg_attempts": float(tot["avg_att"]),
+            "error_rate": int(tot["err"]) / n if n else 0.0,
+            "shadow": {
+                "compared": compared,
+                "agree": agree,
+                "disagree": compared - agree,
+            },
+        }

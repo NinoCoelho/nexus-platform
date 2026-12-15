@@ -79,6 +79,9 @@ class PlatformConfig:
     # [routing] — teto de tentativas por pedido no proxy LLM (escada de
     # escalonamento, NAIE 3.2): primário + retry + fallback + escalation.
     max_total_attempts: int = 4
+    # [routing] shadow — NAIE fase 4: serve pela seleção LEGADA e só registra o
+    # que as policies teriam escolhido (comparar com o baseline antes de ativar).
+    shadow: bool = False
 
     @classmethod
     def load(cls) -> "PlatformConfig":
@@ -140,6 +143,7 @@ class PlatformConfig:
             terminal_docker_bin=str(terminal_cfg.get("docker_bin", "docker")),
             terminal_idle_secs=int(terminal_cfg.get("idle_secs", 900)),
             max_total_attempts=_clamp_attempts(routing_cfg.get("max_total_attempts", 4)),
+            shadow=routing_cfg.get("shadow", False) is True,
             default_model=default_model,
             models=models,
         )
