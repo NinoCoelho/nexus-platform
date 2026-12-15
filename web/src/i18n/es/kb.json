@@ -18,7 +18,7 @@
   "kb.save": "Guardar",
   "kb.delete": "Eliminar",
   "kb.permissions": "Permisos",
-  "kb.empty.none": "Aún no hay contenido disponible para tu acceso.",
+  "kb.empty.none": "La Base de Conocimiento reúne los documentos oficiales de la empresa (políticas, manuales, procedimientos), organizados en espacios con permisos. El agente la consulta al responder y cita la fuente. Empieza vacía: un administrador o editor de la KB crea el primer espacio con “+ espacio”, concede lectura en “Permisos” y añade los documentos.",
   "kb.empty.pick": "Elige un documento a la izquierda o busca por contenido.",
   "kb.editor.aria": "Contenido del documento (markdown)",
   "kb.create": "Crear",

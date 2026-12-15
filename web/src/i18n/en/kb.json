@@ -18,7 +18,7 @@
   "kb.save": "Save",
   "kb.delete": "Delete",
   "kb.permissions": "Permissions",
-  "kb.empty.none": "No content available for your access yet.",
+  "kb.empty.none": "The Knowledge Base holds the company's official documents (policies, manuals, procedures), organized into spaces with permissions. The agent consults it when answering and cites the source. It starts empty: an admin or KB editor creates the first space with “+ space”, grants read access under “Permissions”, then adds documents.",
   "kb.empty.pick": "Choose a document on the left or search by content.",
   "kb.editor.aria": "Document content (markdown)",
   "kb.create": "Create",
