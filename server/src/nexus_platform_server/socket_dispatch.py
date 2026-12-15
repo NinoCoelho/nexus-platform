@@ -454,7 +454,12 @@ async def server_socket(
                 return _err(502, "dns_invalid_response", str(exc))
     except (OSError, asyncio.TimeoutError, ssl.SSLError) as exc:
         audit("failed", ip, len(payload))
-        return _err(502, "connect_failed", f"falha ao conectar em {host}:{port}: {exc or type(exc).__name__}")
+        reason = str(exc) or type(exc).__name__
+        hint = (
+            " — a porta 25 de saída costuma ser bloqueada por provedores/VPS; rode o gateway "
+            "numa rede com a 25 liberada" if port == 25 and isinstance(exc, asyncio.TimeoutError) else ""
+        )
+        return _err(502, "connect_failed", f"falha ao conectar em {host}:{port}: {reason}{hint}")
     finally:
         _inflight[user_id] -= 1
         if _inflight[user_id] <= 0:
