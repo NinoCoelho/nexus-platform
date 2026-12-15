@@ -101,6 +101,9 @@ class TurnAccumulator:
                 "usage": usage,
                 "model": usage.get("model"),
             }
+            # Metadata de roteamento do gateway (opcional; só quando houve headers).
+            if event.get("routing") is not None:
+                done_payload["routing"] = event["routing"]
             sse_frames.append(_sse("done", done_payload))
 
         elif etype == "error":

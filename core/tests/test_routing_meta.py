@@ -204,3 +204,23 @@ async def test_done_carries_routing_when_present():
 async def test_done_has_no_routing_key_without_headers():
     done = await _run_runner(None)
     assert len(done) == 1 and "routing" not in done[0]
+
+
+def test_sse_done_frame_carries_routing():
+    """O acumulador do SSE reconstrói o `done` com chaves fixas — `routing` tem
+    de atravessá-lo (achado no teste ao vivo: o evento tinha, o frame não)."""
+    import json
+
+    from platform_core.server.routes._streaming import TurnAccumulator
+
+    routing = {"calls": 1, "model": "GLM", "source": "classified", "attempts": 1,
+               "cost_estimate_usd": 0.0, "reasoning_effective": "unsupported", "escalated": False}
+    event = {"type": "done", "session_id": "s", "reply": "ok", "usage": {"model": "m"},
+             "routing": routing}
+    frames = TurnAccumulator().process_event(event)
+    payload = json.loads(frames[-1].split("data:", 1)[1].strip())
+    assert payload["routing"] == routing
+
+    event.pop("routing")
+    frames = TurnAccumulator().process_event(event)
+    assert "routing" not in json.loads(frames[-1].split("data:", 1)[1].strip())
