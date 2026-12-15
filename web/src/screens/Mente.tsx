@@ -29,7 +29,7 @@ export default function Mente({ onOpenInVault }: { onOpenInVault?: (path: string
   return (
     <div className="mente">
       <header className="mente-head">
-        <h2 className="mente-title">Mente</h2>
+        <h2 className="mente-title">Cérebro</h2>
         <div className="mente-tabs" role="tablist">
           {TABS.map((t) => (
             <button key={t.id} role="tab" aria-selected={tab === t.id} className={`mente-tab ${tab === t.id ? "on" : ""}`} onClick={() => pick(t.id)}>

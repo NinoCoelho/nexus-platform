@@ -55,7 +55,7 @@ const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
   { id: "calendar", label: "Calendário", icon: <CalendarDays size={16} /> },
   { id: "kanban", label: "Kanban", icon: <Columns3 size={16} /> },
   { id: "apps", label: "Apps", icon: <Database size={16} /> },
-  { id: "mente", label: "Mente", icon: <Brain size={16} /> },
+  { id: "mente", label: "Cérebro", icon: <Brain size={16} /> },
 ];
 
 const VIEW_TITLES: Record<View, string> = {
@@ -67,7 +67,7 @@ const VIEW_TITLES: Record<View, string> = {
   calendar: "Calendário",
   kanban: "Kanban",
   apps: "Apps",
-  mente: "Mente",
+  mente: "Cérebro",
   admin: "Admin",
 };
 

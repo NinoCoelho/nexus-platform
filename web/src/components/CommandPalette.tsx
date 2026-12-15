@@ -48,7 +48,7 @@ export function CommandPalette({
       nav("calendar", "Calendário", <CalendarDays size={15} />, "agenda eventos"),
       nav("kanban", "Kanban", <Columns3 size={15} />, "boards tarefas"),
       nav("apps", "Apps", <Database size={15} />, "dados tabelas duckdb"),
-      nav("mente", "Mente", <Brain size={15} />, "grafo conhecimento heartbeat sonhos dream push"),
+      nav("mente", "Cérebro", <Brain size={15} />, "grafo conhecimento heartbeat sonhos dream push"),
     ];
     if (role === "master") {
       list.push(nav("admin", "Admin", <ShieldCheck size={15} />, "usuários planos convites credenciais"));
