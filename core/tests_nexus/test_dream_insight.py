@@ -48,7 +48,8 @@ class TestLoadMemorySummaries:
         mem_dir.mkdir()
         assert True
 
-    def test_skips_dream_insights_dir(self, tmp_path: Path):
+    def test_skips_dream_insights_dir(self, tmp_path: Path, monkeypatch):
+        monkeypatch.setenv("NEXUS_VAULT_DIR", str(tmp_path))
         mem_dir = tmp_path / "memory"
         mem_dir.mkdir()
         (mem_dir / "note.md").write_text("normal note")
