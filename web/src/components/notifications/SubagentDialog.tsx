@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { sseStream } from "../../api";
 import { Dialog } from "../ui";
 import type { RunningJob } from "../../hooks/useRunningJobs";
+import { useT } from "../../i18n";
 
 interface ToolStep { key: string; name: string; args?: string; result?: string; done: boolean }
 
 /** Acompanhamento ao vivo de um subagente: texto que ele escreve e ferramentas que chama. */
 export function SubagentDialog({ job, onClose }: { job: RunningJob; onClose: () => void }) {
+  const { t } = useT();
   const [text, setText] = useState("");
   const [steps, setSteps] = useState<ToolStep[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -55,19 +57,19 @@ export function SubagentDialog({ job, onClose }: { job: RunningJob; onClose: () 
   useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [text, steps]);
 
   return (
-    <Dialog open title={`Subagente: ${job.label || "sem descrição"}`} onClose={onClose} wide
-      actions={<button className="nt-stop" onClick={onClose}>fechar</button>}>
+    <Dialog open title={t("notifications.sub.title", { label: job.label || t("notifications.sub.noLabel") })} onClose={onClose} wide
+      actions={<button className="nt-stop" onClick={onClose}>{t("notifications.sub.close")}</button>}>
       <div className="nt-sub-meta">
-        <span title="Modelo">Modelo: <b>{job.extra?.model || "padrão"}</b></span>
-        {job.extra?.index != null && (job.extra.total ?? 1) > 1 && <span>Tarefa {job.extra.index + 1}/{job.extra.total}</span>}
-        <span>Tempo: <b>{Math.floor(secs / 60)}min {secs % 60}s</b></span>
-        <span>Ferramentas: <b>{steps.length}</b></span>
+        <span title={t("notifications.sub.model")}>{t("notifications.sub.model")}: <b>{job.extra?.model || t("notifications.sub.modelDefault")}</b></span>
+        {job.extra?.index != null && (job.extra.total ?? 1) > 1 && <span>{t("notifications.sub.task", { i: job.extra.index + 1, n: job.extra.total ?? 1 })}</span>}
+        <span>{t("notifications.sub.time")}: <b>{Math.floor(secs / 60)}min {secs % 60}s</b></span>
+        <span>{t("notifications.sub.tools")}: <b>{steps.length}</b></span>
       </div>
       {job.extra?.prompt && (
-        <details className="nt-sub-prompt"><summary>Tarefa recebida</summary><pre className="nt-sub-text">{job.extra.prompt}</pre></details>
+        <details className="nt-sub-prompt"><summary>{t("notifications.sub.received")}</summary><pre className="nt-sub-text">{job.extra.prompt}</pre></details>
       )}
       <div className="nt-sub">
-        <p className="nt-sub-note">Mostra o que acontece a partir de agora; o que ele fez antes de você abrir não aparece.</p>
+        <p className="nt-sub-note">{t("notifications.sub.note")}</p>
         {steps.map((s) => (
           <div key={s.key} className={`nt-sub-step ${s.done ? "done" : ""}`}>
             <strong>{s.done ? "✓" : "…"} {s.name}</strong>
@@ -76,8 +78,8 @@ export function SubagentDialog({ job, onClose }: { job: RunningJob; onClose: () 
           </div>
         ))}
         {text && <pre className="nt-sub-text">{text}</pre>}
-        {!text && steps.length === 0 && !error && <p className="nt-sub-note">Aguardando atividade…</p>}
-        {error && <p className="nt-sub-err">Erro: {error}</p>}
+        {!text && steps.length === 0 && !error && <p className="nt-sub-note">{t("notifications.sub.waiting")}</p>}
+        {error && <p className="nt-sub-err">{t("notifications.sub.error", { error })}</p>}
         <div ref={endRef} />
       </div>
     </Dialog>

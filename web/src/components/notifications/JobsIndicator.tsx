@@ -4,6 +4,7 @@ import type { RunningJob } from "../../hooks/useRunningJobs";
 import { useNotifications } from "./NotificationsProvider";
 import { SubagentDialog } from "./SubagentDialog";
 import { usePopover } from "./usePopover";
+import { t as tr, useT } from "../../i18n";
 
 function elapsed(startedAt: number, now: number): string {
   const s = Math.max(0, Math.floor(now / 1000 - startedAt));
@@ -12,20 +13,22 @@ function elapsed(startedAt: number, now: number): string {
   return m < 60 ? `${m}min` : `${Math.floor(m / 60)}h ${m % 60}min`;
 }
 
-const KINDS: Record<string, { name: string; Icon: typeof Bot }> = {
-  chat_turn: { name: "Resposta do agente", Icon: MessageSquare },
-  subagent: { name: "Subagente", Icon: Bot },
+const KINDS: Record<string, { key: "notifications.jobs.kind.chat_turn" | "notifications.jobs.kind.subagent"; Icon: typeof Bot }> = {
+  chat_turn: { key: "notifications.jobs.kind.chat_turn", Icon: MessageSquare },
+  subagent: { key: "notifications.jobs.kind.subagent", Icon: Bot },
 };
 
 function describe(j: RunningJob) {
-  const kind = KINDS[j.type] ?? { name: j.type.replace(/_/g, " "), Icon: Cog };
+  const known = KINDS[j.type];
+  const kind = known ? { name: tr(known.key), Icon: known.Icon } : { name: j.type.replace(/_/g, " "), Icon: Cog };
   const n = j.extra?.index != null && j.extra?.total && j.extra.total > 1 ? ` ${j.extra.index}/${j.extra.total}` : "";
-  return { ...kind, name: kind.name + n, title: j.label?.trim() || "Sem descrição" };
+  return { ...kind, name: kind.name + n, title: j.label?.trim() || tr("notifications.jobs.noDescription") };
 }
 
 /** Indicador de tarefas em segundo plano, com ação "parar". */
 export function JobsIndicator() {
   const { jobs, openSession } = useNotifications();
+  const { t } = useT();
   const { open, setOpen, ref } = usePopover();
   const [now, setNow] = useState(() => Date.now());
   const [watching, setWatching] = useState<RunningJob | null>(null);
@@ -49,19 +52,19 @@ export function JobsIndicator() {
         }}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={`${count} tarefa${count > 1 ? "s" : ""} em execução`}
-        title="Tarefas em execução"
+        aria-label={t("notifications.jobs.aria", { n: count })}
+        title={t("notifications.jobs.title")}
       >
         <Loader2 size={16} className="nt-spin" />
         <span className="nt-jobs-count">{count}</span>
       </button>
       {open && (
-        <div className="nt-panel" role="dialog" aria-label="Tarefas em execução">
+        <div className="nt-panel" role="dialog" aria-label={t("notifications.jobs.title")}>
           <div className="nt-panel-head">
-            <span>Em execução <span className="nt-pill">{count}</span></span>
+            <span>{t("notifications.jobs.running")} <span className="nt-pill">{count}</span></span>
             {count > 1 && (
               <button className="nt-stop nt-stop-all" onClick={() => jobs.jobs.forEach((j) => void jobs.killJob(j.id))}>
-                <Square size={12} /> parar tudo
+                <Square size={12} /> {t("notifications.jobs.stopAll")}
               </button>
             )}
           </div>
@@ -86,17 +89,17 @@ export function JobsIndicator() {
                         setOpen(false);
                       }
                     }}
-                    title={j.type === "subagent" ? "Acompanhar o subagente" : j.session_id ? "Abrir a conversa" : undefined}
+                    title={j.type === "subagent" ? t("notifications.jobs.watchSubagent") : j.session_id ? t("notifications.jobs.openChat") : undefined}
                   >
                     <span className="nt-text">{d.title}</span>
                   </button>
                   <div className="nt-job-bottom">
                     <span className="nt-job-hint">
                       {j.extra?.model ? <span className="nt-chip">{j.extra.model}</span> : null}
-                      <span>{j.type === "subagent" ? "Clique para acompanhar" : j.session_id ? "Clique para abrir a conversa" : ""}</span>
+                      <span>{j.type === "subagent" ? t("notifications.jobs.hintWatch") : j.session_id ? t("notifications.jobs.hintOpen") : ""}</span>
                     </span>
-                    <button className="nt-stop" onClick={() => void jobs.killJob(j.id)} title="Parar a tarefa">
-                      <Square size={11} /> parar
+                    <button className="nt-stop" onClick={() => void jobs.killJob(j.id)} title={t("notifications.jobs.stopTitle")}>
+                      <Square size={11} /> {t("notifications.jobs.stop")}
                     </button>
                   </div>
                 </li>

@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { toast } from "../components/ui";
+import { t } from "../i18n";
 import { useGlobalEvents } from "./useGlobalEvents";
 
 export interface RunningJob {
@@ -74,15 +75,15 @@ export function useRunningJobs() {
       known.current.set(id, job);
       setJobs((prev) => [...prev, job]);
       pushFeed({ kind: "job_started", label: job.label, sessionId: job.session_id });
-      toast(`Tarefa iniciada: ${job.label}`);
+      toast(t("notifications.jobs.started", { label: job.label }));
     } else if (e.kind === "job_done") {
       const id = String(e.data.job_id ?? "");
       const job = known.current.get(id);
       known.current.delete(id);
       setJobs((prev) => prev.filter((j) => j.id !== id));
-      const label = job?.label ?? String(e.data.type ?? "tarefa");
+      const label = job?.label ?? String(e.data.type ?? t("notifications.jobs.defaultLabel"));
       pushFeed({ kind: "job_done", label, sessionId: job?.session_id ?? null });
-      toast(`Tarefa concluída: ${label}`, "success");
+      toast(t("notifications.jobs.done", { label }), "success");
     }
   });
 
@@ -91,9 +92,9 @@ export function useRunningJobs() {
       await api("POST", `/api/jobs/${encodeURIComponent(id)}/kill`);
       known.current.delete(id);
       setJobs((prev) => prev.filter((j) => j.id !== id));
-      toast("Tarefa interrompida");
+      toast(t("notifications.jobs.killed"));
     } catch {
-      toast("Não foi possível parar a tarefa", "error");
+      toast(t("notifications.jobs.killFailed"), "error");
       refresh();
     }
   }, [refresh]);

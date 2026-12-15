@@ -10,6 +10,7 @@ import { useRunningJobs } from "../../hooks/useRunningJobs";
 import { useCalendarAlarms } from "../../hooks/useCalendarAlarms";
 import { useMissedTasks } from "../../hooks/useMissedTasks";
 import { notify } from "./notify";
+import { t } from "../../i18n";
 import { AlarmPopups } from "./AlarmPopups";
 import { MissedTasksDialog } from "./MissedTasksDialog";
 import "./notifications.css";
@@ -39,9 +40,9 @@ function Inner({ openSession, children }: { openSession: (id: string) => void; c
   useGlobalEvents((e) => {
     const d = e.data;
     const open = e.sessionId && e.sessionId !== "__calendar__" ? () => openSession(e.sessionId!) : undefined;
-    if (e.kind === "user_request") notify("O agente precisa de você", String(d.prompt ?? ""), open);
-    else if (e.kind === "calendar_alarm") notify(String(d.title ?? "Alarme"), String(d.body ?? ""));
-    else if (e.kind === "job_done") notify("Tarefa concluída", String(d.title ?? d.type ?? ""), open);
+    if (e.kind === "user_request") notify(t("notifications.desktop.needsYou"), String(d.prompt ?? ""), open);
+    else if (e.kind === "calendar_alarm") notify(String(d.title ?? t("notifications.alarm.default")), String(d.body ?? ""));
+    else if (e.kind === "job_done") notify(t("notifications.desktop.jobDone"), String(d.title ?? d.type ?? ""), open);
   });
   return (
     <Ctx.Provider value={{ center, jobs, alarms, missed, openSession }}>

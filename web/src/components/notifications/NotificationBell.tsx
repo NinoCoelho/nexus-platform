@@ -4,20 +4,16 @@ import { parseDbTime, type HitlRow } from "../../hooks/useNotificationCenter";
 import type { JobFeedItem } from "../../hooks/useRunningJobs";
 import { useNotifications } from "./NotificationsProvider";
 import { relativeTime, usePopover } from "./usePopover";
+import { useT, type I18nKey } from "../../i18n";
 
-const STATUS_LABEL: Record<string, string> = {
-  pending: "aguardando resposta",
-  answered: "respondido",
-  cancelled: "cancelado",
-  timed_out: "expirou",
-  expired: "expirou",
-};
+const STATUS_KEYS = new Set(["pending", "answered", "cancelled", "timed_out", "expired"]);
 
 type Entry =
   | { type: "hitl"; at: number; row: HitlRow }
   | { type: "job"; at: number; item: JobFeedItem };
 
 export function NotificationBell() {
+  const { t } = useT();
   const { center, jobs, openSession } = useNotifications();
   const { open, setOpen, ref } = usePopover();
 
@@ -48,22 +44,22 @@ export function NotificationBell() {
       <button
         className="nt-btn"
         onClick={toggle}
-        aria-label={unread > 0 ? `Notificações, ${unread} não lidas` : "Notificações"}
+        aria-label={unread > 0 ? t("notifications.bell.unread", { n: unread }) : t("notifications.bell.title")}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title="Notificações"
+        title={t("notifications.bell.title")}
       >
         <Bell size={16} />
         {unread > 0 && <span className="nt-badge">{unread > 9 ? "9+" : unread}</span>}
       </button>
       {open && (
-        <div className="nt-panel" role="dialog" aria-label="Notificações">
+        <div className="nt-panel" role="dialog" aria-label={t("notifications.bell.title")}>
           <div className="nt-panel-head">
-            <span>Notificações</span>
-            {center.pendingCount > 0 && <span className="nt-pill">{center.pendingCount} aguardando você</span>}
+            <span>{t("notifications.bell.title")}</span>
+            {center.pendingCount > 0 && <span className="nt-pill">{t("notifications.bell.waiting", { n: center.pendingCount })}</span>}
           </div>
           {entries.length === 0 ? (
-            <p className="nt-empty">Nada por aqui ainda.</p>
+            <p className="nt-empty">{t("notifications.bell.empty")}</p>
           ) : (
             <ul className="nt-list">
               {entries.map((e) =>
@@ -72,10 +68,10 @@ export function NotificationBell() {
                     <button
                       className={`nt-item ${e.row.status === "pending" ? "pending" : ""}`}
                       onClick={() => go(e.row.session_id)}
-                      title="Abrir a conversa"
+                      title={t("notifications.jobs.openChat")}
                     >
                       <span className="nt-item-top">
-                        <span className="nt-status">{STATUS_LABEL[e.row.status] ?? e.row.status}</span>
+                        <span className="nt-status">{STATUS_KEYS.has(e.row.status) ? t(`notifications.bell.status.${e.row.status}` as I18nKey) : e.row.status}</span>
                         <span className="nt-time">{relativeTime(e.at)}</span>
                       </span>
                       {e.row.session_title && <span className="nt-where">↳ {e.row.session_title}</span>}
@@ -92,7 +88,7 @@ export function NotificationBell() {
                     >
                       <span className="nt-item-top">
                         <span className="nt-status">
-                          {e.item.kind === "job_started" ? "tarefa iniciada" : "tarefa concluída"}
+                          {e.item.kind === "job_started" ? t("notifications.bell.jobStarted") : t("notifications.bell.jobDone")}
                         </span>
                         <span className="nt-time">{relativeTime(e.at)}</span>
                       </span>

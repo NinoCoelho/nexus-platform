@@ -3,17 +3,18 @@ import { api } from "../../api";
 import { Button } from "../Button";
 import { Dialog, toast } from "../ui";
 import { useNotifications } from "./NotificationsProvider";
+import { t as tr, useT } from "../../i18n";
+import { fmtDateTime } from "../../i18n/format";
 
 function when(start: string): string {
   const d = new Date(start);
-  return Number.isNaN(d.getTime())
-    ? start
-    : d.toLocaleString("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+  return Number.isNaN(d.getTime()) ? start : fmtDateTime(d);
 }
 
 /** Tarefas agendadas que perderam o horário: o usuário escolhe quais reexecutar. */
 export function MissedTasksDialog({ onOpenSession }: { onOpenSession: (id: string) => void }) {
   const { missed } = useNotifications();
+  const { t } = useT();
   const events = missed.missed;
   const runnable = events.filter((e) => e.assignee?.includes("agent"));
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -45,8 +46,8 @@ export function MissedTasksDialog({ onOpenSession }: { onOpenSession: (id: strin
     );
     const ok = chosen.filter((_, i) => results[i].status === "fulfilled");
     const failed = chosen.length - ok.length;
-    if (ok.length) toast(`${ok.length} tarefa${ok.length > 1 ? "s" : ""} em execução`, "success");
-    if (failed) toast(`${failed} tarefa${failed > 1 ? "s" : ""} não pôde ser executada`, "error");
+    if (ok.length) toast(tr("notifications.missed.running", { n: ok.length }), "success");
+    if (failed) toast(tr("notifications.missed.failed", { n: failed }), "error");
     // dispensa as executadas e as não executáveis; as que falharam continuam na lista
     missed.dismiss([...ok.map((e) => e.id), ...events.filter((e) => !runnable.includes(e)).map((e) => e.id)]);
     setRunning(false);
@@ -57,19 +58,19 @@ export function MissedTasksDialog({ onOpenSession }: { onOpenSession: (id: strin
   return (
     <Dialog
       open={events.length > 0}
-      title="Tarefas perdidas"
+      title={t("notifications.missed.title")}
       onClose={later}
       actions={
         <>
-          <Button variant="ghost" onClick={later} disabled={running}>Mais tarde</Button>
+          <Button variant="ghost" onClick={later} disabled={running}>{t("notifications.missed.later")}</Button>
           <Button variant="primary" onClick={() => void run()} loading={running} disabled={selected.size === 0}>
-            Executar selecionadas
+            {t("notifications.missed.run")}
           </Button>
         </>
       }
     >
       <p className="nt-missed-intro">
-        Estas tarefas agendadas passaram do horário enquanto o Nexus estava fora do ar. Escolha quais executar agora.
+        {t("notifications.missed.intro")}
       </p>
       <ul className="nt-missed">
         {events.map((e) => {
@@ -88,7 +89,7 @@ export function MissedTasksDialog({ onOpenSession }: { onOpenSession: (id: strin
                   <span className="nt-time">
                     {when(e.start)}
                     {e.calendar_title ? ` · ${e.calendar_title}` : ""}
-                    {canRun ? "" : " · não é uma tarefa do agente"}
+                    {canRun ? "" : ` · ${t("notifications.missed.notAgent")}`}
                   </span>
                 </span>
               </label>

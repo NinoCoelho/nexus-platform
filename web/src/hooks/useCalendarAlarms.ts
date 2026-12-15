@@ -42,7 +42,7 @@ export function useCalendarAlarms() {
           "/api/vault/calendar/alarms",
         );
         for (const a of r.alarms ?? []) {
-          let title = "Alarme";
+          let title = t("notifications.alarm.default");
           let body = "";
           let calendarTitle = "";
           const path = a.calendar_path ?? "";
@@ -79,7 +79,7 @@ export function useCalendarAlarms() {
     add({
       eventId: String(d.event_id ?? ""),
       occurrenceStart: String(d.occurrence_start ?? d.start ?? ""),
-      title: String(d.title ?? "Alarme"),
+      title: String(d.title ?? t("notifications.alarm.default")),
       body: String(d.body ?? ""),
       calendarTitle: String(d.calendar_title ?? ""),
       path: String(d.path ?? ""),
