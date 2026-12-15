@@ -162,26 +162,35 @@ def read_file(
         truncated = tail < total_lines
         slice_meta = {"mode": "tail", "lines_returned": min(tail, total_lines), "total_lines": total_lines}
     elif offset > 0 or limit is not None:
-        if offset < 0:
-            offset = 0
-        if offset >= len(text):
-            content = ""
-            truncated = size > 0
-        elif limit is None:
-            content = text[offset:]
-            truncated = offset > 0
-        else:
-            end = offset + max(0, int(limit))
-            content = text[offset:end]
-            truncated = offset > 0 or end < len(text)
-        next_offset = offset + len(content) if truncated and limit is not None else None
+        # offset/limit are BYTES (matches `size` and the tool contract). Slice the
+        # raw bytes and snap both ends to UTF-8 character boundaries so a page
+        # never splits an accented char and next_offset resumes exactly.
+        raw = text.encode("utf-8")
+        total = len(raw)
+        start = max(0, int(offset))
+        end = total if limit is None else min(total, start + max(0, int(limit)))
+
+        def _snap(i: int) -> int:
+            while 0 < i < total and (raw[i] & 0xC0) == 0x80:
+                i -= 1
+            return i
+
+        start = _snap(min(start, total))
+        end = _snap(end)
+        if end <= start < total and limit:
+            # limit smaller than one character: take the whole char so paging advances
+            end = start + 1
+            while end < total and (raw[end] & 0xC0) == 0x80:
+                end += 1
+        content = raw[start:end].decode("utf-8")
+        truncated = start > 0 or end < total
         slice_meta = {
             "mode": "byte_range",
-            "offset": offset,
-            "bytes_returned": len(content),
+            "offset": start,
+            "bytes_returned": end - start,
         }
-        if next_offset is not None and next_offset < len(text):
-            slice_meta["next_offset"] = next_offset
+        if end < total and limit is not None:
+            slice_meta["next_offset"] = end
     else:
         content = text
 

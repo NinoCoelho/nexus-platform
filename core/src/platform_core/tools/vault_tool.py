@@ -327,8 +327,8 @@ def _tool_vault_read(args: dict[str, Any]) -> str:
     if result.get("truncated"):
         result["hint"] = (
             "Output truncated. Use `head=N`/`tail=N` for line slices, "
-            "or `offset`/`limit` (bytes) to page. Field `slice.next_offset` "
-            "indicates where to resume."
+            "or `offset`/`limit` (BYTES) to page. Pass `slice.next_offset` "
+            "literally as the next `offset` — don't compute it yourself."
         )
     return _dumps({"ok": True, **result})
 
