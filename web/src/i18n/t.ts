@@ -38,6 +38,7 @@ function browserLangs(): readonly string[] {
 let account: string | null = null;
 let current: Lang = resolveLang({ enabled: enabled(), stored: stored(), browser: browserLangs() });
 const listeners = new Set<() => void>();
+if (typeof document !== "undefined") document.documentElement.lang = LOCALES[current];
 
 function recompute(): void {
   const next = resolveLang({ enabled: enabled(), account, stored: stored(), browser: browserLangs() });

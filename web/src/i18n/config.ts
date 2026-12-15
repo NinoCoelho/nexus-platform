@@ -4,10 +4,9 @@
 export const LANGS = ["pt", "en", "es"] as const;
 export type Lang = (typeof LANGS)[number];
 
-/** Liga a detecção por navegador e o seletor. Desligado até a última onda de
- * tradução (nada de interface meio traduzida); `?i18n=1` na URL liga só para
- * pré-visualizar (fica na aba). */
-export const I18N_ENABLED = false;
+/** Liga a detecção por navegador e o seletor. Desligado, tudo renderiza em
+ * português; `?i18n=1` na URL liga só para pré-visualizar (fica na aba). */
+export const I18N_ENABLED = true;
 
 export const SOURCE_LANG: Lang = "pt";
 /** Idioma de reserva: o que o navegador pede e não suportamos, e chave ausente. */
