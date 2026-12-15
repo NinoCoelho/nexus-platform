@@ -1,0 +1,589 @@
+"""Índice de conhecimento (KB global + SharePoint) e a Base de Conhecimento.
+
+UM índice SQLite/FTS5 (`knowledge.db`, separado dos vaults de usuário) guarda
+documentos de duas fontes:
+
+  * ``kb``  — arquivos markdown em ``<data_dir>/kb/<espaço>/…`` (escrita por
+    master/kb-editor; LEITURA por grant de grupo no espaço);
+  * ``sp``  — SharePoint (conector Graph); LEITURA só para quem tem, na ACL
+    do documento, alguma das suas identidades Entra (UPN/oid/grupos).
+
+A autorização é aplicada NA CONSULTA (cláusula SQL do próprio MATCH): nada é
+buscado e filtrado depois — o LIMIT nunca "gasta" linhas que o usuário não
+pode ver e um documento sem grant/ACL é invisível (falha fechada).
+
+Citação: ``kb://<espaço>/<caminho>.md`` e ``kb://sp/<biblioteca>/<caminho>``.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import datetime as _dt
+import os
+import re
+import sqlite3
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from .enterprise_store import EnterpriseStore
+
+SP_NS = "sp"  # espaço reservado para o SharePoint no URI kb://
+_SPACE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
+_CHUNK_CHARS = 1200
+_MAX_DEPTH = 8
+
+_DDL = """
+CREATE TABLE IF NOT EXISTS kdocs(
+  id INTEGER PRIMARY KEY, source TEXT NOT NULL, ns TEXT NOT NULL, path TEXT NOT NULL,
+  title TEXT NOT NULL, url TEXT NOT NULL DEFAULT '', ext_id TEXT NOT NULL DEFAULT '',
+  mtime TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '',
+  acl_state TEXT NOT NULL DEFAULT 'ok', acl_checked_at TEXT NOT NULL DEFAULT '',
+  UNIQUE(source, ns, path)
+);
+CREATE INDEX IF NOT EXISTS kdocs_ext ON kdocs(ns, ext_id);
+CREATE TABLE IF NOT EXISTS kchunks(
+  id INTEGER PRIMARY KEY, doc_id INTEGER NOT NULL, seq INTEGER NOT NULL, text TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS kchunks_doc ON kchunks(doc_id);
+CREATE TABLE IF NOT EXISTS kacl(
+  doc_id INTEGER NOT NULL, identity TEXT NOT NULL, PRIMARY KEY(doc_id, identity)
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS kfts USING fts5(
+  body, title, tokenize='porter unicode61 remove_diacritics 2'
+);
+"""
+
+
+class KbError(Exception):
+    """Erro de domínio da KB; `status` é o HTTP sugerido."""
+
+    def __init__(self, message: str, status: int = 400) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+@dataclass(frozen=True)
+class Access:
+    """O que um usuário pode ler — calculado por requisição, nunca cacheado."""
+
+    kb_all: bool = False
+    kb_spaces: frozenset[str] = frozenset()
+    identities: frozenset[str] = frozenset()  # SharePoint: upn:/oid:/grp:
+    sp_fresh_after: str = ""  # ISO: ACL mais velha que isto não vale ('' = sem expiração)
+
+    @property
+    def empty(self) -> bool:
+        return not self.kb_all and not self.kb_spaces and not self.identities
+
+
+def chunk_text(text: str, limit: int = _CHUNK_CHARS) -> list[str]:
+    """Quebra por parágrafos (preservando títulos) em blocos de ~limit chars."""
+    out: list[str] = []
+    cur = ""
+    for para in re.split(r"\n{2,}", text.strip()):
+        para = para.strip()
+        if not para:
+            continue
+        while len(para) > limit:  # parágrafo gigante: corta em fronteira de espaço
+            cut = para.rfind(" ", 0, limit)
+            cut = cut if cut > limit // 2 else limit
+            if cur:
+                out.append(cur)
+                cur = ""
+            out.append(para[:cut].strip())
+            para = para[cut:].strip()
+        if cur and len(cur) + len(para) + 2 > limit:
+            out.append(cur)
+            cur = ""
+        cur = f"{cur}\n\n{para}" if cur else para
+    if cur:
+        out.append(cur)
+    return out
+
+
+def _tokens(query: str) -> list[str]:
+    return [t for t in re.findall(r"\w+", query, re.UNICODE) if t][:12]
+
+
+class KnowledgeIndex:
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._local = threading.local()
+        self.write_lock = threading.RLock()
+        with self.write_lock:
+            self._c.executescript(_DDL)
+            self._c.commit()
+
+    @property
+    def _c(self) -> sqlite3.Connection:
+        conn = getattr(self._local, "conn", None)
+        if conn is None:
+            conn = sqlite3.connect(str(self._path), check_same_thread=False)
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA busy_timeout=5000")
+            self._local.conn = conn
+        return conn
+
+    # escrita -----------------------------------------------------------------
+    def _drop_chunks(self, doc_id: int) -> None:
+        for r in self._c.execute("SELECT id FROM kchunks WHERE doc_id=?", (doc_id,)).fetchall():
+            self._c.execute("DELETE FROM kfts WHERE rowid=?", (r["id"],))
+        self._c.execute("DELETE FROM kchunks WHERE doc_id=?", (doc_id,))
+
+    def upsert_doc(
+        self, source: str, ns: str, path: str, title: str, body: str, *,
+        url: str = "", ext_id: str = "", mtime: str = "",
+        acl: list[str] | None = None, acl_checked_at: str = "",
+    ) -> int:
+        """Reindexa o documento inteiro. Para `sp`, `acl` é OBRIGATÓRIA na
+        chamada (lista vazia = ninguém vê): o chamador nunca indexa sem ter
+        resolvido a ACL."""
+        with self.write_lock:
+            c = self._c
+            row = c.execute(
+                "SELECT id FROM kdocs WHERE source=? AND ns=? AND path=?", (source, ns, path)
+            ).fetchone()
+            state = "ok" if (source == "kb" or acl) else "unresolved"
+            if row:
+                doc_id = int(row["id"])
+                self._drop_chunks(doc_id)
+                c.execute(
+                    "UPDATE kdocs SET title=?, url=?, ext_id=?, mtime=?, body=?, acl_state=?,"
+                    " acl_checked_at=? WHERE id=?",
+                    (title, url, ext_id, mtime, body, state, acl_checked_at, doc_id),
+                )
+            else:
+                cur = c.execute(
+                    "INSERT INTO kdocs(source,ns,path,title,url,ext_id,mtime,body,acl_state,"
+                    "acl_checked_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    (source, ns, path, title, url, ext_id, mtime, body, state, acl_checked_at),
+                )
+                doc_id = int(cur.lastrowid or 0)
+            for seq, text in enumerate(chunk_text(body) or [title]):
+                cur = c.execute(
+                    "INSERT INTO kchunks(doc_id,seq,text) VALUES(?,?,?)", (doc_id, seq, text)
+                )
+                c.execute(
+                    "INSERT INTO kfts(rowid, body, title) VALUES(?,?,?)",
+                    (cur.lastrowid, text, title),
+                )
+            self._write_acl(doc_id, acl or [])
+            c.commit()
+            return doc_id
+
+    def _write_acl(self, doc_id: int, identities: list[str]) -> None:
+        self._c.execute("DELETE FROM kacl WHERE doc_id=?", (doc_id,))
+        for ident in sorted({i for i in identities if i}):
+            self._c.execute("INSERT INTO kacl(doc_id,identity) VALUES(?,?)", (doc_id, ident))
+
+    def set_acl(self, doc_id: int, identities: list[str], checked_at: str) -> None:
+        with self.write_lock:
+            self._write_acl(doc_id, identities)
+            self._c.execute(
+                "UPDATE kdocs SET acl_state=?, acl_checked_at=? WHERE id=?",
+                ("ok" if identities else "unresolved", checked_at, doc_id),
+            )
+            self._c.commit()
+
+    def delete_doc_id(self, doc_id: int) -> None:
+        with self.write_lock:
+            self._drop_chunks(doc_id)
+            self._c.execute("DELETE FROM kacl WHERE doc_id=?", (doc_id,))
+            self._c.execute("DELETE FROM kdocs WHERE id=?", (doc_id,))
+            self._c.commit()
+
+    def delete_doc(self, source: str, ns: str, path: str) -> bool:
+        row = self._c.execute(
+            "SELECT id FROM kdocs WHERE source=? AND ns=? AND path=?", (source, ns, path)
+        ).fetchone()
+        if row:
+            self.delete_doc_id(int(row["id"]))
+        return bool(row)
+
+    def delete_by_ext_id(self, ns: str, ext_id: str) -> int:
+        rows = self._c.execute(
+            "SELECT id FROM kdocs WHERE ns=? AND ext_id=?", (ns, ext_id)
+        ).fetchall()
+        for r in rows:
+            self.delete_doc_id(int(r["id"]))
+        return len(rows)
+
+    def delete_ns(self, source: str, ns: str) -> int:
+        rows = self._c.execute(
+            "SELECT id FROM kdocs WHERE source=? AND ns=?", (source, ns)
+        ).fetchall()
+        for r in rows:
+            self.delete_doc_id(int(r["id"]))
+        return len(rows)
+
+    # leitura -----------------------------------------------------------------
+    def find(self, source: str, ns: str, path: str) -> dict[str, Any] | None:
+        row = self._c.execute(
+            "SELECT * FROM kdocs WHERE source=? AND ns=? AND path=?", (source, ns, path)
+        ).fetchone()
+        return dict(row) if row else None
+
+    def find_by_ext_id(self, ns: str, ext_id: str) -> dict[str, Any] | None:
+        row = self._c.execute(
+            "SELECT * FROM kdocs WHERE ns=? AND ext_id=?", (ns, ext_id)
+        ).fetchone()
+        return dict(row) if row else None
+
+    def docs_for_ns(self, source: str, ns: str) -> list[dict[str, Any]]:
+        return [
+            dict(r)
+            for r in self._c.execute(
+                "SELECT id, path, title, ext_id, acl_state, acl_checked_at, mtime FROM kdocs"
+                " WHERE source=? AND ns=? ORDER BY path",
+                (source, ns),
+            ).fetchall()
+        ]
+
+    def count(self, source: str, ns: str | None = None) -> int:
+        if ns is None:
+            row = self._c.execute("SELECT COUNT(*) AS n FROM kdocs WHERE source=?", (source,))
+        else:
+            row = self._c.execute(
+                "SELECT COUNT(*) AS n FROM kdocs WHERE source=? AND ns=?", (source, ns)
+            )
+        return int(row.fetchone()["n"])
+
+    def count_unresolved(self, ns: str) -> int:
+        row = self._c.execute(
+            "SELECT COUNT(*) AS n FROM kdocs WHERE source='sp' AND ns=? AND acl_state!='ok'", (ns,)
+        ).fetchone()
+        return int(row["n"])
+
+    @staticmethod
+    def _authz(access: Access, params: list[Any]) -> str:
+        """Cláusula de autorização (alias `d` = kdocs). Sem grants = `0`."""
+        parts: list[str] = []
+        if access.kb_all:
+            parts.append("d.source='kb'")
+        elif access.kb_spaces:
+            spaces = sorted(access.kb_spaces)
+            parts.append(
+                "(d.source='kb' AND d.ns IN (" + ",".join("?" for _ in spaces) + "))"
+            )
+            params.extend(spaces)
+        if access.identities:
+            ids = sorted(access.identities)
+            fresh = " AND d.acl_checked_at >= ?" if access.sp_fresh_after else ""
+            parts.append(
+                "(d.source='sp' AND d.acl_state='ok'" + fresh + " AND EXISTS ("
+                "SELECT 1 FROM kacl a WHERE a.doc_id=d.id AND a.identity IN ("
+                + ",".join("?" for _ in ids)
+                + ")))"
+            )
+            if access.sp_fresh_after:
+                params.append(access.sp_fresh_after)
+            params.extend(ids)
+        return "(" + " OR ".join(parts) + ")" if parts else "0"
+
+    def readable(self, doc: dict[str, Any], access: Access) -> bool:
+        """Mesma regra da consulta, para leitura direta (kb_read/GET)."""
+        params: list[Any] = [doc["id"]]
+        clause = self._authz(access, params)
+        row = self._c.execute(
+            f"SELECT 1 FROM kdocs d WHERE d.id=? AND {clause}", tuple(params)
+        ).fetchone()
+        return row is not None
+
+    def _ranked(self, match: str, access: Access, limit: int) -> list[dict[str, Any]]:
+        params: list[Any] = [match]
+        clause = self._authz(access, params)
+        params.append(limit)
+        try:
+            rows = self._c.execute(
+                "SELECT d.id AS doc_id, d.source, d.ns, d.path, d.title, d.url,"
+                " snippet(kfts, 0, '[', ']', '…', 28) AS snippet, bm25(kfts, 1.0, 4.0) AS score"
+                " FROM kfts JOIN kchunks c ON c.id = kfts.rowid"
+                " JOIN kdocs d ON d.id = c.doc_id"
+                f" WHERE kfts MATCH ? AND {clause} ORDER BY score LIMIT ?",
+                tuple(params),
+            ).fetchall()
+        except sqlite3.OperationalError:
+            return []
+        return [dict(r) for r in rows]
+
+    def search(self, query: str, access: Access, limit: int = 8) -> list[dict[str, Any]]:
+        """Busca híbrida lexical, já autorizada. Três listas (BM25) fundidas
+        por RRF: termos em AND (precisão), termos em OR com prefixo
+        (cobertura) e casamento no título/caminho (boost)."""
+        toks = _tokens(query)
+        if not toks or access.empty:
+            return []
+        quoted = [f'"{t}"' for t in toks]
+        lists = [
+            self._ranked(" AND ".join(quoted), access, 40),
+            self._ranked(" OR ".join(f'"{t}"*' for t in toks), access, 40),
+            self._ranked("title:(" + " OR ".join(quoted) + ")", access, 40),
+        ]
+        fused: dict[int, dict[str, Any]] = {}
+        for ranked in lists:
+            seen: set[int] = set()
+            rank = 0
+            for hit in ranked:
+                if hit["doc_id"] in seen:
+                    continue  # melhor chunk por documento em cada lista
+                seen.add(hit["doc_id"])
+                rank += 1
+                slot = fused.setdefault(hit["doc_id"], {**hit, "rrf": 0.0})
+                slot["rrf"] += 1.0 / (60 + rank)
+        out = sorted(fused.values(), key=lambda h: -h["rrf"])[:limit]
+        for h in out:
+            h["uri"] = make_uri(h["source"], h["ns"], h["path"])
+            h["score"] = round(h.pop("rrf"), 5)
+        return out
+
+    def list_visible(self, access: Access, source: str, ns: str | None = None) -> list[dict[str, Any]]:
+        params: list[Any] = [source]
+        clause = self._authz(access, params)
+        sql = (
+            "SELECT d.source, d.ns, d.path, d.title, d.url, d.mtime FROM kdocs d"
+            f" WHERE d.source=? AND {clause}"
+        )
+        if ns is not None:
+            sql += " AND d.ns=?"
+            params.append(ns)
+        sql += " ORDER BY d.ns, d.path"
+        rows = self._c.execute(sql, tuple(params)).fetchall()
+        out = [dict(r) for r in rows]
+        for r in out:
+            r["uri"] = make_uri(r["source"], r["ns"], r["path"])
+        return out
+
+
+def make_uri(source: str, ns: str, path: str) -> str:
+    return f"kb://{SP_NS}/{ns}/{path}" if source == "sp" else f"kb://{ns}/{path}"
+
+
+def parse_uri(uri: str) -> tuple[str, str, str]:
+    """`kb://…` → (source, ns, path). Levanta KbError em URI malformada."""
+    if not uri.startswith("kb://"):
+        raise KbError("uri deve começar com kb://", 400)
+    rest = uri[5:].split("#", 1)[0].strip("/")
+    parts = rest.split("/")
+    if parts and parts[0] == SP_NS:
+        if len(parts) < 3:
+            raise KbError("uri inválida", 400)
+        return "sp", parts[1], "/".join(parts[2:])
+    if len(parts) < 2:
+        raise KbError("uri inválida", 400)
+    return "kb", parts[0], "/".join(parts[1:])
+
+
+def clean_doc_path(path: str) -> str:
+    path = path.strip()
+    if path.startswith("/"):
+        raise KbError("caminho deve ser relativo ao espaço", 400)
+    path = path.rstrip("/")
+    if not path or "\x00" in path or "\\" in path:
+        raise KbError("caminho inválido", 400)
+    segs = path.split("/")
+    if len(segs) > _MAX_DEPTH or any(s in ("", ".", "..") or len(s) > 100 for s in segs):
+        raise KbError("caminho inválido", 400)
+    if not segs[-1].lower().endswith(".md"):
+        raise KbError("documentos da KB terminam em .md", 400)
+    return "/".join(segs)
+
+
+def clean_space(name: str) -> str:
+    name = name.strip().lower()
+    if not _SPACE_RE.match(name) or name == SP_NS:
+        raise KbError("nome de espaço inválido (a-z, 0-9, _ e -; 'sp' é reservado)", 400)
+    return name
+
+
+def title_of(path: str, body: str) -> str:
+    m = re.search(r"^#\s+(.+?)\s*$", body, re.MULTILINE)
+    if m:
+        return m.group(1)[:200]
+    return Path(path).stem.replace("-", " ").replace("_", " ")[:200]
+
+
+class KnowledgeBase:
+    """Namespace /kb — arquivos + índice + autorização."""
+
+    def __init__(
+        self, root: Path, index: KnowledgeIndex, estore: EnterpriseStore, max_doc_kb: int = 512
+    ) -> None:
+        self.root = root
+        self.index = index
+        self.estore = estore
+        self.max_doc_bytes = max_doc_kb * 1024
+        root.mkdir(parents=True, exist_ok=True)
+
+    # autorização -------------------------------------------------------------
+    def access_for(self, user: dict[str, Any] | None, sp_max_age_hours: int = 0) -> Access:
+        if not user or user.get("status") != "active":
+            return Access()
+        kb_all = user.get("role") in ("master", "kb-editor")
+        subjects = ["*"]
+        if user.get("plan_id"):
+            subjects.append(str(user["plan_id"]))
+        spaces = frozenset(self.estore.kb_spaces_for_subjects(subjects))
+        identities: set[str] = set()
+        ident = self.estore.get_identity(str(user["id"]))
+        if ident and ident["directory_state"] == "active":
+            identities.update(identities_of(ident))
+        fresh = ""
+        if sp_max_age_hours > 0:
+            fresh = (
+                _dt.datetime.now(_dt.UTC) - _dt.timedelta(hours=sp_max_age_hours)
+            ).isoformat()
+        return Access(
+            kb_all=kb_all, kb_spaces=spaces, identities=frozenset(identities), sp_fresh_after=fresh
+        )
+
+    @staticmethod
+    def can_write(user: dict[str, Any] | None) -> bool:
+        return bool(
+            user and user.get("status") == "active" and user.get("role") in ("master", "kb-editor")
+        )
+
+    # arquivos ----------------------------------------------------------------
+    def _space_dir(self, space: str) -> Path:
+        return self.root / clean_space(space)
+
+    def _doc_file(self, space: str, path: str) -> Path:
+        base = self._space_dir(space).resolve()
+        target = (base / clean_doc_path(path)).resolve()
+        if base not in target.parents:  # realpath dentro do espaço (inv. nº 9)
+            raise KbError("caminho fora do espaço", 400)
+        return target
+
+    def spaces(self) -> list[str]:
+        return sorted(p.name for p in self.root.iterdir() if p.is_dir() and _SPACE_RE.match(p.name))
+
+    def create_space(self, name: str) -> str:
+        name = clean_space(name)
+        (self.root / name).mkdir(parents=True, exist_ok=True)
+        return name
+
+    def delete_space(self, name: str) -> None:
+        import shutil
+
+        name = clean_space(name)
+        shutil.rmtree(self.root / name, ignore_errors=True)
+        self.index.delete_ns("kb", name)
+        self.estore.kb_delete_space_grants(name)
+
+    def put_doc(self, space: str, path: str, content: str) -> dict[str, Any]:
+        data = content.encode("utf-8")
+        if len(data) > self.max_doc_bytes:
+            raise KbError(f"documento acima do limite de {self.max_doc_bytes // 1024} KB", 413)
+        if not (self.root / clean_space(space)).is_dir():
+            raise KbError("espaço inexistente", 404)
+        target = self._doc_file(space, path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(target.name + ".tmp")
+        tmp.write_bytes(data)
+        os.replace(tmp, target)
+        return self._index_file(clean_space(space), target)
+
+    def delete_doc(self, space: str, path: str) -> bool:
+        target = self._doc_file(space, path)
+        existed = target.is_file()
+        if existed:
+            target.unlink()
+        self.index.delete_doc("kb", clean_space(space), clean_doc_path(path))
+        return existed
+
+    def _index_file(self, space: str, file: Path) -> dict[str, Any]:
+        rel = file.resolve().relative_to((self.root / space).resolve()).as_posix()
+        body = file.read_text(encoding="utf-8", errors="replace")
+        self.index.upsert_doc(
+            "kb", space, rel, title_of(rel, body), body, mtime=str(file.stat().st_mtime_ns)
+        )
+        return {"uri": make_uri("kb", space, rel), "space": space, "path": rel}
+
+    def reindex_all(self) -> dict[str, int]:
+        """Boot/manual: o disco é a verdade — adiciona/atualiza/remove."""
+        seen: set[tuple[str, str]] = set()
+        n = 0
+        for space in self.spaces():
+            base = self.root / space
+            for file in base.rglob("*.md"):
+                if not file.is_file() or file.is_symlink():
+                    continue
+                rel = file.relative_to(base).as_posix()
+                seen.add((space, rel))
+                row = self.index.find("kb", space, rel)
+                if row and row["mtime"] == str(file.stat().st_mtime_ns):
+                    continue
+                with contextlib.suppress(KbError):
+                    self._index_file(space, file)
+                    n += 1
+        removed = 0
+        for space in self.spaces():
+            for d in self.index.docs_for_ns("kb", space):
+                if (space, d["path"]) not in seen:
+                    self.index.delete_doc_id(int(d["id"]))
+                    removed += 1
+        return {"indexed": n, "removed": removed}
+
+    # leitura autorizada --------------------------------------------------------
+    def read(self, uri: str, access: Access) -> dict[str, Any]:
+        source, ns, path = parse_uri(uri)
+        doc = self.index.find(source, ns, path)
+        # 404 idêntico para "não existe" e "sem permissão": não vaza existência
+        if doc is None or not self.index.readable(doc, access):
+            raise KbError("documento não encontrado", 404)
+        return {
+            "uri": make_uri(source, ns, path),
+            "title": doc["title"],
+            "content": doc["body"],
+            "url": doc["url"],
+            "source": source,
+            "space": ns,
+            "path": path,
+        }
+
+    def search(self, query: str, access: Access, limit: int = 8) -> list[dict[str, Any]]:
+        limit = max(1, min(25, limit))
+        hits = self.index.search(query, access, limit)
+        return [
+            {
+                "uri": h["uri"],
+                "title": h["title"],
+                "snippet": h["snippet"],
+                "score": h["score"],
+                "source": h["source"],
+                "url": h["url"],
+            }
+            for h in hits
+        ]
+
+    def tree(self, access: Access) -> list[dict[str, Any]]:
+        """Espaços que o usuário enxerga, com seus documentos."""
+        visible = self.index.list_visible(access, "kb")
+        by_space: dict[str, list[dict[str, Any]]] = {}
+        for d in visible:
+            by_space.setdefault(d["ns"], []).append(
+                {"path": d["path"], "title": d["title"], "uri": d["uri"]}
+            )
+        spaces: list[str]
+        if access.kb_all:
+            spaces = self.spaces()
+        else:
+            spaces = sorted(access.kb_spaces & set(self.spaces()))
+        return [{"space": s, "docs": by_space.get(s, [])} for s in spaces]
+
+
+def identities_of(ident: dict[str, Any]) -> set[str]:
+    """Conjunto de identidades Entra de um usuário (chaves de ACL)."""
+    out: set[str] = set()
+    if ident.get("oid"):
+        out.add(f"oid:{str(ident['oid']).lower()}")
+    for key in ("upn", "email"):
+        if ident.get(key):
+            out.add(f"upn:{str(ident[key]).lower()}")
+    for g in ident.get("groups", []):
+        out.add(f"grp:{str(g).lower()}")
+    return out
+

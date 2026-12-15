@@ -104,6 +104,9 @@ _DEFAULT_CORE = frozenset({
     "spawn_subagents",
     "context_status",
     "history_recall", "tool_search",
+    # Corporate KB (registered by the platform worker only when there is
+    # content to consult; filtered out below when absent).
+    "kb_search", "kb_read",
     # External agent delegation (registered only when [delegate] is
     # configured, so these names are inert otherwise).
     "agent_delegate", "delegate_status",

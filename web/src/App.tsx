@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Sun,
   FolderOpen,
+  Library,
   Menu,
   Settings,
   LogOut,
@@ -31,6 +32,8 @@ import Calendar from "./screens/Calendar";
 const Apps = lazy(() => import("./screens/Apps"));
 import Admin from "./screens/Admin";
 import Sessions from "./screens/Sessions";
+import Knowledge from "./screens/Knowledge";
+import { OPEN_KB_EVENT } from "./components/kb/KbLink";
 // Mente (grafos, heartbeat, sonhos) é pesada: só baixa ao abrir.
 const Mente = lazy(() => import("./screens/Mente"));
 import { NotificationsProvider } from "./components/notifications/NotificationsProvider";
@@ -42,6 +45,7 @@ type View =
   | "chat"
   | "sessions"
   | "vault"
+  | "kb"
   | "calendar"
   | "kanban"
   | "apps"
@@ -52,6 +56,7 @@ const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
   { id: "chat", label: "Chat", icon: <MessageSquare size={16} /> },
   { id: "sessions", label: "Sessões", icon: <History size={16} /> },
   { id: "vault", label: "Vault", icon: <FolderOpen size={16} /> },
+  { id: "kb", label: "Conhecimento", icon: <Library size={16} /> },
   { id: "calendar", label: "Calendário", icon: <CalendarDays size={16} /> },
   { id: "kanban", label: "Kanban", icon: <Columns3 size={16} /> },
   { id: "apps", label: "Apps", icon: <Database size={16} /> },
@@ -64,6 +69,7 @@ const VIEW_TITLES: Record<View, string> = {
   chat: "Chat",
   sessions: "Sessões",
   vault: "Vault",
+  kb: "Conhecimento",
   calendar: "Calendário",
   kanban: "Kanban",
   apps: "Apps",
@@ -96,6 +102,16 @@ export default function App() {
   // mesma sessão depois; o descarte ao sair da view é a rede de segurança).
   const [pendingChatSession, setPendingChatSession] = useState<string | null>(null);
   const [pendingVaultPath, setPendingVaultPath] = useState<string | null>(null);
+  // Citação kb:// aberta a partir de uma resposta do chat (evento do KbLink).
+  const [pendingKbUri, setPendingKbUri] = useState<string | null>(null);
+  useEffect(() => {
+    const onOpenKb = (e: Event) => {
+      setPendingKbUri(String((e as CustomEvent).detail));
+      setView("kb");
+    };
+    window.addEventListener(OPEN_KB_EVENT, onOpenKb);
+    return () => window.removeEventListener(OPEN_KB_EVENT, onOpenKb);
+  }, []);
   const openSessionInChat = useCallback((sessionId: string) => {
     setPendingChatSession(sessionId);
     setView("chat");
@@ -113,6 +129,26 @@ export default function App() {
 
   useEffect(() => {
     const url = new URL(window.location.href);
+    // Retorno do login "Entrar com Microsoft": código de uso único → sessão.
+    // (o JWT nunca trafega na URL; o código é apagado dela antes da troca)
+    const oidcCode = url.searchParams.get("oidc_code");
+    if (oidcCode) {
+      window.history.replaceState({}, "", url.pathname + url.hash);
+      api<{ token: string }>("POST", "/auth/oidc/exchange", { code: oidcCode })
+        .then((r) => {
+          setToken(r.token);
+          return api<Me>("GET", "/auth/me");
+        })
+        .then((profile) => {
+          setMe(profile);
+          setView("chat");
+        })
+        .catch(() => {
+          setToken(null);
+          setView("auth");
+        });
+      return;
+    }
     const tokenParam = url.searchParams.get("token");
     if (tokenParam) {
       setAcceptToken(tokenParam);
@@ -264,6 +300,9 @@ export default function App() {
             onConsumedOpenPath={() => setPendingVaultPath(null)}
             onOpenInChat={openSessionInChat}
           />
+        )}
+        {view === "kb" && (
+          <Knowledge openUri={pendingKbUri} onConsumedOpenUri={() => setPendingKbUri(null)} />
         )}
         {view === "kanban" && <Kanban />}
         {view === "calendar" && <Calendar />}

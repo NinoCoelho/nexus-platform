@@ -37,6 +37,14 @@ def build_worker_env(
     env = os.environ.copy()
     _apply_base(env, config, user_id, user, uds_path=uds_path, token=token)
     _apply_seams(env, config)
+    # Fase 5: tools somente-leitura kb_search/kb_read (consultam o gateway, que
+    # aplica grants/ACL por usuário — o worker nunca toca arquivos da KB).
+    from .enterprise_store import kb_tools_wanted
+
+    if kb_tools_wanted(config, store):
+        env["NEXUS_PLATFORM_KB"] = "1"
+    else:
+        env.pop("NEXUS_PLATFORM_KB", None)
     _apply_capabilities(env, config, store, user_id, user, satellite_status)
     _apply_credentials(env, config, store, user_id)
     _apply_model_caps(env, config, store, user)

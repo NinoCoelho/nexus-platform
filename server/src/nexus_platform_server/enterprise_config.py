@@ -1,0 +1,174 @@
+"""Configuração enterprise (Fase 5): [auth.oidc], [sharepoint], [kb].
+
+Duas camadas, como o resto do platform: o `platform.toml` é a base (bootstrap
+por deploy) e o Admin pode sobrescrever campos NÃO secretos pela UI (tabela
+`enterprise_settings`). Segredos nunca moram aqui — só o NOME da credencial
+org que os guarda (§7.1, write-only).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, fields, replace
+from typing import Any
+
+LOGIN_HOST = "https://login.microsoftonline.com"
+GRAPH_BASE = "https://graph.microsoft.com/v1.0"
+
+
+def _str_tuple(value: Any) -> tuple[str, ...]:
+    if isinstance(value, str):
+        value = [v for v in value.replace(";", ",").split(",")]
+    if not isinstance(value, (list, tuple)):
+        return ()
+    return tuple(str(v).strip() for v in value if str(v).strip())
+
+
+def _int(value: Any, default: int, lo: int, hi: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return default
+    try:
+        return max(lo, min(hi, int(value)))
+    except ValueError:
+        return default
+
+
+@dataclass(frozen=True)
+class OidcConfig:
+    """[auth.oidc] — login "Entrar com Microsoft" (augmenta a senha)."""
+
+    enabled: bool = False
+    tenant: str = ""  # GUID ou domínio do diretório (nunca "common")
+    client_id: str = ""
+    client_secret_credential: str = "entra-client-secret"  # NOME da credencial org
+    redirect_uri: str = ""  # vazio = <base do gateway>/auth/oidc/callback
+    allowed_domains: tuple[str, ...] = ()  # vazio = ninguém (falha fechada)
+    auto_provision: bool = False  # JIT: cria a conta no 1º login
+    link_existing: bool = True  # liga a conta local de mesmo e-mail
+    link_master: bool = False  # liga contas master? (padrão: não)
+    label: str = "Entrar com Microsoft"
+    authority: str = ""  # override (nuvens soberanas/testes)
+    graph_base: str = GRAPH_BASE
+    sync_minutes: int = 0  # job de diretório (0 = desligado)
+
+    @property
+    def authority_url(self) -> str:
+        return (self.authority or f"{LOGIN_HOST}/{self.tenant}/v2.0").rstrip("/")
+
+    @property
+    def ready(self) -> bool:
+        return bool(self.enabled and self.tenant and self.client_id)
+
+    @classmethod
+    def from_raw(cls, raw: Any) -> "OidcConfig":
+        if not isinstance(raw, dict):
+            return cls()
+        d = cls()
+        return cls(
+            enabled=raw.get("enabled", d.enabled) is True,
+            tenant=str(raw.get("tenant", "") or "").strip(),
+            client_id=str(raw.get("client_id", "") or "").strip(),
+            client_secret_credential=str(
+                raw.get("client_secret_credential") or d.client_secret_credential
+            ).strip(),
+            redirect_uri=str(raw.get("redirect_uri", "") or "").strip(),
+            allowed_domains=tuple(x.lower().lstrip("@") for x in _str_tuple(raw.get("allowed_domains"))),
+            auto_provision=raw.get("auto_provision", False) is True,
+            link_existing=raw.get("link_existing", True) is not False,
+            link_master=raw.get("link_master", False) is True,
+            label=str(raw.get("label") or d.label).strip()[:60],
+            authority=str(raw.get("authority", "") or "").strip(),
+            graph_base=str(raw.get("graph_base") or GRAPH_BASE).rstrip("/"),
+            sync_minutes=_int(raw.get("sync_minutes"), 0, 0, 1440),
+        )
+
+
+@dataclass(frozen=True)
+class SharepointConfig:
+    """[sharepoint] — conector Microsoft Graph app-only (RAG com ACL)."""
+
+    enabled: bool = False
+    tenant: str = ""
+    client_id: str = ""
+    client_secret_credential: str = "sharepoint-client-secret"
+    sites: tuple[str, ...] = ()  # "contoso.sharepoint.com:/sites/rh"
+    libraries: tuple[str, ...] = ()  # nomes; vazio = todas as bibliotecas do site
+    sync_minutes: int = 60  # 0 = só manual
+    acl_refresh_minutes: int = 60  # releitura das ACLs (delta não cobre permissão)
+    acl_max_age_hours: int = 48  # ACL mais velha que isso = invisível (0 = sem expiração)
+    max_file_mb: int = 25
+    login_host: str = LOGIN_HOST
+    graph_base: str = GRAPH_BASE
+
+    @property
+    def ready(self) -> bool:
+        return bool(self.enabled and self.tenant and self.client_id and self.sites)
+
+    @classmethod
+    def from_raw(cls, raw: Any) -> "SharepointConfig":
+        if not isinstance(raw, dict):
+            return cls()
+        d = cls()
+        return cls(
+            enabled=raw.get("enabled", False) is True,
+            tenant=str(raw.get("tenant", "") or "").strip(),
+            client_id=str(raw.get("client_id", "") or "").strip(),
+            client_secret_credential=str(
+                raw.get("client_secret_credential") or d.client_secret_credential
+            ).strip(),
+            sites=_str_tuple(raw.get("sites")),
+            libraries=_str_tuple(raw.get("libraries")),
+            sync_minutes=_int(raw.get("sync_minutes"), d.sync_minutes, 0, 10080),
+            acl_refresh_minutes=_int(raw.get("acl_refresh_minutes"), d.acl_refresh_minutes, 1, 10080),
+            acl_max_age_hours=_int(raw.get("acl_max_age_hours"), d.acl_max_age_hours, 0, 8760),
+            max_file_mb=_int(raw.get("max_file_mb"), d.max_file_mb, 1, 200),
+            login_host=str(raw.get("login_host") or LOGIN_HOST).rstrip("/"),
+            graph_base=str(raw.get("graph_base") or GRAPH_BASE).rstrip("/"),
+        )
+
+
+@dataclass(frozen=True)
+class KbConfig:
+    """[kb] — Base de Conhecimento global."""
+
+    enabled: bool = True
+    max_doc_kb: int = 512
+
+    @classmethod
+    def from_raw(cls, raw: Any) -> "KbConfig":
+        if not isinstance(raw, dict):
+            return cls()
+        return cls(
+            enabled=raw.get("enabled", True) is not False,
+            max_doc_kb=_int(raw.get("max_doc_kb"), 512, 8, 8192),
+        )
+
+
+@dataclass(frozen=True)
+class EnterpriseConfig:
+    oidc: OidcConfig = field(default_factory=OidcConfig)
+    sharepoint: SharepointConfig = field(default_factory=SharepointConfig)
+    kb: KbConfig = field(default_factory=KbConfig)
+
+    @classmethod
+    def from_toml(cls, raw: dict[str, Any]) -> "EnterpriseConfig":
+        auth = raw.get("auth", {})
+        return cls(
+            oidc=OidcConfig.from_raw(auth.get("oidc") if isinstance(auth, dict) else None),
+            sharepoint=SharepointConfig.from_raw(raw.get("sharepoint")),
+            kb=KbConfig.from_raw(raw.get("kb")),
+        )
+
+
+def apply_overrides(base: Any, overrides: dict[str, Any] | None) -> Any:
+    """Config efetiva = base do toml + overrides do Admin (campos conhecidos).
+
+    Reconstrói pelo `from_raw` para herdar a mesma normalização/tolerância.
+    """
+    if not overrides:
+        return base
+    merged = {f.name: getattr(base, f.name) for f in fields(base)}
+    for key, val in overrides.items():
+        if key in merged:
+            merged[key] = val
+    out = type(base).from_raw(merged)
+    return replace(out) if out is not None else base

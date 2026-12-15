@@ -27,6 +27,10 @@ from .routes_auth import router as auth_router
 from .routes_groups import router as groups_router
 from .routes_quota import router as quota_router
 from .routes_socket import admin_router as socket_admin_router
+from .enterprise import Enterprise
+from .routes_identity import router as identity_admin_router
+from .routes_kb import router as kb_router
+from .routes_oidc import router as oidc_router
 from .routes_terminal import admin_router as terminal_admin_router
 from .terminal_sandbox import TerminalSandbox
 from .routes_credentials import user_router as credentials_user_router
@@ -64,6 +68,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     derive_providers_from_legacy_models(store)
     ensure_push_schema(store)  # tabela push_devices (token APNs do app iOS)
     auth = AuthService(config, store)
+    enterprise = Enterprise(config, store, auth)  # Fase 5: OIDC, KB, SharePoint
     quota = QuotaEngine(store)
     relay_hub = RelayHub(config.bridge_tools, store)
     terminal_sandbox = (
@@ -89,6 +94,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         supervisor.start()
+        enterprise.start()
         sweep_task = None
         if terminal_sandbox is not None:
             await terminal_sandbox.reap_orphans()
@@ -108,6 +114,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
             if terminal_sandbox is not None:
                 with contextlib.suppress(Exception):
                     await terminal_sandbox.shutdown()
+            await enterprise.stop()
             await supervisor.shutdown()
             await upstream_client.aclose()
 
@@ -126,6 +133,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
         supervisor=supervisor,
         relay_hub=relay_hub,
         terminal_sandbox=terminal_sandbox,
+        enterprise=enterprise,
         upstream_client=upstream_client,
         push_sender=NullPushSender(),  # envio APNs desligado por padrão
         ext_hub=ExtensionHub(),
@@ -157,6 +165,9 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(satellite_router)
     app.include_router(terminal_admin_router)
     app.include_router(socket_admin_router)
+    app.include_router(oidc_router)  # /auth/oidc/* — login Entra ID
+    app.include_router(identity_admin_router)  # /admin/identity, /admin/sharepoint
+    app.include_router(kb_router)  # /kb/*, /internal/kb/*
     app.include_router(llm_proxy_router)
     app.include_router(relay_router)
     app.include_router(extension_router)  # /ext/*, /downloads/chrome (extensão Chrome remota)

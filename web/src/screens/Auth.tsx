@@ -84,10 +84,38 @@ function Bootstrap({ onAuthed }: { onAuthed: (token: string) => void }) {
   );
 }
 
+const OIDC_ERRORS: Record<string, string> = {
+  domain: "O domínio desta conta Microsoft não é permitido aqui.",
+  not_provisioned: "Sua conta ainda não foi liberada. Peça um convite ao administrador.",
+  not_linked: "Este e-mail já tem uma conta. Peça ao administrador para ligá-la ao login Microsoft.",
+  master_link: "Contas de administração entram com a senha.",
+  disabled: "Esta conta está desativada.",
+  token_expired: "A sessão Microsoft expirou. Tente entrar de novo.",
+  idp_denied: "O login Microsoft foi cancelado.",
+  idp_unreachable: "Não foi possível falar com a Microsoft agora. Tente novamente em instantes.",
+};
+
+/** Lê (e limpa da URL) o erro devolvido pelo callback do login Microsoft. */
+function takeOidcError(): string {
+  const url = new URL(window.location.href);
+  const code = url.searchParams.get("oidc_error");
+  if (!code) return "";
+  url.searchParams.delete("oidc_error");
+  window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+  return OIDC_ERRORS[code] ?? "Não foi possível entrar com a Microsoft.";
+}
+
 function Login({ onAuthed }: { onAuthed: (token: string) => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState(takeOidcError);
+  // O botão só existe quando o administrador liga o OIDC (augmenta a senha).
+  const [sso, setSso] = useState<{ enabled: boolean; label: string } | null>(null);
+  useEffect(() => {
+    api<{ enabled: boolean; label: string }>("GET", "/auth/oidc/status")
+      .then(setSso)
+      .catch(() => setSso(null));
+  }, []);
   return (
     <Shell>
         <h1 className="auth-title">Entrar</h1>
@@ -108,6 +136,19 @@ function Login({ onAuthed }: { onAuthed: (token: string) => void }) {
             Entrar
           </Button>
         </form>
+        {sso?.enabled && (
+          <>
+            <p className="muted auth-note" style={{ textAlign: "center", margin: "var(--space-4) 0 var(--space-2)" }}>ou</p>
+            <Button
+              variant="secondary"
+              style={{ width: "100%" }}
+              type="button"
+              onClick={() => { window.location.href = "/auth/oidc/login"; }}
+            >
+              {sso.label || "Entrar com Microsoft"}
+            </Button>
+          </>
+        )}
         {error && <p className="error">{error}</p>}
     </Shell>
   );

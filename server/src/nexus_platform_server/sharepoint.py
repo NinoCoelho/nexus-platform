@@ -1,0 +1,272 @@
+"""Conector SharePoint (Microsoft Graph app-only) → índice local com ACL.
+
+Fluxo: sites configurados → document libraries → delta (`/root/delta`, token
+persistido) → download → extração para markdown → ACL do item → índice.
+
+PERMISSION TRIMMING (falha fechada):
+  * a ACL é resolvida por item (`/permissions`, já inclui o herdado) e gravada
+    junto do documento; a consulta filtra por ela (knowledge.py), nunca depois;
+  * ACL não resolvida/vazia ⇒ documento NÃO é indexado (ou é removido) ⇒
+    ninguém vê. Links `anonymous`/`organization` NÃO concedem acesso;
+  * o delta do Graph não notifica mudança só de permissão ⇒ cada execução
+    relê as ACLs vencidas (`acl_refresh_minutes`) e a consulta ignora ACL mais
+    velha que `acl_max_age_hours` (sync parado ⇒ conteúdo some, não vaza).
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import logging
+import re
+from typing import TYPE_CHECKING, Any
+from urllib.parse import unquote, urlparse
+
+from .graph import GraphClient, GraphError
+from .kb_extractors import SUPPORTED, ExtractError, extract_markdown
+from .knowledge import title_of
+
+if TYPE_CHECKING:
+    from .enterprise import Enterprise
+
+log = logging.getLogger(__name__)
+
+_READ_ROLES = {"read", "write", "owner"}
+_GUID = r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}"
+_CLAIM_GROUP_RE = re.compile(rf"(?:federateddirectoryclaimprovider|tenant)\|({_GUID})(?:_o)?$")
+_CLAIM_USER_RE = re.compile(r"i:0#\.f\|membership\|(.+)$", re.IGNORECASE)
+
+
+def _now() -> _dt.datetime:
+    return _dt.datetime.now(_dt.UTC)
+
+
+def _role_grants_read(roles: list[Any]) -> bool:
+    for r in roles:
+        low = str(r).lower()
+        if low in _READ_ROLES or (low.startswith("sp.") and low != "sp.limited access"):
+            return True
+    return False
+
+
+def identity_keys(ident: dict[str, Any] | None) -> set[str]:
+    """Uma identidade do Graph (grantedToV2 & afins) → chaves de ACL."""
+    out: set[str] = set()
+    if not isinstance(ident, dict):
+        return out
+    user = ident.get("user") or ident.get("siteUser")
+    if isinstance(user, dict):
+        if user.get("id") and _re_guid(str(user["id"])):
+            out.add(f"oid:{str(user['id']).lower()}")
+        for key in ("email", "userPrincipalName"):
+            if user.get(key):
+                out.add(f"upn:{str(user[key]).lower()}")
+        login = str(user.get("loginName") or "")
+        m = _CLAIM_GROUP_RE.search(login)
+        if m:
+            out.add(f"grp:{m.group(1).lower()}")
+        else:
+            m = _CLAIM_USER_RE.search(login)
+            if m:
+                out.add(f"upn:{m.group(1).lower()}")
+    group = ident.get("group")
+    if isinstance(group, dict) and group.get("id"):
+        out.add(f"grp:{str(group['id']).lower()}")
+    # siteGroup (grupo legado do SharePoint) NÃO é expansível via Graph → ignorado
+    return out
+
+
+def _re_guid(value: str) -> bool:
+    return re.fullmatch(_GUID, value) is not None
+
+
+def acl_from_permissions(perms: list[dict[str, Any]]) -> list[str]:
+    keys: set[str] = set()
+    for perm in perms:
+        if not _role_grants_read(perm.get("roles") or []):
+            continue
+        link = perm.get("link")
+        if isinstance(link, dict) and link.get("scope") not in ("users", None):
+            continue  # anonymous / organization: link aberto NÃO concede acesso
+        sources: list[Any] = [perm.get("grantedToV2")]
+        sources += list(perm.get("grantedToIdentitiesV2") or [])
+        for src in sources:
+            keys |= identity_keys(src)
+    return sorted(keys)
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:40] or "lib"
+
+
+def _doc_path(item: dict[str, Any], site_prefix: str) -> str:
+    """Caminho legível e estável: do webUrl (o delta não traz parentReference.path)."""
+    name = str(item.get("name") or item.get("id"))
+    web = str(item.get("webUrl") or "")
+    if web:
+        path = unquote(urlparse(web).path).strip("/")
+        if site_prefix and path.lower().startswith(site_prefix.lower()):
+            path = path[len(site_prefix):].strip("/")
+        if path:
+            return path
+    return f"{item.get('id')}/{name}"
+
+
+class SharepointSync:
+    SOURCE = "sharepoint"
+
+    def __init__(self, ent: "Enterprise") -> None:
+        self._ent = ent
+
+    async def resolve_acl(self, graph: GraphClient, drive_id: str, item_id: str) -> list[str] | None:
+        """None = não deu para provar quem pode ler (⇒ falha fechada)."""
+        perms: list[dict[str, Any]] = []
+        try:
+            async for page in graph.pages(f"/drives/{drive_id}/items/{item_id}/permissions"):
+                perms.extend(p for p in page.get("value", []) if isinstance(p, dict))
+        except GraphError:
+            return None
+        acl = acl_from_permissions(perms)
+        return acl or None
+
+    async def run(self) -> dict[str, Any]:
+        ent = self._ent
+        cfg = ent.sp_config()
+        if not cfg.ready:
+            raise GraphError("SharePoint não configurado")
+        if not ent.estore.sync_begin(self.SOURCE):
+            return {"skipped": "já em execução"}
+        stats: dict[str, Any] = {
+            "drives": 0, "indexed": 0, "removed": 0, "unchanged": 0,
+            "skipped": 0, "acl_unresolved": 0, "acl_refreshed": 0, "errors": 0,
+        }
+        try:
+            async with ent.http_factory() as http:
+                graph = ent.sharepoint_graph(http)
+                if graph is None:
+                    raise GraphError("segredo do app SharePoint não configurado")
+                for site in cfg.sites:
+                    await self._sync_site(graph, cfg, site, stats)
+            ent.estore.sync_end(self.SOURCE, "ok", stats=stats)
+        except GraphError as exc:
+            ent.estore.sync_end(self.SOURCE, "error", str(exc), stats)
+            raise
+        except Exception as exc:  # nunca deixa running=1 preso
+            ent.estore.sync_end(self.SOURCE, "error", type(exc).__name__, stats)
+            raise
+        return stats
+
+    async def _sync_site(self, graph: GraphClient, cfg: Any, site: str, stats: dict[str, Any]) -> None:
+        info = await graph.get_json(f"/sites/{site}")
+        site_id = str(info.get("id") or "")
+        web = urlparse(str(info.get("webUrl") or "")).path.strip("/")
+        if not site_id:
+            raise GraphError(f"site não encontrado: {site}")
+        wanted = {n.lower() for n in cfg.libraries}
+        async for page in graph.pages(f"/sites/{site_id}/drives"):
+            for d in page.get("value", []):
+                if d.get("driveType") not in (None, "documentLibrary"):
+                    continue
+                if wanted and str(d.get("name", "")).lower() not in wanted:
+                    continue
+                row = self._ent.estore.get_drive(str(d["id"]))
+                if row is None:
+                    base = _slug(f"{site.split('/')[-1]}-{d.get('name', '')}")
+                    slug, n = base, 2
+                    while self._ent.estore.slug_taken(slug):
+                        slug, n = f"{base}-{n}", n + 1
+                    row = self._ent.estore.upsert_drive(
+                        str(d["id"]), slug, site, str(d.get("name", ""))
+                    )
+                stats["drives"] += 1
+                await self._sync_drive(graph, cfg, row, web, stats)
+
+    async def _sync_drive(
+        self, graph: GraphClient, cfg: Any, drive: dict[str, Any], site_prefix: str,
+        stats: dict[str, Any],
+    ) -> None:
+        ent = self._ent
+        drive_id, slug = drive["drive_id"], drive["slug"]
+        url = drive["delta_link"] or f"/drives/{drive_id}/root/delta"
+        delta_link = ""
+        try:
+            async for page in graph.pages(url):
+                for item in page.get("value", []):
+                    await self._apply_item(graph, cfg, drive_id, slug, item, site_prefix, stats)
+                delta_link = str(page.get("@odata.deltaLink") or delta_link)
+        except GraphError as exc:
+            if exc.status == 410 and drive["delta_link"]:  # resyncRequired: recomeça do zero
+                ent.estore.clear_drive_delta(drive_id)
+                drive = {**drive, "delta_link": ""}
+                return await self._sync_drive(graph, cfg, drive, site_prefix, stats)
+            raise
+        await self._refresh_acls(graph, cfg, drive_id, slug, stats)
+        stats["acl_unresolved"] += ent.index.count_unresolved(slug)
+        ent.estore.set_drive_delta(drive_id, delta_link, ent.index.count("sp", slug))
+
+    async def _apply_item(
+        self, graph: GraphClient, cfg: Any, drive_id: str, slug: str, item: dict[str, Any],
+        site_prefix: str, stats: dict[str, Any],
+    ) -> None:
+        ent = self._ent
+        item_id = str(item.get("id") or "")
+        if not item_id:
+            return
+        if "deleted" in item:
+            stats["removed"] += ent.index.delete_by_ext_id(slug, item_id)
+            return
+        if "file" not in item:
+            return  # pasta/raiz: o herdado vem na ACL de cada arquivo
+        name = str(item.get("name") or "")
+        if not name.lower().endswith(SUPPORTED):
+            stats["skipped"] += 1
+            return
+        if int(item.get("size") or 0) > cfg.max_file_mb * 1024 * 1024:
+            stats["skipped"] += 1
+            return
+        mtime = str(item.get("lastModifiedDateTime") or "")
+        path = _doc_path(item, site_prefix)
+        existing = ent.index.find_by_ext_id(slug, item_id)
+        if existing and existing["mtime"] == mtime and existing["path"] == path:
+            stats["unchanged"] += 1
+            return
+        try:
+            data = await graph.download(
+                f"/drives/{drive_id}/items/{item_id}/content", cfg.max_file_mb * 1024 * 1024
+            )
+            body = extract_markdown(name, data)
+        except (GraphError, ExtractError) as exc:
+            log.warning("sharepoint: item %s ignorado (%s)", item_id, exc)
+            stats["errors"] += 1
+            return
+        if not body.strip():
+            stats["skipped"] += 1
+            return
+        if existing and existing["path"] != path:
+            ent.index.delete_doc_id(int(existing["id"]))  # renomeado/movido
+        acl = await self.resolve_acl(graph, drive_id, item_id)
+        if not acl:
+            # sem ACL provada ⇒ indexa INVISÍVEL (acl vazia = ninguém vê) e deixa a
+            # releitura da próxima execução tentar de novo — o delta não repete o item
+            pass
+        ent.index.upsert_doc(
+            "sp", slug, path, title_of(path, body) if body.lstrip().startswith("#") else name,
+            body, url=str(item.get("webUrl") or ""), ext_id=item_id, mtime=mtime,
+            acl=acl or [], acl_checked_at=_now().isoformat() if acl else "",
+        )
+        stats["indexed"] += 1
+
+    async def _refresh_acls(
+        self, graph: GraphClient, cfg: Any, drive_id: str, slug: str, stats: dict[str, Any]
+    ) -> None:
+        ent = self._ent
+        cutoff = (_now() - _dt.timedelta(minutes=cfg.acl_refresh_minutes)).isoformat()
+        for doc in ent.index.docs_for_ns("sp", slug):
+            if doc["acl_checked_at"] and doc["acl_checked_at"] >= cutoff:
+                continue
+            acl = await self.resolve_acl(graph, drive_id, str(doc["ext_id"]))
+            if not acl:
+                # falha fechada: ACL vazia = invisível; checked_at '' = retenta na próxima
+                ent.index.set_acl(int(doc["id"]), [], "")
+                continue
+            ent.index.set_acl(int(doc["id"]), acl, _now().isoformat())
+            stats["acl_refreshed"] += 1

@@ -76,6 +76,13 @@ def main() -> int:
                 registry, gateway_url=gateway_url, instance_token=instance_token
             ):
                 bridged.append("socket")
+            if os.environ.get("NEXUS_PLATFORM_KB") == "1":
+                from nexus_platform_worker.kb_tools import register_kb_tools
+
+                if register_kb_tools(
+                    registry, gateway_url=gateway_url, instance_token=instance_token
+                ):
+                    bridged.append("kb")
             if os.environ.get("NEXUS_PLATFORM_TERMINAL_JOBS") == "1" and register_terminal_job_tool(
                 registry, gateway_url=gateway_url, instance_token=instance_token
             ):

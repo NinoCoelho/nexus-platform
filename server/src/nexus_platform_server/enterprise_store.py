@@ -1,0 +1,373 @@
+"""Tabelas da Fase 5 (identidade corporativa + KB), no MESMO platform.db.
+
+Fica fora de db.py de propósito: db.py é compartilhado e este módulo só
+precisa da conexão por-thread e do write_lock do PlatformStore. O schema é
+idempotente (CREATE IF NOT EXISTS) e roda no boot.
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import hashlib
+import json
+import secrets
+from typing import Any
+
+from .db import PlatformStore
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS enterprise_settings(
+  key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS user_identity(
+  user_id TEXT PRIMARY KEY, tid TEXT NOT NULL, oid TEXT NOT NULL,
+  upn TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '',
+  groups_json TEXT NOT NULL DEFAULT '[]',
+  role_managed INTEGER NOT NULL DEFAULT 0,
+  directory_state TEXT NOT NULL DEFAULT 'active',
+  last_login TEXT, last_sync TEXT, created_at TEXT NOT NULL,
+  UNIQUE(tid, oid)
+);
+CREATE TABLE IF NOT EXISTS entra_group_map(
+  entra_group_id TEXT PRIMARY KEY, label TEXT NOT NULL DEFAULT '',
+  plan_id TEXT, grant_role TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oidc_states(
+  state TEXT PRIMARY KEY, nonce TEXT NOT NULL, verifier TEXT NOT NULL,
+  redirect_uri TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oidc_handoff(
+  code_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, user_agent TEXT,
+  expires_at TEXT NOT NULL, used_at TEXT
+);
+CREATE TABLE IF NOT EXISTS kb_grants(
+  space TEXT NOT NULL, subject TEXT NOT NULL, created_at TEXT NOT NULL,
+  PRIMARY KEY(space, subject)
+);
+CREATE TABLE IF NOT EXISTS sync_status(
+  source TEXT PRIMARY KEY, running INTEGER NOT NULL DEFAULT 0,
+  started_at TEXT, finished_at TEXT, status TEXT NOT NULL DEFAULT 'never',
+  error TEXT NOT NULL DEFAULT '', stats_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS sp_drives(
+  drive_id TEXT PRIMARY KEY, slug TEXT UNIQUE NOT NULL, site TEXT NOT NULL,
+  library TEXT NOT NULL, delta_link TEXT NOT NULL DEFAULT '',
+  last_sync_at TEXT, docs INTEGER NOT NULL DEFAULT 0
+);
+"""
+
+STATE_TTL_SECS = 600
+HANDOFF_TTL_SECS = 60
+
+
+def _now() -> _dt.datetime:
+    return _dt.datetime.now(_dt.UTC)
+
+
+def _iso(dt: _dt.datetime | None = None) -> str:
+    return (dt or _now()).isoformat()
+
+
+def code_hash(code: str) -> str:
+    return hashlib.sha256(code.encode("utf-8")).hexdigest()
+
+
+class EnterpriseStore:
+    def __init__(self, store: PlatformStore) -> None:
+        self._s = store
+        with store.write_lock:
+            store._conn.executescript(_SCHEMA)
+            store._conn.commit()
+
+    # helpers ---------------------------------------------------------------
+    @property
+    def _c(self):
+        return self._s._conn
+
+    def _exec(self, sql: str, params: tuple = ()) -> int:
+        with self._s.write_lock:
+            cur = self._c.execute(sql, params)
+            self._c.commit()
+            return cur.rowcount
+
+    def _all(self, sql: str, params: tuple = ()) -> list[dict[str, Any]]:
+        return [dict(r) for r in self._c.execute(sql, params).fetchall()]
+
+    def _one(self, sql: str, params: tuple = ()) -> dict[str, Any] | None:
+        row = self._c.execute(sql, params).fetchone()
+        return dict(row) if row else None
+
+    # settings ----------------------------------------------------------------
+    def get_setting(self, key: str) -> dict[str, Any]:
+        row = self._one("SELECT value_json FROM enterprise_settings WHERE key=?", (key,))
+        if not row:
+            return {}
+        try:
+            val = json.loads(row["value_json"])
+        except ValueError:
+            return {}
+        return val if isinstance(val, dict) else {}
+
+    def set_setting(self, key: str, value: dict[str, Any]) -> None:
+        self._exec(
+            "INSERT INTO enterprise_settings(key,value_json,updated_at) VALUES(?,?,?)"
+            " ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,"
+            " updated_at=excluded.updated_at",
+            (key, json.dumps(value, ensure_ascii=False), _iso()),
+        )
+
+    # oidc state / handoff ----------------------------------------------------
+    def put_state(self, state: str, nonce: str, verifier: str, redirect_uri: str) -> None:
+        cutoff = _iso(_now() - _dt.timedelta(seconds=STATE_TTL_SECS))
+        self._exec("DELETE FROM oidc_states WHERE created_at < ?", (cutoff,))
+        self._exec(
+            "INSERT INTO oidc_states(state,nonce,verifier,redirect_uri,created_at)"
+            " VALUES(?,?,?,?,?)",
+            (state, nonce, verifier, redirect_uri, _iso()),
+        )
+
+    def pop_state(self, state: str) -> dict[str, Any] | None:
+        """Uso único: o state some ao ser consumido (anti-replay do callback)."""
+        with self._s.write_lock:
+            row = self._one("SELECT * FROM oidc_states WHERE state=?", (state,))
+            if row:
+                self._c.execute("DELETE FROM oidc_states WHERE state=?", (state,))
+                self._c.commit()
+        if not row:
+            return None
+        if row["created_at"] < _iso(_now() - _dt.timedelta(seconds=STATE_TTL_SECS)):
+            return None
+        return row
+
+    def new_handoff(self, user_id: str, user_agent: str) -> str:
+        code = secrets.token_urlsafe(32)
+        self._exec(
+            "INSERT INTO oidc_handoff(code_hash,user_id,user_agent,expires_at) VALUES(?,?,?,?)",
+            (
+                code_hash(code),
+                user_id,
+                user_agent[:200],
+                _iso(_now() + _dt.timedelta(seconds=HANDOFF_TTL_SECS)),
+            ),
+        )
+        return code
+
+    def consume_handoff(self, code: str) -> dict[str, Any] | None:
+        with self._s.write_lock:
+            row = self._one("SELECT * FROM oidc_handoff WHERE code_hash=?", (code_hash(code),))
+            if not row or row["used_at"] or row["expires_at"] <= _iso():
+                return None
+            self._c.execute(
+                "UPDATE oidc_handoff SET used_at=? WHERE code_hash=?", (_iso(), row["code_hash"])
+            )
+            self._c.commit()
+        return row
+
+    # identidade Entra ---------------------------------------------------------
+    def get_identity(self, user_id: str) -> dict[str, Any] | None:
+        row = self._one("SELECT * FROM user_identity WHERE user_id=?", (user_id,))
+        if row:
+            row["groups"] = _loads_list(row.pop("groups_json"))
+        return row
+
+    def get_identity_by_oid(self, tid: str, oid: str) -> dict[str, Any] | None:
+        row = self._one("SELECT * FROM user_identity WHERE tid=? AND oid=?", (tid, oid))
+        if row:
+            row["groups"] = _loads_list(row.pop("groups_json"))
+        return row
+
+    def list_identities(self) -> list[dict[str, Any]]:
+        rows = self._all("SELECT * FROM user_identity")
+        for r in rows:
+            r["groups"] = _loads_list(r.pop("groups_json"))
+        return rows
+
+    def upsert_identity(
+        self, user_id: str, tid: str, oid: str, upn: str, email: str,
+        groups: list[str], role_managed: bool | None = None,
+    ) -> None:
+        now = _iso()
+        self._exec(
+            "INSERT INTO user_identity(user_id,tid,oid,upn,email,groups_json,"
+            "role_managed,directory_state,last_login,last_sync,created_at)"
+            " VALUES(?,?,?,?,?,?,?, 'active', ?, ?, ?)"
+            " ON CONFLICT(user_id) DO UPDATE SET tid=excluded.tid, oid=excluded.oid,"
+            " upn=excluded.upn, email=excluded.email, groups_json=excluded.groups_json,"
+            " directory_state='active', last_login=excluded.last_login,"
+            " last_sync=excluded.last_sync"
+            + (", role_managed=excluded.role_managed" if role_managed is not None else ""),
+            (user_id, tid, oid, upn, email, json.dumps(sorted(set(groups))),
+             1 if role_managed else 0, now, now, now),
+        )
+
+    def set_identity_state(self, user_id: str, state: str, groups: list[str] | None = None) -> None:
+        if groups is None:
+            self._exec(
+                "UPDATE user_identity SET directory_state=?, last_sync=? WHERE user_id=?",
+                (state, _iso(), user_id),
+            )
+        else:
+            self._exec(
+                "UPDATE user_identity SET directory_state=?, groups_json=?, last_sync=?"
+                " WHERE user_id=?",
+                (state, json.dumps(sorted(set(groups))), _iso(), user_id),
+            )
+
+    def set_role_managed(self, user_id: str, managed: bool) -> None:
+        self._exec(
+            "UPDATE user_identity SET role_managed=? WHERE user_id=?", (1 if managed else 0, user_id)
+        )
+
+    # conta (users) — escritas pontuais que o db.py não expõe ------------------
+    def set_user_role(self, user_id: str, role: str) -> None:
+        self._exec("UPDATE users SET role=? WHERE id=?", (role, user_id))
+
+    def set_user_status(self, user_id: str, status: str) -> None:
+        self._exec("UPDATE users SET status=? WHERE id=?", (status, user_id))
+
+    # mapa de grupos -----------------------------------------------------------
+    def list_group_map(self) -> list[dict[str, Any]]:
+        return self._all("SELECT * FROM entra_group_map ORDER BY label, entra_group_id")
+
+    def put_group_map(self, entra_group_id: str, label: str, plan_id: str | None, grant_role: str) -> None:
+        self._exec(
+            "INSERT INTO entra_group_map(entra_group_id,label,plan_id,grant_role,created_at)"
+            " VALUES(?,?,?,?,?) ON CONFLICT(entra_group_id) DO UPDATE SET"
+            " label=excluded.label, plan_id=excluded.plan_id, grant_role=excluded.grant_role",
+            (entra_group_id.lower(), label, plan_id, grant_role, _iso()),
+        )
+
+    def delete_group_map(self, entra_group_id: str) -> bool:
+        return self._exec(
+            "DELETE FROM entra_group_map WHERE entra_group_id=?", (entra_group_id.lower(),)
+        ) > 0
+
+    # KB grants ----------------------------------------------------------------
+    def kb_set_grants(self, space: str, subjects: list[str]) -> None:
+        with self._s.write_lock:
+            self._c.execute("DELETE FROM kb_grants WHERE space=?", (space,))
+            for subj in sorted(set(subjects)):
+                self._c.execute(
+                    "INSERT INTO kb_grants(space,subject,created_at) VALUES(?,?,?)",
+                    (space, subj, _iso()),
+                )
+            self._c.commit()
+
+    def kb_grants(self, space: str | None = None) -> dict[str, list[str]]:
+        rows = (
+            self._all("SELECT space, subject FROM kb_grants WHERE space=?", (space,))
+            if space
+            else self._all("SELECT space, subject FROM kb_grants")
+        )
+        out: dict[str, list[str]] = {}
+        for r in rows:
+            out.setdefault(r["space"], []).append(r["subject"])
+        return out
+
+    def kb_spaces_for_subjects(self, subjects: list[str]) -> list[str]:
+        if not subjects:
+            return []
+        marks = ",".join("?" for _ in subjects)
+        rows = self._all(
+            f"SELECT DISTINCT space FROM kb_grants WHERE subject IN ({marks})", tuple(subjects)
+        )
+        return sorted(r["space"] for r in rows)
+
+    def kb_delete_space_grants(self, space: str) -> None:
+        self._exec("DELETE FROM kb_grants WHERE space=?", (space,))
+
+    # sync ---------------------------------------------------------------------
+    def sync_begin(self, source: str) -> bool:
+        """Marca running (atômico). False = já havia uma execução em curso."""
+        with self._s.write_lock:
+            row = self._one("SELECT running FROM sync_status WHERE source=?", (source,))
+            if row and row["running"]:
+                return False
+            self._c.execute(
+                "INSERT INTO sync_status(source,running,started_at,status) VALUES(?,1,?, 'running')"
+                " ON CONFLICT(source) DO UPDATE SET running=1, started_at=excluded.started_at,"
+                " status='running'",
+                (source, _iso()),
+            )
+            self._c.commit()
+        return True
+
+    def sync_end(self, source: str, status: str, error: str = "", stats: dict | None = None) -> None:
+        self._exec(
+            "UPDATE sync_status SET running=0, finished_at=?, status=?, error=?, stats_json=?"
+            " WHERE source=?",
+            (_iso(), status, error[:500], json.dumps(stats or {}), source),
+        )
+
+    def sync_reset_running(self) -> None:
+        """Boot: nenhum job sobrevive ao processo — limpa flags órfãs."""
+        self._exec("UPDATE sync_status SET running=0, status='interrupted' WHERE running=1")
+
+    def get_sync(self, source: str) -> dict[str, Any]:
+        row = self._one("SELECT * FROM sync_status WHERE source=?", (source,)) or {
+            "source": source, "running": 0, "status": "never", "error": "",
+            "started_at": None, "finished_at": None, "stats_json": "{}",
+        }
+        try:
+            row["stats"] = json.loads(row.pop("stats_json"))
+        except ValueError:
+            row["stats"] = {}
+        row["running"] = bool(row["running"])
+        return row
+
+    # drives do SharePoint ------------------------------------------------------
+    def list_drives(self) -> list[dict[str, Any]]:
+        return self._all("SELECT * FROM sp_drives ORDER BY site, library")
+
+    def get_drive(self, drive_id: str) -> dict[str, Any] | None:
+        return self._one("SELECT * FROM sp_drives WHERE drive_id=?", (drive_id,))
+
+    def upsert_drive(self, drive_id: str, slug: str, site: str, library: str) -> dict[str, Any]:
+        self._exec(
+            "INSERT INTO sp_drives(drive_id,slug,site,library) VALUES(?,?,?,?)"
+            " ON CONFLICT(drive_id) DO UPDATE SET site=excluded.site, library=excluded.library",
+            (drive_id, slug, site, library),
+        )
+        row = self.get_drive(drive_id)
+        assert row is not None
+        return row
+
+    def slug_taken(self, slug: str) -> bool:
+        return self._one("SELECT 1 AS x FROM sp_drives WHERE slug=?", (slug,)) is not None
+
+    def set_drive_delta(self, drive_id: str, delta_link: str, docs: int) -> None:
+        self._exec(
+            "UPDATE sp_drives SET delta_link=?, last_sync_at=?, docs=? WHERE drive_id=?",
+            (delta_link, _iso(), docs, drive_id),
+        )
+
+    def clear_drive_delta(self, drive_id: str) -> None:
+        self._exec("UPDATE sp_drives SET delta_link='' WHERE drive_id=?", (drive_id,))
+
+
+def _loads_list(raw: str) -> list[str]:
+    try:
+        val = json.loads(raw)
+    except ValueError:
+        return []
+    return [str(v) for v in val] if isinstance(val, list) else []
+
+
+def kb_tools_wanted(config: Any, store: PlatformStore) -> bool:
+    """O spawn expõe kb_search/kb_read ao worker? Só quando há o que consultar
+    (algum espaço na KB ou SharePoint ligado) — sem conteúdo, a tool nem existe."""
+    ent = getattr(config, "enterprise", None)  # configs de teste/legadas sem a seção
+    if ent is None or not ent.kb.enabled:
+        return False
+    root = config.data_dir / "kb"
+    if root.is_dir() and any(p.is_dir() for p in root.iterdir()):
+        return True
+    if ent.sharepoint.enabled:
+        return True
+    try:
+        row = store._conn.execute(
+            "SELECT 1 FROM enterprise_settings WHERE key='sharepoint'"
+        ).fetchone()
+    except Exception:
+        return False
+    return row is not None

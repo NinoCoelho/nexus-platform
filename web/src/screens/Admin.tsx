@@ -13,6 +13,8 @@ import StrategiesSection from "../components/admin/StrategiesSection";
 import RoutingSection from "../components/admin/RoutingSection";
 import UsageSection from "../components/admin/UsageSection";
 import WorkersSection from "../components/admin/WorkersSection";
+import IdentitySection from "../components/admin/IdentitySection";
+import SharepointSection from "../components/admin/SharepointSection";
 
 /** Índice do caderno: seções agrupadas por assunto (ids = hash #/admin/<id>). */
 const NAV_GROUPS = [
@@ -32,6 +34,13 @@ const NAV_GROUPS = [
       { id: "routing", label: "Roteamento" },
       { id: "credentials", label: "Credenciais org" },
       { id: "workers", label: "Workers" },
+    ],
+  },
+  {
+    title: "Empresa",
+    tabs: [
+      { id: "identity", label: "Identidade (Entra ID)" },
+      { id: "sharepoint", label: "SharePoint" },
     ],
   },
   {
@@ -136,6 +145,8 @@ export default function Admin() {
       {tab === "routing" && <RoutingSection />}
       {tab === "usage" && <UsageSection users={users} />}
       {tab === "workers" && <WorkersSection users={users} />}
+      {tab === "identity" && <IdentitySection users={users} onRefreshUsers={() => void refreshUsers()} />}
+      {tab === "sharepoint" && <SharepointSection />}
       </div>
     </div>
   );

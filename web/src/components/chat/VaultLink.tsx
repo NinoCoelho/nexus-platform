@@ -32,9 +32,9 @@ export function asVaultPath(href: string | undefined): string | null {
   return null;
 }
 
-/** urlTransform do ReactMarkdown: preserva `vault:`, bloqueia esquemas perigosos. */
+/** urlTransform do ReactMarkdown: preserva `vault:` e `kb:` (citações da KB), bloqueia esquemas perigosos. */
 export function vaultUrlTransform(url: string): string {
-  if (/^vault:/i.test(url)) return url;
+  if (/^(?:vault|kb):/i.test(url)) return url;
   if (/^\s*(?:javascript|data|vbscript):/i.test(url)) return "";
   return url;
 }

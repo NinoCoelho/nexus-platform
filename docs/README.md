@@ -10,6 +10,7 @@ Estes documentos são a fonte da verdade. **Código não desvia deles sem atuali
 | [skills-lifecycle.md](skills-lifecycle.md) | estados e permissões de skills (private → org → permissionada) |
 | [architecture.md](architecture.md) | gateway, workers, UDS, quota e os 12 invariantes |
 | [chrome-extension.md](chrome-extension.md) | extensão Chrome remota: instalação, segurança, rotas `/ext/*`, page tool |
+| [enterprise-identity-kb.md](enterprise-identity-kb.md) | login Entra ID (OIDC), KB global `/kb`, SharePoint como RAG com permission trimming |
 
 Palavras-chave **DEVE / NÃO DEVE / PODE** seguem RFC 2119.
 

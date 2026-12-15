@@ -1,0 +1,18 @@
+/* Conhecimento — reaproveita o caderno do Vault (vault.css); só o que é próprio da KB. */
+.kb-wrap .vault-item mark { background: var(--accent-subtle); color: var(--text); border-radius: 2px; padding: 0 1px; }
+.kb-badge {
+  margin-left: var(--space-2); padding: 0 6px; border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill); font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--text-muted);
+}
+.kb-count { margin-left: var(--space-2); font-size: var(--text-xs); color: var(--text-muted); font-weight: 400; }
+.kb-editor { height: 100%; padding: var(--space-4) var(--space-6); }
+.kb-editor textarea {
+  width: 100%; height: 100%; min-height: 60vh; resize: none; box-sizing: border-box;
+  font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.6;
+  color: var(--text); background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-control); padding: var(--space-4);
+}
+.kb-editor textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.kb-check { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) 0; font-size: var(--text-sm); }
+.kb-preview-meta { font-size: var(--text-xs); color: var(--text-muted); margin: 0 0 var(--space-3); }

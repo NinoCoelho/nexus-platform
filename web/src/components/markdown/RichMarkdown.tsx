@@ -8,6 +8,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Check, Copy } from "lucide-react";
 import { asVaultPath, vaultUrlTransform } from "../chat/VaultLink";
+import { KbLink, isKbHref } from "../kb/KbLink";
 import "./markdown.css";
 
 const MermaidBlock = lazy(() => import("./MermaidBlock"));
@@ -93,6 +94,7 @@ export function RichMarkdown({ text, onVaultLink }: { text: string; onVaultLink?
 
   const components = useMemo<Components>(() => ({
     a: ({ href, children }) => {
+      if (isKbHref(href)) return <KbLink href={href}>{children}</KbLink>;
       const path = onVaultLink ? asVaultPath(href) : null;
       if (path && onVaultLink) {
         return (

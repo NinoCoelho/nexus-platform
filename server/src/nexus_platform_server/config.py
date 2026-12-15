@@ -11,6 +11,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .enterprise_config import EnterpriseConfig
 from .model_caps import normalize_deployment, normalize_levels, normalize_quality
 
 
@@ -164,6 +165,8 @@ class PlatformConfig:
     # [catalog] — sugestão de valores de modelo via catálogo público (OpenRouter)
     catalog_enabled: bool = True
     catalog_ttl_hours: int = 6
+    # [auth.oidc] / [sharepoint] / [kb] — Fase 5 (enterprise_config.py)
+    enterprise: EnterpriseConfig = field(default_factory=EnterpriseConfig)
 
     @classmethod
     def load(cls) -> "PlatformConfig":
@@ -232,6 +235,7 @@ class PlatformConfig:
             classifier=ClassifierConfig.from_raw(routing_cfg.get("classifier")),
             catalog_enabled=catalog_cfg.get("enabled", True) is not False,
             catalog_ttl_hours=_catalog_ttl(catalog_cfg.get("ttl_hours", 6)),
+            enterprise=EnterpriseConfig.from_toml(raw),
             default_model=default_model,
             models=models,
         )
