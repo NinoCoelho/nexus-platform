@@ -1,3 +1,7 @@
+> **Aviso:** este arquivo descreve o motor herdado. No nexus-platform o código que
+> roda é `core/src/platform_core/` (não `agent/src/nexus/` nem `core/src/nexus/`) e o
+> estado vive em `~/.nexus-platform/`. Veja o `CLAUDE.md` da raiz antes de editar.
+
 # CLAUDE.md
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.

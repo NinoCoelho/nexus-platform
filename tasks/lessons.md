@@ -21,3 +21,6 @@
 - **Agente em beco sem saída: parar após 2 falhas.** O `terminal` do agente roda em sandbox
   que não enxerga o vault; sondar portas de `host.docker.internal` não resolve. Zips do vault
   abrem com `vault_read` (`extract=true`). Sub-agentes não têm `terminal`/`ask_user`.
+- **Edite `core/src/platform_core/`, nunca `core/src/nexus/`.** O worker/servidor só
+  importam `platform_core`; `nexus` é o motor legado congelado. Uma feature feita no
+  legado (zip no `vault_read`) não teve efeito algum. Ver `CLAUDE.md` da raiz.

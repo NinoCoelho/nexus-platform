@@ -239,3 +239,10 @@ Most changes require a restart. Exceptions:
 
 If something looks stale, `uv run nexus daemon stop && uv run nexus daemon start`
 is always safe.
+
+## Where the runtime code lives (for coding agents)
+
+The Nexus Platform agent engine is `core/src/platform_core/` (tools, prompt, loop, vault).
+`core/src/nexus/` is a frozen legacy copy kept for reference: changes there have no effect.
+When asked to change a tool or the system prompt, edit `platform_core` and restart the
+server/worker (and start a new chat so the tool schema is reloaded).
