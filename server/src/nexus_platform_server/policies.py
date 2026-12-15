@@ -98,6 +98,17 @@ def message_texts(messages: Any) -> str:
     return "\n".join(parts)
 
 
+def without_system(messages: Any) -> Any:
+    """Tira as mensagens system/developer: o prompt do agente é longo e igual em
+    todo turno, então não diz nada sobre a dificuldade do pedido."""
+    if not isinstance(messages, list):
+        return messages
+    return [
+        m for m in messages
+        if not (isinstance(m, dict) and m.get("role") in ("system", "developer"))
+    ]
+
+
 def has_code(text: str) -> bool:
     return bool("```" in text or CODE_DECL_RE.search(text) or CODE_PATH_RE.search(text))
 
@@ -149,11 +160,7 @@ def classify_turn(messages: Any) -> TurnSignal:
     # O prompt de sistema do agente (milhares de caracteres, igual em todo turno)
     # não diz nada sobre a dificuldade do pedido — fora do sinal. Sem isto, todo
     # turno de agente caía em "advanced" e ia para o modelo mais caro.
-    if isinstance(messages, list):
-        messages = [
-            m for m in messages
-            if not (isinstance(m, dict) and m.get("role") in ("system", "developer"))
-        ]
+    messages = without_system(messages)
     text = message_texts(messages)
     if not text:
         return TurnSignal("general", "simple")

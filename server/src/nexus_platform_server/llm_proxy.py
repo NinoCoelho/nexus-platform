@@ -106,6 +106,7 @@ from .policies import (
     Candidate,
     TurnSignal,
     message_texts,
+    without_system,
     normalize_policy,
     policy_for_tier,
     rank,
@@ -287,7 +288,10 @@ def model_allowed(plan: dict[str, Any] | None, model_name: str) -> bool:
 # --- roteador por complexidade -----------------------------------------------
 
 
-_message_texts = message_texts
+def _message_texts(messages: Any) -> str:
+    # Roteador legado: o prompt de sistema do agente (> 2000 chars, igual em todo
+    # turno) fazia TODO turno de agente virar "complexo" e ir ao modelo caro.
+    return message_texts(without_system(messages))
 
 
 def route_is_complex(messages: Any) -> bool:

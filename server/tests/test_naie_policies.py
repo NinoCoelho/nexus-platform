@@ -685,3 +685,22 @@ def test_rank_tie_prefers_catalog_default_over_alphabetical():
     # o padrão NÃO vence quando há diferença real de preço
     cheap = _c("cheap", 0.1)
     assert _names(rank([_c("GLM-Flash", 5.0, default=True), cheap], "economy", GEN, EST))[0] == "cheap"
+
+
+def test_legacy_router_ignores_agent_system_prompt() -> None:
+    """O roteador legado (complex×default) não pode contar o prompt de sistema
+    do agente: ele passa de 2000 chars em todo turno e mandava "olá" ao modelo
+    complexo."""
+    from nexus_platform_server.llm_proxy import route_is_complex
+
+    system = {"role": "system", "content": "regra do agente. " * 400}
+    assert len(system["content"]) > 2000
+    assert not route_is_complex([system, {"role": "user", "content": "olá"}])
+    assert not route_is_complex(
+        [{"role": "developer", "content": "x" * 5000}, {"role": "user", "content": "oi"}]
+    )
+    # pedido de verdade ainda é complexo
+    assert route_is_complex(
+        [system, {"role": "user", "content": "refatore ```def f(): pass```"}]
+    )
+    assert route_is_complex([{"role": "user", "content": "y" * 2500}])
