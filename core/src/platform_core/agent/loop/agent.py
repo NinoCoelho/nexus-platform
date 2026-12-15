@@ -23,6 +23,7 @@ from ..context import (
 from ..llm import ChatMessage, ContentPart, LLMProvider, Role, StreamEvent
 from ._builder import build_loom_agent
 from .budget import check_tool_budget
+from .repeat_guard import fold_repeated_tool_pairs
 from .helpers import (
     AgentTurn,
     _annotate_short_reply,
@@ -917,7 +918,9 @@ class Agent:
             loom_messages = list(resume_working_messages)
             stripped_history = [_from_loom_message(m) for m in resume_working_messages]
         elif history:
-            stripped_history = _sanitize_tool_pairs(_strip_dead_placeholders(history))
+            stripped_history = fold_repeated_tool_pairs(
+                _sanitize_tool_pairs(_strip_dead_placeholders(history))
+            )
             if session_id:
                 stripped_history = self._seed_session_notes(stripped_history, session_id)
 

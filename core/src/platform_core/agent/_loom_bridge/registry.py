@@ -512,6 +512,11 @@ def build_tool_registry(
 
     _install_skill_redirect(registry, skill_registry)
     _install_unknown_tool_helper(registry)
+    # Mais externo: conta toda chamada que o modelo emite, inclusive as
+    # redirecionadas ou recusadas pelos wrappers acima.
+    from platform_core.agent.loop.repeat_guard import install_repeat_guard
+
+    install_repeat_guard(registry)
 
     return registry
 

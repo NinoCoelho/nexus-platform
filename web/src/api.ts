@@ -159,7 +159,11 @@ export async function* sseStream(
       if (raw && raw !== "KEEPALIVE") {
         try {
           const obj = JSON.parse(raw) as Record<string, unknown>;
-          yield { event: (obj.kind as string) ?? event, data: raw };
+          // O cabeçalho `event:` manda. `obj.kind` só vale em frames sem cabeçalho: no
+          // `user_request` o corpo traz `kind: "confirm"|"choice"|…` (tipo do diálogo) e,
+          // com a precedência invertida, o evento virava "confirm" e o pedido ao vivo
+          // era descartado (o diálogo só aparecia ao recarregar, via /pending).
+          yield { event: event ?? (obj.kind as string | undefined), data: raw };
         } catch {
           yield { event, data: raw };
         }
