@@ -100,7 +100,10 @@ class _ToolSearchHandler(ToolHandler):
 _DEFAULT_CORE = frozenset({
     "ask_user", "notify_user", "page", "terminal",
     "vault_read", "vault_write", "vault_list", "vault_search",
-    "skills_list", "skill_view",
+    # skill_manage is core on purpose: it is the ONLY way to author skills, and
+    # when hidden the model announces it but constrained decoding can only emit
+    # a declared tool, so it collapsed into repeating skill_view (observed 6x).
+    "skills_list", "skill_view", "skill_manage",
     "spawn_subagents",
     "context_status",
     "history_recall", "tool_search",
