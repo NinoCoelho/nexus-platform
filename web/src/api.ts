@@ -113,6 +113,7 @@ export async function* sseStream(
   path: string,
   payload?: unknown,
   signal?: AbortSignal,
+  onOpen?: () => void,
 ): AsyncGenerator<{ event?: string; data: string }> {
   const token = getToken();
   const resp = await fetch(path, {
@@ -128,6 +129,7 @@ export async function* sseStream(
   if (!resp.ok || !resp.body) {
     throw new ApiError(resp.status, await resp.text().catch(() => ""));
   }
+  try { onOpen?.(); } catch { /* callback com erro não derruba o stream */ }
   const reader = resp.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";

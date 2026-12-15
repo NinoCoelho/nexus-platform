@@ -47,14 +47,14 @@ log = logging.getLogger(__name__)
 router = APIRouter()
 
 
-def _prompt_owned_elsewhere(session_id: str) -> bool:
+def _prompt_owned_elsewhere(session_id: str, store: Any = None) -> bool:
     """For listings that are prompts by construction (pending requests)."""
     from ..hitl_routing import suppress_web_prompt
 
-    return suppress_web_prompt(session_id)
+    return suppress_web_prompt(session_id, store)
 
 
-def _suppress_web_prompt(kind: str, session_id: str) -> bool:
+def _suppress_web_prompt(kind: str, session_id: str, store: Any = None) -> bool:
     """Only *prompts* can be owned by another surface.
 
     Activity kinds (job_started/job_done, browser_event, voice_ack,
@@ -67,7 +67,7 @@ def _suppress_web_prompt(kind: str, session_id: str) -> bool:
 
     if kind not in PROMPT_KINDS:
         return False
-    return suppress_web_prompt(session_id)
+    return suppress_web_prompt(session_id, store)
 
 
 @router.get("/notifications/events")
@@ -88,7 +88,7 @@ async def notifications_events(
                 yield b": ping\n\n"
                 continue
             session_id, event = item
-            if _suppress_web_prompt(event.kind, session_id):
+            if _suppress_web_prompt(event.kind, session_id, store):
                 continue  # another surface owns these prompts — no UI dialog
             payload = {"session_id": session_id, **event.data}
             yield f"event: {event.kind}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n".encode()
@@ -138,7 +138,7 @@ def _collect_pending_local(
 ) -> None:
     seen: set[str] = set()
     for (sid, _rid), r in store.broker._requests.items():
-        if _prompt_owned_elsewhere(sid):
+        if _prompt_owned_elsewhere(sid, store):
             continue
         seen.add(r.request_id)
         payload: dict[str, Any] = {
@@ -160,7 +160,7 @@ def _collect_pending_local(
         rid = row["request_id"]
         if rid in seen:
             continue
-        if _prompt_owned_elsewhere(row["session_id"]):
+        if _prompt_owned_elsewhere(row["session_id"], store):
             continue
         items.append({
             "session_id": row["session_id"],

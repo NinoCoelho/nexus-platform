@@ -525,7 +525,7 @@ export function useChatStream(opts: {
       } else if (kind === "turn_started" && !busyRef.current) {
         attach(es);
       }
-    }, () => hitlRecoverRef.current());
+    }, () => hitlRecoverRef.current(), () => hitlRecoverRef.current());
   }, [eventsSid, attach]);
 
   // ---- carga da thread ----------------------------------------------------

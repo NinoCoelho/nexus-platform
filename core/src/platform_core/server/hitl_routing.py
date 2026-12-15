@@ -75,12 +75,26 @@ def session_is_chrome_panel(session_id: str) -> bool:
         return False
 
 
-def suppress_web_prompt(session_id: str) -> bool:
+def suppress_web_prompt(session_id: str, store: object | None = None) -> bool:
     """True when this session's HITL prompts belong to another surface.
 
     The web UI must not duplicate prompts that a different surface
     delivers: the Chrome side panel (context prefix). Used by the global
     notifications SSE, ``/notifications/pending`` and the web push / APNs
     fan-out. The bell history is never suppressed.
+
+    When ``store`` is given and no side panel is currently subscribed to the
+    session, ownership is moot — nobody on the panel can answer — so the
+    prompt is NOT suppressed and surfaces on the web/push instead of
+    vanishing (``panel_subscribers`` is the live count of panel clients).
     """
-    return session_is_chrome_panel(session_id)
+    if not session_is_chrome_panel(session_id):
+        return False
+    counter = getattr(store, "panel_subscribers", None)
+    if callable(counter):
+        try:
+            if counter(session_id) == 0:
+                return False
+        except Exception:
+            log.debug("hitl_routing: panel_subscribers failed", exc_info=True)
+    return True

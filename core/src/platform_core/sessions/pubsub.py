@@ -200,7 +200,7 @@ class PubSubMixin:
                 # audit).
                 from ..hitl_routing import suppress_web_prompt
 
-                if not suppress_web_prompt(session_id):
+                if not suppress_web_prompt(session_id, self):
                     self._schedule_push(session_id, event.data)
             elif event.kind == "user_request_auto":
                 self._record_hitl_auto(session_id, event.data)

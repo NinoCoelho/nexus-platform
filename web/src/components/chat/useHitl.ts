@@ -19,13 +19,22 @@ export function useHitl(sid: string | null, onAnswered: () => void) {
   const answeredRef = useRef(onAnswered);
   answeredRef.current = onAnswered;
 
+  // Pedidos já vistos / já resolvidos nesta sessão: `recover()` roda a cada
+  // abertura/reconexão e não pode reabrir um diálogo minimizado nem ressuscitar
+  // um pedido respondido (era o "pisca" do popup).
+  const seenRef = useRef<Set<string>>(new Set());
+  const resolvedRef = useRef<Set<string>>(new Set());
+
   const add = useCallback((r: UserRequest) => {
-    if (!r?.request_id) return;
+    if (!r?.request_id || resolvedRef.current.has(r.request_id)) return;
+    if (seenRef.current.has(r.request_id)) return;
+    seenRef.current.add(r.request_id);
     setQueue((q) => (q.some((x) => x.request_id === r.request_id) ? q : [...q, r]));
     setMinimized(false);
   }, []);
 
   const drop = useCallback((requestId: string) => {
+    resolvedRef.current.add(requestId);
     setQueue((q) => q.filter((x) => x.request_id !== requestId));
   }, []);
 
@@ -60,6 +69,8 @@ export function useHitl(sid: string | null, onAnswered: () => void) {
     if (lastSidRef.current !== sid) {
       setQueue([]);
       setMinimized(false);
+      seenRef.current = new Set();
+      resolvedRef.current = new Set();
     }
     lastSidRef.current = sid;
     void recover();

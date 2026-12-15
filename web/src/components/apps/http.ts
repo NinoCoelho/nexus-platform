@@ -41,11 +41,18 @@ export type SseHandler = (kind: string, data: Record<string, unknown>) => void;
  * conexão cair (o backoff volta a 1s quando a conexão ficou aberta >5s, mesmo
  * sem frames); para de vez ao chamar a função devolvida. `onReconnect` roda a
  * cada nova tentativa depois de uma queda, para o chamador recuperar o que
- * possa ter perdido no intervalo.
+ * possa ter perdido no intervalo. `onOpen` roda uma vez a cada conexão
+ * estabelecida (inclusive a 1ª): o canal não tem replay, então quem assina
+ * recupera aqui o que foi publicado antes da assinatura existir.
  *
  * `kind` vem do `event:` do frame ou, na falta dele, de `data.kind`/`data.type`.
  */
-export function subscribeSse(path: string, onEvent: SseHandler, onReconnect?: () => void): () => void {
+export function subscribeSse(
+  path: string,
+  onEvent: SseHandler,
+  onReconnect?: () => void,
+  onOpen?: () => void,
+): () => void {
   let stopped = false;
   let ctrl: AbortController | null = null;
   let delay = 1000;
@@ -59,7 +66,7 @@ export function subscribeSse(path: string, onEvent: SseHandler, onReconnect?: ()
       }
       const openedAt = Date.now();
       try {
-        for await (const frame of sseStream("GET", path, undefined, ctrl.signal)) {
+        for await (const frame of sseStream("GET", path, undefined, ctrl.signal, onOpen)) {
           delay = 1000;
           let data: Record<string, unknown>;
           try {
