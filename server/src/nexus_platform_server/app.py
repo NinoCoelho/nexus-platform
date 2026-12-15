@@ -164,7 +164,10 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
         def spa_fallback(spa_path: str) -> FileResponse:
             candidate = web_dist / spa_path
             if spa_path and candidate.is_file() and web_dist in candidate.resolve().parents:
-                return FileResponse(candidate)
-            return FileResponse(web_dist / "index.html")
+                # arquivos fora de /assets (favicon etc.): revalidar sempre
+                return FileResponse(candidate, headers={"Cache-Control": "no-cache"})
+            # index.html aponta para os bundles com hash: se o navegador o reusar do
+            # cache, continua rodando o JS antigo depois de um rebuild/deploy.
+            return FileResponse(web_dist / "index.html", headers={"Cache-Control": "no-cache"})
 
     return app
