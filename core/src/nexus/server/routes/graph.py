@@ -193,7 +193,7 @@ async def knowledge_entity_detail(entity_id: int) -> dict:
     chunk_ids = graph.chunks_for_entity(entity_id)
     chunks = []
     for cid in chunk_ids[:20]:
-        cd = engine._get_chunk(cid)
+        cd = engine._indexer._get_chunk(cid)
         if cd:
             chunks.append({"chunk_id": cid, "source_path": cd.get("source_path", ""), "heading": cd.get("heading", "")})
     # Dedupe by (other_entity, relation, direction) — triples are stored

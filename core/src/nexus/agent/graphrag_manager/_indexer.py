@@ -162,7 +162,7 @@ def sources_for_entity(engine: Any, entity_id: int) -> list[str]:
         paths: list[str] = []
         seen: set[str] = set()
         for cid in chunk_ids:
-            cd = engine._get_chunk(cid)
+            cd = engine._indexer._get_chunk(cid)
             if cd:
                 sp = cd.get("source_path", "")
                 if sp and sp not in seen:
