@@ -35,6 +35,8 @@ export type Msg = {
   reasoning?: string;
   /** Uma ferramenta rodou depois do último texto: o próximo trecho abre um novo parágrafo. */
   gapBeforeText?: boolean;
+  /** Como o pedido foi lido (tier/domínio do gateway); mostrado na linha de raciocínio. */
+  hint?: { tier?: string | null; domain?: string | null };
   /** Bot que respondeu quando difere do dono do chat (@menção). */
   bot?: BotRef | null;
   /** Passagem de bastão em chat de time (@handle de destino). */
