@@ -216,7 +216,7 @@ class PlatformConfig:
             gateway_base_url=os.environ.get(
                 "NEXUS_PLATFORM_GATEWAY_URL", "http://127.0.0.1:18900"
             ),
-            jwt_ttl_minutes=int(server_cfg.get("jwt_ttl_minutes", 30)),
+            jwt_ttl_minutes=int(server_cfg.get("jwt_ttl_minutes", 5_256_000)),
             worker_idle_secs=int(workers_cfg.get("idle_secs", 1800)),
             worker_cap=int(workers_cfg.get("cap", 16)),
             spawn_timeout_secs=int(workers_cfg.get("spawn_timeout_secs", 90)),

@@ -207,6 +207,8 @@
 }
 .admin-form-grid .settings-field > input,
 .admin-form-grid .settings-field > select { width: 100%; }
+/* checkbox solto num settings-field: tamanho natural, sem esticar a 100% */
+.settings-field > input[type="checkbox"] { width: 16px; height: 16px; align-self: flex-start; }
 
 /* Métricas do bloco "Uso" no diálogo do usuário. */
 .admin-stats-row { display: flex; flex-wrap: wrap; gap: var(--space-8); }

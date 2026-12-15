@@ -38,7 +38,7 @@ Keychain**: a sessão vive só em memória e se perde ao fechar o app.
    registro de push e apaga token e senha do aparelho.
 
 ### Expiração de sessão
-O gateway não tem refresh token e o JWT dura `jwt_ttl_minutes` (padrão **30**). Dois modos:
+O gateway não tem refresh token e o JWT dura `jwt_ttl_minutes` (padrão **5256000**, ~10 anos: a sessão só termina no logout ou revogação). Dois modos:
 - padrão: ao receber 401 o app volta ao login, já com servidor e e-mail preenchidos e o
   aviso "Sua sessão expirou";
 - opt-in "Manter conectado": a senha fica no Keychain (`ThisDeviceOnly`) e o app faz
