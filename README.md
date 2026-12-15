@@ -35,6 +35,19 @@ uv run python -m nexus_platform_worker
 cd web && npm install && npm run dev   # UI em http://localhost:1900 (proxy p/ gateway :18900)
 ```
 
+Subir/parar tudo (gateway **e** workers) com um comando — `scripts/nexus.sh`:
+
+```bash
+scripts/nexus.sh start      # gateway em segundo plano (log em ~/.nexus-platform/logs/gateway.log)
+scripts/nexus.sh stop       # para o gateway e TODOS os workers, sem deixar órfão
+scripts/nexus.sh restart    # stop + start
+scripts/nexus.sh status     # gateway, workers e saúde
+scripts/nexus.sh logs       # acompanha o log
+# opções: --port N (padrão 18900) · --home DIR (padrão ~/.nexus-platform) · --wait SEGUNDOS
+```
+
+O `stop` só encerra processos cuja linha de comando contenha `nexus_platform_server` / `nexus_platform_worker`; se a porta pertencer a outro programa, recusa. Não mexe em contêineres Docker do terminal no servidor (`docker ps --filter label=nexus.terminal=1`).
+
 O **código do nexus é propriedade do platform** (`core/src/nexus` — pivot §5.6 do plano): `core/` é membro do workspace distribuindo `nexus` (motor legado transitório) + `platform_core` (core novo, conformante). **O repo `nexus` externo é blueprint somente-leitura** — nada do platform depende dele. Para desenvolver contra um loom local, troque o source de `loom-framework` nos membros por `{ path = "../../loom" }`.
 
 ## Status

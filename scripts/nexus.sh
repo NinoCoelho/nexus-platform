@@ -1,0 +1,255 @@
+#!/usr/bin/env bash
+# Nexus Platform — start | stop | restart | status do gateway E de todos os workers.
+#
+#   scripts/nexus.sh start      sobe o gateway em segundo plano e espera ficar saudável
+#   scripts/nexus.sh stop       para o gateway e TODOS os workers (nada fica órfão)
+#   scripts/nexus.sh restart    stop + start
+#   scripts/nexus.sh status     gateway, workers e saúde
+#   scripts/nexus.sh logs       acompanha o log do gateway (Ctrl+C sai)
+#
+# Opções (ou variáveis de ambiente):
+#   --port N     porta do gateway            (NEXUS_PORT, padrão 18900)
+#   --home DIR   dados do platform           (NEXUS_PLATFORM_HOME, padrão ~/.nexus-platform)
+#   --wait N     segundos para esperar       (padrão: start 60, stop 10)
+#
+# O segredo do provedor vive em <home>/secrets.env (0600), nunca aqui nem no repo
+# (mesmo contrato do scripts/serve.sh). O script só encerra processos que ele
+# consegue provar que são do Nexus: a linha de comando precisa conter
+# `nexus_platform_server` (gateway) ou `nexus_platform_worker` (worker).
+
+set -u
+
+PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+PORT="${NEXUS_PORT:-18900}"
+HOME_DIR="${NEXUS_PLATFORM_HOME:-$HOME/.nexus-platform}"
+WAIT=""
+CMD=""
+
+usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    start | stop | restart | status | logs) CMD="$1" ;;
+    --port) PORT="${2:?--port precisa de um valor}"; shift ;;
+    --home) HOME_DIR="${2:?--home precisa de um valor}"; shift ;;
+    --wait) WAIT="${2:?--wait precisa de um valor}"; shift ;;
+    -h | --help | help) usage; exit 0 ;;
+    *) echo "argumento desconhecido: $1" >&2; usage >&2; exit 2 ;;
+  esac
+  shift
+done
+[ -n "$CMD" ] || { usage >&2; exit 2; }
+HOME_DIR="${HOME_DIR/#\~/$HOME}"
+
+IPC_DIR="$HOME_DIR/ipc"
+LOG_DIR="$HOME_DIR/logs"
+RUN_DIR="$HOME_DIR/run"
+LOG_FILE="$LOG_DIR/gateway.log"
+PID_FILE="$RUN_DIR/gateway.pid"
+URL="http://127.0.0.1:$PORT"
+
+# ── utilidades ───────────────────────────────────────────────────────────────
+
+is_alive() { kill -0 "$1" 2>/dev/null; }
+cmdline() { ps -o command= -p "$1" 2>/dev/null; }
+say() { printf '%s\n' "$*"; }
+
+# PIDs que escutam a porta (normalmente 1: o python do uvicorn).
+listener_pids() { lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null | sort -u; }
+
+is_gateway() { cmdline "$1" | grep -q "nexus_platform_server"; }
+is_worker() { cmdline "$1" | grep -q "nexus_platform_worker"; }
+
+# Espera os PIDs morrerem por até $1 segundos; devolve 0 se todos morreram.
+wait_dead() {
+  local secs="$1"; shift
+  local end=$(( $(date +%s) + secs )) p alive
+  while :; do
+    alive=0
+    for p in "$@"; do is_alive "$p" && alive=1; done
+    [ "$alive" -eq 0 ] && return 0
+    [ "$(date +%s)" -ge "$end" ] && return 1
+    sleep 0.3
+  done
+}
+
+# SIGTERM → espera → SIGKILL. Uso: terminate <rótulo> <espera> pid...
+terminate() {
+  local label="$1" secs="$2"; shift 2
+  local p live=()
+  for p in "$@"; do is_alive "$p" && live+=("$p"); done
+  [ "${#live[@]}" -gt 0 ] || return 0
+  kill -TERM "${live[@]}" 2>/dev/null
+  if wait_dead "$secs" "${live[@]}"; then
+    say "  $label: encerrado (${live[*]})"
+    return 0
+  fi
+  for p in "${live[@]}"; do is_alive "$p" && kill -KILL "$p" 2>/dev/null; done
+  wait_dead 3 "${live[@]}" || { say "  $label: NÃO encerrou (${live[*]})" >&2; return 1; }
+  say "  $label: forçado com SIGKILL (${live[*]})"
+}
+
+healthy() { curl -fsS -m 2 -o /dev/null "$URL/auth/status" 2>/dev/null; }
+
+# Workers conhecidos: pid files do ipc/ (confirmados pela linha de comando) e
+# órfãos (PPID 1) de qualquer home — o que sobra de um gateway que caiu.
+worker_pids() {
+  local f p
+  if [ -d "$IPC_DIR" ]; then
+    for f in "$IPC_DIR"/*.pid; do
+      [ -e "$f" ] || continue
+      p="$(cat "$f" 2>/dev/null)"
+      case "$p" in '' | *[!0-9]*) continue ;; esac
+      is_alive "$p" && is_worker "$p" && echo "$p"
+    done
+  fi
+  # órfãos: PPID 1 + linha de comando do worker
+  ps -axo pid=,ppid=,command= 2>/dev/null \
+    | awk '$2 == 1 && /nexus_platform_worker/ { print $1 }'
+}
+
+# ── comandos ─────────────────────────────────────────────────────────────────
+
+do_status() {
+  local lp rc=1
+  lp="$(listener_pids)"
+  if [ -n "$lp" ]; then
+    for p in $lp; do
+      say "gateway : pid $p, porta $PORT, no ar desde $(ps -o lstart= -p "$p" 2>/dev/null | sed 's/^ *//')"
+    done
+    healthy && say "saúde   : ok ($URL/auth/status)" || say "saúde   : sem resposta em $URL/auth/status"
+    rc=0
+  else
+    say "gateway : parado (nada escutando em $PORT)"
+  fi
+  local ws
+  ws="$(worker_pids | sort -u | tr '\n' ' ')"
+  if [ -n "${ws// /}" ]; then
+    say "workers : ${ws}"
+    for p in $ws; do say "          pid $p  $(ps -o etime= -p "$p" | sed 's/^ *//')  $(cmdline "$p" | cut -c1-60)"; done
+  else
+    say "workers : nenhum"
+  fi
+  return $rc
+}
+
+do_stop() {
+  local secs="${WAIT:-10}" any=0 p
+  say "parando o Nexus (porta $PORT, home $HOME_DIR)…"
+
+  # 1) gateway: o processo que escuta a porta + o `uv run` pai, se houver.
+  local targets=() lp
+  lp="$(listener_pids)"
+  for p in $lp; do
+    if ! is_gateway "$p"; then
+      say "  porta $PORT está ocupada por outro programa (pid $p: $(cmdline "$p" | cut -c1-70)) — não vou encerrar" >&2
+      return 1
+    fi
+    targets+=("$p")
+    local pp
+    pp="$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')"
+    if [ -n "$pp" ] && [ "$pp" != 1 ] && cmdline "$pp" | grep -q "uvicorn nexus_platform_server"; then
+      targets+=("$pp")
+    fi
+  done
+  # pid file do start (caso o listener já tenha caído mas o `uv` pai não)
+  if [ -f "$PID_FILE" ]; then
+    p="$(cat "$PID_FILE" 2>/dev/null)"
+    case "$p" in '' | *[!0-9]*) ;; *) is_alive "$p" && cmdline "$p" | grep -q "nexus_platform_server" && targets+=("$p") ;; esac
+  fi
+  if [ "${#targets[@]}" -gt 0 ]; then
+    any=1
+    # O gateway, ao receber SIGTERM, encerra os próprios workers (supervisor.shutdown).
+    terminate "gateway" "$secs" $(printf '%s\n' "${targets[@]}" | sort -u)
+  else
+    say "  gateway: já estava parado"
+  fi
+  rm -f "$PID_FILE"
+
+  # 2) workers que sobraram (gateway caiu, kill -9, órfãos…)
+  local ws
+  ws="$(worker_pids | sort -u)"
+  if [ -n "$ws" ]; then
+    any=1
+    terminate "workers restantes" 4 $ws
+  else
+    say "  workers: nenhum restante"
+  fi
+
+  # 3) pid files sem processo
+  if [ -d "$IPC_DIR" ]; then
+    local f
+    for f in "$IPC_DIR"/*.pid; do
+      [ -e "$f" ] || continue
+      p="$(cat "$f" 2>/dev/null)"
+      case "$p" in '' | *[!0-9]*) rm -f "$f"; continue ;; esac
+      is_alive "$p" || rm -f "$f"
+    done
+  fi
+
+  # confere
+  local left_g left_w
+  left_g="$(listener_pids)"
+  left_w="$(worker_pids | sort -u)"
+  if [ -n "$left_g$left_w" ]; then
+    say "ainda há processos vivos: gateway[$left_g] workers[$left_w]" >&2
+    return 1
+  fi
+  [ "$any" -eq 1 ] && say "parado." || say "já estava tudo parado."
+}
+
+do_start() {
+  local secs="${WAIT:-60}"
+  if [ -n "$(listener_pids)" ]; then
+    say "já está no ar (porta $PORT). Use: $0 restart"
+    do_status
+    return 0
+  fi
+  command -v uv >/dev/null 2>&1 || { say "uv não encontrado no PATH" >&2; return 1; }
+  mkdir -p "$LOG_DIR" "$RUN_DIR"
+
+  # segredos do provedor: só no ambiente do gateway (workers recebem token efêmero)
+  if [ -f "$HOME_DIR/secrets.env" ]; then
+    set -a
+    # shellcheck disable=SC1091
+    . "$HOME_DIR/secrets.env"
+    set +a
+  fi
+
+  say "subindo o gateway na porta $PORT (log: $LOG_FILE)…"
+  cd "$REPO" || return 1
+  NEXUS_PLATFORM_HOME="$HOME_DIR" nohup uv run uvicorn nexus_platform_server.app:create_app \
+    --factory --host 127.0.0.1 --port "$PORT" --timeout-graceful-shutdown 5 \
+    >>"$LOG_FILE" 2>&1 &
+  local uv_pid=$!
+  echo "$uv_pid" >"$PID_FILE"
+  disown "$uv_pid" 2>/dev/null || true
+
+  local end=$(( $(date +%s) + secs ))
+  while :; do
+    if healthy; then
+      say "no ar: $URL  (pid $(listener_pids | tr '\n' ' '))"
+      return 0
+    fi
+    if ! is_alive "$uv_pid"; then
+      say "o gateway encerrou ao subir — últimas linhas do log:" >&2
+      tail -n 15 "$LOG_FILE" >&2
+      rm -f "$PID_FILE"
+      return 1
+    fi
+    if [ "$(date +%s)" -ge "$end" ]; then
+      say "o gateway não respondeu em ${secs}s — veja: $0 logs" >&2
+      return 1
+    fi
+    sleep 0.5
+  done
+}
+
+case "$CMD" in
+  start) do_start ;;
+  stop) do_stop ;;
+  restart) do_stop && do_start ;;
+  status) do_status ;;
+  logs) mkdir -p "$LOG_DIR"; touch "$LOG_FILE"; exec tail -n 40 -f "$LOG_FILE" ;;
+esac
