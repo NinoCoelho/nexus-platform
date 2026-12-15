@@ -1,23 +1,62 @@
 /** Dicionários por namespace. Para adicionar um namespace: criar
  * `{pt,en,es}/<ns>.json` e acrescentar as três importações abaixo.
  * `pt` é a fonte — o tipo `Key` sai das chaves dele (chave errada não compila). */
+import ptCommon from "./pt/common.json";
+import ptShell from "./pt/shell.json";
+import ptAuth from "./pt/auth.json";
 import ptChat from "./pt/chat.json";
-import ptErr from "./pt/err.json";
+import ptSessions from "./pt/sessions.json";
+import ptVault from "./pt/vault.json";
+import ptCalendar from "./pt/calendar.json";
+import ptKanban from "./pt/kanban.json";
+import ptKb from "./pt/kb.json";
+import ptMind from "./pt/mind.json";
+import ptSkills from "./pt/skills.json";
+import ptApps from "./pt/apps.json";
+import ptAdmin from "./pt/admin.json";
 import ptSettings from "./pt/settings.json";
+import ptErr from "./pt/err.json";
+import ptNotifications from "./pt/notifications.json";
+import enCommon from "./en/common.json";
+import enShell from "./en/shell.json";
+import enAuth from "./en/auth.json";
 import enChat from "./en/chat.json";
-import enErr from "./en/err.json";
+import enSessions from "./en/sessions.json";
+import enVault from "./en/vault.json";
+import enCalendar from "./en/calendar.json";
+import enKanban from "./en/kanban.json";
+import enKb from "./en/kb.json";
+import enMind from "./en/mind.json";
+import enSkills from "./en/skills.json";
+import enApps from "./en/apps.json";
+import enAdmin from "./en/admin.json";
 import enSettings from "./en/settings.json";
+import enErr from "./en/err.json";
+import enNotifications from "./en/notifications.json";
+import esCommon from "./es/common.json";
+import esShell from "./es/shell.json";
+import esAuth from "./es/auth.json";
 import esChat from "./es/chat.json";
-import esErr from "./es/err.json";
+import esSessions from "./es/sessions.json";
+import esVault from "./es/vault.json";
+import esCalendar from "./es/calendar.json";
+import esKanban from "./es/kanban.json";
+import esKb from "./es/kb.json";
+import esMind from "./es/mind.json";
+import esSkills from "./es/skills.json";
+import esApps from "./es/apps.json";
+import esAdmin from "./es/admin.json";
 import esSettings from "./es/settings.json";
+import esErr from "./es/err.json";
+import esNotifications from "./es/notifications.json";
 import type { Lang } from "./config";
 
 export type Entry = string | string[];
 export type Dict = Record<string, Entry>;
 
-const pt = { ...ptChat, ...ptErr, ...ptSettings };
-const en: Dict = { ...enChat, ...enErr, ...enSettings };
-const es: Dict = { ...esChat, ...esErr, ...esSettings };
+const pt = { ...ptCommon, ...ptShell, ...ptAuth, ...ptChat, ...ptSessions, ...ptVault, ...ptCalendar, ...ptKanban, ...ptKb, ...ptMind, ...ptSkills, ...ptApps, ...ptAdmin, ...ptSettings, ...ptErr, ...ptNotifications };
+const en: Dict = { ...enCommon, ...enShell, ...enAuth, ...enChat, ...enSessions, ...enVault, ...enCalendar, ...enKanban, ...enKb, ...enMind, ...enSkills, ...enApps, ...enAdmin, ...enSettings, ...enErr, ...enNotifications };
+const es: Dict = { ...esCommon, ...esShell, ...esAuth, ...esChat, ...esSessions, ...esVault, ...esCalendar, ...esKanban, ...esKb, ...esMind, ...esSkills, ...esApps, ...esAdmin, ...esSettings, ...esErr, ...esNotifications };
 
 export const DICTS: Record<Lang, Dict> = { pt, en, es };
 
