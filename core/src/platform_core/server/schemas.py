@@ -62,6 +62,8 @@ class ChatReply(BaseModel):
     skills_touched: list[str]
     iterations: int
     plan: list[dict[str, Any]] | None = None
+    # Metadados de roteamento do gateway; ausente fora do gateway.
+    routing: dict[str, Any] | None = None
 
 
 class DerivedFromSourceDTO(BaseModel):

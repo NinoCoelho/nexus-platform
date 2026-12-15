@@ -344,10 +344,13 @@ class ChatTurnRunner:
 
     async def _run(self) -> None:
         token = CURRENT_SESSION_ID.set(self.session_id)
+        from ...agent.llm import routing_meta
         from ...agent.llm.reasoning_ctx import CURRENT_REASONING
         from ...agent.context import TURN_SURFACE
 
         reasoning_token = CURRENT_REASONING.set(self.reasoning)
+        # Coletor de metadados de roteamento do gateway, isolado por turno.
+        routing_meta.begin_turn()
 
         surface_token = TURN_SURFACE.set(self.origin)
         self.store._trace_suppressed.add(self.session_id)
@@ -467,7 +470,7 @@ class ChatTurnRunner:
                 log.debug("CURRENT_SESSION_ID reset across contexts")
 
     async def _drive_loop(self) -> None:
-        from ...agent.llm import LLMTransportError, MalformedOutputError
+        from ...agent.llm import LLMTransportError, MalformedOutputError, routing_meta
         from ...config_file import load_cached as load_config
         from ...voice_ack import _AckTrigger, emit_completion_ack, emit_start_ack
         from ..routes._streaming import build_done_sse  # noqa: F401 — not used here but documents format
@@ -559,6 +562,9 @@ class ChatTurnRunner:
 
                     done_event = dict(event)
                     done_event["model"] = usage.get("model") or self.model_id
+                    routing = routing_meta.summary()
+                    if routing is not None:
+                        done_event["routing"] = routing
                     self._publish(done_event)
                     if ack_active and completion_task is None:
                         asyncio.create_task(emit_completion_ack(

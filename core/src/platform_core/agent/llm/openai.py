@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 from loom.hitl.broker import CURRENT_SESSION_ID
 
+from . import routing_meta
 from .reasoning_ctx import CURRENT_REASONING
 from loom.types import ToolSpec, Usage
 
@@ -359,6 +360,7 @@ class OpenAIProvider(LLMProvider):
         except httpx.HTTPError as exc:
             # Transport-layer failure — no status code / body to attach.
             raise LLMTransportError(str(exc)) from exc
+        routing_meta.record(resp.headers)
 
         if resp.status_code >= 400:
             # Attach the parsed body when possible so the error_classifier
@@ -408,6 +410,7 @@ class OpenAIProvider(LLMProvider):
                     )
                 except httpx.HTTPError as exc:
                     raise LLMTransportError(str(exc)) from exc
+                routing_meta.record(resp.headers)
                 if resp.status_code >= 400:
                     raise LLMTransportError(
                         f"HTTP {resp.status_code}: {resp.text[:400]}",
@@ -433,6 +436,7 @@ class OpenAIProvider(LLMProvider):
                     )
                 except httpx.HTTPError as exc:
                     raise LLMTransportError(str(exc)) from exc
+                routing_meta.record(resp.headers)
                 if resp.status_code >= 400:
                     raise LLMTransportError(
                         f"HTTP {resp.status_code}: {resp.text[:400]}",
@@ -515,6 +519,7 @@ class OpenAIProvider(LLMProvider):
                 json=payload,
                 headers=await self._request_headers(),
             ) as resp:
+                routing_meta.record(resp.headers)
                 if resp.status_code >= 400:
                     raw = await resp.aread()
                     # Decode upstream error body so the error surfaces as

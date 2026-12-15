@@ -389,6 +389,10 @@ async def chat(
     from ...agent.llm.reasoning_ctx import CURRENT_REASONING
 
     reasoning_token = CURRENT_REASONING.set(req.reasoning)
+    from ...agent.llm import routing_meta
+
+    routing_meta.begin_turn()
+    routing = None
 
     plan_data: list[dict[str, Any]] | None = None
 
@@ -428,6 +432,8 @@ async def chat(
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc))
     except MalformedOutputError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc))
+    else:
+        routing = routing_meta.summary()
     finally:
         CURRENT_SESSION_ID.reset(token)
         CURRENT_REASONING.reset(reasoning_token)
@@ -463,6 +469,7 @@ async def chat(
         skills_touched=turn.skills_touched,
         iterations=turn.iterations,
         plan=plan_data,
+        routing=routing,
     )
 
 
