@@ -1,3 +1,5 @@
+import { thinkingWords } from "./liveWords";
+import { useRotatingWord } from "./useRotatingWord";
 import { useRef, useState } from "react";
 import {
   Copy, Check, RotateCcw, Pin, ThumbsUp, ThumbsDown, Volume2, Square, Forward, FileCode2, Brain,
@@ -34,6 +36,7 @@ export function AssistantMsg({
   bot,
   tools,
   reasoning,
+  reasoningLive,
 }: {
   content: string;
   sid?: string;
@@ -45,6 +48,8 @@ export function AssistantMsg({
   bot?: BotRef | null;
   tools?: ToolStep[];
   reasoning?: string;
+  /** Raciocínio ainda em curso: o rótulo varia enquanto o modelo pensa. */
+  reasoningLive?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
   const [isPinned, setIsPinned] = useState(Boolean(pinned));
@@ -96,7 +101,7 @@ export function AssistantMsg({
   return (
     <div className="msg-assistant-wrap">
       {bot && <span className="bot-chip">@{bot.handle} · {bot.name}</span>}
-      {reasoning && <Reasoning text={reasoning} />}
+      {reasoning && <Reasoning text={reasoning} live={reasoningLive} />}
       {tools && tools.length > 0 && <ToolTimeline steps={tools} />}
       <div className={`msg assistant ${raw ? "raw" : "md"}`}>
         {raw ? (
@@ -170,13 +175,16 @@ export function AssistantMsg({
   );
 }
 
-/** Raciocínio do modelo (evento `thinking` com texto) — recolhido por padrão. */
-export function Reasoning({ text }: { text: string }) {
+/** Raciocínio do modelo (evento `thinking` com texto) — recolhido por padrão.
+ * Enquanto `live`, o rótulo varia ("Matutando…", "Ruminando…"); depois, "Raciocínio". */
+export function Reasoning({ text, live }: { text: string; live?: boolean }) {
   const [open, setOpen] = useState(false);
+  const word = useRotatingWord(thinkingWords(), !!live, 2400);
   return (
     <div className="reasoning">
       <button className="reasoning-head" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <Brain size={13} /> Raciocínio {open ? "▾" : "▸"}
+        <Brain size={13} />{" "}
+        {live ? <span className="reasoning-word" key={word}>{word}…</span> : "Raciocínio"} {open ? "▾" : "▸"}
       </button>
       {open && <p className="reasoning-text">{text}</p>}
     </div>

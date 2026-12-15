@@ -2,7 +2,8 @@ import { forwardRef, useState } from "react";
 import { RotateCcw, FileText, Image as ImageIcon, ArrowDown } from "lucide-react";
 import { AssistantMsg, Reasoning } from "./AssistantMessage";
 import { ToolTimeline } from "./ToolTimeline";
-import { AgentStatus, agentStatusText } from "./AgentStatus";
+import { AgentStatus, agentStatusInfo } from "./AgentStatus";
+import type { RoutingHint } from "./liveWords";
 import { IconByName, type BotItem } from "./bots";
 import { TeamPassRow, isTeamPass } from "../bots/TeamPassRow";
 import { RoutingCaption } from "./RoutingCaption";
@@ -34,6 +35,8 @@ type Props = {
   marks: ThreadMark[];
   busy: boolean;
   thinking: boolean;
+  /** Como o pedido foi lido (evento `routing_hint`), em linguagem amigável. */
+  hint?: RoutingHint | null;
   onRewind: (seq: number | undefined, content: string) => void;
   onResend: () => void;
   onUndo: () => void;
@@ -106,6 +109,7 @@ export const Thread = forwardRef<HTMLDivElement, Props>(function Thread(p, ref) 
       bot: m.bot,
       tools: m.tools,
       reasoning: m.reasoning,
+      reasoningLive: isLast && busy,
       onUndo: isLast && !busy ? p.onUndo : undefined,
     };
 
@@ -149,7 +153,7 @@ export const Thread = forwardRef<HTMLDivElement, Props>(function Thread(p, ref) 
           {dividers}
           <div className="msg-assistant-wrap">
             {m.bot && <span className="bot-chip">@{m.bot.handle} · {m.bot.name}</span>}
-            {m.reasoning && <Reasoning text={m.reasoning} />}
+            {m.reasoning && <Reasoning text={m.reasoning} live={isLast && busy} />}
             {m.tools?.length ? <ToolTimeline steps={m.tools} /> : null}
           </div>
         </div>
@@ -201,7 +205,7 @@ export const Thread = forwardRef<HTMLDivElement, Props>(function Thread(p, ref) 
       {marks.filter((mk) => mk.at >= messages.length).map((mk, k) => (
         <ThreadDivider key={`tail-${k}`} mark={mk} />
       ))}
-      <AgentStatus text={agentStatusText(messages, busy, thinking)} />
+      <AgentStatus info={agentStatusInfo(messages, busy, thinking)} hint={p.hint} />
       {p.showJump && (
         <button type="button" className="scroll-jump" onClick={p.onJump} aria-label="Ir para o final da conversa" title="Ir para o final">
           <ArrowDown size={16} />

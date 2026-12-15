@@ -224,3 +224,33 @@ def test_sse_done_frame_carries_routing():
     event.pop("routing")
     frames = TurnAccumulator().process_event(event)
     assert "routing" not in json.loads(frames[-1].split("data:", 1)[1].strip())
+
+
+# ── dica de classificação logo na 1ª resposta (routing_hint) ──────────────────
+
+
+def test_notify_fires_once_with_tier_and_domain():
+    seen: list[dict] = []
+    routing_meta.begin_turn(notify=seen.append)
+    h = httpx.Headers({"X-Nexus-Tier": "complex", "X-Nexus-Domain": "coding",
+                       "X-Nexus-Route-Source": "classified", "X-Nexus-Reasoning-Effective": "high"})
+    routing_meta.record(h)
+    routing_meta.record(h)  # 2ª chamada do mesmo turno: não repete
+    assert seen == [{"tier": "complex", "domain": "coding",
+                     "source": "classified", "reasoning": "high"}]
+    s = routing_meta.summary()
+    assert s["tier"] == "complex" and s["domain"] == "coding"
+
+
+def test_notify_ignores_responses_without_classification_and_swallows_errors():
+    seen: list[dict] = []
+    routing_meta.begin_turn(notify=seen.append)
+    routing_meta.record(httpx.Headers({"X-Nexus-Model": "auto"}))  # sem tier/domain
+    assert seen == []
+
+    def boom(_h):
+        raise RuntimeError("ui")
+
+    routing_meta.begin_turn(notify=boom)
+    routing_meta.record(httpx.Headers({"X-Nexus-Tier": "simple", "X-Nexus-Domain": "general"}))  # não propaga
+    assert routing_meta.summary()["tier"] == "simple"

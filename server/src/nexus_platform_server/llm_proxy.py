@@ -137,6 +137,9 @@ ATTEMPTS_HEADER = "X-Nexus-Attempts"
 # Respostas: modelo LÓGICO que atendeu e o id real no provedor (audit NAIE 4)
 MODEL_HEADER = "X-Nexus-Model"
 UPSTREAM_MODEL_HEADER = "X-Nexus-Upstream-Model"
+# Classificação do turno (amigável na UI; nunca expõe o modelo).
+TIER_HEADER = "X-Nexus-Tier"
+DOMAIN_HEADER = "X-Nexus-Domain"
 # Audit trail: tetos do candidates_json (só metadados, tamanho limitado)
 _CAND_TOP = 5
 _CAND_DROPPED = 10
@@ -1281,7 +1284,12 @@ async def chat_completions(request: Request) -> Response:
         return "degraded" if retriable_failure(status) else "neutral"
 
     def _meta(n: int) -> dict[str, str]:
-        return {ATTEMPTS_HEADER: str(n), ROUTE_SOURCE_HEADER: route_source}
+        return {
+            ATTEMPTS_HEADER: str(n),
+            ROUTE_SOURCE_HEADER: route_source,
+            TIER_HEADER: str(affinity.tier if affinity else tier),
+            DOMAIN_HEADER: str(affinity.domain if affinity else signal.domain),
+        }
 
     primary_name = entry.name
 

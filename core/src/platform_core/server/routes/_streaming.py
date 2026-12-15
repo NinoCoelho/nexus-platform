@@ -151,6 +151,13 @@ class TurnAccumulator:
                 "bot": event.get("bot"),
             }))
 
+        elif etype == "routing_hint":
+            # Classificação do turno, logo na 1ª resposta do gateway (antes dos
+            # tokens): a UI mostra de forma amigável como o pedido foi lido.
+            sse_frames.append(_sse("routing_hint", {
+                k: event.get(k) for k in ("tier", "domain", "source", "reasoning")
+            }))
+
         elif etype == "team_cascade_capped":
             # The bot→bot cascade ran out of rounds. The UI shows a
             # "keep the team talking" banner.

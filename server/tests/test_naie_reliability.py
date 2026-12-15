@@ -32,7 +32,13 @@ from nexus_platform_server.escalation import (
     plan_attempts,
     retriable_failure,
 )
-from nexus_platform_server.llm_proxy import ATTEMPTS_HEADER, ROUTE_SOURCE_HEADER, chat_completions
+from nexus_platform_server.llm_proxy import (
+    ATTEMPTS_HEADER,
+    DOMAIN_HEADER,
+    ROUTE_SOURCE_HEADER,
+    TIER_HEADER,
+    chat_completions,
+)
 from test_models_router import (
     _UPSTREAM_OK,
     RouterPayload,
@@ -744,3 +750,19 @@ def test_clear_context_resets_affinity(method: str, path: str, status: int, clea
     store = SimpleNamespace(clear_session_routing=lambda uid, sid: calls.append((uid, sid)))
     _reset_affinity_if_needed(SimpleNamespace(store=store), "u1", method, path, status)
     assert calls == ([("u1", "s1")] if cleared else [])
+
+
+# ── classificação do turno vai nos headers (UI amigável, sem expor modelo) ───
+
+
+async def test_response_carries_tier_and_domain_headers(tmp_path: Path) -> None:
+    up = _Up()
+    p = _tiered(tmp_path, up)
+    r1 = await _call(p, SIMPLE)
+    assert r1.headers[TIER_HEADER] == "simple" and r1.headers[DOMAIN_HEADER]
+    # com afinidade o header reflete o tier guardado, não o do conteúdo do loop
+    r2 = await _call(p, TOOL_LOOP)
+    assert r2.headers[TIER_HEADER] == "simple"
+    # streaming: os headers saem antes do 1º token
+    r3 = await _call(p, COMPLEX, stream=True, session="s-stream")
+    assert r3.headers[TIER_HEADER] in {"complex", "advanced"}

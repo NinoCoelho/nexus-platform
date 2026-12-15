@@ -353,7 +353,9 @@ class ChatTurnRunner:
 
         remember_reasoning(self.session_id, self.reasoning)
         # Coletor de metadados de roteamento do gateway, isolado por turno.
-        routing_meta.begin_turn()
+        routing_meta.begin_turn(
+            notify=lambda hint: self._publish({"type": "routing_hint", **hint})
+        )
 
         surface_token = TURN_SURFACE.set(self.origin)
         self.store._trace_suppressed.add(self.session_id)
