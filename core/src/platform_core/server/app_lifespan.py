@@ -212,6 +212,9 @@ def _startup_hitl_sweep(sessions: Any) -> None:
                 )
                 re_published += 1
             store.trim_hitl_pending(keep_days=30)
+            orphaned = store.reap_orphaned_hitl_events()
+            if orphaned:
+                log.info("reaped %d orphaned hitl_events (no live request after restart)", orphaned)
             store.trim_hitl_events()
             cleaned_errs = store.cleanup_old_llm_errors(keep_days=90)
             if cleaned_errs:

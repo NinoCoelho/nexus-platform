@@ -364,6 +364,25 @@ class PubSubMixin:
             })
         return out
 
+    def reap_orphaned_hitl_events(self) -> int:
+        """Marca como canceladas as pendências do sino sem dono vivo.
+
+        O broker de pedidos vive só em memória: após um restart do worker,
+        todo `hitl_events` ainda 'pending' que NÃO esteja estacionado em
+        `hitl_pending` (única forma durável) nunca mais poderá ser respondido
+        — e ficava no sino como "aguardando resposta" para sempre, sem diálogo
+        ao clicar. Chamar no boot, depois de re-publicar os estacionados.
+        """
+        cur = self._hitl_db().execute(
+            "UPDATE hitl_events SET status='cancelled', reason='orphaned', "
+            "resolved_at=CURRENT_TIMESTAMP "
+            "WHERE status='pending' AND request_id NOT IN ("
+            "  SELECT request_id FROM hitl_pending WHERE status='parked')"
+        )
+        n = cur.rowcount or 0
+        self._hitl_db().commit()
+        return n
+
     def trim_hitl_events(self, *, keep_last_n: int = 200, keep_days: int = 7) -> int:
         """Drop history rows older than ``keep_days`` while keeping the most
         recent ``keep_last_n`` regardless of age. Returns count removed."""
