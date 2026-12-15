@@ -192,7 +192,7 @@ async def server_terminal(
             "sandbox": True,
             "os": "linux",
             "cwd": cwd or WORKSPACE,
-            "network": policy.network,
+            "network": _network_mode(policy),
         },
     }
     if result.stdout_ref:
@@ -240,7 +240,7 @@ async def server_terminal_job(
     user_id = str(user["id"])
     home = Path(str(user["home_path"]))
     container = sandbox.container_name(user_id)
-    executed_on = {"kind": "server", "sandbox": True, "os": "linux", "network": policy.network}
+    executed_on = {"kind": "server", "sandbox": True, "os": "linux", "network": _network_mode(policy)}
 
     def _audit(command: str, status: str, job_id: str) -> None:
         store.insert_terminal_audit(
@@ -304,3 +304,10 @@ async def server_terminal_job(
     except (TypeError, ValueError):
         return _err(400, "invalid_request", "`since`/`max_bytes` devem ser números")
     return JSONResponse({"ok": True, "call_id": job_id, "result": {**view, "executed_on": executed_on}})
+
+
+def _network_mode(policy) -> str:
+    """Rede do sandbox para o modelo e a UI: "none" | "filtered" | "open"."""
+    if policy.egress_allow:
+        return "filtered"
+    return "open" if policy.network else "none"

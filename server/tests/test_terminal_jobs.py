@@ -237,3 +237,14 @@ async def test_worker_proxy_confirms_job_start_and_never_for_logs(tmp_path: Path
         assert out["result"]["output"] == "tick" and len(asked) == 1  # logs não pergunta
     finally:
         await _stop(server)
+
+
+def test_network_mode_reflete_o_que_o_sandbox_alcanca():
+    from nexus_platform_server.terminal_dispatch import _network_mode
+    from nexus_platform_server.terminal_sandbox import TerminalPolicy
+
+    assert _network_mode(TerminalPolicy()) == "none"
+    assert _network_mode(TerminalPolicy(network=True)) == "open"
+    assert _network_mode(TerminalPolicy(egress_allow=["example.com"])) == "filtered"
+    # a lista vence a rede total (mais restritivo)
+    assert _network_mode(TerminalPolicy(network=True, egress_allow=["example.com"])) == "filtered"

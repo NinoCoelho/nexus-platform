@@ -178,7 +178,7 @@ chamando `POST /internal/bridge/dispatch`.
   relação ao comando anterior da conversa, acrescenta `destination_changed`.
 - `args.env` é ignorado no servidor (segredos não entram no sandbox); `cwd`
   fora de `/workspace` → 400 `cwd_outside_sandbox`.
-- Resultado inclui `executed_on {kind: "server", sandbox: true, os, cwd, network}`.
+- Resultado inclui `executed_on {kind: "server", sandbox: true, os, cwd, network}`, com `network` ∈ `"none" | "filtered" | "open"` (rede filtrada = só os domínios da lista do grupo).
 - Erros: 503 `server_terminal_unavailable`, 429 `busy`, 400 `cwd_outside_sandbox`.
 
 ## 14. Jobs reanexáveis (contrato — satélite e dispositivo servidor)
