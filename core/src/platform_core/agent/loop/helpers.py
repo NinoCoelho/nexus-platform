@@ -39,6 +39,8 @@ SKILL_MANAGE_TOOL = ToolSpec(
     name="skill_manage",
     description=(
         "Create, edit, patch, delete, write_file, or remove_file for a skill in the registry. "
+        "This is the ONLY way to change skills (never cp/mv/rm in the skills dir); when replacing "
+        "one, `view` the old version and back it up in the vault first. "
         "A skill is a prescriptive procedure you wrote for future-you, NOT a copy of library docs. "
         "Every SKILL.md MUST have this shape:\n\n"
         "  ---\n"
