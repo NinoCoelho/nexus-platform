@@ -4,7 +4,7 @@ import { Input } from "../Input";
 import { errMsg } from "../mind/http";
 import { graphApi, type KDetail, type KEntity, type KHealth, type KHit, type KStats, type KSubgraph } from "./api";
 import { typeColor } from "./colors";
-import ForceGraph, { type GEdge, type GNode } from "./ForceGraph";
+import ForceGraph, { type GEdge, type GNode } from "./ForceGraph3D";
 import { useT } from "../../i18n";
 
 const nodeR = (degree: number) => 5 + Math.min(10, Math.sqrt(degree) * 2.2);

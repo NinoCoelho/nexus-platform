@@ -44,3 +44,9 @@
   .gv-center { min-height: 360px; }
   .gv-side, .gv-detail { border: none; }
 }
+
+/* 3D — fundo em gradiente com tokens; o canvas WebGL é transparente. */
+.gv-canvas3d { background: radial-gradient(ellipse at 50% 40%, var(--surface) 0%, var(--bg) 75%); touch-action: auto; }
+.gv-3d-host { position: absolute; inset: 0; }
+.gv-3d-host canvas { display: block; cursor: grab; outline: none; }
+.gv-3d-host canvas:active { cursor: grabbing; }
