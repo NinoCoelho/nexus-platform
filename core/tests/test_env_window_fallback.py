@@ -39,3 +39,24 @@ def test_agent_loop_uses_the_same_window(monkeypatch):
     assert agent._context_window_for(None) == 200_000
     monkeypatch.delenv("NEXUS_LLM_CONTEXT_WINDOW")
     assert agent._context_window_for("GLM+") == 0
+
+
+def test_effective_window_honors_host_for_every_gate(monkeypatch):
+    """precheck, loom/compactor e sessions usam effective_context_window — eles
+    liam 32K para "strategy:*" enquanto o medidor mostrava 200K."""
+    from platform_core.agent.loop.overflow import DEFAULT_FALLBACK_WINDOW, effective_context_window
+
+    monkeypatch.setenv("NEXUS_LLM_CONTEXT_WINDOW", "200000")
+    assert effective_context_window("strategy:economy") == 200_000
+    assert effective_context_window("GLM-Flash") == 200_000
+    # um valor configurado no próprio modelo continua vencendo o do host
+    assert effective_context_window("strategy:economy", 64_000) == 64_000
+    monkeypatch.delenv("NEXUS_LLM_CONTEXT_WINDOW")
+    assert effective_context_window("strategy:economy") == DEFAULT_FALLBACK_WINDOW
+
+
+def test_turn_launcher_precheck_window_uses_host(monkeypatch):
+    from platform_core.server.services.turn_launcher import _resolve_context_window
+
+    monkeypatch.setenv("NEXUS_LLM_CONTEXT_WINDOW", "200000")
+    assert _resolve_context_window("strategy:economy")[1] == 200_000

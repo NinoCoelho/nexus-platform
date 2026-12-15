@@ -5,6 +5,7 @@ import json
 import logging
 import math
 import re
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 from platform_core.agent.loop.relevance import _content_text, score_messages
@@ -12,6 +13,7 @@ from platform_core.agent.loop.retention import partition
 from platform_core.home import vault_session_memory as _session_memory_fn
 
 from ..llm import ChatMessage, LLMProvider, Role
+from ..llm.types import StopReason
 
 log = logging.getLogger(__name__)
 
@@ -443,6 +445,44 @@ def _format_for_summarization(messages: list[ChatMessage]) -> str:
     return "\n\n".join(parts)
 
 
+# Reply budget for a summary. 1024 was enough for a plain model but a
+# reasoning model (glm-flash) spent all of it thinking and returned empty
+# ``content`` (stop_reason=length), so compaction never actually summarized.
+_SUMMARY_MAX_TOKENS = 4096
+# One retry at this budget when the first attempt ended on ``length`` with no
+# answer text — the model was still reasoning, not refusing.
+_SUMMARY_RETRY_MAX_TOKENS = 12288
+
+# ``registry id -> (provider, upstream name)``; wired by ``Agent`` so a
+# summarizer candidate that belongs to a *different* provider than the turn
+# (e.g. the default model on a local server while the turn runs on z.ai) is
+# sent to its own provider instead of failing with "Unknown Model".
+_model_resolver: Callable[[str], tuple[LLMProvider, str | None]] | None = None
+
+
+def set_model_resolver(
+    resolver: Callable[[str], tuple[LLMProvider, str | None]] | None,
+) -> None:
+    global _model_resolver
+    _model_resolver = resolver
+
+
+def _resolve_candidate(
+    candidate: str | None, default_provider: LLMProvider
+) -> list[tuple[LLMProvider, str | None]]:
+    """``(provider, model name)`` attempts for one candidate, most specific first."""
+    if not candidate:
+        return []
+    if _model_resolver is not None:
+        try:
+            provider, upstream = _model_resolver(candidate)
+            if provider is not None and upstream:
+                return [(provider, upstream)]
+        except Exception:  # noqa: BLE001 — unknown id: fall back to the turn's provider
+            pass
+    return [(default_provider, name) for name in _candidate_variants(candidate)]
+
+
 def _compact_model() -> str:
     """Optional ``[agent].compact_model`` — a cheap/fast model for summaries.
 
@@ -536,45 +576,59 @@ async def _call_summarizer(
     if model_id != _default_candidate():
         candidates.append(_default_candidate())
 
-    # Flatten to concrete per-candidate variants and drop duplicate names
-    # (a candidate and the default often normalize to the same upstream).
-    seen: set[str] = set()
-    variants: list[str | None] = []
+    # Flatten to concrete (provider, name) attempts and drop duplicates (a
+    # candidate and the default often normalize to the same upstream).
+    seen: set[tuple[int, str | None]] = set()
+    attempts: list[tuple[LLMProvider, str | None]] = []
     for candidate in candidates:
-        for name in _candidate_variants(candidate):
-            if name not in seen:
-                seen.add(name)
-                variants.append(name)
-    if not variants:
+        for prov, name in _resolve_candidate(candidate, provider):
+            key = (id(prov), name)
+            if key not in seen:
+                seen.add(key)
+                attempts.append((prov, name))
+    if not attempts:
         # No concrete name resolvable (no config, no turn model) — keep the
         # legacy single call with model=None so providers built with their
         # own default model still work; empty-model providers raise locally
         # and the loop degrades to "" (caller keeps full history).
-        variants = [None]
+        attempts = [(provider, None)]
 
-    for attempt, name in enumerate(variants):
-        try:
-            response = await provider.chat(
-                messages,
-                model=name,
-                max_tokens=1024,
-                tools=[],
-            )
-        except Exception as exc:
-            from ...error_classifier import is_budget_exceeded
-            if is_budget_exceeded(exc):
-                raise
+    for attempt, (prov, name) in enumerate(attempts):
+        budget = _SUMMARY_MAX_TOKENS
+        for _try in range(2):
+            try:
+                response = await prov.chat(
+                    messages,
+                    model=name,
+                    max_tokens=budget,
+                    tools=[],
+                )
+            except Exception as exc:
+                from ...error_classifier import is_budget_exceeded
+                if is_budget_exceeded(exc):
+                    raise
+                log.warning(
+                    "summarization LLM call failed for model=%s%s",
+                    name,
+                    " (falling back)" if attempt + 1 < len(attempts) else "",
+                    exc_info=True,
+                )
+                break
+            content = (response.content or "").strip()
+            if content:
+                return content
+            stop = getattr(response, "stop_reason", None)
+            reasoning = len(getattr(response, "reasoning_content", None) or "")
             log.warning(
-                "summarization LLM call failed for model=%s%s",
-                name,
-                " (falling back)" if attempt + 1 < len(variants) else "",
-                exc_info=True,
+                "summarization returned empty content for model=%s "
+                "(stop_reason=%s, reasoning_chars=%d, max_tokens=%d)",
+                name, stop, reasoning, budget,
             )
-            continue
-        content = (response.content or "").strip()
-        if content:
-            return content
-        log.warning("summarization returned empty content for model=%s", name)
+            # Out of budget while still reasoning → one retry with more room.
+            if stop == StopReason.LENGTH and budget < _SUMMARY_RETRY_MAX_TOKENS:
+                budget = _SUMMARY_RETRY_MAX_TOKENS
+                continue
+            break
     return ""
 
 

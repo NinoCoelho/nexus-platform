@@ -368,6 +368,15 @@ def effective_context_window(model: str, configured: int = 0) -> int:
     """
     if configured and configured > 0:
         return int(configured)
+    # Janela informada pelo host (gateway da plataforma): o worker pede nomes
+    # lógicos ("strategy:*", "auto") que a tabela por nome não reconhece, então
+    # sem isto o pré-check, o compactor e o loom caíam no fallback de 32K
+    # enquanto o medidor da UI (que já lia o host) mostrava 200K.
+    from ...config_file import env_llm_context_window
+
+    host = env_llm_context_window()
+    if host > 0:
+        return host
     known = known_context_window(model)
     return known if known > 0 else DEFAULT_FALLBACK_WINDOW
 
