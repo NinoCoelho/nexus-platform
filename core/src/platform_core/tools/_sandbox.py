@@ -14,6 +14,7 @@ Runs user-provided Python code in a subprocess with:
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -160,6 +161,15 @@ def assert_full_coverage():
 """)
 
 
+_NETWORK_ATTEMPT = re.compile(r"https?://|httpfs|read_csv_auto\s*\(\s*['\"]http", re.IGNORECASE)
+NETWORK_HINT = (
+    "The analyze sandbox has no network access by design (DuckDB httpfs and URLs cannot "
+    "work here, whatever the TLS settings). Download the file into the vault first with "
+    "`http_call` + `save_to` (add `insecure_tls: true` only if the site's certificate is "
+    "expired/invalid; the user is asked to confirm), then run `vault_csv` on that vault path."
+)
+
+
 def run_sandbox(
     script: str,
     context: dict[str, Any],
@@ -211,6 +221,8 @@ def run_sandbox(
     if return_code != 0:
         response["exit_code"] = return_code
         response["ok"] = False
+        if _NETWORK_ATTEMPT.search(script):
+            response["hint"] = NETWORK_HINT
     else:
         response["ok"] = True
     return response
