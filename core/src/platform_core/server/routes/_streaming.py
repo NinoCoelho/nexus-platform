@@ -117,7 +117,7 @@ class TurnAccumulator:
             }
             for k in (
                 "likely_cause", "estimated_input_tokens", "context_window",
-                "actions", "rate_limit_reset",
+                "actions", "rate_limit_reset", "tool_cut",
             ):
                 if k in event:
                     err_payload[k] = event[k]

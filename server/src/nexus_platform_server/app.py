@@ -15,6 +15,8 @@ from types import SimpleNamespace
 import httpx
 from fastapi import FastAPI
 
+from .errors import ApiProblem, api_problem_handler
+
 from .auth import AuthService
 from .classifier import get_runtime
 from .config import PlatformConfig
@@ -131,6 +133,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
         openapi_url=None,  # produto single-owner; nenhuma API pública documentada
         lifespan=lifespan,
     )
+    app.add_exception_handler(ApiProblem, api_problem_handler)  # type: ignore[arg-type]
     app.state.platform = SimpleNamespace(
         config=config,
         store=store,

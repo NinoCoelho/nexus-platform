@@ -1,0 +1,22 @@
+{
+  "err.length": "La respuesta fue más larga de lo que el modelo puede escribir de una vez. Pídele que continúe, o divide el trabajo en partes más pequeñas.",
+  "err.length_tool_cut": "La respuesta fue más larga de lo que el modelo puede escribir de una vez (una llamada a una herramienta se cortó a la mitad). Pídele que continúe, o divide el trabajo en partes más pequeñas.",
+  "err.language_unsupported": "Idioma no compatible.",
+  "err.unknown": "Algo salió mal.",
+  "err.http": "Error {status}.",
+  "err.no_response": "El modelo no respondió.",
+  "err.quota": "Cuota excedida: espera a la próxima semana o usa un reinicio.",
+  "err.default_active": "Este modelo es el predeterminado activo: promueve otro modelo antes de eliminarlo o deshabilitarlo.",
+  "err.provider_exists": "Ya existe un proveedor con ese nombre.",
+  "err.model_exists": "Ya existe un modelo con ese nombre.",
+  "err.name_reserved": "«{name}» es un nombre reservado del enrutador: elige otro.",
+  "err.name_reserved_strategy": "Los nombres que empiezan con «strategy:» están reservados: elige otro.",
+  "err.model_disabled": "El modelo está deshabilitado: habilítalo (o elige otro) antes de usarlo en el enrutador.",
+  "err.model_not_found": "Modelo no encontrado: la lista puede estar desactualizada.",
+  "err.provider_required": "Elige un proveedor para el modelo.",
+  "err.provider_not_found": "Proveedor no encontrado: la lista puede estar desactualizada.",
+  "err.provider_disabled": "El proveedor «{name}» está deshabilitado: habilítalo o elige otro.",
+  "err.provider_in_use": "Este proveedor aún tiene modelos vinculados: edita los modelos para desvincularlos (o elige otro proveedor) antes de eliminarlo.",
+  "err.model_not_allowed": "Este grupo no tiene acceso al modelo seleccionado.",
+  "err.unknown_model": "El modelo ya no existe: actualiza la lista y elige otro."
+}

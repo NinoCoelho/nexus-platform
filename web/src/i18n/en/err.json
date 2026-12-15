@@ -1,0 +1,22 @@
+{
+  "err.length": "The response got longer than the model can write in one go. Ask it to continue, or split the work into smaller parts.",
+  "err.length_tool_cut": "The response got longer than the model can write in one go (a tool call was cut off midway). Ask it to continue, or split the work into smaller parts.",
+  "err.language_unsupported": "Unsupported language.",
+  "err.unknown": "Something went wrong.",
+  "err.http": "Error {status}.",
+  "err.no_response": "The model did not respond.",
+  "err.quota": "Quota exceeded — wait for next week or use a reset.",
+  "err.default_active": "This model is the active default — promote another model before removing or disabling it.",
+  "err.provider_exists": "A provider with this name already exists.",
+  "err.model_exists": "A model with this name already exists.",
+  "err.name_reserved": "\"{name}\" is a reserved router name — pick another.",
+  "err.name_reserved_strategy": "Names starting with \"strategy:\" are reserved — pick another.",
+  "err.model_disabled": "The model is disabled — enable it (or pick another) before using it in the router.",
+  "err.model_not_found": "Model not found — the list may be out of date.",
+  "err.provider_required": "Pick a provider for the model.",
+  "err.provider_not_found": "Provider not found — the list may be out of date.",
+  "err.provider_disabled": "The provider \"{name}\" is disabled — enable it or pick another.",
+  "err.provider_in_use": "This provider still has linked models — edit the models to unlink them (or pick another provider) before deleting.",
+  "err.model_not_allowed": "This group has no access to the selected model.",
+  "err.unknown_model": "The model no longer exists — refresh the list and pick another."
+}

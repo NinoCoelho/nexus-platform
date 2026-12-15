@@ -84,4 +84,31 @@ def me(request: Request) -> dict[str, Any]:
         "role": user["role"],
         "plan": plan["name"] if plan else None,
         "quota": quota,
+        # i18n: None = seguir o idioma do navegador
+        "language": user.get("language"),
     }
+
+
+SUPPORTED_UI_LANGUAGES = ("pt", "en", "es")
+
+
+class MePatch(BaseModel):
+    # None (ou ausente) = seguir o navegador; qualquer outro valor precisa ser suportado.
+    language: str | None = None
+
+
+@router.patch("/me")
+def patch_me(payload: MePatch, request: Request) -> dict[str, Any]:
+    platform = _platform(request)
+    principal = platform.auth.principal_from_bearer(request)
+    if principal is None:
+        raise HTTPException(status_code=401, detail="unauthorized")
+    language = payload.language
+    if language is not None and language not in SUPPORTED_UI_LANGUAGES:
+        raise HTTPException(
+            status_code=422,
+            detail={"reason": "unsupported language", "code": "language_unsupported"},
+        )
+    if not platform.store.set_user_language(principal.user_id, language):
+        raise HTTPException(status_code=404, detail="user not found")
+    return {"ok": True, "language": language}

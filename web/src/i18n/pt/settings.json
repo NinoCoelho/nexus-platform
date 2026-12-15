@@ -1,0 +1,7 @@
+{
+  "settings.language.title": "Idioma",
+  "settings.language.hint": "Idioma da interface. “Automático” segue o navegador.",
+  "settings.language.auto": "Automático (navegador)",
+  "settings.language.saved": "Idioma salvo",
+  "settings.language.error": "Não foi possível salvar o idioma"
+}

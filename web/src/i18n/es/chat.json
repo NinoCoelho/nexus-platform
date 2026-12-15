@@ -1,0 +1,110 @@
+{
+  "chat.reasoning": "Razonamiento",
+  "chat.live.thinking": [
+    "Pensando",
+    "Cavilando",
+    "Dándole vueltas",
+    "Rumiando",
+    "Desenredando",
+    "Atando cabos",
+    "Ordenando las ideas",
+    "Haciendo cuentas",
+    "Moviendo hilos",
+    "Consultando mis neuronas"
+  ],
+  "chat.live.writing": [
+    "Escribiendo",
+    "Puliendo las frases",
+    "Hilando la respuesta",
+    "Dando los últimos retoques"
+  ],
+  "chat.live.digesting": [
+    "Leyendo entre líneas",
+    "Juntando las piezas",
+    "Separando el grano de la paja",
+    "Digiriendo el resultado"
+  ],
+  "chat.live.tool.terminal": [
+    "Metiendo mano en la terminal",
+    "Pidiéndole permiso al shell",
+    "Ejecutando unos comandos",
+    "Cruzando los dedos por el exit 0"
+  ],
+  "chat.live.tool.http": [
+    "Tocando la puerta de la API",
+    "Pidiéndole al servidor con educación",
+    "Pescando datos en la red",
+    "Esperando a que el servidor despierte"
+  ],
+  "chat.live.tool.vault_write": [
+    "Guardándolo con cariño en el vault",
+    "Ordenando la estantería",
+    "Etiquetando la nota"
+  ],
+  "chat.live.tool.vault": [
+    "Hojeando el vault",
+    "Revolviendo los cajones",
+    "Buscando esa nota",
+    "Desempolvando archivos"
+  ],
+  "chat.live.tool.recall": [
+    "Rebuscando en conversaciones antiguas",
+    "Tirando del hilo de la memoria"
+  ],
+  "chat.live.tool.memory": [
+    "Hurgando en la memoria",
+    "Recordando dónde lo dejé"
+  ],
+  "chat.live.tool.kanban": [
+    "Moviendo post-its",
+    "Arrastrando tarjetas"
+  ],
+  "chat.live.tool.calendar": [
+    "Consultando la agenda",
+    "Buscando un hueco en el calendario"
+  ],
+  "chat.live.tool.data": [
+    "Contando filas",
+    "Alineando columnas",
+    "Charlando con la hoja de cálculo"
+  ],
+  "chat.live.tool.visual": [
+    "Dibujando unos gráficos",
+    "Afilando los ejes"
+  ],
+  "chat.live.tool.skill": [
+    "Consultando el manual",
+    "Hojeando el recetario"
+  ],
+  "chat.live.tool.page": [
+    "Echando un vistazo a la página",
+    "Mirando el navegador"
+  ],
+  "chat.live.tool.ocr": [
+    "Descifrando la letra",
+    "Entornando los ojos ante la imagen"
+  ],
+  "chat.live.tool.ask": [
+    "Esperándote"
+  ],
+  "chat.live.tool.delegate": [
+    "Llamando refuerzos",
+    "Pasando la pelota"
+  ],
+  "chat.live.tool.default": [
+    "Ejecutando {name}",
+    "Haciendo que la magia ocurra",
+    "Moviendo algunos hilos"
+  ],
+  "chat.hint.full": "Entendido: {domain} — {tier}",
+  "chat.hint.domain": "Entendido: {domain}",
+  "chat.hint.tier": "Entendido: {tier}",
+  "chat.hint.d.coding": "código",
+  "chat.hint.d.reasoning": "análisis",
+  "chat.hint.d.writing": "texto",
+  "chat.hint.d.general": "conversación",
+  "chat.hint.t.simple": "algo rápido",
+  "chat.hint.t.medium": "de tamaño medio",
+  "chat.hint.t.complex": "un trabajo elaborado",
+  "chat.hint.t.advanced": "un desafío de peso"
+}

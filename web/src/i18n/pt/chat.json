@@ -1,0 +1,110 @@
+{
+  "chat.reasoning": "Raciocínio",
+  "chat.live.thinking": [
+    "Pensando",
+    "Matutando",
+    "Ruminando",
+    "Cogitando",
+    "Destrinchando",
+    "Conectando os pontos",
+    "Alinhando as ideias",
+    "Fazendo as contas",
+    "Mexendo os pauzinhos",
+    "Consultando meus neurônios"
+  ],
+  "chat.live.writing": [
+    "Escrevendo",
+    "Burilando as frases",
+    "Costurando a resposta",
+    "Dando o acabamento"
+  ],
+  "chat.live.digesting": [
+    "Lendo as entrelinhas",
+    "Juntando as peças",
+    "Separando o joio do trigo",
+    "Digerindo o resultado"
+  ],
+  "chat.live.tool.terminal": [
+    "Metendo a mão no terminal",
+    "Pedindo licença ao shell",
+    "Rodando uns comandos",
+    "Cruzando os dedos pro exit 0"
+  ],
+  "chat.live.tool.http": [
+    "Batendo na porta da API",
+    "Pedindo ao servidor com educação",
+    "Pescando dados na rede",
+    "Esperando o servidor acordar"
+  ],
+  "chat.live.tool.vault_write": [
+    "Guardando com carinho no vault",
+    "Arrumando a estante",
+    "Etiquetando a nota"
+  ],
+  "chat.live.tool.vault": [
+    "Folheando o vault",
+    "Revirando as gavetas",
+    "Procurando aquela nota",
+    "Desempoeirando arquivos"
+  ],
+  "chat.live.tool.recall": [
+    "Vasculhando conversas antigas",
+    "Puxando o fio da memória"
+  ],
+  "chat.live.tool.memory": [
+    "Cutucando a memória",
+    "Lembrando onde deixei"
+  ],
+  "chat.live.tool.kanban": [
+    "Mexendo nos post-its",
+    "Arrastando cartões"
+  ],
+  "chat.live.tool.calendar": [
+    "Consultando a agenda",
+    "Procurando um espaço no calendário"
+  ],
+  "chat.live.tool.data": [
+    "Contando linhas",
+    "Alinhando colunas",
+    "Conversando com a planilha"
+  ],
+  "chat.live.tool.visual": [
+    "Desenhando uns gráficos",
+    "Passando o lápis nos eixos"
+  ],
+  "chat.live.tool.skill": [
+    "Consultando o manual",
+    "Folheando o livro de receitas"
+  ],
+  "chat.live.tool.page": [
+    "Espiando a página",
+    "Dando uma olhada no navegador"
+  ],
+  "chat.live.tool.ocr": [
+    "Decifrando a letra",
+    "Apurando a vista"
+  ],
+  "chat.live.tool.ask": [
+    "Esperando você"
+  ],
+  "chat.live.tool.delegate": [
+    "Chamando reforços",
+    "Passando a bola"
+  ],
+  "chat.live.tool.default": [
+    "Executando {name}",
+    "Fazendo a mágica acontecer",
+    "Mexendo uns pauzinhos"
+  ],
+  "chat.hint.full": "Entendi: {domain} — {tier}",
+  "chat.hint.domain": "Entendi: {domain}",
+  "chat.hint.tier": "Entendi: {tier}",
+  "chat.hint.d.coding": "código",
+  "chat.hint.d.reasoning": "análise",
+  "chat.hint.d.writing": "texto",
+  "chat.hint.d.general": "conversa",
+  "chat.hint.t.simple": "algo rápido",
+  "chat.hint.t.medium": "de médio porte",
+  "chat.hint.t.complex": "um trabalho elaborado",
+  "chat.hint.t.advanced": "um desafio de peso"
+}

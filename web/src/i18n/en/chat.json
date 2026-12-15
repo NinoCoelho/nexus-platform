@@ -1,0 +1,110 @@
+{
+  "chat.reasoning": "Reasoning",
+  "chat.live.thinking": [
+    "Thinking",
+    "Pondering",
+    "Mulling it over",
+    "Chewing on it",
+    "Untangling",
+    "Connecting the dots",
+    "Lining up ideas",
+    "Crunching the numbers",
+    "Pulling some strings",
+    "Consulting my neurons"
+  ],
+  "chat.live.writing": [
+    "Writing",
+    "Polishing the sentences",
+    "Stitching the answer together",
+    "Adding the finishing touches"
+  ],
+  "chat.live.digesting": [
+    "Reading between the lines",
+    "Putting the pieces together",
+    "Separating wheat from chaff",
+    "Digesting the result"
+  ],
+  "chat.live.tool.terminal": [
+    "Getting my hands dirty in the terminal",
+    "Asking the shell nicely",
+    "Running a few commands",
+    "Crossing fingers for exit 0"
+  ],
+  "chat.live.tool.http": [
+    "Knocking on the API's door",
+    "Asking the server politely",
+    "Fishing for data on the network",
+    "Waiting for the server to wake up"
+  ],
+  "chat.live.tool.vault_write": [
+    "Filing it lovingly in the vault",
+    "Tidying the shelf",
+    "Labeling the note"
+  ],
+  "chat.live.tool.vault": [
+    "Flipping through the vault",
+    "Rummaging through the drawers",
+    "Looking for that note",
+    "Dusting off files"
+  ],
+  "chat.live.tool.recall": [
+    "Digging through old conversations",
+    "Pulling the thread of memory"
+  ],
+  "chat.live.tool.memory": [
+    "Poking at my memory",
+    "Remembering where I left it"
+  ],
+  "chat.live.tool.kanban": [
+    "Moving sticky notes around",
+    "Dragging cards"
+  ],
+  "chat.live.tool.calendar": [
+    "Checking the calendar",
+    "Looking for a gap in the schedule"
+  ],
+  "chat.live.tool.data": [
+    "Counting rows",
+    "Lining up columns",
+    "Chatting with the spreadsheet"
+  ],
+  "chat.live.tool.visual": [
+    "Sketching some charts",
+    "Sharpening the axes"
+  ],
+  "chat.live.tool.skill": [
+    "Consulting the manual",
+    "Flipping through the cookbook"
+  ],
+  "chat.live.tool.page": [
+    "Peeking at the page",
+    "Taking a look at the browser"
+  ],
+  "chat.live.tool.ocr": [
+    "Deciphering the handwriting",
+    "Squinting at the image"
+  ],
+  "chat.live.tool.ask": [
+    "Waiting for you"
+  ],
+  "chat.live.tool.delegate": [
+    "Calling in reinforcements",
+    "Passing the ball"
+  ],
+  "chat.live.tool.default": [
+    "Running {name}",
+    "Making the magic happen",
+    "Pulling some strings"
+  ],
+  "chat.hint.full": "Got it: {domain} — {tier}",
+  "chat.hint.domain": "Got it: {domain}",
+  "chat.hint.tier": "Got it: {tier}",
+  "chat.hint.d.coding": "code",
+  "chat.hint.d.reasoning": "analysis",
+  "chat.hint.d.writing": "writing",
+  "chat.hint.d.general": "conversation",
+  "chat.hint.t.simple": "something quick",
+  "chat.hint.t.medium": "mid-sized",
+  "chat.hint.t.complex": "an elaborate job",
+  "chat.hint.t.advanced": "a heavyweight challenge"
+}

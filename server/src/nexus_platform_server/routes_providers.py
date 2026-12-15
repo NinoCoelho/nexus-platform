@@ -37,6 +37,8 @@ from typing import Any
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
+
+from .errors import ApiProblem
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -140,7 +142,7 @@ def create_provider(payload: ProviderPayload, request: Request) -> dict[str, Any
     _master(request)
     store = _store(request)
     if store.get_provider_by_name(payload.name) is not None:
-        raise HTTPException(status_code=409, detail="provider already exists")
+        raise ApiProblem(409, "provider already exists", code="provider_exists")
     provider_id = uuid.uuid4().hex
     # Cifra ANTES e grava num INSERT só — nunca existe provedor "sem a key
     # que o admin mandou" entre duas escritas. "" na criação = sem key.
@@ -170,7 +172,7 @@ def patch_provider(
     if new_name is not None:
         existing = store.get_provider_by_name(new_name)
         if existing is not None and existing["id"] != provider_id:
-            raise HTTPException(status_code=409, detail="provider already exists")
+            raise ApiProblem(409, "provider already exists", code="provider_exists")
     patch.pop("api_key", None)  # auth vai por set_provider_api_key (cifrada)
     if "base_url" in patch:
         patch["base_url"] = _norm_base_url(patch["base_url"])

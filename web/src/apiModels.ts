@@ -11,6 +11,7 @@
 // nunca existe no server). Um modelo com provider_id resolvido herda
 // base_url/api_key_env do provedor (o provedor vence sobre a linha).
 
+import { hasKey, t, type I18nKey } from "./i18n";
 import { api, ApiError } from "./api";
 
 export type ModelRow = {
@@ -590,6 +591,14 @@ export function describeModelError(e: unknown): string {
   const detail = typeof body.detail === "string" ? body.detail : "";
   const proxy = body.error as { code?: string; message?: string } | undefined;
   const code = proxy?.code ?? "";
+
+  // Preferido: `code` estável do servidor → texto no idioma do usuário.
+  const direct = typeof body.code === "string" ? body.code : "";
+  if (direct && hasKey(`err.${direct}`)) {
+    return t(`err.${direct}` as I18nKey, (body.params ?? {}) as Record<string, string | number>);
+  }
+  if (code && hasKey(`err.${code}`)) return t(`err.${code}` as I18nKey);
+  // Abaixo: gateways antigos, sem `code` — casam por texto (legado; remover depois).
 
   if (detail.includes("default") && detail.includes("promote another model")) {
     return "Este modelo é o default ativo — promova outro modelo antes de removê-lo ou desabilitá-lo.";

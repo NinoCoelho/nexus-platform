@@ -144,3 +144,29 @@ def _app_with(config):
     from nexus_platform_server.app import create_app
 
     return create_app(config)
+
+
+async def test_language_preference_roundtrip_and_validation(tmp_path, app_config):
+    """i18n: idioma gravado na conta; None = seguir o navegador; inválido = 422."""
+    app_config.data_dir.mkdir(parents=True, exist_ok=True)
+    app = _app_with(app_config)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
+        boot = await client.post(
+            "/auth/bootstrap", json={"email": "m@corp.com", "password": "pw123456"}
+        )
+        h = {"Authorization": f"Bearer {boot.json()['token']}"}
+        assert (await client.get("/auth/me", headers=h)).json()["language"] is None
+        for lang in ("es", "en", "pt"):
+            r = await client.patch("/auth/me", headers=h, json={"language": lang})
+            assert r.status_code == 200 and r.json()["language"] == lang
+            assert (await client.get("/auth/me", headers=h)).json()["language"] == lang
+        bad = await client.patch("/auth/me", headers=h, json={"language": "de"})
+        assert bad.status_code == 422
+        assert bad.json()["detail"]["code"] == "language_unsupported"
+        # voltar ao automático (navegador)
+        r = await client.patch("/auth/me", headers=h, json={"language": None})
+        assert r.status_code == 200
+        assert (await client.get("/auth/me", headers=h)).json()["language"] is None
+        # sem token: 401
+        assert (await client.patch("/auth/me", json={"language": "en"})).status_code == 401

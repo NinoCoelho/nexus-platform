@@ -2,6 +2,7 @@ import type { Msg } from "./chatUtils";
 import {
   digestingWords, hintText, thinkingWords, toolWords, writingWords, type RoutingHint,
 } from "./liveWords";
+import { useLang } from "../../i18n";
 import { useRotatingWord } from "./useRotatingWord";
 
 export type AgentStatusInfo = { words: string[]; suffix?: string; key: string };
@@ -23,6 +24,7 @@ export function agentStatusInfo(messages: Msg[], busy: boolean, thinking: boolea
 }
 
 export function AgentStatus({ info, hint }: { info: AgentStatusInfo | null; hint?: RoutingHint | null }) {
+  useLang();
   const word = useRotatingWord(info?.words ?? [], !!info);
   if (!info) return null;
   const h = hintText(hint);

@@ -1,3 +1,4 @@
+import { useT } from "../../i18n";
 import { thinkingWords } from "./liveWords";
 import { useRotatingWord } from "./useRotatingWord";
 import { useRef, useState } from "react";
@@ -179,12 +180,13 @@ export function AssistantMsg({
  * Enquanto `live`, o rótulo varia ("Matutando…", "Ruminando…"); depois, "Raciocínio". */
 export function Reasoning({ text, live }: { text: string; live?: boolean }) {
   const [open, setOpen] = useState(false);
+  const { t } = useT();
   const word = useRotatingWord(thinkingWords(), !!live, 2400);
   return (
     <div className="reasoning">
       <button className="reasoning-head" onClick={() => setOpen(!open)} aria-expanded={open}>
         <Brain size={13} />{" "}
-        {live ? <span className="reasoning-word" key={word}>{word}…</span> : "Raciocínio"} {open ? "▾" : "▸"}
+        {live ? <span className="reasoning-word" key={word}>{word}…</span> : t("chat.reasoning")} {open ? "▾" : "▸"}
       </button>
       {open && <p className="reasoning-text">{text}</p>}
     </div>

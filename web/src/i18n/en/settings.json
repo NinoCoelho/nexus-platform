@@ -1,0 +1,7 @@
+{
+  "settings.language.title": "Language",
+  "settings.language.hint": "Interface language. “Automatic” follows your browser.",
+  "settings.language.auto": "Automatic (browser)",
+  "settings.language.saved": "Language saved",
+  "settings.language.error": "Could not save the language"
+}

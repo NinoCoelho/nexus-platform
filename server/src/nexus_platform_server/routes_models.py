@@ -54,6 +54,8 @@ from typing import Any
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, HTTPException, Request
+
+from .errors import ApiProblem
 from pydantic import BaseModel, Field, field_validator
 
 from . import model_catalog as public_catalog
@@ -202,20 +204,22 @@ def _find_model(store: PlatformStore, name: str) -> dict[str, Any] | None:
 def _reject_reserved(name: str) -> None:
     lowered = name.strip().lower()
     if lowered == AUTO_MODEL:
-        raise HTTPException(status_code=409, detail=f"'{AUTO_MODEL}' is a reserved name")
+        raise ApiProblem(409, f"'{AUTO_MODEL}' is a reserved name", code="name_reserved",
+                         params={"name": AUTO_MODEL})
     if lowered.startswith("strategy:"):
         # namespace do roteador de estratégias — nunca é nome de modelo real
-        raise HTTPException(
-            status_code=409, detail="names starting with 'strategy:' are reserved"
-        )
+        raise ApiProblem(409, "names starting with 'strategy:' are reserved",
+                         code="name_reserved_strategy")
 
 
 def _require_enabled_model(store: PlatformStore, name: str) -> dict[str, Any]:
     row = _find_model(store, name)
     if row is None:
-        raise HTTPException(status_code=404, detail=f"no such model: {name}")
+        raise ApiProblem(404, f"no such model: {name}", code="model_not_found",
+                         params={"name": name})
     if not row["enabled"]:
-        raise HTTPException(status_code=409, detail=f"model is disabled: {name}")
+        raise ApiProblem(409, f"model is disabled: {name}", code="model_disabled",
+                         params={"name": name})
     return row
 
 
@@ -224,14 +228,13 @@ def _require_provider(store: PlatformStore, provider_id: str | None) -> dict[str
     ⇒ 404; existente mas DESABILITADO ⇒ 422 — nenhuma linha aponta para
     provedor fora do ar (o proxy devolveria 404 na resolução)."""
     if not provider_id:
-        raise HTTPException(status_code=422, detail="provider_id is required")
+        raise ApiProblem(422, "provider_id is required", code="provider_required")
     provider = store.get_provider(provider_id)
     if provider is None:
-        raise HTTPException(status_code=404, detail=f"no such provider: {provider_id}")
+        raise ApiProblem(404, f"no such provider: {provider_id}", code="provider_not_found")
     if not provider["enabled"]:
-        raise HTTPException(
-            status_code=422, detail=f"provider is disabled: {provider['name']}"
-        )
+        raise ApiProblem(422, f"provider is disabled: {provider['name']}",
+                         code="provider_disabled", params={"name": provider["name"]})
     return provider
 
 
@@ -430,7 +433,7 @@ def create_model(payload: ModelPayload, request: Request) -> dict[str, Any]:
     _reject_reserved(payload.name)
     _require_provider(store, payload.provider_id)
     if _find_model(store, payload.name) is not None:
-        raise HTTPException(status_code=409, detail="model already exists")
+        raise ApiProblem(409, "model already exists", code="model_exists")
     store.upsert_model(
         name=payload.name,
         # base_url/api_key_env não vêm mais do payload (v2.1): o dono é o
@@ -461,7 +464,8 @@ def patch_model(name: str, payload: ModelPatch, request: Request) -> dict[str, A
     store = _store(request)
     row = _find_model(store, name)
     if row is None:
-        raise HTTPException(status_code=404, detail=f"no such model: {name}")
+        raise ApiProblem(404, f"no such model: {name}", code="model_not_found",
+                         params={"name": name})
     patch = payload.model_dump(exclude_none=True)
     # context_window: null EXPLÍCITO limpa (exclude_none o descartaria);
     # ausente mantém o valor atual.
@@ -480,7 +484,7 @@ def patch_model(name: str, payload: ModelPatch, request: Request) -> dict[str, A
     if new_name is not None and new_name != name:
         _reject_reserved(new_name)
         if _find_model(store, new_name) is not None:
-            raise HTTPException(status_code=409, detail="model already exists")
+            raise ApiProblem(409, "model already exists", code="model_exists")
     # Valida só a TROCA de provedor (existe + habilitado). Reenviar o mesmo
     # provider_id (o diálogo sempre manda) não pode travar a edição de um
     # modelo cujo provedor foi desabilitado — inclusive para desabilitá-lo.
@@ -488,10 +492,8 @@ def patch_model(name: str, payload: ModelPatch, request: Request) -> dict[str, A
         _require_provider(store, patch["provider_id"])
     merged = {**row, **patch}
     if merged["is_default"] and not merged["enabled"]:
-        raise HTTPException(
-            status_code=409,
-            detail="cannot disable the active default — promote another model first",
-        )
+        raise ApiProblem(409, "cannot disable the active default — promote another model first",
+                         code="default_active")
     if row["is_default"] and not merged["is_default"]:
         # despromover sem promover outro deixa o catálogo sem default —
         # o proxy não tem para onde cair em pedidos sem model explícito
@@ -501,10 +503,8 @@ def patch_model(name: str, payload: ModelPatch, request: Request) -> dict[str, A
             if r["name"] != name and r["enabled"] and r["is_default"]
         ]
         if not others:
-            raise HTTPException(
-                status_code=409,
-                detail="cannot demote the only enabled default — promote another model first",
-            )
+            raise ApiProblem(409, "cannot demote the only enabled default — promote another model first",
+                             code="default_active")
     if new_name is not None and new_name != name:
         # cascata numa transação (estratégias, roteador, gates de grupo);
         # os demais campos do PATCH são aplicados logo depois, já no nome novo
@@ -542,12 +542,11 @@ def delete_model(name: str, request: Request) -> dict[str, Any]:
     store = _store(request)
     row = _find_model(store, name)
     if row is None:
-        raise HTTPException(status_code=404, detail=f"no such model: {name}")
+        raise ApiProblem(404, f"no such model: {name}", code="model_not_found",
+                         params={"name": name})
     if row["is_default"] and row["enabled"]:
-        raise HTTPException(
-            status_code=409,
-            detail="cannot delete the active default — promote another model first",
-        )
+        raise ApiProblem(409, "cannot delete the active default — promote another model first",
+                         code="default_active")
     store.delete_model(name)  # limpa refs no router_config (mesma transação)
     return {"deleted": name}
 

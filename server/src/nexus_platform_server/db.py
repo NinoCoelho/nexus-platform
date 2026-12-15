@@ -254,6 +254,8 @@ class PlatformStore:
             self._ensure_column("models", "routing_enabled", "INTEGER NOT NULL DEFAULT 1")
             self._ensure_column("models", "allow_fallback", "INTEGER NOT NULL DEFAULT 1")
             self._ensure_column("models", "cached_input_price", "REAL")
+            # i18n: idioma da interface escolhido pelo usuário (NULL = seguir o navegador)
+            self._ensure_column("users", "language", "TEXT")
             self._ensure_column("usage_events", "strategy", "TEXT NOT NULL DEFAULT ''")
             # NAIE §0.1: quem atendeu de fato (nome lógico fica em `model`)
             self._ensure_column("usage_events", "upstream_model", "TEXT NOT NULL DEFAULT ''")
@@ -325,6 +327,15 @@ class PlatformStore:
     def get_user(self, user_id: str) -> dict[str, Any] | None:
         row = self._conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
         return dict(row) if row else None
+
+    def set_user_language(self, user_id: str, language: str | None) -> bool:
+        """Grava o idioma da interface (``pt``/``en``/``es``; None = seguir o navegador)."""
+        with self.write_lock:
+            cur = self._conn.execute(
+                "UPDATE users SET language = ? WHERE id = ?", (language, user_id)
+            )
+            self._conn.commit()
+            return cur.rowcount > 0
 
     def list_users(self) -> list[dict[str, Any]]:
         rows = self._conn.execute("SELECT * FROM users ORDER BY created_at").fetchall()

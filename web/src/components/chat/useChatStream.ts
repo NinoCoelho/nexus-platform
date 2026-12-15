@@ -1,3 +1,4 @@
+import { frameErrorMessage, t as tr } from "../../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, sseStream, ApiError } from "../../api";
 import { subscribeSse } from "../apps/http";
@@ -225,14 +226,14 @@ export function useChatStream(opts: {
       case "error": {
         setRetrying(null);
         if (JSON.stringify(obj).includes("quota_exceeded")) {
-          setQuotaHit("Quota excedida — aguarde a próxima semana ou use um reset.");
+          setQuotaHit(tr("err.quota"));
         }
         if (obj.reason === "cancelled" && t.cancelRequested) {
           // Parar mantém o que já foi respondido; só a bolha vazia sai.
           if (t.stopRequested) setMessages(dropEmptyAssistant);
           return;
         }
-        setError(String(obj.detail ?? "O modelo não respondeu."));
+        setError(frameErrorMessage(obj));
         setMessages(dropEmptyAssistant);
         return;
       }

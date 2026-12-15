@@ -1,5 +1,7 @@
 export type Me = {
   id: string;
+  /** Idioma da interface gravado na conta (null/ausente = seguir o navegador). */
+  language?: string | null;
   email: string;
   role: string;
   plan: string | null;

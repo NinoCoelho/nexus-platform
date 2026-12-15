@@ -34,6 +34,7 @@ import Admin from "./screens/Admin";
 import Sessions from "./screens/Sessions";
 import Knowledge from "./screens/Knowledge";
 import { OPEN_KB_EVENT } from "./components/kb/KbLink";
+import { applyAccountLanguage } from "./i18n";
 // Mente (grafos, heartbeat, sonhos) é pesada: só baixa ao abrir.
 const Mente = lazy(() => import("./screens/Mente"));
 import { NotificationsProvider } from "./components/notifications/NotificationsProvider";
@@ -83,6 +84,8 @@ const COLLAPSED_KEY = "nxp-sidebar-collapsed";
 export default function App() {
   const [view, setView] = useState<View>("loading");
   const [me, setMe] = useState<Me | null>(null);
+  // Idioma da conta (null = seguir o navegador) vale assim que o perfil chega.
+  useEffect(() => { if (me) applyAccountLanguage(me.language ?? null); }, [me]);
   const [acceptToken, setAcceptToken] = useState<string | null>(null);
   const [collapsedPref, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1");
   // Telas estreitas (≤620px) sempre recolhem o trilho — a preferência salva

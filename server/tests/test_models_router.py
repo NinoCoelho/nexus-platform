@@ -924,3 +924,50 @@ def test_api_models_flags_unconfigured_strategies(tmp_path: Path) -> None:
     request = _user_request(store, _config(tmp_path))
     view = routes_models.list_my_models(request)
     assert view["unconfigured"] == ["balanced", "performance", "local"]
+
+
+def test_model_errors_carry_stable_codes_for_the_ui(tmp_path: Path) -> None:
+    """i18n: a UI traduz por `code`, nunca pelo texto de `detail`."""
+    from nexus_platform_server.errors import ApiProblem
+
+    store = PlatformStore(tmp_path / "platform.db")
+    request = _request(store, _config(tmp_path))
+    provider_id = _add_provider(store)
+
+    def code_of(fn, *args):  # type: ignore[no-untyped-def]
+        with pytest.raises(ApiProblem) as exc:
+            fn(*args)
+        return exc.value.code, exc.value.params, exc.value.status_code
+
+    mk = lambda **kw: ModelPayload(provider_id=provider_id, upstream_model="up", **kw)  # noqa: E731
+    assert code_of(routes_models.create_model, mk(name="auto"), request) == (
+        "name_reserved", {"name": "auto"}, 409)
+    assert code_of(routes_models.create_model, mk(name="strategy:x"), request)[0] == "name_reserved_strategy"
+    assert code_of(
+        routes_models.create_model,
+        ModelPayload(name="m0", provider_id="ghost", upstream_model="up"), request,
+    )[0] == "provider_not_found"
+    routes_models.create_model(mk(name="m1", is_default=True), request)
+    assert code_of(routes_models.create_model, mk(name="m1"), request)[0] == "model_exists"
+    assert code_of(routes_models.delete_model, "m1", request)[0] == "default_active"
+    assert code_of(routes_models.delete_model, "nope", request) == (
+        "model_not_found", {"name": "nope"}, 404)
+
+
+async def test_api_problem_http_body_shape() -> None:
+    import httpx
+    from fastapi import FastAPI
+
+    from nexus_platform_server.errors import ApiProblem, api_problem_handler
+
+    app = FastAPI()
+    app.add_exception_handler(ApiProblem, api_problem_handler)  # type: ignore[arg-type]
+
+    @app.get("/x")
+    def _x() -> None:
+        raise ApiProblem(409, "model already exists", code="model_exists", params={"name": "m"})
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        r = await c.get("/x")
+    assert r.status_code == 409
+    assert r.json() == {"detail": "model already exists", "code": "model_exists", "params": {"name": "m"}}

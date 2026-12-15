@@ -1,0 +1,22 @@
+{
+  "err.length": "A resposta ficou maior do que o modelo consegue escrever de uma vez. Peça para continuar, ou divida o trabalho em partes menores.",
+  "err.length_tool_cut": "A resposta ficou maior do que o modelo consegue escrever de uma vez (uma chamada de ferramenta foi cortada no meio). Peça para continuar, ou divida o trabalho em partes menores.",
+  "err.language_unsupported": "Idioma não suportado.",
+  "err.unknown": "Algo deu errado.",
+  "err.http": "Erro {status}.",
+  "err.no_response": "O modelo não respondeu.",
+  "err.quota": "Quota excedida — aguarde a próxima semana ou use um reset.",
+  "err.default_active": "Este modelo é o default ativo — promova outro modelo antes de removê-lo ou desabilitá-lo.",
+  "err.provider_exists": "Já existe um provedor com esse nome.",
+  "err.model_exists": "Já existe um modelo com esse nome.",
+  "err.name_reserved": "\"{name}\" é um nome reservado do roteador — escolha outro.",
+  "err.name_reserved_strategy": "Nomes que começam com \"strategy:\" são reservados — escolha outro.",
+  "err.model_disabled": "O modelo está desabilitado — habilite-o (ou escolha outro) antes de usar no router.",
+  "err.model_not_found": "Modelo não encontrado — a lista pode estar desatualizada.",
+  "err.provider_required": "Escolha um provedor para o modelo.",
+  "err.provider_not_found": "Provedor não encontrado — a lista pode estar desatualizada.",
+  "err.provider_disabled": "O provedor \"{name}\" está desabilitado — habilite-o ou escolha outro.",
+  "err.provider_in_use": "Este provedor tem modelos ligados — edite os modelos para desligar a ligação (ou escolha outro provedor) antes de excluir.",
+  "err.model_not_allowed": "Este grupo não tem acesso ao modelo selecionado.",
+  "err.unknown_model": "O modelo não existe mais — atualize a lista e escolha outro."
+}
