@@ -8,13 +8,18 @@ import { toast } from "../ui";
 import type { ContextSnapshot } from "./ContextRing";
 import {
   type Msg, type MsgAttachment, type QueuedItem, type ThreadMark, type BotRef,
-  splitHistoryContent, toSnapshot, partialStamp,
+  toSnapshot, partialStamp,
 } from "./chatUtils";
+import { historyToMsgs, historyToThread, type HistoryRow } from "./history";
 import {
   appendDelta, appendReasoning, applyToolEvent, dropEmptyAssistant, setBot, setMsgHint, settleTools,
 } from "./streamEvents";
 import { applyToolProgress } from "./toolProgress";
 import { useHitl } from "./useHitl";
+
+/** Histórico com as ferramentas (linha do tempo ao recarregar). A janela é em mensagens e
+ * as linhas `tool` contam, então é maior que o padrão do servidor (200). */
+const HISTORY_QS = "include_tools=1&limit=600";
 
 type Frame = { event?: string; data: string };
 type OpenStream = (signal: AbortSignal) => AsyncIterable<Frame>;
@@ -327,17 +332,9 @@ export function useChatStream(opts: {
     if (!s || busyRef.current) return;
     const run = loadRef.current;
     try {
-      const d = await api<{ messages?: { role: string; content: unknown; seq?: number; pinned?: boolean; feedback?: "up" | "down" | null; bot?: BotRef | null; team_pass?: string }[] }>(
-        "GET", `/api/sessions/${s}`,
-      );
+      const d = await api<{ messages?: HistoryRow[] }>("GET", `/api/sessions/${s}?${HISTORY_QS}`);
       if (busyRef.current || run !== loadRef.current || sidRef.current !== s) return;
-      const history: Msg[] = (d.messages ?? [])
-        .filter((m) => m.role === "user" || m.role === "assistant")
-        .map((m) => ({
-          role: m.role as Msg["role"],
-          ...splitHistoryContent(m.content),
-          seq: m.seq, pinned: m.pinned, feedback: m.feedback ?? null, bot: m.bot ?? null, team_pass: m.team_pass,
-        }));
+      const history = historyToMsgs(d.messages ?? []);
       const srvLast = history[history.length - 1];
       const cur = messagesRef.current;
       const curLast = cur[cur.length - 1];
@@ -560,18 +557,12 @@ export function useChatStream(opts: {
       // sid já (o HITL recupera pendências), mas o canal /events só abre após o histórico
       sidRef.current = target;
       setSidState(target);
-      const detail = await api<{
-        messages?: { role: string; content: unknown; seq?: number; pinned?: boolean; feedback?: "up" | "down" | null; bot?: BotRef | null; team_pass?: string }[];
-      }>("GET", `/api/sessions/${target}`);
-      const history: Msg[] = (detail.messages ?? [])
-        .filter((m) => m.role === "user" || m.role === "assistant")
-        .map((m) => ({
-          role: m.role as Msg["role"],
-          ...splitHistoryContent(m.content),
-          seq: m.seq, pinned: m.pinned, feedback: m.feedback ?? null, bot: m.bot ?? null, team_pass: m.team_pass,
-        }));
+      const detail = await api<{ messages?: HistoryRow[] }>("GET", `/api/sessions/${target}?${HISTORY_QS}`);
+      const { messages: history, dropped } = historyToThread(detail.messages ?? []);
       if (run !== loadRef.current) return;
       setMessages(history);
+      // Perguntas que a compactação deixou sem resposta saem da tela; um divisor avisa.
+      setMarks(dropped ? [{ at: 0, kind: "compacted", text: tr("chat.mark.compacted", { n: dropped }) }] : []);
       setEventsSid(target);
       void refreshContext(target);
       // Turno em curso (recarga da página) → continua renderizando; senão, pausa por cooldown.

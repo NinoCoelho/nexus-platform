@@ -154,20 +154,67 @@ def partition(
     else:
         recent_start_unit = len(units)
 
+    names: list[str] = []
     for ui, u in enumerate(units):
-        bucket: list[int]
         if ui >= recent_start_unit:
-            bucket = plan.recent
+            names.append("recent")
         elif always_protected.intersection(u):
-            bucket = plan.protected
+            names.append("protected")
         elif _unit_is_garbage(messages, u):
-            bucket = plan.drop
+            names.append("drop")
         else:
             unit_score = max((score_by_idx.get(i, 0.0) for i in u), default=0.0)
-            bucket = plan.relevant if unit_score >= relevant_threshold else plan.summarize
-        bucket.extend(u)
+            names.append("relevant" if unit_score >= relevant_threshold else "summarize")
+
+    _align_questions_with_answers(messages, units, names, always_protected)
+
+    for u, name in zip(units, names):
+        getattr(plan, name).extend(u)
 
     return plan
+
+
+_KEPT_BUCKETS = frozenset({"protected", "recent", "relevant"})
+
+
+def _align_questions_with_answers(
+    messages: list[ChatMessage],
+    units: list[list[int]],
+    names: list[str],
+    always_protected: set[int],
+) -> None:
+    """Make each head question share the fate of its answer.
+
+    A short USER message scores high on relevance (see ``DEFAULT_RELEVANT_THRESHOLD``)
+    while the long assistant reply and tool results of the same turn score low, so
+    compaction used to keep the question verbatim and summarize the answer: the
+    persisted thread was left with questions and no replies. A turn (a user unit
+    plus every unit up to the next user unit) is now kept or summarized as a
+    whole — the question stays iff something of its turn stays. A question that
+    goes into the summary is not lost: the summarizer reads it, and the verbatim
+    text is journaled to the ``.parts`` archive (``history_recall``).
+
+    Mutates ``names`` in place. Protected units (system, last user/assistant,
+    pins) and the recent window are never moved.
+    """
+    n = len(units)
+    ui = 0
+    while ui < n:
+        u = units[ui]
+        is_user = messages[u[0]].role == Role.USER
+        if not is_user:
+            ui += 1
+            continue
+        end = ui + 1
+        while end < n and messages[units[end][0]].role != Role.USER:
+            end += 1
+        if names[ui] in ("relevant", "summarize") and not always_protected.intersection(u):
+            # A question with no answer after it has nothing to be orphaned
+            # from — leave the relevance score in charge.
+            if end > ui + 1:
+                answer_kept = any(names[j] in _KEPT_BUCKETS for j in range(ui + 1, end))
+                names[ui] = "relevant" if answer_kept else "summarize"
+        ui = end
 
 
 def _content_has(msg: ChatMessage, needle: str) -> bool:

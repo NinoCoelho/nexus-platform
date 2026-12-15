@@ -1,5 +1,6 @@
 import type { ContextSnapshot } from "./ContextRing";
 import type { RoutingMeta } from "../../apiRouting";
+export { splitHistoryContent } from "./history";
 import { fmtBytes, t, type I18nKey } from "../../i18n";
 
 export type MsgAttachment = { name: string; vaultPath: string; mime?: string };
@@ -79,23 +80,6 @@ export type UserRequest = {
 };
 
 /** Conteúdo do histórico: string, ou partes multimodais {kind,text,vault_path}. */
-export function splitHistoryContent(raw: unknown): { content: string; attachments?: MsgAttachment[] } {
-  if (typeof raw === "string") return { content: raw };
-  if (!Array.isArray(raw)) return { content: String(raw ?? "") };
-  const texts: string[] = [];
-  const atts: MsgAttachment[] = [];
-  for (const part of raw as Array<{ kind?: string; text?: string; vault_path?: string; mime_type?: string }>) {
-    if (part?.kind === "text" && typeof part.text === "string") texts.push(part.text);
-    else if (typeof part?.vault_path === "string" && part.vault_path) {
-      atts.push({
-        name: part.vault_path.split("/").pop() ?? part.vault_path,
-        vaultPath: part.vault_path,
-        mime: part.mime_type,
-      });
-    }
-  }
-  return { content: texts.join("\n\n"), attachments: atts.length ? atts : undefined };
-}
 
 export function humanSize(n: number): string {
   return fmtBytes(n);
