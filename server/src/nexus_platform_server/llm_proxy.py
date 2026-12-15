@@ -21,10 +21,17 @@ complex_model ou default_model. Model explícito real nunca é re-roteado.
 
 Estratégias (fase 5, plano §7.2) — o model do pedido pode ser "strategy:<id>":
 - automatic: a heurística de complexidade de sempre (router_config); também
-  cobre "auto" e model ausente. Rótulo no usage: "automatic".
+  cobre "auto" e model ausente. Rótulo no usage: "automatic". Sem roteador
+  complex ligado (e com catálogo no DB), o turno é classificado
+  (policies.classify_turn) e o tier escolhe a policy: simple→economy,
+  medium→balanced, complex/advanced→performance; sem elegível, cai no legado.
 - economy/balanced/performance: modelo (+ fallback) fixos da linha em
-  model_strategies — escolha do admin, SEM heurística.
-- local: modelo e fallback têm que pertencer a provedor com local=1; sem
+  model_strategies — escolha do admin, SEM heurística. SEM modelo fixado (NAIE
+  fase 2) a policy ranqueia o catálogo (policies.rank): o vencedor é o modelo e
+  o próximo elegível, o fallback; nenhum elegível ⇒ 503 strategy_unconfigured.
+  "strategy:local_only" é alias de "strategy:local".
+- local: modelo e fallback têm que pertencer a provedor com local=1 (sem
+  linha, o ranking só considera modelos locais); sem
   config válida ⇒ 503 strategy_unconfigured — NUNCA re-roteia para cloud
   (restrição de privacidade, não preferência). O fallback do fluxo normal
   (router_config) não se aplica: o dela também é local, ou não há retry.
@@ -48,9 +55,8 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 import os
-import re
+from types import SimpleNamespace
 from typing import Any, AsyncIterator, NamedTuple
 
 import httpx
@@ -59,8 +65,32 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from .capabilities import plan_flags
 from .config import ModelEntry
+from .cost_estimator import (
+    IMAGE_PART_TYPES,
+    IMAGE_TOKENS,
+    TurnEstimate,
+    estimate_cost,
+    estimate_input_tokens,
+    estimate_output_tokens,
+    is_image_part,
+    reasoning_allowance,
+)
 from .db import USAGE_SESSION, USAGE_STRATEGY, USAGE_UPSTREAM
 from .model_caps import deployment_effective, load_levels, load_quality
+from .policies import (
+    COMPLEX_HINTS,
+    CODE_DECL_RE,
+    CODE_PATH_RE,
+    LONG_PROMPT_CHARS,
+    Candidate,
+    TurnSignal,
+    classify_turn,
+    message_texts,
+    normalize_policy,
+    policy_for_tier,
+    rank,
+    survivors,
+)
 from .reasoning import Resolution, parse_reasoning, resolve_reasoning
 from .quota import QuotaDecision
 from .security import decrypt_secret
@@ -77,6 +107,8 @@ AUTO_MODEL = "auto"
 
 # Resposta: nível de raciocínio EFETIVO da tentativa vencedora (NAIE)
 REASONING_HEADER = "X-Nexus-Reasoning-Effective"
+# Resposta: custo estimado (USD, 6 casas) do modelo que atendeu — informativo
+COST_HEADER = "X-Nexus-Cost-Estimate"
 
 # Estratégias (fase 5): o model viaja como "strategy:<id>" e o gateway
 # resolve. "automatic" é o roteador de sempre (router_config); as explícitas
@@ -85,24 +117,12 @@ STRATEGY_PREFIX = "strategy:"
 AUTOMATIC_STRATEGY = "automatic"
 EXPLICIT_STRATEGIES = ("economy", "balanced", "performance", "local")
 
-# Heurística do roteador (porta enxuta do padrão de routing/auto.py do
-# nexus): sinais de código, sinais de análise e prompt longo ⇒ complexo.
-_COMPLEX_HINTS = (
-    "analise",
-    "análise",
-    "compare",
-    "por que",
-    "design",
-    "refator",
-    "arquitetura",
-    "trade-off",
-    "revise",
-)
-_CODE_DECL_RE = re.compile(r"\b(?:def|class)\s+[A-Za-z_]\w*")
-_CODE_PATH_RE = re.compile(
-    r"\b[\w.-]+/[\w.-]+\.(?:py|ts|tsx|js|jsx|go|rs|java|rb|php|c|cpp|h|sql)\b"
-)
-_LONG_PROMPT_CHARS = 2000
+# Heurística do roteador: os sinais (código, análise, prompt longo) moram em
+# policies.py e são compartilhados com o classificador de tier.
+_COMPLEX_HINTS = COMPLEX_HINTS
+_CODE_DECL_RE = CODE_DECL_RE
+_CODE_PATH_RE = CODE_PATH_RE
+_LONG_PROMPT_CHARS = LONG_PROMPT_CHARS
 
 
 def _err(status: int, message: str, code: str, **extra: Any) -> JSONResponse:
@@ -234,21 +254,7 @@ def model_allowed(plan: dict[str, Any] | None, model_name: str) -> bool:
 # --- roteador por complexidade -----------------------------------------------
 
 
-def _message_texts(messages: Any) -> str:
-    if not isinstance(messages, list):
-        return ""
-    parts: list[str] = []
-    for msg in messages:
-        if not isinstance(msg, dict):
-            continue
-        content = msg.get("content")
-        if isinstance(content, str):
-            parts.append(content)
-        elif isinstance(content, list):  # multipart: junte os trechos textuais
-            for piece in content:
-                if isinstance(piece, dict) and isinstance(piece.get("text"), str):
-                    parts.append(piece["text"])
-    return "\n".join(parts)
+_message_texts = message_texts
 
 
 def route_is_complex(messages: Any) -> bool:
@@ -285,9 +291,10 @@ def _route_model_name(platform: Any, requested: Any, messages: Any) -> Any:
 
 
 def _strategy_name(requested: Any) -> str | None:
-    """"strategy:x" → "x" (normalizado); None quando o pedido não é estratégia."""
+    """"strategy:x" → "x" (normalizado; local_only é alias de local); None
+    quando o pedido não é estratégia."""
     if isinstance(requested, str) and requested.startswith(STRATEGY_PREFIX):
-        return requested[len(STRATEGY_PREFIX) :].strip().lower()
+        return normalize_policy(requested[len(STRATEGY_PREFIX) :])
     return None
 
 
@@ -331,16 +338,118 @@ class _Resolved(NamedTuple):
     error: JSONResponse | None
 
 
-def _resolve_explicit_strategy(platform: Any, plan: Any, sname: str) -> _Resolved:
+class _TurnReq(NamedTuple):
+    """Dados do pedido que o ranking de policies usa além das mensagens."""
+
+    reasoning: str | None = None  # nível pedido (header/inference), já normalizado
+    max_tokens: Any = None
+
+
+def _row_deployment(store: Any, row: dict[str, Any]) -> str:
+    """Implantação efetiva da linha: sem provedor habilitado nunca é local
+    (mesma regra fail-closed de _model_is_local)."""
+    provider_id = row.get("provider_id")
+    provider = store.get_provider(str(provider_id)) if provider_id else None
+    if provider is not None and provider["enabled"]:
+        return deployment_effective(row.get("deployment"), bool(provider["local"]))
+    return "private" if row.get("deployment") == "private" else "cloud"
+
+
+def _candidates(platform: Any) -> list[Candidate]:
+    """Catálogo do DB habilitado, resolvível (provedor ativo) → candidatos do
+    ranking. DB vazio ⇒ sem candidatos (o espelho toml segue o caminho legado)."""
+    out: list[Candidate] = []
+    for row in platform.store.list_models():
+        if not row["enabled"]:
+            continue
+        entry = _entry_from_row(platform, row)
+        if entry is not None:
+            out.append(Candidate(entry, _row_deployment(platform.store, row)))
+    return out
+
+
+def _policy_ranking(
+    platform: Any,
+    plan: Any,
+    policy: str,
+    messages: Any,
+    turn: _TurnReq,
+    signal: TurnSignal | None = None,
+    needs_vision: bool | None = None,
+) -> list[Any]:
+    """Ranking do turno sob a policy, com gate de grupo e filtros duros."""
+    sig = signal or classify_turn(messages)
+    est = TurnEstimate(
+        estimate_input_tokens(messages),
+        estimate_output_tokens(sig.tier, turn.max_tokens),
+        reasoning_allowance(turn.reasoning),
+    )
+    return rank(
+        _candidates(platform),
+        policy,
+        sig,
+        est,
+        allowed=lambda name: model_allowed(plan, name),
+        needs_vision=_has_image(messages) if needs_vision is None else needs_vision,
+        reasoning=turn.reasoning,
+    )
+
+
+def policy_preview(store: Any, sname: str, plan: Any = None) -> list[Any]:
+    """Candidatos elegíveis (em ordem de escolha) da policy para um turno
+    neutro general/medium — alimenta o modo "policy" do admin/seletor."""
+    est = TurnEstimate(1000, estimate_output_tokens("medium"), 0)
+    return survivors(
+        rank(
+            _candidates(SimpleNamespace(store=store)),
+            normalize_policy(sname),
+            TurnSignal("general", "medium"),
+            est,
+            allowed=lambda name: model_allowed(plan, name),
+        )
+    )
+
+
+def _resolve_unpinned_strategy(
+    platform: Any, plan: Any, sname: str, messages: Any, turn: _TurnReq
+) -> _Resolved:
+    """economy/balanced/performance/local SEM modelo fixado: ranking pela
+    policy; vence o primeiro e o próximo (allow_fallback) é o fallback. Sem
+    elegível ⇒ 503 strategy_unconfigured — na local, fail-closed (nunca cloud)."""
+    ranking = _policy_ranking(platform, plan, sname, messages, turn)
+    ok = survivors(ranking)
+    if not ok:
+        if _has_image(messages) and survivors(
+            _policy_ranking(platform, plan, sname, messages, turn, needs_vision=False)
+        ):
+            return _Resolved(None, None, "", _vision_unavailable())
+        reason = (
+            "no local model is available"
+            if sname == "local"
+            else "no eligible model for this policy"
+        )
+        return _Resolved(None, None, "", _strategy_unconfigured(sname, reason))
+    fb = next((s.entry for s in ok[1:] if s.entry.allow_fallback), None)
+    return _Resolved(ok[0].entry, fb, sname, None)
+
+
+def _resolve_explicit_strategy(
+    platform: Any,
+    plan: Any,
+    sname: str,
+    messages: Any = None,
+    turn: _TurnReq = _TurnReq(),
+) -> _Resolved:
     """economy/balanced/performance/local: modelo (+ fallback) da linha em
-    model_strategies — sem heurística. Fallback elegível nas mesmas falhas
-    do fluxo normal (transporte/5xx pré-primeiro-chunk), gated pelo grupo
-    e, na local, também obrigado a ser local."""
+    model_strategies — escolha do admin, sem heurística. Sem modelo fixado na
+    linha, a policy ranqueia o catálogo (_resolve_unpinned_strategy).
+    Fallback elegível nas mesmas falhas do fluxo normal (transporte/5xx
+    pré-primeiro-chunk), gated pelo grupo e, na local, também local."""
     store = platform.store
     row = store.get_strategy(sname)
     target = str(row["model"]) if row and row["model"] else None
     if not target:
-        return _Resolved(None, None, "", _strategy_unconfigured(sname, "not configured"))
+        return _resolve_unpinned_strategy(platform, plan, sname, messages, turn)
     entry = resolve_model(platform, target)
     if entry is None:
         # configurada mas o modelo saiu/desabilitou — 503, não degrada
@@ -390,12 +499,9 @@ def _resolve_explicit_strategy(platform: Any, plan: Any, sname: str) -> _Resolve
     return _Resolved(entry, fb_entry, sname, None)
 
 
-_IMAGE_PART_TYPES = ("image_url", "input_image")
-_IMAGE_TOKENS = 1000  # custo fixo estimado por imagem (não mede o base64)
-
-
-def _is_image_part(piece: Any) -> bool:
-    return isinstance(piece, dict) and piece.get("type") in _IMAGE_PART_TYPES
+_IMAGE_PART_TYPES = IMAGE_PART_TYPES
+_IMAGE_TOKENS = IMAGE_TOKENS  # custo fixo estimado por imagem (não mede o base64)
+_is_image_part = is_image_part
 
 
 def _has_image(messages: Any) -> bool:
@@ -440,11 +546,15 @@ def _pick_vision_model(platform: Any, plan: Any, sname: str) -> ModelEntry | Non
 
 
 def _resolve_for_turn(
-    platform: Any, plan: Any, requested: Any, messages: Any
+    platform: Any,
+    plan: Any,
+    requested: Any,
+    messages: Any,
+    turn: _TurnReq = _TurnReq(),
 ) -> _Resolved:
     """Resolução + filtro duro de visão: pedido com imagem só roda em modelo
     (e fallback) com vision=1."""
-    resolved = _resolve_base(platform, plan, requested, messages)
+    resolved = _resolve_base(platform, plan, requested, messages, turn)
     if resolved.error is not None or not _has_image(messages):
         return resolved
     entry, fb = resolved.entry, resolved.fallback
@@ -487,8 +597,53 @@ def _routable_alternative(platform: Any, plan: Any) -> ModelEntry | None:
     return None
 
 
+def _legacy_router_active(cfg: Any) -> bool:
+    """O admin configurou o roteador (modelo default e/ou complex×default)?
+    Intenção explícita do admin vence: as policies só preenchem a lacuna de
+    quem NÃO configurou o router_config."""
+    return bool(
+        cfg
+        and (
+            cfg["default_model"]
+            or (cfg["complex_enabled"] and cfg["complex_model"])
+        )
+    )
+
+
+def _resolve_auto_by_tier(
+    platform: Any, plan: Any, messages: Any, turn: _TurnReq
+) -> _Resolved | None:
+    """auto/automatic sem roteador legado: classifica o turno, mapeia tier →
+    policy e ranqueia o catálogo. None = nenhum elegível (o chamador segue o
+    caminho legado, fail-open). O fallback do router_config (intenção do admin)
+    vence o segundo colocado do ranking."""
+    signal = classify_turn(messages)
+    ranking = _policy_ranking(
+        platform, plan, policy_for_tier(signal.tier), messages, turn, signal
+    )
+    ok = survivors(ranking)
+    if not ok:
+        return None
+    entry = ok[0].entry
+    cfg = platform.store.get_router_config()
+    fb_name = cfg.get("fallback_model") if cfg else None
+    fb = resolve_model(platform, fb_name) if fb_name else None
+    if not (
+        fb is not None
+        and fb.name != entry.name
+        and fb.allow_fallback
+        and model_allowed(plan, fb.name)
+    ):
+        fb = next((s.entry for s in ok[1:] if s.entry.allow_fallback), None)
+    return _Resolved(entry, fb, AUTOMATIC_STRATEGY, None)
+
+
 def _resolve_base(
-    platform: Any, plan: Any, requested: Any, messages: Any
+    platform: Any,
+    plan: Any,
+    requested: Any,
+    messages: Any,
+    turn: _TurnReq = _TurnReq(),
 ) -> _Resolved:
     """Pedido do worker → (modelo, fallback elegível, rótulo de estratégia)
     ou erro pronto. Ver semântica completa no docstring do módulo."""
@@ -497,7 +652,7 @@ def _resolve_base(
         if sname == AUTOMATIC_STRATEGY:
             requested = AUTO_MODEL  # mesma heurística do "auto"
         elif sname in EXPLICIT_STRATEGIES:
-            return _resolve_explicit_strategy(platform, plan, sname)
+            return _resolve_explicit_strategy(platform, plan, sname, messages, turn)
         else:
             return _Resolved(
                 None,
@@ -505,6 +660,13 @@ def _resolve_base(
                 "",
                 _err(404, f"unknown model: {requested!r}", "unknown_model"),
             )
+    if not (isinstance(requested, str) and requested and requested != AUTO_MODEL):
+        # Escolha automática: o roteador complex×default do admin vence; sem
+        # ele (e com catálogo no DB) as policies preenchem a lacuna por tier.
+        if not _legacy_router_active(platform.store.get_router_config()):
+            by_tier = _resolve_auto_by_tier(platform, plan, messages, turn)
+            if by_tier is not None:
+                return by_tier
     name = _route_model_name(platform, requested, messages)
     entry = resolve_model(platform, name)
     if entry is None:
@@ -573,22 +735,7 @@ def _resolve_base(
 
 def _estimate(request_body: dict[str, Any], entry: ModelEntry) -> tuple[int, int, float]:
     """(est_input_tokens, est_output_tokens, est_usd) — reserva conservadora."""
-    messages = request_body.get("messages", [])
-    # Imagem = custo fixo; o base64 não entra na medição.
-    images = 0
-    if isinstance(messages, list):
-        stripped = []
-        for msg in messages:
-            content = msg.get("content") if isinstance(msg, dict) else None
-            if isinstance(content, list) and any(_is_image_part(p) for p in content):
-                kept = [p for p in content if not _is_image_part(p)]
-                images += len(content) - len(kept)
-                msg = {**msg, "content": kept}
-            stripped.append(msg)
-        messages = stripped
-    est_in = max(
-        1, math.ceil(len(json.dumps(messages, default=str)) / 4) + images * _IMAGE_TOKENS
-    )
+    est_in = estimate_input_tokens(request_body.get("messages", []))
     est_out = int(request_body.get("max_tokens") or 4096)
     est_usd = (
         est_in / 1e6 * entry.input_price_per_mtok
@@ -675,7 +822,8 @@ async def chat_completions(request: Request) -> Response:
     plan = platform.store.get_plan(user["plan_id"]) if user else None
 
     messages = body.get("messages", [])
-    resolved = _resolve_for_turn(platform, plan, body.get("model"), messages)
+    turn = _TurnReq(reasoning_req, body.get("max_tokens"))
+    resolved = _resolve_for_turn(platform, plan, body.get("model"), messages, turn)
     if resolved.error is not None:
         return resolved.error
     entry = resolved.entry
@@ -726,6 +874,18 @@ async def chat_completions(request: Request) -> Response:
         platform.quota.release(user_id, est_usd)
 
     client: httpx.AsyncClient = platform.upstream_client
+    tier = classify_turn(messages).tier
+
+    def _cost_headers(used: ModelEntry, res: Resolution) -> dict[str, str]:
+        # Estimativa informativa do modelo que atendeu (fallback incluso). Sem
+        # enforcement aqui — ver cost_estimator.
+        cost = estimate_cost(
+            used,
+            est_in,
+            estimate_output_tokens(tier, body.get("max_tokens")),
+            reasoning_allowance(res.effective),
+        )
+        return {COST_HEADER: f"{cost or 0.0:.6f}"}
 
     # Raciocínio resolvido POR TENTATIVA (primário e fallback declaram níveis
     # diferentes); `res` guarda a do vencedor para o header de resposta.
@@ -754,7 +914,9 @@ async def chat_completions(request: Request) -> Response:
         out_tok = int(usage.get("completion_tokens") or est_out)
         _reconcile(entry, in_tok, out_tok)
         return JSONResponse(
-            data, status_code=200, headers={REASONING_HEADER: res.effective}
+            data,
+            status_code=200,
+            headers={REASONING_HEADER: res.effective, **_cost_headers(entry, res)},
         )
 
     # --- streaming -----------------------------------------------------
@@ -821,7 +983,11 @@ async def chat_completions(request: Request) -> Response:
         metered_stream(payload),
         status_code=200,
         media_type="text/event-stream",
-        headers={"cache-control": "no-store", REASONING_HEADER: res.effective},
+        headers={
+            "cache-control": "no-store",
+            REASONING_HEADER: res.effective,
+            **_cost_headers(entry, res),
+        },
     )
 
 

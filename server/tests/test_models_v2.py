@@ -362,7 +362,10 @@ def test_strategies_get_put_validations(tmp_path: Path) -> None:
     assert exc.value.status_code == 409
 
     ok = routes_models.put_strategy("local", StrategyPayload(model="llama"), request)
-    assert ok == {"id": "local", "model": "llama", "fallback": None, "status": "configured"}
+    assert ok == {
+        "id": "local", "model": "llama", "fallback": None, "status": "configured",
+        "mode": "pinned",
+    }
     routes_models.put_strategy(
         "economy", StrategyPayload(model="cheap", fallback="big"), request
     )
@@ -370,6 +373,7 @@ def test_strategies_get_put_validations(tmp_path: Path) -> None:
     by_id = {s["id"]: s for s in view["strategies"]}
     assert by_id["economy"] == {
         "id": "economy", "model": "cheap", "fallback": "big", "status": "configured",
+        "mode": "pinned",
     }
 
     # config quebrada aparece como missing (mesmo critério do runtime 503)
@@ -498,8 +502,15 @@ async def test_strategy_unconfigured_cases(tmp_path: Path) -> None:
     platform = _platform_three(tmp_path / "f", upstream)
     store = platform.store
 
+    # sem linha E sem candidato elegível (NAIE fase 2: com candidatos a policy
+    # ranqueia — ver test_naie_policies); aqui o único modelo está desabilitado
+    empty = _llm_platform(
+        tmp_path / "f0",
+        models=[{"name": "off", "default": True, "enabled": False}],
+        upstream=upstream,
+    )
     resp = await _chat(
-        platform,
+        empty,
         {"model": "strategy:economy", "messages": [{"role": "user", "content": "oi"}]},
     )
     assert resp.status_code == 503
@@ -609,15 +620,17 @@ async def test_local_strategy_broken_is_503_never_cloud(tmp_path: Path) -> None:
     )
     store = platform.store
     box = _add_provider(store, "box", local=True)
-    _amend_model(platform, "llama", box["id"])
 
-    # 1) sem linha nenhuma
+    # 1) sem linha nenhuma e nenhum modelo local ainda (llama é cloud): o
+    # ranking da local fica vazio ⇒ 503 fail-closed (com um modelo local
+    # elegível, a policy o escolheria — ver test_naie_policies)
     resp = await _chat(
         platform,
         {"model": "strategy:local", "messages": [{"role": "user", "content": "oi"}]},
     )
     assert resp.status_code == 503
     assert json.loads(resp.body)["error"]["code"] == "strategy_unconfigured"
+    _amend_model(platform, "llama", box["id"])
 
     # 2) linha aponta para modelo que não existe
     store.set_strategy("local", "ghost", None)

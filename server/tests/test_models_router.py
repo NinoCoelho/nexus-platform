@@ -582,13 +582,21 @@ def _models_two() -> list[dict[str, Any]]:
 
 async def test_router_disabled_uses_default(tmp_path: Path) -> None:
     upstream = _ScriptedUpstream([{"status": 200, "json": _UPSTREAM_OK}])
-    platform = _llm_platform(tmp_path / "a", models=_models_two(), upstream=upstream)
+    # router_config com default e SEM complex: o default do admin vence (sem
+    # router_config algum, as policies do NAIE fase 2 é que escolhem — ver
+    # test_naie_policies)
+    platform = _llm_platform(
+        tmp_path / "a",
+        models=_models_two(),
+        upstream=upstream,
+        router=RouterPayload(default_model="fast"),
+    )
 
     resp = await _chat(platform, {"messages": [{"role": "user", "content": "oi"}]})
 
     assert resp.status_code == 200
     assert len(upstream.calls) == 1
-    assert upstream.calls[0]["model"] == "fast"  # default do DB, sem roteador
+    assert upstream.calls[0]["model"] == "fast"  # default do router, sem complex
 
 
 async def test_router_routes_code_to_complex_and_chat_to_default(tmp_path: Path) -> None:
@@ -738,7 +746,11 @@ async def test_no_fallback_on_4xx_or_without_config(tmp_path: Path) -> None:
 
     # 500 sem fallback configurado — comportamento antigo
     upstream2 = _ScriptedUpstream([{"status": 500, "json": {"error": "boom"}}])
-    platform2 = _llm_platform(tmp_path / "j", models=_fallback_models(), upstream=upstream2)
+    # catálogo de UM modelo: sem router_config o ranking de policies também
+    # oferece o próximo elegível como fallback, então só um modelo = sem retry
+    platform2 = _llm_platform(
+        tmp_path / "j", models=_fallback_models()[:1], upstream=upstream2
+    )
     resp2 = await _chat(platform2, {"messages": [{"role": "user", "content": "oi"}]})
     assert resp2.status_code == 500
     assert len(upstream2.calls) == 1
@@ -868,7 +880,8 @@ def test_api_models_enabled_and_group_filtered_no_secrets(tmp_path: Path) -> Non
     assert view == {
         "strategies": ["automatic", "economy", "balanced", "performance", "local"],
         "models": [{"name": "m1", "default": True}],
-        "unconfigured": ["economy", "balanced", "performance", "local"],
+        # economy/balanced/performance têm candidato (m1) ⇒ modo policy; local não
+        "unconfigured": ["local"],
     }
     serialized = json.dumps(view)
     assert "SECRET_KEY_ENV" not in serialized and "base_url" not in serialized
@@ -887,7 +900,7 @@ def test_api_models_empty_group_flag_means_all_enabled(tmp_path: Path) -> None:
     assert routes_models.list_my_models(request) == {
         "strategies": ["automatic", "economy", "balanced", "performance", "local"],
         "models": [{"name": "m1", "default": True}, {"name": "m2", "default": False}],
-        "unconfigured": ["economy", "balanced", "performance", "local"],
+        "unconfigured": ["local"],  # as demais rodam por policy (sem modelo fixado)
     }
 
 

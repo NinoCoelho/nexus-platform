@@ -70,6 +70,7 @@ from .llm_proxy import (
     EXPLICIT_STRATEGIES,
     model_allowed,
     model_catalog,
+    policy_preview,
 )
 from .spawn_env import effective_context_window
 
@@ -575,9 +576,17 @@ def put_router(payload: RouterPayload, request: Request) -> dict[str, Any]:
 # "configured" só quando o modelo da linha existe, está habilitado e — para
 # local — pertence a provedor local; qualquer quebra aparece como "missing",
 # o mesmo critério que o runtime usa para devolver 503 strategy_unconfigured.
+# `mode` (NAIE fase 2) separa fixado × policy (ranking) × sem configuração.
 
 
-def _strategy_view(store: PlatformStore, sname: str) -> dict[str, Any]:
+def _strategy_view(
+    store: PlatformStore, sname: str, plan: Any = None
+) -> dict[str, Any]:
+    """Visão de uma estratégia explícita. `mode`: "pinned" (modelo fixado e
+    utilizável), "policy" (sem modelo fixado mas com ao menos um candidato
+    elegível — o ranking escolhe; `preview_model` = vencedor num turno neutro
+    general/medium) ou "unconfigured" (linha quebrada, ou policy sem
+    candidato; local sem modelo local). `plan` restringe o preview ao grupo."""
     row = store.get_strategy(sname)
     model = str(row["model"]) if row and row["model"] else None
     fallback = str(row["fallback"]) if row and row["fallback"] else None
@@ -588,7 +597,22 @@ def _strategy_view(store: PlatformStore, sname: str) -> dict[str, Any]:
             sname != "local" or _model_is_local(store, model_row)
         ):
             status = "configured"
-    return {"id": sname, "model": model, "fallback": fallback, "status": status}
+    view: dict[str, Any] = {
+        "id": sname,
+        "model": model,
+        "fallback": fallback,
+        "status": status,
+    }
+    if model:
+        view["mode"] = "pinned" if status == "configured" else "unconfigured"
+        return view
+    ranked = policy_preview(store, sname, plan)
+    if ranked:
+        view["mode"] = "policy"
+        view["preview_model"] = ranked[0].entry.name
+    else:
+        view["mode"] = "unconfigured"
+    return view
 
 
 @admin_router.get("/strategies")
@@ -670,8 +694,10 @@ def list_my_models(request: Request) -> dict[str, Any]:
     # "automatic" só fica indisponível sem NENHUM modelo habilitado visível.
     unconfigured: list[str] = [] if models else [AUTOMATIC_STRATEGY]
     for sname in EXPLICIT_STRATEGIES:
-        view = _strategy_view(platform.store, sname)
-        if view["status"] != "configured" or not model_allowed(plan, str(view["model"])):
+        view = _strategy_view(platform.store, sname, plan)
+        if view["mode"] == "unconfigured" or (
+            view["mode"] == "pinned" and not model_allowed(plan, str(view["model"]))
+        ):
             unconfigured.append(sname)
     return {
         "strategies": [AUTOMATIC_STRATEGY, *EXPLICIT_STRATEGIES],

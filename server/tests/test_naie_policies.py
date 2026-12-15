@@ -1,0 +1,643 @@
+"""NAIE fase 2 (gateway): policies de roteamento + estimador de custo.
+
+Unitário (classify_turn, pesos, rank, estimador) e integração com o proxy
+(estratégias sem modelo fixado, `auto` sem router_config, local fail-closed,
+header de custo) e com o endpoint de estratégias do admin (mode/preview).
+
+Hermético: mesmo padrão de test_naie_gateway (store real em tmp_path,
+upstream MockTransport)."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from nexus_platform_server import routes_models
+from nexus_platform_server.config import ModelEntry
+from nexus_platform_server.cost_estimator import (
+    IMAGE_TOKENS,
+    TurnEstimate,
+    estimate_cost,
+    estimate_input_tokens,
+    estimate_output_tokens,
+    reasoning_allowance,
+)
+from nexus_platform_server.db import PlatformStore
+from nexus_platform_server.llm_proxy import (
+    COST_HEADER,
+    _strategy_name,
+    chat_completions,
+    route_is_complex,
+)
+from nexus_platform_server.policies import (
+    POLICY_WEIGHTS,
+    Candidate,
+    TurnSignal,
+    classify_turn,
+    normalize_policy,
+    policy_for_tier,
+    rank,
+    survivors,
+)
+from test_models_router import (
+    _UPSTREAM_OK,
+    RouterPayload,
+    _chat,
+    _config,
+    _llm_platform,
+    _LLMRequest,
+    _request,
+    _ScriptedUpstream,
+    _sse,
+)
+from test_models_v2 import _add_provider
+
+
+@pytest.fixture(autouse=True)
+def _upstream_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PLATFORM_TEST_UPSTREAM_KEY", "up-stream-key")
+
+
+def _msgs(text: str) -> list[dict[str, Any]]:
+    return [{"role": "user", "content": text}]
+
+
+# ── classify_turn ────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("text", "domain"),
+    [
+        ("corrija isto\n```py\nx = 1\n```", "coding"),
+        ("olha o arquivo src/app/main.py", "coding"),
+        ("Traceback (most recent call last):\n  File x", "coding"),
+        ("class Foo: ...", "coding"),
+        ("prove que a raiz de 2 é irracional", "reasoning"),
+        ("por que o céu é azul?", "reasoning"),
+        ("quanto é 12 + 30", "reasoning"),
+        ("resuma este texto para mim", "writing"),
+        ("write an email to my boss", "writing"),
+        ("translate this sentence", "writing"),
+        ("oi, tudo bem?", "general"),
+    ],
+)
+def test_classify_domain(text: str, domain: str) -> None:
+    assert classify_turn(_msgs(text)).domain == domain
+
+
+def test_classify_domain_follows_last_user_message() -> None:
+    msgs = [
+        {"role": "user", "content": "```py\nx=1\n```"},
+        {"role": "assistant", "content": "ok"},
+        {"role": "user", "content": "valeu, agora resuma"},
+    ]
+    assert classify_turn(msgs).domain == "writing"
+
+
+def test_classify_tiers() -> None:
+    assert classify_turn(_msgs("oi")) == TurnSignal("general", "simple")
+    assert classify_turn([]).tier == "simple"
+    assert classify_turn(None).tier == "simple"
+    assert classify_turn(_msgs("a" * 700)).tier == "medium"  # prompt médio
+    assert classify_turn(_msgs("```py\nx=1\n```")).tier == "complex"
+    long_trace = "Traceback (most recent call last):\n" + "x" * 2100 + "\n```a```"
+    assert classify_turn(_msgs(long_trace)).tier == "advanced"
+
+
+def test_classify_tier_history_and_tool_results() -> None:
+    chat = [{"role": "user" if i % 2 == 0 else "assistant", "content": "ok"} for i in range(8)]
+    assert classify_turn(chat).tier == "medium"  # histórico longo sozinho
+    tools = [{"role": "tool", "content": "r"} for _ in range(5)]
+    assert classify_turn([{"role": "user", "content": "oi"}, *tools]).tier == "complex"
+    steps = _msgs("faça passo a passo\n1. a\n2. b\n3. c")
+    assert classify_turn(steps).tier == "medium"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["```x```", "def foo(): pass", "veja a/b.py", "x" * 2100, "analise isto", "compare a e b"],
+)
+def test_classify_never_below_complex_when_legacy_router_says_complex(text: str) -> None:
+    assert route_is_complex(_msgs(text)) is True
+    assert classify_turn(_msgs(text)).tier in ("complex", "advanced")
+
+
+def test_route_is_complex_legacy_unchanged() -> None:
+    assert route_is_complex(_msgs("oi")) is False
+    assert route_is_complex([]) is False
+    assert route_is_complex(_msgs("x" * 700)) is False  # medium não é complexo no legado
+
+
+# ── pesos / mapeamentos ──────────────────────────────────────────────────────
+
+
+def test_policy_weights_sum_to_one_and_shape() -> None:
+    for name, w in POLICY_WEIGHTS.items():
+        assert set(w) == {"quality", "cost", "latency", "reliability"}, name
+        assert sum(w.values()) == pytest.approx(1.0), name
+    assert POLICY_WEIGHTS["economy"]["cost"] > POLICY_WEIGHTS["balanced"]["cost"]
+    assert POLICY_WEIGHTS["balanced"]["cost"] > POLICY_WEIGHTS["performance"]["cost"]
+    assert POLICY_WEIGHTS["performance"]["quality"] > POLICY_WEIGHTS["economy"]["quality"]
+
+
+def test_tier_mapping_and_aliases() -> None:
+    assert policy_for_tier("simple") == "economy"
+    assert policy_for_tier("medium") == "balanced"
+    assert policy_for_tier("complex") == "performance"
+    assert policy_for_tier("advanced") == "performance"
+    assert normalize_policy("local_only") == "local" and normalize_policy(" Local ") == "local"
+    assert _strategy_name("strategy:local_only") == "local"
+    assert _strategy_name("strategy:Economy") == "economy"
+
+
+# ── estimador ────────────────────────────────────────────────────────────────
+
+
+def test_estimate_input_tokens_chars_over_four_and_images() -> None:
+    msgs = _msgs("a" * 400)
+    assert estimate_input_tokens(msgs) == -(-len(json.dumps(msgs)) // 4)
+    img = [{"role": "user", "content": [
+        {"type": "text", "text": "x"},
+        {"type": "image_url", "image_url": {"url": "data:image/png;base64," + "A" * 10000}},
+    ]}]
+    # o base64 não entra na medição: só o texto + custo fixo por imagem
+    assert IMAGE_TOKENS <= estimate_input_tokens(img) < IMAGE_TOKENS + 100
+    assert estimate_input_tokens([]) >= 1
+    assert estimate_input_tokens(None) >= 1
+
+
+def test_estimate_output_and_reasoning() -> None:
+    outs = [estimate_output_tokens(t) for t in ("simple", "medium", "complex", "advanced")]
+    assert outs == sorted(outs) and len(set(outs)) == 4
+    assert estimate_output_tokens("advanced", 100) == 100  # max_tokens limita
+    assert estimate_output_tokens("simple", 10**6) == outs[0]
+    assert estimate_output_tokens("simple", 0) == outs[0]  # inválido é ignorado
+    levels = [reasoning_allowance(lv) for lv in ("low", "medium", "high", "max")]
+    assert levels == sorted(levels) and levels[0] > 0
+    assert reasoning_allowance("off") == reasoning_allowance("auto") == 0
+    assert reasoning_allowance(None) == reasoning_allowance("unsupported") == 0
+
+
+def test_estimate_cost_free_price_and_reasoning_billed_as_output() -> None:
+    free = ModelEntry(name="f", base_url="", api_key_env="", upstream_model="f")
+    assert estimate_cost(free, 10**6, 10**6, 10**6) == 0.0  # preço 0 = gratuito
+    paid = ModelEntry(
+        name="p", base_url="", api_key_env="", upstream_model="p",
+        input_price_per_mtok=2.0, output_price_per_mtok=10.0,
+        cached_input_price_per_mtok=0.1,  # cache é ignorado
+    )
+    assert estimate_cost(paid, 1_000_000, 100_000, 100_000) == pytest.approx(2.0 + 2.0)
+    assert estimate_cost(SimpleNamespace(), 1, 1) is None  # sem preço exposto
+
+
+# ── rank ─────────────────────────────────────────────────────────────────────
+
+EST = TurnEstimate(1000, 1000, 0)
+GEN = TurnSignal("general", "medium")
+
+
+def _c(name: str, price: float = 1.0, *, deployment: str = "cloud", enabled: bool = True, **kw: Any) -> Candidate:
+    entry = ModelEntry(
+        name=name, base_url="", api_key_env="", upstream_model=name,
+        input_price_per_mtok=price, output_price_per_mtok=price, **kw,
+    )
+    return Candidate(entry, deployment, enabled)
+
+
+def _names(ranking: list[Any]) -> list[str]:
+    return [s.entry.name for s in survivors(ranking)]
+
+
+def test_quality_unknown_is_neutral_never_zero() -> None:
+    cands = [
+        _c("none"),
+        _c("partial", quality={"coding": 0.9, "writing": 0.7}),
+        _c("zero", quality={"general": 0.0}),
+        _c("exact", quality={"general": 0.8}),
+    ]
+    by = {s.entry.name: s for s in rank(cands, "balanced", GEN, EST)}
+    assert by["none"].components["quality"] == 0.5
+    assert by["partial"].components["quality"] == pytest.approx(0.8)  # média declarada
+    assert by["zero"].components["quality"] == 0.0  # zero declarado é zero
+    assert by["exact"].components["quality"] == 0.8  # domínio presente vence a média
+    coding = {s.entry.name: s for s in rank(cands, "balanced", TurnSignal("coding", "medium"), EST)}
+    assert coding["partial"].components["quality"] == 0.9
+
+
+def test_cost_normalised_across_survivors() -> None:
+    cands = [_c("cheap", 1.0), _c("mid", 3.0), _c("dear", 5.0)]
+    by = {s.entry.name: s for s in rank(cands, "economy", GEN, EST)}
+    assert by["cheap"].components["cost"] == 1.0
+    assert by["dear"].components["cost"] == 0.0
+    assert by["mid"].components["cost"] == pytest.approx(0.5)
+    assert by["cheap"].est_cost == pytest.approx(estimate_cost(cands[0].entry, 1000, 1000))
+    # custos iguais não discriminam
+    same = rank([_c("a", 2.0), _c("b", 2.0)], "economy", GEN, EST)
+    assert all(s.components["cost"] == 1.0 for s in same)
+
+
+def test_cost_normalisation_ignores_discarded_candidates() -> None:
+    cands = [_c("cheap", 1.0), _c("mid", 2.0), _c("huge", 1000.0, vision=False)]
+    by = {s.entry.name: s for s in rank(cands, "economy", GEN, EST, allowed=lambda n: n != "huge")}
+    assert by["huge"].discarded == "group_not_allowed"
+    assert by["mid"].components["cost"] == 0.0  # o mais caro SOBREVIVENTE
+
+
+def test_policies_pick_by_their_weights() -> None:
+    cheap_dumb = _c("cheap", 1.0, quality={"general": 0.2})
+    dear_smart = _c("smart", 10.0, quality={"general": 0.95})
+    assert _names(rank([cheap_dumb, dear_smart], "economy", GEN, EST))[0] == "cheap"
+    assert _names(rank([cheap_dumb, dear_smart], "performance", GEN, EST))[0] == "smart"
+
+
+def test_tie_break_by_name_and_deterministic() -> None:
+    cands = [_c("zeta"), _c("alpha"), _c("mid")]
+    first = _names(rank(cands, "balanced", GEN, EST))
+    assert first == ["alpha", "mid", "zeta"]
+    assert _names(rank(list(reversed(cands)), "balanced", GEN, EST)) == first
+
+
+def test_hard_filters_discard_with_reason_and_rank_last() -> None:
+    cands = [
+        _c("ok", 5.0),
+        _c("off", enabled=False),
+        _c("norout", routing_enabled=False),
+        _c("denied"),
+        _c("blind"),
+        _c("plain"),
+        _c("tiny", context_window=500),
+    ]
+    cands += [_c("eyes", 9.0, vision=True, reasoning_levels=("low", "high"))]
+    ranking = rank(
+        cands, "balanced", GEN, EST,
+        allowed=lambda n: n != "denied", needs_vision=True, reasoning="high",
+    )
+    reasons = {s.entry.name: s.discarded for s in ranking}
+    assert reasons["off"] == "disabled"
+    assert reasons["norout"] == "routing_disabled"
+    assert reasons["denied"] == "group_not_allowed"
+    assert reasons["blind"] == "no_vision"
+    assert reasons["eyes"] is None
+    assert _names(ranking) == ["eyes"]
+    assert [s.entry.name for s in ranking][0] == "eyes"  # sobreviventes primeiro
+    assert all(s.score == 0.0 and s.components == {} for s in ranking if s.discarded)
+
+    # contexto: só o estimado não cabe
+    r = {s.entry.name: s.discarded for s in rank(
+        [_c("tiny", context_window=500), _c("big", context_window=100000), _c("unknown")],
+        "balanced", GEN, EST)}
+    assert r == {"tiny": "context_too_small", "big": None, "unknown": None}  # 0 = desconhecida
+
+
+def test_reasoning_filter_only_for_explicit_levels() -> None:
+    cands = [_c("plain"), _c("thinker", reasoning_levels=("medium",))]
+    for level in ("low", "medium", "high", "max"):
+        ranking = rank(cands, "balanced", GEN, EST, reasoning=level)
+        assert _names(ranking) == ["thinker"]
+        assert {s.entry.name: s.discarded for s in ranking}["plain"] == "no_reasoning"
+    for level in (None, "auto", "off"):
+        assert len(_names(rank(cands, "balanced", GEN, EST, reasoning=level))) == 2
+
+
+def test_reasoning_cost_only_charged_to_reasoning_models() -> None:
+    cands = [_c("plain", 1.0), _c("thinker", 1.0, reasoning_levels=("high",))]
+    est = TurnEstimate(1000, 1000, 8192)
+    by = {s.entry.name: s for s in rank(cands, "economy", GEN, est)}
+    assert by["thinker"].est_cost > by["plain"].est_cost
+
+
+def test_local_policy_keeps_only_local_and_fails_closed() -> None:
+    cands = [
+        _c("cloud", 0.0, deployment="cloud", quality={"general": 1.0}),
+        _c("priv", 0.0, deployment="private"),
+        _c("llama", 0.0, deployment="local"),
+    ]
+    assert _names(rank(cands, "local", GEN, EST)) == ["llama"]
+    assert _names(rank(cands, "local_only", GEN, EST)) == ["llama"]
+    cloud_only = [c for c in cands if c.deployment != "local"]
+    assert rank(cloud_only, "local", GEN, EST) == []  # vazio ⇒ 503, nunca cloud
+    # local mas descartado por outro filtro duro (visão) também fecha
+    assert rank([_c("llama", deployment="local")], "local", GEN, EST, needs_vision=True) == []
+
+
+def test_unknown_policy_is_error() -> None:
+    with pytest.raises(ValueError):
+        rank([_c("a")], "turbo", GEN, EST)
+
+
+# ── integração: proxy ────────────────────────────────────────────────────────
+
+
+def _set(store: PlatformStore, name: str, **cols: Any) -> None:
+    """Atualiza colunas NAIE de um modelo já criado (JSON onde cabe)."""
+    for key, val in cols.items():
+        if isinstance(val, (list, dict)):
+            val = json.dumps(val)
+        store._conn.execute(f"UPDATE models SET {key} = ? WHERE name = ?", (val, name))
+    store._conn.commit()
+
+
+def _tiered(
+    tmp_path: Path,
+    upstream: _ScriptedUpstream | None = None,
+    **kw: Any,
+) -> SimpleNamespace:
+    """cheap (barato, qualidade baixa) · smart (caro, qualidade alta) ·
+    mid (meio). Nenhum fixado em estratégia, sem router_config."""
+    p = _llm_platform(
+        tmp_path,
+        models=[
+            {"name": "cheap", "input_price": 1.0, "output_price": 1.0},
+            {"name": "mid", "input_price": 5.0, "output_price": 5.0},
+            {"name": "smart", "input_price": 30.0, "output_price": 30.0, "default": True},
+        ],
+        upstream=upstream,
+        **kw,
+    )
+    _set(p.store, "cheap", quality={"general": 0.3, "coding": 0.3})
+    _set(p.store, "mid", quality={"general": 0.6, "coding": 0.6})
+    _set(p.store, "smart", quality={"general": 0.95, "coding": 0.95})
+    return p
+
+
+def _used(upstream: _ScriptedUpstream) -> list[str]:
+    return [c["model"] for c in upstream.calls]
+
+
+async def test_unpinned_strategy_picks_by_policy_with_fallback(tmp_path: Path) -> None:
+    upstream = _ScriptedUpstream(
+        [{"status": 500, "json": {"error": "boom"}}, {"status": 200, "json": _UPSTREAM_OK}]
+    )
+    p = _tiered(tmp_path, upstream)
+
+    resp = await _chat(p, {"model": "strategy:economy", "messages": _msgs("oi")})
+
+    assert resp.status_code == 200
+    # economy: cheap vence; o próximo elegível (mid) é o fallback
+    assert _used(upstream) == ["cheap", "mid"]
+    rec = p.quota.reconciled[0]
+    assert rec["model"] == "mid" and rec["strategy"] == "economy"
+
+
+async def test_unpinned_performance_picks_quality(tmp_path: Path) -> None:
+    upstream = _ScriptedUpstream([{"status": 200, "json": _UPSTREAM_OK}])
+    p = _tiered(tmp_path, upstream)
+    resp = await _chat(p, {"model": "strategy:performance", "messages": _msgs("oi")})
+    assert resp.status_code == 200 and _used(upstream) == ["smart"]
+    assert p.quota.reconciled[0]["strategy"] == "performance"
+
+
+async def test_fallback_respects_allow_fallback(tmp_path: Path) -> None:
+    upstream = _ScriptedUpstream([{"status": 500, "json": {"error": "boom"}}])
+    p = _tiered(tmp_path, upstream)
+    _set(p.store, "mid", allow_fallback=0)
+    _set(p.store, "smart", allow_fallback=0)
+    resp = await _chat(p, {"model": "strategy:economy", "messages": _msgs("oi")})
+    assert resp.status_code == 500 and _used(upstream) == ["cheap"]  # ninguém elegível a fallback
+
+
+async def test_pinned_strategy_unchanged(tmp_path: Path) -> None:
+    upstream = _ScriptedUpstream([{"status": 200, "json": _UPSTREAM_OK}])
+    p = _tiered(tmp_path, upstream)
+    p.store.set_strategy("economy", "smart", None)  # fixado ≠ o que o ranking daria
+    resp = await _chat(p, {"model": "strategy:economy", "messages": _msgs("oi")})
+    assert resp.status_code == 200 and _used(upstream) == ["smart"]
+    # linha quebrada continua 503 (não cai na policy)
+    p.store.set_strategy("balanced", "ghost", None)
+    resp = await _chat(p, {"model": "strategy:balanced", "messages": _msgs("oi")})
+    assert resp.status_code == 503
+    assert json.loads(resp.body)["error"]["code"] == "strategy_unconfigured"
+
+
+async def test_unpinned_strategy_without_candidates_is_503(tmp_path: Path) -> None:
+    upstream = _ScriptedUpstream([{"status": 200, "json": _UPSTREAM_OK}])
+    p = _tiered(tmp_path, upstream)
+    for name in ("cheap", "mid", "smart"):
+        _set(p.store, name, routing_enabled=0)
+    resp = await _chat(p, {"model": "strategy:performance", "messages": _msgs("oi")})
+    assert resp.status_code == 503
+    assert json.loads(resp.body)["error"]["code"] == "strategy_unconfigured"
+    assert upstream.calls == [] and p.quota.reserved == []
+
+
+async def test_unpinned_strategy_skips_group_denied_models(tmp_path: Path) -> None:
+    upstream = _ScriptedUpstream([{"status": 200, "json": _UPSTREAM_OK}])
+    p = _tiered(tmp_path, upstream, plan_flags={"models": ["mid", "smart"]})
+    resp = await _chat(p, {"model": "strategy:economy", "messages": _msgs("oi")})
+    assert resp.status_code == 200 and _used(upstream) == ["mid"]  # não 403
+
+
+async def test_reasoning_request_filters_unpinned_candidates(tmp_path: Path) -> None:
+    upstream = _ScriptedUpstream([{"status": 200, "json": _UPSTREAM_OK}])
+    p = _tiered(tmp_path, upstream)
+    _set(p.store, "smart", reasoning_levels=["low", "high"])
+    req = _LLMRequest(p, {"model": "strategy:economy", "messages": _msgs("oi")})
+    req.headers["x-nexus-reasoning"] = "high"
+    resp = await chat_completions(req)
+    assert resp.status_code == 200 and _used(upstream) == ["smart"]  # só ele raciocina
+
+
+async def test_local_only_alias_pinned_and_unpinned(tmp_path: Path) -> None:
+    upstream = _ScriptedUpstream([{"status": 200, "json": _UPSTREAM_OK}])
+    p = _tiered(tmp_path, upstream)
+    box = _add_provider(p.store, "box", local=True)
+    _set(p.store, "mid", provider_id=box["id"])
+
+    resp = await _chat(p, {"model": "strategy:local_only", "messages": _msgs("oi")})
+    assert resp.status_code == 200 and _used(upstream) == ["mid"]  # sem linha: ranking local
+    assert p.quota.reconciled[-1]["strategy"] == "local"  # rótulo canônico
+
+    p.store.set_strategy("local", "mid", None)  # fixado via alias
+    resp = await _chat(p, {"model": "strategy:local_only", "messages": _msgs("oi")})
+    assert resp.status_code == 200 and _used(upstream) == ["mid", "mid"]
+
+
+async def test_local_never_picks_cloud_even_when_only_option(tmp_path: Path) -> None:
+    upstream = _ScriptedUpstream([{"status": 200, "json": _UPSTREAM_OK}])
+    p = _tiered(tmp_path, upstream)  # tudo cloud
+    for alias in ("strategy:local", "strategy:local_only"):
+        resp = await _chat(p, {"model": alias, "messages": _msgs("oi")})
+        assert resp.status_code == 503
+        err = json.loads(resp.body)["error"]
+        assert err["code"] == "strategy_unconfigured"
+        assert "no local model is available" in err["message"]
+    assert upstream.calls == [] and p.quota.reserved == []
+
+
+async def test_local_unpinned_has_only_local_fallback(tmp_path: Path) -> None:
+    upstream = _ScriptedUpstream(
+        [{"status": 500, "json": {"error": "boom"}}, {"status": 200, "json": _UPSTREAM_OK}]
+    )
+    p = _tiered(tmp_path, upstream)
+    box = _add_provider(p.store, "box", local=True)
+    _set(p.store, "cheap", provider_id=box["id"])
+    _set(p.store, "smart", provider_id=box["id"])  # mid fica cloud
+    resp = await _chat(p, {"model": "strategy:local", "messages": _msgs("oi")})
+    assert resp.status_code == 200
+    assert _used(upstream) == ["cheap", "smart"]  # nunca mid (cloud)
+
+
+async def test_automatic_without_router_config_tiers_by_complexity(tmp_path: Path) -> None:
+    upstream = _ScriptedUpstream([{"status": 200, "json": _UPSTREAM_OK}])
+    p = _tiered(tmp_path, upstream)
+    code = _msgs("revise ```py\ndef f(): pass\n```")
+    for body in (
+        {"messages": _msgs("oi")},
+        {"model": "auto", "messages": _msgs("oi")},
+        {"model": "strategy:automatic", "messages": _msgs("oi")},
+    ):
+        assert (await _chat(p, body)).status_code == 200
+    assert _used(upstream) == ["cheap"] * 3  # simple → economy
+    assert (await _chat(p, {"model": "auto", "messages": code})).status_code == 200
+    assert _used(upstream)[-1] == "smart"  # complex → performance
+    assert p.quota.reconciled[-1]["strategy"] == "automatic"  # rótulo de sempre
+    # médio → balanced
+    resp = await _chat(p, {"messages": _msgs("a" * 700)})
+    assert resp.status_code == 200
+    assert _used(upstream)[-1] == "mid"  # balanced: melhor qualidade/custo
+
+
+async def test_automatic_legacy_router_wins_when_configured(tmp_path: Path) -> None:
+    upstream = _ScriptedUpstream([{"status": 200, "json": _UPSTREAM_OK}])
+    p = _tiered(
+        tmp_path,
+        upstream,
+        router=RouterPayload(default_model="mid", complex_enabled=True, complex_model="cheap"),
+    )
+    await _chat(p, {"messages": _msgs("oi")})
+    await _chat(p, {"messages": _msgs("analise ```x```")})
+    assert _used(upstream) == ["mid", "cheap"]  # decisão do admin, não da policy
+
+
+async def test_automatic_policy_keeps_router_fallback_and_group_gate(tmp_path: Path) -> None:
+    upstream = _ScriptedUpstream(
+        [{"status": 500, "json": {"error": "boom"}}, {"status": 200, "json": _UPSTREAM_OK}]
+    )
+    p = _tiered(tmp_path, upstream, plan_flags={"models": ["mid", "smart"]})
+    # sem default: só fallback_model no router_config não ativa o legado
+    p.store.set_router_config(
+        default_model=None, fallback_model="smart", complex_enabled=False, complex_model=None
+    )
+    resp = await _chat(p, {"messages": _msgs("oi")})
+    assert resp.status_code == 200
+    assert _used(upstream) == ["mid", "smart"]  # cheap negado; fallback do admin
+
+
+async def test_automatic_vision_turn_only_picks_vision_models(tmp_path: Path) -> None:
+    upstream = _ScriptedUpstream([{"status": 200, "json": _UPSTREAM_OK}])
+    p = _tiered(tmp_path, upstream)
+    img = [{"role": "user", "content": [
+        {"type": "text", "text": "isto?"},
+        {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}},
+    ]}]
+    resp = await _chat(p, {"messages": img})
+    assert resp.status_code == 422  # nenhum com visão
+    _set(p.store, "mid", vision=1)
+    resp = await _chat(p, {"messages": img})
+    assert resp.status_code == 200 and _used(upstream) == ["mid"]
+    # estratégia sem modelo fixado: sem visão disponível é 422, não 503
+    _set(p.store, "mid", vision=0)
+    resp = await _chat(p, {"model": "strategy:economy", "messages": img})
+    assert resp.status_code == 422
+    assert json.loads(resp.body)["error"]["code"] == "vision_unavailable"
+
+
+async def test_cost_header_non_streaming_and_streaming(tmp_path: Path) -> None:
+    msgs = _msgs("oi")
+    upstream = _ScriptedUpstream(
+        [
+            {"status": 200, "json": _UPSTREAM_OK},
+            {"sse": _sse({"choices": [{"delta": {"content": "x"}}],
+                          "usage": {"prompt_tokens": 1, "completion_tokens": 1}})},
+        ]
+    )
+    p = _tiered(tmp_path, upstream)
+    expected = estimate_cost(
+        ModelEntry(name="x", base_url="", api_key_env="", upstream_model="x",
+                   input_price_per_mtok=1.0, output_price_per_mtok=1.0),
+        estimate_input_tokens(msgs),
+        estimate_output_tokens("simple"),
+    )
+
+    resp = await _chat(p, {"model": "cheap", "messages": msgs})
+    assert resp.headers[COST_HEADER] == f"{expected:.6f}"
+    assert re.fullmatch(r"\d+\.\d{6}", resp.headers[COST_HEADER])
+
+    resp = await _chat(p, {"model": "cheap", "stream": True, "messages": msgs})
+    assert resp.headers[COST_HEADER] == f"{expected:.6f}"
+    async for _ in resp.body_iterator:
+        pass
+
+
+async def test_cost_header_reflects_model_that_served_after_fallback(tmp_path: Path) -> None:
+    upstream = _ScriptedUpstream(
+        [{"status": 500, "json": {"error": "boom"}}, {"status": 200, "json": _UPSTREAM_OK}]
+    )
+    p = _tiered(tmp_path, upstream)
+    resp = await _chat(p, {"model": "strategy:economy", "messages": _msgs("oi")})
+    assert _used(upstream) == ["cheap", "mid"]
+    msgs = _msgs("oi")
+    mid = ModelEntry(name="m", base_url="", api_key_env="", upstream_model="m",
+                     input_price_per_mtok=5.0, output_price_per_mtok=5.0)
+    expected = estimate_cost(mid, estimate_input_tokens(msgs), estimate_output_tokens("simple"))
+    assert resp.headers[COST_HEADER] == f"{expected:.6f}"
+
+
+async def test_cost_header_free_model_is_zero(tmp_path: Path) -> None:
+    upstream = _ScriptedUpstream([{"status": 200, "json": _UPSTREAM_OK}])
+    p = _llm_platform(
+        tmp_path,
+        models=[{"name": "free", "input_price": 0.0, "output_price": 0.0, "default": True}],
+        upstream=upstream,
+    )
+    resp = await _chat(p, {"model": "free", "messages": _msgs("oi")})
+    assert resp.headers[COST_HEADER] == "0.000000"
+
+
+# ── integração: endpoint de estratégias ──────────────────────────────────────
+
+
+def _admin_view(p: SimpleNamespace, tmp_path: Path) -> dict[str, dict[str, Any]]:
+    request = _request(p.store, _config(tmp_path / "cfg"))
+    return {s["id"]: s for s in routes_models.get_strategies(request)["strategies"]}
+
+
+def test_strategies_endpoint_modes(tmp_path: Path) -> None:
+    p = _tiered(tmp_path)
+    view = _admin_view(p, tmp_path)
+    assert "mode" not in view["automatic"]  # automatic segue o /admin/router
+    for sid in ("economy", "balanced", "performance"):
+        assert view[sid]["mode"] == "policy", sid
+    assert view["economy"]["preview_model"] == "cheap"
+    assert view["performance"]["preview_model"] == "smart"
+    assert view["local"]["mode"] == "unconfigured" and "preview_model" not in view["local"]
+
+    p.store.set_strategy("economy", "mid", None)
+    view = _admin_view(p, tmp_path)
+    assert view["economy"]["mode"] == "pinned" and "preview_model" not in view["economy"]
+
+    p.store.set_strategy("balanced", "ghost", None)  # linha quebrada
+    assert _admin_view(p, tmp_path)["balanced"]["mode"] == "unconfigured"
+
+    box = _add_provider(p.store, "box", local=True)
+    _set(p.store, "cheap", provider_id=box["id"])
+    view = _admin_view(p, tmp_path)
+    assert view["local"]["mode"] == "policy" and view["local"]["preview_model"] == "cheap"
+
+    for name in ("cheap", "mid", "smart"):
+        _set(p.store, name, enabled=0)
+    view = _admin_view(p, tmp_path)
+    assert view["performance"]["mode"] == "unconfigured"
+    assert view["local"]["mode"] == "unconfigured"
+
+
+def test_strategies_put_response_carries_mode(tmp_path: Path) -> None:
+    p = _tiered(tmp_path)
+    request = _request(p.store, _config(tmp_path / "cfg"))
+    out = routes_models.put_strategy("economy", routes_models.StrategyPayload(model="cheap"), request)
+    assert out["mode"] == "pinned"
