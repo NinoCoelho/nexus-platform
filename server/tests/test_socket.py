@@ -34,6 +34,15 @@ def test_allowlist_matching():
     assert not allowed_entry(SocketPolicy(), "a.com", 25)  # vazia nega tudo
 
 
+@pytest.mark.parametrize("entry", ["*", "*:*"])
+def test_allow_all_matches_any_destination(entry):
+    p = SocketPolicy(allow=(entry,))
+    assert allowed_entry(p, "a.dns.br", 53) and allowed_entry(p, "x.org", 25)
+    assert ip_permitted("8.8.8.8", entry)
+    assert not ip_permitted("127.0.0.1", entry)  # allow-all não abre rede interna
+    assert not ip_permitted("169.254.169.254", entry)
+
+
 def test_private_ip_only_when_listed_literally():
     assert ip_permitted("8.8.8.8", "a.com:53")
     assert not ip_permitted("127.0.0.1", "a.com:25")  # hostname → loopback (rebinding)

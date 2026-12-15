@@ -565,7 +565,7 @@ export default function GroupDialog({
                 />
               </label>
               <label className="settings-field">
-                <span>Destinos permitidos (um por linha: host:porta, host:*, *.dominio:porta)</span>
+                <span>Destinos permitidos (um por linha: host:porta, host:*, *.dominio:porta; * libera qualquer destino público)</span>
                 <textarea
                   rows={6}
                   value={sock.allow}

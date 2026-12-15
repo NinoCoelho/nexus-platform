@@ -4,7 +4,9 @@ Permissão por GRUPO (flags do plano): ``can_server_socket`` (default falso) +
 ``socket_allow`` (allowlist de destinos). Sem entrada na allowlist, nada abre.
 
 Entradas da allowlist: ``host:porta``, ``host:*``, ``*.dominio:porta``,
-``1.2.3.4:porta``. A porta é obrigatória (``*`` = qualquer).
+``1.2.3.4:porta``. A porta é obrigatória (``*`` = qualquer). ``*`` (ou
+``*:*``) libera qualquer destino PÚBLICO — o bloqueio de IPs não públicos
+continua valendo.
 
 Anti-SSRF: o host é resolvido AQUI e a conexão vai para o IP já validado
 (sem segunda resolução → sem DNS rebinding). IPs não-globais (loopback,
@@ -55,6 +57,8 @@ def socket_policy(plan: dict[str, Any] | None) -> SocketPolicy | None:
 
 
 def _split(entry: str) -> tuple[str, str] | None:
+    if entry == "*":  # atalho: qualquer host, qualquer porta
+        return "*", "*"
     host, sep, port = entry.rpartition(":")
     if not sep or not host or not port:
         return None
@@ -62,6 +66,8 @@ def _split(entry: str) -> tuple[str, str] | None:
 
 
 def _host_matches(pattern: str, host: str) -> bool:
+    if pattern == "*":
+        return True
     if pattern.startswith("*."):
         return host.endswith(pattern[1:]) and len(host) > len(pattern) - 1
     return pattern == host

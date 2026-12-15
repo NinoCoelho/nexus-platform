@@ -17,12 +17,13 @@ export default function WorkersSection({ users }: { users: UserRow[] }) {
   const [restarting, setRestarting] = useState(false);
   const [busyAsk, setBusyAsk] = useState(false);
 
-  async function restart(force: boolean) {
-    if (!detail) return;
+  async function restart(force: boolean, target: WorkerRow | null = detail) {
+    if (!target) return;
+    if (detail === null) setDetail(target); // pede confirmação de "forçar" no diálogo
     setRestarting(true);
     setError("");
     try {
-      await api("POST", `/admin/workers/${detail.user_id}/restart${force ? "?force=true" : ""}`);
+      await api("POST", `/admin/workers/${target.user_id}/restart${force ? "?force=true" : ""}`);
       setBusyAsk(false);
       setDetail(null);
       await refresh();
@@ -94,6 +95,7 @@ export default function WorkersSection({ users }: { users: UserRow[] }) {
               <th>Estado</th>
               <th>PID</th>
               <th>Idle</th>
+              <th></th>
             </tr>
           </thead>
           <tbody>
@@ -110,6 +112,17 @@ export default function WorkersSection({ users }: { users: UserRow[] }) {
                 <td>{w.alive ? "vivo" : "morto"}</td>
                 <td className="num">{w.pid}</td>
                 <td className="num">{w.idle_secs}s</td>
+                <td>
+                  <Button
+                    disabled={restarting}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void restart(false, w);
+                    }}
+                  >
+                    Reiniciar
+                  </Button>
+                </td>
               </tr>
             ))}
           </tbody>
