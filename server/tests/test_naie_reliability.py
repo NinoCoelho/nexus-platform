@@ -720,3 +720,27 @@ async def test_usage_keeps_real_upstream_of_the_serving_attempt(tmp_path: Path) 
     assert r.status_code == 200
     assert seen[0][0] == "backup-upstream-v2"
     assert up.models[-1] == "backup-upstream-v2"
+
+
+# ── limpar contexto zera a afinidade de roteamento ───────────────────────────
+@pytest.mark.parametrize(
+    "method,path,status,cleared",
+    [
+        ("POST", "sessions/s1/clear-context", 200, True),
+        ("POST", "sessions/s1/clear-context/", 204, True),
+        ("DELETE", "sessions/s1", 200, True),
+        ("POST", "sessions/s1/clear-context", 500, False),  # falhou: nada some
+        ("GET", "sessions/s1", 200, False),
+        ("POST", "sessions/s1/rollback", 200, False),  # retroceder mantém o modelo
+        ("DELETE", "sessions/s1/messages/3", 200, False),
+    ],
+)
+def test_clear_context_resets_affinity(method: str, path: str, status: int, cleared: bool) -> None:
+    from types import SimpleNamespace
+
+    from nexus_platform_server.proxy import _reset_affinity_if_needed
+
+    calls: list[tuple[str, str]] = []
+    store = SimpleNamespace(clear_session_routing=lambda uid, sid: calls.append((uid, sid)))
+    _reset_affinity_if_needed(SimpleNamespace(store=store), "u1", method, path, status)
+    assert calls == ([("u1", "s1")] if cleared else [])

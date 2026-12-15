@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import contextlib
 import logging
-from typing import AsyncIterator
+import re
+from typing import Any, AsyncIterator
 
 import httpx
 from fastapi import APIRouter, Request
@@ -49,6 +50,30 @@ def _principal(request: Request) -> Principal:
 
         raise HTTPException(status_code=401, detail="unauthorized")
     return principal
+
+
+_CLEAR_CONTEXT_RE = re.compile(r"^sessions/([^/]+)/clear-context/?$")
+_DELETE_SESSION_RE = re.compile(r"^sessions/([^/]+)/?$")
+
+
+def _reset_affinity_if_needed(
+    platform: Any, user_id: str, method: str, path: str, status: int
+) -> None:
+    """Limpar o contexto (ou apagar a sessão) recomeça a conversa: a afinidade de
+    roteamento guardada vem do histórico que acabou de sumir. Sem isto, um
+    "oi" depois de limpar herdaria o modelo caro de um pedido complexo antigo
+    (a catraca nunca rebaixa dentro da sessão)."""
+    if not 200 <= status < 300:
+        return
+    m = None
+    if method == "POST":
+        m = _CLEAR_CONTEXT_RE.match(path)
+    elif method == "DELETE":
+        m = _DELETE_SESSION_RE.match(path)
+    if m is None:
+        return
+    with contextlib.suppress(Exception):
+        platform.store.clear_session_routing(user_id, m.group(1))
 
 
 @router.api_route(
@@ -115,6 +140,9 @@ async def proxy_to_worker(path: str, request: Request):
         resp_headers = {
             k: v for k, v in upstream.headers.items() if k.lower() not in _DROP_RESP
         }
+        _reset_affinity_if_needed(
+            platform, principal.user_id, request.method, path, upstream.status_code
+        )
         return StreamingResponse(
             relay(),
             status_code=upstream.status_code,
