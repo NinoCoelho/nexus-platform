@@ -372,9 +372,10 @@ def test_admin_endpoints_require_master(tmp_path: Path, handler: Any, kw: dict[s
 
 def test_admin_status(tmp_path: Path) -> None:
     p = _shadow(tmp_path, _Up())
-    assert routes_routing.routing_status(_areq(p)) == {
-        "shadow": True, "max_total_attempts": 4, "retention_days": 30,
-    }
+    out = routes_routing.routing_status(_areq(p))
+    # NAIE 5 acrescentou `classifier` (coberto em test_naie_classifier); as chaves antigas não mudam
+    assert out.pop("classifier")["implementation"] == "heuristic"
+    assert out == {"shadow": True, "max_total_attempts": 4, "retention_days": 30}
 
 
 def test_admin_decisions_filters_pagination_and_parsing(tmp_path: Path) -> None:

@@ -23,7 +23,8 @@ Estratégias (fase 5, plano §7.2) — o model do pedido pode ser "strategy:<id>
 - automatic: a heurística de complexidade de sempre (router_config); também
   cobre "auto" e model ausente. Rótulo no usage: "automatic". Sem roteador
   complex ligado (e com catálogo no DB), o turno é classificado
-  (policies.classify_turn) e o tier escolhe a policy: simple→economy,
+  (classifier.py — heurístico por padrão, ONNX opcional; fallback sempre
+  policies.classify_turn) e o tier escolhe a policy: simple→economy,
   medium→balanced, complex/advanced→performance; sem elegível, cai no legado.
 - economy/balanced/performance: modelo (+ fallback) fixos da linha em
   model_strategies — escolha do admin, SEM heurística. SEM modelo fixado (NAIE
@@ -95,6 +96,7 @@ from .cost_estimator import (
 from .db import USAGE_SESSION, USAGE_STRATEGY, USAGE_UPSTREAM
 from .escalation import PRIMARY, DEFAULT_MAX_TOTAL, Attempt, plan_attempts, retriable_failure
 from .model_caps import REASONING_LEVELS, deployment_effective, load_levels, load_quality
+from .classifier import ClassifierResult, HEURISTIC_VERSION, get_runtime
 from .policies import (
     COMPLEX_HINTS,
     CODE_DECL_RE,
@@ -103,7 +105,6 @@ from .policies import (
     TIERS,
     Candidate,
     TurnSignal,
-    classify_turn,
     message_texts,
     normalize_policy,
     policy_for_tier,
@@ -414,6 +415,35 @@ def _candidates(platform: Any) -> list[Candidate]:
     return out
 
 
+def _classify(platform: Any, messages: Any) -> ClassifierResult:
+    """Classifica o turno com o classificador configurado ([routing.classifier]).
+    Nunca levanta: ONNX com falha/timeout já devolve o heurístico."""
+    cfg = getattr(getattr(platform, "config", None), "classifier", None)
+    return get_runtime(cfg).classify(messages)
+
+
+def _classifier_version(platform: Any) -> str:
+    """Versão do classificador CONFIGURADO (estável entre fallbacks pontuais)."""
+    cfg = getattr(getattr(platform, "config", None), "classifier", None)
+    return get_runtime(cfg).version
+
+
+def _classifier_audit(platform: Any, res: ClassifierResult, messages: Any) -> dict[str, Any]:
+    """Colunas do audit trail: classificador usado, score/tier desta classificação
+    e, no modo sombra, a opinião do ONNX (resolvida só na hora de gravar, para
+    dar tempo da thread de fundo terminar)."""
+    out: dict[str, Any] = {
+        "classifier": res.label,
+        "classifier_score": res.score,
+        "classifier_tier": res.tier,
+    }
+    cfg = getattr(getattr(platform, "config", None), "classifier", None)
+    shadow = get_runtime(cfg).shadow_result(messages)
+    if shadow is not None:
+        out["classifier_shadow_tier"], out["classifier_shadow_score"] = shadow
+    return out
+
+
 def _policy_ranking(
     platform: Any,
     plan: Any,
@@ -424,7 +454,7 @@ def _policy_ranking(
     needs_vision: bool | None = None,
 ) -> list[Any]:
     """Ranking do turno sob a policy, com gate de grupo e filtros duros."""
-    sig = signal or classify_turn(messages)
+    sig = signal or _classify(platform, messages).signal
     est = TurnEstimate(
         estimate_input_tokens(messages),
         estimate_output_tokens(sig.tier, turn.max_tokens),
@@ -676,7 +706,7 @@ def _resolve_auto_by_tier(
     policy e ranqueia o catálogo. None = nenhum elegível (o chamador segue o
     caminho legado, fail-open). O fallback do router_config (intenção do admin)
     vence o segundo colocado do ranking."""
-    signal = classify_turn(messages)
+    signal = _classify(platform, messages).signal
     ranking = _policy_ranking(
         platform, plan, policy_for_tier(signal.tier), messages, turn, signal
     )
@@ -832,6 +862,7 @@ class _AffinityCtx(NamedTuple):
     domain: str
     policy: str
     fail_count: int  # contagem ANTERIOR ao turno
+    classifier_version: str = ""  # NAIE 5 / RT-026: quem classificou o tier guardado
 
 
 def _requested_key(requested: Any) -> str:
@@ -929,12 +960,17 @@ def _apply_affinity(
     mensagem nova só troca se o tier SUBIU (catraca — nunca rebaixa na
     conversa). Linha descartada: 2 falhas seguidas ou modelo inelegível."""
     store = platform.store
-    signal = classify_turn(messages)
+    signal = _classify(platform, messages).signal
+    cls_version = _classifier_version(platform)
     state = store.get_session_routing(user_id, session_id, key)
     had_row = state is not None
     stored: _Resolved | None = None
     if state is not None and int(state["fail_count"]) >= AFFINITY_FAIL_RESET:
         state = None  # falha repetida: reclassifica do zero
+    # RT-026: tier guardado por outro classificador/limiar não vale. Linha
+    # legada ('') veio do heurístico, então equivale a heuristic-1.
+    if state is not None and (state.get("classifier_version") or HEURISTIC_VERSION) != cls_version:
+        state = None
     if state is not None:
         stored = _stored_resolved(platform, plan, state, messages, turn, fresh)
         if stored is None:
@@ -952,12 +988,13 @@ def _apply_affinity(
                 str(state["domain"]),
                 str(state["effective_policy"]),
                 int(state["fail_count"]),
+                cls_version,
             )
             return stored, ctx
     policy = (
         policy_for_tier(signal.tier) if fresh.strategy == AUTOMATIC_STRATEGY else fresh.strategy
     )
-    return fresh, _AffinityCtx(key, signal.tier, signal.domain, policy, 0)
+    return fresh, _AffinityCtx(key, signal.tier, signal.domain, policy, 0, cls_version)
 
 
 def _record_affinity(
@@ -986,6 +1023,7 @@ def _record_affinity(
         effective_policy=ctx.policy,
         effective_reasoning=effective_reasoning,
         fail_count=fail,
+        classifier_version=ctx.classifier_version,
     )
 
 
@@ -1181,7 +1219,8 @@ async def chat_completions(request: Request) -> Response:
         platform.quota.release(user_id, est_usd)
 
     client: httpx.AsyncClient = platform.upstream_client
-    signal = classify_turn(messages)
+    cls_result = _classify(platform, messages)
+    signal = cls_result.signal
     tier = signal.tier
 
     def _est_cost(used: ModelEntry, res: Resolution) -> float:
@@ -1269,6 +1308,7 @@ async def chat_completions(request: Request) -> Response:
                 http_status=http_status,
                 shadow_model=shadow_model or None,
                 shadow_policy=shadow_policy or None,
+                **_classifier_audit(platform, cls_result, messages),
             )
         except Exception:
             _log.warning("routing decision write failed", exc_info=True)

@@ -29,6 +29,76 @@ def _clamp_attempts(value: object) -> int:
         return 4
 
 
+DEFAULT_CLASSIFIER_THRESHOLDS = (0.15, 0.35, 0.60)  # spec §20: simple/medium/complex
+DEFAULT_CLASSIFIER_TIMEOUT_MS = 500
+
+
+@dataclass(frozen=True)
+class ClassifierConfig:
+    """[routing.classifier] — NAIE fase 5. Hashable (só tuplas): o registry de
+    classificadores usa a config como chave. O padrão é o heurístico; o ONNX é
+    um upgrade OPCIONAL (o artefato, o tokenizer e os nomes de I/O são do
+    operador — nada é baixado nem embarcado)."""
+
+    implementation: str = "heuristic"  # "heuristic" | "onnx"
+    model_path: str = ""
+    tokenizer_path: str = ""
+    input_names: tuple[str, ...] = ("input_ids", "attention_mask")
+    output: str = "score"  # "score" | "logits"
+    labels: tuple[str, ...] = ("simple", "medium", "complex", "advanced")
+    thresholds: tuple[float, float, float] = DEFAULT_CLASSIFIER_THRESHOLDS
+    max_tokens: int = 512
+    timeout_ms: int = DEFAULT_CLASSIFIER_TIMEOUT_MS
+    shadow_compare: bool = False
+
+    @classmethod
+    def from_raw(cls, raw: object) -> "ClassifierConfig":
+        """Tolerante como o resto do [routing]: valor inválido volta ao padrão
+        em vez de derrubar o boot (implementation desconhecida = heuristic)."""
+        if not isinstance(raw, dict):
+            return cls()
+        d = cls()
+
+        def _str_list(key: str, default: tuple[str, ...]) -> tuple[str, ...]:
+            val = raw.get(key)
+            if isinstance(val, list) and val and all(isinstance(v, str) and v for v in val):
+                return tuple(val)
+            return default
+
+        def _int(key: str, default: int, lo: int) -> int:
+            val = raw.get(key, default)
+            if isinstance(val, bool) or not isinstance(val, (int, float)):
+                return default
+            return max(lo, int(val))
+
+        impl = str(raw.get("implementation", "heuristic")).strip().lower()
+        output = str(raw.get("output", d.output)).strip().lower()
+        thr = raw.get("thresholds")
+        thresholds = d.thresholds
+        if isinstance(thr, dict):
+            try:
+                cand = tuple(
+                    float(thr.get(k, dflt))
+                    for k, dflt in zip(("simple", "medium", "complex"), d.thresholds)
+                )
+                if cand[0] <= cand[1] <= cand[2]:  # limiares têm de ser crescentes
+                    thresholds = cand  # type: ignore[assignment]
+            except (TypeError, ValueError):
+                pass
+        return cls(
+            implementation=impl if impl in ("heuristic", "onnx") else "heuristic",
+            model_path=str(raw.get("model_path", "") or ""),
+            tokenizer_path=str(raw.get("tokenizer_path", "") or ""),
+            input_names=_str_list("input_names", d.input_names),
+            output=output if output in ("score", "logits") else d.output,
+            labels=_str_list("labels", d.labels),
+            thresholds=thresholds,
+            max_tokens=_int("max_tokens", d.max_tokens, 1),
+            timeout_ms=_int("timeout_ms", d.timeout_ms, 1),
+            shadow_compare=raw.get("shadow_compare", False) is True,
+        )
+
+
 @dataclass(frozen=True)
 class ModelEntry:
     """Um modelo exposto aos workers via proxy LLM do gateway."""
@@ -82,6 +152,8 @@ class PlatformConfig:
     # [routing] shadow — NAIE fase 4: serve pela seleção LEGADA e só registra o
     # que as policies teriam escolhido (comparar com o baseline antes de ativar).
     shadow: bool = False
+    # [routing.classifier] — classificador de complexidade (NAIE fase 5)
+    classifier: ClassifierConfig = field(default_factory=ClassifierConfig)
 
     @classmethod
     def load(cls) -> "PlatformConfig":
@@ -144,6 +216,7 @@ class PlatformConfig:
             terminal_idle_secs=int(terminal_cfg.get("idle_secs", 900)),
             max_total_attempts=_clamp_attempts(routing_cfg.get("max_total_attempts", 4)),
             shadow=routing_cfg.get("shadow", False) is True,
+            classifier=ClassifierConfig.from_raw(routing_cfg.get("classifier")),
             default_model=default_model,
             models=models,
         )

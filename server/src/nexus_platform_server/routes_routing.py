@@ -11,6 +11,7 @@ from typing import Any
 
 from fastapi import APIRouter, Request
 
+from .classifier import get_runtime
 from .db import ROUTING_RETENTION_DAYS
 from .routes_models import _master
 
@@ -37,6 +38,8 @@ def routing_status(request: Request) -> dict[str, Any]:
         "shadow": bool(getattr(config, "shadow", False)),
         "max_total_attempts": int(config.max_total_attempts),
         "retention_days": ROUTING_RETENTION_DAYS,
+        # NAIE 5: classificador de complexidade servido (+ sombra, se houver)
+        "classifier": get_runtime(getattr(config, "classifier", None)).status(),
     }
 
 

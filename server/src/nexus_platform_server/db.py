@@ -187,6 +187,8 @@ _ROUTING_COLUMNS = (
     "model", "upstream_model", "provider_id", "fallback_model", "attempts",
     "fallback_used", "candidates_json", "cost_estimate_usd", "cost_actual_usd",
     "latency_ms", "status", "http_status", "shadow_model", "shadow_policy",
+    "classifier", "classifier_score", "classifier_tier",
+    "classifier_shadow_tier", "classifier_shadow_score",
 )  # fmt: skip
 # o desfecho (preenchido no fim do pedido) é o único subconjunto atualizável
 _ROUTING_OUTCOME_COLUMNS = (
@@ -260,6 +262,15 @@ class PlatformStore:
             # cobre os criados sem a coluna.
             self._ensure_column("usage_events", "session_id", "TEXT")
             self._ensure_column("providers", "api_key_enc", "TEXT")  # v2.1 §7.5
+            # NAIE fase 5: versão do classificador que decidiu a linha de afinidade
+            # ('' = linha legada, anterior ao classificador plugável) e o rastro
+            # do classificador + comparação sombra no audit trail.
+            self._ensure_column("session_routing_state", "classifier_version", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column("routing_decisions", "classifier", "TEXT")
+            self._ensure_column("routing_decisions", "classifier_score", "REAL")
+            self._ensure_column("routing_decisions", "classifier_tier", "TEXT")
+            self._ensure_column("routing_decisions", "classifier_shadow_tier", "TEXT")
+            self._ensure_column("routing_decisions", "classifier_shadow_score", "REAL")
             self._conn.commit()
 
     def _ensure_column(self, table: str, column: str, decl: str) -> None:
@@ -1543,19 +1554,21 @@ class PlatformStore:
         effective_policy: str = "",
         effective_reasoning: str = "",
         fail_count: int = 0,
+        classifier_version: str = "",
     ) -> None:
         with self.write_lock:
             self._conn.execute(
                 "INSERT INTO session_routing_state(user_id, session_id, requested_key,"
                 " selected_model, fallback_model, tier, domain, effective_policy,"
-                " effective_reasoning, fail_count, updated_at)"
-                " VALUES(?,?,?,?,?,?,?,?,?,?,?)"
+                " effective_reasoning, fail_count, updated_at, classifier_version)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"
                 " ON CONFLICT(user_id, session_id, requested_key) DO UPDATE SET"
                 " selected_model=excluded.selected_model,"
                 " fallback_model=excluded.fallback_model, tier=excluded.tier,"
                 " domain=excluded.domain, effective_policy=excluded.effective_policy,"
                 " effective_reasoning=excluded.effective_reasoning,"
-                " fail_count=excluded.fail_count, updated_at=excluded.updated_at",
+                " fail_count=excluded.fail_count, updated_at=excluded.updated_at,"
+                " classifier_version=excluded.classifier_version",
                 (
                     user_id,
                     session_id,
@@ -1568,6 +1581,7 @@ class PlatformStore:
                     effective_reasoning,
                     int(fail_count),
                     _now_iso(),
+                    classifier_version,
                 ),
             )
             self._conn.commit()
@@ -1686,7 +1700,10 @@ class PlatformStore:
             " COALESCE(SUM(fallback_used), 0) AS fb,"
             " COALESCE(SUM(status = 'error'), 0) AS err,"
             " COALESCE(SUM(shadow_model IS NOT NULL), 0) AS cmp,"
-            " COALESCE(SUM(shadow_model IS NOT NULL AND shadow_model = model), 0) AS agree"
+            " COALESCE(SUM(shadow_model IS NOT NULL AND shadow_model = model), 0) AS agree,"
+            " COALESCE(SUM(classifier_shadow_tier IS NOT NULL), 0) AS ccmp,"
+            " COALESCE(SUM(classifier_shadow_tier IS NOT NULL"
+            "  AND classifier_shadow_tier = COALESCE(classifier_tier, tier)), 0) AS cagree"
             " FROM routing_decisions WHERE ts >= ?",
             (since,),
         ).fetchone()
@@ -1715,6 +1732,7 @@ class PlatformStore:
             return {str(r["k"] or "none"): int(r["n"]) for r in rows}
 
         compared, agree = int(tot["cmp"]), int(tot["agree"])
+        c_compared, c_agree = int(tot["ccmp"]), int(tot["cagree"])
         return {
             "total": n,
             "by_model": by_model,
@@ -1727,5 +1745,11 @@ class PlatformStore:
                 "compared": compared,
                 "agree": agree,
                 "disagree": compared - agree,
+            },
+            # NAIE 5: tier do ONNX (sombra) × tier do heurístico servido
+            "classifier_shadow": {
+                "compared": c_compared,
+                "agree": c_agree,
+                "disagree": c_compared - c_agree,
             },
         }
