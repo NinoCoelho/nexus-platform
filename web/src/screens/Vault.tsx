@@ -10,6 +10,7 @@ import MdEditor from "../components/vault/MdEditor";
 import LinksPanel from "../components/vault/LinksPanel";
 import HistoryPanel from "../components/vault/HistoryPanel";
 import DispatchDialog from "../components/vault/DispatchDialog";
+import PublishKbDialog from "../components/vault/PublishKbDialog";
 import { PathDialog } from "../components/vault/FolderDialogs";
 import { previewKind } from "../components/vault/highlight";
 import "../components/vault/vault.css";
@@ -136,6 +137,8 @@ export default function Vault({
   const [dragTarget, setDragTarget] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [dispatchOpen, setDispatchOpen] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [kbWritable, setKbWritable] = useState(false);
   const [linksKey, setLinksKey] = useState(0);
 
   const refreshTree = useCallback(async () => {
@@ -143,6 +146,10 @@ export default function Vault({
     setTree(Array.isArray(entries) ? entries : []);
   }, []);
   useEffect(() => { void refreshTree(); }, [refreshTree]);
+  useEffect(() => {
+    // o botão "Publicar na KB" só aparece para quem pode escrever nela (master / kb-editor)
+    api<{ can_write: boolean }>("GET", "/kb/tree").then((r) => setKbWritable(!!r.can_write)).catch(() => setKbWritable(false));
+  }, []);
   useEffect(() => {
     api<{ tag: string; count: number }[]>("GET", "/api/vault/tags")
       .then((list) => setTags(Array.isArray(list) ? list : []))
@@ -542,6 +549,7 @@ export default function Vault({
               {!binary && kind !== "binary" && !editing && <Button size="compact" onClick={() => { setDraft(content); setEditing(true); }}>{t("vault.toolbar.edit")}</Button>}
               {!editing && <Button variant="ghost" size="compact" onClick={() => { setMovePath(selected); setMoving(true); }}>{t("vault.toolbar.move")}</Button>}
               {!editing && isMd && <Button variant="ghost" size="compact" onClick={() => setDispatchOpen(true)}>{t("vault.toolbar.sendToBot")}</Button>}
+              {!editing && isMd && kbWritable && <Button variant="ghost" size="compact" onClick={() => setPublishOpen(true)}>{t("vault.toolbar.publishKb")}</Button>}
               {!editing && isMd && <Button variant="ghost" size="compact" onClick={() => void exportPdf()}>{t("vault.toolbar.pdf")}</Button>}
               {!editing && isMd && <Button variant="ghost" size="compact" onClick={printNote}>{t("vault.toolbar.print")}</Button>}
               {!editing && <Button variant="ghost" size="compact" onClick={() => setHistoryOpen(true)}>{t("vault.toolbar.history")}</Button>}
@@ -648,6 +656,15 @@ export default function Vault({
           path={selected}
           onClose={() => setHistoryOpen(false)}
           onRestored={() => { void refreshTree(); void openFile(selected); setLinksKey((k) => k + 1); }}
+        />
+      )}
+      {selected && content !== null && (
+        <PublishKbDialog
+          open={publishOpen}
+          vaultPath={selected}
+          content={content}
+          onClose={() => setPublishOpen(false)}
+          onPublished={() => undefined}
         />
       )}
       {selected && (

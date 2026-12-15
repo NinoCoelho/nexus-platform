@@ -110,5 +110,17 @@
   "vault.md.quote.title": "Quote",
   "vault.md.link.label": "Link",
   "vault.md.link.title": "Link",
-  "vault.md.wiki.title": "Link to another note"
+  "vault.md.wiki.title": "Link to another note",
+  "vault.toolbar.publishKb": "Publish to KB",
+  "vault.publishKb.title": "Publish to Knowledge Base",
+  "vault.publishKb.hint": "A copy of the note {path} becomes a document in the Knowledge Base, readable by whoever has access to the chosen space. The vault note is not changed.",
+  "vault.publishKb.space": "Space",
+  "vault.publishKb.path": "Path in the space",
+  "vault.publishKb.confirm": "Publish",
+  "vault.publishKb.overwrite": "Overwrite",
+  "vault.publishKb.cancel": "Cancel",
+  "vault.publishKb.noSpaces": "There are no spaces yet. Create one in Knowledge first (“+ space”).",
+  "vault.publishKb.exists": "“{path}” already exists in this space and will be replaced.",
+  "vault.publishKb.needBoth": "Choose a space and a path.",
+  "vault.publishKb.done": "Published as {uri}"
 }

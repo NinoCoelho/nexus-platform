@@ -110,5 +110,17 @@
   "vault.md.quote.title": "Citação",
   "vault.md.link.label": "Link",
   "vault.md.link.title": "Link",
-  "vault.md.wiki.title": "Link para outra nota"
+  "vault.md.wiki.title": "Link para outra nota",
+  "vault.toolbar.publishKb": "Publicar na KB",
+  "vault.publishKb.title": "Publicar na Base de Conhecimento",
+  "vault.publishKb.hint": "Uma cópia da nota {path} vira documento da Base de Conhecimento, legível por quem tem acesso ao espaço escolhido. A nota do vault não é alterada.",
+  "vault.publishKb.space": "Espaço",
+  "vault.publishKb.path": "Caminho no espaço",
+  "vault.publishKb.confirm": "Publicar",
+  "vault.publishKb.overwrite": "Sobrescrever",
+  "vault.publishKb.cancel": "Cancelar",
+  "vault.publishKb.noSpaces": "Ainda não há espaços. Crie um em Conhecimento primeiro (“+ espaço”).",
+  "vault.publishKb.exists": "“{path}” já existe neste espaço e será substituído.",
+  "vault.publishKb.needBoth": "Escolha um espaço e um caminho.",
+  "vault.publishKb.done": "Publicado como {uri}"
 }
