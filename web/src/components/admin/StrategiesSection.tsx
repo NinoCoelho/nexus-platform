@@ -60,6 +60,8 @@ async function loadStrategyRow(id: string): Promise<StrategyRow> {
     complex_model: cfg.complex_model,
     source: "router_config",
     status: null,
+    mode: null,
+    preview_model: null,
   };
 }
 
@@ -145,10 +147,17 @@ export default function StrategiesSection() {
                     <span className="muted"> · complexas: {row.complex_model ?? "ligado"}</span>
                   )}
                 </td>
-                <td className="muted">{row.model ?? "—"}</td>
-                <td className="muted">{row.fallback ?? "—"}</td>
+                <td className="muted">
+                  {row.model ??
+                    (row.mode === "policy" && row.preview_model
+                      ? `${row.preview_model} (por política)`
+                      : "—")}
+                </td>
+                <td className="muted">{row.fallback ?? (row.mode === "policy" ? "automático" : "—")}</td>
                 <td>
-                  {statusOf(row) === "configured" ? (
+                  {row.mode === "policy" ? (
+                    <Badge tone="accent">por política</Badge>
+                  ) : statusOf(row) === "configured" ? (
                     <Badge tone="success">configurado</Badge>
                   ) : (
                     <Badge tone="warning">faltando</Badge>

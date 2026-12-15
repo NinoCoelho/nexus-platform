@@ -315,6 +315,11 @@ export type StrategyRow = {
   source: string | null;
   /** "configured" | "missing" — null na automatic (a UI deriva do model). */
   status: "configured" | "missing" | null;
+  /** "pinned" (modelo fixo do admin) | "policy" (o gateway escolhe por política) |
+   * "unconfigured" (nenhum candidato elegível). Ausente em servidores antigos. */
+  mode: "pinned" | "policy" | "unconfigured" | null;
+  /** Modelo que a política escolheria num turno neutro (só no modo "policy"). */
+  preview_model: string | null;
 };
 
 function normalizeStrategy(row: Record<string, unknown>): StrategyRow {
@@ -330,6 +335,11 @@ function normalizeStrategy(row: Record<string, unknown>): StrategyRow {
     source: typeof row.source === "string" ? row.source : null,
     status:
       row.status === "configured" || row.status === "missing" ? (row.status as StrategyRow["status"]) : null,
+    mode:
+      row.mode === "pinned" || row.mode === "policy" || row.mode === "unconfigured"
+        ? (row.mode as StrategyRow["mode"])
+        : null,
+    preview_model: typeof row.preview_model === "string" ? row.preview_model : null,
   };
 }
 
