@@ -108,6 +108,15 @@ async def test_onboarding_pair_and_hello(tmp_path: Path):
                 # 4. o card fecha sozinho: connected=true (socket vivo)
                 status = (await user.get("/api/satellite/onboarding")).json()
                 assert status["connected"] is True
+                # 4b. Configurações → Dispositivos: lista do PRÓPRIO usuário, revogável
+                devs = (await user.get("/api/satellite/devices")).json()
+                assert [d["device_id"] for d in devs] == [pair["device_id"]]
+                assert devs[0]["connected"] is True and devs[0]["last_seen"]
+                async with gw.client(master) as m:  # outro usuário não revoga
+                    assert (await m.delete(f"/api/satellite/devices/{pair['device_id']}")).status_code == 404
+                assert (await user.delete(f"/api/satellite/devices/{pair['device_id']}")).json() == {"revoked": True}
+                assert (await user.get("/api/satellite/devices")).json() == []
+                assert (await user.get("/api/satellite/onboarding")).json()["connected"] is False
             finally:
                 await ws.close()
             assert _device_row(gw, pair["device_id"])["expires_at"] is None

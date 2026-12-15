@@ -45,6 +45,7 @@ def main() -> int:
 
     # --- invariante nº 1: ausência física das tools locais -------------
     from nexus_platform_worker.local_tools import (
+        register_filesystem_tool,
         register_socket_tool,
         register_terminal_job_tool,
         strip_machine_tools,
@@ -83,10 +84,19 @@ def main() -> int:
                     registry, gateway_url=gateway_url, instance_token=instance_token
                 ):
                     bridged.append("kb")
-            if os.environ.get("NEXUS_PLATFORM_TERMINAL_JOBS") == "1" and register_terminal_job_tool(
+            # `terminal_job`: satélite (bridge_tools) ou sandbox do servidor (grupo com jobs).
+            # O gateway decide o destino a cada chamada (satélite vence).
+            if (
+                "terminal_job" in bridge_tools
+                or os.environ.get("NEXUS_PLATFORM_TERMINAL_JOBS") == "1"
+            ) and register_terminal_job_tool(
                 registry, gateway_url=gateway_url, instance_token=instance_token
             ):
                 bridged.append("terminal_job")
+            if "filesystem" in bridge_tools and register_filesystem_tool(
+                registry, gateway_url=gateway_url, instance_token=instance_token
+            ):
+                bridged.append("filesystem")
         except RuntimeError:
             # Fail-closed: um registry com tool de máquina não pode servir
             # turnos. Abortar o boot é o comportamento correto.

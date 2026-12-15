@@ -12,6 +12,7 @@ import {
 import {
   appendDelta, appendReasoning, applyToolEvent, dropEmptyAssistant, setBot, settleTools,
 } from "./streamEvents";
+import { applyToolProgress } from "./toolProgress";
 import { useHitl } from "./useHitl";
 
 type Frame = { event?: string; data: string };
@@ -206,6 +207,9 @@ export function useChatStream(opts: {
         setRetrying(null);
         setThinking(false);
         setMessages((p) => applyToolEvent(p, obj));
+        return;
+      case "tool_progress":
+        setMessages((p) => applyToolProgress(p, obj));
         return;
       case "delta":
         if (typeof obj.text === "string" && obj.text) {
@@ -461,7 +465,9 @@ export function useChatStream(opts: {
     injectedRef.current = new Set();
     return subscribeSse(`${API}/${es}/events`, (kind, data) => {
       hitlEventRef.current(kind, data);
-      if (kind === "user_enqueued" && typeof data.qid === "string") {
+      if (kind === "tool_progress") {
+        setMessages((p) => applyToolProgress(p, data));
+      } else if (kind === "user_enqueued" && typeof data.qid === "string") {
         const item = { qid: data.qid, text: String(data.text ?? "") };
         setQueued((q) => (q.some((x) => x.qid === item.qid) ? q : [...q, item]));
       } else if (kind === "queue_removed") {

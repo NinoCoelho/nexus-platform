@@ -1563,6 +1563,28 @@ button:where([class^="at-"], [class*=" at-"], [class^="ax-"], [class*=" ax-"],
 .tool-step.running svg { color: var(--accent); }
 .tool-name { flex: 1; font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tool-dur { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.tool-live { padding: 0 var(--space-2) var(--space-2) 28px; }
+.tool-live-out {
+  background: var(--editorial-bg, var(--hover));
+  border-left: 2px solid var(--accent);
+  border-radius: var(--radius-control);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  margin: 2px 0;
+  max-height: 168px;
+  overflow: auto;
+  padding: var(--space-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.tool-live-out.all { max-height: 60vh; }
+.tool-live-more {
+  background: none; border: 0; color: var(--text-muted); cursor: pointer;
+  font-size: 11px; padding: 0; text-decoration: underline;
+}
+.tool-live-more:hover { color: var(--text); }
 .tool-detail { padding: 0 var(--space-2) var(--space-2) 28px; }
 .tool-detail pre {
   background: var(--editorial-bg, var(--hover));

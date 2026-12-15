@@ -107,12 +107,46 @@ UI no estilo Editorial (tokens do web: papel/tinta, Newsreader, IBM Plex), claro
 
 ## 8. Limitações conhecidas / próximos passos
 
-- **Worker**: `filesystem` ainda não tem *proxy stub* no worker (só `terminal`, `browser`, `agent_delegate`, … estão em
-  `LOCAL_TOOLS`) e o stub de `terminal_job` só é registrado para o sandbox de servidor. O satélite já implementa ambos; falta
-  registrá-los no worker e adicionar `terminal_job,filesystem` a `[workers] bridge_tools` para entrarem no catálogo.
+- ~~Worker sem stubs de `filesystem`/`terminal_job`~~ — **resolvido** (ver §9).
 - **Spill**: o satélite transmite os chunks e o `output_ref`, mas o gateway ainda **não persiste** `tool_progress` no
   tool-cache; hoje a saída completa só existe via chunks (descartados) — o resultado final traz cabeça+cauda.
-- O card de onboarding (`Chat.tsx`) pode usar `GET /api/satellite/download` para o link de download.
+- ~~Card de onboarding sem link de download~~ — **resolvido** (§9).
 - Roteamento por device de origem (`pending-ops.md`) segue “qualquer device do usuário” no gateway.
 - Sem assinatura/notarização nem auto-update (apenas a consulta de versão mínima); sem Windows/Linux testados.
 - `browser`: subconjunto mínimo; `screenshot`, abas múltiplas e `evaluate` ficam de fora de propósito.
+
+## 9. Pontas fechadas (worker + web) — decisões
+
+**Worker / servidor**
+- `filesystem` não existe no core: o stub nasce em `local_tools.register_filesystem_tool` (spec com `action`
+  read|write|list|stat, `path`, `content`, `append`, `create_dirs`, `offset`, `max_bytes` — os argumentos reais de `tools/fs.rs`).
+  Sem aprovação no worker: a confirmação de escrita é do satélite. Sem satélite, a chamada vai para a fila de pendências
+  (`device_offline`), como o `terminal` com "esperar meu computador".
+- `terminal_job` é registrado quando `terminal_job` está em `bridge_tools` **ou** o grupo tem jobs no sandbox
+  (`NEXUS_PLATFORM_TERMINAL_JOBS=1`). Destino decidido pelo gateway a cada chamada: satélite conectado vence; senão sandbox
+  (se o plano permite); senão 403 `terminal_jobs_not_enabled` (mensagem agora cita o satélite). **Decisão:** um `start` sem
+  destino NÃO é estacionado na fila (executaria horas depois, sem contexto); só `filesystem` e `terminal` estacionam.
+- Ativação: `[workers] bridge_tools = "terminal,terminal_job,filesystem"` (nenhum código novo na config — é a lista já existente).
+- `capabilities.bridge_tools_for_plan`: plano com `can_satellite: false` perde `filesystem` e `terminal_job` (este só
+  permanece se o sandbox de servidor o oferece) em `NEXUS_PLATFORM_BRIDGE_TOOLS` do worker — a tool some e o catálogo
+  de skills diz por quê (a razão da capability `satellite` agora nomeia as tools). A capability `satellite` segue sendo
+  anunciada só com plano permitindo + bridge ligado + satélite conectado (inalterado). O gateway continua recusando a cada chamada.
+- Mutabilidade por ação (`relay.tool_mutable`): `filesystem` read/list/stat e `terminal_job` list/logs são **não mutáveis**
+  (fila de pendências e `tool_call.mutable`); write/start/stop e ação desconhecida seguem `TOOL_MUTABILITY` (mutável).
+  O catálogo (`catalog` frame) continua coarse (mutável) — a decisão por ação é do satélite.
+- Dispositivos: `GET /api/satellite/devices` (só satélites pareados do usuário) e `DELETE /api/satellite/devices/{id}`
+  (404 para device de outro usuário; revoga e derruba o WebSocket vivo). `last_seen` passa a ser atualizado em cada
+  conexão/desconexão do relay (antes só no pareamento).
+
+**Web**
+- Card de onboarding: estado "não conectado", versão mínima/última (`/api/satellite/download`), link de download por arquivo
+  (macOS) ou aviso "instalador ainda não publicado"; ao conectar com o card aberto aparece uma confirmação por 6 s.
+- Configurações → **Dispositivos** (nome, conectado/última conexão, revogar com confirmação).
+- `tool_progress` (`{tool, seq, stream, text}`) chega pelo turno **ou** pelo canal `/chat/{sid}/events`; ambos aplicam
+  `toolProgress.applyToolProgress` (dedupe por `seq`). O evento não traz `call_id`: vai ao último passo *em execução* com o
+  mesmo nome. Bloco monoespaçado com rolagem própria seguindo o fim; recolhido mostra a cauda (4.000 caracteres) e "ver tudo"
+  expande (buffer em memória limitado a 64 KiB de cauda). O resultado final (ou o fim do turno) descarta o bloco.
+- Teste da lógica pura: `node --test web/tests/` (Node ≥ 22 remove tipos; não há runner de UI no projeto).
+
+**Ainda aberto:** persistência/spill de `tool_progress` no gateway (a saída completa além de 64 KiB não é recuperável pela UI);
+`tool_progress` só é emitido hoje pelo caminho `terminal` (o worker rotula `tool: "terminal"`); jobs/`filesystem` não streamam.

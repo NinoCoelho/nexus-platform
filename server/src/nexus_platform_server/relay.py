@@ -43,6 +43,22 @@ TOOL_MUTABILITY: dict[str, bool] = {
 }
 
 
+# Ações que só leem (sem efeito na máquina): não exigem confirmação ao reexecutar
+# da fila de pendências. Por padrão (ação desconhecida) vale a mutabilidade da tool.
+_READONLY_ACTIONS: dict[str, frozenset[str]] = {
+    "filesystem": frozenset({"read", "list", "stat"}),
+    "terminal_job": frozenset({"list", "logs"}),
+}
+
+
+def tool_mutable(tool: str, args: dict[str, Any] | None = None) -> bool:
+    """Mutabilidade efetiva de uma chamada: leituras de filesystem/terminal_job não mutam."""
+    action = str((args or {}).get("action") or "")
+    if action and action in _READONLY_ACTIONS.get(tool, frozenset()):
+        return False
+    return TOOL_MUTABILITY.get(tool, True)
+
+
 def _now_iso() -> str:
     return _dt.datetime.now(_dt.UTC).isoformat()
 
@@ -137,6 +153,8 @@ class RelayHub:
         old = self._conns.get(device_id)
         self._conns[device_id] = ws
         self._user_of[device_id] = user_id
+        with contextlib.suppress(Exception):
+            self.store.touch_device(device_id)
         self._notify_connection(user_id)
         if old is not None and old is not ws:
             with contextlib.suppress(Exception):
@@ -155,8 +173,20 @@ class RelayHub:
         if self._conns.get(device_id) is ws:
             self._conns.pop(device_id, None)
             user_id = self._user_of.pop(device_id, None)
+            with contextlib.suppress(Exception):
+                self.store.touch_device(device_id)
             if user_id:
                 self._notify_connection(user_id)
+
+    def is_connected(self, device_id: str) -> bool:
+        return device_id in self._conns
+
+    async def kick(self, device_id: str) -> None:
+        """Derruba a conexão viva de um device (revogado)."""
+        ws = self._conns.get(device_id)
+        if ws is not None:
+            with contextlib.suppress(Exception):
+                await ws.close(code=4401)
 
     def dequeue_for_user(self, device_id: str, user_id: str) -> list[dict[str, Any]]:
         """Expira antigas + entrega as queued do usuário no device que acabou
@@ -196,7 +226,7 @@ class RelayHub:
             # Park (pending-ops.md): fila no stub de presença; o satélite
             # executa no connect (dequeue). O worker recebe device_offline+op_id.
             op_id = uuid.uuid4().hex
-            mutable = TOOL_MUTABILITY.get(tool, True)
+            mutable = tool_mutable(tool, args)
             self.store.insert_pending_op(
                 op_id=op_id,
                 user_id=user_id,
@@ -229,7 +259,7 @@ class RelayHub:
                     tool=tool,
                     args=args,
                     timeout_ms=timeout_ms,
-                    mutable=TOOL_MUTABILITY.get(tool, True),
+                    mutable=tool_mutable(tool, args),
                 ),
             )
             ticket_domain = _ticket_domain(tool, args)
@@ -563,8 +593,10 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
                 stream=body.get("stream") is True,
                 is_disconnected=request.is_disconnected,
             )
-    # `terminal_job` (serviços de longa duração no sandbox): SEMPRE no gateway,
-    # exige can_server_terminal + terminal_max_jobs > 0 (docs/server-terminal.md).
+    # `terminal_job`: satélite conectado SEMPRE vence (cai no relay abaixo). Sem ele,
+    # o sandbox do gateway (can_server_terminal + terminal_max_jobs > 0); sem os dois,
+    # erro explícito — um `start` não é estacionado na fila (executaria horas depois).
+    # docs/server-terminal.md.
     if tool == "terminal_job" and not platform.relay_hub.user_devices_connected(handle.user_id):
         from .terminal_dispatch import server_terminal_job
         from .terminal_sandbox import terminal_policy as _tp
@@ -573,7 +605,8 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
         if job_policy is None:
             return _err(
                 403, "terminal_jobs_not_enabled",
-                "jobs de longa duração não estão liberados para o seu grupo — peça ao administrador",
+                "nenhum computador seu está conectado (satélite) e jobs no servidor não estão "
+                "liberados para o seu grupo — conecte o satélite ou peça ao administrador",
             )
         return await server_terminal_job(
             sandbox=getattr(platform, "terminal_sandbox", None),

@@ -21,3 +21,6 @@ target/
 # OS
 .DS_Store
 *.png
+
+# memória local de agentes (não versionar)
+**/.claude/agent-memory/

@@ -19,7 +19,8 @@ Na dúvida: LOCAL. Reduzir o poder do worker é sempre a direção segura.
 | tool | recurso local | notas |
 |---|---|---|
 | `terminal` | processos da máquina (satélite) **ou sandbox do servidor** (plano `can_server_terminal`, sem satélite — bridge §13) | streaming/cancel ponta a ponta (bridge §6); no servidor: sem streaming parcial ainda |
-| filesystem (read/write/list) | arquivos do usuário | paths resolvidos no satélite |
+| `filesystem` (read/write/list/stat) | arquivos do usuário | paths resolvidos no satélite; stub no worker só com `filesystem` em `bridge_tools` e plano com satélite |
+| `terminal_job` | processos de longa duração (satélite, ou sandbox do servidor sem satélite) | destino decidido pelo gateway (satélite vence) |
 | `browser` (CDP / managed Chrome) | browser dedicado por contexto | perfis dedicados continuam no satélite |
 | `page` | aba real do Chrome do usuário | na fase 4, entregue via extensão remote-aware |
 | `site_credential_fill` | login em site no browser local | segredo só via ticket single-use (bridge §8) |

@@ -35,6 +35,33 @@ SATELLITE_CAPABILITY = "satellite"
 CAPABILITY_STATE_FILE = "capability-state.json"
 
 
+# Tools que só o satélite executa (o servidor não tem equivalente). `terminal_job`
+# também roda no sandbox do servidor (plano com jobs) — ver bridge_tools_for_plan.
+SATELLITE_ONLY_TOOLS = frozenset({"filesystem"})
+SATELLITE_TOOLS_HINT = "terminal, terminal_job, filesystem, browser"
+
+
+def bridge_tools_for_plan(
+    tools: list[str] | tuple[str, ...],
+    plan: dict[str, Any] | None,
+    *,
+    sandbox_jobs: bool,
+) -> list[str]:
+    """`bridge_tools` que o worker deste usuário pode expor (stubs).
+
+    Plano com ``can_satellite: false`` perde as tools exclusivas do satélite
+    (`filesystem`) e `terminal_job` — esta só sobrevive se o sandbox do servidor
+    a oferece (``sandbox_jobs``). O gateway recusa de qualquer modo a cada
+    chamada; aqui o agente nem vê a tool (e o catálogo diz por quê).
+    """
+    if plan_flags(plan).get("can_satellite") is not False:
+        return list(tools)
+    return [
+        t for t in tools
+        if t not in SATELLITE_ONLY_TOOLS and (t != "terminal_job" or sandbox_jobs)
+    ]
+
+
 def plan_flags(plan: dict[str, Any] | None) -> dict[str, Any]:
     """Decode ``plans.flags_json`` (absent/malformed → empty flags)."""
     raw = plan.get("flags_json") if plan else None
@@ -61,12 +88,19 @@ def capability_env(
     relay to the user, per §14.1.
     """
     if plan_flags(plan).get("can_satellite") is False:
-        reason = "needs the satellite app, which is not enabled on this plan — ask your admin"
+        reason = (
+            f"needs the satellite app ({SATELLITE_TOOLS_HINT} on the user's own computer), "
+            "which is not enabled on this plan — ask your admin"
+        )
     elif not bridge_enabled:
-        reason = "needs the satellite app — local tool execution is disabled on this server"
+        reason = (
+            f"needs the satellite app ({SATELLITE_TOOLS_HINT}) — "
+            "local tool execution is disabled on this server"
+        )
     elif not satellite_connected:
         reason = (
-            "needs the satellite app — no computer of yours is connected yet. "
+            f"needs the satellite app ({SATELLITE_TOOLS_HINT}) — "
+            "no computer of yours is connected yet. "
             "Offer to connect one instead of retrying the work here."
         )
     else:

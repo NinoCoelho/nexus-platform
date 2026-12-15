@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, ChevronRight, Loader2, Wrench, X } from "lucide-react";
 import type { ToolStep } from "./chatUtils";
+import { previewOf } from "./toolProgress";
 
 function fmtDuration(ms?: number): string {
   if (ms === undefined) return "";
@@ -19,6 +20,32 @@ function StepIcon({ status }: { status: ToolStep["status"] }) {
   if (status === "running") return <Loader2 size={13} className="spin" />;
   if (status === "error") return <X size={13} />;
   return <Check size={13} />;
+}
+
+/** Saída parcial de um comando em execução: monoespaçada, rolagem própria,
+ * segue o fim enquanto cresce; recolhida mostra só a cauda ("ver tudo" expande). */
+function LiveOutput({ progress }: { progress: NonNullable<ToolStep["progress"]> }) {
+  const [all, setAll] = useState(false);
+  const ref = useRef<HTMLPreElement>(null);
+  const preview = previewOf(progress);
+  const shown = all ? progress.text : preview.text;
+  const hidden = all ? progress.dropped : preview.hidden;
+  useEffect(() => {
+    const el = ref.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [shown]);
+  return (
+    <div className="tool-live" aria-live="off">
+      <pre ref={ref} className={`tool-live-out${all ? " all" : ""}`} tabIndex={0}>{shown}</pre>
+      {(hidden > 0 || (!all && progress.text.length > preview.text.length)) && (
+        <button className="tool-live-more" onClick={() => setAll(!all)}>
+          {all
+            ? "mostrar só o fim"
+            : `… ${hidden.toLocaleString("pt-BR")} caracteres anteriores · ver tudo`}
+        </button>
+      )}
+    </div>
+  );
 }
 
 /** Linha do tempo compacta das ferramentas usadas na resposta. */
@@ -57,6 +84,7 @@ export function ToolTimeline({ steps }: { steps: ToolStep[] }) {
                 <span className="tool-name">{s.name}</span>
                 <span className="tool-dur">{s.status === "running" ? "rodando…" : fmtDuration(s.durationMs)}</span>
               </button>
+              {s.status === "running" && s.progress && <LiveOutput progress={s.progress} />}
               {detail.has(s.id) && (
                 <div className="tool-detail">
                   {s.args !== undefined && <><span className="t-label-caps">Entrada</span><pre>{pretty(s.args)}</pre></>}

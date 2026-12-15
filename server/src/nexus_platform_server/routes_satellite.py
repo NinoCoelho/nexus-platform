@@ -102,3 +102,39 @@ def pair_satellite(request: Request) -> dict[str, Any]:
         "expires_at": expires_at,
         "token": token,  # uma única vez — o relo no banco é hash
     }
+
+
+@router.get("/devices")
+def list_my_devices(request: Request) -> list[dict[str, Any]]:
+    """Satélites pareados do usuário (Configurações → Dispositivos).
+
+    Convite de pareamento ainda não usado (sem ``last_seen``) não é dispositivo.
+    """
+    principal = _principal(request)
+    platform = request.app.state.platform
+    out = []
+    for d in platform.store.list_devices(principal.user_id):
+        if d.get("kind") != "satellite" or d.get("revoked_at") or not d.get("last_seen"):
+            continue
+        out.append(
+            {
+                "device_id": d["device_id"],
+                "name": d.get("name") or "satellite",
+                "last_seen": d.get("last_seen"),
+                "connected": platform.relay_hub.is_connected(str(d["device_id"])),
+            }
+        )
+    out.sort(key=lambda d: str(d["last_seen"]), reverse=True)
+    return out
+
+
+@router.delete("/devices/{device_id}")
+async def revoke_my_device(device_id: str, request: Request) -> dict[str, Any]:
+    principal = _principal(request)
+    platform = request.app.state.platform
+    mine = {d["device_id"] for d in platform.store.list_devices(principal.user_id)}
+    if device_id not in mine:  # de outro usuário = inexistente (sem vazar)
+        raise HTTPException(status_code=404, detail="device not found")
+    revoked = platform.store.revoke_device(device_id)
+    await platform.relay_hub.kick(device_id)
+    return {"revoked": revoked}

@@ -3,6 +3,9 @@ import type { RoutingMeta } from "../../apiRouting";
 
 export type MsgAttachment = { name: string; vaultPath: string; mime?: string };
 
+/** Saída parcial acumulada de uma ferramenta em execução (`tool_progress`). */
+export type ToolProgress = { text: string; seq: number; dropped: number };
+
 /** Uma chamada de ferramenta no turno (linha da linha do tempo). */
 export type ToolStep = {
   id: string;
@@ -13,6 +16,8 @@ export type ToolStep = {
   status: "running" | "done" | "error";
   startedAt: number;
   durationMs?: number;
+  /** Saída parcial enquanto roda; some quando o resultado final chega. */
+  progress?: ToolProgress;
 };
 
 export type BotRef = { id?: string; handle: string; name: string };

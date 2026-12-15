@@ -253,7 +253,8 @@ def register_socket_tool(registry: Any, *, gateway_url: str, instance_token: str
 
 TERMINAL_JOB_DESCRIPTION = (
     "Roda um serviço de LONGA duração (dev server, watcher, build demorado) em segundo "
-    "plano no sandbox do servidor e permite reanexar depois, mesmo em outro turno. "
+    "plano — no computador do usuário (satélite) quando conectado; senão no sandbox do "
+    "servidor, se o plano permitir — e permite reanexar depois, mesmo em outro turno. "
     "action=start (command, cwd?) devolve um job_id e pede confirmação; "
     "action=list lista seus jobs; action=logs (job_id, since?) devolve a saída a partir do "
     "cursor `since` (use `next_since` da resposta anterior); action=stop (job_id) encerra. "
@@ -283,7 +284,7 @@ def register_terminal_job_tool(registry: Any, *, gateway_url: str, instance_toke
             "properties": {
                 "action": {"type": "string", "enum": ["start", "list", "logs", "stop"]},
                 "command": {"type": "string", "description": "Comando do serviço (action=start)."},
-                "cwd": {"type": "string", "description": "Diretório dentro de /workspace (start)."},
+                "cwd": {"type": "string", "description": "Diretório do job (start): pasta liberada no computador ou dentro de /workspace no sandbox."},
                 "job_id": {"type": "string", "description": "Id devolvido por start (logs/stop)."},
                 "since": {"type": "integer", "description": "Cursor de bytes da saída (logs)."},
                 "max_bytes": {"type": "integer", "description": "Máximo a devolver (logs)."},
@@ -302,5 +303,55 @@ def register_terminal_job_tool(registry: Any, *, gateway_url: str, instance_toke
         )
     except Exception:
         log.exception("bridge: falha ao registrar o stub de terminal_job")
+        return False
+    return True
+
+
+FILESYSTEM_DESCRIPTION = (
+    "Lê e escreve arquivos no COMPUTADOR do usuário (satélite), só dentro das pastas que ele "
+    "liberou. action=read (path, offset?, max_bytes?), action=write (path, content, "
+    "append?, create_dirs?), action=list (path) e action=stat (path). Sem satélite "
+    "conectado a chamada fica na fila de pendências até o computador voltar. Para "
+    "arquivos do servidor/cofre use vault_tool."
+)
+
+
+def register_filesystem_tool(registry: Any, *, gateway_url: str, instance_token: str) -> bool:
+    """Registra o stub ``filesystem`` (execução SEMPRE no satélite, via gateway).
+
+    O core não tem essa tool: o spec nasce aqui. Não há aprovação no worker — a
+    confirmação de ``write`` é do satélite (política de pastas + `mutable`).
+    Best-effort: falhar deixa a tool ausente, o que é seguro.
+    """
+    from platform_core.agent._loom_bridge.registry import _SimpleToolHandler
+    from platform_core.agent.llm import ToolSpec
+
+    from .bridge import make_bridge_proxy
+
+    if not gateway_url or registry.has("filesystem"):
+        return False
+    spec = ToolSpec(
+        name="filesystem",
+        description=FILESYSTEM_DESCRIPTION,
+        parameters={
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["read", "write", "list", "stat"]},
+                "path": {"type": "string", "description": "Caminho absoluto ou com ~ no computador."},
+                "content": {"type": "string", "description": "Texto a gravar (write)."},
+                "append": {"type": "boolean", "description": "Acrescenta ao fim em vez de sobrescrever (write)."},
+                "create_dirs": {"type": "boolean", "description": "Cria pastas ausentes (write)."},
+                "offset": {"type": "integer", "description": "Byte inicial (read)."},
+                "max_bytes": {"type": "integer", "description": "Máximo de bytes (read)."},
+            },
+            "required": ["action", "path"],
+        },
+    )
+    try:
+        registry.register(
+            _SimpleToolHandler(spec, make_bridge_proxy(gateway_url, instance_token, "filesystem"))
+        )
+    except Exception:
+        log.exception("bridge: falha ao registrar o stub de filesystem")
         return False
     return True

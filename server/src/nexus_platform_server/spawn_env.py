@@ -17,7 +17,12 @@ from typing import Any
 
 from platform_core.secrets import platform_env_name
 
-from .capabilities import capability_env, capability_state_path, write_capability_state
+from .capabilities import (
+    bridge_tools_for_plan,
+    capability_env,
+    capability_state_path,
+    write_capability_state,
+)
 from .seed_skills import bundled_skills_dir, platform_skills_dir
 
 log = logging.getLogger(__name__)
@@ -163,10 +168,22 @@ def _apply_capabilities(
     from .terminal_sandbox import terminal_policy
 
     job_policy = terminal_policy(store.get_plan(str(user.get("plan_id") or "")))
-    if job_policy is not None and job_policy.max_jobs > 0 and config.terminal_enabled:
+    sandbox_jobs = bool(job_policy is not None and job_policy.max_jobs > 0 and config.terminal_enabled)
+    if sandbox_jobs:
         env["NEXUS_PLATFORM_TERMINAL_JOBS"] = "1"
     else:
         env.pop("NEXUS_PLATFORM_TERMINAL_JOBS", None)
+    # Stubs do satélite (`filesystem`, `terminal_job`) só para quem o plano permite.
+    if config.bridge_tools:
+        allowed = bridge_tools_for_plan(
+            config.bridge_tools,
+            store.get_plan(str(user.get("plan_id") or "")),
+            sandbox_jobs=sandbox_jobs,
+        )
+        if allowed:
+            env["NEXUS_PLATFORM_BRIDGE_TOOLS"] = ",".join(allowed)
+        else:
+            env["NEXUS_PLATFORM_BRIDGE_TOOLS"] = ""
     state_path = capability_state_path(user["home_path"])
     try:
         write_capability_state(state_path, env, disabled_skills=disabled)

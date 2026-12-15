@@ -15,6 +15,9 @@ import { PausedBanner } from "../components/chat/PausedBanner";
 import { Thread } from "../components/chat/Thread";
 import { MASTER_BOT, type BotItem } from "../components/chat/bots";
 import { useAttachments } from "../components/chat/useAttachments";
+import {
+  fetchSatelliteDownload, fmtMb, type SatelliteDownload,
+} from "../components/settings/satelliteApi";
 import { loadReasoning, saveReasoning, type ReasoningChoice } from "../apiRouting";
 import { useChatStream } from "../components/chat/useChatStream";
 import { useGlobalEvents } from "../hooks/useGlobalEvents";
@@ -68,6 +71,10 @@ export default function Chat({
     }
   }
   const [satPair, setSatPair] = useState<{ deep_link: string; token: string } | null>(null);
+  const [satDownload, setSatDownload] = useState<SatelliteDownload | null>(null);
+  // confirmação passageira quando o computador conecta enquanto o card estava aberto
+  const [satJustConnected, setSatJustConnected] = useState(false);
+  const satWasOffline = useRef(false);
   const [notice, setNotice] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
   const att = useAttachments();
@@ -134,6 +141,22 @@ export default function Chat({
       clearInterval(t);
     };
   }, []);
+
+  const satShowCard = !!satellite?.eligible && !satellite.connected && !satDismissed;
+  useEffect(() => {
+    if (!satShowCard || satDownload) return;
+    fetchSatelliteDownload().then(setSatDownload).catch(() => { /* sem link: o card segue sem ele */ });
+  }, [satShowCard, satDownload]);
+  useEffect(() => {
+    if (!satellite?.eligible) return;
+    if (!satellite.connected) { satWasOffline.current = true; return; }
+    if (!satWasOffline.current) return;
+    satWasOffline.current = false;
+    setSatPair(null);
+    setSatJustConnected(true);
+    const t = setTimeout(() => setSatJustConnected(false), 6000);
+    return () => clearTimeout(t);
+  }, [satellite]);
 
   async function pairSatellite() {
     try {
@@ -482,13 +505,36 @@ export default function Chat({
     <VaultLinkProvider value={{ sessionId: sid, onOpenInVault }}>
     <div className="chat-wrap">
       <div className="chat-main">
-        {satellite?.eligible && !satellite.connected && !satDismissed && (
-          <div className="banner" style={{ display: "flex", gap: 10, alignItems: "center" }}>
-            <span style={{ flex: 1 }}>
+        {satJustConnected && (
+          <div className="banner" role="status">
+            <strong>Computador conectado.</strong> O agente já pode usar terminal, arquivos e navegador da sua máquina.
+          </div>
+        )}
+        {satShowCard && (
+          <div className="banner" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+            <span style={{ flex: 1, minWidth: 260 }}>
               <strong>Conectar meu computador</strong> — habilite o satélite para o
-              agente usar terminal e navegador da SUA máquina. Sem isso, essas
+              agente usar terminal, arquivos e navegador da SUA máquina. Sem isso, essas
               habilidades ficam marcadas como indisponíveis.
+              <span className="muted" style={{ display: "block", fontSize: 11, marginTop: 2 }}>
+                Estado: <strong>não conectado</strong>
+                {satDownload?.min_app_version && ` · versão mínima do app ${satDownload.min_app_version}`}
+                {satDownload?.available && satDownload.version && ` · última ${satDownload.version}`}
+              </span>
             </span>
+            {satDownload?.available ? (
+              satDownload.files.map((f) => (
+                <a key={f.filename} href={f.url} download style={{ fontSize: 12 }} title={f.filename}>
+                  Baixar para {f.platform === "macos" ? "macOS" : f.filename} ({fmtMb(f.size)})
+                </a>
+              ))
+            ) : (
+              satDownload && (
+                <span className="muted" style={{ fontSize: 11 }}>
+                  Instalador ainda não publicado neste servidor — peça ao administrador.
+                </span>
+              )
+            )}
             {satPair ? (
               <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
                 <a href={satPair.deep_link} style={{ fontSize: 12 }}>Abrir Nexus Satellite</a>

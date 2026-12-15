@@ -10,6 +10,7 @@ import { useState, type ComponentType } from "react";
 import { Button } from "../Button";
 import { Dialog } from "../ui";
 import { CredentialsSection } from "./sections/CredentialsSection";
+import { DevicesSection } from "./sections/DevicesSection";
 import { SkillsSection } from "./sections/SkillsSection";
 import { AboutSection } from "./sections/AboutSection";
 import { AgentSection } from "./sections/AgentSection";
@@ -32,6 +33,7 @@ interface SettingsSectionEntry {
 const SECTIONS: SettingsSectionEntry[] = [
   { id: "credentials", label: "Credenciais", component: CredentialsSection },
   { id: "skills", label: "Skills", component: SkillsSection },
+  { id: "devices", label: "Dispositivos", component: DevicesSection },
   { id: "terminal", label: "Terminal", component: TerminalWorkspaceSection },
   { id: "appearance", label: "Aparência", component: AppearanceSection },
   { id: "agent", label: "Agente", component: AgentSection },

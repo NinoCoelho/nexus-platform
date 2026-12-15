@@ -1,0 +1,143 @@
+"""Pontas do satélite no servidor: `filesystem`/`terminal_job` em bridge_tools.
+
+- plano sem satélite não expõe `filesystem` (e `terminal_job` só com sandbox);
+- razão de indisponibilidade nomeia as tools (§14.1);
+- leituras de filesystem/terminal_job não são "mutáveis" (fila de pendências);
+- spawn_env reescreve NEXUS_PLATFORM_BRIDGE_TOOLS conforme o plano.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from nexus_platform_server import spawn_env
+from nexus_platform_server.capabilities import (
+    bridge_tools_for_plan,
+    capability_env,
+)
+from nexus_platform_server.relay import tool_mutable
+
+TOOLS = ["terminal", "terminal_job", "filesystem"]
+
+
+def _plan(flags: dict | None) -> dict:
+    return {"id": "p", "flags_json": json.dumps(flags or {})}
+
+
+def test_plan_with_satellite_keeps_all_tools() -> None:
+    assert bridge_tools_for_plan(TOOLS, _plan({}), sandbox_jobs=False) == TOOLS
+    assert bridge_tools_for_plan(TOOLS, None, sandbox_jobs=False) == TOOLS
+
+
+def test_plan_without_satellite_drops_filesystem_and_unsandboxed_jobs() -> None:
+    plan = _plan({"can_satellite": False})
+    assert bridge_tools_for_plan(TOOLS, plan, sandbox_jobs=False) == ["terminal"]
+    assert bridge_tools_for_plan(TOOLS, plan, sandbox_jobs=True) == ["terminal", "terminal_job"]
+
+
+@pytest.mark.parametrize(
+    ("flags", "connected", "bridge", "fragment"),
+    [
+        ({"can_satellite": False}, True, True, "not enabled on this plan"),
+        ({}, True, False, "disabled on this server"),
+        ({}, False, True, "no computer of yours is connected"),
+    ],
+)
+def test_unavailable_reason_names_the_tools(flags, connected, bridge, fragment) -> None:
+    env = capability_env(_plan(flags), satellite_connected=connected, bridge_enabled=bridge)
+    assert env["NEXUS_PLATFORM_CAPABILITIES"] == ""
+    reason = json.loads(env["NEXUS_PLATFORM_CAPABILITY_REASONS"])["satellite"]
+    assert fragment in reason and "filesystem" in reason and "terminal_job" in reason
+
+
+def test_mutability_per_action() -> None:
+    assert tool_mutable("filesystem", {"action": "read"}) is False
+    assert tool_mutable("filesystem", {"action": "list"}) is False
+    assert tool_mutable("filesystem", {"action": "stat"}) is False
+    assert tool_mutable("filesystem", {"action": "write"}) is True
+    assert tool_mutable("filesystem", {}) is True
+    assert tool_mutable("terminal_job", {"action": "logs"}) is False
+    assert tool_mutable("terminal_job", {"action": "start"}) is True
+    assert tool_mutable("terminal", {"action": "read"}) is True  # tool sem ações read-only
+    assert tool_mutable("page", {}) is False
+
+
+class _Store:
+    def __init__(self, plan: dict | None) -> None:
+        self._plan = plan
+
+    def get_plan(self, _pid: str):
+        return self._plan
+
+    def disabled_skills(self, _uid: str):
+        return set()
+
+
+def _env_for(tmp_path: Path, plan: dict | None, tools: list[str]) -> dict[str, str]:
+    config = SimpleNamespace(bridge_tools=tools, terminal_enabled=False)
+    env: dict[str, str] = {"NEXUS_PLATFORM_BRIDGE_TOOLS": ",".join(tools)}
+    spawn_env._apply_capabilities(
+        env, config, _Store(plan), "u", {"plan_id": "p", "home_path": str(tmp_path)}, lambda _u: True
+    )
+    return env
+
+
+def test_spawn_env_filters_bridge_tools_by_plan(tmp_path: Path) -> None:
+    env = _env_for(tmp_path, _plan({}), TOOLS)
+    assert env["NEXUS_PLATFORM_BRIDGE_TOOLS"] == "terminal,terminal_job,filesystem"
+    assert env["NEXUS_PLATFORM_CAPABILITIES"] == "satellite"
+
+    env = _env_for(tmp_path, _plan({"can_satellite": False}), TOOLS)
+    assert env["NEXUS_PLATFORM_BRIDGE_TOOLS"] == "terminal"
+    assert env["NEXUS_PLATFORM_CAPABILITIES"] == ""
+
+
+# ── worker: stubs de filesystem / terminal_job ──────────────────────────────
+
+
+def _registry(tmp_path: Path):
+    from platform_core.agent._loom_bridge.registry import AgentHandlers, build_tool_registry
+    from platform_core.skills.registry import SkillRegistry
+
+    return build_tool_registry(
+        skill_registry=SkillRegistry(tmp_path / "skills"), handlers=AgentHandlers()
+    )
+
+
+async def test_worker_filesystem_stub_dispatches_to_gateway(tmp_path: Path, monkeypatch) -> None:
+    import httpx
+
+    from nexus_platform_worker.local_tools import (
+        register_filesystem_tool,
+        register_terminal_job_tool,
+    )
+
+    registry = _registry(tmp_path)
+    assert not registry.has("filesystem")  # o core não tem: ausência física por padrão
+    assert register_filesystem_tool(registry, gateway_url="http://gw", instance_token="tok")
+    assert not register_filesystem_tool(registry, gateway_url="http://gw", instance_token="tok")
+    assert not register_filesystem_tool(_registry(tmp_path), gateway_url="", instance_token="t")
+    assert register_terminal_job_tool(registry, gateway_url="http://gw", instance_token="tok")
+
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append({"url": str(request.url), "auth": request.headers["authorization"],
+                     "body": json.loads(request.content)})
+        return httpx.Response(200, json={"ok": True, "result": {"entries": []}})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx, "AsyncClient",
+        lambda *a, **k: real(*a, **{**k, "transport": httpx.MockTransport(handler)}),
+    )
+    res = await registry.dispatch("filesystem", {"action": "list", "path": "~/proj"})
+    assert seen[0]["url"] == "http://gw/internal/bridge/dispatch"
+    assert seen[0]["auth"] == "Bearer tok"
+    assert seen[0]["body"]["tool"] == "filesystem"
+    assert seen[0]["body"]["args"] == {"action": "list", "path": "~/proj"}
+    assert "entries" in getattr(res, "text", str(res))

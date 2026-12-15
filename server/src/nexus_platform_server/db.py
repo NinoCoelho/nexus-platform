@@ -563,6 +563,14 @@ class PlatformStore:
             )
             self._conn.commit()
 
+    def touch_device(self, device_id: str) -> None:
+        """Marca a última conexão (conectou/desconectou) do device."""
+        with self.write_lock:
+            self._conn.execute(
+                "UPDATE devices SET last_seen = ? WHERE device_id = ?", (_now_iso(), device_id)
+            )
+            self._conn.commit()
+
     def list_devices(self, user_id: str | None = None) -> list[dict[str, Any]]:
         if user_id:
             rows = self._conn.execute(

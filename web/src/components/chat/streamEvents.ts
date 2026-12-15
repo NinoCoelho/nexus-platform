@@ -80,6 +80,7 @@ export function applyToolEvent(prev: Msg[], e: ToolEvent, now = Date.now()): Msg
       result,
       status: looksLikeError(result) ? "error" : "done",
       durationMs: now - s.startedAt,
+      progress: undefined, // o resultado final substitui a saída parcial
     });
     if (idx >= 0) tools[idx] = done(tools[idx]);
     else tools.push(done({ id: `t${tools.length}`, callId: e.call_id, name, args: e.args, status: "running", startedAt: now }));
@@ -94,7 +95,9 @@ export function settleTools(prev: Msg[], now = Date.now()): Msg[] {
       ? {
           ...m,
           tools: m.tools.map((s) =>
-            s.status === "running" ? { ...s, status: "done" as const, durationMs: now - s.startedAt } : s,
+            s.status === "running"
+              ? { ...s, status: "done" as const, durationMs: now - s.startedAt, progress: undefined }
+              : s,
           ),
         }
       : m,
