@@ -9,6 +9,7 @@
 //   POST  /api/sessions/{sid}/clear-context   → {"session_id" (novo), "archived" (antigo), "rotated", "summarized"}
 
 import { api, ApiError } from "./api";
+import { t } from "./i18n";
 
 /** Uma sessão no overview — contrato pinado com o backend (GET /api/sessions/overview). */
 export type SessionOverview = {
@@ -69,19 +70,19 @@ export async function clearSessionContext(sessionId: string): Promise<ClearConte
   );
 }
 
-/** Mensagem pt-BR legível para banner — 404 tem texto próprio (endpoint futuro). */
+/** Mensagem legível para banner — 404 tem texto próprio (endpoint futuro). */
 export function describeSessionError(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.status === 404) {
-      return "O backend ainda não publica este endpoint — a lista fica indisponível até a integração.";
+      return t("sessions.err.404");
     }
     if (e.status === 409) {
-      return "Há um turno em andamento nesta sessão — interrompa o turno antes de limpar o contexto.";
+      return t("sessions.err.409");
     }
     if (e.status === 401) {
-      return "Sessão expirada — faça login novamente.";
+      return t("sessions.err.401");
     }
-    return `Erro ${e.status} ao falar com o worker.`;
+    return t("sessions.err.status", { status: e.status });
   }
-  return "Falha de rede ao falar com o worker.";
+  return t("sessions.err.network");
 }

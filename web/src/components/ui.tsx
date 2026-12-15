@@ -1,6 +1,7 @@
 import { type HTMLAttributes, type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "./Button";
+import { useT } from "../i18n";
 
 export function Card({
   interactive = false,
@@ -100,7 +101,7 @@ export function ConfirmDialog({
   open,
   title,
   message,
-  confirmLabel = "Confirmar",
+  confirmLabel,
   destructive = false,
   onConfirm,
   onClose,
@@ -113,6 +114,7 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onClose: () => void;
 }) {
+  const { t } = useT();
   return (
     <Dialog
       open={open}
@@ -121,7 +123,7 @@ export function ConfirmDialog({
       actions={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Cancelar
+            {t("common.cancel")}
           </Button>
           <Button
             variant={destructive ? "destructive" : "primary"}
@@ -130,7 +132,7 @@ export function ConfirmDialog({
               onClose();
             }}
           >
-            {confirmLabel}
+            {confirmLabel ?? t("common.confirm")}
           </Button>
         </>
       }

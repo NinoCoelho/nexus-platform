@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { CalendarEvent } from "./api";
-import { DOW_SHORT, addDays, fmtTime, isSameDay, occurrenceDate, parseEventDate, startOfDay, viewWindow, type ViewMode } from "./dates";
+import { useT } from "../../i18n";
+import { addDays, dowShort, fmtTime, isSameDay, occurrenceDate, parseEventDate, startOfDay, viewWindow, type ViewMode } from "./dates";
 import { DRAG_MIME, EventIcons, eventKey, isDraggable, startDrag } from "./EventChip";
 
 const HOUR_PX = 44;
@@ -56,10 +57,11 @@ function at(day: Date, minutes: number): Date {
 }
 
 export default function TimeGrid({ mode, anchor, events, colorOf, onSlotClick, onEventClick, onMove }: Props) {
+  const { t } = useT();
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 60_000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(timer);
   }, []);
   const { from } = viewWindow(mode, anchor);
   const days = Array.from({ length: mode === "week" ? 7 : 1 }, (_, i) => addDays(from, i));
@@ -70,13 +72,13 @@ export default function TimeGrid({ mode, anchor, events, colorOf, onSlotClick, o
         <div className="calx-gutter" />
         {days.map((d) => (
           <div key={d.toISOString()} className={`calx-colhead${isSameDay(d, now) ? " today" : ""}`}>
-            <span>{DOW_SHORT[(d.getDay() + 6) % 7]}</span>
+            <span>{dowShort(d)}</span>
             <strong>{d.getDate()}</strong>
           </div>
         ))}
       </div>
       <div className="calx-time-allday">
-        <div className="calx-gutter">dia todo</div>
+        <div className="calx-gutter">{t("calendar.grid.allDay")}</div>
         {days.map((d) => {
           const list = events.filter((ev) => ev.all_day && isSameDay(occurrenceDate(ev), d));
           return (
@@ -103,7 +105,7 @@ export default function TimeGrid({ mode, anchor, events, colorOf, onSlotClick, o
       <div className="calx-time-body">
         <div className="calx-gutter">
           {Array.from({ length: 24 }, (_, h) => (
-            <div key={h} className="calx-hour" style={{ height: HOUR_PX }}>{h === 0 ? "" : `${String(h).padStart(2, "0")}:00`}</div>
+            <div key={h} className="calx-hour" style={{ height: HOUR_PX }}>{h === 0 ? "" : fmtTime(at(from, h * 60))}</div>
           ))}
         </div>
         {days.map((d) => {

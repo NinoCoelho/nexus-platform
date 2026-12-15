@@ -1,6 +1,7 @@
 /** Diagrama de um bloco ```mermaid. Mermaid é carregado sob demanda (chunk próprio). */
 import { useEffect, useRef, useState } from "react";
 import { resolvedTheme } from "../../styles/theme";
+import { useT } from "../../i18n";
 
 interface MermaidApi {
   initialize: (config: object) => void;
@@ -63,6 +64,7 @@ function useTheme(): string {
 }
 
 export default function MermaidBlock({ code, fallback }: { code: string; fallback: React.ReactNode }) {
+  const { t } = useT();
   const theme = useTheme();
   const [svg, setSvg] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -79,6 +81,6 @@ export default function MermaidBlock({ code, fallback }: { code: string; fallbac
   }, [code, theme]);
 
   if (failed) return <>{fallback}</>;
-  if (svg === null) return <div className="rm-mermaid rm-loading">Renderizando diagrama…</div>;
+  if (svg === null) return <div className="rm-mermaid rm-loading">{t("common.diagram.rendering")}</div>;
   return <div className="rm-mermaid" dangerouslySetInnerHTML={{ __html: svg }} />;
 }

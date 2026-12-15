@@ -12,16 +12,17 @@ import EventDialog, { type EventDraft } from "../components/calendar/EventDialog
 import { EventIcons } from "../components/calendar/EventChip";
 import MonthView from "../components/calendar/MonthView";
 import TimeGrid from "../components/calendar/TimeGrid";
+import { useT } from "../i18n";
 import "../styles/calendar.css";
 import "../components/calendar/calendar-ext.css";
 
 type EventModal = { event?: CalendarEvent; start: Date } | null;
 type CalModal = { existing?: CalendarSummary } | null;
 
-const VIEWS: { mode: ViewMode; label: string; key: string }[] = [
-  { mode: "day", label: "Dia", key: "d" },
-  { mode: "week", label: "Semana", key: "w" },
-  { mode: "month", label: "Mês", key: "m" },
+const VIEWS: { mode: ViewMode; key: string }[] = [
+  { mode: "day", key: "d" },
+  { mode: "week", key: "w" },
+  { mode: "month", key: "m" },
 ];
 const HIDDEN_KEY = "nxp_calendar_hidden";
 
@@ -30,6 +31,7 @@ function slugify(s: string): string {
 }
 
 export default function Calendar() {
+  const { t } = useT();
   const [mode, setMode] = useState<ViewMode>("month");
   const [anchor, setAnchor] = useState(() => new Date());
   const [calendars, setCalendars] = useState<CalendarSummary[]>([]);
@@ -120,8 +122,8 @@ export default function Calendar() {
     if (modalOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
       const k = e.key.toLowerCase();
       if (e.key === "ArrowLeft") setAnchor((a) => shiftView(mode, a, -1));
       else if (e.key === "ArrowRight") setAnchor((a) => shiftView(mode, a, 1));
@@ -289,52 +291,55 @@ export default function Calendar() {
       <div className="cal-toolbar">
         <h2 className="cal-title">{label}</h2>
         <div className="cal-nav">
-          <Button variant="ghost" size="compact" onClick={() => setAnchor((a) => shiftView(mode, a, -1))} aria-label="período anterior">
+          <Button variant="ghost" size="compact" onClick={() => setAnchor((a) => shiftView(mode, a, -1))} aria-label={t("calendar.nav.prev")}>
             <ChevronLeft size={16} />
           </Button>
-          <Button variant="secondary" size="compact" onClick={() => setAnchor(new Date())} title="Ir para hoje (T)">Hoje</Button>
-          <Button variant="ghost" size="compact" onClick={() => setAnchor((a) => shiftView(mode, a, 1))} aria-label="próximo período">
+          <Button variant="secondary" size="compact" onClick={() => setAnchor(new Date())} title={t("calendar.nav.todayTitle")}>{t("calendar.nav.today")}</Button>
+          <Button variant="ghost" size="compact" onClick={() => setAnchor((a) => shiftView(mode, a, 1))} aria-label={t("calendar.nav.next")}>
             <ChevronRight size={16} />
           </Button>
         </div>
-        <div className="calx-seg" role="group" aria-label="visão">
-          {VIEWS.map((v) => (
-            <button key={v.mode} type="button" className={mode === v.mode ? "on" : ""} aria-pressed={mode === v.mode} title={`${v.label} (${v.key.toUpperCase()})`} onClick={() => setMode(v.mode)}>
-              {v.label}
+        <div className="calx-seg" role="group" aria-label={t("calendar.view.group")}>
+          {VIEWS.map((v) => {
+            const label = t(`calendar.view.${v.mode}`);
+            return (
+            <button key={v.mode} type="button" className={mode === v.mode ? "on" : ""} aria-pressed={mode === v.mode} title={`${label} (${v.key.toUpperCase()})`} onClick={() => setMode(v.mode)}>
+              {label}
             </button>
-          ))}
+            );
+          })}
         </div>
-        <Button variant="primary" size="compact" onClick={() => openCreate(startOfDay(anchor))} disabled={calendars.length === 0} title="Novo evento (N)">
-          + Evento
+        <Button variant="primary" size="compact" onClick={() => openCreate(startOfDay(anchor))} disabled={calendars.length === 0} title={t("calendar.event.addTitle")}>
+          {t("calendar.event.add")}
         </Button>
       </div>
       {error && <p className="banner cal-banner" role="alert">{error}</p>}
       {loaded && calendars.length === 0 && !error && (
-        <p className="cal-hint">Nenhum calendário no vault ainda. Crie um para poder registrar eventos.</p>
+        <p className="cal-hint">{t("calendar.empty")}</p>
       )}
       <div className="calx-body">
-        <aside className="calx-side" aria-label="calendários">
-          <h3>Calendários</h3>
+        <aside className="calx-side" aria-label={t("calendar.side.aria")}>
+          <h3>{t("calendar.side.title")}</h3>
           {calendars.map((c, i) => (
             <div key={c.path} className="calx-calrow" style={{ ["--cal-color" as string]: colorVar(colorToken(c.path, i, c.color)) }}>
               <label title={c.path}>
-                <input type="checkbox" checked={!hidden.has(c.path)} onChange={() => toggleHidden(c.path)} aria-label={`mostrar ${c.title || c.path}`} />
+                <input type="checkbox" checked={!hidden.has(c.path)} onChange={() => toggleHidden(c.path)} aria-label={t("calendar.side.show", { name: c.title || c.path })} />
                 <span className="calx-dot" />
                 <span className="name">{c.title || c.path}</span>
               </label>
-              <Button variant="ghost" size="compact" aria-label={`editar ${c.title || c.path}`} onClick={() => setCalModal({ existing: c })}>
+              <Button variant="ghost" size="compact" aria-label={t("calendar.side.edit", { name: c.title || c.path })} onClick={() => setCalModal({ existing: c })}>
                 <Pencil size={13} />
               </Button>
             </div>
           ))}
           <Button variant="ghost" size="compact" onClick={() => setCalModal({})} style={{ justifyContent: "flex-start" }}>
-            <Plus size={14} /> Novo calendário
+            <Plus size={14} /> {t("calendar.side.new")}
           </Button>
           <div className="calx-legend" aria-hidden>
-            <span><EventIcons ev={{ id: "", title: "", start: "", status: "scheduled", assignee: "agent" }} /> agente</span>
-            <span><EventIcons ev={{ id: "", title: "", start: "", status: "scheduled", assignee: "user" }} /> alarme</span>
-            <span><EventIcons ev={{ id: "", title: "", start: "", status: "scheduled", rrule: "FREQ=DAILY" }} /> recorrente</span>
-            <span>Setas: navegar · T: hoje · D/W/M: visão · N: novo</span>
+            <span><EventIcons ev={{ id: "", title: "", start: "", status: "scheduled", assignee: "agent" }} /> {t("calendar.marker.agent")}</span>
+            <span><EventIcons ev={{ id: "", title: "", start: "", status: "scheduled", assignee: "user" }} /> {t("calendar.marker.alarm")}</span>
+            <span><EventIcons ev={{ id: "", title: "", start: "", status: "scheduled", rrule: "FREQ=DAILY" }} /> {t("calendar.marker.recurring")}</span>
+            <span>{t("calendar.legend.keys")}</span>
           </div>
         </aside>
         <main>
@@ -378,13 +383,13 @@ export default function Calendar() {
       <ConfirmDialog
         open={confirmDeleteEv}
         destructive
-        title="Excluir evento"
+        title={t("calendar.delete.eventTitle")}
         message={
           evModal?.event?.rrule
-            ? `Excluir "${evModal.event.title}"? Isso remove a série inteira, não só esta ocorrência.`
-            : `Excluir "${evModal?.event?.title ?? ""}"?`
+            ? t("calendar.delete.eventSeries", { title: evModal.event.title })
+            : t("calendar.delete.event", { title: evModal?.event?.title ?? "" })
         }
-        confirmLabel="Excluir"
+        confirmLabel={t("calendar.action.delete")}
         onConfirm={() => void removeEvent()}
         onClose={() => setConfirmDeleteEv(false)}
       />
@@ -405,9 +410,9 @@ export default function Calendar() {
       <ConfirmDialog
         open={confirmDeleteCal}
         destructive
-        title="Excluir calendário"
-        message={`Excluir "${calModal?.existing?.title ?? ""}" e seus ${calModal?.existing?.event_count ?? 0} evento(s)? O arquivo é removido do vault.`}
-        confirmLabel="Excluir"
+        title={t("calendar.delete.calTitle")}
+        message={t("calendar.delete.cal", { title: calModal?.existing?.title ?? "", n: calModal?.existing?.event_count ?? 0 })}
+        confirmLabel={t("calendar.action.delete")}
         onConfirm={() => void removeCalendar()}
         onClose={() => setConfirmDeleteCal(false)}
       />

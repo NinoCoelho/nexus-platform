@@ -5,6 +5,7 @@ import { Button } from "../Button";
 import { Textarea } from "../Input";
 import FormRenderer from "../apps/form/FormRenderer";
 import type { UserRequest } from "./chatUtils";
+import { useT } from "../../i18n";
 
 type Props = {
   request: UserRequest | null;
@@ -17,16 +18,17 @@ type Props = {
 
 /** Diálogo do `ask_user`: confirmar / escolher / texto / formulário (com campos secretos). */
 export function HitlDialog({ request, minimized, busy, onMinimize, onAnswer, onCancel }: Props) {
+  const { t } = useT();
   const [text, setText] = useState("");
   const id = request?.request_id;
   useEffect(() => { setText(request?.default ?? ""); }, [id, request?.default]);
 
   if (!request) return null;
-  const title = request.kind === "form" ? request.form_title || "O assistente precisa de dados" : "O assistente pergunta";
+  const title = request.kind === "form" ? request.form_title || t("chat.hitl.needData") : t("chat.hitl.asks");
   const minutes = request.timeout_seconds ? Math.max(1, Math.round(request.timeout_seconds / 60)) : 0;
 
-  const minimize = <Button variant="ghost" onClick={() => onMinimize(true)} disabled={busy}>Minimizar</Button>;
-  const cancel = <Button variant="ghost" onClick={onCancel} disabled={busy}>Cancelar operação</Button>;
+  const minimize = <Button variant="ghost" onClick={() => onMinimize(true)} disabled={busy}>{t("chat.hitl.minimize")}</Button>;
+  const cancel = <Button variant="ghost" onClick={onCancel} disabled={busy}>{t("chat.hitl.cancelOp")}</Button>;
   let actions: React.ReactNode;
   let body: React.ReactNode = null;
 
@@ -35,8 +37,8 @@ export function HitlDialog({ request, minimized, busy, onMinimize, onAnswer, onC
       <>
         {minimize}
         {cancel}
-        <Button variant="ghost" onClick={() => onAnswer("no")} disabled={busy}>Não</Button>
-        <Button variant="primary" onClick={() => onAnswer("yes")} disabled={busy}>Sim</Button>
+        <Button variant="ghost" onClick={() => onAnswer("no")} disabled={busy}>{t("chat.hitl.no")}</Button>
+        <Button variant="primary" onClick={() => onAnswer("yes")} disabled={busy}>{t("chat.hitl.yes")}</Button>
       </>
     );
   } else if (request.kind === "choice") {
@@ -52,7 +54,7 @@ export function HitlDialog({ request, minimized, busy, onMinimize, onAnswer, onC
     actions = (
       <>
         {cancel}
-        <Button variant="primary" onClick={() => onAnswer(text)} disabled={busy || !text.trim()}>Enviar</Button>
+        <Button variant="primary" onClick={() => onAnswer(text)} disabled={busy || !text.trim()}>{t("chat.hitl.send")}</Button>
       </>
     );
     body = (
@@ -61,7 +63,7 @@ export function HitlDialog({ request, minimized, busy, onMinimize, onAnswer, onC
         autoFocus
         value={text}
         onChange={(e) => setText(e.target.value)}
-        placeholder={request.default ?? "Sua resposta…"}
+        placeholder={request.default ?? t("chat.hitl.answerPlaceholder")}
       />
     );
   } else {
@@ -71,7 +73,7 @@ export function HitlDialog({ request, minimized, busy, onMinimize, onAnswer, onC
       <FormRenderer
         key={request.request_id}
         fields={request.fields ?? []}
-        submitLabel="Enviar"
+        submitLabel={t("chat.hitl.send")}
         onSubmit={(v) => onAnswer(v)}
         onCancel={onCancel}
       />
@@ -83,15 +85,15 @@ export function HitlDialog({ request, minimized, busy, onMinimize, onAnswer, onC
       {minimized && (
         <div className="hitl-chip" role="status">
           <MessageCircleQuestion size={14} />
-          <span>O assistente aguarda sua resposta</span>
-          <button className="linkish" onClick={() => onMinimize(false)}>Responder</button>
+          <span>{t("chat.hitl.waiting")}</span>
+          <button className="linkish" onClick={() => onMinimize(false)}>{t("chat.hitl.reply")}</button>
         </div>
       )}
       <Dialog open={!minimized} title={title} onClose={() => onMinimize(true)} actions={actions} dismissible={false}>
         <p className="hitl-prompt">{request.prompt}</p>
         {request.kind === "form" && request.form_description && <p className="muted">{request.form_description}</p>}
         {body}
-        {minutes > 0 && <p className="muted hitl-timeout">O assistente espera até {minutes} min pela resposta.</p>}
+        {minutes > 0 && <p className="muted hitl-timeout">{t("chat.hitl.timeout", { n: minutes })}</p>}
       </Dialog>
     </>
   );

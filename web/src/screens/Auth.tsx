@@ -4,6 +4,8 @@ import { api, setToken } from "../api";
 import type { Me } from "../types";
 import { Button } from "../components/Button";
 import { Input } from "../components/Input";
+import { errorMessage, t, useT } from "../i18n";
+import type { I18nKey } from "../i18n";
 
 export function AuthScreen({
   acceptToken,
@@ -32,15 +34,15 @@ export function AuthScreen({
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
+  const { t } = useT();
   return (
     <div className="auth-wrap">
       <aside className="auth-cover">
         <span className="auth-wordmark">nexus</span>
         <div className="auth-pitch">
-          <p className="auth-lede">Um agente que trabalha com você e lembra do que importa.</p>
+          <p className="auth-lede">{t("auth.pitch.lede")}</p>
           <p className="auth-sub">
-            Conversas, notas e tarefas ficam num vault de arquivos seu — o agente lê e escreve ali, então a memória
-            é legível, editável e continua com você de uma sessão para a outra.
+            {t("auth.pitch.sub")}
           </p>
         </div>
       </aside>
@@ -53,14 +55,15 @@ function Shell({ children }: { children: React.ReactNode }) {
 }
 
 function Bootstrap({ onAuthed }: { onAuthed: (token: string) => void }) {
+  const { t } = useT();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   return (
     <Shell>
-        <h1 className="auth-title">Configuração inicial</h1>
+        <h1 className="auth-title">{t("auth.bootstrap.title")}</h1>
         <p className="muted auth-note">
-          A primeira conta criada torna-se master (administração).
+          {t("auth.bootstrap.note")}
         </p>
         <form
           onSubmit={async (e) => {
@@ -69,14 +72,14 @@ function Bootstrap({ onAuthed }: { onAuthed: (token: string) => void }) {
               const r = await api<{ token: string }>("POST", "/auth/bootstrap", { email, password });
               onAuthed(r.token);
             } catch (err) {
-              setError(String(err));
+              setError(errorMessage(err));
             }
           }}
         >
-          <Input label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
-          <Input label="Senha" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+          <Input label={t("auth.field.email")} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
+          <Input label={t("auth.field.password")} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
           <Button variant="primary" style={{ width: "100%" }} type="submit">
-            Criar conta master
+            {t("auth.bootstrap.submit")}
           </Button>
         </form>
         {error && <p className="error">{error}</p>}
@@ -84,15 +87,15 @@ function Bootstrap({ onAuthed }: { onAuthed: (token: string) => void }) {
   );
 }
 
-const OIDC_ERRORS: Record<string, string> = {
-  domain: "O domínio desta conta Microsoft não é permitido aqui.",
-  not_provisioned: "Sua conta ainda não foi liberada. Peça um convite ao administrador.",
-  not_linked: "Este e-mail já tem uma conta. Peça ao administrador para ligá-la ao login Microsoft.",
-  master_link: "Contas de administração entram com a senha.",
-  disabled: "Esta conta está desativada.",
-  token_expired: "A sessão Microsoft expirou. Tente entrar de novo.",
-  idp_denied: "O login Microsoft foi cancelado.",
-  idp_unreachable: "Não foi possível falar com a Microsoft agora. Tente novamente em instantes.",
+const OIDC_ERRORS: Record<string, I18nKey> = {
+  domain: "auth.oidc.domain",
+  not_provisioned: "auth.oidc.not_provisioned",
+  not_linked: "auth.oidc.not_linked",
+  master_link: "auth.oidc.master_link",
+  disabled: "auth.oidc.disabled",
+  token_expired: "auth.oidc.token_expired",
+  idp_denied: "auth.oidc.idp_denied",
+  idp_unreachable: "auth.oidc.idp_unreachable",
 };
 
 /** Lê (e limpa da URL) o erro devolvido pelo callback do login Microsoft. */
@@ -102,10 +105,11 @@ function takeOidcError(): string {
   if (!code) return "";
   url.searchParams.delete("oidc_error");
   window.history.replaceState({}, "", url.pathname + url.search + url.hash);
-  return OIDC_ERRORS[code] ?? "Não foi possível entrar com a Microsoft.";
+  return t(OIDC_ERRORS[code] ?? "auth.oidc.unknown");
 }
 
 function Login({ onAuthed }: { onAuthed: (token: string) => void }) {
+  const { t } = useT();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState(takeOidcError);
@@ -118,7 +122,7 @@ function Login({ onAuthed }: { onAuthed: (token: string) => void }) {
   }, []);
   return (
     <Shell>
-        <h1 className="auth-title">Entrar</h1>
+        <h1 className="auth-title">{t("auth.login.title")}</h1>
         <form
           onSubmit={async (e) => {
             e.preventDefault();
@@ -126,26 +130,26 @@ function Login({ onAuthed }: { onAuthed: (token: string) => void }) {
               const r = await api<{ token: string }>("POST", "/auth/login", { email, password });
               onAuthed(r.token);
             } catch (err) {
-              setError("Email ou senha incorretos.");
+              setError(t("auth.login.invalid"));
             }
           }}
         >
-          <Input label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
-          <Input label="Senha" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+          <Input label={t("auth.field.email")} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
+          <Input label={t("auth.field.password")} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
           <Button variant="primary" style={{ width: "100%" }} type="submit">
-            Entrar
+            {t("auth.login.submit")}
           </Button>
         </form>
         {sso?.enabled && (
           <>
-            <p className="muted auth-note" style={{ textAlign: "center", margin: "var(--space-4) 0 var(--space-2)" }}>ou</p>
+            <p className="muted auth-note" style={{ textAlign: "center", margin: "var(--space-4) 0 var(--space-2)" }}>{t("auth.login.or")}</p>
             <Button
               variant="secondary"
               style={{ width: "100%" }}
               type="button"
               onClick={() => { window.location.href = "/auth/oidc/login"; }}
             >
-              {sso.label || "Entrar com Microsoft"}
+              {sso.label || t("auth.login.microsoft")}
             </Button>
           </>
         )}
@@ -155,13 +159,15 @@ function Login({ onAuthed }: { onAuthed: (token: string) => void }) {
 }
 
 function Accept({ tokenParam, onAuthed }: { tokenParam: string; onAuthed: (token: string) => void }) {
+  const { t } = useT();
+  const [setPre, setPost] = t("auth.accept.setPassword", { token: "\u0000" }).split("\u0000");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   return (
     <Shell>
-        <h1 className="auth-title">Aceitar convite</h1>
+        <h1 className="auth-title">{t("auth.accept.title")}</h1>
         <p className="muted auth-note">
-          Defina sua senha para <code>{tokenParam.slice(0, 10)}…</code>
+          {setPre}<code>{tokenParam.slice(0, 10)}…</code>{setPost}
         </p>
         <form
           onSubmit={async (e) => {
@@ -170,13 +176,13 @@ function Accept({ tokenParam, onAuthed }: { tokenParam: string; onAuthed: (token
               const r = await api<{ token: string }>("POST", "/auth/accept", { token: tokenParam, password });
               onAuthed(r.token);
             } catch (err) {
-              setError(String(err));
+              setError(errorMessage(err));
             }
           }}
         >
-          <Input label="Senha" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+          <Input label={t("auth.field.password")} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
           <Button variant="primary" style={{ width: "100%" }} type="submit">
-            Criar conta
+            {t("auth.accept.submit")}
           </Button>
         </form>
         {error && <p className="error">{error}</p>}

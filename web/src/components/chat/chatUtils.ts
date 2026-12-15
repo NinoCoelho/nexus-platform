@@ -1,5 +1,6 @@
 import type { ContextSnapshot } from "./ContextRing";
 import type { RoutingMeta } from "../../apiRouting";
+import { fmtBytes, t, type I18nKey } from "../../i18n";
 
 export type MsgAttachment = { name: string; vaultPath: string; mime?: string };
 
@@ -95,9 +96,7 @@ export function splitHistoryContent(raw: unknown): { content: string; attachment
 }
 
 export function humanSize(n: number): string {
-  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
-  if (n >= 1024) return `${Math.round(n / 1024)} KB`;
-  return `${n} B`;
+  return fmtBytes(n);
 }
 
 /** Normaliza a ocupação vinda do core: `pct` pode chegar como fração (0–1)
@@ -124,26 +123,26 @@ export const MAX_UPLOAD_BYTES = 32 * 1024 * 1024; // mesmo limite do vault/gatew
 // _PARTIAL_PREFIXES no server). Renderizam como aviso, nunca como fala.
 export const EMPTY_RESPONSE_STAMP = "[empty_response]";
 
-const PARTIAL_STAMPS: [string, string][] = [
-  [EMPTY_RESPONSE_STAMP, "O modelo não respondeu."],
-  ["[cancelled]", "Turno cancelado."],
-  ["[interrupted]", "Turno interrompido."],
-  ["[context_overflow]", "O contexto estourou — limpe/compacte a conversa."],
-  ["[message_too_large]", "A mensagem é grande demais para o modelo."],
-  ["[llm_error]", "O modelo retornou um erro."],
-  ["[crashed]", "O turno falhou inesperadamente."],
-  ["[upstream_timeout]", "O modelo demorou demais e o turno expirou."],
-  ["[rate_limited]", "Limite de requisições do provedor atingido."],
-  ["[iteration_limit]", "O turno atingiu o limite de iterações."],
-  ["[budget_exceeded]", "O orçamento de tokens do turno foi excedido."],
+const PARTIAL_STAMPS: [string, I18nKey][] = [
+  [EMPTY_RESPONSE_STAMP, "chat.stamp.empty_response"],
+  ["[cancelled]", "chat.stamp.cancelled"],
+  ["[interrupted]", "chat.stamp.interrupted"],
+  ["[context_overflow]", "chat.stamp.context_overflow"],
+  ["[message_too_large]", "chat.stamp.message_too_large"],
+  ["[llm_error]", "chat.stamp.llm_error"],
+  ["[crashed]", "chat.stamp.crashed"],
+  ["[upstream_timeout]", "chat.stamp.upstream_timeout"],
+  ["[rate_limited]", "chat.stamp.rate_limited"],
+  ["[iteration_limit]", "chat.stamp.iteration_limit"],
+  ["[budget_exceeded]", "chat.stamp.budget_exceeded"],
 ];
 export function partialStamp(content: string | null | undefined): { label: string; rest: string } | null {
   // Mensagens só-de-tool-call chegam com content null do banco, e multipart
   // chega como lista — nada disso é carimbável.
   if (!content || typeof content !== "string") return null;
-  for (const [prefix, label] of PARTIAL_STAMPS) {
+  for (const [prefix, labelKey] of PARTIAL_STAMPS) {
     if (content === prefix || content.startsWith(prefix + " ")) {
-      return { label, rest: content.slice(prefix.length).trim() };
+      return { label: t(labelKey), rest: content.slice(prefix.length).trim() };
     }
   }
   return null;

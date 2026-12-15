@@ -7,12 +7,14 @@ import { Download, Pencil, Trash2, X } from "lucide-react";
 
 import { Button } from "../Button";
 import { RichMarkdown } from "../markdown/RichMarkdown";
+import { useT, t as tr } from "../../i18n";
 import { errText, exportSkillFile, skillsApi, type SkillDetail } from "./api";
 
+/** Rótulos de origem. Getters: resolvem o idioma no momento do uso (não no import). */
 export const TRUST_LABEL: Record<string, string> = {
-  builtin: "embutida",
-  user: "sua",
-  agent: "do agente",
+  get builtin() { return tr("skills.trust.builtin"); },
+  get user() { return tr("skills.trust.user"); },
+  get agent() { return tr("skills.trust.agent"); },
 };
 
 type Props = {
@@ -28,6 +30,7 @@ type Props = {
 };
 
 export function SkillDrawer({ name, enabled, togglable, rev, onToggle, onEdit, onDeleted, onClose }: Props) {
+  const { t } = useT();
   const [detail, setDetail] = useState<SkillDetail | null>(null);
   const [have, setHave] = useState<Set<string> | null>(null);
   const [err, setErr] = useState("");
@@ -61,75 +64,75 @@ export function SkillDrawer({ name, enabled, togglable, rev, onToggle, onEdit, o
   return createPortal(
     <>
       <div className="sk-scrim" onClick={onClose} />
-      <aside className="sk-drawer" role="dialog" aria-label={`Skill ${name}`}>
+      <aside className="sk-drawer" role="dialog" aria-label={t("skills.drawer.aria", { name })}>
         <header className="sk-drawer-head">
           <h3 className="mono">{name}</h3>
-          <button type="button" className="icon-btn" aria-label="Fechar" onClick={onClose}><X size={16} /></button>
+          <button type="button" className="icon-btn" aria-label={t("skills.common.close")} onClick={onClose}><X size={16} /></button>
         </header>
         <div className="sk-drawer-body">
           {err && <div className="banner">{err}</div>}
-          {!detail && !err && <p className="sk-muted">Carregando…</p>}
+          {!detail && !err && <p className="sk-muted">{t("skills.common.loading")}</p>}
           {detail && (
             <>
               <p className="sk-desc">{detail.description}</p>
               <dl className="sk-meta">
-                <dt>Origem</dt>
+                <dt>{t("skills.drawer.origin")}</dt>
                 <dd>{TRUST_LABEL[detail.trust] ?? detail.trust}</dd>
-                <dt>Estado</dt>
+                <dt>{t("skills.drawer.state")}</dt>
                 <dd className="sk-state-row">
-                  {enabled ? "ligada" : "desligada"}
+                  {enabled ? t("skills.drawer.on") : t("skills.drawer.off")}
                   {togglable ? (
-                    <button type="button" role="switch" aria-checked={enabled} aria-label={`Skill ${name}`} className="switch" onClick={() => onToggle(!enabled)}>
+                    <button type="button" role="switch" aria-checked={enabled} aria-label={t("skills.drawer.aria", { name })} className="switch" onClick={() => onToggle(!enabled)}>
                       <span className="switch-thumb" />
                     </button>
                   ) : (
-                    <span className="sk-muted">(sempre disponível ao agente)</span>
+                    <span className="sk-muted">{t("skills.drawer.alwaysOn")}</span>
                   )}
                 </dd>
                 {detail.tags.length > 0 && (
                   <>
-                    <dt>Tags</dt>
-                    <dd className="sk-chips">{detail.tags.map((t) => <span key={t} className="sk-chip">{t}</span>)}</dd>
+                    <dt>{t("skills.drawer.tags")}</dt>
+                    <dd className="sk-chips">{detail.tags.map((tag) => <span key={tag} className="sk-chip">{tag}</span>)}</dd>
                   </>
                 )}
-                <dt>Segredos</dt>
+                <dt>{t("skills.drawer.secrets")}</dt>
                 <dd>
-                  {detail.requires_keys.length === 0 && <span className="sk-muted">nenhum</span>}
+                  {detail.requires_keys.length === 0 && <span className="sk-muted">{t("skills.common.none")}</span>}
                   <ul className="sk-keys">
                     {detail.requires_keys.map((k) => {
                       const ok = have?.has(k.name);
                       return (
                         <li key={k.name}>
                           <span className="mono">{k.name}</span>
-                          {have && <span className={`sk-badge ${ok ? "ok" : "miss"}`}>{ok ? "credencial encontrada" : "falta cadastrar"}</span>}
+                          {have && <span className={`sk-badge ${ok ? "ok" : "miss"}`}>{ok ? t("skills.drawer.keyFound") : t("skills.drawer.keyMissing")}</span>}
                           {k.help && <span className="sk-muted"> — {k.help}</span>}
-                          {k.url && !ok && <> <a href={k.url} target="_blank" rel="noreferrer noopener">obter chave</a></>}
+                          {k.url && !ok && <> <a href={k.url} target="_blank" rel="noreferrer noopener">{t("skills.drawer.getKey")}</a></>}
                         </li>
                       );
                     })}
                   </ul>
                   {detail.requires_keys.some((k) => have && !have.has(k.name)) && (
-                    <p className="sk-muted">Cadastre em Configurações → Credenciais com o mesmo nome.</p>
+                    <p className="sk-muted">{t("skills.drawer.registerHint")}</p>
                   )}
                 </dd>
                 {detail.derived_from?.wizard_ask && (
                   <>
-                    <dt>Criada por</dt>
-                    <dd>“{detail.derived_from.wizard_ask}”{detail.derived_from.sources.length > 0 && ` · ${detail.derived_from.sources.length} fonte(s)`}</dd>
+                    <dt>{t("skills.drawer.createdBy")}</dt>
+                    <dd>“{detail.derived_from.wizard_ask}”{detail.derived_from.sources.length > 0 && ` · ${t("skills.drawer.sources", { n: detail.derived_from.sources.length })}`}</dd>
                   </>
                 )}
               </dl>
               <div className="sk-actions">
-                <Button size="compact" onClick={() => onEdit(detail)}><Pencil size={13} /> Editar</Button>
-                <Button size="compact" onClick={() => exportSkillFile(detail.name, detail.raw)}><Download size={13} /> Exportar</Button>
+                <Button size="compact" onClick={() => onEdit(detail)}><Pencil size={13} /> {t("skills.drawer.edit")}</Button>
+                <Button size="compact" onClick={() => exportSkillFile(detail.name, detail.raw)}><Download size={13} /> {t("skills.drawer.export")}</Button>
                 {confirm ? (
                   <>
-                    <span className="sk-muted">Remover a pasta da skill do disco?</span>
-                    <Button size="compact" variant="destructive" onClick={() => void remove()}>Confirmar exclusão</Button>
-                    <Button size="compact" variant="ghost" onClick={() => setConfirm(false)}>Cancelar</Button>
+                    <span className="sk-muted">{t("skills.drawer.confirmAsk")}</span>
+                    <Button size="compact" variant="destructive" onClick={() => void remove()}>{t("skills.drawer.confirmDelete")}</Button>
+                    <Button size="compact" variant="ghost" onClick={() => setConfirm(false)}>{t("skills.common.cancel")}</Button>
                   </>
                 ) : (
-                  <Button size="compact" variant="destructive" onClick={() => setConfirm(true)}><Trash2 size={13} /> Excluir</Button>
+                  <Button size="compact" variant="destructive" onClick={() => setConfirm(true)}><Trash2 size={13} /> {t("skills.drawer.delete")}</Button>
                 )}
               </div>
               <div className="sk-md"><RichMarkdown text={detail.body} /></div>

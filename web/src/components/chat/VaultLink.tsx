@@ -16,6 +16,7 @@ import { FileText } from "lucide-react";
 import { api, fetchVaultBlob } from "../../api";
 import { Button } from "../Button";
 import { Dialog } from "../ui";
+import { errorMessage, useT } from "../../i18n";
 import "../../styles/vault.css";
 import "../../styles/vault-link.css";
 
@@ -69,6 +70,7 @@ function kindOf(path: string): Kind {
 
 /** Componente `a` do ReactMarkdown: vault → botão com popup; resto → nova aba. */
 export function MarkdownLink({ href, children }: { href?: string; children?: ReactNode }) {
+  const { t } = useT();
   const path = asVaultPath(href);
   const [open, setOpen] = useState(false);
   if (!path) {
@@ -76,7 +78,7 @@ export function MarkdownLink({ href, children }: { href?: string; children?: Rea
   }
   return (
     <>
-      <button type="button" className="vault-link" onClick={() => setOpen(true)} title={`Abrir ${path}`}>
+      <button type="button" className="vault-link" onClick={() => setOpen(true)} title={t("chat.vault.open", { path })}>
         <FileText size={13} aria-hidden="true" />
         <span>{children}</span>
       </button>
@@ -86,6 +88,7 @@ export function MarkdownLink({ href, children }: { href?: string; children?: Rea
 }
 
 export function VaultPreview({ path, onClose }: { path: string; onClose: () => void }) {
+  const { t } = useT();
   const { sessionId, onOpenInVault } = useContext(VaultLinkContext);
   const [effective, setEffective] = useState(path);
   const [text, setText] = useState<string | null>(null);
@@ -117,8 +120,8 @@ export function VaultPreview({ path, onClose }: { path: string; onClose: () => v
         if (alive) {
           const msg = String(e);
           setError(/404|not found/i.test(msg)
-            ? "Esta nota não foi encontrada no seu vault. Ela pode ter sido movida ou apagada."
-            : msg);
+            ? t("chat.vault.notFound")
+            : errorMessage(e));
         }
       }
     })();
@@ -142,13 +145,13 @@ export function VaultPreview({ path, onClose }: { path: string; onClose: () => v
         <>
           {onOpenInVault && !error && (
             <Button variant="secondary" onClick={() => { onClose(); onOpenInVault(effective); }}>
-              Abrir no Vault
+              {t("chat.vault.openInVault")}
             </Button>
           )}
           {blobUrl && kind === "other" && (
-            <a className="btn btn-secondary" href={blobUrl} download={name}>Baixar</a>
+            <a className="btn btn-secondary" href={blobUrl} download={name}>{t("chat.vault.download")}</a>
           )}
-          <Button variant="primary" onClick={onClose}>Fechar</Button>
+          <Button variant="primary" onClick={onClose}>{t("chat.vault.close")}</Button>
         </>
       }
     >
@@ -157,21 +160,21 @@ export function VaultPreview({ path, onClose }: { path: string; onClose: () => v
         {error ? (
           <p className="vault-preview-error" role="alert">{error}</p>
         ) : kind === "markdown" ? (
-          text === null ? <p className="vault-preview-loading">Carregando…</p> : (
+          text === null ? <p className="vault-preview-loading">{t("chat.vault.loading")}</p> : (
             <article className="vault-content markdown">
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown>
             </article>
           )
         ) : kind === "text" ? (
-          text === null ? <p className="vault-preview-loading">Carregando…</p> : <pre className="vault-preview-text">{text}</pre>
+          text === null ? <p className="vault-preview-loading">{t("chat.vault.loading")}</p> : <pre className="vault-preview-text">{text}</pre>
         ) : !blobUrl ? (
-          <p className="vault-preview-loading">Carregando…</p>
+          <p className="vault-preview-loading">{t("chat.vault.loading")}</p>
         ) : kind === "image" ? (
           <img className="vault-preview-img" src={blobUrl} alt={name} />
         ) : kind === "pdf" ? (
           <iframe className="vault-preview-pdf" src={blobUrl} title={name} />
         ) : (
-          <p className="vault-preview-loading">Pré-visualização indisponível para este tipo de arquivo. Use “Baixar”.</p>
+          <p className="vault-preview-loading">{t("chat.vault.noPreview")}</p>
         )}
       </div>
     </Dialog>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "../Button";
 import { call, errMsg } from "./http";
+import { useT } from "../../i18n";
 
 type State = "checking" | "unsupported" | "denied" | "off" | "on";
 
@@ -16,6 +17,7 @@ const supported = () => "serviceWorker" in navigator && "PushManager" in window 
 
 /** Assinatura Web Push deste navegador (engine: /push/*, via gateway). */
 export default function PushPanel() {
+  const { t } = useT();
   const [state, setState] = useState<State>("checking");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -58,19 +60,19 @@ export default function PushPanel() {
   }
 
   const text: Record<State, string> = {
-    checking: "Verificando…",
-    unsupported: "Este navegador não suporta notificações push (ou a página não está em HTTPS).",
-    denied: "As notificações estão bloqueadas nas permissões do navegador para este site.",
-    off: "Receba um aviso no sistema quando o agente precisar de você, mesmo com o Nexus fechado.",
-    on: "Ativas neste navegador. Você será avisado quando o agente pedir uma confirmação.",
+    checking: t("mind.push.checking"),
+    unsupported: t("mind.push.unsupported"),
+    denied: t("mind.push.denied"),
+    off: t("mind.push.off"),
+    on: t("mind.push.on"),
   };
   return (
     <div className="mind-push">
-      <h3 className="mind-push-h">Notificações push</h3>
+      <h3 className="mind-push-h">{t("mind.push.title")}</h3>
       <p className="mind-push-p">{text[state]}</p>
       {error && <p className="banner" role="alert">{error}</p>}
-      {state === "off" && <Button variant="primary" size="compact" loading={busy} onClick={() => void enable()}>Ativar neste navegador</Button>}
-      {state === "on" && <Button size="compact" loading={busy} onClick={() => void disable()}>Desativar</Button>}
+      {state === "off" && <Button variant="primary" size="compact" loading={busy} onClick={() => void enable()}>{t("mind.push.enable")}</Button>}
+      {state === "on" && <Button size="compact" loading={busy} onClick={() => void disable()}>{t("mind.push.disable")}</Button>}
     </div>
   );
 }

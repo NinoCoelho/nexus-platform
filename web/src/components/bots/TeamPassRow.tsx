@@ -1,14 +1,17 @@
 import { ArrowRight } from "lucide-react";
 
+import { useT } from "../../i18n";
+
 /**
  * Linha de passagem de bastão em chat de time ("→ @handle"): renderize no
  * lugar do balão do usuário quando a mensagem traz `team_pass` e o conteúdo é
  * igual a ele (o servidor já tira o marcador sintético).
  */
 export function TeamPassRow({ handle }: { handle: string }) {
+  const { t } = useT();
   return (
     <div className="team-pass-row" role="note">
-      <span className="team-pass-chip"><ArrowRight size={12} aria-hidden /> passou a vez para @{handle.replace(/^@/, "")}</span>
+      <span className="team-pass-chip"><ArrowRight size={12} aria-hidden /> {t("skills.bots.pass", { handle: handle.replace(/^@/, "") })}</span>
     </div>
   );
 }

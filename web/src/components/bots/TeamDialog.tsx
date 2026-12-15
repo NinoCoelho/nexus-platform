@@ -3,6 +3,7 @@ import { Dialog } from "../ui";
 import { toast } from "../ui";
 import { Button } from "../Button";
 import { Input } from "../Input";
+import { errorMessage, useT } from "../../i18n";
 import type { BotItem } from "../chat/bots";
 import { createTeam, dissolveTeam, updateTeam, type TeamInfo, type TeamMode } from "./botsApi";
 import "./bots.css";
@@ -21,6 +22,7 @@ type Props = {
 
 /** Cria/edita um time (chat em grupo): nome, membros (o primeiro é o líder) e modo de resposta. */
 export function TeamDialog({ open, bots, onClose, edit, onCreated, onUpdated }: Props) {
+  const { t } = useT();
   const [name, setName] = useState("");
   const [members, setMembers] = useState<string[]>([]);
   const [mode, setMode] = useState<TeamMode>("lead");
@@ -45,16 +47,16 @@ export function TeamDialog({ open, bots, onClose, edit, onCreated, onUpdated }: 
     try {
       if (edit) {
         const { team } = await updateTeam(edit.sessionId, { name: name.trim(), members, mode });
-        toast("Time atualizado", "success");
+        toast(t("skills.bots.team.updated"), "success");
         onUpdated?.(team);
       } else {
         const { session_id, team } = await createTeam({ name: name.trim(), members, mode });
-        toast("Time criado", "success");
+        toast(t("skills.bots.team.created"), "success");
         onCreated?.(session_id, team.members[0] ?? members[0]);
       }
       onClose();
     } catch (e) {
-      toast(`Não foi possível salvar o time: ${e instanceof Error ? e.message : e}`, "error");
+      toast(t("skills.bots.team.saveFailed", { error: errorMessage(e) }), "error");
     } finally {
       setBusy(false);
     }
@@ -65,11 +67,11 @@ export function TeamDialog({ open, bots, onClose, edit, onCreated, onUpdated }: 
     setBusy(true);
     try {
       await dissolveTeam(edit.sessionId);
-      toast("Time desfeito — a conversa continua com o líder", "success");
+      toast(t("skills.bots.team.dissolved"), "success");
       onUpdated?.(null);
       onClose();
     } catch (e) {
-      toast(`Não foi possível desfazer o time: ${e instanceof Error ? e.message : e}`, "error");
+      toast(t("skills.bots.team.dissolveFailed", { error: errorMessage(e) }), "error");
     } finally {
       setBusy(false);
     }
@@ -78,29 +80,29 @@ export function TeamDialog({ open, bots, onClose, edit, onCreated, onUpdated }: 
   return (
     <Dialog
       open={open}
-      title={edit ? "Editar time" : "Novo time"}
+      title={edit ? t("skills.bots.team.titleEdit") : t("skills.bots.team.titleNew")}
       onClose={onClose}
       actions={
         <>
-          {edit && <Button variant="destructive" onClick={() => void dissolve()} disabled={busy}>Desfazer time</Button>}
-          <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+          {edit && <Button variant="destructive" onClick={() => void dissolve()} disabled={busy}>{t("skills.bots.team.dissolve")}</Button>}
+          <Button variant="ghost" onClick={onClose}>{t("skills.common.cancel")}</Button>
           <Button variant="primary" onClick={() => void save()} disabled={!name.trim() || members.length === 0 || busy}>
-            {edit ? "Salvar" : "Criar time"}
+            {edit ? t("skills.common.save") : t("skills.bots.team.create")}
           </Button>
         </>
       }
     >
       <div className="bots-stack">
         <p className="muted bots-note">
-          Um time é um chat em grupo: use @menção para falar com um membro. O primeiro membro é o líder e responde quando ninguém é mencionado.
+          {t("skills.bots.team.note")}
         </p>
-        <Input label="Nome do time" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="ex.: Squad de conteúdo" />
+        <Input label={t("skills.bots.team.name")} autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={t("skills.bots.team.namePh")} />
         <div>
           <span className="t-label-caps">
-            Membros ({members.length}{members.length ? ` — líder: ${byId.get(members[0])?.name ?? "?"}` : ""})
+            {members.length ? t("skills.bots.team.membersLead", { n: members.length, lead: byId.get(members[0])?.name ?? "?" }) : t("skills.bots.team.members", { n: members.length })}
           </span>
           <div className="team-members">
-            {candidates.length === 0 && <p className="muted bots-note">Nenhum bot ainda — crie um primeiro.</p>}
+            {candidates.length === 0 && <p className="muted bots-note">{t("skills.bots.team.noBots")}</p>}
             {candidates.map((b) => {
               const on = members.includes(b.id);
               return (
@@ -109,10 +111,10 @@ export function TeamDialog({ open, bots, onClose, edit, onCreated, onUpdated }: 
                   <span className="team-dot" style={{ background: b.color || "var(--accent)" }} />
                   <span className="team-member-name">{b.name}</span>
                   <span className="muted">@{b.handle}</span>
-                  {on && members[0] === b.id && <span className="team-lead-tag">líder</span>}
+                  {on && members[0] === b.id && <span className="team-lead-tag">{t("skills.bots.chips.lead")}</span>}
                   {on && members[0] !== b.id && (
                     <button type="button" className="team-link" onClick={(e) => { e.preventDefault(); makeLead(b.id); }}>
-                      tornar líder
+                      {t("skills.bots.team.makeLead")}
                     </button>
                   )}
                 </label>
@@ -121,11 +123,11 @@ export function TeamDialog({ open, bots, onClose, edit, onCreated, onUpdated }: 
           </div>
         </div>
         <div>
-          <span className="t-label-caps">Respostas</span>
+          <span className="t-label-caps">{t("skills.bots.team.replies")}</span>
           <div className="team-modes">
             {([
-              ["lead", "O líder responde", "O líder responde, a menos que você mencione outro membro."],
-              ["round", "Todos respondem", "Cada membro responde em turno — uma mesa redonda."],
+              ["lead", t("skills.bots.team.modeLeadTitle"), t("skills.bots.team.modeLeadHint")],
+              ["round", t("skills.bots.team.modeRoundTitle"), t("skills.bots.team.modeRoundHint")],
             ] as const).map(([v, title, hint]) => (
               <label key={v} className={`team-mode ${mode === v ? "on" : ""}`}>
                 <input type="radio" name="team-mode" checked={mode === v} onChange={() => setMode(v)} />

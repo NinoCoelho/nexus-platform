@@ -6,6 +6,8 @@
  * dizer quando foi. Fonte dos números: GET /api/sessions/{id}/usage e o
  * evento SSE `context` (mesmo cálculo no core). */
 
+import { fmtNumber, fmtTime, useT } from "../../i18n";
+
 export type ContextSnapshot = {
   used: number; // tokens estimados no contexto
   window: number; // janela efetiva do modelo
@@ -27,8 +29,9 @@ function zoneOf(snap: ContextSnapshot): "ok" | "warn" | "hot" {
 }
 
 function fmt(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(".", ",")}M`;
-  if (n >= 1000) return `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1).replace(".", ",")}k`;
+  const dig = (d: number) => ({ minimumFractionDigits: d, maximumFractionDigits: d });
+  if (n >= 1_000_000) return `${fmtNumber(n / 1_000_000, dig(1))}M`;
+  if (n >= 1000) return `${fmtNumber(n / 1000, dig(n >= 10_000 ? 0 : 1))}k`;
   return String(n);
 }
 
@@ -39,11 +42,12 @@ export function ContextRing({
   snap: ContextSnapshot | null;
   compactedAt: Date | null;
 }) {
+  const { t } = useT();
   const pct = Math.max(0, Math.min(100, snap?.pct ?? 0));
   const zone = snap ? zoneOf(snap) : "ok";
   const label = snap
-    ? `Contexto: ${Math.round(pct)}% usado (${fmt(snap.used)} de ${fmt(snap.window)} tokens)`
-    : "Contexto: ainda vazio";
+    ? t("chat.ctx.aria", { pct: Math.round(pct), used: fmt(snap.used), window: fmt(snap.window) })
+    : t("chat.ctx.ariaEmpty");
   return (
     <span className={`ctx-ring zone-${zone}`} tabIndex={0} aria-label={label} role="img">
       <svg
@@ -66,20 +70,18 @@ export function ContextRing({
         />
       </svg>
       <span className="ctx-card" role="tooltip">
-        <strong>{snap ? `${Math.round(pct)}% do contexto` : "Contexto vazio"}</strong>
+        <strong>{snap ? t("chat.ctx.title", { pct: Math.round(pct) }) : t("chat.ctx.titleEmpty")}</strong>
         {snap && (
           <span className="num">
-            {fmt(snap.used)} de {fmt(snap.window)} tokens
+            {t("chat.ctx.tokens", { used: fmt(snap.used), window: fmt(snap.window) })}
           </span>
         )}
         <span className="muted">
-          Perto do limite, a conversa é resumida sozinha — o assistente ainda
-          consegue buscar o que foi resumido.
+          {t("chat.ctx.note")}
         </span>
         {compactedAt && (
           <span className="ctx-card-compacted">
-            Resumida às{" "}
-            {compactedAt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
+            {t("chat.ctx.compactedAt", { time: fmtTime(compactedAt, { hour: "2-digit", minute: "2-digit" }) })}
           </span>
         )}
       </span>

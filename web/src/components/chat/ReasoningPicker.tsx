@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Brain } from "lucide-react";
 import { REASONING_CHOICES, loadModelCatalogOnce, type ReasoningChoice } from "../../apiRouting";
+import { useT } from "../../i18n";
 import "../../styles/models.css";
 
 export function ReasoningPicker({
@@ -18,6 +19,7 @@ export function ReasoningPicker({
   /** Valor do ModelPicker ("auto" | "strategy:<id>" | nome real). */
   model: string;
 }) {
+  const { t } = useT();
   const [open, setOpen] = useState(false);
   const [unsupported, setUnsupported] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -60,15 +62,15 @@ export function ReasoningPicker({
         className={`model-picker-btn reasoning-picker-btn ${value !== "auto" ? "set" : ""}`}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`Raciocínio: ${current.label}`}
-        title={`Raciocínio: ${current.label} — “Auto” deixa o roteador decidir`}
+        aria-label={t("chat.rp.ariaLabel", { label: current.label })}
+        title={t("chat.rp.title", { label: current.label })}
         onClick={() => setOpen(!open)}
       >
         <Brain size={14} aria-hidden />
         {value !== "auto" && <span>{current.label}</span>}
       </button>
       {open && (
-        <div className="menu model-picker-menu reasoning-picker-menu" role="menu" aria-label="Raciocínio">
+        <div className="menu model-picker-menu reasoning-picker-menu" role="menu" aria-label={t("chat.reasoning")}>
           {REASONING_CHOICES.map((c) => (
             <button
               key={c.id}
@@ -80,7 +82,7 @@ export function ReasoningPicker({
             >
               <span className="model-picker-check" aria-hidden>{value === c.id ? "✓" : ""}</span>
               {c.label}
-              {c.id === "auto" && <span className="model-picker-tag">padrão</span>}
+              {c.id === "auto" && <span className="model-picker-tag">{t("chat.rp.default")}</span>}
             </button>
           ))}
         </div>

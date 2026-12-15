@@ -1,5 +1,6 @@
 // Cliente das rotas /vault/kanban* do engine (via gateway, sempre autenticado).
 import { BASE, appFetch } from "../apps/http";
+import { t } from "../../i18n";
 
 export type CardStatus = "running" | "done" | "failed";
 export type Priority = "low" | "med" | "high" | "urgent";
@@ -52,7 +53,7 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
   });
   if (!res.ok) {
     const j = (await res.json().catch(() => ({}))) as { detail?: unknown };
-    throw new Error(typeof j.detail === "string" ? j.detail : `Erro ${res.status}`);
+    throw new Error(typeof j.detail === "string" ? j.detail : t("err.http", { status: res.status }));
   }
   if (res.status === 204) return undefined as T;
   return (await res.json().catch(() => undefined)) as T;

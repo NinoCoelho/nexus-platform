@@ -10,6 +10,7 @@ import { usePicker } from "./usePicker";
 import { humanSize, type MsgAttachment, type QueuedItem } from "./chatUtils";
 import type { Attachments } from "./useAttachments";
 import type { BotItem } from "./bots";
+import { useT } from "../../i18n";
 
 type Props = {
   bot: BotItem | null;
@@ -34,6 +35,7 @@ type Props = {
 
 /** Caixa de composição: anexos, @menções, comandos "/", fila e envio/parada. */
 export function Composer(p: Props) {
+  const { t } = useT();
   const { bot, input, att, busy } = p;
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -98,7 +100,7 @@ export function Composer(p: Props) {
               {!a.path && !a.error && (
                 <span className="att-progress" style={{ width: `${Math.round(a.progress * 100)}%` }} />
               )}
-              <button className="att-remove" aria-label={`remover ${a.name}`} onClick={() => att.remove(a.id)}>
+              <button className="att-remove" aria-label={t("chat.composer.removeAtt", { name: a.name })} onClick={() => att.remove(a.id)}>
                 <X size={12} />
               </button>
             </span>
@@ -125,8 +127,8 @@ export function Composer(p: Props) {
         )}
         <button
           className="composer-icon"
-          title="Anexar arquivo ou imagem (ou cole / arraste aqui)"
-          aria-label="Anexar arquivo"
+          title={t("chat.composer.attachTitle")}
+          aria-label={t("chat.composer.attach")}
           onClick={() => fileRef.current?.click()}
           disabled={!bot}
         >
@@ -144,7 +146,7 @@ export function Composer(p: Props) {
         />
         <textarea
           ref={ref}
-          placeholder={bot ? `Escreva para ${bot.name}…` : "Pergunte qualquer coisa…"}
+          placeholder={bot ? t("chat.composer.writeTo", { name: bot.name }) : t("chat.composer.askAnything")}
           value={input}
           rows={1}
           onChange={(e) => { p.setInput(e.target.value); setCaret(e.target.selectionStart); }}
@@ -164,15 +166,15 @@ export function Composer(p: Props) {
           <ReasoningPicker value={p.reasoning} onChange={p.onReasoning} model={p.chatModel} />
           <MicButton
             disabled={!bot}
-            onText={(t) => p.setInput((cur) => (cur.trim() ? `${cur.trimEnd()} ${t}` : t))}
+            onText={(txt) => p.setInput((cur) => (cur.trim() ? `${cur.trimEnd()} ${txt}` : txt))}
           />
           {busy && (
             <button
               className="composer-send composer-stop"
               onClick={p.onStop}
               disabled={p.stopping || !p.sid}
-              aria-label="Parar"
-              title={p.stopping ? "Parando…" : "Parar a resposta"}
+              aria-label={t("chat.composer.stop")}
+              title={p.stopping ? t("chat.composer.stopping") : t("chat.composer.stopTitle")}
             >
               <Square size={13} fill="currentColor" />
             </button>
@@ -182,8 +184,8 @@ export function Composer(p: Props) {
               className="composer-send"
               onClick={submit}
               disabled={!canSend}
-              aria-label={busy ? "Enfileirar" : "Enviar"}
-              title={busy ? "Enfileirar para depois da resposta atual (Enter)" : "Enviar (Enter) · Shift+Enter quebra linha"}
+              aria-label={busy ? t("chat.composer.queue") : t("chat.composer.send")}
+              title={busy ? t("chat.composer.queueTitle") : t("chat.composer.sendTitle")}
             >
               <ArrowUp size={17} />
             </button>
@@ -192,8 +194,8 @@ export function Composer(p: Props) {
       </div>
       <p className="composer-hint">
         {busy
-          ? "Enter enfileira a mensagem · ela entra na próxima pausa do agente"
-          : "Enter envia · Shift+Enter quebra linha · @ menciona um bot · / comandos · cole ou arraste arquivos"}
+          ? t("chat.composer.hintBusy")
+          : t("chat.composer.hint")}
       </p>
     </div>
   );

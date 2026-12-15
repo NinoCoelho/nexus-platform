@@ -6,6 +6,7 @@ import { X } from "lucide-react";
 import { Button } from "../Button";
 import { Input, Textarea } from "../Input";
 import { Dialog } from "../ui";
+import { useT } from "../../i18n";
 import { skillsApi, errText } from "./api";
 import { NAME_RE, composeSkill, parseSkill, type SkillForm } from "./frontmatter";
 import { SecretPicker } from "./SecretPicker";
@@ -21,6 +22,7 @@ type Props = {
 const EMPTY: SkillForm = { name: "", description: "", tags: [], keys: [], extra: "", body: "" };
 
 export function SkillEditor({ editing, initial, onClose, onSaved }: Props) {
+  const { t } = useT();
   const parsed = editing ? parseSkill(editing.raw) : null;
   const [form, setForm] = useState<SkillForm>(parsed ?? initial ?? EMPTY);
   const [raw, setRaw] = useState(editing?.raw ?? "");
@@ -38,15 +40,15 @@ export function SkillEditor({ editing, initial, onClose, onSaved }: Props) {
       setRaw(composeSkill(form));
     } else {
       const p = parseSkill(raw);
-      if (!p) { setErr("Frontmatter fora do padrão do formulário — edite no modo SKILL.md."); return; }
+      if (!p) { setErr(t("skills.editor.errFrontmatter")); return; }
       setForm(p);
     }
     setMode(next);
   }
 
   function addTag() {
-    const t = tagText.trim().replace(/,$/, "");
-    if (t && !form.tags.includes(t)) set({ tags: [...form.tags, t] });
+    const tag = tagText.trim().replace(/,$/, "");
+    if (tag && !form.tags.includes(tag)) set({ tags: [...form.tags, tag] });
     setTagText("");
   }
 
@@ -58,15 +60,15 @@ export function SkillEditor({ editing, initial, onClose, onSaved }: Props) {
       content = raw;
       const p = parseSkill(raw);
       if (!editing) {
-        if (!p) { setErr("Informe name e description simples no frontmatter."); return; }
+        if (!p) { setErr(t("skills.editor.errRawNeeds")); return; }
         name = p.name;
       }
     } else {
-      if (!form.description.trim()) { setErr("A descrição é obrigatória."); return; }
+      if (!form.description.trim()) { setErr(t("skills.editor.errDescRequired")); return; }
       content = composeSkill({ ...form, name });
     }
     if (!NAME_RE.test(name)) {
-      setErr("Nome inválido: minúsculas, números e hífens, começando por letra (até 64).");
+      setErr(t("skills.editor.errName"));
       return;
     }
     setBusy(true);
@@ -85,25 +87,25 @@ export function SkillEditor({ editing, initial, onClose, onSaved }: Props) {
     <Dialog
       open
       wide
-      title={editing ? `Editar skill — ${editing.name}` : "Nova skill"}
+      title={editing ? t("skills.editor.titleEdit", { name: editing.name }) : t("skills.editor.titleNew")}
       onClose={onClose}
       actions={
         <>
-          <Button variant="ghost" onClick={onClose}>Cancelar</Button>
-          <Button variant="primary" loading={busy} onClick={() => void save()}>Salvar</Button>
+          <Button variant="ghost" onClick={onClose}>{t("skills.common.cancel")}</Button>
+          <Button variant="primary" loading={busy} onClick={() => void save()}>{t("skills.common.save")}</Button>
         </>
       }
     >
       <div className="sk-form">
         <div className="sk-tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={mode === "form"} className={`sk-tab ${mode === "form" ? "on" : ""}`} onClick={() => switchTo("form")}>Formulário</button>
+          <button type="button" role="tab" aria-selected={mode === "form"} className={`sk-tab ${mode === "form" ? "on" : ""}`} onClick={() => switchTo("form")}>{t("skills.editor.tabForm")}</button>
           <button type="button" role="tab" aria-selected={mode === "raw"} className={`sk-tab ${mode === "raw" ? "on" : ""}`} onClick={() => switchTo("raw")}>SKILL.md</button>
         </div>
         {err && <div className="banner" role="alert">{err}</div>}
 
         {mode === "raw" ? (
           <Textarea
-            aria-label="Conteúdo do SKILL.md"
+            aria-label={t("skills.editor.rawAria")}
             className="sk-raw mono"
             rows={22}
             spellCheck={false}
@@ -113,23 +115,23 @@ export function SkillEditor({ editing, initial, onClose, onSaved }: Props) {
         ) : (
           <>
             <div className="sk-grid">
-              <Input label="Nome" value={form.name} disabled={!!editing} placeholder="minha-skill" onChange={(e) => set({ name: e.target.value })} />
-              <Input label="Descrição" value={form.description} placeholder="Quando o agente deve usar esta skill" onChange={(e) => set({ description: e.target.value })} />
+              <Input label={t("skills.editor.name")} value={form.name} disabled={!!editing} placeholder="minha-skill" onChange={(e) => set({ name: e.target.value })} />
+              <Input label={t("skills.editor.description")} value={form.description} placeholder={t("skills.editor.descriptionPh")} onChange={(e) => set({ description: e.target.value })} />
             </div>
 
             <div className="sk-field">
-              <span className="sk-label">Tags</span>
+              <span className="sk-label">{t("skills.editor.tags")}</span>
               <div className="sk-chips">
-                {form.tags.map((t) => (
-                  <span key={t} className="sk-chip">
-                    {t}
-                    <button type="button" aria-label={`Remover tag ${t}`} onClick={() => set({ tags: form.tags.filter((x) => x !== t) })}><X size={11} /></button>
+                {form.tags.map((tag) => (
+                  <span key={tag} className="sk-chip">
+                    {tag}
+                    <button type="button" aria-label={t("skills.editor.removeTag", { name: tag })} onClick={() => set({ tags: form.tags.filter((x) => x !== tag) })}><X size={11} /></button>
                   </span>
                 ))}
                 <input
                   className="input sk-tag-input"
-                  aria-label="Nova tag"
-                  placeholder="adicionar tag…"
+                  aria-label={t("skills.editor.newTag")}
+                  placeholder={t("skills.editor.addTagPh")}
                   value={tagText}
                   onChange={(e) => setTagText(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); addTag(); } }}
@@ -139,21 +141,21 @@ export function SkillEditor({ editing, initial, onClose, onSaved }: Props) {
             </div>
 
             <div className="sk-field">
-              <span className="sk-label">Segredos necessários</span>
+              <span className="sk-label">{t("skills.editor.requiredSecrets")}</span>
               <div className="sk-chips">
                 {form.keys.map((k) => (
                   <span key={k.name} className="sk-chip mono">
                     {k.name}
-                    <button type="button" aria-label={`Remover segredo ${k.name}`} onClick={() => set({ keys: form.keys.filter((x) => x.name !== k.name) })}><X size={11} /></button>
+                    <button type="button" aria-label={t("skills.editor.removeSecret", { name: k.name })} onClick={() => set({ keys: form.keys.filter((x) => x.name !== k.name) })}><X size={11} /></button>
                   </span>
                 ))}
-                {form.keys.length === 0 && <span className="sk-muted">nenhum</span>}
+                {form.keys.length === 0 && <span className="sk-muted">{t("skills.common.none")}</span>}
               </div>
               <SecretPicker taken={form.keys.map((k) => k.name)} onPick={(name) => set({ keys: [...form.keys, { name }] })} />
             </div>
 
             <Textarea
-              label="Corpo (Markdown)"
+              label={t("skills.editor.body")}
               className="sk-body mono"
               rows={14}
               spellCheck={false}
@@ -162,7 +164,7 @@ export function SkillEditor({ editing, initial, onClose, onSaved }: Props) {
             />
             {form.extra && (
               <details className="sk-extra">
-                <summary>Frontmatter adicional preservado</summary>
+                <summary>{t("skills.editor.extra")}</summary>
                 <pre className="mono">{form.extra}</pre>
               </details>
             )}

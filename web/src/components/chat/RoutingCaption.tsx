@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, TrendingUp } from "lucide-react";
 import { formatUsd, reasoningWord, sourceHint, sourceLabel, type RetryOptions, type RoutingMeta } from "../../apiRouting";
+import { useT } from "../../i18n";
 import "../../styles/models.css";
 
 export function RoutingCaption({
@@ -16,6 +17,7 @@ export function RoutingCaption({
   canRetry: boolean;
   onRetry: (o: RetryOptions) => void;
 }) {
+  const { t } = useT();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
 
@@ -36,9 +38,9 @@ export function RoutingCaption({
   const parts: string[] = [routing.model];
   if (routing.source) parts.push(sourceLabel(routing.source));
   const word = reasoningWord(routing.reasoning_effective);
-  if (word) parts.push(`raciocínio ${word}`);
+  if (word) parts.push(t("chat.routing.reasoning", { word }));
   if (routing.cost_estimate_usd != null) parts.push(formatUsd(routing.cost_estimate_usd, true));
-  if ((routing.attempts ?? 0) > 1) parts.push(`${routing.attempts} tentativas`);
+  if ((routing.attempts ?? 0) > 1) parts.push(t("chat.routing.attempts", { n: routing.attempts ?? 0 }));
 
   const pick = (o: RetryOptions) => { setOpen(false); onRetry(o); };
 
@@ -47,7 +49,7 @@ export function RoutingCaption({
       <span
         title={
           [
-            routing.upstream_model ? `Modelo upstream: ${routing.upstream_model}` : "",
+            routing.upstream_model ? t("chat.routing.upstream", { model: routing.upstream_model }) : "",
             routing.source ? sourceHint(routing.source) : "",
           ].filter(Boolean).join("\n") || undefined
         }
@@ -55,8 +57,8 @@ export function RoutingCaption({
         {parts.join(" · ")}
       </span>
       {routing.escalated && (
-        <span className="routing-escalated" title="O roteador subiu de modelo ou de raciocínio durante este turno">
-          <TrendingUp size={11} aria-hidden /> escalado
+        <span className="routing-escalated" title={t("chat.routing.escalatedTitle")}>
+          <TrendingUp size={11} aria-hidden /> {t("chat.routing.escalated")}
         </span>
       )}
       {canRetry && (
@@ -68,15 +70,15 @@ export function RoutingCaption({
             aria-expanded={open}
             onClick={() => setOpen(!open)}
           >
-            tentar de novo <ChevronDown size={11} aria-hidden />
+            {t("chat.routing.retry")} <ChevronDown size={11} aria-hidden />
           </button>
           {open && (
             <div className="menu routing-retry-menu" role="menu">
               <button type="button" role="menuitem" className="menu-item" onClick={() => pick({ reasoning: "higher" })}>
-                com mais raciocínio
+                {t("chat.routing.moreReasoning")}
               </button>
               <button type="button" role="menuitem" className="menu-item" onClick={() => pick({ routing: "performance" })}>
-                com a estratégia Desempenho
+                {t("chat.routing.performance")}
               </button>
             </div>
           )}

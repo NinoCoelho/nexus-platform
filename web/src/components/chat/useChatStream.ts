@@ -1,4 +1,4 @@
-import { frameErrorMessage, t as tr } from "../../i18n";
+import { errorMessage, frameErrorMessage, t as tr } from "../../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, sseStream, ApiError } from "../../api";
 import { subscribeSse } from "../apps/http";
@@ -128,8 +128,8 @@ export function useChatStream(opts: {
       at: messagesLenRef.current,
       kind: "compacted",
       text: n
-        ? `Conversa resumida · ${n} mensagens antigas viraram resumo — o assistente ainda consegue buscá-las`
-        : "Conversa resumida para caber no contexto — o assistente ainda consegue buscar o que saiu",
+        ? tr("chat.mark.compacted", { n })
+        : tr("chat.mark.compactedNoCount"),
     }]);
   }, []);
 
@@ -192,7 +192,7 @@ export function useChatStream(opts: {
         // cancelar desfaz o turno (rollback) e devolve o texto ao composer.
         if (typeof obj.session_id === "string" && obj.session_id) t.sid = obj.session_id;
         setThinking(false);
-        setRetrying("O modelo não respondeu — tentando de novo…");
+        setRetrying(tr("chat.err.retrying"));
         cancelRetryRef.current = async () => {
           t.cancelRequested = true;
           cancelRetryRef.current = null;
@@ -295,7 +295,7 @@ export function useChatStream(opts: {
       if (retryErr) { toast(retryErr, "error"); return; }
       const modelErr = t.explicitModel ? describeSendModelError(e) : null;
       if (modelErr) setError(modelErr);
-      else setQuotaHit(String(e));
+      else setQuotaHit(errorMessage(e));
     } finally {
       if (current()) {
         setRetrying(null);
@@ -310,7 +310,7 @@ export function useChatStream(opts: {
         pendingEnqRef.current = [];
         if (unsent.length) {
           restoreRef.current?.(unsent.map((x) => x.text).join("\n"));
-          setError("Não foi possível enfileirar a mensagem.");
+          setError(tr("chat.err.enqueue"));
         }
         if (t.attached) await resync(t.sid ?? sidRef.current);
         void finishTurn(t.sid ?? sidRef.current);
@@ -385,8 +385,8 @@ export function useChatStream(opts: {
       }
     } catch (e) {
       setError(e instanceof ApiError && e.status === 409
-        ? "Comandos com / e anexos só podem ser enviados quando a resposta terminar."
-        : "Não foi possível enfileirar a mensagem.");
+        ? tr("chat.err.slashAttachBusy")
+        : tr("chat.err.enqueue"));
     }
   }, []);
 
@@ -399,7 +399,7 @@ export function useChatStream(opts: {
   const send = useCallback(async (a: SendArgs) => {
     if (busyRef.current) {
       if (a.attachments.length) {
-        setError("Anexos só podem ser enviados quando a resposta terminar.");
+        setError(tr("chat.err.attachBusy"));
         return;
       }
       await enqueue(a.text, a.botId);
@@ -461,8 +461,8 @@ export function useChatStream(opts: {
       }, signal), { text: "", sid: s, attached: true, cancelRequested: false, stopRequested: false });
     } catch (e) {
       setError(e instanceof ApiError && e.status === 425
-        ? "O limite do provedor ainda não liberou — aguarde o contador."
-        : "Não foi possível retomar o turno pausado.");
+        ? tr("chat.err.cooldown")
+        : tr("chat.err.resume"));
     }
   }, [runTurn]);
 
@@ -586,7 +586,7 @@ export function useChatStream(opts: {
         setPaused({ retryAt: Date.now() + (p.remaining_seconds ?? 0) * 1000, reason: p.error_detail });
       }
     } catch (e) {
-      if (run === loadRef.current) setError(String(e));
+      if (run === loadRef.current) setError(errorMessage(e));
     }
   }, [attach, refreshContext, setBusy, setSid]);
 
@@ -612,7 +612,7 @@ export function useChatStream(opts: {
     try {
       await api("DELETE", `/api/sessions/${s}/messages/last`);
       await load(botIdRef.current);
-    } catch (e) { setError(String(e)); }
+    } catch (e) { setError(errorMessage(e)); }
   }, [load]);
 
   /** Reenvio após resposta vazia: remove a troca falhada e reenvia o texto. */
@@ -629,7 +629,7 @@ export function useChatStream(opts: {
         return copy;
       });
       await send({ ...a, text: lastUserText });
-    } catch (e) { setError(String(e)); }
+    } catch (e) { setError(errorMessage(e)); }
   }, [send]);
 
   /** Rollback de contexto: trunca antes da mensagem e devolve o texto ao composer. */
@@ -641,8 +641,8 @@ export function useChatStream(opts: {
       await api("PATCH", `/api/sessions/${s}/truncate`, { before_seq: seq });
       restoreInput(content);
       await load(botIdRef.current);
-      flash("Contexto retrocedido — o que veio depois foi removido; sua mensagem voltou no composer.", 4500);
-    } catch (e) { setError(String(e)); }
+      flash(tr("chat.notice.rewound"), 4500);
+    } catch (e) { setError(errorMessage(e)); }
   }, [load, flash]);
 
   /** Arquiva a conversa com resumo e começa um contexto novo. Devolve o novo sid. */
@@ -655,7 +655,7 @@ export function useChatStream(opts: {
       const r = await api<{ session_id: string; archived?: string; rotated?: boolean; summarized?: boolean }>(
         "POST", `/api/sessions/${s}/clear-context`,
       );
-      if (r.rotated === false) { flash("Nada para limpar ainda — converse primeiro."); return null; }
+      if (r.rotated === false) { flash(tr("chat.notice.nothingToClear")); return null; }
       setSid(r.session_id);
       setMessages([]);
       setCtx(null);
@@ -669,15 +669,15 @@ export function useChatStream(opts: {
       setMarks([{
         at: 0, kind: "cleared",
         text: r.summarized === false
-          ? "Contexto novo · a conversa anterior foi arquivada (sem resumo; o assistente ainda pode buscá-la)"
-          : "Contexto novo · a conversa anterior foi arquivada com um resumo que o assistente já conhece",
+          ? tr("chat.mark.clearedNoSummary")
+          : tr("chat.mark.cleared"),
         archivedSid: r.archived || undefined,
       }]);
       return r.session_id;
     } catch (e) {
       setError(e instanceof ApiError && e.status === 409
-        ? "Há uma resposta em andamento — espere terminar para limpar o contexto."
-        : String(e));
+        ? tr("chat.err.clearBusy")
+        : errorMessage(e));
       return null;
     } finally {
       setClearing(false);

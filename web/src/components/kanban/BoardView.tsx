@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../Button";
 import { Input } from "../Input";
 import { ConfirmDialog, Dialog } from "../ui";
+import { errorMessage, useT } from "../../i18n";
 import { ActivityDialog } from "./ActivityDialog";
-import { CardDialog, PRIORITY_LABEL, STATUS_LABEL } from "./CardDialog";
+import { CardDialog, priorityLabel, statusLabel } from "./CardDialog";
 import { FilterBar, NO_FILTERS, isFiltering, matches, type Filters } from "./FilterBar";
 import { BoardDialog, LaneDialog } from "./PromptDialogs";
 import { kanban, type Board, type Card, type Lane } from "./api";
@@ -48,6 +49,7 @@ function moveLocal(board: Board, cardId: string, laneId: string, position?: numb
 }
 
 export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onBack: () => void; onGone: () => void; onMoved: (newPath: string) => void }) {
+  const { t } = useT();
   const [board, setBoard] = useState<Board | null>(null);
   const [error, setError] = useState("");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
@@ -63,7 +65,7 @@ export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onB
       setBoard(await kanban.getBoard(path));
       setError("");
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorMessage(e));
     }
   }, [path]);
   useEffect(() => { void reload(); }, [reload]);
@@ -79,7 +81,7 @@ export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onB
 
   async function act(fn: () => Promise<unknown>) {
     setError("");
-    try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    try { await fn(); } catch (e) { setError(errorMessage(e)); }
     await reload();
   }
 
@@ -102,8 +104,8 @@ export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onB
   if (!board) {
     return (
       <div className="kb kbx-board">
-        <div className="kanban-toolbar kb-toolbar"><Button variant="ghost" size="compact" onClick={onBack}>← Boards</Button></div>
-        {error ? <p className="banner kb-banner" role="alert">{error}</p> : <p className="kb-loading kbx-pad">Carregando board…</p>}
+        <div className="kanban-toolbar kb-toolbar"><Button variant="ghost" size="compact" onClick={onBack}>{t("kanban.board.back")}</Button></div>
+        {error ? <p className="banner kb-banner" role="alert">{error}</p> : <p className="kb-loading kbx-pad">{t("kanban.board.loading")}</p>}
       </div>
     );
   }
@@ -118,13 +120,13 @@ export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onB
   return (
     <div className="kb kbx-board">
       <div className="kanban-toolbar kb-toolbar">
-        <Button variant="ghost" size="compact" onClick={onBack}>← Boards</Button>
+        <Button variant="ghost" size="compact" onClick={onBack}>{t("kanban.board.back")}</Button>
         <h2 className="kb-title">{board.title}</h2>
-        <span className="kb-total">{total} {total === 1 ? "card" : "cards"}</span>
-        <Button size="compact" variant="ghost" onClick={() => setDlg({ k: "board" })}>Configurar</Button>
-        <Button size="compact" variant="ghost" onClick={() => setDel({ k: "board" })}>Excluir board</Button>
-        <Button size="compact" variant="secondary" onClick={() => { setLaneName(""); setDlg({ k: "newlane" }); }}>+ Coluna</Button>
-        <Button size="compact" variant="primary" disabled={board.lanes.length === 0} onClick={() => setDlg({ k: "card", lane: board.lanes[0]?.id ?? "" })}>+ Card</Button>
+        <span className="kb-total">{t("kanban.board.cards", { n: total })}</span>
+        <Button size="compact" variant="ghost" onClick={() => setDlg({ k: "board" })}>{t("kanban.board.settings")}</Button>
+        <Button size="compact" variant="ghost" onClick={() => setDel({ k: "board" })}>{t("kanban.board.delete")}</Button>
+        <Button size="compact" variant="secondary" onClick={() => { setLaneName(""); setDlg({ k: "newlane" }); }}>{t("kanban.board.addLane")}</Button>
+        <Button size="compact" variant="primary" disabled={board.lanes.length === 0} onClick={() => setDlg({ k: "card", lane: board.lanes[0]?.id ?? "" })}>{t("kanban.board.addCard")}</Button>
       </div>
       <FilterBar filters={filters} onChange={setFilters} />
       {error && <p className="banner kb-banner" role="alert">{error}</p>}
@@ -161,17 +163,17 @@ export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onB
                 onDragStart={(e) => { dragging.current = true; e.dataTransfer.setData(LANE_MIME, lane.id); e.dataTransfer.effectAllowed = "move"; }}
                 onDragEnd={() => { dragging.current = false; setOverLane(""); }}
               >
-                <span className="kbx-lane-title" title="Arraste para reordenar a coluna">{lane.title}</span>
-                <span className={`kb-count${over ? " kbx-over" : ""}`} title={m.wip ? `Limite WIP: ${m.wip}` : undefined}>
+                <span className="kbx-lane-title" title={t("kanban.lane.dragTitle")}>{lane.title}</span>
+                <span className={`kb-count${over ? " kbx-over" : ""}`} title={m.wip ? t("kanban.lane.wipTitle", { n: m.wip }) : undefined}>
                   {filtering ? `${shown.length}/` : ""}{lane.cards.length}{m.wip ? ` / ${m.wip}` : ""}
                 </span>
                 <span className="kbx-lane-tools">
-                  <button type="button" className="kbx-icon" aria-label={`Mover ${lane.title} para a esquerda`} disabled={li === 0} onClick={() => dropLane(lane.id, li - 1)}>‹</button>
-                  <button type="button" className="kbx-icon" aria-label={`Mover ${lane.title} para a direita`} disabled={li === board.lanes.length - 1} onClick={() => dropLane(lane.id, li + 1)}>›</button>
-                  <button type="button" className="kbx-icon" aria-label={`Configurar ${lane.title}`} title={lane.prompt ? "Configurar (automação ativa)" : "Configurar coluna"} onClick={() => setDlg({ k: "lane", lane })}>
+                  <button type="button" className="kbx-icon" aria-label={t("kanban.lane.moveLeft", { lane: lane.title })} disabled={li === 0} onClick={() => dropLane(lane.id, li - 1)}>‹</button>
+                  <button type="button" className="kbx-icon" aria-label={t("kanban.lane.moveRight", { lane: lane.title })} disabled={li === board.lanes.length - 1} onClick={() => dropLane(lane.id, li + 1)}>›</button>
+                  <button type="button" className="kbx-icon" aria-label={t("kanban.lane.configAria", { lane: lane.title })} title={lane.prompt ? t("kanban.lane.configActive") : t("kanban.lane.configTitle")} onClick={() => setDlg({ k: "lane", lane })}>
                     {lane.prompt ? "⚙•" : "⚙"}
                   </button>
-                  <button type="button" className="kbx-icon" aria-label={`Excluir ${lane.title}`} onClick={() => setDel({ k: "lane", lane })}>×</button>
+                  <button type="button" className="kbx-icon" aria-label={t("kanban.lane.deleteAria", { lane: lane.title })} onClick={() => setDel({ k: "lane", lane })}>×</button>
                 </span>
               </h3>
 
@@ -203,9 +205,9 @@ export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onB
                 >
                   <div className="kanban-card-title kb-card-title">{card.title}</div>
                   <div className="kb-card-meta kbx-meta">
-                    {card.status && <span className={`kbx-status ${card.status}`}>{STATUS_LABEL[card.status]}</span>}
-                    {card.priority && <span className={`kb-chip kbx-prio-${card.priority}`}>{PRIORITY_LABEL[card.priority]}</span>}
-                    {card.due && <span className={`kb-due${card.due < today() && lane.id !== board.lanes[board.lanes.length - 1]?.id ? " kbx-late" : ""}`}>prazo {card.due}</span>}
+                    {card.status && <span className={`kbx-status ${card.status}`}>{statusLabel(card.status)}</span>}
+                    {card.priority && <span className={`kb-chip kbx-prio-${card.priority}`}>{priorityLabel(card.priority)}</span>}
+                    {card.due && <span className={`kb-due${card.due < today() && lane.id !== board.lanes[board.lanes.length - 1]?.id ? " kbx-late" : ""}`}>{t("kanban.card.due", { date: card.due })}</span>}
                   </div>
                   {((card.labels?.length ?? 0) > 0 || (card.assignees?.length ?? 0) > 0) && (
                     <div className="kb-card-meta kbx-meta">
@@ -216,14 +218,14 @@ export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onB
                 </div>
               ))}
               {shown.length === 0 && (
-                <p className="kb-lane-empty">{filtering && lane.cards.length > 0 ? "Nenhum card combina com o filtro." : "Vazia. Arraste um card até aqui."}</p>
+                <p className="kb-lane-empty">{filtering && lane.cards.length > 0 ? t("kanban.lane.noMatch") : t("kanban.lane.empty")}</p>
               )}
-              <button type="button" className="kbx-add" onClick={() => setDlg({ k: "card", lane: lane.id })}>+ Adicionar card</button>
+              <button type="button" className="kbx-add" onClick={() => setDlg({ k: "card", lane: lane.id })}>{t("kanban.lane.addCard")}</button>
             </section>
           );
         })}
         {board.lanes.length === 0 && (
-          <p className="kb-lane-empty kbx-pad">Este board não tem colunas. Use “+ Coluna” para criar a primeira.</p>
+          <p className="kb-lane-empty kbx-pad">{t("kanban.board.noLanes")}</p>
         )}
       </div>
 
@@ -254,35 +256,35 @@ export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onB
 
       <Dialog
         open={dlg?.k === "newlane"}
-        title="Nova coluna"
+        title={t("kanban.newLane.title")}
         onClose={() => setDlg(null)}
         actions={
           <>
-            <Button variant="ghost" onClick={() => setDlg(null)}>Cancelar</Button>
-            <Button variant="primary" disabled={!laneName.trim()} onClick={() => { const t = laneName.trim(); setDlg(null); void act(() => kanban.addLane(path, t)); }}>Criar coluna</Button>
+            <Button variant="ghost" onClick={() => setDlg(null)}>{t("kanban.action.cancel")}</Button>
+            <Button variant="primary" disabled={!laneName.trim()} onClick={() => { const name = laneName.trim(); setDlg(null); void act(() => kanban.addLane(path, name)); }}>{t("kanban.newLane.create")}</Button>
           </>
         }
       >
-        <form className="kbx-form" onSubmit={(e) => { e.preventDefault(); const t = laneName.trim(); if (t) { setDlg(null); void act(() => kanban.addLane(path, t)); } }}>
-          <label className="kbx-field"><span>Nome</span><Input autoFocus value={laneName} onChange={(e) => setLaneName(e.target.value)} placeholder="ex.: Em revisão" /></label>
+        <form className="kbx-form" onSubmit={(e) => { e.preventDefault(); const name = laneName.trim(); if (name) { setDlg(null); void act(() => kanban.addLane(path, name)); } }}>
+          <label className="kbx-field"><span>{t("kanban.newLane.name")}</span><Input autoFocus value={laneName} onChange={(e) => setLaneName(e.target.value)} placeholder={t("kanban.newLane.placeholder")} /></label>
         </form>
       </Dialog>
 
       <ConfirmDialog
         open={del !== null}
-        title={del?.k === "lane" ? "Excluir coluna" : del?.k === "board" ? "Excluir board" : "Excluir card"}
+        title={del?.k === "lane" ? t("kanban.delete.laneTitle") : del?.k === "board" ? t("kanban.delete.boardTitle") : t("kanban.delete.cardTitle")}
         message={
-          del?.k === "lane" ? `Excluir a coluna "${del.lane.title}" e seus ${del.lane.cards.length} cards? Esta ação não pode ser desfeita.`
-          : del?.k === "board" ? `Excluir o board "${board.title}" e todos os cards? O arquivo ${path} será removido do vault.`
-          : `Excluir "${del?.k === "card" ? del.card.title : ""}"? Esta ação não pode ser desfeita.`
+          del?.k === "lane" ? t("kanban.delete.lane", { title: del.lane.title, n: del.lane.cards.length })
+          : del?.k === "board" ? t("kanban.delete.board", { title: board.title, path })
+          : t("kanban.delete.card", { title: del?.k === "card" ? del.card.title : "" })
         }
-        confirmLabel="Excluir"
+        confirmLabel={t("kanban.action.delete")}
         destructive
         onConfirm={() => {
           if (!del) return;
           if (del.k === "card") { const id = del.card.id; setDlg(null); void act(() => kanban.deleteCard(path, id)); }
           else if (del.k === "lane") { const id = del.lane.id; void act(() => kanban.deleteLane(path, id)); }
-          else void kanban.deleteBoard(path).then(onGone).catch((e) => setError(String(e instanceof Error ? e.message : e)));
+          else void kanban.deleteBoard(path).then(onGone).catch((e) => setError(errorMessage(e)));
         }}
         onClose={() => setDel(null)}
       />

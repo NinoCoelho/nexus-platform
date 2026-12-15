@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2, Mic, X } from "lucide-react";
 import { appFetch } from "../../apps/http";
 import { toast } from "../../ui";
+import { useT } from "../../../i18n";
 import "./voice.css";
 
 const MIME_CANDIDATES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
@@ -20,6 +21,7 @@ async function errorDetail(res: Response): Promise<string> {
 }
 
 export function MicButton({ onText, disabled }: { onText: (t: string) => void; disabled?: boolean }) {
+  const { t } = useT();
   const [state, setState] = useState<"idle" | "recording" | "sending">("idle");
   const [seconds, setSeconds] = useState(0);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -57,11 +59,11 @@ export function MicButton({ onText, disabled }: { onText: (t: string) => void; d
       const res = await appFetch("/api/transcribe", { method: "POST", body: form });
       if (!res.ok) throw new Error(await errorDetail(res));
       const { text } = (await res.json()) as { text?: string };
-      const t = (text ?? "").trim();
-      if (t) onTextRef.current(t);
-      else toast("Não consegui entender o áudio.", "error");
+      const heard = (text ?? "").trim();
+      if (heard) onTextRef.current(heard);
+      else toast(t("chat.mic.noSpeech"), "error");
     } catch (e) {
-      toast(`Falha na transcrição: ${e instanceof Error ? e.message : String(e)}`, "error");
+      toast(t("chat.mic.failed", { reason: e instanceof Error ? e.message : String(e) }), "error");
     } finally {
       setState("idle");
     }
@@ -69,7 +71,7 @@ export function MicButton({ onText, disabled }: { onText: (t: string) => void; d
 
   async function start() {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      toast("Este navegador não suporta gravação de áudio.", "error");
+      toast(t("chat.mic.unsupported"), "error");
       return;
     }
     let stream: MediaStream;
@@ -79,10 +81,10 @@ export function MicButton({ onText, disabled }: { onText: (t: string) => void; d
       const name = (e as DOMException)?.name;
       toast(
         name === "NotAllowedError" || name === "SecurityError"
-          ? "Permissão do microfone negada. Libere o acesso nas configurações do navegador."
+          ? t("chat.mic.denied")
           : name === "NotFoundError"
-            ? "Nenhum microfone encontrado."
-            : "Não foi possível acessar o microfone.",
+            ? t("chat.mic.notFound")
+            : t("chat.mic.error"),
         "error",
       );
       return;
@@ -114,13 +116,13 @@ export function MicButton({ onText, disabled }: { onText: (t: string) => void; d
 
   if (state === "recording") {
     return (
-      <span className="mic-recording" role="status" aria-label="Gravando áudio">
-        <button type="button" className="mic-cancel" title="Cancelar gravação" aria-label="Cancelar gravação" onClick={() => stop(true)}>
+      <span className="mic-recording" role="status" aria-label={t("chat.mic.recording")}>
+        <button type="button" className="mic-cancel" title={t("chat.mic.cancel")} aria-label={t("chat.mic.cancel")} onClick={() => stop(true)}>
           <X size={14} />
         </button>
         <span className="mic-dot" aria-hidden="true" />
         <span className="mic-time">{fmt(seconds)}</span>
-        <button type="button" className="mic-stop" title="Parar e transcrever" aria-label="Parar e transcrever" onClick={() => stop(false)}>
+        <button type="button" className="mic-stop" title={t("chat.mic.stopTranscribe")} aria-label={t("chat.mic.stopTranscribe")} onClick={() => stop(false)}>
           <Mic size={16} />
         </button>
       </span>
@@ -131,8 +133,8 @@ export function MicButton({ onText, disabled }: { onText: (t: string) => void; d
     <button
       type="button"
       className="mic-btn"
-      title={state === "sending" ? "Transcrevendo…" : "Gravar áudio"}
-      aria-label={state === "sending" ? "Transcrevendo áudio" : "Gravar áudio"}
+      title={state === "sending" ? t("chat.mic.transcribing") : t("chat.mic.record")}
+      aria-label={state === "sending" ? t("chat.mic.transcribingAria") : t("chat.mic.record")}
       disabled={disabled || state === "sending"}
       onClick={() => void start()}
     >

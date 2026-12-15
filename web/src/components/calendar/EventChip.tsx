@@ -1,5 +1,6 @@
 import type { DragEvent } from "react";
 import { Bell, Repeat, Zap } from "lucide-react";
+import { useT } from "../../i18n";
 import type { CalendarEvent } from "./api";
 
 export const DRAG_MIME = "application/x-nexus-calendar-event";
@@ -15,11 +16,12 @@ export function startDrag(e: DragEvent, ev: CalendarEvent) {
 
 /** Marcadores: agente, alarme do usuário, recorrência. */
 export function EventIcons({ ev }: { ev: CalendarEvent }) {
+  const { t } = useT();
   return (
     <>
-      {ev.assignee?.includes("agent") && <Zap size={11} aria-label="agente" />}
-      {ev.assignee?.includes("user") && <Bell size={11} aria-label="alarme" />}
-      {ev.rrule && <Repeat size={11} aria-label="recorrente" />}
+      {ev.assignee?.includes("agent") && <Zap size={11} aria-label={t("calendar.marker.agent")} />}
+      {ev.assignee?.includes("user") && <Bell size={11} aria-label={t("calendar.marker.alarm")} />}
+      {ev.rrule && <Repeat size={11} aria-label={t("calendar.marker.recurring")} />}
     </>
   );
 }

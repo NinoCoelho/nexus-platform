@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import { uploadToVault, ApiError } from "../../api";
+import { fmtBytes, t } from "../../i18n";
 import { MAX_UPLOAD_BYTES, type MsgAttachment, type PendingAttachment } from "./chatUtils";
 
 /** Anexos do composer: sobem para o vault assim que são escolhidos/colados/soltos. */
@@ -15,7 +16,7 @@ export function useAttachments() {
       mime: f.type || "application/octet-stream",
       progress: 0,
       preview: f.type.startsWith("image/") ? URL.createObjectURL(f) : undefined,
-      error: f.size > MAX_UPLOAD_BYTES ? "maior que 32 MB" : undefined,
+      error: f.size > MAX_UPLOAD_BYTES ? t("chat.att.tooBig", { size: fmtBytes(MAX_UPLOAD_BYTES) }) : undefined,
     }));
     setPending((prev) => [...prev, ...batch]);
     batch.forEach((item, i) => {
@@ -29,12 +30,12 @@ export function useAttachments() {
           const path = up[0]?.path;
           setPending((prev) =>
             prev.map((p) =>
-              p.id === item.id ? { ...p, progress: 1, path, error: path ? undefined : "falhou" } : p,
+              p.id === item.id ? { ...p, progress: 1, path, error: path ? undefined : t("chat.att.failed") } : p,
             ),
           );
         })
         .catch((e) => {
-          const msg = e instanceof ApiError && e.status === 413 ? "grande demais" : "falhou ao enviar";
+          const msg = e instanceof ApiError && e.status === 413 ? t("chat.att.tooLarge") : t("chat.att.uploadFailed");
           setPending((prev) => prev.map((p) => (p.id === item.id ? { ...p, error: msg } : p)));
         });
     });

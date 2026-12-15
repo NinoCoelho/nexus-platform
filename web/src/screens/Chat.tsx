@@ -21,6 +21,7 @@ import {
 import { loadReasoning, saveReasoning, type ReasoningChoice } from "../apiRouting";
 import { useChatStream } from "../components/chat/useChatStream";
 import { useGlobalEvents } from "../hooks/useGlobalEvents";
+import { errorMessage, useT } from "../i18n";
 
 export default function Chat({
   openSessionId,
@@ -34,6 +35,7 @@ export default function Chat({
   /** Popup de nota → "Abrir no Vault" (caminho efetivo, já resolvido). */
   onOpenInVault?: (path: string) => void;
 }) {
+  const { t: tr } = useT();
   const [bots, setBots] = useState<BotItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [input, setInput] = useState("");
@@ -162,7 +164,7 @@ export default function Chat({
     try {
       setSatPair(await api("POST", "/api/satellite/pair"));
     } catch (e) {
-      setPageError(String(e));
+      setPageError(errorMessage(e));
     }
   }
 
@@ -190,7 +192,7 @@ export default function Chat({
           setSelectedId((cur) => cur ?? pick);
         }
       } catch (e) {
-        setPageError(String(e));
+        setPageError(errorMessage(e));
       }
     })();
   }, [loadBots]);
@@ -238,10 +240,10 @@ export default function Chat({
           threadOverrideRef.current = openSessionId;
           setSelectedId(ownerBot.id);
         } else {
-          flashNotice("Essa sessão não pertence a nenhum bot — converse com o bot dela pelo Bots.");
+          flashNotice(tr("chat.page.sessionNoBot"));
         }
       } catch (e) {
-        setPageError(String(e));
+        setPageError(errorMessage(e));
       }
       onConsumedOpenSession?.();
     })();
@@ -342,7 +344,7 @@ export default function Chat({
   function onSend(text: string, attachments: import("../components/chat/chatUtils").MsgAttachment[]) {
     if (!selected) return;
     // anexos só entram em turno novo (o motor recusa na fila)
-    if (busy && attachments.length) { chat.setError("Anexos só podem ser enviados quando a resposta terminar."); return; }
+    if (busy && attachments.length) { chat.setError(tr("chat.err.attachBusy")); return; }
     setPageError("");
     void chat.send({ ...sendArgs({ attachments }), text });
   }
@@ -373,14 +375,14 @@ export default function Chat({
           })) {
             /* drena o turno em background */
           }
-          flashNotice(`Encaminhado para ${t.name}`);
+          flashNotice(tr("chat.page.forwarded", { name: t.name }));
           void loadBots();
         } catch {
-          setPageError(`Falha ao encaminhar para ${t.name}`);
+          setPageError(tr("chat.page.forwardFailed", { name: t.name }));
         }
       })();
     } catch (e) {
-      setPageError(String(e));
+      setPageError(errorMessage(e));
     }
   }
 
@@ -410,7 +412,7 @@ export default function Chat({
       setEditing(null);
       await loadBots();
     } catch (e) {
-      setPageError(String(e));
+      setPageError(errorMessage(e));
     }
   }
 
@@ -427,7 +429,7 @@ export default function Chat({
         chat.resetThread();
       }
     } catch (e) {
-      setPageError(String(e));
+      setPageError(errorMessage(e));
     }
   }
 
@@ -446,7 +448,7 @@ export default function Chat({
       setBots([...arr]);
       setSelectedId(merged.id);
     } catch (e) {
-      setPageError(String(e));
+      setPageError(errorMessage(e));
     }
   }
 
@@ -457,7 +459,7 @@ export default function Chat({
       await loadBots();
       setSelectedId(created.id);
     } catch (e) {
-      setPageError(String(e));
+      setPageError(errorMessage(e));
     }
   }
 
@@ -507,52 +509,50 @@ export default function Chat({
       <div className="chat-main">
         {satJustConnected && (
           <div className="banner" role="status">
-            <strong>Computador conectado.</strong> O agente já pode usar terminal, arquivos e navegador da sua máquina.
+            <strong>{tr("chat.sat.connected")}</strong> {tr("chat.sat.connectedBody")}
           </div>
         )}
         {satShowCard && (
           <div className="banner" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
             <span style={{ flex: 1, minWidth: 260 }}>
-              <strong>Conectar meu computador</strong> — habilite o satélite para o
-              agente usar terminal, arquivos e navegador da SUA máquina. Sem isso, essas
-              habilidades ficam marcadas como indisponíveis.
+              <strong>{tr("chat.sat.connectTitle")}</strong> {tr("chat.sat.connectBody")}
               <span className="muted" style={{ display: "block", fontSize: 11, marginTop: 2 }}>
-                Estado: <strong>não conectado</strong>
-                {satDownload?.min_app_version && ` · versão mínima do app ${satDownload.min_app_version}`}
-                {satDownload?.available && satDownload.version && ` · última ${satDownload.version}`}
+                {tr("chat.sat.state")} <strong>{tr("chat.sat.notConnected")}</strong>
+                {satDownload?.min_app_version && ` · ${tr("chat.sat.minVersion", { v: satDownload.min_app_version })}`}
+                {satDownload?.available && satDownload.version && ` · ${tr("chat.sat.latest", { v: satDownload.version })}`}
               </span>
             </span>
             {satDownload?.available ? (
               satDownload.files.map((f) => (
                 <a key={f.filename} href={f.url} download style={{ fontSize: 12 }} title={f.filename}>
-                  Baixar para {f.platform === "macos" ? "macOS" : f.filename} ({fmtMb(f.size)})
+                  {tr("chat.sat.download", { target: f.platform === "macos" ? "macOS" : f.filename, size: fmtMb(f.size) })}
                 </a>
               ))
             ) : (
               satDownload && (
                 <span className="muted" style={{ fontSize: 11 }}>
-                  Instalador ainda não publicado neste servidor — peça ao administrador.
+                  {tr("chat.sat.noInstaller")}
                 </span>
               )
             )}
             {satPair ? (
               <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                <a href={satPair.deep_link} style={{ fontSize: 12 }}>Abrir Nexus Satellite</a>
+                <a href={satPair.deep_link} style={{ fontSize: 12 }}>{tr("chat.sat.open")}</a>
                 <button
                   className="icon-btn"
-                  title="copiar token"
+                  title={tr("chat.sat.copyToken")}
                   onClick={() => void navigator.clipboard.writeText(satPair.token)}
                 >
                   ⧉
                 </button>
-                <span className="muted" style={{ fontSize: 11 }}>aguardando conexão…</span>
+                <span className="muted" style={{ fontSize: 11 }}>{tr("chat.sat.waiting")}</span>
               </span>
             ) : (
               <Button variant="primary" size="compact" onClick={() => void pairSatellite()}>
-                Conectar satélite
+                {tr("chat.sat.connect")}
               </Button>
             )}
-            <button className="icon-btn" title="dispensar" onClick={dismissSatBanner}>
+            <button className="icon-btn" title={tr("chat.sat.dismiss")} onClick={dismissSatBanner}>
               ×
             </button>
           </div>
@@ -561,7 +561,7 @@ export default function Chat({
         {chat.retrying && (
           <div className="banner">
             {chat.retrying}
-            <button className="banner-btn" onClick={chat.cancelRetry}>Cancelar</button>
+            <button className="banner-btn" onClick={chat.cancelRetry}>{tr("chat.page.cancel")}</button>
           </div>
         )}
         {chat.paused && !busy && <PausedBanner paused={chat.paused} onResume={() => void chat.resumePaused()} />}
@@ -588,16 +588,16 @@ export default function Chat({
             <span className="bot-header-actions">
               <button
                 className="icon-btn"
-                title="Editar bot"
-                aria-label="Editar bot"
+                title={tr("chat.page.editBot")}
+                aria-label={tr("chat.page.editBot")}
                 onClick={() => setEditing({ ...selected })}
               >
                 <Pencil size={15} />
               </button>
               <button
                 className="icon-btn"
-                title={busy ? "Espere a resposta terminar para limpar o contexto" : "Limpar contexto — arquiva esta conversa com um resumo e começa do zero"}
-                aria-label="Limpar contexto"
+                title={busy ? tr("chat.page.clearWait") : tr("chat.page.clearTitle")}
+                aria-label={tr("chat.page.clear")}
                 onClick={() => setConfirmClear(true)}
                 disabled={!sid || busy || messages.length === 0}
               >
@@ -671,7 +671,7 @@ export default function Chat({
                 setMenuBot(null);
               }}
             >
-              Editar
+              {tr("chat.page.edit")}
             </button>
             <div className="menu-sep" />
             {menuBot.bot.id !== "main" && (
@@ -682,7 +682,7 @@ export default function Chat({
                   setMenuBot(null);
                 }}
               >
-                Apagar
+                {tr("chat.page.delete")}
               </button>
             )}
           </div>
@@ -696,7 +696,7 @@ export default function Chat({
         onSubmit={(f) => (editing ? void saveBot(f) : void createBot(f))}
       />
 
-      <Dialog open={fwdMsg !== null} title="Encaminhar para outro bot" onClose={() => setFwdMsg(null)}>
+      <Dialog open={fwdMsg !== null} title={tr("chat.page.forwardTitle")} onClose={() => setFwdMsg(null)}>
         <div className="fwd-list">
           {bots
             .filter((b) => b.id !== selectedId)
@@ -718,17 +718,17 @@ export default function Chat({
       </Dialog>
       <Dialog
         open={confirmClear}
-        title="Limpar o contexto?"
+        title={tr("chat.page.clearQ")}
         // enquanto arquiva (resumo via LLM) o diálogo fica aberto com progresso
         dismissible={!chat.clearing}
         onClose={() => { if (!chat.clearing) setConfirmClear(false); }}
         actions={
           <>
             <Button variant="ghost" disabled={chat.clearing} onClick={() => setConfirmClear(false)}>
-              Cancelar
+              {tr("chat.page.cancel")}
             </Button>
             <Button variant="primary" disabled={chat.clearing} onClick={() => void clearContext()}>
-              {chat.clearing ? "Arquivando…" : "Limpar contexto"}
+              {chat.clearing ? tr("chat.page.archiving") : tr("chat.page.clear")}
             </Button>
           </>
         }
@@ -737,23 +737,22 @@ export default function Chat({
           <div className="clearing-progress" role="status" aria-live="polite">
             <span className="clearing-spinner" aria-hidden />
             <div>
-              <strong>Resumindo e arquivando a conversa…</strong>
-              <p>O assistente está escrevendo um resumo para o contexto novo. Pode levar até um minuto em conversas longas — não feche esta janela.</p>
+              <strong>{tr("chat.page.summarizing")}</strong>
+              <p>{tr("chat.page.summarizingBody")}</p>
               <small><ElapsedSeconds /></small>
             </div>
           </div>
         ) : (
           <p style={{ margin: 0 }}>
-            A conversa vai para o arquivo e um contexto novo começa neste bot. O assistente guarda um resumo e ainda
-            consegue buscar os detalhes da conversa arquivada quando precisar.
+            {tr("chat.page.clearBody")}
           </p>
         )}
       </Dialog>
       <ConfirmDialog
         open={deleting !== null}
-        title={`Apagar ${deleting?.name ?? ""}?`}
-        message="As conversas do bot serão arquivadas (o conteúdo permanece no vault/banco). Essa ação não pode ser desfeita."
-        confirmLabel="Apagar bot"
+        title={tr("chat.page.deleteQ", { name: deleting?.name ?? "" })}
+        message={tr("chat.page.deleteBody")}
+        confirmLabel={tr("chat.page.deleteBot")}
         destructive
         onConfirm={() => void deleteBot()}
         onClose={() => setDeleting(null)}
@@ -765,10 +764,11 @@ export default function Chat({
 
 /** Contador de segundos desde a montagem — feedback de que a operação segue viva. */
 function ElapsedSeconds() {
+  const { t } = useT();
   const [n, setN] = useState(0);
   useEffect(() => {
-    const t = setInterval(() => setN((x) => x + 1), 1000);
-    return () => clearInterval(t);
+    const iv = setInterval(() => setN((x) => x + 1), 1000);
+    return () => clearInterval(iv);
   }, []);
-  return <>{n}s decorridos</>;
+  return <>{t("chat.page.elapsed", { n })}</>;
 }

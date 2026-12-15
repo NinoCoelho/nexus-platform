@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Pencil, Users } from "lucide-react";
 import { api } from "../../api";
+import { errorMessage, useT } from "../../i18n";
 import type { BotItem } from "../chat/bots";
 import { TeamDialog } from "./TeamDialog";
 import { continueTeam, type TeamInfo } from "./botsApi";
@@ -17,6 +18,7 @@ export function TeamChips({ sessionId, bots, refreshKey = 0 }: {
   /** Mude para recarregar (ex.: fim de turno). */
   refreshKey?: number;
 }) {
+  const { t } = useT();
   const [team, setTeam] = useState<TeamInfo | null>(null);
   const [editing, setEditing] = useState(false);
   const [cascadeMsg, setCascadeMsg] = useState("");
@@ -35,32 +37,32 @@ export function TeamChips({ sessionId, bots, refreshKey = 0 }: {
     if (!sessionId) return;
     try {
       const r = await continueTeam(sessionId);
-      setCascadeMsg(r.continued ? "Mais rodadas liberadas." : "Nada a continuar.");
+      setCascadeMsg(r.continued ? t("skills.bots.chips.moreDone") : t("skills.bots.chips.moreNone"));
     } catch (e) {
-      setCascadeMsg(String(e));
+      setCascadeMsg(errorMessage(e));
     }
-  }, [sessionId]);
+  }, [sessionId, t]);
 
   if (!team || !sessionId) return null;
   const byId = new Map(bots.map((b) => [b.id, b]));
   return (
     <>
-      <div className="team-chips" role="group" aria-label={`Time ${team.name}`}>
+      <div className="team-chips" role="group" aria-label={t("skills.bots.chips.aria", { name: team.name })}>
         <Users size={14} aria-hidden />
         <span className="team-chips-name">{team.name}</span>
         {team.members.map((id, i) => {
           const b = byId.get(id);
           if (!b) return null;
           return (
-            <span key={id} className="team-chip" title={i === 0 ? "Líder — responde quando ninguém é mencionado" : b.name}>
+            <span key={id} className="team-chip" title={i === 0 ? t("skills.bots.chips.leadTitle") : b.name}>
               <span className="team-dot" style={{ background: b.color || "var(--accent)" }} />
-              @{b.handle}{i === 0 && <span className="team-lead-tag">líder</span>}
+              @{b.handle}{i === 0 && <span className="team-lead-tag">{t("skills.bots.chips.lead")}</span>}
             </span>
           );
         })}
-        <span className="muted team-chips-mode">{team.mode === "round" ? "todos respondem" : "líder responde"}</span>
-        <button className="icon-btn" title="Liberar mais rodadas da conversa entre bots" onClick={() => void more()}>+ rodadas</button>
-        <button className="icon-btn" title="Editar time" aria-label="Editar time" onClick={() => setEditing(true)}>
+        <span className="muted team-chips-mode">{team.mode === "round" ? t("skills.bots.chips.modeRound") : t("skills.bots.chips.modeLead")}</span>
+        <button className="icon-btn" title={t("skills.bots.chips.moreTitle")} onClick={() => void more()}>{t("skills.bots.chips.more")}</button>
+        <button className="icon-btn" title={t("skills.bots.chips.edit")} aria-label={t("skills.bots.chips.edit")} onClick={() => setEditing(true)}>
           <Pencil size={13} />
         </button>
         {cascadeMsg && <span className="muted team-chips-mode">{cascadeMsg}</span>}

@@ -1,15 +1,19 @@
 import { useState } from "react";
+import { useT } from "../../i18n";
 import {
   type CustomRepeat,
   type RepeatFreq,
   type RepeatPreset,
-  FREQ_LABEL,
+  FREQS,
   REPEAT_PRESETS,
-  WEEKDAYS,
+  WEEKDAY_CODES,
   customToRRule,
+  freqLabel,
+  presetLabel,
   presetToRRule,
   rruleToPreset,
 } from "./rrule";
+import { dowShort, weekDays } from "./dates";
 
 interface Props {
   value: string;
@@ -18,6 +22,7 @@ interface Props {
 
 /** Seletor de recorrência: presets + editor inline para o caso personalizado. */
 export default function RepeatPicker({ value, onChange }: Props) {
+  const { t } = useT();
   const parsed = rruleToPreset(value);
   const [forceCustom, setForceCustom] = useState(false);
   const preset: RepeatPreset = forceCustom ? "custom" : parsed.preset;
@@ -40,44 +45,45 @@ export default function RepeatPicker({ value, onChange }: Props) {
 
   return (
     <div className="calx-repeat">
-      <select className="input" aria-label="repetição" value={preset} onChange={(e) => pick(e.target.value as RepeatPreset)}>
-        {REPEAT_PRESETS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      <select className="input" aria-label={t("calendar.repeat.aria")} value={preset} onChange={(e) => pick(e.target.value as RepeatPreset)}>
+        {REPEAT_PRESETS.map((p) => <option key={p} value={p}>{presetLabel(p)}</option>)}
       </select>
       {preset === "custom" && (
         <div className="calx-custom">
-          <span>A cada</span>
+          <span>{t("calendar.repeat.every")}</span>
           <input
             className="input calx-num"
             type="number"
             min={1}
             max={99}
-            aria-label="intervalo"
+            aria-label={t("calendar.repeat.interval")}
             value={custom.interval}
             onChange={(e) => setCustom({ ...custom, interval: Math.max(1, Math.min(99, parseInt(e.target.value, 10) || 1)) })}
           />
           <select
             className="input"
-            aria-label="frequência"
+            aria-label={t("calendar.repeat.freq")}
             value={custom.freq}
             onChange={(e) => setCustom({ ...custom, freq: e.target.value as RepeatFreq })}
           >
-            {(Object.keys(FREQ_LABEL) as RepeatFreq[]).map((f) => (
-              <option key={f} value={f}>{FREQ_LABEL[f][custom.interval > 1 ? 1 : 0]}</option>
+            {FREQS.map((f) => (
+              <option key={f} value={f}>{freqLabel(f, custom.interval)}</option>
             ))}
           </select>
           {custom.freq === "WEEKLY" && (
-            <div className="calx-days" role="group" aria-label="dias da semana">
-              {WEEKDAYS.map((d) => {
-                const on = custom.byday.includes(d.code);
+            <div className="calx-days" role="group" aria-label={t("calendar.repeat.weekdays")}>
+              {weekDays().map((d) => {
+                const code = WEEKDAY_CODES[d.getDay()];
+                const on = custom.byday.includes(code);
                 return (
                   <button
-                    key={d.code}
+                    key={code}
                     type="button"
                     className={on ? "on" : ""}
                     aria-pressed={on}
-                    onClick={() => setCustom({ ...custom, byday: on ? custom.byday.filter((x) => x !== d.code) : [...custom.byday, d.code] })}
+                    onClick={() => setCustom({ ...custom, byday: on ? custom.byday.filter((x) => x !== code) : [...custom.byday, code] })}
                   >
-                    {d.label}
+                    {dowShort(d)}
                   </button>
                 );
               })}

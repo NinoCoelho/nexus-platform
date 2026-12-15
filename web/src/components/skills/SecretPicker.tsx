@@ -4,9 +4,11 @@
 import { useEffect, useRef, useState } from "react";
 import { KeyRound, Plus } from "lucide-react";
 
+import { useT } from "../../i18n";
 import { skillsApi, type Credential } from "./api";
 
 export function SecretPicker({ taken, onPick }: { taken: string[]; onPick: (name: string) => void }) {
+  const { t } = useT();
   const [creds, setCreds] = useState<Credential[]>([]);
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -29,6 +31,9 @@ export function SecretPicker({ taken, onPick }: { taken: string[]; onPick: (name
   const free = creds.filter((c) => !taken.includes(c.name) && c.name.toLowerCase().includes(term.toLowerCase()));
   const canNew = term && !taken.includes(term) && !creds.some((c) => c.name === term);
 
+  // o nome vai em <span>: separa a frase no ponto do placeholder (tradução pode reordenar)
+  const useNew = t("skills.picker.useNew", { name: "\u0000" }).split("\u0000");
+
   function pick(name: string) {
     onPick(name);
     setQ("");
@@ -39,8 +44,8 @@ export function SecretPicker({ taken, onPick }: { taken: string[]; onPick: (name
     <div className="sk-picker" ref={box}>
       <input
         className="input"
-        aria-label="Adicionar segredo"
-        placeholder="Buscar credencial ou digitar nome…"
+        aria-label={t("skills.picker.aria")}
+        placeholder={t("skills.picker.placeholder")}
         value={q}
         onFocus={() => setOpen(true)}
         onChange={(e) => { setQ(e.target.value); setOpen(true); }}
@@ -62,10 +67,10 @@ export function SecretPicker({ taken, onPick }: { taken: string[]; onPick: (name
           ))}
           {canNew && (
             <button type="button" className="sk-picker-item" onMouseDown={(e) => { e.preventDefault(); pick(term); }}>
-              <Plus size={13} aria-hidden /> usar <span className="mono">{term}</span> (ainda sem credencial)
+              <Plus size={13} aria-hidden /> {useNew[0]}<span className="mono">{term}</span>{useNew[1]}
             </button>
           )}
-          {!free.length && !canNew && <p className="sk-picker-empty">Nenhuma credencial disponível.</p>}
+          {!free.length && !canNew && <p className="sk-picker-empty">{t("skills.picker.empty")}</p>}
         </div>
       )}
     </div>

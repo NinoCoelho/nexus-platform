@@ -1,7 +1,8 @@
 /**
  * Recorrência RRULE (FREQ/INTERVAL/BYDAY) — mesmos presets do nexus original,
- * rotulados em português. O que o seletor não decodifica vira "personalizado".
+ * rotulados no idioma corrente. O que o seletor não decodifica vira "personalizado".
  */
+import { t } from "../../i18n";
 
 export type RepeatPreset = "never" | "daily" | "weekday" | "weekly" | "biweekly" | "monthly" | "yearly" | "custom";
 export type RepeatFreq = "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY";
@@ -12,33 +13,19 @@ export interface CustomRepeat {
   byday: string[];
 }
 
-export const REPEAT_PRESETS: { value: RepeatPreset; label: string }[] = [
-  { value: "never", label: "Não repete" },
-  { value: "daily", label: "Todo dia" },
-  { value: "weekday", label: "Dias úteis" },
-  { value: "weekly", label: "Toda semana" },
-  { value: "biweekly", label: "A cada 2 semanas" },
-  { value: "monthly", label: "Todo mês" },
-  { value: "yearly", label: "Todo ano" },
-  { value: "custom", label: "Personalizado…" },
-];
+export const REPEAT_PRESETS: RepeatPreset[] = ["never", "daily", "weekday", "weekly", "biweekly", "monthly", "yearly", "custom"];
 
-export const WEEKDAYS = [
-  { code: "MO", label: "seg" },
-  { code: "TU", label: "ter" },
-  { code: "WE", label: "qua" },
-  { code: "TH", label: "qui" },
-  { code: "FR", label: "sex" },
-  { code: "SA", label: "sáb" },
-  { code: "SU", label: "dom" },
-];
+export const presetLabel = (p: RepeatPreset): string => t(`calendar.repeat.${p}`);
 
-export const FREQ_LABEL: Record<RepeatFreq, [string, string]> = {
-  DAILY: ["dia", "dias"],
-  WEEKLY: ["semana", "semanas"],
-  MONTHLY: ["mês", "meses"],
-  YEARLY: ["ano", "anos"],
-};
+/** Códigos RRULE por índice de `Date.getDay()` (0 = domingo); o rótulo vem do `Intl`. */
+export const WEEKDAY_CODES = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+
+export const FREQS: RepeatFreq[] = ["DAILY", "WEEKLY", "MONTHLY", "YEARLY"];
+
+const FREQ_UNIT = { DAILY: "day", WEEKLY: "week", MONTHLY: "month", YEARLY: "year" } as const;
+
+/** Unidade da frequência ("dia"/"dias"…) concordando com `n`. */
+export const freqLabel = (f: RepeatFreq, n: number): string => t(`calendar.repeat.${FREQ_UNIT[f]}`, { n });
 
 const DEFAULT_CUSTOM: CustomRepeat = { freq: "WEEKLY", interval: 1, byday: [] };
 
@@ -84,7 +71,6 @@ export function rruleToPreset(rrule: string | null | undefined): { preset: Repea
 export function describeRRule(rrule: string | null | undefined): string {
   const { preset, custom } = rruleToPreset(rrule);
   if (preset === "never") return "";
-  if (preset !== "custom") return REPEAT_PRESETS.find((p) => p.value === preset)!.label;
-  const [one, many] = FREQ_LABEL[custom.freq];
-  return `A cada ${custom.interval > 1 ? `${custom.interval} ${many}` : one}`;
+  if (preset !== "custom") return presetLabel(preset);
+  return t("calendar.repeat.describe", { n: custom.interval, unit: freqLabel(custom.freq, custom.interval) });
 }

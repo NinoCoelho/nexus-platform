@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api";
+import { t, useT, type I18nKey } from "../../i18n";
 
 type Hit = { path: string; type: string };
 
 /** Fecha/abre o trecho selecionado com marcadores (negrito, itálico, código…). */
-function wrap(v: string, a: number, b: number, pre: string, post = pre, ph = "texto") {
+function wrap(v: string, a: number, b: number, pre: string, post = pre, ph = t("vault.md.placeholderText")) {
   const sel = v.slice(a, b) || ph;
   return { value: v.slice(0, a) + pre + sel + post + v.slice(b), start: a + pre.length, end: a + pre.length + sel.length };
 }
@@ -17,21 +18,23 @@ function prefix(v: string, a: number, b: number, mark: string) {
   return { value: v.slice(0, s) + block + v.slice(e), start: a + mark.length, end: b + block.length - (e - s) };
 }
 
-const ACTIONS: { label: string; title: string; run: (v: string, a: number, b: number) => { value: string; start: number; end: number } }[] = [
-  { label: "H", title: "Título", run: (v, a, b) => prefix(v, a, b, "## ") },
-  { label: "N", title: "Negrito", run: (v, a, b) => wrap(v, a, b, "**") },
-  { label: "I", title: "Itálico", run: (v, a, b) => wrap(v, a, b, "*") },
-  { label: "</>", title: "Código", run: (v, a, b) => wrap(v, a, b, "`") },
-  { label: "Lista", title: "Lista", run: (v, a, b) => prefix(v, a, b, "- ") },
-  { label: "Tarefa", title: "Lista de tarefas", run: (v, a, b) => prefix(v, a, b, "- [ ] ") },
-  { label: "Citação", title: "Citação", run: (v, a, b) => prefix(v, a, b, "> ") },
-  { label: "Link", title: "Link", run: (v, a, b) => { const r = wrap(v, a, b, "[", "](https://)", "texto"); return r; } },
-  { label: "[[ ]]", title: "Link para outra nota", run: (v, a, b) => wrap(v, a, b, "[[", "]]", "nota") },
+type MdAction = { id: string; label?: I18nKey; literal?: string; title: I18nKey; run: (v: string, a: number, b: number) => { value: string; start: number; end: number } };
+const ACTIONS: MdAction[] = [
+  { id: "heading", label: "vault.md.heading.label", title: "vault.md.heading.title", run: (v, a, b) => prefix(v, a, b, "## ") },
+  { id: "bold", label: "vault.md.bold.label", title: "vault.md.bold.title", run: (v, a, b) => wrap(v, a, b, "**") },
+  { id: "italic", label: "vault.md.italic.label", title: "vault.md.italic.title", run: (v, a, b) => wrap(v, a, b, "*") },
+  { id: "code", literal: "</>", title: "vault.md.code.title", run: (v, a, b) => wrap(v, a, b, "`") },
+  { id: "list", label: "vault.md.list.label", title: "vault.md.list.title", run: (v, a, b) => prefix(v, a, b, "- ") },
+  { id: "task", label: "vault.md.task.label", title: "vault.md.task.title", run: (v, a, b) => prefix(v, a, b, "- [ ] ") },
+  { id: "quote", label: "vault.md.quote.label", title: "vault.md.quote.title", run: (v, a, b) => prefix(v, a, b, "> ") },
+  { id: "link", label: "vault.md.link.label", title: "vault.md.link.title", run: (v, a, b) => wrap(v, a, b, "[", "](https://)") },
+  { id: "wiki", literal: "[[ ]]", title: "vault.md.wiki.title", run: (v, a, b) => wrap(v, a, b, "[[", "]]", t("vault.md.placeholderNote")) },
 ];
 
 export default function MdEditor({
   value, onChange, label,
 }: { value: string; onChange: (v: string) => void; label: string }) {
+  const { t } = useT();
   const ref = useRef<HTMLTextAreaElement>(null);
   const [hits, setHits] = useState<Hit[]>([]);
   const [active, setActive] = useState(0);
@@ -63,7 +66,7 @@ export default function MdEditor({
     setQuery(m ? { from: caret - m[1].length, q: m[1] } : null);
   }
 
-  function apply(fn: (typeof ACTIONS)[number]["run"]) {
+  function apply(fn: MdAction["run"]) {
     const el = ref.current;
     if (!el) return;
     const r = fn(value, el.selectionStart, el.selectionEnd);
@@ -86,10 +89,10 @@ export default function MdEditor({
 
   return (
     <div className="vault-mdeditor">
-      <div className="vault-mdbar" role="toolbar" aria-label="Formatação">
+      <div className="vault-mdbar" role="toolbar" aria-label={t("vault.md.toolbar")}>
         {ACTIONS.map((a) => (
-          <button key={a.label} type="button" className="vault-mdbtn" title={a.title} aria-label={a.title} onClick={() => apply(a.run)}>
-            {a.label}
+          <button key={a.id} type="button" className="vault-mdbtn" title={t(a.title)} aria-label={t(a.title)} onClick={() => apply(a.run)}>
+            {a.label ? t(a.label) : a.literal}
           </button>
         ))}
       </div>
@@ -111,7 +114,7 @@ export default function MdEditor({
           }}
         />
         {query && hits.length > 0 && (
-          <ul className="vault-suggest" role="listbox" aria-label="Notas">
+          <ul className="vault-suggest" role="listbox" aria-label={t("vault.md.suggestAria")}>
             {hits.map((h, i) => (
               <li key={h.path} role="option" aria-selected={i === active}>
                 <button type="button" className={i === active ? "active" : ""} onMouseDown={(e) => { e.preventDefault(); pick(h); }}>

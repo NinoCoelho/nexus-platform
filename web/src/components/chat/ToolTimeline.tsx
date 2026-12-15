@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { Check, ChevronRight, Loader2, Wrench, X } from "lucide-react";
 import type { ToolStep } from "./chatUtils";
 import { previewOf } from "./toolProgress";
+import { fmtNumber, useT } from "../../i18n";
 
 function fmtDuration(ms?: number): string {
   if (ms === undefined) return "";
   if (ms < 1000) return `${ms} ms`;
-  return `${(ms / 1000).toFixed(1).replace(".", ",")} s`;
+  return `${fmtNumber(ms / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`;
 }
 
 function pretty(v: unknown, max = 1500): string {
@@ -25,6 +26,7 @@ function StepIcon({ status }: { status: ToolStep["status"] }) {
 /** Saída parcial de um comando em execução: monoespaçada, rolagem própria,
  * segue o fim enquanto cresce; recolhida mostra só a cauda ("ver tudo" expande). */
 function LiveOutput({ progress }: { progress: NonNullable<ToolStep["progress"]> }) {
+  const { t } = useT();
   const [all, setAll] = useState(false);
   const ref = useRef<HTMLPreElement>(null);
   const preview = previewOf(progress);
@@ -40,8 +42,8 @@ function LiveOutput({ progress }: { progress: NonNullable<ToolStep["progress"]> 
       {(hidden > 0 || (!all && progress.text.length > preview.text.length)) && (
         <button className="tool-live-more" onClick={() => setAll(!all)}>
           {all
-            ? "mostrar só o fim"
-            : `… ${hidden.toLocaleString("pt-BR")} caracteres anteriores · ver tudo`}
+            ? t("chat.tools.showEnd")
+            : t("chat.tools.showAll", { count: fmtNumber(hidden) })}
         </button>
       )}
     </div>
@@ -50,6 +52,7 @@ function LiveOutput({ progress }: { progress: NonNullable<ToolStep["progress"]> 
 
 /** Linha do tempo compacta das ferramentas usadas na resposta. */
 export function ToolTimeline({ steps }: { steps: ToolStep[] }) {
+  const { t } = useT();
   const running = steps.some((s) => s.status === "running");
   const [open, setOpen] = useState<boolean | null>(null);
   const [detail, setDetail] = useState<Set<string>>(new Set());
@@ -70,9 +73,9 @@ export function ToolTimeline({ steps }: { steps: ToolStep[] }) {
         <ChevronRight size={13} className={expanded ? "rot" : ""} />
         <Wrench size={13} />
         <span>
-          {steps.length} {steps.length === 1 ? "ferramenta" : "ferramentas"}
+          {t("chat.tools.count", { n: steps.length })}
           {!running && total > 0 && ` · ${fmtDuration(total)}`}
-          {failed > 0 && ` · ${failed} com erro`}
+          {failed > 0 && ` · ${t("chat.tools.failed", { n: failed })}`}
         </span>
       </button>
       {expanded && (
@@ -82,13 +85,13 @@ export function ToolTimeline({ steps }: { steps: ToolStep[] }) {
               <button className="tool-step-row" onClick={() => toggle(s.id)}>
                 <StepIcon status={s.status} />
                 <span className="tool-name">{s.name}</span>
-                <span className="tool-dur">{s.status === "running" ? "rodando…" : fmtDuration(s.durationMs)}</span>
+                <span className="tool-dur">{s.status === "running" ? t("chat.tools.running") : fmtDuration(s.durationMs)}</span>
               </button>
               {s.status === "running" && s.progress && <LiveOutput progress={s.progress} />}
               {detail.has(s.id) && (
                 <div className="tool-detail">
-                  {s.args !== undefined && <><span className="t-label-caps">Entrada</span><pre>{pretty(s.args)}</pre></>}
-                  {s.result !== undefined && <><span className="t-label-caps">Resultado</span><pre>{pretty(s.result)}</pre></>}
+                  {s.args !== undefined && <><span className="t-label-caps">{t("chat.tools.input")}</span><pre>{pretty(s.args)}</pre></>}
+                  {s.result !== undefined && <><span className="t-label-caps">{t("chat.tools.result")}</span><pre>{pretty(s.result)}</pre></>}
                 </div>
               )}
             </li>

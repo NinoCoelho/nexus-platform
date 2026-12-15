@@ -3,7 +3,8 @@
  * pelo helper `api` de `../../api`). Cada calendário é um .md do vault com
  * `calendar-plugin: basic` no frontmatter.
  */
-import { ApiError, api } from "../../api";
+import { api } from "../../api";
+import { errorMessage } from "../../i18n";
 
 export type EventStatus = "scheduled" | "triggered" | "done" | "failed" | "missed" | "cancelled";
 export type EventTrigger = "on_start" | "off";
@@ -91,14 +92,7 @@ export type EventPatch = Partial<{
 }>;
 
 /** Mensagem legível de um erro da API (usa `detail` do FastAPI quando houver). */
-export function errMsg(e: unknown): string {
-  if (e instanceof ApiError) {
-    const b = e.body as { detail?: unknown } | null;
-    if (b && typeof b === "object" && typeof b.detail === "string") return b.detail;
-    return `Erro ${e.status}`;
-  }
-  return e instanceof Error ? e.message : String(e);
-}
+export const errMsg = errorMessage;
 
 const q = encodeURIComponent;
 

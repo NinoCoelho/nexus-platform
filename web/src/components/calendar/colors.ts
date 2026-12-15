@@ -4,14 +4,28 @@
  * O localStorage é só legado: valores antigos migram para o engine uma vez
  * (ver `migrateLegacyColors`) e ficam como fallback até isso acontecer.
  */
-export const CAL_COLORS: { token: string; label: string }[] = [
-  { token: "accent", label: "Verde-azulado" },
-  { token: "attention", label: "Laranja" },
-  { token: "success", label: "Verde" },
-  { token: "warning", label: "Âmbar" },
-  { token: "danger", label: "Vermelho" },
-  { token: "text-muted", label: "Cinza" },
+import { t } from "../../i18n";
+
+export const CAL_COLORS: { token: string }[] = [
+  { token: "accent" },
+  { token: "attention" },
+  { token: "success" },
+  { token: "warning" },
+  { token: "danger" },
+  { token: "text-muted" },
 ];
+
+const COLOR_KEY = {
+  accent: "calendar.color.accent",
+  attention: "calendar.color.attention",
+  success: "calendar.color.success",
+  warning: "calendar.color.warning",
+  danger: "calendar.color.danger",
+  "text-muted": "calendar.color.textMuted",
+} as const;
+
+/** Nome da cor no idioma corrente. */
+export const colorLabel = (token: string): string => t(COLOR_KEY[token as keyof typeof COLOR_KEY]);
 
 const KEY = "nxp_calendar_colors";
 
@@ -25,7 +39,7 @@ function readAll(): Record<string, string> {
 
 /** Token escolhido, ou um padrão estável derivado do índice do calendário. */
 export function colorToken(path: string, index: number, serverColor?: string | null): string {
-  const valid = (t?: string | null) => (t && CAL_COLORS.some((c) => c.token === t) ? t : undefined);
+  const valid = (v?: string | null) => (v && CAL_COLORS.some((c) => c.token === v) ? v : undefined);
   return valid(serverColor) ?? valid(readAll()[path]) ?? CAL_COLORS[index % CAL_COLORS.length].token;
 }
 

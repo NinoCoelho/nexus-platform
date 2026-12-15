@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api";
+import { useT } from "../../i18n";
 
 type Links = { back: string[]; fwd: string[] };
 const label = (p: string) => p.replace(/\.md$/i, "");
 
 /** Backlinks (quem aponta para a nota) e links de saída. */
 export default function LinksPanel({ path, reloadKey, onOpen }: { path: string; reloadKey: number; onOpen: (p: string) => void }) {
+  const { t } = useT();
   const [links, setLinks] = useState<Links | null>(null);
 
   useEffect(() => {
@@ -33,9 +35,9 @@ export default function LinksPanel({ path, reloadKey, onOpen }: { path: string; 
       </div>
     );
   return (
-    <aside className="vault-links" aria-label="Conexões da nota">
-      {list("Citada por", links.back)}
-      {list("Links de saída", links.fwd)}
+    <aside className="vault-links" aria-label={t("vault.links.aria")}>
+      {list(t("vault.links.backlinks"), links.back)}
+      {list(t("vault.links.forward"), links.fwd)}
     </aside>
   );
 }

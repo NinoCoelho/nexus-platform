@@ -2,13 +2,16 @@
 // Migração única: valores antigos do localStorage (`kanban:lanemeta:<board>`) são
 // enviados ao engine quando a coluna ainda não tem valor no servidor.
 import { useEffect, useMemo } from "react";
+import { t } from "../../i18n";
 import { kanban, type Lane } from "./api";
 
 export interface LaneMeta { wip?: number; color?: string }
 export const LANE_COLORS = ["", "accent", "success", "warning", "danger", "info"] as const;
-export const COLOR_LABEL: Record<string, string> = {
-  "": "nenhuma", accent: "verde-azulado", success: "verde", warning: "âmbar", danger: "vermelho", info: "azul",
-};
+const COLOR_KEY = {
+  "": "kanban.color.none", accent: "kanban.color.accent", success: "kanban.color.success",
+  warning: "kanban.color.warning", danger: "kanban.color.danger", info: "kanban.color.info",
+} as const;
+export const colorLabel = (c: (typeof LANE_COLORS)[number]): string => t(COLOR_KEY[c]);
 
 const key = (path: string) => `kanban:lanemeta:${path}`;
 const readLegacy = (path: string): Record<string, LaneMeta> => {

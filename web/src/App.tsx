@@ -34,7 +34,7 @@ import Admin from "./screens/Admin";
 import Sessions from "./screens/Sessions";
 import Knowledge from "./screens/Knowledge";
 import { OPEN_KB_EVENT } from "./components/kb/KbLink";
-import { applyAccountLanguage } from "./i18n";
+import { applyAccountLanguage, fmtCurrency, useT } from "./i18n";
 // Mente (grafos, heartbeat, sonhos) é pesada: só baixa ao abrir.
 const Mente = lazy(() => import("./screens/Mente"));
 import { NotificationsProvider } from "./components/notifications/NotificationsProvider";
@@ -53,35 +53,34 @@ type View =
   | "mente"
   | "admin";
 
-const NAV: { id: View; label: string; icon: React.ReactNode }[] = [
-  { id: "chat", label: "Chat", icon: <MessageSquare size={16} /> },
-  { id: "sessions", label: "Sessões", icon: <History size={16} /> },
-  { id: "vault", label: "Vault", icon: <FolderOpen size={16} /> },
-  { id: "kb", label: "Conhecimento", icon: <Library size={16} /> },
-  { id: "calendar", label: "Calendário", icon: <CalendarDays size={16} /> },
-  { id: "kanban", label: "Kanban", icon: <Columns3 size={16} /> },
-  { id: "apps", label: "Apps", icon: <Database size={16} /> },
-  { id: "mente", label: "Cérebro", icon: <Brain size={16} /> },
+const NAV: { id: View; icon: React.ReactNode }[] = [
+  { id: "chat", icon: <MessageSquare size={16} /> },
+  { id: "sessions", icon: <History size={16} /> },
+  { id: "vault", icon: <FolderOpen size={16} /> },
+  { id: "kb", icon: <Library size={16} /> },
+  { id: "calendar", icon: <CalendarDays size={16} /> },
+  { id: "kanban", icon: <Columns3 size={16} /> },
+  { id: "apps", icon: <Database size={16} /> },
+  { id: "mente", icon: <Brain size={16} /> },
 ];
 
-const VIEW_TITLES: Record<View, string> = {
-  loading: "",
-  auth: "",
-  chat: "Chat",
-  sessions: "Sessões",
-  vault: "Vault",
-  kb: "Conhecimento",
-  calendar: "Calendário",
-  kanban: "Kanban",
-  apps: "Apps",
-  mente: "Cérebro",
-  admin: "Admin",
-};
+const NAV_KEYS = {
+  chat: "shell.nav.chat",
+  sessions: "shell.nav.sessions",
+  vault: "shell.nav.vault",
+  kb: "shell.nav.kb",
+  calendar: "shell.nav.calendar",
+  kanban: "shell.nav.kanban",
+  apps: "shell.nav.apps",
+  mente: "shell.nav.mente",
+  admin: "shell.nav.admin",
+} as const;
 
 const SIDEBAR_KEY = "nxp-sidebar-w";
 const COLLAPSED_KEY = "nxp-sidebar-collapsed";
 
 export default function App() {
+  const { t } = useT();
   const [view, setView] = useState<View>("loading");
   const [me, setMe] = useState<Me | null>(null);
   // Idioma da conta (null = seguir o navegador) vale assim que o perfil chega.
@@ -222,8 +221,8 @@ export default function App() {
                 return !v;
               });
             }}
-            title={collapsed ? "expandir painel" : "ocultar painel"}
-            aria-label="alternar painel"
+            title={collapsed ? t("shell.sidebar.expand") : t("shell.sidebar.collapse")}
+            aria-label={t("shell.sidebar.toggle")}
           >
             <Menu size={16} />
           </button>
@@ -235,20 +234,20 @@ export default function App() {
               key={item.id}
               className={`nav-item ${view === item.id ? "active" : ""}`}
               onClick={() => setView(item.id)}
-              title={collapsed ? item.label : undefined}
+              title={collapsed ? t(NAV_KEYS[item.id as keyof typeof NAV_KEYS]) : undefined}
             >
               {item.icon}
-              <span>{item.label}</span>
+              <span>{t(NAV_KEYS[item.id as keyof typeof NAV_KEYS])}</span>
             </button>
           ))}
           {meSafe.role === "master" && (
             <button
               className={`nav-item ${view === "admin" ? "active" : ""}`}
               onClick={() => setView("admin")}
-              title={collapsed ? "Admin" : undefined}
+              title={collapsed ? t("shell.nav.admin") : undefined}
             >
               <ShieldCheck size={16} />
-              <span>Admin</span>
+              <span>{t("shell.nav.admin")}</span>
             </button>
           )}
         </nav>
@@ -266,7 +265,7 @@ export default function App() {
             onDoubleClick={() => setSidebarW(240)}
             role="separator"
             aria-orientation="vertical"
-            aria-label="redimensionar sidebar"
+            aria-label={t("shell.sidebar.resize")}
             tabIndex={0}
             onKeyDown={(e) => {
               if (e.key === "ArrowLeft") setSidebarW((w) => Math.max(200, w - 16));
@@ -277,10 +276,10 @@ export default function App() {
       </aside>
 
       <header className="topbar">
-        <span className="view-title">{VIEW_TITLES[view]}</span>
-        <button className="palette-trigger" onClick={() => setPaletteOpen(true)} title="Buscar ou executar um comando">
+        <span className="view-title">{view in NAV_KEYS ? t(NAV_KEYS[view as keyof typeof NAV_KEYS]) : ""}</span>
+        <button className="palette-trigger" onClick={() => setPaletteOpen(true)} title={t("shell.topbar.paletteTitle")}>
           <Search size={14} />
-          <span className="palette-hint">Buscar, abrir, executar…</span>
+          <span className="palette-hint">{t("shell.topbar.paletteHint")}</span>
           <kbd>⌘K</kbd>
         </button>
         <NotificationsHeader />
@@ -310,12 +309,12 @@ export default function App() {
         {view === "kanban" && <Kanban />}
         {view === "calendar" && <Calendar />}
         {view === "apps" && (
-          <Suspense fallback={<p className="ax-note ax-loading">Carregando…</p>}>
+          <Suspense fallback={<p className="ax-note ax-loading">{t("common.loading")}</p>}>
             <Apps onOpenInVault={(path) => { setPendingVaultPath(path); setView("vault"); }} />
           </Suspense>
         )}
         {view === "mente" && (
-          <Suspense fallback={<p className="ax-note ax-loading">Carregando…</p>}>
+          <Suspense fallback={<p className="ax-note ax-loading">{t("common.loading")}</p>}>
             <Mente onOpenInVault={(path) => { setPendingVaultPath(path); setView("vault"); }} />
           </Suspense>
         )}
@@ -336,14 +335,15 @@ export default function App() {
 }
 
 function ThemeSwitcher() {
+  const { t } = useT();
   const setting = useThemeSetting();
   const options: { id: ThemeSetting; icon: React.ReactNode; label: string }[] = [
-    { id: "light", icon: <Sun size={14} />, label: "claro" },
-    { id: "dark", icon: <Moon size={14} />, label: "escuro" },
-    { id: "system", icon: <Monitor size={14} />, label: "sistema" },
+    { id: "light", icon: <Sun size={14} />, label: t("shell.theme.light") },
+    { id: "dark", icon: <Moon size={14} />, label: t("shell.theme.dark") },
+    { id: "system", icon: <Monitor size={14} />, label: t("shell.theme.system") },
   ];
   return (
-    <div className="theme-select" role="radiogroup" aria-label="tema">
+    <div className="theme-select" role="radiogroup" aria-label={t("shell.theme.label")}>
       {options.map((opt) => (
         <button
           key={opt.id}
@@ -351,8 +351,8 @@ function ThemeSwitcher() {
           onClick={() => {
             setThemeSetting(opt.id);
           }}
-          aria-label={`tema ${opt.label}`}
-          title={`tema ${opt.label}`}
+          aria-label={t("shell.theme.named", { name: opt.label })}
+          title={t("shell.theme.named", { name: opt.label })}
         >
           {opt.icon}
         </button>
@@ -376,6 +376,7 @@ function UserMenu({
   onSettings: () => void;
   onLogout: () => void;
 }) {
+  const { t } = useT();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -398,14 +399,17 @@ function UserMenu({
         <div className="user-pop" role="menu">
           <div className="user-pop-head">
             <span className="email">{me.email}</span>
-            <span className="muted">{me.role === "master" ? "administrador" : "usuário"}</span>
+            <span className="muted">{me.role === "master" ? t("shell.user.master") : t("shell.user.regular")}</span>
           </div>
           {quotaPct !== null && quota && (
             <div className="user-pop-quota">
               <div className="row">
-                <span>Gasto do mês</span>
+                <span>{t("shell.user.spent")}</span>
                 <span className="num">
-                  ${(quota.consumed_usd ?? 0).toFixed(2)} de ${(quota.allowance_usd ?? 0).toFixed(2)}
+                  {t("shell.user.quotaOf", {
+                    used: fmtCurrency(quota.consumed_usd ?? 0),
+                    total: fmtCurrency(quota.allowance_usd ?? 0),
+                  })}
                 </span>
               </div>
               <div className="bar" aria-hidden><div style={{ width: `${quotaPct}%` }} /></div>
@@ -419,20 +423,20 @@ function UserMenu({
                     } catch { /* 409 — sem resets */ }
                   }}
                 >
-                  Renovar cota ({quota.resets_left} restantes)
+                  {t("shell.user.renew", { n: quota.resets_left ?? 0 })}
                 </button>
               )}
             </div>
           )}
           <div className="user-pop-row">
-            <span>Tema</span>
+            <span>{t("shell.user.theme")}</span>
             <ThemeSwitcher />
           </div>
-          <button className="user-pop-item" role="menuitem" aria-label="Configurações" onClick={() => { setOpen(false); onSettings(); }}>
-            <Settings size={15} /> Configurações
+          <button className="user-pop-item" role="menuitem" aria-label={t("shell.user.settings")} onClick={() => { setOpen(false); onSettings(); }}>
+            <Settings size={15} /> {t("shell.user.settings")}
           </button>
           <button className="user-pop-item" role="menuitem" onClick={onLogout}>
-            <LogOut size={15} /> Sair
+            <LogOut size={15} /> {t("shell.user.logout")}
           </button>
         </div>
       )}

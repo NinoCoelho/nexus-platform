@@ -4,6 +4,7 @@ import {
   MessageSquare, FolderOpen, CalendarDays, Columns3, Database, Brain,
   ShieldCheck, Sun, Moon, Search, CornerDownLeft,
 } from "lucide-react";
+import { useT } from "../i18n";
 
 type View = "loading" | "auth" | "chat" | "vault" | "calendar" | "kanban" | "apps" | "mente" | "admin";
 
@@ -32,6 +33,7 @@ export function CommandPalette({
   toggleTheme: () => void;
   theme: "light" | "dark";
 }) {
+  const { t, lang } = useT();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -39,31 +41,31 @@ export function CommandPalette({
 
   const commands = useMemo<Command[]>(() => {
     const nav = (id: View, label: string, icon: React.ReactNode, keywords: string) => ({
-      id: `nav:${id}`, label, icon, keywords, group: "Navegar", hint: "ir para",
+      id: `nav:${id}`, label, icon, keywords, group: t("shell.palette.groupNav"), hint: t("shell.palette.hintGo"),
       run: () => setView(id),
     });
     const list: Command[] = [
-      nav("chat", "Chat", <MessageSquare size={15} />, "bots conversa mensagens"),
-      nav("vault", "Vault", <FolderOpen size={15} />, "notas arquivos markdown"),
-      nav("calendar", "Calendário", <CalendarDays size={15} />, "agenda eventos"),
-      nav("kanban", "Kanban", <Columns3 size={15} />, "boards tarefas"),
-      nav("apps", "Apps", <Database size={15} />, "dados tabelas duckdb"),
-      nav("mente", "Cérebro", <Brain size={15} />, "grafo conhecimento heartbeat sonhos dream push"),
+      nav("chat", t("shell.nav.chat"), <MessageSquare size={15} />, t("shell.palette.kw.chat")),
+      nav("vault", t("shell.nav.vault"), <FolderOpen size={15} />, t("shell.palette.kw.vault")),
+      nav("calendar", t("shell.nav.calendar"), <CalendarDays size={15} />, t("shell.palette.kw.calendar")),
+      nav("kanban", t("shell.nav.kanban"), <Columns3 size={15} />, t("shell.palette.kw.kanban")),
+      nav("apps", t("shell.nav.apps"), <Database size={15} />, t("shell.palette.kw.apps")),
+      nav("mente", t("shell.nav.mente"), <Brain size={15} />, t("shell.palette.kw.mente")),
     ];
     if (role === "master") {
-      list.push(nav("admin", "Admin", <ShieldCheck size={15} />, "usuários planos convites credenciais"));
+      list.push(nav("admin", t("shell.nav.admin"), <ShieldCheck size={15} />, t("shell.palette.kw.admin")));
     }
     list.push({
       id: "theme",
-      group: "Preferências",
-      label: theme === "dark" ? "Tema claro" : "Tema escuro",
-      hint: "alternar",
+      group: t("shell.palette.groupPrefs"),
+      label: theme === "dark" ? t("shell.palette.themeLight") : t("shell.palette.themeDark"),
+      hint: t("shell.palette.hintToggle"),
       icon: theme === "dark" ? <Sun size={15} /> : <Moon size={15} />,
-      keywords: "tema dark light claro escuro",
+      keywords: t("shell.palette.kw.theme"),
       run: toggleTheme,
     });
     return list;
-  }, [role, theme, setView, toggleTheme]);
+  }, [role, theme, setView, toggleTheme, t, lang]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -97,13 +99,13 @@ export function CommandPalette({
 
   return (
     <div className="palette-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="palette" role="dialog" aria-label="Paleta de comandos">
+      <div className="palette" role="dialog" aria-label={t("shell.palette.dialog")}>
         <div className="palette-input">
           <Search size={15} />
           <input
             ref={inputRef}
             value={query}
-            placeholder="Para onde vamos?"
+            placeholder={t("shell.palette.placeholder")}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, filtered.length - 1)); }
@@ -131,12 +133,12 @@ export function CommandPalette({
             </button>
             </Fragment>
           ))}
-          {filtered.length === 0 && <p className="palette-empty">nada encontrado</p>}
+          {filtered.length === 0 && <p className="palette-empty">{t("shell.palette.empty")}</p>}
         </div>
         <div className="palette-foot" aria-hidden="true">
-          <span><kbd>↑</kbd><kbd>↓</kbd> navegar</span>
-          <span><kbd>↵</kbd> abrir</span>
-          <span><kbd>esc</kbd> fechar</span>
+          <span><kbd>↑</kbd><kbd>↓</kbd> {t("shell.palette.navigate")}</span>
+          <span><kbd>↵</kbd> {t("shell.palette.open")}</span>
+          <span><kbd>esc</kbd> {t("shell.palette.close")}</span>
         </div>
       </div>
     </div>

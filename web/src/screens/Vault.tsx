@@ -17,6 +17,7 @@ import { RichMarkdown } from "../components/markdown/RichMarkdown";
 import CsvEditor from "../components/apps/csv/CsvEditor";
 import { useImportFlow } from "../components/apps/import/launcher";
 import "../styles/vault.css";
+import { errorMessage, fmtDate as fmtLocalDate, getLang, LOCALES, useT } from "../i18n";
 
 type TreeEntry = { path: string; type: "file" | "dir"; size: number; mtime: number };
 type SearchResult = { path: string; snippet?: string };
@@ -28,10 +29,10 @@ type NoteMeta = {
   source?: string;
 };
 
-/** "2026-12-14" → "14/12/2026"; outros formatos passam como vieram. */
+/** "2026-12-14" → data no idioma corrente; outros formatos passam como vieram. */
 function fmtDate(v?: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? ""));
-  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(v ?? "");
+  return m ? fmtLocalDate(new Date(+m[1], +m[2] - 1, +m[3])) : String(v ?? "");
 }
 
 function toMeta(fm: unknown): NoteMeta {
@@ -68,8 +69,8 @@ function buildTree(entries: TreeEntry[]): Node {
     }
   }
   const sort = (n: Node) => {
-    n.dirs.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
-    n.files.sort((a, b) => a.path.localeCompare(b.path, "pt-BR"));
+    n.dirs.sort((a, b) => a.name.localeCompare(b.name, LOCALES[getLang()]));
+    n.files.sort((a, b) => a.path.localeCompare(b.path, LOCALES[getLang()]));
     n.dirs.forEach(sort);
   };
   sort(root);
@@ -106,13 +107,14 @@ export default function Vault({
   /** "Conversa de origem" da nota → abre a sessão no Chat. */
   onOpenInChat?: (sessionId: string) => void;
 } = {}) {
+  const { t, lang } = useT();
   const [tree, setTree] = useState<TreeEntry[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(loadExpanded);
   const [sessionTitles, setSessionTitles] = useState<Map<string, string>>(new Map());
   const [sessionBots, setSessionBots] = useState<Map<string, string>>(new Map());
   const [meta, setMeta] = useState<NoteMeta>({});
   const [body, setBody] = useState<string | null>(null);
-  const [resultsLabel, setResultsLabel] = useState("Resultados");
+  const [resultsInfo, setResultsInfo] = useState<{ tag: string } | { n: number }>({ n: 0 });
   const [moving, setMoving] = useState(false);
   const [movePath, setMovePath] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
@@ -143,13 +145,14 @@ export default function Vault({
   useEffect(() => { void refreshTree(); }, [refreshTree]);
   useEffect(() => {
     api<{ tag: string; count: number }[]>("GET", "/api/vault/tags")
-      .then((t) => setTags(Array.isArray(t) ? t : []))
+      .then((list) => setTags(Array.isArray(list) ? list : []))
       .catch(() => {});
   }, [tree]);
   const importFlow = useImportFlow(() => void refreshTree());
   const [dropOver, setDropOver] = useState(false);
 
-  const root = useMemo(() => buildTree(tree), [tree]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const root = useMemo(() => buildTree(tree), [tree, lang]);
 
   useEffect(() => {
     localStorage.setItem(EXPANDED_KEY, JSON.stringify([...expanded]));
@@ -181,7 +184,7 @@ export default function Vault({
       setMeta(toMeta(data.frontmatter));
       setBody(typeof data.body === "string" ? data.body : null);
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     }
   }
 
@@ -195,7 +198,7 @@ export default function Vault({
       setLinksKey((k) => k + 1);
       await openFile(selected); // relê: frontmatter/cabeçalho refletem o que foi salvo
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     }
   }
 
@@ -208,7 +211,7 @@ export default function Vault({
       setContent(null);
       void refreshTree();
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     }
   }
 
@@ -222,7 +225,7 @@ export default function Vault({
       await refreshTree();
       void openFile(newPath.trim());
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     }
   }
 
@@ -247,9 +250,9 @@ export default function Vault({
       }
       if (fFolder) list = list.filter((r) => r.path.startsWith(`${fFolder}/`));
       setResults(list);
-      setResultsLabel(!term && fTag && !fFolder ? `Notas com #${fTag}` : `Resultados (${list.length})`);
+      setResultsInfo(!term && fTag && !fFolder ? { tag: fTag } : { n: list.length });
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     }
   }
   // filtros disparam a busca sozinhos
@@ -268,7 +271,7 @@ export default function Vault({
       else if (selected?.startsWith(`${from}/`)) await openFile(to + selected.slice(from.length));
       if (folderSel === from) setFolderSel(to);
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     }
   }
 
@@ -290,7 +293,7 @@ export default function Vault({
       setExpanded((prev) => new Set([...prev, ...ancestors(`${path}/x`)]));
       setFolderSel(path);
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     }
   }
 
@@ -308,7 +311,7 @@ export default function Vault({
       setFolderSel(null);
       await refreshTree();
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     }
   }
 
@@ -324,7 +327,7 @@ export default function Vault({
       a.click();
       URL.revokeObjectURL(url);
     } catch (e) {
-      setError(`Não foi possível exportar o PDF: ${String(e)}`);
+      setError(t("vault.error.exportPdf", { error: errorMessage(e) }));
     }
   }
 
@@ -362,10 +365,10 @@ export default function Vault({
   }
 
   function folderLabel(node: Node): string {
-    if (node.path === "sessions") return "Conversas";
+    if (node.path === "sessions") return t("vault.folder.sessions");
     if (node.path.startsWith("sessions/") && !node.path.slice(9).includes("/")) {
-      const t = sessionTitles.get(node.name)?.trim();
-      return t || `Conversa ${node.name.slice(0, 8)}`;
+      const title = sessionTitles.get(node.name)?.trim();
+      return title || t("vault.folder.session", { id: node.name.slice(0, 8) });
     }
     return node.name;
   }
@@ -440,6 +443,7 @@ export default function Vault({
   const isMd = kind === "markdown";
   const hasFiles = tree.some((e) => e.type === "file");
 
+  const [moveHintA, moveHintB] = t("vault.move.hint", { example: "\u0001", folders: "notes, research, docs, people, areas, meetings, journal" }).split("\u0001");
   return (
     <div className="vault-wrap">
       <aside
@@ -450,29 +454,29 @@ export default function Vault({
       >
         <div className="vault-search">
           <Input
-            placeholder="Buscar nas notas…"
-            aria-label="Buscar nas notas"
+            placeholder={t("vault.search.placeholder")}
+            aria-label={t("vault.search.aria")}
             value={q}
             onChange={(e) => { setQ(e.target.value); if (!e.target.value.trim() && !fTag && !fFolder) setResults([]); }}
             onKeyDown={(e) => { if (e.key === "Enter") void search(); }}
           />
-          <Button variant="secondary" size="compact" onClick={() => void search()}>Buscar</Button>
+          <Button variant="secondary" size="compact" onClick={() => void search()}>{t("vault.search.button")}</Button>
         </div>
         <div className="vault-filters">
-          <select aria-label="Filtrar por pasta" value={fFolder} onChange={(e) => setFFolder(e.target.value)}>
-            <option value="">Todas as pastas</option>
+          <select aria-label={t("vault.filter.folderAria")} value={fFolder} onChange={(e) => setFFolder(e.target.value)}>
+            <option value="">{t("vault.filter.allFolders")}</option>
             {tree.filter((e) => e.type === "dir").map((e) => e.path).sort().map((p) => <option key={p} value={p}>{p}</option>)}
           </select>
-          <select aria-label="Filtrar por tag" value={fTag} onChange={(e) => setFTag(e.target.value)}>
-            <option value="">Todas as tags</option>
-            {tags.map((t) => <option key={t.tag} value={t.tag}>#{t.tag} ({t.count})</option>)}
+          <select aria-label={t("vault.filter.tagAria")} value={fTag} onChange={(e) => setFTag(e.target.value)}>
+            <option value="">{t("vault.filter.allTags")}</option>
+            {tags.map((x) => <option key={x.tag} value={x.tag}>#{x.tag} ({x.count})</option>)}
           </select>
         </div>
         {results.length > 0 && (
           <div className="vault-results">
             <div className="vault-label vault-label-row">
-              <span>{resultsLabel}</span>
-              <button className="link" onClick={() => { setResults([]); setQ(""); setFTag(""); setFFolder(""); }}>Limpar</button>
+              <span>{"tag" in resultsInfo ? t("vault.results.tagLabel", { tag: resultsInfo.tag }) : t("vault.results.label", { n: resultsInfo.n })}</span>
+              <button className="link" onClick={() => { setResults([]); setQ(""); setFTag(""); setFFolder(""); }}>{t("vault.results.clear")}</button>
             </div>
             {results.map((r) => (
               <button key={r.path} className="vault-item vault-result" onClick={() => void openFile(r.path)}>
@@ -483,13 +487,13 @@ export default function Vault({
           </div>
         )}
         <div className="vault-label vault-label-row">
-          <span>Notas</span>
+          <span>{t("vault.tree.notes")}</span>
           <span className="vault-label-actions">
-            <button className="link" onClick={importFlow.pickFiles} title="Importar zip, arquivos ou pastas (também dá para arrastar para cá)">
-              Importar
+            <button className="link" onClick={importFlow.pickFiles} title={t("vault.tree.importTitle")}>
+              {t("vault.tree.import")}
             </button>
             <button className="link" onClick={() => setCreating((v) => !v)}>
-              {creating ? "Cancelar" : "+ Nova nota"}
+              {creating ? t("vault.tree.cancel") : t("vault.tree.newNote")}
             </button>
           </span>
         </div>
@@ -497,35 +501,35 @@ export default function Vault({
           <div className="vault-search">
             <Input
               placeholder="pasta/nome.md"
-              aria-label="Caminho da nova nota"
+              aria-label={t("vault.tree.newNoteAria")}
               value={newPath}
               onChange={(e) => setNewPath(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") void create(); }}
               autoFocus
             />
-            <Button variant="primary" size="compact" onClick={() => void create()}>Criar</Button>
+            <Button variant="primary" size="compact" onClick={() => void create()}>{t("vault.tree.create")}</Button>
           </div>
         )}
         <div className="vault-folder-actions">
-          <button className="link" onClick={() => setFolderDlg("new")}>+ Nova pasta</button>
+          <button className="link" onClick={() => setFolderDlg("new")}>{t("vault.tree.newFolder")}</button>
           {folderSel && (
             <>
-              <button className="link" onClick={() => setFolderDlg("rename")}>Renomear pasta</button>
-              <button className="link" onClick={() => setFolderDel(true)}>Apagar pasta</button>
+              <button className="link" onClick={() => setFolderDlg("rename")}>{t("vault.tree.renameFolder")}</button>
+              <button className="link" onClick={() => setFolderDel(true)}>{t("vault.tree.deleteFolder")}</button>
             </>
           )}
         </div>
         <div className={`vault-tree${dragTarget === "" ? " drop-target" : ""}`} {...dropProps("")}>
           {root.dirs.map((d) => renderFolder(d, 0))}
           {root.files.map((f) => renderFile(f, 0))}
-          {!hasFiles && <p className="vault-tree-empty">Nenhuma nota ainda.</p>}
+          {!hasFiles && <p className="vault-tree-empty">{t("vault.tree.empty")}</p>}
         </div>
       </aside>
       <div className="vault-main">
         {error && (
           <div className="banner vault-banner" role="alert">
             <span>{error}</span>
-            <button className="banner-dismiss" onClick={() => setError("")} aria-label="dispensar erro">✕</button>
+            <button className="banner-dismiss" onClick={() => setError("")} aria-label={t("vault.error.dismiss")}>✕</button>
           </div>
         )}
         {selected && content !== null ? (
@@ -535,15 +539,15 @@ export default function Vault({
                 {dir && <span className="vault-dir">{dir}</span>}
                 <span className="vault-name">{selected.split("/").pop()}</span>
               </div>
-              {!binary && kind !== "binary" && !editing && <Button size="compact" onClick={() => { setDraft(content); setEditing(true); }}>Editar</Button>}
-              {!editing && <Button variant="ghost" size="compact" onClick={() => { setMovePath(selected); setMoving(true); }}>Mover</Button>}
-              {!editing && isMd && <Button variant="ghost" size="compact" onClick={() => setDispatchOpen(true)}>Enviar ao bot</Button>}
-              {!editing && isMd && <Button variant="ghost" size="compact" onClick={() => void exportPdf()}>PDF</Button>}
-              {!editing && isMd && <Button variant="ghost" size="compact" onClick={printNote}>Imprimir</Button>}
-              {!editing && <Button variant="ghost" size="compact" onClick={() => setHistoryOpen(true)}>Histórico</Button>}
-              {editing && <Button variant="primary" size="compact" onClick={() => void save()}>Salvar</Button>}
-              {editing && <Button variant="ghost" size="compact" onClick={() => setEditing(false)}>Cancelar</Button>}
-              <Button variant="destructive" size="compact" onClick={() => void remove()}>Apagar</Button>
+              {!binary && kind !== "binary" && !editing && <Button size="compact" onClick={() => { setDraft(content); setEditing(true); }}>{t("vault.toolbar.edit")}</Button>}
+              {!editing && <Button variant="ghost" size="compact" onClick={() => { setMovePath(selected); setMoving(true); }}>{t("vault.toolbar.move")}</Button>}
+              {!editing && isMd && <Button variant="ghost" size="compact" onClick={() => setDispatchOpen(true)}>{t("vault.toolbar.sendToBot")}</Button>}
+              {!editing && isMd && <Button variant="ghost" size="compact" onClick={() => void exportPdf()}>{t("vault.toolbar.pdf")}</Button>}
+              {!editing && isMd && <Button variant="ghost" size="compact" onClick={printNote}>{t("vault.toolbar.print")}</Button>}
+              {!editing && <Button variant="ghost" size="compact" onClick={() => setHistoryOpen(true)}>{t("vault.toolbar.history")}</Button>}
+              {editing && <Button variant="primary" size="compact" onClick={() => void save()}>{t("vault.toolbar.save")}</Button>}
+              {editing && <Button variant="ghost" size="compact" onClick={() => setEditing(false)}>{t("vault.toolbar.cancel")}</Button>}
+              <Button variant="destructive" size="compact" onClick={() => void remove()}>{t("vault.toolbar.delete")}</Button>
             </div>
             {isCsv && !editing ? (
               <div className="vault-csv"><CsvEditor key={selected} path={selected} /></div>
@@ -551,11 +555,11 @@ export default function Vault({
             <div className="vault-scroll">
               {editing ? (
                 isMd ? (
-                  <MdEditor label={`Editar ${title}`} value={draft} onChange={setDraft} />
+                  <MdEditor label={t("vault.editor.aria", { title })} value={draft} onChange={setDraft} />
                 ) : (
                   <textarea
                     className="vault-editor"
-                    aria-label={`Editar ${title}`}
+                    aria-label={t("vault.editor.aria", { title })}
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
                     spellCheck={false}
@@ -564,7 +568,7 @@ export default function Vault({
               ) : !isMd ? (
                 <FilePreview key={selected} path={selected} kind={kind} content={content} />
               ) : binary ? (
-                <p className="vault-empty-note">Este arquivo é binário e não pode ser exibido aqui.</p>
+                <p className="vault-empty-note">{t("vault.note.binary")}</p>
               ) : (
                 <article className="vault-content markdown">
                   {(meta.title || meta.tags?.length || meta.source || meta.updated) && (
@@ -572,18 +576,18 @@ export default function Vault({
                       {meta.title && !/^#\s/m.test((body ?? content).slice(0, 400)) && <h1>{meta.title}</h1>}
                       {meta.tags && meta.tags.length > 0 && (
                         <div className="vault-tags">
-                          {meta.tags.map((t) => (
-                            <button key={t} className="vault-tag" onClick={() => void showTag(t)} title={`Notas com #${t}`}>#{t}</button>
+                          {meta.tags.map((tg) => (
+                            <button key={tg} className="vault-tag" onClick={() => void showTag(tg)} title={t("vault.note.tagTitle", { tag: tg })}>#{tg}</button>
                           ))}
                         </div>
                       )}
                       <p className="vault-meta-line">
-                        {sourceSid && sessionBots.get(sourceSid) && <span>por {sessionBots.get(sourceSid)}</span>}
-                        {meta.created && <span>criada em {fmtDate(meta.created)}</span>}
-                        {meta.updated && meta.updated !== meta.created && <span>atualizada em {fmtDate(meta.updated)}</span>}
+                        {sourceSid && sessionBots.get(sourceSid) && <span>{t("vault.note.by", { name: sessionBots.get(sourceSid) as string })}</span>}
+                        {meta.created && <span>{t("vault.note.created", { date: fmtDate(meta.created) })}</span>}
+                        {meta.updated && meta.updated !== meta.created && <span>{t("vault.note.updated", { date: fmtDate(meta.updated) })}</span>}
                         {sourceSid && onOpenInChat && (
                           <button className="link" onClick={() => onOpenInChat(sourceSid)}>
-                            {sessionTitles.get(sourceSid) ? `conversa: ${sessionTitles.get(sourceSid)}` : "conversa de origem"} ↗
+                            {sessionTitles.get(sourceSid) ? t("vault.note.sourceConversation", { title: sessionTitles.get(sourceSid) as string }) : t("vault.note.sourceConversationDefault")} ↗
                           </button>
                         )}
                       </p>
@@ -600,40 +604,40 @@ export default function Vault({
           </>
         ) : (
           <div className="vault-empty">
-            <h2>Cofre de notas</h2>
+            <h2>{t("vault.empty.title")}</h2>
             <p>
               {hasFiles
-                ? "Escolha uma nota no índice ao lado ou busque por uma palavra. O conteúdo é indexado continuamente."
-                : "Ainda não há notas. Crie a primeira para começar a montar sua base de conhecimento."}
+                ? t("vault.empty.pick")
+                : t("vault.empty.none")}
             </p>
-            {!hasFiles && <Button variant="secondary" size="compact" onClick={() => setCreating(true)}>Criar primeira nota</Button>}
+            {!hasFiles && <Button variant="secondary" size="compact" onClick={() => setCreating(true)}>{t("vault.empty.createFirst")}</Button>}
           </div>
         )}
       </div>
       {importFlow.modal}
       <PathDialog
         open={folderDlg === "new"}
-        title="Nova pasta"
-        hint={folderSel ? `Caminho completo da pasta (ex.: ${folderSel}/subpasta).` : "Caminho completo da pasta (ex.: research/tema)."}
+        title={t("vault.folderDialog.newTitle")}
+        hint={folderSel ? t("vault.folderDialog.hintWithParent", { parent: folderSel }) : t("vault.folderDialog.hint")}
         initial={folderSel ? `${folderSel}/` : ""}
-        confirm="Criar"
+        confirm={t("vault.folderDialog.create")}
         onClose={() => setFolderDlg(null)}
         onSubmit={(p) => void createFolder(p)}
       />
       <PathDialog
         open={folderDlg === "rename"}
-        title="Renomear pasta"
-        hint="Novo caminho da pasta. O conteúdo vai junto."
+        title={t("vault.folderDialog.renameTitle")}
+        hint={t("vault.folderDialog.renameHint")}
         initial={folderSel ?? ""}
-        confirm="Renomear"
+        confirm={t("vault.folderDialog.rename")}
         onClose={() => setFolderDlg(null)}
         onSubmit={(p) => void renameFolder(p)}
       />
       <ConfirmDialog
         open={folderDel}
-        title="Apagar pasta"
-        message={`Apagar a pasta "${folderSel ?? ""}" e tudo o que ela contém? Esta ação não pode ser desfeita.`}
-        confirmLabel="Apagar"
+        title={t("vault.folderDelete.title")}
+        message={t("vault.folderDelete.message", { name: folderSel ?? "" })}
+        confirmLabel={t("vault.folderDelete.confirm")}
         destructive
         onConfirm={() => void deleteFolder()}
         onClose={() => setFolderDel(false)}
@@ -653,24 +657,24 @@ export default function Vault({
           onClose={() => setDispatchOpen(false)}
           onSent={(sid) => {
             if (sid && onOpenInChat) onOpenInChat(sid);
-            else toast("Nota enviada ao bot.", "success");
+            else toast(t("vault.dispatch.sent"), "success");
           }}
         />
       )}
       <Dialog
         open={moving}
-        title="Mover nota"
+        title={t("vault.move.title")}
         onClose={() => setMoving(false)}
         actions={
           <>
-            <Button variant="ghost" onClick={() => setMoving(false)}>Cancelar</Button>
-            <Button variant="primary" onClick={() => void move()}>Mover</Button>
+            <Button variant="ghost" onClick={() => setMoving(false)}>{t("vault.move.cancel")}</Button>
+            <Button variant="primary" onClick={() => void move()}>{t("vault.move.confirm")}</Button>
           </>
         }
       >
-        <p className="vault-move-hint">Novo caminho no vault (ex.: <code>research/tema.md</code>). Pastas de primeiro nível: notes, research, docs, people, areas, meetings, journal.</p>
+        <p className="vault-move-hint">{moveHintA}<code>research/tema.md</code>{moveHintB}</p>
         <Input
-          aria-label="Novo caminho"
+          aria-label={t("vault.move.pathAria")}
           value={movePath}
           onChange={(e) => setMovePath(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") void move(); }}

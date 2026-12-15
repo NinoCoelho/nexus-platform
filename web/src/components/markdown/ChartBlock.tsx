@@ -1,6 +1,7 @@
 /** Gráfico inline de um bloco ```chart. Carregado sob demanda (recharts em chunk próprio). */
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { parseSpec, specPoints } from "./chartSpec";
+import { useT } from "../../i18n";
 
 const PALETTE = Array.from({ length: 8 }, (_, i) => `var(--rm-c${i + 1})`);
 const TICK = { fontSize: 11, fill: "var(--text-muted)" };
@@ -11,24 +12,25 @@ const TOOLTIP = {
 };
 
 export default function ChartBlock({ code }: { code: string }) {
+  const { t } = useT();
   let error: string | null = null;
   let spec: ReturnType<typeof parseSpec> = {};
   let points: ReturnType<typeof specPoints> = [];
   try {
     spec = parseSpec(code);
     points = specPoints(spec);
-    if (!points.length) error = "sem dados para o gráfico";
+    if (!points.length) error = t("common.chart.empty");
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);
   }
   if (error) {
     return (
-      <pre className="rm-error"><code>{`erro no gráfico: ${error}\n\n${code}`}</code></pre>
+      <pre className="rm-error"><code>{`${t("common.chart.error", { error })}\n\n${code}`}</code></pre>
     );
   }
 
   const type = spec.type ?? "bar";
-  const yName = spec.yLabel ?? spec.ySeriesLabel ?? spec.y ?? "valor";
+  const yName = spec.yLabel ?? spec.ySeriesLabel ?? spec.y ?? t("common.chart.value");
   const data = points.map((p) => ({ x: p.x, [yName]: p.y }));
   return (
     <figure className="rm-chart">

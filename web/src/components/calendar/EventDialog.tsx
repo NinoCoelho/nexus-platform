@@ -2,8 +2,9 @@ import { useState } from "react";
 import { Button } from "../Button";
 import { Input } from "../Input";
 import { Dialog } from "../ui";
+import { fmtDate, useT } from "../../i18n";
 import type { CalendarEvent, CalendarSummary, EventStatus, EventTrigger } from "./api";
-import { occurrenceDate, parseEventDate, toDateKey, toIsoUtc, toLocalInput } from "./dates";
+import { occurrenceDate, parseEventDate, toIsoUtc, toLocalInput } from "./dates";
 import RepeatPicker from "./RepeatPicker";
 
 export interface EventDraft {
@@ -24,25 +25,7 @@ export interface EventDraft {
   remind_before_min: number | null;
 }
 
-const STATUS_LABEL: Record<EventStatus, string> = {
-  scheduled: "Agendado",
-  triggered: "Disparado",
-  done: "Concluído",
-  failed: "Falhou",
-  missed: "Perdido",
-  cancelled: "Cancelado",
-};
-
-const REMIND_OPTIONS: [string, string][] = [
-  ["", "No horário de início"],
-  ["5", "5 min antes"],
-  ["10", "10 min antes"],
-  ["15", "15 min antes"],
-  ["30", "30 min antes"],
-  ["60", "1 hora antes"],
-  ["120", "2 horas antes"],
-  ["1440", "1 dia antes"],
-];
+const STATUSES: EventStatus[] = ["scheduled", "triggered", "done", "failed", "missed", "cancelled"];
 
 interface Props {
   event?: CalendarEvent;
@@ -59,6 +42,17 @@ interface Props {
 export default function EventDialog({
   event: ev, defaultStart, defaultDurationMin, calendars, defaultPath, onSave, onDelete, onFire, onClose,
 }: Props) {
+  const { t } = useT();
+  const remindOptions: [string, string][] = [
+    ["", t("calendar.remind.start")],
+    ["5", t("calendar.remind.min", { n: 5 })],
+    ["10", t("calendar.remind.min", { n: 10 })],
+    ["15", t("calendar.remind.min", { n: 15 })],
+    ["30", t("calendar.remind.min", { n: 30 })],
+    ["60", t("calendar.remind.h1")],
+    ["120", t("calendar.remind.h2")],
+    ["1440", t("calendar.remind.d1")],
+  ];
   // Em eventos recorrentes mostramos/editamos a série pelo início do registro.
   const startDate = ev ? parseEventDate(ev.start) : defaultStart;
   const endDate = ev?.end ? parseEventDate(ev.end) : new Date(startDate.getTime() + defaultDurationMin * 60_000);
@@ -115,111 +109,108 @@ export default function EventDialog({
     <Dialog
       open
       wide
-      title={ev ? "Editar evento" : "Novo evento"}
+      title={ev ? t("calendar.form.edit") : t("calendar.form.new")}
       onClose={onClose}
       actions={
         <>
           {ev && onDelete && (
-            <Button variant="destructive" onClick={onDelete} style={{ marginRight: "auto" }}>Excluir</Button>
+            <Button variant="destructive" onClick={onDelete} style={{ marginRight: "auto" }}>{t("calendar.action.delete")}</Button>
           )}
           {ev && onFire && agent && (status === "scheduled" || status === "missed") && (
-            <Button variant="secondary" onClick={onFire}>Disparar agora</Button>
+            <Button variant="secondary" onClick={onFire}>{t("calendar.form.fire")}</Button>
           )}
-          <Button variant="ghost" onClick={onClose}>Cancelar</Button>
-          <Button variant="primary" onClick={submit} disabled={!valid}>Salvar</Button>
+          <Button variant="ghost" onClick={onClose}>{t("calendar.action.cancel")}</Button>
+          <Button variant="primary" onClick={submit} disabled={!valid}>{t("calendar.action.save")}</Button>
         </>
       }
     >
       <div className="calx-form">
-        <Input aria-label="título" placeholder="Título do evento" value={title} onChange={(e) => setTitle(e.target.value)} />
+        <Input aria-label={t("calendar.form.titleAria")} placeholder={t("calendar.form.titlePlaceholder")} value={title} onChange={(e) => setTitle(e.target.value)} />
 
         <label className="calx-field">
-          <span>Calendário</span>
+          <span>{t("calendar.form.calendar")}</span>
           <select className="input" value={path} disabled={!!ev} onChange={(e) => setPath(e.target.value)}>
             {calendars.map((c) => <option key={c.path} value={c.path}>{c.title || c.path}</option>)}
           </select>
         </label>
 
         <label className="calx-check">
-          <input type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} /> Dia inteiro
+          <input type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} /> {t("calendar.form.allDay")}
         </label>
 
         <div className="calx-row">
           <label className="calx-field">
-            <span>Início</span>
+            <span>{t("calendar.form.start")}</span>
             <Input type={dateType} value={val(start)} onChange={(e) => setStart(e.target.value)} />
           </label>
           <label className="calx-field">
-            <span>Fim</span>
+            <span>{t("calendar.form.end")}</span>
             <Input type={dateType} value={val(end)} disabled={!hasEnd} onChange={(e) => setEnd(e.target.value)} />
           </label>
           <label className="calx-check">
-            <input type="checkbox" checked={hasEnd} onChange={(e) => setHasEnd(e.target.checked)} /> Tem fim
+            <input type="checkbox" checked={hasEnd} onChange={(e) => setHasEnd(e.target.checked)} /> {t("calendar.form.hasEnd")}
           </label>
         </div>
 
         <div className="calx-row">
           <div className="calx-field">
-            <span>Repetição</span>
+            <span>{t("calendar.form.repeat")}</span>
             <RepeatPicker value={rrule} onChange={setRrule} />
           </div>
           <label className="calx-field">
-            <span>Situação</span>
+            <span>{t("calendar.form.status")}</span>
             <select className="input" value={status} onChange={(e) => setStatus(e.target.value as EventStatus)}>
-              {(Object.keys(STATUS_LABEL) as EventStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+              {STATUSES.map((s) => <option key={s} value={s}>{t(`calendar.status.${s}`)}</option>)}
             </select>
           </label>
         </div>
         {ev && rrule && occ && (
-          <p className="calx-hint">
-            Série recorrente: alterações de horário valem para a série toda. Marcar como concluído vale só
-            para a ocorrência de {toDateKey(occ).split("-").reverse().join("/")}.
-          </p>
+          <p className="calx-hint">{t("calendar.form.seriesHint", { date: fmtDate(occ, { dateStyle: "short" }) })}</p>
         )}
 
         <fieldset className="calx-fieldset">
-          <legend>Alarme</legend>
+          <legend>{t("calendar.form.alarm")}</legend>
           <label className="calx-check">
-            <input type="checkbox" checked={user} onChange={(e) => setUser(e.target.checked)} /> Avisar-me (notificação)
+            <input type="checkbox" checked={user} onChange={(e) => setUser(e.target.checked)} /> {t("calendar.form.notifyMe")}
           </label>
           {user && (
             <label className="calx-field">
-              <span>Quando avisar</span>
+              <span>{t("calendar.form.whenNotify")}</span>
               <select className="input" value={remind} onChange={(e) => setRemind(e.target.value)}>
-                {REMIND_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                {remindOptions.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             </label>
           )}
         </fieldset>
 
         <fieldset className="calx-fieldset">
-          <legend>Agente</legend>
+          <legend>{t("calendar.form.agent")}</legend>
           <label className="calx-check">
             <input type="checkbox" checked={agent} onChange={(e) => setAgent(e.target.checked)} />
-            Executar o agente automaticamente (as notas viram contexto)
+            {t("calendar.form.runAgent")}
           </label>
           {agent && (
             <>
               <div className="calx-row">
                 <label className="calx-field">
-                  <span>Disparo</span>
+                  <span>{t("calendar.form.trigger")}</span>
                   <select className="input" value={trigger} onChange={(e) => setTrigger(e.target.value as EventTrigger | "")}>
-                    <option value="">Herdar do calendário</option>
-                    <option value="on_start">No início</option>
-                    <option value="off">Desligado</option>
+                    <option value="">{t("calendar.form.triggerInherit")}</option>
+                    <option value="on_start">{t("calendar.form.triggerOnStart")}</option>
+                    <option value="off">{t("calendar.form.triggerOff")}</option>
                   </select>
                 </label>
                 <label className="calx-field">
-                  <span>Modelo</span>
-                  <Input placeholder="padrão" value={model} onChange={(e) => setModel(e.target.value)} />
+                  <span>{t("calendar.form.model")}</span>
+                  <Input placeholder={t("calendar.form.modelPlaceholder")} value={model} onChange={(e) => setModel(e.target.value)} />
                 </label>
               </div>
               {allDay && (
                 <div className="calx-row">
-                  <label className="calx-field"><span>Janela: de</span><Input type="time" value={fireFrom} onChange={(e) => setFireFrom(e.target.value)} /></label>
-                  <label className="calx-field"><span>até</span><Input type="time" value={fireTo} onChange={(e) => setFireTo(e.target.value)} /></label>
+                  <label className="calx-field"><span>{t("calendar.form.windowFrom")}</span><Input type="time" value={fireFrom} onChange={(e) => setFireFrom(e.target.value)} /></label>
+                  <label className="calx-field"><span>{t("calendar.form.windowTo")}</span><Input type="time" value={fireTo} onChange={(e) => setFireTo(e.target.value)} /></label>
                   <label className="calx-field">
-                    <span>a cada (min)</span>
+                    <span>{t("calendar.form.every")}</span>
                     <Input type="number" min={1} max={1440} placeholder="30" value={fireEvery} onChange={(e) => setFireEvery(e.target.value)} />
                   </label>
                 </div>
@@ -229,7 +220,7 @@ export default function EventDialog({
         </fieldset>
 
         <label className="calx-field">
-          <span>Notas</span>
+          <span>{t("calendar.form.notes")}</span>
           <textarea className="input calx-notes" rows={4} value={body} onChange={(e) => setBody(e.target.value)} />
         </label>
       </div>

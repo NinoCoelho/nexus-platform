@@ -1,6 +1,7 @@
 /** Reducers puros sobre a lista de mensagens, usados pelo laço do stream.
  * Todos operam na ÚLTIMA mensagem do assistente (a bolha do turno em curso). */
 import type { Msg, ToolStep } from "./chatUtils";
+import { t } from "../../i18n";
 
 export type ToolEvent = {
   name?: string;
@@ -59,7 +60,7 @@ function looksLikeError(result: string | undefined): boolean {
 
 /** Evento `tool`: sem resultado = início; com resultado = fim da chamada. */
 export function applyToolEvent(prev: Msg[], e: ToolEvent, now = Date.now()): Msg[] {
-  const name = e.name || "ferramenta";
+  const name = e.name || t("chat.tools.fallbackName");
   const result = asText(e.result ?? e.result_preview);
   return patchLastAssistant(prev, (m) => {
     const tools = [...(m.tools ?? [])];

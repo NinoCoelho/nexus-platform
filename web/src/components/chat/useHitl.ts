@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../../api";
 import { toast } from "../ui";
+import { t } from "../../i18n";
 import type { UserRequest } from "./chatUtils";
 
 type Pending = UserRequest & { session_id?: string };
@@ -83,10 +84,10 @@ export function useHitl(sid: string | null, onAnswered: () => void) {
       answeredRef.current();
     } catch (e) {
       if (e instanceof ApiError && (e.status === 404 || e.status === 409)) {
-        toast("Esse pedido já expirou ou foi resolvido.", "error");
+        toast(t("chat.hitl.expired"), "error");
         drop(current.request_id);
       } else {
-        toast("Não foi possível enviar a resposta. Tente de novo.", "error");
+        toast(t("chat.hitl.sendFailed"), "error");
       }
     } finally {
       inflightRef.current = false;

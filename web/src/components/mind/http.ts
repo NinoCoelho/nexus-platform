@@ -1,5 +1,6 @@
 /** JSON sobre o gateway autenticado; erros viram Error com o `detail` do engine. */
 import { appFetch, BASE } from "../apps/http";
+import { errorMessage, fmtDate, t } from "../../i18n";
 
 export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await appFetch(`${BASE}${path}`, {
@@ -9,19 +10,19 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
   });
   if (!res.ok) {
     const j = (await res.json().catch(() => ({}))) as { detail?: unknown };
-    throw new Error(typeof j.detail === "string" ? j.detail : `Erro ${res.status}`);
+    throw new Error(typeof j.detail === "string" ? j.detail : t("mind.http.error", { status: res.status }));
   }
   return (await res.json()) as T;
 }
 
-export const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+export const errMsg = (e: unknown): string => errorMessage(e);
 
 /** ISO → "14/12 09:30"; vazio vira "—". */
 export function fmtWhen(iso?: string | null): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return fmtDate(d, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 
 export function fmtDuration(ms?: number | null): string {

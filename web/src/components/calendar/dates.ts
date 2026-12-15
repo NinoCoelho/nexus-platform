@@ -1,6 +1,19 @@
-/** Utilitários de data do calendário. Semana começa na segunda (pt-BR). */
+/** Utilitários de data do calendário. O primeiro dia da semana e os nomes dos dias vêm do `Intl`. */
+import { LOCALES, fmtDate, fmtTime as fmtLocaleTime, getLang } from "../../i18n";
 
-export const DOW_SHORT = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
+/** Primeiro dia da semana no idioma corrente, no formato de `Date.getDay()` (0 = domingo). */
+export function weekStartDay(): number {
+  const loc = new Intl.Locale(LOCALES[getLang()]) as Intl.Locale & {
+    getWeekInfo?: () => { firstDay: number };
+    weekInfo?: { firstDay: number };
+  };
+  const info = loc.getWeekInfo?.() ?? loc.weekInfo;
+  if (info) return info.firstDay % 7; // Intl: 1 = segunda … 7 = domingo
+  return loc.region === "US" ? 0 : 1;
+}
+
+/** Nome curto do dia da semana de `d` ("seg", "Mon", "lun"). */
+export const dowShort = (d: Date): string => fmtDate(d, { weekday: "short" }).replace(/\.$/, "");
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -42,7 +55,13 @@ export function addMonths(d: Date, n: number): Date {
 }
 
 export function startOfWeek(d: Date): Date {
-  return addDays(startOfDay(d), -((d.getDay() + 6) % 7));
+  return addDays(startOfDay(d), -((d.getDay() - weekStartDay() + 7) % 7));
+}
+
+/** Os 7 dias da semana de `ref`, na ordem do idioma corrente. */
+export function weekDays(ref: Date = new Date()): Date[] {
+  const s = startOfWeek(ref);
+  return Array.from({ length: 7 }, (_, i) => addDays(s, i));
 }
 
 export function isSameDay(a: Date, b: Date): boolean {
@@ -71,18 +90,18 @@ export function shiftView(mode: ViewMode, ref: Date, dir: 1 | -1): Date {
 }
 
 export function viewLabel(mode: ViewMode, ref: Date): string {
-  if (mode === "month") return ref.toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
-  if (mode === "day") return ref.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  if (mode === "month") return fmtDate(ref, { month: "long", year: "numeric" });
+  if (mode === "day") return fmtDate(ref, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   const s = startOfWeek(ref);
   const e = addDays(s, 6);
   const sameMonth = s.getMonth() === e.getMonth();
-  const a = s.toLocaleDateString("pt-BR", sameMonth ? { day: "numeric" } : { day: "numeric", month: "short" });
-  const b = e.toLocaleDateString("pt-BR", { day: "numeric", month: "short", year: "numeric" });
+  const a = fmtDate(s, sameMonth ? { day: "numeric" } : { day: "numeric", month: "short" });
+  const b = fmtDate(e, { day: "numeric", month: "short", year: "numeric" });
   return `${a} – ${b}`;
 }
 
 export function fmtTime(d: Date): string {
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return fmtLocaleTime(d);
 }
 
 /** Início efetivo da ocorrência exibida. */

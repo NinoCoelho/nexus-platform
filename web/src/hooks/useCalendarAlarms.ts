@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import { toast } from "../components/ui";
+import { t } from "../i18n";
 import { useGlobalEvents } from "./useGlobalEvents";
 
 export interface ActiveAlarm {
@@ -95,14 +96,14 @@ export function useCalendarAlarms() {
           : { occurrence_start: alarm.occurrenceStart },
       );
       setAlarms((prev) => prev.filter((a) => !same(a, alarm)));
-      if (action === "snooze") toast(`Alarme adiado em ${minutes} min`);
+      if (action === "snooze") toast(t("shell.calendar.snoozed", { minutes }));
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) {
         // alarme já resolvido (outra aba/superfície): só tira o card
         setAlarms((prev) => prev.filter((a) => !same(a, alarm)));
         return;
       }
-      toast("Não foi possível atualizar o alarme", "error");
+      toast(t("shell.calendar.alarmFailed"), "error");
     }
   }, []);
 

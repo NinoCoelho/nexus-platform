@@ -10,6 +10,7 @@ import { Check, Copy } from "lucide-react";
 import { asVaultPath, vaultUrlTransform } from "../chat/VaultLink";
 import { KbLink, isKbHref } from "../kb/KbLink";
 import "./markdown.css";
+import { useT } from "../../i18n";
 
 const MermaidBlock = lazy(() => import("./MermaidBlock"));
 const ChartBlock = lazy(() => import("./ChartBlock"));
@@ -62,6 +63,7 @@ function openFenceStart(text: string): number {
 }
 
 function CodeBlock({ children }: { children?: ReactNode }) {
+  const { t } = useT();
   const [copied, setCopied] = useState(false);
   const ref = useRef<HTMLPreElement>(null);
   return (
@@ -69,8 +71,8 @@ function CodeBlock({ children }: { children?: ReactNode }) {
       <button
         type="button"
         className="code-copy"
-        title="copiar código"
-        aria-label="copiar código"
+        title={t("common.code.copy")}
+        aria-label={t("common.code.copy")}
         onClick={() => {
           void navigator.clipboard.writeText(ref.current?.textContent ?? "");
           setCopied(true);
@@ -89,6 +91,7 @@ function textOf(node: ReactNode): string {
 }
 
 export function RichMarkdown({ text, onVaultLink }: { text: string; onVaultLink?: (path: string) => void }) {
+  const { t, lang } = useT();
   const source = useMemo(() => wikiToLinks(text), [text]);
   const openAt = useMemo(() => openFenceStart(source), [source]);
 
@@ -117,21 +120,21 @@ export function RichMarkdown({ text, onVaultLink }: { text: string; onVaultLink?
       const code = textOf(props.children).replace(/\n$/, "");
       if (lang === "mermaid") {
         return (
-          <Suspense fallback={<div className="rm-mermaid rm-loading">Renderizando diagrama…</div>}>
+          <Suspense fallback={<div className="rm-mermaid rm-loading">{t("common.diagram.rendering")}</div>}>
             <MermaidBlock code={code} fallback={plain} />
           </Suspense>
         );
       }
       if (lang === "chart" || lang === "nexus-chart") {
         return (
-          <Suspense fallback={<div className="rm-chart rm-loading">Carregando gráfico…</div>}>
+          <Suspense fallback={<div className="rm-chart rm-loading">{t("common.chart.loading")}</div>}>
             <ChartBlock code={code} />
           </Suspense>
         );
       }
       return plain;
     },
-  }), [onVaultLink, openAt]);
+  }), [onVaultLink, openAt, t, lang]);
 
   return (
     <ReactMarkdown remarkPlugins={[remarkGfm]} urlTransform={vaultUrlTransform} components={components}>

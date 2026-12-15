@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../Button";
 import { Dialog } from "../ui";
+import { errorMessage, useT } from "../../i18n";
 import { RichMarkdown } from "../markdown/RichMarkdown";
 import { kanban, type Card, type SessionMsg } from "./api";
-import { STATUS_LABEL } from "./CardDialog";
+import { statusLabel } from "./CardDialog";
 
 const short = (v: unknown) => {
   const s = typeof v === "string" ? v : JSON.stringify(v ?? "");
@@ -12,6 +13,7 @@ const short = (v: unknown) => {
 
 /** Janela somente-leitura para a execução do agente ligada ao card. Enquanto o card está "executando", atualiza sozinha. */
 export function ActivityDialog({ boardPath, card, onClose }: { boardPath: string; card: Card; onClose: () => void }) {
+  const { t } = useT();
   const [msgs, setMsgs] = useState<SessionMsg[]>([]);
   const [sessions, setSessions] = useState<{ id: string; title: string; updated_at: string }[]>([]);
   const [sid, setSid] = useState(card.session_id ?? "");
@@ -35,14 +37,14 @@ export function ActivityDialog({ boardPath, card, onClose }: { boardPath: string
         const d = await kanban.session(sid);
         if (!stop) { setMsgs(d.messages ?? []); setErr(""); }
       } catch (e) {
-        if (!stop) setErr(e instanceof Error ? e.message : String(e));
+        if (!stop) setErr(errorMessage(e));
       } finally {
         if (!stop) setLoading(false);
       }
     };
     void load();
-    const t = live ? window.setInterval(() => void load(), 2500) : 0;
-    return () => { stop = true; if (t) window.clearInterval(t); };
+    const timer = live ? window.setInterval(() => void load(), 2500) : 0;
+    return () => { stop = true; if (timer) window.clearInterval(timer); };
   }, [sid, live]);
 
   useEffect(() => { if (live) endRef.current?.scrollIntoView({ block: "end" }); }, [msgs, live]);
@@ -51,32 +53,32 @@ export function ActivityDialog({ boardPath, card, onClose }: { boardPath: string
   const toolResult = (id?: string) => msgs.find((m) => m.role === "tool" && m.tool_call_id === id)?.content ?? "";
 
   return (
-    <Dialog open wide title={`Atividade — ${card.title}`} onClose={onClose} actions={<Button variant="ghost" onClick={onClose}>Fechar</Button>}>
+    <Dialog open wide title={t("kanban.activity.title", { title: card.title })} onClose={onClose} actions={<Button variant="ghost" onClick={onClose}>{t("kanban.action.close")}</Button>}>
       <p className="kbx-sub">
-        {card.status ? <span className={`kbx-status ${card.status}`}>{STATUS_LABEL[card.status]}</span> : "sem execução registrada"}
+        {card.status ? <span className={`kbx-status ${card.status}`}>{statusLabel(card.status)}</span> : t("kanban.activity.noRun")}
         {sessions.length > 1 && (
-          <select className="input kbx-sess" aria-label="Sessão" value={sid} onChange={(e) => { setLoading(true); setSid(e.target.value); }}>
+          <select className="input kbx-sess" aria-label={t("kanban.activity.session")} value={sid} onChange={(e) => { setLoading(true); setSid(e.target.value); }}>
             {sessions.map((s) => <option key={s.id} value={s.id}>{s.title || s.id.slice(0, 8)} · {s.updated_at}</option>)}
           </select>
         )}
       </p>
       {err && <p className="banner kbx-err" role="alert">{err}</p>}
       <div className="kbx-activity">
-        {loading && <p className="kbx-empty">Carregando…</p>}
-        {!loading && !sid && <p className="kbx-empty">Este card ainda não foi executado por um agente.</p>}
+        {loading && <p className="kbx-empty">{t("kanban.activity.loading")}</p>}
+        {!loading && !sid && <p className="kbx-empty">{t("kanban.activity.never")}</p>}
         {visible.map((m, i) => (
           <div key={i} className={`kbx-msg ${m.role}`}>
-            <span className="kbx-msg-role">{m.role === "user" ? "pedido" : "agente"}</span>
+            <span className="kbx-msg-role">{m.role === "user" ? t("kanban.activity.request") : t("kanban.activity.agent")}</span>
             {m.content?.trim() && <div className="kbx-md"><RichMarkdown text={m.content.replace(/^<!-- nx:hidden-seed -->\n/, "")} /></div>}
             {m.tool_calls?.map((tc, j) => (
               <details key={j} className="kbx-tool">
                 <summary><code>{tc.name}</code> <span>{short(tc.arguments)}</span></summary>
-                <pre>{short(toolResult(tc.id)) || "(sem resultado)"}</pre>
+                <pre>{short(toolResult(tc.id)) || t("kanban.activity.noResult")}</pre>
               </details>
             ))}
           </div>
         ))}
-        {live && <p className="kbx-empty">Agente em execução…</p>}
+        {live && <p className="kbx-empty">{t("kanban.activity.running")}</p>}
         <div ref={endRef} />
       </div>
     </Dialog>

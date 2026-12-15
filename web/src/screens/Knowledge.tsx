@@ -5,6 +5,7 @@ import { api } from "../api";
 import { Button } from "../components/Button";
 import { ConfirmDialog, Dialog, EmptyState, toast } from "../components/ui";
 import { RichMarkdown } from "../components/markdown/RichMarkdown";
+import { errorMessage, useT } from "../i18n";
 
 type KbDocRef = { path: string; title: string; uri: string };
 type Tree = {
@@ -37,6 +38,7 @@ export default function Knowledge({
   openUri?: string | null;
   onConsumedOpenUri?: () => void;
 }) {
+  const { t } = useT();
   const [tree, setTree] = useState<Tree | null>(null);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
@@ -56,7 +58,7 @@ export default function Knowledge({
       setTree(await api<Tree>("GET", "/kb/tree"));
       setError("");
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     }
   }, []);
   useEffect(() => {
@@ -72,9 +74,9 @@ export default function Knowledge({
       setError("");
     } catch {
       setDoc(null);
-      setError("Documento não encontrado — ele pode ter sido removido ou você não tem acesso.");
+      setError(t("kb.err.notFound"));
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     if (!openUri) return;
@@ -90,12 +92,12 @@ export default function Knowledge({
       return;
     }
     const seq = ++searchSeq.current;
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       api<{ results: Hit[] }>("GET", `/kb/search?q=${encodeURIComponent(q)}&limit=20`)
         .then((r) => seq === searchSeq.current && setHits(r.results))
         .catch(() => seq === searchSeq.current && setHits([]));
     }, 250);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   }, [query]);
 
   const isKbDoc = doc?.source === "kb";
@@ -105,12 +107,12 @@ export default function Knowledge({
     if (!doc) return;
     try {
       await api("PUT", "/kb/doc", { space: doc.space, path: doc.path, content: draft });
-      toast("Documento salvo e reindexado");
+      toast(t("kb.toast.saved"));
       setEditing(false);
       await open(doc.uri);
       void refresh();
     } catch (e) {
-      toast(String(e), "error");
+      toast(errorMessage(e), "error");
     }
   }
 
@@ -129,7 +131,7 @@ export default function Knowledge({
       await open(r.uri);
       setEditing(true);
     } catch (e) {
-      toast(String(e), "error");
+      toast(errorMessage(e), "error");
     }
   }
 
@@ -139,9 +141,9 @@ export default function Knowledge({
       await api("POST", "/kb/spaces", { name: newSpace });
       setNewSpace(null);
       void refresh();
-      toast("Espaço criado — conceda leitura a um grupo em “Permissões”");
+      toast(t("kb.toast.spaceCreated"));
     } catch (e) {
-      toast(String(e), "error");
+      toast(errorMessage(e), "error");
     }
   }
 
@@ -158,7 +160,7 @@ export default function Knowledge({
       setConfirmDelete(null);
       void refresh();
     } catch (e) {
-      toast(String(e), "error");
+      toast(errorMessage(e), "error");
     }
   }
 
@@ -166,20 +168,20 @@ export default function Knowledge({
 
   return (
     <div className="vault-wrap kb-wrap">
-      <aside className="vault-sidebar" aria-label="Base de Conhecimento">
+      <aside className="vault-sidebar" aria-label={t("kb.sidebar.aria")}>
         <div className="vault-search">
           <input
             className="input"
-            placeholder="Buscar na base…"
-            aria-label="Buscar na Base de Conhecimento"
+            placeholder={t("kb.search.placeholder")}
+            aria-label={t("kb.search.aria")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
         </div>
         {hits !== null ? (
           <div className="vault-results">
-            <div className="vault-label">Resultados</div>
-            {hits.length === 0 && <p className="vault-tree-empty">Nada encontrado.</p>}
+            <div className="vault-label">{t("kb.results")}</div>
+            {hits.length === 0 && <p className="vault-tree-empty">{t("kb.noResults")}</p>}
             {hits.map((h) => (
               <button
                 key={h.uri}
@@ -196,16 +198,16 @@ export default function Knowledge({
         ) : (
           <>
             <div className="vault-label vault-label-row">
-              <span>Espaços</span>
+              <span>{t("kb.spaces")}</span>
               {tree?.can_write && (
                 <button type="button" className="link" onClick={() => setNewSpace("")}>
-                  + espaço
+                  {t("kb.newSpaceLink")}
                 </button>
               )}
             </div>
             <nav className="vault-tree">
               {tree && spaces.length === 0 && (
-                <p className="vault-tree-empty">Nenhum espaço disponível para você.</p>
+                <p className="vault-tree-empty">{t("kb.noSpaces")}</p>
               )}
               {spaces.map((s) => (
                 <div key={s.space}>
@@ -268,20 +270,20 @@ export default function Knowledge({
       <section className="vault-main">
         <div className="vault-toolbar">
           <div className="vault-crumb">
-            <span className="vault-dir">{doc ? (doc.source === "sp" ? "SharePoint" : doc.space) : "Conhecimento"}</span>
-            <span className="vault-name">{doc ? doc.title : "Selecione um documento"}</span>
+            <span className="vault-dir">{doc ? (doc.source === "sp" ? "SharePoint" : doc.space) : t("kb.crumb.default")}</span>
+            <span className="vault-name">{doc ? doc.title : t("kb.crumb.select")}</span>
           </div>
           {doc?.url && (
             <a className="link" href={doc.url} target="_blank" rel="noopener noreferrer">
-              Abrir no SharePoint
+              {t("kb.openSharepoint")}
             </a>
           )}
           {doc && (
             <Button size="compact" variant="ghost" onClick={() => {
               void navigator.clipboard?.writeText(`[${doc.title}](${doc.uri})`);
-              toast("Citação kb:// copiada");
+              toast(t("kb.citationCopied"));
             }}>
-              Copiar citação
+              {t("kb.copyCitation")}
             </Button>
           )}
           {tree?.can_write && (
@@ -291,32 +293,32 @@ export default function Knowledge({
               disabled={spaces.length === 0}
               onClick={() => setNewDoc({ space: doc?.source === "kb" ? doc.space : spaces[0]?.space ?? "", path: "" })}
             >
-              Novo documento
+              {t("kb.newDoc")}
             </Button>
           )}
           {canEdit && !editing && (
             <Button size="compact" variant="secondary" onClick={() => setEditing(true)}>
-              Editar
+              {t("kb.edit")}
             </Button>
           )}
           {canEdit && editing && (
             <>
               <Button size="compact" variant="ghost" onClick={() => { setEditing(false); setDraft(doc?.content ?? ""); }}>
-                Cancelar
+                {t("kb.cancel")}
               </Button>
               <Button size="compact" variant="primary" onClick={() => void save()}>
-                Salvar
+                {t("kb.save")}
               </Button>
             </>
           )}
           {canEdit && !editing && (
             <Button size="compact" variant="ghost" onClick={() => setConfirmDelete("doc")}>
-              Excluir
+              {t("kb.delete")}
             </Button>
           )}
           {tree?.is_master && doc?.source === "kb" && (
             <Button size="compact" variant="ghost" onClick={() => setPermSpace(doc.space)}>
-              Permissões
+              {t("kb.permissions")}
             </Button>
           )}
         </div>
@@ -324,12 +326,12 @@ export default function Knowledge({
         <div className="vault-scroll">
           {!doc ? (
             <EmptyState message={tree && spaces.length + tree.sharepoint_docs === 0
-              ? "Nenhum conteúdo disponível para o seu acesso ainda."
-              : "Escolha um documento à esquerda ou busque pelo conteúdo."} />
+              ? t("kb.empty.none")
+              : t("kb.empty.pick")} />
           ) : editing ? (
             <div className="kb-editor">
               <textarea
-                aria-label="Conteúdo do documento (markdown)"
+                aria-label={t("kb.editor.aria")}
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 spellCheck={false}
@@ -345,27 +347,27 @@ export default function Knowledge({
 
       <Dialog
         open={newDoc !== null}
-        title="Novo documento"
+        title={t("kb.newDoc")}
         onClose={() => setNewDoc(null)}
         actions={
           <>
-            <Button variant="ghost" onClick={() => setNewDoc(null)}>Cancelar</Button>
-            <Button variant="primary" disabled={!newDoc?.path.trim()} onClick={() => void create()}>Criar</Button>
+            <Button variant="ghost" onClick={() => setNewDoc(null)}>{t("kb.cancel")}</Button>
+            <Button variant="primary" disabled={!newDoc?.path.trim()} onClick={() => void create()}>{t("kb.create")}</Button>
           </>
         }
       >
         <div className="admin-form-grid">
           <label className="settings-field">
-            <span>Espaço</span>
+            <span>{t("kb.field.space")}</span>
             <select value={newDoc?.space ?? ""} onChange={(e) => newDoc && setNewDoc({ ...newDoc, space: e.target.value })}>
               {spaces.map((s) => <option key={s.space} value={s.space}>{s.space}</option>)}
             </select>
           </label>
           <label className="settings-field">
-            <span>Caminho</span>
+            <span>{t("kb.field.path")}</span>
             <input
               value={newDoc?.path ?? ""}
-              placeholder="politicas/ferias.md"
+              placeholder={t("kb.field.pathPlaceholder")}
               onChange={(e) => newDoc && setNewDoc({ ...newDoc, path: e.target.value })}
             />
           </label>
@@ -374,22 +376,21 @@ export default function Knowledge({
 
       <Dialog
         open={newSpace !== null}
-        title="Novo espaço"
+        title={t("kb.newSpace.title")}
         onClose={() => setNewSpace(null)}
         actions={
           <>
-            <Button variant="ghost" onClick={() => setNewSpace(null)}>Cancelar</Button>
-            <Button variant="primary" disabled={!newSpace?.trim()} onClick={() => void createSpace()}>Criar</Button>
+            <Button variant="ghost" onClick={() => setNewSpace(null)}>{t("kb.cancel")}</Button>
+            <Button variant="primary" disabled={!newSpace?.trim()} onClick={() => void createSpace()}>{t("kb.create")}</Button>
           </>
         }
       >
         <p className="settings-help">
-          Um espaço é uma coleção com permissão própria. Minúsculas, números, “-” e “_”.
-          Sem grant de grupo, só admin e editores da KB enxergam o espaço.
+          {t("kb.newSpace.help")}
         </p>
         <label className="settings-field">
-          <span>Nome</span>
-          <input value={newSpace ?? ""} placeholder="rh" onChange={(e) => setNewSpace(e.target.value)} />
+          <span>{t("kb.field.name")}</span>
+          <input value={newSpace ?? ""} placeholder={t("kb.field.namePlaceholder")} onChange={(e) => setNewSpace(e.target.value)} />
         </label>
       </Dialog>
 
@@ -403,13 +404,13 @@ export default function Knowledge({
 
       <ConfirmDialog
         open={confirmDelete !== null}
-        title={confirmDelete === "space" ? "Excluir espaço" : "Excluir documento"}
+        title={confirmDelete === "space" ? t("kb.deleteSpace") : t("kb.deleteDoc")}
         message={
           confirmDelete === "space"
-            ? `Apaga o espaço “${permSpace}” inteiro, com todos os documentos e permissões. Não dá para desfazer.`
-            : `Apaga “${doc?.title ?? ""}” da Base de Conhecimento. Não dá para desfazer.`
+            ? t("kb.confirm.deleteSpace", { name: permSpace ?? "" })
+            : t("kb.confirm.deleteDoc", { title: doc?.title ?? "" })
         }
-        confirmLabel="Excluir"
+        confirmLabel={t("kb.delete")}
         destructive
         onConfirm={() => void remove()}
         onClose={() => setConfirmDelete(null)}
@@ -428,6 +429,7 @@ function SpacePermissions({
   onClose: () => void;
   onDelete: () => void;
 }) {
+  const { t } = useT();
   const [groups, setGroups] = useState<Group[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
@@ -441,7 +443,7 @@ function SpacePermissions({
         setGroups(g);
         setSelected(new Set(grants.grants[space] ?? []));
       })
-      .catch((e) => toast(String(e), "error"))
+      .catch((e) => toast(errorMessage(e), "error"))
       .finally(() => setLoading(false));
   }, [space]);
 
@@ -455,33 +457,32 @@ function SpacePermissions({
   async function save() {
     try {
       await api("PUT", `/kb/spaces/${encodeURIComponent(space)}/grants`, { subjects: [...selected] });
-      toast("Permissões salvas");
+      toast(t("kb.toast.permSaved"));
       onClose();
     } catch (e) {
-      toast(String(e), "error");
+      toast(errorMessage(e), "error");
     }
   }
 
   return (
     <Dialog
       open
-      title={`Permissões — ${space}`}
+      title={t("kb.perm.title", { space })}
       onClose={onClose}
       actions={
         <>
-          <Button variant="destructive" onClick={onDelete}>Excluir espaço</Button>
-          <Button variant="ghost" onClick={onClose}>Cancelar</Button>
-          <Button variant="primary" onClick={() => void save()} disabled={loading}>Salvar</Button>
+          <Button variant="destructive" onClick={onDelete}>{t("kb.deleteSpace")}</Button>
+          <Button variant="ghost" onClick={onClose}>{t("kb.cancel")}</Button>
+          <Button variant="primary" onClick={() => void save()} disabled={loading}>{t("kb.save")}</Button>
         </>
       }
     >
       <p className="settings-help">
-        Quem pode LER este espaço. Master e editores da KB sempre leem e escrevem.
-        Sem nenhum grupo marcado, mais ninguém enxerga o conteúdo.
+        {t("kb.perm.help")}
       </p>
       <label className="kb-check">
         <input type="checkbox" checked={selected.has("*")} onChange={() => toggle("*")} />
-        <span>Todos os usuários autenticados</span>
+        <span>{t("kb.perm.all")}</span>
       </label>
       {groups.map((g) => (
         <label key={g.id} className="kb-check">

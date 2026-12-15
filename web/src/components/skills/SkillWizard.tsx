@@ -9,17 +9,14 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "../Button";
 import { Textarea } from "../Input";
 import { Dialog } from "../ui";
+import { useT } from "../../i18n";
 import { errText, skillsApi, watchBuild, type Candidate } from "./api";
 import { scaffoldFromAsk, type SkillForm } from "./frontmatter";
 
 type Step = "ask" | "searching" | "choose" | "build" | "failed";
 
-const STAGE: Record<string, string> = {
-  starting: "Iniciando o agente…",
-  reviewing: "Analisando as fontes…",
-  saving: "Gravando a skill…",
-};
-const COST: Record<string, string> = { free: "grátis", low: "baixo custo", medium: "custo médio", high: "custo alto" };
+const STAGES = ["starting", "reviewing", "saving"];
+const COSTS = ["free", "low", "medium", "high"];
 
 type Props = {
   onClose: () => void;
@@ -30,6 +27,7 @@ type Props = {
 };
 
 export function SkillWizard({ onClose, onBuilt, onScaffold }: Props) {
+  const { t } = useT();
   const [step, setStep] = useState<Step>("ask");
   const [ask, setAsk] = useState("");
   const [cands, setCands] = useState<Candidate[]>([]);
@@ -79,13 +77,13 @@ export function SkillWizard({ onClose, onBuilt, onScaffold }: Props) {
     <Dialog
       open
       wide
-      title="Criar skill"
+      title={t("skills.wizard.title")}
       onClose={onClose}
       actions={
         <>
-          {step === "choose" && <Button variant="ghost" onClick={() => setStep("ask")}>Voltar</Button>}
-          {step === "failed" && <Button variant="ghost" onClick={() => setStep("choose")}>Escolher outra</Button>}
-          <Button variant="ghost" onClick={onClose}>{busy ? "Fechar" : "Cancelar"}</Button>
+          {step === "choose" && <Button variant="ghost" onClick={() => setStep("ask")}>{t("skills.wizard.back")}</Button>}
+          {step === "failed" && <Button variant="ghost" onClick={() => setStep("choose")}>{t("skills.wizard.pickAnother")}</Button>}
+          <Button variant="ghost" onClick={onClose}>{busy ? t("skills.common.close") : t("skills.common.cancel")}</Button>
         </>
       }
     >
@@ -94,47 +92,47 @@ export function SkillWizard({ onClose, onBuilt, onScaffold }: Props) {
 
         {(step === "ask" || step === "searching") && (
           <>
-            <p className="sk-muted">1 · Descreva o que a skill deve ensinar o agente a fazer.</p>
+            <p className="sk-muted">{t("skills.wizard.step1")}</p>
             <Textarea
               autoFocus
-              aria-label="Descrição da skill"
+              aria-label={t("skills.wizard.askAria")}
               rows={5}
               maxLength={500}
-              placeholder="Ex.: resumir PDFs de contratos e listar prazos e multas"
+              placeholder={t("skills.wizard.askPh")}
               value={ask}
               disabled={step === "searching"}
               onChange={(e) => setAsk(e.target.value)}
             />
             <div className="sk-wiz-row">
               <Button variant="primary" disabled={!ready} loading={step === "searching"} onClick={() => void search()}>
-                Gerar com o agente
+                {t("skills.wizard.generate")}
               </Button>
               <Button disabled={!ready || step === "searching"} onClick={() => onScaffold(scaffoldFromAsk(ask))}>
-                Montar um modelo
+                {t("skills.wizard.scaffold")}
               </Button>
             </div>
-            <p className="sk-muted">O agente busca fontes e sintetiza a skill; o modelo abre o editor com um esqueleto para você preencher.</p>
+            <p className="sk-muted">{t("skills.wizard.askHint")}</p>
           </>
         )}
 
         {step === "choose" && (
           <>
-            <p className="sk-muted">2 · Escolha a base para gerar. Você revisa o resultado antes de usar.</p>
-            {cands.length === 0 && <p className="sk-muted">Nada encontrado. Volte e reformule, ou monte um modelo.</p>}
+            <p className="sk-muted">{t("skills.wizard.step2")}</p>
+            {cands.length === 0 && <p className="sk-muted">{t("skills.wizard.noResults")}</p>}
             <ul className="sk-cands">
               {cands.map((c) => (
                 <li key={c.id} className="sk-cand">
                   <div className="sk-cand-head">
                     <strong>{c.title}</strong>
-                    <span className="sk-chip">{COST[c.cost_tier] ?? c.cost_tier}</span>
-                    <span className="sk-chip">complexidade {c.complexity}/5</span>
+                    <span className="sk-chip">{COSTS.includes(c.cost_tier) ? t(`skills.wizard.cost.${c.cost_tier}` as never) : c.cost_tier}</span>
+                    <span className="sk-chip">{t("skills.wizard.complexity", { n: c.complexity })}</span>
                   </div>
                   <p>{c.summary}</p>
                   {c.requires_keys.length > 0 && (
-                    <p className="sk-muted">Exige: {c.requires_keys.map((k) => k.name).join(", ")}</p>
+                    <p className="sk-muted">{t("skills.wizard.requires", { list: c.requires_keys.map((k) => k.name).join(", ") })}</p>
                   )}
-                  {c.risks.length > 0 && <p className="sk-muted">Riscos: {c.risks.join("; ")}</p>}
-                  <Button size="compact" variant="primary" onClick={() => void build(c)}>Gerar esta</Button>
+                  {c.risks.length > 0 && <p className="sk-muted">{t("skills.wizard.risks", { list: c.risks.join("; ") })}</p>}
+                  <Button size="compact" variant="primary" onClick={() => void build(c)}>{t("skills.wizard.generateThis")}</Button>
                 </li>
               ))}
             </ul>
@@ -144,12 +142,12 @@ export function SkillWizard({ onClose, onBuilt, onScaffold }: Props) {
         {step === "build" && (
           <div className="sk-progress" role="status" aria-live="polite">
             <span className="sk-spinner" aria-hidden />
-            <span>{STAGE[stage] ?? STAGE.starting}</span>
-            <p className="sk-muted">Pode levar um minuto. Ao terminar, a skill abre para revisão.</p>
+            <span>{t(`skills.wizard.stage.${STAGES.includes(stage) ? stage : "starting"}` as never)}</span>
+            <p className="sk-muted">{t("skills.wizard.buildHint")}</p>
           </div>
         )}
 
-        {step === "failed" && <p className="sk-muted">A geração não terminou. Tente outra base ou monte um modelo.</p>}
+        {step === "failed" && <p className="sk-muted">{t("skills.wizard.failed")}</p>}
       </div>
     </Dialog>
   );

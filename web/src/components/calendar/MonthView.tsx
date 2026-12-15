@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { CalendarEvent } from "./api";
-import { DOW_SHORT, addDays, fmtTime, isSameDay, occurrenceDate, startOfDay, toDateKey, viewWindow } from "./dates";
+import { useT, fmtDate } from "../../i18n";
+import { addDays, dowShort, fmtTime, isSameDay, occurrenceDate, startOfDay, toDateKey, viewWindow, weekDays } from "./dates";
 import { DRAG_MIME, EventIcons, eventKey, isDraggable, startDrag } from "./EventChip";
 
 interface Props {
@@ -13,6 +14,7 @@ interface Props {
 }
 
 export default function MonthView({ anchor, events, colorOf, onDayClick, onEventClick, onMove }: Props) {
+  const { t } = useT();
   const today = new Date();
   const [over, setOver] = useState<string | null>(null);
   const { from } = viewWindow("month", anchor);
@@ -28,8 +30,8 @@ export default function MonthView({ anchor, events, colorOf, onDayClick, onEvent
   }
 
   return (
-    <div className="calx-month" role="grid" aria-label="visão mensal">
-      {DOW_SHORT.map((d) => <div key={d} className="calx-dow" role="columnheader">{d}</div>)}
+    <div className="calx-month" role="grid" aria-label={t("calendar.month.aria")}>
+      {weekDays().map((d) => <div key={d.getDay()} className="calx-dow" role="columnheader">{dowShort(d)}</div>)}
       {days.map((day) => {
         const key = toDateKey(day);
         const list = byDay.get(key) ?? [];
@@ -41,7 +43,7 @@ export default function MonthView({ anchor, events, colorOf, onDayClick, onEvent
             role="gridcell"
             tabIndex={0}
             aria-current={isToday ? "date" : undefined}
-            aria-label={day.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" })}
+            aria-label={fmtDate(day, { weekday: "long", day: "numeric", month: "long" })}
             className={`calx-cell${other ? " other" : ""}${isToday ? " today" : ""}${over === key ? " drop" : ""}`}
             onClick={() => onDayClick(startOfDay(day))}
             onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onDayClick(startOfDay(day)); } }}
@@ -70,7 +72,7 @@ export default function MonthView({ anchor, events, colorOf, onDayClick, onEvent
                 <EventIcons ev={ev} />
               </button>
             ))}
-            {list.length > 3 && <span className="calx-more">+{list.length - 3} mais</span>}
+            {list.length > 3 && <span className="calx-more">{t("calendar.month.more", { n: list.length - 3 })}</span>}
           </div>
         );
       })}

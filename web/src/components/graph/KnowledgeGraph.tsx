@@ -5,10 +5,12 @@ import { errMsg } from "../mind/http";
 import { graphApi, type KDetail, type KEntity, type KHealth, type KHit, type KStats, type KSubgraph } from "./api";
 import { typeColor } from "./colors";
 import ForceGraph, { type GEdge, type GNode } from "./ForceGraph";
+import { useT } from "../../i18n";
 
 const nodeR = (degree: number) => 5 + Math.min(10, Math.sqrt(degree) * 2.2);
 
 export default function KnowledgeGraph({ onOpenInVault }: { onOpenInVault?: (path: string) => void }) {
+  const { t } = useT();
   const [stats, setStats] = useState<KStats | null>(null);
   const [health, setHealth] = useState<KHealth | null>(null);
   const [list, setList] = useState<KEntity[]>([]);
@@ -35,7 +37,7 @@ export default function KnowledgeGraph({ onOpenInVault }: { onOpenInVault?: (pat
 
   useEffect(() => {
     if (stats && !stats.enabled) return;
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       graphApi.entities(search.trim(), typeFilter)
         .then((r) => {
           const sorted = [...r.entities].sort((a, b) => b.degree - a.degree);
@@ -45,7 +47,7 @@ export default function KnowledgeGraph({ onOpenInVault }: { onOpenInVault?: (pat
         })
         .catch((e) => setError(errMsg(e)));
     }, 200);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   }, [search, typeFilter, stats]);
 
   useEffect(() => {
@@ -79,11 +81,11 @@ export default function KnowledgeGraph({ onOpenInVault }: { onOpenInVault?: (pat
   );
   const types = useMemo(() => Object.entries(stats?.types ?? {}).sort((a, b) => b[1] - a[1]), [stats]);
 
-  if (loading) return <p className="ax-note ax-loading">Carregando…</p>;
+  if (loading) return <p className="ax-note ax-loading">{t("mind.loading")}</p>;
   if (stats && !stats.enabled) {
     return (
       <div className="gv-empty">
-        <p>O grafo de conhecimento (GraphRAG) não está ativo neste motor.</p>
+        <p>{t("mind.kg.disabled")}</p>
         {health?.error && <p className="gv-muted">{String(health.error)}</p>}
       </div>
     );
@@ -93,15 +95,15 @@ export default function KnowledgeGraph({ onOpenInVault }: { onOpenInVault?: (pat
     <div className="gv-layout">
       <aside className="gv-side">
         <form className="gv-ask" onSubmit={(e) => { e.preventDefault(); void runAsk(); }}>
-          <Input aria-label="perguntar ao conhecimento" placeholder="Perguntar ao conhecimento…" value={ask} onChange={(e) => setAsk(e.target.value)} />
-          <Button type="submit" variant="primary" size="compact" disabled={!ask.trim()}>Buscar</Button>
+          <Input aria-label={t("mind.kg.ask.aria")} placeholder={t("mind.kg.ask.placeholder")} value={ask} onChange={(e) => setAsk(e.target.value)} />
+          <Button type="submit" variant="primary" size="compact" disabled={!ask.trim()}>{t("mind.kg.search")}</Button>
         </form>
-        <Input aria-label="filtrar entidades" placeholder="Filtrar entidades" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <Input aria-label={t("mind.kg.filter.aria")} placeholder={t("mind.kg.filter.placeholder")} value={search} onChange={(e) => setSearch(e.target.value)} />
         <div className="gv-chips">
-          <button className={`gv-chip ${typeFilter === null ? "on" : ""}`} onClick={() => setTypeFilter(null)}>todos {stats?.entities ?? ""}</button>
-          {types.map(([t, n]) => (
-            <button key={t} className={`gv-chip ${typeFilter === t ? "on" : ""}`} onClick={() => setTypeFilter(typeFilter === t ? null : t)}>
-              <i className="gv-dot" style={{ background: typeColor(t) }} />{t} {n}
+          <button className={`gv-chip ${typeFilter === null ? "on" : ""}`} onClick={() => setTypeFilter(null)}>{t("mind.kg.chipAll", { n: stats?.entities ?? 0 })}</button>
+          {types.map(([ty, n]) => (
+            <button key={ty} className={`gv-chip ${typeFilter === ty ? "on" : ""}`} onClick={() => setTypeFilter(typeFilter === ty ? null : ty)}>
+              <i className="gv-dot" style={{ background: typeColor(ty) }} />{ty} {n}
             </button>
           ))}
         </div>
@@ -113,7 +115,7 @@ export default function KnowledgeGraph({ onOpenInVault }: { onOpenInVault?: (pat
               <span className="gv-row-n">{e.degree}</span>
             </button>
           ))}
-          {list.length === 0 && <p className="gv-muted">Nenhuma entidade.</p>}
+          {list.length === 0 && <p className="gv-muted">{t("mind.kg.noEntities")}</p>}
         </div>
       </aside>
 
@@ -121,15 +123,15 @@ export default function KnowledgeGraph({ onOpenInVault }: { onOpenInVault?: (pat
         {error && <p className="banner gv-banner" role="alert">{error}</p>}
         {gNodes.length > 0
           ? <ForceGraph nodes={gNodes} edges={gEdges} selectedId={selected == null ? null : String(selected)} onSelect={(id) => { setSelected(Number(id)); setHits(null); }} />
-          : <div className="gv-empty"><p>Sem entidades indexadas ainda. Indexe arquivos do vault para povoar o grafo.</p></div>}
-        {stats && <div className="gv-stat">{stats.entities} entidades · {stats.triples} relações</div>}
+          : <div className="gv-empty"><p>{t("mind.kg.emptyGraph")}</p></div>}
+        {stats && <div className="gv-stat">{t("mind.kg.stat", { entities: stats.entities, triples: stats.triples })}</div>}
       </div>
 
       <aside className="gv-detail">
         {hits ? (
           <>
-            <h3 className="gv-h">Resultados</h3>
-            {hits.length === 0 && <p className="gv-muted">Nada encontrado.</p>}
+            <h3 className="gv-h">{t("mind.kg.results")}</h3>
+            {hits.length === 0 && <p className="gv-muted">{t("mind.kg.noResults")}</p>}
             {hits.map((h) => (
               <div key={h.chunk_id} className="gv-hit">
                 <button className="link" onClick={() => onOpenInVault?.(h.source_path)}>{h.source_path}</button>
@@ -141,10 +143,10 @@ export default function KnowledgeGraph({ onOpenInVault }: { onOpenInVault?: (pat
         ) : detail?.entity ? (
           <>
             <h3 className="gv-h">{detail.entity.name}</h3>
-            <p className="gv-muted"><i className="gv-dot" style={{ background: typeColor(detail.entity.type) }} />{detail.entity.type} · {detail.degree} conexões</p>
+            <p className="gv-muted"><i className="gv-dot" style={{ background: typeColor(detail.entity.type) }} />{detail.entity.type} · {t("mind.kg.connections", { n: detail.degree })}</p>
             {detail.entity.description && <p className="gv-desc">{detail.entity.description}</p>}
-            <h4 className="gv-sub">Relações</h4>
-            {detail.relations.length === 0 && <p className="gv-muted">Nenhuma.</p>}
+            <h4 className="gv-sub">{t("mind.kg.relations")}</h4>
+            {detail.relations.length === 0 && <p className="gv-muted">{t("mind.kg.none")}</p>}
             <ul className="gv-rels">
               {detail.relations.map((r, i) => (
                 <li key={i}>
@@ -153,7 +155,7 @@ export default function KnowledgeGraph({ onOpenInVault }: { onOpenInVault?: (pat
                 </li>
               ))}
             </ul>
-            {detail.chunks.length > 0 && <h4 className="gv-sub">Menções</h4>}
+            {detail.chunks.length > 0 && <h4 className="gv-sub">{t("mind.kg.mentions")}</h4>}
             <ul className="gv-rels">
               {detail.chunks.map((c) => (
                 <li key={c.chunk_id}>
@@ -163,7 +165,7 @@ export default function KnowledgeGraph({ onOpenInVault }: { onOpenInVault?: (pat
               ))}
             </ul>
           </>
-        ) : <p className="gv-muted">Selecione uma entidade no grafo ou na lista.</p>}
+        ) : <p className="gv-muted">{t("mind.kg.select")}</p>}
       </aside>
     </div>
   );

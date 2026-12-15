@@ -1,4 +1,5 @@
 import { api } from "../../api";
+import { t } from "../../i18n";
 import type { BotItem } from "../chat/bots";
 
 /** Rotas do engine: GET/POST /bots, PATCH/DELETE /bots/{id}, /teams, /sessions/{sid}/team. */
@@ -37,7 +38,7 @@ export const deleteBotApi = (id: string, chats: "archive" | "delete" | "keep" = 
 /** Duplica: mesmo persona/ícone/cor/modelo, nome "X (cópia)", sem histórico. */
 export function duplicateBot(bot: BotItem): Promise<BotItem> {
   return api<BotItem>("POST", "/api/bots", {
-    name: `${bot.name} (cópia)`,
+    name: t("skills.bots.copyName", { name: bot.name }),
     persona: bot.persona,
     description: bot.description,
     icon: bot.icon,

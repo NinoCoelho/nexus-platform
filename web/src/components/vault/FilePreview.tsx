@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { fetchVaultBlob } from "../../api";
+import { useT } from "../../i18n";
 import { highlight, type PreviewKind } from "./highlight";
 
 /** Pré-visualização por tipo. Mídia vem do /vault/raw (exige Bearer) via blob URL. */
 export default function FilePreview({
   path, kind, content,
 }: { path: string; kind: PreviewKind; content: string }) {
+  const { t } = useT();
   const media = kind === "image" || kind === "pdf" || kind === "audio" || kind === "video";
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -29,19 +31,19 @@ export default function FilePreview({
   const segs = useMemo(() => (kind === "code" || kind === "json" ? highlight(pretty) : null), [kind, pretty]);
 
   if (media) {
-    if (failed) return <p className="vault-empty-note">Não foi possível carregar o arquivo.</p>;
-    if (!url) return <p className="vault-empty-note">Carregando…</p>;
+    if (failed) return <p className="vault-empty-note">{t("vault.preview.failed")}</p>;
+    if (!url) return <p className="vault-empty-note">{t("vault.preview.loading")}</p>;
     return (
       <div className={`vault-preview vault-preview-${kind}`}>
         {kind === "image" && <img src={url} alt={path.split("/").pop() ?? path} />}
         {kind === "pdf" && <iframe src={url} title={path} />}
         {kind === "audio" && <audio src={url} controls />}
         {kind === "video" && <video src={url} controls />}
-        <a className="link" href={url} download={path.split("/").pop()}>Baixar arquivo</a>
+        <a className="link" href={url} download={path.split("/").pop()}>{t("vault.preview.download")}</a>
       </div>
     );
   }
-  if (kind === "binary") return <p className="vault-empty-note">Este arquivo é binário e não pode ser exibido aqui.</p>;
+  if (kind === "binary") return <p className="vault-empty-note">{t("vault.preview.binary")}</p>;
   return (
     <div className="vault-preview vault-preview-code">
       <pre className="vault-code" tabIndex={0}>

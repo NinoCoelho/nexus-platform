@@ -1,1 +1,22 @@
-{}
+{
+  "common.save": "Salvar",
+  "common.cancel": "Cancelar",
+  "common.close": "Fechar",
+  "common.delete": "Excluir",
+  "common.edit": "Editar",
+  "common.back": "Voltar",
+  "common.loading": "Carregando…",
+  "common.retry": "Tentar de novo",
+  "common.search": "Buscar",
+  "common.confirm": "Confirmar",
+  "common.yes": "Sim",
+  "common.no": "Não",
+  "common.copy": "Copiar",
+  "common.copied": "Copiado",
+  "common.code.copy": "copiar código",
+  "common.chart.loading": "Carregando gráfico…",
+  "common.chart.empty": "sem dados para o gráfico",
+  "common.chart.error": "erro no gráfico: {error}",
+  "common.chart.value": "valor",
+  "common.diagram.rendering": "Renderizando diagrama…"
+}

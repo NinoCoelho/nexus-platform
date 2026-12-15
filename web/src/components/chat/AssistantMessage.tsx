@@ -52,6 +52,7 @@ export function AssistantMsg({
   /** Raciocínio ainda em curso: o rótulo varia enquanto o modelo pensa. */
   reasoningLive?: boolean;
 }) {
+  const { t } = useT();
   const [copied, setCopied] = useState(false);
   const [isPinned, setIsPinned] = useState(Boolean(pinned));
   const [fb, setFb] = useState<"up" | "down" | null>(feedback ?? null);
@@ -117,47 +118,47 @@ export function AssistantMsg({
       <div className="msg-actions">
         <button
           className={`icon-btn${isPinned ? " is-active" : ""}`}
-          title={isPinned ? "desfixar" : "fixar no histórico"}
+          title={isPinned ? t("chat.msg.unpin") : t("chat.msg.pin")}
           onClick={() => void setPin()}
         >
           <Pin size={14} />
         </button>
         <button
           className={`icon-btn${fb === "up" ? " is-active" : ""}`}
-          title={fb === "up" ? "remover positivo" : "útil"}
+          title={fb === "up" ? t("chat.msg.removeUp") : t("chat.msg.useful")}
           onClick={() => void sendFb("up")}
         >
           <ThumbsUp size={14} />
         </button>
         <button
           className={`icon-btn${fb === "down" ? " is-active" : ""}`}
-          title={fb === "down" ? "remover negativo" : "não útil"}
+          title={fb === "down" ? t("chat.msg.removeDown") : t("chat.msg.notUseful")}
           onClick={() => void sendFb("down")}
         >
           <ThumbsDown size={14} />
         </button>
         <button
           className={`icon-btn${speaking ? " is-active" : ""}`}
-          title={speaking ? "parar leitura" : "ler em voz alta"}
+          title={speaking ? t("chat.msg.stopReading") : t("chat.msg.readAloud")}
           onClick={() => void toggleSpeak()}
         >
           {speaking ? <Square size={14} /> : <Volume2 size={14} />}
         </button>
         {onForward && (
-          <button className="icon-btn" title="encaminhar para outro bot" onClick={onForward}>
+          <button className="icon-btn" title={t("chat.msg.forward")} onClick={onForward}>
             <Forward size={14} />
           </button>
         )}
         <button
           className="icon-btn"
-          title={raw ? "ver formatado" : "ver markdown"}
+          title={raw ? t("chat.msg.viewFormatted") : t("chat.msg.viewMarkdown")}
           onClick={() => setRaw(!raw)}
         >
           <FileCode2 size={14} />
         </button>
         <button
           className="icon-btn"
-          title="copiar resposta"
+          title={t("chat.msg.copy")}
           onClick={() => {
             navigator.clipboard.writeText(content);
             setCopied(true);
@@ -167,7 +168,7 @@ export function AssistantMsg({
           {copied ? <Check size={14} /> : <Copy size={14} />}
         </button>
         {onUndo && (
-          <button className="icon-btn" title="desfazer último turno" onClick={onUndo}>
+          <button className="icon-btn" title={t("chat.msg.undo")} onClick={onUndo}>
             <RotateCcw size={14} />
           </button>
         )}

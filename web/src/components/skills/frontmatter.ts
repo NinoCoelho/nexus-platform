@@ -2,6 +2,7 @@
 // Só os campos que o formulário edita são estruturados; qualquer outra chave
 // do frontmatter é preservada literalmente em `extra`.
 
+import { t } from "../../i18n";
 import type { KeyReq } from "./api";
 
 export type SkillForm = {
@@ -105,31 +106,15 @@ export function parseSkill(raw: string): SkillForm | null {
   return form;
 }
 
-export const SCAFFOLD_BODY = `# {{titulo}}
-
-## Quando usar
-
-Descreva em que situações o agente deve recorrer a esta skill.
-
-## Passos
-
-1. Primeiro passo.
-2. Segundo passo.
-
-## Observações
-
-Cuidados, limites e exemplos.
-`;
-
 export function scaffoldFromAsk(ask: string): SkillForm {
   const name = slugify(ask.split(/\s+/).slice(0, 5).join(" ")) || "nova-skill";
   const title = ask.trim().replace(/\s+/g, " ").slice(0, 80);
   return {
     name,
-    description: title ? `Use quando o usuário pedir: ${title}` : "",
+    description: title ? t("skills.scaffold.description", { title }) : "",
     tags: [],
     keys: [],
     extra: "",
-    body: SCAFFOLD_BODY.replace("{{titulo}}", title || name),
+    body: t("skills.scaffold.body", { title: title || name }),
   };
 }

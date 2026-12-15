@@ -3,6 +3,7 @@ import { RefreshCw } from "lucide-react";
 import { Button } from "../Button";
 import { Badge, toast } from "../ui";
 import { call, errMsg, fmtDuration, fmtWhen } from "../mind/http";
+import { useT } from "../../i18n";
 import "./heartbeat.css";
 
 interface Beat {
@@ -17,29 +18,30 @@ interface LogEntry {
 }
 interface AgentEvent { event_id: string; title: string; start: string; status: string; trigger: string; calendar_title: string; rrule: string | null; assignee: string | null }
 
-const HEALTH: Record<Beat["health"], { label: string; tone?: "success" | "danger" | "warning" }> = {
-  healthy: { label: "saudável", tone: "success" },
-  error: { label: "com erro", tone: "danger" },
-  idle: { label: "aguardando", tone: "warning" },
-  unknown: { label: "desconhecido" },
-};
-const STATUS_LABEL: Record<LogEntry["status"], string> = { running: "rodando", done: "concluído", failed: "falhou" };
+const HEALTH = {
+  healthy: { labelKey: "mind.hb.health.healthy", tone: "success" },
+  error: { labelKey: "mind.hb.health.error", tone: "danger" },
+  idle: { labelKey: "mind.hb.health.idle", tone: "warning" },
+  unknown: { labelKey: "mind.hb.health.unknown", tone: undefined },
+} as const;
+const STATUS_KEY = { running: "mind.hb.status.running", done: "mind.hb.status.done", failed: "mind.hb.status.failed" } as const;
 
 function LogList({ id }: { id: string }) {
+  const { t } = useT();
   const [entries, setEntries] = useState<LogEntry[] | null>(null);
   useEffect(() => {
     call<{ entries: LogEntry[] }>("GET", `/heartbeat/${encodeURIComponent(id)}/log?limit=20`)
       .then((r) => setEntries(r.entries)).catch(() => setEntries([]));
   }, [id]);
-  if (!entries) return <p className="hb-muted">Carregando…</p>;
-  if (!entries.length) return <p className="hb-muted">Sem disparos registrados.</p>;
+  if (!entries) return <p className="hb-muted">{t("mind.loading")}</p>;
+  if (!entries.length) return <p className="hb-muted">{t("mind.hb.noFirings")}</p>;
   return (
     <ul className="hb-log">
       {entries.map((e) => (
         <li key={e.id}>
           <span className="hb-muted">{fmtWhen(e.timestamp)}</span>
           <span>{e.event_title || "—"}</span>
-          <Badge tone={e.status === "done" ? "success" : e.status === "failed" ? "danger" : undefined}>{STATUS_LABEL[e.status]}</Badge>
+          <Badge tone={e.status === "done" ? "success" : e.status === "failed" ? "danger" : undefined}>{t(STATUS_KEY[e.status])}</Badge>
           <span className="hb-muted">{fmtDuration(e.duration_ms)}</span>
           {e.error && <span className="hb-err">{e.error}</span>}
         </li>
@@ -49,6 +51,7 @@ function LogList({ id }: { id: string }) {
 }
 
 export default function HeartbeatPanel() {
+  const { t } = useT();
   const [data, setData] = useState<BeatList | null>(null);
   const [events, setEvents] = useState<AgentEvent[]>([]);
   const [open, setOpen] = useState<string | null>(null);
@@ -76,15 +79,19 @@ export default function HeartbeatPanel() {
       <div className="hb-head">
         <p className="hb-muted">
           {data
-            ? `Scheduler ${data.scheduler_running ? "ativo" : "parado"}${data.tick_interval ? ` · tick ${data.tick_interval}s` : ""}${data.degraded ? " · modo degradado" : ""}`
+            ? [
+                t("mind.hb.scheduler", { state: data.scheduler_running ? t("mind.hb.scheduler.on") : t("mind.hb.scheduler.off") }),
+                data.tick_interval ? t("mind.hb.tick", { n: data.tick_interval }) : "",
+                data.degraded ? t("mind.hb.degraded") : "",
+              ].filter(Boolean).join(" · ")
             : ""}
         </p>
-        <Button variant="ghost" size="compact" onClick={() => act("_reload", () => call("POST", "/heartbeat/reload"), "Heartbeats recarregados")} loading={busy === "_reload"}>
-          <RefreshCw size={14} /> Recarregar
+        <Button variant="ghost" size="compact" onClick={() => act("_reload", () => call("POST", "/heartbeat/reload"), t("mind.hb.reloaded"))} loading={busy === "_reload"}>
+          <RefreshCw size={14} /> {t("mind.hb.reload")}
         </Button>
       </div>
       {error && <p className="banner hb-banner" role="alert">{error}</p>}
-      {data && data.heartbeats.length === 0 && <p className="hb-empty">Nenhum heartbeat registrado.</p>}
+      {data && data.heartbeats.length === 0 && <p className="hb-empty">{t("mind.hb.empty")}</p>}
       <div className="hb-list">
         {data?.heartbeats.map((b) => (
           <article key={b.id} className="hb-card">
@@ -93,33 +100,33 @@ export default function HeartbeatPanel() {
                 <h3 className="hb-name">{b.name}</h3>
                 {b.description && <p className="hb-desc">{b.description}</p>}
                 <p className="hb-meta">
-                  <code>{b.schedule}</code> · último disparo {fmtWhen(b.last_fired)} · próximo {b.next_due === "now" ? "agora" : fmtWhen(b.next_due)}
+                  <code>{b.schedule}</code> · {t("mind.hb.meta", { last: fmtWhen(b.last_fired), next: b.next_due === "now" ? t("mind.hb.now") : fmtWhen(b.next_due) })}
                 </p>
                 {b.last_error && <p className="hb-err">{b.last_error}</p>}
               </div>
-              <Badge tone={HEALTH[b.health].tone}>{HEALTH[b.health].label}</Badge>
+              <Badge tone={HEALTH[b.health].tone}>{t(HEALTH[b.health].labelKey)}</Badge>
               <label className="hb-switch">
                 <input type="checkbox" checked={b.enabled} disabled={busy === b.id}
-                  onChange={(e) => act(b.id, () => call("PATCH", `/heartbeat/${encodeURIComponent(b.id)}`, { enabled: e.target.checked }), e.target.checked ? "Ativado" : "Desativado")} />
-                ativo
+                  onChange={(e) => act(b.id, () => call("PATCH", `/heartbeat/${encodeURIComponent(b.id)}`, { enabled: e.target.checked }), e.target.checked ? t("mind.hb.enabled") : t("mind.hb.disabled"))} />
+                {t("mind.hb.active")}
               </label>
               <Button size="compact" disabled={!b.enabled} loading={busy === `${b.id}:t`}
-                onClick={() => act(`${b.id}:t`, () => call("POST", `/heartbeat/${encodeURIComponent(b.id)}/trigger`), "Disparado")}>Disparar</Button>
-              <Button variant="ghost" size="compact" onClick={() => setOpen(open === b.id ? null : b.id)}>{open === b.id ? "Ocultar" : "Histórico"}</Button>
+                onClick={() => act(`${b.id}:t`, () => call("POST", `/heartbeat/${encodeURIComponent(b.id)}/trigger`), t("mind.hb.fired"))}>{t("mind.hb.fire")}</Button>
+              <Button variant="ghost" size="compact" onClick={() => setOpen(open === b.id ? null : b.id)}>{open === b.id ? t("mind.hb.hide") : t("mind.hb.history")}</Button>
             </div>
             {open === b.id && <LogList id={b.id} />}
           </article>
         ))}
       </div>
 
-      <h3 className="hb-section">Eventos atribuídos ao agente</h3>
-      {events.length === 0 ? <p className="hb-muted">Nenhum evento de calendário atribuído ao agente.</p> : (
+      <h3 className="hb-section">{t("mind.hb.events")}</h3>
+      {events.length === 0 ? <p className="hb-muted">{t("mind.hb.noEvents")}</p> : (
         <ul className="hb-log">
           {events.map((ev) => (
             <li key={`${ev.event_id}`}>
               <span className="hb-muted">{fmtWhen(ev.start)}</span>
               <span>{ev.title}</span>
-              <span className="hb-muted">{ev.calendar_title}{ev.rrule ? " · recorrente" : ""}</span>
+              <span className="hb-muted">{ev.calendar_title}{ev.rrule ? ` · ${t("mind.hb.recurring")}` : ""}</span>
               <Badge>{ev.status}</Badge>
             </li>
           ))}

@@ -3,9 +3,11 @@ import { Button } from "../components/Button";
 import { Input } from "../components/Input";
 import { BoardView } from "../components/kanban/BoardView";
 import { kanban, type BoardSummary } from "../components/kanban/api";
+import { errorMessage, useT } from "../i18n";
 import "../styles/kanban.css";
 
 export default function Kanban() {
+  const { t } = useT();
   const [boards, setBoards] = useState<BoardSummary[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -15,7 +17,7 @@ export default function Kanban() {
   const refreshBoards = useCallback(async () => {
     try {
       setBoards(await kanban.listBoards());
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { setError(errorMessage(e)); }
     finally { setLoaded(true); }
   }, []);
   useEffect(() => { void refreshBoards(); }, [refreshBoards]);
@@ -26,11 +28,11 @@ export default function Kanban() {
     setError("");
     try {
       const path = raw.endsWith(".md") ? raw : `${raw}.md`;
-      await kanban.createBoard(path, path.split("/").pop()!.replace(/\.md$/, ""), ["A fazer", "Fazendo", "Feito"]);
+      await kanban.createBoard(path, path.split("/").pop()!.replace(/\.md$/, ""), [t("kanban.default.todo"), t("kanban.default.doing"), t("kanban.default.done")]);
       setNewBoard("");
       await refreshBoards();
       setOpen(path);
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { setError(errorMessage(e)); }
   }
 
   if (open) {
@@ -47,29 +49,26 @@ export default function Kanban() {
 
   const createForm = (
     <form className="kb-create" onSubmit={(e) => { e.preventDefault(); void createBoard(); }}>
-      <Input aria-label="novo board" placeholder="novo board (ex.: projetos/board.md)" value={newBoard} onChange={(e) => setNewBoard(e.target.value)} />
-      <Button type="submit" variant="primary" size="compact" disabled={!newBoard.trim()}>Criar board</Button>
+      <Input aria-label={t("kanban.home.newAria")} placeholder={t("kanban.home.newPlaceholder")} value={newBoard} onChange={(e) => setNewBoard(e.target.value)} />
+      <Button type="submit" variant="primary" size="compact" disabled={!newBoard.trim()}>{t("kanban.home.create")}</Button>
     </form>
   );
 
   return (
     <div className="kb kb-home">
       <header className="kb-home-head">
-        <h2 className="kb-title">Kanban</h2>
+        <h2 className="kb-title">{t("kanban.title")}</h2>
         {boards.length > 0 && createForm}
       </header>
       {error && <p className="banner kb-banner" role="alert">{error}</p>}
-      {!loaded && !error && <p className="kb-loading">Carregando boards…</p>}
+      {!loaded && !error && <p className="kb-loading">{t("kanban.home.loading")}</p>}
       {loaded && boards.length === 0 && (
         <div className="kb-empty">
           <div className="kb-empty-art" aria-hidden>
             <span /><span /><span />
           </div>
-          <h3>Um quadro para o que está em andamento</h3>
-          <p>
-            Um board organiza tarefas em colunas, como A fazer, Fazendo e Feito. Cada card é um arquivo
-            de texto no seu vault, e você o move de coluna arrastando. Comece criando o primeiro.
-          </p>
+          <h3>{t("kanban.home.emptyTitle")}</h3>
+          <p>{t("kanban.home.emptyBody")}</p>
           {createForm}
         </div>
       )}

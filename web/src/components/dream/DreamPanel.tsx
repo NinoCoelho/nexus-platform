@@ -3,6 +3,7 @@ import { Button } from "../Button";
 import { ConfirmDialog, Badge, Dialog, toast } from "../ui";
 import { RichMarkdown } from "../markdown/RichMarkdown";
 import { call, errMsg, fmtDuration, fmtWhen } from "../mind/http";
+import { fmtNumber, useT } from "../../i18n";
 import "./dream.css";
 
 interface Run {
@@ -14,18 +15,19 @@ interface Journal { date: string; preview: string; size: number }
 interface Suggestion { name: string; filename: string; description: string; content: string }
 
 const DEPTHS = [
-  { id: "light", label: "Leve" },
-  { id: "medium", label: "Média" },
-  { id: "deep", label: "Profunda" },
-];
-const RUN_STATUS: Record<string, { label: string; tone?: "success" | "danger" | "warning" }> = {
-  done: { label: "concluído", tone: "success" },
-  completed: { label: "concluído", tone: "success" },
-  failed: { label: "falhou", tone: "danger" },
-  running: { label: "rodando", tone: "warning" },
+  { id: "light", labelKey: "mind.dream.depth.light" },
+  { id: "medium", labelKey: "mind.dream.depth.medium" },
+  { id: "deep", labelKey: "mind.dream.depth.deep" },
+] as const;
+const RUN_STATUS: Record<string, { labelKey: "mind.dream.status.done" | "mind.dream.status.failed" | "mind.dream.status.running"; tone: "success" | "danger" | "warning" }> = {
+  done: { labelKey: "mind.dream.status.done", tone: "success" },
+  completed: { labelKey: "mind.dream.status.done", tone: "success" },
+  failed: { labelKey: "mind.dream.status.failed", tone: "danger" },
+  running: { labelKey: "mind.dream.status.running", tone: "warning" },
 };
 
 export default function DreamPanel() {
+  const { t } = useT();
   const [status, setStatus] = useState<Status | null>(null);
   const [journal, setJournal] = useState<Journal[]>([]);
   const [sugs, setSugs] = useState<Suggestion[]>([]);
@@ -51,7 +53,7 @@ export default function DreamPanel() {
     setRunning(true);
     try {
       const r = await call<{ status: string; error: string | null }>("POST", `/dream/trigger?depth=${depth}`);
-      if (r.error) toast(r.error, "error"); else toast("Sonho concluído", "success");
+      if (r.error) toast(r.error, "error"); else toast(t("mind.dream.done"), "success");
       await load();
     } catch (e) { toast(errMsg(e), "error"); }
     finally { setRunning(false); }
@@ -65,7 +67,7 @@ export default function DreamPanel() {
   async function accept(s: Suggestion) {
     try {
       const r = await call<{ skill_name: string }>("POST", `/dream/suggestions/${encodeURIComponent(s.filename)}/accept`);
-      toast(`Skill “${r.skill_name}” criada`, "success");
+      toast(t("mind.dream.skillCreated", { name: r.skill_name }), "success");
       await load();
     } catch (e) { toast(errMsg(e), "error"); }
   }
@@ -80,27 +82,27 @@ export default function DreamPanel() {
         <section className="dr-card">
           <div className="dr-row">
             <div className="dr-main">
-              <h3 className="dr-h">Consolidação de memória</h3>
+              <h3 className="dr-h">{t("mind.dream.title")}</h3>
               <p className="dr-muted">
-                {status.enabled ? "Ativa" : "Desativada na configuração"}{status.running || running ? " · rodando agora" : ""}
+                {status.enabled ? t("mind.dream.active") : t("mind.dream.disabled")}{status.running || running ? ` · ${t("mind.dream.runningNow")}` : ""}
               </p>
             </div>
-            <select className="dr-select" aria-label="profundidade" value={depth} onChange={(e) => setDepth(e.target.value)}>
-              {DEPTHS.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
+            <select className="dr-select" aria-label={t("mind.dream.depth.aria")} value={depth} onChange={(e) => setDepth(e.target.value)}>
+              {DEPTHS.map((d) => <option key={d.id} value={d.id}>{t(d.labelKey)}</option>)}
             </select>
-            <Button variant="primary" size="compact" loading={running} disabled={!status.enabled || status.running} onClick={() => void trigger()}>Sonhar agora</Button>
+            <Button variant="primary" size="compact" loading={running} disabled={!status.enabled || status.running} onClick={() => void trigger()}>{t("mind.dream.dreamNow")}</Button>
           </div>
           {b && b.daily_limit > 0 && (
-            <div className="dr-budget" title={`${b.used_today} de ${b.daily_limit} tokens`}>
+            <div className="dr-budget" title={t("mind.dream.budget.title", { used: b.used_today, limit: b.daily_limit })}>
               <div className="dr-bar"><i style={{ width: `${pct}%` }} /></div>
-              <span className="dr-muted">{b.used_today.toLocaleString("pt-BR")} / {b.daily_limit.toLocaleString("pt-BR")} tokens hoje</span>
+              <span className="dr-muted">{t("mind.dream.budget.text", { used: fmtNumber(b.used_today), limit: fmtNumber(b.daily_limit) })}</span>
             </div>
           )}
         </section>
       )}
 
-      <h3 className="dr-section">Sugestões de skills {sugs.length > 0 && `(${sugs.length})`}</h3>
-      {sugs.length === 0 && <p className="dr-muted">Nenhuma sugestão pendente.</p>}
+      <h3 className="dr-section">{t("mind.dream.suggestions")} {sugs.length > 0 && `(${sugs.length})`}</h3>
+      {sugs.length === 0 && <p className="dr-muted">{t("mind.dream.noSuggestions")}</p>}
       {sugs.map((s) => (
         <section key={s.filename} className="dr-card">
           <div className="dr-row">
@@ -108,14 +110,14 @@ export default function DreamPanel() {
               <h4 className="dr-name">{s.name}</h4>
               {s.description && <p className="dr-muted">{s.description}</p>}
             </div>
-            <Button variant="primary" size="compact" onClick={() => void accept(s)}>Aceitar</Button>
-            <Button variant="ghost" size="compact" onClick={() => setDismiss(s)}>Descartar</Button>
+            <Button variant="primary" size="compact" onClick={() => void accept(s)}>{t("mind.dream.accept")}</Button>
+            <Button variant="ghost" size="compact" onClick={() => setDismiss(s)}>{t("mind.dream.dismiss")}</Button>
           </div>
         </section>
       ))}
 
-      <h3 className="dr-section">Diário</h3>
-      {journal.length === 0 && <p className="dr-muted">Ainda não há entradas.</p>}
+      <h3 className="dr-section">{t("mind.dream.journal")}</h3>
+      {journal.length === 0 && <p className="dr-muted">{t("mind.dream.noJournal")}</p>}
       <ul className="dr-list">
         {journal.map((j) => (
           <li key={j.date}>
@@ -127,32 +129,32 @@ export default function DreamPanel() {
         ))}
       </ul>
 
-      <h3 className="dr-section">Execuções recentes</h3>
-      {status && status.recent_runs.length === 0 && <p className="dr-muted">Nenhuma execução.</p>}
+      <h3 className="dr-section">{t("mind.dream.recentRuns")}</h3>
+      {status && status.recent_runs.length === 0 && <p className="dr-muted">{t("mind.dream.noRuns")}</p>}
       <ul className="dr-list">
         {status?.recent_runs.map((r) => {
-          const st = RUN_STATUS[r.status] ?? { label: r.status };
+          const st = RUN_STATUS[r.status];
           return (
             <li key={r.id} className="dr-run">
               <span className="dr-muted">{fmtWhen(r.started_at)}</span>
               <span>{r.depth}</span>
-              <Badge tone={st.tone}>{st.label}</Badge>
-              <span className="dr-muted">{fmtDuration(r.duration_ms)} · {(r.tokens_in + r.tokens_out).toLocaleString("pt-BR")} tokens</span>
-              <span className="dr-muted">{r.memories_merged} fundidas · {r.insights_generated} insights · {r.skills_created} skills</span>
+              <Badge tone={st?.tone}>{st ? t(st.labelKey) : r.status}</Badge>
+              <span className="dr-muted">{t("mind.dream.runTokens", { duration: fmtDuration(r.duration_ms), tokens: fmtNumber(r.tokens_in + r.tokens_out) })}</span>
+              <span className="dr-muted">{t("mind.dream.runCounts", { merged: r.memories_merged, insights: r.insights_generated, skills: r.skills_created })}</span>
               {r.error && <span className="dr-err">{r.error}</span>}
             </li>
           );
         })}
       </ul>
 
-      <Dialog open={!!reading} title={`Diário · ${reading?.date ?? ""}`} onClose={() => setReading(null)} wide>
+      <Dialog open={!!reading} title={t("mind.dream.journalTitle", { date: reading?.date ?? "" })} onClose={() => setReading(null)} wide>
         {reading && <RichMarkdown text={reading.content} />}
       </Dialog>
       <ConfirmDialog
         open={!!dismiss}
-        title="Descartar sugestão"
-        message={`Descartar a sugestão “${dismiss?.name ?? ""}”?`}
-        confirmLabel="Descartar"
+        title={t("mind.dream.dismissTitle")}
+        message={t("mind.dream.dismissMessage", { name: dismiss?.name ?? "" })}
+        confirmLabel={t("mind.dream.dismiss")}
         destructive
         onConfirm={async () => {
           const s = dismiss;

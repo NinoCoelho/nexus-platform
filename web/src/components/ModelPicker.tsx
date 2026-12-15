@@ -24,6 +24,7 @@ import {
   strategyPickerValue,
   type ModelCatalog,
 } from "../apiModels";
+import { useT } from "../i18n";
 import "../styles/models.css";
 
 export const CHAT_MODEL_KEY = "nxp-chat-model";
@@ -53,6 +54,7 @@ export function ModelPicker({
   value: string;
   onChange: (model: string) => void;
 }) {
+  const { t } = useT();
   const [catalog, setCatalog] = useState<ModelCatalog>({ strategies: [], models: [] });
   const [open, setOpen] = useState(false);
   const [showModels, setShowModels] = useState(false);
@@ -128,8 +130,8 @@ export function ModelPicker({
         className="model-picker-btn"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label="Modelo do chat"
-        title="Modelo desta conversa — “Auto” deixa o roteador escolher"
+        aria-label={t("shell.model.label")}
+        title={t("shell.model.title")}
         onClick={() => {
           setOpen(!open);
           setShowModels(false);
@@ -139,7 +141,7 @@ export function ModelPicker({
       </button>
 
       {open && (
-        <div className="menu model-picker-menu" role="menu" aria-label="Modelo do chat">
+        <div className="menu model-picker-menu" role="menu" aria-label={t("shell.model.label")}>
           {strategies.map((id) => {
             const v = strategyPickerValue(id);
             const unavailable = (catalog.unconfigured ?? []).includes(id);
@@ -151,7 +153,7 @@ export function ModelPicker({
                 aria-checked={value === v}
                 className="menu-item"
                 disabled={unavailable}
-                title={unavailable ? "Sem modelo configurado — peça ao administrador" : undefined}
+                title={unavailable ? t("shell.model.noneConfigured") : undefined}
                 onClick={() => choose(v)}
               >
                 {value === v && (
@@ -161,9 +163,9 @@ export function ModelPicker({
                 )}
                 {STRATEGY_LABELS[id]}
                 {id === "automatic" && !unavailable && (
-                  <span className="model-picker-tag">padrão</span>
+                  <span className="model-picker-tag">{t("shell.model.default")}</span>
                 )}
-                {unavailable && <span className="model-picker-tag">não configurada</span>}
+                {unavailable && <span className="model-picker-tag">{t("shell.model.unconfigured")}</span>}
               </button>
             );
           })}
@@ -177,13 +179,13 @@ export function ModelPicker({
               className="menu-item model-picker-more"
               onClick={() => setShowModels(!showModels)}
             >
-              Mais modelos…
+              {t("shell.model.more")}
               <ChevronRight size={14} className="model-picker-more-icon" aria-hidden />
             </button>
             {showModels && (
-              <div className="menu model-picker-flyout" role="menu" aria-label="Mais modelos">
+              <div className="menu model-picker-flyout" role="menu" aria-label={t("shell.model.moreAria")}>
                 {catalog.models.length === 0 && (
-                  <p className="model-picker-empty">nenhum modelo no catálogo</p>
+                  <p className="model-picker-empty">{t("shell.model.empty")}</p>
                 )}
                 {catalog.models.map((m) => (
                   <button
@@ -200,7 +202,7 @@ export function ModelPicker({
                       </span>
                     )}
                     {m.name}
-                    {m.default ? " · padrão" : ""}
+                    {m.default ? ` · ${t("shell.model.default")}` : ""}
                   </button>
                 ))}
               </div>

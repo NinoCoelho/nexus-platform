@@ -5,6 +5,7 @@ import { Dialog } from "../ui";
 import { Button } from "../Button";
 import { Input, Textarea } from "../Input";
 import { listModelCatalog, strategyLabel, type ModelCatalog } from "../../apiModels";
+import { useT } from "../../i18n";
 import { COLOR_SET, COLOR_SOFT, COLOR_STRONG, ICON_SET, IconByName, type BotItem } from "./bots";
 
 export type BotForm = {
@@ -23,6 +24,7 @@ export function BotFormDialog({ open, bot, onClose, onSubmit }: {
   onClose: () => void;
   onSubmit: (form: BotForm) => void;
 }) {
+  const { t } = useT();
   const [form, setForm] = useState<BotForm>(EMPTY);
   const [personaView, setPersonaView] = useState<"edit" | "preview">("edit");
   const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
@@ -48,34 +50,34 @@ export function BotFormDialog({ open, bot, onClose, onSubmit }: {
     <Dialog
         wide
         open={open}
-        title={bot ? `Editar ${bot.name}` : "Novo bot"}
+        title={bot ? t("chat.botForm.edit", { name: bot.name }) : t("chat.switcher.newBotBtn")}
         onClose={onClose}
         actions={
           <>
-            <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+            <Button variant="ghost" onClick={onClose}>{t("chat.botForm.cancel")}</Button>
             <Button variant="primary" onClick={() => onSubmit(form)} disabled={!form.name.trim()}>
-              {bot ? "Salvar" : "Criar bot"}
+              {bot ? t("chat.botForm.save") : t("chat.botForm.create")}
             </Button>
           </>
         }
       >
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
-          <Input label="Nome do bot" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="ex.: Pesquisador" />
+          <Input label={t("chat.botForm.name")} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t("chat.botForm.namePh")} />
           {!isMaster && (
-            <Input label="Descrição (o que este bot faz)" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="ex.: pesquisa fontes e resume" />
+            <Input label={t("chat.botForm.desc")} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder={t("chat.botForm.descPh")} />
           )}
           {!isMaster && (
             <label className="bots-field">
-              <span className="t-label-caps">Modelo / estratégia</span>
+              <span className="t-label-caps">{t("chat.botForm.modelStrategy")}</span>
               <select className="input" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })}>
-                <option value="">Padrão da conta</option>
+                <option value="">{t("chat.botForm.accountDefault")}</option>
                 {(catalog?.strategies ?? []).length > 0 && (
-                  <optgroup label="Estratégias">
+                  <optgroup label={t("chat.botForm.strategies")}>
                     {catalog!.strategies.map((id) => <option key={id} value={`strategy:${id}`}>{strategyLabel(id)}</option>)}
                   </optgroup>
                 )}
                 {(catalog?.models ?? []).length > 0 && (
-                  <optgroup label="Modelos">
+                  <optgroup label={t("chat.botForm.models")}>
                     {catalog!.models.map((m) => <option key={m.name} value={m.name}>{m.name}</option>)}
                   </optgroup>
                 )}
@@ -87,11 +89,11 @@ export function BotFormDialog({ open, bot, onClose, onSubmit }: {
           )}
           {bot?.vault_path && (
             <p className="muted" style={{ margin: 0, fontSize: "var(--text-xs)" }}>
-              Pasta do bot no vault: <code>{bot.vault_path}</code>
+              {t("chat.botForm.vaultFolder")} <code>{bot.vault_path}</code>
             </p>
           )}
           <div>
-            <span className="t-label-caps">Instruções (persona) — cole markdown e veja formatado</span>
+            <span className="t-label-caps">{t("chat.botForm.persona")}</span>
             <div className="persona-editor">
               <div className="tabs" style={{ padding: "var(--space-1) var(--space-2) 0" }}>
                 <button
@@ -104,7 +106,7 @@ export function BotFormDialog({ open, bot, onClose, onSubmit }: {
                   className={`tab ${personaView === "preview" ? "active" : ""}`}
                   onClick={() => setPersonaView("preview")}
                 >
-                  Formatado
+                  {t("chat.botForm.formatted")}
                 </button>
               </div>
               {personaView === "edit" ? (
@@ -113,7 +115,7 @@ export function BotFormDialog({ open, bot, onClose, onSubmit }: {
                   value={form.persona}
                   onChange={(e) => setForm({ ...form, persona: e.target.value })}
                   onPaste={() => setTimeout(() => setPersonaView("preview"), 20)}
-                  placeholder="ex.: ## Papel&#10;- cuidadoso com fontes&#10;- responde em pt-BR"
+                  placeholder={t("chat.botForm.personaPh")}
                   className="persona-edit-area"
                 />
               ) : (
@@ -124,7 +126,7 @@ export function BotFormDialog({ open, bot, onClose, onSubmit }: {
             </div>
           </div>
           <div>
-            <span className="t-label-caps">Avatar (ícone)</span>
+            <span className="t-label-caps">{t("chat.botForm.avatar")}</span>
             <div className="icon-picker">
               {ICON_SET.map((n) => (
                 <button
@@ -139,25 +141,25 @@ export function BotFormDialog({ open, bot, onClose, onSubmit }: {
             </div>
           </div>
           <div>
-            <span className="t-label-caps">Cor — forte</span>
+            <span className="t-label-caps">{t("chat.botForm.colorStrong")}</span>
             <div style={{ display: "flex", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
               {COLOR_STRONG.map((c) => (
                 <button
                   key={c}
                   onClick={() => setForm({ ...form, color: c })}
                   style={{ width: 26, height: 26, borderRadius: "50%", background: c, border: form.color === c ? "2px solid var(--text)" : "1px solid rgb(0 0 0 / 0.15)", cursor: "pointer" }}
-                  aria-label={`cor ${c}`}
+                  aria-label={t("chat.botForm.colorAria", { c })}
                 />
               ))}
             </div>
-            <span className="t-label-caps" style={{ display: "block", marginTop: 10 }}>Cor — suave</span>
+            <span className="t-label-caps" style={{ display: "block", marginTop: 10 }}>{t("chat.botForm.colorSoft")}</span>
             <div style={{ display: "flex", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
               {COLOR_SOFT.map((c) => (
                 <button
                   key={c}
                   onClick={() => setForm({ ...form, color: c })}
                   style={{ width: 26, height: 26, borderRadius: "50%", background: c, border: form.color === c ? "2px solid var(--text)" : "1px solid rgb(0 0 0 / 0.15)", cursor: "pointer" }}
-                  aria-label={`cor ${c}`}
+                  aria-label={t("chat.botForm.colorAria", { c })}
                 />
               ))}
             </div>

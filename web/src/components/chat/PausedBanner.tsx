@@ -1,19 +1,20 @@
 import { useEffect, useState } from "react";
 import type { Paused } from "./useChatStream";
+import { useT } from "../../i18n";
 
 /** Turno pausado por cooldown do provedor: contagem regressiva + "Retomar". */
 export function PausedBanner({ paused, onResume }: { paused: Paused; onResume: () => void }) {
+  const { t } = useT();
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
+    const iv = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(iv);
   }, []);
   const remaining = Math.max(0, Math.ceil((paused.retryAt - now) / 1000));
   return (
     <div className="banner">
-      Turno pausado pelo limite do provedor
-      {remaining > 0 ? ` — pode retomar em ${remaining}s.` : " — já pode ser retomado."}
-      <button className="banner-btn" onClick={onResume} disabled={remaining > 0}>Retomar</button>
+      {remaining > 0 ? t("chat.paused.wait", { n: remaining }) : t("chat.paused.ready")}
+      <button className="banner-btn" onClick={onResume} disabled={remaining > 0}>{t("chat.paused.resume")}</button>
     </div>
   );
 }

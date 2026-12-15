@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createSim, type Sim } from "./forceLayout";
+import { useT } from "../../i18n";
 
 export interface GNode { id: string; label: string; color: string; r: number }
 export interface GEdge { source: string; target: string; label?: string }
@@ -13,6 +14,7 @@ export default function ForceGraph({
   selectedId: string | null;
   onSelect: (id: string) => void;
 }) {
+  const { t } = useT();
   const wrapRef = useRef<HTMLDivElement>(null);
   const simRef = useRef<Sim | null>(null);
   const posRef = useRef(new Map<string, { x: number; y: number }>());
@@ -101,7 +103,7 @@ export default function ForceGraph({
   const showAll = nodes.length <= 70;
   return (
     <div className="gv-canvas" ref={wrapRef}>
-      <svg width="100%" height="100%" onPointerDown={(e) => onDown(e)} onPointerMove={onMove} onPointerUp={onUp} role="img" aria-label="grafo">
+      <svg width="100%" height="100%" onPointerDown={(e) => onDown(e)} onPointerMove={onMove} onPointerUp={onUp} role="img" aria-label={t("mind.graph.aria")}>
         <g transform={`translate(${(wrapRef.current?.clientWidth ?? 0) / 2 + view.x} ${(wrapRef.current?.clientHeight ?? 0) / 2 + view.y}) scale(${view.k})`}>
           {edges.map((ed, i) => {
             const a = posRef.current.get(ed.source), b = posRef.current.get(ed.target);

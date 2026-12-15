@@ -5,6 +5,7 @@ import { TeamDialog } from "../bots/TeamDialog";
 import { applyBotOrder, listTeams, loadBotOrder, moveBefore, saveBotOrder, type TeamSummary } from "../bots/botsApi";
 import "../bots/bots.css";
 import { IconByName, type BotItem } from "./bots";
+import { useT } from "../../i18n";
 
 type Props = {
   bots: BotItem[];
@@ -27,6 +28,7 @@ type Props = {
 
 /** Seletor de bot do cabeçalho: busca, lista com estado "trabalhando" e menu por bot. */
 export function BotSwitcher(p: Props) {
+  const { t } = useT();
   const { selected, open, setOpen, search, contextMatches } = p;
   const term = search.trim().toLowerCase();
   const [order, setOrder] = useState<string[]>(loadBotOrder);
@@ -58,13 +60,13 @@ export function BotSwitcher(p: Props) {
         onClick={() => setOpen(!open)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        title="Trocar de bot"
+        title={t("chat.switcher.change")}
       >
         <span className={`bot-avatar ${p.working ? "working" : ""}`} style={{ color: selected.color || "var(--accent)" }}>
           {icon(selected)}
         </span>
         <span className="bot-switch-name">{selected.name}</span>
-        {p.bots.some((b) => b.working && b.id !== selected.id) && <span className="bot-switch-dot" title="outro bot trabalhando" />}
+        {p.bots.some((b) => b.working && b.id !== selected.id) && <span className="bot-switch-dot" title={t("chat.switcher.otherWorking")} />}
         <ChevronDown size={15} />
       </button>
       {open && (
@@ -73,7 +75,7 @@ export function BotSwitcher(p: Props) {
           <div className="bot-switch-pop">
             <Input
               autoFocus
-              placeholder="buscar bot ou conversa…"
+              placeholder={t("chat.switcher.search")}
               value={search}
               onChange={(e) => p.setSearch(e.target.value)}
               onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
@@ -97,15 +99,15 @@ export function BotSwitcher(p: Props) {
                     <span className="bot-item-name">{b.name}</span>
                     <span className="bot-item-last">
                       {term && contextMatches[b.session_id]
-                        ? `no contexto: ${contextMatches[b.session_id]}`
-                        : b.lastMessage || "novo bot"}
+                        ? t("chat.switcher.inContext", { text: contextMatches[b.session_id] })
+                        : b.lastMessage || t("chat.switcher.newBot")}
                     </span>
                   </span>
                   {p.onDuplicate && b.id !== "main" && (
                     <button
                       className="icon-btn bot-more"
-                      title="duplicar bot"
-                      aria-label={`duplicar ${b.name}`}
+                      title={t("chat.switcher.duplicate")}
+                      aria-label={t("chat.switcher.duplicateName", { name: b.name })}
                       onClick={(e) => { e.stopPropagation(); p.onDuplicate?.(b); }}
                     >
                       <Copy size={14} />
@@ -113,7 +115,7 @@ export function BotSwitcher(p: Props) {
                   )}
                   <button
                     className="icon-btn bot-more"
-                    title="menu do bot"
+                    title={t("chat.switcher.botMenu")}
                     onClick={(e) => {
                       e.stopPropagation();
                       p.onMenu(b, (e.currentTarget as HTMLElement).getBoundingClientRect());
@@ -123,33 +125,33 @@ export function BotSwitcher(p: Props) {
                   </button>
                 </div>
               ))}
-              {p.filtered.length === 0 && <p className="muted" style={{ padding: "var(--space-2)" }}>nenhum bot</p>}
+              {p.filtered.length === 0 && <p className="muted" style={{ padding: "var(--space-2)" }}>{t("chat.switcher.none")}</p>}
             </div>
             {p.onOpenTeam && teams.length > 0 && (
               <div className="bot-switch-teams">
-                <span className="t-label-caps">Times</span>
-                {teams.map((t) => (
+                <span className="t-label-caps">{t("chat.switcher.teams")}</span>
+                {teams.map((tm) => (
                   <button
-                    key={t.session_id}
+                    key={tm.session_id}
                     className="team-row"
-                    onClick={() => { setOpen(false); p.onOpenTeam?.(t.session_id, t.members[0]?.id ?? ""); }}
-                    disabled={!t.members[0]}
+                    onClick={() => { setOpen(false); p.onOpenTeam?.(tm.session_id, tm.members[0]?.id ?? ""); }}
+                    disabled={!tm.members[0]}
                   >
                     <Users size={14} aria-hidden />
                     <span className="bot-item-meta">
-                      <span className="bot-item-name">{t.name}</span>
-                      <span className="bot-item-last">{t.members.map((m) => `@${m.handle}`).join(" ")}</span>
+                      <span className="bot-item-name">{tm.name}</span>
+                      <span className="bot-item-last">{tm.members.map((m) => `@${m.handle}`).join(" ")}</span>
                     </span>
                   </button>
                 ))}
               </div>
             )}
             <button className="bot-switch-new" onClick={() => { setOpen(false); p.onNew(); }}>
-              <Plus size={15} /> Novo bot
+              <Plus size={15} /> {t("chat.switcher.newBotBtn")}
             </button>
             {p.onOpenTeam && (
               <button className="bot-switch-new" onClick={() => { setOpen(false); setTeamDialog(true); }}>
-                <Users size={15} /> Novo time
+                <Users size={15} /> {t("chat.switcher.newTeam")}
               </button>
             )}
           </div>

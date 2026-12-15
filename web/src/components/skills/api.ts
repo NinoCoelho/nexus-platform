@@ -1,6 +1,7 @@
 // Cliente das skills — gateway (toggle/lista) + rotas do motor via proxy.
 
 import { ApiError, api, getToken, sseStream } from "../../api";
+import { errorMessage, getLang, t } from "../../i18n";
 
 export type KeyReq = { name: string; help?: string | null; url?: string | null };
 export type DerivedFrom = {
@@ -51,16 +52,8 @@ export type Candidate = {
 
 const enc = encodeURIComponent;
 
-/** Mensagem legível de um erro do proxy ({detail} do FastAPI ou texto). */
-export function errText(e: unknown): string {
-  if (e instanceof ApiError) {
-    const b = e.body as { detail?: unknown } | string | null;
-    if (b && typeof b === "object" && typeof b.detail === "string") return b.detail;
-    if (typeof b === "string" && b) return b;
-    return e.message;
-  }
-  return e instanceof Error ? e.message : String(e);
-}
+/** Mensagem legível de um erro do proxy (código traduzido, `detail` ou texto). */
+export const errText = errorMessage;
 
 export const skillsApi = {
   list: () => api<{ skills: SkillItem[] }>("GET", "/api/skills").then((d) => d.skills ?? []),
@@ -73,7 +66,7 @@ export const skillsApi = {
   remove: (name: string) => api("DELETE", `/api/skills/${enc(name)}`),
   credentials: () => api<Credential[]>("GET", "/api/credentials"),
   discover: (userAsk: string) =>
-    api<{ candidates: Candidate[] }>("POST", "/api/skills/wizard/discover", { user_ask: userAsk, language: "pt" }).then(
+    api<{ candidates: Candidate[] }>("POST", "/api/skills/wizard/discover", { user_ask: userAsk, language: getLang() }).then(
       (d) => d.candidates ?? [],
     ),
   build: (candidateId: string, userAsk: string, relatedIds: string[] = []) =>
@@ -81,7 +74,7 @@ export const skillsApi = {
       candidate_id: candidateId,
       user_ask: userAsk,
       related_ids: relatedIds,
-      language: "pt",
+      language: getLang(),
     }),
 };
 
@@ -164,15 +157,15 @@ export async function watchBuild(
         const failed = text.match(/Failed:\s*(.+)/i);
         if (failed) return { kind: "failure", reason: failed[1].trim() };
         if (created) return { kind: "success", skillName: created };
-        return { kind: "failure", reason: text.slice(0, 200) || "o agente não concluiu a skill" };
+        return { kind: "failure", reason: text.slice(0, 200) || t("skills.build.noFinish") };
       }
     }
   } catch (e) {
-    if (signal.aborted) return { kind: "failure", reason: "cancelado" };
+    if (signal.aborted) return { kind: "failure", reason: t("skills.build.cancelled") };
     if (created) return { kind: "success", skillName: created };
     return { kind: "failure", reason: errText(e) };
   }
   return created
     ? { kind: "success", skillName: created }
-    : { kind: "failure", reason: "conexão com a sessão de build encerrada" };
+    : { kind: "failure", reason: t("skills.build.closed") };
 }

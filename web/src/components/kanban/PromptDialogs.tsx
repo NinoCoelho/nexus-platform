@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { Button } from "../Button";
 import { Input } from "../Input";
 import { Dialog } from "../ui";
+import { errorMessage, useT } from "../../i18n";
 import { kanban, type Board, type Lane } from "./api";
-import { COLOR_LABEL, LANE_COLORS, type LaneMeta } from "./meta";
+import { LANE_COLORS, colorLabel, type LaneMeta } from "./meta";
 
 /** Prompt do board: contexto comum a todas as execuções de agente dos cards, mais renomear o board. */
 /** Nome de arquivo seguro derivado do título (mesma pasta); null se não der para derivar. */
@@ -21,6 +22,7 @@ export function BoardDialog({ board, onClose, onSaved, onMoved }: {
   /** Chamado quando o arquivo foi renomeado junto com o título. */
   onMoved: (newPath: string) => void;
 }) {
+  const { t } = useT();
   const [title, setTitle] = useState(board.title);
   const [prompt, setPrompt] = useState(board.board_prompt ?? "");
   const [busy, setBusy] = useState(false);
@@ -43,27 +45,27 @@ export function BoardDialog({ board, onClose, onSaved, onMoved }: {
       await onSaved();
       onClose();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      setErr(errorMessage(e));
       setBusy(false);
     }
   }
 
   return (
-    <Dialog open wide title="Configurar board" onClose={onClose} actions={
+    <Dialog open wide title={t("kanban.dialog.boardTitle")} onClose={onClose} actions={
       <>
-        <Button variant="ghost" disabled={busy} onClick={onClose}>Cancelar</Button>
-        <Button variant="primary" loading={busy} onClick={() => void save()}>Salvar</Button>
+        <Button variant="ghost" disabled={busy} onClick={onClose}>{t("kanban.action.cancel")}</Button>
+        <Button variant="primary" loading={busy} onClick={() => void save()}>{t("kanban.action.save")}</Button>
       </>
     }>
       {err && <p className="banner kbx-err" role="alert">{err}</p>}
       <div className="kbx-form">
-        <label className="kbx-field"><span>Nome</span><Input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+        <label className="kbx-field"><span>{t("kanban.dialog.name")}</span><Input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
         <label className="kbx-field">
-          <span>Prompt do board</span>
+          <span>{t("kanban.dialog.boardPrompt")}</span>
           <textarea className="input kbx-textarea" rows={6} value={prompt} onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Ex.: Este board acompanha o lançamento do produto. Responda em português e seja objetivo." />
+            placeholder={t("kanban.dialog.boardPromptPlaceholder")} />
         </label>
-        <p className="kbx-help">Contexto enviado ao agente em toda execução de card deste board.</p>
+        <p className="kbx-help">{t("kanban.dialog.boardPromptHelp")}</p>
         <p className="kbx-help mono">{board.path}</p>
       </div>
     </Dialog>
@@ -78,6 +80,7 @@ export function LaneDialog({ boardPath, lane, meta, onClose, onSaved }: {
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
+  const { t } = useT();
   const [title, setTitle] = useState(lane.title);
   const [prompt, setPrompt] = useState(lane.prompt ?? "");
   const [model, setModel] = useState(lane.model ?? "");
@@ -97,7 +100,7 @@ export function LaneDialog({ boardPath, lane, meta, onClose, onSaved }: {
   const guard = async (fn: () => Promise<void>) => {
     setBusy(true);
     setErr("");
-    try { await fn(); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+    try { await fn(); } catch (e) { setErr(errorMessage(e)); } finally { setBusy(false); }
   };
 
   const save = () => guard(async () => {
@@ -125,61 +128,61 @@ export function LaneDialog({ boardPath, lane, meta, onClose, onSaved }: {
   };
 
   return (
-    <Dialog open wide title={`Coluna — ${lane.title}`} onClose={onClose} actions={
+    <Dialog open wide title={t("kanban.dialog.laneTitle", { title: lane.title })} onClose={onClose} actions={
       <>
-        <Button variant="ghost" disabled={busy} onClick={onClose}>Cancelar</Button>
-        <Button variant="primary" loading={busy} onClick={() => void save()}>Salvar</Button>
+        <Button variant="ghost" disabled={busy} onClick={onClose}>{t("kanban.action.cancel")}</Button>
+        <Button variant="primary" loading={busy} onClick={() => void save()}>{t("kanban.action.save")}</Button>
       </>
     }>
       {err && <p className="banner kbx-err" role="alert">{err}</p>}
       <div className="kbx-form">
-        <label className="kbx-field"><span>Nome</span><Input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+        <label className="kbx-field"><span>{t("kanban.dialog.name")}</span><Input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
         <div className="kbx-grid">
           <label className="kbx-field">
-            <span>Limite WIP</span>
-            <input className="input" type="number" min={1} placeholder="sem limite" value={wip} onChange={(e) => setWip(e.target.value)} />
+            <span>{t("kanban.dialog.wip")}</span>
+            <input className="input" type="number" min={1} placeholder={t("kanban.dialog.noLimit")} value={wip} onChange={(e) => setWip(e.target.value)} />
           </label>
           <label className="kbx-field">
-            <span>Cor</span>
+            <span>{t("kanban.dialog.color")}</span>
             <select className="input" value={color} onChange={(e) => setColor(e.target.value)}>
-              {LANE_COLORS.map((c) => <option key={c} value={c}>{COLOR_LABEL[c]}</option>)}
+              {LANE_COLORS.map((c) => <option key={c} value={c}>{colorLabel(c)}</option>)}
             </select>
           </label>
         </div>
-        <p className="kbx-help">Limite WIP e cor ficam salvos no arquivo do board.</p>
+        <p className="kbx-help">{t("kanban.dialog.wipHelp")}</p>
 
         <label className="kbx-field">
-          <span>Prompt de automação</span>
+          <span>{t("kanban.dialog.automationPrompt")}</span>
           <textarea className="input kbx-textarea" rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Ex.: Resuma o que foi feito neste card e liste os próximos passos." />
+            placeholder={t("kanban.dialog.automationPlaceholder")} />
         </label>
         <label className="kbx-field">
-          <span>Modelo</span>
+          <span>{t("kanban.dialog.model")}</span>
           {models.length > 0 ? (
             <select className="input" value={model} onChange={(e) => setModel(e.target.value)}>
-              <option value="">padrão</option>
+              <option value="">{t("kanban.dialog.modelDefault")}</option>
               {model && !models.includes(model) && <option value={model}>{model}</option>}
               {models.map((m) => <option key={m} value={m}>{m}</option>)}
             </select>
           ) : (
-            <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder="id do modelo (vazio = padrão)" />
+            <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder={t("kanban.dialog.modelPlaceholder")} />
           )}
         </label>
-        <p className="kbx-help">Quando um card é solto nesta coluna, o agente roda com o prompt acima (e este modelo, se houver).</p>
+        <p className="kbx-help">{t("kanban.dialog.automationHelp")}</p>
 
         <div className="kbx-hook">
           <div className="kbx-hook-head">
-            <strong>Webhook</strong>
+            <strong>{t("kanban.dialog.webhook")}</strong>
             <Button size="compact" variant="secondary" disabled={busy || !hook} onClick={() => void toggleHook()}>
-              {hook?.enabled ? "Desativar" : "Ativar"}
+              {hook?.enabled ? t("kanban.dialog.disable") : t("kanban.dialog.enable")}
             </Button>
-            {hook?.url && <Button size="compact" variant="ghost" disabled={busy} onClick={() => void removeHook()}>Revogar URL</Button>}
+            {hook?.url && <Button size="compact" variant="ghost" disabled={busy} onClick={() => void removeHook()}>{t("kanban.dialog.revoke")}</Button>}
           </div>
-          <p className="kbx-help">Serviços externos podem enviar um POST para criar cards nesta coluna.</p>
+          <p className="kbx-help">{t("kanban.dialog.webhookHelp")}</p>
           {hook?.enabled && hook.url && (
             <div className="kbx-hook-url">
               <code>{hook.url}</code>
-              <Button size="compact" variant="ghost" onClick={copy}>{copied ? "Copiado" : "Copiar"}</Button>
+              <Button size="compact" variant="ghost" onClick={copy}>{copied ? t("kanban.dialog.copied") : t("kanban.dialog.copy")}</Button>
             </div>
           )}
         </div>

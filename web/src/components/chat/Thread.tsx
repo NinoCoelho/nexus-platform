@@ -9,10 +9,12 @@ import { TeamPassRow, isTeamPass } from "../bots/TeamPassRow";
 import { RoutingCaption } from "./RoutingCaption";
 import type { RetryOptions } from "../../apiRouting";
 import { EMPTY_RESPONSE_STAMP, partialStamp, type Msg, type ThreadMark } from "./chatUtils";
+import { useT } from "../../i18n";
 
 /** Divisor no fio: compactação ou contexto novo — marca o que mudou sem
  * parecer fala de ninguém. */
 function ThreadDivider({ mark }: { mark: ThreadMark }) {
+  const { t } = useT();
   return (
     <div className={`thread-divider ${mark.kind}`} role="note">
       <span className="thread-divider-text">
@@ -20,7 +22,7 @@ function ThreadDivider({ mark }: { mark: ThreadMark }) {
         {mark.archivedSid && (
           <>
             {" · "}
-            <span className="muted">arquivada em Sessões</span>
+            <span className="muted">{t("chat.thread.archived")}</span>
           </>
         )}
       </span>
@@ -54,6 +56,7 @@ type Props = {
 
 /** Fio da conversa: bolhas, carimbos de turno parcial, marcos e status do agente. */
 export const Thread = forwardRef<HTMLDivElement, Props>(function Thread(p, ref) {
+  const { t } = useT();
   const { bot, sid, messages, marks, busy, thinking } = p;
   const [dragOver, setDragOver] = useState(false);
 
@@ -90,11 +93,11 @@ export const Thread = forwardRef<HTMLDivElement, Props>(function Thread(p, ref) 
           {canRewind && (
             <button
               className="msg-rewind"
-              title="Retroceder o contexto para este ponto — o que veio depois é removido e a mensagem volta ao composer"
-              aria-label="Retroceder contexto para antes desta mensagem"
+              title={t("chat.thread.rewindTitle")}
+              aria-label={t("chat.thread.rewindAria")}
               onClick={() => p.onRewind(m.seq, m.content)}
             >
-              <RotateCcw size={13} /> Retroceder
+              <RotateCcw size={13} /> {t("chat.thread.rewind")}
             </button>
           )}
         </div>
@@ -122,7 +125,7 @@ export const Thread = forwardRef<HTMLDivElement, Props>(function Thread(p, ref) 
           <div className="partial-note">
             {stamp.label}
             {!busy && m.content.startsWith(EMPTY_RESPONSE_STAMP) && (
-              <>{" "}<button className="linkish" onClick={p.onResend}>Reenvie a mensagem</button></>
+              <>{" "}<button className="linkish" onClick={p.onResend}>{t("chat.thread.resend")}</button></>
             )}
           </div>
           {stamp.rest && (
@@ -162,7 +165,7 @@ export const Thread = forwardRef<HTMLDivElement, Props>(function Thread(p, ref) 
     return isLast && (thinking || busy) ? (
       <div key={i} className="msg assistant">
         {dividers}
-        <span className="thinking" aria-label="pensando"><span /><span /><span /></span>
+        <span className="thinking" aria-label={t("chat.thread.thinking")}><span /><span /><span /></span>
       </div>
     ) : dividers.length ? <div key={i}>{dividers}</div> : null;
   });
@@ -188,7 +191,7 @@ export const Thread = forwardRef<HTMLDivElement, Props>(function Thread(p, ref) 
         p.onDropFiles(Array.from(e.dataTransfer.files));
       }}
     >
-      {dragOver && <div className="drop-hint">Solte para anexar</div>}
+      {dragOver && <div className="drop-hint">{t("chat.thread.drop")}</div>}
       {messages.length === 0 && marks.length === 0 && bot && (
         <div className="chat-empty">
           <span className="chat-empty-mark" style={{ color: bot.color || "var(--accent)" }}>
@@ -196,8 +199,7 @@ export const Thread = forwardRef<HTMLDivElement, Props>(function Thread(p, ref) 
           </span>
           <h2>{bot.name}</h2>
           <p>
-            O que vamos fazer hoje? Pode escrever, colar uma imagem ou arrastar
-            um arquivo. O que importar fica guardado no seu vault.
+            {t("chat.thread.empty")}
           </p>
         </div>
       )}
@@ -207,7 +209,7 @@ export const Thread = forwardRef<HTMLDivElement, Props>(function Thread(p, ref) 
       ))}
       <AgentStatus info={agentStatusInfo(messages, busy, thinking)} hint={p.hint} />
       {p.showJump && (
-        <button type="button" className="scroll-jump" onClick={p.onJump} aria-label="Ir para o final da conversa" title="Ir para o final">
+        <button type="button" className="scroll-jump" onClick={p.onJump} aria-label={t("chat.thread.jumpAria")} title={t("chat.thread.jump")}>
           <ArrowDown size={16} />
           {busy && <span className="scroll-jump-live" aria-hidden />}
         </button>
