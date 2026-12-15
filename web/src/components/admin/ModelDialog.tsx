@@ -22,7 +22,13 @@ import {
   listAdminProviders,
   patchModel,
   probeProviderDetails,
+  QUALITY_AXES,
+  REASONING_LEVELS,
+  type Deployment,
   type ModelPatch,
+  type ModelQuality,
+  type QualityAxis,
+  type ReasoningLevel,
   type ModelRow,
   type ProbeResult,
   type ModelPayload,
@@ -143,7 +149,57 @@ type FormState = {
   /** Janela de contexto em tokens; "" = desconhecida. */
   context_window: string;
   vision: boolean;
+  reasoning_levels: ReasoningLevel[];
+  /** Nota 0–1 por eixo como texto; "" = não avaliado (chave omitida). */
+  quality: Record<QualityAxis, string>;
+  deployment: Deployment;
+  routing_enabled: boolean;
+  allow_fallback: boolean;
+  /** US$/Mtok; "" = desconhecido (≠ grátis). */
+  cached_input_price: string;
 };
+
+const LEVEL_LABELS: Record<ReasoningLevel, string> = {
+  low: "Baixo",
+  medium: "Médio",
+  high: "Alto",
+  max: "Máximo",
+};
+const QUALITY_LABELS: Record<QualityAxis, string> = {
+  coding: "Código",
+  reasoning: "Raciocínio",
+  writing: "Escrita",
+  general: "Geral",
+};
+const DEPLOYMENT_LABELS: Record<string, string> = {
+  local: "Local",
+  cloud: "Nuvem",
+  private: "Privado",
+};
+
+/** Nota válida: vazio (não avaliado) ou número entre 0 e 1. */
+function qualityOk(v: string): boolean {
+  if (v.trim() === "") return true;
+  const n = Number(v.replace(",", "."));
+  return Number.isFinite(n) && n >= 0 && n <= 1;
+}
+
+/** Vazio (desconhecido) ou número ≥ 0. */
+function optPriceOk(v: string): boolean {
+  return v.trim() === "" || priceOk(v.replace(",", "."));
+}
+
+function qualityToPayload(q: Record<QualityAxis, string>): ModelQuality {
+  const out: ModelQuality = {};
+  for (const ax of QUALITY_AXES) {
+    if (q[ax].trim() !== "") out[ax] = Number(q[ax].replace(",", "."));
+  }
+  return out;
+}
+
+function sameQuality(a: ModelQuality, b: ModelQuality): boolean {
+  return QUALITY_AXES.every((ax) => a[ax] === b[ax]);
+}
 
 const CTX_MIN = 1024;
 const CTX_MAX = 10_000_000;
@@ -165,6 +221,17 @@ function formFrom(row: ModelRow | null): FormState {
     enabled: row?.enabled ?? true,
     context_window: row?.context_window != null ? String(row.context_window) : "",
     vision: row?.vision ?? false,
+    reasoning_levels: row?.reasoning_levels ?? [],
+    quality: {
+      coding: row?.quality.coding != null ? String(row.quality.coding) : "",
+      reasoning: row?.quality.reasoning != null ? String(row.quality.reasoning) : "",
+      writing: row?.quality.writing != null ? String(row.quality.writing) : "",
+      general: row?.quality.general != null ? String(row.quality.general) : "",
+    },
+    deployment: row?.deployment ?? "",
+    routing_enabled: row?.routing_enabled ?? true,
+    allow_fallback: row?.allow_fallback ?? true,
+    cached_input_price: row?.cached_input_price != null ? String(row.cached_input_price) : "",
   };
 }
 
@@ -247,10 +314,22 @@ export function ModelDialog({
     form.upstream_model.trim().length > 0 && form.upstream_model.trim().length <= UPSTREAM_MAX;
   const pricesOk = priceOk(form.input_price) && priceOk(form.output_price);
   const ctxValid = ctxOk(form.context_window);
-  const canSave = nameOk && providerOk && upstreamOk && pricesOk && ctxValid && !saving;
+  const cachedOk = optPriceOk(form.cached_input_price);
+  const qualityValid = QUALITY_AXES.every((ax) => qualityOk(form.quality[ax]));
+  const canSave =
+    nameOk && providerOk && upstreamOk && pricesOk && ctxValid && cachedOk && qualityValid && !saving;
 
   function set<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
+  }
+
+  function toggleLevel(l: ReasoningLevel, on: boolean) {
+    setForm((prev) => ({
+      ...prev,
+      reasoning_levels: REASONING_LEVELS.filter((x) =>
+        x === l ? on : prev.reasoning_levels.includes(x),
+      ),
+    }));
   }
 
   /** Busca a lista server-side (com a chave do provedor, sem passá-la ao
@@ -335,9 +414,22 @@ export function ModelDialog({
         vision: form.vision,
       };
       const ctx = form.context_window.trim() === "" ? null : Number(form.context_window);
+      const cachedStr = form.cached_input_price.trim().replace(",", ".");
+      const cached = cachedStr === "" ? null : Number(cachedStr);
+      const quality = qualityToPayload(form.quality);
       if (editing && model) {
         // null explícito limpa a janela (volta a "desconhecida").
         const patch: ModelPatch = { ...core, context_window: ctx };
+        // Campos de roteamento: só vão quando mudaram (sem mexer = não
+        // sobrescreve o que o servidor tem); null limpa o preço em cache.
+        if (form.reasoning_levels.join() !== model.reasoning_levels.join()) {
+          patch.reasoning_levels = form.reasoning_levels;
+        }
+        if (!sameQuality(quality, model.quality)) patch.quality = quality;
+        if (form.deployment !== model.deployment) patch.deployment = form.deployment;
+        if (form.routing_enabled !== model.routing_enabled) patch.routing_enabled = form.routing_enabled;
+        if (form.allow_fallback !== model.allow_fallback) patch.allow_fallback = form.allow_fallback;
+        if (cached !== model.cached_input_price) patch.cached_input_price = cached;
         // Renome do nome LÓGICO — só vai quando mudou (o nome da URL é o
         // original; um backend que ainda não aceita renome só 422 com o
         // motivo no banner).
@@ -345,7 +437,17 @@ export function ModelDialog({
         if (newName !== model.name) patch.name = newName;
         await patchModel(model.name, patch);
       } else {
-        await createModel({ name: form.name.trim(), ...core, context_window: ctx });
+        await createModel({
+          name: form.name.trim(),
+          ...core,
+          context_window: ctx,
+          reasoning_levels: form.reasoning_levels,
+          quality,
+          deployment: form.deployment,
+          routing_enabled: form.routing_enabled,
+          allow_fallback: form.allow_fallback,
+          cached_input_price: cached,
+        });
       }
       onSaved();
       onClose();
@@ -541,6 +643,21 @@ export function ModelDialog({
             />
           </label>
           <label className="model-field">
+            <span>Preço de entrada em cache (por M tokens)</span>
+            <input
+              value={form.cached_input_price}
+              inputMode="decimal"
+              placeholder="desconhecido"
+              aria-invalid={!cachedOk}
+              onChange={(e) => set("cached_input_price", e.target.value)}
+            />
+            <p className="model-field-hint">
+              {cachedOk
+                ? "Vazio = desconhecido (não é o mesmo que grátis); 0 = realmente gratuito."
+                : "Use um número ≥ 0 ou deixe vazio."}
+            </p>
+          </label>
+          <label className="model-field">
             <span>Janela de contexto (tokens)</span>
             <input
               value={form.context_window}
@@ -584,6 +701,89 @@ export function ModelDialog({
             habilitado
           </label>
         </div>
+        <section className="admin-dsec">
+        <h3>ROTEAMENTO E RACIOCÍNIO</h3>
+        <div className="model-form">
+          <div className="model-field model-span-2">
+            <span>Níveis de raciocínio</span>
+            <div className="model-flags">
+              {REASONING_LEVELS.map((l) => (
+                <label key={l}>
+                  <input
+                    type="checkbox"
+                    checked={form.reasoning_levels.includes(l)}
+                    onChange={(e) => toggleLevel(l, e.target.checked)}
+                  />
+                  {LEVEL_LABELS[l]}
+                </label>
+              ))}
+            </div>
+            <p className="model-field-hint">
+              Marque os níveis que o modelo aceita; vazio = não é modelo de raciocínio.
+            </p>
+          </div>
+          {QUALITY_AXES.map((ax) => {
+            const ok = qualityOk(form.quality[ax]);
+            return (
+              <label className="model-field" key={ax}>
+                <span>Qualidade — {QUALITY_LABELS[ax]} (0–1)</span>
+                <input
+                  value={form.quality[ax]}
+                  inputMode="decimal"
+                  placeholder="não avaliado"
+                  aria-invalid={!ok}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      quality: { ...prev.quality, [ax]: e.target.value },
+                    }))
+                  }
+                />
+                {!ok && <p className="model-field-hint">Use um número entre 0 e 1 ou deixe vazio.</p>}
+              </label>
+            );
+          })}
+          <label className="model-field model-span-2">
+            <span>Implantação</span>
+            <select
+              value={form.deployment}
+              onChange={(e) => set("deployment", e.target.value as Deployment)}
+            >
+              <option value="">Automático</option>
+              <option value="local">Local</option>
+              <option value="cloud">Nuvem</option>
+              <option value="private">Privado</option>
+            </select>
+            <p className="model-field-hint">
+              {form.deployment === ""
+                ? model
+                  ? `Automático: derivado do provedor — hoje ${DEPLOYMENT_LABELS[model.deployment_effective] ?? model.deployment_effective}.`
+                  : selectedProvider
+                    ? `Automático: derivado do provedor — ${selectedProvider.local ? "local" : "nuvem"}.`
+                    : "Automático: derivado do provedor."
+                : "Valor fixado manualmente — ignora o provedor."}
+            </p>
+          </label>
+        </div>
+        <div className="model-flags">
+          <label>
+            <input
+              type="checkbox"
+              checked={form.routing_enabled}
+              onChange={(e) => set("routing_enabled", e.target.checked)}
+            />
+            Participa do roteamento automático
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={form.allow_fallback}
+              onChange={(e) => set("allow_fallback", e.target.checked)}
+            />
+            Pode ser usado como fallback
+          </label>
+        </div>
+        </section>
         {selectedProvider && (
           <p className="model-field-hint">
             Base URL e chave são do provedor{" "}

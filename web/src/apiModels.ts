@@ -35,8 +35,27 @@ export type ModelRow = {
   context_window_effective: number;
   /** Aceita imagens (GET devolve 0/1 — normalizado). */
   vision: boolean;
+  /** Níveis de raciocínio aceitos ([] = não é modelo de raciocínio). */
+  reasoning_levels: ReasoningLevel[];
+  /** Notas 0..1 por eixo; chave ausente = não avaliado. */
+  quality: ModelQuality;
+  /** "" = automático (derivado do provedor); deployment_effective é o valor real. */
+  deployment: Deployment;
+  deployment_effective: DeploymentKind;
+  routing_enabled: boolean;
+  allow_fallback: boolean;
+  /** US$/Mtok de entrada em cache; null = desconhecido (nunca 0). */
+  cached_input_price: number | null;
   updated_at: string | null;
 };
+
+export type ReasoningLevel = "low" | "medium" | "high" | "max";
+export const REASONING_LEVELS: ReasoningLevel[] = ["low", "medium", "high", "max"];
+export type QualityAxis = "coding" | "reasoning" | "writing" | "general";
+export const QUALITY_AXES: QualityAxis[] = ["coding", "reasoning", "writing", "general"];
+export type ModelQuality = Partial<Record<QualityAxis, number>>;
+export type DeploymentKind = "local" | "cloud" | "private";
+export type Deployment = "" | DeploymentKind;
 
 export type ModelPayload = {
   name: string;
@@ -51,6 +70,13 @@ export type ModelPayload = {
   /** Omitido/null = desconhecida. */
   context_window?: number | null;
   vision?: boolean;
+  reasoning_levels?: ReasoningLevel[];
+  quality?: ModelQuality;
+  deployment?: Deployment;
+  routing_enabled?: boolean;
+  allow_fallback?: boolean;
+  /** Omitido/null = desconhecido. */
+  cached_input_price?: number | null;
 };
 
 /** PATCH parcial — campo ausente = mantém. O servidor só valida o provedor
@@ -67,6 +93,13 @@ export type ModelPatch = {
   /** null explícito limpa (volta a "desconhecida"); ausente mantém. */
   context_window?: number | null;
   vision?: boolean;
+  reasoning_levels?: ReasoningLevel[];
+  quality?: ModelQuality;
+  deployment?: Deployment;
+  routing_enabled?: boolean;
+  allow_fallback?: boolean;
+  /** null explícito limpa (volta a "desconhecido"); ausente mantém. */
+  cached_input_price?: number | null;
 };
 
 export type RouterConfig = {
@@ -82,6 +115,38 @@ export type UserModel = { name: string; default: boolean };
 
 function asBool(v: unknown): boolean {
   return v === true || v === 1 || v === "1";
+}
+
+/** Colunas JSON podem chegar como string — parse defensivo. */
+function parseJson(v: unknown): unknown {
+  if (typeof v !== "string") return v;
+  try {
+    return JSON.parse(v);
+  } catch {
+    return null;
+  }
+}
+
+function normalizeLevels(v: unknown): ReasoningLevel[] {
+  const raw = parseJson(v);
+  if (!Array.isArray(raw)) return [];
+  return REASONING_LEVELS.filter((l) => raw.includes(l));
+}
+
+function normalizeQuality(v: unknown): ModelQuality {
+  const raw = parseJson(v);
+  const out: ModelQuality = {};
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    for (const ax of QUALITY_AXES) {
+      const n = (raw as Record<string, unknown>)[ax];
+      if (typeof n === "number" && Number.isFinite(n)) out[ax] = Math.min(1, Math.max(0, n));
+    }
+  }
+  return out;
+}
+
+function asDeploymentKind(v: unknown): DeploymentKind | null {
+  return v === "local" || v === "cloud" || v === "private" ? v : null;
 }
 
 function normalizeModel(row: Record<string, unknown>): ModelRow {
@@ -102,6 +167,17 @@ function normalizeModel(row: Record<string, unknown>): ModelRow {
         : null,
     context_window_effective: Number(row.context_window_effective ?? row.context_window ?? 0) || 0,
     vision: asBool(row.vision),
+    reasoning_levels: normalizeLevels(row.reasoning_levels),
+    quality: normalizeQuality(row.quality),
+    deployment: asDeploymentKind(row.deployment) ?? "",
+    deployment_effective:
+      asDeploymentKind(row.deployment_effective) ?? asDeploymentKind(row.deployment) ?? "cloud",
+    routing_enabled: row.routing_enabled === undefined || row.routing_enabled === null ? true : asBool(row.routing_enabled),
+    allow_fallback: row.allow_fallback === undefined || row.allow_fallback === null ? true : asBool(row.allow_fallback),
+    cached_input_price:
+      typeof row.cached_input_price === "number" && Number.isFinite(row.cached_input_price)
+        ? row.cached_input_price
+        : null,
     updated_at: typeof row.updated_at === "string" ? row.updated_at : null,
   };
 }

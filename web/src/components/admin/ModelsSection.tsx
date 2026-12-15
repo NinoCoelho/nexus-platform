@@ -200,6 +200,24 @@ export default function ModelsSection() {
                   {m.upstream_model && (
                     <span className="muted model-cell-upstream"> · {m.upstream_model}</span>
                   )}
+                  {m.reasoning_levels.length > 0 && (
+                    <span
+                      className="model-vision"
+                      title={`Níveis de raciocínio: ${m.reasoning_levels.join(", ")}`}
+                    >
+                      raciocínio
+                    </span>
+                  )}
+                  {m.deployment_effective !== "cloud" && (
+                    <span className="model-vision" title="Implantação efetiva">
+                      {m.deployment_effective === "local" ? "local" : "privado"}
+                    </span>
+                  )}
+                  {!m.routing_enabled && (
+                    <span className="model-vision" title="Não participa do roteamento automático">
+                      fora do auto
+                    </span>
+                  )}
                   {m.vision && (
                     <span className="model-vision" title="Aceita imagens">
                       visão
