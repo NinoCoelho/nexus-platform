@@ -55,12 +55,16 @@ interface DialogProps {
   children: ReactNode;
   actions?: ReactNode;
   wide?: boolean;
+  /** false: Esc e clique no fundo não fecham (confirmações que bloqueiam o agente). */
+  dismissible?: boolean;
 }
 
-export function Dialog({ open, title, onClose, children, actions, wide = false }: DialogProps) {
+export function Dialog({ open, title, onClose, children, actions, wide = false, dismissible = true }: DialogProps) {
   const ref = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const dismissibleRef = useRef(dismissible);
+  dismissibleRef.current = dismissible;
 
   useEffect(() => {
     if (!open) return;
@@ -68,7 +72,7 @@ export function Dialog({ open, title, onClose, children, actions, wide = false }
     const node = ref.current;
     node?.querySelector<HTMLElement>("button, input, [tabindex]")?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCloseRef.current();
+      if (e.key === "Escape" && dismissibleRef.current) onCloseRef.current();
     };
     document.addEventListener("keydown", onKey);
     return () => {
@@ -81,7 +85,7 @@ export function Dialog({ open, title, onClose, children, actions, wide = false }
 
   if (!open) return null;
   return createPortal(
-    <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="dialog-backdrop" onMouseDown={(e) => dismissible && e.target === e.currentTarget && onClose()}>
       <div className={`dialog ${wide ? "dialog-wide" : ""}`} ref={ref} role="dialog" aria-modal aria-label={title}>
         <h2>{title}</h2>
         {children}

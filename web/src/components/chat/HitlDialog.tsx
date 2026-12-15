@@ -25,6 +25,7 @@ export function HitlDialog({ request, minimized, busy, onMinimize, onAnswer, onC
   const title = request.kind === "form" ? request.form_title || "O assistente precisa de dados" : "O assistente pergunta";
   const minutes = request.timeout_seconds ? Math.max(1, Math.round(request.timeout_seconds / 60)) : 0;
 
+  const minimize = <Button variant="ghost" onClick={() => onMinimize(true)} disabled={busy}>Minimizar</Button>;
   const cancel = <Button variant="ghost" onClick={onCancel} disabled={busy}>Cancelar operação</Button>;
   let actions: React.ReactNode;
   let body: React.ReactNode = null;
@@ -32,6 +33,7 @@ export function HitlDialog({ request, minimized, busy, onMinimize, onAnswer, onC
   if (request.kind === "confirm") {
     actions = (
       <>
+        {minimize}
         {cancel}
         <Button variant="ghost" onClick={() => onAnswer("no")} disabled={busy}>Não</Button>
         <Button variant="primary" onClick={() => onAnswer("yes")} disabled={busy}>Sim</Button>
@@ -85,7 +87,7 @@ export function HitlDialog({ request, minimized, busy, onMinimize, onAnswer, onC
           <button className="linkish" onClick={() => onMinimize(false)}>Responder</button>
         </div>
       )}
-      <Dialog open={!minimized} title={title} onClose={() => onMinimize(true)} actions={actions}>
+      <Dialog open={!minimized} title={title} onClose={() => onMinimize(true)} actions={actions} dismissible={false}>
         <p className="hitl-prompt">{request.prompt}</p>
         {request.kind === "form" && request.form_description && <p className="muted">{request.form_description}</p>}
         {body}

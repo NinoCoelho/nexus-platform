@@ -50,9 +50,17 @@ export function useHitl(sid: string | null, onAnswered: () => void) {
     } catch { /* idem */ }
   }, [add]);
 
+  // `load()` zera o sid (null) e o repõe — mesmo na recarga da MESMA sessão. Limpar
+  // a fila nessa passagem derrubava o diálogo aberto (o "pisca" do popup de
+  // confirmação). A fila só é descartada ao trocar para OUTRA sessão.
+  const lastSidRef = useRef<string | null>(null);
   useEffect(() => {
-    setQueue([]);
-    setMinimized(false);
+    if (sid === null) return;
+    if (lastSidRef.current !== sid) {
+      setQueue([]);
+      setMinimized(false);
+    }
+    lastSidRef.current = sid;
     void recover();
   }, [sid, recover]);
 
