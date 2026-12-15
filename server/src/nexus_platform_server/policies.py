@@ -49,8 +49,9 @@ _STACK_TRACE_RE = re.compile(
     re.MULTILINE,
 )
 _CODE_WORDS_RE = re.compile(
-    r"\b(?:function|função|funcao|bug|compile|compilar|refactor|traceback|"
-    r"stack ?trace|exception|regex|segfault)\b",
+    r"\b(?:function|função|funcao|función|bug|compile|compilar|refactor|traceback|"
+    r"stack ?trace|exception|regex|segfault|script|python|javascript|typescript|"
+    r"sql|algoritmo|algorithm|endpoint)\b",
     re.IGNORECASE,
 )
 _REASONING_RE = re.compile(

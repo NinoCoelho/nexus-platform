@@ -8,7 +8,7 @@ not_found = "proveedor {name!r} no encontrado"
 credential_ref_invalid = "credential_ref debe ser una cadena no vacía o null"
 
 [errors.credentials]
-bad_name = "name debe cumplir ^[A-Z][A-Z0-9_]*$"
+bad_name = "el nombre debe cumplir ^[A-Z][A-Z0-9_]*$"
 value_required = "value (cadena no vacía) es obligatorio"
 bad_kind = "kind debe ser uno de: generic, skill, provider"
 

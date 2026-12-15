@@ -792,3 +792,28 @@ def test_heuristic_opinion_is_recorded_when_the_model_is_served() -> None:
     assert res.tier == "simple"  # o servido manda
     other = rt.shadow_result(msgs)
     assert other is not None and other[0] in ("complex", "advanced")  # a heurística discorda
+
+
+# ── "escreva/write" + termo de programação é código, não texto ───────────────
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Escreva um script Python que leia um CSV e some a coluna valor.",
+        "Write a Python script that reads a CSV and sums the value column.",
+        "Escribe un script en Python que lea un CSV y sume la columna valor.",
+        "Escreva uma consulta SQL que liste os clientes ativos",
+        "Escribe una función que ordene una lista",
+    ],
+)
+def test_writing_verb_with_programming_term_is_coding(text):
+    assert classify_turn([{"role": "user", "content": text}]).domain == "coding"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Escreva um e-mail curto agradecendo a reunião.", "Write a short thank-you note", "Resuma este texto"],
+)
+def test_plain_writing_stays_writing(text):
+    assert classify_turn([{"role": "user", "content": text}]).domain == "writing"

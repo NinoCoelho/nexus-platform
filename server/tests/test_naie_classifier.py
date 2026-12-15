@@ -167,8 +167,8 @@ def test_heuristic_judges_the_select_text_window(messages: list[dict[str, Any]])
     wide = select_text(messages, 20_000)
     ref = classify_turn([{"role": "user", "content": wide}] if wide else messages)
     assert (res.tier, res.domain) == (ref.tier, ref.domain)
-    assert HEURISTIC_VERSION == "heuristic-2"
-    assert (res.score, res.source, res.version) == (None, "heuristic", "heuristic-2")
+    assert HEURISTIC_VERSION == "heuristic-3"
+    assert (res.score, res.source, res.version) == (None, "heuristic", "heuristic-3")
     assert res.latency_ms >= 0 and res.signal == ref
 
 

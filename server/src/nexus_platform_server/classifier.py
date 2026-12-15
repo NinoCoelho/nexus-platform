@@ -2,7 +2,7 @@
 
 - `TurnClassifier` (Protocol): texto selecionado + contexto → `ClassifierResult`.
 - `HeuristicClassifier`: embrulha `policies.classify_turn`, julgando a MESMA
-  janela que o ONNX vê (`select_text`), versão "heuristic-2". É o PADRÃO e o
+  janela que o ONNX vê (`select_text`), versão "heuristic-3". É o PADRÃO e o
   fallback de toda falha.
 - `OnnxClassifier`: upgrade OPCIONAL, genérico e configurado — nenhum modelo é
   baixado nem embarcado; artefato, tokenizer, nomes de I/O, labels e limiares
@@ -41,7 +41,7 @@ from .policies import TIERS, TurnSignal, classify_turn, message_texts
 
 _log = logging.getLogger(__name__)
 
-HEURISTIC_VERSION = "heuristic-2"  # 2: julga a janela do select_text, não a conversa
+HEURISTIC_VERSION = "heuristic-3"  # 3: termos de programação (script/python/sql…) vencem "escreva/write"; 2: julga a janela do select_text
 FAILURE_THRESHOLD = 5  # falhas seguidas que abrem o circuito
 CIRCUIT_OPEN_SECS = 60.0
 _CACHE_TTL_SECS = 30.0
