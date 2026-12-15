@@ -88,6 +88,16 @@ def allowed_entry(policy: SocketPolicy, host: str, port: int) -> str | None:
     return None
 
 
+def allowed_host_entry(policy: SocketPolicy, host: str) -> str | None:
+    """ICMP não tem porta: vale qualquer entrada cujo HOST case, seja qual for a porta."""
+    host = host.strip().lower().rstrip(".")
+    for entry in policy.allow:
+        parts = _split(entry)
+        if parts is not None and _host_matches(parts[0].strip("[]"), host):
+            return entry
+    return None
+
+
 def is_literal_ip(value: str) -> bool:
     try:
         ipaddress.ip_address(value.strip("[]"))

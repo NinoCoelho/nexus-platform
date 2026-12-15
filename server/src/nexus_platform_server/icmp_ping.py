@@ -1,0 +1,94 @@
+"""Ping ICMP sem privilégio (socket ``SOCK_DGRAM``/``IPPROTO_ICMP``) — IPv4.
+
+macOS permite sem root. No Linux exige o GID do gateway em
+``net.ipv4.ping_group_range`` (sysctl); sem isso levanta ``IcmpUnavailable``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import os
+import socket
+import struct
+import time
+from typing import Any
+
+
+class IcmpUnavailable(RuntimeError):
+    pass
+
+
+def _checksum(data: bytes) -> int:
+    if len(data) % 2:
+        data += b"\x00"
+    total = sum(struct.unpack(f">{len(data) // 2}H", data))
+    total = (total >> 16) + (total & 0xFFFF)
+    total += total >> 16
+    return ~total & 0xFFFF
+
+
+def build_echo(ident: int, seq: int, payload: bytes) -> bytes:
+    head = struct.pack(">BBHHH", 8, 0, 0, ident, seq)
+    return struct.pack(">BBHHH", 8, 0, _checksum(head + payload), ident, seq) + payload
+
+
+def parse_reply(data: bytes) -> tuple[int, int] | None:
+    """→ (seq, type) de um Echo Reply; None se não for."""
+    if data and data[0] >> 4 == 4:  # macOS entrega o cabeçalho IP junto
+        data = data[(data[0] & 0x0F) * 4:]
+    if len(data) < 8:
+        return None
+    typ, _code, _ck, _ident, seq = struct.unpack(">BBHHH", data[:8])
+    return (seq, typ) if typ == 0 else None
+
+
+async def ping(ip: str, *, count: int, per_reply_timeout: float, deadline: float) -> dict[str, Any]:
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_ICMP)
+    except OSError as exc:
+        raise IcmpUnavailable(
+            "ICMP sem privilégio indisponível neste servidor "
+            f"({exc}); no Linux ajuste net.ipv4.ping_group_range para incluir o GID do gateway"
+        ) from exc
+    sock.setblocking(False)
+    loop = asyncio.get_running_loop()
+    ident = os.getpid() & 0xFFFF
+    payload = b"nexus-ping-" + bytes(range(32 - 11))
+    replies: list[dict[str, Any]] = []
+    try:
+        sock.connect((ip, 0))  # datagrama: não bloqueia (e evita o getaddrinfo do asyncio)
+        for seq in range(1, count + 1):
+            if time.monotonic() >= deadline:
+                break
+            await loop.sock_sendall(sock, build_echo(ident, seq, payload))
+            sent_at = time.monotonic()
+            rtt: float | None = None
+            while True:
+                remaining = min(per_reply_timeout - (time.monotonic() - sent_at), deadline - time.monotonic())
+                if remaining <= 0:
+                    break
+                try:
+                    data = await asyncio.wait_for(loop.sock_recv(sock, 1024), remaining)
+                except asyncio.TimeoutError:
+                    break
+                parsed = parse_reply(data)
+                if parsed and parsed[0] == seq:
+                    rtt = round((time.monotonic() - sent_at) * 1000, 2)
+                    break
+            replies.append({"seq": seq, "rtt_ms": rtt})
+    except OSError as exc:
+        raise IcmpUnavailable(f"falha no envio ICMP: {exc}") from exc
+    finally:
+        with contextlib.suppress(Exception):
+            sock.close()
+    got = [r["rtt_ms"] for r in replies if r["rtt_ms"] is not None]
+    sent = len(replies)
+    return {
+        "ip": ip, "sent": sent, "received": len(got),
+        "loss_pct": round(100 * (sent - len(got)) / sent, 1) if sent else 100.0,
+        "min_ms": min(got) if got else None,
+        "avg_ms": round(sum(got) / len(got), 2) if got else None,
+        "max_ms": max(got) if got else None,
+        "replies": replies,
+    }

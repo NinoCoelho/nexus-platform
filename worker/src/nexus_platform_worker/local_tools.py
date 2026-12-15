@@ -161,9 +161,11 @@ def make_chat_approver(registry: Any) -> Any:
 
 
 SOCKET_TOOL_DESCRIPTION = (
-    "Abre UMA conexão TCP/UDP a partir do servidor, envia dados e devolve a resposta "
-    "(ex.: consultas MX). Só destinos na allowlist do seu grupo; o gateway aplica "
-    "as permissões e audita cada chamada."
+    "Abre UMA conexão TCP/UDP a partir do servidor, envia dados e devolve a resposta. "
+    "Consulta DNS (MX, A, TXT…): passe dns={name, type} e receba os registros já "
+    "decodificados — não monte pacotes. Teste de porta (\"ping TCP\"): connect_only=true "
+    "devolve duration_ms. Ping ICMP real: ping={count, timeout_s} (só IPv4, máx. 10) com host; devolve perda e min/avg/max. Diálogo em UMA conexão (ex.: SMTP EHLO→MAIL FROM→RCPT TO): dialog={steps:[{send,until_regex|until,starttls}]}; o 1º passo sem send lê o banner; para respostas SMTP multilinha use until_regex '^\\d{3} '; DATA/BDAT é bloqueado em portas SMTP. Só destinos na allowlist do seu grupo; "
+    "o gateway aplica as permissões e audita cada chamada."
 )
 
 
@@ -186,8 +188,48 @@ def register_socket_tool(registry: Any, *, gateway_url: str, instance_token: str
         parameters={
             "type": "object",
             "properties": {
-                "host": {"type": "string", "description": "Host ou IP de destino."},
-                "port": {"type": "integer"},
+                "host": {"type": "string", "description": "Host ou IP de destino (com dns: resolvedor, padrão 8.8.8.8)."},
+                "port": {"type": "integer", "description": "Porta (com dns: padrão 53)."},
+                "dns": {
+                    "type": "object",
+                    "description": "Consulta DNS pronta: o servidor monta e decodifica o pacote.",
+                    "properties": {
+                        "name": {"type": "string", "description": "Ex.: adimax.com.br"},
+                        "type": {"type": "string", "description": "MX (padrão), A, AAAA, TXT, NS, CNAME, PTR, SOA, SRV."},
+                    },
+                    "required": ["name"],
+                },
+                "ping": {
+                    "type": "object",
+                    "description": "Ping ICMP (IPv4): precisa só de host; port é ignorada.",
+                    "properties": {
+                        "count": {"type": "integer", "description": "1-10 (padrão 4)."},
+                        "timeout_s": {"type": "number", "description": "Espera por resposta (máx 5)."},
+                    },
+                },
+                "dialog": {
+                    "type": "object",
+                    "description": "Vários passos na mesma conexão TCP (máx. 20).",
+                    "properties": {
+                        "steps": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "send": {"type": "string", "description": "Texto a enviar (inclua \\r\\n)."},
+                                    "send_base64": {"type": "string"},
+                                    "until": {"type": "string", "description": "Lê até aparecer este texto."},
+                                    "until_regex": {"type": "string", "description": "Lê até casar (multiline); ex. ^\\d{3} ."},
+                                    "idle_ms": {"type": "integer", "description": "Sem until: encerra após esta ociosidade (padrão 300)."},
+                                    "timeout_s": {"type": "number"},
+                                    "starttls": {"type": "boolean", "description": "Passo que faz upgrade STARTTLS."},
+                                },
+                            },
+                        },
+                    },
+                    "required": ["steps"],
+                },
+                "connect_only": {"type": "boolean", "description": "Só conecta (TCP) e mede o tempo."},
                 "protocol": {"type": "string", "enum": ["tcp", "udp"], "default": "tcp"},
                 "send": {"type": "string", "description": "Texto a enviar (opcional)."},
                 "send_base64": {"type": "string", "description": "Bytes a enviar, em base64."},
@@ -196,7 +238,7 @@ def register_socket_tool(registry: Any, *, gateway_url: str, instance_token: str
                 "timeout_s": {"type": "number"},
                 "tls": {"type": "boolean", "description": "TLS direto (só tcp)."},
             },
-            "required": ["host", "port"],
+            "required": [],
         },
     )
     try:

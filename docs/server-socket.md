@@ -34,6 +34,24 @@ negar; para a tool aparecer, o worker precisa renascer).
   (`GET /admin/socket/audit`): usuário, destino, IP, bytes, status, duração.
 - Request/response único, sem sessão persistente. `tls: true` faz TLS direto (sem STARTTLS).
 
+## Modos prontos (o agente não monta bytes)
+- **DNS:** `dns: {name, type}` (MX padrão; A, AAAA, TXT, NS, CNAME, PTR, SOA, SRV). O servidor monta a pergunta,
+  consulta `host`:`port` (padrão `8.8.8.8:53`, que precisa estar na allowlist), refaz por TCP se a resposta
+  vier truncada e devolve `result.dns` com `rcode` e os registros decodificados.
+- **Ping TCP:** `connect_only: true` só faz o handshake; `duration_ms` é a latência.
+- **Ping ICMP:** `ping: {count, timeout_s}` com `host` (IPv4, máx. 10 envios). ICMP não tem porta: vale qualquer
+  entrada da allowlist cujo **host** case. Usa socket ICMP sem privilégio; no Linux o GID do gateway precisa estar em
+  `net.ipv4.ping_group_range`, senão a chamada devolve `501 icmp_unavailable`.
+
+- **Diálogo (várias trocas na MESMA conexão):** `dialog: {steps: [...]}`, até 20 passos. Cada passo:
+  `send`/`send_base64`, `until` ou `until_regex` (fim da resposta), `idle_ms` (sem marcador: encerra ao ficar ocioso),
+  `timeout_s`, ou `starttls: true` (upgrade TLS no meio). O passo sem `send` lê o banner. Exemplo SMTP:
+  `[{until_regex:"^\\d{3} "}, {send:"EHLO x\r\n", until_regex:"^\\d{3} "}, {send:"MAIL FROM:<a@x>\r\n", ...},
+  {send:"RCPT TO:<u@dest>\r\n", ...}, {send:"QUIT\r\n"}]` (o `^\\d{3} ` ignora as linhas `250-` do EHLO).
+  Retorna `result.dialog.steps[]` (`sent`, `received`, `timed_out`) e `closed_by_peer`.
+  **Anti-spam:** em portas SMTP (25/465/587/2525) comandos `DATA`/`BDAT` são recusados (`403 smtp_data_blocked`);
+  o diálogo verifica destinatários, não entrega mensagens. Muitos provedores bloqueiam a saída na porta 25.
+
 ## Args da tool
 `host`, `port`, `protocol` (tcp|udp), `send` / `send_base64`, `until`, `read_bytes`, `timeout_s`, `tls`.
 Retorno: `connected`, `resolved_ip`, `bytes_sent/received`, `data`, `data_base64`, `truncated`, `timed_out`, `duration_ms`.

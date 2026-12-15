@@ -160,3 +160,277 @@ async def test_bridge_socket_gate(tmp_path: Path, flags, code):
     finally:
         server.should_exit = True
         await asyncio.sleep(0.1)
+
+
+async def test_send_base64_tolerates_whitespace_and_missing_padding():
+    got = []
+
+    async def handle(reader, writer):
+        got.append(await reader.read(3))
+        writer.close()
+
+    srv = await asyncio.start_server(handle, "127.0.0.1", 0)
+    port = srv.sockets[0].getsockname()[1]
+    async with srv:
+        # "abc" = YWJj ; com espaço no meio; "ab" = YWI= sem padding
+        code, _, _ = await _call(SocketPolicy(allow=(f"127.0.0.1:{port}",)),
+                                 {"host": "127.0.0.1", "port": port, "send_base64": "YW Jj"})
+        code2, body2, _ = await _call(SocketPolicy(allow=("a.com:1",)),
+                                      {"host": "a.com", "port": 1, "send_base64": "***"})
+    assert code == 200 and got == [b"abc"]
+    assert code2 == 400
+
+
+# --- modo DNS e connect_only ---------------------------------------------
+import struct  # noqa: E402
+
+from nexus_platform_server import dns_wire  # noqa: E402
+
+
+def _mx_reply(query: bytes, *, tc: bool = False) -> bytes:
+    qid = query[:2]
+    qend = 12 + query[12:].index(b"\x00") + 1 + 4
+    question = query[12:qend]
+    flags = 0x8180 | (0x0200 if tc else 0)
+    if tc:
+        return qid + struct.pack(">HHHHH", flags, 1, 0, 0, 0) + question
+    exch = b"\x04mail\xc0\x0c"  # "mail" + ponteiro p/ o nome da pergunta
+    rr = b"\xc0\x0c" + struct.pack(">HHIH", 15, 1, 300, 2 + len(exch)) + struct.pack(">H", 10) + exch
+    return qid + struct.pack(">HHHHH", flags, 1, 1, 0, 0) + question + rr
+
+
+def test_dns_build_and_parse_roundtrip():
+    pkt, qid = dns_wire.build_query("adimax.com.br", "MX")
+    assert len(pkt) == 31 and pkt[12:] == b"\x06adimax\x03com\x02br\x00\x00\x0f\x00\x01"
+    res = dns_wire.parse_response(_mx_reply(pkt), qid)
+    assert res["rcode"] == "NOERROR"
+    assert res["answers"][0]["data"] == {"preference": 10, "exchange": "mail.adimax.com.br"}
+    with pytest.raises(dns_wire.DnsError):
+        dns_wire.parse_response(_mx_reply(pkt), qid ^ 1)  # id errado
+    with pytest.raises(dns_wire.DnsError):
+        dns_wire.build_query("a..b", "MX")
+    with pytest.raises(dns_wire.DnsError):
+        dns_wire.build_query("a.com", "BOGUS")
+
+
+async def test_dns_mode_over_udp_and_tcp_fallback_on_truncation():
+    loop = asyncio.get_running_loop()
+    state = {"udp": 0}
+
+    class Dns(asyncio.DatagramProtocol):
+        def connection_made(self, t):
+            self.t = t
+
+        def datagram_received(self, data, addr):
+            state["udp"] += 1
+            self.t.sendto(_mx_reply(data, tc=True), addr)  # força TC → TCP
+
+    transport, _ = await loop.create_datagram_endpoint(Dns, local_addr=("127.0.0.1", 0))
+    port = transport.get_extra_info("sockname")[1]
+
+    async def tcp_handle(reader, writer):
+        n = struct.unpack(">H", await reader.readexactly(2))[0]
+        reply = _mx_reply(await reader.readexactly(n))
+        writer.write(struct.pack(">H", len(reply)) + reply)
+        await writer.drain()
+        writer.close()
+
+    srv = await asyncio.start_server(tcp_handle, "127.0.0.1", port)
+    try:
+        code, body, store = await _call(
+            SocketPolicy(allow=(f"127.0.0.1:{port}",)),
+            {"host": "127.0.0.1", "port": port, "dns": {"name": "adimax.com.br", "type": "mx"}},
+        )
+    finally:
+        transport.close()
+        srv.close()
+    assert code == 200, body
+    dns = body["result"]["dns"]
+    assert dns["via"] == "tcp" and dns["answers"][0]["data"]["exchange"] == "mail.adimax.com.br"
+    assert state["udp"] == 1
+
+
+async def test_dns_mode_respects_allowlist():
+    code, body, _ = await _call(SocketPolicy(allow=("1.1.1.1:53",)), {"dns": {"name": "a.com"}})
+    assert code == 403 and body["error"]["code"] == "destination_not_allowed"  # 8.8.8.8 não liberado
+
+
+async def test_dns_invalid_args():
+    code, _, _ = await _call(SocketPolicy(allow=("*",)), {"dns": {"name": "a.com", "type": "XX"}})
+    assert code == 400
+
+
+async def test_connect_only_returns_fast_without_reading():
+    async def silent(reader, writer):  # aceita e nunca responde; fecha quando o cliente sai
+        await reader.read()
+        writer.close()
+
+    srv = await asyncio.start_server(silent, "127.0.0.1", 0)
+    port = srv.sockets[0].getsockname()[1]
+    async with srv:
+        code, body, _ = await _call(SocketPolicy(allow=(f"127.0.0.1:{port}",)),
+                                    {"host": "127.0.0.1", "port": port, "connect_only": True, "timeout_s": 5})
+    assert code == 200 and body["result"]["connected"] and body["result"]["duration_ms"] < 1000
+    assert body["result"]["bytes_received"] == 0 and not body["result"]["timed_out"]
+
+
+# --- ping ICMP --------------------------------------------------------------
+from nexus_platform_server import icmp_ping  # noqa: E402
+from nexus_platform_server.socket_policy import allowed_host_entry  # noqa: E402
+
+
+def test_icmp_checksum_and_reply_parsing():
+    pkt = icmp_ping.build_echo(0x1234, 7, b"abcd")
+    assert icmp_ping._checksum(pkt) == 0  # checksum válido soma a zero
+    reply = b"\x00\x00\x00\x00\x12\x34\x00\x07abcd"
+    assert icmp_ping.parse_reply(reply) == (7, 0)
+    assert icmp_ping.parse_reply(b"\x45" + b"\x00" * 19 + reply) == (7, 0)  # com cabeçalho IP (macOS)
+    assert icmp_ping.parse_reply(b"\x08\x00\x00\x00\x12\x34\x00\x07") is None  # é um request
+
+
+def test_ping_allowlist_ignores_port():
+    p = SocketPolicy(allow=("a.com:25", "*.corp.io:443"))
+    assert allowed_host_entry(p, "a.com") and allowed_host_entry(p, "x.corp.io")
+    assert not allowed_host_entry(p, "b.com") and not allowed_host_entry(SocketPolicy(), "a.com")
+
+
+async def test_ping_flow_with_fake_icmp_and_audit():
+    seen = {}
+
+    async def fake_ping(ip, *, count, per_reply_timeout, deadline):
+        seen.update(ip=ip, count=count)
+        return {"ip": ip, "sent": count, "received": count, "loss_pct": 0.0,
+                "min_ms": 1.0, "avg_ms": 1.5, "max_ms": 2.0, "replies": []}
+
+    async def resolver(host, port):
+        return ["2001:db8::1", "93.184.216.34"]  # v6 ignorado, v4 público usado
+
+    store = Store()
+    r = await server_socket(store=store, user={"id": "u1"}, policy=SocketPolicy(allow=("example.com:80",)),
+                            args={"host": "example.com", "ping": {"count": 99}}, resolver=resolver, ping_fn=fake_ping)
+    body = json.loads(r.body)
+    assert r.status_code == 200 and body["result"]["ping"]["received"] == 10  # count limitado a 10
+    assert seen["ip"] == "93.184.216.34"
+    assert store.rows[0]["protocol"] == "icmp" and store.rows[0]["status"] == "ok"
+
+
+async def test_ping_denied_and_private_blocked():
+    code, body, _ = await _call(SocketPolicy(allow=("a.com:1",)), {"host": "b.com", "ping": {}})
+    assert code == 403 and body["error"]["code"] == "destination_not_allowed"
+
+    async def rebind(host, port):
+        return ["10.0.0.5"]
+
+    code, body, _ = await _call(SocketPolicy(allow=("*",)), {"host": "evil.com", "ping": {}}, resolver=rebind)
+    assert code == 403 and body["error"]["code"] == "destination_blocked"
+
+
+async def test_ping_reports_icmp_unavailable():
+    async def nope(ip, **kw):
+        raise icmp_ping.IcmpUnavailable("sem permissão")
+
+    r = await server_socket(store=Store(), user={"id": "u1"}, policy=SocketPolicy(allow=("*",)),
+                            args={"host": "8.8.8.8", "ping": {}}, ping_fn=nope)
+    assert r.status_code == 501 and json.loads(r.body)["error"]["code"] == "icmp_unavailable"
+
+
+async def test_real_icmp_to_loopback_when_permitted():
+    try:
+        res = await icmp_ping.ping("127.0.0.1", count=2, per_reply_timeout=1.0,
+                                   deadline=__import__("time").monotonic() + 5)
+    except icmp_ping.IcmpUnavailable:
+        pytest.skip("ICMP sem privilégio indisponível neste host")
+    assert res["sent"] == 2 and res["received"] == 2 and res["loss_pct"] == 0.0
+
+
+# --- diálogo multi-passo (SMTP) ---------------------------------------------
+from nexus_platform_server.socket_dispatch import _parse_steps  # noqa: E402
+
+
+async def _smtp_server():
+    log: list[str] = []
+
+    async def handle(reader, writer):
+        writer.write(b"220 mx.test ESMTP\r\n")
+        await writer.drain()
+        while True:
+            line = (await reader.readline()).decode().strip()
+            if not line:
+                break
+            log.append(line)
+            cmd = line.split()[0].upper()
+            if cmd == "EHLO":
+                writer.write(b"250-mx.test\r\n250-PIPELINING\r\n250 SIZE 100\r\n")
+            elif cmd == "MAIL":
+                writer.write(b"250 2.1.0 OK\r\n")
+            elif cmd == "RCPT":
+                ok = "exists@" in line
+                writer.write(b"250 2.1.5 OK\r\n" if ok else b"550 5.1.1 no such user\r\n")
+            elif cmd == "QUIT":
+                writer.write(b"221 bye\r\n")
+                await writer.drain()
+                break
+            await writer.drain()
+        writer.close()
+
+    srv = await asyncio.start_server(handle, "127.0.0.1", 0)
+    return srv, srv.sockets[0].getsockname()[1], log
+
+
+_FINAL = r"^\d{3} "
+
+
+async def test_dialog_smtp_ehlo_mail_rcpt_single_connection():
+    srv, port, log = await _smtp_server()
+    async with srv:
+        steps = [
+            {"until_regex": _FINAL},  # banner
+            {"send": "EHLO test.local\r\n", "until_regex": _FINAL},  # multilinha 250-/250
+            {"send": "MAIL FROM:<a@test.local>\r\n", "until_regex": _FINAL},
+            {"send": "RCPT TO:<exists@mx.test>\r\n", "until_regex": _FINAL},
+            {"send": "RCPT TO:<ghost@mx.test>\r\n", "until_regex": _FINAL},
+            {"send": "QUIT\r\n", "until_regex": _FINAL},
+        ]
+        code, body, store = await _call(SocketPolicy(allow=(f"127.0.0.1:{port}",)),
+                                        {"host": "127.0.0.1", "port": port, "dialog": {"steps": steps}})
+    assert code == 200, body
+    got = [s["received"] for s in body["result"]["dialog"]["steps"]]
+    assert got[0].startswith("220") and "250 SIZE 100" in got[1] and got[1].count("\r\n") == 3
+    assert got[3].startswith("250") and got[4].startswith("550")
+    assert [l.split()[0] for l in log] == ["EHLO", "MAIL", "RCPT", "RCPT", "QUIT"]  # UMA conexão
+    assert store.rows[0]["status"] == "ok" and store.rows[0]["bytes_out"] > 50
+
+
+async def test_dialog_idle_without_marker_and_peer_close():
+    async def handle(reader, writer):
+        writer.write(b"hello\r\n")
+        await writer.drain()
+        await reader.readline()
+        writer.close()
+
+    srv = await asyncio.start_server(handle, "127.0.0.1", 0)
+    port = srv.sockets[0].getsockname()[1]
+    async with srv:
+        steps = [{"idle_ms": 100}, {"send": "x\r\n"}]
+        code, body, _ = await _call(SocketPolicy(allow=(f"127.0.0.1:{port}",)),
+                                    {"host": "127.0.0.1", "port": port, "dialog": {"steps": steps}, "timeout_s": 5})
+    d = body["result"]["dialog"]
+    assert code == 200 and d["steps"][0]["received"] == "hello\r\n" and d["closed_by_peer"]
+
+
+def test_dialog_blocks_smtp_data_and_validates():
+    assert _parse_steps([{"send": "EHLO x\r\n"}, {"send": "DATA\r\n"}], 25) == "smtp_data_blocked"
+    assert _parse_steps([{"send": "MAIL FROM:<a@b>\r\nbdat 10\r\n"}], 587) == "smtp_data_blocked"
+    assert isinstance(_parse_steps([{"send": "DATA\r\n"}], 9999), list)  # só portas SMTP
+    assert isinstance(_parse_steps([], 25), str)
+    assert isinstance(_parse_steps([{}] * 21, 25), str)
+    assert isinstance(_parse_steps([{"until_regex": "("}], 25), str)  # regex inválida → 400
+
+
+async def test_dialog_requires_tcp_and_allowlist():
+    code, _, _ = await _call(SocketPolicy(allow=("*",)),
+                             {"host": "8.8.8.8", "port": 53, "protocol": "udp", "dialog": {"steps": [{}]}})
+    assert code == 400
+    code, body, _ = await _call(SocketPolicy(allow=("a.com:25",)),
+                                {"host": "b.com", "port": 25, "dialog": {"steps": [{}]}})
+    assert code == 403 and body["error"]["code"] == "destination_not_allowed"
