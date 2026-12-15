@@ -24,6 +24,9 @@ const SECTIONS = [
 
 type SectionId = (typeof SECTIONS)[number]["id"];
 
+// "*" / "*:*" na allowlist = qualquer destino público (o checkbox gerencia essa entrada)
+const isAnySocket = (e: string) => ["*", "*:*"].includes(String(e).trim());
+
 export default function GroupDialog({
   group,
   groups,
@@ -60,7 +63,7 @@ export default function GroupDialog({
     on: false, cpu: "1", mem: "512", timeout: "120", network: false,
     egress: "", jobs: "0", jobTimeout: "3600", disk: "1024",
   });
-  const [sock, setSock] = useState({ on: false, allow: "", timeout: "15", bytes: "65536" });
+  const [sock, setSock] = useState({ on: false, all: false, allow: "", timeout: "15", bytes: "65536" });
   const [termStatus, setTermStatus] = useState<{ enabled: boolean; available: boolean } | null>(null);
 
   const creating = current === null;
@@ -109,7 +112,10 @@ export default function GroupDialog({
       const f = JSON.parse(current.flags_json) as Record<string, unknown>;
       setSock({
         on: f.can_server_socket === true,
-        allow: Array.isArray(f.socket_allow) ? (f.socket_allow as string[]).join("\n") : "",
+        all: Array.isArray(f.socket_allow) && (f.socket_allow as string[]).some(isAnySocket),
+        allow: Array.isArray(f.socket_allow)
+          ? (f.socket_allow as string[]).filter((e) => !isAnySocket(e)).join("\n")
+          : "",
         timeout: String(f.socket_timeout_s ?? "15"),
         bytes: String(f.socket_max_bytes ?? "65536"),
       });
@@ -174,7 +180,10 @@ export default function GroupDialog({
       const next: Record<string, unknown> = {
         ...base,
         can_server_socket: sock.on,
-        socket_allow: sock.allow.split("\n").map((l) => l.trim()).filter(Boolean),
+        socket_allow: [
+          ...sock.allow.split("\n").map((l) => l.trim()).filter((l) => l && !isAnySocket(l)),
+          ...(sock.all ? ["*"] : []),
+        ],
       };
       const num = (v: string) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : undefined);
       const t = num(sock.timeout);
@@ -571,7 +580,19 @@ export default function GroupDialog({
                 />
               </label>
               <label className="settings-field">
-                <span>Destinos permitidos (um por linha: host:porta, host:*, *.dominio:porta; * libera qualquer destino público)</span>
+                <span>Liberar todos os destinos públicos (sem filtro de host/porta)</span>
+                <input
+                  type="checkbox"
+                  checked={sock.all}
+                  onChange={(e) => setSock({ ...sock, all: e.target.checked })}
+                />
+                <span className="t-caption">
+                  IPs privados, loopback e metadata continuam bloqueados, a menos que o IP seja
+                  listado literalmente abaixo.
+                </span>
+              </label>
+              <label className="settings-field">
+                <span>Destinos permitidos (um por linha: host:porta, host:*, *.dominio:porta)</span>
                 <textarea
                   rows={6}
                   value={sock.allow}
