@@ -811,8 +811,9 @@ def build_system_prompt(
         parts.append(
             "## Status updates\n\n"
             "Before any step that will take more than a few seconds, call "
-            "`notify_user` with a short message in the user's language. Use "
-            "`ask_user` for questions, not this."
+            "`notify_user` with a short message in the user's language, in the "
+            "same response as the real tool call, never alone or twice in a row. "
+            "Use `ask_user` for questions, not this."
         )
     else:
         parts.append(
@@ -821,8 +822,10 @@ def build_system_prompt(
             "research, multi-source aggregation, large data ops, anything that "
             "would leave the user staring at a blank screen — call the "
             "`notify_user` tool with a short, casual message before starting. "
-            "If the run keeps going, call it again mid-flight to reassure the "
-            "user something is still happening. Examples:\n\n"
+            "If the run keeps going, you may call it again mid-flight. Always "
+            "issue it in the same response as the real tool call; it is not "
+            "progress by itself, so never call it alone or on consecutive "
+            "turns. Examples:\n\n"
             '- `notify_user(message="Looking that up — about a minute, hold on.")`\n'
             '- `notify_user(message="Already got the headlines, drafting the summary now.")`\n'
             '- `notify_user(message="Tô buscando, vai demorar uns instantes.")`\n\n'

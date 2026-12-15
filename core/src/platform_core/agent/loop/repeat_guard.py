@@ -33,6 +33,24 @@ from ..llm.types import ChatMessage, Role
 WARN_AT = 3
 STOP_AT = 6
 
+# ``notify_user`` em sequência, sem nenhuma outra tool no meio. O texto muda a
+# cada chamada, então a checagem de chamadas idênticas nunca pega (observado:
+# ~30 turnos de 2 ``notify_user`` paralelos num chat Master, sem a ação real).
+STATUS_TOOL = "notify_user"
+STATUS_WARN_AT = 4
+STATUS_STOP_AT = 6
+
+_STATUS_WARN = (
+    "\n\n[aviso do sistema] {n} avisos de status seguidos sem nenhuma outra "
+    "ferramenta. `notify_user` não faz progresso: chame agora a ferramenta "
+    "real da tarefa ou responda ao usuário."
+)
+_STATUS_STOP = (
+    "[loop de status] {n} chamadas seguidas a `notify_user` sem ação real. "
+    "Pare de chamar tools agora: execute o que anunciou em texto ou explique "
+    "ao usuário o que está impedindo."
+)
+
 _WARN = (
     "\n\n[aviso do sistema] Esta é a {n}ª chamada idêntica seguida a `{name}` "
     "com o mesmo resultado. Repetir não muda nada: faça a ação que você "
@@ -57,12 +75,13 @@ def _digest(text: str) -> str:
 
 
 class _State:
-    __slots__ = ("last", "streak", "tripped")
+    __slots__ = ("last", "streak", "tripped", "status_streak")
 
     def __init__(self) -> None:
         self.last: tuple[str, str] | None = None
         self.streak = 0
         self.tripped = False
+        self.status_streak = 0
 
 
 _GUARDS: "weakref.WeakSet[RepeatGuard]" = weakref.WeakSet()
@@ -95,6 +114,14 @@ class RepeatGuard:
         if st.streak >= STOP_AT:
             st.tripped = True
         return st.streak
+
+    def observe_status(self, sid: str, name: str) -> int:
+        """Conta ``notify_user`` consecutivos; qualquer outra tool zera."""
+        st = self._state(sid)
+        st.status_streak = st.status_streak + 1 if name == STATUS_TOOL else 0
+        if st.status_streak >= STATUS_STOP_AT:
+            st.tripped = True
+        return st.status_streak
 
     def tripped(self, sid: str) -> bool:
         st = self._by_sid.get(sid)
@@ -134,6 +161,18 @@ def install_repeat_guard(registry: ToolRegistry) -> RepeatGuard:
 
     async def dispatch(name: str, args: dict) -> ToolResult:
         result = await wrapped(name, args)
+        sn = guard.observe_status(_sid(), name)
+        if sn >= STATUS_STOP_AT:
+            return ToolResult(
+                text=_STATUS_STOP.format(n=sn), is_error=True, metadata=result.metadata
+            )
+        if sn >= STATUS_WARN_AT:
+            return ToolResult(
+                text=(result.text or "") + _STATUS_WARN.format(n=sn),
+                metadata=result.metadata,
+                is_error=result.is_error,
+                content_parts=result.content_parts,
+            )
         n = guard.observe(_sid(), name, args, result.text or "")
         if n >= STOP_AT:
             return ToolResult(

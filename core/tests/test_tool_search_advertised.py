@@ -115,3 +115,44 @@ def test_seed_is_idempotent_and_respects_cap(reg, monkeypatch) -> None:
     monkeypatch.setattr(tool_discovery, "_STICKY_MAX", len(tool_discovery._CORE) + 1)
     got = tool_discovery.seed_sticky_from_history("sess-1", _hist("ocr_image", "datatable_manage"))
     assert got == []  # só 1 vaga e já ocupada por kanban_manage
+
+
+MASTER = ("nexus_sessions", "session_dispatch", "bot_config", "teams")
+
+
+def _master_registry() -> ToolRegistry:
+    reg = ToolRegistry()
+    for n in TOOLS + MASTER:
+        spec = ToolSpec(name=n, description=f"Test tool {n}.", parameters={"type": "object", "properties": {}})
+        reg.register(_SimpleToolHandler(spec, lambda args, _n=n: f"ran {_n}"))
+    return reg
+
+
+def test_master_tools_advertised_only_to_coordinator(reg, monkeypatch) -> None:
+    import platform_core.coordinator as coordinator
+
+    class _Svc:
+        def is_coordinator(self, sid):
+            return sid == "master-sid"
+
+    monkeypatch.setattr(coordinator, "get_service", lambda: _Svc())
+    r = _master_registry()
+    assert tool_discovery.install_tool_discovery(r) is True
+    names = lambda: {s.name for s in r.specs()}  # noqa: E731
+    assert not set(MASTER) & names()  # sess-1 is not the master
+    CURRENT_SESSION_ID.set("master-sid")
+    assert set(MASTER) <= names()
+
+
+def test_seed_sticky_reads_tool_search_names(reg) -> None:
+    from platform_core.agent.llm.types import ChatMessage, Role, ToolCall
+
+    r = _master_registry()
+    assert tool_discovery.install_tool_discovery(r) is True
+    msg = ChatMessage(
+        role=Role.ASSISTANT,
+        tool_calls=[ToolCall(id="c1", name="tool_search", arguments={"names": ["bot_config"]})],
+    )
+    CURRENT_SESSION_ID.set("sess-2")
+    assert tool_discovery.seed_sticky_from_history("sess-2", [msg]) == ["bot_config"]
+    assert "bot_config" in {s.name for s in r.specs()}

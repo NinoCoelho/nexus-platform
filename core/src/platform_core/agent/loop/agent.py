@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import sys
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from datetime import UTC
@@ -1174,7 +1175,22 @@ class Agent:
         # still be running — cancel it or every restart wastes a call.
         if st.loom_task is not None and not st.loom_task.done():
             st.loom_task.cancel()
-        st.tr.working_messages = _sanitize_loom_tool_pairs(st.tr.working_messages)
+        before = st.tr.working_messages
+        st.tr.working_messages = _sanitize_loom_tool_pairs(before)
+        if st.tr.working_messages is not before:
+            known = {id(m) for m in before}
+            missing = [
+                f"{m.name or 'tool'}:{m.tool_call_id}"
+                for m in st.tr.working_messages
+                if id(m) not in known and m.role == lt.Role.TOOL
+            ]
+            log.warning(
+                "loom restart left tool calls unanswered (session=%s) -> placeholders=%s; "
+                "caller=%s",
+                st.session_id,
+                missing,
+                sys._getframe(1).f_code.co_name,
+            )
         st.tr.reset_iteration()
         st.loom_iter = self._loom.run_turn_stream(
             st.tr.working_messages, model_id=st.model_id
@@ -1282,7 +1298,15 @@ class Agent:
                     bc.cumulative_tool_tokens, st._tool_budget, tool_name,
                 )
 
-        if st.ctx_window > 0 and len(st.tr.working_messages) > 6:
+        # Compaction ends in a loom restart, which abandons the iterator: in
+        # the middle of a parallel batch the remaining calls would never run
+        # and come back as "interrupted before execution". Same boundary rule
+        # as the queued-message injection above; the next result re-checks.
+        if (
+            st.ctx_window > 0
+            and len(st.tr.working_messages) > 6
+            and self._tool_batch_complete(st.tr.working_messages)
+        ):
             from .compact import auto_compact, compact_failed_scrapes
             from .overflow import (
                 estimate_tokens,

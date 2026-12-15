@@ -235,3 +235,43 @@ async def test_empty_retry_disabled_by_config(tmp_path: Path) -> None:
     assert not [e for e in events if e.get("type") == "retry"]
     errors = [e for e in events if e.get("type") == "error"]
     assert errors and errors[0].get("reason") == "empty_response"
+
+
+async def test_restart_logs_unanswered_tool_calls(tmp_path: Path, caplog) -> None:
+    """A restart that has to fabricate a tool result must say so in the log."""
+    import logging
+
+    import loom.types as lt
+
+    agent = _make_agent(tmp_path)
+    st = SimpleNamespace(
+        loom_task=None,
+        session_id="s_diag",
+        model_id="test/model",
+        tr=SimpleNamespace(
+            working_messages=[
+                lt.ChatMessage(role=lt.Role.USER, content="oi"),
+                lt.ChatMessage(
+                    role=lt.Role.ASSISTANT,
+                    tool_calls=[
+                        lt.ToolCall(id="c1", name="notify_user", arguments="{}"),
+                        lt.ToolCall(id="c2", name="notify_user", arguments="{}"),
+                    ],
+                ),
+                lt.ChatMessage(role=lt.Role.TOOL, content="{}", tool_call_id="c1", name="notify_user"),
+            ],
+            reset_iteration=lambda: None,
+        ),
+        loom_iter=None,
+    )
+
+    async def _noop(messages, *, model_id=None):  # type: ignore[no-untyped-def]
+        if False:
+            yield {}
+
+    agent._loom.run_turn_stream = _noop  # type: ignore[attr-defined]
+    with caplog.at_level(logging.WARNING):
+        agent._restart_loom_stream(st)  # type: ignore[arg-type]
+    assert "notify_user:c2" in caplog.text
+    assert "notify_user:c1" not in caplog.text
+    st.loom_task.cancel()

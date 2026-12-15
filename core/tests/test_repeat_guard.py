@@ -134,3 +134,29 @@ async def test_changed_result_after_reset_does_not_retrip():
         assert len(reg.specs()) == 1
     finally:
         CURRENT_SESSION_ID.reset(tok)
+
+
+async def test_notify_user_streak_warns_then_stops_even_with_different_text():
+    from platform_core.agent.loop.repeat_guard import STATUS_STOP_AT, STATUS_WARN_AT
+
+    reg = _registry(lambda n, a: ToolResult(text='{"ok": true}'))
+    install_repeat_guard(reg)
+    outs = [
+        await reg.dispatch("notify_user", {"message": f"Consultando {i}"})
+        for i in range(STATUS_STOP_AT)
+    ]
+    assert "aviso do sistema" not in outs[STATUS_WARN_AT - 2].text
+    assert "aviso do sistema" in outs[STATUS_WARN_AT - 1].text
+    assert outs[-1].is_error and "loop de status" in outs[-1].text
+    assert reg.specs() == []
+
+
+async def test_real_tool_between_notifies_resets_status_streak():
+    from platform_core.agent.loop.repeat_guard import STATUS_STOP_AT
+
+    reg = _registry(lambda n, a: ToolResult(text=f"{n}:{a}"))
+    install_repeat_guard(reg)
+    for i in range(STATUS_STOP_AT * 2):
+        name = "bot_config" if i % 3 == 2 else "notify_user"
+        out = await reg.dispatch(name, {"i": i})
+        assert not out.is_error and "aviso do sistema" not in out.text

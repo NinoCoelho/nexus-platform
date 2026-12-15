@@ -130,6 +130,12 @@ _MINIMAL_CORE = frozenset({
     "history_recall", "tool_search",
 })
 
+# The master chat's job *is* these tools (its prompt tells it to use them), so
+# hiding them behind tool_search made it announce them and collapse into
+# repeating a core tool (observed: 144x ``notify_user``, never a real call).
+# Advertised only to the coordinator session; other sessions keep them hidden.
+_MASTER_TOOLS = frozenset({"nexus_sessions", "session_dispatch", "bot_config", "teams"})
+
 _INSTALLED_REGISTRY: Any = None
 _MODE: str = "sticky"
 _CORE: frozenset[str] = _DEFAULT_CORE
@@ -146,6 +152,18 @@ def _current_session_id() -> str:
         return CURRENT_SESSION_ID.get() or ""
     except LookupError:
         return ""
+
+
+def _is_master_session(session_id: str) -> bool:
+    if not session_id:
+        return False
+    try:
+        from ..coordinator import get_service
+
+        svc = get_service()
+        return svc is not None and svc.is_coordinator(session_id)
+    except Exception:  # noqa: BLE001 — never break the tool block over this
+        return False
 
 
 def _core_for_turn() -> frozenset[str]:
@@ -171,6 +189,9 @@ def _core_for_turn() -> frozenset[str]:
 def _advertised_names() -> set[str]:
     """Names the LLM sees in the tool block for the current call."""
     allowed = set(_core_for_turn())
+    if _is_master_session(_current_session_id()):
+        handlers = getattr(_INSTALLED_REGISTRY, "_handlers", {}) or {}
+        allowed |= {n for n in _MASTER_TOOLS if n in handlers}
     if _MODE != "sticky":
         return allowed
     disc = _STICKY.get(_current_session_id())
@@ -268,11 +289,26 @@ def seed_sticky_from_history(session_id: str, history: list[Any]) -> list[str]:
     for msg in reversed(history or []):
         for tc in reversed(list(getattr(msg, "tool_calls", None) or [])):
             name = getattr(tc, "name", None)
-            if (name and name in handlers and name not in _CORE
-                    and name not in have and name not in picked):
-                picked.append(name)
-                if len(picked) >= room:
-                    break
+            # tool_search(names=[...]) discovered those tools even if the model
+            # never got to call them (the announce-then-loop case).
+            names = [name]
+            if name == "tool_search":
+                args = getattr(tc, "arguments", None)
+                if isinstance(args, str):
+                    try:
+                        args = json.loads(args)
+                    except ValueError:
+                        args = None
+                found = (args or {}).get("names") if isinstance(args, dict) else None
+                names = [n for n in (found or []) if isinstance(n, str)]
+            for name in names:
+                if (name and name in handlers and name not in _CORE
+                        and name not in have and name not in picked):
+                    picked.append(name)
+                    if len(picked) >= room:
+                        break
+            if len(picked) >= room:
+                break
         if len(picked) >= room:
             break
     if picked:
