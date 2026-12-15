@@ -42,6 +42,20 @@ def _strip_html(text: str) -> str:
 
 _MAX_DOWNLOAD_BYTES = 200 * 1024 * 1024
 _DOWNLOAD_TIMEOUT = 300.0
+_ERROR_BODY_BYTES = 8_192
+
+
+def _err_text(exc: BaseException) -> str:
+    """Mensagem de erro nunca vazia: timeouts/cortes do httpx vêm com str() == ''."""
+    msg = str(exc).strip()
+    if msg:
+        return msg
+    name = type(exc).__name__
+    if isinstance(exc, httpx.TimeoutException):
+        return f"{name}: o servidor não respondeu a tempo (timeout)"
+    if isinstance(exc, (httpx.TransportError, OSError)):
+        return f"{name}: conexão interrompida ou recusada pelo servidor"
+    return name
 
 HTTP_CALL_TOOL = ToolSpec(
     name="http_call",
@@ -193,7 +207,7 @@ class HttpCallHandler:
                 return HttpResult(status=resp.status_code, ok=resp.is_success,
                                   body=_strip_html(resp.text)[:10_000], tls_verified=False)
             except httpx.HTTPError as exc:
-                return HttpResult(status=None, ok=False, body="", error=str(exc), tls_verified=False)
+                return HttpResult(status=None, ok=False, body="", error=_err_text(exc), tls_verified=False)
         try:
             if method == "POST":
                 resp = await self._client.post(url, json=body, headers=headers)
@@ -218,7 +232,7 @@ class HttpCallHandler:
                         )
                     except httpx.HTTPError as exc2:
                         exc = exc2
-            return HttpResult(status=None, ok=False, body="", error=str(exc))
+            return HttpResult(status=None, ok=False, body="", error=_err_text(exc))
 
     async def _download(
         self, method: str, url: str, headers: dict, body: Any, save_to: str,
@@ -229,7 +243,7 @@ class HttpCallHandler:
         try:
             dest = vault.resolve_path(save_to)
         except ValueError as exc:
-            return HttpResult(status=None, ok=False, body="", error=str(exc))
+            return HttpResult(status=None, ok=False, body="", error=_err_text(exc))
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_name(dest.name + ".part")
 
@@ -240,7 +254,15 @@ class HttpCallHandler:
                 async with c.stream(method, url, headers=headers,
                                     json=body if method == "POST" else None) as resp:
                     if not resp.is_success:
-                        return HttpResult(status=resp.status_code, ok=False, body="",
+                        # O corpo do erro é o diagnóstico (ex.: "No route found");
+                        # sem ele o agente só vê "HTTP 500" e chuta.
+                        raw = b""
+                        async for chunk in resp.aiter_bytes():
+                            raw += chunk
+                            if len(raw) >= _ERROR_BODY_BYTES:
+                                break
+                        text = _strip_html(raw[:_ERROR_BODY_BYTES].decode("utf-8", "replace"))
+                        return HttpResult(status=resp.status_code, ok=False, body=text[:2_000],
                                           error=f"HTTP {resp.status_code}")
                     with tmp.open("wb") as f:
                         async for chunk in resp.aiter_bytes():
@@ -269,7 +291,7 @@ class HttpCallHandler:
                     raise
                 return await _run(ctx)
         except (httpx.HTTPError, ValueError, OSError) as exc:
-            return HttpResult(status=None, ok=False, body="", error=str(exc))
+            return HttpResult(status=None, ok=False, body="", error=_err_text(exc))
         finally:
             tmp.unlink(missing_ok=True)
 

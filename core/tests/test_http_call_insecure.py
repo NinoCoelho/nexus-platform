@@ -178,3 +178,66 @@ def test_bot_key_resolves_project_of_session(monkeypatch):
         assert tls_grants.bot_key() == "main"
     finally:
         CURRENT_SESSION_ID.reset(tok)
+
+
+def test_err_text_never_empty():
+    import httpx
+
+    from platform_core.tools.http_call import _err_text
+
+    assert "timeout" in _err_text(httpx.ReadTimeout("")).lower()
+    assert _err_text(httpx.ReadError("")).startswith("ReadError")
+    assert _err_text(httpx.ConnectError("boom")) == "boom"
+    assert _err_text(ValueError("")) == "ValueError"
+
+
+async def test_download_stall_reports_timeout_not_empty_error(monkeypatch, tmp_path):
+    import asyncio
+
+    from platform_core import home
+    from platform_core.tools import http_call as hc
+
+    monkeypatch.setattr(home, "root", lambda: tmp_path)
+    monkeypatch.setattr(hc, "_DOWNLOAD_TIMEOUT", 0.4)
+
+    async def stall(reader, writer):
+        await asyncio.sleep(5)  # aceita a conexão e nunca responde
+
+    srv = await asyncio.start_server(stall, "127.0.0.1", 0)
+    port = srv.sockets[0].getsockname()[1]
+    try:
+        res = await HttpCallHandler().invoke(
+            {"method": "GET", "url": f"http://127.0.0.1:{port}/x.csv",
+             "insecure_tls": True, "save_to": "inbox/x.csv"}, ask_user=_Ask("yes"))
+    finally:
+        srv.close()
+    assert not res.ok and res.error, "erro vazio"
+    assert "timeout" in res.error.lower()
+
+
+async def test_save_to_keeps_error_body_on_non_2xx(monkeypatch, tmp_path):
+    import asyncio
+
+    from platform_core import home
+
+    monkeypatch.setattr(home, "root", lambda: tmp_path)
+
+    async def h(reader, writer):
+        await reader.readuntil(b"\r\n\r\n")
+        body = b'{"message":"No route found"}'
+        writer.write(b"HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\n"
+                     b"Content-Length: " + str(len(body)).encode() + b"\r\nConnection: close\r\n\r\n" + body)
+        await writer.drain()
+        writer.close()
+
+    srv = await asyncio.start_server(h, "127.0.0.1", 0)
+    port = srv.sockets[0].getsockname()[1]
+    try:
+        res = await HttpCallHandler().invoke(
+            {"method": "POST", "url": f"http://127.0.0.1:{port}/general/ncm/export",
+             "body": {"a": 1}, "save_to": "inbox/x.json"})
+    finally:
+        srv.close()
+    assert not res.ok and res.status == 500 and res.error == "HTTP 500"
+    assert "No route found" in res.body
+    assert not (tmp_path / "vault" / "inbox" / "x.json").exists()
