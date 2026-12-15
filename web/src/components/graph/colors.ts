@@ -6,3 +6,14 @@ export function typeColor(t: string): string {
   for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) >>> 0;
   return PALETTE[h % PALETTE.length];
 }
+
+/** type → raiz do seu ramo na taxonomia (tipos de um mesmo ramo compartilham a cor). */
+export function rootMap(tree: { type: string; children: unknown[] }[]): Map<string, string> {
+  const out = new Map<string, string>();
+  const walk = (n: { type: string; children: unknown[] }, root: string) => {
+    out.set(n.type, root);
+    for (const c of n.children as { type: string; children: unknown[] }[]) walk(c, root);
+  };
+  for (const r of tree) walk(r, r.type);
+  return out;
+}

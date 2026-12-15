@@ -152,6 +152,29 @@ async def knowledge_query(body: dict) -> dict:
     }
 
 
+def _ontology_store():
+    from ...agent import graphrag_manager
+    from ...agent.ontology_store import OntologyStore
+    return OntologyStore(graphrag_manager.get_home() / "vault")
+
+
+def _ontology_snapshot():
+    """Current ontology, or None when it isn't seeded / unreadable."""
+    try:
+        store = _ontology_store()
+        return store.load() if store.exists() else None
+    except Exception:
+        log.debug("ontology unavailable", exc_info=True)
+        return None
+
+
+def _type_path(entity_type: str) -> list[str]:
+    """Root → … → type, for the detail breadcrumb."""
+    snap = _ontology_snapshot()
+    chain = snap.ancestors(entity_type) if snap else []
+    return [*reversed(chain), entity_type]
+
+
 @router.get("/graph/knowledge/entities")
 async def knowledge_entities(
     type: str | None = None,
@@ -164,7 +187,13 @@ async def knowledge_entities(
     if engine is None:
         return {"entities": [], "total": 0, "enabled": False}
     graph = engine._entity_graph
-    entities = graph.list_entities(entity_type=type, search=search, limit=limit, offset=offset)
+    snap = _ontology_snapshot()
+    types = [type, *snap.descendants(type)] if (type and snap) else [type]
+    if len(types) == 1:
+        entities = graph.list_entities(entity_type=type, search=search, limit=limit, offset=offset)
+    else:  # a parent type also lists everything filed under its descendants
+        entities = [e for ty in types for e in graph.list_entities(entity_type=ty, search=search, limit=limit)]
+        entities = sorted(entities, key=lambda e: e.id)[offset:offset + limit]
     total = graph.count_entities()
     return {
         "enabled": True,
@@ -220,6 +249,7 @@ async def knowledge_entity_detail(entity_id: int) -> dict:
     return {
         "enabled": True,
         "entity": {"id": entity.id, "name": entity.name, "type": entity.type, "description": entity.description},
+        "type_path": _type_path(entity.type),
         "degree": graph.entity_degree(entity_id),
         "relations": relations,
         "chunks": chunks,
@@ -839,3 +869,74 @@ async def graphrag_reindex(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+# ---------------------------------------------------------------------------
+# Adaptive taxonomy: IS_A hierarchy over entity types + suggestions
+# ---------------------------------------------------------------------------
+
+
+@router.get("/graph/knowledge/taxonomy")
+async def knowledge_taxonomy() -> dict:
+    """Type tree (own + subtree counts) and the parent edge of every type."""
+    from ...agent.graphrag_manager import _taxonomy, get_engine
+    engine = get_engine()
+    snap = _ontology_snapshot()
+    if snap is None:
+        return {"enabled": engine is not None, "seeded": False, "tree": [], "orphans": 0}
+    counts = engine._entity_graph.entity_counts_by_type() if engine is not None else {}
+    known = set(snap.type_names())
+    return {
+        "enabled": engine is not None,
+        "seeded": True,
+        "tree": _taxonomy.build_tree(snap, counts),
+        "orphans": sum(1 for ty in counts if ty not in known),
+    }
+
+
+@router.post("/graph/knowledge/taxonomy/suggest")
+async def knowledge_taxonomy_suggest() -> dict:
+    """Proposals (never applied here): graph types missing from the ontology + a parent."""
+    from ...agent.graphrag_manager import _taxonomy, get_engine
+    engine = get_engine()
+    snap = _ontology_snapshot()
+    if engine is None or snap is None:
+        return {"suggestions": []}
+    counts = engine._entity_graph.entity_counts_by_type()
+    return {"suggestions": _taxonomy.suggest(snap, counts)}
+
+
+@router.post("/graph/knowledge/taxonomy/apply")
+async def knowledge_taxonomy_apply(body: dict, app_state=Depends(get_app_state)) -> dict:
+    """Apply accepted proposals: ``{"items": [{"type", "parent", "description"?}]}``.
+
+    Also re-parents an existing type when ``{"type", "parent"}`` names one.
+    Re-initializes GraphRAG once at the end so the extractor sees the new types.
+    """
+    from ...agent import graphrag_manager
+
+    store = _ontology_store()
+    if not store.exists():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="ontology not seeded")
+    items = body.get("items")
+    if not isinstance(items, list) or not items:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="items required")
+    applied: list[str] = []
+    errors: list[dict] = []
+    for it in items:
+        name = str((it or {}).get("type", "")).strip()
+        parent = str((it or {}).get("parent", "") or "").strip()
+        try:
+            if name in store.load().type_names():
+                store.update_type(name, parent=parent)
+            else:
+                store.add_type(name, description=str(it.get("description", "") or ""), parent=parent)
+            applied.append(name)
+        except ValueError as exc:
+            errors.append({"type": name, "error": str(exc)})
+    if applied:
+        try:
+            await graphrag_manager.initialize(app_state["cfg"])
+        except Exception:
+            log.warning("[taxonomy] re-init after apply failed", exc_info=True)
+    return {"applied": applied, "errors": errors}

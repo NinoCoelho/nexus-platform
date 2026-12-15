@@ -95,6 +95,14 @@ ONTOLOGY_MANAGE_TOOL = ToolSpec(
                     "discussion conversation'). Used by add_/update_."
                 ),
             },
+            "parent": {
+                "type": "string",
+                "description": (
+                    "add_type / update_type: name of an existing entity type this "
+                    "one IS_A (e.g. 'software_project' -> 'project'). Empty string "
+                    "on update_type clears it. Cycles are rejected."
+                ),
+            },
             "prototypes_pt": {
                 "type": "string",
                 "description": (
@@ -151,6 +159,7 @@ def make_ontology_handler(
                     description=args.get("description", ""),
                     prototypes_en=args.get("prototypes_en", ""),
                     prototypes_pt=args.get("prototypes_pt", ""),
+                    parent=args.get("parent", "") or "",
                 )
                 await _trigger_reinit(cfg_loader)
                 return _ok(f"added entity type {args.get('name')!r}")
@@ -161,6 +170,7 @@ def make_ontology_handler(
                     description=args.get("description"),
                     prototypes_en=args.get("prototypes_en"),
                     prototypes_pt=args.get("prototypes_pt"),
+                    parent=args.get("parent"),
                 )
                 await _trigger_reinit(cfg_loader)
                 return _ok(f"updated entity type {args.get('name')!r}")
@@ -244,6 +254,7 @@ def _view(store: Any, cfg_loader: Callable[[], Any]) -> str:
                     "description": t.description,
                     "prototypes_en": t.prototypes_en,
                     "prototypes_pt": t.prototypes_pt,
+                    "parent": t.parent,
                 }
                 for t in snap.entity_types
             ],

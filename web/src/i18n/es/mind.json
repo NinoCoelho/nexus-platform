@@ -84,5 +84,12 @@
   "mind.hb.events": "Eventos asignados al agente",
   "mind.hb.noEvents": "Ningún evento de calendario asignado al agente.",
   "mind.hb.recurring": "recurrente",
-  "mind.graph.aria": "grafo"
+  "mind.graph.aria": "grafo",
+  "mind.tax.title": "Taxonomía",
+  "mind.tax.suggest": "Sugerir tipos",
+  "mind.tax.none": "Ningún tipo nuevo que sugerir.",
+  "mind.tax.isA": "un tipo de {parent}",
+  "mind.tax.newRoot": "nuevo tipo raíz",
+  "mind.tax.accept": "Aceptar",
+  "mind.tax.dismiss": "Ignorar"
 }

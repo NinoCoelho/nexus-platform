@@ -50,3 +50,12 @@
 .gv-3d-host { position: absolute; inset: 0; }
 .gv-3d-host canvas { display: block; cursor: grab; outline: none; }
 .gv-3d-host canvas:active { cursor: grabbing; }
+
+/* Taxonomia */
+.gv-tax { border: 1px solid var(--border); border-radius: var(--radius-control); padding: var(--space-2); font-size: var(--text-sm); }
+.gv-tax > summary { cursor: pointer; color: var(--text-secondary); font-weight: 500; }
+.gv-tax-badge { margin-left: 6px; background: var(--selected); color: var(--accent); border-radius: var(--radius-pill); padding: 0 7px; font-size: var(--text-xs); }
+.gv-tax-tree { display: flex; flex-direction: column; margin: var(--space-2) 0; max-height: 220px; overflow-y: auto; }
+.gv-sugg { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-2); padding: var(--space-2) 0; border-top: 1px solid var(--border); }
+.gv-sugg > div { flex: 1 0 100%; }
+.gv-crumb { display: flex; flex-wrap: wrap; gap: 4px; color: var(--text-muted); font-size: var(--text-xs); }

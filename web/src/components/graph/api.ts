@@ -12,6 +12,7 @@ export interface KRelation {
 export interface KDetail {
   enabled: boolean;
   entity: { id: number; name: string; type: string; description?: string } | null;
+  type_path?: string[];
   degree: number;
   relations: KRelation[];
   chunks: { chunk_id: string; source_path: string; heading: string }[];
@@ -21,6 +22,9 @@ export interface KQuery { enabled?: boolean; results: KHit[]; subgraph: { nodes:
 
 export interface AgentNode { id: string; label: string; type: "agent" | "skill" | "session"; meta: Record<string, unknown> }
 export interface AgentEdge { source: string; target: string; label: string }
+
+export interface TaxNode { type: string; description: string; count: number; total: number; children: TaxNode[] }
+export interface TaxSuggestion { type: string; label: string; count: number; parent: string; score: number; reason: string }
 
 const q = encodeURIComponent;
 export const graphApi = {
@@ -32,5 +36,9 @@ export const graphApi = {
   detail: (id: number) => call<KDetail>("GET", `/graph/knowledge/entity/${id}`),
   subgraph: (seed: number, hops = 2) => call<KSubgraph>("GET", `/graph/knowledge/subgraph?seed=${seed}&hops=${hops}&width=25`),
   query: (query: string) => call<KQuery>("POST", "/graph/knowledge/query", { query, limit: 10 }),
+  taxonomy: () => call<{ enabled: boolean; seeded: boolean; tree: TaxNode[]; orphans: number }>("GET", "/graph/knowledge/taxonomy"),
+  suggest: () => call<{ suggestions: TaxSuggestion[] }>("POST", "/graph/knowledge/taxonomy/suggest", {}),
+  applyTaxonomy: (items: { type: string; parent: string }[]) =>
+    call<{ applied: string[]; errors: { type: string; error: string }[] }>("POST", "/graph/knowledge/taxonomy/apply", { items }),
   agents: () => call<{ nodes: AgentNode[]; edges: AgentEdge[] }>("GET", "/graph"),
 };

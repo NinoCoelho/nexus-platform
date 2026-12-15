@@ -3,7 +3,8 @@ import { Button } from "../Button";
 import { Input } from "../Input";
 import { errMsg } from "../mind/http";
 import { graphApi, type KDetail, type KEntity, type KHealth, type KHit, type KStats, type KSubgraph } from "./api";
-import { typeColor } from "./colors";
+import { rootMap, typeColor } from "./colors";
+import TaxonomyPanel from "./TaxonomyPanel";
 import ForceGraph, { type GEdge, type GNode } from "./ForceGraph3D";
 import { useT } from "../../i18n";
 
@@ -22,6 +23,9 @@ export default function KnowledgeGraph({ onOpenInVault }: { onOpenInVault?: (pat
   const [ask, setAsk] = useState("");
   const [hits, setHits] = useState<KHit[] | null>(null);
   const [error, setError] = useState("");
+  const [roots, setRoots] = useState<Map<string, string>>(new Map());
+  const [taxRev, setTaxRev] = useState(0);
+  const colorOf = useCallback((ty: string) => typeColor(roots.get(ty) ?? ty), [roots]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -34,6 +38,10 @@ export default function KnowledgeGraph({ onOpenInVault }: { onOpenInVault?: (pat
       finally { setLoading(false); }
     })();
   }, []);
+
+  useEffect(() => {
+    graphApi.taxonomy().then((r) => setRoots(rootMap(r.tree))).catch(() => undefined);
+  }, [taxRev]);
 
   useEffect(() => {
     if (stats && !stats.enabled) return;
@@ -72,8 +80,8 @@ export default function KnowledgeGraph({ onOpenInVault }: { onOpenInVault?: (pat
   }, [ask]);
 
   const gNodes = useMemo<GNode[]>(
-    () => sub.nodes.map((n) => ({ id: String(n.id), label: n.name, color: typeColor(n.type), r: nodeR(n.degree) })),
-    [sub.nodes],
+    () => sub.nodes.map((n) => ({ id: String(n.id), label: n.name, color: colorOf(n.type), r: nodeR(n.degree) })),
+    [sub.nodes, colorOf],
   );
   const gEdges = useMemo<GEdge[]>(
     () => sub.edges.map((e) => ({ source: String(e.source), target: String(e.target), label: e.relation })),
@@ -103,14 +111,15 @@ export default function KnowledgeGraph({ onOpenInVault }: { onOpenInVault?: (pat
           <button className={`gv-chip ${typeFilter === null ? "on" : ""}`} onClick={() => setTypeFilter(null)}>{t("mind.kg.chipAll", { n: stats?.entities ?? 0 })}</button>
           {types.map(([ty, n]) => (
             <button key={ty} className={`gv-chip ${typeFilter === ty ? "on" : ""}`} onClick={() => setTypeFilter(typeFilter === ty ? null : ty)}>
-              <i className="gv-dot" style={{ background: typeColor(ty) }} />{ty} {n}
+              <i className="gv-dot" style={{ background: colorOf(ty) }} />{ty} {n}
             </button>
           ))}
         </div>
+        <TaxonomyPanel activeType={typeFilter} onPickType={setTypeFilter} onChanged={() => { setTaxRev((x) => x + 1); graphApi.stats().then(setStats).catch(() => undefined); }} />
         <div className="gv-list">
           {list.map((e) => (
             <button key={e.id} className={`gv-row ${selected === e.id ? "active" : ""}`} onClick={() => { setSelected(e.id); setHits(null); }}>
-              <i className="gv-dot" style={{ background: typeColor(e.type) }} />
+              <i className="gv-dot" style={{ background: colorOf(e.type) }} />
               <span className="gv-row-name">{e.name}</span>
               <span className="gv-row-n">{e.degree}</span>
             </button>
@@ -142,8 +151,9 @@ export default function KnowledgeGraph({ onOpenInVault }: { onOpenInVault?: (pat
           </>
         ) : detail?.entity ? (
           <>
+            {detail.type_path && detail.type_path.length > 1 && <div className="gv-crumb">{detail.type_path.join(" › ")}</div>}
             <h3 className="gv-h">{detail.entity.name}</h3>
-            <p className="gv-muted"><i className="gv-dot" style={{ background: typeColor(detail.entity.type) }} />{detail.entity.type} · {t("mind.kg.connections", { n: detail.degree })}</p>
+            <p className="gv-muted"><i className="gv-dot" style={{ background: colorOf(detail.entity.type) }} />{detail.entity.type} · {t("mind.kg.connections", { n: detail.degree })}</p>
             {detail.entity.description && <p className="gv-desc">{detail.entity.description}</p>}
             <h4 className="gv-sub">{t("mind.kg.relations")}</h4>
             {detail.relations.length === 0 && <p className="gv-muted">{t("mind.kg.none")}</p>}

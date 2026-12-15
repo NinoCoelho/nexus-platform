@@ -4,7 +4,9 @@ The ontology — entity types, core relations, and the bilingual prototype
 phrases used by the builtin extractor — lives as plain files under
 ``~/.nexus-platform/vault/_system/ontology/``:
 
-  entity_types.csv  — columns: type, description, prototypes_en, prototypes_pt
+  entity_types.csv  — columns: type, description, prototypes_en, prototypes_pt, parent
+                      (``parent`` is optional: an IS_A edge to another type;
+                      CSVs written before it existed load with parent="")
   relations.csv     — columns: relation, description, prototypes_en, prototypes_pt
   INSTRUCTIONS.md   — guidance the agent reads before proposing edits
   meta.json         — ``{"allow_custom_relations": bool, "version": int}``
@@ -34,7 +36,7 @@ RELATIONS_FILE = "relations.csv"
 INSTRUCTIONS_FILE = "INSTRUCTIONS.md"
 META_FILE = "meta.json"
 
-_TYPE_HEADERS = ["type", "description", "prototypes_en", "prototypes_pt"]
+_TYPE_HEADERS = ["type", "description", "prototypes_en", "prototypes_pt", "parent"]
 _REL_HEADERS = ["relation", "description", "prototypes_en", "prototypes_pt"]
 
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
@@ -47,6 +49,7 @@ class EntityType:
     description: str
     prototypes_en: str
     prototypes_pt: str
+    parent: str = ""
 
 
 @dataclass(frozen=True)
@@ -70,6 +73,41 @@ class OntologySnapshot:
 
     def relation_names(self) -> list[str]:
         return [r.relation for r in self.relations]
+
+    def parent_of(self, type_name: str) -> str:
+        for t in self.entity_types:
+            if t.type == type_name:
+                return t.parent
+        return ""
+
+    def ancestors(self, type_name: str) -> list[str]:
+        """Parents from nearest to root. Cycle-safe (a corrupt CSV can't hang us)."""
+        out: list[str] = []
+        seen = {type_name}
+        cur = self.parent_of(type_name)
+        while cur and cur not in seen:
+            out.append(cur)
+            seen.add(cur)
+            cur = self.parent_of(cur)
+        return out
+
+    def descendants(self, type_name: str) -> list[str]:
+        """Every type below ``type_name`` (children, grandchildren, ...)."""
+        kids: dict[str, list[str]] = {}
+        for t in self.entity_types:
+            if t.parent:
+                kids.setdefault(t.parent, []).append(t.type)
+        out: list[str] = []
+        stack = list(kids.get(type_name, []))
+        seen = {type_name}
+        while stack:
+            cur = stack.pop()
+            if cur in seen:
+                continue
+            seen.add(cur)
+            out.append(cur)
+            stack.extend(kids.get(cur, []))
+        return out
 
     def type_prototypes(self) -> dict[str, list[str]]:
         """Bilingual prototype phrases keyed by type name.
@@ -193,17 +231,21 @@ class OntologyStore:
         description: str = "",
         prototypes_en: str = "",
         prototypes_pt: str = "",
+        parent: str = "",
     ) -> None:
         _validate_name(type_name, kind="type")
         snap = self.load()
         if any(t.type == type_name for t in snap.entity_types):
             raise ValueError(f"type {type_name!r} already exists; use update_type")
+        if parent:
+            _check_parent(snap, type_name, parent)
         rows = _read_csv(self._dir / ENTITY_TYPES_FILE, _TYPE_HEADERS)
         rows.append({
             "type": type_name,
             "description": description,
             "prototypes_en": prototypes_en,
             "prototypes_pt": prototypes_pt,
+            "parent": parent,
         })
         self._write_csv_via_vault(ENTITY_TYPES_FILE, _TYPE_HEADERS, rows)
 
@@ -214,10 +256,15 @@ class OntologyStore:
         description: str | None = None,
         prototypes_en: str | None = None,
         prototypes_pt: str | None = None,
+        parent: str | None = None,
     ) -> None:
+        if parent:
+            _check_parent(self.load(), type_name, parent)
         rows = _read_csv(self._dir / ENTITY_TYPES_FILE, _TYPE_HEADERS)
         for row in rows:
             if row["type"] == type_name:
+                if parent is not None:
+                    row["parent"] = parent
                 if description is not None:
                     row["description"] = description
                 if prototypes_en is not None:
@@ -235,6 +282,10 @@ class OntologyStore:
             raise ValueError(f"type {type_name!r} not found")
         if not kept:
             raise ValueError("cannot remove the last entity type")
+        removed_parent = next(r["parent"] for r in rows if r["type"] == type_name)
+        for r in kept:  # children move up to the removed type's parent
+            if r["parent"] == type_name:
+                r["parent"] = removed_parent
         self._write_csv_via_vault(ENTITY_TYPES_FILE, _TYPE_HEADERS, kept)
 
     # -- relation CRUD --------------------------------------------------------
@@ -330,6 +381,15 @@ def _validate_name(name: str, *, kind: str) -> None:
             f"invalid {kind} name: {name!r} (expected snake_case, "
             "starting with a lowercase letter, max 64 chars)",
         )
+
+
+def _check_parent(snap: OntologySnapshot, type_name: str, parent: str) -> None:
+    if parent == type_name:
+        raise ValueError(f"type {type_name!r} cannot be its own parent")
+    if parent not in snap.type_names():
+        raise ValueError(f"parent type {parent!r} does not exist")
+    if type_name in snap.ancestors(parent):
+        raise ValueError(f"parent {parent!r} would create a cycle with {type_name!r}")
 
 
 def _join_proto(en: str, pt: str) -> str:
