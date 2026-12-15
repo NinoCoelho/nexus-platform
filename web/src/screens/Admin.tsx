@@ -16,6 +16,13 @@ import UsageSection from "../components/admin/UsageSection";
 import WorkersSection from "../components/admin/WorkersSection";
 import IdentitySection from "../components/admin/IdentitySection";
 import SharepointSection from "../components/admin/SharepointSection";
+import AgentsSection from "../components/admin/AgentsSection";
+import HeartbeatPanel from "../components/heartbeat/HeartbeatPanel";
+import DreamPanel from "../components/dream/DreamPanel";
+import PushPanel from "../components/mind/PushPanel";
+import "../components/heartbeat/heartbeat.css";
+import "../components/dream/dream.css";
+import "../styles/mente.css";
 
 /** Índice do caderno: seções agrupadas por assunto (ids = hash #/admin/<id>). */
 const NAV_GROUPS = [
@@ -42,6 +49,15 @@ const NAV_GROUPS = [
     tabs: [
       { id: "identity", label: "org.nav.identity" },
       { id: "sharepoint", label: "org.nav.sharepoint" },
+    ],
+  },
+  {
+    title: "org.nav.system",
+    tabs: [
+      { id: "agents", label: "org.nav.agents" },
+      { id: "heartbeat", label: "org.nav.heartbeat" },
+      { id: "dreams", label: "org.nav.dreams" },
+      { id: "alerts", label: "org.nav.alerts" },
     ],
   },
   {
@@ -149,6 +165,10 @@ export default function Admin() {
       {tab === "workers" && <WorkersSection users={users} />}
       {tab === "identity" && <IdentitySection users={users} onRefreshUsers={() => void refreshUsers()} />}
       {tab === "sharepoint" && <SharepointSection />}
+      {tab === "agents" && <AgentsSection />}
+      {tab === "heartbeat" && <HeartbeatPanel />}
+      {tab === "dreams" && <DreamPanel />}
+      {tab === "alerts" && <PushPanel />}
       </div>
     </div>
   );

@@ -1,11 +1,6 @@
 {
   "mind.title": "Brain",
   "mind.loading": "Loading…",
-  "mind.tab.knowledge": "Knowledge",
-  "mind.tab.agents": "Agents",
-  "mind.tab.heartbeat": "Heartbeat",
-  "mind.tab.dream": "Dreams",
-  "mind.tab.push": "Alerts",
   "mind.http.error": "Error {status}",
   "mind.push.title": "Push notifications",
   "mind.push.checking": "Checking…",
@@ -15,11 +10,6 @@
   "mind.push.on": "Active in this browser. You'll be notified when the agent asks for confirmation.",
   "mind.push.enable": "Enable in this browser",
   "mind.push.disable": "Disable",
-  "mind.graph.aria": "graph",
-  "mind.graph.agent": "Agent",
-  "mind.graph.skill": "Skill",
-  "mind.graph.session": "Session",
-  "mind.graph.clickNode": "Click a node to see its details.",
   "mind.kg.disabled": "The knowledge graph (GraphRAG) isn't active in this engine.",
   "mind.kg.ask.aria": "ask the knowledge base",
   "mind.kg.ask.placeholder": "Ask the knowledge base…",
@@ -93,5 +83,6 @@
   "mind.hb.history": "History",
   "mind.hb.events": "Events assigned to the agent",
   "mind.hb.noEvents": "No calendar events assigned to the agent.",
-  "mind.hb.recurring": "recurring"
+  "mind.hb.recurring": "recurring",
+  "mind.graph.aria": "graph"
 }

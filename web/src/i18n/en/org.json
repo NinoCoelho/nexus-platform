@@ -365,5 +365,22 @@
   "org.workers.restarting": "Restarting…",
   "org.workers.forceRestart": "Force restart",
   "org.workers.restartWorker": "Restart worker",
-  "org.workers.socket": "UDS socket"
+  "org.workers.socket": "UDS socket",
+  "org.nav.system": "System",
+  "org.nav.agents": "Agents",
+  "org.nav.heartbeat": "Heartbeat",
+  "org.nav.dreams": "Dreams",
+  "org.nav.alerts": "Alerts",
+  "org.agents.title": "Agents",
+  "org.agents.summary": "{agents} agent · {skills} skills · {sessions} recent sessions",
+  "org.agents.skills": "Exposed skills",
+  "org.agents.sessions": "Recent sessions",
+  "org.agents.emptySkills": "no skills",
+  "org.agents.emptySessions": "no sessions",
+  "org.agents.colName": "Name",
+  "org.agents.colTrust": "Trust",
+  "org.agents.colDescription": "Description",
+  "org.agents.colUsed": "Sessions using it",
+  "org.agents.colMessages": "Messages",
+  "org.agents.colUpdated": "Updated"
 }

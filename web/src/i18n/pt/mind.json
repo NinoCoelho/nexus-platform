@@ -1,11 +1,6 @@
 {
   "mind.title": "Cérebro",
   "mind.loading": "Carregando…",
-  "mind.tab.knowledge": "Conhecimento",
-  "mind.tab.agents": "Agentes",
-  "mind.tab.heartbeat": "Heartbeat",
-  "mind.tab.dream": "Sonhos",
-  "mind.tab.push": "Alertas",
   "mind.http.error": "Erro {status}",
   "mind.push.title": "Notificações push",
   "mind.push.checking": "Verificando…",
@@ -15,11 +10,6 @@
   "mind.push.on": "Ativas neste navegador. Você será avisado quando o agente pedir uma confirmação.",
   "mind.push.enable": "Ativar neste navegador",
   "mind.push.disable": "Desativar",
-  "mind.graph.aria": "grafo",
-  "mind.graph.agent": "Agente",
-  "mind.graph.skill": "Skill",
-  "mind.graph.session": "Sessão",
-  "mind.graph.clickNode": "Clique em um nó para ver os detalhes.",
   "mind.kg.disabled": "O grafo de conhecimento (GraphRAG) não está ativo neste motor.",
   "mind.kg.ask.aria": "perguntar ao conhecimento",
   "mind.kg.ask.placeholder": "Perguntar ao conhecimento…",
@@ -93,5 +83,6 @@
   "mind.hb.history": "Histórico",
   "mind.hb.events": "Eventos atribuídos ao agente",
   "mind.hb.noEvents": "Nenhum evento de calendário atribuído ao agente.",
-  "mind.hb.recurring": "recorrente"
+  "mind.hb.recurring": "recorrente",
+  "mind.graph.aria": "grafo"
 }
