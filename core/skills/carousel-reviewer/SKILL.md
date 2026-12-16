@@ -1,11 +1,12 @@
 ---
 name: carousel-reviewer
-description: Evaluate LinkedIn carousel copy for quality, swipe-power, and Sharp Cut adherence. Called by iterative-carousel-coordinator during revision cycles -- do not call directly.
+description: Score LinkedIn carousel copy (5-point audit, swipe power, Sharp Cut adherence /25) and list priority fixes; internal quality gate of iterative-carousel-coordinator. Skip when the user wants a review of an article or editorial (article-editor) or a visual/design check (carousel-designer QA checklist).
 type: procedure
 role: editorial
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
@@ -14,6 +15,12 @@ nexus_authored_by: builtin
 - **ONLY when called by iterative-carousel-coordinator** during a review cycle
 - Never invoke directly -- the coordinator manages the workflow
 - This skill is the quality gate within that workflow
+
+## Contract
+
+- **Receives** (from the coordinator, in the prompt): the full carousel markdown produced by carousel-copywriter (slides + speaker notes) and, on revisions, the previous review's score for comparison.
+- **Returns**: the "Carousel Review" block defined under "Output Format" (overall score /10, swipe power, hook/cut pass-fail, adherence /25, critical issues, strengths, per-slide notes, verdict, priority fixes). Plain text for the coordinator; no files written.
+- Review in the language of the carousel; do not penalise pt-BR formatting (R$ 1.234,56, DD/MM/AAAA).
 
 ## Review Framework
 

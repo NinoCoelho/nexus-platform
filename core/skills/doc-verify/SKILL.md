@@ -6,6 +6,7 @@ role: qa
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
@@ -39,6 +40,9 @@ After `skill_view(name="doc-verify")`, use its `python.path` as `$SKILL_PYTHON` 
    tables not split awkwardly; no leftover placeholder text.
 4. Fix the source (not the PNG) and re-run. Repeat until clean; at least one fix-and-recheck pass for new decks.
 5. xlsx: the script recalculates in LibreOffice and lists formula errors; exit code 2 means errors were found, fix them.
+
+## Where it runs
+The `terminal` usually runs in the server sandbox, which cannot see the vault. Verify the file where you built it (`/workspace/<file>`); if it exists only in the vault, bring it with `workspace_transfer` (`direction: "to_workspace"`) first. The renders are working files: look at them, do not deliver them unless asked. Never build bridges with `http_call`.
 
 ## Constraints
 - Rendering is by LibreOffice, so fonts missing on this machine are substituted; judge fonts by the file's declared fonts, layout by the render.

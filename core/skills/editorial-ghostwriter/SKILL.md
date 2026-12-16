@@ -1,11 +1,12 @@
 ---
 name: editorial-ghostwriter
-description: Internal skill for generating authoritative editorial copy with institutional insight and two-level analysis. DO NOT CALL DIRECTLY for user requests -- always use iterative-editorial-coordinator as the entry point. This skill is called BY the coordinator during revision cycles.
+description: Write or revise authoritative editorial copy with institutional insight and two-level analysis; internal step of iterative-editorial-coordinator, always in English. Skip when the user asks for an editorial directly (use iterative-editorial-coordinator), a LinkedIn carousel (iterative-carousel-coordinator) or a social caption (social-media-caption).
 type: procedure
 role: editorial
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
@@ -15,6 +16,12 @@ nexus_authored_by: builtin
 - Never invoke directly for user editorial requests -- use iterative-editorial-coordinator instead
 - The coordinator manages the full workflow: creation -> review -> revision -> selection
 - This skill is the creative engine within that workflow, not the entry point
+
+## Contract
+
+- **Receives** (from the coordinator, in the prompt): source material or topic, and for revisions the previous version plus the article-editor's critical issues. No file input.
+- **Returns**: the full editorial text in English (7-part structure below), nothing else: no feedback, no commentary. The coordinator stores versions and saves the winner to the vault; this skill writes no files.
+- Input in another language (e.g. pt-BR) is analysed as-is, but the output stays English; keep original proper names, figures and quotes exact.
 
 ## Steps
 

@@ -1,11 +1,12 @@
 ---
 name: brand-kit
-description: Resolve and manage the brand (colors, fonts, logo, chart palette) used by every document skill (docx, pptx, xlsx, pdf, diagrams). Use BEFORE generating any branded document, and when the user wants to set up or change a client's branding ("use the client's colors", "add the logo", "create a brand for Acme", "switch brand"). A built-in default brand is always available.
+description: Resolve and manage the brand (colors, fonts, logo, chart palette, voice) used by every visual skill (docx, pptx, xlsx, pdf, diagrams, carousel-designer). Use BEFORE generating any branded document or design, and when the user wants to set up or change a client's branding ("use the client's colors", "add the logo", "create a brand for Acme", "switch brand"). Skip when the user only wants to read an existing document's content or needs no visual identity; a built-in default brand is always available.
 type: procedure
 role: design
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
@@ -17,6 +18,16 @@ professional with zero setup. Each client can have a **profile** that overrides 
 
 Script (stdlib only, no venv): `~/.nexus-platform/skills/brand-kit/scripts/brand.py`
 (called `brand.py` below; run with `python3 -I`).
+
+## Contract
+
+- **Receives**: a request from a document/design skill (no input; resolves the active brand) or from the user (client name, hex colors, fonts, logo file, voice).
+- **Returns**: `brand.py show` (source + summary), `brand.py tokens` (JSON, hex without `#`, or `--format css`) for consumers; for management, the profile saved at `~/.nexus-platform/brands/<slug>/brand.json` plus logos in `assets/`.
+- Consumers: docx-design, xlsx-design, rich-pptx-design, pdf-maker, diagram-maker, carousel-designer. Run the script with `python3 -I` and check it first:
+
+```bash
+command -v python3 >/dev/null || { echo "missing: python3"; exit 1; }   # brew install python / apt install python3
+```
 
 ## Resolution order
 `--brand NAME` > `$NEXUS_BRAND` > active profile (`brands/active`) > built-in default.

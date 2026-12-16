@@ -1,6 +1,13 @@
 ---
 name: pdf-maker
-description: Generate designed PDFs from any structured content — reports, articles, daily digests, research summaries. Uses Pillow + fpdf2 with dual fonts, auto-fill text, and stock photo backgrounds. The generic engine that other PDF skills build on.
+description: Generate designed PDFs (image-based pages) from Markdown or a JSON blueprint — one-pagers, covers, slides-as-PDF, short reports; use when the user says "make a PDF of this" or "export this as a PDF" and does not need selectable text. Skip when the PDF must be searchable/editable text (use docx-design) or for LinkedIn carousels (carousel-pdf-builder).
+type: procedure
+role: design
+platform: nexus
+platform_version: "0.1"
+nexus_status: stable
+runs_on: any
+nexus_authored_by: builtin
 ---
 
 ## When to use
@@ -15,7 +22,7 @@ description: Generate designed PDFs from any structured content — reports, art
 ```
 pdf-maker.py (generic engine)
     ├── blueprint_report()    → multi-page reports with sections
-    ├── blueprint_carousel()  → 10-slide LinkedIn carousel format
+    ├── blueprint_carousel()  → carousel slides (used by carousel-pdf-builder)
     ├── build_from_blueprint()→ renders pages from JSON spec
     └── save_pdf()            → assembles pages into final PDF
 ```
@@ -25,6 +32,7 @@ pdf-maker.py (generic engine)
 This skill has an isolated Python environment managed by Nexus (provides `Pillow` + `fpdf2`). After calling `skill_view(name="pdf-maker")`, use the `python.path` from the response (referred to as `$SKILL_PYTHON` below).
 - Inter + Montserrat fonts at `~/.nexus-platform/fonts/` (optional — falls back to Arial)
 - Script (bundled with this skill): `~/.nexus-platform/skills/pdf-maker/scripts/pdf-maker.py`
+- The filename has a hyphen, so it cannot be `import`ed by name; from Python load it with `importlib.util.spec_from_file_location("pdf_maker", <path>)`.
 
 ## Brand (default)
 
@@ -99,7 +107,10 @@ Markdown parsing: extracts `# Title`, `> subtitle`, `## Section` headers, and `-
 ### 3. Programmatic (from other Python scripts)
 
 ```python
-import pdf_maker as pm
+import importlib.util, os
+_p = os.path.expanduser("~/.nexus-platform/skills/pdf-maker/scripts/pdf-maker.py")
+_spec = importlib.util.spec_from_file_location("pdf_maker", _p)
+pm = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(pm)
 
 bp = pm.blueprint_report(
     title="My Report",
@@ -114,6 +125,10 @@ bp = pm.blueprint_report(
 pages = pm.build_from_blueprint(bp)
 pm.save_pdf(pages, "output.pdf", bp["page_size"])
 ```
+
+## Delivering the file
+
+The `terminal` usually runs in the server sandbox, which cannot see the vault. Build the PDF under `/workspace` (`-o /workspace/<file>.pdf`; if the input is a vault markdown, bring it first with `workspace_transfer` `direction: "to_workspace"`), then deliver it with `workspace_transfer` (`direction: "to_vault"`, `workspace_path: "/workspace/<file>.pdf"`, `vault_path: "<folder>/<file>.pdf"`) and cite the returned `link` to the user. Check `executed_on` in the `terminal` result: if it shows the user's own computer (satellite), the file is already on their disk and no transfer is needed. Never build bridges with `http_call` or poll for files that no tool will create.
 
 ## Font Roles
 
@@ -150,4 +165,4 @@ When block size is `"fill"`, the engine binary-searches for the largest font siz
 - **Blueprint validation is minimal** — malformed blueprints will crash. Validate JSON before passing.
 - **Long sections** in `from-md` mode may need manual splitting. The parser auto-paginates by `##` headers.
 - **Font fallback** — if Inter/Montserrat missing, falls back to Arial. Always verify fonts exist.
-- **Stock photos are NOT fetched by this skill** — use `--bg-image` with a pre-downloaded photo from stock-media skill, or let carousel-pdf-builder handle auto-fetch.
+- **Stock photos are NOT fetched by this skill** — use `--bg-image` with a photo downloaded via the `stock-media` skill.

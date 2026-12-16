@@ -1,11 +1,12 @@
 ---
 name: coding-agents
-description: Delegate self-contained coding work to external coding-agent CLIs (Claude Code, Codex, OpenCode) via agent_delegate + delegate_status. Use when the user asks to "hand this to claude/codex/opencode", wants a second model's plan or implementation, or needs a large batch refactor done in a repo.
+description: Delegate self-contained coding work to external coding-agent CLIs (Claude Code, Codex, OpenCode) via agent_delegate + delegate_status; use for "hand this to claude/codex/opencode", a second model's plan, or a large batch refactor in a repo. Skip for interactive work needing back-and-forth, small edits you can do directly, or reviewing local changes yourself (code-review-local).
 type: procedure
 role: engineering
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: device
 nexus_authored_by: builtin
 requires: [satellite]
 tools: [agent_delegate, delegate_status, terminal]
@@ -14,6 +15,17 @@ tools: [agent_delegate, delegate_status, terminal]
 # coding-agents
 
 Delegate self-contained coding tasks to external coding agents running headlessly. Nexus stays the orchestrator: you frame the task, pick the agent, dispatch, monitor, collect.
+
+## Contract
+
+- **Receives**: a self-contained task (goal, `cwd` repo path, constraints, definition of done) and the agent name (`claude`, `codex`, `opencode`).
+- **Returns**: a `job_id` and `log_ref` immediately, progress via `delegate_status`, and at the end a short summary plus the log pointer. Changes land in the repo at `cwd`; verify with `git diff`/`git status` before claiming success.
+
+Pre-flight for the `terminal` fallback only (the delegate tools do their own checks):
+
+```bash
+command -v <agent> >/dev/null || { echo "missing: <agent>"; exit 1; }   # install the agent's CLI per its own docs and make sure it is on PATH
+```
 
 ## When to delegate
 

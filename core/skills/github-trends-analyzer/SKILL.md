@@ -1,11 +1,12 @@
 ---
 name: github-trends-analyzer
-description: Use this whenever you need to analyze GitHub trending repositories, identify new entries, detect changes, and generate trend reports. Fetches trending data from GitHub API and compares with existing vault files.
+description: Use when the user wants to track GitHub trending repositories, spot new or dropped entries, measure star growth and produce a trend report saved to the vault (git-trending/). Skip for analysing one specific repo's code or for general market/news trends.
 type: procedure
 role: research
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
@@ -21,11 +22,11 @@ nexus_authored_by: builtin
 
 1. **Fetch current trending data**
    ```bash
-   # Use GitHub API to get trending repos
-   # Option 1: API search with date filter
-   https://api.github.com/search/repositories?q=created:>2025-01-01&sort=stars&order=desc&per_page=20
-   
-   # Option 2: Scrape trending page
+   # Use http_call (GET) for the GitHub API
+   # Option 1: API search with a recent date filter (use today's date minus 7 days)
+   https://api.github.com/search/repositories?q=created:>YYYY-MM-DD&sort=stars&order=desc&per_page=20
+
+   # Option 2: trending page (HTML) - use the web-scrape skill (or web_scrape if enabled)
    https://github.com/trending
    ```
 
@@ -71,7 +72,7 @@ nexus_authored_by: builtin
 
 - **Rate limiting:** GitHub API has 60 requests/hour limit for unauthenticated requests. Use caching and spread requests.
 - **API vs trending page:** API search results (sorted by stars) do not equal trending page (algorithm-based). For true trending, scrape the page.
-- **Data format:** API returns JSON; trending page requires parsing HTML. Use web-scrape skill for trending page if needed.
+- **Data format:** API returns JSON; trending page requires parsing HTML. Use the `web-scrape` skill (or the `web_scrape` tool when enabled) for the trending page.
 - **File naming:** Use `owner-repo.md` format consistently (lowercase, hyphen separator).
 - **Growth rate calculation:** Calculate as: `(current_stars - previous_stars) / previous_stars * 100`
 - **Timezone consistency:** Timestamps from API are UTC; vault files should note timezone used.

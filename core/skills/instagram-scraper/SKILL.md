@@ -1,11 +1,12 @@
 ---
 name: instagram-scraper
-description: Use this whenever you need to scrape Instagram data -- profiles, posts, reels, comments, follower counts. Prefer over manual web scraping for any Instagram data need.
+description: Use when the user wants Instagram data (profile info, follower counts, posts, reels, comments) from the EnsembleData API. Skip when you need a full competitor report (use instagram-competitive-analysis) or non-Instagram sites (use web-scrape).
 type: procedure
 role: research
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 requires_keys:
   - ENSEMBLEDATA_API_KEY
@@ -16,7 +17,7 @@ requires_keys:
 - Fetching any Instagram profile info, follower/following counts, posts, reels, or comments.
 - Building engagement reports, content audits, or competitive analyses.
 - Any task that needs structured Instagram data (not just competitor analysis).
-- Prefer this over `web-scrape` or `http_call` for Instagram -- it knows the API surface and gotchas.
+- Prefer this over `web-scrape` for Instagram: it documents the EnsembleData API surface and gotchas. Make the calls with `http_call` (it substitutes `$ENSEMBLEDATA_API_KEY`).
 
 ## API Details
 

@@ -1,17 +1,28 @@
 ---
 name: project-init
-description: Use when the user wants to create a new project, start a project, scaffold a project workspace, or set up a project folder. Creates a vault folder with documentation structure and a kanban board. Do not use for adding files to an existing project — use vault_write directly for that.
+description: Scaffold a new project in the vault (overview, 6-lane kanban board, changelog, specs/research/decisions folders); use for "create a project", "start a project", "set up a project folder", "novo projeto". Skip for adding files to an existing project (vault_write) or managing cards on an existing board (project-kanban).
 type: procedure
 role: project-management
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: device
 nexus_authored_by: builtin
 ---
 
 # project-init
 
 Use when the user wants a new project workspace. Creates a standardized folder structure in the vault with a kanban board, documentation skeleton, and project overview. Skip for one-off files, notes, or ad-hoc tasks that don't warrant a full project structure.
+
+## Contract
+
+- **Receives**: project name, short description, optional tech stack and code location (external path/URL, vault-internal, or none).
+- **Returns**: `projects/<slug>/` created with `vault_write` + `kanban_manage create_board` (`overview.md`, `kanban.md`, `changelog.md`, `specs/`, `research/`, `decisions/`) and a reply with the `vault://projects/<slug>/overview.md` link and structure. Dates in files are ISO `YYYY-MM-DD`; the reply and file text follow the user's language (pt-BR by default when Portuguese).
+- `terminal` is used only for git checks/clones of an **external** repo and must run on the user's computer; the vault is not visible to the server sandbox. Pre-flight before step 7:
+
+```bash
+command -v git >/dev/null || { echo "missing: git"; exit 1; }   # brew install git / apt install git
+```
 
 ## Procedure
 
@@ -24,7 +35,7 @@ Ask the user (only if not already provided):
 - **Tech stack** (optional) — languages, frameworks, key dependencies.
 - **Code location** — one of:
   - **External** (default): absolute path to an existing repo, or a URL to clone. Code lives outside the vault; the vault holds docs + kanban only.
-  - **Vault-internal**: code lives inside `projects/<slug>/src/`. Agent works on code via `vault_read`/`vault_write` + `terminal`.
+  - **Vault-internal**: code lives inside `projects/<slug>/src/`. Agent works on code via `vault_read`/`vault_write` only (the `terminal` sandbox cannot see the vault).
   - **None**: documentation-only project, no code.
 
 Derive the slug: project name → lowercase, spaces and special chars to hyphens, max 50 chars.
@@ -124,9 +135,8 @@ All notable changes tracked by card completion.
 
 If code_location is `vault`:
 
-1. `terminal command="git init projects/<slug>/src"` (request approval).
-2. Create initial `projects/<slug>/src/.gitkeep`.
-3. Initial commit.
+1. Create `projects/<slug>/src/.gitkeep` with `vault_write`.
+2. Do not run `git init` for it: the vault lives on the server and `terminal` cannot reach it. Tell the user that version control for vault-internal code must be set up on their side (or suggest an external repo).
 
 If code_location is `external` and the path points to an existing repo, verify with `terminal command="git -C <path> status"`.
 
@@ -157,7 +167,7 @@ Next: add cards to the Ideas lane, or ask me to create a card from a feature des
 - Never overwrite an existing project folder without explicit confirmation.
 - Never store code inside the vault for external-location projects — only docs and kanban.
 - The kanban board is the single source of truth for project status. Do not duplicate status tracking elsewhere.
-- Lane prompts reference other skills by name. If a referenced skill doesn't exist, create the lane without a prompt and note the missing skill.
+- Lane prompts reference other skills by name. Check `skills_list` first: `deep-research` is bundled, but `coding-style` and `git-workflow` are not. If a referenced skill is not listed, create the lane without that reference (or without a prompt) and note the missing skill.
 - Keep the initial overview minimal. The project grows organically as cards are worked.
 
 ## Project folder conventions

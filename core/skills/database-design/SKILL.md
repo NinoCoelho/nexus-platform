@@ -1,11 +1,12 @@
 ---
 name: database-design
-description: Translate a user's described business need into vault data-tables and typed relations. Use when the user wants to "track X", "model Y", "build a database for Z", or asks for help designing tables, schemas, or relationships between data tables.
+description: Turn a described business need into vault data-tables with typed relations (create_table, relations, junctions, ER diagram, seed rows, dashboard operations); use for "track X", "model Y", "build a database for Z", "modelar tabelas". Skip when the tables already exist and the user only wants row CRUD or queries (call datatable_manage directly).
 type: procedure
 role: planning
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
@@ -14,6 +15,12 @@ nexus_authored_by: builtin
 Use when the user describes data they want to capture and you need to turn it into vault data-tables. Skip when they already have tables and just want CRUD work — in that case call `datatable_manage` directly.
 
 Vault data-tables are markdown files with `data-table-plugin: basic` frontmatter. Tables in the same folder are treated as one **database**. Fields can declare typed relations to other tables via `kind: ref` + `target_table` + `cardinality`. The UI surfaces related rows automatically and renders an ER diagram of the database.
+
+## Contract
+
+- **Receives**: a plain-language description of what to track (entities, how they relate).
+- **Returns**: after the user approves the proposed schema, tables created in a vault folder (`<folder>/<entity>.md`) via `datatable_manage`, an ER diagram (mermaid) in the reply, optional seed rows and dashboard operations. Nothing is written before the "Confirm" step.
+- Table and field names in the user's language but ASCII snake_case; use pt-BR conventions for seed data (dates `YYYY-MM-DD` in `date` fields, money as number fields, displayed as R$).
 
 ## Procedure
 

@@ -1,11 +1,12 @@
 ---
 name: video-caption-writer
-description: Use this whenever you need to write a social media caption for a finished video. Transcribes the video content and generates a scroll-stopping caption with strategic hashtags.
+description: Use this whenever you need to write a social media caption for a finished video. Transcribes the video content and generates a scroll-stopping caption with strategic hashtags. Skip when the user wants burned-in subtitles on the video rather than post text.
 type: procedure
 role: content
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
@@ -23,7 +24,7 @@ Run this preflight before transcription. If anything is missing, surface the ins
 command -v ffmpeg >/dev/null || { echo "missing: ffmpeg -- install with: brew install ffmpeg (macOS) | apt-get install ffmpeg (Debian/Ubuntu)"; exit 1; }
 ```
 
-This skill has an isolated Python environment managed by Nexus. After calling `skill_view(name="video-caption-writer")`, use the `python.path` from the response — it includes `faster-whisper`.
+This skill has an isolated Python environment managed by Nexus. After calling `skill_view(name="video-caption-writer")`, use the `python.path` from the response (what `"$SKILL_PYTHON"` stands for below) — it includes `faster-whisper`.
 
 ## Steps
 
@@ -71,7 +72,7 @@ Rules:
 - Avoid banned or shadowbanned hashtags
 
 ### 4. Save caption
-Write to vault with format:
+If the video is in the vault, stage it into `/workspace` for step 1 with `workspace_transfer` (`direction: "to_workspace"`) -- the sandboxed `terminal` cannot see the vault. Save the caption as text with `vault_write` using the path format:
 ```
 notes/caption-{video-filename}.md
 ```

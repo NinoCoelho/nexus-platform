@@ -1,7 +1,19 @@
 ---
 name: parallel-research
-description: Use this when a research question benefits from N independent investigations whose intermediate work (searches, scrapes, tool calls) should NOT pollute the main conversation context. Spawns sub-agents in parallel; you only see the final synthesized answer from each.
+description: Use when a question has 2-6 independent angles to investigate at once (compare A, B, C across dimensions; survey a topic from several framings) and each angle's searches and scrapes should stay out of the main context. Spawns sub-agents with spawn_subagents and synthesizes their answers in chat. Skip when you need a vault-saved, citation-audited report with verification and adversarial checks (use deep-research), when one quick search answers it (use web-research), or when steps depend on each other or need user approval.
+type: procedure
+role: research
+platform: nexus
+platform_version: "0.1"
+nexus_status: stable
+runs_on: any
+nexus_authored_by: builtin
 ---
+
+# parallel-research
+
+Routing: plain fan-out, answer in chat, one pass. Quick cited answer -> `web-research`; report-grade research saved to the vault with phase-2 verification -> `deep-research`.
+
 
 ## When to use
 
@@ -10,7 +22,7 @@ description: Use this when a research question benefits from N independent inves
 - Any deep-research task where the parent's context is already large or where you want to keep the chat history clean — sub-agents do the heavy lifting (search → scrape → analyse) and return only conclusions.
 
 NOT for:
-- Single-shot factual lookups → call `web_search` directly.
+- Single-shot factual lookups → `web-research` (or `web_search` directly).
 - Tasks where each step depends on the previous answer → run them sequentially in your own loop instead.
 - Anything that needs human approval mid-task — sub-agents have NO `ask_user` and cannot prompt the user.
 

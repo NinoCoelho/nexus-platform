@@ -1,11 +1,12 @@
 ---
 name: ocr
-description: Use this whenever you need to perform OCR on scanned PDFs, images, or other documents to extract text content. Prefer over manual transcription for any non-selectable-text document.
+description: Extract text from scanned PDFs and images with Tesseract (word boxes, language packs, page ranges) when the `ocr_image` tool is not enough; use for "OCR this", "read this scan", non-selectable-text documents. Skip for a quick read of a vault image or scan (call `ocr_image` directly) and for PDFs with selectable text (use markitdown).
 type: procedure
 role: extraction
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
@@ -14,12 +15,17 @@ nexus_authored_by: builtin
 - The user says "OCR this", "read this scanned document", "extract text from image", or similar.
 - Prefer this over `page.extract_text()` (pdfplumber/pypdf) when the source is raster/scanned rather than vector text.
 
+## Start with `ocr_image`
+
+For an image or scanned PDF that is already in the vault, call the `ocr_image` tool first: it returns layout-preserving Markdown and caches the result. Use the Tesseract recipes below only when you need word boxes/confidence, a specific language pack, page slicing, or the tool is unavailable. The `terminal` sandbox cannot see the vault: bring the file with `workspace_transfer` (`direction: "to_workspace"`, `vault_path`, `workspace_path: "/workspace/<file>"`) and run the scripts on `/workspace/<file>`. Report the extracted text in chat; if it must be kept, save it with `vault_write` (or `workspace_transfer` `to_vault`).
+
 ## Prerequisites
 
-This skill has an isolated Python environment managed by Nexus (provides `rapidocr-onnxruntime`, `Pillow`, `numpy`, `pdf2image`). After calling `skill_view(name="ocr")`, use the `python.path` from the response (referred to as `$SKILL_PYTHON` below).
+This skill has an isolated Python environment managed by Nexus (provides `pytesseract`, `Pillow`, `pdf2image`, `numpy` and `rapidocr-onnxruntime`). After calling `skill_view(name="ocr")`, use the `python.path` from the response (referred to as `$SKILL_PYTHON` below).
 
 ```bash
 command -v tesseract >/dev/null || { echo "missing: tesseract — install with: brew install tesseract (macOS) | apt-get install tesseract-ocr (Debian/Ubuntu)"; exit 1; }
+command -v pdftoppm >/dev/null || { echo "missing: pdftoppm (needed for PDFs) -- install with: brew install poppler (macOS) | apt-get install poppler-utils"; exit 1; }
 ```
 
 For non-English OCR, additional language packs are needed:

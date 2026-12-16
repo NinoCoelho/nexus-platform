@@ -68,6 +68,10 @@ Fields, limits and when NOT to use each: `references/layouts.md`. Story shapes a
 - After any edit: `deck_lint.py` and `deck_render.py`, as in the workflow.
 - A full redesign of a foreign deck: extract its content (`python -m markitdown deck.pptx`), write an outline, rebuild with the brand.
 
+## Delivering the file
+
+The `terminal` usually runs in the server sandbox, which cannot see the vault. Build the deck under `/workspace` (`-o /workspace/deck.pptx`; copy any vault images/logos first with `workspace_transfer` `direction: "to_workspace"`), then deliver it with `workspace_transfer` (`direction: "to_vault"`, `workspace_path: "/workspace/deck.pptx"`, `vault_path: "<folder>/deck.pptx"`) and cite the returned `link` to the user. Check `executed_on` in the `terminal` result: if it shows the user's own computer (satellite), the file is already on their disk and no transfer is needed. Never build bridges with `http_call` or poll for files that no tool will create.
+
 ## Troubleshooting
 - `brand-kit indisponível`: the sibling skill `brand-kit` is missing; reinstall bundled skills.
 - Lint says "fontes aproximadas": the brand font is not installed here, so measurements are estimates; keep extra margin and tell the user.

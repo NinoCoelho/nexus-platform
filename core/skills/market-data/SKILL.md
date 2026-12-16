@@ -1,11 +1,12 @@
 ---
 name: market-data
-description: Use this whenever you need stock quotes, company fundamentals, forex, crypto, or market data. Prefer over manual web scraping for any financial data need.
+description: Use when the user asks for stock quotes, historical prices, company fundamentals, forex or crypto rates ("what's the price of X", "how is Y stock doing") via Finnhub and Alpha Vantage. Skip for qualitative market news (use daily-news-summary or web-research) or when no API key is configured.
 type: procedure
 role: research
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 requires_keys:
   - ALPHA_VANTAGE_API_KEY
@@ -18,6 +19,8 @@ requires_keys:
 - Market comparisons, earnings data, or financial analysis
 - Enriching daily news summaries with market context
 - Any "what's the price of X" or "how is Y stock doing" query
+
+Call the endpoints below with `http_call` (GET); `$FINNHUB_API_KEY` / `$ALPHA_VANTAGE_API_KEY` are substituted by the tool, so never paste key values. If a key is missing, tell the user which one to add in settings instead of scraping.
 
 ## Available APIs
 

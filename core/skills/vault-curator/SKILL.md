@@ -1,17 +1,24 @@
 ---
 name: vault-curator
-description: Suggest tags, missing links, and reorganisations for a vault file. Use when the user asks to "clean up", "organise", "improve", or "add tags to" a note.
+description: Suggest folder, frontmatter, tags, links and section fixes for a single vault note and apply them after approval; use for "clean up", "organise", "improve", "add tags to" a note. Skip for whole-vault sweeps, for summarising (summarize-file) or for changing the GraphRAG ontology (ontology-curator).
 type: procedure
 role: vault
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
 # vault-curator
 
 Use when the user wants help making a single vault file easier to find and link from elsewhere. Skip for whole-vault sweeps unless the user explicitly asks for one.
+
+## Contract
+
+- **Receives**: one vault path (or the note the user is viewing).
+- **Returns**: a proposal in the reply (folder, frontmatter, tags, up to 4 links, section moves); after the user confirms, the updated note written with `vault_write` at the same path. If the user declines, nothing changes. Moving to another folder is left to the user.
+- Keep the note's language; frontmatter `title` with accents, dates ISO (`YYYY-MM-DD`).
 
 ## Procedure
 

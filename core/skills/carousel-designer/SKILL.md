@@ -1,23 +1,37 @@
 ---
 name: carousel-designer
-description: Use this after iterative-carousel-coordinator produces winning carousel copy to generate a per-slide design spec with layout, style, theme, and stock image choices. Prefer over manual style selection for visual variety.
+description: Produce a per-slide design spec JSON (layout, style, theme, stock image query) from the winning carousel copy, using the active brand from brand-kit; use after iterative-carousel-coordinator or when the user says "design it" / "make it look good". Skip when the user wants the PDF rendered (carousel-pdf-builder), a branded Word/PowerPoint/Excel document (docx-design / rich-pptx-design / xlsx-design) or the copy itself (iterative-carousel-coordinator).
 type: procedure
 role: design
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
 ## When to use
 - After `iterative-carousel-coordinator` produces the winning carousel copy
-- Before running `carousel-pdf-builder`
+- Before running the `carousel-pdf-builder` skill
 - Any time the user wants AI-driven creative design decisions for a carousel
 - When the user says "design it", "make it look good", "render it"
 
 ## What this does
 
 Reads the carousel copy and produces a **design spec JSON** -- one layout/style/theme/image decision per slide. The spec feeds into `carousel-pdf-builder --design-spec`.
+
+## Contract
+
+- **Receives**: carousel markdown (slides typed HOOK/FRAME/CORE/COUNTER/CUT/QUESTION + speaker notes) as a vault path or pasted text; optional platform (default LinkedIn 1080x1350) and brand/client name.
+- **Returns**: the design spec JSON defined under "Output Format", saved with `vault_write` as `{carousel-name}-design-spec.json` next to the carousel markdown; reply with that path and a 3-line summary (dominant style/theme, motif, photo count).
+
+## Brand (consume brand-kit first)
+
+Visual identity comes from the `brand-kit` skill: run `brand.py show` and `brand.py tokens` (see brand-kit) before picking palette/fonts; never hardcode brand colors. Concretely:
+
+1. Run `brand.py show`; if it says "built-in default" and the user named a client, ask once whether to use/create that client's profile.
+2. Run `brand.py tokens`: use `colors.*` / `chart_palette` to choose the builder `theme` closest to the brand primary/accent (midnight, slate, coral, noir, clean, warm) and `fonts.heading/body` to choose the `style` pack closest to the brand typography. Use `logo.light_bg` / `logo.dark_bg` on the CTA slide when present; omit it when null.
+3. Record the brand source and chosen tokens in the spec (`"brand": {"source": "...", "primary": "RRGGBB"}`) and explain any approximation in `designer_notes`; the builder's themes are fixed, so tell the user when an exact brand hex cannot be applied.
 
 ## Slide Canvas
 
@@ -160,10 +174,7 @@ Before finalizing any carousel design spec, verify:
 
 ## Integration with carousel-pdf-builder
 
-After generating the spec, render with:
-```bash
-python3 ~/.nexus-platform/vault/scripts/carousel-pdf-builder.py carousel.md --design-spec spec.json --auto-bg
-```
+This skill does not render. After saving the spec, hand off to the `carousel-pdf-builder` skill (`skill_view` it for the exact command, prerequisites and `$SKILL_PYTHON`), passing the carousel markdown and `--design-spec <spec>.json --auto-bg`. Follow that skill's own delivery instructions for the PDF.
 
 ## Gotchas
 - **Diagonal text overflow:** If a slide has many lines (>5), avoid diagonal -- text may not fit. Use `overlay-panel` or `full-text` instead.

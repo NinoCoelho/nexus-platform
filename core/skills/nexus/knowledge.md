@@ -76,8 +76,7 @@ The vault uses two indices:
    re-index for bulk changes. Trigger it via:
 
    - **UI:** Settings → GraphRAG → *Reindex vault*.
-   - **CLI:** `uv run nexus vault reindex` from the `agent/` directory.
-   - **Agent:** the `vault_curator` skill can do it incrementally.
+   - **CLI:** `uv run nexus vault reindex` from the repository root.
 
 A single edited file is re-extracted next time the agent reads it; full
 re-index is only needed after restoring a backup, switching extraction

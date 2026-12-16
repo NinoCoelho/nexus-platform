@@ -1,6 +1,13 @@
 ---
 name: video-editor
-description: Use this whenever creating or editing videos with Remotion — React-based deterministic video rendering with beat-synced compositions. For post-processing steps (silence cutting, music selection, zoom, audio polish), use the dedicated skills instead. Prefer over manual Remotion code for any video production task.
+description: Use this whenever creating or editing videos with Remotion — React-based deterministic video rendering with beat-synced compositions. Skip when the job is silence cutting (`silence-cutter`), vocal isolation (`voice-isolate`) or a simple ffmpeg trim/concat. Prefer over manual Remotion code for any video production task.
+type: procedure
+role: media
+platform: nexus
+platform_version: "0.1"
+nexus_status: stable
+runs_on: any
+nexus_authored_by: builtin
 ---
 
 ## When to use
@@ -13,36 +20,30 @@ description: Use this whenever creating or editing videos with Remotion — Reac
 ## When NOT to use
 
 - **Silence removal** → use `silence-cutter`
-- **Music selection + beat analysis** → use `music-selector`
-- **Voice normalization** → use `audio-polish`
-- **Dynamic zoom effects** → use `video-zoom`
-- **Captions** → use pycaps directly or the caption step in `heygen-headshot`
-- **Simple FFmpeg operations** (concat, trim, overlay) → use FFmpeg directly
-
-## Skill responsibility map
-
-| Responsibility | Skill | When to use independently |
-|---|---|---|
-| **Silence removal** | `silence-cutter` | Any talking-head video needing dead-air removal |
-| **Music selection** | `music-selector` | Picking BGM from the local library + beat analysis |
-| **Audio polish** | `audio-polish` | Voice normalization/cleanup |
-| **Dynamic zoom** | `video-zoom` | FFmpeg-based zoom on talking-head videos |
-| **Remotion rendering** | `video-editor` (this skill) | Beat-synced compositions, multi-layer renders |
+- **Vocal isolation / removing background music** → use `voice-isolate`
+- **Simple FFmpeg operations** (concat, trim, overlay, zoom, loudness normalization) → use FFmpeg directly
+- **Captions for posting** (text for the post) → use `video-caption-writer`; burned-in subtitles are done in the composition (`@remotion/captions`) or with ffmpeg
 
 ## Pipeline (Remotion rendering only)
 
 ```
-Pre-processed assets (from other skills):
+Pre-processed assets (optional):
   - Cut video (silence-cutter)
-  - Polished audio (audio-polish)
-  - Music track + beat data (music-selector)
-  - Zoomed video (video-zoom) — optional
+  - Clean voice track (voice-isolate)
+  - Music track + beat data (user-provided or stock-media)
                 │
                 ▼
-       [Remotion render] → base video
-                │
-                ▼
-       [pycaps captions] → final video
+       [Remotion render] → final video
+```
+
+## Prerequisites
+
+Run this preflight first. If anything is missing, surface the install hint and stop.
+
+```bash
+command -v node >/dev/null || { echo "missing: node -- install with: brew install node (macOS) | https://nodejs.org (Linux)"; exit 1; }
+command -v npx  >/dev/null || { echo "missing: npx (ships with node)"; exit 1; }
+command -v ffmpeg >/dev/null || { echo "missing: ffmpeg -- install with: brew install ffmpeg (macOS) | apt-get install ffmpeg (Debian/Ubuntu)"; exit 1; }
 ```
 
 ## Steps
@@ -70,7 +71,7 @@ npm i zod
 Copy pre-processed assets to the Remotion `public/` folder:
 
 ```bash
-cp /path/to/cut-video.mp4 public/video.mp4
+cp /workspace/cut-video.mp4 public/video.mp4
 cp /path/to/beat-data.json public/beats.json
 cp /path/to/selected-track.wav public/music.wav
 ```
@@ -166,11 +167,12 @@ npx remotion render BeatVideo output/raw_video.mp4
 npx remotion still BeatVideo --frame=30 --scale=0.25
 ```
 
-### 5. Add captions (post-render)
+### 5. Burned-in captions (optional)
 
-```bash
-"$SKILL_PYTHON" -m pycaps render --input output/raw_video.mp4 --template redpill --faster-whisper
-```
+Render captions inside the composition with `@remotion/captions` (already installed in step 1; word timings from a transcript), so no extra post-render tool is needed.
+
+## Delivering the file
+The `terminal` usually runs in the server sandbox, which cannot see the vault. Stage vault inputs into `/workspace` with `workspace_transfer` (`direction: "to_workspace"`) and build under `/workspace`. Deliver the render with `workspace_transfer` (`direction: "to_vault"`, `workspace_path: "/workspace/my-video/output/raw_video.mp4"`, `vault_path: "<folder>/<file>.mp4"`) and cite the returned `link` to the user. Check `executed_on` in the `terminal` result: if it shows the user's own computer (satellite), the file is already on their disk and no transfer is needed. Never build bridges with `http_call` or poll for files that no tool will create.
 
 ## Gotchas
 
@@ -180,4 +182,3 @@ npx remotion still BeatVideo --frame=30 --scale=0.25
 - **Static files** — Remotion `public/` accessed via `staticFile()`. Never raw paths.
 - **Build step required** — Remotion needs a bundler. No plain HTML authoring like Hyperframes.
 - **Remotion license** — source-available, NOT open source. Requires paid license above small-team thresholds. Consider `hyperframes` (Apache 2.0) for open-source needs.
-- **pycaps requires Python 3.10+** — this skill's managed venv uses `python_version: "3.12"` to ensure compatibility.
