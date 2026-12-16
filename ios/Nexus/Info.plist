@@ -35,7 +35,7 @@
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>NSCameraUsageDescription</key>
-	<string>A câmera é usada para fotografar e anexar imagens à conversa.</string>
+	<string>A câmera é usada para ler o QR de pareamento e para fotografar e anexar imagens à conversa.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Segure o botão do microfone no chat para gravar uma nota de voz. A gravação só acontece enquanto o botão estiver pressionado.</string>
 	<key>UIBackgroundModes</key>

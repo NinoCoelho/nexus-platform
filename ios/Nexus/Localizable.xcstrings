@@ -198,6 +198,29 @@
         }
       }
     },
+    "Abrir Ajustes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Settings"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir Ajustes"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir Ajustes"
+          }
+        }
+      }
+    },
     "Ajustes": {
       "extractionState": "manual",
       "localizations": {
@@ -263,6 +286,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Anexar"
+          }
+        }
+      }
+    },
+    "Aponte para o QR": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Point at the QR"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apunta al QR"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aponte para o QR"
           }
         }
       }
@@ -700,6 +746,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Conectar ao\nservidor"
+          }
+        }
+      }
+    },
+    "Conectar o\naparelho": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect this\ndevice"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectar este\ndispositivo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectar o\naparelho"
           }
         }
       }
@@ -1256,6 +1325,29 @@
         }
       }
     },
+    "Ele aparece no computador, depois de você confirmar a senha.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It appears on your computer after you confirm your password."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aparece en el ordenador después de confirmar tu contraseña."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ele aparece no computador, depois de você confirmar a senha."
+          }
+        }
+      }
+    },
     "Endereço": {
       "extractionState": "manual",
       "localizations": {
@@ -1486,6 +1578,29 @@
         }
       }
     },
+    "Escanear QR": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan QR"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escanear QR"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escanear QR"
+          }
+        }
+      }
+    },
     "Esta conversa vai para o arquivo (restaurável no espaço do bot) e um contexto novo começa. O bot guarda um resumo na memória e ainda consegue recuperar detalhes quando precisar.": {
       "extractionState": "manual",
       "localizations": {
@@ -1505,6 +1620,75 @@
           "stringUnit": {
             "state": "translated",
             "value": "Esta conversa vai para o arquivo (restaurável no espaço do bot) e um contexto novo começa. O bot guarda um resumo na memória e ainda consegue recuperar detalhes quando precisar."
+          }
+        }
+      }
+    },
+    "Este QR não é do Nexus. Gere um novo em Configurações › Dispositivos, no computador.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This QR isn't from Nexus. Generate a new one at Settings › Devices on your computer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este QR no es de Nexus. Genera uno nuevo en Configuración › Dispositivos, en el ordenador."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este QR não é do Nexus. Gere um novo em Configurações › Dispositivos, no computador."
+          }
+        }
+      }
+    },
+    "Este aparelho foi desconectado. Leia um novo QR para continuar.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device was disconnected. Scan a new QR to continue."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este dispositivo fue desconectado. Escanea un nuevo QR para continuar."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este aparelho foi desconectado. Leia um novo QR para continuar."
+          }
+        }
+      }
+    },
+    "Este aparelho não consegue ler QR pela câmera.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device can't scan QR codes with its camera."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este dispositivo no puede leer QR con la cámara."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este aparelho não consegue ler QR pela câmera."
           }
         }
       }
@@ -2176,6 +2360,29 @@
         }
       }
     },
+    "No computador, abra o Nexus em Configurações › Dispositivos › Conectar iPhone e confirme sua senha. Depois leia o QR que aparecer.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On your computer, open Nexus at Settings › Devices › Connect iPhone and confirm your password. Then scan the QR that appears."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En el ordenador, abre Nexus en Configuración › Dispositivos › Conectar iPhone y confirma tu contraseña. Luego escanea el QR que aparezca."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No computador, abra o Nexus em Configurações › Dispositivos › Conectar iPhone e confirme sua senha. Depois leia o QR que aparecer."
+          }
+        }
+      }
+    },
     "Notificações": {
       "extractionState": "manual",
       "localizations": {
@@ -2287,6 +2494,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "Não foi possível alcançar o servidor: %@"
+          }
+        }
+      }
+    },
+    "Não há senha neste app: o acesso vem do QR e pode ser revogado a qualquer momento no computador.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There is no password in this app: access comes from the QR and can be revoked at any time on your computer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay contraseña en esta app: el acceso viene del QR y se puede revocar en cualquier momento desde el ordenador."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não há senha neste app: o acesso vem do QR e pode ser revogado a qualquer momento no computador."
+          }
+        }
+      }
+    },
+    "O Nexus precisa da câmera para ler o QR. Permita o acesso em Ajustes.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nexus needs the camera to scan the QR. Allow access in Settings."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nexus necesita la cámara para leer el QR. Permite el acceso en Ajustes."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Nexus precisa da câmera para ler o QR. Permita o acesso em Ajustes."
           }
         }
       }
@@ -2563,6 +2816,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Perto do limite, a conversa é resumida sozinha. O assistente ainda consegue buscar o que foi resumido."
+          }
+        }
+      }
+    },
+    "QR inválido ou expirado. Gere outro no computador e leia de novo.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid or expired QR. Generate another on your computer and scan again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QR inválido o vencido. Genera otro en el ordenador y vuelve a escanear."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QR inválido ou expirado. Gere outro no computador e leia de novo."
           }
         }
       }

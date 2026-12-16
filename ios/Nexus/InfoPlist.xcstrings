@@ -30,19 +30,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The camera is used to take photos and attach images to the conversation."
+            "value": "The camera is used to scan the pairing QR code and to take photos and attach images to the conversation."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "La cámara se usa para tomar fotos y adjuntar imágenes a la conversación."
+            "value": "La cámara se usa para leer el QR de emparejamiento y para tomar fotos y adjuntar imágenes a la conversación."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "A câmera é usada para fotografar e anexar imagens à conversa."
+            "value": "A câmera é usada para ler o QR de pareamento e para fotografar e anexar imagens à conversa."
           }
         }
       }
