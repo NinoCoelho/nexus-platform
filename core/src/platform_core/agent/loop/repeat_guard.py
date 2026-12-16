@@ -99,13 +99,14 @@ def _digest(text: str) -> str:
 
 
 class _State:
-    __slots__ = ("last", "streak", "tripped", "status_streak")
+    __slots__ = ("last", "streak", "tripped", "status_streak", "status_seen")
 
     def __init__(self) -> None:
         self.last: tuple[str, str] | None = None
         self.streak = 0
         self.tripped = False
         self.status_streak = 0
+        self.status_seen: set[str] = set()
 
 
 _GUARDS: "weakref.WeakSet[RepeatGuard]" = weakref.WeakSet()
@@ -143,9 +144,28 @@ class RepeatGuard:
         """Conta ``notify_user`` consecutivos; qualquer outra tool zera."""
         st = self._state(sid)
         st.status_streak = st.status_streak + 1 if name == STATUS_TOOL else 0
+        if name != STATUS_TOOL:
+            st.status_seen.clear()
         if st.status_streak >= STATUS_STOP_AT:
             st.tripped = True
         return st.status_streak
+
+    def status_is_duplicate(self, sid: str, args: Any) -> bool:
+        """True se este texto de ``notify_user`` já saiu na sequência atual.
+
+        Modelos em loop mandam dezenas de "Consultando…" quase iguais; o
+        usuário não precisa recebê-los (observado: lote de 20 em paralelo).
+        A sequência zera quando outra tool roda (``observe_status``).
+        """
+        msg = args.get("message") if isinstance(args, dict) else None
+        if not isinstance(msg, str):
+            return False
+        key = msg.strip().lower()
+        st = self._state(sid)
+        if key in st.status_seen:
+            return True
+        st.status_seen.add(key)
+        return False
 
     def tripped(self, sid: str) -> bool:
         st = self._by_sid.get(sid)
@@ -191,7 +211,12 @@ def install_repeat_guard(registry: ToolRegistry) -> RepeatGuard:
             stop = _STATUS_STOP if name == STATUS_TOOL else _STOP
             n = STATUS_STOP_AT if name == STATUS_TOOL else STOP_AT
             return ToolResult(text=stop.format(name=name, n=n), is_error=True)
-        result = await wrapped(name, args)
+        if name == STATUS_TOOL and guard.status_is_duplicate(_sid(), args):
+            # Não reexecuta (nada de notificação repetida ao usuário), mas
+            # conta na sequência para o guard continuar chegando ao STOP.
+            result = ToolResult(text='{"ok": true, "note": "duplicate status suppressed"}')
+        else:
+            result = await wrapped(name, args)
         sn = guard.observe_status(_sid(), name)
         if sn >= STATUS_STOP_AT:
             return ToolResult(

@@ -227,6 +227,23 @@ ALLOWED_TOOLS: ContextVar[frozenset[str] | None] = ContextVar(
     "ALLOWED_TOOLS", default=None
 )
 
+# Sessões do wizard de dashboard (``vault_dashboard.wizard_start``) só desenham
+# um widget/operação: sem allowlist o modelo divagava (skill_view, vault_read
+# de áreas alheias) e entrava em loop de ``notify_user``. O marcador é o prefixo
+# de ``session.context`` gravado na criação da sessão.
+WIZARD_CONTEXT_PREFIX = "Dashboard wizard:"
+WIZARD_TOOLS: frozenset[str] = frozenset(
+    {"vault_list", "vault_read", "datatable_manage", "tool_search"}
+)
+
+
+def allowed_tools_for_context(session_context: str | None) -> frozenset[str] | None:
+    """Allowlist por tipo de sessão; ``None`` = todas as tools."""
+    if session_context and session_context.startswith(WIZARD_CONTEXT_PREFIX):
+        return WIZARD_TOOLS
+    return None
+
+
 # Surface that launched the current turn — "web" | "chrome-extension" |
 # "ios" | "coordinator" | "mcp" | "team". Set by the
 # ChatTurnRunner from its ``origin`` (contextvars copy into the detached

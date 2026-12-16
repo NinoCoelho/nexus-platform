@@ -217,3 +217,33 @@ async def test_volatile_result_fields_do_not_defeat_the_guard():
         assert reg.specs() == []  # travou apesar de call_id/duration_ms distintos
     finally:
         CURRENT_SESSION_ID.reset(tok)
+
+
+async def test_duplicate_notify_user_is_not_executed_again():
+    calls: list[str] = []
+
+    def fn(name, args):
+        if name == "notify_user":
+            calls.append(args["message"])
+        return ToolResult(text='{"ok": true}')
+
+    reg = _registry(fn)
+    install_repeat_guard(reg)
+    for _ in range(3):
+        out = await reg.dispatch("notify_user", {"message": "Consultando…"})
+        assert not out.is_error
+    await reg.dispatch("notify_user", {"message": " consultando… "})
+    assert calls == ["Consultando…"]  # repetidas não chegam ao usuário
+    await reg.dispatch("vault_read", {"path": "x"})  # outra tool zera a sequência
+    await reg.dispatch("notify_user", {"message": "Consultando…"})
+    assert calls == ["Consultando…", "Consultando…"]
+
+
+async def test_duplicate_notify_user_still_trips_status_stop():
+    reg = _registry(lambda n, a: ToolResult(text='{"ok": true}'))
+    install_repeat_guard(reg)
+    outs = [
+        await reg.dispatch("notify_user", {"message": "x"})
+        for _ in range(STATUS_STOP_AT)
+    ]
+    assert outs[-1].is_error and "status loop" in outs[-1].text
