@@ -1,0 +1,120 @@
+"""E2E com o BINÁRIO REAL do satélite (não o WebSocket de teste).
+
+Gateway e worker reais em diretório temporário, LLM FAKE, e o `nexus-satellite --headless`
+pareado pelo mesmo caminho do produto (`POST /api/satellite/pair` → token de pareamento →
+hello). Cobre o que os testes com satélite fake não cobrem: o pareamento do app, o relay de
+verdade, a execução local do `terminal`, a recusa fora das pastas liberadas e a revogação.
+
+Opt-in: precisa do binário compilado (`cd satellite/src-tauri && cargo build --release`);
+sem ele o teste é pulado. Para apontar para outro binário: `NEXUS_SATELLITE_BIN=/caminho`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from test_e2e_satellite_degradation import _plan
+from e2e_support import (
+    SEED,
+    invite_and_accept,
+    master_token,
+    stream_chat,
+    _start_gateway,
+    _stop_gateway,
+)
+
+REPO = Path(__file__).resolve().parents[3]
+BIN = Path(
+    os.environ.get("NEXUS_SATELLITE_BIN")
+    or REPO / "satellite/src-tauri/target/release/nexus-satellite"
+)
+
+pytestmark = pytest.mark.skipif(
+    not BIN.exists(), reason=f"binário do satélite não compilado: {BIN}"
+)
+
+MARK = "sat-real-ok-7f3a"
+
+
+async def _connected(gw, token: str, want: bool) -> bool:
+    async with gw.client(token) as u:
+        for _ in range(60):
+            r = await u.get("/api/satellite/onboarding")
+            if r.json().get("connected") is want:
+                return True
+            await asyncio.sleep(0.25)
+    return False
+
+
+@pytest.mark.timeout(600)
+async def test_real_satellite_pairs_runs_terminal_refuses_outside_and_revokes(tmp_path: Path):
+    allowed = tmp_path / "allowed"
+    outside = tmp_path / "outside"
+    allowed.mkdir()
+    outside.mkdir()
+    gw = await _start_gateway(
+        tmp_path, seed_skills=SEED, bridge_tools=["terminal", "filesystem"],
+        tool_script=[
+            {"tool": "terminal", "arguments": {
+                "command": f"echo {MARK} > proof.txt && cat proof.txt", "cwd": str(allowed)}},
+            {"content": "t1"},
+            {"tool": "terminal", "arguments": {
+                "command": "echo nope > leak.txt", "cwd": str(outside)}},
+            {"content": "t2"},
+        ],
+    )
+    sat: subprocess.Popen | None = None
+    try:
+        master = await master_token(gw)
+        plan = await _plan(gw, master)  # sem flag ⇒ satélite permitido
+        token, _uid = await invite_and_accept(gw, master, "dev@corp.com", plan)
+
+        # 1) o caminho do produto: o card gera o convite; o app pareia com ele
+        async with gw.client(token) as u:
+            r = await u.post("/api/satellite/pair")
+            assert r.status_code == 200, r.text
+            invite = r.json()
+        env = {**os.environ, "NEXUS_SATELLITE_CODE": invite["token"], "NEXUS_SATELLITE_STDERR": "1"}
+        sat = subprocess.Popen(
+            [str(BIN), "--headless", "--server", f"http://127.0.0.1:{gw.port}",
+             "--data-dir", str(tmp_path / "satdata"), "--allow-dir", str(allowed),
+             "--auto-approve"],
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )
+        assert await _connected(gw, token, True), "satélite não conectou ao relay"
+
+        # 2) terminal dentro da pasta liberada: roda na máquina do satélite
+        async with gw.client(token) as u:
+            frames, _ = await stream_chat(u, "rode", model="platform-test")
+        blob = json.dumps(frames, ensure_ascii=False)
+        assert MARK in blob, blob[:800]
+        assert (allowed / "proof.txt").read_text().strip() == MARK
+
+        # 3) fora das pastas liberadas: recusado, nada é escrito
+        async with gw.client(token) as u:
+            frames, _ = await stream_chat(u, "rode fora", model="platform-test")
+        blob = json.dumps(frames, ensure_ascii=False)
+        assert "fora das pastas liberadas" in blob, blob[:800]
+        assert not (outside / "leak.txt").exists(), "satélite executou fora das pastas liberadas"
+
+        # 4) revogar no servidor derruba o satélite
+        async with gw.client(token) as u:
+            devs = (await u.get("/api/satellite/devices")).json()
+            assert len(devs) == 1
+            r = await u.delete(f"/api/satellite/devices/{devs[0]['device_id']}")
+            assert r.status_code == 200, r.text
+        assert await _connected(gw, token, False), "satélite revogado continuou conectado"
+    finally:
+        if sat is not None and sat.poll() is None:
+            sat.terminate()
+            try:
+                sat.wait(10)
+            except subprocess.TimeoutExpired:
+                sat.kill()
+        await _stop_gateway(gw)
