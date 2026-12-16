@@ -6,6 +6,7 @@ role: design
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
@@ -51,3 +52,6 @@ Do not regenerate from Markdown; use `python-docx` on the file directly (via `$S
 - Brand fonts must be installed on the reader's machine; otherwise Word substitutes. The default brand uses Georgia/Calibri for that reason.
 - SVG images are not embedded reliably; convert to PNG.
 - Pandoc's syntax highlighting uses its own token colors inside code blocks.
+
+## Delivering the file
+The `terminal` usually runs in the server sandbox, which cannot see the vault. Build the file under `/workspace`, then deliver it with `workspace_transfer` (`direction: "to_vault"`, `workspace_path: "/workspace/<file>"`, `vault_path: "<folder>/<file>"`) and cite the returned `link` to the user. Check `executed_on` in the `terminal` result: if it shows the user's own computer (satellite), the file is already on their disk and no transfer is needed. Never build bridges with `http_call` or poll for files that no tool will create.

@@ -6,6 +6,7 @@ role: design
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
@@ -65,3 +66,6 @@ Use openpyxl on the file (via `$SKILL_PYTHON`); keep its styles. Loading with `d
 ## Constraints
 - openpyxl cannot calculate formulas; values appear when a spreadsheet app opens the file. `doc-verify` does the recalculation check.
 - Images/logo: PNG/JPG only.
+
+## Delivering the file
+The `terminal` usually runs in the server sandbox, which cannot see the vault. Build the file under `/workspace`, then deliver it with `workspace_transfer` (`direction: "to_vault"`, `workspace_path: "/workspace/<file>"`, `vault_path: "<folder>/<file>"`) and cite the returned `link` to the user. Check `executed_on` in the `terminal` result: if it shows the user's own computer (satellite), the file is already on their disk and no transfer is needed. Never build bridges with `http_call` or poll for files that no tool will create.
