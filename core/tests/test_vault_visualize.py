@@ -100,3 +100,44 @@ def test_visualize_tool_reads_csv(tmp_path, monkeypatch):
     assert out.startswith("```nexus-chart"), out
     assert "15" in out and "7" in out
     assert _json.loads(handle_visualize_tool({"path": "missing.csv", "x": "a", "y": "count"}))["ok"] is False
+
+
+def test_folder_with_only_csv_widgets_is_listed_as_app(tmp_path, monkeypatch):
+    import platform_core.vault as vault
+    from platform_core import vault_dashboard, vault_datatable_index
+
+    monkeypatch.setattr(vault, "_VAULT_ROOT", tmp_path)
+    (tmp_path / "inbox").mkdir()
+    (tmp_path / "inbox" / "v.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    vault_datatable_index.invalidate_cache()
+    assert [d["folder"] for d in vault_datatable_index._scan_databases([])] == []
+    vault_dashboard.upsert_widget("inbox", {
+        "id": "w1", "title": "W", "viz_type": "bar", "query": 'SELECT "a","b" FROM "v"',
+        "query_tables": ["v.csv"],
+    })
+    dbs = vault_datatable_index._scan_databases([])
+    assert [(d["folder"], d["table_count"]) for d in dbs] == [("inbox", 0)]
+
+
+def test_widget_id_ignores_llm_title():
+    from platform_core.server.routes.vault_visualize import proposal_to_widget
+
+    base = {"type": "pie", "x": "obs", "y": ["count"]}
+    a = proposal_to_widget({**base, "title": "Distribuição"}, sql_table="t", query_table="t.csv")
+    b = proposal_to_widget({**base, "title": "Outro título"}, sql_table="t", query_table="t.csv")
+    assert a["id"] == b["id"] and a["title"] != b["title"]
+
+
+def test_upsert_widget_replaces_identical_twin_with_new_id(tmp_path, monkeypatch):
+    import platform_core.vault as vault
+    from platform_core import vault_dashboard
+
+    monkeypatch.setattr(vault, "_VAULT_ROOT", tmp_path)
+    (tmp_path / "inbox").mkdir()
+    base = {"title": "T", "viz_type": "pie", "query": 'SELECT 1', "viz_config": {"x_field": "a"}}
+    vault_dashboard.upsert_widget("inbox", {**base, "id": "one"})
+    out = vault_dashboard.upsert_widget("inbox", {**base, "id": "two", "title": "Other"})
+    assert [w["id"] for w in out["widgets"]] == ["two"]
+    other = {**base, "id": "three", "query": "SELECT 2"}
+    out = vault_dashboard.upsert_widget("inbox", other)
+    assert sorted(w["id"] for w in out["widgets"]) == ["three", "two"]

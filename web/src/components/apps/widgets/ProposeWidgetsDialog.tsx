@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../../api";
 import { Button } from "../../Button";
 import { Dialog, toast } from "../../ui";
@@ -33,6 +33,7 @@ export default function ProposeWidgetsDialog({
   const [folder, setFolder] = useState("");
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
+  const adding = useRef(false); // trava síncrona: duplo clique não dispara duas gravações
 
   const load = useCallback(async () => {
     setItems(null);
@@ -41,7 +42,6 @@ export default function ProposeWidgetsDialog({
       const r = await api<{ proposals: Proposal[]; folder: string }>("POST", "/api/vault/visualize/propose", { source: { path } });
       setFolder(r.folder);
       setItems(r.proposals);
-      setPicked(new Set(r.proposals.map((_, i) => i)));
     } catch (e) {
       toast(errorMessage(e), "error");
       setItems([]);
@@ -52,7 +52,8 @@ export default function ProposeWidgetsDialog({
   const toggle = (i: number) => setPicked((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; });
 
   async function add() {
-    if (!items) return;
+    if (!items || adding.current) return;
+    adding.current = true;
     setBusy(true);
     try {
       const chosen = items.filter((_, i) => picked.has(i));
@@ -62,9 +63,11 @@ export default function ProposeWidgetsDialog({
       }
       toast(t("vault.chart.widgetsAdded", { n: chosen.length }), "success");
       onClose();
+      // Leva direto ao painel da pasta, onde os widgets aparecem.
+      window.location.hash = `#/apps/${encodeURIComponent(folder)}`;
     } catch (e) {
       toast(errorMessage(e), "error");
-    } finally { setBusy(false); }
+    } finally { adding.current = false; setBusy(false); }
   }
 
   return (

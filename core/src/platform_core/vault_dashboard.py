@@ -452,7 +452,23 @@ def upsert_widget(folder: str, widget: dict[str, Any]) -> dict[str, Any]:
     if not _SLUG_RE.match(norm["id"]):
         raise ValueError(f"widget id {norm['id']!r} must be a slug")
     current = read_dashboard(folder)
-    widgets = [w for w in current.get("widgets", []) if w.get("id") != norm["id"]]
+    # The same chart added twice (double click, retried suggestion, a title
+    # that changed between runs) must not pile up twin widgets: a new id whose
+    # query, viz and config match an existing widget replaces that widget.
+    twin = next(
+        (
+            w for w in current.get("widgets", [])
+            if w.get("id") != norm["id"]
+            and w.get("viz_type") == norm["viz_type"]
+            and w.get("query") == norm["query"]
+            and (w.get("viz_config") or {}) == (norm.get("viz_config") or {})
+        ),
+        None,
+    )
+    widgets = [
+        w for w in current.get("widgets", [])
+        if w.get("id") != norm["id"] and w is not twin
+    ]
     if "order" not in widget:
         norm["order"] = len(widgets)
     widgets.append(norm)

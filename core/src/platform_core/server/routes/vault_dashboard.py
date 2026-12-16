@@ -484,7 +484,12 @@ async def vault_dashboard_add_widget(body: dict) -> dict:
             detail="`widget` must be an object",
         )
     try:
-        return vault_dashboard.upsert_widget(folder, widget)
+        result = vault_dashboard.upsert_widget(folder, widget)
+        # A first widget can turn a plain folder into an app (Apps list).
+        from ... import vault_datatable_index
+
+        vault_datatable_index.invalidate_cache()
+        return result
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc),

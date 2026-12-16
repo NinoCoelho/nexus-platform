@@ -24,7 +24,6 @@ export default function VisualizeDialog({
         headers: table.headers, rows: table.rows.slice(0, 20), total_rows: table.rows.length,
       });
       setItems(r.proposals);
-      setPicked(new Set(r.proposals.map((_, i) => i)));
     } catch (e) {
       toast(errorMessage(e), "error");
       setItems([]);

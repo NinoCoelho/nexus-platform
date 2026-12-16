@@ -80,6 +80,27 @@ def _scan_databases(tables: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "icon": dash.get("icon"),
             "table_count": count,
         })
+    # Folders with no data-table but a dashboard that already has widgets
+    # (e.g. charts suggested for a CSV) are apps too — otherwise the widgets
+    # would exist but nothing in the Apps list could open them.
+    for entry in vault.list_tree():
+        if entry.type != "file" or posixpath.basename(entry.path) != vault_dashboard.DASHBOARD_FILENAME:
+            continue
+        folder = posixpath.dirname(entry.path)
+        if folder in by_folder:
+            continue
+        try:
+            dash = vault_dashboard.read_dashboard(folder)
+        except Exception:
+            continue
+        if not dash.get("widgets"):
+            continue
+        out.append({
+            "folder": folder,
+            "title": (str(dash.get("title") or "").strip() or _database_title(folder)),
+            "icon": dash.get("icon"),
+            "table_count": 0,
+        })
     out.sort(key=lambda d: d["title"].lower())
     return out
 

@@ -138,7 +138,10 @@ def proposal_to_widget(p: dict[str, Any], *, sql_table: str, query_table: str) -
         sql = f"SELECT {_q(x)}, {cols} FROM {tbl} ORDER BY 1 LIMIT 500"
         y_fields = list(ys)
     title = p.get("title") or f"{', '.join(y_fields)} / {x}"
-    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40] or "chart"
+    # The id comes from what the chart plots, never from the LLM's title (which
+    # changes between runs): suggesting again and re-adding the same chart
+    # replaces the widget instead of piling up a duplicate.
+    slug = re.sub(r"[^a-z0-9]+", "-", f"{p['type']}-{x}".lower()).strip("-")[:40] or "chart"
     digest = hashlib.sha1(f"{query_table}|{p['type']}|{x}|{ys}".encode()).hexdigest()[:6]
     config: dict[str, Any] = {
         "x_field": x, "y_field": y_fields[0], "y_fields": y_fields, "title": title,
@@ -248,9 +251,26 @@ async def propose_visualizations(request: Request) -> dict[str, Any]:
         return {"proposals": proposals}
     # Vault files that are not markdown: each proposal also carries the
     # dashboard widget draft it would become (scatter has none → dropped).
+    from ... import vault_dashboard
+
+    try:
+        existing = {
+            (w.get("viz_type"), w.get("query"))
+            for w in vault_dashboard.read_dashboard(src["folder"]).get("widgets", [])
+        }
+    except Exception:  # noqa: BLE001 — a broken dashboard must not block suggestions
+        existing = set()
     out: list[dict[str, Any]] = []
+    seen: set[tuple[Any, Any]] = set()
     for p in proposals:
         w = proposal_to_widget(p, sql_table=src["sql_table"], query_table=src["query_table"])
-        if w is not None:
-            out.append({**p, "widget": w})
+        if w is None:
+            continue
+        key = (w["viz_type"], w["query"])
+        # Skip charts already on the dashboard and look-alikes within this
+        # batch (e.g. bar and stacked-bar over the same single series).
+        if key in existing or key in seen:
+            continue
+        seen.add(key)
+        out.append({**p, "widget": w})
     return {"proposals": out, "folder": src["folder"]}
