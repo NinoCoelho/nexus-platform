@@ -34,8 +34,23 @@
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<!-- Tailscale: HTTP em texto claro só para a tailnet (*.ts.net). O tráfego já é criptografado
+		     de ponta a ponta (WireGuard); IPs literais (100.x) não passam pelo ATS. -->
+		<key>NSExceptionDomains</key>
+		<dict>
+			<key>ts.net</key>
+			<dict>
+				<key>NSIncludesSubdomains</key>
+				<true/>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+			</dict>
+		</dict>
+	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>A câmera é usada para fotografar e anexar imagens à conversa.</string>
+	<string>A câmera é usada para ler o QR de pareamento e para fotografar e anexar imagens à conversa.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Segure o botão do microfone no chat para gravar uma nota de voz. A gravação só acontece enquanto o botão estiver pressionado.</string>
 	<key>UIBackgroundModes</key>

@@ -249,3 +249,15 @@ async def test_save_to_keeps_error_body_on_non_2xx(monkeypatch, tmp_path):
     assert not res.ok and res.status == 500 and res.error == "HTTP 500"
     assert "No route found" in res.body
     assert not (tmp_path / "vault" / "inbox" / "x.json").exists()
+
+
+@pytest.mark.asyncio
+async def test_unresolved_placeholder_fails_before_sending(monkeypatch):
+    """`$NOME` sem credencial não vai literal pra API (daria 401 enganoso)."""
+    monkeypatch.delenv("NOPE_TOKEN", raising=False)
+    monkeypatch.setattr("platform_core.secrets.get", lambda name: None)
+    r = await HttpCallHandler().invoke(
+        {"method": "GET", "url": "http://127.0.0.1:1/x", "headers": {"Authorization": "Bearer $NOPE_TOKEN"}}
+    )
+    assert r.status is None and not r.ok
+    assert "$NOPE_TOKEN" in r.error and "could not be resolved" in r.error

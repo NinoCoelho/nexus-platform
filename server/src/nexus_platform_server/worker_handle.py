@@ -33,6 +33,8 @@ class WorkerHandle:
     # chama o gateway com o token ainda no boot), então quem chega durante o spawn
     # não pode pegá-lo pela via rápida do ensure().
     ready: bool = False
+    # (name, updated_at) das credenciais que o worker tem em memória — None até a 1ª reconciliação.
+    cred_fingerprint: str | None = None
 
 
 def make_client(uds_path: str) -> httpx.AsyncClient:

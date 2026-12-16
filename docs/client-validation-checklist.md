@@ -52,13 +52,13 @@ Sair:
 Build (automatizado já passou; o aparelho é o que falta):
 
 1. [ ] Xcode → abrir `ios/Nexus.xcodeproj` → target Nexus → Signing: escolher seu *Team* (o `project.yml` não fixa) → rodar no aparelho (iOS 17+).
-2. [ ] No simulador, testes com Keychain exigem assinatura ad hoc: `xcodebuild test -scheme Nexus -destination 'platform=iOS Simulator,name=iPhone 17 Pro' CODE_SIGN_IDENTITY="-" CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES` → esperado 38 testes, 0 falhas. (Com `CODE_SIGNING_ALLOWED=NO` 9 asserções de Keychain falham por limitação do destino, não por bug.)
+2. [ ] No simulador, testes com Keychain exigem assinatura ad hoc: `xcodebuild test -scheme Nexus -destination 'platform=iOS Simulator,name=iPhone 17 Pro' CODE_SIGN_IDENTITY="-" CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES` → esperado 47 testes, 0 falhas. (Com `CODE_SIGNING_ALLOWED=NO` 9 asserções de Keychain falham por limitação do destino, não por bug.)
 
 No aparelho:
 
-3. [ ] Tela "Conectar ao servidor": digitar `http://...` → recusado; `<SERVIDOR>` + e-mail + senha → entra.
-4. [ ] Esperado: lista de bots; abrir um chat; mensagem chega em streaming; fechar/abrir o app mantém a sessão (Keychain).
-5. [ ] "Manter conectado": ligar; revogar a sessão no servidor; esperado relogin silencioso. Desligado: volta ao login com servidor e e-mail preenchidos e aviso de sessão expirada.
+3. [ ] Web → Configurações → Dispositivos → **Conectar iPhone**: pede a senha; errada → recusa; certa → mostra o QR (sem texto de endereço/código) com contagem de 10 min. O QR só vale uma vez ("Gerar outro QR" cria outro).
+4. [ ] App: tela "Conectar o aparelho" (sem campos de e-mail/senha) → **Escanear QR** → pede a câmera → ler o QR → entra sozinho; lista de bots; abrir um chat; mensagem chega em streaming; fechar/abrir o app mantém a sessão. O QR já usado ou vencido → "QR inválido ou expirado".
+5. [ ] Revogar o iPhone na web (Configurações → Dispositivos): na próxima ação o app volta a "Escanear QR" com o aviso "Este aparelho foi desconectado". Sem rede: o app **não** perde o pareamento.
 6. [ ] HITL: provocar `ask_user`/confirmação; responder pelo app.
 7. [ ] Vault: abrir uma nota e um anexo.
 8. [ ] Push: aceitar a permissão após o login; com o app em segundo plano, disparar um aviso (HITL pendente); esperado notificação. Exige `aps-environment` e credenciais APNs no servidor (`POST /api/devices/push` deve registrar o token).

@@ -181,8 +181,18 @@ class HttpCallHandler:
         # or body are resolved against env vars / secrets.toml right before
         # the request goes out. The LLM never sees the raw values.
         from ..secrets_substitute import resolve as _resolve_secrets
+        from ..secrets_substitute import unresolved as _unresolved
 
         args = _resolve_secrets(args)
+        # Só url/headers: é onde ficam credenciais. No body um "$ABC" pode ser texto.
+        missing = _unresolved([args.get("url", ""), args.get("headers") or {}])
+        if missing:
+            names = ", ".join(f"${n}" for n in missing)
+            return HttpResult(
+                status=None, ok=False, body="",
+                error=(f"request not sent: credential placeholder(s) {names} could not be resolved "
+                       "(no such credential available to this user). Check the name in Settings → Credentials."),
+            )
         method = args.get("method", "GET").upper()
         url = args.get("url", "")
         headers = args.get("headers") or {}

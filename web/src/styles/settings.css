@@ -132,3 +132,4 @@
   .dialog:has(.settings-body) .settings-body { overflow-y: auto; }
   .dialog:has(.settings-body) .settings-content { overflow: visible; }
 }
+

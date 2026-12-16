@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import hmac
 import logging
 import os
@@ -38,7 +39,7 @@ from .config import PlatformConfig
 from .db import PlatformStore
 from .org_skills import sync_org_skills
 from .orphans import reap_orphans, reap_stray_pid_files
-from .spawn_env import build_worker_env, capability_snapshot, host_state
+from .spawn_env import build_worker_env, capability_snapshot, entitled_credential_values, host_state
 from .worker_handle import WorkerHandle, busy_with_turn, make_client, wait_ready
 
 log = logging.getLogger(__name__)
@@ -85,10 +86,40 @@ class WorkerSupervisor:
         for handle in list(self._workers.values()):
             await self._terminate(handle)
 
+    def _cred_fingerprint(self, user_id: str) -> str | None:
+        """Impressão barata do set entitulado (id + updated_at), sem decifrar."""
+        user = self._store.get_user(user_id)
+        if user is None:
+            return None
+        rows = self._store.resolve_credentials_for_user(user)
+        stamp = "|".join(sorted(f"{r['id']}:{r['updated_at']}" for r in rows))
+        return hashlib.sha256(stamp.encode("utf-8")).hexdigest()
+
+    async def _reconcile_credentials(self, handle: WorkerHandle) -> None:
+        """Mantém as credenciais em memória do worker iguais ao entitulado no banco.
+
+        O worker é de vida longa; criar/alterar/revogar/conceder credencial depois
+        do spawn chega aqui no próximo request, sem reiniciar nem gravar segredo em
+        disco. Best-effort: falha é logada e o turno segue.
+        """
+        try:
+            fp = self._cred_fingerprint(handle.user_id)
+            if fp is None or fp == handle.cred_fingerprint:
+                return
+            values = entitled_credential_values(self._config, self._store, handle.user_id)
+            resp = await handle.client.put("/internal/credentials", json={"values": values}, timeout=5.0)
+            if resp.status_code == 200:
+                handle.cred_fingerprint = fp
+            else:
+                log.warning("credenciais: push ao worker falhou (user %s): HTTP %s", handle.user_id, resp.status_code)
+        except Exception:
+            log.exception("credenciais: falha ao sincronizar o worker (user %s)", handle.user_id)
+
     # --- spawn / ensure ------------------------------------------------------
     async def ensure(self, user_id: str) -> WorkerHandle:
         handle = self._workers.get(user_id)
         if handle and handle.ready and handle.proc.poll() is None:
+            await self._reconcile_credentials(handle)
             return handle
         lock = self._locks.setdefault(user_id, asyncio.Lock())
         async with lock:  # single-flight por user_id
@@ -147,6 +178,8 @@ class WorkerSupervisor:
         pid_path = Path(self._config.ipc_dir / f"{user_id}.pid")
         Path(uds_path).unlink(missing_ok=True)
         token = os.urandom(32).hex()  # efêmero — morre com a evicção
+        # antes do env: se algo mudar durante o spawn, o próximo ensure() reconcilia
+        cred_fp = self._cred_fingerprint(user_id)
         env = build_worker_env(
             self._config,
             self._store,
@@ -175,6 +208,7 @@ class WorkerSupervisor:
             log_path=log_path,
             client=make_client(uds_path),
             started_at=time.monotonic(),
+            cred_fingerprint=cred_fp,
         )
         self._workers[user_id] = handle
         try:

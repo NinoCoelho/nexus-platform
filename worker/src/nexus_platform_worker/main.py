@@ -162,6 +162,10 @@ def main() -> int:
 
     threading.Thread(target=_chmod_socket, daemon=True).start()
 
+    from nexus_platform_worker.live_credentials import register as _register_live_credentials
+
+    _register_live_credentials(nexus_app)
+
     import uvicorn
 
     # timeout_graceful_shutdown: SSE preso sem timeout segurava o shutdown

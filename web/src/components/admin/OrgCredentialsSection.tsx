@@ -9,8 +9,8 @@ import type { UserRow } from "../../types";
 import { Button } from "../Button";
 import { ConfirmDialog, Dialog, EmptyState, Skeleton, toast } from "../ui";
 import { fmtListDate } from "./UsersSection";
+import { GrantsEditor, grantSummary, type Grant } from "./GrantsEditor";
 
-type Grant = { subject_type: "user" | "plan" | "skill"; subject_id: string };
 type OrgCred = {
   id: string;
   name: string;
@@ -31,8 +31,6 @@ export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [detail, setDetail] = useState<OrgCred | null>(null);
-  const [grantType, setGrantType] = useState<Grant["subject_type"]>("user");
-  const [grantTarget, setGrantTarget] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<OrgCred | null>(null);
 
   const refresh = useMemo(
@@ -158,7 +156,7 @@ export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
                 <td>
                   {cr.grants.length > 0 ? (
                     <span className="grant-chip" title={cr.grants.map(subjectLabel).join(", ")}>
-                      {t("org.creds.grantCount", { n: cr.grants.length })}
+                      {grantSummary(cr.grants, t)}
                     </span>
                   ) : (
                     <span className="muted">{t("org.creds.noGrant")}</span>
@@ -262,84 +260,12 @@ export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
 
             <section className="settings-section admin-dsec" style={{ marginTop: "var(--space-4)" }}>
               <h3>{t("org.creds.grantsTitle")}</h3>
-              <p className="settings-help">
-                {t("org.creds.grantsHelp")}
-              </p>
-              <div className="cred-list">
-                {detail.grants.map((g, i) => (
-                  <div key={`${g.subject_type}-${g.subject_id}-${i}`} className="cred-item">
-                    <span className="cred-name">
-                      {g.subject_type === "skill" ? "⚙" : g.subject_type === "plan" ? "◫" : "👤"}{" "}
-                      {subjectLabel(g)}
-                    </span>
-                    <button
-                      className="icon-btn danger"
-                      title={t("org.creds.removeGrantTitle")}
-                      aria-label={t("org.creds.removeGrantAria", { name: subjectLabel(g) })}
-                      onClick={() =>
-                        void setGrants(
-                          detail.id,
-                          detail.grants.filter((_, j) => j !== i),
-                        )
-                      }
-                    >
-                      ✕
-                    </button>
-                  </div>
-                ))}
-                {detail.grants.length === 0 && <p className="muted">{t("org.creds.noGrant")}</p>}
-              </div>
-
-              <div className="row" style={{ marginTop: "var(--space-3)" }}>
-                <select
-                  value={grantType}
-                  aria-label={t("org.creds.grantTypeAria")}
-                  onChange={(e) => {
-                    setGrantType(e.target.value as Grant["subject_type"]);
-                    setGrantTarget("");
-                  }}
-                >
-                  <option value="user">{t("org.creds.typeUser")}</option>
-                  <option value="plan">{t("org.creds.typeGroup")}</option>
-                  <option value="skill">{t("org.creds.typeSkill")}</option>
-                </select>
-                {grantType === "user" ? (
-                  <select
-                    value={grantTarget}
-                    aria-label={t("org.creds.grantUserAria")}
-                    onChange={(e) => setGrantTarget(e.target.value)}
-                  >
-                    <option value="" disabled>
-                      {t("org.creds.selectUser")}
-                    </option>
-                    {users.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.email}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    value={grantTarget}
-                    placeholder={grantType === "skill" ? t("org.creds.skillNamePh") : t("org.creds.groupIdPh")}
-                    onChange={(e) => setGrantTarget(e.target.value)}
-                  />
-                )}
-                <Button
-                  variant="primary"
-                  disabled={!grantTarget.trim()}
-                  onClick={() => {
-                    if (!detail) return;
-                    void setGrants(detail.id, [
-                      ...detail.grants,
-                      { subject_type: grantType, subject_id: grantTarget.trim() },
-                    ]);
-                    setGrantTarget("");
-                  }}
-                >
-                  {t("org.creds.addGrant")}
-                </Button>
-              </div>
+              <p className="settings-help">{t("org.creds.grantsHelp")}</p>
+              <GrantsEditor
+                grants={detail.grants}
+                users={users}
+                onChange={(next) => void setGrants(detail.id, next)}
+              />
             </section>
           </>
         )}

@@ -154,3 +154,59 @@ async def test_service_credentials(tmp_path: Path) -> None:
         assert env_name("minha.openai") == "NEXUS_PLATFORM_CRED_MINHA_OPENAI"
     finally:
         await _stop_gateway(gw)
+
+
+def test_worker_recebe_credencial_criada_depois_do_spawn(tmp_path):
+    """Credencial criada/revogada depois do spawn chega ao worker vivo sem reiniciar."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from nexus_platform_server.supervisor import WorkerSupervisor
+    from nexus_platform_server.spawn_env import entitled_credential_values  # noqa: F401 — contrato
+
+    state = {"rows": [], "puts": []}
+
+    class _Store:
+        def get_user(self, uid):
+            return {"id": uid, "plan_id": "p"}
+
+        def resolve_credentials_for_user(self, user):
+            return list(state["rows"])
+
+    class _Client:
+        async def put(self, path, json, timeout):
+            state["puts"].append((path, json))
+            return SimpleNamespace(status_code=200)
+
+    sup = WorkerSupervisor.__new__(WorkerSupervisor)
+    sup._store = _Store()
+    sup._config = SimpleNamespace()
+    handle = SimpleNamespace(user_id="u1", client=_Client(), cred_fingerprint=None)
+    sup._cred_fingerprint(  # primeira impressão = spawn sem credenciais
+        "u1"
+    )
+    handle.cred_fingerprint = sup._cred_fingerprint("u1")
+
+    import nexus_platform_server.supervisor as sv
+
+    sv_values = {"NEXUS_PLATFORM_CRED_X": "v"}
+    orig = sv.entitled_credential_values
+    sv.entitled_credential_values = lambda *_a, **_k: dict(sv_values)
+    try:
+        # nada mudou → sem push
+        asyncio.run(sup._reconcile_credentials(handle))
+        assert state["puts"] == []
+        # credencial criada depois do spawn → push
+        state["rows"].append({"id": "c1", "updated_at": "t1"})
+        asyncio.run(sup._reconcile_credentials(handle))
+        assert state["puts"] == [("/internal/credentials", {"values": sv_values})]
+        # idempotente
+        asyncio.run(sup._reconcile_credentials(handle))
+        assert len(state["puts"]) == 1
+        # revogada → novo push (com o set vazio)
+        state["rows"].clear()
+        sv_values.clear()
+        asyncio.run(sup._reconcile_credentials(handle))
+        assert state["puts"][-1][1] == {"values": {}}
+    finally:
+        sv.entitled_credential_values = orig
