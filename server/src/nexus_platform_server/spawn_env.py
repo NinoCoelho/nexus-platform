@@ -212,25 +212,33 @@ def _apply_capabilities(
     env["NEXUS_PLATFORM_CAPABILITY_STATE"] = str(state_path)
 
 
-def _apply_credentials(env: dict[str, str], config: Any, store: Any, user_id: str) -> None:
-    """§7.1 — credenciais de serviço: resolve o SET ENTITULADO (privadas do
-    usuário ∪ org concedidas a ele/plano ∪ org concedidas a skills) e injeta
-    no env, memory-only, por NOME."""
-    try:
-        user_row = store.get_user(user_id)
-        if user_row is None:
-            return
-        # mesmo segredo do auth (jwt_secret no data_dir) — a chave Fernet de
-        # credenciais deriva dele, igual no gateway.
-        from .security import fernet_for
+def entitled_credential_values(config: Any, store: Any, user_id: str) -> dict[str, str]:
+    """§7.1 — SET ENTITULADO do usuário (privadas ∪ org concedidas a ele/plano ∪
+    org concedidas a skills) já decifrado, indexado pelo nome do env
+    (``NEXUS_PLATFORM_CRED_<NOME>``). Fonte única do spawn e do push ao vivo."""
+    user_row = store.get_user(user_id)
+    if user_row is None:
+        return {}
+    # mesmo segredo do auth (jwt_secret no data_dir) — a chave Fernet de
+    # credenciais deriva dele, igual no gateway.
+    from .security import fernet_for
 
-        secret = (Path(config.data_dir) / "jwt_secret").read_text(encoding="utf-8").strip()
-        f = fernet_for(secret)
-        for cred in store.resolve_credentials_for_user(user_row):
-            # nome → env var é contrato único no core (`env_key`), o mesmo que
-            # o `$NAME` das skills resolve no worker.
-            env_name = platform_env_name(str(cred["name"]))
-            env[env_name] = f.decrypt(cred["value_enc"].encode("utf-8")).decode("utf-8")
+    secret = (Path(config.data_dir) / "jwt_secret").read_text(encoding="utf-8").strip()
+    f = fernet_for(secret)
+    out: dict[str, str] = {}
+    for cred in store.resolve_credentials_for_user(user_row):
+        # nome → env var é contrato único no core (`env_key`), o mesmo que
+        # o `$NAME` das skills resolve no worker. Ordem do store: a PRÓPRIA do
+        # usuário vem por último e vence a corporativa de mesmo nome.
+        env_name = platform_env_name(str(cred["name"]))
+        out[env_name] = f.decrypt(cred["value_enc"].encode("utf-8")).decode("utf-8")
+    return out
+
+
+def _apply_credentials(env: dict[str, str], config: Any, store: Any, user_id: str) -> None:
+    """Injeta no env do spawn, memory-only, por NOME."""
+    try:
+        env.update(entitled_credential_values(config, store, user_id))
     except Exception:
         log.exception("credenciais: falha na injeção do spawn (user %s)", user_id)
 

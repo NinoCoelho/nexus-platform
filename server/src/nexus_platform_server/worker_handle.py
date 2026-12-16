@@ -27,13 +27,14 @@ class WorkerHandle:
     log_path: str
     client: httpx.AsyncClient
     started_at: float
-    started_wall: float = field(default_factory=time.time)  # relógio de parede: compara com updated_at
     last_active: float = field(default_factory=time.monotonic)
     active_streams: int = 0
     # True só depois do /health responder. O handle é registrado ANTES (o worker
     # chama o gateway com o token ainda no boot), então quem chega durante o spawn
     # não pode pegá-lo pela via rápida do ensure().
     ready: bool = False
+    # (name, updated_at) das credenciais que o worker tem em memória — None até a 1ª reconciliação.
+    cred_fingerprint: str | None = None
 
 
 def make_client(uds_path: str) -> httpx.AsyncClient:

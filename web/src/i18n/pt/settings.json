@@ -98,8 +98,6 @@
   "settings.cred.kind": "Tipo",
   "settings.cred.value": "Valor",
   "settings.cred.valuePlaceholder": "salvo criptografado",
-  "settings.cred.pending": "pendente",
-  "settings.cred.pendingHelp": "Criada ou alterada depois que esta sessão começou — só vale numa sessão nova.",
   "settings.cred.add": "Adicionar",
   "settings.devices.title": "Dispositivos",
   "settings.devices.help": "Computadores com o Nexus Satellite pareado a esta conta. É por eles que o agente roda terminal, arquivos e navegador na sua máquina. Revogar derruba a conexão e exige novo pareamento.",

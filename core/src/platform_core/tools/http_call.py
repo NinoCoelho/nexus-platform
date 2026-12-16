@@ -191,8 +191,7 @@ class HttpCallHandler:
             return HttpResult(
                 status=None, ok=False, body="",
                 error=(f"request not sent: credential placeholder(s) {names} could not be resolved "
-                       "(no such credential in this session). Check the name in Settings → Credentials; "
-                       "a credential created or granted after the session started only applies to a new session."),
+                       "(no such credential available to this user). Check the name in Settings → Credentials."),
             )
         method = args.get("method", "GET").upper()
         url = args.get("url", "")

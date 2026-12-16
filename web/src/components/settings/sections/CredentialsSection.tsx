@@ -10,7 +10,7 @@ import { api } from "../../../api";
 import { errorMessage, useT } from "../../../i18n";
 import { Button } from "../../Button";
 
-type Cred = { id: string; name: string; kind: string; origin: string; active?: boolean | null };
+type Cred = { id: string; name: string; kind: string; origin: string };
 
 export function CredentialsSection() {
   const { t } = useT();
@@ -64,9 +64,6 @@ export function CredentialsSection() {
               <span className="cred-name">{cr.name}</span>
               <span className={`cred-origin ${cr.origin}`}>{cr.origin}</span>
               <span className="cred-kind">{cr.kind}</span>
-              {cr.active === false && (
-                <span className="cred-pending" title={t("settings.cred.pendingHelp")}>{t("settings.cred.pending")}</span>
-              )}
               {cr.origin === "user" && (
                 <button className="icon-btn" title={t("settings.cred.remove")} aria-label={t("settings.cred.removeNamed", { name: cr.name })} onClick={() => void delCred(cr.id)}>
                   <Trash2 size={13} />

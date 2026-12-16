@@ -98,8 +98,6 @@
   "settings.cred.kind": "Type",
   "settings.cred.value": "Value",
   "settings.cred.valuePlaceholder": "stored encrypted",
-  "settings.cred.pending": "pending",
-  "settings.cred.pendingHelp": "Created or changed after this session started — only applies to a new session.",
   "settings.cred.add": "Add",
   "settings.devices.title": "Devices",
   "settings.devices.help": "Computers with Nexus Satellite paired to this account. The agent uses them to run the terminal, files, and browser on your machine. Revoking drops the connection and requires pairing again.",
