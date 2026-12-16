@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { errorMessage, useT } from "../../i18n";
 import { graphApi, type AgentEdge, type AgentNode } from "../graph/api";
 import { EmptyState, Skeleton } from "../ui";
+import { useTableView } from "./useTableView";
 
 export default function AgentsSection() {
   const { t } = useT();
@@ -27,6 +28,17 @@ export default function AgentsSection() {
     };
   }, [data]);
 
+  const meta = (n: AgentNode, k: string) => String(n.meta[k] ?? "");
+  const sk = useTableView(skills, (s) => `${s.label} ${meta(s, "trust")} ${meta(s, "description")}`, {
+    name: (s) => s.label, trust: (s) => meta(s, "trust"), desc: (s) => meta(s, "description"), used: (s) => usedBy.get(s.id) ?? 0,
+  });
+  const se = useTableView(sessions, (s) => s.label, {
+    name: (s) => s.label, msgs: (s) => Number(s.meta.message_count ?? 0), updated: (s) => String(s.meta.updated_at ?? ""),
+  });
+  // A mesma caixa de busca filtra skills e sessões.
+  const q = sk.q;
+  if (se.q !== q) se.setQ(q);
+
   return (
     <section className="wide">
       <h2>{t("org.agents.title")}</h2>
@@ -37,20 +49,29 @@ export default function AgentsSection() {
         <>
           <p className="admin-note">{t("org.agents.summary", { agents: agents.length, skills: skills.length, sessions: sessions.length })}</p>
 
+          <div className="admin-table-search">
+            <input type="search" value={q} placeholder={t("org.agents.search")} aria-label={t("org.agents.search")} onChange={(e) => sk.setQ(e.target.value)} />
+            {q.trim() !== "" && (
+              <span className="t-caption">
+                {t("org.agents.filtered", { shown: sk.view.length + se.view.length, total: skills.length + sessions.length })}
+              </span>
+            )}
+          </div>
+
           <h3>{t("org.agents.skills")}</h3>
-          {skills.length === 0 ? <EmptyState message={t("org.agents.emptySkills")} /> : (
+          {skills.length === 0 ? <EmptyState message={t("org.agents.emptySkills")} /> : sk.view.length === 0 ? <EmptyState message={t("org.search.empty")} /> : (
             <table>
               <thead><tr>
-                <th>{t("org.agents.colName")}</th>
-                <th>{t("org.agents.colTrust")}</th>
-                <th>{t("org.agents.colDescription")}</th>
-                <th>{t("org.agents.colUsed")}</th>
+                <sk.Th k="name">{t("org.agents.colName")}</sk.Th>
+                <sk.Th k="trust">{t("org.agents.colTrust")}</sk.Th>
+                <sk.Th k="desc">{t("org.agents.colDescription")}</sk.Th>
+                <sk.Th k="used">{t("org.agents.colUsed")}</sk.Th>
               </tr></thead>
               <tbody>
-                {skills.map((s) => (
+                {sk.view.map((s) => (
                   <tr key={s.id}>
                     <td>{s.label}</td>
-                    <td>{String(s.meta.trust ?? "")}</td>
+                    <td><span className={`admin-trust ${meta(s, "trust")}`}>{meta(s, "trust")}</span></td>
                     <td>{String(s.meta.description ?? "")}</td>
                     <td className="num">{usedBy.get(s.id) ?? 0}</td>
                   </tr>
@@ -60,15 +81,15 @@ export default function AgentsSection() {
           )}
 
           <h3>{t("org.agents.sessions")}</h3>
-          {sessions.length === 0 ? <EmptyState message={t("org.agents.emptySessions")} /> : (
+          {sessions.length === 0 ? <EmptyState message={t("org.agents.emptySessions")} /> : se.view.length === 0 ? <EmptyState message={t("org.search.empty")} /> : (
             <table>
               <thead><tr>
-                <th>{t("org.agents.colName")}</th>
-                <th>{t("org.agents.colMessages")}</th>
-                <th>{t("org.agents.colUpdated")}</th>
+                <se.Th k="name">{t("org.agents.colName")}</se.Th>
+                <se.Th k="msgs">{t("org.agents.colMessages")}</se.Th>
+                <se.Th k="updated">{t("org.agents.colUpdated")}</se.Th>
               </tr></thead>
               <tbody>
-                {sessions.map((s) => (
+                {se.view.map((s) => (
                   <tr key={s.id}>
                     <td>{s.label}</td>
                     <td className="num">{String(s.meta.message_count ?? "")}</td>

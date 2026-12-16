@@ -27,6 +27,8 @@ export function TranscriptionSection() {
   const locked = cfg.host?.locked ?? {};
   const langLocked = locked.transcription?.includes("language") ?? false;
   const ttsLocked = locked.tts?.includes("enabled") ?? false;
+  const ackLocked = locked.tts?.includes("ack_enabled") ?? false;
+  const managed = langLocked && ttsLocked && ackLocked; // voz 100% do admin (gateway)
 
   // Modo, Whisper, dispositivo e STT remoto são da organização (Administração → Voz).
   return (
@@ -36,6 +38,7 @@ export function TranscriptionSection() {
       error={error}
       saved={saved}
     >
+      {managed && <p className="muted settings-help">{t("settings.voice.managedByAdmin")}</p>}
       <label className="set-row">
         <span className="set-row-text">
           <span className="set-row-label">{t("settings.voice.language")}</span>
@@ -60,8 +63,9 @@ export function TranscriptionSection() {
       <Toggle
         label={t("settings.voice.ack")}
         checked={cfg.tts.ack_enabled}
+        help={ackLocked ? t("settings.voice.managedByAdmin") : undefined}
         onChange={(v) => void patch({ tts: { ack_enabled: v } })}
-        disabled={!cfg.tts.enabled}
+        disabled={!cfg.tts.enabled || ackLocked}
       />
     </SectionFrame>
   );

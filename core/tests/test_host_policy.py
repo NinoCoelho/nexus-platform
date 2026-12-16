@@ -78,3 +78,23 @@ def test_managed_and_admin_branches(state_file, monkeypatch) -> None:
     monkeypatch.delenv(host_policy.CAPABILITY_STATE_ENV)
     host_policy._cache = None
     assert not host_policy.managed()
+
+
+def test_voice_is_admin_only_when_managed(state_file) -> None:
+    """Com gateway, o usuário não controla voz: vale o padrão do sistema + o que o admin definiu."""
+    state_file({"features": {}, "global": {"voice": {"tts": {"ack_enabled": False}}}})
+    cfg = default_config()
+    cfg.transcription.language = "xx"  # tentativa do usuário
+    cfg.tts.enabled = False
+    eff = apply_host_voice(cfg)
+    assert eff.transcription.language is None  # padrão do sistema, não o do usuário
+    assert eff.tts.enabled is True
+    assert eff.tts.ack_enabled is False  # definido pelo admin
+
+
+def test_voice_user_free_when_standalone(monkeypatch) -> None:
+    monkeypatch.delenv(host_policy.CAPABILITY_STATE_ENV, raising=False)
+    host_policy._cache = None
+    cfg = default_config()
+    cfg.transcription.language = "pt"
+    assert apply_host_voice(cfg).transcription.language == "pt"

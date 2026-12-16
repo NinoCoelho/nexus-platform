@@ -343,16 +343,16 @@ def apply_host_policy(cfg: NexusConfig) -> NexusConfig:
 
     updates: dict[str, Any] = {}
     voice = host_policy.global_section("voice") or {}
-    stt = voice.get("transcription")
-    if isinstance(stt, dict) and stt:
-        remote = stt.get("remote")
-        flat = {k: v for k, v in stt.items() if k != "remote"}
+    stt = host_policy.voice_overrides("transcription", type(cfg.transcription)().model_dump())
+    remote = (voice.get("transcription") or {}).get("remote")
+    if stt or isinstance(remote, dict):
+        flat = dict(stt)
         base = cfg.transcription
         if isinstance(remote, dict):
             flat["remote"] = base.remote.model_copy(update=remote)
         updates["transcription"] = base.model_copy(update=flat)
-    tts = voice.get("tts")
-    if isinstance(tts, dict) and tts:
+    tts = host_policy.voice_overrides("tts", type(cfg.tts)().model_dump())
+    if tts:
         updates["tts"] = cfg.tts.model_copy(update=tts)
     if not host_policy.feature_allowed("can_voice"):
         # Grupo sem voz: nenhum TTS nem ack falado, qualquer que seja a config.

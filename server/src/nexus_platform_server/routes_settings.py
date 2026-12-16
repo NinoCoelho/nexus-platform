@@ -49,6 +49,7 @@ class TranscriptionSettings(BaseModel):
 class TTSSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: bool | None = None
+    ack_enabled: bool | None = None
     ack_model: str | None = None
     voices_dir: str | None = None
 

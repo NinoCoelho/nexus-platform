@@ -176,8 +176,11 @@ def _locked_keys() -> dict[str, list[str]]:
         ("tts", voice.get("tts")),
         ("search", host_policy.global_section("search")),
     ):
-        if isinstance(value, dict) and value:
-            out[section] = sorted(value)
+        keys = set(value) if isinstance(value, dict) else set()
+        if host_policy.managed():  # voz: sempre do admin (padrão do sistema se não definido)
+            keys |= set(host_policy.VOICE_ADMIN_KEYS.get(section, ()))
+        if keys:
+            out[section] = sorted(keys)
     agent = host_policy.global_section("agent") or {}
     keys = sorted(k for k in agent if k in host_policy.AGENT_LIMIT_KEYS)
     if keys:

@@ -19,6 +19,8 @@ import VoiceSection from "../components/admin/VoiceSection";
 import PlatformDefaultsSection from "../components/admin/PlatformDefaultsSection";
 import IdentitySection from "../components/admin/IdentitySection";
 import SharepointSection from "../components/admin/SharepointSection";
+import AdminSearch, { revealSetting } from "../components/admin/AdminSearch";
+import type { AdminSearchEntry } from "../components/admin/adminSearchIndex";
 import AgentsSection from "../components/admin/AgentsSection";
 import HeartbeatPanel from "../components/heartbeat/HeartbeatPanel";
 import DreamPanel from "../components/dream/DreamPanel";
@@ -122,6 +124,12 @@ export default function Admin() {
     <div className="admin admin-shell">
       <nav className="admin-nav" aria-label={t("org.nav.aria")}>
         <h1 className="admin-nav-title">{t("org.nav.title")}</h1>
+        <AdminSearch
+          onPick={(e: AdminSearchEntry) => {
+            selectTab(e.tab as AdminTab);
+            if (e.anchor) revealSetting(e.anchor);
+          }}
+        />
         {NAV_GROUPS.map((g) => (
           <div key={g.title} className="admin-nav-group">
             <span className="admin-nav-label">{t(g.title)}</span>

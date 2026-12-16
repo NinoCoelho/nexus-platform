@@ -94,3 +94,27 @@ AGENT_LIMIT_KEYS = (
     "prompt_cache",
     "history_recall",
 )
+
+
+# Voz é só do admin quando há gateway: estas chaves nunca vêm do config.toml do
+# usuário; sem valor do admin vale o padrão do sistema (config_schema).
+VOICE_ADMIN_KEYS: dict[str, tuple[str, ...]] = {
+    "transcription": ("mode", "model", "language", "device", "compute_type"),
+    "tts": ("enabled", "ack_enabled"),
+}
+
+
+def voice_overrides(section: str, defaults: dict[str, Any]) -> dict[str, Any]:
+    """Valores de voz impostos ao usuário: padrão do sistema + o que o admin definiu.
+
+    ``defaults`` são os valores de fábrica do ramo (``Model().model_dump()``).
+    Fora de um gateway (standalone) devolve ``{}`` — o usuário segue livre.
+    """
+    if not managed():
+        return {}
+    admin = (global_section("voice") or {}).get(section)
+    admin = admin if isinstance(admin, dict) else {}
+    keys = VOICE_ADMIN_KEYS.get(section, ())
+    out = {k: defaults[k] for k in keys if k in defaults}
+    out.update({k: v for k, v in admin.items() if k != "remote"})
+    return out

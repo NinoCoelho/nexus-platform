@@ -36,7 +36,7 @@ struct SettingsView: View {
         Section("Conta") {
             LabeledContent("E-mail", value: servers.profile?.email ?? "—")
             LabeledContent("Sessão") {
-                Text(servers.rememberPassword ? L10n.tr("Renovada automaticamente") : L10n.tr("Expira e pede login"))
+                Text(servers.isPaired || servers.rememberPassword ? L10n.tr("Renovada automaticamente") : L10n.tr("Expira e pede login"))
                     .foregroundStyle(Theme.subtleText)
             }
         }

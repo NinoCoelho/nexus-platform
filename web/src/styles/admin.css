@@ -291,3 +291,66 @@
 .dialog .grant-chip { background: var(--accent-subtle); color: var(--accent); }
 .dialog .cred-item { background: transparent; border-bottom: 1px solid var(--border); border-radius: 0; padding: var(--space-2) 0; }
 .dialog .admin-chips .cred-item { border: 1px solid var(--border); border-radius: var(--radius-pill); padding: 2px 10px; background: var(--surface); }
+
+/* ── Kit de configuração (settingsKit.tsx) ─────────────────────────────── */
+.admin-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  padding: var(--space-4);
+  margin-bottom: var(--space-4);
+  max-width: 880px;
+}
+.admin-card-title { margin: 0 0 2px; font-size: var(--text-md, 14px); font-weight: 600; color: var(--text-primary, inherit); }
+.admin-card-help { margin: 0 0 var(--space-3); font-size: var(--text-xs, 12px); color: var(--text-secondary); }
+.admin-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--space-3) var(--space-4);
+  align-items: start;
+}
+.admin-card-grid > .wide { grid-column: 1 / -1; }
+.admin-field-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.admin-field-label { font-size: var(--text-sm, 13px); font-weight: 500; color: var(--text-primary, inherit); }
+.admin-field-hint { font-size: 11.5px; color: var(--text-secondary); line-height: 1.35; }
+.admin-badge {
+  font-size: 10.5px; line-height: 1; padding: 3px 6px; border-radius: 999px;
+  background: var(--surface-2, rgba(0,0,0,.05)); color: var(--text-muted);
+}
+.admin-badge.locked { background: var(--accent-soft, rgba(20,80,70,.12)); color: var(--accent, #14504a); font-weight: 600; }
+.admin-field-clear {
+  border: 0; background: none; cursor: pointer; color: var(--text-muted);
+  font-size: 15px; line-height: 1; padding: 0 2px;
+}
+.admin-field-clear:hover { color: var(--text-primary, inherit); }
+.admin-savebar { display: flex; align-items: center; gap: var(--space-2); max-width: 880px; position: sticky; bottom: 0; padding: var(--space-3) 0; background: var(--bg, inherit); }
+.admin-savebar-msg { color: var(--text-secondary); }
+.admin-rowlist { display: flex; flex-direction: column; gap: var(--space-2); }
+.admin-prow { display: grid; grid-template-columns: 130px 1fr 90px auto; gap: var(--space-2); align-items: center; }
+.admin-prow.invalid select { outline: 1px solid var(--danger, #b3261e); }
+@media (max-width: 620px) { .admin-prow { grid-template-columns: 1fr 1fr; } }
+
+/* ── Busca do Admin ───────────────────────────────────────────────────── */
+.admin-sfind { position: relative; margin: 0 0 var(--space-3); }
+.admin-sfind input { width: 100%; height: 30px; font-size: var(--text-sm, 13px); }
+.admin-sfind-results {
+  position: absolute; z-index: 20; left: 0; right: 0; top: 34px; margin: 0; padding: 4px; list-style: none;
+  background: var(--bg-elevated, var(--bg, #fff)); border: 1px solid var(--border-strong, var(--border)); border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.12); min-width: 280px;
+}
+.admin-sfind-results button {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; text-align: left;
+  border: 0; background: none; padding: 6px 8px; border-radius: 6px; cursor: pointer; color: var(--text);
+}
+.admin-sfind-results button.active { background: var(--surface-2, rgba(0,0,0,.06)); }
+.admin-sfind-path { font-size: 11px; color: var(--text-muted); }
+.admin-sfind-empty { padding: 8px; font-size: 12px; color: var(--text-muted); }
+.admin-flash { animation: admin-flash 1.8s ease-out; border-radius: 6px; }
+@keyframes admin-flash { 0%, 40% { box-shadow: 0 0 0 3px var(--accent, #14504a); } 100% { box-shadow: 0 0 0 3px transparent; } }
+
+/* ── Tabelas com busca/ordenação ──────────────────────────────────────── */
+.admin-table-search { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-2) 0 var(--space-3); }
+.admin-table-search input { width: 280px; max-width: 100%; height: 30px; }
+.admin-th-sort { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.admin-th-sort:hover { text-decoration: underline; }
+.admin-trust { font-size: 11px; padding: 2px 6px; border-radius: 999px; background: var(--surface-2, rgba(0,0,0,.06)); }
+.admin-trust.builtin { background: var(--accent-soft, rgba(20,80,70,.12)); color: var(--accent, #14504a); }

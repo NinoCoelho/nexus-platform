@@ -1,24 +1,14 @@
 import SwiftUI
 
-/// Primeiro uso / sessão expirada: "Conectar ao servidor". Endereço +
-/// e-mail + senha -> `/auth/login` -> token no Keychain.
+/// Primeiro uso / sessão revogada: "Conectar o aparelho". Não há senha no celular:
+/// o acesso vem de um QR gerado na web (depois de o usuário confirmar a senha lá).
 struct LoginView: View {
     @Environment(ServerStore.self) private var servers
 
-    @State private var server = ""
-    @State private var email = ""
-    @State private var password = ""
-    @State private var remember = false
+    @State private var scanning = false
     @State private var busy = false
     @State private var error: String?
-    @FocusState private var focus: Field?
-
-    private enum Field { case server, email, password }
-
-    private var canSubmit: Bool {
-        !busy && !server.trimmingCharacters(in: .whitespaces).isEmpty
-            && !email.trimmingCharacters(in: .whitespaces).isEmpty && !password.isEmpty
-    }
+    @State private var cameraDenied = false
 
     var body: some View {
         ScrollView {
@@ -29,84 +19,51 @@ struct LoginView: View {
                     .frame(width: 44, height: 44)
                     .padding(.bottom, 20)
                     .accessibilityHidden(true)
-                Text("Conectar ao\nservidor")
+                Text("Conectar o\naparelho")
                     .font(Theme.display(38))
                     .foregroundStyle(Theme.ink)
                     .padding(.bottom, 10)
-                Text("Entre com a conta que você usa no navegador. O endereço é o mesmo do seu Nexus.")
+                Text("No computador, abra o Nexus em Configurações › Dispositivos › Conectar iPhone e confirme sua senha. Depois leia o QR que aparecer.")
                     .font(Theme.reading(17))
                     .foregroundStyle(Theme.inkSecondary)
                     .padding(.bottom, 32)
 
                 if servers.sessionExpired {
-                    notice("Sua sessão expirou. Entre novamente para continuar.")
+                    notice("Este aparelho foi desconectado. Leia um novo QR para continuar.")
                         .padding(.bottom, 20)
                 }
-
-                VStack(alignment: .leading, spacing: 22) {
-                    field("Servidor") {
-                        TextField("", text: $server, prompt: Text("https://nexus.suaempresa.com.br").foregroundColor(Theme.subtleText.opacity(0.6)))
-                            .textContentType(.URL)
-                            .keyboardType(.URL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .focused($focus, equals: .server)
-                            .submitLabel(.next)
-                            .onSubmit { focus = .email }
-                    }
-                    field("E-mail") {
-                        TextField("", text: $email, prompt: Text("voce@empresa.com.br").foregroundColor(Theme.subtleText.opacity(0.6)))
-                            .textContentType(.username)
-                            .keyboardType(.emailAddress)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .focused($focus, equals: .email)
-                            .submitLabel(.next)
-                            .onSubmit { focus = .password }
-                    }
-                    field("Senha") {
-                        SecureField("", text: $password, prompt: Text("Sua senha").foregroundColor(Theme.subtleText.opacity(0.6)))
-                            .textContentType(.password)
-                            .focused($focus, equals: .password)
-                            .submitLabel(.go)
-                            .onSubmit { Task { await submit() } }
-                    }
-                }
-
-                Toggle(isOn: $remember) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Manter conectado").font(.subheadline.weight(.medium))
-                        Text("Guarda a senha no Keychain deste aparelho para renovar a sessão sozinho quando ela expirar.")
-                            .font(.footnote).foregroundStyle(Theme.subtleText)
-                    }
-                }
-                .tint(Theme.accent)
-                .padding(.top, 26)
 
                 if let error {
                     Text(error)
                         .font(.footnote)
                         .foregroundStyle(Theme.danger)
-                        .padding(.top, 18)
+                        .padding(.bottom, 14)
                         .accessibilityIdentifier("login-error")
+                }
+                if cameraDenied {
+                    Button("Abrir Ajustes") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .padding(.bottom, 14)
                 }
 
                 Button {
-                    Task { await submit() }
+                    Task { await startScan() }
                 } label: {
                     HStack(spacing: 8) {
-                        if busy { ProgressView().tint(Theme.onPrimary) }
-                        Text(busy ? L10n.tr("Conectando…") : L10n.tr("Entrar"))
+                        if busy { ProgressView().tint(Theme.onPrimary) } else { Image(systemName: "qrcode.viewfinder") }
+                        Text(busy ? L10n.tr("Conectando…") : L10n.tr("Escanear QR"))
                     }
                     .font(.body.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .foregroundStyle(Theme.onPrimary)
-                    .background(Theme.ink.opacity(canSubmit ? 1 : 0.35), in: RoundedRectangle(cornerRadius: 10))
+                    .background(Theme.ink.opacity(busy ? 0.35 : 1), in: RoundedRectangle(cornerRadius: 10))
                 }
-                .disabled(!canSubmit)
-                .padding(.top, 28)
+                .disabled(busy)
+                .accessibilityIdentifier("scan-qr")
 
-                Text("Suas credenciais só vão para o servidor informado.")
+                Text("Não há senha neste app: o acesso vem do QR e pode ser revogado a qualquer momento no computador.")
                     .font(.footnote)
                     .foregroundStyle(Theme.subtleText)
                     .padding(.top, 16)
@@ -114,26 +71,42 @@ struct LoginView: View {
             }
             .padding(.horizontal, 28)
         }
-        .scrollDismissesKeyboard(.interactively)
         .background(Theme.background.ignoresSafeArea())
-        .onAppear(perform: prefill)
+        .fullScreenCover(isPresented: $scanning) { scanner }
+        .onAppear(perform: debugAutoConnect)
     }
 
     // MARK: - Pieces
 
-    private func field<Content: View>(_ label: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(label).textCase(.uppercase)
-                .font(.caption.weight(.semibold))
-                .tracking(0.8)
-                .foregroundStyle(Theme.subtleText)
-            content()
-                .font(.body)
-                .foregroundStyle(Theme.ink)
-                .tint(Theme.accent)
-                .padding(.bottom, 8)
-                .overlay(alignment: .bottom) { Rectangle().fill(Theme.borderStrong).frame(height: 1) }
+    private var scanner: some View {
+        ZStack(alignment: .top) {
+            QRScannerView { text in
+                scanning = false
+                Task { await connect(text) }
+            }
+            .ignoresSafeArea()
+            VStack(spacing: 6) {
+                Text("Aponte para o QR")
+                    .font(.headline)
+                Text("Ele aparece no computador, depois de você confirmar a senha.")
+                    .font(.footnote)
+            }
+            .foregroundStyle(.white)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 24).padding(.vertical, 14)
+            .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+            .padding(.top, 60)
+            VStack {
+                Spacer()
+                Button("Cancelar") { scanning = false }
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 28).padding(.vertical, 12)
+                    .background(.black.opacity(0.55), in: Capsule())
+                    .padding(.bottom, 40)
+            }
         }
+        .background(Color.black.ignoresSafeArea())
     }
 
     private func notice(_ text: LocalizedStringKey) -> some View {
@@ -147,32 +120,39 @@ struct LoginView: View {
 
     // MARK: - Actions
 
-    private func prefill() {
-        if let p = servers.profile {
-            if server.isEmpty { server = p.serverURL.absoluteString }
-            if email.isEmpty { email = p.email }
-            remember = servers.rememberPassword
+    private func startScan() async {
+        error = nil
+        cameraDenied = false
+        switch await CameraAccess.request() {
+        case .granted: scanning = true
+        case .denied:
+            cameraDenied = true
+            error = L10n.tr("O Nexus precisa da câmera para ler o QR. Permita o acesso em Ajustes.")
+        case .unsupported:
+            error = L10n.tr("Este aparelho não consegue ler QR pela câmera.")
         }
-        #if DEBUG
-        // Só Debug: variáveis de ambiente do simulador (nunca gravadas nem impressas).
-        let env = ProcessInfo.processInfo.environment
-        if let s = env["NEXUS_DEBUG_SERVER"], let e = env["NEXUS_DEBUG_EMAIL"], let p = env["NEXUS_DEBUG_PASSWORD"] {
-            server = s; email = e; password = p
-            Task { await submit() }
-        }
-        #endif
     }
 
-    private func submit() async {
-        guard canSubmit else { return }
+    private func connect(_ text: String) async {
         busy = true
         error = nil
         defer { busy = false }
         do {
-            try await servers.signIn(server: server, email: email, password: password, remember: remember)
-            password = ""
+            try await servers.pair(scanned: text, deviceName: UIDevice.current.name)
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    /// Só Debug (simulador não tem câmera): variáveis de ambiente, nunca gravadas nem impressas.
+    private func debugAutoConnect() {
+        #if DEBUG
+        let env = ProcessInfo.processInfo.environment
+        if let link = env["NEXUS_DEBUG_PAIR_LINK"] {
+            Task { await connect(link) }
+        } else if let s = env["NEXUS_DEBUG_SERVER"], let e = env["NEXUS_DEBUG_EMAIL"], let p = env["NEXUS_DEBUG_PASSWORD"] {
+            Task { try? await servers.signIn(server: s, email: e, password: p, remember: false) }
+        }
+        #endif
     }
 }

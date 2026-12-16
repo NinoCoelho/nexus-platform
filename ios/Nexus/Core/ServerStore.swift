@@ -24,6 +24,8 @@ final class ServerStore: SessionAuthority {
     private static let rememberKey = "nexus.platform.rememberPassword.v1"
     private static let tokenAccount = "session-token"
     private static let passwordAccount = "session-password"
+    /// Único segredo persistente do app pareado por QR (revogável no servidor).
+    private static let deviceAccount = "device-token"
 
     private(set) var profile: ServerProfile?
     /// Handshake `/api/status` do servidor ativo.
@@ -48,6 +50,8 @@ final class ServerStore: SessionAuthority {
     @ObservationIgnored private var cachedClient: NexusClient?
     @ObservationIgnored private var renewTask: Task<Bool, Never>?
     @ObservationIgnored private let urlProtocols: [AnyClass]?
+    /// O servidor disse que este aparelho foi revogado (401 na renovação).
+    @ObservationIgnored private var deviceRevoked = false
 
     /// Compat: as telas leem `servers.active`.
     var active: ServerProfile? { profile }
@@ -64,8 +68,22 @@ final class ServerStore: SessionAuthority {
             profile = stored
             tokenCache = Keychain.getString(account: Self.tokenAccount)
             // Perfil sem token (Keychain limpo): só o login resolve.
-            if tokenCache == nil { sessionExpired = true }
+            if tokenCache == nil {
+                if Keychain.getString(account: Self.deviceAccount) != nil {
+                    // Pareado por QR: o JWT se refaz sozinho a partir do token de dispositivo.
+                    Task { _ = await self.renewSession(rejected: nil) }
+                } else {
+                    sessionExpired = true
+                }
+            }
         }
+    }
+
+    /// Aparelho pareado por QR (tem token de dispositivo).
+    var isPaired: Bool { Keychain.getString(account: Self.deviceAccount) != nil }
+
+    private static var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     }
 
     // MARK: SessionAuthority
@@ -84,15 +102,25 @@ final class ServerStore: SessionAuthority {
     func renewSession(rejected: String?) async -> Bool {
         if let rejected, let now = currentToken, now != rejected { return true }
         if let task = renewTask { return await task.value }
-        guard let profile, rememberPassword,
-              let password = Keychain.getString(account: Self.passwordAccount) else { return false }
+        guard let profile else { return false }
+        let device = Keychain.getString(account: Self.deviceAccount)
+        let password = rememberPassword ? Keychain.getString(account: Self.passwordAccount) : nil
+        guard device != nil || password != nil else { return false }
         let task = Task<Bool, Never> { [auth] in
             do {
-                let result = try await auth.login(server: profile.serverURL, email: profile.email, password: password)
-                self.setToken(result.token)
+                if let device {
+                    let token = try await auth.renew(server: profile.serverURL, deviceToken: device, version: Self.appVersion)
+                    self.setToken(token)
+                } else if let password {
+                    let result = try await auth.login(server: profile.serverURL, email: profile.email, password: password)
+                    self.setToken(result.token)
+                }
                 return true
-            } catch {
+            } catch AuthError.deviceRevoked {
+                self.deviceRevoked = true
                 return false
+            } catch {
+                return false  // sem rede etc.: o token de dispositivo continua valendo
             }
         }
         renewTask = task
@@ -103,6 +131,12 @@ final class ServerStore: SessionAuthority {
 
     func sessionRejected() {
         guard profile != nil, !sessionExpired else { return }
+        // Pareado e só não deu para renovar agora (sem rede...): não derruba a sessão.
+        // Só a revogação pelo servidor manda ler outro QR.
+        if isPaired {
+            guard deviceRevoked else { return }
+            Keychain.delete(account: Self.deviceAccount)
+        }
         setToken(nil)
         Keychain.delete(account: Self.passwordAccount)
         Task { @MainActor in
@@ -149,6 +183,29 @@ final class ServerStore: SessionAuthority {
         await registerPushIfPossible()
     }
 
+    /// Lê o QR de pareamento (já com endereço + código), troca por token de dispositivo e entra.
+    @MainActor
+    func pair(scanned text: String, deviceName: String) async throws {
+        let link = try PairingLink.parse(text)
+        let result = try await auth.pair(server: link.server, code: link.code, name: deviceName, version: Self.appVersion)
+        Keychain.set(result.deviceToken, account: Self.deviceAccount)
+        deviceRevoked = false
+        let previous = profile
+        var next = ServerProfile(serverURL: link.server, email: result.email)
+        if let previous, previous.serverURL == link.server, previous.email == next.email { next.id = previous.id }
+        setToken(result.token)
+        cachedClient = nil
+        profile = next
+        rememberPassword = false
+        defaults.set(false, forKey: Self.rememberKey)
+        Keychain.delete(account: Self.passwordAccount)
+        defaults.set(try? JSONEncoder().encode(next), forKey: Self.profileKey)
+        sessionExpired = false
+        lastError = nil
+        activeStatus = nil
+        await registerPushIfPossible()
+    }
+
     /// Revoga a sessão no servidor (melhor esforço) e apaga tudo que é segredo.
     @MainActor
     func signOut() async {
@@ -156,6 +213,11 @@ final class ServerStore: SessionAuthority {
         if let profile, let token = currentToken {
             await auth.logout(server: profile.serverURL, token: token)
         }
+        if let profile, let device = Keychain.getString(account: Self.deviceAccount) {
+            await auth.unpair(server: profile.serverURL, deviceToken: device)
+        }
+        Keychain.delete(account: Self.deviceAccount)
+        deviceRevoked = false
         setToken(nil)
         Keychain.delete(account: Self.passwordAccount)
         defaults.removeObject(forKey: Self.profileKey)
