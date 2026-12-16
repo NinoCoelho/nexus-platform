@@ -130,5 +130,9 @@
   "vault.chart.add": "Adicionar ao documento",
   "vault.chart.added": "Visualizações adicionadas",
   "vault.chart.retry": "Propor novamente",
-  "vault.chart.stale": "O documento mudou; reabra e tente de novo."
+  "vault.chart.stale": "O documento mudou; reabra e tente de novo.",
+  "vault.chart.proposeWidgets": "Sugerir gráficos",
+  "vault.chart.widgetsTitle": "Gráficos para o painel",
+  "vault.chart.addWidgets": "Adicionar ao painel",
+  "vault.chart.widgetsAdded": "{n} gráfico(s) adicionado(s) ao painel da pasta"
 }

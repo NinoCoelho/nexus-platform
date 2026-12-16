@@ -15,7 +15,7 @@ from ..agent.llm import ToolSpec
 VISUALIZE_TABLE_TOOL = ToolSpec(
     name="visualize_table",
     description=(
-        "Read a vault data-table and return a ready-to-paste ```nexus-chart``` fenced "
+        "Read a vault data-table or CSV/TSV file and return a ready-to-paste ```nexus-chart``` fenced "
         "block that renders inline in chat as a bar, line, area, pie or scatter chart. "
         "For ad-hoc data the agent can write the fence directly without this tool."
     ),
@@ -24,7 +24,7 @@ VISUALIZE_TABLE_TOOL = ToolSpec(
         "properties": {
             "path": {
                 "type": "string",
-                "description": "Vault-relative path to the data-table .md file.",
+                "description": "Vault-relative path to the data-table .md file or a .csv/.tsv file.",
             },
             "chart_type": {
                 "type": "string",
@@ -68,11 +68,13 @@ def handle_visualize_tool(args: dict[str, Any]) -> str:
     title = args.get("title", "")
 
     try:
-        tbl = vault_datatable.read_table(path)
-    except (FileNotFoundError, OSError) as exc:
+        if path.lower().endswith((".csv", ".tsv")):
+            rows = _read_csv_rows(path)
+        else:
+            rows = vault_datatable.read_table(path).get("rows", [])
+    except (FileNotFoundError, OSError, ValueError) as exc:
         return json.dumps({"ok": False, "error": str(exc)})
 
-    rows = tbl.get("rows", [])
     if not rows:
         return json.dumps({"ok": False, "error": "table has no rows"})
 
@@ -94,6 +96,24 @@ def handle_visualize_tool(args: dict[str, Any]) -> str:
     chart_yaml = yaml.dump(chart_spec, default_flow_style=False, sort_keys=False, allow_unicode=True).rstrip()
     fence = f"```nexus-chart\n{chart_yaml}\n```"
     return fence
+
+
+_CSV_ROW_CAP = 50_000
+
+
+def _read_csv_rows(path: str) -> list[dict[str, Any]]:
+    """Rows of a vault CSV/TSV as dicts (DuckDB sniffs types; capped)."""
+    from .. import vault_csv
+
+    full = vault_csv._resolve(path)
+    con = vault_csv._connect()
+    try:
+        vault_csv._register(con, full)
+        rel = con.execute(f"SELECT * FROM t LIMIT {_CSV_ROW_CAP}")
+        cols = [d[0] for d in rel.description]
+        return [vault_csv._row_to_dict(cols, r) for r in rel.fetchall()]
+    finally:
+        con.close()
 
 
 def _aggregate(

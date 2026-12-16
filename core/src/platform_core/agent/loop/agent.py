@@ -314,6 +314,8 @@ class _StreamTurnState:
     empty_retry_used: int = 0
     # HITL "keep going?" extensions granted after hitting max_iterations.
     limit_extensions_used: int = 0
+    # Iterations spent in earlier segments of an unattended turn (auto-extend).
+    iterations_spent: int = 0
 
 
 class Agent:
@@ -737,6 +739,9 @@ class Agent:
                         continue
 
                 elif etype == "limit_reached":
+                    if self._auto_extend_unattended(st, ev.get("iterations", 0)):
+                        self._restart_loom_stream(st)
+                        continue
                     yield {"type": "limit_reached", "iterations": ev.get("iterations", 0)}
                     if await self._ask_continue_after_limit(st, ev.get("iterations", 0)):
                         # Fresh iteration budget on the same working messages;
@@ -1203,6 +1208,29 @@ class Agent:
             st.tr.working_messages, model_id=st.model_id
         ).__aiter__()
         st.loom_task = asyncio.ensure_future(st.loom_iter.__anext__())
+
+    def _auto_extend_unattended(self, st: _StreamTurnState, iterations: int) -> bool:
+        """Unattended runs have no one to ask: keep going in ``max_iterations``
+        segments until the scheduled budget is spent. Interactive chat is
+        unaffected (it uses the HITL prompt below)."""
+        from ..context import TURN_MAX_ITERATIONS, UNATTENDED
+
+        if not UNATTENDED.get():
+            return False
+        budget = TURN_MAX_ITERATIONS.get()
+        if budget is None:
+            budget = int(
+                getattr(getattr(self._nexus_cfg, "agent", None), "max_iterations_scheduled", 0)
+                or 0
+            )
+        st.iterations_spent += int(iterations or 0)
+        if st.iterations_spent >= budget:
+            return False
+        log.info(
+            "unattended iteration limit: auto-extending (session=%s, spent=%d/%d)",
+            st.session_id, st.iterations_spent, budget,
+        )
+        return True
 
     async def _ask_continue_after_limit(
         self, st: _StreamTurnState, iterations: int

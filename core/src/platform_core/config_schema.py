@@ -95,6 +95,12 @@ class AgentConfig(BaseModel):
     # user (HITL) whether to keep going instead of ending the turn. This is
     # the max number of such extensions per turn; 0 disables the prompt.
     max_limit_extensions: int = 3
+    # Total iteration budget for unattended runs (kanban lane auto-run,
+    # calendar events, dashboard operations). Nobody can answer the "keep
+    # going?" prompt there, so the loop auto-extends in ``max_iterations``
+    # segments until this total is spent, then the run ends as failed with a
+    # clear note. 0 disables auto-extension (one segment, like before).
+    max_iterations_scheduled: int = 64
     # Sampling temperature. 0.0 keeps tool-calling deterministic — bumping it
     # introduces creativity at the cost of brittle JSON args, so most users
     # should leave it at 0.

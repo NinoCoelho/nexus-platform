@@ -44,6 +44,18 @@ class Settings(BaseModel):
         ),
     )
 
+    # Same as ``yolo_mode`` but for turns with no human present (kanban
+    # auto-run, calendar events, dashboard operations). Kept separate on
+    # purpose: enabling YOLO for chat must not silently approve actions
+    # that run unattended.
+    yolo_scheduled: bool = Field(
+        default=False,
+        description=(
+            "Auto-approve confirm-style prompts in scheduled/unattended "
+            "agent runs (kanban, calendar, dashboard operations)."
+        ),
+    )
+
     ui_mode: str = Field(
         default="normal",
         description=(

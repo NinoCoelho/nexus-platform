@@ -130,5 +130,9 @@
   "vault.chart.add": "Add to document",
   "vault.chart.added": "Visualizations added",
   "vault.chart.retry": "Suggest again",
-  "vault.chart.stale": "The document changed; reopen and try again."
+  "vault.chart.stale": "The document changed; reopen and try again.",
+  "vault.chart.proposeWidgets": "Suggest charts",
+  "vault.chart.widgetsTitle": "Charts for the dashboard",
+  "vault.chart.addWidgets": "Add to dashboard",
+  "vault.chart.widgetsAdded": "{n} chart(s) added to the folder dashboard"
 }

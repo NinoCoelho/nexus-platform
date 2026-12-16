@@ -23,12 +23,13 @@ interface Props {
   onImportCSV: (file: File) => void;
   onOpenSchema: () => void;
   onAddRow: () => void;
+  onProposeCharts?: () => void;
 }
 
 export default function DataTableToolbar({
   title, fields, views, search, activeView, hidden,
   onSearchChange, onApplyView, onClearView, onSaveView, onDeleteView,
-  onToggleHidden, onExportCSV, onImportCSV, onOpenSchema, onAddRow,
+  onToggleHidden, onExportCSV, onImportCSV, onOpenSchema, onAddRow, onProposeCharts,
 }: Props) {
   const { t } = useT();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -92,6 +93,11 @@ export default function DataTableToolbar({
             e.target.value = "";
           }}
         />
+        {onProposeCharts && (
+          <button className="at-pill" onClick={onProposeCharts} title={t("vault.chart.proposeWidgets")}>
+            {t("vault.chart.proposeWidgets")}
+          </button>
+        )}
         <button className="at-pill" onClick={onOpenSchema} title={t("apps.toolbar.editSchema")}>
           {t("apps.csv.schema")}
         </button>

@@ -43,8 +43,10 @@ def _quote_ident(name: str) -> str:
 
 def _derive_table_name(filename: str) -> str:
     name = filename
-    if name.lower().endswith(".md"):
-        name = name[:-3]
+    for ext in (".md", ".csv", ".tsv"):
+        if name.lower().endswith(ext):
+            name = name[: -len(ext)]
+            break
     name = name.replace("-", "_")
     name = re.sub(r"[^a-zA-Z0-9_]", "", name)
     if not name:
@@ -71,6 +73,9 @@ class TableDef:
     vault_path: str
     schema: dict[str, Any]
     rows: list[dict[str, Any]]
+    # CSV/TSV files are queried in place (DuckDB view over the file); the
+    # schema/rows above stay empty for them.
+    csv_path: str | None = None
 
 
 def _load_folder_tables(
@@ -82,7 +87,7 @@ def _load_folder_tables(
     file_entries = [
         e for e in all_entries
         if e.type == "file"
-        and e.path.endswith(".md")
+        and e.path.lower().endswith((".md", ".csv", ".tsv"))
         and e.path.startswith(folder_prefix)
     ]
 
@@ -97,7 +102,21 @@ def _load_folder_tables(
         file_entries = [e for e in file_entries if e.path in resolved]
 
     tables: list[TableDef] = []
+    used_names: set[str] = set()
+    # Data-tables first, so a CSV never shadows a same-named data-table.
+    file_entries.sort(key=lambda e: e.path.lower().endswith((".csv", ".tsv")))
     for entry in file_entries:
+        if entry.path.lower().endswith((".csv", ".tsv")):
+            rel = entry.path[len(folder_prefix):] if folder_prefix else entry.path
+            sql_name = _derive_table_name(rel)
+            if sql_name in used_names:
+                continue
+            used_names.add(sql_name)
+            tables.append(TableDef(
+                sql_name=sql_name, vault_path=entry.path, schema={}, rows=[],
+                csv_path=entry.path,
+            ))
+            continue
         try:
             file_data = vault.read_file(entry.path)
         except (FileNotFoundError, OSError):
@@ -112,6 +131,7 @@ def _load_folder_tables(
         if folder_prefix and rel_name.startswith(folder_prefix):
             rel_name = rel_name[len(folder_prefix):]
         sql_name = _derive_table_name(rel_name)
+        used_names.add(sql_name)
         tables.append(TableDef(
             sql_name=sql_name,
             vault_path=entry.path,
@@ -123,6 +143,16 @@ def _load_folder_tables(
 
 def _materialize_tables(con: Any, tables: list[TableDef]) -> None:
     for tdef in tables:
+        if tdef.csv_path:
+            from . import vault_csv
+
+            try:
+                vault_csv._register(
+                    con, vault_csv._resolve(tdef.csv_path), view=tdef.sql_name,
+                )
+            except Exception:  # noqa: BLE001 — one unreadable CSV must not break the folder's other widgets
+                pass
+            continue
         fields = tdef.schema.get("fields") or []
         field_specs = [
             (f["name"], f.get("kind", "text"))

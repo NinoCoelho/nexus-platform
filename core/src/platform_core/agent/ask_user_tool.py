@@ -27,7 +27,7 @@ from typing import Any
 from loom.hitl import TIMEOUT_SENTINEL
 
 from .ask_user_schema import ASK_USER_TOOL  # noqa: F401 — re-exported
-from .context import CURRENT_SESSION_ID
+from .context import CURRENT_SESSION_ID, UNATTENDED
 from .form_schema import FieldSchema, FormSchema
 from .llm import ToolSpec  # noqa: F401 — imported by callers via this module
 
@@ -197,6 +197,24 @@ class AskUserHandler:
         is_parkable = kind == "form" or (
             kind in ("text", "choice") and parkable_opt_in
         )
+
+        # No human is watching a scheduled run: a synchronous question would
+        # just sit until its timeout. Confirms still go through the broker
+        # (it auto-approves when the scheduled YOLO flag is on); everything
+        # else that cannot park fails fast so the agent decides or stops.
+        if (
+            UNATTENDED.get()
+            and not is_parkable
+            and not (kind == "confirm" and self._yolo())
+        ):
+            return _error(
+                kind=kind,
+                message=(
+                    "no user is available (scheduled/unattended run). Decide "
+                    "on your own using the safest option, or stop and record "
+                    "what is pending in your final reply."
+                ),
+            )
 
         secret_field_names: tuple[str, ...] = ()
         if kind == "form" and fields:

@@ -35,6 +35,19 @@ except ImportError:
         "loom_current_user_id", default=None,
     )
 
+# True while a turn runs with no human at the keyboard (kanban lane auto-run,
+# calendar fire, dashboard operation, coordinator sweep). Set by
+# ``run_background_turn``; task-local like CURRENT_SESSION_ID so a concurrent
+# interactive chat is never affected. Drives the separate "scheduled" YOLO
+# flag and makes ``ask_user`` fail fast instead of waiting for nobody.
+UNATTENDED: ContextVar[bool] = ContextVar("nexus_unattended", default=False)
+
+# Total iteration budget for the current unattended turn (``None`` → use
+# ``agent.max_iterations_scheduled``). Set by ``run_background_turn``.
+TURN_MAX_ITERATIONS: ContextVar[int | None] = ContextVar(
+    "nexus_turn_max_iterations", default=None,
+)
+
 # The model explicitly chosen for the CURRENT turn (UI picker / caller).
 # The Agent singleton is shared by every chat session, so this must live in
 # task-local context, never on the instance: a second turn launched while

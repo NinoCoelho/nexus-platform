@@ -24,7 +24,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from ...agent.context import CURRENT_SESSION_ID
+from ...agent.context import CURRENT_SESSION_ID, TURN_MAX_ITERATIONS, UNATTENDED
 from ..job_tracker import track_job
 
 #: Longest label the running-tasks indicator shows without truncating oddly.
@@ -55,6 +55,11 @@ class TurnResult:
     # cache hits). Exposed so recurring background work can report its own
     # cost — the coordinator sweep had no token visibility at all.
     usage: dict[str, Any] = field(default_factory=dict)
+    # True when the run stopped on the iteration budget. A truncated agent
+    # must not look finished, so ``status`` becomes "failed" and
+    # ``error_note`` says why.
+    limit_reached: bool = False
+    error_note: str = ""
 
     def final_reply(self) -> str:
         """The last assistant message, falling back to the streamed text.
@@ -88,6 +93,7 @@ async def run_background_turn(
     ephemeral: bool = False,
     job_type: str = "background_turn",
     job_label: str | None = None,
+    max_iterations: int | None = None,
 ) -> TurnResult:
     """Run one agent turn outside a request, streaming into a ``TurnResult``.
 
@@ -112,6 +118,8 @@ async def run_background_turn(
     falls back to the seed message, trimmed.
     """
     token = CURRENT_SESSION_ID.set(session_id)
+    unattended_token = UNATTENDED.set(True)
+    budget_token = TURN_MAX_ITERATIONS.set(max_iterations)
     # Entered here and released in the outer `finally`, alongside the context
     # var, so the two process-wide registrations share one lifetime.
     job = track_job(
@@ -164,6 +172,12 @@ async def run_background_turn(
                                 t["result_preview"] = event.get("result_preview")
                                 t["result"] = event.get("result")
                                 break
+                elif etype == "limit_reached":
+                    result.limit_reached = True
+                    result.error_note = (
+                        f"iteration limit reached after {event.get('iterations', 0)} "
+                        "iterations; the run was cut short"
+                    )
                 elif etype == "done":
                     result.final_messages = event.get("messages")
                     usage = event.get("usage") or {}
@@ -181,7 +195,11 @@ async def run_background_turn(
                         )
                     except Exception:
                         log.exception("background turn: bump_usage failed")
-            result.status = "done" if result.final_messages is not None else "failed"
+            result.status = (
+                "done"
+                if result.final_messages is not None and not result.limit_reached
+                else "failed"
+            )
         except Exception:
             log.exception("background turn: agent loop crashed")
             result.status = "failed"
@@ -207,6 +225,8 @@ async def run_background_turn(
                     log.exception("background turn: partial persist failed")
         return result
     finally:
+        TURN_MAX_ITERATIONS.reset(budget_token)
+        UNATTENDED.reset(unattended_token)
         CURRENT_SESSION_ID.reset(token)
         job.__exit__(None, None, None)
 
@@ -222,7 +242,11 @@ async def publish_terminal_event(
 
     error_msg: str | None = None
     if result.status == "failed":
-        error_msg = result.accumulated_text[:200] or "Action did not complete."
+        error_msg = (
+            result.error_note
+            or result.accumulated_text[:200]
+            or "Action did not complete."
+        )
     try:
         store.publish(
             session_id,

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ChevronDown, ChevronUp, X } from "lucide-react";
+import { ArrowLeft, ChartColumn, ChevronDown, ChevronUp, X } from "lucide-react";
+import ProposeWidgetsDialog from "../widgets/ProposeWidgetsDialog";
 import { Button } from "../../Button";
 import { useT, errorMessage, fmtNumber } from "../../../i18n";
 import { useVaultEvents } from "../../../hooks/useVaultEvents";
@@ -26,6 +27,7 @@ export default function CsvEditor({ path }: { path: string }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [schemaOpen, setSchemaOpen] = useState(false);
+  const [vizOpen, setVizOpen] = useState(false);
 
   // Só a resposta mais recente vale: cliques rápidos em ordenar/paginar não
   // deixam uma resposta antiga sobrescrever a nova.
@@ -75,6 +77,7 @@ export default function CsvEditor({ path }: { path: string }) {
 
   return (
     <div className="ax-csv">
+      <ProposeWidgetsDialog path={path} open={vizOpen} onClose={() => setVizOpen(false)} />
       <div className="ax-csv-toolbar">
         <span className="ax-csv-meta">
           {t("apps.csv.meta", { rows: fmtNumber(page.total_rows), cols: page.columns.length })}
@@ -85,6 +88,9 @@ export default function CsvEditor({ path }: { path: string }) {
           for (const c of page.columns) blank[c] = "";
           return addVaultCsvRow(path, blank);
         })}>{t("apps.csv.addRow")}</Button>
+        <Button size="compact" onClick={() => setVizOpen(true)} title={t("vault.chart.proposeWidgets")}>
+          <ChartColumn size={14} aria-hidden /> {t("vault.chart.proposeWidgets")}
+        </Button>
         <Button size="compact" onClick={() => setSchemaOpen((s) => !s)}>{t("apps.csv.schema")}</Button>
       </div>
       {error && <div className="ax-csv-error" role="alert">{error}</div>}

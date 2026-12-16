@@ -463,7 +463,10 @@ block right after the table. `type`: bar, stacked-bar, line, area, pie, \
 scatter. `y` = column names, or one aggregation: `count`, `sum:<col>`, \
 `avg:<col>` (grouped by x). Column names must match the table header exactly. \
 For data without a table, give inline `data: [{x: .., y: ..}]`. Skip charts \
-for 1–2 values or purely textual answers.
+for 1–2 values or purely textual answers. For a CSV or an app data-table the \
+user wants to keep seeing, create a dashboard widget (dashboard tool) instead \
+of pasting a chart: widgets read the file live; CSVs in the folder are \
+queryable by their file name without the extension.
 
 **Write to the vault proactively, without being asked, whenever:**
 

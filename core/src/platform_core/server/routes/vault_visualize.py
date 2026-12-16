@@ -8,9 +8,11 @@ client as ```chart fences (``from: table``) right after the table.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
+from pathlib import PurePosixPath
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, status
@@ -99,6 +101,88 @@ def validate_proposals(raw: Any, headers: list[str]) -> list[dict[str, Any]]:
     return out
 
 
+_WIDGET_TYPES = {
+    "bar": "bar", "stacked-bar": "bar", "line": "line", "area": "area", "pie": "pie",
+}  # scatter has no dashboard-widget equivalent
+
+
+def _q(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def proposal_to_widget(p: dict[str, Any], *, sql_table: str, query_table: str) -> dict[str, Any] | None:
+    """Translate a validated chart proposal into a dashboard-widget draft.
+
+    The widget runs SQL over the folder's tables (data-tables and CSVs, see
+    ``widget_query``). Returns ``None`` for chart types a widget cannot show.
+    """
+    viz = _WIDGET_TYPES.get(p["type"])
+    if viz is None:
+        return None
+    x, ys = p["x"], p["y"]
+    tbl = _q(sql_table)
+    m = _AGG.match(ys[0])
+    if len(ys) == 1 and m:
+        kind, col = m.group(1).lower(), (m.group(2) or "").strip()
+        if kind == "count":
+            alias, expr = "count", "COUNT(*)"
+        else:
+            alias, expr = f"{kind}_{col}", f"{kind.upper()}({_q(col)})"
+        sql = (
+            f"SELECT {_q(x)}, {expr} AS {_q(alias)} FROM {tbl} "
+            f"GROUP BY 1 ORDER BY 1"
+        )
+        y_fields = [alias]
+    else:
+        cols = ", ".join(_q(y) for y in ys)
+        sql = f"SELECT {_q(x)}, {cols} FROM {tbl} ORDER BY 1 LIMIT 500"
+        y_fields = list(ys)
+    title = p.get("title") or f"{', '.join(y_fields)} / {x}"
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40] or "chart"
+    digest = hashlib.sha1(f"{query_table}|{p['type']}|{x}|{ys}".encode()).hexdigest()[:6]
+    config: dict[str, Any] = {
+        "x_field": x, "y_field": y_fields[0], "y_fields": y_fields, "title": title,
+    }
+    if p["type"] == "stacked-bar":
+        config["stacked"] = True
+    return {
+        "id": f"{slug}-{digest}",
+        "title": title,
+        "viz_type": viz,
+        "query": sql,
+        "query_tables": [query_table],
+        "viz_config": config,
+        "refresh": "manual",
+    }
+
+
+def load_source(path: str) -> dict[str, Any]:
+    """Header, sample rows and widget-query names for a CSV/TSV or data-table."""
+    from ... import vault_csv, vault_datatable
+    from ...widget_query import _derive_table_name
+
+    posix = PurePosixPath(path)
+    folder = posix.parent.as_posix()
+    folder = "" if folder == "." else folder
+    base = posix.name
+    if posix.suffix.lower() in (".csv", ".tsv"):
+        sample = vault_csv.csv_sample(path, "head", 20)
+        total = vault_csv.csv_schema(path)["row_count"]
+        headers = [str(c) for c in sample["columns"]]
+        rows = [[r.get(h) for h in headers] for r in sample["rows"]]
+    else:
+        tbl = vault_datatable.read_table(path)
+        fields = [f["name"] for f in (tbl.get("schema") or {}).get("fields", []) if f.get("name")]
+        headers = [h for h in fields if h != "_id"]
+        all_rows = tbl.get("rows") or []
+        total = len(all_rows)
+        rows = [[r.get(h) for h in headers] for r in all_rows[:20]]
+    return {
+        "headers": headers, "rows": rows, "total": total, "folder": folder,
+        "sql_table": _derive_table_name(base), "query_table": base,
+    }
+
+
 def parse_llm_json(raw: str) -> Any:
     raw = (raw or "").strip()
     m = re.match(r"```(?:json)?\s*\n?(.*?)```", raw, re.DOTALL)
@@ -133,13 +217,24 @@ async def _ask_llm(request: Request, prompt: str) -> str:
 @router.post("/vault/visualize/propose")
 async def propose_visualizations(request: Request) -> dict[str, Any]:
     body = await request.json()
+    source = body.get("source")
+    src: dict[str, Any] | None = None
+    if isinstance(source, dict) and isinstance(source.get("path"), str):
+        try:
+            src = load_source(source["path"])
+        except (FileNotFoundError, ValueError) as exc:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+        body = {"headers": src["headers"], "rows": src["rows"], "total_rows": src["total"]}
     headers = body.get("headers")
     rows = body.get("rows") or []
     if not isinstance(headers, list) or not headers or not all(isinstance(h, str) for h in headers):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "`headers` must be a non-empty list of strings")
     if not isinstance(rows, list):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "`rows` must be a list")
-    sample = [dict(zip(headers, [str(c) for c in r])) for r in rows[:20] if isinstance(r, list)]
+    sample = [
+        dict(zip(headers, ["" if c is None else str(c) for c in r]))
+        for r in rows[:20] if isinstance(r, list)
+    ]
     total = body.get("total_rows")
     prompt = _PROMPT.format(
         n=MAX_PROPOSALS,
@@ -148,4 +243,14 @@ async def propose_visualizations(request: Request) -> dict[str, Any]:
         sample=json.dumps(sample, ensure_ascii=False),
     )
     raw = await _ask_llm(request, prompt)
-    return {"proposals": validate_proposals(parse_llm_json(raw), headers)}
+    proposals = validate_proposals(parse_llm_json(raw), headers)
+    if src is None:
+        return {"proposals": proposals}
+    # Vault files that are not markdown: each proposal also carries the
+    # dashboard widget draft it would become (scatter has none → dropped).
+    out: list[dict[str, Any]] = []
+    for p in proposals:
+        w = proposal_to_widget(p, sql_table=src["sql_table"], query_table=src["query_table"])
+        if w is not None:
+            out.append({**p, "widget": w})
+    return {"proposals": out, "folder": src["folder"]}

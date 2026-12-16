@@ -17,6 +17,7 @@ import FormRenderer from "../form/FormRenderer";
 import SchemaEditor from "./SchemaEditor";
 import { getVaultDataTable, type DataTable } from "../api/datatable";
 import DataTableToolbar from "./DataTableToolbar";
+import ProposeWidgetsDialog from "../widgets/ProposeWidgetsDialog";
 import DataTableGrid from "./DataTableGrid";
 import RelatedRowsPanel from "./RelatedRowsPanel";
 import RowDetailDrawer from "./RowDetailDrawer";
@@ -51,6 +52,7 @@ export default function DataTableView({ path, onOpenTable, onBack }: Props) {
   const [detailRefreshKey, setDetailRefreshKey] = useState(0);
   const [promptValue, setPromptValue] = useState("");
 
+  const [vizOpen, setVizOpen] = useState(false);
   // toolbar state
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<{ field: string; dir: "asc" | "desc" } | null>(null);
@@ -205,7 +207,9 @@ export default function DataTableView({ path, onOpenTable, onBack }: Props) {
         onImportCSV={actions.importCSV}
         onOpenSchema={() => setShowSchemaEditor(true)}
         onAddRow={() => { setShowAddForm(true); setEditingRow(null); setDetailRow(null); }}
+        onProposeCharts={() => setVizOpen(true)}
       />
+      <ProposeWidgetsDialog path={path} open={vizOpen} onClose={() => setVizOpen(false)} />
 
       {showAddForm && (() => {
         const { pkName } = deriveLabelInfo(fields, table.schema.table);

@@ -130,5 +130,9 @@
   "vault.chart.add": "Añadir al documento",
   "vault.chart.added": "Visualizaciones añadidas",
   "vault.chart.retry": "Proponer de nuevo",
-  "vault.chart.stale": "El documento cambió; ábrelo de nuevo e inténtalo."
+  "vault.chart.stale": "El documento cambió; ábrelo de nuevo e inténtalo.",
+  "vault.chart.proposeWidgets": "Sugerir gráficos",
+  "vault.chart.widgetsTitle": "Gráficos para el panel",
+  "vault.chart.addWidgets": "Añadir al panel",
+  "vault.chart.widgetsAdded": "{n} gráfico(s) añadido(s) al panel de la carpeta"
 }

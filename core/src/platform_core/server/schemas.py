@@ -160,4 +160,5 @@ class SettingsPayload(BaseModel):
     merges against the current state."""
 
     yolo_mode: bool | None = None
+    yolo_scheduled: bool | None = None
     ui_mode: str | None = None

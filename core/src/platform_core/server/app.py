@@ -240,9 +240,17 @@ def create_app(
     # toggling the setting takes effect on the next ``ask_user`` without
     # restarting the server. Attached to the agent so its loop's
     # ``_tools()`` / ``_handle()`` branches pick it up.
+    def _effective_yolo() -> bool:
+        # Unattended runs (kanban/calendar/dashboard) use their own flag so
+        # the chat YOLO never leaks into work nobody is watching.
+        from ..agent.context import UNATTENDED
+
+        s = settings_store.get()
+        return s.yolo_scheduled if UNATTENDED.get() else s.yolo_mode
+
     ask_user_handler = AskUserHandler(
         session_store=sessions,
-        yolo_mode_getter=lambda: settings_store.get().yolo_mode,
+        yolo_mode_getter=_effective_yolo,
     )
 
     def _make_terminal_output_callback(
@@ -403,7 +411,7 @@ def create_app(
     )
     agent._terminal_handler = TerminalTool(
         broker=sessions.broker,
-        yolo_getter=lambda: settings_store.get().yolo_mode,
+        yolo_getter=_effective_yolo,
         on_output=_on_term_output,
         proc_register=_proc_reg,
         proc_unregister=_proc_unreg,

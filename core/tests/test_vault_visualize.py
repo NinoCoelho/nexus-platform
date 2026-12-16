@@ -42,3 +42,61 @@ def test_parse_llm_json_handles_fences_and_prose():
     assert parse_llm_json('```json\n[{"a":1}]\n```') == [{"a": 1}]
     assert parse_llm_json('Aqui: [{"a":1}] ok') == [{"a": 1}]
     assert parse_llm_json("nada") == []
+
+
+def test_proposal_to_widget_translates_to_sql():
+    from platform_core.server.routes.vault_visualize import proposal_to_widget
+
+    w = proposal_to_widget(
+        {"type": "stacked-bar", "x": "Mês", "y": ["Receita", "Custo"], "title": "Receita x Custo"},
+        sql_table="vendas", query_table="vendas.csv",
+    )
+    assert w["viz_type"] == "bar" and w["viz_config"]["stacked"] is True
+    assert w["viz_config"]["y_fields"] == ["Receita", "Custo"]
+    assert w["query"].startswith('SELECT "Mês", "Receita", "Custo" FROM "vendas"')
+    assert w["query_tables"] == ["vendas.csv"]
+    agg = proposal_to_widget(
+        {"type": "pie", "x": "Região", "y": ["sum:Valor"], "title": ""},
+        sql_table="vendas", query_table="vendas.csv",
+    )
+    assert 'SUM("Valor") AS "sum_Valor"' in agg["query"] and "GROUP BY 1" in agg["query"]
+    assert agg["viz_config"]["y_field"] == "sum_Valor"
+    assert proposal_to_widget(
+        {"type": "scatter", "x": "a", "y": ["b"], "title": ""}, sql_table="t", query_table="t.csv",
+    ) is None
+
+
+def test_csv_is_queryable_by_widget_and_source_loads(tmp_path, monkeypatch):
+    import platform_core.vault as vault
+    from platform_core.server.routes.vault_visualize import load_source
+    from platform_core.widget_query import execute_widget_query
+
+    monkeypatch.setattr(vault, "_VAULT_ROOT", tmp_path)
+    (tmp_path / "apps").mkdir()
+    (tmp_path / "apps" / "vendas.csv").write_text(
+        "regiao,valor\nN,10\nN,5\nS,7\n", encoding="utf-8",
+    )
+    src = load_source("apps/vendas.csv")
+    assert src["headers"] == ["regiao", "valor"] and src["total"] == 3
+    assert src["sql_table"] == "vendas" and src["query_table"] == "vendas.csv"
+    assert src["folder"] == "apps"
+    out = execute_widget_query(
+        "apps",
+        'SELECT "regiao", SUM("valor") AS "sum_valor" FROM "vendas" GROUP BY 1 ORDER BY 1',
+        query_tables=["vendas.csv"],
+    )
+    assert "error" not in out, out
+    assert [(r["regiao"], r["sum_valor"]) for r in out["rows"]] == [("N", 15), ("S", 7)]
+
+
+def test_visualize_tool_reads_csv(tmp_path, monkeypatch):
+    import json as _json
+    import platform_core.vault as vault
+    from platform_core.tools.visualize_tool import handle_visualize_tool
+
+    monkeypatch.setattr(vault, "_VAULT_ROOT", tmp_path)
+    (tmp_path / "v.csv").write_text("regiao,valor\nN,10\nN,5\nS,7\n", encoding="utf-8")
+    out = handle_visualize_tool({"path": "v.csv", "x": "regiao", "y": "sum:valor"})
+    assert out.startswith("```nexus-chart"), out
+    assert "15" in out and "7" in out
+    assert _json.loads(handle_visualize_tool({"path": "missing.csv", "x": "a", "y": "count"}))["ok"] is False
