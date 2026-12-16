@@ -26,6 +26,23 @@ This skill has an isolated Python environment managed by Nexus (provides `Pillow
 - Inter + Montserrat fonts at `~/.nexus-platform/fonts/` (optional — falls back to Arial)
 - Script (bundled with this skill): `~/.nexus-platform/skills/pdf-maker/scripts/pdf-maker.py`
 
+## Brand (default)
+
+Documents use the active brand by default: the `brand` theme (light) or `brand-dark` (the brand's primary color as the page),
+with brand heading/body fonts, brand colors and the logo (large on the cover, discreet at the foot of other pages; skipped on
+colored accent pages and when no logo suits the page color — `brand-dark` needs `logo.dark_bg`).
+Call the `brand-kit` skill first (`brand.py show`); a client named but no profile → ask before using the default.
+The legacy themes (midnight, slate, coral, noir, clean, warm) are still available when the user wants that look, and
+the carousel flow keeps `midnight` unless told otherwise.
+
+- Blueprint: `"theme": "brand"` (or `"brand-dark"`) and optionally `"brand": "<profile>"`.
+- **Fonts**: pages are drawn with Pillow, which needs `.ttf/.otf` files. The brand font is looked up in the profile's
+  `assets/fonts/`, `~/.nexus-platform/fonts/`, then system font folders (Office stand-ins: Calibri→Carlito, Arial→Arimo/Liberation, Georgia→Gelasio).
+  If it is missing the script warns on stderr and falls back to Inter/Montserrat — tell the user and ask for the font file
+  (`~/.nexus-platform/brands/<client>/assets/fonts/`).
+- **Limit**: output pages are images — text is **not selectable or searchable**. For reports people will read, search, quote or edit, use `docx-design`; use this engine for designed one-pagers, covers, slides-as-PDF and carousels.
+- Verify with the `doc-verify` skill (it renders PDFs too).
+
 ## Steps
 
 ### 1. From Markdown (quick)
@@ -35,7 +52,8 @@ This skill has an isolated Python environment managed by Nexus (provides `Pillow
 ```
 
 Options:
-- `--theme midnight|slate|coral|noir|clean|warm` — color palette
+- `--theme brand|brand-dark|midnight|slate|coral|noir|clean|warm` — color palette (**default: `brand`**, see Brand below)
+- `--brand NAME` — brand-kit profile for the brand themes (default: the active brand)
 - `--page-size portrait|landscape|square` — default: portrait
 - `--bg-image photo.jpg` — stock photo background
 - `--type report|article|slides` — layout mode (default: report)
