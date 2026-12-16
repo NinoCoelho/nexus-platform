@@ -1404,6 +1404,15 @@ struct ChatView: View {
             }
         case "user_request_cancelled":
             pendingRequest = nil
+        case "user_request_answered":
+            // Respondido em outra superfície (web, extensão): o cartão some aqui também.
+            if let data = ev.data.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let rid = obj["request_id"] as? String {
+                if pendingRequest?.requestId == rid { pendingRequest = nil }
+            } else {
+                pendingRequest = nil
+            }
         case "user_enqueued":
             if case .userEnqueued(let q) = ChatStreamEvent.decode(event: ev.event, data: ev.data),
                let qid = q.qid, let text = q.text, !queuedMessages.contains(where: { $0.id == qid }) {
