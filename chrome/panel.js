@@ -74,15 +74,8 @@ const els = {
   cxTitle: document.getElementById("cxTitle"),
   cxNote: document.getElementById("cxNote"),
   cxOrigin: document.getElementById("cxOrigin"),
-  cxEmail: document.getElementById("cxEmail"),
-  cxPass: document.getElementById("cxPass"),
-  cxModePass: document.getElementById("cxModePass"),
-  cxModeCode: document.getElementById("cxModeCode"),
-  cxPassFields: document.getElementById("cxPassFields"),
-  cxCodeFields: document.getElementById("cxCodeFields"),
   cxCode: document.getElementById("cxCode"),
   cxOpenWeb: document.getElementById("cxOpenWeb"),
-  cxRemember: document.getElementById("cxRemember"),
   cxError: document.getElementById("cxError"),
   cxSubmit: document.getElementById("cxSubmit"),
 };
@@ -2203,7 +2196,13 @@ async function drainComposerSeed() {
   } catch (_) {}
 }
 
-function onWorkerMessage(msg) {
+function onWorkerMessage(msg, _sender, sendResponse) {
+  // O ícone da barra pergunta se ESTE painel está aberto para decidir entre abrir e
+  // fechar (o service worker dorme e esquece; o painel é a fonte da verdade).
+  if (msg.type === "PANEL_PING") {
+    if (msg.tabId === state.tabId) sendResponse({ open: true });
+    return;
+  }
   if (msg.type === "SEED_COMPOSER") {
     applyComposerSeed(msg.text);
     chrome.storage.session.remove("composerSeed").catch(() => {});
@@ -2702,33 +2701,17 @@ function stopSession() {
 }
 
 let connectExpired = false;
-let connectMode = "password"; // "password" | "code"
-function setConnectMode(mode) {
-  connectMode = mode === "code" ? "code" : "password";
-  const code = connectMode === "code";
-  els.cxPassFields.hidden = code;
-  els.cxCodeFields.hidden = !code;
-  els.cxModePass.setAttribute("aria-selected", String(!code));
-  els.cxModeCode.setAttribute("aria-selected", String(code));
-  els.cxSubmit.textContent = t(code ? "cx.submit.code" : "cx.submit");
-  els.cxError.textContent = "";
-}
-
 function showConnect(opts = {}) {
   connectExpired = Boolean(opts.expired || opts.revoked);
-  setConnectMode(opts.revoked ? "code" : connectMode);
   els.connect.hidden = false;
   document.body.classList.add("is-connecting");
   els.cxOrigin.value = conn.origin || els.cxOrigin.value;
-  els.cxEmail.value = conn.email || els.cxEmail.value;
-  els.cxRemember.checked = Boolean(conn.remember);
-  els.cxPass.value = "";
   els.cxNote.hidden = !(opts.expired || opts.revoked);
   els.cxNote.textContent = t(opts.revoked ? "cx.note.revoked" : "cx.note");
   els.cxCode.value = "";
   els.cxError.textContent = "";
   els.cxTitle.textContent = t(opts.revoked ? "cx.title.revoked" : opts.expired ? "cx.title.expired" : "cx.title");
-  (conn.origin ? (conn.email ? els.cxPass : els.cxEmail) : els.cxOrigin).focus();
+  (conn.origin ? els.cxCode : els.cxOrigin).focus();
 }
 
 function hideConnect() {
@@ -2824,42 +2807,7 @@ async function submitConnect(e) {
     els.cxError.textContent = n.error;
     return;
   }
-  if (connectMode === "code") return submitPairing(n);
-  const email = els.cxEmail.value.trim();
-  const password = els.cxPass.value;
-  if (!email || !password) {
-    els.cxError.textContent = t("cx.err.missing");
-    return;
-  }
-  els.cxSubmit.disabled = true;
-  els.cxError.textContent = "";
-  try {
-    // Primeiro await: precisa acontecer dentro do gesto do usuário (o clique).
-    const granted = await chrome.permissions.request({ origins: [originPattern(n.origin)] });
-    if (!granted) {
-      els.cxError.textContent = t("cx.err.noPermission");
-      return;
-    }
-    await configStore.changeOrigin(n.origin);
-    conn.origin = n.origin;
-    conn.token = "";
-    const r = await client.login(email, password);
-    const remember = els.cxRemember.checked;
-    await configStore.saveSession(
-      { token: r.token, expiresAt: r.expires_at, user: r.user },
-      { email, remember },
-    );
-    Object.assign(conn, { token: r.token, expiresAt: r.expires_at, user: r.user, email, remember });
-    els.cxPass.value = "";
-    authLostHandled = false;
-    hideConnect();
-    await startChat();
-  } catch (err) {
-    els.cxError.textContent =
-      err && err.status === 401 ? t("cx.err.badLogin") : describeError(err);
-  } finally {
-    els.cxSubmit.disabled = false;
-  }
+  return submitPairing(n);
 }
 
 async function submitPairing(n) {
@@ -2952,8 +2900,6 @@ function openAccount() {
 // ── Início ───────────────────────────────────────────────────────────────
 function bindUi() {
   els.cxForm.addEventListener("submit", submitConnect);
-  els.cxModePass.addEventListener("click", () => setConnectMode("password"));
-  els.cxModeCode.addEventListener("click", () => setConnectMode("code"));
   els.cxCode.addEventListener("input", () => {
     // XXXX-XXXX: maiúsculas, só o alfabeto do código, hífen automático.
     const raw = els.cxCode.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);

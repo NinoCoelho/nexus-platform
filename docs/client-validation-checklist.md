@@ -105,8 +105,9 @@ Versão mínima:
 - iOS: warnings de compilação não bloqueantes em `BotsView.swift`, `ChatView.swift` (código inalcançável após `return`, linha 285) e `PartViews.swift` (isolamento de ator, erro em Swift 6).
 
 ### Pareamento por código (extensão Chrome)
-- [ ] Web → Configurações → Dispositivos → **Conectar extensão do Chrome**: aparece `XXXX-XXXX` com contagem regressiva.
-- [ ] Extensão → aba **Código de pareamento** → servidor + código → **Conectar**: entra sem digitar senha; o Chrome pede a permissão da origem uma vez.
+- [ ] Web → Configurações → Dispositivos → **Conectar extensão do Chrome**: pede a senha de novo e só então mostra o passo a passo e `XXXX-XXXX` com contagem regressiva. Senha errada não mostra código.
+- [ ] Clicar no ícone da extensão várias vezes seguidas (inclusive depois de ~1 min parado): **abre, fecha, abre**.
+- [ ] Extensão → aba **Código de pareamento** → servidor + código → **Conectar**: entra sem digitar senha (a extensão não tem campo de senha); o Chrome pede a permissão da origem uma vez.
 - [ ] Reabrir o Chrome: a extensão volta conectada (renova pelo token de dispositivo).
 - [ ] Web → **Revogar** a extensão: em até ~5 min (próxima renovação) ou ao abrir o painel, a extensão mostra "Este computador foi desconectado".
 - [ ] Usar o mesmo código duas vezes ou depois de 10 min: erro "Código inválido ou expirado".

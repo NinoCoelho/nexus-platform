@@ -164,7 +164,30 @@ getMap(ACTIVATED_KEY).then((m) => {
   healAllTabs();
 }).catch(() => {});
 
-chrome.storage.session.remove(OPEN_KEY).catch(() => {});
+// openTabs sobrevive ao sono do service worker (ele dorme ~30 s ocioso e antes
+// esquecia que o painel estava aberto: o 2º clique no ícone então "abria" de novo
+// em vez de fechar). Só zera ao iniciar o navegador.
+getMap(OPEN_KEY).then((m) => {
+  openTabs = { ...m, ...openTabs };
+}).catch(() => {});
+chrome.runtime.onStartup.addListener(() => {
+  openTabs = {};
+  chrome.storage.session.remove(OPEN_KEY).catch(() => {});
+});
+
+/** O painel responde ao PANEL_PING quando está aberto NESTA aba (funciona em qualquer versão do Chrome). */
+async function panelIsOpen(tab) {
+  // O painel é a fonte da verdade; openTabs pode estar velho (painel fechado pelo "X" do Chrome).
+  try {
+    const r = await Promise.race([
+      chrome.runtime.sendMessage({ type: "PANEL_PING", tabId: tab.id }),
+      new Promise((resolve) => setTimeout(resolve, 300)),
+    ]);
+    return Boolean(r && r.open);
+  } catch (_) {
+    return false; // ninguém ouviu: painel fechado
+  }
+}
 
 if (chrome.sidePanel.onOpened) {
   chrome.sidePanel.onOpened.addListener((info) => {
@@ -222,14 +245,16 @@ function tryOpen(tabId) {
   });
 }
 
-function onActivateGesture(tab, { toggle = true } = {}) {
-  if (toggle && activatedTabs[tab.id] != null && openTabs[tab.id] != null) {
+async function onActivateGesture(tab, { toggle = true } = {}) {
+  // Só consulta o painel quando o ícone pode FECHAR (toggle). Atalhos que só abrem não esperam.
+  const open = toggle && activatedTabs[tab.id] != null ? await panelIsOpen(tab) : openTabs[tab.id] != null;
+  if (toggle && activatedTabs[tab.id] != null && open) {
     finishTab(tab).catch((err) => {
       console.warn("[nexus] finishTab failed:", err && err.message);
     });
     return;
   }
-  if (openTabs[tab.id] == null) {
+  if (!open) {
     if (activatedTabs[tab.id] == null) {
       chrome.sidePanel
         .setOptions({ tabId: tab.id, path: PANEL_PATH, enabled: true })
@@ -239,7 +264,7 @@ function onActivateGesture(tab, { toggle = true } = {}) {
   }
   activateTab(tab)
     .then((fresh) => {
-      if (fresh && openTabs[tab.id] == null) tryOpen(tab.id);
+      if (fresh && !open && openTabs[tab.id] == null) tryOpen(tab.id);
     })
     .catch((err) => {
       console.warn("[nexus] activateTab failed:", err && err.message);

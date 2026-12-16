@@ -138,7 +138,7 @@ test("t(): variáveis, plural, fallback para en/pt e chave ausente", () => {
   assert.equal(t("act.done", { n: 1 }), "Concluído — 1 ação");
   assert.equal(t("act.done", { n: 2 }), "Concluído — 2 ações");
   setLang("es");
-  assert.equal(t("cx.submit"), "Iniciar sesión");
+  assert.equal(t("cx.submit.code"), "Conectar");
   assert.equal(t("hdr.groupBadge", { n: 2 }), "Grupo · 2 pestañas");
   assert.equal(t("chave.que.nao.existe"), "chave.que.nao.existe");
   setLang("de"); // idioma desconhecido → en
@@ -150,7 +150,7 @@ test("glossário: formas fixas do produto nos três idiomas", () => {
   assert.match(DICTS.pt["acct.logout"], /Sair/);
   assert.match(DICTS.en["acct.logout"], /Sign out/);
   assert.match(DICTS.es["acct.logout"], /Cerrar sesión/);
-  assert.match(DICTS.es["cx.submit"], /Iniciar sesión/);
+  assert.match(DICTS.es["cx.submit.code"], /Conectar/);
   assert.match(DICTS.en["common.retry"], /Try again/);
   assert.match(DICTS.es["common.retry"], /Reintentar/);
 });

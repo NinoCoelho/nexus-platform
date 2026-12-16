@@ -10,25 +10,21 @@ O CDP completo e o navegador gerenciado continuam sendo do satélite (ver `tools
 2. **Sem a loja**: `chrome://extensions` → modo desenvolvedor → *Carregar sem compactação* → `chrome/dist/unpacked`.
 3. **Habilitar o page tool no servidor** (uma vez, pelo administrador): em `platform.toml`, `[workers] bridge_tools = "page"` (junte com as demais, p. ex. `"terminal,page"`). Sem isso a tool `page` não existe no worker (segurança por ausência física) e o agente não consegue agir nas páginas; o chat funciona normalmente.
 
-## Configuração (primeiro uso)
+## Conectar (único caminho: código de pareamento)
 
-Clique no ícone → painel lateral → tela **Conectar**:
+A extensão **não tem login por senha**: nem a senha nem o SSO são digitados nela. Quem entra por senha ou por SSO faz isso **na web** e leva o acesso à extensão com um código:
 
-- **Servidor**: origem do gateway (`https://nexus.empresa.com`). `http://` só é aceito para `localhost`/`127.0.0.1` (desenvolvimento).
-- **E-mail e senha** → `POST /auth/login` → token JWT (30 min no servidor).
-- O Chrome pede a **permissão de acesso à origem** (`chrome.permissions.request`, `optional_host_permissions`). Sem ela a extensão não conecta.
-- *Manter conectado neste computador*: o token vai para `storage.local`; sem marcar, vai para `storage.session` (some ao fechar o navegador). Só um dos dois guarda o token por vez. A senha nunca é guardada.
-- O token é renovado sozinho (`POST /ext/refresh`) enquanto o painel está aberto. Se a sessão cair (revogada, expirada) o painel mostra **"Sua sessão expirou"** com o servidor e o e-mail preenchidos. **Sair** (menu da conta) revoga a sessão no servidor e apaga o token. Trocar de servidor apaga o token do anterior.
+1. No Nexus (navegador): **Configurações → Dispositivos → Conectar extensão do Chrome**. O diálogo pede a **senha de novo** (reautenticação: uma sessão aberta sozinha não cria acesso permanente) e então mostra o passo a passo e o código `XXXX-XXXX`, com contagem regressiva (10 min, uso único, até 3 ativos por usuário). "Gerar outro código" reaproveita a confirmação por 2 minutos.
+2. Na extensão: informe o **servidor** (`https://nexus.empresa.com`; `http://` só para `localhost`/`127.0.0.1`), digite o código e **Conectar**. O Chrome pede a permissão de acesso à origem uma vez (`chrome.permissions.request`, `optional_host_permissions`).
+3. O servidor troca o código por um **token de dispositivo** (`kind="chrome"`, guardado só como hash) e um JWT curto. A extensão guarda o token de dispositivo em `storage.local` (único segredo persistente) e renova o JWT sozinha por `POST /ext/device-token`. **Sair** (menu da conta) revoga o dispositivo no servidor e apaga o segredo local.
 
-## Pareamento por código (recomendado; único caminho com SSO)
+Reautenticação: `POST /ext/reauth {password}` confere a senha de quem já está logado **sem abrir sessão** e devolve um tíquete de 2 min preso ao usuário e à sessão atual; `POST /ext/pair-code {ticket}` o exige (`403 reauth_required` sem ele). As tentativas de senha dividem o orçamento do login (5/min por e-mail): não é uma segunda porta de força bruta. Com SSO, o equivalente será obrigar um login novo no IdP (`prompt=login`, `max_age=0`) e aceitar só `auth_time` recente.
 
-Além de e-mail e senha, a tela **Conectar** tem a aba **Código de pareamento**:
+Segurança: `/ext/pair` e `/ext/device-token` não exigem login; o código errado conta no limite (5 tentativas/min por IP, 40 globais) e todos os erros de código são idênticos (`pair_code_invalid`). O token de dispositivo **não autentica a API geral nem o relay do satélite** (`auth.py` e `relay.py` excluem `kind="chrome"`); só troca por JWT. Revogar na web (`DELETE /ext/devices/{id}`) derruba o acesso: a próxima renovação dá 401 `device_revoked` e a extensão mostra "Este computador foi desconectado". Rotas: `POST /ext/reauth`, `POST /ext/pair-code`, `POST /ext/pair`, `POST /ext/device-token`, `POST /ext/unpair`, `GET /ext/devices`, `DELETE /ext/devices/{id}`.
 
-1. No Nexus (navegador, com senha **ou SSO**): **Configurações → Dispositivos → Conectar extensão do Chrome**. Aparece um código `XXXX-XXXX` (10 min, uso único, até 3 ativos por usuário).
-2. Na extensão: aba *Código de pareamento*, servidor + código → **Conectar**.
-3. O servidor troca o código por um **token de dispositivo** (`kind="chrome"`, guardado só como hash) e um JWT curto. A extensão guarda o token de dispositivo em `storage.local` (único segredo persistente; a senha nunca é guardada) e renova o JWT sozinha por `POST /ext/device-token`.
+### Ícone da barra
 
-Segurança: `/ext/pair` e `/ext/device-token` não exigem login; o código errado conta no limite (5 tentativas/min por IP, 40 globais) e todos os erros de código são idênticos (`pair_code_invalid`). O token de dispositivo **não autentica a API geral nem o relay do satélite** (`auth.py` e `relay.py` excluem `kind="chrome"`); só troca por JWT. **Sair** na extensão (`POST /ext/unpair`) ou **Revogar** na web (`DELETE /ext/devices/{id}`) derruba o acesso: a próxima renovação dá 401 `device_revoked` e a extensão volta ao pareamento. Rotas: `POST /ext/pair-code` (autenticada), `POST /ext/pair`, `POST /ext/device-token`, `POST /ext/unpair`, `GET /ext/devices`, `DELETE /ext/devices/{id}`.
+Clicar no ícone **abre e fecha** o painel da aba. Quem decide é o próprio painel: o service worker pergunta (`PANEL_PING`) se o painel responde nesta aba, porque o worker dorme e esquece o que abriu.
 
 ## Idioma (pt / en / es)
 
