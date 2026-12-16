@@ -183,10 +183,6 @@ async def test_path3_offline_satellite_falls_back_to_server_sandbox(tmp_path: Pa
     from nexus_platform_worker.bridge import APPROVE_WAIT, make_bridge_proxy
     from test_terminal_sandbox import FakeSandbox, _dispatch, _serve, _user
 
-    async def approve_server(info):
-        assert "server" in info["options"]
-        return None  # None = escolheu o servidor? (ver proxy abaixo)
-
     app, server, port = await _serve(tmp_path)
     try:
         uid = _user(app, {"can_server_terminal": True})
@@ -198,18 +194,19 @@ async def test_path3_offline_satellite_falls_back_to_server_sandbox(tmp_path: Pa
         # offline + habilitado: o gateway oferece servidor/esperar/cancelar e NÃO executa antes de confirmar
         r = await _dispatch(port, {"tool": "terminal", "args": {"command": "make test"}})
         err = r.json()["error"]
-        assert r.status_code == 409 and err["code"] == "device_offline"
+        assert r.status_code == 409 and err["code"] == "confirmation_required"
         assert set(err["options"]) == {"server", "wait", "cancel"}
+        assert err["device_name"] == "Notebook" and err["destination"] == "server"
         assert fake.execs == []
 
-        # escolher o servidor: executa no sandbox e marca o destino
-        r = await _dispatch(port, {"tool": "terminal", "args": {"command": "make test"},
-                                   "confirmed": True, "destination": "server"})
-        if r.status_code == 409:  # contrato: confirmação explícita do destino
-            r = await _dispatch(port, {"tool": "terminal", "args": {"command": "make test"},
-                                       "confirmed": True})
-        assert r.status_code == 200, r.text
-        assert fake.execs, "o sandbox do servidor deveria ter executado"
+        # o usuário escolhe o servidor (worker real: proxy do bridge) ⇒ sandbox do servidor
+        proxy = make_bridge_proxy(f"http://127.0.0.1:{port}", "inst-tok", "terminal",
+                                  approve=_const(None))
+        out = json.loads(await proxy({"command": "make test"}))
+        assert out["result"]["executed_on"]["kind"] == "server", out
+        assert [e["command"] for e in fake.execs] == ["make test"]
+        audit = platform.store.list_terminal_audit()
+        assert audit and audit[0]["destination"] == "server"
 
         # satélite conecta: a próxima op vai ao satélite e a recusa NÃO cai no servidor
         hub = platform.relay_hub
@@ -229,6 +226,7 @@ async def test_path3_offline_satellite_falls_back_to_server_sandbox(tmp_path: Pa
 
         # "esperar o computador" parka e não usa sandbox
         hub._conns.pop("d-off")
+        hub._user_of.pop("d-off")
         proxy = make_bridge_proxy(f"http://127.0.0.1:{port}", "inst-tok", "terminal",
                                   approve=_const(APPROVE_WAIT))
         out = json.loads(await proxy({"command": "deploy"}))
