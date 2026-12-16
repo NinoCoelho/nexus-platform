@@ -1,0 +1,105 @@
+# Checklist manual de validação dos clientes (blocos B, C, D)
+
+O que dá para checar sem tela/aparelho já foi validado de forma estática e automatizada (manifesto, i18n, build, testes, contrato do relay). Esta lista é o que **só uma pessoa com GUI/aparelho** consegue fechar.
+
+Convenções: `<SERVIDOR>` = origem pública do gateway em HTTPS (ex.: `https://nexus.empresa.com`). Em desenvolvimento local use o gateway da sua máquina (porta padrão 18900), só para Chrome/satélite — o iOS recusa `http://` fora de build Debug.
+
+Pré-requisitos de servidor (uma vez, administrador):
+
+- [ ] `GET <SERVIDOR>/relay/version` responde JSON com `supported_protocol_versions: [1]`.
+- [ ] `platform.toml`: `[workers] bridge_tools` incluindo `page` (e as tools do satélite que você usa, p. ex. `"terminal,page"`). Sem `page` o painel do Chrome conecta, mas o agente não age nas abas.
+- [ ] Uma conta de teste com bot ativo e idioma da conta configurável para trocar entre pt/en/es.
+
+---
+
+## B. Chrome (extensão remota)
+
+Instalar:
+
+1. [ ] `cd chrome && ./build.sh` (roda os testes) e `chrome://extensions` → Modo desenvolvedor → *Carregar sem compactação* → `chrome/dist/unpacked`. Alternativa: baixar de `<SERVIDOR>/downloads/chrome`.
+2. [ ] Esperado: sem erros no cartão da extensão (botão *Erros* ausente); nome e descrição no idioma do Chrome.
+
+Conectar:
+
+3. [ ] Clique no ícone → painel lateral abre → tela **Conectar**. Servidor `<SERVIDOR>`, e-mail e senha da conta de teste.
+4. [ ] Esperado: o Chrome pede permissão de acesso à origem; ao aceitar, o painel entra. Selo do ícone: `●` verde.
+5. [ ] Recusar a permissão de origem: esperado mensagem de erro clara, sem conectar.
+
+Chat e HITL:
+
+6. [ ] Enviar uma mensagem: resposta chega em streaming. Recarregar o painel no meio do turno: o turno é retomado.
+7. [ ] Provocar um `ask_user` ou confirmação de tool: o cartão HITL aparece no painel; responder segue o turno.
+
+Page tool (precisa de `page` em `bridge_tools`):
+
+8. [ ] Abrir uma página qualquer e pedir "leia esta página e resuma". Esperado: roda sem perguntar (leitura).
+9. [ ] Pedir "clique no botão X" ou "digite Y no campo Z". Esperado: selo `1` laranja + cartão *Permitir/Negar*. Negar: o agente recebe `user_denied`. Permitir: a ação acontece na aba.
+10. [ ] Campo de senha: pedir para digitar nele. Esperado: recusa.
+11. [ ] Fechar o painel por mais de 45 s e pedir uma ação na página pelo web: o agente recebe `extension_offline`.
+
+Idioma:
+
+12. [ ] Conta em `es` → painel e menu de contexto (botão direito → "Perguntar ao Nexus…") em espanhol; conta em "seguir dispositivo" → idioma do Chrome; idioma não suportado → inglês.
+
+Sair:
+
+13. [ ] Menu da conta → Sair: volta à tela Conectar; o token antigo passa a dar 401.
+
+---
+
+## C. iOS
+
+Build (automatizado já passou; o aparelho é o que falta):
+
+1. [ ] Xcode → abrir `ios/Nexus.xcodeproj` → target Nexus → Signing: escolher seu *Team* (o `project.yml` não fixa) → rodar no aparelho (iOS 17+).
+2. [ ] No simulador, testes com Keychain exigem assinatura ad hoc: `xcodebuild test -scheme Nexus -destination 'platform=iOS Simulator,name=iPhone 17 Pro' CODE_SIGN_IDENTITY="-" CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES` → esperado 38 testes, 0 falhas. (Com `CODE_SIGNING_ALLOWED=NO` 9 asserções de Keychain falham por limitação do destino, não por bug.)
+
+No aparelho:
+
+3. [ ] Tela "Conectar ao servidor": digitar `http://...` → recusado; `<SERVIDOR>` + e-mail + senha → entra.
+4. [ ] Esperado: lista de bots; abrir um chat; mensagem chega em streaming; fechar/abrir o app mantém a sessão (Keychain).
+5. [ ] "Manter conectado": ligar; revogar a sessão no servidor; esperado relogin silencioso. Desligado: volta ao login com servidor e e-mail preenchidos e aviso de sessão expirada.
+6. [ ] HITL: provocar `ask_user`/confirmação; responder pelo app.
+7. [ ] Vault: abrir uma nota e um anexo.
+8. [ ] Push: aceitar a permissão após o login; com o app em segundo plano, disparar um aviso (HITL pendente); esperado notificação. Exige `aps-environment` e credenciais APNs no servidor (`POST /api/devices/push` deve registrar o token).
+9. [ ] Idioma: trocar o idioma da conta na web (pt/en/es) e reabrir o app → textos mudam; "seguir dispositivo" → idioma do iOS; Ajustes do iOS → Nexus mostra as permissões (câmera/fotos/microfone, se houver) no idioma do aparelho.
+10. [ ] Ajustes → "Sair desta conta": volta ao login; token revogado no servidor.
+
+---
+
+## D. Satélite (Tauri, macOS)
+
+Instalar:
+
+1. [ ] `cd satellite/src-tauri && cargo tauri build --bundles app` e `../scripts/make_dmg.sh` (em sessão com interface, `--bundles dmg` também serve). Instalar o `.dmg`/`.app` em `/Applications`.
+2. [ ] Primeiro abrir: se o Gatekeeper bloquear (build sem notarização), botão direito → Abrir. Esperado: ícone na barra de menus (sem Dock) e janela de pareamento.
+
+Parear:
+
+3. [ ] Na web (`<SERVIDOR>`), card do satélite → gerar link de pareamento (válido 15 min).
+4. [ ] Clicar o link `nexusplatform://pair?...` → o app abre perguntando "Parear com *host*?" — **nunca pareia sozinho**. Conferir que o host é o do `<SERVIDOR>`, confirmar.
+5. [ ] Caminho manual (alternativa): colar servidor + código (o código é o token do device) no campo manual.
+6. [ ] Esperado: estado **Conectado** (anel + ponto na bandeja); o dispositivo aparece na web (lista de dispositivos); token gravado no Keychain (Acesso às Chaves, serviço `br.com.opex.nexus-platform.satellite`).
+7. [ ] Link com host diferente do seu servidor: o diálogo deve mostrar esse host para você poder negar.
+
+Uso:
+
+8. [ ] Configurações: liberar uma pasta de teste. No chat web, pedir "liste os arquivos de <pasta>" → executa (leitura não pede confirmação).
+9. [ ] Pedir "crie o arquivo teste.txt na pasta" → diálogo de confirmação local (Permitir / Sempre nesta pasta / Negar). Negar → agente recebe `rejected_by_device`.
+10. [ ] Pedir um comando de terminal longo (`sleep 120`) e clicar Parar no web: o processo deve morrer no Mac (`ps`).
+11. [ ] Pendências: fechar o satélite (Sair), pedir uma ação local pelo chat (agente recebe `device_offline`), reabrir o satélite → item "Pendências (N)" e confirmação local mesmo para a ação já pedida; "Negar" encerra sem executar.
+12. [ ] Revogar: apagar o dispositivo na web → em até 60 s o satélite vai a **Não pareado** e apaga o token do Keychain.
+13. [ ] Pausar/Retomar pela bandeja: pausado → ações locais não executam (confirme o comportamento que o agente recebe e anote).
+14. [ ] Idioma: conta em `en`/`es` → janela, bandeja, notificação e diálogos de pasta no idioma; conta "seguir dispositivo" → idioma do macOS.
+15. [ ] Reiniciar o Mac: o satélite sobe sozinho (LaunchAgent `--hidden`) e reconecta.
+
+Versão mínima:
+
+16. [ ] Subir `min_app_version` do servidor acima da versão instalada: o satélite deve mostrar `upgrade_required` e o link de download atualizado (`/api/satellite/download`).
+
+---
+
+## Observações da validação estática
+
+- Satélite: o app nunca envia `pending_ack` com `decision: "deferred"` (só `executing`/`rejected`); o servidor aceita `deferred`, então "adiar" ainda não é um caminho exposto na UI. Se o dono quiser o botão "Depois", é feature nova (não é regressão).
+- iOS: warnings de compilação não bloqueantes em `BotsView.swift`, `ChatView.swift` (código inalcançável após `return`, linha 285) e `PartViews.swift` (isolamento de ator, erro em Swift 6).
