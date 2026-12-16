@@ -1,238 +1,72 @@
 ---
 name: rich-pptx-design
-description: Create visually rich, professionally designed PowerPoint presentations that look crafted by a top-tier design agency. Use this whenever you need to create, edit, or redesign a .pptx file -- pitch decks, slide decks, presentations, or any slide-based output. Prefer over generic slide creation for cases where visual impact matters.
+description: Create professional, on-brand PowerPoint decks (.pptx, editable, native charts and tables) from an outline, with automatic layout, brand colors/fonts/logo, a linter and a visual check. Use whenever the deliverable is a .pptx, slide deck, pitch or presentation, or an existing deck must be redesigned.
 type: procedure
 role: design
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
-
 # Rich PowerPoint Design
 
-## When to use
-
-- Creating any new PowerPoint deck from scratch
-- Redesigning or polishing an existing .pptx file
-- Converting content (notes, outlines, reports) into a slide deck
-- Any task where a `.pptx` file is the deliverable and visual quality matters
+You do **not** hand-write slide geometry. You write an **outline** (JSON: one entry per slide, each with a
+layout), the builder lays it out with the brand, a linter measures it, and you LOOK at the render.
+If something is wrong, fix the **outline** and rebuild. Never patch the generated `.pptx`.
 
 ## Prerequisites
-
 ```bash
-command -v node >/dev/null || { echo "missing: node -- install with: brew install node (macOS) | apt-get install nodejs (Debian/Ubuntu)"; exit 1; }
-npm list -g pptxgenjs >/dev/null 2>&1 || { echo "missing: pptxgenjs -- install with: npm install -g pptxgenjs"; exit 1; }
-command -v soffice >/dev/null || { echo "missing: LibreOffice (soffice) -- install with: brew install --cask libreoffice (macOS) | apt-get install libreoffice (Debian/Ubuntu)"; exit 1; }
+command -v node >/dev/null || { echo "missing: node -- brew install node | apt-get install nodejs"; exit 1; }
+npm ls -g pptxgenjs >/dev/null 2>&1 || { echo "missing: pptxgenjs -- npm install -g pptxgenjs"; exit 1; }
+soffice --version >/dev/null 2>&1 || { echo "missing/broken: LibreOffice -- brew install --cask libreoffice (broken Homebrew shim: brew reinstall --cask libreoffice)"; exit 1; }
+pdftoppm -v >/dev/null 2>&1 || { echo "missing: pdftoppm -- brew install poppler | apt-get install poppler-utils"; exit 1; }
 ```
-
-## Design Thinking -- Before You Build
-
-Before writing any slide code, commit to a bold aesthetic direction:
-
-1. **Purpose** -- What story does this deck tell? Who's in the room?
-2. **Tone** -- Pick a deliberate aesthetic: midnight executive, coral energy, brutalist minimal, editorial magazine, forest organic, art deco geometric. Not "professional blue."
-3. **Differentiation** -- What's the one thing someone will remember about this deck?
-4. **Constraints** -- Template lock-in? Brand colors? Max slides?
-
-Match complexity to ambition. A maximalist keynote needs elaborate builds per slide; a refined investor deck needs restraint and precision.
-
----
-
-## Reading Existing Files
-
-```bash
-# Extract text content
-python -m markitdown presentation.pptx
-
-# Visual thumbnail grid
-python scripts/thumbnail.py presentation.pptx
-
-# Unpack for XML-level editing
-python scripts/office/unpack.py presentation.pptx unpacked/
-```
-
----
-
-## Creating from Scratch
-
-Use **pptxgenjs** (Node.js) when no template exists.
-
-## Editing Existing Templates
-
-1. Analyze template with `thumbnail.py`
-2. Unpack -> manipulate slide XML -> edit content -> clean -> pack
-
----
-
-## Brand & Verification (platform rules)
-
-- Before choosing colors/fonts, call the `brand-kit` skill (`brand.py show` / `brand.py tokens`). Use the brand's
-  colors, `chart_palette`, fonts and logo instead of inventing a palette; the "Color Palettes" below apply only
-  when the user explicitly asks for a different look.
-- For flows/architecture/org charts use the `diagram-maker` skill (render PNG, `--transparent` on colored slides) instead of drawing shapes by hand.
-- Finish with the `doc-verify` skill (render to PNG and inspect) in addition to the QA below.
-
-## Color Palettes
-
-Never default to generic blue. Pick colors that match the topic -- each deck deserves its own palette. One color should dominate (60-70% visual weight), 1-2 supporting tones, one sharp accent.
-
-| Theme | Primary | Secondary | Accent |
-|-------|---------|-----------|--------|
-| **Midnight Executive** | `1E2761` (navy) | `CADCFC` (ice blue) | `FFFFFF` (white) |
-| **Forest & Moss** | `2C5F2D` (forest) | `97BC62` (moss) | `F5F5F5` (cream) |
-| **Coral Energy** | `F96167` (coral) | `F9E795` (gold) | `2F3C7E` (navy) |
-| **Warm Terracotta** | `B85042` (terracotta) | `E7E8D1` (sand) | `A7BEAE` (sage) |
-| **Ocean Gradient** | `065A82` (deep blue) | `1C7293` (teal) | `21295C` (midnight) |
-| **Charcoal Minimal** | `36454F` (charcoal) | `F2F2F2` (off-white) | `212121` (black) |
-| **Teal Trust** | `028090` (teal) | `00A896` (seafoam) | `02C39A` (mint) |
-| **Berry & Cream** | `6D2E46` (berry) | `A26769` (dusty rose) | `ECE2D0` (cream) |
-| **Sage Calm** | `84B59F` (sage) | `69A297` (eucalyptus) | `50808E` (slate) |
-| **Cherry Bold** | `990011` (cherry) | `FCF6F5` (off-white) | `2F3C7E` (navy) |
-
-**Structure tip:** Dark backgrounds for title + conclusion slides, light for content ("sandwich" structure). Or commit to dark throughout for premium feel.
-
----
-
-## Typography
-
-Choose an interesting font pairing -- never default to Arial alone.
-
-| Header Font | Body Font |
-|-------------|-----------|
-| Georgia | Calibri |
-| Arial Black | Arial |
-| Calibri | Calibri Light |
-| Cambria | Calibri |
-| Trebuchet MS | Calibri |
-| Impact | Arial |
-| Palatino | Garamond |
-| Consolas | Calibri |
-
-| Element | Size |
-|---------|------|
-| Slide title | 36-44pt bold |
-| Section header | 20-24pt bold |
-| Body text | 14-16pt |
-| Captions | 10-12pt muted |
-
-Avoid generic fonts (Inter, Roboto, system defaults). Pair a distinctive display font with a clean body font.
-
----
-
-## Layout & Composition
-
-### Every slide needs a visual element
-
-Text-only slides are forgettable. Add images, charts, icons, shapes, or diagrams.
-
-**Layout patterns to rotate through:**
-
-- **Two-column** -- text left, illustration right
-- **Icon + text rows** -- icon in colored circle, bold header, description below
-- **2x2 or 2x3 grid** -- image on one side, grid of content blocks on the other
-- **Half-bleed image** -- full left or right side with content overlay
-- **Large stat callouts** -- big numbers 60-72pt with small labels below
-- **Comparison columns** -- before/after, pros/cons, side-by-side options
-- **Timeline / process flow** -- numbered steps, arrows
-
-### Spacing
-
-- 0.5" minimum margins from slide edges
-- 0.3-0.5" between content blocks
-- Leave breathing room -- don't fill every inch
-- Use consistent gap sizes (pick 0.3" or 0.5" and stick with it)
-
-### Visual Motif
-
-Pick ONE distinctive element and repeat it across every slide -- rounded image frames, icons in colored circles, thick single-side borders, geometric corner accents. Carry it throughout.
-
----
-
-## Backgrounds & Visual Depth
-
-Don't default to solid white. Build atmosphere:
-
-- Gradient fills (linear or radial, subtle two-tone)
-- Noise textures and grain overlays
-- Geometric patterns as watermark layers
-- Layered transparencies with semi-transparent shapes
-- Dramatic shadows on content cards
-- Decorative border treatments
-
-Match depth to tone: executive decks need subtle texture; pitch decks can go bolder.
-
----
-
-## Anti-Patterns -- Avoid These
-
-- **Don't repeat the same layout** -- vary columns, cards, and callouts across slides
-- **Don't center body text** -- left-align paragraphs and lists; center only titles
-- **Don't skimp on size contrast** -- titles need 36pt+ to stand out from 14-16pt body
-- **Don't default to blue** -- pick colors that reflect the specific topic
-- **Don't create text-only slides** -- add images, icons, charts, or visual elements
-- **Don't forget text box padding** -- set `margin: 0` on text boxes or offset shapes to account for padding
-- **Don't use low-contrast elements** -- icons AND text need strong contrast against backgrounds
-- **NEVER use accent lines under titles** -- hallmark of AI-generated slides; use whitespace or background color instead
-- **Don't style one slide and leave the rest plain** -- commit fully or keep it simple throughout
-- **Don't mix spacing randomly** -- choose one rhythm and hold it
-- **Don't skimp on image resolution** -- 150 DPI minimum for print, 72 DPI for screen
-- **Don't overuse transitions/animations** -- one well-chosen transition style beats a random mix
-
----
-
-## QA -- Required Before Delivery
-
-Assume there are problems. Your first render is almost never correct.
-
-### Content QA
-
-```bash
-python -m markitdown output.pptx
-```
-
-Check for missing content, typos, wrong order.
-
-**Check for leftover placeholders:**
-
-```bash
-python -m markitdown output.pptx | grep -iE "xxxx|lorem|ipsum|this.*(page|slide).*layout"
-```
-
-### Visual QA
-
-Convert to images:
-
-```bash
-python scripts/office/soffice.py --headless --convert-to pdf output.pptx
-pdftoppm -jpeg -r 150 output.pdf slide
-```
-
-Then inspect with a visual QA prompt covering overlapping elements, text overflow, low contrast, uneven gaps, alignment issues, and placeholder remnants.
-
-### Verification Loop
-
-1. Generate -> Convert to images -> Inspect
-2. List issues found (if none, look again more critically)
-3. Fix issues
-4. Re-verify affected slides -- one fix often creates another problem
-5. Repeat until a full pass reveals no new issues
-
-**Do not declare success until at least one fix-and-verify cycle completes.**
-
----
-
-## Gotchas
-
-- **Font availability** -- not all fonts are available on all systems. Verify the target system has your chosen fonts, or embed them.
-- **Slide transitions and animations** -- use sparingly. One well-chosen transition style beats a random mix.
-- **Image resolution** -- use high-res images (150 DPI minimum for print, 72 DPI for screen).
-- **Color consistency** -- apply the same palette rules to charts and data visualizations.
-- **Text box padding** -- when aligning decorative shapes to text edges, account for default text box padding.
-
-## Dependencies
-
-This skill has an isolated Python environment managed by Nexus (provides `markitdown[pptx]` + `Pillow`). After calling `skill_view(name="rich-pptx-design")`, use the `python.path` from the response.
-- `npm install -g pptxgenjs` -- creating from scratch
-- LibreOffice (`soffice`) -- PDF conversion
-- Poppler (`pdftoppm`) -- PDF to images
+Python deps (`python-pptx`, `Pillow`) come from this skill's `requirements.txt` venv. All scripts are in `scripts/`.
+
+## Workflow
+1. **Brief.** Who is in the room, what decision or understanding must they leave with, how many slides (default 6–10), source data. Ask only what you cannot infer.
+2. **Story before layout.** Write the slide titles first, as a chain of conclusions someone could read alone
+   ("A receita acelerou a cada trimestre", not "Receita"). One message per slide. Pick a shape: *decision* (situation → options → recommendation → next steps), *update* (headline KPIs → drivers → risks → asks), *explain* (problem → how it works → example → implications).
+3. **Brand.** The `brand-kit` skill owns it. For a client: `python3 -I ../brand-kit/scripts/brand.py show` (or `--brand NOME`).
+   Never invent a palette; the builder reads colors, chart palette, fonts and logo from the active brand. Pass `--brand NOME` when the user names a client.
+4. **Outline.** Write `outline.json` (schema: `schema/outline.schema.json`; full example: `references/example-outline.json`). Pick the layout by the slide's **job**, not by taste:
+
+| Layout | Use for | Required fields |
+|---|---|---|
+| `cover` | opening | title (+ subtitle, meta) |
+| `section` | chapter break (≤1 per 4 slides) | title (+ number, subtitle) |
+| `kpis` | 2–4 headline numbers | items[{value,label,delta}], optional takeaway |
+| `chart` | one trend/comparison, native chart | chart{type,series}, takeaway[title, ...detail] |
+| `cards` / `two_col` | 2–4 parallel points, before/after, pros/cons | items[{heading, bullets\|text}], optional takeaway |
+| `table` | options compared on ≤4 attributes, ≤8 rows | columns, rows (+ note) |
+| `timeline` | 3–5 milestones | items[{when,heading,text}], optional takeaway |
+| `callout` | the recommendation / key claim | claim, bullets (≤4) |
+| `bullets` | ≤5 short points, optional image | bullets (+ image{path,alt}) |
+
+5. **Build.** `node scripts/build_deck.mjs outline.json -o deck.pptx [--brand NOME]`. Validation errors name the slide and the fix; correct the outline and rerun.
+6. **Lint.** `python scripts/deck_lint.py deck.pptx [--brand NOME]` — exit 2 means errors. It measures text with the brand font and reports overflow, off-slide, overlaps, text under images, minimum fonts, contrast, near-misaligned edges, filler/placeholder text, wrapped KPI numbers, empty areas, repeated layouts, missing alt text, missing logo. Fix at the **outline** (shorten text, split the slide, change layout) until it reports 0 errors. Do not shrink fonts to make things fit.
+7. **Look.** `python scripts/deck_render.py deck.pptx -o render` and read `render/contact-sheet.png`; zoom a suspect slide with `--slide N --crop x0,y0,x1,y1`. The linter cannot judge taste: check hierarchy, balance, empty space, and that every title states a conclusion. Fix and repeat from step 5.
+8. **Deliver.** Save the `.pptx` and `outline.json` next to each other (the outline is the editable source). Tell the user the file path, the brand used, and anything the lint could only warn about. Mention that fonts missing on their machine (e.g. brand fonts) make PowerPoint substitute them.
+
+## Content rules the linter cannot fully enforce
+- Title = conclusion, ≤ 2 lines. Body text is sentences or fragments a person would say; no "Key takeaways:" labels.
+- KPI `value` is short ("R$ 14,1 mi" is the limit); put scale or unit in the label. Never invent numbers: use the user's data, or mark the deck clearly as illustrative (put it in `footer`).
+- A chart needs a takeaway that says what to see in it. Pie/doughnut only for ≤5 parts that sum to a whole; otherwise bar.
+- Vary layouts: never 3 of the same in a row. Not every slide needs a visual, but every slide needs a job.
+- Diagrams (flows, architecture, org charts): use the `diagram-maker` skill, render a PNG (`--transparent` if needed) and place it with `bullets` + `image` (always with `alt`).
+- Photos/illustrations: `image-generator` / `stock-media`; give each an `alt`.
+- Don't: bullets under every title, centered body text, underline rules under titles, dark-with-neon or blue-bar-plus-bullets defaults, more than ~700 characters on a slide.
+
+## Reading or changing an existing deck
+- Read: `python -m markitdown deck.pptx` (text) and `deck_render.py` (look).
+- A deck made by this skill has its `outline.json`: edit that and rebuild.
+- A foreign deck: small edits with python-pptx (text, swap image); then `deck_lint.py` and `deck_render.py`. For a full redesign, extract the content to an outline and rebuild with the brand.
+
+## Troubleshooting
+- `brand-kit indisponível`: the sibling skill `brand-kit` is missing; reinstall bundled skills.
+- Lint says "fontes aproximadas": the brand font is not installed here, so measurements are estimates; keep extra margin and tell the user.
+- `soffice` hangs or fails: `soffice --version` must print a version; if the Homebrew shim is dangling, `brew reinstall --cask libreoffice`.
+- Render differs from PowerPoint: LibreOffice wraps text slightly differently; the lint already leaves a margin, but never rely on exact fit.
+
+Third-party notices: `THIRD_PARTY_NOTICES.md`.
