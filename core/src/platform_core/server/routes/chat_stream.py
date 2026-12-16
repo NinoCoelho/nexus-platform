@@ -262,8 +262,10 @@ async def chat_stream_route(
         # (generators carry their own context) so concurrent
         # streams don't stomp on each other.
         token = CURRENT_SESSION_ID.set(session.id)
-        from ...agent.context import ALLOWED_TOOLS
-        _allowed_token = ALLOWED_TOOLS.set(None)
+        from ...agent.context import ALLOWED_TOOLS, allowed_tools_for_context
+        _allowed_token = ALLOWED_TOOLS.set(
+            allowed_tools_for_context(getattr(session, "context", None))
+        )
 
         turn_job_id = tracker.start(
             type="chat_turn",

@@ -24,7 +24,13 @@ import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from ...agent.context import CURRENT_SESSION_ID, TURN_MAX_ITERATIONS, UNATTENDED
+from ...agent.context import (
+    ALLOWED_TOOLS,
+    CURRENT_SESSION_ID,
+    TURN_MAX_ITERATIONS,
+    UNATTENDED,
+    allowed_tools_for_context,
+)
 from ..job_tracker import track_job
 
 #: Longest label the running-tasks indicator shows without truncating oddly.
@@ -128,8 +134,10 @@ async def run_background_turn(
         session_id=session_id,
     )
     job.__enter__()
+    allowed_token = None
     try:
         session = store.get_or_create(session_id)
+        allowed_token = ALLOWED_TOOLS.set(allowed_tools_for_context(session.context))
         pre_turn = list(session.history)
         turn_history = pre_turn if history_override is None else list(history_override)
         if not ephemeral:
@@ -225,6 +233,8 @@ async def run_background_turn(
                     log.exception("background turn: partial persist failed")
         return result
     finally:
+        if allowed_token is not None:
+            ALLOWED_TOOLS.reset(allowed_token)
         TURN_MAX_ITERATIONS.reset(budget_token)
         UNATTENDED.reset(unattended_token)
         CURRENT_SESSION_ID.reset(token)

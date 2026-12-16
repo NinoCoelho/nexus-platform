@@ -25,6 +25,11 @@ from .reasoning import ReasoningTracker
 log = logging.getLogger(__name__)
 
 
+# Resposta fixa do loom quando 3 lotes idênticos de tool calls falham em
+# sequência (``loom/loop/_loop.py``): descarta o turno sem dizer o que falhou.
+_LOOM_STUCK_PREFIX = "[stopped: model repeated the same failing tool call"
+
+
 class StreamTranslator:
     """Stateful translator from loom events to SSE event dicts.
 
@@ -66,6 +71,8 @@ class StreamTranslator:
         self.materialised_for_iter: bool = False
         self.last_tool_exec_id: str | None = None
         self.last_tool_exec_name: str | None = None
+        self.last_result_name: str = ""
+        self.last_result_text: str = ""
 
         self.full_text: str = ""
         self.working_messages: list[lt.ChatMessage] = []
@@ -106,7 +113,7 @@ class StreamTranslator:
         out: list[dict[str, Any]] = []
 
         if etype == "content_delta":
-            delta = ev.get("delta", "")
+            delta = self._explain_loom_stop(ev.get("delta", ""))
             self.full_text += delta
             self.pending_content_chunks.append(delta)
             self.materialised_for_iter = False
@@ -224,6 +231,7 @@ class StreamTranslator:
         out: list[dict[str, Any]] = []
         tool_name = ev.get("name", "")
         result_text = ev.get("text") or ""
+        self.last_result_name, self.last_result_text = tool_name, result_text
         fields = tool_result_fields(result_text)
         preview = fields["result_preview"]
 
@@ -306,17 +314,36 @@ class StreamTranslator:
         })
         return out
 
+    def _explain_loom_stop(self, text: str) -> str:
+        """Troca a mensagem genérica do loom por uma que diz o que falhou."""
+        if not isinstance(text, str) or not text.startswith(_LOOM_STUCK_PREFIX):
+            return text
+        detail = " ".join(self.last_result_text.split())[:400]
+        tool = f" (`{self.last_result_name}`)" if self.last_result_name else ""
+        msg = (
+            f"The model got stuck repeating the same failing tool call{tool}, "
+            "so I stopped this turn."
+        )
+        if detail:
+            msg += f"\n\nLast tool result: {detail}"
+        return msg + "\n\nTry again or rephrase the request."
+
     def build_persisted_messages(
         self, ev: dict[str, Any],
     ) -> list[ChatMessage]:
         ctx = ev.get("context") or {}
         loom_msgs = ctx.get("messages")
         if loom_msgs:
-            return [
+            msgs = [
                 _from_loom_message(lt.ChatMessage(**m))
                 for m in loom_msgs
                 if m.get("role") != "system"
             ]
+            if msgs and msgs[-1].role == Role.ASSISTANT:
+                fixed = self._explain_loom_stop(msgs[-1].content)
+                if fixed != msgs[-1].content:
+                    msgs[-1] = msgs[-1].model_copy(update={"content": fixed})
+            return msgs
         return self._history_snapshot + [
             ChatMessage(role=Role.USER, content=self._user_msg_content),
             ChatMessage(role=Role.ASSISTANT, content=self.full_text),
