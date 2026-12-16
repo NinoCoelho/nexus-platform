@@ -15,6 +15,8 @@ import StrategiesSection from "../components/admin/StrategiesSection";
 import RoutingSection from "../components/admin/RoutingSection";
 import UsageSection from "../components/admin/UsageSection";
 import WorkersSection from "../components/admin/WorkersSection";
+import VoiceSection from "../components/admin/VoiceSection";
+import PlatformDefaultsSection from "../components/admin/PlatformDefaultsSection";
 import IdentitySection from "../components/admin/IdentitySection";
 import SharepointSection from "../components/admin/SharepointSection";
 import AgentsSection from "../components/admin/AgentsSection";
@@ -42,9 +44,11 @@ const NAV_GROUPS = [
       { id: "models-router", label: "org.nav.models" },
       { id: "routing", label: "org.nav.routing" },
       { id: "credentials", label: "org.nav.credentials" },
-      { id: "workers", label: "org.nav.workers" },
-    ],
       { id: "skill-catalog", label: "org.nav.skillCatalog" },
+      { id: "workers", label: "org.nav.workers" },
+      { id: "voice", label: "org.nav.voice" },
+      { id: "defaults", label: "org.nav.defaults" },
+    ],
   },
   {
     title: "org.nav.company",
@@ -154,11 +158,11 @@ export default function Admin() {
       )}
       {tab === "sessions" && <SessionsSection users={users} />}
       {tab === "credentials" && <OrgCredentialsSection users={users} />}
+      {tab === "skill-catalog" && <SkillCatalogSection />}
       {tab === "devices" && <DevicesSection users={users} />}
       {tab === "models-router" && (
         <>
           <ModelsSection />
-      {tab === "skill-catalog" && <SkillCatalogSection />}
           <ProvidersSection />
           <StrategiesSection />
         </>
@@ -166,6 +170,8 @@ export default function Admin() {
       {tab === "routing" && <RoutingSection />}
       {tab === "usage" && <UsageSection users={users} />}
       {tab === "workers" && <WorkersSection users={users} />}
+      {tab === "voice" && <VoiceSection />}
+      {tab === "defaults" && <PlatformDefaultsSection />}
       {tab === "identity" && <IdentitySection users={users} onRefreshUsers={() => void refreshUsers()} />}
       {tab === "sharepoint" && <SharepointSection />}
       {tab === "agents" && <AgentsSection />}

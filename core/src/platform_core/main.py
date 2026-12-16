@@ -15,6 +15,7 @@ from .agent.registry import build_registry
 from .config import LLM_API_KEY, LLM_BASE_URL, LLM_MODEL, PORT, SKILLS_DIR
 from .config_file import apply_env_overlay
 from .config_file import load as load_config
+from .config_file import load_effective
 from .redact import install_redaction
 from .server.app import create_app
 from .skills.registry import SkillRegistry
@@ -51,7 +52,7 @@ def build_app():
     # Covers root + uvicorn loggers; idempotent on subsequent build_app calls.
     install_redaction(extra_loggers=("httpx", "fastapi"))
 
-    cfg = apply_env_overlay(load_config())
+    cfg = apply_env_overlay(load_effective())
 
     registry = SkillRegistry(SKILLS_DIR)
     provider_registry = build_registry(cfg)

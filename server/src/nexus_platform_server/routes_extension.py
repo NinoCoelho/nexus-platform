@@ -48,10 +48,24 @@ class ResultPayload(BaseModel):
     error: dict[str, Any] | None = None
 
 
+def _require_extension(platform: Any, user_id: str) -> None:
+    """Permissão de grupo `can_extension` (default liberado)."""
+    from .capabilities import flag_allowed
+
+    user = platform.store.get_user(user_id)
+    plan = platform.store.get_plan(str((user or {}).get("plan_id") or ""))
+    if not flag_allowed(plan, "can_extension"):
+        raise ApiProblem(
+            403, "the Chrome extension is not enabled for your group — ask your admin",
+            code="feature_disabled", params={"feature": "can_extension"},
+        )
+
+
 @router.get("/ext/ping")
 def ext_ping(request: Request, client: str = "") -> dict[str, Any]:
     platform = request.app.state.platform
     principal = _principal(request)
+    _require_extension(platform, principal.user_id)
     platform.ext_hub.touch(principal.user_id, client)
     return {
         "ok": True,
@@ -200,6 +214,7 @@ def ext_pair_code(payload: PairCodePayload, request: Request) -> dict[str, Any]:
     """Gera o código de pareamento (exige reautenticação recente, pela web)."""
     platform = request.app.state.platform
     principal = _principal(request)
+    _require_extension(platform, principal.user_id)
     _require_reauth(principal, payload.ticket)
     store = platform.store
     store.prune_pairing_codes()
@@ -228,6 +243,7 @@ def ext_pair(payload: PairPayload, request: Request) -> dict[str, Any]:
     user = platform.store.get_user(str(row["user_id"]))
     if not user or user["status"] != "active":
         raise ApiProblem(400, "invalid pairing code", code="pair_code_invalid")
+    _require_extension(platform, str(user["id"]))
     device_id = f"dev-{secrets.token_hex(5)}"
     device_token = gen_token(32)
     name = (payload.name or "Chrome").strip()[:60] or "Chrome"
@@ -272,6 +288,7 @@ def ext_device_token(payload: DeviceTokenPayload, request: Request) -> dict[str,
     user = platform.store.get_user(str(device["user_id"]))
     if not user or user["status"] != "active":
         raise ApiProblem(401, "device revoked", code="device_revoked")
+    _require_extension(platform, str(user["id"]))
     platform.store.touch_device(str(device["device_id"]), _clean_version(payload.client_version))
     return platform.auth._issue_session(user, request.headers.get("user-agent", ""))
 

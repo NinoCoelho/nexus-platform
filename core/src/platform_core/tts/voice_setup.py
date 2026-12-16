@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from ..config_file import load as load_config
+from ..config_file import load_effective as load_config
 from .dispatch import DEFAULT_VOICES
 from .piper import ensure_voice, voice_paths, warm_voice_cache
 

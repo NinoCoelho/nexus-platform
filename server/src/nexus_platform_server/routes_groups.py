@@ -134,7 +134,19 @@ def patch_group(group_id: str, payload: GroupPatch, request: Request) -> dict[st
     )
     if updated is None:
         raise ApiProblem(404, "group not found", code="group_not_found")
+    if payload.flags is not None:
+        refresh_group_workers(request, group_id)
     return updated
+
+
+def refresh_group_workers(request: Request, group_id: str) -> None:
+    """Permissões do grupo valem ao vivo: reescreve o estado dos workers dos membros."""
+    supervisor = getattr(request.app.state.platform, "supervisor", None)
+    if supervisor is None:
+        return
+    for user in _store(request).list_users():
+        if user.get("plan_id") == group_id:
+            supervisor.refresh_capability_state(str(user["id"]))
 
 
 # --- rotas -------------------------------------------------------------------

@@ -333,6 +333,57 @@ def load() -> NexusConfig:
     return _parse(raw)
 
 
+def apply_host_policy(cfg: NexusConfig) -> NexusConfig:
+    """Sobrepõe a config do usuário com a política global do admin (voz, busca, limites).
+
+    Só leitura: o resultado nunca deve ir para ``save()`` (o ``config.toml`` do
+    usuário não recebe os valores do admin). Sem política do host → ``cfg``.
+    """
+    from . import host_policy
+
+    updates: dict[str, Any] = {}
+    voice = host_policy.global_section("voice") or {}
+    stt = voice.get("transcription")
+    if isinstance(stt, dict) and stt:
+        remote = stt.get("remote")
+        flat = {k: v for k, v in stt.items() if k != "remote"}
+        base = cfg.transcription
+        if isinstance(remote, dict):
+            flat["remote"] = base.remote.model_copy(update=remote)
+        updates["transcription"] = base.model_copy(update=flat)
+    tts = voice.get("tts")
+    if isinstance(tts, dict) and tts:
+        updates["tts"] = cfg.tts.model_copy(update=tts)
+    if not host_policy.feature_allowed("can_voice"):
+        # Grupo sem voz: nenhum TTS nem ack falado, qualquer que seja a config.
+        updates["tts"] = (updates.get("tts") or cfg.tts).model_copy(update={"enabled": False})
+
+    search = host_policy.global_section("search")
+    if search:
+        flat = {k: v for k, v in search.items() if k != "providers"}
+        if isinstance(search.get("providers"), list):
+            flat["providers"] = [
+                SearchProviderEntry(**p) for p in search["providers"] if isinstance(p, dict)
+            ]
+        updates["search"] = cfg.search.model_copy(update=flat)
+
+    agent = host_policy.global_section("agent")
+    if agent:
+        allowed = {k: v for k, v in agent.items() if k in host_policy.AGENT_LIMIT_KEYS}
+        if allowed:
+            updates["agent"] = cfg.agent.model_copy(update=allowed)
+    return cfg.model_copy(update=updates) if updates else cfg
+
+
+# compat: nome anterior (só voz)
+apply_host_voice = apply_host_policy
+
+
+def load_effective() -> NexusConfig:
+    """``load()`` + política global do host (voz). Para caminhos de leitura."""
+    return apply_host_policy(load())
+
+
 # mtime-keyed cache for hot paths (chat stream, broker poller, heartbeat
 # drivers) that re-read the config repeatedly per request/tick. The file is
 # small but re-parsing TOML + rebuilding the dataclass tree on every chat POST

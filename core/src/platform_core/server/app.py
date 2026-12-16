@@ -245,8 +245,12 @@ def create_app(
         # the chat YOLO never leaks into work nobody is watching.
         from ..agent.context import UNATTENDED
 
+        from .. import host_policy
+
         s = settings_store.get()
-        return s.yolo_scheduled if UNATTENDED.get() else s.yolo_mode
+        if UNATTENDED.get():
+            return s.yolo_scheduled and host_policy.feature_allowed("can_yolo_jobs")
+        return s.yolo_mode and host_policy.feature_allowed("can_yolo_session")
 
     ask_user_handler = AskUserHandler(
         session_store=sessions,

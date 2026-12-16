@@ -49,6 +49,7 @@ struct AuthClient {
 
     func login(server: URL, email: String, password: String) async throws -> LoginResult {
         var req = URLRequest(url: server.appendingPathComponent("auth/login"))
+        req.setValue("ios", forHTTPHeaderField: "X-Nexus-Client")
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -82,6 +83,7 @@ struct AuthClient {
     /// `GET /auth/me`: idioma da conta (`pt`|`en`|`es`; nil = seguir o aparelho).
     func accountLanguage(server: URL, token: String) async throws -> String? {
         var req = URLRequest(url: server.appendingPathComponent("auth/me"))
+        req.setValue("ios", forHTTPHeaderField: "X-Nexus-Client")
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response): (Data, URLResponse)

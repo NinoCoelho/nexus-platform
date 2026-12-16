@@ -134,6 +134,9 @@ class _FakeStore:
     def disabled_skills(self, user_id: str) -> list[str]:
         return []  # §14.1 overrides — nenhum toggle nestes testes
 
+    def get_global_setting(self, key: str):
+        return None  # config global do admin — nenhuma nestes testes
+
 
 def _supervisor(tmp_path: Path, store, online: dict):
     config = PlatformConfig(

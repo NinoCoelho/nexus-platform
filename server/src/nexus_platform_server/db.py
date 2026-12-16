@@ -162,6 +162,9 @@ CREATE TABLE IF NOT EXISTS models(
   deployment TEXT NOT NULL DEFAULT '', routing_enabled INTEGER NOT NULL DEFAULT 1,
   allow_fallback INTEGER NOT NULL DEFAULT 1, cached_input_price REAL
 );
+CREATE TABLE IF NOT EXISTS global_settings(
+  key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at TEXT
+);
 CREATE TABLE IF NOT EXISTS router_config(
   id INTEGER PRIMARY KEY CHECK (id=1), default_model TEXT, fallback_model TEXT,
   complex_enabled INTEGER, complex_model TEXT, updated_at TEXT
@@ -1182,9 +1185,6 @@ class PlatformStore:
         ).fetchall()
         return [str(r["skill"]) for r in rows]
 
-    # --- §14.1 overrides de skills por usuário -------------------------------
-
-    def set_skill_override(self, user_id: str, skill: str, enabled: bool) -> None:
     # --- catálogo de skills (publicar → clonar → promover) -------------------
 
     def effective_org_skills(self, user: dict[str, Any]) -> set[str]:
@@ -1308,6 +1308,9 @@ class PlatformStore:
             self._conn.execute("DELETE FROM org_skill_access WHERE skill=?", (skill,))
             self._conn.commit()
 
+    # --- §14.1 overrides de skills por usuário -------------------------------
+
+    def set_skill_override(self, user_id: str, skill: str, enabled: bool) -> None:
         """Toggle explícito do usuário (ligado ou desligado persistem)."""
         self._conn.execute(
             "INSERT INTO skill_overrides(user_id, skill, enabled, updated_at) "
@@ -1585,6 +1588,29 @@ class PlatformStore:
                 )
             self._conn.commit()
             return True
+
+    def get_global_setting(self, key: str) -> dict[str, Any] | None:
+        """Config global do admin (JSON objeto) ou None se nunca gravada."""
+        row = self._conn.execute(
+            "SELECT value_json FROM global_settings WHERE key = ?", (key,)
+        ).fetchone()
+        if not row:
+            return None
+        try:
+            data = json.loads(row[0])
+        except (json.JSONDecodeError, TypeError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def set_global_setting(self, key: str, value: dict[str, Any]) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "INSERT INTO global_settings(key, value_json, updated_at) VALUES(?, ?, ?)"
+                " ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,"
+                " updated_at=excluded.updated_at",
+                (key, json.dumps(value, ensure_ascii=False), _now_iso()),
+            )
+            self._conn.commit()
 
     def get_router_config(self) -> dict[str, Any] | None:
         row = self._conn.execute("SELECT * FROM router_config WHERE id = 1").fetchone()

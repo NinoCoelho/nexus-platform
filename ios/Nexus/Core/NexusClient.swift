@@ -67,6 +67,8 @@ final class NexusClient {
         }
         var req = URLRequest(url: components.url!)
         req.httpMethod = method
+        // O gateway usa isto para aplicar a permissão de grupo "iOS" (can_ios).
+        req.setValue("ios", forHTTPHeaderField: "X-Nexus-Client")
         if let token = authority?.currentToken {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }

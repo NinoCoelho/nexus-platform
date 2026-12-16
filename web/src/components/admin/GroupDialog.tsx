@@ -21,11 +21,25 @@ const SECTIONS = [
   { id: "modelos", label: "org.groupDialog.secModels" },
   { id: "terminal", label: "org.groupDialog.secTerminal" },
   { id: "socket", label: "org.groupDialog.secSocket" },
+  { id: "recursos", label: "org.groupDialog.secFeatures" },
 ] as const satisfies readonly { id: string; label: I18nKey }[];
 
 type SectionId = (typeof SECTIONS)[number]["id"];
 
 // "*" / "*:*" na allowlist = qualquer destino público (o checkbox gerencia essa entrada)
+// Permissões "Recursos" e o default quando a flag está ausente (espelha
+// FEATURE_DEFAULTS do gateway: YOLO é opt-in, o resto vem liberado).
+const FEATURE_KEYS = [
+  { key: "can_voice", label: "org.groupDialog.featVoice", def: true },
+  { key: "can_yolo_session", label: "org.groupDialog.featYoloSession", def: false },
+  { key: "can_yolo_jobs", label: "org.groupDialog.featYoloJobs", def: false },
+  { key: "can_extension", label: "org.groupDialog.featExtension", def: true },
+  { key: "can_ios", label: "org.groupDialog.featIos", def: true },
+] as const satisfies readonly { key: string; label: I18nKey; def: boolean }[];
+
+const featureDefaults = (): Record<string, boolean> =>
+  Object.fromEntries(FEATURE_KEYS.map((f) => [f.key, f.def]));
+
 const isAnySocket = (e: string) => ["*", "*:*"].includes(String(e).trim());
 
 export default function GroupDialog({
@@ -66,6 +80,7 @@ export default function GroupDialog({
     egress: "", jobs: "0", jobTimeout: "3600", disk: "1024",
   });
   const [sock, setSock] = useState({ on: false, all: false, allow: "", timeout: "15", bytes: "65536" });
+  const [feat, setFeat] = useState<Record<string, boolean>>(featureDefaults);
   const [termStatus, setTermStatus] = useState<{ enabled: boolean; available: boolean } | null>(null);
 
   const creating = current === null;
@@ -127,6 +142,20 @@ export default function GroupDialog({
   }, [current?.id, current?.flags_json]);
 
   useEffect(() => {
+    if (current === null) return;
+    try {
+      const f = JSON.parse(current.flags_json) as Record<string, unknown>;
+      setFeat(
+        Object.fromEntries(
+          FEATURE_KEYS.map((x) => [x.key, typeof f[x.key] === "boolean" ? (f[x.key] as boolean) : x.def]),
+        ),
+      );
+    } catch {
+      setFeat(featureDefaults());
+    }
+  }, [current?.id, current?.flags_json]);
+
+  useEffect(() => {
     if (section !== "terminal") return;
     api<{ enabled: boolean; available: boolean }>("GET", "/admin/terminal/status")
       .then(setTermStatus)
@@ -159,6 +188,29 @@ export default function GroupDialog({
       next.terminal_network = term.network;
       next.terminal_egress_allow = term.egress.split("\n").map((l) => l.trim()).filter(Boolean);
       const updated = await api<GroupRow>("PATCH", `/admin/groups/${current.id}`, { flags: next });
+      setCurrent(updated);
+      onGroupsChanged();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function saveFeatures() {
+    if (!current) return;
+    setSaving(true);
+    setError("");
+    try {
+      let base: Record<string, unknown> = {};
+      try {
+        base = JSON.parse(current.flags_json) as Record<string, unknown>;
+      } catch {
+        /* recomeça de {} */
+      }
+      const updated = await api<GroupRow>("PATCH", `/admin/groups/${current.id}`, {
+        flags: { ...base, ...feat },
+      });
       setCurrent(updated);
       onGroupsChanged();
     } catch (e) {
@@ -558,6 +610,26 @@ export default function GroupDialog({
             </section>
           )}
           {/* ── Socket no servidor ─────────────────────────────────────── */}
+          {/* ── Recursos (voz, YOLO, extensão, iOS) ─────────────────────── */}
+          {!creating && section === "recursos" && (
+            <section className="settings-section admin-dsec">
+              <h3>{t("org.groupDialog.featTitle")}</h3>
+              <p className="settings-help">{t("org.groupDialog.featHelp")}</p>
+              {FEATURE_KEYS.map((f) => (
+                <label key={f.key} className="settings-field">
+                  <span>{t(f.label)}</span>
+                  <input
+                    type="checkbox"
+                    checked={feat[f.key] ?? f.def}
+                    onChange={(e) => setFeat({ ...feat, [f.key]: e.target.checked })}
+                  />
+                </label>
+              ))}
+              <Button variant="primary" onClick={() => void saveFeatures()} disabled={saving}>
+                {saving ? t("org.groupDialog.saving") : t("org.groupDialog.saveFeatures")}
+              </Button>
+            </section>
+          )}
           {!creating && section === "socket" && (
             <section className="settings-section admin-dsec">
               <h3>{t("org.groupDialog.socketTitle")}</h3>

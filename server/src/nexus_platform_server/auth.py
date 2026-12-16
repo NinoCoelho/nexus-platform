@@ -11,6 +11,7 @@ from typing import Any
 
 from fastapi import Request
 
+from .capabilities import flag_allowed
 from .config import PlatformConfig
 from .db import PlatformStore
 from .errors import ApiProblem
@@ -170,6 +171,14 @@ class AuthService:
             user = self._store.get_user(str(claims.get("sub", "")))
             if not user or user["status"] != "active":
                 return None
+            # Permissão de grupo "iOS": o app se identifica por X-Nexus-Client.
+            if request.headers.get("x-nexus-client", "").lower() == "ios" and not flag_allowed(
+                self._store.get_plan(str(user.get("plan_id") or "")), "can_ios"
+            ):
+                raise ApiProblem(
+                    403, "the iOS app is not enabled for your group — ask your admin",
+                    code="feature_disabled", params={"feature": "can_ios"},
+                )
             return Principal(
                 user_id=str(user["id"]), role=str(user["role"]), session_id=session["id"]
             )
