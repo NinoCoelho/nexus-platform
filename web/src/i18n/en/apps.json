@@ -357,6 +357,7 @@
   "apps.rows.deleteTitle": "Delete row?",
   "apps.rows.deleteMsg": "This row will be permanently removed.",
   "apps.rows.csvEmpty": "The CSV has no data rows",
+  "apps.rows.csvNoMatch": "No CSV column matches this table's fields — nothing was imported",
   "apps.rows.imported": "{n} rows imported",
   "apps.rows.saveViewMsg": "Save the current filter, sort order, and columns as a view named:",
   "apps.rows.viewNamePh": "View name…",

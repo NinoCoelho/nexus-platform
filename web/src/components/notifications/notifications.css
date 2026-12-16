@@ -38,6 +38,8 @@
 .nt-item, .nt-job-main {
   display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left;
   padding: var(--space-3); background: none; border: 0; color: var(--text); cursor: pointer;
+  /* button global tem height:32px; aqui o cartão cresce com o conteúdo (várias linhas) */
+  height: auto;
 }
 .nt-item:hover:not(:disabled), .nt-job-main:hover:not(:disabled) { background: var(--hover); }
 .nt-item:disabled, .nt-job-main:disabled { cursor: default; }

@@ -357,6 +357,7 @@
   "apps.rows.deleteTitle": "Excluir linha?",
   "apps.rows.deleteMsg": "Esta linha será removida permanentemente.",
   "apps.rows.csvEmpty": "O CSV não tem linhas de dados",
+  "apps.rows.csvNoMatch": "Nenhuma coluna do CSV corresponde aos campos desta tabela — nada foi importado",
   "apps.rows.imported": "{n} linhas importadas",
   "apps.rows.saveViewMsg": "Salvar o filtro, a ordenação e as colunas atuais como uma visão chamada:",
   "apps.rows.viewNamePh": "Nome da visão…",

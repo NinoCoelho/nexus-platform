@@ -357,6 +357,7 @@
   "apps.rows.deleteTitle": "¿Eliminar fila?",
   "apps.rows.deleteMsg": "Esta fila se eliminará permanentemente.",
   "apps.rows.csvEmpty": "El CSV no tiene filas de datos",
+  "apps.rows.csvNoMatch": "Ninguna columna del CSV coincide con los campos de esta tabla — no se importó nada",
   "apps.rows.imported": "{n} filas importadas",
   "apps.rows.saveViewMsg": "Guardar el filtro, el orden y las columnas actuales como una vista llamada:",
   "apps.rows.viewNamePh": "Nombre de la vista…",

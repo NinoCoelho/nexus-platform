@@ -192,6 +192,7 @@ export function useDataTableActions({
         const { headers, rows: csvRows } = parseCSV(String(reader.result ?? ""));
         if (csvRows.length === 0) { setError(t("apps.rows.csvEmpty")); return; }
         const knownNames = new Set(fields.map((f) => f.name));
+        if (!headers.some((h) => knownNames.has(h))) { setError(t("apps.rows.csvNoMatch")); return; }
         const cleaned = csvRows.map((r) => {
           const obj: RowRecord = {};
           for (const h of headers) {

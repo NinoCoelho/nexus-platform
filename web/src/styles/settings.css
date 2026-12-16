@@ -2,7 +2,7 @@
 .dialog.dialog-wide:has(.settings-body) { width: min(620px, 94vw); max-width: 620px; }
 
 .settings-nav { flex-basis: 132px; border-right-color: var(--border); }
-.settings-nav-item { font-size: var(--text-sm); position: relative; }
+.settings-nav-item { font-size: var(--text-sm); position: relative; height: auto; min-height: 32px; /* rótulos longos (es/pt) quebram linha */ }
 .settings-nav-item.active {
   background: transparent;
   color: var(--text);
