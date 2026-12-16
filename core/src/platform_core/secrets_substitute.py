@@ -58,3 +58,21 @@ def _resolve_str(s: str) -> str:
         return val if val is not None else m.group(0)
 
     return _PLACEHOLDER_RE.sub(_repl, s)
+
+
+def unresolved(value: Any) -> list[str]:
+    """Names of ``$NAME`` placeholders that survived :func:`resolve`.
+
+    Call on already-substituted args: anything still matching the placeholder
+    pattern had no env var and no stored secret behind it.
+    """
+    found: list[str] = []
+    if isinstance(value, str):
+        found.extend(m.group(1) for m in _PLACEHOLDER_RE.finditer(value))
+    elif isinstance(value, list):
+        for v in value:
+            found.extend(unresolved(v))
+    elif isinstance(value, dict):
+        for v in value.values():
+            found.extend(unresolved(v))
+    return list(dict.fromkeys(found))

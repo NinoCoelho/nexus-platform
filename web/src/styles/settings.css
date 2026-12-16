@@ -132,3 +132,8 @@
   .dialog:has(.settings-body) .settings-body { overflow-y: auto; }
   .dialog:has(.settings-body) .settings-content { overflow: visible; }
 }
+
+.settings-section .cred-pending {
+  font-size: 11px; padding: 1px 8px; border-radius: var(--radius-pill, 999px);
+  color: var(--attention); border: 1px solid color-mix(in srgb, var(--attention) 40%, transparent);
+}

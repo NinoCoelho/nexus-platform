@@ -85,6 +85,13 @@ class WorkerSupervisor:
         for handle in list(self._workers.values()):
             await self._terminate(handle)
 
+    def worker_started_at(self, user_id: str) -> float | None:
+        """Epoch do spawn do worker vivo do usuário (None = sem worker)."""
+        handle = self._workers.get(user_id)
+        if handle is None or handle.proc.poll() is not None:
+            return None
+        return handle.started_wall
+
     # --- spawn / ensure ------------------------------------------------------
     async def ensure(self, user_id: str) -> WorkerHandle:
         handle = self._workers.get(user_id)

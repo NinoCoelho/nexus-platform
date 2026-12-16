@@ -27,6 +27,7 @@ class WorkerHandle:
     log_path: str
     client: httpx.AsyncClient
     started_at: float
+    started_wall: float = field(default_factory=time.time)  # relógio de parede: compara com updated_at
     last_active: float = field(default_factory=time.monotonic)
     active_streams: int = 0
     # True só depois do /health responder. O handle é registrado ANTES (o worker

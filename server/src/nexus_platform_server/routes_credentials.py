@@ -63,6 +63,16 @@ class GrantsPayload(BaseModel):
     grants: list[GrantPayload]
 
 
+def _stamp(iso: str) -> float:
+    import datetime as _dt
+
+    try:
+        d = _dt.datetime.fromisoformat(iso)
+    except ValueError:
+        return 0.0
+    return (d if d.tzinfo else d.replace(tzinfo=_dt.UTC)).timestamp()
+
+
 def _origin_of(cred: dict[str, Any]) -> str:
     if cred["scope"] == "user":
         return "user"
@@ -82,8 +92,12 @@ def list_my_credentials(request: Request) -> list[dict[str, Any]]:
     if user is None:
         raise ApiProblem(401, "unauthorized", code="unauthorized")
     out: list[dict[str, Any]] = []
+    started = platform.supervisor.worker_started_at(principal.user_id)
     for cred in platform.store.resolve_credentials_for_user(user):
         out.append({
+            # True: o worker atual já tem o valor; False: criada/alterada depois do
+            # spawn (só vale numa sessão nova); None: sem worker — vale no próximo.
+            "active": None if started is None else _stamp(cred["updated_at"]) <= started,
             "id": cred["id"],
             "name": cred["name"],
             "kind": cred["kind"],
