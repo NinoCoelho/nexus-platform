@@ -1,5 +1,5 @@
 /* Vault — extensões (preview, editor, conexões, histórico, árvore com arrastar). Só tokens. */
-.vault-preview { max-width: var(--measure); margin: 0 auto; padding: var(--space-8) var(--space-6); display: flex; flex-direction: column; gap: var(--space-3); align-items: flex-start; }
+.vault-preview { max-width: none; margin: 0; padding: var(--space-8) var(--space-6); display: flex; flex-direction: column; gap: var(--space-3); align-items: flex-start; }
 .vault-preview-image img, .vault-preview-video video { max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); }
 .vault-preview-pdf { max-width: none; height: 100%; align-items: stretch; }
 .vault-preview-pdf iframe { flex: 1; min-height: 70vh; width: 100%; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); }
@@ -23,7 +23,7 @@
 .vault-suggest button { display: block; width: 100%; text-align: left; border: none; background: none; padding: 4px var(--space-2); font: inherit; font-size: var(--text-sm); color: var(--text-secondary); cursor: pointer; border-radius: var(--radius-control); }
 .vault-suggest button:hover, .vault-suggest button.active { background: var(--selected); color: var(--accent); }
 
-.vault-links { max-width: var(--measure); margin: 0 auto; padding: var(--space-4) var(--space-6) var(--space-16); border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-6); font-family: var(--font-ui); }
+.vault-links { max-width: none; margin: 0; padding: var(--space-4) var(--space-6) var(--space-16); border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-6); font-family: var(--font-ui); }
 .vault-links h3 { margin: 0 0 var(--space-2); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
 .vault-links h3 span { font-weight: 400; margin-left: 4px; }
 .vault-links ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }

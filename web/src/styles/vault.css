@@ -46,7 +46,7 @@
 .vault-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 
 .vault-main .vault-content {
-  max-width: var(--measure); margin: 0 auto; padding: var(--space-10) var(--space-6) var(--space-16);
+  max-width: none; margin: 0; padding: var(--space-10) var(--space-6) var(--space-16);
   font-family: var(--font-reading); font-size: var(--text-reading); line-height: var(--leading-reading, 1.65);
   color: var(--text); overflow: visible;
 }
@@ -67,7 +67,7 @@
 .vault-content th { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); border-bottom-color: var(--border-strong); }
 
 .vault-main .vault-editor {
-  display: block; width: 100%; max-width: var(--measure); min-height: 100%; margin: 0 auto;
+  display: block; width: 100%; max-width: none; min-height: 100%; margin: 0;
   box-sizing: border-box; padding: var(--space-8) var(--space-6);
   background: transparent; color: var(--text); border: none; outline: none; resize: none;
   font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.7;
