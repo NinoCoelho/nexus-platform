@@ -57,5 +57,7 @@
   "shell.model.moreAria": "Mais modelos",
   "shell.model.empty": "nenhum modelo no catálogo",
   "shell.calendar.snoozed": "Alarme adiado em {minutes} min",
-  "shell.calendar.alarmFailed": "Não foi possível atualizar o alarme"
+  "shell.calendar.alarmFailed": "Não foi possível atualizar o alarme",
+  "shell.nav.suggestions": "Sugestões",
+  "shell.palette.kw.suggestions": "skills sonhos propostas revisar caixa"
 }

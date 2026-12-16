@@ -57,5 +57,7 @@
   "shell.model.moreAria": "More models",
   "shell.model.empty": "no models in the catalog",
   "shell.calendar.snoozed": "Alarm snoozed for {minutes} min",
-  "shell.calendar.alarmFailed": "Couldn't update the alarm"
+  "shell.calendar.alarmFailed": "Couldn't update the alarm",
+  "shell.nav.suggestions": "Suggestions",
+  "shell.palette.kw.suggestions": "skills dream proposals review inbox"
 }

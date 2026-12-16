@@ -75,9 +75,6 @@
   "secrets.py": {
     "path_home": 1
   },
-  "server/routes/dream.py": {
-    "path_home": 1
-  },
   "server/routes/ext.py": {
     "local_first_surface": 6
   },

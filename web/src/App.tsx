@@ -6,6 +6,7 @@ import {
   Database,
   Columns3,
   Brain,
+  Lightbulb,
   MessageSquare,
   Monitor,
   Moon,
@@ -37,6 +38,8 @@ import { OPEN_KB_EVENT } from "./components/kb/KbLink";
 import { applyAccountLanguage, fmtCurrency, useT } from "./i18n";
 // Mente (grafos, heartbeat, sonhos) é pesada: só baixa ao abrir.
 const Mente = lazy(() => import("./screens/Mente"));
+const SuggestionsInbox = lazy(() => import("./components/suggestions/SuggestionsInbox"));
+import { useSuggestionCount } from "./components/suggestions/SuggestionsInbox";
 import { NotificationsProvider } from "./components/notifications/NotificationsProvider";
 import { NotificationsHeader } from "./components/notifications/NotificationsHeader";
 
@@ -51,6 +54,7 @@ type View =
   | "kanban"
   | "apps"
   | "mente"
+  | "suggestions"
   | "admin";
 
 const NAV: { id: View; icon: React.ReactNode }[] = [
@@ -62,6 +66,7 @@ const NAV: { id: View; icon: React.ReactNode }[] = [
   { id: "kanban", icon: <Columns3 size={16} /> },
   { id: "apps", icon: <Database size={16} /> },
   { id: "mente", icon: <Brain size={16} /> },
+  { id: "suggestions", icon: <Lightbulb size={16} /> },
 ];
 
 const NAV_KEYS = {
@@ -73,6 +78,7 @@ const NAV_KEYS = {
   kanban: "shell.nav.kanban",
   apps: "shell.nav.apps",
   mente: "shell.nav.mente",
+  suggestions: "shell.nav.suggestions",
   admin: "shell.nav.admin",
 } as const;
 
@@ -97,6 +103,7 @@ export default function App() {
   useThemeEffect();
   useThemeSetting(); // re-renderiza o shell quando o tema muda (ex.: em Configurações)
 
+  const suggestionCount = useSuggestionCount(me !== null, view);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Sessão escolhida na tela de Sessões para abrir no Chat — consumida via
@@ -238,6 +245,7 @@ export default function App() {
             >
               {item.icon}
               <span>{t(NAV_KEYS[item.id as keyof typeof NAV_KEYS])}</span>
+              {item.id === "suggestions" && suggestionCount > 0 && <span className="nav-badge" aria-label={String(suggestionCount)}>{suggestionCount}</span>}
             </button>
           ))}
           {meSafe.role === "master" && (
@@ -316,6 +324,11 @@ export default function App() {
         {view === "mente" && (
           <Suspense fallback={<p className="ax-note ax-loading">{t("common.loading")}</p>}>
             <Mente onOpenInVault={(path) => { setPendingVaultPath(path); setView("vault"); }} />
+          </Suspense>
+        )}
+        {view === "suggestions" && (
+          <Suspense fallback={<p className="ax-note ax-loading">{t("common.loading")}</p>}>
+            <SuggestionsInbox />
           </Suspense>
         )}
         {view === "admin" && meSafe.role === "master" && <Admin />}

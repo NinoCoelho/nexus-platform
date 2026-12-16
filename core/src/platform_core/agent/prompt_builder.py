@@ -107,8 +107,16 @@ def _memory_summary() -> str:
     md = _memory_dir()
     if not md.exists():
         return ""
-    files = sorted(md.rglob("*.md"), key=lambda p: p.stat().st_mtime, reverse=True)
-    files = files[:_MEMORY_TOP_N]
+    def _rank(p: Path) -> tuple[int, float]:
+        try:
+            head = p.read_bytes()[:400].decode("utf-8", errors="ignore")
+        except OSError:
+            head = ""
+        pinned = head.startswith("---") and "pinned: true" in head
+        return (0 if pinned else 1, -p.stat().st_mtime)
+
+    files = [f for f in md.rglob("*.md") if "_forgotten" not in f.relative_to(md).parts]
+    files = sorted(files, key=_rank)[:_MEMORY_TOP_N]
     if not files:
         return ""
     lines = ["## Memory", ""]

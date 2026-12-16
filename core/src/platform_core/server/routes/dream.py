@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
-from ...home import dreams_dir, dream_suggestions_dir
+from ...home import dreams_dir, dream_suggestions_dir, skills_dir
 
 log = logging.getLogger(__name__)
 
@@ -210,7 +211,19 @@ async def dream_suggestion_accept(filename: str, request: Request) -> dict[str, 
     name_match = re.search(r"skill_name:\s*(.+)", content)
     skill_name = name_match.group(1).strip() if name_match else filename.split("-")[0]
 
-    skill_dir = Path.home() / ".nexus-platform" / "skills" / skill_name
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", skill_name):
+        raise HTTPException(status_code=422, detail="invalid skill name")
+    from ...skills.guard import scan
+
+    verdict = scan(draft)
+    if verdict.level == "dangerous":
+        raise HTTPException(
+            status_code=422,
+            detail="skill blocked by safety scan: " + ", ".join(f.pattern for f in verdict.findings),
+        )
+    skill_dir = skills_dir() / skill_name
+    if (skill_dir / "SKILL.md").exists():
+        raise HTTPException(status_code=409, detail="skill already exists")
     skill_dir.mkdir(parents=True, exist_ok=True)
     (skill_dir / "SKILL.md").write_text(draft, encoding="utf-8")
 

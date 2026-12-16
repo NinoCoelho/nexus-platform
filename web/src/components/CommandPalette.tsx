@@ -1,12 +1,12 @@
 import "../styles/palette.css";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
-  MessageSquare, FolderOpen, CalendarDays, Columns3, Database, Brain,
+  MessageSquare, FolderOpen, CalendarDays, Columns3, Database, Brain, Lightbulb,
   ShieldCheck, Sun, Moon, Search, CornerDownLeft,
 } from "lucide-react";
 import { useT } from "../i18n";
 
-type View = "loading" | "auth" | "chat" | "vault" | "calendar" | "kanban" | "apps" | "mente" | "admin";
+type View = "loading" | "auth" | "chat" | "vault" | "calendar" | "kanban" | "apps" | "mente" | "suggestions" | "admin";
 
 type Command = {
   id: string;
@@ -51,6 +51,7 @@ export function CommandPalette({
       nav("kanban", t("shell.nav.kanban"), <Columns3 size={15} />, t("shell.palette.kw.kanban")),
       nav("apps", t("shell.nav.apps"), <Database size={15} />, t("shell.palette.kw.apps")),
       nav("mente", t("shell.nav.mente"), <Brain size={15} />, t("shell.palette.kw.mente")),
+      nav("suggestions", t("shell.nav.suggestions"), <Lightbulb size={15} />, t("shell.palette.kw.suggestions")),
     ];
     if (role === "master") {
       list.push(nav("admin", t("shell.nav.admin"), <ShieldCheck size={15} />, t("shell.palette.kw.admin")));

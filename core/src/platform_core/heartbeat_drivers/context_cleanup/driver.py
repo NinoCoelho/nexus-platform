@@ -24,7 +24,7 @@ log = logging.getLogger(__name__)
 class Driver(HeartbeatDriver):
     async def check(self, state: dict[str, Any]) -> tuple[list[HeartbeatEvent], dict[str, Any]]:
         try:
-            from ...context_artifacts import sweep_context_artifacts
+            from platform_core.context_artifacts import sweep_context_artifacts
 
             # Filesystem work off the event loop — the tick must stay fast.
             stats = await asyncio.to_thread(sweep_context_artifacts)

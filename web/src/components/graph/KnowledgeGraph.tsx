@@ -5,7 +5,7 @@ import { errMsg } from "../mind/http";
 import { graphApi, type KDetail, type KEntity, type KHealth, type KHit, type KStats, type KSubgraph } from "./api";
 import { rootMap, typeColor } from "./colors";
 import TaxonomyPanel from "./TaxonomyPanel";
-import ForceGraph, { type GEdge, type GNode } from "./ForceGraph3D";
+import ForceGraph, { type GEdge, type GNode } from "./OrganicGraph";
 import { useT } from "../../i18n";
 
 const nodeR = (degree: number) => 5 + Math.min(10, Math.sqrt(degree) * 2.2);

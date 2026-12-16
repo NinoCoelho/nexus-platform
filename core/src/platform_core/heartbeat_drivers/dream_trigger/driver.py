@@ -9,7 +9,7 @@ from typing import Any
 
 from loom.heartbeat import HeartbeatDriver, HeartbeatEvent
 
-from ....home import dream_db, sessions_db
+from platform_core.home import dream_db, sessions_db
 
 log = logging.getLogger(__name__)
 

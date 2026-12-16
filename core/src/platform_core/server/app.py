@@ -563,6 +563,7 @@ def create_app(
     # ── mount routers ──────────────────────────────────────────────────────────
     from .routes.bootstrap import router as bootstrap_router
     from .routes.bots import router as bots_router
+    from .routes.brain import router as brain_router
     from .routes.browser import router as browser_router
     from .routes.catalog import router as catalog_router
     from .routes.chat import router as chat_router
@@ -616,6 +617,7 @@ def create_app(
     app.include_router(sessions_router)
     app.include_router(sessions_vault_router)
     app.include_router(graph_router)
+    app.include_router(brain_router)
     app.include_router(vault_router)
     app.include_router(vault_kanban_router)
     app.include_router(vault_calendar_router)
