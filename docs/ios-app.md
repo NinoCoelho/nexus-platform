@@ -1,9 +1,9 @@
 # App iOS remoto do Nexus Platform
 
-App nativo (SwiftUI, iOS 17+) que fala com o **gateway** do platform: login por
-e-mail/senha, chat com os bots do usuário, vault, HITL e avisos por push. Nasceu
+App nativo (SwiftUI, iOS 17+) que fala com o **gateway** do platform: pareamento por
+QR (sem senha no aparelho), chat com os bots do usuário, vault, HITL e avisos por push. Nasceu
 do app iOS do nexus original (`/Volumes/Projetos/nexus/ios`), trocando o pareamento
-por QR/tailnet por login no gateway.
+por QR/tailnet por um QR gerado pelo gateway, depois de a senha ser confirmada na web.
 
 Código em `ios/` (projeto Xcode gerado por XcodeGen a partir de `ios/project.yml`;
 o `Nexus.xcodeproj` também está versionado).
@@ -31,11 +31,18 @@ Keychain**: a sessão vive só em memória e se perde ao fechar o app.
 
 ## Configuração e uso
 
-1. Primeiro uso: tela "Conectar ao servidor" -> endereço (`https://...`), e-mail, senha.
-2. O app chama `POST <servidor>/auth/login`; o JWT vai para o Keychain.
-3. Todas as rotas passam a `<servidor>/api/...` (o gateway repassa ao worker do usuário).
-4. Ajustes -> "Sair desta conta": `POST /auth/logout` (revoga no servidor), remove o
-   registro de push e apaga token e senha do aparelho.
+1. Na **web**: Configurações → Dispositivos → **Conectar iPhone** → confirmar a senha → aparece um QR.
+   O QR carrega o endereço do servidor e um código de uso único (10 min); a pessoa não vê nem digita nenhum dos dois.
+   O endereço vem de `[server] public_url` do `platform.toml` (ou `NEXUS_PLATFORM_PUBLIC_URL`); sem isso, da origem
+   em que a web foi aberta — o iPhone precisa alcançá-lo (tailnet/LAN; o gateway escuta em `0.0.0.0` por padrão no
+   `scripts/nexus.sh`, `--host 127.0.0.1` restringe).
+2. No **app**: tela "Conectar o aparelho" → **Escanear QR**. Não existe login por senha no iPhone.
+3. O app troca o código por um **token de dispositivo** (`POST /mobile/pair`, `kind="ios"`, hash no banco, revogável em
+   Configurações → Dispositivos) + um JWT curto. O token de dispositivo é o único segredo persistente (Keychain); ele só
+   serve para renovar o JWT (`POST /mobile/device-token`) e **não** autentica a API geral.
+4. Todas as rotas passam a `<servidor>/api/...` (o gateway repassa ao worker do usuário).
+5. Ajustes -> "Sair desta conta": `POST /mobile/unpair` (revoga este aparelho), remove o registro de push e apaga o
+   token do aparelho. Revogar pela web faz o app voltar à tela do QR no próximo 401.
 
 ### Idioma (pt-BR · en · es)
 Regra: idioma da **conta** (`GET /auth/me` -> `language`; `null` = seguir o aparelho) >
@@ -49,13 +56,10 @@ mesmos do web (`web/src/i18n/glossary.md`). Texto novo: adicione a chave com as 
 (o `LocalizationTests` falha se faltar alguma).
 
 ### Expiração de sessão
-O gateway não tem refresh token e o JWT dura `jwt_ttl_minutes` (padrão **5256000**, ~10 anos: a sessão só termina no logout ou revogação). Dois modos:
-- padrão: ao receber 401 o app volta ao login, já com servidor e e-mail preenchidos e o
-  aviso "Sua sessão expirou";
-- opt-in "Manter conectado": a senha fica no Keychain (`ThisDeviceOnly`) e o app faz
-  relogin silencioso no 401 e repete a requisição (uma vez; vale para REST e para a
-  abertura de SSE). Se o relogin falhar, a senha é apagada e cai no login.
-Recomendação: subir `jwt_ttl_minutes` no config do gateway para uso móvel.
+O JWT é curto e se renova sozinho pelo token de dispositivo (401 → `/mobile/device-token` → repete a requisição, uma vez;
+vale para REST e para a abertura de SSE). Falha de rede na renovação **não** derruba o aparelho. Só a revogação pelo
+servidor (`device_revoked`) apaga o token de dispositivo e leva de volta à tela "Escanear QR", com o aviso
+"Este aparelho foi desconectado". Não há senha guardada no aparelho.
 
 ## Segurança
 - **HTTPS obrigatório.** `ServerURL.normalize` recusa `http://`. Exceção só em build
