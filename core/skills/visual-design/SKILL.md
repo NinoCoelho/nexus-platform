@@ -18,6 +18,20 @@ Create original visual designs through a two-phase process: first articulate a d
 - User requests a PDF/PNG with strong visual design quality
 - User says "design something," "make a poster," "create a visual," or similar
 
+## Brand constraint (only when the piece is for a client or company)
+
+If the request is for a company/client/product (poster for their event, cover, campaign piece), call the `brand-kit` skill
+(`brand.py show` / `brand.py tokens`) **before Phase 1** and treat it as a constraint, not a style:
+- Palette: the philosophy's "one dominant color + supporting tones + one sharp accent" is chosen **from the brand colors**
+  (`colors.*`, `chart_palette`); do not introduce unrelated hues.
+- Typography: prefer `fonts.heading` for display text when it has character; add a second font only for contrast. If the brand font
+  file is not available, say so and choose a close, characterful alternative.
+- Sign-off: place the logo (`logo.light_bg` / `logo.dark_bg`, whichever suits the background) discreetly with generous margin; never redraw or alter it.
+- Voice: any phrase you write follows `voice`.
+- If the brand profile is missing and a client is named, ask once whether to create it (`brand-kit`) instead of guessing.
+
+Personal, artistic or unbranded requests ignore this section — the philosophy stays free.
+
 ## Phase 1 -- Design Philosophy
 
 Before touching any canvas, create a visual philosophy (aesthetic movement) that will guide the work.

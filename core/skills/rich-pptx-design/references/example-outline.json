@@ -1,0 +1,40 @@
+{
+  "title": "Resultados do Q4 2026 e plano de investimento 2027",
+  "author": "Diretoria Financeira",
+  "date": "Janeiro de 2027",
+  "footer": "Dados fictícios para demonstração",
+  "slides": [
+    {"layout": "cover", "title": "Resultados do Q4 2026 e plano de investimento 2027", "subtitle": "Conselho de Administração", "meta": "Acme S.A. · Janeiro de 2027"},
+    {"layout": "kpis", "title": "O trimestre fechou acima da meta em receita e margem",
+     "items": [
+       {"value": "R$ 14,1 mi", "label": "Receita Q4", "delta": "+18% vs Q4 2025"},
+       {"value": "34%", "label": "Margem operacional", "delta": "+3 p.p. no ano"},
+       {"value": "1,7%", "label": "Churn mensal", "delta": "−0,4 p.p. vs Q3"},
+       {"value": "62", "label": "NPS", "delta": "+7 pontos"}],
+     "takeaway": "Crescimento com margem maior: o ganho veio de preço e renovação, não de desconto."},
+    {"layout": "chart", "title": "A receita acelerou a cada trimestre de 2026",
+     "chart": {"type": "bar", "format": "0.0", "series": [{"name": "Receita (R$ mi)", "labels": ["Q1", "Q2", "Q3", "Q4"], "values": [11.2, 12.1, 13.9, 14.1]}]},
+     "takeaway": ["Q4 fecha em R$ 14,1 mi", "Crescimento sequencial em todos os trimestres.", "Q3 para Q4 desacelera para +1,4%, efeito de sazonalidade."]},
+    {"layout": "cards", "title": "Novos contratos puxaram o ano; o suporte ficou abaixo do esperado",
+     "items": [
+       {"heading": "Funcionou", "bullets": ["Contratos enterprise: 9 novos no ano", "Renovações: 94% da base", "Margem estável com preço maior"]},
+       {"heading": "Abaixo do esperado", "bullets": ["Tempo de resposta do suporte: 7 h (meta 4 h)", "Onboarding de clientes menores", "Dependência de 3 contas na receita"]}]},
+    {"layout": "section", "number": "02", "title": "Plano de investimento 2027", "subtitle": "Três opções avaliadas, uma recomendada"},
+    {"layout": "table", "title": "Três opções de investimento para 2027",
+     "columns": ["Opção", "Investimento", "Retorno esperado", "Payback"],
+     "rows": [["A · Otimizar a base atual", "R$ 1,2 mi", "R$ 2,0 mi", "14 meses"], ["B · Expansão regional", "R$ 3,5 mi", "R$ 8,4 mi", "18 meses"], ["C · Nova linha de produto", "R$ 5,0 mi", "R$ 9,5 mi", "28 meses"]],
+     "note": "Retorno acumulado em 36 meses; payback sobre o investimento inicial."},
+    {"layout": "callout", "title": "Recomendamos aprovar a opção B: expansão regional",
+     "claim": "Melhor retorno por real investido nos próximos 18 meses",
+     "bullets": ["Reaproveita o produto atual, sem novo risco técnico", "Reduz a dependência das três maiores contas", "Decisão necessária até 31 de janeiro para iniciar no Q1"]},
+    {"layout": "timeline", "title": "O plano entrega a primeira região em seis meses",
+     "items": [
+       {"when": "Q1", "heading": "Contratar", "text": "Time comercial e de implantação."},
+       {"when": "Q2", "heading": "Abrir a região Sul", "text": "Primeiros 10 clientes-piloto."},
+       {"when": "Q3", "heading": "Escalar", "text": "Parceiros locais e suporte regional."},
+       {"when": "Q4", "heading": "Consolidar", "text": "Meta de R$ 2 mi de receita regional."}],
+     "takeaway": "Marco de decisão em junho: seguir para a segunda região só com 10 pilotos ativos."},
+    {"layout": "bullets", "title": "Próximos passos: três decisões até o fim de janeiro",
+     "bullets": ["Aprovar o orçamento de R$ 3,5 mi para a expansão regional", "Nomear o responsável pela região Sul", "Definir o plano de contratação do suporte regional"]}
+  ]
+}

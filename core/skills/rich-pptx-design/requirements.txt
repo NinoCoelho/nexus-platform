@@ -1,2 +1,3 @@
-markitdown[pptx]
+python-pptx
 Pillow
+markitdown[pptx]
