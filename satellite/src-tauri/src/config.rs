@@ -32,6 +32,8 @@ pub struct Settings {
     /// CLIs de código para `agent_delegate`: nome -> comando com `{task}` e `{model}`.
     pub delegate_agents: BTreeMap<String, String>,
     pub max_concurrent_calls: usize,
+    /// Passo a passo inicial concluído (ou dispensado). Falso = mostra o assistente após parear.
+    pub onboarded: bool,
 }
 
 impl Default for Settings {
@@ -54,6 +56,7 @@ impl Default for Settings {
             chrome_path: String::new(),
             delegate_agents: agents,
             max_concurrent_calls: 8,
+            onboarded: false,
         }
     }
 }
@@ -105,12 +108,28 @@ pub fn normalize_server(input: &str, lang: Lang) -> Result<String, String> {
     };
     let host = u.host_str().ok_or_else(|| trv(lang, "err.noHost", &[]))?;
     let loopback = matches!(host, "localhost" | "127.0.0.1" | "::1" | "[::1]");
-    if scheme == "http" && !loopback {
+    if scheme == "http" && !loopback && !is_tailnet_host(host) {
         return Err(trv(lang, "err.tlsRequired", &[]));
     }
     let port = u.port().map(|p| format!(":{p}")).unwrap_or_default();
     let host_fmt = if host.contains(':') { format!("[{host}]") } else { host.to_string() };
     Ok(format!("{scheme}://{host_fmt}{port}{}", u.path().trim_end_matches('/')))
+}
+
+/// Máquinas da tailnet (`*.ts.net` ou IP 100.64.0.0/10): a rede já é cifrada ponta a ponta
+/// pelo WireGuard, então HTTP puro é aceitável (mesma regra do app iOS).
+pub fn is_tailnet_host(host: &str) -> bool {
+    let h = host.trim_end_matches('.').to_ascii_lowercase();
+    if h == "ts.net" || h.ends_with(".ts.net") {
+        return true;
+    }
+    match h.parse::<std::net::Ipv4Addr>() {
+        Ok(ip) => {
+            let o = ip.octets();
+            o[0] == 100 && (64..=127).contains(&o[1])
+        }
+        Err(_) => false,
+    }
 }
 
 /// `https://x/y` -> `wss://x/y/relay/ws`
@@ -187,6 +206,14 @@ mod tests {
         assert!(normalize_server("http://nexus.exemplo.com", Lang::Pt).is_err());
         assert!(normalize_server("http://nexus.exemplo.com", Lang::Es).unwrap_err().contains("TLS es obligatorio"));
         assert!(normalize_server("ftp://x", Lang::En).is_err());
+        // tailnet: HTTP puro permitido (WireGuard já cifra); fora dela, não
+        assert_eq!(
+            normalize_server("http://nino-max.bonito-halosaur.ts.net:18900", Lang::Pt).unwrap(),
+            "http://nino-max.bonito-halosaur.ts.net:18900"
+        );
+        assert!(normalize_server("http://100.86.50.14:18900", Lang::Pt).is_ok());
+        assert!(normalize_server("http://100.128.0.1", Lang::Pt).is_err());
+        assert!(normalize_server("http://evilts.net", Lang::Pt).is_err());
     }
 
     #[test]

@@ -40,8 +40,15 @@ async def main() -> None:
     auth = app.state.platform.auth
     user = auth.create_user(f"sat-{secrets.token_hex(4)}@teste.invalid", secrets.token_urlsafe(18), role="user", plan_id=None)
     uid = str(user["id"])
-    device_token = secrets.token_urlsafe(24)
-    app.state.platform.store.create_device("dev-it", uid, "notebook", "satellite", sha256_hex(device_token))
+    # Pareamento como no produto: código curto de uso único (o app o troca pelo token do dispositivo).
+    import datetime as _dt
+
+    raw_code = "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(8))
+    app.state.platform.store.create_pairing_code(
+        sha256_hex(raw_code), uid, "satellite",
+        (_dt.datetime.now(_dt.UTC) + _dt.timedelta(minutes=10)).isoformat(),
+    )
+    device_token = f"{raw_code[:4]}-{raw_code[4:]}"  # o que o teste passa ao app como código
     app.state.platform.supervisor._workers[uid] = SimpleNamespace(
         token="inst-tok", user_id=uid, proc=SimpleNamespace(poll=lambda: None)
     )
@@ -69,7 +76,8 @@ async def main() -> None:
         if not line:
             break
         if line.strip() == b"revoke":
-            app.state.platform.store.revoke_device("dev-it")
+            for d in app.state.platform.store.list_devices(uid):
+                app.state.platform.store.revoke_device(d["device_id"])
     server.should_exit = True
     await task
 

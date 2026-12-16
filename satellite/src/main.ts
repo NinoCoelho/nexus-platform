@@ -18,6 +18,7 @@ const state = {
   link: null as string | null,
   form: { server: "", code: "", error: "", busy: false },
   confirmUnpair: false,
+  wiz: { step: Number(new URLSearchParams(location.search).get("step") ?? 0) },
 };
 
 const esc = (s: unknown) =>
@@ -53,7 +54,7 @@ function pairView(): string {
       <button class="btn" data-act="link-no">${esc(t("pair.link.no"))}</button></div>
       ${f.error ? `<div class="error">${esc(f.error)}</div>` : ""}</main>`;
   }
-  return `<main><h1>${rich("pair.title")}</h1>
+  return `<main class="pair"><h1>${rich("pair.title")}</h1>
     <p class="lede">${esc(t("pair.lede"))}</p>
     <ol class="steps"><li>${rich("pair.step1")}</li>
       <li>${rich("pair.step2")}</li></ol>
@@ -114,9 +115,16 @@ function activityView(): string {
       <span class="tag ${esc(a.outcome)}">${esc(outcomeLabel(a.outcome))} · ${esc(dur(a.duration_ms))}</span></div>`).join("")}</div></main>`;
 }
 
+/** Lista de pastas; na de pastas liberadas a primeira é a padrão (onde os comandos rodam sem `cwd`). */
+function dirList(list: string[], act: string, empty: string, withDefault: boolean): string {
+  if (!list.length) return empty ? `<p class="hint">${esc(empty)}</p>` : "";
+  return `<ul class="list">${list.map((d, i) => `<li><span class="mono selectable" title="${esc(d)}">${esc(d)}</span>
+    ${withDefault ? (i === 0 ? `<span class="pill">${esc(t("settings.default"))}</span>` : `<button class="link" data-act="default-dir" data-path="${esc(d)}">${esc(t("settings.makeDefault"))}</button>`) : ""}
+    <button class="link danger" data-act="${act}" data-path="${esc(d)}">${esc(t("settings.remove"))}</button></li>`).join("")}</ul>`;
+}
+
 function settingsView(st: Settings): string {
-  const dirs = (list: string[], act: string, empty: string) =>
-    list.length ? `<ul class="list">${list.map((d) => `<li><span class="mono selectable" title="${esc(d)}">${esc(d)}</span><button class="link danger" data-act="${act}" data-path="${esc(d)}">${esc(t("settings.remove"))}</button></li>`).join("")}</ul>` : `<p class="hint">${esc(empty)}</p>`;
+  const dirs = (list: string[], act: string, empty: string) => dirList(list, act, empty, act === "rm-dir");
   const tog = (id: string, on: boolean, label: string, hint: string) => `<div class="row"><div class="v"><div>${esc(label)}</div><p class="hint">${esc(hint)}</p></div><button class="toggle end" role="switch" aria-checked="${on}" aria-label="${esc(label)}" data-toggle="${id}"></button></div>`;
   return `<main><h1>${esc(t("settings.title"))}</h1>
     <h2>${esc(t("settings.dirs"))}</h2>
@@ -130,6 +138,7 @@ function settingsView(st: Settings): string {
     <label class="field" style="margin-top:6px"><span>${esc(t("settings.name"))}</span><input name="device_name" type="text" value="${esc(st.device_name)}" maxlength="60" /></label>
     ${tog("autostart", st.autostart, t("settings.autostart"), t("settings.autostartHint"))}
     <div class="row"><div class="k">${esc(t("settings.language"))}</div><div class="v">${esc(langValue(st))}</div></div>
+    <div class="row"><div class="k">${esc(t("settings.redo"))}</div><div class="v"><button class="link" data-act="redo">${esc(t("settings.redoBtn"))}</button></div></div>
     <div class="row"><div class="k">${esc(t("settings.logs"))}</div><div class="v"><button class="link" data-act="logs">${esc(t("settings.openLogs"))}</button></div></div>
     <div class="row"><div class="k">${esc(t("settings.versionLabel"))}</div><div class="v muted">${esc(state.info?.version ?? "")} <span class="mono selectable">${esc(state.info?.data_dir ?? "")}</span></div></div>
   </main>`;
@@ -139,6 +148,48 @@ function settingsView(st: Settings): string {
 function langValue(st: Settings): string {
   const name = LANG_LABELS[getLang()];
   return matchLang(st.account_lang) ? name : t("settings.languageValue", { lang: name });
+}
+
+
+// ---- assistente inicial (depois de parear) ---------------------------------------------------------
+const WIZ_STEPS = 5;
+function wizardView(st: Settings): string {
+  const i = Math.min(Math.max(state.wiz.step, 0), WIZ_STEPS - 1);
+  const tog = (id: string, on: boolean, label: string, hint: string) => `<div class="row"><div class="v"><div>${esc(label)}</div><p class="hint">${esc(hint)}</p></div><button class="toggle end" role="switch" aria-checked="${on}" aria-label="${esc(label)}" data-toggle="${id}"></button></div>`;
+  let body = "";
+  if (i === 0) {
+    body = `<h1>${esc(t("wiz.welcome.title"))}</h1><p class="lede">${esc(t("wiz.welcome.lede"))}</p>
+      <ul class="points"><li>${rich("wiz.welcome.b1")}</li><li>${rich("wiz.welcome.b2")}</li><li>${rich("wiz.welcome.b3")}</li></ul>`;
+  } else if (i === 1) {
+    body = `<h1>${esc(t("wiz.dir.title"))}</h1><p class="lede">${esc(t("wiz.dir.lede"))}</p>
+      ${dirList(st.allowed_dirs, "rm-dir", "", true)}
+      ${st.allowed_dirs.length ? "" : `<div class="notice">${esc(t("wiz.dir.empty"))}</div>`}
+      <div class="actions" style="margin-top:14px"><button class="btn ${st.allowed_dirs.length ? "" : "primary"}" data-act="add-dir">${esc(t("settings.addDir"))}</button></div>
+      <p class="hint" style="margin-top:14px">${esc(t("wiz.dir.tip"))}</p>`;
+  } else if (i === 2) {
+    body = `<h1>${esc(t("wiz.confirm.title"))}</h1><p class="lede">${esc(t("wiz.confirm.lede"))}</p>
+      <div style="margin-top:10px">${tog("confirm_live", st.confirm_live_mutable, t("wiz.confirm.on"), t("wiz.confirm.onHint"))}</div>
+      <p class="hint" style="margin-top:14px">${esc(t("wiz.confirm.note"))}</p>`;
+  } else if (i === 3) {
+    body = `<h1>${esc(t("wiz.device.title"))}</h1><p class="lede">${esc(t("wiz.device.lede"))}</p>
+      <label class="field" style="margin-top:14px"><span>${esc(t("settings.name"))}</span><input name="device_name" type="text" value="${esc(st.device_name)}" maxlength="60" /></label>
+      <div style="margin-top:10px">${tog("autostart", st.autostart, t("wiz.device.autostart"), t("wiz.device.autostartHint"))}</div>`;
+  } else {
+    const yn = (b: boolean) => t(b ? "wiz.done.yes" : "wiz.done.no");
+    body = `<h1>${esc(t("wiz.done.title"))}</h1><p class="lede">${esc(t("wiz.done.lede"))}</p>
+      <dl style="margin-top:14px">
+        <div class="row"><dt>${esc(t("wiz.done.dirs"))}</dt><dd class="selectable">${st.allowed_dirs.length ? st.allowed_dirs.map((d) => `<div class="mono">${esc(d)}</div>`).join("") : `<span class="muted">${esc(t("wiz.done.dirsNone"))}</span>`}</dd></div>
+        <div class="row"><dt>${esc(t("wiz.done.confirm"))}</dt><dd>${esc(t(st.confirm_live_mutable ? "wiz.done.confirmOn" : "wiz.done.confirmOff"))}</dd></div>
+        <div class="row"><dt>${esc(t("wiz.done.name"))}</dt><dd>${esc(st.device_name || "—")}</dd></div>
+        <div class="row"><dt>${esc(t("wiz.done.autostart"))}</dt><dd>${esc(yn(st.autostart))}</dd></div>
+      </dl>`;
+  }
+  const last = i === WIZ_STEPS - 1;
+  const foot = `<div class="wiz-foot">
+    ${i === 0 ? `<button class="link" data-act="wiz-skip">${esc(t("wiz.skip"))}</button>` : `<button class="btn" data-act="wiz-back">${esc(t("wiz.back"))}</button>`}
+    <span class="dots" aria-hidden="true">${Array.from({ length: WIZ_STEPS }, (_, k) => `<i class="${k === i ? "on" : k < i ? "past" : ""}"></i>`).join("")}</span>
+    <button class="btn primary" data-act="${last ? "wiz-finish" : "wiz-next"}">${esc(t(last ? "wiz.finish" : "wiz.next"))}</button></div>`;
+  return `<main class="wiz"><div class="wiz-body">${body}</div>${foot}</main>`;
 }
 
 // ---- render -------------------------------------------------------------------------------------
@@ -151,16 +202,18 @@ function render(): void {
   const unpaired = s.state === "unpaired";
   const n = s.awaiting_confirmation;
   const dot = STATE_DOT[s.state];
-  const nav = unpaired ? "" : `<nav>${(["status", "confirm", "activity", "settings"] as View[])
+  const wizard = !unpaired && !state.settings.onboarded;
+  const nav = unpaired || wizard ? "" : `<nav>${(["status", "confirm", "activity", "settings"] as View[])
     .map((v) => `<button data-view="${v}" ${state.view === v ? 'aria-current="page"' : ""}>${esc(t(`nav.${v}` as Key))}${v === "confirm" && n > 0 ? `<span class="badge">${n}</span>` : ""}</button>`).join("")}</nav>`;
   let body = "";
   if (unpaired) body = pairView();
+  else if (wizard) body = wizardView(state.settings);
   else if (state.view === "confirm") body = confirmView();
   else if (state.view === "activity") body = activityView();
   else if (state.view === "settings") body = settingsView(state.settings);
   else body = statusView(s);
   // evita reanimar a entrada a cada evento: só anima quando a tela muda
-  const key = `${unpaired}-${state.view}-${state.link ? 1 : 0}`;
+  const key = `${unpaired}-${wizard ? `w${state.wiz.step}` : state.view}-${state.link ? 1 : 0}`;
   const same = (app.dataset.key === key);
   app.dataset.key = key;
   app.innerHTML = `<div class="page"><header class="masthead"><span class="wordmark"><span class="dot ${dot}"></span>${esc(t("brand"))}</span>${nav}</header>${body}</div>`;
@@ -191,6 +244,11 @@ async function act(name: string, el: HTMLElement): Promise<void> {
     case "add-dir": try { await call("add_allowed_dir"); } catch (e) { alert(String(e)); } break;
     case "rm-dir": await call("remove_allowed_dir", { path: el.dataset.path }); break;
     case "rm-trusted": await call("remove_trusted_dir", { path: el.dataset.path }); break;
+    case "default-dir": await call("make_default_dir", { path: el.dataset.path }); break;
+    case "wiz-next": state.wiz.step = Math.min(state.wiz.step + 1, WIZ_STEPS - 1); render(); return;
+    case "wiz-back": state.wiz.step = Math.max(state.wiz.step - 1, 0); render(); return;
+    case "wiz-skip": case "wiz-finish": await call("set_onboarded", { done: true }); state.wiz.step = 0; state.view = "status"; break;
+    case "redo": await call("set_onboarded", { done: false }); state.wiz.step = 0; break;
     case "logs": await call("open_logs_dir"); return;
     case "link-no": await call("dismiss_link"); state.link = null; break;
     case "link-ok":

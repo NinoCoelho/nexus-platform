@@ -76,9 +76,10 @@ Instalar:
 
 Parear:
 
-3. [ ] Na web (`<SERVIDOR>`), card do satélite → gerar link de pareamento (válido 15 min).
-4. [ ] Clicar o link `nexusplatform://pair?...` → o app abre perguntando "Parear com *host*?" — **nunca pareia sozinho**. Conferir que o host é o do `<SERVIDOR>`, confirmar.
-5. [ ] Caminho manual (alternativa): colar servidor + código (o código é o token do device) no campo manual.
+3. [ ] Na web (`<SERVIDOR>`): Configurações → Dispositivos → **Conectar este computador** (ou o card do chat). Deve **pedir a senha**; depois mostra “Abrir o app” (convite de 10 min, uso único).
+4. [ ] Clicar **Abrir o app** (`nexusplatform://pair?server=…&code=…`) → o app abre perguntando "Parear com *host*?" — **nunca pareia sozinho**. Conferir que o host é o do `<SERVIDOR>`, confirmar.
+5. [ ] Caminho manual (alternativa): digitar servidor + código curto (`XXXX-XXXX`) no app. O mesmo código não funciona uma segunda vez.
+5b. [ ] Passo a passo inicial: pasta de trabalho (a 1ª é a padrão), confirmações, nome/abrir ao ligar, resumo. Conferir que a janela não redimensiona e que as telas do assistente não rolam. Reabrir em Configurações → “Rever o passo a passo inicial”.
 6. [ ] Esperado: estado **Conectado** (anel + ponto na bandeja); o dispositivo aparece na web (lista de dispositivos); token gravado no Keychain (Acesso às Chaves, serviço `br.com.opex.nexus-platform.satellite`).
 7. [ ] Link com host diferente do seu servidor: o diálogo deve mostrar esse host para você poder negar.
 

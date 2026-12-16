@@ -14,10 +14,10 @@
       {
         "label": "main",
         "title": "Nexus Satélite",
-        "width": 900,
-        "height": 660,
-        "minWidth": 760,
-        "minHeight": 540,
+        "width": 640,
+        "height": 600,
+        "resizable": false,
+        "maximizable": false,
         "center": true,
         "visible": false
       }

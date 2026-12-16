@@ -35,7 +35,7 @@ cargo build --release               # binário: target/release/nexus-satellite
 ./target/release/nexus-satellite    # janela + ícone na barra de status
 
 # Modo sem interface (servidores/testes). O token fica SÓ em memória (sem --keychain):
-NEXUS_SATELLITE_CODE=<código> ./target/release/nexus-satellite --headless \
+NEXUS_SATELLITE_CODE=<código de pareamento XXXX-XXXX> ./target/release/nexus-satellite --headless \
   --server https://nexus.exemplo.com --data-dir /tmp/nx --allow-dir ~/Projetos [--auto-approve] [--keychain]
 ```
 
@@ -97,9 +97,11 @@ Nunca toca o gateway do dono (porta 18900) nem usa credenciais reais.
 
 ## Pareamento
 
-1. No site: **Conectar meu computador** → o card gera um device (token mostrado uma vez, janela de 15 min).
-2. **Abrir no satélite** (link `nexusplatform://pair?gateway=…&token=…&device=…`; `nexus://pair?…` também
-   funciona) → o app mostra “Parear com *servidor*?” e **só pareia após o clique de confirmação**.
-3. Alternativa: colar *servidor + código* (o código é o token) no assistente.
+1. No site: **Configurações → Dispositivos → Conectar este computador** (ou o card do chat). A web **pede a senha** e gera um
+   convite de uso único (10 min).
+2. **Abrir o app** (link `nexusplatform://pair?server=…&code=…`) → o app mostra “Parear com *servidor*?” e **só pareia
+   após o clique de confirmação**. O app troca o código por um token de dispositivo; o token não passa por URL.
+3. Alternativa: digitar *servidor + código* no app. Depois de parear, um passo a passo pergunta pasta de trabalho,
+   confirmações e nome do computador.
 
 O token vai para o **Keychain** (serviço `br.com.opex.nexus-platform.satellite`); `settings.json` nunca o contém.

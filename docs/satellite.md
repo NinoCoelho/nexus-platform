@@ -77,16 +77,23 @@ O servidor passa a emitir ticket também para o `site_credentials` do nexus (`ac
 
 ## 5. Pareamento e segredos
 
-- Três caminhos: link (`nexus://pair?…` ou `nexusplatform://pair?…` do card), campo manual (servidor + código), CLI headless.
+- Três caminhos: link (`nexusplatform://pair?server=…&code=…`, gerado em Configurações → Dispositivos ou no card do chat), campo manual (servidor + código), CLI headless (`NEXUS_SATELLITE_CODE`).
+- **A web pede a senha de novo** (tíquete de reauth, o mesmo do Chrome e do iPhone) e só então `POST /api/satellite/pair-code` gera um **código de 10 min, uso único** (8 caracteres, hash no banco, máx. 3 ativos). O app o troca por um token de dispositivo em `POST /satellite/pair` (sem auth, com limite de tentativas e erro uniforme `pair_code_invalid`). O token permanente **nunca passa por URL** e sai uma única vez; o primeiro `hello` consome a janela de 15 min e ele vira o credential de reconexão.
+- Endereço do servidor: HTTP puro só em loopback e na **tailnet** (`*.ts.net`, 100.64.0.0/10); o resto exige HTTPS.
 - **O link nunca pareia sozinho**: abre a janela com “Parear com *host*?” e exige clique — um link malicioso de uma página
   não pode apontar o satélite para um servidor do atacante (que passaria a executar comandos aqui).
-- Validação sem consumir a janela de pareamento: `GET /relay/whoami` (Bearer) devolve `device_id`. O “código” é o token do
-  device (não há código curto no servidor; decisão: não criar outro mecanismo de emparelhamento).
+- Depois da troca, o app valida o token com `GET /relay/whoami` (Bearer), que devolve `device_id`.
 - Token: Keychain (`keyring`, serviço `br.com.opex.nexus-platform.satellite`). Headless: só memória, a menos que `--keychain`.
 - Logs sempre redigidos (`redact.rs`: Bearer, `password=`, `token`, chaves `sk-…`, e segredos exatos registrados);
   testado em `tests/logging.rs`.
 
 ## 6. Bandeja e janela
+
+A janela tem **tamanho fixo** (640×600, sem redimensionar nem maximizar) e só o conteúdo rola, onde faz sentido
+(confirmações, atividade, configurações). Depois de parear, um **passo a passo** (5 telas: boas-vindas, pasta de
+trabalho, confirmações, nome/abrir ao ligar, resumo) pergunta as configurações com explicações; fica salvo em
+`settings.onboarded` e pode ser reaberto em Configurações → “Rever o passo a passo inicial”. A **primeira pasta
+liberada é a padrão** (cwd dos comandos sem `cwd`); dá para trocar com “tornar padrão”.
 
 `TrayIconBuilder` com ícones **template** monocromáticos (anel orbital): conectado (anel + ponto), desconectado (anel
 riscado), pendência (ponto + insígnia), pausado (barras). Menu: estado, Abrir janela, Pausar/Retomar, Pendências (N), Abrir

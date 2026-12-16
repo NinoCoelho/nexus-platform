@@ -104,7 +104,30 @@ fn computer_name(lang: Lang) -> String {
         .unwrap_or_else(|| tr(lang, "confirm.thisComputer"))
 }
 
-/// Valida o código no servidor, guarda o token (Keychain) e liga o bridge.
+/// Troca o código de pareamento (uso único, 10 min) pelo token do dispositivo. O token
+/// permanente nunca passa por URL: só volta nesta resposta.
+async fn exchange_code(server: &str, code: &str, name: &str) -> Result<String, TokenStatus> {
+    let r = reqwest::Client::new()
+        .post(format!("{server}/satellite/pair"))
+        .json(&serde_json::json!({ "code": code, "name": name }))
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await
+        .map_err(|_| TokenStatus::Unknown)?;
+    match r.status().as_u16() {
+        200 => {
+            let v: Value = r.json().await.map_err(|_| TokenStatus::Unknown)?;
+            v.get("device_token")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .ok_or(TokenStatus::Unknown)
+        }
+        400 | 401 | 403 | 404 | 429 => Err(TokenStatus::Invalid),
+        _ => Err(TokenStatus::Unknown),
+    }
+}
+
+/// Troca o código no servidor, valida o token, guarda-o (Keychain) e liga o bridge.
 pub async fn pair(core: &Arc<Core>, server: &str, code: &str) -> Result<(), String> {
     let lang = core.lang();
     let server = normalize_server(server, lang)?;
@@ -112,10 +135,15 @@ pub async fn pair(core: &Arc<Core>, server: &str, code: &str) -> Result<(), Stri
     if code.is_empty() {
         return Err(tr(lang, "err.codeRequired"));
     }
-    let who = whoami(&server, code).await.map_err(|s| match s {
+    let name = core.settings().device_name;
+    let name = if name.is_empty() { computer_name(lang) } else { name };
+    let fail = |s: TokenStatus| match s {
         TokenStatus::Invalid => tr(lang, "err.codeInvalid"),
         _ => trv(lang, "err.cannotReach", &[("server", &server)]),
-    })?;
+    };
+    let token = exchange_code(&server, code, &name).await.map_err(fail)?;
+    let code = token.as_str(); // daqui em diante o segredo é o token do dispositivo
+    let who = whoami(&server, code).await.map_err(fail)?;
     // Troca de servidor/dispositivo: limpa o token antigo.
     if let Some(old) = core.settings().server.filter(|s| *s != server) {
         core.tokens.delete(&old);

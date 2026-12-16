@@ -256,6 +256,22 @@ async fn add_allowed_dir(app: AppHandle, core: Cx<'_>) -> Result<Option<String>,
     Ok(Some(s))
 }
 
+/// Pasta padrão = a primeira da lista (é onde os comandos rodam quando o agente não indica `cwd`).
+#[tauri::command]
+fn make_default_dir(core: Cx, path: String) {
+    core.update_settings(|s| {
+        if let Some(i) = s.allowed_dirs.iter().position(|p| *p == path) {
+            let d = s.allowed_dirs.remove(i);
+            s.allowed_dirs.insert(0, d);
+        }
+    });
+}
+
+#[tauri::command]
+fn set_onboarded(core: Cx, done: bool) {
+    core.update_settings(|s| s.onboarded = done);
+}
+
 #[tauri::command]
 fn remove_allowed_dir(core: Cx, path: String) {
     core.update_settings(|s| {
@@ -351,6 +367,8 @@ pub fn run() {
             unpair,
             set_paused,
             add_allowed_dir,
+            make_default_dir,
+            set_onboarded,
             remove_allowed_dir,
             remove_trusted_dir,
             set_confirm_live,
