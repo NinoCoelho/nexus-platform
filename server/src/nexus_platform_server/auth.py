@@ -95,6 +95,19 @@ class AuthService:
             raise ApiProblem(401, "invalid credentials", code="invalid_credentials")
         return self._issue_session(user, user_agent)
 
+    def reauthenticate(self, user_id: str, password: str) -> None:
+        """Confere a senha de quem JÁ está logado, sem abrir sessão nova.
+
+        Divide o orçamento de tentativas com o login (mesma chave: o e-mail), então
+        não vira uma segunda porta para força bruta.
+        """
+        user = self._store.get_user(user_id)
+        if not user or user["status"] != "active":
+            raise ApiProblem(401, "unauthorized", code="unauthorized")
+        self.rate_limiter.check(str(user["email"]))
+        if not verify_password(str(user["password_hash"]), password):
+            raise ApiProblem(401, "invalid credentials", code="invalid_credentials")
+
     def accept_invite(
         self, invite_token: str, password: str, user_agent: str = ""
     ) -> dict[str, Any]:

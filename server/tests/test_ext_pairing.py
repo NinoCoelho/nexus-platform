@@ -16,7 +16,20 @@ from nexus_platform_server.app import create_app
 def _reset_rate():
     rx._attempts.clear()
     rx._global_attempts.clear()
+    rx._reauth.clear()
     yield
+
+
+async def _ticket(c, tok: str, password: str = "pw123456") -> str:
+    r = await c.post("/ext/reauth", json={"password": password}, headers=_h(tok))
+    assert r.status_code == 200, r.text
+    return r.json()["ticket"]
+
+
+async def _code(c, tok: str) -> dict:
+    r = await c.post("/ext/pair-code", json={"ticket": await _ticket(c, tok)}, headers=_h(tok))
+    assert r.status_code == 200, r.text
+    return r.json()
 
 
 @pytest.fixture
@@ -42,7 +55,7 @@ def _h(tok: str) -> dict:
 
 async def _pair(c, app, email="a@x.com") -> dict:
     tok = _login(app, email)["token"]
-    code = (await c.post("/ext/pair-code", headers=_h(tok))).json()["code"]
+    code = (await _code(c, tok))["code"]
     r = await c.post("/ext/pair", json={"code": code, "name": "Chrome do trabalho"})
     assert r.status_code == 200, r.text
     return r.json()
@@ -50,20 +63,22 @@ async def _pair(c, app, email="a@x.com") -> dict:
 
 async def test_pair_code_requires_auth(app):
     async with _client(app) as c:
-        assert (await c.post("/ext/pair-code")).status_code == 401
+        assert (await c.post("/ext/pair-code", json={"ticket": "x"})).status_code == 401
+        assert (await c.post("/ext/reauth", json={"password": "pw123456"})).status_code == 401
 
 
 async def test_code_format_and_active_limit(app):
     tok = _login(app, "a@x.com")["token"]
     async with _client(app) as c:
         codes = []
+        ticket = await _ticket(c, tok)  # um tíquete serve para "gerar outro" dentro da janela
         for _ in range(rx.PAIR_MAX_ACTIVE):
-            r = await c.post("/ext/pair-code", headers=_h(tok))
+            r = await c.post("/ext/pair-code", json={"ticket": ticket}, headers=_h(tok))
             assert r.status_code == 200
             codes.append(r.json()["code"])
         assert all(len(x) == 9 and x[4] == "-" for x in codes)
         assert not any(ch in "".join(codes) for ch in "01OI")
-        over = await c.post("/ext/pair-code", headers=_h(tok))
+        over = await c.post("/ext/pair-code", json={"ticket": ticket}, headers=_h(tok))
         assert over.status_code == 429
         assert over.json()["code"] == "pair_codes_limit"
 
@@ -83,7 +98,7 @@ async def test_pair_happy_path_and_secret_not_stored(app):
 async def test_code_is_single_use_and_errors_are_uniform(app):
     tok = _login(app, "a@x.com")["token"]
     async with _client(app) as c:
-        code = (await c.post("/ext/pair-code", headers=_h(tok))).json()["code"]
+        code = (await _code(c, tok))["code"]
         assert (await c.post("/ext/pair", json={"code": code})).status_code == 200
         reused = await c.post("/ext/pair", json={"code": code})
         wrong = await c.post("/ext/pair", json={"code": "ZZZZ-ZZZZ"})
@@ -92,14 +107,14 @@ async def test_code_is_single_use_and_errors_are_uniform(app):
             assert r.status_code == 400
             assert r.json()["code"] == "pair_code_invalid"
         # aceita minúsculas e sem hífen
-        code2 = (await c.post("/ext/pair-code", headers=_h(tok))).json()["code"]
+        code2 = (await _code(c, tok))["code"]
         assert (await c.post("/ext/pair", json={"code": code2.lower().replace("-", "")})).status_code == 200
 
 
 async def test_expired_code_is_refused(app):
     tok = _login(app, "a@x.com")["token"]
     async with _client(app) as c:
-        code = (await c.post("/ext/pair-code", headers=_h(tok))).json()["code"]
+        code = (await _code(c, tok))["code"]
         app.state.platform.store._conn.execute(
             "UPDATE pairing_codes SET expires_at = '2000-01-01T00:00:00+00:00'"
         )
@@ -191,3 +206,56 @@ def test_default_chrome_dist_dir_is_repo_chrome_dist(monkeypatch):
     d = rx.chrome_dist_dir()
     assert d.name == "dist" and d.parent.name == "chrome"
     assert (d.parent / "manifest.json").is_file()
+
+
+# ── reautenticação (step-up) para gerar o código ──────────────────────────────
+async def test_pair_code_needs_a_ticket(app):
+    tok = _login(app, "a@x.com")["token"]
+    async with _client(app) as c:
+        for body in ({}, {"ticket": ""}, {"ticket": "inventado"}):
+            r = await c.post("/ext/pair-code", json=body, headers=_h(tok))
+            assert r.status_code == 403 and r.json()["code"] == "reauth_required"
+    assert app.state.platform.store.count_active_pairing_codes(
+        _login(app, "a@x.com")["user"]["id"], "chrome"
+    ) == 0
+
+
+async def test_wrong_password_gives_no_ticket_and_no_new_session(app):
+    tok = _login(app, "a@x.com")["token"]
+    store = app.state.platform.store
+    before = store._conn.execute("SELECT COUNT(*) AS n FROM auth_sessions").fetchone()["n"]
+    async with _client(app) as c:
+        r = await c.post("/ext/reauth", json={"password": "errada"}, headers=_h(tok))
+        assert r.status_code == 401 and r.json()["code"] == "invalid_credentials"
+        ok = await c.post("/ext/reauth", json={"password": "pw123456"}, headers=_h(tok))
+        assert ok.status_code == 200
+    after = store._conn.execute("SELECT COUNT(*) AS n FROM auth_sessions").fetchone()["n"]
+    assert after == before  # conferir a senha não abre sessão
+
+
+async def test_reauth_shares_the_login_attempt_budget(app):
+    tok = _login(app, "a@x.com")["token"]  # 1 tentativa do orçamento (5/min por e-mail)
+    async with _client(app) as c:
+        codes = [
+            (await c.post("/ext/reauth", json={"password": "errada"}, headers=_h(tok))).status_code
+            for _ in range(5)
+        ]
+    assert codes[:4] == [401] * 4
+    assert codes[4] == 429  # estourou junto com o login: não é uma segunda porta de força bruta
+
+
+async def test_ticket_is_bound_to_user_session_and_expiry(app):
+    a1 = _login(app, "a@x.com")["token"]
+    a2 = _login(app, "a@x.com")["token"]  # outra sessão do MESMO usuário
+    b = _login(app, "b@x.com")["token"]
+    async with _client(app) as c:
+        ticket = await _ticket(c, a1)
+        for who in (a2, b):  # tíquete de uma sessão não vale em outra, nem em outro usuário
+            r = await c.post("/ext/pair-code", json={"ticket": ticket}, headers=_h(who))
+            assert r.status_code == 403
+        assert (await c.post("/ext/pair-code", json={"ticket": ticket}, headers=_h(a1))).status_code == 200
+        # expira: depois da janela exige a senha de novo
+        for k, (u, sid, _) in list(rx._reauth.items()):
+            rx._reauth[k] = (u, sid, 0.0)
+        r = await c.post("/ext/pair-code", json={"ticket": ticket}, headers=_h(a1))
+        assert r.status_code == 403 and r.json()["code"] == "reauth_required"

@@ -139,11 +139,57 @@ class DeviceTokenPayload(BaseModel):
     device_token: str
 
 
-@router.post("/ext/pair-code")
-def ext_pair_code(request: Request) -> dict[str, Any]:
-    """Gera o código de pareamento (usuário já autenticado, pela web)."""
+# Reautenticação para gerar código (step-up): quem tem só uma sessão aberta (ex.:
+# computador destravado) não consegue criar um dispositivo permanente. A senha vira
+# um tíquete curto, preso ao usuário E à sessão atual; vale para gerar outros
+# códigos por REAUTH_TTL_S (o "gerar outro" não pede a senha de novo).
+# Em memória: o gateway é um processo só; reiniciar apenas pede a senha outra vez.
+REAUTH_TTL_S = 120.0
+_reauth: dict[str, tuple[str, str | None, float]] = {}
+
+
+class ReauthPayload(BaseModel):
+    password: str
+
+
+class PairCodePayload(BaseModel):
+    ticket: str = ""
+
+
+@router.post("/ext/reauth")
+def ext_reauth(payload: ReauthPayload, request: Request) -> dict[str, Any]:
+    """Confere a senha do usuário logado e devolve um tíquete de {REAUTH_TTL_S:.0f}s."""
     platform = request.app.state.platform
     principal = _principal(request)
+    platform.auth.reauthenticate(principal.user_id, payload.password)
+    now = time.monotonic()
+    for k in [k for k, v in _reauth.items() if v[2] <= now]:  # higiene
+        _reauth.pop(k, None)
+    ticket = gen_token(24)
+    _reauth[sha256_hex(ticket)] = (principal.user_id, principal.session_id, now + REAUTH_TTL_S)
+    expires_at = (
+        _dt.datetime.now(_dt.UTC) + _dt.timedelta(seconds=REAUTH_TTL_S)
+    ).isoformat()
+    return {"ticket": ticket, "expires_at": expires_at}
+
+
+def _require_reauth(principal: Principal, ticket: str) -> None:
+    entry = _reauth.get(sha256_hex(ticket)) if ticket else None
+    if (
+        entry is None
+        or entry[2] <= time.monotonic()
+        or entry[0] != principal.user_id
+        or entry[1] != principal.session_id
+    ):
+        raise ApiProblem(403, "reauthentication required", code="reauth_required")
+
+
+@router.post("/ext/pair-code")
+def ext_pair_code(payload: PairCodePayload, request: Request) -> dict[str, Any]:
+    """Gera o código de pareamento (exige reautenticação recente, pela web)."""
+    platform = request.app.state.platform
+    principal = _principal(request)
+    _require_reauth(principal, payload.ticket)
     store = platform.store
     store.prune_pairing_codes()
     if store.count_active_pairing_codes(principal.user_id, PAIR_KIND) >= PAIR_MAX_ACTIVE:
