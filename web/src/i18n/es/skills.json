@@ -111,5 +111,21 @@
   "skills.bots.team.modeRoundTitle": "Todos responden",
   "skills.bots.team.modeRoundHint": "Cada miembro responde por turnos — una mesa redonda.",
   "skills.bots.pass": "pasó el turno a @{handle}",
-  "skills.bots.copyName": "{name} (copia)"
+  "skills.bots.copyName": "{name} (copia)",
+  "skills.catalog.title": "Catálogo de skills",
+  "skills.catalog.open": "Catálogo",
+  "skills.catalog.search": "Buscar en el catálogo…",
+  "skills.catalog.empty": "Aún no hay skills publicadas.",
+  "skills.catalog.clone": "Clonar",
+  "skills.catalog.update": "Actualizar",
+  "skills.catalog.cloned": "Skill {name} clonada.",
+  "skills.catalog.needs": "Crea tus propias credenciales: {keys}",
+  "skills.catalog.updates": "{n} actualización(es) disponible(s)",
+  "skills.catalog.org": "corporativa",
+  "skills.catalog.publish": "Publicar en el catálogo",
+  "skills.catalog.published": "{name} publicada (v{version}).",
+  "skills.catalog.keys": "Credenciales necesarias",
+  "skills.catalog.version": "v{version}",
+  "skills.catalog.confirmOverwrite": "¿Sobrescribir tus ediciones locales con la versión publicada?",
+  "skills.catalog.help": "Clonar copia la skill a tu cuenta sin credenciales — tú creas las tuyas."
 }

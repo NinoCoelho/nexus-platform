@@ -22,6 +22,7 @@ export function SearchSection() {
           <Toggle
             label={t("settings.search.enabled")}
             checked={s.enabled}
+            disabled={cfg?.host?.locked?.search?.includes("enabled") ?? false}
             onChange={(v) => void patch({ search: { enabled: v } })}
           />
           <div className="cred-list">

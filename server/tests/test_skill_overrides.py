@@ -33,6 +33,9 @@ class _Store:
     def get_user(self, user_id: str):
         return {"id": user_id, "home_path": self._home}
 
+    def get_global_setting(self, key: str):
+        return None
+
     def granted_skills(self, user_id: str) -> list[str]:
         return list(self.grants)
 

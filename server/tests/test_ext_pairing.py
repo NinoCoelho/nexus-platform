@@ -259,3 +259,35 @@ async def test_ticket_is_bound_to_user_session_and_expiry(app):
             rx._reauth[k] = (u, sid, 0.0)
         r = await c.post("/ext/pair-code", json={"ticket": ticket}, headers=_h(a1))
         assert r.status_code == 403 and r.json()["code"] == "reauth_required"
+
+
+# ── versão da extensão: o servidor oferece a última e guarda a instalada em cada dispositivo ──
+async def test_download_info_reports_latest_zip_version(app, tmp_path, monkeypatch):
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    for v in ("1.0.0", "1.0.9", "1.0.10"):
+        (dist / f"nexus-chrome-{v}.zip").write_bytes(b"zip")
+    monkeypatch.setenv("NEXUS_PLATFORM_CHROME_DIST", str(dist))
+    async with _client(app) as c:
+        r = await c.get("/downloads/chrome/info")
+        assert r.status_code == 200
+        assert r.json()["version"] == "1.0.10" and r.json()["filename"] == "nexus-chrome-1.0.10.zip"
+        monkeypatch.setenv("NEXUS_PLATFORM_CHROME_DIST", str(tmp_path / "vazio"))
+        assert (await c.get("/downloads/chrome/info")).status_code == 404
+
+
+async def test_client_version_is_recorded_on_pair_and_renewal(app):
+    async with _client(app) as c:
+        tok = _login(app, "a@x.com")["token"]
+        code = (await _code(c, tok))["code"]
+        r = await c.post("/ext/pair", json={"code": code, "client_version": "1.0.3"})
+        out = r.json()
+        dev = (await c.get("/ext/devices", headers=_h(tok))).json()
+        assert dev[0]["client_version"] == "1.0.3"
+        # renovação com versão nova atualiza; sem versão mantém; lixo é ignorado
+        await c.post("/ext/device-token", json={"device_token": out["device_token"], "client_version": "1.0.4"})
+        assert (await c.get("/ext/devices", headers=_h(tok))).json()[0]["client_version"] == "1.0.4"
+        await c.post("/ext/device-token", json={"device_token": out["device_token"]})
+        assert (await c.get("/ext/devices", headers=_h(tok))).json()[0]["client_version"] == "1.0.4"
+        await c.post("/ext/device-token", json={"device_token": out["device_token"], "client_version": "<script>"})
+        assert (await c.get("/ext/devices", headers=_h(tok))).json()[0]["client_version"] == "1.0.4"

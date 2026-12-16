@@ -111,5 +111,21 @@
   "skills.bots.team.modeRoundTitle": "Everyone replies",
   "skills.bots.team.modeRoundHint": "Each member replies in turn — a round table.",
   "skills.bots.pass": "passed the turn to @{handle}",
-  "skills.bots.copyName": "{name} (copy)"
+  "skills.bots.copyName": "{name} (copy)",
+  "skills.catalog.title": "Skill catalog",
+  "skills.catalog.open": "Catalog",
+  "skills.catalog.search": "Search the catalog…",
+  "skills.catalog.empty": "No skills published yet.",
+  "skills.catalog.clone": "Clone",
+  "skills.catalog.update": "Update",
+  "skills.catalog.cloned": "Skill {name} cloned.",
+  "skills.catalog.needs": "Create your own credentials: {keys}",
+  "skills.catalog.updates": "{n} update(s) available",
+  "skills.catalog.org": "corporate",
+  "skills.catalog.publish": "Publish to catalog",
+  "skills.catalog.published": "{name} published (v{version}).",
+  "skills.catalog.keys": "Required credentials",
+  "skills.catalog.version": "v{version}",
+  "skills.catalog.confirmOverwrite": "Overwrite your local edits with the published version?",
+  "skills.catalog.help": "Cloning copies the skill to your account without credentials — you create your own."
 }

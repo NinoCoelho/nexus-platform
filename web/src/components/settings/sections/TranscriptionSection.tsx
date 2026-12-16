@@ -1,30 +1,34 @@
-// Voz: transcrição (ditado) e respostas faladas (config.transcription / config.tts).
-// Modo "local" roda faster-whisper no worker; "remote" usa API compatível com OpenAI.
+// Voz (preferências do usuário): idioma do ditado e respostas faladas.
+// A infraestrutura (Whisper/STT remoto/modelo de ack) é da Administração → Voz.
 
 import { useEffect, useState } from "react";
 
 import { useT } from "../../../i18n";
-import { Button } from "../../Button";
-import { SectionFrame, Segmented, Toggle, useEngineConfig } from "../common";
-
-const SIZES = ["tiny", "base", "small", "medium", "large-v3"];
+import { SectionFrame, Toggle, featureAllowed, useEngineConfig } from "../common";
 
 export function TranscriptionSection() {
   const { t } = useT();
   const { cfg, error, saved, patch } = useEngineConfig();
   const [lang, setLang] = useState("");
-  const [remote, setRemote] = useState({ base_url: "", api_key_env: "", model: "" });
 
   useEffect(() => {
-    if (!cfg) return;
-    setLang(cfg.transcription.language);
-    setRemote(cfg.transcription.remote);
+    if (cfg) setLang(cfg.transcription.language);
   }, [cfg]);
 
   if (!cfg) return <SectionFrame title={t("settings.voice.title")} error={error}>{!error && <p className="muted">{t("settings.loading")}</p>}</SectionFrame>;
+  if (!featureAllowed(cfg, "can_voice")) {
+    return (
+      <SectionFrame title={t("settings.voice.title")} error={error}>
+        <p className="muted">{t("settings.voice.blocked")}</p>
+      </SectionFrame>
+    );
+  }
   const tr = cfg.transcription;
-  const tp = (x: Record<string, unknown>) => void patch({ transcription: x });
+  const locked = cfg.host?.locked ?? {};
+  const langLocked = locked.transcription?.includes("language") ?? false;
+  const ttsLocked = locked.tts?.includes("enabled") ?? false;
 
+  // Modo, Whisper, dispositivo e STT remoto são da organização (Administração → Voz).
   return (
     <SectionFrame
       title={t("settings.voice.title")}
@@ -32,41 +36,6 @@ export function TranscriptionSection() {
       error={error}
       saved={saved}
     >
-      <Segmented<"local" | "remote">
-        label={t("settings.voice.transcription")}
-        value={tr.mode}
-        options={[{ id: "local", label: t("settings.voice.local") }, { id: "remote", label: t("settings.voice.remote") }]}
-        onChange={(v) => tp({ mode: v })}
-      />
-      {tr.mode === "local" ? (
-        <>
-          <label className="set-row">
-            <span className="set-row-text"><span className="set-row-label">{t("settings.voice.whisper")}</span></span>
-            <select value={tr.model} onChange={(e) => tp({ model: e.target.value })}>
-              {(SIZES.includes(tr.model) ? SIZES : [...SIZES, tr.model]).map((m) => <option key={m} value={m}>{m}</option>)}
-            </select>
-          </label>
-          <label className="set-row">
-            <span className="set-row-text"><span className="set-row-label">{t("settings.voice.device")}</span></span>
-            <select value={tr.device} onChange={(e) => tp({ device: e.target.value })}>
-              {["auto", "cpu", "cuda"].map((d) => <option key={d} value={d}>{d}</option>)}
-            </select>
-          </label>
-        </>
-      ) : (
-        <div className="settings-form" style={{ gridTemplateColumns: "1fr 1fr" }}>
-          <label className="settings-field"><span>{t("settings.voice.baseUrl")}</span>
-            <input value={remote.base_url} onChange={(e) => setRemote({ ...remote, base_url: e.target.value })} placeholder="https://api.openai.com/v1" />
-          </label>
-          <label className="settings-field"><span>{t("settings.voice.model")}</span>
-            <input value={remote.model} onChange={(e) => setRemote({ ...remote, model: e.target.value })} />
-          </label>
-          <label className="settings-field"><span>{t("settings.voice.keyEnv")}</span>
-            <input value={remote.api_key_env} onChange={(e) => setRemote({ ...remote, api_key_env: e.target.value })} />
-          </label>
-          <Button variant="primary" size="compact" onClick={() => tp({ remote })}>{t("settings.voice.saveRemote")}</Button>
-        </div>
-      )}
       <label className="set-row">
         <span className="set-row-text">
           <span className="set-row-label">{t("settings.voice.language")}</span>
@@ -76,14 +45,16 @@ export function TranscriptionSection() {
           type="text"
           value={lang}
           maxLength={5}
+          disabled={langLocked}
           onChange={(e) => setLang(e.target.value)}
-          onBlur={() => lang !== tr.language && tp({ language: lang.trim() })}
+          onBlur={() => lang !== tr.language && void patch({ transcription: { language: lang.trim() } })}
         />
       </label>
       <Toggle
         label={t("settings.voice.tts")}
-        help={t("settings.voice.ttsHelp")}
+        help={ttsLocked ? t("settings.voice.managedByAdmin") : t("settings.voice.ttsHelp")}
         checked={cfg.tts.enabled}
+        disabled={ttsLocked}
         onChange={(v) => void patch({ tts: { enabled: v } })}
       />
       <Toggle

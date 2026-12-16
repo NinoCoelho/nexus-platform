@@ -48,10 +48,24 @@ class ResultPayload(BaseModel):
     error: dict[str, Any] | None = None
 
 
+def _require_extension(platform: Any, user_id: str) -> None:
+    """Permissão de grupo `can_extension` (default liberado)."""
+    from .capabilities import flag_allowed
+
+    user = platform.store.get_user(user_id)
+    plan = platform.store.get_plan(str((user or {}).get("plan_id") or ""))
+    if not flag_allowed(plan, "can_extension"):
+        raise ApiProblem(
+            403, "the Chrome extension is not enabled for your group — ask your admin",
+            code="feature_disabled", params={"feature": "can_extension"},
+        )
+
+
 @router.get("/ext/ping")
 def ext_ping(request: Request, client: str = "") -> dict[str, Any]:
     platform = request.app.state.platform
     principal = _principal(request)
+    _require_extension(platform, principal.user_id)
     platform.ext_hub.touch(principal.user_id, client)
     return {
         "ok": True,
@@ -133,10 +147,21 @@ def _check_pair_rate(request: Request) -> None:
 class PairPayload(BaseModel):
     code: str
     name: str | None = None
+    client_version: str | None = None
 
 
 class DeviceTokenPayload(BaseModel):
     device_token: str
+    client_version: str | None = None
+
+
+_VERSION_RE = re.compile(r"^\d+(\.\d+){0,3}$")
+
+
+def _clean_version(raw: str | None) -> str | None:
+    """Versão informada pelo cliente (só números e pontos, no máximo 4 partes)."""
+    v = (raw or "").strip()
+    return v if v and len(v) <= 32 and _VERSION_RE.match(v) else None
 
 
 # Reautenticação para gerar código (step-up): quem tem só uma sessão aberta (ex.:
@@ -189,6 +214,7 @@ def ext_pair_code(payload: PairCodePayload, request: Request) -> dict[str, Any]:
     """Gera o código de pareamento (exige reautenticação recente, pela web)."""
     platform = request.app.state.platform
     principal = _principal(request)
+    _require_extension(platform, principal.user_id)
     _require_reauth(principal, payload.ticket)
     store = platform.store
     store.prune_pairing_codes()
@@ -217,6 +243,7 @@ def ext_pair(payload: PairPayload, request: Request) -> dict[str, Any]:
     user = platform.store.get_user(str(row["user_id"]))
     if not user or user["status"] != "active":
         raise ApiProblem(400, "invalid pairing code", code="pair_code_invalid")
+    _require_extension(platform, str(user["id"]))
     device_id = f"dev-{secrets.token_hex(5)}"
     device_token = gen_token(32)
     name = (payload.name or "Chrome").strip()[:60] or "Chrome"
@@ -228,7 +255,7 @@ def ext_pair(payload: PairPayload, request: Request) -> dict[str, Any]:
         token_hash=sha256_hex(device_token),
         expires_at=None,
     )
-    platform.store.touch_device(device_id)
+    platform.store.touch_device(device_id, _clean_version(payload.client_version))
     session = platform.auth._issue_session(user, request.headers.get("user-agent", ""))
     return {
         "device_id": device_id,
@@ -261,7 +288,8 @@ def ext_device_token(payload: DeviceTokenPayload, request: Request) -> dict[str,
     user = platform.store.get_user(str(device["user_id"]))
     if not user or user["status"] != "active":
         raise ApiProblem(401, "device revoked", code="device_revoked")
-    platform.store.touch_device(str(device["device_id"]))
+    _require_extension(platform, str(user["id"]))
+    platform.store.touch_device(str(device["device_id"]), _clean_version(payload.client_version))
     return platform.auth._issue_session(user, request.headers.get("user-agent", ""))
 
 
@@ -348,8 +376,7 @@ def _version_key(p: Path) -> tuple[int, ...]:
     return tuple(int(n) for n in nums)
 
 
-@router.get("/downloads/chrome")
-def download_chrome() -> FileResponse:
+def _latest_chrome_zip() -> Path:
     dist = chrome_dist_dir()
     zips = sorted(
         (p for p in dist.glob("nexus-chrome-*.zip") if _ZIP_RE.match(p.name)),
@@ -357,8 +384,21 @@ def download_chrome() -> FileResponse:
     ) if dist.is_dir() else []
     if not zips:
         raise ApiProblem(404, "extension package not available on this server", code="ext_package_unavailable")
-    latest = zips[-1]
+    return zips[-1]
+
+
+@router.get("/downloads/chrome")
+def download_chrome() -> FileResponse:
+    latest = _latest_chrome_zip()
     return FileResponse(latest, media_type="application/zip", filename=latest.name)
+
+
+@router.get("/downloads/chrome/info")
+def download_chrome_info() -> dict[str, Any]:
+    """Versão do pacote que o servidor oferece (Configurações mostra e compara com a instalada)."""
+    latest = _latest_chrome_zip()
+    version = ".".join(str(n) for n in _version_key(latest))
+    return {"version": version, "filename": latest.name, "size": latest.stat().st_size}
 
 
 def install_cors(app: Any) -> None:

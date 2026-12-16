@@ -5,7 +5,7 @@
 // detalhe, editor, assistente de criação e importar/exportar.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download, Plus, Sparkles, Upload } from "lucide-react";
+import { BookOpen, Download, Plus, Sparkles, Upload } from "lucide-react";
 
 import { useT } from "../../../i18n";
 import { Button } from "../../Button";
@@ -17,6 +17,7 @@ import {
   type SkillDetail,
   type SkillItem,
 } from "../../skills/api";
+import { CatalogPanel } from "../../skills/CatalogPanel";
 import { SkillDrawer, TRUST_LABEL } from "../../skills/SkillDrawer";
 import { SkillEditor } from "../../skills/SkillEditor";
 import { SkillWizard } from "../../skills/SkillWizard";
@@ -39,6 +40,7 @@ export function SkillsSection() {
   const [rev, setRev] = useState(0);
   const [editor, setEditor] = useState<EditorState>(null);
   const [wizard, setWizard] = useState(false);
+  const [catalog, setCatalog] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const reload = useCallback(async () => {
@@ -145,6 +147,7 @@ export function SkillsSection() {
           <Button size="compact" onClick={() => setEditor({ kind: "new" })}><Plus size={13} /> {t("settings.skills.new")}</Button>
           <Button size="compact" onClick={() => fileRef.current?.click()}><Upload size={13} /> {t("settings.skills.import")}</Button>
           <Button size="compact" onClick={() => void onExportAll()}><Download size={13} /> {t("settings.skills.exportAll")}</Button>
+          <Button size="compact" onClick={() => setCatalog((v) => !v)} aria-pressed={catalog}><BookOpen size={13} /> {t("skills.catalog.open")}</Button>
           <input
             ref={fileRef}
             type="file"
@@ -195,6 +198,8 @@ export function SkillsSection() {
           {skills.length > 0 && shown.length === 0 && <p className="muted">{t("settings.skills.noMatch")}</p>}
         </div>
       </section>
+
+      {catalog && <CatalogPanel mine={new Set(skills.map((x) => x.name))} onChanged={() => void reload()} />}
 
       {open && !editor && !wizard && (
         <SkillDrawer

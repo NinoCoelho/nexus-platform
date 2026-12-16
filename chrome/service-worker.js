@@ -161,6 +161,7 @@ async function healAllTabs() {
 
 // O clique no ícone ACORDA o worker e o listener roda antes do storage responder:
 // sem esperar isto, activatedTabs estava vazio e o clique era tratado como "abrir".
+let stateLoaded = false;
 let stateReady = getMap(ACTIVATED_KEY).then((m) => {
   activatedTabs = { ...m, ...activatedTabs };
   healAllTabs();
@@ -174,7 +175,9 @@ stateReady = Promise.all([
   getMap(OPEN_KEY).then((m) => {
     openTabs = { ...m, ...openTabs };
   }).catch(() => {}),
-]);
+]).then(() => {
+  stateLoaded = true;
+});
 chrome.runtime.onStartup.addListener(() => {
   openTabs = {};
   chrome.storage.session.remove(OPEN_KEY).catch(() => {});
@@ -250,33 +253,41 @@ function tryOpen(tabId) {
   });
 }
 
-async function onActivateGesture(tab, { toggle = true } = {}) {
-  await stateReady;
-  // Só consulta o painel quando o ícone pode FECHAR (toggle). Atalhos que só abrem não esperam.
-  // O painel respondendo "aberto" nesta aba basta para fechar, mesmo que o mapa de abas ativadas
-  // tenha se perdido.
-  const open = toggle ? await panelIsOpen(tab) : openTabs[tab.id] != null;
-  if (toggle && open) {
-    finishTab(tab).catch((err) => {
-      console.warn("[nexus] finishTab failed:", err && err.message);
-    });
+// ATENÇÃO: chrome.sidePanel.open() só vale DENTRO do gesto do clique. Qualquer `await` de verdade
+// antes dele (storage, mensagem ao painel) gasta o gesto e o painel simplesmente não abre.
+// Por isso a função é síncrona até o open(); a decisão de FECHAR vem depois, com o que já
+// foi perguntado antes (ping ao painel + estado persistido). Abrir um painel já aberto não faz nada.
+function onActivateGesture(tab, { toggle = true } = {}) {
+  // Worker acordado e sabendo que o painel está aberto: fecha direto, sem abrir nada.
+  if (toggle && stateLoaded && openTabs[tab.id] != null) {
+    closeTab(tab);
     return;
   }
-  if (!open) {
-    if (activatedTabs[tab.id] == null) {
-      chrome.sidePanel
-        .setOptions({ tabId: tab.id, path: PANEL_PATH, enabled: true })
-        .catch(() => {});
-    }
-    tryOpen(tab.id);
+  // Perguntas disparadas ANTES do open(), para não confundir o painel recém-aberto com o antigo.
+  const pingP = toggle ? panelIsOpen(tab) : Promise.resolve(false);
+  const storedP = toggle && !stateLoaded ? getMap(OPEN_KEY).then((m) => m[tab.id] != null).catch(() => false) : Promise.resolve(false);
+  if (activatedTabs[tab.id] == null) {
+    chrome.sidePanel.setOptions({ tabId: tab.id, path: PANEL_PATH, enabled: true }).catch(() => {});
   }
-  activateTab(tab)
-    .then((fresh) => {
-      if (fresh && !open && openTabs[tab.id] == null) tryOpen(tab.id);
-    })
-    .catch((err) => {
-      console.warn("[nexus] activateTab failed:", err && err.message);
-    });
+  tryOpen(tab.id);
+  (async () => {
+    const wasOpen = toggle && ((await pingP) || (await storedP));
+    if (wasOpen) {
+      closeTab(tab);
+      return;
+    }
+    await stateReady;
+    const fresh = await activateTab(tab);
+    if (fresh && openTabs[tab.id] == null) tryOpen(tab.id);
+  })().catch((err) => {
+    console.warn("[nexus] activate gesture failed:", err && err.message);
+  });
+}
+
+function closeTab(tab) {
+  finishTab(tab).catch((err) => {
+    console.warn("[nexus] finishTab failed:", err && err.message);
+  });
 }
 
 function seedComposer(text) {

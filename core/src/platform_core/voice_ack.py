@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .config_file import NexusConfig, load as load_config
+from .config_file import NexusConfig, load_effective as load_config
 from .tts import TTSError, synthesize
 from .tts.normalize import normalize_for_speech
 

@@ -15,7 +15,7 @@ from typing import Any
 import httpx
 from fastapi import HTTPException, Request, status
 
-from ..config_file import TranscriptionConfig, load as load_config
+from ..config_file import TranscriptionConfig, load_effective as load_config
 
 log = logging.getLogger(__name__)
 
@@ -68,6 +68,13 @@ async def _remote_transcribe(path: str, filename: str, cfg: TranscriptionConfig)
 def register(app: Any) -> None:
     @app.post("/transcribe")
     async def transcribe_endpoint(request: Request) -> dict:
+        from .. import host_policy
+
+        if not host_policy.feature_allowed("can_voice"):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="voice is not enabled for your group — ask your admin",
+            )
         content_type = request.headers.get("content-type", "")
         if "multipart/form-data" not in content_type:
             raise HTTPException(

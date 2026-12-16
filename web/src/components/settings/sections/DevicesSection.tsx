@@ -12,6 +12,9 @@ import { ConfirmDialog, Dialog, toast } from "../../ui";
 import {
   createChromePairCode,
   fetchChromeDevices,
+  fetchChromePackage,
+  versionLess,
+  type ChromePackage,
   reauthForPairing,
   fetchSatelliteDevices,
   revokeChromeDevice,
@@ -199,6 +202,7 @@ export function DevicesSection() {
   const [error, setError] = useState("");
   const [target, setTarget] = useState<SatelliteDevice | null>(null);
   const [chrome, setChrome] = useState<ChromeDevice[] | null>(null);
+  const [pkg, setPkg] = useState<ChromePackage | null>(null);
   const [chromeTarget, setChromeTarget] = useState<ChromeDevice | null>(null);
   const [pairOpen, setPairOpen] = useState(false);
 
@@ -223,6 +227,7 @@ export function DevicesSection() {
   useEffect(() => {
     void load();
     void loadChrome();
+    void fetchChromePackage().then(setPkg);
     const timer = setInterval(() => { void load(); void loadChrome(); }, 5000);
     return () => clearInterval(timer);
   }, [load, loadChrome]);
@@ -283,6 +288,17 @@ export function DevicesSection() {
       <section className="settings-section">
         <h3>{t("settings.ext.title")}</h3>
         <p className="muted settings-help">{t("settings.ext.help")}</p>
+        {pkg && (
+          <div className="set-row">
+            <div className="set-row-text">
+              <span className="set-row-label">{t("settings.ext.pkgTitle", { version: pkg.version })}</span>
+              <span className="set-row-help">{t("settings.ext.pkgHelp")}</span>
+            </div>
+            <a className="btn btn-secondary compact" href="/downloads/chrome" download>
+              {t("settings.ext.download")}
+            </a>
+          </div>
+        )}
         <div className="set-row">
           <div className="set-row-text" />
           <Button variant="primary" size="compact" onClick={() => setPairOpen(true)}>
@@ -296,6 +312,10 @@ export function DevicesSection() {
               <span className="set-row-label">{d.name}</span>
               <span className="set-row-help">
                 {t("settings.ext.lastUsed", { when: fmtWhen(d.last_seen ?? d.created_at) })}
+                {d.client_version ? ` · v${d.client_version}` : ""}
+                {pkg && d.client_version && versionLess(d.client_version, pkg.version)
+                  ? ` · ${t("settings.ext.outdated", { version: pkg.version })}`
+                  : ""}
               </span>
             </div>
             <Button variant="destructive" size="compact" onClick={() => setChromeTarget(d)}>

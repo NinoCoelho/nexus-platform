@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../../api";
 
 import { useT, type I18nKey } from "../../../i18n";
-import { SectionFrame, Toggle, useEngineConfig } from "../common";
+import { SectionFrame, Toggle, featureAllowed, useEngineConfig } from "../common";
 
 interface NumField { key: string; label: I18nKey; help: I18nKey; min: number; max: number; step?: number }
 
@@ -40,6 +40,10 @@ export function AgentSection() {
 
   if (!cfg) return <SectionFrame title={t("settings.agent.title")} error={error}>{!error && <p className="muted">{t("settings.loading")}</p>}</SectionFrame>;
 
+  const lockedAgent = new Set(cfg.host?.locked?.agent ?? []);
+  const yoloSessionOk = featureAllowed(cfg, "can_yolo_session");
+  const yoloJobsOk = featureAllowed(cfg, "can_yolo_jobs");
+
   function commit(f: NumField) {
     const n = Number(draft[f.key]);
     if (draft[f.key] === "" || Number.isNaN(n)) {
@@ -57,10 +61,13 @@ export function AgentSection() {
         <label key={f.key} className="set-row">
           <span className="set-row-text">
             <span className="set-row-label">{t(f.label)}</span>
-            <span className="set-row-help">{t(f.help)}</span>
+            <span className="set-row-help">
+              {lockedAgent.has(f.key) ? t("settings.voice.managedByAdmin") : t(f.help)}
+            </span>
           </span>
           <input
             type="number"
+            disabled={lockedAgent.has(f.key)}
             min={f.min}
             max={f.max}
             step={f.step ?? 1}
@@ -72,25 +79,29 @@ export function AgentSection() {
       ))}
       <Toggle
         label={t("settings.agent.yolo")}
-        help={t("settings.agent.yolo.help")}
-        checked={yolo.yolo_mode === true}
+        help={yoloSessionOk ? t("settings.agent.yolo.help") : t("settings.agent.yoloBlocked")}
+        disabled={!yoloSessionOk}
+        checked={yoloSessionOk && yolo.yolo_mode === true}
         onChange={(v) => void patchYolo({ yolo_mode: v })}
       />
       <Toggle
         label={t("settings.agent.yoloScheduled")}
-        help={t("settings.agent.yoloScheduled.help")}
-        checked={yolo.yolo_scheduled === true}
+        help={yoloJobsOk ? t("settings.agent.yoloScheduled.help") : t("settings.agent.yoloBlocked")}
+        disabled={!yoloJobsOk}
+        checked={yoloJobsOk && yolo.yolo_scheduled === true}
         onChange={(v) => void patchYolo({ yolo_scheduled: v })}
       />
       <Toggle
         label={t("settings.agent.promptCache")}
         help={t("settings.agent.promptCache.help")}
+        disabled={lockedAgent.has("prompt_cache")}
         checked={cfg.agent.prompt_cache !== false}
         onChange={(v) => void patch({ agent: { prompt_cache: v } })}
       />
       <Toggle
         label={t("settings.agent.historyRecall")}
         help={t("settings.agent.historyRecall.help")}
+        disabled={lockedAgent.has("history_recall")}
         checked={cfg.agent.history_recall !== false}
         onChange={(v) => void patch({ agent: { history_recall: v } })}
       />

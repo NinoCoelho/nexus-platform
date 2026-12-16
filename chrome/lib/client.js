@@ -67,6 +67,15 @@ export function createClient(getState, { fetchImpl, onAuthLost } = {}) {
     return res;
   }
 
+  /** Versão do manifest: o servidor a guarda por dispositivo e Configurações avisa se há uma mais nova. */
+  function extVersion() {
+    try {
+      return globalThis.chrome?.runtime?.getManifest?.().version || undefined;
+    } catch (_) {
+      return undefined;
+    }
+  }
+
   async function json(path, opts) {
     const res = await raw(path, opts);
     if (res.status === 204) return null;
@@ -87,10 +96,13 @@ export function createClient(getState, { fetchImpl, onAuthLost } = {}) {
     refresh: () => json("/ext/refresh", { method: "POST", prefix: "" }),
     /** Pareamento: código curto (XXXX-XXXX) → {device_token, token, expires_at, user}. Sem auth. */
     pair: (code, name) =>
-      json("/ext/pair", { method: "POST", prefix: "", auth: false, body: { code, name } }),
+      json("/ext/pair", { method: "POST", prefix: "", auth: false, body: { code, name, client_version: extVersion() } }),
     /** Renovação silenciosa de quem está pareado: token de dispositivo → JWT curto. Sem auth. */
     deviceToken: (deviceToken) =>
-      json("/ext/device-token", { method: "POST", prefix: "", auth: false, body: { device_token: deviceToken } }),
+      json("/ext/device-token", {
+        method: "POST", prefix: "", auth: false,
+        body: { device_token: deviceToken, client_version: extVersion() },
+      }),
     /** "Sair": revoga este dispositivo no servidor. Sem auth (o segredo é o próprio token). */
     unpair: (deviceToken) =>
       json("/ext/unpair", { method: "POST", prefix: "", auth: false, body: { device_token: deviceToken } }),

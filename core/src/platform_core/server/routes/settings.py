@@ -18,8 +18,12 @@ _NEXUS_CHANNEL = "__nexus__"
 @router.get("/settings", response_model=SettingsPayload)
 async def get_settings(store: SettingsStore = Depends(get_settings_store)) -> SettingsPayload:
     s = store.get()
+    from ... import host_policy
+
     return SettingsPayload(
-        yolo_mode=s.yolo_mode, yolo_scheduled=s.yolo_scheduled, ui_mode=s.ui_mode
+        yolo_mode=s.yolo_mode and host_policy.feature_allowed("can_yolo_session"),
+        yolo_scheduled=s.yolo_scheduled and host_policy.feature_allowed("can_yolo_jobs"),
+        ui_mode=s.ui_mode,
     )
 
 
@@ -37,6 +41,13 @@ async def update_settings(
         for key, value in body.model_dump(exclude_unset=True).items()
         if value is not None
     }
+    # O grupo do usuário pode bloquear YOLO: nunca persiste `true` se negado.
+    from ... import host_policy
+
+    if not host_policy.feature_allowed("can_yolo_session"):
+        changes.pop("yolo_mode", None)
+    if not host_policy.feature_allowed("can_yolo_jobs"):
+        changes.pop("yolo_scheduled", None)
     try:
         updated = store.update(**changes)
     except ValueError as exc:

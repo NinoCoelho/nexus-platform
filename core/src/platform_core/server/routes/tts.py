@@ -28,7 +28,17 @@ from ..deps import get_agent
 
 log = logging.getLogger(__name__)
 
-router = APIRouter()
+def _require_voice() -> None:
+    from ... import host_policy
+
+    if not host_policy.feature_allowed("can_voice"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="voice is not enabled for your group — ask your admin",
+        )
+
+
+router = APIRouter(dependencies=[Depends(_require_voice)])
 
 
 # Language-aware "here's a summary" preamble. Matches the langs we

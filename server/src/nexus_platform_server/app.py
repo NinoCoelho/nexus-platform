@@ -28,6 +28,7 @@ from .relay import RelayHub, router as relay_router
 from .routes_admin import router as admin_router
 from .routes_auth import router as auth_router
 from .routes_groups import router as groups_router
+from .routes_settings import router as settings_router
 from .routes_quota import router as quota_router
 from .routes_socket import admin_router as socket_admin_router
 from .enterprise import Enterprise
@@ -44,6 +45,8 @@ from .routes_models import derive_providers_from_legacy_models, seed_models_from
 from .routes_models import user_router as models_user_router
 from .routes_routing import admin_router as routing_admin_router
 from .routes_providers import admin_router as providers_admin_router
+from .routes_catalog import admin_router as catalog_admin_router
+from .routes_catalog import user_router as catalog_user_router
 from .routes_skills import user_router as skills_user_router
 from .routes_skills import admin_router as skills_admin_router
 from .routes_satellite import router as satellite_router
@@ -160,11 +163,14 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(auth_router)
     app.include_router(admin_router)
     app.include_router(groups_router)
+    app.include_router(settings_router)
     app.include_router(quota_router)
     app.include_router(credentials_user_router)
     app.include_router(credentials_admin_router)
     app.include_router(skills_user_router)
     app.include_router(skills_admin_router)
+    app.include_router(catalog_user_router)
+    app.include_router(catalog_admin_router)
     app.include_router(models_user_router)  # /api/models — antes do catch-all
     app.include_router(models_admin_router)
     app.include_router(providers_admin_router)  # /admin/providers — antes do catch-all

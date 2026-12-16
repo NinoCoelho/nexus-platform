@@ -74,6 +74,36 @@ def plan_flags(plan: dict[str, Any] | None) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+# Permissões de grupo "Recursos": default quando a flag está ausente no grupo.
+# Voz/extensão/iOS seguem liberados (não quebra grupos existentes); YOLO é
+# opt-in do admin por ser o recurso mais arriscado.
+FEATURE_DEFAULTS: dict[str, bool] = {
+    "can_voice": True,
+    "can_extension": True,
+    "can_ios": True,
+    "can_yolo_session": False,
+    "can_yolo_jobs": False,
+}
+
+
+def flag_allowed(plan: dict[str, Any] | None, key: str) -> bool:
+    """O grupo permite ``key``? Ausente → :data:`FEATURE_DEFAULTS`."""
+    value = plan_flags(plan).get(key)
+    if isinstance(value, bool):
+        return value
+    return FEATURE_DEFAULTS.get(key, True)
+
+
+def feature_snapshot(plan: dict[str, Any] | None) -> dict[str, bool]:
+    return {key: flag_allowed(plan, key) for key in FEATURE_DEFAULTS}
+
+
+GLOBAL_VOICE_KEY = "voice"
+GLOBAL_SEARCH_KEY = "search"
+GLOBAL_AGENT_KEY = "agent"
+GLOBAL_KEYS = (GLOBAL_VOICE_KEY, GLOBAL_SEARCH_KEY, GLOBAL_AGENT_KEY)
+
+
 def capability_env(
     plan: dict[str, Any] | None,
     *,
@@ -119,7 +149,10 @@ def capability_state_path(user_home: str | Path) -> Path:
 
 
 def write_capability_state(
-    path: Path, env: dict[str, str], disabled_skills: list[str] | tuple[str, ...] = ()
+    path: Path,
+    env: dict[str, str],
+    disabled_skills: list[str] | tuple[str, ...] = (),
+    extra: dict[str, Any] | None = None,
 ) -> Path:
     """Persist the spawn-decision capability env as JSON the worker re-reads.
 
@@ -137,6 +170,10 @@ def write_capability_state(
         "reasons": json.loads(env.get("NEXUS_PLATFORM_CAPABILITY_REASONS") or "{}"),
         "disabled_skills": sorted(disabled_skills),
     }
+    if extra:
+        # `features` (permissões do grupo) e `global` (config do admin) — lidos
+        # pelo core em platform_core.host_policy.
+        payload.update(extra)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")

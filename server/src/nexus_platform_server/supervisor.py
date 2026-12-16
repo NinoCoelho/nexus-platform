@@ -38,7 +38,7 @@ from .config import PlatformConfig
 from .db import PlatformStore
 from .org_skills import sync_org_skills
 from .orphans import reap_orphans, reap_stray_pid_files
-from .spawn_env import build_worker_env, capability_snapshot
+from .spawn_env import build_worker_env, capability_snapshot, host_state
 from .worker_handle import WorkerHandle, busy_with_turn, make_client, wait_ready
 
 log = logging.getLogger(__name__)
@@ -130,7 +130,9 @@ class WorkerSupervisor:
             env, disabled = capability_snapshot(
                 self._config, self._store, user_id, user, self._satellite_status
             )
-            write_capability_state(path, env, disabled_skills=disabled)
+            write_capability_state(
+                path, env, disabled_skills=disabled, extra=host_state(self._store, user)
+            )
         except Exception:
             log.exception("capabilities: falha ao atualizar o estado vivo (user %s)", user_id)
 

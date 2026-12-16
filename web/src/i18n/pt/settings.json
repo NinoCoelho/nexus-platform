@@ -199,5 +199,11 @@
   "settings.ext.reauthHelp": "Por segurança, confirme sua senha para gerar um código. Ele cria um acesso permanente da extensão a esta conta (revogável aqui mesmo).",
   "settings.ext.reauthEmail": "Conta",
   "settings.ext.reauthPassword": "Senha",
-  "settings.ext.reauthSubmit": "Confirmar e gerar código"
+  "settings.ext.reauthSubmit": "Confirmar e gerar código",
+  "settings.ext.pkgTitle": "Extensão do Chrome · versão {version}",
+  "settings.ext.pkgHelp": "Para atualizar: baixe, descompacte na MESMA pasta da instalação e clique em ↻ na extensão em chrome://extensions.",
+  "settings.ext.outdated": "atualização {version} disponível",
+  "settings.voice.blocked": "A voz não está habilitada para o seu grupo. Fale com o administrador.",
+  "settings.voice.managedByAdmin": "Gerenciado pelo administrador.",
+  "settings.agent.yoloBlocked": "Não habilitado para o seu grupo. Fale com o administrador."
 }

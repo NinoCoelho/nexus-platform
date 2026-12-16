@@ -155,7 +155,55 @@ def _rebuild_registry(cfg: Any, app_state: dict[str, Any], agent: Any) -> None:
 
 @router.get("/config")
 async def get_config(app_state: dict[str, Any] = Depends(get_app_state)) -> dict[str, Any]:
-    return _redact_cfg(app_state["cfg"])
+    return _with_host(_redact_cfg(_effective_cfg(app_state["cfg"])))
+
+
+def _effective_cfg(cfg: Any) -> Any:
+    """Config vista pelo usuário: a do arquivo + voz global do admin."""
+    from ...config_file import apply_host_policy
+
+    return apply_host_policy(cfg) if cfg is not None else cfg
+
+
+def _locked_keys() -> dict[str, list[str]]:
+    """Chaves que o admin controla (a UI as mostra travadas), por ramo do config."""
+    from ... import host_policy
+
+    voice = host_policy.global_section("voice") or {}
+    out: dict[str, list[str]] = {}
+    for section, value in (
+        ("transcription", voice.get("transcription")),
+        ("tts", voice.get("tts")),
+        ("search", host_policy.global_section("search")),
+    ):
+        if isinstance(value, dict) and value:
+            out[section] = sorted(value)
+    agent = host_policy.global_section("agent") or {}
+    keys = sorted(k for k in agent if k in host_policy.AGENT_LIMIT_KEYS)
+    if keys:
+        out["agent"] = keys
+    return out
+
+
+def _with_host(out: dict[str, Any]) -> dict[str, Any]:
+    from ... import host_policy
+
+    out["host"] = {"features": host_policy.features(), "locked": _locked_keys()}
+    return out
+
+
+def _drop_locked(section: str, patch: dict[str, Any]) -> dict[str, Any]:
+    locked = set(_locked_keys().get(section, ()))
+    return {k: v for k, v in patch.items() if k not in locked}
+
+
+def _strip_admin_branches(body: dict[str, Any]) -> dict[str, Any]:
+    """Com gateway, infraestrutura (provedores, modelos…) não é editável pelo usuário."""
+    from ... import host_policy
+
+    if not host_policy.managed():
+        return body
+    return {k: v for k, v in body.items() if k not in host_policy.ADMIN_ONLY_CONFIG_BRANCHES}
 
 
 @router.patch("/config")
@@ -167,14 +215,17 @@ async def patch_config(
 ) -> dict[str, Any]:
     from ...config_file import load as load_cfg, save as save_cfg, NexusConfig
 
-    cfg = app_state["cfg"] or load_cfg()
+    body = _strip_admin_branches(body)
+    # Base = o arquivo do USUÁRIO, nunca a config efetiva em memória: ela carrega
+    # os valores do admin (voz/busca/limites), que não podem ir parar no config.toml.
+    cfg = load_cfg()
     raw = cfg.model_dump()
     # Shallow merge for "agent"; NESTED merge for "providers" so a partial
     # edit (e.g. base_url only) doesn't wipe fields like `type` that the
     # client didn't send. "has_key" is a read-only synthesized flag and is
     # never persisted.
     if "agent" in body:
-        raw["agent"].update(body["agent"])
+        raw["agent"].update(_drop_locked("agent", body["agent"] or {}))
     if "providers" in body:
         for pname, patch in body["providers"].items():
             existing = raw["providers"].get(pname, {})
@@ -184,7 +235,7 @@ async def patch_config(
         raw["models"] = body["models"]
     if "search" in body:
         existing = raw.get("search", {}) or {}
-        patch = body["search"] or {}
+        patch = _drop_locked("search", body["search"] or {})
         merged = {**existing}
         if "enabled" in patch:
             merged["enabled"] = bool(patch["enabled"])
@@ -202,7 +253,7 @@ async def patch_config(
         raw["search"] = merged
     if "transcription" in body:
         existing = raw.get("transcription", {}) or {}
-        patch = body["transcription"] or {}
+        patch = _drop_locked("transcription", body["transcription"] or {})
         merged = {**existing, **{k: v for k, v in patch.items() if k != "remote"}}
         if "remote" in patch:
             merged["remote"] = {
@@ -222,7 +273,7 @@ async def patch_config(
         raw["ui"] = merged
     if "tts" in body:
         existing = raw.get("tts", {}) or {}
-        patch = body["tts"] or {}
+        patch = _drop_locked("tts", body["tts"] or {})
         ALLOWED = {
             "enabled",
             "ack_enabled",
@@ -288,9 +339,12 @@ async def patch_config(
         raw["delegate"] = merged_delegate
     new_cfg = NexusConfig(**raw)
     save_cfg(new_cfg)
-    _rebuild_registry(new_cfg, app_state, a)
-    _sync_coordinator_service(new_cfg, request)
-    return _redact_cfg(new_cfg)
+    from ...config_file import apply_env_overlay
+
+    live_cfg = apply_env_overlay(_effective_cfg(new_cfg))
+    _rebuild_registry(live_cfg, app_state, a)
+    _sync_coordinator_service(live_cfg, request)
+    return _with_host(_redact_cfg(live_cfg))
 
 
 def _sync_coordinator_service(cfg: Any, request: Request) -> None:

@@ -5,14 +5,21 @@
 ## Estados
 
 ```
-private ──(admin promove)──► org ──(grant por usuário ou plano)──► disponível ao usuário
-   ▲                            │
-   └───────────(demove)─────────┘
+privada ──publicar (gate automático)──► publicada (catálogo) ──clonar──► privada do clonador
+                                              │
+                                   admin promove (grupos + credenciais)
+                                              ▼
+                                         corporativa ──(demove)──► publicada
 ```
 
-- **private** — vive em `USER_HOME/skills/<user>/`; visível só pelo dono (e pelo admin, que lê tudo).
-- **org** — promovida pelo master/admin: move para o diretório de skills globais no gateway; editável **só** por admin (tier builtin/org — invariante nº 4).
-- **permissionada** — org + grant por usuário **ou** por plano. Sem grant, o usuário não vê — nem nome, nem blurb (o progressive disclosure só anuncia o que o usuário pode usar).
+- **private** — vive em `<home>/.nexus-platform/skills/<nome>`; visível só pelo dono (e pelo admin, que lê tudo).
+- **publicada** — o dono publica; o gate automático (frontmatter válido, scan do `guard`, segredo embutido bloqueia) cria uma versão **imutável** em `data_dir/skill-catalog/<nome>/v<N>/`. Qualquer usuário pode **clonar**.
+- **clone** — cópia privada e editável, com `.origin.json` (nome + versão). Nova versão publicada ⇒ "atualização disponível"; atualizar sobrescreve edições locais só com confirmação. **O clone nunca recebe credenciais**: o usuário cria as dele com os nomes de `requires_keys`.
+- **org (corporativa)** — o admin promove escolhendo **grupos** (ou todos, `*`); cópia em `data_dir/org-skills/<nome>`, editável só por admin. Acesso = grant individual ∪ `org_skill_access` do grupo do usuário.
+- **Credenciais na promoção** — por chave de `requires_keys` o admin escolhe: (a) **promover** para o store corporativo (copia a credencial do publicador, cifrada, ou usa um valor digitado) com grant à skill; ou (b) **não promover** — quem executa usa a credencial própria. A credencial própria do usuário vence a corporativa de mesmo nome.
+- Tudo (publish, clone, promote, demote, acesso) fica em `skill_catalog_audit`.
+
+API: usuário `/api/catalog` (publish, list, clone, updates, withdraw); admin `/admin/catalog` (promote, access, demote).
 
 ## Isolamento
 
@@ -21,7 +28,7 @@ private ──(admin promove)──► org ──(grant por usuário ou plano)�
 
 ## Sincronização de skills org
 
-- Materializadas **read-only** em `skills-shared/` dentro do home do usuário (sync no boot do worker + heartbeat).
+- Materializadas no home do usuário (`skills/<nome>` com marcador `.org-managed`; sync no spawn do worker). O sync só toca pastas com o marcador — skill do usuário homônima nunca é sobrescrita nem apagada.
 - **Revogação = remover o grant ⇒ o sync seguinte some o arquivo.** Sem cache local permanente.
 - Skills de usuário passam sempre pelo `guard.py` (tiers user/agent). Skills org passam por revisão humana no momento do promote.
 

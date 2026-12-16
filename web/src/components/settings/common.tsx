@@ -22,6 +22,17 @@ export interface EngineConfig {
   };
   tts: { enabled: boolean; ack_enabled: boolean; ack_mode: "voice" | "always"; ack_model: string };
   ui: { language: string };
+  /** Política do gateway: permissões do grupo + chaves que o admin controla. */
+  host?: {
+    features: Record<string, boolean>;
+    locked: { transcription?: string[]; tts?: string[]; search?: string[]; agent?: string[] };
+  };
+}
+
+/** O grupo permite `key`? Sem declaração do host = permitido (core avulso). */
+export function featureAllowed(cfg: EngineConfig | null, key: string): boolean {
+  const v = cfg?.host?.features?.[key];
+  return v === undefined ? true : v;
 }
 
 /** GET/PATCH /api/config do worker do usuário. */

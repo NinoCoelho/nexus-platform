@@ -143,6 +143,24 @@ def capability_snapshot(
     return env, disabled
 
 
+def host_state(store: Any, user: dict[str, Any]) -> dict[str, Any]:
+    """Seções `features` + `global` do estado vivo (política do host)."""
+    from .capabilities import feature_snapshot
+
+    plan = store.get_plan(str(user.get("plan_id") or ""))
+    out: dict[str, Any] = {"features": feature_snapshot(plan)}
+    from .capabilities import GLOBAL_KEYS
+
+    globals_: dict[str, Any] = {}
+    for key in GLOBAL_KEYS:
+        value = store.get_global_setting(key)
+        if value:
+            globals_[key] = value
+    if globals_:
+        out["global"] = globals_
+    return out
+
+
 def _apply_capabilities(
     env: dict[str, str],
     config: Any,
@@ -186,7 +204,9 @@ def _apply_capabilities(
             env["NEXUS_PLATFORM_BRIDGE_TOOLS"] = ""
     state_path = capability_state_path(user["home_path"])
     try:
-        write_capability_state(state_path, env, disabled_skills=disabled)
+        write_capability_state(
+            state_path, env, disabled_skills=disabled, extra=host_state(store, user)
+        )
     except Exception:  # estado vivo é otimização — o env do spawn basta
         log.exception("capabilities: falha ao gravar o estado vivo (user %s)", user_id)
     env["NEXUS_PLATFORM_CAPABILITY_STATE"] = str(state_path)

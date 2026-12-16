@@ -11,7 +11,7 @@ from __future__ import annotations
 import importlib.util
 import logging
 
-from ..config_file import TTSConfig, load as load_config
+from ..config_file import TTSConfig, load_effective as load_config
 from .base import SynthResult, TTSError, Voice
 from .normalize import normalize_for_speech
 from . import piper as _piper

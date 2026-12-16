@@ -22,6 +22,11 @@ open(p, "w", encoding="utf-8").write(json.dumps(m, indent=2, ensure_ascii=False)
 PY
 fi
 
+# 0. Cada mudança no código da extensão GANHA UMA VERSÃO nova (ver source-state.py): o Chrome só
+#    atualiza o que muda de versão e Configurações compara a instalada com a do servidor.
+#    `./build.sh 1.2.0` continua mandando na versão.
+if [[ $# -ge 1 ]]; then python3 source-state.py bump explicit; else python3 source-state.py bump; fi
+
 VERSION="$(python3 -c 'import json;print(json.load(open("manifest.json"))["version"])')"
 echo "Nexus Chrome ${VERSION}"
 
