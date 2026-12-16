@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "name": "Nexus Default",
+  "colors": {
+    "primary": "#1F3A5F",
+    "secondary": "#2A7F8E",
+    "accent": "#E4572E",
+    "background": "#FFFFFF",
+    "surface": "#F3F5F8",
+    "text": "#1B2430",
+    "muted": "#5B6675",
+    "success": "#2E7D32",
+    "warning": "#B26A00",
+    "danger": "#C62828"
+  },
+  "chart_palette": ["#1F3A5F", "#2A7F8E", "#E4572E", "#8A9BB0", "#F2B134", "#6B4C9A"],
+  "fonts": {
+    "heading": "Georgia",
+    "body": "Calibri",
+    "mono": "Consolas"
+  },
+  "type_scale_pt": {
+    "display": 40,
+    "h1": 28,
+    "h2": 20,
+    "h3": 15,
+    "body": 11,
+    "caption": 9
+  },
+  "logo": {
+    "light_bg": null,
+    "dark_bg": null
+  },
+  "voice": "Claro, direto, profissional. Frases curtas, sem jargão desnecessário."
+}

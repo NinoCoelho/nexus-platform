@@ -65,6 +65,14 @@ Use **pptxgenjs** (Node.js) when no template exists.
 
 ---
 
+## Brand & Verification (platform rules)
+
+- Before choosing colors/fonts, call the `brand-kit` skill (`brand.py show` / `brand.py tokens`). Use the brand's
+  colors, `chart_palette`, fonts and logo instead of inventing a palette; the "Color Palettes" below apply only
+  when the user explicitly asks for a different look.
+- For flows/architecture/org charts use the `diagram-maker` skill (render PNG, `--transparent` on colored slides) instead of drawing shapes by hand.
+- Finish with the `doc-verify` skill (render to PNG and inspect) in addition to the QA below.
+
 ## Color Palettes
 
 Never default to generic blue. Pick colors that match the topic -- each deck deserves its own palette. One color should dominate (60-70% visual weight), 1-2 supporting tones, one sharp accent.
