@@ -443,7 +443,7 @@ async def relay_ws(ws: WebSocket) -> None:
         auth = ws.headers.get("authorization", "")
         if auth.lower().startswith("bearer "):
             token = auth[7:].strip()
-    device = platform.store.get_active_device_by_token_hash(sha256_hex(token)) if token else None
+    device = platform.store.get_active_device_by_token_hash(sha256_hex(token), exclude_kinds=("chrome",)) if token else None
     if device is None:
         await ws.close(code=4401)  # unauthorized — antes do accept
         return
@@ -497,7 +497,7 @@ async def credential_redeem(request: Request) -> JSONResponse:
         auth = request.headers.get("authorization", "")
         if auth.lower().startswith("bearer "):
             token = auth[7:].strip()
-    device = platform.store.get_active_device_by_token_hash(sha256_hex(token)) if token else None
+    device = platform.store.get_active_device_by_token_hash(sha256_hex(token), exclude_kinds=("chrome",)) if token else None
     if device is None:
         return _err(403, "credential_denied", "invalid device token")
     try:

@@ -18,7 +18,7 @@ const configStore = createConfigStore({
   local: chrome.storage.local,
   session: chrome.storage.session,
 });
-const conn = { origin: "", token: "", expiresAt: "", email: "", remember: false, user: null };
+const conn = { origin: "", token: "", expiresAt: "", email: "", remember: false, user: null, deviceToken: "" };
 const CLIENT_ID = (globalThis.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Math.random())).slice(0, 24);
 const client = createClient(() => conn, { onAuthLost: () => onAuthLost() });
 
@@ -76,6 +76,12 @@ const els = {
   cxOrigin: document.getElementById("cxOrigin"),
   cxEmail: document.getElementById("cxEmail"),
   cxPass: document.getElementById("cxPass"),
+  cxModePass: document.getElementById("cxModePass"),
+  cxModeCode: document.getElementById("cxModeCode"),
+  cxPassFields: document.getElementById("cxPassFields"),
+  cxCodeFields: document.getElementById("cxCodeFields"),
+  cxCode: document.getElementById("cxCode"),
+  cxOpenWeb: document.getElementById("cxOpenWeb"),
   cxRemember: document.getElementById("cxRemember"),
   cxError: document.getElementById("cxError"),
   cxSubmit: document.getElementById("cxSubmit"),
@@ -2696,17 +2702,32 @@ function stopSession() {
 }
 
 let connectExpired = false;
+let connectMode = "password"; // "password" | "code"
+function setConnectMode(mode) {
+  connectMode = mode === "code" ? "code" : "password";
+  const code = connectMode === "code";
+  els.cxPassFields.hidden = code;
+  els.cxCodeFields.hidden = !code;
+  els.cxModePass.setAttribute("aria-selected", String(!code));
+  els.cxModeCode.setAttribute("aria-selected", String(code));
+  els.cxSubmit.textContent = t(code ? "cx.submit.code" : "cx.submit");
+  els.cxError.textContent = "";
+}
+
 function showConnect(opts = {}) {
-  connectExpired = Boolean(opts.expired);
+  connectExpired = Boolean(opts.expired || opts.revoked);
+  setConnectMode(opts.revoked ? "code" : connectMode);
   els.connect.hidden = false;
   document.body.classList.add("is-connecting");
   els.cxOrigin.value = conn.origin || els.cxOrigin.value;
   els.cxEmail.value = conn.email || els.cxEmail.value;
   els.cxRemember.checked = Boolean(conn.remember);
   els.cxPass.value = "";
-  els.cxNote.hidden = !opts.expired;
+  els.cxNote.hidden = !(opts.expired || opts.revoked);
+  els.cxNote.textContent = t(opts.revoked ? "cx.note.revoked" : "cx.note");
+  els.cxCode.value = "";
   els.cxError.textContent = "";
-  els.cxTitle.textContent = t(opts.expired ? "cx.title.expired" : "cx.title");
+  els.cxTitle.textContent = t(opts.revoked ? "cx.title.revoked" : opts.expired ? "cx.title.expired" : "cx.title");
   (conn.origin ? (conn.email ? els.cxPass : els.cxEmail) : els.cxOrigin).focus();
 }
 
@@ -2715,8 +2736,58 @@ function hideConnect() {
   document.body.classList.remove("is-connecting");
 }
 
+let deviceRenewing = null;
+/** Pareado: troca o token de dispositivo por um JWT novo. false = não deu (sem dispositivo/rede); revoga → tela. */
+async function renewFromDevice() {
+  if (!conn.deviceToken || !conn.origin) return false;
+  if (deviceRenewing) return deviceRenewing;
+  deviceRenewing = (async () => {
+    try {
+      const r = await client.deviceToken(conn.deviceToken);
+      await configStore.saveSession(
+        { token: r.token, expiresAt: r.expires_at, user: r.user },
+        { email: conn.email, remember: false },
+      );
+      Object.assign(conn, { token: r.token, expiresAt: r.expires_at, user: r.user });
+      return true;
+    } catch (err) {
+      if (err && err.status === 401) await dropDevice();
+      return false;
+    } finally {
+      deviceRenewing = null;
+    }
+  })();
+  return deviceRenewing;
+}
+
+/** Servidor revogou este computador: apaga o segredo local e pede um novo pareamento. */
+async function dropDevice() {
+  conn.deviceToken = "";
+  conn.token = "";
+  authLostHandled = true;
+  stopSession();
+  await configStore.clearSession().catch(() => {});
+  await configStore.clearDevice().catch(() => {});
+  reportBadge();
+  showConnect({ revoked: true });
+}
+
 function onAuthLost() {
   if (authLostHandled || !conn.token) return;
+  if (conn.deviceToken) {
+    // 401 de JWT curto num computador pareado: renova em silêncio antes de incomodar.
+    conn.token = "";
+    renewFromDevice().then((ok) => {
+      if (ok) {
+        authLostHandled = false;
+        return startChat();
+      }
+      if (conn.deviceToken) { // falha de rede: não é revogação, tenta no próximo ciclo
+        authLostHandled = false;
+      }
+    });
+    return;
+  }
   authLostHandled = true;
   conn.token = "";
   stopSession();
@@ -2730,6 +2801,11 @@ async function logout() {
   try {
     await client.json("/auth/logout", { method: "POST", prefix: "" });
   } catch (_) {}
+  if (conn.deviceToken) {
+    try { await client.unpair(conn.deviceToken); } catch (_) {}
+    conn.deviceToken = "";
+    await configStore.clearDevice().catch(() => {});
+  }
   authLostHandled = true;
   conn.token = "";
   conn.user = null;
@@ -2748,6 +2824,7 @@ async function submitConnect(e) {
     els.cxError.textContent = n.error;
     return;
   }
+  if (connectMode === "code") return submitPairing(n);
   const email = els.cxEmail.value.trim();
   const password = els.cxPass.value;
   if (!email || !password) {
@@ -2785,11 +2862,58 @@ async function submitConnect(e) {
   }
 }
 
+async function submitPairing(n) {
+  const code = els.cxCode.value.trim().toUpperCase();
+  if (!code) {
+    els.cxError.textContent = t("cx.err.codeMissing");
+    return;
+  }
+  els.cxSubmit.disabled = true;
+  els.cxError.textContent = "";
+  try {
+    // Primeiro await: precisa acontecer dentro do gesto do usuário (o clique).
+    const granted = await chrome.permissions.request({ origins: [originPattern(n.origin)] });
+    if (!granted) {
+      els.cxError.textContent = t("cx.err.noPermission");
+      return;
+    }
+    await configStore.changeOrigin(n.origin);
+    conn.origin = n.origin;
+    conn.token = "";
+    conn.deviceToken = "";
+    const r = await client.pair(code, "Chrome");
+    await configStore.saveDevice(r.device_token);
+    await configStore.saveSession(
+      { token: r.token, expiresAt: r.expires_at, user: r.user },
+      { email: (r.user && r.user.email) || "", remember: false },
+    );
+    Object.assign(conn, {
+      token: r.token, expiresAt: r.expires_at, user: r.user, deviceToken: r.device_token,
+      email: (r.user && r.user.email) || "", remember: false,
+    });
+    els.cxCode.value = "";
+    authLostHandled = false;
+    hideConnect();
+    await startChat();
+  } catch (err) {
+    els.cxError.textContent =
+      err && err.status === 429 ? t("cx.err.codeRate")
+        : err && (err.status === 400 || err.status === 401 || err.status === 404) ? t("cx.err.badCode")
+          : describeError(err);
+  } finally {
+    els.cxSubmit.disabled = false;
+  }
+}
+
 // Renova o token no meio da vida (30 min no servidor) enquanto o painel está
 // em uso, sem pedir a senha de novo.
 async function maybeRefreshToken() {
   const left = Date.parse(conn.expiresAt) - Date.now();
   if (!conn.token || !(left < 12 * 60 * 1000)) return;
+  if (conn.deviceToken) {
+    await renewFromDevice();
+    return;
+  }
   try {
     const r = await client.refresh();
     await configStore.saveSession(
@@ -2828,6 +2952,22 @@ function openAccount() {
 // ── Início ───────────────────────────────────────────────────────────────
 function bindUi() {
   els.cxForm.addEventListener("submit", submitConnect);
+  els.cxModePass.addEventListener("click", () => setConnectMode("password"));
+  els.cxModeCode.addEventListener("click", () => setConnectMode("code"));
+  els.cxCode.addEventListener("input", () => {
+    // XXXX-XXXX: maiúsculas, só o alfabeto do código, hífen automático.
+    const raw = els.cxCode.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+    els.cxCode.value = raw.length > 4 ? `${raw.slice(0, 4)}-${raw.slice(4)}` : raw;
+  });
+  els.cxOpenWeb.addEventListener("click", (e) => {
+    e.preventDefault();
+    const n = normalizeOrigin(els.cxOrigin.value);
+    if (n.error) {
+      els.cxError.textContent = t("cx.err.needOrigin");
+      return;
+    }
+    chrome.tabs.create({ url: n.origin });
+  });
   els.btnAccount.addEventListener("click", (e) => {
     e.stopPropagation();
     if (els.account.hidden) openAccount();
@@ -3024,6 +3164,11 @@ async function init() {
   const saved = await configStore.load();
   Object.assign(conn, saved);
   conn.email = saved.email;
+  if (conn.origin && !conn.token && conn.deviceToken) {
+    // Computador pareado, navegador reaberto: JWT novo pelo token de dispositivo.
+    await renewFromDevice();
+    if (!conn.deviceToken) return; // revogado: dropDevice já abriu a tela
+  }
   if (!conn.origin || !conn.token) {
     reportBadge();
     showConnect();

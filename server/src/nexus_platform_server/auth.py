@@ -161,7 +161,9 @@ class AuthService:
                 user_id=str(user["id"]), role=str(user["role"]), session_id=session["id"]
             )
         # 2. device token (satélite/extensão — emissão real na fase 2)
-        device = self._store.get_active_device_by_token_hash(sha256_hex(token))
+        device = self._store.get_active_device_by_token_hash(
+            sha256_hex(token), exclude_kinds=("chrome",)
+        )
         if device:
             user = self._store.get_user(str(device["user_id"]))
             if user and user["status"] == "active":

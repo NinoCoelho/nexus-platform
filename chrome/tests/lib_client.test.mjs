@@ -96,3 +96,26 @@ test("laço de comandos: erro de rede espera e tenta de novo", async () => {
   await loop.done;
   assert.deepEqual(waits, [1000, 2000]);
 });
+
+test("pair e deviceToken não enviam Authorization; unpair idem", async () => {
+  const f = fakeFetch(() => ({ body: { ok: true } }));
+  const c = createClient(() => state, { fetchImpl: f });
+  await c.pair("ABCD-EFGH", "Chrome");
+  await c.deviceToken("DEV");
+  await c.unpair("DEV");
+  assert.deepEqual(
+    f.calls.map((x) => x.url),
+    ["https://nexus.test/ext/pair", "https://nexus.test/ext/device-token", "https://nexus.test/ext/unpair"],
+  );
+  for (const call of f.calls) assert.equal(call.init.headers.Authorization, undefined);
+  assert.deepEqual(JSON.parse(f.calls[0].init.body), { code: "ABCD-EFGH", name: "Chrome" });
+  assert.deepEqual(JSON.parse(f.calls[1].init.body), { device_token: "DEV" });
+});
+
+test("401 do pareamento/renovação NÃO dispara onAuthLost (é sem auth)", async () => {
+  let lost = 0;
+  const f = fakeFetch(() => ({ status: 401, body: { code: "device_revoked" } }));
+  const c = createClient(() => state, { fetchImpl: f, onAuthLost: () => lost++ });
+  await assert.rejects(() => c.deviceToken("X"), (e) => e instanceof ApiError && e.status === 401);
+  assert.equal(lost, 0);
+});

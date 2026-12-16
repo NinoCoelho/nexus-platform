@@ -66,3 +66,26 @@ test("logout limpa o token mas mantém origem e e-mail", async () => {
   const st = await store.load();
   assert.deepEqual([st.token, st.origin, st.email], ["", "https://a.com", "u@x.com"]);
 });
+
+test("token de dispositivo: persiste, sobrevive a clearSession e some em clearDevice", async () => {
+  const local = area(), session = area();
+  const store = createConfigStore({ local, session });
+  await store.changeOrigin("https://a.com");
+  await store.saveDevice("DEV1");
+  await store.saveSession({ token: "JWT" }, { email: "u@x.com", remember: false });
+  assert.equal(local.m.get(KEYS.device), "DEV1"); // só em storage.local, nunca em session
+  assert.equal(session.m.has(KEYS.device), false);
+  await store.clearSession(); // 401 transitório: o segredo do dispositivo fica
+  assert.equal((await store.load()).deviceToken, "DEV1");
+  await store.clearDevice(); // "Sair"
+  assert.equal((await store.load()).deviceToken, "");
+});
+
+test("trocar de servidor apaga o token de dispositivo do anterior", async () => {
+  const local = area(), session = area();
+  const store = createConfigStore({ local, session });
+  await store.changeOrigin("https://a.com");
+  await store.saveDevice("DEV-A");
+  await store.changeOrigin("https://b.com");
+  assert.equal((await store.load()).deviceToken, "");
+});

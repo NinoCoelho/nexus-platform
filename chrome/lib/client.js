@@ -85,6 +85,15 @@ export function createClient(getState, { fetchImpl, onAuthLost } = {}) {
       json("/auth/login", { method: "POST", body: { email, password }, prefix: "", auth: false }),
     me: () => json("/auth/me", { prefix: "" }),
     refresh: () => json("/ext/refresh", { method: "POST", prefix: "" }),
+    /** Pareamento: código curto (XXXX-XXXX) → {device_token, token, expires_at, user}. Sem auth. */
+    pair: (code, name) =>
+      json("/ext/pair", { method: "POST", prefix: "", auth: false, body: { code, name } }),
+    /** Renovação silenciosa de quem está pareado: token de dispositivo → JWT curto. Sem auth. */
+    deviceToken: (deviceToken) =>
+      json("/ext/device-token", { method: "POST", prefix: "", auth: false, body: { device_token: deviceToken } }),
+    /** "Sair": revoga este dispositivo no servidor. Sem auth (o segredo é o próprio token). */
+    unpair: (deviceToken) =>
+      json("/ext/unpair", { method: "POST", prefix: "", auth: false, body: { device_token: deviceToken } }),
     ping: (clientId) => json(`/ext/ping?client=${encodeURIComponent(clientId)}`, { prefix: "" }),
     commands: (clientId, signal, wait = 25) =>
       json(`/ext/commands?client=${encodeURIComponent(clientId)}&wait=${wait}`, { prefix: "", signal }),

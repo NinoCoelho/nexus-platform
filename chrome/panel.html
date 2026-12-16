@@ -77,13 +77,25 @@
     <label><span data-i18n="cx.server">Servidor</span>
       <input id="cxOrigin" type="text" inputmode="url" placeholder="https://nexus.suaempresa.com" spellcheck="false" autocapitalize="off">
     </label>
-    <label><span data-i18n="cx.email">E-mail</span>
-      <input id="cxEmail" type="email" autocomplete="username" spellcheck="false" autocapitalize="off">
-    </label>
-    <label><span data-i18n="cx.password">Senha</span>
-      <input id="cxPass" type="password" autocomplete="current-password">
-    </label>
-    <label class="cx-check"><input id="cxRemember" type="checkbox"><span data-i18n="cx.remember">Manter conectado neste computador</span></label>
+    <div class="cx-modes" role="tablist">
+      <button type="button" id="cxModePass" role="tab" aria-selected="true" data-i18n="cx.mode.password">Senha</button>
+      <button type="button" id="cxModeCode" role="tab" aria-selected="false" data-i18n="cx.mode.code">Código de pareamento</button>
+    </div>
+    <div id="cxPassFields">
+      <label><span data-i18n="cx.email">E-mail</span>
+        <input id="cxEmail" type="email" autocomplete="username" spellcheck="false" autocapitalize="off">
+      </label>
+      <label><span data-i18n="cx.password">Senha</span>
+        <input id="cxPass" type="password" autocomplete="current-password">
+      </label>
+      <label class="cx-check"><input id="cxRemember" type="checkbox"><span data-i18n="cx.remember">Manter conectado neste computador</span></label>
+    </div>
+    <div id="cxCodeFields" hidden>
+      <label><span data-i18n="cx.code">Código de pareamento</span>
+        <input id="cxCode" type="text" class="cx-code" autocomplete="off" spellcheck="false" autocapitalize="characters" maxlength="9" placeholder="XXXX-XXXX">
+      </label>
+      <p class="cx-fine"><span data-i18n="cx.code.hint">Entre no Nexus pelo navegador (com senha ou SSO), vá em Configurações → Dispositivos e escolha Conectar extensão do Chrome.</span> <a id="cxOpenWeb" href="#" data-i18n="cx.code.open">Abrir o Nexus</a></p>
+    </div>
     <div id="cxError" class="cx-error" role="alert"></div>
     <button id="cxSubmit" type="submit" class="primary" data-i18n="cx.submit">Entrar</button>
     <p class="cx-fine" data-i18n="cx.fine">A senha só é enviada ao seu servidor. O Chrome vai pedir permissão para acessá-lo.</p>

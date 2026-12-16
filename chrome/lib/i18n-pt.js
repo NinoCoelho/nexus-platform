@@ -65,6 +65,18 @@ export default {
   "cx.err.noPermission": "Sem a permissão de acesso a este servidor a extensão não consegue conectar.",
   "cx.err.badLogin": "E-mail ou senha incorretos.",
   "cx.err.permissionRemoved": "A permissão de acesso ao servidor foi removida. Conecte de novo.",
+  "cx.mode.password": "Senha",
+  "cx.mode.code": "Código de pareamento",
+  "cx.code": "Código de pareamento",
+  "cx.code.hint": "Entre no Nexus pelo navegador (com senha ou SSO), vá em Configurações → Dispositivos e escolha Conectar extensão do Chrome.",
+  "cx.code.open": "Abrir o Nexus",
+  "cx.submit.code": "Conectar",
+  "cx.err.codeMissing": "Informe o código de pareamento.",
+  "cx.err.badCode": "Código inválido ou expirado. Gere um novo no Nexus.",
+  "cx.err.codeRate": "Muitas tentativas. Aguarde um minuto e tente de novo.",
+  "cx.err.needOrigin": "Informe o servidor primeiro.",
+  "cx.title.revoked": "Este computador foi desconectado",
+  "cx.note.revoked": "O acesso desta extensão foi revogado. Conecte de novo com um código de pareamento.",
 
   // ── erros de rede (lib/client.js e lib/config.js) ──
   "net.sessionExpired": "Sessão expirada ou credenciais inválidas.",

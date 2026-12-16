@@ -3,8 +3,12 @@ GET /downloads/chrome e o despacho da tool ``page`` vindo do bridge."""
 
 from __future__ import annotations
 
+import datetime as _dt
 import os
 import re
+import secrets
+import time
+from collections import defaultdict, deque
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +18,7 @@ from pydantic import BaseModel
 
 from .auth import Principal, require_principal
 from .errors import ApiProblem
+from .security import gen_token, sha256_hex
 from .ext_hub import (
     UNSUPPORTED_ACTIONS,
     ExtBusy,
@@ -83,6 +88,162 @@ def ext_refresh(request: Request) -> dict[str, Any]:
     if not user or user["status"] != "active":
         raise ApiProblem(401, "unauthorized", code="unauthorized")
     return platform.auth._issue_session(user, request.headers.get("user-agent", ""))
+
+
+# ── Pareamento da extensão (código curto → token de dispositivo) ────────────
+# Princípio: dentro da extensão só existe UM segredo persistente, o token de
+# dispositivo (kind="chrome", revogável). Senha, SSO e código só servem para
+# obtê-lo. Ele NÃO autentica a API geral (auth.py o exclui): só troca por um
+# JWT curto em /ext/device-token.
+PAIR_KIND = "chrome"
+PAIR_CODE_TTL_MIN = 10
+PAIR_MAX_ACTIVE = 3
+_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # sem 0/O/1/I
+_PAIR_WINDOW_S = 60.0
+_PAIR_MAX_PER_WINDOW = 5
+_PAIR_MAX_GLOBAL_PER_WINDOW = 40
+_attempts: dict[str, deque[float]] = defaultdict(deque)
+_global_attempts: deque[float] = deque()
+
+
+def _normalize_code(raw: str) -> str:
+    return re.sub(r"[^A-Z0-9]", "", str(raw or "").upper())
+
+
+def _hit(bucket: deque[float], limit: int, now: float) -> bool:
+    """Registra uma tentativa; True se estourou o limite da janela."""
+    while bucket and now - bucket[0] > _PAIR_WINDOW_S:
+        bucket.popleft()
+    bucket.append(now)
+    return len(bucket) > limit
+
+
+def _check_pair_rate(request: Request) -> None:
+    now = time.monotonic()
+    ip = request.client.host if request.client else "?"
+    if _hit(_attempts[ip], _PAIR_MAX_PER_WINDOW, now) or _hit(
+        _global_attempts, _PAIR_MAX_GLOBAL_PER_WINDOW, now
+    ):
+        raise ApiProblem(429, "too many attempts", code="pair_rate_limited")
+    if len(_attempts) > 4096:  # higiene: não cresce sem limite
+        for k in [k for k, q in _attempts.items() if not q or now - q[-1] > _PAIR_WINDOW_S]:
+            _attempts.pop(k, None)
+
+
+class PairPayload(BaseModel):
+    code: str
+    name: str | None = None
+
+
+class DeviceTokenPayload(BaseModel):
+    device_token: str
+
+
+@router.post("/ext/pair-code")
+def ext_pair_code(request: Request) -> dict[str, Any]:
+    """Gera o código de pareamento (usuário já autenticado, pela web)."""
+    platform = request.app.state.platform
+    principal = _principal(request)
+    store = platform.store
+    store.prune_pairing_codes()
+    if store.count_active_pairing_codes(principal.user_id, PAIR_KIND) >= PAIR_MAX_ACTIVE:
+        raise ApiProblem(429, "too many active pairing codes", code="pair_codes_limit")
+    raw = "".join(secrets.choice(_CODE_ALPHABET) for _ in range(8))
+    expires_at = (
+        _dt.datetime.now(_dt.UTC) + _dt.timedelta(minutes=PAIR_CODE_TTL_MIN)
+    ).isoformat()
+    store.create_pairing_code(sha256_hex(raw), principal.user_id, PAIR_KIND, expires_at)
+    return {"code": f"{raw[:4]}-{raw[4:]}", "expires_at": expires_at}
+
+
+@router.post("/ext/pair")
+def ext_pair(payload: PairPayload, request: Request) -> dict[str, Any]:
+    """Troca o código por um token de dispositivo + um JWT curto. SEM auth."""
+    _check_pair_rate(request)
+    platform = request.app.state.platform
+    code = _normalize_code(payload.code)
+    # Erro uniforme: inexistente, expirado, usado e malformado são indistinguíveis.
+    if len(code) != 8:
+        raise ApiProblem(400, "invalid pairing code", code="pair_code_invalid")
+    row = platform.store.consume_pairing_code(sha256_hex(code), PAIR_KIND)
+    if not row:
+        raise ApiProblem(400, "invalid pairing code", code="pair_code_invalid")
+    user = platform.store.get_user(str(row["user_id"]))
+    if not user or user["status"] != "active":
+        raise ApiProblem(400, "invalid pairing code", code="pair_code_invalid")
+    device_id = f"dev-{secrets.token_hex(5)}"
+    device_token = gen_token(32)
+    name = (payload.name or "Chrome").strip()[:60] or "Chrome"
+    platform.store.create_device(
+        device_id=device_id,
+        user_id=str(user["id"]),
+        name=name,
+        kind=PAIR_KIND,
+        token_hash=sha256_hex(device_token),
+        expires_at=None,
+    )
+    platform.store.touch_device(device_id)
+    session = platform.auth._issue_session(user, request.headers.get("user-agent", ""))
+    return {
+        "device_id": device_id,
+        "device_token": device_token,  # uma única vez; o banco guarda só o hash
+        "token": session["token"],
+        "expires_at": session["expires_at"],
+        "user": session["user"],
+    }
+
+
+def _device_from_token(request: Request, token: str) -> dict[str, Any]:
+    platform = request.app.state.platform
+    device = (
+        platform.store.get_active_device_by_token_hash(sha256_hex(token), kinds=(PAIR_KIND,))
+        if token
+        else None
+    )
+    if device is None:
+        raise ApiProblem(401, "device revoked", code="device_revoked")
+    return device
+
+
+@router.post("/ext/device-token")
+def ext_device_token(payload: DeviceTokenPayload, request: Request) -> dict[str, Any]:
+    """Renovação silenciosa: token de dispositivo → JWT de 30 min. SEM auth.
+
+    Revogado/inexistente → 401 ``device_revoked`` (a extensão volta ao pareamento)."""
+    platform = request.app.state.platform
+    device = _device_from_token(request, payload.device_token)
+    user = platform.store.get_user(str(device["user_id"]))
+    if not user or user["status"] != "active":
+        raise ApiProblem(401, "device revoked", code="device_revoked")
+    platform.store.touch_device(str(device["device_id"]))
+    return platform.auth._issue_session(user, request.headers.get("user-agent", ""))
+
+
+@router.post("/ext/unpair")
+def ext_unpair(payload: DeviceTokenPayload, request: Request) -> dict[str, bool]:
+    """"Sair" na extensão: revoga o próprio dispositivo (o segredo é a credencial)."""
+    platform = request.app.state.platform
+    device = _device_from_token(request, payload.device_token)
+    platform.store.revoke_device(str(device["device_id"]))
+    return {"ok": True}
+
+
+@router.get("/ext/devices")
+def ext_devices(request: Request) -> list[dict[str, Any]]:
+    """Extensões pareadas do usuário (Configurações → Dispositivos)."""
+    principal = _principal(request)
+    return request.app.state.platform.store.list_devices_of_kind(principal.user_id, PAIR_KIND)
+
+
+@router.delete("/ext/devices/{device_id}")
+def ext_device_revoke(device_id: str, request: Request) -> dict[str, bool]:
+    principal = _principal(request)
+    store = request.app.state.platform.store
+    mine = {d["device_id"] for d in store.list_devices_of_kind(principal.user_id, PAIR_KIND)}
+    if device_id not in mine:  # de outro usuário = inexistente (sem vazar)
+        raise ApiProblem(404, "device not found", code="device_not_found")
+    store.revoke_device(device_id)
+    return {"ok": True}
 
 
 def _err(status: int, code: str, message: str) -> JSONResponse:

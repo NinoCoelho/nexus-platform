@@ -47,6 +47,11 @@ CREATE TABLE IF NOT EXISTS devices(
   token_hash TEXT NOT NULL, last_seen TEXT, revoked_at TEXT,
   created_at TEXT NOT NULL, expires_at TEXT
 );
+CREATE TABLE IF NOT EXISTS pairing_codes(
+  code_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL,
+  created_at TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_pairing_user ON pairing_codes(user_id, kind, used_at);
 CREATE TABLE IF NOT EXISTS usage_events(
   id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, ts TEXT NOT NULL,
   kind TEXT NOT NULL, model TEXT, input_tokens INTEGER DEFAULT 0,
@@ -196,6 +201,12 @@ _ROUTING_OUTCOME_COLUMNS = (
     "provider_id", "cost_estimate_usd", "cost_actual_usd", "latency_ms",
     "status", "http_status",
 )  # fmt: skip
+
+
+def _dt_now_minus_days(days: int) -> str:
+    import datetime as _d
+
+    return (_d.datetime.now(_d.UTC) - _d.timedelta(days=days)).isoformat()
 
 
 def _now_iso() -> str:
@@ -552,15 +563,80 @@ class PlatformStore:
             )
             self._conn.commit()
 
-    def get_active_device_by_token_hash(self, token_hash: str) -> dict[str, Any] | None:
+    def get_active_device_by_token_hash(
+        self,
+        token_hash: str,
+        *,
+        kinds: tuple[str, ...] | None = None,
+        exclude_kinds: tuple[str, ...] = (),
+    ) -> dict[str, Any] | None:
         # §14.1 onboarding: token de pareamento tem janela (expires_at) — fora
         # dela o device não autentica; após o primeiro hello o relo é limpo.
+        # ``kinds`` restringe o tipo aceito; ``exclude_kinds`` recusa tipos que
+        # NÃO são credencial da API geral (o token da extensão só serve em /ext).
         row = self._conn.execute(
             "SELECT * FROM devices WHERE token_hash = ? AND revoked_at IS NULL "
             "AND (expires_at IS NULL OR expires_at > ?)",
             (token_hash, _now_iso()),
         ).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        if kinds is not None and d.get("kind") not in kinds:
+            return None
+        if d.get("kind") in exclude_kinds:
+            return None
+        return d
+
+    # --- pairing codes (extensão Chrome) -----------------------------------
+    def create_pairing_code(self, code_hash: str, user_id: str, kind: str, expires_at: str) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "INSERT INTO pairing_codes(code_hash, user_id, kind, created_at, expires_at) "
+                "VALUES(?,?,?,?,?)",
+                (code_hash, user_id, kind, _now_iso(), expires_at),
+            )
+            self._conn.commit()
+
+    def count_active_pairing_codes(self, user_id: str, kind: str) -> int:
+        row = self._conn.execute(
+            "SELECT COUNT(*) AS n FROM pairing_codes WHERE user_id = ? AND kind = ? "
+            "AND used_at IS NULL AND expires_at > ?",
+            (user_id, kind, _now_iso()),
+        ).fetchone()
+        return int(row["n"])
+
+    def consume_pairing_code(self, code_hash: str, kind: str) -> dict[str, Any] | None:
+        """Uso único e atômico: devolve a linha só se estava livre e dentro do prazo."""
+        with self.write_lock:
+            cur = self._conn.execute(
+                "UPDATE pairing_codes SET used_at = ? WHERE code_hash = ? AND kind = ? "
+                "AND used_at IS NULL AND expires_at > ?",
+                (_now_iso(), code_hash, kind, _now_iso()),
+            )
+            self._conn.commit()
+            if cur.rowcount != 1:
+                return None
+        row = self._conn.execute(
+            "SELECT * FROM pairing_codes WHERE code_hash = ?", (code_hash,)
+        ).fetchone()
         return dict(row) if row else None
+
+    def prune_pairing_codes(self) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "DELETE FROM pairing_codes WHERE expires_at < ?",
+                ((_dt_now_minus_days(1)),),
+            )
+            self._conn.commit()
+
+    def list_devices_of_kind(self, user_id: str, kind: str) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT device_id, name, kind, created_at, last_seen FROM devices "
+            "WHERE user_id = ? AND kind = ? AND revoked_at IS NULL ORDER BY created_at DESC",
+            (user_id, kind),
+        ).fetchall()
+        return [dict(r) for r in rows]
 
     def mark_device_paired(self, device_id: str) -> None:
         """Primeiro hello bem-sucedido: consome a janela de pareamento.

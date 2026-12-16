@@ -93,8 +93,8 @@ async function setBadgeState(state) {
 // Ao subir o navegador/instalar: sem sessão guardada = desconectado.
 async function initBadge() {
   const data = await chrome.storage.session.get(["badgeState", "nxToken"]);
-  const local = await chrome.storage.local.get(["nxToken"]);
-  const has = Boolean(data.nxToken || local.nxToken);
+  const local = await chrome.storage.local.get(["nxToken", "nxDevice"]);
+  const has = Boolean(data.nxToken || local.nxToken || local.nxDevice);
   await setBadgeState(has ? data.badgeState || "connected" : "disconnected");
 }
 initBadge();

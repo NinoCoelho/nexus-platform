@@ -12,6 +12,9 @@ export const KEYS = {
   token: "nxToken",
   expiresAt: "nxTokenExp",
   user: "nxUser",
+  // Token de dispositivo (pareamento): único segredo persistente da extensão.
+  // Só em storage.local; some ao "Sair" (que também o revoga no servidor).
+  device: "nxDevice",
 };
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -54,7 +57,9 @@ export function createConfigStore({ local, session }) {
   const sessionArea = session || local;
   return {
     async load() {
-      const l = await local.get([KEYS.origin, KEYS.email, KEYS.remember, KEYS.token, KEYS.expiresAt, KEYS.user]);
+      const l = await local.get([
+        KEYS.origin, KEYS.email, KEYS.remember, KEYS.token, KEYS.expiresAt, KEYS.user, KEYS.device,
+      ]);
       const s = session ? await session.get([KEYS.token, KEYS.expiresAt, KEYS.user]) : {};
       const remember = Boolean(l[KEYS.remember]);
       const src = remember ? l : s;
@@ -65,7 +70,14 @@ export function createConfigStore({ local, session }) {
         token: src[KEYS.token] || "",
         expiresAt: src[KEYS.expiresAt] || "",
         user: src[KEYS.user] || null,
+        deviceToken: l[KEYS.device] || "",
       };
+    },
+    async saveDevice(deviceToken) {
+      await local.set({ [KEYS.device]: deviceToken });
+    },
+    async clearDevice() {
+      await local.remove([KEYS.device]);
     },
     async setOrigin(origin) {
       await local.set({ [KEYS.origin]: origin });
@@ -81,6 +93,8 @@ export function createConfigStore({ local, session }) {
       await local.set(meta);
     },
     async clearSession() {
+      // Só o JWT curto: o token de dispositivo sobrevive a um 401 transitório e
+      // só sai em "Sair" (clearDevice) ou ao trocar de servidor.
       const keys = [KEYS.token, KEYS.expiresAt, KEYS.user];
       await local.remove(keys);
       if (sessionArea !== local) await sessionArea.remove(keys);
@@ -88,7 +102,10 @@ export function createConfigStore({ local, session }) {
     /** Trocar de servidor apaga o token do anterior: ele nunca vai ao novo. */
     async changeOrigin(origin) {
       const cur = (await local.get(KEYS.origin))[KEYS.origin];
-      if (cur && cur !== origin) await this.clearSession();
+      if (cur && cur !== origin) {
+        await this.clearSession();
+        await this.clearDevice(); // o segredo de um servidor nunca vai a outro
+      }
       await local.set({ [KEYS.origin]: origin });
     },
   };
