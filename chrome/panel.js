@@ -1336,6 +1336,7 @@ function ensureEvents() {
     if (
       chat.pendingHitl &&
       chat.pendingHitl.state !== "cancelled" &&
+      chat.pendingHitl.state !== "answered" &&
       chat.pendingHitl.request_id === p.request_id
     ) {
       return;
@@ -1359,6 +1360,20 @@ function ensureEvents() {
   es.addEventListener("user_request_cancelled", () => {
     if (chat.pendingHitl) {
       chat.pendingHitl.state = "cancelled";
+      renderAll();
+    }
+  });
+  // Respondido em OUTRA superfície (web, iOS, push): o cartão some aqui também.
+  es.addEventListener("user_request_answered", (e) => {
+    let p = {};
+    try {
+      p = JSON.parse(e.data);
+    } catch (_) {
+      /* sem corpo: trata como o pedido atual */
+    }
+    const cur = chat.pendingHitl;
+    if (cur && (!p.request_id || cur.request_id === p.request_id) && cur.state !== "answered") {
+      cur.state = "answered";
       renderAll();
     }
   });
@@ -1636,6 +1651,11 @@ function renderHitl(p) {
   if (p.form_title) card.appendChild(el("div", "note", p.form_title));
   if (p.state === "cancelled") {
     card.appendChild(el("div", "hstate", t("hitl.cancelled")));
+    return card;
+  }
+  if (p.state === "answered") {
+    card.classList.add("done");
+    card.appendChild(el("div", "hstate", t("hitl.answeredElsewhere")));
     return card;
   }
   const row = el("div", "hrow");
@@ -2661,7 +2681,8 @@ let linkState = "online";
 let lastBadge = "";
 function badgeState() {
   if (!conn.token || linkState === "offline") return "disconnected";
-  const hitl = chat.pendingHitl && chat.pendingHitl.state !== "cancelled";
+  const hitl =
+    chat.pendingHitl && chat.pendingHitl.state !== "cancelled" && chat.pendingHitl.state !== "answered";
   if ((pendingPage && pendingPage.state === "confirm") || hitl) return "confirm";
   if (pendingPage || chat.streaming) return "working";
   return "connected";

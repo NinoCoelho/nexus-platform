@@ -36,6 +36,9 @@ _GLOBAL_HITL_KINDS = frozenset({
     "user_request",
     "user_request_auto",
     "user_request_cancelled",
+    # Pedido respondido em QUALQUER superfície (web, painel do Chrome, iOS, push):
+    # as demais precisam tirar o mesmo cartão da tela.
+    "user_request_answered",
     "calendar_alert",
     "calendar_alarm",
     "voice_ack",
@@ -576,6 +579,9 @@ class PubSubMixin:
         # Without this the row stays 'pending' in the bell forever even
         # though hitl_pending shows it answered.
         if won:
+            self._announce_answered(
+                (row_pre or {}).get("session_id") if row_pre else None, request_id,
+            )
             try:
                 answer_text = (
                     answer if isinstance(answer, str) else answer_json
@@ -842,6 +848,7 @@ class PubSubMixin:
     def resolve_pending(self, session_id: str, request_id: str, answer: str) -> bool:
         ok = self._broker.resolve(session_id, request_id, answer)
         if ok:
+            self._announce_answered(session_id, request_id)
             try:
                 self._mark_hitl_resolved(
                     request_id, status="answered", answer=answer,
@@ -849,6 +856,18 @@ class PubSubMixin:
             except Exception:  # noqa: BLE001
                 log.exception("hitl history update on resolve failed")
         return ok
+
+    def _announce_answered(self, session_id: str | None, request_id: str) -> None:
+        """Avisa todas as superfícies que o pedido foi respondido (best-effort)."""
+        if not session_id or not request_id:
+            return
+        try:
+            self.publish(
+                session_id,
+                SessionEvent(kind="user_request_answered", data={"request_id": request_id}),
+            )
+        except Exception:  # noqa: BLE001 — anúncio nunca derruba a resposta
+            log.exception("user_request_answered publish failed")
 
     def cancel_pending(self, session_id: str, request_id: str) -> bool:
         fut = self._broker._pending.pop((session_id, request_id), None)

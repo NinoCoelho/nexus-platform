@@ -45,6 +45,7 @@ PROMPT_KINDS = frozenset({
     "user_request",
     "user_request_auto",
     "user_request_cancelled",
+    "user_request_answered",
 })
 
 

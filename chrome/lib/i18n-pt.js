@@ -166,6 +166,7 @@ export default {
   "hitl.no": "Não",
   "hitl.submit": "Enviar",
   "hitl.answered": "respondido",
+  "hitl.answeredElsewhere": "respondido em outro dispositivo",
   "hitl.parked": "em espera — retome esta sessão no Nexus",
   "hitl.cancelled": "cancelado",
   "hitl.respondFailed": "falha ao responder ({status}): {detail}",

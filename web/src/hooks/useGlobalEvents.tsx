@@ -5,7 +5,7 @@
  *
  * O engine manda `event: <kind>` com `data = { session_id, ...payload }`
  * (routes/notifications.py). Kinds: user_request, user_request_auto,
- * user_request_cancelled, calendar_alert, calendar_alarm, job_started,
+ * user_request_cancelled, user_request_answered, calendar_alert, calendar_alarm, job_started,
  * job_done, voice_ack, settings_changed, browser_event, turn_started,
  * turn_settled.
  */

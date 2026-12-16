@@ -78,7 +78,10 @@ export function useHitl(sid: string | null, onAnswered: () => void) {
 
   const onEvent = useCallback((kind: string, data: Record<string, unknown>) => {
     if (kind === "user_request") add(data as unknown as UserRequest);
-    else if (kind === "user_request_cancelled") drop(String(data.request_id ?? ""));
+    else if (kind === "user_request_cancelled" || kind === "user_request_answered") {
+      // Respondido em outra superfície (extensão, iOS, push) ou cancelado: o cartão some.
+      drop(String(data.request_id ?? ""));
+    }
   }, [add, drop]);
 
   const current = queue[0] ?? null;

@@ -26,7 +26,9 @@ export interface HitlRow {
 }
 
 const SEEN_KEY = "nxp-notif-seen";
-const HITL_KINDS = new Set(["user_request", "user_request_auto", "user_request_cancelled"]);
+const HITL_KINDS = new Set([
+  "user_request", "user_request_auto", "user_request_cancelled", "user_request_answered",
+]);
 
 /** SQLite `CURRENT_TIMESTAMP` é UTC sem fuso ("YYYY-MM-DD HH:MM:SS"). */
 export function parseDbTime(value: string | null | undefined): number {
