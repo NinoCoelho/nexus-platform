@@ -44,6 +44,12 @@ CREATE TABLE IF NOT EXISTS kb_grants(
   space TEXT NOT NULL, subject TEXT NOT NULL, created_at TEXT NOT NULL,
   PRIMARY KEY(space, subject)
 );
+CREATE TABLE IF NOT EXISTS kb_proposals(
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, space TEXT NOT NULL, path TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '', content TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL,
+  decided_by TEXT, decided_at TEXT, note TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS sync_status(
   source TEXT PRIMARY KEY, running INTEGER NOT NULL DEFAULT 0,
   started_at TEXT, finished_at TEXT, status TEXT NOT NULL DEFAULT 'never',
@@ -275,6 +281,55 @@ class EnterpriseStore:
 
     def kb_delete_space_grants(self, space: str) -> None:
         self._exec("DELETE FROM kb_grants WHERE space=?", (space,))
+
+    # KB proposals (o agente sugere; só master/kb-editor publica) ------------------
+    def kb_proposal_add(
+        self, user_id: str, space: str, path: str, title: str, content: str, reason: str
+    ) -> dict[str, Any]:
+        import uuid
+
+        pid = uuid.uuid4().hex[:12]
+        self._exec(
+            "INSERT INTO kb_proposals(id,user_id,space,path,title,content,reason,created_at)"
+            " VALUES(?,?,?,?,?,?,?,?)",
+            (pid, user_id, space, path, title, content, reason, _iso()),
+        )
+        return self.kb_proposal_get(pid) or {}
+
+    def kb_proposal_get(self, pid: str) -> dict[str, Any] | None:
+        return self._one("SELECT * FROM kb_proposals WHERE id=?", (pid,))
+
+    def kb_proposals(self, status: str = "pending") -> list[dict[str, Any]]:
+        return self._all(
+            "SELECT p.*, COALESCE(u.email,'') AS user_email FROM kb_proposals p"
+            " LEFT JOIN users u ON u.id=p.user_id WHERE p.status=? ORDER BY p.created_at DESC LIMIT 200",
+            (status,),
+        )
+
+    def kb_proposals_pending_count(self, user_id: str | None = None) -> int:
+        row = (
+            self._one("SELECT COUNT(*) AS n FROM kb_proposals WHERE status='pending' AND user_id=?", (user_id,))
+            if user_id
+            else self._one("SELECT COUNT(*) AS n FROM kb_proposals WHERE status='pending'")
+        )
+        return int((row or {}).get("n", 0))
+
+    def kb_proposal_decide(self, pid: str, status: str, decided_by: str, note: str = "") -> bool:
+        """Só decide proposta ainda pendente (idempotente contra duplo clique)."""
+        return (
+            self._exec(
+                "UPDATE kb_proposals SET status=?, decided_by=?, decided_at=?, note=?"
+                " WHERE id=? AND status='pending'",
+                (status, decided_by, _iso(), note, pid),
+            )
+            == 1
+        )
+
+    def kb_proposal_revert(self, pid: str) -> None:
+        """Desfaz a reserva de aprovação quando a gravação falhou."""
+        self._exec(
+            "UPDATE kb_proposals SET status='pending', decided_by=NULL, decided_at=NULL WHERE id=?", (pid,)
+        )
 
     # sync ---------------------------------------------------------------------
     def sync_begin(self, source: str) -> bool:

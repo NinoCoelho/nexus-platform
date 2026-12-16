@@ -26,10 +26,10 @@ async def test_warn_then_stop_on_identical_calls():
     reg = _registry(lambda n, a: ToolResult(text="a\n1\n"))
     install_repeat_guard(reg)
     outs = [await reg.dispatch("vault_read", {"path": "x"}) for _ in range(STOP_AT)]
-    assert all("aviso do sistema" not in o.text for o in outs[: WARN_AT - 1])
-    assert "aviso do sistema" in outs[WARN_AT - 1].text
+    assert all("system notice" not in o.text for o in outs[: WARN_AT - 1])
+    assert "system notice" in outs[WARN_AT - 1].text
     assert outs[WARN_AT - 1].text.startswith("a\n1\n") and not outs[WARN_AT - 1].is_error
-    assert outs[STOP_AT - 1].is_error and "Pare de chamar tools" in outs[STOP_AT - 1].text
+    assert outs[STOP_AT - 1].is_error and "Stop calling tools" in outs[STOP_AT - 1].text
 
 
 async def test_different_args_or_results_reset_streak():
@@ -43,7 +43,7 @@ async def test_different_args_or_results_reset_streak():
     install_repeat_guard(reg)
     for _ in range(STOP_AT + 2):
         out = await reg.dispatch("delegate_status", {"job_id": "1"})
-        assert "aviso do sistema" not in out.text and not out.is_error
+        assert "system notice" not in out.text and not out.is_error
 
 
 async def test_other_call_in_between_resets():
@@ -53,7 +53,7 @@ async def test_other_call_in_between_resets():
         await reg.dispatch("a", {})
     await reg.dispatch("b", {})
     out = await reg.dispatch("a", {})
-    assert "aviso do sistema" not in out.text
+    assert "system notice" not in out.text
 
 
 def _pair(i, name="vault_read", args=None, result="a\n1\n", text=None):
@@ -73,7 +73,7 @@ def test_fold_collapses_identical_run_and_annotates():
     out = fold_repeated_tool_pairs(msgs)
     assert len(out) == 4  # user, assistant, tool, user
     assert out[1].content == "plano"
-    assert "repetida 10x" in out[2].content and out[2].content.startswith("a\n1\n")
+    assert "repeated 10x" in out[2].content and out[2].content.startswith("a\n1\n")
 
 
 def test_fold_keeps_short_runs_and_different_pairs():
@@ -145,9 +145,9 @@ async def test_notify_user_streak_warns_then_stops_even_with_different_text():
         await reg.dispatch("notify_user", {"message": f"Consultando {i}"})
         for i in range(STATUS_STOP_AT)
     ]
-    assert "aviso do sistema" not in outs[STATUS_WARN_AT - 2].text
-    assert "aviso do sistema" in outs[STATUS_WARN_AT - 1].text
-    assert outs[-1].is_error and "loop de status" in outs[-1].text
+    assert "system notice" not in outs[STATUS_WARN_AT - 2].text
+    assert "system notice" in outs[STATUS_WARN_AT - 1].text
+    assert outs[-1].is_error and "status loop" in outs[-1].text
     assert reg.specs() == []
 
 
@@ -159,4 +159,4 @@ async def test_real_tool_between_notifies_resets_status_streak():
     for i in range(STATUS_STOP_AT * 2):
         name = "bot_config" if i % 3 == 2 else "notify_user"
         out = await reg.dispatch(name, {"i": i})
-        assert not out.is_error and "aviso do sistema" not in out.text
+        assert not out.is_error and "system notice" not in out.text

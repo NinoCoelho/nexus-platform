@@ -1222,15 +1222,14 @@ class Agent:
         ask_user = getattr(self._handlers, "ask_user", None)
         if ask_user is None:
             return False
-        cont, stop = "Continuar", "Parar"
+        from ...i18n import SUPPORTED_LANGUAGES, current_language, t
+
+        lang = current_language()
+        cont, stop = t("limit.continue", lang), t("limit.stop", lang)
         try:
             result = await ask_user.invoke({
                 "kind": "choice",
-                "prompt": (
-                    f"O agente atingiu o limite de {iterations} iterações neste turno. "
-                    "Continuar de onde parou (mesmo contexto) ou parar?\n"
-                    f"(The agent hit its {iterations}-iteration limit. Continue or stop?)"
-                ),
+                "prompt": t("limit.prompt", lang, iterations=iterations),
                 "choices": [cont, stop],
                 "default": stop,
                 "timeout_seconds": 300,
@@ -1241,7 +1240,10 @@ class Agent:
         answer = getattr(result, "answer", None)
         if not getattr(result, "ok", False) or getattr(result, "timed_out", False):
             return False
-        if not isinstance(answer, str) or answer.strip() != cont:
+        # Aceita o rótulo "Continuar" em qualquer idioma (o idioma pode mudar entre
+        # perguntar e responder).
+        accepted = {t("limit.continue", lg) for lg in SUPPORTED_LANGUAGES}
+        if not isinstance(answer, str) or answer.strip() not in accepted:
             return False
         st.limit_extensions_used += 1
         log.info(

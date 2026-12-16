@@ -332,7 +332,7 @@ class TerminalSandbox:
     @staticmethod
     def container_name(user_id: str) -> str:
         if not _USER_ID_RE.match(user_id):
-            raise ValueError("user_id inválido para nome de contêiner")
+            raise ValueError("invalid user_id for container name")
         return f"{CONTAINER_PREFIX}{user_id}"
 
     def run_args(
@@ -348,7 +348,7 @@ class TerminalSandbox:
         uid_gid = _container_uid_gid()
         filtered = bool(policy.egress_allow)
         if filtered and not egress_token:
-            raise ValueError("rede filtrada exige o token do proxy de saída")
+            raise ValueError("filtered network requires the egress proxy token")
         network = EGRESS_NET if filtered else ("bridge" if policy.network else "none")
         proxy_env: list[str] = []
         if filtered:
@@ -405,7 +405,7 @@ class TerminalSandbox:
             )
             if rc != 0:
                 raise SandboxUnavailable(
-                    "não foi possível iniciar o sandbox: " + err.decode("utf-8", "replace")[:300]
+                    "could not start the sandbox: " + err.decode("utf-8", "replace")[:300]
                 )
             self._ready.add(user_id)
 
@@ -433,7 +433,7 @@ class TerminalSandbox:
 
     async def _provision_egress(self, user_id: str, policy: TerminalPolicy) -> str:
         if self.egress_dir is None:
-            raise SandboxUnavailable("rede filtrada não configurada neste gateway (egress_dir)")
+            raise SandboxUnavailable("filtered network not configured on this gateway (egress_dir)")
         await self._ensure_egress_infra()
         self._egress_tokens[user_id] = secrets.token_hex(16)
         self._sync_rules(user_id, policy)
@@ -466,7 +466,7 @@ class TerminalSandbox:
             self.image, "python", "/egress_proxy.py", timeout=60,
         )
         if rc != 0:
-            raise SandboxUnavailable("falha ao iniciar o proxy de saída: " + err.decode()[:200])
+            raise SandboxUnavailable("failed to start the egress proxy: " + err.decode()[:200])
         rc, _, err = await self._docker("network", "connect", "bridge", EGRESS_NAME, timeout=20)
         if rc != 0:
             raise SandboxUnavailable("falha ao ligar o proxy à rede externa: " + err.decode()[:200])
@@ -479,7 +479,7 @@ class TerminalSandbox:
                 self._egress_up = True
                 return
             await asyncio.sleep(0.25)
-        raise SandboxUnavailable("o proxy de saída não ficou pronto")
+        raise SandboxUnavailable("the egress proxy did not become ready")
 
     # --- execução -------------------------------------------------------
     async def exec(
@@ -497,7 +497,7 @@ class TerminalSandbox:
     ) -> ExecResult:
         sem = self._sems.setdefault(user_id, asyncio.Semaphore(policy.max_concurrent))
         if sem.locked():
-            raise SandboxBusy("muitos comandos em execução — aguarde um terminar")
+            raise SandboxBusy("too many commands running — wait for one to finish")
         async with sem:
             await self._ensure_container(user_id, workspace, policy)
             self._sync_rules(user_id, policy)  # mudança na lista vale já no próximo comando
@@ -538,7 +538,7 @@ class TerminalSandbox:
             if op_id in self._cancelled:
                 self._cancelled.discard(op_id)
                 return ExecResult(
-                    ok=False, exit_code=None, cancelled=True, error="cancelado pelo usuário",
+                    ok=False, exit_code=None, cancelled=True, error="cancelled by the user",
                     duration_ms=duration,
                 )
             return self._finish(op_id, rc, out, err, duration, spill_dir, timeout_s)
@@ -571,7 +571,7 @@ class TerminalSandbox:
                 text = text[:INLINE_LIMIT]
             setattr(result, stream, text)
         if timed_out:
-            result.error = f"timeout após {timeout_s}s"
+            result.error = f"timeout after {timeout_s}s"
         return result
 
     @staticmethod
@@ -650,7 +650,7 @@ class TerminalSandbox:
         live = [j for j in self._jobs.values() if j.user_id == user_id and j.live()]
         if len(live) >= policy.max_jobs:
             raise SandboxBusy(
-                f"limite de {policy.max_jobs} job(s) em execução atingido — pare um com "
+                f"limit of {policy.max_jobs} running job(s) reached — stop one with "
                 "terminal_job action=stop"
             )
         await self._ensure_container(user_id, workspace, policy)
@@ -668,7 +668,7 @@ class TerminalSandbox:
         )
         if rc != 0:
             raise SandboxUnavailable(
-                "não foi possível iniciar o job: " + err.decode("utf-8", "replace")[:300]
+                "could not start the job: " + err.decode("utf-8", "replace")[:300]
             )
         now = time.monotonic()
         job = _Job(job_id, user_id, command, workdir, now, now + policy.job_timeout_s)

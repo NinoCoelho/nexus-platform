@@ -37,7 +37,7 @@ def _too_large() -> JSONResponse:
         {
             "error": {
                 "code": "payload_too_large",
-                "message": "corpo da requisição excede o limite de 32 MiB",
+                "message": "request body exceeds the 32 MiB limit",
             }
         },
         status_code=413,

@@ -1,12 +1,19 @@
 /** Parser do spec de ```chart (JSON ou YAML simples) — portado de nexus/ui ChartBlock.tsx. */
 
+export type ChartType = "bar" | "stacked-bar" | "line" | "area" | "pie" | "scatter";
+export const CHART_TYPES: ChartType[] = ["bar", "stacked-bar", "line", "area", "pie", "scatter"];
+
 export interface DataPoint {
   x: string;
   y: number;
 }
 
 export interface ChartSpec {
-  type?: "bar" | "line" | "pie";
+  type?: ChartType;
+  /** `table` → dados vêm da tabela GFM imediatamente anterior no documento. */
+  from?: string;
+  /** Colunas (ou agregação `count`/`sum:X`/`avg:X`) quando `from: table`. */
+  ys?: string[];
   title?: string;
   x?: string;
   y?: string;
@@ -19,6 +26,14 @@ export interface ChartSpec {
   ySeriesLabel?: string;
   xLabel?: string;
   yLabel?: string;
+}
+
+function normType(v: unknown): ChartType | undefined {
+  if (typeof v !== "string") return undefined;
+  const t = v.trim().toLowerCase().replace(/[_ ]/g, "-");
+  const alias: Record<string, ChartType> = { stacked: "stacked-bar", stackedbar: "stacked-bar", "bar-stacked": "stacked-bar", donut: "pie", doughnut: "pie", "scatter-plot": "scatter" };
+  const r = alias[t] ?? t;
+  return (CHART_TYPES as string[]).includes(r) ? (r as ChartType) : undefined;
 }
 
 // LLM-authored widgets sometimes spell these as JSON with `chartType`,
@@ -36,8 +51,10 @@ export function normalizeSpec(raw: unknown): ChartSpec {
   };
   const xRaw = pick<unknown>("x", "xField", "xKey", "xAxis");
   const yRaw = pick<unknown>("y", "yField", "yKey", "yAxis");
+  const fromRaw = pick<unknown>("from", "source");
   const spec: ChartSpec = {
-    type: pick<ChartSpec["type"]>("type", "chartType", "kind"),
+    type: normType(pick<unknown>("type", "chartType", "kind")),
+    from: typeof fromRaw === "string" ? fromRaw.trim().toLowerCase() : undefined,
     title: pick<string>("title"),
     data: pick<unknown[]>("data", "rows", "points"),
     xLabel: pick<string>("xLabel", "x_label", "xAxisLabel"),
@@ -45,7 +62,8 @@ export function normalizeSpec(raw: unknown): ChartSpec {
   };
   if (typeof xRaw === "string") spec.x = xRaw;
   else if (Array.isArray(xRaw)) spec.xValues = xRaw;
-  if (typeof yRaw === "string") spec.y = yRaw;
+  if (typeof yRaw === "string") { spec.y = yRaw; if (spec.from === "table") spec.ys = yRaw.split("+").map((v) => v.trim()).filter(Boolean); }
+  else if (Array.isArray(yRaw) && spec.from === "table") spec.ys = yRaw.map(String);
   else if (Array.isArray(yRaw)) spec.yValues = yRaw;
   else if (yRaw && typeof yRaw === "object") {
     // Single-series dict form, e.g. `y: { Visits: [...] }`. Multi-series
@@ -279,4 +297,142 @@ export function specPoints(spec: ChartSpec): DataPoint[] {
   return spec.xValues && spec.yValues
     ? pairParallel(spec.xValues, spec.yValues)
     : coerceDataPoints(spec.data, spec.x, spec.y);
+}
+
+// ── Gráficos ligados a tabelas markdown (`from: table`) ─────────────────────
+
+export interface MdTable {
+  headers: string[];
+  rows: string[][];
+  /** Linhas (0-based) do cabeçalho e da última linha da tabela no texto-fonte. */
+  startLine: number;
+  endLine: number;
+}
+
+const SEP = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/;
+const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/;
+
+function splitRow(line: string): string[] {
+  let t = line.trim();
+  if (t.startsWith("|")) t = t.slice(1);
+  if (t.endsWith("|") && !t.endsWith("\\|")) t = t.slice(0, -1);
+  return t.split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
+}
+
+/** Extrai as tabelas GFM do markdown (ignora fences de código). */
+export function parseTables(source: string): MdTable[] {
+  const lines = source.split("\n");
+  const out: MdTable[] = [];
+  let fence: string | null = null;
+  for (let i = 0; i < lines.length; i++) {
+    const m = FENCE_RE.exec(lines[i]);
+    if (m) {
+      if (!fence) fence = m[1];
+      else if (m[1][0] === fence[0] && m[1].length >= fence.length) fence = null;
+      continue;
+    }
+    if (fence || !lines[i].includes("|") || i + 1 >= lines.length || !lines[i + 1].includes("-") || !SEP.test(lines[i + 1])) continue;
+    const headers = splitRow(lines[i]);
+    const rows: string[][] = [];
+    let j = i + 2;
+    while (j < lines.length && lines[j].trim() && lines[j].includes("|")) { rows.push(splitRow(lines[j])); j++; }
+    out.push({ headers, rows, startLine: i, endLine: j - 1 });
+    i = j - 1;
+  }
+  return out;
+}
+
+/** Tabela imediatamente antes da linha `line` (só linhas em branco entre elas). */
+export function tableBefore(tables: MdTable[], lines: string[], line: number): MdTable | null {
+  for (let k = tables.length - 1; k >= 0; k--) {
+    const t = tables[k];
+    if (t.endLine >= line) continue;
+    for (let i = t.endLine + 1; i < line; i++) if (lines[i]?.trim()) return null;
+    return t;
+  }
+  return null;
+}
+
+export function toNumber(raw: string | undefined): number | null {
+  if (raw == null) return null;
+  let s = raw.replace(/[^\d.,\-+eE]/g, "");
+  if (!/\d/.test(s)) return null;
+  const lastComma = s.lastIndexOf(","), lastDot = s.lastIndexOf(".");
+  if (lastComma > lastDot) s = s.replace(/\./g, "").replace(",", "."); // 1.234,56
+  else s = s.replace(/,/g, "");
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+export interface TableSeries {
+  /** Linhas prontas para o recharts: `{ x, [série]: número }`. */
+  data: Record<string, string | number>[];
+  series: string[];
+}
+
+function colIndex(t: MdTable, name: string): number {
+  const n = name.trim().toLowerCase();
+  return t.headers.findIndex((h) => h.trim().toLowerCase() === n);
+}
+
+/** Resolve x / y(s) de um spec `from: table` contra a tabela. Lança Error se colunas não existem. */
+export function tableSeries(spec: ChartSpec, t: MdTable): TableSeries {
+  if (!spec.x) throw new Error("`x` ausente");
+  const xi = colIndex(t, spec.x);
+  if (xi < 0) throw new Error(`coluna "${spec.x}" não existe na tabela`);
+  const ys = spec.ys?.length ? spec.ys : [];
+  if (!ys.length) throw new Error("`y` ausente");
+  const agg = /^(count|sum|avg):?(.*)$/i.exec(ys[0]);
+  if (agg && (agg[1].toLowerCase() === "count" || agg[2])) {
+    const kind = agg[1].toLowerCase();
+    const vi = kind === "count" ? -1 : colIndex(t, agg[2]);
+    if (kind !== "count" && vi < 0) throw new Error(`coluna "${agg[2]}" não existe na tabela`);
+    const groups = new Map<string, { sum: number; n: number }>();
+    for (const r of t.rows) {
+      const key = r[xi] ?? "";
+      const g = groups.get(key) ?? { sum: 0, n: 0 };
+      const v = kind === "count" ? 1 : toNumber(r[vi]);
+      if (v == null) continue;
+      g.sum += v; g.n += 1;
+      groups.set(key, g);
+    }
+    const name = kind === "count" ? "count" : `${kind}(${t.headers[vi]})`;
+    return { series: [name], data: [...groups].map(([x, g]) => ({ x, [name]: kind === "avg" ? g.sum / g.n : g.sum })) };
+  }
+  const yi = ys.map((y) => {
+    const i = colIndex(t, y);
+    if (i < 0) throw new Error(`coluna "${y}" não existe na tabela`);
+    return i;
+  });
+  const series = yi.map((i) => t.headers[i]);
+  const data = t.rows.map((r) => {
+    const row: Record<string, string | number> = { x: r[xi] ?? "" };
+    yi.forEach((i, k) => { const v = toNumber(r[i]); if (v != null) row[series[k]] = v; });
+    return row;
+  }).filter((row) => series.some((s) => s in row));
+  return { series, data };
+}
+
+export interface ChartProposal {
+  type: ChartType;
+  x: string;
+  y: string[];
+  title: string;
+  why?: string;
+}
+
+/** Bloco ```chart `from: table` (sem dados) que vai logo abaixo da tabela. */
+export function buildChartFence(p: ChartProposal): string {
+  const q = (v: string) => (/[:#\[\]{},"']|^\s|\s$/.test(v) ? JSON.stringify(v) : v);
+  const lines = ["```chart", "from: table", `type: ${p.type}`, `x: ${q(p.x)}`, `y: ${JSON.stringify(p.y)}`];
+  if (p.title) lines.push(`title: ${q(p.title)}`);
+  lines.push("```");
+  return lines.join("\n");
+}
+
+/** Insere `fences` logo após a última linha da tabela (linha em branco antes/depois). */
+export function insertAfterTable(text: string, table: Pick<MdTable, "endLine">, fences: string[]): string {
+  const lines = text.split("\n");
+  lines.splice(table.endLine + 1, 0, "", fences.join("\n\n"), ...(lines[table.endLine + 1]?.trim() ? [""] : []));
+  return lines.join("\n");
 }

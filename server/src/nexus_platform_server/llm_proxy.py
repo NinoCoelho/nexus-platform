@@ -658,7 +658,7 @@ def _resolve_for_turn(
     entry, fb = resolved.entry, resolved.fallback
     assert entry is not None
     if fb is not None and not fb.vision:
-        fb = None  # fallback sem visão nunca atende pedido com imagem
+        fb = None  # fallback has no vision support nunca atende pedido com imagem
     if not entry.vision:
         explicit = (
             isinstance(requested, str)
@@ -668,7 +668,7 @@ def _resolve_for_turn(
         )
         if explicit:
             return _Resolved(
-                None, None, "", _vision_unavailable(f"modelo '{entry.name}' sem visão")
+                None, None, "", _vision_unavailable(f"model '{entry.name}' has no vision support")
             )
         entry = _pick_vision_model(platform, plan, resolved.strategy)
         if entry is None:

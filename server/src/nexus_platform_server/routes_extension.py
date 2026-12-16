@@ -99,27 +99,27 @@ async def server_page(
     if action in UNSUPPORTED_ACTIONS:
         return _err(
             400, "unsupported_action",
-            f"a ação '{action}' não está disponível na extensão remota",
+            f"action '{action}' is not available in the remote extension",
         )
     try:
         result = await hub.dispatch(user_id, args, timeout_ms)
     except ExtOffline:
         return _err(
             409, "extension_offline",
-            "a extensão Chrome do usuário não está conectada — peça para abrir o "
-            "painel do Nexus no Chrome e entrar na conta",
+            "the user's Chrome extension is not connected — ask them to open the "
+            "Nexus panel in Chrome and sign in",
         )
     except ExtBusy:
-        return _err(429, "extension_busy", "comandos demais pendentes na extensão")
+        return _err(429, "extension_busy", "too many pending commands in the extension")
     except ExtTimeout:
-        return _err(504, "timeout", "a extensão não respondeu a tempo (o usuário pode ter ignorado a confirmação)")
+        return _err(504, "timeout", "the extension did not respond in time (the user may have ignored the confirmation)")
     ok = bool(result.get("ok"))
     payload: dict[str, Any] = {"ok": ok}
     if ok:
         payload["result"] = result.get("result")
     else:
         payload["error"] = result.get("error") or {
-            "code": "execution_failed", "message": "a extensão reportou falha",
+            "code": "execution_failed", "message": "the extension reported a failure",
         }
     return JSONResponse(payload, status_code=200)
 

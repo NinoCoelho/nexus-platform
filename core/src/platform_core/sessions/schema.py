@@ -292,8 +292,10 @@ def _ensure_bot_columns(db) -> None:
 
     import re as _re
 
+    from ..server.project_store import ascii_fold as _fold
+
     def _slug(name: str) -> str:
-        slug = _re.sub(r"[^a-z0-9]+", "-", (name or "").lower()).strip("-")
+        slug = _re.sub(r"[^a-z0-9]+", "-", _fold(name or "").lower()).strip("-")
         return _re.sub(r"-+", "-", slug)[:32] or "bot"
 
     # "main" and the coordinator's name-slug are reserved — @nico must
@@ -304,7 +306,7 @@ def _ensure_bot_columns(db) -> None:
 
         _coord = getattr(load_cached(), "coordinator", None)
         if _coord is not None and (_coord.name or "").strip():
-            _cslug = _re.sub(r"[^a-z0-9]+", "-", _coord.name.lower()).strip("-")
+            _cslug = _re.sub(r"[^a-z0-9]+", "-", _fold(_coord.name).lower()).strip("-")
             reserved.add(_re.sub(r"-+", "-", _cslug)[:32])
     except Exception:
         pass

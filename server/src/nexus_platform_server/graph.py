@@ -55,10 +55,10 @@ class GraphClient:
                 },
             )
         except httpx.HTTPError as exc:
-            raise GraphError(f"token endpoint inalcançável: {type(exc).__name__}") from exc
+            raise GraphError(f"token endpoint unreachable: {type(exc).__name__}") from exc
         if resp.status_code != 200:
             # corpo do IdP pode ecoar detalhes; só o status sai daqui
-            raise GraphError(f"token app-only recusado (HTTP {resp.status_code})", resp.status_code)
+            raise GraphError(f"app-only token rejected (HTTP {resp.status_code})", resp.status_code)
         data = resp.json()
         token = str(data.get("access_token") or "")
         if not token:
@@ -79,7 +79,7 @@ class GraphClient:
                 follow_redirects=False,
             )
         except httpx.HTTPError as exc:
-            raise GraphError(f"Graph inalcançável: {type(exc).__name__}") from exc
+            raise GraphError(f"Graph unreachable: {type(exc).__name__}") from exc
         return resp
 
     async def download(self, url: str, max_bytes: int) -> bytes:
@@ -90,15 +90,15 @@ class GraphClient:
         if resp.status_code in (301, 302, 303, 307, 308):
             loc = resp.headers.get("location", "")
             if not loc.startswith("https://") and not loc.startswith(self.base):
-                raise GraphError("redirecionamento de download inválido")
+                raise GraphError("invalid download redirect")
             try:
                 resp = await self._http.get(loc, follow_redirects=False)
             except httpx.HTTPError as exc:
-                raise GraphError(f"download inalcançável: {type(exc).__name__}") from exc
+                raise GraphError(f"download unreachable: {type(exc).__name__}") from exc
         if resp.status_code != 200:
             raise GraphError(f"download HTTP {resp.status_code}", resp.status_code)
         if len(resp.content) > max_bytes:
-            raise GraphError("arquivo acima do limite")
+            raise GraphError("file above the size limit")
         return resp.content
 
     async def get_json(self, url: str) -> dict[str, Any]:

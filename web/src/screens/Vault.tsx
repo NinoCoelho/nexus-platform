@@ -11,6 +11,8 @@ import LinksPanel from "../components/vault/LinksPanel";
 import HistoryPanel from "../components/vault/HistoryPanel";
 import DispatchDialog from "../components/vault/DispatchDialog";
 import PublishKbDialog from "../components/vault/PublishKbDialog";
+import VisualizeDialog from "../components/vault/VisualizeDialog";
+import { insertAfterTable, type MdTable } from "../components/markdown/chartSpec";
 import { PathDialog } from "../components/vault/FolderDialogs";
 import { previewKind } from "../components/vault/highlight";
 import "../components/vault/vault.css";
@@ -115,6 +117,7 @@ export default function Vault({
   const [sessionBots, setSessionBots] = useState<Map<string, string>>(new Map());
   const [meta, setMeta] = useState<NoteMeta>({});
   const [body, setBody] = useState<string | null>(null);
+  const [vizTable, setVizTable] = useState<MdTable | null>(null);
   const [resultsInfo, setResultsInfo] = useState<{ tag: string } | { n: number }>({ n: 0 });
   const [moving, setMoving] = useState(false);
   const [movePath, setMovePath] = useState("");
@@ -204,6 +207,23 @@ export default function Vault({
       void refreshTree();
       setLinksKey((k) => k + 1);
       await openFile(selected); // relê: frontmatter/cabeçalho refletem o que foi salvo
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  /** Grava os blocos ```chart escolhidos logo abaixo da tabela (linhas relativas ao texto renderizado). */
+  async function addCharts(fences: string[]) {
+    if (!selected || content === null || !vizTable || !fences.length) return;
+    const shown = body ?? content;
+    const off = body === null ? 0 : content.indexOf(body);
+    if (off < 0) { toast(t("vault.chart.stale"), "error"); return; }
+    const next = content.slice(0, off) + insertAfterTable(shown, vizTable, fences) + content.slice(off + shown.length);
+    try {
+      await api("PUT", "/api/vault/file", { path: selected, content: next });
+      setVizTable(null);
+      toast(t("vault.chart.added"), "success");
+      await openFile(selected);
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -601,7 +621,8 @@ export default function Vault({
                       </p>
                     </header>
                   )}
-                  <RichMarkdown text={body ?? content} onVaultLink={(p) => void openFile(p)} />
+                  <RichMarkdown text={body ?? content} onVaultLink={(p) => void openFile(p)} onProposeCharts={setVizTable} />
+                  <VisualizeDialog table={vizTable} onClose={() => setVizTable(null)} onAdd={addCharts} />
                 </article>
               )}
               {!editing && isMd && !binary && (

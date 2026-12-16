@@ -122,5 +122,13 @@
   "vault.publishKb.noSpaces": "Aún no hay espacios. Crea uno primero en Conocimiento (“+ espacio”).",
   "vault.publishKb.exists": "“{path}” ya existe en este espacio y será reemplazado.",
   "vault.publishKb.needBoth": "Elige un espacio y una ruta.",
-  "vault.publishKb.done": "Publicado como {uri}"
+  "vault.publishKb.done": "Publicado como {uri}",
+  "vault.chart.propose": "Proponer visualizaciones",
+  "vault.chart.title": "Visualizaciones para la tabla",
+  "vault.chart.loading": "Analizando la tabla…",
+  "vault.chart.empty": "No se encontró ninguna visualización útil para esta tabla.",
+  "vault.chart.add": "Añadir al documento",
+  "vault.chart.added": "Visualizaciones añadidas",
+  "vault.chart.retry": "Proponer de nuevo",
+  "vault.chart.stale": "El documento cambió; ábrelo de nuevo e inténtalo."
 }

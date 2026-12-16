@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import re
 import sqlite3
+import unicodedata
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -63,15 +64,21 @@ class ProjectSummary:
     main_session_id: str = ""
 
 
+def ascii_fold(text: str) -> str:
+    """Strip accents so 'Corsário' → 'Corsario' (slugs/handles are ASCII)."""
+    norm = unicodedata.normalize("NFKD", text or "")
+    return "".join(ch for ch in norm if not unicodedata.combining(ch))
+
+
 def _slugify(name: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_fold(name).lower()).strip("-")
     slug = re.sub(r"-+", "-", slug)
     return slug[:60] or "project"
 
 
 def bot_handle_from_name(name: str) -> str:
     """Mention handle for a bot — short slug of its name."""
-    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_fold(name).lower()).strip("-")
     slug = re.sub(r"-+", "-", slug)
     return slug[:32] or "bot"
 

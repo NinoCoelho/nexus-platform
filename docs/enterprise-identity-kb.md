@@ -24,7 +24,7 @@ global em `/kb` e SharePoint como RAG com **permission trimming**. Plano mestre
 | Conector SharePoint + sync incremental | `sharepoint.py` |
 | Agregado, agendador e job de diretório | `enterprise.py` (`app.state.platform.enterprise`) |
 | Admin (config, mapa de grupos, papéis, status) | `routes_identity.py`; web: Admin → "Empresa" |
-| Tools do agente `kb_search` / `kb_read` | `worker/.../kb_tools.py` → `POST /internal/kb/{search,read}` |
+| Tools do agente `kb_search` / `kb_read` / `kb_propose` | `worker/.../kb_tools.py` → `POST /internal/kb/{search,read,propose}`. `kb_propose` não publica: cria proposta pendente (tabela `kb_proposals`, máx. 20 por usuário) que master/kb-editor revisa em `/kb/proposals` (UI: Conhecimento → Sugestões) |
 | UI "Conhecimento" e citações `kb://` | `web/src/screens/Knowledge.tsx`, `components/kb/KbLink.tsx` |
 
 Toda a pasta de estado é `<NEXUS_PLATFORM_HOME>` (`.nexus-platform`); nada usa `.nexus`.

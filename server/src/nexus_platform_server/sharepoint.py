@@ -132,9 +132,9 @@ class SharepointSync:
         ent = self._ent
         cfg = ent.sp_config()
         if not cfg.ready:
-            raise GraphError("SharePoint não configurado")
+            raise GraphError("SharePoint not configured")
         if not ent.estore.sync_begin(self.SOURCE):
-            return {"skipped": "já em execução"}
+            return {"skipped": "already running"}
         stats: dict[str, Any] = {
             "drives": 0, "indexed": 0, "removed": 0, "unchanged": 0,
             "skipped": 0, "acl_unresolved": 0, "acl_refreshed": 0, "errors": 0,
@@ -143,7 +143,7 @@ class SharepointSync:
             async with ent.http_factory() as http:
                 graph = ent.sharepoint_graph(http)
                 if graph is None:
-                    raise GraphError("segredo do app SharePoint não configurado")
+                    raise GraphError("SharePoint app secret not configured")
                 for site in cfg.sites:
                     await self._sync_site(graph, cfg, site, stats)
             ent.estore.sync_end(self.SOURCE, "ok", stats=stats)
@@ -160,7 +160,7 @@ class SharepointSync:
         site_id = str(info.get("id") or "")
         web = urlparse(str(info.get("webUrl") or "")).path.strip("/")
         if not site_id:
-            raise GraphError(f"site não encontrado: {site}")
+            raise GraphError(f"site not found: {site}")
         wanted = {n.lower() for n in cfg.libraries}
         async for page in graph.pages(f"/sites/{site_id}/drives"):
             for d in page.get("value", []):

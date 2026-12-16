@@ -266,7 +266,7 @@ async def test_kb_tools_wanted_only_with_content(tmp_path: Path) -> None:
     assert kb_tools_wanted(platform.config, platform.store) is True
 
 
-def test_kb_worker_registers_only_readonly_tools() -> None:
+def test_kb_worker_registers_read_tools_and_propose_only() -> None:
     from nexus_platform_worker.kb_tools import register_kb_tools
 
     class Registry:
@@ -281,6 +281,74 @@ def test_kb_worker_registers_only_readonly_tools() -> None:
 
     reg = Registry()
     assert register_kb_tools(reg, gateway_url="http://gw", instance_token="t") is True
-    assert set(reg.handlers) == {"kb_search", "kb_read"}  # nenhuma tool de escrita
+    assert set(reg.handlers) == {"kb_search", "kb_read", "kb_propose"}  # escrita só via proposta (sem publicar)
     assert register_kb_tools(reg, gateway_url="http://gw", instance_token="t") is False  # idempotente
     assert register_kb_tools(Registry(), gateway_url="", instance_token="t") is False
+
+
+async def test_kb_propose_is_inert_until_a_human_approves(tmp_path: Path, monkeypatch) -> None:
+    from nexus_platform_worker import kb_tools
+
+    app, master, tokens, rh, ti = await _world(tmp_path)
+    await _seed(app, master, rh["id"])
+    async with client(app, master) as m:
+        users = {u["email"]: u["id"] for u in (await m.get("/admin/users")).json()}
+    _fake_instances(app, {"tok-ti": users["ti@corp.com"]})
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        kb_tools.httpx, "AsyncClient",
+        lambda **kw: real(transport=httpx.ASGITransport(app=app), base_url="http://gw.test"),
+    )
+    propose = kb_tools.make_propose("http://gw.test", "tok-ti")
+    doc = "# Guia VPN\n\nUse o cliente corporativo: narval42.\n"
+    out = json.loads(await propose({"space": "publico", "path": "ti/vpn.md", "content": doc, "reason": "FAQ"}))
+    assert out["ok"] and out["status"] == "pending"
+    pid = out["proposal_id"]
+    bad = json.loads(await propose({"space": "publico", "path": "../x.md", "content": doc}))
+    assert bad["ok"] is False  # entrada inválida é recusada no gateway
+    monkeypatch.undo()  # httpx é global: os clients abaixo precisam do AsyncClient real
+    # nada publicado ainda: nem na busca, nem no disco
+    async with client(app, tokens["ti"]) as u:
+        assert (await u.get("/kb/search", params={"q": "narval42"})).json()["results"] == []
+        assert (await u.get("/kb/proposals")).status_code == 403  # usuário comum não revisa
+        assert (await u.post(f"/kb/proposals/{pid}/approve", json={})).status_code == 403
+    async with client(app, tokens["editor"]) as e:
+        lst = (await e.get("/kb/proposals")).json()["proposals"]
+        assert [p["id"] for p in lst] == [pid] and lst[0]["exists"] is False and lst[0]["user_email"] == "ti@corp.com"
+        assert (await e.get("/kb/proposals/count")).json() == {"pending": 1}
+        r = await e.post(f"/kb/proposals/{pid}/approve", json={})
+        assert r.status_code == 200, r.text
+        assert (await e.post(f"/kb/proposals/{pid}/approve", json={})).status_code == 404  # já decidida
+    async with client(app, tokens["ti"]) as u:
+        assert (await u.get("/kb/search", params={"q": "narval42"})).json()["results"]
+
+
+async def test_kb_proposal_reject_and_overwrite_guard(tmp_path: Path, monkeypatch) -> None:
+    from nexus_platform_worker import kb_tools
+
+    app, master, tokens, rh, ti = await _world(tmp_path)
+    await _seed(app, master, rh["id"])
+    async with client(app, master) as m:
+        users = {u["email"]: u["id"] for u in (await m.get("/admin/users")).json()}
+    _fake_instances(app, {"tok": users["ti@corp.com"]})
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        kb_tools.httpx, "AsyncClient",
+        lambda **kw: real(transport=httpx.ASGITransport(app=app), base_url="http://gw.test"),
+    )
+    propose = kb_tools.make_propose("http://gw.test", "tok")
+    a = json.loads(await propose({"space": "rh", "path": "folha.md", "content": "# Nova folha\n\nx\n"}))["proposal_id"]
+    b = json.loads(await propose({"space": "publico", "path": "n.md", "content": "# N\n\nx\n"}))["proposal_id"]
+    monkeypatch.undo()
+    async with client(app, master) as m:
+        listed = {p["id"]: p for p in (await m.get("/kb/proposals")).json()["proposals"]}
+        assert listed[a]["exists"] is True
+        # não sobrescreve sem confirmação explícita; a proposta continua pendente
+        assert (await m.post(f"/kb/proposals/{a}/approve", json={})).status_code == 409
+        assert (await m.get("/kb/proposals/count")).json()["pending"] == 2
+        assert (await m.post(f"/kb/proposals/{a}/approve", json={"overwrite": True})).status_code == 200
+        # destino inexistente: falha e a proposta volta a pendente
+        assert (await m.post(f"/kb/proposals/{b}/approve", json={"space": "naoexiste"})).status_code == 404
+        assert (await m.get("/kb/proposals/count")).json()["pending"] == 1
+        assert (await m.post(f"/kb/proposals/{b}/reject", json={"note": "duplicada"})).status_code == 200
+        assert (await m.get("/kb/proposals", params={"status": "rejected"})).json()["proposals"][0]["id"] == b

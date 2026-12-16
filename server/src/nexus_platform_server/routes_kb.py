@@ -41,6 +41,24 @@ class SearchPayload(BaseModel):
     limit: int = 8
 
 
+class ProposePayload(BaseModel):
+    space: str = Field(max_length=100)
+    path: str = Field(max_length=300)
+    content: str = Field(max_length=2_000_000)
+    title: str = Field(default="", max_length=200)
+    reason: str = Field(default="", max_length=1000)
+
+
+class DecidePayload(BaseModel):
+    space: str | None = Field(default=None, max_length=100)  # o revisor pode trocar o destino
+    path: str | None = Field(default=None, max_length=300)
+    overwrite: bool = False
+    note: str = Field(default="", max_length=500)
+
+
+MAX_PENDING_PER_USER = 20
+
+
 class ReadPayload(BaseModel):
     uri: str = Field(max_length=500)
 
@@ -195,6 +213,62 @@ def kb_set_grants(space: str, payload: GrantsPayload, request: Request) -> dict[
     return {"space": name, "subjects": sorted(set(payload.subjects))}
 
 
+# --- propostas do agente: revisão humana (master / kb-editor) -----------------
+
+
+@router.get("/kb/proposals")
+def kb_proposals(request: Request, status: str = "pending") -> dict[str, Any]:
+    _writer(request)
+    ent = _enabled(request)
+    if status not in ("pending", "approved", "rejected"):
+        raise ApiProblem(400, "invalid status", code="kb_proposal_status_invalid")
+    items = ent.estore.kb_proposals(status)
+    for it in items:
+        it["exists"] = ent.kb.doc_exists(it["space"], it["path"])
+        it["space_exists"] = it["space"] in ent.kb.spaces()
+    return {"proposals": items}
+
+
+@router.get("/kb/proposals/count")
+def kb_proposals_count(request: Request) -> dict[str, Any]:
+    _writer(request)
+    return {"pending": _enabled(request).estore.kb_proposals_pending_count()}
+
+
+@router.post("/kb/proposals/{pid}/approve")
+def kb_proposal_approve(pid: str, payload: DecidePayload, request: Request) -> dict[str, Any]:
+    principal = _writer(request)
+    ent = _enabled(request)
+    prop = ent.estore.kb_proposal_get(pid)
+    if prop is None or prop["status"] != "pending":
+        raise ApiProblem(404, "proposal not found or already decided", code="kb_proposal_not_found")
+    space = payload.space or prop["space"]
+    path = payload.path or prop["path"]
+    try:
+        if ent.kb.doc_exists(space, path) and not payload.overwrite:
+            raise KbError("document already exists", 409, code="kb_doc_exists")
+        # reserva a decisão ANTES de gravar: duplo clique não publica duas vezes
+        if not ent.estore.kb_proposal_decide(pid, "approved", principal.user_id, payload.note):
+            raise ApiProblem(404, "proposal not found or already decided", code="kb_proposal_not_found")
+        try:
+            doc = ent.kb.put_doc(space, path, prop["content"])
+        except KbError:
+            ent.estore.kb_proposal_revert(pid)
+            raise
+    except KbError as exc:
+        raise _err(exc) from exc
+    return {"approved": pid, **doc}
+
+
+@router.post("/kb/proposals/{pid}/reject")
+def kb_proposal_reject(pid: str, payload: DecidePayload, request: Request) -> dict[str, Any]:
+    principal = _writer(request)
+    ent = _enabled(request)
+    if not ent.estore.kb_proposal_decide(pid, "rejected", principal.user_id, payload.note):
+        raise ApiProblem(404, "proposal not found or already decided", code="kb_proposal_not_found")
+    return {"rejected": pid}
+
+
 # --- worker (token efêmero de instância) -----------------------------------
 
 
@@ -232,3 +306,36 @@ def internal_read(payload: ReadPayload, request: Request) -> JSONResponse:
     except KbError as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=exc.status)
     return JSONResponse({"ok": True, **doc})
+
+
+@router.post("/internal/kb/propose")
+def internal_propose(payload: ProposePayload, request: Request) -> JSONResponse:
+    """O agente NÃO publica: cria uma proposta pendente que master/kb-editor revisa.
+
+    O destino é só uma sugestão (o revisor pode trocar); o conteúdo é dado não
+    confiável e só entra na KB depois de aprovado por um humano.
+    """
+    from .knowledge import clean_doc_path, clean_space
+
+    got = _worker_user(request)
+    if isinstance(got, JSONResponse):
+        return got
+    ent, user = got
+    try:
+        space = clean_space(payload.space)
+        path = clean_doc_path(payload.path)
+        if len(payload.content.encode("utf-8")) > ent.kb.max_doc_bytes:
+            raise KbError("document too large", 413, code="kb_doc_too_large")
+        if not payload.content.strip():
+            raise KbError("empty document", 400, code="kb_invalid")
+    except KbError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=exc.status)
+    if ent.estore.kb_proposals_pending_count(user["id"]) >= MAX_PENDING_PER_USER:
+        return JSONResponse(
+            {"ok": False, "error": f"limite de {MAX_PENDING_PER_USER} propostas pendentes; aguarde a revisão"},
+            status_code=429,
+        )
+    prop = ent.estore.kb_proposal_add(
+        user["id"], space, path, payload.title.strip(), payload.content, payload.reason.strip()
+    )
+    return JSONResponse({"ok": True, "proposal_id": prop["id"], "status": "pending", "space": space, "path": path})

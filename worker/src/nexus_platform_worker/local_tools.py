@@ -76,7 +76,7 @@ def strip_machine_tools(
         registry.unregister(name)
         if registry.has(name):  # pragma: no cover — registry contract violated
             raise RuntimeError(
-                f"invariante nº 1: não foi possível remover a tool de máquina {name!r}"
+                f"invariant #1: could not remove the machine tool {name!r}"
             )
         removed.append(name)
         if name in bridge_tools and gateway_url:
@@ -187,11 +187,14 @@ def make_chat_approver(registry: Any) -> Any:
 
 
 SOCKET_TOOL_DESCRIPTION = (
-    "Abre UMA conexão TCP/UDP a partir do servidor, envia dados e devolve a resposta. "
-    "Consulta DNS (MX, A, TXT…): passe dns={name, type} e receba os registros já "
-    "decodificados — não monte pacotes. Teste de porta (\"ping TCP\"): connect_only=true "
-    "devolve duration_ms. Ping ICMP real: ping={count, timeout_s} (só IPv4, máx. 10) com host; devolve perda e min/avg/max. Diálogo em UMA conexão (ex.: SMTP EHLO→MAIL FROM→RCPT TO): dialog={steps:[{send,until_regex|until,starttls}]}; o 1º passo sem send lê o banner; para respostas SMTP multilinha use until_regex '^\\d{3} '; DATA/BDAT é bloqueado em portas SMTP. Só destinos na allowlist do seu grupo; "
-    "o gateway aplica as permissões e audita cada chamada."
+    "Opens ONE TCP/UDP connection from the server, sends data and returns the response. "
+    "DNS lookup (MX, A, TXT…): pass dns={name, type} and get the records already "
+    "decoded — do not build packets. Port test (\"TCP ping\"): connect_only=true "
+    "returns duration_ms. Real ICMP ping: ping={count, timeout_s} (IPv4 only, max 10) with host; returns loss and min/avg/max. "
+    "Dialog over ONE connection (e.g. SMTP EHLO→MAIL FROM→RCPT TO): dialog={steps:[{send,until_regex|until,starttls}]}; "
+    "the 1st step without send reads the banner; for multiline SMTP replies use until_regex '^\\d{3} '; "
+    "DATA/BDAT is blocked on SMTP ports. Only destinations in your group's allowlist; "
+    "the gateway enforces permissions and audits every call."
 )
 
 
@@ -214,28 +217,28 @@ def register_socket_tool(registry: Any, *, gateway_url: str, instance_token: str
         parameters={
             "type": "object",
             "properties": {
-                "host": {"type": "string", "description": "Host ou IP de destino (com dns: resolvedor, padrão 8.8.8.8)."},
-                "port": {"type": "integer", "description": "Porta (com dns: padrão 53)."},
+                "host": {"type": "string", "description": "Destination host or IP (with dns: resolver, default 8.8.8.8)."},
+                "port": {"type": "integer", "description": "Port (with dns: default 53)."},
                 "dns": {
                     "type": "object",
                     "description": "Consulta DNS pronta: o servidor monta e decodifica o pacote.",
                     "properties": {
                         "name": {"type": "string", "description": "Ex.: adimax.com.br"},
-                        "type": {"type": "string", "description": "MX (padrão), A, AAAA, TXT, NS, CNAME, PTR, SOA, SRV."},
+                        "type": {"type": "string", "description": "MX (default), A, AAAA, TXT, NS, CNAME, PTR, SOA, SRV."},
                     },
                     "required": ["name"],
                 },
                 "ping": {
                     "type": "object",
-                    "description": "Ping ICMP (IPv4): precisa só de host; port é ignorada.",
+                    "description": "ICMP ping (IPv4): only needs host; port is ignored.",
                     "properties": {
-                        "count": {"type": "integer", "description": "1-10 (padrão 4)."},
-                        "timeout_s": {"type": "number", "description": "Espera por resposta (máx 5)."},
+                        "count": {"type": "integer", "description": "1-10 (default 4)."},
+                        "timeout_s": {"type": "number", "description": "Wait for a reply (max 5)."},
                     },
                 },
                 "dialog": {
                     "type": "object",
-                    "description": "Vários passos na mesma conexão TCP (máx. 20).",
+                    "description": "Several steps on the same TCP connection (max 20).",
                     "properties": {
                         "steps": {
                             "type": "array",
@@ -244,9 +247,9 @@ def register_socket_tool(registry: Any, *, gateway_url: str, instance_token: str
                                 "properties": {
                                     "send": {"type": "string", "description": "Texto a enviar (inclua \\r\\n)."},
                                     "send_base64": {"type": "string"},
-                                    "until": {"type": "string", "description": "Lê até aparecer este texto."},
-                                    "until_regex": {"type": "string", "description": "Lê até casar (multiline); ex. ^\\d{3} ."},
-                                    "idle_ms": {"type": "integer", "description": "Sem until: encerra após esta ociosidade (padrão 300)."},
+                                    "until": {"type": "string", "description": "Read until this text appears."},
+                                    "until_regex": {"type": "string", "description": "Read until it matches (multiline); e.g. ^\\d{3} ."},
+                                    "idle_ms": {"type": "integer", "description": "Without until: ends after this idle time (default 300)."},
                                     "timeout_s": {"type": "number"},
                                     "starttls": {"type": "boolean", "description": "Passo que faz upgrade STARTTLS."},
                                 },
@@ -255,14 +258,14 @@ def register_socket_tool(registry: Any, *, gateway_url: str, instance_token: str
                     },
                     "required": ["steps"],
                 },
-                "connect_only": {"type": "boolean", "description": "Só conecta (TCP) e mede o tempo."},
+                "connect_only": {"type": "boolean", "description": "Only connects (TCP) and measures the time."},
                 "protocol": {"type": "string", "enum": ["tcp", "udp"], "default": "tcp"},
                 "send": {"type": "string", "description": "Texto a enviar (opcional)."},
                 "send_base64": {"type": "string", "description": "Bytes a enviar, em base64."},
                 "until": {"type": "string", "description": "Para de ler ao ver este texto."},
-                "read_bytes": {"type": "integer", "description": "Máximo a ler."},
+                "read_bytes": {"type": "integer", "description": "Maximum to read."},
                 "timeout_s": {"type": "number"},
-                "tls": {"type": "boolean", "description": "TLS direto (só tcp)."},
+                "tls": {"type": "boolean", "description": "Direct TLS (tcp only)."},
             },
             "required": [],
         },
@@ -278,13 +281,13 @@ def register_socket_tool(registry: Any, *, gateway_url: str, instance_token: str
 
 
 TERMINAL_JOB_DESCRIPTION = (
-    "Roda um serviço de LONGA duração (dev server, watcher, build demorado) em segundo "
-    "plano — no computador do usuário (satélite) quando conectado; senão no sandbox do "
-    "servidor, se o plano permitir — e permite reanexar depois, mesmo em outro turno. "
-    "action=start (command, cwd?) devolve um job_id e pede confirmação; "
-    "action=list lista seus jobs; action=logs (job_id, since?) devolve a saída a partir do "
-    "cursor `since` (use `next_since` da resposta anterior); action=stop (job_id) encerra. "
-    "Para comandos curtos use `terminal`."
+    "Runs a LONG-running service (dev server, watcher, slow build) in the background — "
+    "on the user's computer (satellite) when connected; otherwise in the server "
+    "sandbox, if the plan allows — and lets you reattach later, even in another turn. "
+    "action=start (command, cwd?) returns a job_id and asks for confirmation; "
+    "action=list lists your jobs; action=logs (job_id, since?) returns the output from "
+    "the `since` cursor (use `next_since` from the previous response); action=stop (job_id) ends it. "
+    "For short commands use `terminal`."
 )
 
 
@@ -309,11 +312,11 @@ def register_terminal_job_tool(registry: Any, *, gateway_url: str, instance_toke
             "type": "object",
             "properties": {
                 "action": {"type": "string", "enum": ["start", "list", "logs", "stop"]},
-                "command": {"type": "string", "description": "Comando do serviço (action=start)."},
-                "cwd": {"type": "string", "description": "Diretório do job (start): pasta liberada no computador ou dentro de /workspace no sandbox."},
+                "command": {"type": "string", "description": "Service command (action=start)."},
+                "cwd": {"type": "string", "description": "Job directory (start): an allowed folder on the computer or inside /workspace in the sandbox."},
                 "job_id": {"type": "string", "description": "Id devolvido por start (logs/stop)."},
-                "since": {"type": "integer", "description": "Cursor de bytes da saída (logs)."},
-                "max_bytes": {"type": "integer", "description": "Máximo a devolver (logs)."},
+                "since": {"type": "integer", "description": "Output byte cursor (logs)."},
+                "max_bytes": {"type": "integer", "description": "Maximum to return (logs)."},
             },
             "required": ["action"],
         },
@@ -334,11 +337,11 @@ def register_terminal_job_tool(registry: Any, *, gateway_url: str, instance_toke
 
 
 FILESYSTEM_DESCRIPTION = (
-    "Lê e escreve arquivos no COMPUTADOR do usuário (satélite), só dentro das pastas que ele "
-    "liberou. action=read (path, offset?, max_bytes?), action=write (path, content, "
-    "append?, create_dirs?), action=list (path) e action=stat (path). Sem satélite "
-    "conectado a chamada fica na fila de pendências até o computador voltar. Para "
-    "arquivos do servidor/cofre use vault_tool."
+    "Reads and writes files on the USER's COMPUTER (satellite), only inside the folders they "
+    "allowed. action=read (path, offset?, max_bytes?), action=write (path, content, "
+    "append?, create_dirs?), action=list (path) and action=stat (path). With no satellite "
+    "connected the call waits in the pending queue until the computer is back. For "
+    "server/vault files use vault_tool."
 )
 
 
@@ -368,7 +371,7 @@ def register_filesystem_tool(registry: Any, *, gateway_url: str, instance_token:
                 "append": {"type": "boolean", "description": "Acrescenta ao fim em vez de sobrescrever (write)."},
                 "create_dirs": {"type": "boolean", "description": "Cria pastas ausentes (write)."},
                 "offset": {"type": "integer", "description": "Byte inicial (read)."},
-                "max_bytes": {"type": "integer", "description": "Máximo de bytes (read)."},
+                "max_bytes": {"type": "integer", "description": "Maximum bytes (read)."},
             },
             "required": ["action", "path"],
         },

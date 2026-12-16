@@ -51,3 +51,8 @@ insecure_prompt = "El certificado de {host} no es válido o ha caducado. ¿Conti
 
 [agent_delegate]
 bypass_confirm = "¿Delegar en `{agent}` con flags que omiten permisos {flags}? Comando: `{command}`"
+
+[limit]
+prompt = "El agente alcanzó el límite de {iterations} iteraciones en este turno. ¿Continuar donde se quedó (mismo contexto) o detenerse?"
+continue = "Continuar"
+stop = "Detener"

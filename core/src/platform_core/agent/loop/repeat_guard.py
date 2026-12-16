@@ -41,25 +41,25 @@ STATUS_WARN_AT = 4
 STATUS_STOP_AT = 6
 
 _STATUS_WARN = (
-    "\n\n[aviso do sistema] {n} avisos de status seguidos sem nenhuma outra "
-    "ferramenta. `notify_user` não faz progresso: chame agora a ferramenta "
-    "real da tarefa ou responda ao usuário."
+    "\n\n[system notice] {n} status updates in a row with no other tool. "
+    "`notify_user` makes no progress: call the task's real tool now or "
+    "reply to the user."
 )
 _STATUS_STOP = (
-    "[loop de status] {n} chamadas seguidas a `notify_user` sem ação real. "
-    "Pare de chamar tools agora: execute o que anunciou em texto ou explique "
-    "ao usuário o que está impedindo."
+    "[status loop] {n} consecutive `notify_user` calls with no real action. "
+    "Stop calling tools now: do what you announced in text or explain "
+    "to the user what is blocking you."
 )
 
 _WARN = (
-    "\n\n[aviso do sistema] Esta é a {n}ª chamada idêntica seguida a `{name}` "
-    "com o mesmo resultado. Repetir não muda nada: faça a ação que você "
-    "anunciou (outra tool ou outros argumentos) ou responda ao usuário."
+    "\n\n[system notice] This is the {n}th identical call in a row to `{name}` "
+    "with the same result. Repeating changes nothing: do the action you "
+    "announced (another tool or different arguments) or reply to the user."
 )
 _STOP = (
-    "[loop de chamadas] `{name}` foi chamada {n} vezes seguidas com os mesmos "
-    "argumentos e o mesmo resultado. Pare de chamar tools agora: explique ao "
-    "usuário o que você pretendia fazer e o que está impedindo, e peça orientação."
+    "[call loop] `{name}` was called {n} times in a row with the same "
+    "arguments and the same result. Stop calling tools now: explain to the "
+    "user what you meant to do and what is blocking you, and ask for guidance."
 )
 
 
@@ -233,8 +233,8 @@ def fold_repeated_tool_pairs(msgs: list[ChatMessage]) -> list[ChatMessage]:
         reps = (j - i) // 2
         if reps >= WARN_AT:
             note = (
-                f"\n[chamada repetida {reps}x com o mesmo resultado; "
-                f"{reps - 1} repetições omitidas do histórico]"
+                f"\n[call repeated {reps}x with the same result; "
+                f"{reps - 1} repetitions omitted from history]"
             )
             out.append(msgs[i])
             out.append(msgs[i + 1].model_copy(update={"content": key[2] + note}))

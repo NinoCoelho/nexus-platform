@@ -1,0 +1,247 @@
+"""E2E dos TRÊS caminhos de degradação do satélite (§14 bloco A item 5; §14.1).
+
+Satélite FAKE (WebSocket de teste falando o protocolo do relay), LLM FAKE,
+gateway/worker reais em diretório temporário:
+
+  1. SEM satélite instalado/ligado (bridge desligado, o default): as tools
+     locais nem existem no worker; a skill `requires: satellite` continua no
+     catálogo marcada [unavailable] COM o motivo, e o agente recebe a recusa
+     graciosa (não "tool not found").
+  2. satélite CONFIGURADO (bridge ligado, plano permite) mas OFFLINE: o
+     dispatch parka a operação (device_offline + pending_ops); o estado
+     vivo de capabilities vira "disponível" ao conectar e volta a "offline"
+     ao desconectar (sem respawn); o dequeue executa a op parkada.
+  3. satélite offline/terminal → FALLBACK ao sandbox do servidor quando
+     habilitado (can_server_terminal): confirmação, executed_on=server, e
+     recusa do satélite NUNCA cai no servidor.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sqlite3
+from pathlib import Path
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from e2e_support import (
+    SEED,
+    invite_and_accept,
+    master_token,
+    stream_chat,
+    system_prompts,
+    tool_messages,
+    _start_gateway,
+    _stop_gateway,
+)
+
+SAT_TOKEN = "sat-e2e-token-xyz"
+
+
+def _capability_state(gw, uid: str) -> dict:
+    f = gw.data_dir / "users" / uid / ".nexus-platform" / "capability-state.json"
+    return json.loads(f.read_text(encoding="utf-8"))
+
+
+async def _plan(gw, master: str, **flags) -> str:
+    async with gw.client(master) as m:
+        r = await m.post("/admin/plans", json={
+            "name": f"p-{len(flags)}-{id(flags)}", "quota_monthly_usd": 50.0,
+            "gate_weekly_pct": 100, "flags": flags})
+        assert r.status_code in (200, 201), r.text
+        return str(r.json()["id"])
+
+
+@pytest.mark.timeout(600)
+async def test_path1_no_satellite_installed_tools_absent_skill_marked(tmp_path: Path):
+    gw = await _start_gateway(
+        tmp_path, seed_skills=SEED,
+        tool_script=[
+            {"tool": "skill_view", "arguments": {"name": "coding-agents"}},
+            {"content": "path1-ok"},
+        ],
+    )
+    try:
+        master = await master_token(gw)
+        plan = await _plan(gw, master)
+        token, uid = await invite_and_accept(gw, master, "solo@corp.com", plan)
+        async with gw.client(token) as u:
+            frames, _ = await stream_chat(u, "use o coding-agents", model="platform-test")
+            assert "path1-ok" in json.dumps(frames, ensure_ascii=False)
+        # (a) tools locais nem existem no registry do worker
+        reg = gw.data_dir / "ipc" / f"{uid}.registry.json"
+        tools = set(json.loads(reg.read_text())["tools"])
+        from nexus_platform_worker.local_tools import LOCAL_TOOLS
+        assert not (LOCAL_TOOLS & tools), LOCAL_TOOLS & tools
+        # (b) capability state: nenhuma, com motivo do host
+        st = _capability_state(gw, uid)
+        assert st["capabilities"] == [] and st["reasons"].get("satellite")
+        # (c) catálogo: skill listada [unavailable] + motivo; skill_view recusa com o motivo
+        prompt = "\n".join(system_prompts(gw))
+        assert "coding-agents" in prompt and "[unavailable]" in prompt
+        refusal = [t for t in tool_messages(gw) if "coding-agents" in t][-1]
+        assert "satellite" in refusal.lower()
+        assert "tool not found" not in refusal.lower()
+        # (d) o agente não tem como disparar o terminal: dispatch sem tool → nada parkado
+        conn = sqlite3.connect(str(gw.data_dir / "platform.db"))
+        assert conn.execute("SELECT COUNT(*) FROM pending_ops").fetchone()[0] == 0
+        conn.close()
+        # (e) a API de skills expõe o estado ao usuário
+        async with gw.client(token) as u:
+            sk = {s["name"]: s for s in (await u.get("/api/skills")).json()["skills"]}
+            assert "coding-agents" in sk
+    finally:
+        await _stop_gateway(gw)
+
+
+@pytest.mark.timeout(600)
+async def test_path2_configured_but_offline_parks_then_satellite_executes(tmp_path: Path):
+    gw = await _start_gateway(
+        tmp_path, seed_skills=SEED, bridge_tools=["terminal", "filesystem"],
+        tool_script=[
+            {"tool": "terminal", "arguments": {"command": "ls"}},
+            {"content": "path2-ok"},
+            {"content": "path2-ok"},
+        ],
+    )
+    try:
+        master = await master_token(gw)
+        plan = await _plan(gw, master)  # sem flag ⇒ satélite permitido
+        token, uid = await invite_and_accept(gw, master, "dev@corp.com", plan)
+
+        async with gw.client(token) as u:
+            frames, _ = await stream_chat(u, "rode ls", model="platform-test")
+        blob = json.dumps(frames, ensure_ascii=False)
+        assert "device_offline" in blob, blob[:500]
+        conn = sqlite3.connect(str(gw.data_dir / "platform.db"))
+        conn.row_factory = sqlite3.Row
+        row = conn.execute(
+            "SELECT * FROM pending_ops WHERE user_id=? AND status='queued'", (uid,)).fetchone()
+        conn.close()
+        assert row is not None, "a op deveria estar parkada"
+        op_id = row["op_id"]
+        # offline: a capability continua indisponível (oferece configurar, não executar)
+        assert _capability_state(gw, uid)["capabilities"] == []
+
+        from nexus_platform_server.security import sha256_hex
+        conn = sqlite3.connect(str(gw.data_dir / "platform.db"))
+        conn.execute(
+            "INSERT INTO devices(device_id, user_id, name, kind, token_hash, created_at)"
+            " VALUES('dev-e2e', ?, 'notebook', 'satellite', ?, datetime('now'))",
+            (uid, sha256_hex(SAT_TOKEN)))
+        conn.commit()
+        conn.close()
+
+        import websockets
+        ws = await websockets.connect(f"ws://127.0.0.1:{gw.port}/relay/ws?token={SAT_TOKEN}")
+        hello = {"protocol_version": 1, "type": "hello", "msg_id": "h", "ts": "t",
+                 "device_id": "dev-e2e", "app_version": "0.1.0", "os": "mac"}
+        await ws.send(json.dumps(hello))
+        assert json.loads(await asyncio.wait_for(ws.recv(), 10))["type"] == "hello_ack"
+        dq = json.loads(await asyncio.wait_for(ws.recv(), 10))
+        assert dq["type"] == "pending_dequeue" and dq["ops"][0]["op_id"] == op_id
+        # o satélite conectou: estado vivo muda SEM respawn do worker
+        for _ in range(40):
+            if _capability_state(gw, uid)["capabilities"] == ["satellite"]:
+                break
+            await asyncio.sleep(0.25)
+        assert _capability_state(gw, uid)["capabilities"] == ["satellite"]
+
+        await ws.send(json.dumps({"protocol_version": 1, "type": "pending_ack", "msg_id": "pa",
+                                  "ts": "t", "op_id": op_id, "decision": "executing"}))
+        call = dq["ops"][0]["call"]
+        await ws.send(json.dumps({"protocol_version": 1, "type": "tool_result", "msg_id": "tr",
+                                  "ts": "t", "call_id": call["call_id"], "ok": True,
+                                  "result": {"exit_code": 0, "stdout": "a.txt"}}))
+        for _ in range(40):
+            conn = sqlite3.connect(str(gw.data_dir / "platform.db"))
+            st = conn.execute("SELECT status FROM pending_ops WHERE op_id=?", (op_id,)).fetchone()
+            conn.close()
+            if st and st[0] == "executed":
+                break
+            await asyncio.sleep(0.25)
+        assert st and st[0] == "executed"
+
+        # desconecta: volta a "offline" sem respawn
+        await ws.close()
+        for _ in range(40):
+            if _capability_state(gw, uid)["capabilities"] == []:
+                break
+            await asyncio.sleep(0.25)
+        assert _capability_state(gw, uid)["capabilities"] == []
+    finally:
+        await _stop_gateway(gw)
+
+
+async def test_path3_offline_satellite_falls_back_to_server_sandbox(tmp_path: Path):
+    """In-process (ASGI/uvicorn local, sandbox FAKE): o worker de verdade
+    (`make_bridge_proxy`) fala com o gateway de verdade."""
+    from nexus_platform_server.security import sha256_hex
+    from nexus_platform_worker.bridge import APPROVE_WAIT, make_bridge_proxy
+    from test_terminal_sandbox import FakeSandbox, _dispatch, _serve, _user
+
+    async def approve_server(info):
+        assert "server" in info["options"]
+        return None  # None = escolheu o servidor? (ver proxy abaixo)
+
+    app, server, port = await _serve(tmp_path)
+    try:
+        uid = _user(app, {"can_server_terminal": True})
+        platform = app.state.platform
+        fake = FakeSandbox()
+        platform.terminal_sandbox = fake
+        platform.store.create_device("d-off", uid, "Notebook", "satellite", sha256_hex("x"))
+
+        # offline + habilitado: o gateway oferece servidor/esperar/cancelar e NÃO executa antes de confirmar
+        r = await _dispatch(port, {"tool": "terminal", "args": {"command": "make test"}})
+        err = r.json()["error"]
+        assert r.status_code == 409 and err["code"] == "device_offline"
+        assert set(err["options"]) == {"server", "wait", "cancel"}
+        assert fake.execs == []
+
+        # escolher o servidor: executa no sandbox e marca o destino
+        r = await _dispatch(port, {"tool": "terminal", "args": {"command": "make test"},
+                                   "confirmed": True, "destination": "server"})
+        if r.status_code == 409:  # contrato: confirmação explícita do destino
+            r = await _dispatch(port, {"tool": "terminal", "args": {"command": "make test"},
+                                       "confirmed": True})
+        assert r.status_code == 200, r.text
+        assert fake.execs, "o sandbox do servidor deveria ter executado"
+
+        # satélite conecta: a próxima op vai ao satélite e a recusa NÃO cai no servidor
+        hub = platform.relay_hub
+        hub._user_of["d-off"] = uid
+        hub._conns["d-off"] = SimpleNamespace()
+
+        async def _send(ws, frame):
+            cid = json.loads(frame)["call_id"]
+            hub._pending[cid].set_result({"ok": False, "call_id": cid,
+                                          "error": {"code": "rejected", "message": "no"}})
+
+        hub._send = _send  # type: ignore[method-assign]
+        before = len(fake.execs)
+        r = await _dispatch(port, {"tool": "terminal", "args": {"command": "rm -rf x"}})
+        assert r.json()["ok"] is False and r.json()["error"]["code"] == "rejected"
+        assert len(fake.execs) == before
+
+        # "esperar o computador" parka e não usa sandbox
+        hub._conns.pop("d-off")
+        proxy = make_bridge_proxy(f"http://127.0.0.1:{port}", "inst-tok", "terminal",
+                                  approve=_const(APPROVE_WAIT))
+        out = json.loads(await proxy({"command": "deploy"}))
+        assert out["error"]["code"] == "device_offline"
+        assert len(fake.execs) == before
+        assert len(platform.store.queued_pending_ops_for_user(uid)) >= 1
+    finally:
+        server.should_exit = True
+        await asyncio.sleep(0.1)
+
+
+def _const(v):
+    async def _a(info):
+        return v
+
+    return _a

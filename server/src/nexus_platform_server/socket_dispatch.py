@@ -137,7 +137,7 @@ def _parse_steps(raw: Any, port: int) -> list[dict[str, Any]] | str:
                 "timeout": min(float(st["timeout_s"]), 60) if st.get("timeout_s") else None,
             }
         except (TypeError, ValueError, re.error) as exc:
-            return f"passo {i}: argumentos inválidos ({exc})"
+            return f"step {i}: invalid arguments ({exc})"
         if step["regex"] is not None and len(str(st["until_regex"])) > 200:
             return f"passo {i}: until_regex longo demais"
         # Anti-spam: com allow-all, um diálogo SMTP não pode entregar mensagem.
@@ -256,13 +256,13 @@ async def _server_ping(
     req = req if isinstance(req, dict) else {}
     host = args.get("host")
     if not isinstance(host, str) or not host.strip():
-        return _err(400, "invalid_request", "`host` é obrigatório")
+        return _err(400, "invalid_request", "`host` is required")
     host = host.strip().lower().rstrip(".")
     try:
         count = max(1, min(int(req.get("count") or 4), MAX_PING_COUNT))
         per_reply = min(float(req.get("timeout_s") or 2), 5.0)
     except (TypeError, ValueError):
-        return _err(400, "invalid_request", "ping: count/timeout_s inválidos")
+        return _err(400, "invalid_request", "ping: invalid count/timeout_s")
     user_id = str(user["id"])
     op_id = uuid.uuid4().hex
     started = time.monotonic()
@@ -278,7 +278,7 @@ async def _server_ping(
     if entry is None:
         audit("denied")
         return _err(403, "destination_not_allowed",
-                    f"{host} não está na allowlist de sockets do seu grupo — peça ao administrador")
+                    f"{host} is not in your group's socket allowlist — ask the administrator")
     try:
         ipaddress.IPv4Address(host)
         candidates = [host]
@@ -287,17 +287,17 @@ async def _server_ping(
             candidates = await (resolver or default_resolver)(host, 0)
         except Exception as exc:
             audit("resolve_failed")
-            return _err(502, "resolve_failed", f"não foi possível resolver {host}: {exc}")
+            return _err(502, "resolve_failed", f"could not resolve {host}: {exc}")
     v4 = [c for c in candidates if ":" not in c]
     ip = next((c for c in v4 if ip_permitted(c, entry)), None)
     if ip is None:
         audit("blocked_ip")
         return _err(403, "destination_blocked",
-                    f"{host} não tem endereço IPv4 público permitido (ping só suporta IPv4; "
-                    "IPs privados só se listados literalmente)")
+                    f"{host} has no permitted public IPv4 address (ping only supports IPv4; "
+                    "private IPs only if listed literally)")
     if _inflight[user_id] >= policy.max_concurrent:
         audit("busy")
-        return _err(429, "busy", "limite de sockets simultâneos atingido")
+        return _err(429, "busy", "concurrent socket limit reached")
     _inflight[user_id] += 1
     try:
         result = await (ping_fn or icmp_ping)(
@@ -344,30 +344,30 @@ async def server_socket(
                 "send": None, "tls": False}
     host = args.get("host")
     if not isinstance(host, str) or not host.strip():
-        return _err(400, "invalid_request", "`host` é obrigatório")
+        return _err(400, "invalid_request", "`host` is required")
     host = host.strip().lower().rstrip(".")
     try:
         port = int(args.get("port"))
     except (TypeError, ValueError):
-        return _err(400, "invalid_request", "`port` deve ser número")
+        return _err(400, "invalid_request", "`port` must be a number")
     if not 1 <= port <= 65535:
         return _err(400, "invalid_request", "`port` fora de 1-65535")
     protocol = str(args.get("protocol") or "tcp").lower()
     if protocol not in ("tcp", "udp"):
         return _err(400, "invalid_request", "`protocol` deve ser tcp ou udp")
     if protocol == "udp" and args.get("tls"):
-        return _err(400, "invalid_request", "`tls` só vale para tcp")
+        return _err(400, "invalid_request", "`tls` only applies to tcp")
 
     dialog_steps: list[dict[str, Any]] | None = None
     if args.get("dialog") is not None:
         if protocol != "tcp":
-            return _err(400, "invalid_request", "`dialog` só vale para tcp")
+            return _err(400, "invalid_request", "`dialog` only applies to tcp")
         d = args["dialog"]
         parsed = _parse_steps(d.get("steps") if isinstance(d, dict) else None, port)
         if parsed == "smtp_data_blocked":
             return _err(403, "smtp_data_blocked",
-                        "DATA/BDAT é bloqueado em portas SMTP: o diálogo serve para verificar "
-                        "(EHLO/MAIL FROM/RCPT TO), não para entregar mensagens")
+                        "DATA/BDAT is blocked on SMTP ports: the dialog is for verifying "
+                        "(EHLO/MAIL FROM/RCPT TO), not for delivering messages")
         if isinstance(parsed, str):
             return _err(400, "invalid_request", parsed)
         dialog_steps = parsed
@@ -382,7 +382,7 @@ async def server_socket(
         timeout_s = min(float(args.get("timeout_s") or policy.timeout_s), policy.timeout_s)
         max_bytes = min(int(args.get("read_bytes") or policy.max_bytes), policy.max_bytes)
     except (TypeError, ValueError):
-        return _err(400, "invalid_request", "argumentos inválidos (send_base64/timeout_s/read_bytes)")
+        return _err(400, "invalid_request", "invalid arguments (send_base64/timeout_s/read_bytes)")
     if len(payload) > policy.max_bytes:
         return _err(400, "invalid_request", "`send` excede o limite do plano")
 
@@ -402,7 +402,7 @@ async def server_socket(
         audit("denied")
         return _err(
             403, "destination_not_allowed",
-            f"{host}:{port} não está na allowlist de sockets do seu grupo — peça ao administrador",
+            f"{host}:{port} is not in your group's socket allowlist — ask the administrator",
         )
     try:
         literal = str(ipaddress.ip_address(host))
@@ -412,18 +412,18 @@ async def server_socket(
             candidates = await (resolver or default_resolver)(host, port)
         except Exception as exc:
             audit("resolve_failed")
-            return _err(502, "resolve_failed", f"não foi possível resolver {host}: {exc}")
+            return _err(502, "resolve_failed", f"could not resolve {host}: {exc}")
     ip = next((c for c in candidates if ip_permitted(c, entry)), None)
     if ip is None:
         audit("blocked_ip")
         return _err(
             403, "destination_blocked",
-            f"{host} resolve para endereço não público; só liberado se o IP constar literalmente na allowlist",
+            f"{host} resolves to a non-public address; only allowed if the IP is listed literally in the allowlist",
         )
 
     if _inflight[user_id] >= policy.max_concurrent:
         audit("busy")
-        return _err(429, "busy", "limite de sockets simultâneos atingido")
+        return _err(429, "busy", "concurrent socket limit reached")
     _inflight[user_id] += 1
     dns_result: dict[str, Any] | None = None
     dialog_result: dict[str, Any] | None = None
@@ -456,10 +456,10 @@ async def server_socket(
         audit("failed", ip, len(payload))
         reason = str(exc) or type(exc).__name__
         hint = (
-            " — a porta 25 de saída costuma ser bloqueada por provedores/VPS; rode o gateway "
-            "numa rede com a 25 liberada" if port == 25 and isinstance(exc, asyncio.TimeoutError) else ""
+            " — outbound port 25 is often blocked by providers/VPS; run the gateway "
+            "on a network with port 25 open" if port == 25 and isinstance(exc, asyncio.TimeoutError) else ""
         )
-        return _err(502, "connect_failed", f"falha ao conectar em {host}:{port}: {reason}{hint}")
+        return _err(502, "connect_failed", f"failed to connect to {host}:{port}: {reason}{hint}")
     finally:
         _inflight[user_id] -= 1
         if _inflight[user_id] <= 0:

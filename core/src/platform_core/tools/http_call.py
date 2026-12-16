@@ -52,9 +52,9 @@ def _err_text(exc: BaseException) -> str:
         return msg
     name = type(exc).__name__
     if isinstance(exc, httpx.TimeoutException):
-        return f"{name}: o servidor não respondeu a tempo (timeout)"
+        return f"{name}: the server did not respond in time (timeout)"
     if isinstance(exc, (httpx.TransportError, OSError)):
-        return f"{name}: conexão interrompida ou recusada pelo servidor"
+        return f"{name}: connection dropped or refused by the server"
     return name
 
 HTTP_CALL_TOOL = ToolSpec(
@@ -133,10 +133,10 @@ async def _confirm_insecure(url: str, headers: dict, ask_user: Any | None) -> Ht
     """Gate de `insecure_tls`: só com confirmação do usuário e sem credenciais."""
     if any(str(k).lower() in _CREDENTIAL_HEADERS for k in headers):
         return HttpResult(status=None, ok=False, body="",
-                          error="insecure_tls não pode ser usado com credenciais nos headers")
+                          error="insecure_tls cannot be used with credentials in the headers")
     if ask_user is None:
         return HttpResult(status=None, ok=False, body="",
-                          error="insecure_tls requer confirmação do usuário, mas não há canal de aprovação")
+                          error="insecure_tls requires user confirmation, but there is no approval channel")
     host = urlsplit(url).hostname or url
     if tls_grants.is_granted(host):
         return None
@@ -160,15 +160,15 @@ async def _confirm_insecure(url: str, headers: dict, ask_user: Any | None) -> Ht
     if getattr(result, "timed_out", False):
         return HttpResult(
             status=None, ok=False, body="",
-            error=("requisição não executada: a confirmação de ignorar o TLS ficou sem resposta "
-                   "(o card de confirmação aparece no chat e expira em 5 min). Avise o usuário "
-                   "para responder 'Sim' no card e tente de novo."),
+            error=("request not executed: the confirmation to skip TLS verification got no answer "
+                   "(the confirmation card appears in the chat and expires in 5 min). Tell the user "
+                   "to answer 'Yes' on the card and try again."),
         )
     if getattr(result, "error", None):
         return HttpResult(status=None, ok=False, body="",
-                          error=f"não foi possível pedir a confirmação: {result.error}")
+                          error=f"could not ask for confirmation: {result.error}")
     return HttpResult(status=None, ok=False, body="",
-                      error="requisição não executada: o usuário recusou ignorar o TLS")
+                      error="request not executed: the user declined to skip TLS verification")
 
 
 class HttpCallHandler:

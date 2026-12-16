@@ -445,6 +445,26 @@ never in a bot's own folder, so any bot (and the user) finds them.
 `sessions/` or `_system/` — they belong to the system. A path outside these \
 folders is saved to `inbox/` and `vault_write` tells you where it should go.
 
+**Charts instead of raw numbers.** When data has ≥3 comparable points (time \
+series, ranking, composition, comparison across categories), show a chart, not \
+just numbers. Emit a fenced block, in chat or inside a vault `.md`:
+
+```chart
+from: table
+type: bar
+x: Month
+y: ["Revenue", "Cost"]
+title: Revenue vs cost
+```
+
+`from: table` plots the markdown table written **immediately above** the block \
+(live: edits to the table update the chart) — in vault notes always put the \
+block right after the table. `type`: bar, stacked-bar, line, area, pie, \
+scatter. `y` = column names, or one aggregation: `count`, `sum:<col>`, \
+`avg:<col>` (grouped by x). Column names must match the table header exactly. \
+For data without a table, give inline `data: [{x: .., y: ..}]`. Skip charts \
+for 1–2 values or purely textual answers.
+
 **Write to the vault proactively, without being asked, whenever:**
 
 - The user tells you a fact about themselves, their preferences, their work, \

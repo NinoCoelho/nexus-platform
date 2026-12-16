@@ -6,7 +6,8 @@
 import { Children, Suspense, isValidElement, lazy, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Check, Copy } from "lucide-react";
+import { ChartColumn, Check, Copy } from "lucide-react";
+import { parseTables, tableBefore, type MdTable } from "./chartSpec";
 import { asVaultPath, vaultUrlTransform } from "../chat/VaultLink";
 import { KbLink, isKbHref } from "../kb/KbLink";
 import "./markdown.css";
@@ -90,10 +91,12 @@ function textOf(node: ReactNode): string {
   return Children.toArray(node).map((c) => (typeof c === "string" || typeof c === "number" ? String(c) : isValidElement(c) ? textOf((c as ReactElement<{ children?: ReactNode }>).props.children) : "")).join("");
 }
 
-export function RichMarkdown({ text, onVaultLink }: { text: string; onVaultLink?: (path: string) => void }) {
+export function RichMarkdown({ text, onVaultLink, onProposeCharts }: { text: string; onVaultLink?: (path: string) => void; onProposeCharts?: (table: MdTable) => void }) {
   const { t, lang } = useT();
   const source = useMemo(() => wikiToLinks(text), [text]);
   const openAt = useMemo(() => openFenceStart(source), [source]);
+  const tables = useMemo(() => parseTables(source), [source]);
+  const lines = useMemo(() => source.split("\n"), [source]);
 
   const components = useMemo<Components>(() => ({
     a: ({ href, children }) => {
@@ -108,6 +111,19 @@ export function RichMarkdown({ text, onVaultLink }: { text: string; onVaultLink?
       }
       const external = !!href && /^https?:/i.test(href);
       return <a href={href} {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}>{children}</a>;
+    },
+    table: ({ node, children }) => {
+      const tbl = tables.find((x) => x.startLine === (node?.position?.start.line ?? 0) - 1);
+      return (
+        <div className="rm-table-wrap">
+          {onProposeCharts && tbl && (
+            <button type="button" className="rm-table-viz" title={t("vault.chart.propose")} aria-label={t("vault.chart.propose")} onClick={() => onProposeCharts(tbl)}>
+              <ChartColumn size={14} />
+            </button>
+          )}
+          <table>{children}</table>
+        </div>
+      );
     },
     pre: ({ node, children }) => {
       const child = Children.toArray(children)[0];
@@ -128,13 +144,13 @@ export function RichMarkdown({ text, onVaultLink }: { text: string; onVaultLink?
       if (lang === "chart" || lang === "nexus-chart") {
         return (
           <Suspense fallback={<div className="rm-chart rm-loading">{t("common.chart.loading")}</div>}>
-            <ChartBlock code={code} />
+            <ChartBlock code={code} table={tableBefore(tables, lines, (node?.position?.start.line ?? 1) - 1) ?? undefined} />
           </Suspense>
         );
       }
       return plain;
     },
-  }), [onVaultLink, openAt, t, lang]);
+  }), [onVaultLink, onProposeCharts, openAt, tables, lines, t, lang]);
 
   return (
     <ReactMarkdown remarkPlugins={[remarkGfm]} urlTransform={vaultUrlTransform} components={components}>

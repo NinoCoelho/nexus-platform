@@ -43,5 +43,19 @@
   "kb.link.open": "Open {href}",
   "kb.link.notFound": "Document not found or no access.",
   "kb.link.openInKb": "Open in Knowledge",
-  "kb.close": "Close"
+  "kb.close": "Close",
+  "kb.prop.title": "Suggested documents",
+  "kb.prop.empty": "No pending proposals.",
+  "kb.prop.help": "Documents the agent suggested. Nothing is in the Knowledge Base until you approve it; you can change the destination first.",
+  "kb.prop.pick": "Proposal",
+  "kb.prop.reason": "Reason: {reason}",
+  "kb.prop.newSpace": "doesn't exist",
+  "kb.prop.spaceMissing": "This space doesn't exist. Create it first (“+ space”) or choose another.",
+  "kb.prop.exists": "A document already exists at this path; approving will replace it.",
+  "kb.prop.approve": "Approve and publish",
+  "kb.prop.approveOverwrite": "Replace and publish",
+  "kb.prop.reject": "Reject",
+  "kb.prop.approved": "Document published",
+  "kb.prop.rejected": "Proposal rejected",
+  "kb.prop.button": "Suggestions ({n})"
 }

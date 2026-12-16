@@ -593,6 +593,7 @@ def create_app(
     from .routes.vault_history import router as vault_history_router
     from .routes.vault_import import router as vault_import_router
     from .routes.vault_kanban import router as vault_kanban_router
+    from .routes.vault_visualize import router as vault_visualize_router
     from .routes.webhook import router as webhook_router
 
     app.include_router(chat_router)
@@ -611,6 +612,7 @@ def create_app(
     app.include_router(vault_dispatch_router)
     app.include_router(vault_history_router)
     app.include_router(vault_import_router)
+    app.include_router(vault_visualize_router)
     app.include_router(config_router)
     app.include_router(catalog_router)
     app.include_router(oauth_router)

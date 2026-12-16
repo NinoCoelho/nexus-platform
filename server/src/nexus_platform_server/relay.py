@@ -164,7 +164,7 @@ class RelayHub:
                         _frame(
                             "error",
                             code="device_replaced",
-                            message="nova conexão do mesmo device",
+                            message="new connection from the same device",
                         ),
                     )
                 )
@@ -340,7 +340,7 @@ class RelayHub:
                 raise ValueError("not an object")
         except Exception:
             await self._send(
-                ws, _frame("error", code="bad_frame", message="frame não é JSON objeto")
+                ws, _frame("error", code="bad_frame", message="frame is not a JSON object")
             )
             return
         if frame.get("protocol_version") != PROTOCOL_VERSION:
@@ -479,10 +479,10 @@ async def bridge_cancel(request: Request) -> JSONResponse:
     try:
         body = await request.json()
     except Exception:
-        return _err(400, "invalid_request", "corpo não é JSON")
+        return _err(400, "invalid_request", "body is not JSON")
     call_id = str(body.get("call_id", ""))
     if not call_id:
-        return _err(400, "invalid_request", "campo 'call_id' obrigatório")
+        return _err(400, "invalid_request", "field 'call_id' is required")
     routed = await platform.relay_hub.cancel(handle.user_id, call_id)
     return JSONResponse({"routed": routed}, status_code=200)
 
@@ -499,11 +499,11 @@ async def credential_redeem(request: Request) -> JSONResponse:
             token = auth[7:].strip()
     device = platform.store.get_active_device_by_token_hash(sha256_hex(token)) if token else None
     if device is None:
-        return _err(403, "credential_denied", "device token inválido")
+        return _err(403, "credential_denied", "invalid device token")
     try:
         body = await request.json()
     except Exception:
-        return _err(400, "invalid_request", "corpo não é JSON")
+        return _err(400, "invalid_request", "body is not JSON")
     try:
         bound = platform.relay_hub.redeem_ticket(
             str(body.get("ticket", "")),
@@ -550,10 +550,10 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
     try:
         body = await request.json()
     except Exception:
-        return _err(400, "invalid_request", "corpo não é JSON")
+        return _err(400, "invalid_request", "body is not JSON")
     tool = body.get("tool")
     if not tool:
-        return _err(400, "invalid_request", "campo 'tool' obrigatório")
+        return _err(400, "invalid_request", "field 'tool' is required")
     args = body.get("args") or {}
     if not isinstance(args, dict):
         return _err(400, "invalid_request", "'args' deve ser objeto")
@@ -605,8 +605,8 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
         if job_policy is None:
             return _err(
                 403, "terminal_jobs_not_enabled",
-                "nenhum computador seu está conectado (satélite) e jobs no servidor não estão "
-                "liberados para o seu grupo — conecte o satélite ou peça ao administrador",
+                "none of your computers is connected (satellite) and server jobs are not "
+                "enabled for your group — connect the satellite or ask the administrator",
             )
         return await server_terminal_job(
             sandbox=getattr(platform, "terminal_sandbox", None),
@@ -623,7 +623,7 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
         if user is None or sock_policy is None:
             return _err(
                 403, "socket_not_enabled",
-                "a tool socket não está liberada para o seu grupo — peça ao administrador",
+                "the socket tool is not enabled for your group — ask the administrator",
             )
         return await server_socket(
             store=platform.store, user=user, policy=sock_policy, args=args
@@ -646,7 +646,7 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
         return JSONResponse(
             {
                 "error": {
-                    "message": "nenhum satélite conectado para este usuário",
+                    "message": "no satellite connected for this user",
                     "type": "device_offline",
                     "code": "device_offline",
                     "op_id": exc.op_id,
@@ -655,7 +655,7 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
             status_code=409,
         )
     except BridgeTimeout:
-        return _err(504, "timeout", "satélite não respondeu dentro de timeout_ms")
+        return _err(504, "timeout", "satellite did not respond within timeout_ms")
     ok = bool(result.get("ok"))
     payload: dict[str, Any] = {"ok": ok, "call_id": result.get("call_id")}
     if ok:
@@ -663,7 +663,7 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
     else:
         payload["error"] = result.get("error") or {
             "code": "execution_failed",
-            "message": "satélite reportou falha",
+            "message": "satellite reported a failure",
         }
     return JSONResponse(payload, status_code=200)
 

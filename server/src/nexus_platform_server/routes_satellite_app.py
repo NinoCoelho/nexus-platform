@@ -97,7 +97,7 @@ def relay_whoami(request: Request) -> JSONResponse:
     device = platform.store.get_active_device_by_token_hash(sha256_hex(token)) if token else None
     if device is None:
         return JSONResponse(
-            {"error": {"code": "unauthorized", "message": "device token inválido ou revogado"}},
+            {"error": {"code": "unauthorized", "message": "invalid or revoked device token"}},
             status_code=401,
         )
     # Idioma da conta do dono do dispositivo (pt|en|es; null = seguir o sistema).

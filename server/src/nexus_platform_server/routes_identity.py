@@ -207,7 +207,7 @@ async def run_sharepoint_sync(request: Request, wait: bool = False) -> dict[str,
     if not ent.sp_config().ready:
         raise ApiProblem(409, "SharePoint not configured", code="sharepoint_not_configured")
     if ent.estore.get_sync("sharepoint")["running"]:
-        return {"started": False, "reason": "já em execução"}
+        return {"started": False, "reason": "already running"}
     if wait:
         try:
             return {"started": True, "stats": await ent.sharepoint.run()}

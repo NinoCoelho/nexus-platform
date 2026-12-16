@@ -31,9 +31,9 @@ def _read(zf: zipfile.ZipFile, name: str) -> bytes:
     try:
         info = zf.getinfo(name)
     except KeyError as exc:
-        raise ExtractError(f"parte ausente: {name}") from exc
+        raise ExtractError(f"missing part: {name}") from exc
     if info.file_size > MAX_ENTRY_BYTES:
-        raise ExtractError("parte do arquivo grande demais")
+        raise ExtractError("file part too large")
     return zf.read(name)
 
 
@@ -41,14 +41,14 @@ def _open_zip(data: bytes) -> zipfile.ZipFile:
     try:
         return zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile as exc:
-        raise ExtractError("arquivo OOXML inválido") from exc
+        raise ExtractError("invalid OOXML file") from exc
 
 
 def _xml(raw: bytes) -> ET.Element:
     try:
         return ET.fromstring(raw)
     except ET.ParseError as exc:
-        raise ExtractError("XML inválido") from exc
+        raise ExtractError("invalid XML") from exc
 
 
 def docx_to_md(data: bytes) -> str:
@@ -202,7 +202,7 @@ def pdf_to_md(data: bytes) -> str:
     except ExtractError:
         raise
     except Exception as exc:
-        raise ExtractError(f"PDF ilegível: {type(exc).__name__}") from exc
+        raise ExtractError(f"unreadable PDF: {type(exc).__name__}") from exc
     return "\n\n".join(pages).strip()
 
 
@@ -220,4 +220,4 @@ def extract_markdown(filename: str, data: bytes) -> str:
         return pdf_to_md(data)
     if name.endswith((".md", ".txt", ".csv")):
         return data.decode("utf-8", errors="replace").strip()
-    raise ExtractError("tipo não suportado")
+    raise ExtractError("unsupported file type")

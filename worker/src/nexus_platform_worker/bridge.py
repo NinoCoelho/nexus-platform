@@ -87,7 +87,7 @@ async def _post_streaming(
         return httpx.Response(
             502,
             json={"error": {"code": "stream_interrupted",
-                            "message": "a conexão com o gateway caiu durante o comando"}},
+                            "message": "the connection to the gateway dropped during the command"}},
         )
     return httpx.Response(int(final.get("status") or 200), json=final.get("body"))
 
@@ -113,16 +113,16 @@ def _annotate_destination(text: str, last: dict[str, str], sid: str) -> str:
     last[sid] = kind
     if prev and prev != kind:
         where = (
-            "o SANDBOX DO SERVIDOR (sem os arquivos, programas e rede do computador do usuário; "
-            "só /workspace é gravável)"
+            "the SERVER SANDBOX (without the files, programs and network of the user's computer; "
+            "only /workspace is writable)"
             if kind == "server"
-            else "o COMPUTADOR do usuário"
+            else "the user's COMPUTER"
         )
         data["destination_changed"] = {
             "from": prev,
             "to": kind,
-            "note": f"Este comando rodou em {where}. O diretório, as variáveis e os "
-            "processos da execução anterior não existem aqui.",
+            "note": f"This command ran on {where}. The directory, variables and "
+            "processes of the previous execution do not exist here.",
         }
     return json.dumps(data, ensure_ascii=False)
 

@@ -5,6 +5,7 @@ import { api } from "../api";
 import { Button } from "../components/Button";
 import { ConfirmDialog, Dialog, EmptyState, toast } from "../components/ui";
 import { RichMarkdown } from "../components/markdown/RichMarkdown";
+import ProposalsDialog from "../components/kb/ProposalsDialog";
 import { errorMessage, useT } from "../i18n";
 
 type KbDocRef = { path: string; title: string; uri: string };
@@ -51,6 +52,8 @@ export default function Knowledge({
   const [permSpace, setPermSpace] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<"doc" | "space" | null>(null);
   const [openSpaces, setOpenSpaces] = useState<Record<string, boolean>>({});
+  const [propOpen, setPropOpen] = useState(false);
+  const [pending, setPending] = useState(0);
   const searchSeq = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -64,6 +67,12 @@ export default function Knowledge({
   useEffect(() => {
     void refresh();
   }, [refresh]);
+  const canWrite = !!tree?.can_write;
+  const refreshPending = useCallback(() => {
+    if (!canWrite) return;
+    api<{ pending: number }>("GET", "/kb/proposals/count").then((r) => setPending(r.pending)).catch(() => setPending(0));
+  }, [canWrite]);
+  useEffect(() => { refreshPending(); }, [refreshPending]);
 
   const open = useCallback(async (uri: string) => {
     try {
@@ -205,6 +214,13 @@ export default function Knowledge({
                 </button>
               )}
             </div>
+            {canWrite && (
+              <div className="vault-label vault-label-row">
+                <button type="button" className="link" onClick={() => setPropOpen(true)}>
+                  {t("kb.prop.button", { n: pending })}
+                </button>
+              </div>
+            )}
             <nav className="vault-tree">
               {tree && spaces.length === 0 && (
                 <p className="vault-tree-empty">{t("kb.noSpaces")}</p>
@@ -345,6 +361,14 @@ export default function Knowledge({
         </div>
       </section>
 
+      {canWrite && (
+        <ProposalsDialog
+          open={propOpen}
+          spaces={spaces.map((s) => s.space)}
+          onClose={() => { setPropOpen(false); refreshPending(); }}
+          onChanged={() => { void refresh(); refreshPending(); }}
+        />
+      )}
       <Dialog
         open={newDoc !== null}
         title={t("kb.newDoc")}

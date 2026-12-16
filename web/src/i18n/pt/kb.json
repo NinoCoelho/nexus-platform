@@ -43,5 +43,19 @@
   "kb.link.open": "Abrir {href}",
   "kb.link.notFound": "Documento não encontrado ou sem acesso.",
   "kb.link.openInKb": "Abrir em Conhecimento",
-  "kb.close": "Fechar"
+  "kb.close": "Fechar",
+  "kb.prop.title": "Documentos sugeridos",
+  "kb.prop.empty": "Nenhuma proposta pendente.",
+  "kb.prop.help": "Documentos sugeridos pelo agente. Nada entra na Base de Conhecimento até você aprovar; antes, dá para trocar o destino.",
+  "kb.prop.pick": "Proposta",
+  "kb.prop.reason": "Motivo: {reason}",
+  "kb.prop.newSpace": "não existe",
+  "kb.prop.spaceMissing": "Este espaço não existe. Crie-o antes (“+ espaço”) ou escolha outro.",
+  "kb.prop.exists": "Já existe um documento neste caminho; aprovar vai substituí-lo.",
+  "kb.prop.approve": "Aprovar e publicar",
+  "kb.prop.approveOverwrite": "Substituir e publicar",
+  "kb.prop.reject": "Recusar",
+  "kb.prop.approved": "Documento publicado",
+  "kb.prop.rejected": "Proposta recusada",
+  "kb.prop.button": "Sugestões ({n})"
 }

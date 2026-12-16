@@ -104,7 +104,7 @@ class Enterprise:
     async def run_directory_sync(self) -> dict[str, Any]:
         """Desliga contas removidas/desativadas no Entra e reaplica grupos."""
         if not self.estore.sync_begin("directory"):
-            return {"skipped": "já em execução"}
+            return {"skipped": "already running"}
         stats = {"checked": 0, "disabled": 0, "reactivated": 0, "updated": 0,
                  "errors": 0, "skipped_master": 0}
         try:

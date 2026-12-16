@@ -146,7 +146,7 @@ class EgressProxy:
                 url = urlsplit(target)
                 if url.scheme != "http" or not url.hostname:
                     _log(decision="deny", reason="not-a-proxy-request", user=user)
-                    return await self._reply(writer, "400 Bad Request", "nexus-egress: pedido inválido")
+                    return await self._reply(writer, "400 Bad Request", "nexus-egress: invalid request")
                 host, port = url.hostname, url.port or 80
 
             ips, denied = await self._authorize(host, port, allow)
@@ -156,7 +156,7 @@ class EgressProxy:
 
             if self._conns.get(token, 0) >= MAX_CONN_PER_TOKEN:
                 _log(decision="deny", reason="too-many-connections", user=user, host=host, port=port)
-                return await self._reply(writer, "429 Too Many Requests", "nexus-egress: muitas conexões")
+                return await self._reply(writer, "429 Too Many Requests", "nexus-egress: too many connections")
             self._conns[token] = self._conns.get(token, 0) + 1
             up_reader = up_writer = None
             ip = ips[0]
@@ -208,12 +208,12 @@ class EgressProxy:
         try:
             infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=1)
         except OSError:
-            return [], "host não resolve"
+            return [], "host does not resolve"
         ips = list(dict.fromkeys(i[4][0] for i in infos))
         if not ips:
-            return [], "host não resolve"
+            return [], "host does not resolve"
         if not self.allow_private and not all(is_public(ip) for ip in ips):
-            return [], "destino não-público bloqueado (anti-SSRF)"
+            return [], "non-public destination blocked (anti-SSRF)"
         return ips, ""
 
     @staticmethod

@@ -56,3 +56,15 @@ def test_cap_and_disable_and_headless():
     assert run(a, _st()) is False and not calls
     a, calls = _agent("Continuar")
     assert run(a, _st(interactive=False)) is False and not calls
+
+
+def test_prompt_and_choices_follow_language(monkeypatch):
+    from platform_core import i18n
+
+    for lang, cont in (("pt-BR", "Continuar"), ("en", "Continue"), ("es", "Continuar")):
+        monkeypatch.setattr(i18n, "current_language", lambda lang=lang: lang)
+        a, calls = _agent(cont)
+        assert run(a, _st()) is True
+        assert cont in calls[0]["choices"]
+        assert "32" in calls[0]["prompt"]
+    assert "32-iteration" in i18n.t("limit.prompt", "en", iterations=32)

@@ -43,3 +43,8 @@
 .vault-sidebar .vault-item.vault-folder.selected { background: var(--selected); }
 .vault-sidebar .vault-item.drop-target, .vault-tree.drop-target { background: var(--selected); outline: 1px dashed var(--accent); outline-offset: -2px; }
 .vault-tree { flex: 1; min-height: 80px; }
+
+.vault-viz-item { display: flex; gap: var(--space-3); align-items: flex-start; padding: var(--space-2) 0; border-bottom: 1px solid var(--border); cursor: pointer; }
+.vault-viz-item input { margin-top: 6px; }
+.vault-viz-body { flex: 1; min-width: 0; }
+.vault-viz-body small { color: var(--text-muted); }

@@ -48,8 +48,8 @@ async def ping(ip: str, *, count: int, per_reply_timeout: float, deadline: float
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_ICMP)
     except OSError as exc:
         raise IcmpUnavailable(
-            "ICMP sem privilégio indisponível neste servidor "
-            f"({exc}); no Linux ajuste net.ipv4.ping_group_range para incluir o GID do gateway"
+            "unprivileged ICMP is unavailable on this server "
+            f"({exc}); on Linux set net.ipv4.ping_group_range to include the gateway GID"
         ) from exc
     sock.setblocking(False)
     loop = asyncio.get_running_loop()

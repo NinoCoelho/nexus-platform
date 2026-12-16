@@ -28,3 +28,13 @@
   white-space: pre-wrap;
 }
 a.rm-vault-link { cursor: pointer; }
+
+/* Tabela com ação "propor visualizações" (vault) */
+.rm-table-wrap { position: relative; overflow-x: auto; }
+.rm-table-viz {
+  position: absolute; top: 2px; right: 2px; z-index: 1; display: inline-flex; padding: 4px;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--surface);
+  color: var(--text-muted); cursor: pointer; opacity: 0; transition: opacity .12s;
+}
+.rm-table-wrap:hover .rm-table-viz, .rm-table-viz:focus-visible { opacity: 1; }
+.rm-table-viz:hover { color: var(--text); background: var(--hover); }

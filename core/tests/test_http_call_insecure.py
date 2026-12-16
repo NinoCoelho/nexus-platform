@@ -79,14 +79,14 @@ async def test_default_rejects_expired_cert(expired_https):
 
 async def test_insecure_requires_confirmation_channel(expired_https):
     res = await HttpCallHandler().invoke({"method": "GET", "url": expired_https, "insecure_tls": True})
-    assert not res.ok and "confirmação" in res.error
+    assert not res.ok and "confirmation" in res.error
 
 
 async def test_insecure_denied_by_user(expired_https):
     ask = _Ask("no")
     res = await HttpCallHandler().invoke(
         {"method": "GET", "url": expired_https, "insecure_tls": True}, ask_user=ask)
-    assert not res.ok and "recusou" in res.error and len(ask.calls) == 1
+    assert not res.ok and "declined" in res.error and len(ask.calls) == 1
     assert "localhost" in ask.calls[0]["prompt"] and ask.calls[0]["kind"] == "choice"
 
 
@@ -102,7 +102,7 @@ async def test_insecure_refuses_credentials_without_asking(expired_https):
     res = await HttpCallHandler().invoke(
         {"method": "GET", "url": expired_https, "insecure_tls": True,
          "headers": {"Authorization": "Bearer x"}}, ask_user=ask)
-    assert not res.ok and "credenciais" in res.error and ask.calls == []
+    assert not res.ok and "credentials" in res.error and ask.calls == []
 
 
 async def test_verified_result_has_no_flag(expired_https):
@@ -146,7 +146,7 @@ async def test_grant_never_bypasses_credential_refusal(expired_https, grants_hom
     res = await HttpCallHandler().invoke(
         {"method": "GET", "url": expired_https, "insecure_tls": True,
          "headers": {"Authorization": "Bearer x"}}, ask_user=_Ask("yes"))
-    assert not res.ok and "credenciais" in (res.error or "")
+    assert not res.ok and "credentials" in (res.error or "")
 
 
 async def test_once_choice_does_not_persist(expired_https, grants_home):
@@ -161,14 +161,14 @@ async def test_timeout_is_reported_as_no_answer_not_denial(expired_https):
     res = await HttpCallHandler().invoke(
         {"method": "GET", "url": expired_https, "insecure_tls": True},
         ask_user=_Ask("__timeout__", timed_out=True))
-    assert not res.ok and "sem resposta" in res.error and "recusou" not in res.error
+    assert not res.ok and "got no answer" in res.error and "declined" not in res.error
 
 
 async def test_confirmation_channel_error_is_reported(expired_https):
     res = await HttpCallHandler().invoke(
         {"method": "GET", "url": expired_https, "insecure_tls": True},
         ask_user=_Ask(None, timed_out=False, error="ask_user is unavailable outside a /chat turn"))
-    assert not res.ok and "não foi possível pedir a confirmação" in res.error
+    assert not res.ok and "could not ask for confirmation" in res.error
 
 
 def test_bot_key_resolves_project_of_session(monkeypatch):

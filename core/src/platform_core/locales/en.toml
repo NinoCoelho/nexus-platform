@@ -52,3 +52,8 @@ insecure_prompt = "The certificate of {host} is invalid or expired. Continue WIT
 
 [agent_delegate]
 bypass_confirm = "Delegate to `{agent}` with bypass-permission flags {flags}? Command: `{command}`"
+
+[limit]
+prompt = "The agent hit its {iterations}-iteration limit for this turn. Continue where it left off (same context) or stop?"
+continue = "Continue"
+stop = "Stop"

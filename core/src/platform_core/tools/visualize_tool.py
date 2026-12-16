@@ -16,7 +16,7 @@ VISUALIZE_TABLE_TOOL = ToolSpec(
     name="visualize_table",
     description=(
         "Read a vault data-table and return a ready-to-paste ```nexus-chart``` fenced "
-        "block that renders inline in chat as a bar, line, or pie chart. "
+        "block that renders inline in chat as a bar, line, area, pie or scatter chart. "
         "For ad-hoc data the agent can write the fence directly without this tool."
     ),
     parameters={
@@ -28,7 +28,7 @@ VISUALIZE_TABLE_TOOL = ToolSpec(
             },
             "chart_type": {
                 "type": "string",
-                "enum": ["bar", "line", "pie"],
+                "enum": ["bar", "stacked-bar", "line", "area", "pie", "scatter"],
                 "description": "Chart type. Default: 'bar'.",
             },
             "x": {

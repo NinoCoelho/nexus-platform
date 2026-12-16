@@ -261,7 +261,7 @@ async def probe_models(provider_id: str, request: Request) -> JSONResponse:
         return _probe_error(502, "provider_unreachable", "provider could not be reached")
     if resp.status_code != 200:
         if resp.status_code in (401, 403):
-            message = "chave inválida ou sem permissão"
+            message = "invalid key or insufficient permission"
         else:
             message = "upstream returned an error listing models"
         return _probe_error(

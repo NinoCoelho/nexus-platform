@@ -104,7 +104,7 @@ class OidcService:
         except Exception as exc:
             raise OidcError("idp_unreachable", type(exc).__name__, 502) from exc
         if not isinstance(doc, dict):
-            raise OidcError("idp_metadata", "jwks inválido", 502)
+            raise OidcError("idp_metadata", "invalid JWKS", 502)
         self._jwks[jwks_uri] = (now, now, doc)
         key = _find(doc)
         if key is None:
@@ -145,11 +145,11 @@ class OidcService:
             raise OidcError("not_enabled", "OIDC desligado", 404)
         saved = self._ent.estore.pop_state(state)
         if saved is None:
-            raise OidcError("state", "state inválido, expirado ou reutilizado")
+            raise OidcError("state", "state invalid, expired or reused")
         meta = await self._metadata(cfg)
         secret = self._ent.credential_value(cfg.client_secret_credential)
         if not secret:
-            raise OidcError("config", "segredo do app não configurado", 503)
+            raise OidcError("config", "app secret not configured", 503)
         try:
             async with self._ent.http_factory() as http:
                 resp = await http.post(
@@ -166,10 +166,10 @@ class OidcService:
         except Exception as exc:
             raise OidcError("idp_unreachable", type(exc).__name__, 502) from exc
         if resp.status_code != 200:
-            raise OidcError("exchange", f"troca do code recusada (HTTP {resp.status_code})")
+            raise OidcError("exchange", f"code exchange rejected (HTTP {resp.status_code})")
         id_token = str(resp.json().get("id_token") or "")
         if not id_token:
-            raise OidcError("token_invalid", "id_token ausente")
+            raise OidcError("token_invalid", "id_token missing")
         claims = await self.validate_id_token(cfg, meta, id_token, saved["nonce"])
         identity = await self._identity_from_claims(cfg, claims)
         user_id = self._resolve_user(cfg, identity)
@@ -182,9 +182,9 @@ class OidcService:
         try:
             header = jwt.get_unverified_header(token)
         except jwt.PyJWTError as exc:
-            raise OidcError("token_invalid", "cabeçalho ilegível") from exc
+            raise OidcError("token_invalid", "unreadable header") from exc
         if header.get("alg") != "RS256":
-            raise OidcError("token_invalid", "alg não permitido")
+            raise OidcError("token_invalid", "algorithm not allowed")
         key = await self._signing_key(meta["jwks_uri"], str(header.get("kid") or ""))
         try:
             claims = jwt.decode(
@@ -202,11 +202,11 @@ class OidcService:
             raise OidcError("token_invalid", type(exc).__name__) from exc
         got = str(claims.get("nonce") or "")
         if not got or not hmac.compare_digest(got.encode(), nonce.encode()):
-            raise OidcError("token_invalid", "nonce não confere")
+            raise OidcError("token_invalid", "nonce mismatch")
         iss_tid = _GUID_RE.search(str(meta["issuer"]))
         tid = str(claims.get("tid") or "")
         if iss_tid and tid.lower() != iss_tid.group(0).lower():
-            raise OidcError("token_invalid", "tid não confere com o issuer")
+            raise OidcError("token_invalid", "tid does not match the issuer")
         if not claims.get("oid") and not claims.get("sub"):
             raise OidcError("token_invalid", "sem oid/sub")
         return claims
@@ -219,7 +219,7 @@ class OidcService:
             raise OidcError("token_invalid", "sem e-mail/UPN")
         domain = login_name.rsplit("@", 1)[1]
         if domain not in cfg.allowed_domains:  # vazia = nega todos
-            raise OidcError("domain", "domínio não permitido")
+            raise OidcError("domain", "domain not allowed")
         oid = str(claims.get("oid") or claims.get("sub")).lower()
         groups = [str(g).lower() for g in claims.get("groups", []) if isinstance(g, str)]
         names = claims.get("_claim_names")
@@ -268,11 +268,11 @@ class OidcService:
             )
             if by_email is not None:
                 if not cfg.link_existing:
-                    raise OidcError("not_linked", "e-mail já cadastrado e a ligação está desligada", 403)
+                    raise OidcError("not_linked", "email already registered and linking is turned off", 403)
                 if by_email["role"] == "master" and not cfg.link_master:
-                    raise OidcError("master_link", "contas master não são ligadas por e-mail", 403)
+                    raise OidcError("master_link", "master accounts are not linked by email", 403)
                 if ent.estore.get_identity(str(by_email["id"])):
-                    raise OidcError("not_linked", "conta já ligada a outra identidade Entra", 403)
+                    raise OidcError("not_linked", "account already linked to another Entra identity", 403)
                 user = by_email
             elif cfg.auto_provision:
                 user = ent.auth.create_user(
@@ -282,7 +282,7 @@ class OidcService:
                     plan_id=None,
                 )
             else:
-                raise OidcError("not_provisioned", "conta não provisionada", 403)
+                raise OidcError("not_provisioned", "account not provisioned", 403)
         if user["status"] != "active":
             raise OidcError("disabled", "conta desativada", 403)
         ent.estore.upsert_identity(
@@ -312,7 +312,7 @@ class OidcService:
     def exchange(self, code: str, user_agent: str) -> dict[str, Any]:
         row = self._ent.estore.consume_handoff(code)
         if row is None:
-            raise OidcError("handoff", "código inválido, expirado ou usado", 401)
+            raise OidcError("handoff", "code invalid, expired or already used", 401)
         user = self._ent.store.get_user(str(row["user_id"]))
         if not user or user["status"] != "active":
             raise OidcError("disabled", "conta desativada", 403)

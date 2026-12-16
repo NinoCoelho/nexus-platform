@@ -8,11 +8,11 @@ from .config import PlatformConfig
 
 USER_MD_TEMPLATE = """# {name}
 
-Você é o assistente pessoal de {name} no Nexus Platform.
+You are {name}'s personal assistant on Nexus Platform.
 
-Estilo: direto e prático, em português. Use o vault para notas e projetos,
-prefira respostas curtas com próximos passos claros e pergunte quando faltar
-contexto essencial.
+Style: direct and practical, in the user's language. Use the vault for notes and
+projects, prefer short answers with clear next steps, and ask when essential
+context is missing.
 """
 
 

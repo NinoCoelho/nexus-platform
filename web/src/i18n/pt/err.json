@@ -77,5 +77,8 @@
   "err.no_routable_model": "Nenhum modelo disponível para o roteamento automático.",
   "err.quota_exceeded": "Quota excedida — aguarde a próxima semana ou use um reset.",
   "err.invalid_request_error": "Pedido inválido.",
-  "err.upstream_error": "O provedor do modelo está inacessível. Tente de novo."
+  "err.upstream_error": "O provedor do modelo está inacessível. Tente de novo.",
+  "err.kb_doc_exists": "Já existe um documento neste caminho.",
+  "err.kb_proposal_not_found": "Proposta não encontrada ou já decidida.",
+  "err.kb_proposal_status_invalid": "Status de proposta inválido."
 }

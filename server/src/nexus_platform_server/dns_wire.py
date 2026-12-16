@@ -28,18 +28,18 @@ def build_query(name: str, qtype: str = "MX") -> tuple[bytes, int]:
     """→ (pacote, id). RD ligado (resolvedor recursivo)."""
     code = QTYPES.get(qtype.upper())
     if code is None:
-        raise DnsError(f"tipo DNS não suportado: {qtype!r} (use {', '.join(sorted(QTYPES))})")
+        raise DnsError(f"unsupported DNS type: {qtype!r} (use {', '.join(sorted(QTYPES))})")
     host = name.strip().rstrip(".")
     if not host or len(host) > 253:
-        raise DnsError("nome DNS vazio ou longo demais")
+        raise DnsError("DNS name empty or too long")
     qname = b""
     for label in host.split("."):
         try:
             raw = label.encode("idna") if not label.isascii() else label.encode("ascii")
         except UnicodeError as exc:
-            raise DnsError(f"label inválido: {label!r}") from exc
+            raise DnsError(f"invalid label: {label!r}") from exc
         if not raw or len(raw) > 63:
-            raise DnsError(f"label inválido: {label!r}")
+            raise DnsError(f"invalid label: {label!r}")
         qname += bytes([len(raw)]) + raw
     msg_id = secrets.randbits(16)
     header = struct.pack(">HHHHHH", msg_id, 0x0100, 1, 0, 0, 0)
@@ -52,7 +52,7 @@ def _read_name(data: bytes, pos: int) -> tuple[str, int]:
     jumps = 0
     while True:
         if pos >= len(data):
-            raise DnsError("resposta truncada")
+            raise DnsError("truncated response")
         length = data[pos]
         if length & 0xC0 == 0xC0:  # ponteiro de compressão
             if pos + 1 >= len(data):
@@ -62,7 +62,7 @@ def _read_name(data: bytes, pos: int) -> tuple[str, int]:
             pos = ((length & 0x3F) << 8) | data[pos + 1]
             jumps += 1
             if jumps > 32:
-                raise DnsError("loop de compressão")
+                raise DnsError("compression loop")
             continue
         pos += 1
         if length == 0:
@@ -109,7 +109,7 @@ def parse_response(data: bytes, expect_id: int | None = None) -> dict[str, Any]:
         raise DnsError("resposta DNS curta demais")
     msg_id, flags, qd, an, ns, ar = struct.unpack(">HHHHHH", data[:12])
     if expect_id is not None and msg_id != expect_id:
-        raise DnsError("id da resposta não confere com a pergunta")
+        raise DnsError("response id does not match the query")
     pos = 12
     for _ in range(qd):
         _, pos = _read_name(data, pos)

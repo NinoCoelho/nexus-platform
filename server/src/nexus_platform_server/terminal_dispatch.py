@@ -35,8 +35,8 @@ from .terminal_sandbox import (
 
 # Mensagem que o worker mostra no card de confirmação (destino explícito).
 DESTINATION_NOTICE = (
-    "Vai rodar no SERVIDOR, num sandbox isolado (sem acesso aos seus arquivos "
-    "locais, programas ou rede da sua máquina)."
+    "It will run on the SERVER, in an isolated sandbox (no access to your local "
+    "files, programs or network)."
 )
 
 
@@ -75,8 +75,8 @@ def _workspace_cwd(raw: Any) -> str | None | JSONResponse:
         return _err(
             400,
             "cwd_outside_sandbox",
-            f"cwd {raw!r} não existe no sandbox do servidor — só {WORKSPACE} é gravável. "
-            "Caminhos da sua máquina local só funcionam com o satélite conectado.",
+            f"cwd {raw!r} does not exist in the server sandbox — only {WORKSPACE} is writable. "
+            "Paths on your local machine only work with the satellite connected.",
         )
     return norm
 
@@ -97,12 +97,12 @@ async def server_terminal(
         return _err(
             503,
             "server_terminal_unavailable",
-            "o terminal no servidor não está disponível agora (sandbox desligado). "
-            "Avise o administrador ou conecte o satélite.",
+            "the server terminal is unavailable right now (sandbox disabled). "
+            "Tell the administrator or connect the satellite.",
         )
     command = args.get("command")
     if not isinstance(command, str) or not command.strip():
-        return _err(400, "invalid_request", "`command` é obrigatório")
+        return _err(400, "invalid_request", "`command` is required")
     command = command.strip()
     cwd = _workspace_cwd(args.get("cwd"))
     if isinstance(cwd, JSONResponse):
@@ -119,8 +119,8 @@ async def server_terminal(
         options = ["server", "wait", "cancel"] if devices else ["server", "cancel"]
         notice = DESTINATION_NOTICE
         if devices:
-            name = devices[0].get("name") or "seu computador"
-            notice = f"{name} está offline. " + DESTINATION_NOTICE
+            name = devices[0].get("name") or "your computer"
+            notice = f"{name} is offline. " + DESTINATION_NOTICE
         return _err(
             409,
             "confirmation_required",
@@ -135,7 +135,7 @@ async def server_terminal(
     try:
         timeout_s = int(args.get("timeout_seconds") or policy.timeout_s)
     except (TypeError, ValueError):
-        return _err(400, "invalid_request", "`timeout_seconds` deve ser número")
+        return _err(400, "invalid_request", "`timeout_seconds` must be a number")
 
     # Cota de disco do /workspace: verificada ANTES de cada comando.
     workspace = Path(str(user["home_path"])) / "terminal-workspace"
@@ -162,7 +162,7 @@ async def _workspace_report(workspace: Path, policy: TerminalPolicy) -> dict[str
     over = limit is not None and used >= limit
     report: dict[str, Any] = {"used_mb": _mb(used), "quota_mb": policy.disk_mb, "over_quota": over}
     if over:
-        report["note"] = "cota do /workspace atingida: os próximos comandos serão recusados até liberar espaço"
+        report["note"] = "/workspace quota reached: further commands will be refused until space is freed"
     return report
 
 
@@ -180,9 +180,9 @@ async def _check_quota(workspace: Path, policy: TerminalPolicy) -> dict[str, Any
         return _err(
             413,
             "workspace_quota_exceeded",
-            f"o /workspace do terminal no servidor está cheio ({_mb(used)} MB de "
-            f"{policy.disk_mb} MB). Apague arquivos (rm) ou peça ao usuário para usar "
-            "'Limpar workspace' nas configurações.",
+            f"the server terminal /workspace is full ({_mb(used)} MB of "
+            f"{policy.disk_mb} MB). Delete files (rm) or ask the user to use "
+            "'Clear workspace' in settings.",
             used_mb=_mb(used),
             quota_mb=policy.disk_mb,
         )
@@ -337,16 +337,16 @@ async def server_terminal_job(
         return _err(
             403,
             "terminal_jobs_not_enabled",
-            "jobs de longa duração não estão liberados para o seu grupo — peça ao administrador",
+            "long-running jobs are not enabled for your group — ask the administrator",
         )
     action = args.get("action")
     if action not in _JOB_ACTIONS:
-        return _err(400, "invalid_request", f"`action` deve ser um de {', '.join(_JOB_ACTIONS)}")
+        return _err(400, "invalid_request", f"`action` must be one of {', '.join(_JOB_ACTIONS)}")
     if sandbox is None or not await sandbox.available():
         return _err(
             503,
             "server_terminal_unavailable",
-            "o terminal no servidor não está disponível agora (sandbox desligado).",
+            "the server terminal is unavailable right now (sandbox disabled).",
         )
     user_id = str(user["id"])
     home = Path(str(user["home_path"]))
@@ -362,7 +362,7 @@ async def server_terminal_job(
     if action == "start":
         command = args.get("command")
         if not isinstance(command, str) or not command.strip():
-            return _err(400, "invalid_request", "`command` é obrigatório")
+            return _err(400, "invalid_request", "`command` is required")
         command = command.strip()
         cwd = _workspace_cwd(args.get("cwd"))
         if isinstance(cwd, JSONResponse):
@@ -372,8 +372,8 @@ async def server_terminal_job(
                 409,
                 "confirmation_required",
                 DESTINATION_NOTICE
-                + f" O serviço continua em SEGUNDO PLANO até terminar, ser parado ou "
-                f"completar {policy.job_timeout_s // 60} min.",
+                + f" The service keeps running in the BACKGROUND until it finishes, is stopped or "
+                f"reaches {policy.job_timeout_s // 60} min.",
                 destination="server",
                 command=command,
                 cwd=cwd or WORKSPACE,
@@ -413,9 +413,9 @@ async def server_terminal_job(
             view = await sandbox.stop_job(user_id, job_id)
             _audit(str(view.get("command") or ""), "job_stopped", job_id)
     except KeyError:
-        return _err(404, "job_not_found", f"job {job_id!r} não existe (ou já foi descartado)")
+        return _err(404, "job_not_found", f"job {job_id!r} does not exist (or was already discarded)")
     except (TypeError, ValueError):
-        return _err(400, "invalid_request", "`since`/`max_bytes` devem ser números")
+        return _err(400, "invalid_request", "`since`/`max_bytes` must be numbers")
     return JSONResponse({"ok": True, "call_id": job_id, "result": {**view, "executed_on": executed_on}})
 
 

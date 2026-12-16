@@ -468,6 +468,12 @@ class KnowledgeBase:
             raise KbError("path outside the space", 400, code="kb_path_outside")
         return target
 
+    def doc_exists(self, space: str, path: str) -> bool:
+        try:
+            return self._doc_file(space, path).is_file()
+        except KbError:
+            return False
+
     def spaces(self) -> list[str]:
         return sorted(p.name for p in self.root.iterdir() if p.is_dir() and _SPACE_RE.match(p.name))
 

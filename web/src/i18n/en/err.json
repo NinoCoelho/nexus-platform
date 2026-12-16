@@ -77,5 +77,8 @@
   "err.no_routable_model": "No model available for automatic routing.",
   "err.quota_exceeded": "Quota exceeded — wait until next week or use a reset.",
   "err.invalid_request_error": "Invalid request.",
-  "err.upstream_error": "The model provider is unreachable. Try again."
+  "err.upstream_error": "The model provider is unreachable. Try again.",
+  "err.kb_doc_exists": "A document already exists at this path.",
+  "err.kb_proposal_not_found": "Proposal not found or already decided.",
+  "err.kb_proposal_status_invalid": "Invalid proposal status."
 }

@@ -254,7 +254,7 @@ def create_device(payload: DevicePayload, request: Request) -> dict[str, Any]:
         "name": payload.name,
         "kind": payload.kind,
         "token": token,
-        "note": "guarde agora — o token não é exibido novamente",
+        "note": "store it now — the token is not shown again",
     }
 
 
