@@ -220,5 +220,11 @@
   "settings.ios.generating": "Generating QR…",
   "settings.ios.expires": "Valid for {time} and can only be scanned once.",
   "settings.ios.expired": "QR expired.",
-  "settings.ios.another": "Generate another QR"
+  "settings.ios.another": "Generate another QR",
+  "settings.devices.connectTitle": "Connect this computer",
+  "settings.devices.connectHelp": "Install the Nexus Satellite app and connect so the agent can use this machine's terminal and files.",
+  "settings.devices.waiting": "Waiting for the app to connect… (the invite lasts 15 min)",
+  "settings.devices.download": "Download for {target} ({size})",
+  "settings.devices.openApp": "Open the app",
+  "settings.devices.connect": "Connect computer"
 }

@@ -220,5 +220,11 @@
   "settings.ios.generating": "Gerando QR…",
   "settings.ios.expires": "Vale por {time} e só pode ser lido uma vez.",
   "settings.ios.expired": "QR expirado.",
-  "settings.ios.another": "Gerar outro QR"
+  "settings.ios.another": "Gerar outro QR",
+  "settings.devices.connectTitle": "Conectar este computador",
+  "settings.devices.connectHelp": "Instale o app Nexus Satélite e conecte para o agente usar terminal e arquivos desta máquina.",
+  "settings.devices.waiting": "Aguardando o app conectar… (o convite vale 15 min)",
+  "settings.devices.download": "Baixar para {target} ({size})",
+  "settings.devices.openApp": "Abrir o app",
+  "settings.devices.connect": "Conectar computador"
 }
