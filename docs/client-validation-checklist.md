@@ -103,3 +103,11 @@ Versão mínima:
 
 - Satélite: o app nunca envia `pending_ack` com `decision: "deferred"` (só `executing`/`rejected`); o servidor aceita `deferred`, então "adiar" ainda não é um caminho exposto na UI. Se o dono quiser o botão "Depois", é feature nova (não é regressão).
 - iOS: warnings de compilação não bloqueantes em `BotsView.swift`, `ChatView.swift` (código inalcançável após `return`, linha 285) e `PartViews.swift` (isolamento de ator, erro em Swift 6).
+
+### Pareamento por código (extensão Chrome)
+- [ ] Web → Configurações → Dispositivos → **Conectar extensão do Chrome**: aparece `XXXX-XXXX` com contagem regressiva.
+- [ ] Extensão → aba **Código de pareamento** → servidor + código → **Conectar**: entra sem digitar senha; o Chrome pede a permissão da origem uma vez.
+- [ ] Reabrir o Chrome: a extensão volta conectada (renova pelo token de dispositivo).
+- [ ] Web → **Revogar** a extensão: em até ~5 min (próxima renovação) ou ao abrir o painel, a extensão mostra "Este computador foi desconectado".
+- [ ] Usar o mesmo código duas vezes ou depois de 10 min: erro "Código inválido ou expirado".
+- [ ] Com SSO ativo: entrar na web por SSO, gerar o código e parear (a extensão não pede senha).

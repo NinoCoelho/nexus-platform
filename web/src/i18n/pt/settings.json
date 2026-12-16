@@ -164,5 +164,21 @@
   "settings.voice.languageHelp": "Código de 2 letras (ex.: pt). Vazio detecta automaticamente.",
   "settings.voice.tts": "Respostas faladas",
   "settings.voice.ttsHelp": "Sintetiza voz para as respostas do agente.",
-  "settings.voice.ack": "Avisos falados de início e fim"
+  "settings.voice.ack": "Avisos falados de início e fim",
+  "settings.ext.title": "Extensão do Chrome",
+  "settings.ext.help": "Computadores com a extensão do Nexus no Chrome. Eles entram por um código de pareamento (funciona com senha ou SSO) e você pode revogar o acesso a qualquer momento.",
+  "settings.ext.connect": "Conectar extensão do Chrome",
+  "settings.ext.empty": "Nenhuma extensão do Chrome conectada.",
+  "settings.ext.lastUsed": "Último uso {when}",
+  "settings.ext.revokeMsg": "A extensão \"{name}\" será desconectada e precisará de um novo código para entrar de novo.",
+  "settings.ext.dialogTitle": "Conectar extensão do Chrome",
+  "settings.ext.step1": "Instale a extensão do Nexus no Chrome e abra o painel dela.",
+  "settings.ext.step2": "Escolha \"Código de pareamento\" e digite o código abaixo.",
+  "settings.ext.expires": "Vale por {time} e só pode ser usado uma vez.",
+  "settings.ext.expired": "Código expirado.",
+  "settings.ext.copy": "Copiar código",
+  "settings.ext.copied": "Código copiado",
+  "settings.ext.another": "Gerar outro código",
+  "settings.ext.download": "Baixar a extensão",
+  "settings.ext.generating": "Gerando código…"
 }

@@ -80,5 +80,9 @@
   "err.upstream_error": "The model provider is unreachable. Try again.",
   "err.kb_doc_exists": "A document already exists at this path.",
   "err.kb_proposal_not_found": "Proposal not found or already decided.",
-  "err.kb_proposal_status_invalid": "Invalid proposal status."
+  "err.kb_proposal_status_invalid": "Invalid proposal status.",
+  "err.pair_codes_limit": "You already have too many active pairing codes. Use one or wait for it to expire.",
+  "err.pair_code_invalid": "Invalid or expired code.",
+  "err.pair_rate_limited": "Too many attempts. Wait a minute.",
+  "err.device_revoked": "This device was revoked."
 }

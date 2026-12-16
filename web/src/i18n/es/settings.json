@@ -164,5 +164,21 @@
   "settings.voice.languageHelp": "Código de 2 letras (p. ej.: pt). Vacío detecta automáticamente.",
   "settings.voice.tts": "Respuestas habladas",
   "settings.voice.ttsHelp": "Sintetiza voz para las respuestas del agente.",
-  "settings.voice.ack": "Avisos hablados de inicio y fin"
+  "settings.voice.ack": "Avisos hablados de inicio y fin",
+  "settings.ext.title": "Extensión de Chrome",
+  "settings.ext.help": "Equipos con la extensión de Nexus en Chrome. Entran con un código de emparejamiento (sirve con contraseña o SSO) y puedes revocar el acceso en cualquier momento.",
+  "settings.ext.connect": "Conectar extensión de Chrome",
+  "settings.ext.empty": "Ninguna extensión de Chrome conectada.",
+  "settings.ext.lastUsed": "Último uso {when}",
+  "settings.ext.revokeMsg": "La extensión \"{name}\" se desconectará y necesitará un código nuevo para entrar de nuevo.",
+  "settings.ext.dialogTitle": "Conectar extensión de Chrome",
+  "settings.ext.step1": "Instala la extensión de Nexus en Chrome y abre su panel.",
+  "settings.ext.step2": "Elige \"Código de emparejamiento\" y escribe el código de abajo.",
+  "settings.ext.expires": "Válido por {time} y solo se puede usar una vez.",
+  "settings.ext.expired": "Código vencido.",
+  "settings.ext.copy": "Copiar código",
+  "settings.ext.copied": "Código copiado",
+  "settings.ext.another": "Generar otro código",
+  "settings.ext.download": "Descargar la extensión",
+  "settings.ext.generating": "Generando código…"
 }

@@ -20,3 +20,11 @@ export const revokeSatelliteDevice = (id: string) =>
 export function fmtMb(bytes: number): string {
   return `${fmtNumber(bytes / 1048576, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
 }
+
+/** Extensão do Chrome pareada (`GET /ext/devices`). */
+export type ChromeDevice = { device_id: string; name: string; created_at: string; last_seen: string | null };
+
+export const fetchChromeDevices = () => api<ChromeDevice[]>("GET", "/ext/devices");
+export const revokeChromeDevice = (id: string) =>
+  api<{ ok: boolean }>("DELETE", `/ext/devices/${encodeURIComponent(id)}`);
+export const createChromePairCode = () => api<{ code: string; expires_at: string }>("POST", "/ext/pair-code");

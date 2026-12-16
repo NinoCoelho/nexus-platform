@@ -164,5 +164,21 @@
   "settings.voice.languageHelp": "2-letter code (e.g. pt). Leave empty to auto-detect.",
   "settings.voice.tts": "Spoken replies",
   "settings.voice.ttsHelp": "Synthesizes speech for the agent's replies.",
-  "settings.voice.ack": "Spoken start and end notices"
+  "settings.voice.ack": "Spoken start and end notices",
+  "settings.ext.title": "Chrome extension",
+  "settings.ext.help": "Computers running the Nexus extension in Chrome. They sign in with a pairing code (works with password or SSO) and you can revoke access at any time.",
+  "settings.ext.connect": "Connect Chrome extension",
+  "settings.ext.empty": "No Chrome extension connected.",
+  "settings.ext.lastUsed": "Last used {when}",
+  "settings.ext.revokeMsg": "The extension \"{name}\" will be disconnected and will need a new code to sign in again.",
+  "settings.ext.dialogTitle": "Connect Chrome extension",
+  "settings.ext.step1": "Install the Nexus extension in Chrome and open its panel.",
+  "settings.ext.step2": "Choose \"Pairing code\" and type the code below.",
+  "settings.ext.expires": "Valid for {time} and can only be used once.",
+  "settings.ext.expired": "Code expired.",
+  "settings.ext.copy": "Copy code",
+  "settings.ext.copied": "Code copied",
+  "settings.ext.another": "Generate another code",
+  "settings.ext.download": "Download the extension",
+  "settings.ext.generating": "Generating code…"
 }

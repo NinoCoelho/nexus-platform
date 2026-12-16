@@ -32,3 +32,13 @@
 }
 .set-pill { font-size: 10px; font-weight: 600; letter-spacing: 0.08em; padding: 1px 7px; border: 1px solid var(--border-strong); color: var(--text-muted); }
 .set-pill.ok { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+
+.ext-pair-code {
+  margin: 14px 0 6px; padding: 18px 12px; text-align: center;
+  font: 600 34px/1 var(--font-mono, ui-monospace, monospace); letter-spacing: 0.22em;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--bg-sunken, var(--bg));
+  user-select: all;
+}
+.ext-pair-code[data-expired] { opacity: 0.4; text-decoration: line-through; }
+.ext-pair-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
+.ext-pair-link { color: var(--accent); font-size: 13px; }

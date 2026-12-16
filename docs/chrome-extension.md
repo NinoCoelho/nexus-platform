@@ -20,6 +20,16 @@ Clique no ícone → painel lateral → tela **Conectar**:
 - *Manter conectado neste computador*: o token vai para `storage.local`; sem marcar, vai para `storage.session` (some ao fechar o navegador). Só um dos dois guarda o token por vez. A senha nunca é guardada.
 - O token é renovado sozinho (`POST /ext/refresh`) enquanto o painel está aberto. Se a sessão cair (revogada, expirada) o painel mostra **"Sua sessão expirou"** com o servidor e o e-mail preenchidos. **Sair** (menu da conta) revoga a sessão no servidor e apaga o token. Trocar de servidor apaga o token do anterior.
 
+## Pareamento por código (recomendado; único caminho com SSO)
+
+Além de e-mail e senha, a tela **Conectar** tem a aba **Código de pareamento**:
+
+1. No Nexus (navegador, com senha **ou SSO**): **Configurações → Dispositivos → Conectar extensão do Chrome**. Aparece um código `XXXX-XXXX` (10 min, uso único, até 3 ativos por usuário).
+2. Na extensão: aba *Código de pareamento*, servidor + código → **Conectar**.
+3. O servidor troca o código por um **token de dispositivo** (`kind="chrome"`, guardado só como hash) e um JWT curto. A extensão guarda o token de dispositivo em `storage.local` (único segredo persistente; a senha nunca é guardada) e renova o JWT sozinha por `POST /ext/device-token`.
+
+Segurança: `/ext/pair` e `/ext/device-token` não exigem login; o código errado conta no limite (5 tentativas/min por IP, 40 globais) e todos os erros de código são idênticos (`pair_code_invalid`). O token de dispositivo **não autentica a API geral nem o relay do satélite** (`auth.py` e `relay.py` excluem `kind="chrome"`); só troca por JWT. **Sair** na extensão (`POST /ext/unpair`) ou **Revogar** na web (`DELETE /ext/devices/{id}`) derruba o acesso: a próxima renovação dá 401 `device_revoked` e a extensão volta ao pareamento. Rotas: `POST /ext/pair-code` (autenticada), `POST /ext/pair`, `POST /ext/device-token`, `POST /ext/unpair`, `GET /ext/devices`, `DELETE /ext/devices/{id}`.
+
 ## Idioma (pt / en / es)
 
 O painel segue o **idioma da conta** (`GET /auth/me` → `language`; `null` = seguir o dispositivo) › o idioma do navegador (primeiro entre pt/en/es) › inglês. O resultado fica em `chrome.storage.local.nxLang` para o próximo painel abrir já no idioma certo. Textos do painel: `chrome/lib/i18n-{pt,en,es}.js` (`t(chave, vars)` + atributos `data-i18n*` no `panel.html`; mesmas formas do `web/src/i18n/glossary.md`). Nome/descrição do manifesto, menus de contexto, selo da barra e o texto semeado no compositor: `chrome/_locales/{pt_BR,en,es}/messages.json` (o service worker lê o arquivo do idioma resolvido). O preâmbulo `<context>` enviado ao modelo e os erros devolvidos ao agente não são traduzidos. `node chrome/tests/run.mjs` confere paridade de chaves e `{placeholders}` entre os idiomas.

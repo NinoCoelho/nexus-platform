@@ -80,5 +80,9 @@
   "err.upstream_error": "El proveedor del modelo no es accesible. Inténtalo de nuevo.",
   "err.kb_doc_exists": "Ya existe un documento en esta ruta.",
   "err.kb_proposal_not_found": "Propuesta no encontrada o ya decidida.",
-  "err.kb_proposal_status_invalid": "Estado de propuesta inválido."
+  "err.kb_proposal_status_invalid": "Estado de propuesta inválido.",
+  "err.pair_codes_limit": "Ya tienes demasiados códigos de emparejamiento activos. Usa uno o espera a que venza.",
+  "err.pair_code_invalid": "Código inválido o vencido.",
+  "err.pair_rate_limited": "Demasiados intentos. Espera un minuto.",
+  "err.device_revoked": "Este dispositivo fue revocado."
 }

@@ -80,5 +80,9 @@
   "err.upstream_error": "O provedor do modelo está inacessível. Tente de novo.",
   "err.kb_doc_exists": "Já existe um documento neste caminho.",
   "err.kb_proposal_not_found": "Proposta não encontrada ou já decidida.",
-  "err.kb_proposal_status_invalid": "Status de proposta inválido."
+  "err.kb_proposal_status_invalid": "Status de proposta inválido.",
+  "err.pair_codes_limit": "Você já tem códigos de pareamento ativos demais. Use um deles ou aguarde expirar.",
+  "err.pair_code_invalid": "Código inválido ou expirado.",
+  "err.pair_rate_limited": "Muitas tentativas. Aguarde um minuto.",
+  "err.device_revoked": "Este dispositivo foi revogado."
 }
