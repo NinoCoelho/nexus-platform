@@ -316,6 +316,10 @@ class _StreamTurnState:
     limit_extensions_used: int = 0
     # Iterations spent in earlier segments of an unattended turn (auto-extend).
     iterations_spent: int = 0
+    # ``max_iterations`` was hit and the turn is ending there (not extended).
+    # The ``done`` that follows carries no text and ``stop_reason=None`` — that
+    # is the limit, not a flaky empty reply, so it must not be retried.
+    limit_hit: bool = False
 
 
 class Agent:
@@ -743,9 +747,11 @@ class Agent:
                         self._restart_loom_stream(st)
                         continue
                     yield {"type": "limit_reached", "iterations": ev.get("iterations", 0)}
+                    st.limit_hit = True
                     if await self._ask_continue_after_limit(st, ev.get("iterations", 0)):
                         # Fresh iteration budget on the same working messages;
                         # the pending ``done`` of the old stream is cancelled.
+                        st.limit_hit = False
                         self._restart_loom_stream(st)
                         continue
 
@@ -1903,7 +1909,12 @@ class Agent:
                 "status_code": None,
                 "output_cap": cap or None,
             }
-        elif not reply_text and stop_reason not in ("tool_use",) and not st._saw_loom_error:
+        elif (
+            not reply_text
+            and stop_reason not in ("tool_use",)
+            and not st._saw_loom_error
+            and not st.limit_hit
+        ):
             usage_in = ev.get("input_tokens") or 0
             usage_out = ev.get("output_tokens") or 0
             log.warning(

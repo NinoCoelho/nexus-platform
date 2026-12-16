@@ -100,6 +100,8 @@ class _ToolSearchHandler(ToolHandler):
 _DEFAULT_CORE = frozenset({
     "ask_user", "notify_user", "page", "terminal",
     "vault_read", "vault_write", "vault_list", "vault_search",
+    # Only route for a file built in the sandbox to reach the vault/user.
+    "workspace_transfer",
     # skill_manage is core on purpose: it is the ONLY way to author skills, and
     # when hidden the model announces it but constrained decoding can only emit
     # a declared tool, so it collapsed into repeating skill_view (observed 6x).

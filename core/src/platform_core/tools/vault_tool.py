@@ -133,7 +133,9 @@ VAULT_READ_TOOL = ToolSpec(
 VAULT_WRITE_TOOL = ToolSpec(
     name="vault_write",
     description=(
-        "Write (create or overwrite) a file in the vault.\n\n"
+        "Write (create or overwrite) a text file in the vault (server-side; the "
+        "sandboxed `terminal` cannot see the vault — to move binaries built in the "
+        "sandbox into it use `workspace_transfer`).\n\n"
         "Safe usage pattern:\n"
         "- Before overwriting an existing path, call `vault_read` with `head=20` to "
         "verify content and confirm you intend to overwrite.\n"

@@ -5,6 +5,7 @@ from loom.tools import ToolRegistry, ToolResult
 
 from platform_core.agent.llm.types import ChatMessage, Role, ToolCall
 from platform_core.agent.loop.repeat_guard import (
+    STATUS_STOP_AT,
     STOP_AT,
     WARN_AT,
     fold_repeated_tool_pairs,
@@ -160,3 +161,59 @@ async def test_real_tool_between_notifies_resets_status_streak():
         name = "bot_config" if i % 3 == 2 else "notify_user"
         out = await reg.dispatch(name, {"i": i})
         assert not out.is_error and "system notice" not in out.text
+
+
+async def test_tripped_guard_refuses_calls_without_executing():
+    from platform_core.agent.context import CURRENT_SESSION_ID
+    from platform_core.agent.loop.repeat_guard import reset_turn
+
+    ran = []
+
+    def fn(n, a):
+        ran.append(n)
+        return ToolResult(text="ok")
+
+    reg = _registry(fn)
+    install_repeat_guard(reg)
+    tok = CURRENT_SESSION_ID.set("s-trip")
+    try:
+        for i in range(STATUS_STOP_AT):
+            await reg.dispatch("notify_user", {"message": f"m{i}"})
+        before = len(ran)
+        r = await reg.dispatch("notify_user", {"message": "again"})
+        assert r.is_error and len(ran) == before  # recusada, não executada
+        r2 = await reg.dispatch("http_call", {})
+        assert r2.is_error and len(ran) == before
+        reset_turn("s-trip")  # novo turno devolve as tools
+        r3 = await reg.dispatch("http_call", {})
+        assert not r3.is_error and len(ran) == before + 1
+    finally:
+        CURRENT_SESSION_ID.reset(tok)
+
+
+async def test_volatile_result_fields_do_not_defeat_the_guard():
+    """terminal devolve call_id/duration_ms novos a cada chamada (Corsário: 32x ls)."""
+    import json
+
+    from platform_core.agent.context import CURRENT_SESSION_ID
+
+    n = {"i": 0}
+
+    def fn(name, args):
+        n["i"] += 1
+        return ToolResult(
+            text=json.dumps(
+                {"ok": False, "call_id": f"id{n['i']}",
+                 "result": {"exit_code": 2, "stdout": "no such file", "duration_ms": 40 + n["i"]}}
+            )
+        )
+
+    reg = _registry(fn)
+    install_repeat_guard(reg)
+    tok = CURRENT_SESSION_ID.set("s-vol")
+    try:
+        for _ in range(STOP_AT):
+            await reg.dispatch("terminal", {"command": "ls /tmp/x"})
+        assert reg.specs() == []  # travou apesar de call_id/duration_ms distintos
+    finally:
+        CURRENT_SESSION_ID.reset(tok)

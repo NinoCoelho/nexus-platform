@@ -70,7 +70,31 @@ def _canon(args: Any) -> str:
         return repr(args)
 
 
+# Campos que mudam a cada execução sem mudar o resultado (``terminal`` devolve
+# ``call_id`` novo e ``duration_ms`` diferente a cada chamada): entrando no hash,
+# um ``ls`` repetido 32x nunca formava sequência e o guard não disparava.
+_VOLATILE_KEYS = frozenset(
+    {"call_id", "duration_ms", "elapsed_ms", "elapsed", "request_id", "timestamp", "ts"}
+)
+
+
+def _strip_volatile(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        return {k: _strip_volatile(v) for k, v in obj.items() if k not in _VOLATILE_KEYS}
+    if isinstance(obj, list):
+        return [_strip_volatile(v) for v in obj]
+    return obj
+
+
 def _digest(text: str) -> str:
+    try:
+        parsed = json.loads(text)
+    except (TypeError, ValueError):
+        parsed = None
+    if isinstance(parsed, (dict, list)):
+        text = json.dumps(
+            _strip_volatile(parsed), sort_keys=True, ensure_ascii=False, default=str
+        )
     return hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()
 
 
@@ -160,6 +184,13 @@ def install_repeat_guard(registry: ToolRegistry) -> RepeatGuard:
     wrapped_specs = registry.specs
 
     async def dispatch(name: str, args: dict) -> ToolResult:
+        # Já travado neste turno: esvaziar ``specs()`` não basta, o modelo
+        # re-emite a chamada a partir do histórico e ela seria executada
+        # (observado: ``notify_user`` seguiu rodando após o hard-stop).
+        if guard.tripped(_sid()):
+            stop = _STATUS_STOP if name == STATUS_TOOL else _STOP
+            n = STATUS_STOP_AT if name == STATUS_TOOL else STOP_AT
+            return ToolResult(text=stop.format(name=name, n=n), is_error=True)
         result = await wrapped(name, args)
         sn = guard.observe_status(_sid(), name)
         if sn >= STATUS_STOP_AT:

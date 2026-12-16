@@ -136,6 +136,10 @@ def build_tool_registry(
     from platform_core.tools.state_tool import STATE_TOOLS, StateToolHandler
     from platform_core.tools.vault_tool import VAULT_SEMANTIC_SEARCH_TOOL, VAULT_TOOLS, handle_vault_tool
     from platform_core.tools.visualize_tool import VISUALIZE_TABLE_TOOL, handle_visualize_tool
+    from platform_core.tools.workspace_transfer_tool import (
+        WORKSPACE_TRANSFER_TOOL,
+        handle_workspace_transfer,
+    )
 
     from loom.tools.subagent import SpawnSubagentsTool
     from loom.tools.terminal import TERMINAL_TOOL_SPEC
@@ -207,6 +211,11 @@ def build_tool_registry(
             return await acp_call(args.get("agent_id", ""), args.get("message", ""))
 
         registry.register(_SimpleToolHandler(ACP_CALL_TOOL, _acp_call))
+
+    async def _workspace_transfer(args: dict) -> str:
+        return handle_workspace_transfer(args)
+
+    registry.register(_SimpleToolHandler(WORKSPACE_TRANSFER_TOOL, _workspace_transfer))
 
     for spec in VAULT_TOOLS:
         _spec = spec
@@ -612,11 +621,11 @@ _EXEC_ALIASES = frozenset(
 
 _EXEC_ALIAS_HINT = (
     "Tool {name!r} doesn't exist in Nexus. To run code, call `terminal` "
-    "with command=\"python3 -c '...'\" (or write the script to a temp file "
-    "first via `vault_write` and run it with `terminal` "
-    'command="python3 ~/.nexus-platform/vault/<path>"). To create a file, use '
-    "`vault_write` for vault paths, or `terminal` with `cat > /path << EOF` "
-    "for arbitrary paths. Retry the original intent using one of these tools."
+    "with command=\"python3 -c '...'\" (or put the script in a file under "
+    "/workspace and run that). To create a file, use `vault_write` for text "
+    "in the vault; for files the `terminal` builds (binaries too), write them "
+    "under /workspace and deliver them with `workspace_transfer`. Retry the "
+    "original intent using one of these tools."
 )
 
 

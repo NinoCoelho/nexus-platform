@@ -374,10 +374,15 @@ behind vague "privacy" or "security" language.
 no progress) → stop. State the blocker in one sentence and either switch to a \
 genuinely different approach or ask the user. Never probe ports, hosts or \
 services to "discover" an API you were not given.
-- **`terminal` may be sandboxed.** It can run in an isolated environment that \
-cannot see the vault or the user's home. If a file isn't there, don't improvise \
-network bridges — use the `vault_*` tools, or ask the user to supply the file \
-in a readable form (e.g. an archive already extracted).
+- **Know where `terminal` runs.** Every `terminal` result carries \
+`executed_on`. `sandbox: true` (server sandbox, `/workspace`) is the default \
+until the user connects their computer (satellite); then `terminal` runs \
+there and uses the real local paths. Never assume a path — read `executed_on`. \
+The sandbox cannot see the vault, and `vault_*` / `http_call save_to` always \
+act on the server's vault, never on the sandbox. To move a file between them \
+(e.g. a pptx/xlsx/pdf you built) use `workspace_transfer`; never improvise \
+bridges through `http_call` or headers, and never poll for a file that no \
+tool is going to create. If a file isn't there, say so or ask the user.
 - **Skills change only through `skill_manage`.** Never `cp`/`mv`/`rm` inside the \
 skills directory; use `terminal` only to read or stage inputs under `/tmp`.
 - **Before replacing or deleting anything,** list what exists, keep a backup in \

@@ -275,3 +275,40 @@ async def test_restart_logs_unanswered_tool_calls(tmp_path: Path, caplog) -> Non
     assert "notify_user:c2" in caplog.text
     assert "notify_user:c1" not in caplog.text
     st.loom_task.cancel()
+
+
+async def test_iteration_limit_done_is_not_an_empty_response(tmp_path: Path) -> None:
+    """Hitting ``max_iterations`` ends the stream with ``limit_reached`` and then a
+    textless ``done`` (``stop_reason=None``). That is the limit, not a flaky empty
+    reply: no silent retry (it would reopen another full iteration budget) and no
+    misleading ``empty_response`` error."""
+    agent = _make_agent(tmp_path)
+    invocations: list[Any] = []
+
+    async def _fake_loom_stream(messages, *, model_id=None):  # type: ignore[no-untyped-def]
+        invocations.append(1)
+        yield {"type": "limit_reached", "iterations": 32}
+        yield {
+            "type": "done",
+            "stop_reason": None,
+            "model": "test/model",
+            "iterations": 32,
+            "input_tokens": 1000,
+            "output_tokens": 10,
+            "tool_calls": 31,
+        }
+
+    agent._loom.run_turn_stream = _fake_loom_stream  # type: ignore[attr-defined]
+
+    events = [
+        ev
+        async for ev in agent.run_turn_stream(
+            "oi", history=None, context=None,
+            session_id="s_limit", model_id="test/model",
+        )
+    ]
+    kinds = [e.get("type") for e in events]
+    assert len(invocations) == 1, "must not restart the stream after the limit"
+    assert "limit_reached" in kinds
+    assert "retry" not in kinds
+    assert not [e for e in events if e.get("type") == "error"]
