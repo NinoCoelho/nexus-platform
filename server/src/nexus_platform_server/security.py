@@ -77,3 +77,8 @@ def decrypt_secret(secret: str, enc: str) -> str:
     ciphertext é ilegível (ex.: secret rotacionado) — o chamador decide a
     graça (o proxy segue sem Authorization e o upstream devolve 401)."""
     return fernet_for(secret).decrypt(enc.encode("utf-8")).decode("utf-8")
+
+
+# Dispositivos pareados por código (extensão Chrome, app iOS): o token deles NÃO é
+# credencial da API geral — só troca por um JWT curto na rota de renovação do cliente.
+PAIRED_CLIENT_KINDS = ("chrome", "ios")

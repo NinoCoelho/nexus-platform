@@ -58,6 +58,7 @@ from .routes_devices import router as devices_router
 from .ext_hub import ExtensionHub
 from .routes_extension import install_cors as install_ext_cors
 from .routes_extension import router as extension_router
+from .routes_mobile import router as mobile_router
 from .supervisor import WorkerSupervisor
 
 
@@ -188,6 +189,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(llm_proxy_router)
     app.include_router(relay_router)
     app.include_router(extension_router)  # /ext/*, /downloads/chrome (extensão Chrome remota)
+    app.include_router(mobile_router)  # /mobile/* (pareamento do app iOS por QR)
     install_ext_cors(app)
     # catch-all /api POR ÚLTIMO — tudo que sobra vai pro worker do usuário
     app.include_router(api_proxy_router)

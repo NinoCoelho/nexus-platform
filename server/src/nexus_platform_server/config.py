@@ -160,6 +160,9 @@ class PlatformConfig:
     default_model: str | None
     models: dict[str, ModelEntry] = field(default_factory=dict)
     web_dist: str | None = None  # override do dir da UI buildada ([server] web_dist)
+    # Endereço pelo qual os CLIENTES (iPhone, extensão) alcançam o gateway — vai embutido
+    # no QR de pareamento. [server] public_url ou NEXUS_PLATFORM_PUBLIC_URL; vazio = origem da requisição.
+    public_url: str | None = None
     # [terminal] — sandbox do terminal no servidor (docs/server-terminal.md)
     terminal_enabled: bool = False
     terminal_image: str = "nexus-terminal:latest"
@@ -237,6 +240,9 @@ class PlatformConfig:
                 t.strip() for t in str(workers_cfg.get("bridge_tools", "")).split(",") if t.strip()
             ],
             web_dist=server_cfg.get("web_dist"),
+            public_url=(
+                os.environ.get("NEXUS_PLATFORM_PUBLIC_URL") or server_cfg.get("public_url") or None
+            ),
             terminal_enabled=bool(terminal_cfg.get("enabled", False)),
             terminal_image=str(terminal_cfg.get("image", "nexus-terminal:latest")),
             terminal_docker_bin=str(terminal_cfg.get("docker_bin", "docker")),

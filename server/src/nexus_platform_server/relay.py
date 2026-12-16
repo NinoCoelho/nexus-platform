@@ -21,7 +21,7 @@ from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
 from .routes_satellite_app import app_version_too_old, min_app_version
-from .security import sha256_hex
+from .security import PAIRED_CLIENT_KINDS, sha256_hex
 
 log = logging.getLogger(__name__)
 
@@ -443,7 +443,7 @@ async def relay_ws(ws: WebSocket) -> None:
         auth = ws.headers.get("authorization", "")
         if auth.lower().startswith("bearer "):
             token = auth[7:].strip()
-    device = platform.store.get_active_device_by_token_hash(sha256_hex(token), exclude_kinds=("chrome",)) if token else None
+    device = platform.store.get_active_device_by_token_hash(sha256_hex(token), exclude_kinds=PAIRED_CLIENT_KINDS) if token else None
     if device is None:
         await ws.close(code=4401)  # unauthorized — antes do accept
         return
@@ -497,7 +497,7 @@ async def credential_redeem(request: Request) -> JSONResponse:
         auth = request.headers.get("authorization", "")
         if auth.lower().startswith("bearer "):
             token = auth[7:].strip()
-    device = platform.store.get_active_device_by_token_hash(sha256_hex(token), exclude_kinds=("chrome",)) if token else None
+    device = platform.store.get_active_device_by_token_hash(sha256_hex(token), exclude_kinds=PAIRED_CLIENT_KINDS) if token else None
     if device is None:
         return _err(403, "credential_denied", "invalid device token")
     try:

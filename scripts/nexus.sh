@@ -9,6 +9,8 @@
 #
 # Opções (ou variáveis de ambiente):
 #   --port N     porta do gateway            (NEXUS_PORT, padrão 18900)
+#   --host H     interface em que escuta     (NEXUS_HOST, padrão 0.0.0.0 — acessível pela rede/tailnet;
+#                                             use 127.0.0.1 para só este computador)
 #   --home DIR   dados do platform           (NEXUS_PLATFORM_HOME, padrão ~/.nexus-platform)
 #   --wait N     segundos para esperar       (padrão: start 60, stop 10)
 #
@@ -22,6 +24,7 @@ set -u
 PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 PORT="${NEXUS_PORT:-18900}"
+HOST="${NEXUS_HOST:-0.0.0.0}"
 HOME_DIR="${NEXUS_PLATFORM_HOME:-$HOME/.nexus-platform}"
 WAIT=""
 CMD=""
@@ -32,6 +35,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     start | stop | restart | status | logs) CMD="$1" ;;
     --port) PORT="${2:?--port precisa de um valor}"; shift ;;
+    --host) HOST="${2:?--host precisa de um valor}"; shift ;;
     --home) HOME_DIR="${2:?--home precisa de um valor}"; shift ;;
     --wait) WAIT="${2:?--wait precisa de um valor}"; shift ;;
     -h | --help | help) usage; exit 0 ;;
@@ -217,10 +221,11 @@ do_start() {
     set +a
   fi
 
-  say "subindo o gateway na porta $PORT (log: $LOG_FILE)…"
+  say "subindo o gateway em $HOST:$PORT (log: $LOG_FILE)…"
+  [ "$HOST" = "127.0.0.1" ] || say "  escutando em $HOST: acessível pela rede (a autenticação é do próprio gateway)"
   cd "$REPO" || return 1
   NEXUS_PLATFORM_HOME="$HOME_DIR" nohup uv run uvicorn nexus_platform_server.app:create_app \
-    --factory --host 127.0.0.1 --port "$PORT" --timeout-graceful-shutdown 5 \
+    --factory --host "$HOST" --port "$PORT" --timeout-graceful-shutdown 5 \
     >>"$LOG_FILE" 2>&1 &
   local uv_pid=$!
   echo "$uv_pid" >"$PID_FILE"

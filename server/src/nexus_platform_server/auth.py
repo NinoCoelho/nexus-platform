@@ -16,7 +16,15 @@ from .config import PlatformConfig
 from .db import PlatformStore
 from .errors import ApiProblem
 from .homes import ensure_user_home
-from .security import gen_token, hash_password, mint_jwt, sha256_hex, verify_jwt, verify_password
+from .security import (
+    PAIRED_CLIENT_KINDS,
+    gen_token,
+    hash_password,
+    mint_jwt,
+    sha256_hex,
+    verify_jwt,
+    verify_password,
+)
 
 _JWT_SECRET_FILE = "jwt_secret"
 
@@ -184,7 +192,7 @@ class AuthService:
             )
         # 2. device token (satélite/extensão — emissão real na fase 2)
         device = self._store.get_active_device_by_token_hash(
-            sha256_hex(token), exclude_kinds=("chrome",)
+            sha256_hex(token), exclude_kinds=PAIRED_CLIENT_KINDS
         )
         if device:
             user = self._store.get_user(str(device["user_id"]))

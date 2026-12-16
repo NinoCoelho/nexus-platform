@@ -27,7 +27,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from .errors import ApiProblem
-from .security import sha256_hex
+from .security import PAIRED_CLIENT_KINDS, sha256_hex
 
 router = APIRouter()
 
@@ -94,7 +94,7 @@ def relay_whoami(request: Request) -> JSONResponse:
     if auth.lower().startswith("bearer "):
         token = auth[7:].strip()
     platform = request.app.state.platform
-    device = platform.store.get_active_device_by_token_hash(sha256_hex(token), exclude_kinds=("chrome",)) if token else None
+    device = platform.store.get_active_device_by_token_hash(sha256_hex(token), exclude_kinds=PAIRED_CLIENT_KINDS) if token else None
     if device is None:
         return JSONResponse(
             {"error": {"code": "unauthorized", "message": "invalid or revoked device token"}},
