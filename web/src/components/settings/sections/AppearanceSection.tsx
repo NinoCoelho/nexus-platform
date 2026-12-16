@@ -37,7 +37,8 @@ function LanguagePicker() {
   };
   return (
     <Segmented<LangChoice>
-      label={`${t("settings.language.title")} — ${t("settings.language.hint")}`}
+      label={t("settings.language.title")}
+      help={t("settings.language.hint")}
       value={choice}
       options={[{ id: "auto", label: t("settings.language.auto") }, ...LANGS.map((l) => ({ id: l as LangChoice, label: LANG_LABELS[l] }))]}
       onChange={save}

@@ -42,3 +42,13 @@
 .ext-pair-code[data-expired] { opacity: 0.4; text-decoration: line-through; }
 .ext-pair-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
 .ext-pair-link { color: var(--accent); font-size: 13px; }
+
+/* Linha com ajuda + controle largo (ex.: idioma): texto em cima, controle embaixo, sem espremer o rótulo. */
+.set-row--stack { flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+.set-row--stack .set-seg { flex-wrap: wrap; max-width: 100%; }
+.set-row--stack .set-row-text { width: 100%; }
+.ext-steps-title { margin: 0 0 6px; font-size: var(--text-sm); color: var(--text); }
+.ext-steps { margin: 0 0 4px; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; font-size: var(--text-sm); line-height: 1.45; }
+.ext-steps li::marker { color: var(--text-muted); font-weight: 600; }
+.ext-steps-copy { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; flex-wrap: wrap; }
+.ext-steps-copy code { padding: 3px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: var(--text-xs); user-select: all; }

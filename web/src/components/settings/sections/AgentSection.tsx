@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 
+import { api } from "../../../api";
+
 import { useT, type I18nKey } from "../../../i18n";
 import { SectionFrame, Toggle, useEngineConfig } from "../common";
 
@@ -9,15 +11,26 @@ interface NumField { key: string; label: I18nKey; help: I18nKey; min: number; ma
 
 const FIELDS: NumField[] = [
   { key: "max_iterations", label: "settings.agent.maxIterations", help: "settings.agent.maxIterations.help", min: 1, max: 200 },
+  { key: "max_iterations_scheduled", label: "settings.agent.maxIterationsScheduled", help: "settings.agent.maxIterationsScheduled.help", min: 0, max: 1000 },
   { key: "auto_compact_threshold_pct", label: "settings.agent.compact", help: "settings.agent.compact.help", min: 20, max: 100 },
   { key: "auto_continue_max", label: "settings.agent.autoContinue", help: "settings.agent.autoContinue.help", min: 0, max: 10 },
   { key: "empty_retry_max", label: "settings.agent.emptyRetry", help: "settings.agent.emptyRetry.help", min: 0, max: 5 },
   { key: "temperature", label: "settings.agent.temperature", help: "settings.agent.temperature.help", min: 0, max: 2, step: 0.1 },
 ];
 
+interface YoloSettings { yolo_mode?: boolean; yolo_scheduled?: boolean }
+
 export function AgentSection() {
   const { t } = useT();
   const { cfg, error, saved, patch } = useEngineConfig();
+  const [yolo, setYolo] = useState<YoloSettings>({});
+  useEffect(() => {
+    api<YoloSettings>("GET", "/api/settings").then(setYolo).catch(() => {});
+  }, []);
+  async function patchYolo(body: YoloSettings) {
+    setYolo((y) => ({ ...y, ...body }));
+    try { setYolo(await api<YoloSettings>("POST", "/api/settings", body)); } catch { /* mantém o estado otimista */ }
+  }
   const [draft, setDraft] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -57,6 +70,18 @@ export function AgentSection() {
           />
         </label>
       ))}
+      <Toggle
+        label={t("settings.agent.yolo")}
+        help={t("settings.agent.yolo.help")}
+        checked={yolo.yolo_mode === true}
+        onChange={(v) => void patchYolo({ yolo_mode: v })}
+      />
+      <Toggle
+        label={t("settings.agent.yoloScheduled")}
+        help={t("settings.agent.yoloScheduled.help")}
+        checked={yolo.yolo_scheduled === true}
+        onChange={(v) => void patchYolo({ yolo_scheduled: v })}
+      />
       <Toggle
         label={t("settings.agent.promptCache")}
         help={t("settings.agent.promptCache.help")}

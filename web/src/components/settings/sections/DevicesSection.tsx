@@ -24,6 +24,15 @@ function fmtWhen(iso: string): string {
     : fmtDate(d, { dateStyle: "short", timeStyle: "short" });
 }
 
+async function copyText(text: string, okMsg: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(okMsg, "success");
+  } catch {
+    /* sem clipboard: o texto está na tela */
+  }
+}
+
 function fmtLeft(ms: number): string {
   const s = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -59,13 +68,7 @@ function PairDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const expired = pair !== null && left <= 0;
 
   async function copy() {
-    if (!pair) return;
-    try {
-      await navigator.clipboard.writeText(pair.code);
-      toast(t("settings.ext.copied"), "success");
-    } catch {
-      /* sem clipboard: o código está na tela */
-    }
+    if (pair) await copyText(pair.code, t("settings.ext.copied"));
   }
 
   return (
@@ -73,6 +76,7 @@ function PairDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
       open={open}
       title={t("settings.ext.dialogTitle")}
       onClose={onClose}
+      wide
       actions={
         <>
           <Button variant="secondary" onClick={() => void generate()}>
@@ -84,13 +88,37 @@ function PairDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
         </>
       }
     >
-      <ol className="settings-help">
-        <li>{t("settings.ext.step1")}</li>
-        <li>{t("settings.ext.step2")}</li>
+      <h4 className="ext-steps-title">{t("settings.ext.stepsTitle")}</h4>
+      <ol className="ext-steps">
+        <li>
+          {t("settings.ext.s1")}{" "}
+          <a className="ext-pair-link" href="/downloads/chrome">{t("settings.ext.download")}</a>
+        </li>
+        <li>
+          {t("settings.ext.s2")}
+          <div className="ext-steps-copy">
+            <code>chrome://extensions</code>
+            <Button variant="secondary" size="compact" onClick={() => void copyText("chrome://extensions", t("settings.ext.copiedUrl"))}>
+              {t("settings.ext.copyUrl")}
+            </Button>
+          </div>
+          <span className="set-row-help">{t("settings.ext.urlNote")}</span>
+        </li>
+        <li>{t("settings.ext.s3")}</li>
+        <li>{t("settings.ext.s4")}</li>
+        <li>
+          {t("settings.ext.s5")}
+          <div className="ext-steps-copy">
+            <code>{window.location.origin}</code>
+            <Button variant="secondary" size="compact" onClick={() => void copyText(window.location.origin, t("settings.ext.copiedUrl"))}>
+              {t("settings.ext.copyAddress")}
+            </Button>
+          </div>
+        </li>
       </ol>
       {error && <div className="banner">{error}</div>}
       <div className="ext-pair-code" aria-live="polite" data-expired={expired || undefined}>
-        {pair ? pair.code : t("settings.ext.generating")}
+        {pair ? pair.code : error ? "—" : t("settings.ext.generating")}
       </div>
       {pair && (
         <p className="muted settings-help">
@@ -101,9 +129,6 @@ function PairDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
         <Button variant="secondary" size="compact" disabled={!pair || expired} onClick={() => void copy()}>
           {t("settings.ext.copy")}
         </Button>
-        <a className="ext-pair-link" href="/downloads/chrome">
-          {t("settings.ext.download")}
-        </a>
       </div>
     </Dialog>
   );
@@ -120,20 +145,28 @@ export function DevicesSection() {
 
   const load = useCallback(async () => {
     try {
-      const [sat, ext] = await Promise.all([fetchSatelliteDevices(), fetchChromeDevices()]);
-      setDevices(sat);
-      setChrome(ext);
+      setDevices(await fetchSatelliteDevices());
       setError("");
     } catch (e) {
       setError(errorMessage(e));
     }
   }, []);
 
+  // A lista da extensão é independente: se falhar, os satélites continuam aparecendo.
+  const loadChrome = useCallback(async () => {
+    try {
+      setChrome(await fetchChromeDevices());
+    } catch {
+      setChrome([]);
+    }
+  }, []);
+
   useEffect(() => {
     void load();
-    const timer = setInterval(() => void load(), 5000);
+    void loadChrome();
+    const timer = setInterval(() => { void load(); void loadChrome(); }, 5000);
     return () => clearInterval(timer);
-  }, [load]);
+  }, [load, loadChrome]);
 
   async function revoke() {
     if (!target) return;
@@ -153,7 +186,7 @@ export function DevicesSection() {
     try {
       await revokeChromeDevice(chromeTarget.device_id);
       toast(t("settings.devices.revoked"), "success");
-      await load();
+      await loadChrome();
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -212,7 +245,7 @@ export function DevicesSection() {
           </div>
         ))}
       </section>
-      <PairDialog open={pairOpen} onClose={() => { setPairOpen(false); void load(); }} />
+      <PairDialog open={pairOpen} onClose={() => { setPairOpen(false); void loadChrome(); }} />
       <ConfirmDialog
         open={chromeTarget !== null}
         title={t("settings.devices.revokeTitle")}

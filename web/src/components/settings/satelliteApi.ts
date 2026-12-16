@@ -24,7 +24,11 @@ export function fmtMb(bytes: number): string {
 /** Extensão do Chrome pareada (`GET /ext/devices`). */
 export type ChromeDevice = { device_id: string; name: string; created_at: string; last_seen: string | null };
 
-export const fetchChromeDevices = () => api<ChromeDevice[]>("GET", "/ext/devices");
+/** Sempre um array: um gateway sem a rota (ou um proxy que devolve HTML) não pode derrubar a tela. */
+export const fetchChromeDevices = async (): Promise<ChromeDevice[]> => {
+  const r = await api<unknown>("GET", "/ext/devices");
+  return Array.isArray(r) ? (r as ChromeDevice[]) : [];
+};
 export const revokeChromeDevice = (id: string) =>
   api<{ ok: boolean }>("DELETE", `/ext/devices/${encodeURIComponent(id)}`);
 export const createChromePairCode = () => api<{ code: string; expires_at: string }>("POST", "/ext/pair-code");

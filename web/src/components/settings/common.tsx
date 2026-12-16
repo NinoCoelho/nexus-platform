@@ -62,11 +62,14 @@ export function Toggle({
 }
 
 export function Segmented<T extends string>({
-  label, value, options, onChange,
-}: { label: string; value: T; options: { id: T; label: string }[]; onChange: (v: T) => void }) {
+  label, help, value, options, onChange,
+}: { label: string; help?: string; value: T; options: { id: T; label: string }[]; onChange: (v: T) => void }) {
   return (
-    <div className="set-row">
-      <span className="set-row-text"><span className="set-row-label">{label}</span></span>
+    <div className={help ? "set-row set-row--stack" : "set-row"}>
+      <span className="set-row-text">
+        <span className="set-row-label">{label}</span>
+        {help && <span className="set-row-help">{help}</span>}
+      </span>
       <div className="set-seg" role="radiogroup" aria-label={label}>
         {options.map((o) => (
           <button
