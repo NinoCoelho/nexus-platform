@@ -6,6 +6,7 @@ role: ingest
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
@@ -30,6 +31,22 @@ that writes the result straight into the vault.
 - Web pages — use `web-scrape` (it already returns Markdown).
 - Source code — read the file.
 
+## Where files live
+
+The `terminal` usually runs in the server sandbox, which cannot see the vault, and `--vault` writes under the sandbox's own `~/.nexus-platform/vault`, which is **not** the user's vault. So: bring the input with `workspace_transfer` (`direction: "to_workspace"`, `vault_path: "<file>"`, `workspace_path: "/workspace/<file>"`), convert with `-o /workspace/<name>.md`, then save the result with `workspace_transfer` (`direction: "to_vault"`) and cite the returned `link`. Use `--vault` only when `executed_on` in the `terminal` result shows the user's own computer (satellite). Never build bridges with `http_call`. For inline reading, `--stdout`/step 1 needs no transfer.
+
+## Prerequisites (run first)
+
+Optional engines, only for the inputs that need them:
+
+```bash
+# scanned PDFs / images (OCR)
+command -v tesseract >/dev/null || echo "optional: tesseract missing -- brew install tesseract (macOS) | apt-get install tesseract-ocr; or call the ocr_image tool for vault files"
+# audio transcription / video
+command -v ffmpeg >/dev/null || echo "optional: ffmpeg missing -- brew install ffmpeg (macOS) | apt-get install ffmpeg (audio transcription via pydub generally needs it)"
+```
+Plain PDF/DOCX/PPTX/XLSX/HTML/CSV conversion needs neither.
+
 ## Procedure
 
 ### 1. Convert and dump to stdout
@@ -49,7 +66,7 @@ agent loop has limited context.
 "$SKILL_PYTHON" ~/.nexus-platform/skills/markitdown/scripts/markitdown.py convert <input> -o <output.md>
 ```
 
-### 3. Convert and write straight into the vault
+### 3. Convert and write straight into the vault (user's computer only, see "Where files live")
 
 ```bash
 "$SKILL_PYTHON" ~/.nexus-platform/skills/markitdown/scripts/markitdown.py convert <input> --vault inbox/<name>.md

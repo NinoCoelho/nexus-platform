@@ -1,11 +1,12 @@
 ---
 name: iterative-editorial-coordinator
-description: THE entry point for all editorial work. Use this whenever creating or improving editorials. Coordinates article-editor and editorial-ghostwriter through 3 iterations with quality scoring, returning the best version. Never call editorial-ghostwriter directly.
+description: "THE entry point for any editorial request (\"write an editorial on...\", \"improve this opinion piece\"): runs editorial-ghostwriter and article-editor for 3 iterations with quality scoring and returns the best version. Skip when the user wants a LinkedIn carousel (iterative-carousel-coordinator), a social caption (social-media-caption) or a single quick review without rewriting (article-editor)."
 type: procedure
 role: editorial
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
@@ -18,6 +19,12 @@ nexus_authored_by: builtin
 - Coordinating article-editor feedback with editorial-ghostwriter revisions
 - Any time you want "try this, review, try again, pick the best" for opinion/analysis pieces
 - **DO NOT call editorial-ghostwriter directly** -- it is an internal skill called only by this coordinator
+
+## Contract
+
+- **Receives** from the user: a topic, news/source material (text or `vault://` path) or an existing editorial draft; optional angle and publication context.
+- **Returns** (Phase 6 format): comparison table, the selected text (full), journey summary and the editor's final notes on it. Editorials are produced in English (ghostwriter rule); if the user needs Portuguese, say so and deliver a translation only after they confirm.
+- **Files**: none by default. When the user asks to save, write the selected text with `vault_write` to `editorials/{slug}.md` (frontmatter: title, `created: YYYY-MM-DD`, score) and cite the path.
 
 ## Entry Point Rule
 

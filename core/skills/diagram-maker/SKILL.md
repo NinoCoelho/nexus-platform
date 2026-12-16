@@ -6,6 +6,7 @@ role: design
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
@@ -31,15 +32,20 @@ Only the engine you use is needed. `diagram.py check` reports all three (dot, mm
 ## Procedure
 
 1. **Brand**: `brand-kit` skill (`brand.py show`); client named but no profile → ask first.
-2. **Write the source** to a scratch file. Keep it readable: ≤ ~15 nodes per diagram (split otherwise), labels short (≤ 4 words per line), one idea per diagram.
+2. **Write the source** to a scratch file under `/workspace`. Keep it readable: ≤ ~15 nodes per diagram (split otherwise), labels short (≤ 4 words per line), one idea per diagram.
 3. **Render** (stdlib script, run with `python3 -I`):
    ```bash
-   python3 -I ~/.nexus-platform/skills/diagram-maker/scripts/diagram.py render flow.mmd -o flow.png
-   python3 -I ~/.nexus-platform/skills/diagram-maker/scripts/diagram.py render arch.dot -o arch.svg --brand acme
+   python3 -I ~/.nexus-platform/skills/diagram-maker/scripts/diagram.py render /workspace/flow.mmd -o /workspace/flow.png
+   python3 -I ~/.nexus-platform/skills/diagram-maker/scripts/diagram.py render /workspace/arch.dot -o /workspace/arch.svg --brand acme
    ```
    Format by extension: `.png` for docx/pptx/xlsx (SVG is not embedded reliably), `.svg` for web/HTML, `.pdf` for print. `--transparent` for slides with colored backgrounds. `--scale 3` (Mermaid) / `--dpi 200` (Graphviz) control PNG resolution; the script warns when the image is small.
-4. **Look at the PNG** (open the image file): check clipped labels, overlapping edges, unreadable density. Fix the source and re-render. A diagram you did not look at is not done.
-5. Embed: in `docx-design` Markdown as `![legenda](flow.png)`; in `rich-pptx-design` as `image{path,alt}` on a `bullets` slide (wide diagrams go below the text) or a `split` slide; in `xlsx-design` skip (use native charts).
+4. **Look at the PNG** (for SVG/PDF render a PNG copy to check): check clipped labels, overlapping edges, unreadable density. Fix the source and re-render. A diagram you did not look at is not done.
+5. Deliver (see below) when the diagram is the deliverable; for diagrams embedded in a docx/pptx the document skill carries them.
+6. Embed: in `docx-design` Markdown as `![legenda](flow.png)`; in `rich-pptx-design` as `image{path,alt}` on a `bullets` slide (wide diagrams go below the text) or a `split` slide; in `xlsx-design` skip (use native charts).
+
+## Delivering the file
+
+The `terminal` usually runs in the server sandbox, which cannot see the vault. Build the diagram file under `/workspace`, then deliver it with `workspace_transfer` (`direction: "to_vault"`, `workspace_path: "/workspace/<file>"`, `vault_path: "<folder>/<file>"`) and cite the returned `link` to the user. Check `executed_on` in the `terminal` result: if it shows the user's own computer (satellite), the file is already on their disk and no transfer is needed. Never build bridges with `http_call` or poll for files that no tool will create.
 
 ## Mermaid tips
 - Direction: `flowchart LR` for processes that read left→right (fits slides/pages better), `TD` for hierarchies.

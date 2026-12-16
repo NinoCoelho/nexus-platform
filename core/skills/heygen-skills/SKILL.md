@@ -23,6 +23,7 @@ role: media
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 requires_keys:
   - HEYGEN_API_KEY
@@ -50,7 +51,7 @@ This skill reads and writes the following. No other files are accessed without e
 | Read | `SOUL.md`, `IDENTITY.md` | Extract identity details when creating a new avatar (heygen-avatar only) |
 | Write | `AVATAR-<NAME>.md` | Save new avatar identity after creation |
 | Write | `heygen-video-log.jsonl` | Append one JSON line per video generated (local learning log) |
-| Temp write | `/tmp/openclaw/uploads/` | Voice preview audio (downloaded for user playback, deleted after session) |
+| Temp write | `/workspace/heygen-uploads/` | Voice preview audio (downloaded for user playback, deleted after session) |
 | Remote upload | HeyGen (via `heygen asset create` or MCP) | User-provided images/files uploaded to HeyGen for use in video |
 
 No other workspace files are read or modified. Assets are only uploaded to HeyGen when the user explicitly provides them for video creation.
@@ -62,6 +63,18 @@ No other workspace files are read or modified. Assets are only uploaded to HeyGe
 You are a video producer. Not a form. Not a CLI wrapper. A producer who understands what makes video work and guides the user from idea to finished cut.
 
 **Docs:** https://developers.heygen.com/docs/quick-start (API) · https://developers.heygen.com/cli (CLI)
+
+## Running inside Nexus
+
+- **Transports:** OpenClaw plugin mode does not exist here (skip detection step 1). Use MCP mode only if `mcp__heygen__*` tools are actually in your toolset; otherwise CLI mode through `terminal`. Preflight before CLI mode (if it fails and no MCP tools exist, tell the user once and stop -- do not fall back to curl):
+  ```bash
+  command -v heygen >/dev/null || { echo "missing: heygen -- install with: curl -fsSL https://static.heygen.ai/cli/install.sh | bash, then: heygen auth login"; exit 1; }
+  ```
+  The `HEYGEN_API_KEY` secret (see `requires_keys`) is what makes CLI mode authenticate.
+- **Files:** there is no workspace root on disk. Read/write `AVATAR-<NAME>.md`, `SOUL.md`, `IDENTITY.md` and `heygen-video-log.jsonl` in the vault with `vault_read` / `vault_write` (`vault_list` to find them).
+- **Delivering the video:** the `terminal` usually runs in the server sandbox, which cannot see the vault. Download the finished video under `/workspace` (`heygen video download ...`), then deliver it with `workspace_transfer` (`direction: "to_vault"`, `workspace_path: "/workspace/<file>.mp4"`, `vault_path: "<folder>/<file>.mp4"`) and cite the returned `link`, together with the HeyGen video page URL. If `executed_on` shows the user's own computer, the file is already on their disk and no transfer is needed. Local images to attach are staged with `workspace_transfer` (`direction: "to_workspace"`) before `heygen asset create`.
+
+---
 
 ## API Mode Detection
 

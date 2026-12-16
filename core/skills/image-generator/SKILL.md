@@ -1,11 +1,12 @@
 ---
 name: image-generator
-description: Use this whenever you need to generate images from text prompts locally on Apple Silicon. Prefer over external APIs for batch or private generation.
+description: Use this whenever you need to generate images from text prompts locally on Apple Silicon. Prefer over external APIs for batch or private generation. Skip when the user is not on an Apple Silicon Mac (no satellite connected) or when a stock photo (`stock-media`) is enough.
 type: procedure
 role: media
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: device
 nexus_authored_by: builtin
 ---
 
@@ -20,7 +21,10 @@ Run this preflight before the steps below. If anything is missing, surface the i
 
 ```bash
 command -v python3 >/dev/null || { echo "missing: python3"; exit 1; }
+[ "$(uname -s)-$(uname -m)" = "Darwin-arm64" ] || { echo "needs Apple Silicon (MPS): this terminal is $(uname -s)-$(uname -m) -- not the user's Mac"; exit 1; }
 ```
+
+This skill runs on the user's own Mac (it needs MPS and ~16GB of model weights); it does not work in the server sandbox. If the preflight fails, tell the user a satellite on their Mac is required and stop. The image is written on the user's disk, so no `workspace_transfer` is needed; give them the saved path.
 
 This skill has an isolated Python environment managed by Nexus. After calling `skill_view(name="image-generator")`, use the `python.path` from the response — it includes `torch`, `diffusers`, and `Pillow`.
 

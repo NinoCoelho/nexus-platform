@@ -1,11 +1,12 @@
 ---
 name: iterative-carousel-coordinator
-description: THE entry point for all LinkedIn carousel creation. Coordinates carousel-copywriter and carousel-reviewer through 3 iterations with quality scoring, returning the best version. Never call carousel-copywriter directly.
+description: "THE entry point for any LinkedIn carousel request (\"make a carousel about...\", \"improve this carousel\"): runs carousel-copywriter and carousel-reviewer for 3 iterations, picks the best version, writes 5 descriptions and a design spec via carousel-designer. Skip when the user wants only a post caption (social-media-caption), an article/editorial (iterative-editorial-coordinator) or just the PDF of finished copy (carousel-pdf-builder)."
 type: procedure
 role: editorial
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
@@ -16,6 +17,13 @@ nexus_authored_by: builtin
 - Improving an existing carousel draft through iterative review
 - Any time you want "draft, review, revise, pick the best" for carousel content
 - **DO NOT call carousel-copywriter directly** -- it is an internal skill called only by this coordinator
+
+## Contract
+
+- **Receives** from the user: a topic, news/source material (text or `vault://` path) or an existing carousel draft; optional language (default: the user's, pt-BR when Portuguese), audience, and client/brand name.
+- **Returns** (Phase 7 format): comparison table, the winning carousel (markdown with speaker notes), 5 description options (max 58 chars) and the design spec.
+- **Files** (write with `vault_write`): `{carousel-slug}.md` (winning carousel) and `{carousel-slug}-design-spec.json` (from carousel-designer), in the folder the user names or `carousels/`. Cite the vault paths in the reply.
+- Render the PDF only when asked, via the `carousel-pdf-builder` skill (it needs the script and fonts described there); this skill does not render.
 
 ## Entry Point Rule
 
@@ -147,8 +155,8 @@ After selecting the winning version, **run the `carousel-designer` skill** to pr
 
 1. Read the winning carousel's full text and speaker notes
 2. Follow the carousel-designer skill to produce a design spec JSON
-3. Save the design spec as `{carousel-slug}-design-spec.json` in the vault
-4. The spec auto-generates the render command
+3. Save the design spec as `{carousel-slug}-design-spec.json` in the vault (carousel-designer reads the active brand from `brand-kit`; pass along the client/brand name if the user gave one)
+4. Offer the render step (carousel-pdf-builder) in the delivery message
 
 **Key design rules:**
 - No two adjacent slides with the same layout
@@ -191,10 +199,7 @@ Return in this format:
 
 **Design spec saved to:** `{carousel-slug}-design-spec.json`
 
-**Render command:**
-```bash
-python3 ~/.nexus-platform/vault/scripts/carousel-pdf-builder.py [carousel.md] --design-spec [spec.json] --auto-bg
-```
+**Render:** to produce the PDF, use the `carousel-pdf-builder` skill with `[carousel.md] --design-spec [spec.json] --auto-bg` (ask the user first; it needs fonts and the builder script described in that skill).
 
 ### Description Options (max 58 chars)
 

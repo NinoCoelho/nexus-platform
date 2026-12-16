@@ -1,17 +1,24 @@
 ---
 name: brainstorm
-description: Generate a structured set of ideas around a problem statement, then narrow them. Use when the user asks "give me ideas for…", "what could we try for…", or wants to explore a design space.
+description: Generate 7-10 ideas around a problem, cluster them and converge on the top 3 plus a next step; use for "give me ideas for...", "what could we try for...". Skip when the question has a known answer (web-research or direct answer) or the user wants a researched, sourced analysis (deep-research).
 type: procedure
 role: thinking
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
 # brainstorm
 
 Use when the user wants creative options, not a single answer. Skip when the question has a known correct answer (use `web-research` or direct knowledge instead).
+
+## Contract
+
+- **Receives**: a problem statement (and optional constraints) in the conversation. No files.
+- **Returns**: in the reply, the framed problem, numbered ideas, themes, top 3 with one-line rationale, and one 24-hour next step. Writes nothing to the vault unless the user asks to keep it (then `vault_write` to `notes/brainstorm-<slug>.md`).
+- Answer in the user's language (pt-BR by default when they write Portuguese).
 
 ## Procedure
 

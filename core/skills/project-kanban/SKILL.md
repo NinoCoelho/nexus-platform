@@ -1,17 +1,23 @@
 ---
 name: project-kanban
-description: Use when managing kanban boards for project work — creating cards, moving cards between lanes, querying across boards, spawning sessions from cards, or running daily standups. Works with boards created by project-init. Do not use for generic vault file operations or for creating new projects (use project-init instead).
+description: "Manage project kanban boards: create and move cards, query across boards, dispatch sessions from cards, and summarise board status; use for \"add a card\", \"move X to Testing\", \"what's overdue\", \"status do projeto\". Works with boards from project-init. Skip for creating new projects (project-init), a personal daily log (daily-standup) or generic vault file operations."
 type: procedure
 role: project-management
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
 # project-kanban
 
 Use when working with project kanban boards — creating cards from specs, moving cards, tracking progress, querying across boards, and spawning agent sessions from cards. Skip for creating new projects (use `project-init`), editing non-kanban vault files (use `vault_write`), or ad-hoc tasks with no project context.
+
+## Contract
+
+- **Receives**: a board path (`projects/<slug>/kanban.md`) or project slug, plus the action (card text/spec, move target, query, dispatch).
+- **Returns**: card/board changes made through `kanban_manage` (never by editing the `.md` directly), query results via `kanban_query`, sessions started via `dispatch_card`, or a status summary in the reply. Card dates are ISO `YYYY-MM-DD`; display dates and text in the user's language (pt-BR: `DD/MM/AAAA`).
 
 ## Board location
 

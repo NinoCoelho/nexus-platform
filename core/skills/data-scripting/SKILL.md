@@ -1,11 +1,12 @@
 ---
 name: data-scripting
-description: Operational playbook for data-shaped work in Nexus — pick the right tool for CSV/TSV/JSON/data-table tasks, recover from common failures, and run bulk imports without burning turns. Use after `scripting-plan` has gated the request, or any time you're working with .csv / .tsv / .json / .parquet / data-tables / "import this", "analyze that", "transform these rows".
+description: Use when working with .csv / .tsv / .json / data-tables / datatable apps - "import this", "analyze that", "transform these rows", monthly trends, joins, bulk imports. Picks the right tool (vault_csv, datatable_manage), runs the schema -> plan -> analyze -> evaluate loop and recovers from common failures. Use after `scripting-plan` has gated the request. Skip for prose notes (vault_read/vault_write) or kanban boards (kanban_manage).
 type: procedure
 role: data
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
@@ -98,138 +99,15 @@ If validation failed → adjust the script and re-run (back to step 3).
 |---|---|
 | `*.csv` / `*.tsv` | `vault_csv` |
 | `*.md` with frontmatter `data-table-plugin: basic` | `datatable_manage` |
-| `*.md` with frontmatter `kanban-plugin: basic` | `kanban_tool` |
+| `*.md` with frontmatter `kanban-plugin: basic` | `kanban_manage` |
 | `*.md` (no plugin tag) | `vault_read` / `vault_write` |
 
 **When `vault_csv` returns `hint.tool: datatable_manage`**, switch tools and continue — don't stop.
 
-## The `analyze` action — writing effective scripts
+## More detail (read on demand, via `skill_view` with the file path)
 
-### Template
+- `reference/analyze-scripts.md` - writing effective `analyze` scripts (template, rules)
+- `reference/recovery.md` - failure recovery (ModuleNotFoundError, terminal, script/SQL errors, sub-agent limits)
+- `reference/recipes.md` - bulk import, lookups, multi-table writes, anti-patterns, worked examples
 
-```python
-# Validate input matches expectations from step 1
-assert_row_count(min=1)
-print(f"Rows: {len(t)}, Columns: {list(t.columns)}")
-
-# Core analysis
-result = t.groupby('category').agg(
-    count=('id', 'count'),
-    total=('amount', 'sum'),
-).reset_index()
-print("## Results")
-print(result.to_markdown(index=False))
-
-# Cross-validation
-print(f"Validation: total rows={len(t)}, grouped sum={result['count'].sum()}")
-```
-
-### Rules
-
-1. **Always start with validation** — `assert_row_count` or a manual check against the count from `schema`.
-2. **Always print your results** — unprinted computations are lost.
-3. **Keep it focused** — one script does one analysis. If you need a second angle, make a second `analyze` call.
-4. **Handle messy data** — use `pd.to_numeric(..., errors='coerce')` for numeric columns that might have strings.
-5. **Don't import extra libraries** — only `duckdb`, `pandas`, `numpy` are available. If you need something else, use `terminal` instead.
-
-## Failure recovery — concrete rules
-
-### `vault_csv` returns `ModuleNotFoundError`
-
-Almost always `pytz` on a TZ-aware timestamp. Treat as **permanent fail** — pivot once.
-
-- Pivot: `vault_csv action=query` with `CAST(col AS VARCHAR)` to bypass the timezone parser.
-- Or: `vault_csv action=analyze` — pandas reads timestamps as strings by default.
-
-Do **not** retry the same `vault_csv` call expecting it to start working.
-
-### `terminal unavailable: handler not wired`
-
-Often transient. Recovery:
-
-1. Retry once with `terminal command='echo ok'`.
-2. If that succeeds → re-issue.
-3. If it fails again → use `vault_csv` / `datatable_manage` tools instead.
-
-### `analyze` script error
-
-Read the `error` field in the response. Common causes:
-- KeyError: column name mismatch (check schema from step 1)
-- TypeError: data type mismatch (use `pd.to_numeric` or explicit casts)
-- Timeout: script too complex — break into smaller steps
-
-Fix and re-run. Two strikes → switch to `query` with SQL or `terminal`.
-
-### `vault_csv query` SQL error
-
-DuckDB error messages name the column. Read the error, inspect with `action=schema`, retry once with the fix. If it fails again, switch to `analyze`.
-
-### Sub-agent context limit
-
-Caused by sub-agent re-fetching schema. Fix at spawn time:
-- Stage inputs **inside the vault**.
-- Include the target table schema **verbatim** in the sub-agent prompt.
-- Tell the sub-agent exactly one thing: "call `add_rows` once with the JSON below, then return the row count".
-
-## Bulk-import recipe (CSV → data-table)
-
-1. **Inspect the source.** `vault_csv action=schema path=<csv>`.
-2. **Inspect the target.** `datatable_manage action=view path=<table.md>`.
-3. **Map columns.** Confirm the mapping in one line of prose.
-4. **One-shot.** `datatable_manage action=import_csv path=<table.md> source=<csv> mapping={...}`. Done.
-5. **Fallback for transforms.** Use `vault_csv action=analyze` to produce the transformed data, then `add_rows`.
-
-## Lookups — never trust a single page
-
-When the user asks "show me X / find Y / does Z exist," use `datatable_manage action=find_rows`:
-- `where: {field: value}` — exact match.
-- `q: "<substring>"` — case-insensitive substring across text fields + `_id`.
-
-`list_rows` is for **paginated browsing** (CRUD verification), not lookups. If you scan one page and don't find it, you haven't proven it doesn't exist.
-
-**Concrete failure to avoid**: user asked "show me John Doe" against a 145-row table. Agent called `list_rows` (got 25 rows), didn't see John Doe, answered "not found." John Doe was on page 2.
-
-Rules:
-1. Use `find_rows q="John Doe"` for any lookup.
-2. If `truncated: true`, you **must** iterate or pivot to `find_rows`.
-3. Frame zero-match responses: *"I searched all 145 patients by name — no match for 'John Doe'."*
-
-## Multi-table writes — plan, then verify
-
-1. **Enumerate writes** upfront. List target tables and content.
-2. **Execute in dependency order** (parents before children).
-3. **Verify.** Call `datatable_manage action=view` on every table you wrote to. Check `row_count` matches expectation.
-4. **Surface failures.** If any write failed, say so explicitly.
-
-## Anti-patterns
-
-- **Pulling raw rows into context for analysis.** Use `analyze` (Python) or `query` with GROUP BY. The model should receive reports, not datasets.
-- **Using `view` to get all rows.** `view` returns schema + 3 sample rows. For analysis, use `analyze` or `query`.
-- **Code theater.** Pasting ` ```python ` blocks instead of calling a tool. If you want to run Python, use `analyze`.
-- **`vault_read` on a `.csv`** before `vault_csv schema`. Pulls raw rows into context — expensive and unnecessary.
-- **Re-reading the same file across turns.** Cache schema in your reasoning.
-- **"I don't have access to your files"** — false when the file is in the vault.
-- **"Please share the file"** for a path the user already named.
-- **Producing record-shaped output from a `vault_list` alone.** That's hallucination. Read the data first.
-- **Retrying the same failing tool call 3+ times.** Two strikes — pivot.
-- **Spawning sub-agents that re-discover schema.** Include schema in spawn prompt.
-
-## What good looks like
-
-> User: "What's the monthly revenue trend for 2025? Which products drive the most revenue?"
->
-> Turn 1: `vault_csv action=schema path=shop/orders.csv` + `vault_csv action=describe path=shop/orders.csv` (parallel).
-> Turn 2: Plan + `vault_csv action=analyze path=shop/orders.csv script="..."`
->   (script filters to 2025, groups by month and by product, prints two tables, validates totals).
-> Turn 3: Evaluate the printed report, present formatted answer to user.
-
-> User: "Reconstruct patient 289624's clinical history from `Clinica Junior/289624/`."
->
-> Turn 1: `vault_csv action=schema` on all three CSVs.
-> Turn 2: `vault_csv action=analyze` joining patient/scheduling/records, printing a timeline.
-> Turn 3: Final answer from the printed report.
-
-> User: "Import these 1k rows into the bugs table."
->
-> Turn 1: `vault_csv action=schema path=imports/bugs.csv` + `datatable_manage action=view path=data/bugs.md` (parallel).
-> Turn 2: `datatable_manage action=import_csv path=data/bugs.md source=imports/bugs.csv mapping={...}`. Done.
+Hard rules: never pull raw rows into context for analysis; first read of a CSV is `vault_csv action=schema`; two failed strikes on the same call means pivot tools.

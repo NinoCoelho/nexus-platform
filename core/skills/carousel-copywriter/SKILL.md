@@ -1,11 +1,12 @@
 ---
 name: carousel-copywriter
-description: Generate LinkedIn carousel slide copy using the Sharp Cut style. Called by iterative-carousel-coordinator during creation and revision cycles -- do not call directly.
+description: Write LinkedIn carousel slide copy in the Sharp Cut style (10 slides + speaker notes); internal step of iterative-carousel-coordinator. Skip when the user asks for a carousel directly (use iterative-carousel-coordinator), a plain post caption (social-media-caption) or an article (iterative-editorial-coordinator).
 type: procedure
 role: content
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
@@ -14,6 +15,12 @@ nexus_authored_by: builtin
 - **ONLY when called by iterative-carousel-coordinator** during a carousel creation or revision cycle
 - Never invoke directly for user carousel requests -- use iterative-carousel-coordinator instead
 - This skill is the creative engine within that workflow, not the entry point
+
+## Contract
+
+- **Receives** (from the coordinator, in the prompt): topic/source material or facts, angle, and for revisions the reviewer's "Priority Fixes" plus the previous version. No file input.
+- **Returns**: the carousel as markdown in the exact format under "Output Format" (title, thesis, slides 1-10 labelled HOOK/FRAME/CORE/COUNTER/CUT/QUESTION, word count, speaker notes). The coordinator saves it as `{carousel-slug}.md` in the vault; this skill writes no files.
+- **Language**: write in the language of the brief (pt-BR by default when the user writes Portuguese): "R$ 1,5 mi", "16 semanas", "12 de março de 2026", direct "você" tone, no machine-translated idioms. Preserve source numbers exactly.
 
 ## The Sharp Cut Voice
 

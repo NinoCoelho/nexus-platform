@@ -1,11 +1,12 @@
 ---
 name: daily-news-summary
-description: Gather and summarize the latest news from major RSS feeds into a structured daily briefing saved to the vault.
+description: "Use when the user wants a daily news briefing (\"news today\", morning summary, market and tech headlines) aggregated from NewsAPI, Tavily and RSS feeds and saved to the vault, optionally followed by an editorial. Skip for a single-topic question (use web-research) or LinkedIn News (use linkedin-news-extractor)."
 type: procedure
 role: research
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 requires_keys:
   - NEWS_API_KEY
@@ -14,7 +15,7 @@ requires_keys:
 
 # Daily News Summary
 
-**Use this whenever you need to gather and summarize the latest news from major RSS feeds.** Prefer this over manually checking individual news sites -- it aggregates multiple sources efficiently and produces a structured daily briefing.
+**Use this whenever you need to gather and summarize the latest news from major RSS feeds.** Fetch with `http_call` (it substitutes `$NEWS_API_KEY` / `$TAVILY_API_KEY`); if a key is missing, use the RSS feeds only.
 
 ## When to use
 - Starting the day and want a quick news briefing
@@ -32,7 +33,7 @@ Use NewsAPI and Tavily as primary structured sources, then supplement with RSS.
 ```
 GET https://newsapi.org/v2/top-headlines?country=us&pageSize=20&apiKey=$NEWS_API_KEY
 GET https://newsapi.org/v2/top-headlines?country=us&category=technology&pageSize=15&apiKey=$NEWS_API_KEY
-GET https://newsapi.org/v2/top-headlines?country=us&category=business&pageSize=15&ApiKey=$NEWS_API_KEY
+GET https://newsapi.org/v2/top-headlines?country=us&category=business&pageSize=15&apiKey=$NEWS_API_KEY
 ```
 
 **NewsAPI -- everything (topic search):**
@@ -49,33 +50,17 @@ Body: {"api_key": "$TAVILY_API_KEY", "query": "today's top tech and business new
 
 ### 1b. Fetch RSS feeds (supplement)
 
-```bash
-# Business & Finance
-curl -s "https://www.cnbc.com/id/10000664/device/rss/rss.html" > /tmp/cnbc.xml
-curl -s "https://feeds.a.dj.com/rss/RSSMarketsMain.xml" > /tmp/wsj.xml
-curl -s "https://rss.nytimes.com/services/xml/rss/nyt/Business.xml" > /tmp/nyt.xml
-curl -s "https://www.ft.com/world?format=rss" > /tmp/ft.xml
-curl -s "https://feeds.bbci.co.uk/news/business/rss.xml" > /tmp/bbc-biz.xml
+Fetch each feed with `http_call` (GET, no key needed); the response is XML, so read `<item><title>` / `<description>` / `<pubDate>` from it directly. Fetch in parallel (one message, several calls) and skip any feed that fails.
 
-# Technology
-curl -s "https://techcrunch.com/feed/" > /tmp/tc.xml
-curl -s "https://www.theverge.com/rss/index.xml" > /tmp/verge.xml
-curl -s "https://arstechnica.com/feed/" > /tmp/ars.xml
-curl -s "https://feeds.bbci.co.uk/news/technology/rss.xml" > /tmp/bbc-tech.xml
+- Business & Finance: `https://www.cnbc.com/id/10000664/device/rss/rss.html`, `https://feeds.a.dj.com/rss/RSSMarketsMain.xml`, `https://rss.nytimes.com/services/xml/rss/nyt/Business.xml`, `https://www.ft.com/world?format=rss`, `https://feeds.bbci.co.uk/news/business/rss.xml`
+- Technology: `https://techcrunch.com/feed/`, `https://www.theverge.com/rss/index.xml`, `https://arstechnica.com/feed/`, `https://feeds.bbci.co.uk/news/technology/rss.xml`
+- General: `https://www.theguardian.com/world/rss`
 
-# General
-curl -s "https://www.theguardian.com/world/rss" > /tmp/guardian.xml
-```
+For large feeds pass `save_to` (a vault path) and read the head with `vault_read`, or let `http_call` return the text and keep only the first 10-15 items per feed.
 
 ### 2. Parse RSS and extract top headlines (first 10-15 items per feed)
 
-Use `grep` to extract titles and descriptions:
-
-```bash
-grep -E '<title>|<description>|<pubDate>' /tmp/cnbc.xml | head -40
-grep -E '<title>|<description>|<pubDate>' /tmp/wsj.xml | head -40
-grep -E '<title>|<description>|<pubDate>' /tmp/nyt.xml | head -40
-```
+Extract title, description and pubDate of the first 10-15 items of each fetched feed (from the `http_call` results); ignore the feed-level `<title>`.
 
 ### 3. Analyze and categorize the headlines
 
@@ -124,8 +109,7 @@ Use `vault_write` to save the editorial:
 ```python
 vault_write(
   path="articles/editorial-YYYY-MM-DD.md",
-  content="<full editorial markdown>",
-  frontmatter={"tags": ["editorial", "analysis"], "date": "YYYY-MM-DD"}
+  content="---\ntags: [editorial, analysis]\ndate: YYYY-MM-DD\n---\n\n<full editorial markdown>"
 )
 ```
 

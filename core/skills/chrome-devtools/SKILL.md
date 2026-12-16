@@ -1,8 +1,15 @@
 ---
 name: chrome-devtools
-description: Control a dedicated Chrome instance via the `browser` tool (CDP computer-use). Use for browser automation, page interaction, screenshots, form filling, and JS execution. Prefer over web_scrape when you need authenticated sessions, JS-heavy pages, or real browser interaction. NOT for Chrome side-panel chats — there the `browser` tool is policy-blocked; use the `page` tool on the user's real tab instead.
+description: Control a dedicated Chrome instance via the `browser` tool (CDP computer-use). Use for browser automation, page interaction, screenshots, form filling, and JS execution. Prefer over web_scrape when you need authenticated sessions, JS-heavy pages, or real browser interaction. NOT for Chrome side-panel chats — there the `browser` tool is policy-blocked; use the `page` tool on the user's real tab instead. Skip when a plain page fetch suffices (`web_scrape`).
+type: procedure
+role: automation
+platform: nexus
+platform_version: "0.1"
+nexus_status: stable
 requires: [satellite]
 tools: [browser, site_credentials]
+runs_on: device
+nexus_authored_by: builtin
 ---
 
 ## When to use
@@ -62,22 +69,11 @@ Do NOT ask the user to type a password into the chat and do NOT hardcode credent
 
 The password never appears in tool arguments, results, or the transcript. Manual login in the visible Chrome window remains a fallback when a site needs 2FA or a captcha.
 
-## Legacy fallback: the vault helper
-
-`vault://scripts/cdp_helper.py` still works (same Chrome, port 9223, `~/.nexus-platform/chrome-profile`) for edge cases the tool doesn't cover (multi-tab orchestration via the browser-level WebSocket, waiting on CDP *events*). Prefer the `browser` tool — it's faster (persistent connection, no subprocess per step), records activity for the user, and needs no venv.
-
-```python
-sys.path.insert(0, os.path.expanduser('~/.nexus-platform/vault/scripts'))
-from cdp_helper import CDP, ensure_running, get_tabs, launch
-```
-
-The `CDP` class provides: `navigate(url)`, `js(expression)`, `click(selector)`, `fill(selector, value)`, `type_text(selector, text)`, `screenshot(path)`, `dom_text(selector)`, `html(selector)`, `wait_for(event)`, `send(method, params)`.
-
 ## Gotchas
 - **Profile persistence**: `~/.nexus-platform/chrome-profile/` (main) and `~/.nexus-platform/browser-profiles/project-<id>/` persist cookies, logins, and localStorage across sessions. This is intentional — once you log in, you stay logged in.
 - **Port 9223** for the main browser (avoids collision with the user's main Chrome on 9222); project browsers scan upward from there. `[browser] cdp_port` in config overrides.
 - **Headless mode**: Not used — the user needs to see the browser to log in.
-- **Only one CDP connection per target**: If you get "target closed" errors from the legacy helper, the previous websocket session didn't close cleanly. Retry. (The `browser` tool reconnects automatically.)
+- **Only one CDP connection per target**: The `browser` tool reconnects automatically; if you get "target closed", retry the action.
 - **Large pages**: `read`/`dom_text` are token-bounded by design; use selectors + `js` for specific fragments instead of dumping the DOM.
 - **Extensions**: Extensions from the user's main Chrome profile won't load. Install them manually in this Chrome instance.
 - **Synthetic events**: Some sites ignore non-trusted input events; `js` is the fallback for those.

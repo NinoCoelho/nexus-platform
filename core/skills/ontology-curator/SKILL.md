@@ -1,17 +1,23 @@
 ---
 name: ontology-curator
-description: Inspect or evolve the GraphRAG ontology (entity types + relations) when the user asks to "review", "extend", "clean up", or "propose changes to" the ontology, or analyze vault docs to suggest new types.
+description: "Inspect or evolve the GraphRAG ontology (entity types and relations) via ontology_manage: view, add/update/remove, or propose new types from vault notes; use for \"review/extend/clean up the ontology\", \"mostre a ontologia\". Skip when the task is tagging or linking one note (vault-curator) or querying the graph for answers (vault_semantic_search)."
 type: procedure
 role: graphrag
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
 # ontology-curator
 
 Use whenever the user asks about the GraphRAG ontology — listing it, adding/removing types, or analyzing vault content to suggest improvements. The ontology lives at `~/.nexus-platform/vault/_system/ontology/` (CSV + INSTRUCTIONS.md). Both the user and you can edit it via `ontology_manage`.
+
+## Contract
+
+- **Receives**: a request (view / CRUD on a type or relation / "analyse my notes") and optionally the vault paths to analyse.
+- **Returns**: the `ontology_manage` result (current ontology, or the diff the user approves via `ask_user`). The CSV files under `_system/ontology/` are changed only through `ontology_manage`, never `vault_write`. Reply in the user's language.
 
 ## When to use
 
@@ -51,6 +57,6 @@ Never edit the ontology files via `vault_write` directly — go through `ontolog
 
 - snake_case names only (`approved_by`, not `approvedBy` or `approved-by`). The tool rejects anything else.
 - Keep the ontology lean. < 20 types and < 25 relations is the comfortable zone; beyond that, similarity classification gets fuzzy.
-- Existing extractions in the graph keep their old type labels. For a full re-extraction with the new ontology, tell the user to run `uv run nexus graphrag reindex` (it's not automatic — re-indexing the whole vault is expensive).
+- Existing extractions in the graph keep their old type labels. For a full re-extraction with the new ontology, tell the user to run `uv run nexus graphrag reindex` from the repository root (or use Settings → GraphRAG → Reindex in the UI); it is not automatic because re-indexing the whole vault is expensive.
 - After you change the embedder model (or the user does), `/graph/knowledge/health` may report a `stale_warning`. That's separate from ontology changes — it means the existing vectors were built with a different embedder. Ask the user if they want to run reindex.
 - If `propose_from_documents` errors with "ask_user is unavailable", you're being called outside a chat session. Fall back to making CRUD calls (add_type / add_relation) one by one with the user's prior approval embedded in the conversation.

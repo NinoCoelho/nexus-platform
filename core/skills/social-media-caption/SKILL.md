@@ -1,11 +1,12 @@
 ---
 name: social-media-caption
-description: Use this whenever you need to create a caption for Instagram, TikTok, LinkedIn, or any social media post. Uses the HOOK + PAS (Problem, Agitation, Solution) + CTA + Hashtags framework. Prefer over ad-hoc caption writing.
+description: Write a social-media caption (Instagram, TikTok, LinkedIn, YouTube, Reels) with the HOOK + PAS + CTA + Hashtags framework; use for "write a caption", "texto pro post". Skip when the user wants carousel slides (iterative-carousel-coordinator), a long article (iterative-editorial-coordinator) or video script/subtitles (video-caption-writer).
 type: procedure
 role: content
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
@@ -13,6 +14,12 @@ nexus_authored_by: builtin
 - Writing captions for Instagram posts, Reels, TikTok, LinkedIn, YouTube, or any social media
 - Trigger: "write a caption", "social media post text", "caption for instagram", "social media text"
 - Works for any niche or topic
+
+## Contract
+
+- **Receives**: topic or post description, platform, optional video script (pasted or vault path), audience, CTA goal and client/brand name.
+- **Returns**: copy-paste-ready plain text (hook, body, CTA, hashtags) in the reply, and the same text saved with `vault_write` at `social-captions/{slug}.md`; cite the path.
+- **Language and tone**: the user's language, pt-BR by default when they write Portuguese: direct "você", natural Brazilian phrasing, dates as "12/03" or "12 de março", money as "R$ 1.234,56". If a client brand is named, read its `voice` and branded hashtag from `brand-kit` (`brand.py show` / `tokens`) instead of guessing the tone.
 
 ## Steps
 

@@ -1,6 +1,13 @@
 ---
 name: material-takeoff
-description: Parse CAD/BIM/PDF files (IFC, DXF, DWG, Bluebeam PDF, raw blueprint PDF, CSV) and generate a structured material takeoff table with counts of doors, windows, outlets, and other building components.
+description: Parse CAD/BIM/PDF files (IFC, DXF, DWG, Bluebeam PDF, raw blueprint PDF, CSV) into a structured material takeoff table counting doors, windows, outlets and other building components; use for "material takeoff", "quantity survey", "count the windows/doors/outlets", "bill of materials from this drawing". Skip for plain spreadsheets that need no drawing parsing (use scripting-plan / vault_csv).
+type: procedure
+role: extraction
+platform: nexus
+platform_version: "0.1"
+nexus_status: stable
+runs_on: any
+nexus_authored_by: builtin
 ---
 
 ## When to use
@@ -28,7 +35,15 @@ Check the file extension and probe the file:
 
 ### 2. Dependencies
 
-This skill has an isolated Python environment managed by Nexus. After calling `skill_view(name="material-takeoff")`, use the `python.path` from the response to run scripts that import `ifcopenshell`, `ezdxf`, `pymupdf`, or `openpyxl`.
+This skill has an isolated Python environment managed by Nexus. After calling `skill_view(name="material-takeoff")`, use the `python.path` from the response (`$SKILL_PYTHON`) to run scripts that import `ifcopenshell`, `ezdxf`, `pymupdf`, or `openpyxl`.
+
+The `terminal` usually runs in the server sandbox, which cannot see the vault: copy the drawing with `workspace_transfer` (`direction: "to_workspace"`, `vault_path`, `workspace_path: "/workspace/<file>"`) and parse `/workspace/<file>`. The takeoff table itself is delivered through `datatable_manage` (Step 5), which writes to the vault directly; if you also produce a file (e.g. xlsx/csv export), deliver it with `workspace_transfer` (`direction: "to_vault"`) and cite the returned `link`. If `executed_on` shows the user's own computer, files are already on their disk. Never build bridges with `http_call`.
+
+Preflight (only the engines the format needs):
+
+```bash
+command -v dwg2svg >/dev/null || ls /opt/qcad*/dwg2svg /Applications/QCAD.app/Contents/MacOS/dwg2svg >/dev/null 2>&1 || echo "optional (DWG fallback only): dwg2svg missing -- brew install --cask qcad (macOS)"
+```
 
 For DWG files that ezdxf can't read, install QCAD:
 ```bash
@@ -42,221 +57,17 @@ brew install --cask qcad
 
 ### 3. Parse based on format
 
-#### 3a. IFC path (richest, most accurate)
+Full code and format-specific gotchas live in [reference/parsers.md](reference/parsers.md) (read only the section for the detected format):
 
-```python
-import ifcopenshell
+| Format | Section | Confidence |
+|---|---|---|
+| IFC | 3a (ifcopenshell, `IFC_CATEGORIES` map) | exact |
+| DWG that ezdxf cannot read | 3b (QCAD `dwg2svg` -> SVG geometry; needs `viewBox` normalization) | approximate |
+| DXF | 3c (ezdxf, count `INSERT` blocks) | exact for named blocks |
+| Bluebeam PDF | 3d (pymupdf annotations) | exact |
+| Raw blueprint PDF | 3e (`ocr_image` tool or pymupdf text) | approximate |
+| CSV/Excel | 3f (`vault_csv` or pandas) | exact |
 
-model = ifcopenshell.open(file_path)
-
-IFC_CATEGORIES = {
-    "IfcDoor": "Door",
-    "IfcWindow": "Window",
-    "IfcElectricAppliance": "Electric Appliance",
-    "IfcFlowTerminal": "Fixture/Outlet",
-    "IfcLightFixture": "Light Fixture",
-    "IfcSwitchingDevice": "Switch",
-    "IfcTransportElement": "Elevator/Stair",
-    "IfcFurniture": "Furniture",
-    "IfcSanitaryTerminal": "Sanitary Fixture",
-    "IfcFireSuppressionTerminal": "Fire Suppression",
-    "IfcPipeSegment": "Pipe",
-    "IfcDuctSegment": "Duct",
-    "IfcCableSegment": "Cable",
-    "IfcBuildingElementProxy": "Building Element (Proxy)",
-}
-
-for ifc_type, category in IFC_CATEGORIES.items():
-    elements = model.by_type(ifc_type)
-    for el in elements:
-        name = el.Name or "Unnamed"
-        if el.is_a("IfcElement"):
-            rels = el.IsDefinedBy
-            # Extract properties, material, quantity sets
-        # Get level/floor via ContainedInStructure
-```
-
-- Confidence: **exact**
-
-#### 3b. DWG → SVG fallback path (when ezdxf can't read the DWG)
-
-Use this when `ezdxf.readfile(dwg_path)` raises an exception (unsupported DWG version).
-
-**Step 3b-1: Convert DWG to SVG via QCAD**
-
-```bash
-# Find dwg2svg binary
-DWG2SVG=$(find / -name "dwg2svg" -type f 2>/dev/null | head -1)
-# Common paths: /opt/qcad*/dwg2svg, /Applications/QCAD.app/Contents/MacOS/dwg2svg
-
-$DWG2SVG -f -o /tmp/floor.svg /path/to/input.dwg
-# -f = force overwrite, -o = output path
-```
-
-**Step 3b-2: Run the SVG geometry analysis script**
-
-Run this via `terminal` with a heredoc (`python3 << 'PYEOF' ... PYEOF`).
-The script handles coordinate normalization, entity classification, and room counting in one pass.
-
-```python
-import re, math
-from collections import Counter, defaultdict
-
-with open('/tmp/floor.svg', 'r') as f:
-    content = f.read()
-
-# Extract viewBox for coordinate normalization
-vb_match = re.search(r'viewBox="([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)"', content)
-VB_X = float(vb_match.group(1))
-VB_Y = float(vb_match.group(2))
-
-def norm(x, y):
-    """Convert absolute SVG coords to drawing-relative coords."""
-    return (x - VB_X, y - VB_Y)
-
-# Parse entities: QCAD SVG uses <!--EntityType--> comments before each <path>
-segments = re.split(r'(<!--\s*\w+\s*-->)', content)
-entities = []
-current_type = None
-for seg in segments:
-    type_match = re.match(r'<!--\s*(\w+)\s*-->', seg)
-    if type_match:
-        current_type = type_match.group(1)
-    elif current_type:
-        path_match = re.search(r'<path d="([^"]+)"', seg)
-        color_match = re.search(r'stroke:(#[0-9a-fA-F]+)', seg)
-        fill_match = re.search(r'fill:(#[0-9a-fA-F]+)', seg)
-        if path_match:
-            entities.append({
-                'type': current_type,
-                'path': path_match.group(1),
-                'color': color_match.group(1) if color_match else (fill_match.group(1) if fill_match else 'none'),
-            })
-
-# ---- LINE ANALYSIS ----
-lines = []
-for e in entities:
-    if e['type'] != 'Line':
-        continue
-    nums = [float(x) for x in re.findall(r'[-\d.]+', e['path'])]
-    if len(nums) >= 4:
-        x1, y1 = norm(nums[0], nums[1])
-        x2, y2 = norm(nums[2], nums[3])
-        length = math.sqrt((x2-x1)**2 + (y2-y1)**2)
-        lines.append({'length': length, 'color': e['color']})
-
-# ---- HATCH (ROOM) ANALYSIS ----
-hatches = []
-for e in entities:
-    if e['type'] != 'Hatch':
-        continue
-    nums = [float(x) for x in re.findall(r'[-\d.]+', e['path'])]
-    pts = []
-    for i in range(0, len(nums)-1, 2):
-        pts.append(norm(nums[i], nums[i+1]))
-    if len(pts) >= 3:
-        w = max(p[0] for p in pts) - min(p[0] for p in pts)
-        h = max(abs(p[1]) for p in pts) - min(abs(p[1]) for p in pts)
-        cx = sum(p[0] for p in pts)/len(pts)
-        cy = sum(abs(p[1]) for p in pts)/len(pts)
-        hatches.append({'width': w, 'height': h, 'cx': cx, 'cy': cy, 'color': e['color']})
-
-# Cluster hatches into unique room regions (multiple patterns overlap same room)
-unique_regions = []
-used = set()
-for i in range(len(hatches)):
-    if i in used:
-        continue
-    h1 = hatches[i]
-    cluster = [i]
-    for j in range(i+1, len(hatches)):
-        if j in used:
-            continue
-        h2 = hatches[j]
-        if abs(h1['cx'] - h2['cx']) < 100 and abs(h1['cy'] - h2['cy']) < 100:
-            cluster.append(j)
-            used.add(j)
-    used.add(i)
-    unique_regions.append({
-        'cx': h1['cx'], 'cy': h1['cy'],
-        'width': max(hatches[k]['width'] for k in cluster),
-        'height': max(hatches[k]['height'] for k in cluster),
-        'patterns': len(cluster),
-        'colors': list(set(hatches[k]['color'] for k in cluster))
-    })
-
-# ---- CLASSIFICATION HEURISTICS ----
-wall_lines = [l for l in lines if l['length'] > 100]
-feature_lines = [l for l in lines if 20 < l['length'] <= 100]
-detail_lines = [l for l in lines if l['length'] <= 20]
-door_scale_lines = [l for l in lines if l['color'] == '#0000ff' and 15 < l['length'] < 50]
-estimated_doors = len(door_scale_lines) // 2
-
-large_rooms = [r for r in unique_regions if r['width']*r['height'] > 200000]
-medium_rooms = [r for r in unique_regions if 50000 < r['width']*r['height'] <= 200000]
-small_rooms = [r for r in unique_regions if r['width']*r['height'] <= 50000]
-
-# ---- OUTPUT ----
-print(f"=== MATERIAL TAKEOFF ===")
-print(f"Total entities: {len(entities)}")
-print(f"Lines: {len(lines)} (wall: {len(wall_lines)}, feature: {len(feature_lines)}, detail: {len(detail_lines)})")
-print(f"Hatch regions: {len(unique_regions)} ({len(large_rooms)} L, {len(medium_rooms)} M, {len(small_rooms)} S)")
-print(f"Estimated doors: {estimated_doors}")
-print(f"Hatch colors: {dict(Counter(h['color'] for h in hatches))}")
-```
-
-- Confidence: **approximate** — no block names or text labels from SVG export
-
-#### 3c. DXF path
-
-```python
-import ezdxf
-
-doc = ezdxf.readfile(file_path)
-msp = doc.modelspace()
-
-block_counts = {}
-for entity in msp.query("INSERT"):
-    block_name = entity.dxf.name.upper()
-    layer = entity.dxf.layer
-    block_counts[block_name] = block_counts.get(block_name, 0) + 1
-
-# Group by block name → categorize (door/window/outlet/other)
-```
-
-- Confidence: **exact** for named blocks
-
-#### 3d. Bluebeam PDF path
-
-```python
-import fitz  # pymupdf
-
-doc = fitz.open(pdf_path)
-markups = []
-for page_num, page in enumerate(doc):
-    annots = page.annots()
-    if not annots:
-        continue
-    for annot in annots:
-        info = annot.info
-        markups.append({
-            "subject": info.get("subject", ""),
-            "title": info.get("title", ""),
-            "content": info.get("content", ""),
-            "page": page_num + 1,
-        })
-# Group by subject → material category
-```
-
-- Confidence: **exact**
-
-#### 3e. Raw blueprint PDF (OCR fallback)
-
-Use `ocr_image` tool or pymupdf text extraction. Confidence: **approximate**.
-
-#### 3f. CSV/Excel
-
-Use `vault_csv` or pandas. Auto-detect columns. Confidence: **exact**.
 
 ### 4. Normalize to common schema
 
@@ -277,7 +88,7 @@ Every parser outputs rows matching this schema:
 
 ### 5. Create vault data-table
 
-Create at `takeoffs/<project-slug>.md` using `datatable_manage action=create_table` then `add_rows`.
+Create at `takeoffs/<project-slug>.md` using `datatable_manage action=create_table` (path = that file) then `add_rows`.
 
 ### 6. Print summary report
 
@@ -288,13 +99,7 @@ Create at `takeoffs/<project-slug>.md` using `datatable_manage action=create_tab
 
 ## Gotchas
 
-- **DWG binary is the hardest format.** ezdxf supports some DWG versions but many fail (especially AC1027+). Reliable fallback: QCAD `dwg2svg` → SVG geometry parser. Always try ezdxf first, then fall back to SVG.
-- **SVG export loses text/labels.** MTEXT, TEXT, dimension annotations are NOT in QCAD SVG output. Room names, dimensions, block names — all lost. SVG-derived takeoffs are always "approximate" confidence.
-- **SVG coordinate normalization is critical.** The SVG uses absolute coordinates in the millions (e.g., 69221000). You MUST extract the `viewBox` attribute and subtract its origin (x, y) from all parsed coordinates. Without this, area calculations produce trillion-scale nonsense.
-- **SVG Y-axis is inverted.** QCAD applies `scale(1,-1)` to the group. Use `abs(p[1])` for Y when computing bounding boxes from polyline/hatch points.
-- **Hatch patterns overlap in the same room.** A single room has 2–8 overlapping hatch entities (different fill patterns). Cluster by center-point proximity (<100 units) to count distinct rooms, not individual hatches.
-- **Polylines also use absolute coords.** Apply `norm()` to polyline/hatch points too, not just lines. Width/height must be computed from normalized points.
-- **Color is the only layer proxy in SVG.** Layer names are lost. Stroke color is your only indicator: blue (#0000ff) = primary structure, green (#00ff00) = secondary, red (#ff0000) = tertiary.
+- **DWG binary is the hardest format.** ezdxf supports some DWG versions but many fail (especially AC1027+). Reliable fallback: QCAD `dwg2svg` → SVG geometry parser (3b; SVG pitfalls are listed at the end of `reference/parsers.md` — read them before using it). Always try ezdxf first.
 - **IFC type names vary by exporter.** Normalize via `IfcTypeObject`; fall back to class name. Some use `IfcBuildingElementProxy` for everything — keyword-match the `Name` field.
 - **DXF block names are firm-specific.** No standard naming. List all blocks on first run, let user map categories. Cache the mapping.
 - **Bluebeam annotations can be lost** if PDF was re-saved through non-Bluebeam tool. Check annotation count first; if zero, warn and fall back to OCR.

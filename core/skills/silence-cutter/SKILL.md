@@ -1,11 +1,12 @@
 ---
 name: silence-cutter
-description: Use this whenever you need to remove silence/dead-air from talking-head videos while preserving speech order. Supports both VAD-based (recommended) and FFmpeg silencedetect-based cutting with configurable padding, merge gaps, and audio crossfades. Prefer over manual ffmpeg for any silence removal task.
+description: Use this whenever you need to remove silence/dead-air from talking-head videos while preserving speech order. Supports both VAD-based (recommended) and FFmpeg silencedetect-based cutting with configurable padding, merge gaps, and audio crossfades. Prefer over manual ffmpeg for any silence removal task. Skip when the goal is removing background music (`voice-isolate`) or the video has no speech.
 type: procedure
 role: media
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
@@ -22,7 +23,7 @@ command -v ffmpeg  >/dev/null || { echo "missing: ffmpeg — install with: brew 
 command -v ffprobe >/dev/null || { echo "missing: ffprobe (ships with ffmpeg)"; exit 1; }
 ```
 
-This skill has an isolated Python environment managed by Nexus (provides `webrtcvad` for Mode 1). After calling `skill_view(name="silence-cutter")`, use the `python.path` from the response to run scripts. Modes 2 and 3 work without the venv.
+This skill has an isolated Python environment managed by Nexus (provides `webrtcvad` for Mode 1). After calling `skill_view(name="silence-cutter")`, use the `python.path` from the response to run scripts (it is what `"$SKILL_PYTHON"` stands for in the commands below). Modes 2 and 3 work without the venv.
 
 The 3 scripts ship inside this skill at `scripts/`. Reference them by skill-relative path. The agent's tools resolve the skill directory through `skill_view`; if running a script directly, use the absolute path `<skill-dir>/scripts/<name>.py`.
 
@@ -98,7 +99,10 @@ All modes write `<output>.segments.json` next to the output:
 }
 ```
 
-This file is the **interface contract** — downstream skills (zoom, captions, music) consume it.
+This file is the **interface contract** — downstream steps (zoom, captions, music) consume it; keep it next to the output.
+
+## Delivering the file
+The `terminal` usually runs in the server sandbox, which cannot see the vault. If the source video lives in the vault, stage it first with `workspace_transfer` (`direction: "to_workspace"`, `vault_path: "<folder>/<file>"`, `workspace_path: "/workspace/<file>"`) and work under `/workspace`. Deliver the result with `workspace_transfer` (`direction: "to_vault"`, `workspace_path: "/workspace/<file>"`, `vault_path: "<folder>/<file>"`) and cite the returned `link` to the user. Check `executed_on` in the `terminal` result: if it shows the user's own computer (satellite), the files are already on their disk and no transfer is needed. Never build bridges with `http_call` or poll for files that no tool will create.
 
 ## Gotchas
 - **Audio desync**: VAD cut uses `concat` (not `acrossfade`) to avoid progressive audio shortening. Polish cut uses `acrossfade` but with very short (0.06 s) durations.

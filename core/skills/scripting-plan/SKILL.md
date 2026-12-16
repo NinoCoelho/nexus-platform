@@ -6,6 +6,7 @@ role: planning
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
@@ -56,7 +57,7 @@ Any of these means this skill is in scope:
 | User named a CSV path | `vault_csv action=schema path=<...>` |
 | User named a data-table | `datatable_manage action=view path=<...>` |
 | User named a vault folder | `datatable_manage action=list_databases folder=<...>` |
-| User named a JSON file | `vault_read path=<...>` (small) or `terminal command='wc -c <path> && head -c 2000 <path>'` (large) |
+| User named a JSON file | `vault_read path=<...>` (use `head`/`limit` to slice large files; the `terminal` sandbox cannot see the vault) |
 | Free-form ask without a path | `vault_search query=<keywords>` first, then `ask_user` if needed |
 
 ## Analysis planning template

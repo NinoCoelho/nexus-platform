@@ -1,11 +1,12 @@
 ---
 name: cron-jobs-checker
-description: Use this whenever you need to check scheduled cron jobs, diagnose failures, retry missed runs, and fix broken jobs. Prefer over manually reading logs one by one.
+description: Use this whenever you need to check scheduled cron jobs, diagnose failures, retry missed runs, and fix broken jobs. Prefer over manually reading logs one by one. Skip when the schedule is not a system crontab entry (launchd, systemd timers, CI).
 type: procedure
 role: operations
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: device
 nexus_authored_by: builtin
 ---
 
@@ -13,6 +14,15 @@ nexus_authored_by: builtin
 - User asks "check jobs", "check cron", "what ran last night", "retry failed jobs"
 - Need to diagnose why a cron job didn't run or produced errors
 - Want to re-execute jobs that failed or were missed
+
+## Prerequisites
+
+This skill inspects the user's own system crontab and logs, so it only makes sense when `terminal` runs on their computer (`executed_on` shows the satellite). In the server sandbox there is no user crontab: stop and say so.
+
+```bash
+command -v crontab >/dev/null || { echo "missing: crontab -- install with: apt-get install cron (Debian/Ubuntu); built in on macOS"; exit 1; }
+crontab -l >/dev/null 2>&1 || echo "no crontab for this user (nothing to check)"
+```
 
 ## Steps
 

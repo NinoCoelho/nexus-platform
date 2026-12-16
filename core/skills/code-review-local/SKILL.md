@@ -1,11 +1,12 @@
 ---
 name: code-review-local
-description: Review the user's local code changes (uncommitted diff or current branch vs main) and surface concrete issues. Use when the user asks "review my changes", "what do you think of this code", or "before I push".
+description: Review the user's local code changes (uncommitted diff or branch vs a base) and report bugs, risks and nits with file:line; use for "review my changes", "what do you think of this code", "before I push". Skip for design/architecture discussions, post-merge retrospectives, or delegating the work to another model (coding-agents).
 type: procedure
 role: engineering
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: device
 nexus_authored_by: builtin
 requires: [satellite]
 tools: [terminal]
@@ -14,6 +15,18 @@ tools: [terminal]
 # code-review-local
 
 Use when the user wants a focused pre-push review of code they're working on. Skip for design discussions, architecture questions, or post-merge retrospectives.
+
+## Contract
+
+- **Receives**: a repo on the user's computer (default scope: uncommitted changes; optionally a base branch), reached through `terminal` on the user's machine (satellite).
+- **Returns**: findings in the reply, grouped Bugs / Risk / Maintainability / Style, each with `path:line`, diagnosis and fix, then a one-line verdict. Read-only: no edits, no commits, no linters or tests without consent.
+
+Pre-flight (stop and tell the user what is missing):
+
+```bash
+command -v git >/dev/null || { echo "missing: git"; exit 1; }   # brew install git / apt install git
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "not a git repository"; exit 1; }
+```
 
 ## Procedure
 

@@ -1,124 +1,72 @@
 ---
 name: carousel-pdf-builder
-description: Generate LinkedIn-ready carousel PDFs from Sharp Cut carousel markdown using Pillow + fpdf2. No design tools needed. Built on top of pdf-maker.
+description: Render carousel copy (slides typed HOOK/FRAME/CORE/COUNTER/CUT/QUESTION in markdown) into a LinkedIn-ready 1080x1350 PDF using the pdf-maker engine; use after the carousel copy exists ("generate the carousel PDF", "build the slides"). Skip for generic reports or one-pagers (use pdf-maker).
 type: procedure
 role: design
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
 ## When to use
 
-- After creating carousel copy (via iterative-carousel-coordinator), generate the visual PDF
-- Any time you have a carousel markdown file in the vault and need a LinkedIn-ready PDF
+- After carousel copy exists (via `iterative-carousel-coordinator`, optionally a design spec from `carousel-designer`), generate the visual PDF
+- Any time you have a carousel markdown (vault file or pasted) and need a LinkedIn-ready PDF
 - When the user says "generate the carousel PDF" or "build the slides"
 
-## Architecture
+## How it works
 
-```
-carousel-pdf-builder.py
-  +-- Parses carousel markdown -> slide data
-  +-- Auto-fetches stock photos (via stock-media skill)
-  +-- Builds blueprint (via pdf-maker.blueprint_carousel())
-  +-- Renders PDF (via pdf-maker.build_from_blueprint() + save_pdf())
-```
-
-The carousel builder is a thin layer on top of `pdf-maker.py`. All rendering, fonts, text-fitting, and PDF assembly happen in pdf-maker.
+There is no separate carousel script: this skill drives the `pdf-maker` engine (`blueprint_carousel()` -> `build_from_blueprint()` -> `save_pdf()`), which owns fonts, text-fit, themes and PDF assembly. Output pages are images (text is not selectable), which is fine for carousels.
 
 ## Prerequisites
 
-This skill has an isolated Python environment managed by Nexus (provides `Pillow` + `fpdf2`). After calling `skill_view(name="carousel-pdf-builder")`, use the `python.path` from the response (referred to as `$SKILL_PYTHON` below).
+This skill has an isolated Python environment (`Pillow` + `fpdf2`). After `skill_view(name="carousel-pdf-builder")`, use the `python.path` from the response as `$SKILL_PYTHON`.
 
 ```bash
-ls ~/.nexus-platform/fonts/Inter-ExtraBold.ttf ~/.nexus-platform/fonts/Montserrat-Regular.ttf 2>/dev/null || { echo "missing: Inter + Montserrat fonts at ~/.nexus-platform/fonts/"; exit 1; }
-ls ~/.nexus-platform/vault/scripts/pdf-maker.py 2>/dev/null || { echo "missing: pdf-maker.py in vault scripts"; exit 1; }
+test -f ~/.nexus-platform/skills/pdf-maker/scripts/pdf-maker.py || { echo "missing: pdf-maker skill (scripts/pdf-maker.py)"; exit 1; }
+ls ~/.nexus-platform/fonts/Inter-ExtraBold.ttf ~/.nexus-platform/fonts/Montserrat-Regular.ttf 2>/dev/null || echo "warning: Inter/Montserrat missing in ~/.nexus-platform/fonts -- pdf-maker falls back to Arial"
 ```
 
 ## Steps
 
-### 1. Verify dependencies
+### 1. Get the copy and (optionally) the design spec
+
+Read the carousel markdown. Each slide is a `##`/`###` heading naming its type (`HOOK`, `FRAME`, `CORE`, `COUNTER`, `CUT`, `QUESTION`) followed by its lines; stop at the `Speaker Notes` heading (any level) -- notes are never rendered. If the markdown lives in the vault and the terminal is in the server sandbox, copy it with `workspace_transfer` (`direction: "to_workspace"`). Line conventions understood by the engine: `**bold**` = headline, `→ text` = accent bullet, `— text` = muted source line, anything else = body.
+
+### 2. Build
+
+Write the slides to `/workspace/slides.json` as `[{"type": "HOOK", "lines": ["..."]}, ...]`, then:
 
 ```bash
-ls ~/.nexus-platform/fonts/Inter-ExtraBold.ttf ~/.nexus-platform/fonts/Montserrat-Regular.ttf
-ls ~/.nexus-platform/vault/scripts/pdf-maker.py
+"$SKILL_PYTHON" - <<'PY'
+import importlib.util, json, os
+p = os.path.expanduser("~/.nexus-platform/skills/pdf-maker/scripts/pdf-maker.py")
+spec = importlib.util.spec_from_file_location("pdf_maker", p)
+pm = importlib.util.module_from_spec(spec); spec.loader.exec_module(pm)
+slides = json.load(open("/workspace/slides.json"))
+bp = pm.blueprint_carousel(slides, theme="midnight")   # midnight|slate|coral|noir|clean|warm|brand|brand-dark
+# Optional photo backgrounds (downloaded earlier with the stock-media skill):
+#   bp["bg_image"] = "/workspace/bg.jpg"            # all slides
+#   bp["pages"][0]["bg_image"] = "/workspace/hook.jpg"  # one slide
+pm.save_pdf(pm.build_from_blueprint(bp), "/workspace/carousel.pdf", bp["page_size"])
+PY
 ```
 
-### 2. Run
+For brand-aware output use `theme="brand"`/`"brand-dark"` (see the Brand section of `pdf-maker`; call `brand-kit` first). If a `carousel-designer` spec exists, use it to choose theme, backgrounds and per-slide `bg_color`/`bg_image` edits on `bp["pages"]` before saving; the engine has no `--design-spec` flag.
 
-```bash
-"$SKILL_PYTHON" ~/.nexus-platform/vault/scripts/carousel-pdf-builder.py <carousel.md> [options]
-```
+### 3. Verify
 
-**Options:**
-- `--style sharp|editorial|bold-slab|modern-display` -- design style pack (default: sharp)
-- `--theme midnight|slate|coral|noir|clean|warm` -- color palette (default: midnight)
-- `--auto-bg` -- auto-fetch stock photos per slide type via stock-media skill
-- `--bg-query "corporate dark"` -- narrow auto-fetch search
-- `--bg-image photo.jpg` -- single photo for ALL slides
-- `--bg-image-hook photo.jpg` -- photo for hook slide only
-- `--bg-image-cut photo.jpg` -- photo for cut slides only
-- `--output path.pdf` -- output path
+Run the `doc-verify` skill on the PDF (contact sheet, then individual pages); fix the slides and rebuild.
 
-### Style Packs
+### 4. Deliver
 
-| Style | Fonts | Vibe | Best For |
-|-------|-------|------|----------|
-| `sharp` | Inter ExtraBold + Montserrat | Clean tech, current default | Tech, data, corporate, safe choice |
-| `editorial` | Playfair Display + Inter | Magazine, high-contrast serif/sans | Opinion, thought leadership, cultural commentary |
-| `bold-slab` | Roboto Slab + Inter | Sturdy, newsletter | Industry analysis, instructional, newsletter |
-| `modern-display` | InterDisplay Black + Montserrat Light | Ultra modern, weight contrast | Bold takes, provocative, personal brand |
-
-**Examples:**
-```bash
-# Default
-"$SKILL_PYTHON" carousel-pdf-builder.py carousel.md --auto-bg
-
-# Magazine-style opinion piece
-"$SKILL_PYTHON" carousel-pdf-builder.py carousel.md --style editorial --auto-bg
-
-# Sturdy data analysis
-"$SKILL_PYTHON" carousel-pdf-builder.py carousel.md --style bold-slab --auto-bg --theme noir
-```
-
-### 3. AI-designed carousel (recommended -- maximum visual variety)
-
-When the coordinator produces a design spec via the `carousel-designer` skill:
-
-```bash
-"$SKILL_PYTHON" ~/.nexus-platform/vault/scripts/carousel-pdf-builder.py carousel.md \
-  --design-spec carousel-design-spec.json --auto-bg
-```
-
-This reads per-slide layout/style/theme/image decisions from the spec JSON. Each slide can have a different layout, style pack, and theme.
-
-### 4. Verify
-
-```bash
-open <output.pdf>
-```
-
-## What pdf-maker Provides (shared with other skills)
-
-- Dual-font system (Inter titles + Montserrat body)
-- Text-fit engine (auto-scales fonts to fill space)
-- 6 color palettes
-- Gradient and photo backgrounds
-- Blueprint-based rendering (JSON spec -> PDF pages)
-
-## What carousel-pdf-builder Adds
-
-- Carousel markdown parser (stops at Speaker Notes)
-- Slide type classification (HOOK, FRAME, CORE, COUNTER, CUT, QUESTION)
-- Per-slide-type stock photo queries
-- CUT slide accent detection
-- COUNTER label ("THE OTHER SIDE")
-- Auto-fetch integration with stock-media skill
-- Design spec support (`--design-spec`) -- per-slide layout/style/theme/image
+The `terminal` usually runs in the server sandbox, which cannot see the vault. Deliver with `workspace_transfer` (`direction: "to_vault"`, `workspace_path: "/workspace/carousel.pdf"`, `vault_path: "<folder>/carousel.pdf"`) and cite the returned `link` to the user. Check `executed_on` in the `terminal` result: if it shows the user's own computer (satellite), the file is already on their disk and no transfer is needed. Never build bridges with `http_call` or poll for files that no tool will create.
 
 ## Gotchas
 
-- **Parser stops at `## Speaker Notes` (any heading level h1-h6)** -- visual direction notes won't render as content.
-- **Auto-bg can fail** if stock APIs are rate-limited -- falls back to gradient
-- **Must be in same directory as pdf-maker.py** -- imports it as a module
+- **Parser rule**: nothing after `Speaker Notes` is rendered, so visual-direction notes placed there are ignored.
+- **Slide types** drive layout: HOOK = cover, CUT = centered (accent page when the thesis phrase matches), COUNTER = "THE OTHER SIDE" label.
+- **Stock photos** are not fetched automatically: download with `stock-media` first, then set `bg_image` as above.
+- **Fonts**: missing Inter/Montserrat fall back to Arial; tell the user.

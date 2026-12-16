@@ -1,11 +1,12 @@
 ---
 name: instagram-competitive-analysis
-description: Analyze an Instagram profile and its competitors using the EnsembleData API. Produces a structured competitive report with metrics comparison, positioning analysis, and actionable recommendations. Saves the report to the vault.
+description: "Use when the user wants an Instagram competitive analysis (a profile versus competitors: metrics comparison, positioning, recommendations) using the EnsembleData API, saved as a vault report. Skip for raw data pulls of one profile (use instagram-scraper)."
 type: procedure
 role: research
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 requires_keys:
   - ENSEMBLEDATA_API_KEY
@@ -26,7 +27,7 @@ Ask the user for:
 
 - **Base URL:** `https://api.ensembledata.com`
 - **Auth parameter:** `token` (NOT `api_key`)
-- **API key:** `ENSEMBLEDATA_API_KEY` (set in environment or secrets)
+- **API key:** `ENSEMBLEDATA_API_KEY` (set in environment or secrets); make calls with `http_call`, which substitutes `$ENSEMBLEDATA_API_KEY`
 
 ### Endpoints Used
 

@@ -6,6 +6,7 @@ role: design
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
@@ -84,7 +85,7 @@ Express the philosophy on a canvas using both the design philosophy and the conc
 
 ### Typography
 
-- Use different fonts for visual variety. Search `./canvas-fonts` directory for available options.
+- Use different fonts for visual variety. Check the fonts actually installed (`~/.nexus-platform/fonts/`, the brand profile's `assets/fonts/`, system font folders; `fc-list` where available).
 - Most text should use thin fonts. All typography must be design-forward.
 - Download fonts as needed to make typography part of the art itself.
 - Avoid generic fonts (Inter, Roboto, Arial). Choose distinctive, characterful fonts.
@@ -114,7 +115,11 @@ Express the philosophy on a canvas using both the design philosophy and the conc
 - The work should look like it took countless hours by someone at the absolute top of their field.
 - Double-check: nothing overlaps, formatting is flawless, every detail perfect.
 
-Output as a downloadable `.pdf` or `.png` alongside the design philosophy `.md`.
+Output as a `.pdf` or `.png` alongside the design philosophy `.md`, built under `/workspace` and delivered as described in "Delivering the file" below.
+
+## Delivering the file
+
+The `terminal` usually runs in the server sandbox, which cannot see the vault. Build the `.pdf`/`.png` and the philosophy `.md` under `/workspace`, then deliver it with `workspace_transfer` (`direction: "to_vault"`, `workspace_path: "/workspace/<file>"`, `vault_path: "<folder>/<file>"`) and cite the returned `link` to the user. Check `executed_on` in the `terminal` result: if it shows the user's own computer (satellite), the file is already on their disk and no transfer is needed. Never build bridges with `http_call` or poll for files that no tool will create.
 
 ## Phase 4 -- Refinement Pass
 
@@ -132,7 +137,7 @@ Create additional pages as variations on the same philosophy but distinctly diff
 ## Gotchas
 
 - **Copyright** -- create original visual designs. Never copy existing artists' work.
-- **Font availability** -- always check `./canvas-fonts` before assuming a font exists. Download if needed.
+- **Font availability** -- always check which font files exist (`~/.nexus-platform/fonts/`, brand `assets/fonts/`, `fc-list`) before assuming one is available; if you download one, say so.
 - **Overworking** -- the refinement pass is about precision and cohesion, not adding more. Less is more.
 - **Generic aesthetics** -- if the output looks like a template or "AI art," push further. Distinctive choices beat safe ones.
 - **Text overload** -- the #1 failure mode. If text exceeds 10% of visual real estate, cut aggressively.

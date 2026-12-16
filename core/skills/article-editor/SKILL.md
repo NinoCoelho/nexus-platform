@@ -1,11 +1,12 @@
 ---
 name: article-editor
-description: Use this whenever you need to edit, review, or critique articles for quality, clarity, and journalistic standards. Provides systematic evaluation across structural, stylistic, and substantive dimensions.
+description: Edit, review or critique an article or editorial for structure, substance, style and mechanics, returning Summary/Strengths/Critical Issues/Verdict; use for "review this article" or as the assessor inside iterative-editorial-coordinator. Skip when the user wants a new editorial written or improved end to end (iterative-editorial-coordinator) or a carousel reviewed (carousel-reviewer).
 type: procedure
 role: editorial
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
@@ -17,6 +18,12 @@ nexus_authored_by: builtin
 - Assessing journalistic quality of news or opinion pieces
 - Debugging why a piece isn't working
 - Prefer over generic "check this text" requests when the goal is professional editorial standards
+
+## Contract
+
+- **Receives**: the article text (pasted or a vault path to read with `vault_read`), optional genre (news, opinion, analysis) and goal; from the coordinator also the version label.
+- **Returns**: feedback in the format of step 7 (Summary verdict Publish/Needs work/Reject, Strengths, Critical Issues, Minor Issues, Verdict) plus a quality score /10 when called by the coordinator. It never rewrites the piece and writes no files unless the user asks to save the review (then `vault_write` next to the article, `<name>-review.md`).
+- Give feedback in the language of the user's request; check facts, names and dates as written in the text (pt-BR dates DD/MM/AAAA and R$ are valid, not errors).
 
 ## Steps
 

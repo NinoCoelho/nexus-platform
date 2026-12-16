@@ -1,17 +1,24 @@
 ---
 name: nexus
-description: Use when the user asks how to do something in Nexus itself — configure a model, change theme/colors, update the vault GraphRAG index, manage skills, set up remote access over the tailnet, back up data, understand the demo model, etc. Trigger phrases include "how do I", "where do I configure", "in Nexus how do you", "what's the setting for", and any meta-question about the app.
+description: Answer how-to questions about Nexus itself (models, themes, GraphRAG index, skills, remote access over the tailnet, backups, demo model) from the bundled knowledge base; use for "how do I...", "where do I configure...", "in Nexus how do you...". Skip when the question is about the user's own project content (vault tools) or general programming.
 type: procedure
 role: research
 platform: nexus
 platform_version: "0.1"
 nexus_status: stable
+runs_on: any
 nexus_authored_by: builtin
 ---
 
 # nexus
 
 Use this skill when the user is asking about Nexus itself — configuration, settings, features, operational tasks. Skip when the question is about the user's own project content (use the vault tools instead) or about general programming.
+
+## Contract
+
+- **Receives**: a question about the app in the user's words.
+- **Returns**: an answer built from `nexus_kb_search` chunks, quoting file paths, config keys and CLI commands verbatim and citing the `## ` section title. Writes nothing; never invents config keys.
+- Answer in the user's language (pt-BR by default when they write Portuguese).
 
 ## Procedure
 
@@ -24,5 +31,5 @@ Use this skill when the user is asking about Nexus itself — configuration, set
 
 - Treat `nexus_kb_search` results as authoritative for "how does Nexus work today" questions. Your training data may be older than the running build.
 - Cite the section header (the `## ` title from `knowledge.md`) when answering, so the user can find it themselves later.
-- For destructive operations (deleting vault files, dropping the index, force-pushing), confirm with `ask_user` before running anything via the `terminal` tool.
+- For destructive operations (deleting vault files, dropping the index, force-pushing), confirm with `ask_user` before running anything via the `terminal` tool (it normally runs in the server sandbox and does not see the vault).
 - The knowledge file lives at `~/.nexus-platform/skills/nexus/knowledge.md`. The user can edit it; if they do, a process restart picks up the changes (the BM25 index is built once per process).

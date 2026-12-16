@@ -124,3 +124,48 @@ brew = "brew install --cask google-chrome"
 apt = "apt-get install -y chromium"
 level = "required"
 used_by = ["diagram-maker"]
+
+[[dep]]
+name = "git"
+kind = "bin"
+probe = ["git", "--version"]
+brew = "brew install git"
+apt = "apt-get install -y git"
+level = "optional"
+used_by = ["code-review-local", "project-init"]
+
+[[dep]]
+name = "crontab"
+kind = "bin"
+probe = ["crontab", "-l"]
+apt = "apt-get install -y cron"
+level = "optional"
+used_by = ["cron-jobs-checker"]
+
+[[dep]]
+name = "npx"
+kind = "bin"
+probe = ["npx", "--version"]
+brew = "brew install node"
+apt = "apt-get install -y nodejs npm"
+level = "optional"
+used_by = ["video-editor"]
+needs = ["node"]
+
+[[dep]]
+name = "heygen"
+kind = "bin"
+probe = ["heygen", "--version"]
+# sem pacote brew/apt: instalador oficial (curl); depois `heygen auth login`
+brew = "curl -fsSL https://static.heygen.ai/cli/install.sh | bash"
+apt = "curl -fsSL https://static.heygen.ai/cli/install.sh | bash"
+level = "optional"
+used_by = ["heygen-skills"]
+
+[[dep]]
+name = "dwg2svg"
+kind = "bin"
+probe = ["dwg2svg", "--help"]
+brew = "brew install --cask qcad"
+level = "optional"
+used_by = ["material-takeoff"]
