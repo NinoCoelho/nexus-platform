@@ -126,6 +126,10 @@ class AgentConfig(BaseModel):
     # banner. 0 disables; 2 recovers ~98% of truncations without risking the
     # runaway loop a repetitive model could otherwise produce.
     auto_continue_max: int = 2
+    # Split-and-retry rounds when a truncation cut a tool call mid-JSON (or
+    # left no text) — the case auto-continue can't resume. The partial call is
+    # discarded and the model is told to redo it in smaller steps. 0 disables.
+    length_retry_max: int = 1
     # Silent retries when a turn ends with zero output (``stop`` and not a
     # single delta — the failure shape of flaky local OpenAI-compat servers
     # like mlx/llama.cpp). The retry re-runs the same context on a fresh

@@ -24,3 +24,8 @@
 - **Edite `core/src/platform_core/`, nunca `core/src/nexus/`.** O worker/servidor só
   importam `platform_core`; `nexus` é o motor legado congelado. Uma feature feita no
   legado (zip no `vault_read`) não teve efeito algum. Ver `CLAUDE.md` da raiz.
+
+## Truncamento `[length]` com tool call cortada (2026-12-15)
+- `auto_continue_max` só retoma texto; tool call cortada no meio do JSON ou turno sem texto caía direto no banner (`auto_continue=0` no log). Ex.: salvar skill grande num único `skill_manage`.
+- Fix: `_maybe_split_retry` (`[agent].length_retry_max`) descarta a call parcial e pede para refazer em partes; prompt orienta `create` enxuto + `patch`.
+- Ao ver `turn ended truncated` no log, olhe `auto_continue=` e `reply_len=` primeiro. `DEFAULT_MAX_OUTPUT_TOKENS` (8192) fica de propósito: subir arrisca 400 em APIs estritas.

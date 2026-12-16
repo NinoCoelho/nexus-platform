@@ -55,6 +55,18 @@ _CONTINUE_INSTRUCTION = (
 )
 
 
+# Injected after a truncation that cut a tool call mid-JSON (or produced no
+# visible text): the partial call is discarded, never replayed, and the model
+# is told to redo the work in smaller pieces. Dropped from the persisted
+# transcript like `_CONTINUE_INSTRUCTION`.
+_SPLIT_RETRY_INSTRUCTION = (
+    "Your last output hit the output-length limit and was discarded — the tool "
+    "call was cut off, so nothing was executed. Redo it in smaller steps: write "
+    "large files or skills in parts (a short create, then patch/append the "
+    "rest), keep each tool call compact, and skip long drafts or reasoning."
+)
+
+
 def _stitch_continuations(working: list[lt.ChatMessage]) -> None:
     """Fold auto-continue rounds into one clean transcript, in place.
 
@@ -68,7 +80,9 @@ def _stitch_continuations(working: list[lt.ChatMessage]) -> None:
     """
     merged: list[lt.ChatMessage] = []
     for msg in working:
-        if msg.role == lt.Role.USER and msg.content == _CONTINUE_INSTRUCTION:
+        if msg.role == lt.Role.USER and msg.content in (
+            _CONTINUE_INSTRUCTION, _SPLIT_RETRY_INSTRUCTION,
+        ):
             continue
         prev = merged[-1] if merged else None
         if (
@@ -309,6 +323,8 @@ class _StreamTurnState:
     drain_pending_inputs: Callable[[], list[dict[str, str]]] | None = None
     # Auto-continue rounds consumed this turn (stop_reason=length recovery).
     auto_continue_used: int = 0
+    # Split-and-retry rounds consumed after a tool-call/empty truncation.
+    split_retry_used: int = 0
     # Silent retries consumed this turn after a zero-output turn (``stop``
     # with no delta at all — the flaky-local-server failure shape).
     empty_retry_used: int = 0
@@ -1900,6 +1916,10 @@ class Agent:
             # the banner reach the user.
             if self._maybe_auto_continue(st):
                 return
+            # Mid-tool-call (or no visible text) can't be resumed: discard the
+            # partial call and ask the model to redo it in smaller pieces.
+            if self._maybe_split_retry(st):
+                return
             yield {
                 "type": "error",
                 "detail": "The response got longer than the model can write in one go.",
@@ -1973,7 +1993,7 @@ class Agent:
         # Auto-continue rounds are a transport detail — fold them into one
         # assistant message before anything downstream (calibration estimate,
         # persistence, next-turn history) sees the synthetic marker.
-        if st.auto_continue_used:
+        if st.auto_continue_used or st.split_retry_used:
             _stitch_continuations(st.tr.working_messages)
 
         # Close the estimator loop: the provider just told us the real input
@@ -2045,6 +2065,34 @@ class Agent:
             lt.ChatMessage(role=lt.Role.USER, content=_CONTINUE_INSTRUCTION)
         )
         st.auto_continue_used += 1
+        self._restart_loom_stream(st)
+        return True
+
+    def _split_retry_budget(self) -> int:
+        """``[agent].length_retry_max`` — split-and-retry rounds for
+        truncations that auto-continue can't resume. Read per turn."""
+        agent_cfg = getattr(self._nexus_cfg, "agent", None)
+        try:
+            return int(getattr(agent_cfg, "length_retry_max", 1) or 0)
+        except (TypeError, ValueError):
+            return 1
+
+    def _maybe_split_retry(self, st: _StreamTurnState) -> bool:
+        """Recover from a length truncation that cut a tool call (or left no
+        text): drop the partial call and re-ask in smaller steps.
+
+        This is the case ``_maybe_auto_continue`` refuses — e.g. saving a big
+        skill in one ``skill_manage`` call overflows the output cap inside the
+        JSON arguments. The partial assistant turn is intentionally NOT
+        materialised (a cut JSON would replay as broken arguments).
+        """
+        budget = self._split_retry_budget()
+        if budget <= 0 or st.split_retry_used >= budget:
+            return False
+        st.tr.working_messages.append(
+            lt.ChatMessage(role=lt.Role.USER, content=_SPLIT_RETRY_INSTRUCTION)
+        )
+        st.split_retry_used += 1
         self._restart_loom_stream(st)
         return True
 

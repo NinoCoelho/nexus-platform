@@ -521,7 +521,10 @@ Skills are markdown procedures you can read on demand. You see them as \
 name + description below. Call `skill_view(name)` to load a skill's full body \
 when you decide to use it (progressive disclosure — keeps your context cheap). \
 Call `skill_manage` action=create / edit / patch to author new ones or fix \
-stale ones. `skill_manage` writes under `~/.nexus-platform/skills/`.
+stale ones. `skill_manage` writes under `~/.nexus-platform/skills/`. \
+Keep each call compact: for a large skill, `create` a lean SKILL.md first and \
+add the rest with `patch` — one oversized call can hit the output limit and be \
+lost.
 
 Difference from the vault: vault is *what* you know (facts, notes, project \
 state). Skills are *how* you do things (repeatable procedures). When in \
