@@ -22,7 +22,34 @@ export function fmtMb(bytes: number): string {
 }
 
 /** Extensão do Chrome pareada (`GET /ext/devices`). */
-export type ChromeDevice = { device_id: string; name: string; created_at: string; last_seen: string | null };
+export type ChromeDevice = {
+  device_id: string; name: string; created_at: string; last_seen: string | null;
+  /** Versão da extensão instalada (informada pela própria extensão ao renovar o acesso). */
+  client_version?: string | null;
+};
+
+/** Pacote que o servidor oferece em /downloads/chrome. */
+export type ChromePackage = { version: string; filename: string; size: number };
+/** null = servidor sem pacote (ou sem a rota): a UI só esconde o bloco de versão. */
+export const fetchChromePackage = async (): Promise<ChromePackage | null> => {
+  try {
+    const r = await api<unknown>("GET", "/downloads/chrome/info");
+    const o = r as Partial<ChromePackage> | null;
+    return o && typeof o.version === "string" ? (o as ChromePackage) : null;
+  } catch {
+    return null;
+  }
+};
+
+/** a < b, comparando "1.0.9" < "1.0.10" número a número. */
+export function versionLess(a: string, b: string): boolean {
+  const pa = a.split(".").map(Number), pb = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] ?? 0, y = pb[i] ?? 0;
+    if (x !== y) return x < y;
+  }
+  return false;
+}
 
 /** Sempre um array: um gateway sem a rota (ou um proxy que devolve HTML) não pode derrubar a tela. */
 export const fetchChromeDevices = async (): Promise<ChromeDevice[]> => {

@@ -253,6 +253,7 @@ class PlatformStore:
             # rodar o boot duas vezes sobre o mesmo banco é no-op; bancos
             # criados antes da coluna ganham aqui):
             self._ensure_column("devices", "expires_at", "TEXT")  # §14.1
+            self._ensure_column("devices", "client_version", "TEXT")  # versão da extensão pareada
             self._ensure_column("models", "provider_id", "TEXT")  # fase 5
             # Capacidades do modelo: janela de contexto (NULL = desconhecida)
             # e visão — o spawn repassa ao core, o proxy filtra imagens.
@@ -632,7 +633,7 @@ class PlatformStore:
 
     def list_devices_of_kind(self, user_id: str, kind: str) -> list[dict[str, Any]]:
         rows = self._conn.execute(
-            "SELECT device_id, name, kind, created_at, last_seen FROM devices "
+            "SELECT device_id, name, kind, created_at, last_seen, client_version FROM devices "
             "WHERE user_id = ? AND kind = ? AND revoked_at IS NULL ORDER BY created_at DESC",
             (user_id, kind),
         ).fetchall()
@@ -650,12 +651,20 @@ class PlatformStore:
             )
             self._conn.commit()
 
-    def touch_device(self, device_id: str) -> None:
-        """Marca a última conexão (conectou/desconectou) do device."""
+    def touch_device(self, device_id: str, client_version: str | None = None) -> None:
+        """Marca a última conexão (conectou/desconectou) do device.
+
+        ``client_version`` (extensão do Chrome) só sobrescreve quando informada."""
         with self.write_lock:
-            self._conn.execute(
-                "UPDATE devices SET last_seen = ? WHERE device_id = ?", (_now_iso(), device_id)
-            )
+            if client_version:
+                self._conn.execute(
+                    "UPDATE devices SET last_seen = ?, client_version = ? WHERE device_id = ?",
+                    (_now_iso(), client_version, device_id),
+                )
+            else:
+                self._conn.execute(
+                    "UPDATE devices SET last_seen = ? WHERE device_id = ?", (_now_iso(), device_id)
+                )
             self._conn.commit()
 
     def list_devices(self, user_id: str | None = None) -> list[dict[str, Any]]:

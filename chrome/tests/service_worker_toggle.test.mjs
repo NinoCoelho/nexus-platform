@@ -52,7 +52,7 @@ function loadWorker({ stored = {}, storageDelayMs = 0, panelAnswers = false }) {
   chrome.sidePanel = fake("chrome.sidePanel", {
     setPanelBehavior: async () => {}, getOptions: async () => ({}),
     setOptions: rec("setOptions"), open: rec("open"), close: rec("close"),
-    onOpened: { addListener() {} }, onClosed: { addListener() {} },
+    onOpened: { addListener: (fn) => { (listeners["opened"] ||= []).push(fn); } }, onClosed: { addListener() {} },
   });
   chrome.tabs = fake("chrome.tabs", {
     query: async () => [], get: async (id) => ({ id, windowId: 1 }), ungroup: rec("ungroup"),
@@ -65,7 +65,11 @@ function loadWorker({ stored = {}, storageDelayMs = 0, panelAnswers = false }) {
   sb.self = sb;
   vm.createContext(sb);
   vm.runInContext(SRC, sb);
-  return { calls, click: (tab) => listeners["click"].forEach((f) => f(tab)) };
+  return {
+    calls,
+    click: (tab) => listeners["click"].forEach((f) => f(tab)),
+    opened: (tabId) => (listeners["opened"] || []).forEach((f) => f({ tabId })),
+  };
 }
 
 const settle = (ms = 400) => new Promise((r) => setTimeout(r, ms));
@@ -76,7 +80,6 @@ test("2º clique FECHA quando o painel está aberto — mesmo com o worker recé
   w.click(TAB); // o clique chega ANTES do storage responder
   await settle();
   assert.ok(w.calls.some((c) => c[0] === "close"), "devia fechar o painel");
-  assert.ok(!w.calls.some((c) => c[0] === "open"), "não devia reabrir");
 });
 
 test("fecha mesmo que o worker tenha perdido o mapa de abas ativadas (o painel é a fonte da verdade)", async () => {
@@ -84,7 +87,6 @@ test("fecha mesmo que o worker tenha perdido o mapa de abas ativadas (o painel �
   w.click(TAB);
   await settle();
   assert.ok(w.calls.some((c) => c[0] === "close"));
-  assert.ok(!w.calls.some((c) => c[0] === "open"));
 });
 
 test("painel fechado: o clique ABRE", async () => {
@@ -100,4 +102,26 @@ test("primeiro clique numa aba nova abre e ativa", async () => {
   w.click({ id: 9, windowId: 1 });
   await settle();
   assert.ok(w.calls.some((c) => c[0] === "open" && c[1].tabId === 9));
+});
+
+test("o open() roda SÍNCRONO dentro do clique (antes de qualquer await) — senão o Chrome recusa por falta de gesto", async () => {
+  for (const panelAnswers of [false, true]) {
+    const w = loadWorker({ stored: { activatedTabs: { 7: 1 } }, storageDelayMs: 80, panelAnswers });
+    w.click(TAB);
+    // NADA de await aqui: a chamada já tem de ter acontecido.
+    assert.ok(w.calls.some((c) => c[0] === "open" && c[1].tabId === 7), `open síncrono (panelAnswers=${panelAnswers})`);
+    await settle();
+  }
+});
+
+test("worker acordado que sabe do painel aberto: fecha direto, sem chamar open()", async () => {
+  const w = loadWorker({ stored: {}, panelAnswers: true });
+  await settle(50);
+  w.opened(7); // sidePanel.onOpened
+  await settle(50);
+  w.calls.length = 0;
+  w.click(TAB);
+  await settle();
+  assert.ok(w.calls.some((c) => c[0] === "close"));
+  assert.ok(!w.calls.some((c) => c[0] === "open"));
 });

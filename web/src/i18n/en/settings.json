@@ -199,5 +199,8 @@
   "settings.ext.reauthHelp": "For your security, confirm your password to generate a code. It creates lasting access for the extension to this account (revocable right here).",
   "settings.ext.reauthEmail": "Account",
   "settings.ext.reauthPassword": "Password",
-  "settings.ext.reauthSubmit": "Confirm and generate code"
+  "settings.ext.reauthSubmit": "Confirm and generate code",
+  "settings.ext.pkgTitle": "Chrome extension · version {version}",
+  "settings.ext.pkgHelp": "To update: download, unzip into the SAME folder as the install, then click ↻ on the extension at chrome://extensions.",
+  "settings.ext.outdated": "update {version} available"
 }
