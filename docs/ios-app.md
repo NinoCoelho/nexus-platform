@@ -34,8 +34,11 @@ Keychain**: a sessão vive só em memória e se perde ao fechar o app.
 1. Na **web**: Configurações → Dispositivos → **Conectar iPhone** → confirmar a senha → aparece um QR.
    O QR carrega o endereço do servidor e um código de uso único (10 min); a pessoa não vê nem digita nenhum dos dois.
    O endereço vem de `[server] public_url` do `platform.toml` (ou `NEXUS_PLATFORM_PUBLIC_URL`); sem isso, da origem
-   em que a web foi aberta — o iPhone precisa alcançá-lo (tailnet/LAN; o gateway escuta em `0.0.0.0` por padrão no
-   `scripts/nexus.sh`, `--host 127.0.0.1` restringe).
+   em que a web foi aberta — o iPhone precisa alcançá-lo. Na **tailnet** basta o nome MagicDNS com a porta do
+   gateway, sem `tailscale serve` e sem HTTPS (ex.: `http://<máquina>.<tailnet>.ts.net:18900`): o app aceita HTTP só
+   para `*.ts.net` e IPs 100.64.0.0/10 (WireGuard já criptografa), com a exceção de ATS correspondente nos
+   `Info.plist`; qualquer outro endereço exige HTTPS. O gateway escuta em `0.0.0.0` por padrão no
+   `scripts/nexus.sh` (`--host 127.0.0.1` restringe).
 2. No **app**: tela "Conectar o aparelho" → **Escanear QR**. Não existe login por senha no iPhone.
 3. O app troca o código por um **token de dispositivo** (`POST /mobile/pair`, `kind="ios"`, hash no banco, revogável em
    Configurações → Dispositivos) + um JWT curto. O token de dispositivo é o único segredo persistente (Keychain); ele só

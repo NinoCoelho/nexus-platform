@@ -2567,25 +2567,25 @@
         }
       }
     },
-    "O servidor precisa usar HTTPS. HTTP só é aceito para localhost em builds de desenvolvimento.": {
+    "O servidor precisa usar HTTPS. HTTP só é aceito dentro da sua rede Tailscale (*.ts.net) e, em builds de desenvolvimento, para localhost.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The server must use HTTPS. HTTP is only accepted for localhost in development builds."
+            "value": "The server must use HTTPS. Plain HTTP is only accepted inside your Tailscale network (*.ts.net) and, in development builds, for localhost."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El servidor debe usar HTTPS. HTTP solo se acepta para localhost en compilaciones de desarrollo."
+            "value": "El servidor debe usar HTTPS. HTTP solo se acepta dentro de tu red Tailscale (*.ts.net) y, en compilaciones de desarrollo, para localhost."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O servidor precisa usar HTTPS. HTTP só é aceito para localhost em builds de desenvolvimento."
+            "value": "O servidor precisa usar HTTPS. HTTP só é aceito dentro da sua rede Tailscale (*.ts.net) e, em builds de desenvolvimento, para localhost."
           }
         }
       }
