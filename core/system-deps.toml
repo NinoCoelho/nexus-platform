@@ -1,0 +1,126 @@
+# Dependências de SISTEMA exigidas pelas skills bundled (core/skills/).
+# Fonte única para o setup do platform e para `scripts/check-deps.py`.
+# Dependências Python de cada skill ficam no requirements.txt dela (venv isolado, criado pelo seeder).
+#
+# Campos:
+#   name        id da dependência
+#   kind        "bin" (executável no PATH) | "npm-global" (pacote npm instalado com -g)
+#   probe       comando que prova que funciona (exit 0). Não basta `command -v`: um atalho
+#               quebrado do Homebrew passa no `command -v` e falha ao executar.
+#   brew / apt  comando de instalação por gerenciador (omitir = sem suporte nesse gerenciador)
+#   probe_alt   (opcional) comandos alternativos: basta UM dos probes passar (ex.: Chrome tem caminhos diferentes por SO)
+#   npm         comando npm para kind="bin" instalado via npm (usado quando brew/apt não definem o pacote)
+#   brew_repair comando quando o status é QUEBRADO (ex.: cask registrado, .app ausente); cai em brew se omitido
+#   level       "required" (recurso central quebra sem) | "optional" (skill específica)
+#   used_by     skills que dependem (informativo; o teste valida a coerência com os SKILL.md)
+
+[[dep]]
+name = "python3"
+kind = "bin"
+probe = ["python3", "--version"]
+brew = "brew install python@3.12"
+apt = "apt-get install -y python3 python3-venv"
+level = "required"
+used_by = ["*"]
+
+[[dep]]
+name = "node"
+kind = "bin"
+probe = ["node", "--version"]
+brew = "brew install node"
+apt = "apt-get install -y nodejs npm"
+level = "required"
+used_by = ["rich-pptx-design"]
+
+[[dep]]
+name = "pptxgenjs"
+kind = "npm-global"
+probe = ["npm", "ls", "-g", "pptxgenjs"]
+npm = "npm install -g pptxgenjs"
+level = "required"
+used_by = ["rich-pptx-design"]
+needs = ["node"]
+
+[[dep]]
+name = "soffice"
+kind = "bin"
+probe = ["soffice", "--version"]
+brew = "brew install --cask libreoffice"
+brew_repair = "brew reinstall --cask libreoffice"   # Caskroom existe mas o .app foi apagado: install não resolve
+apt = "apt-get install -y libreoffice"
+level = "required"
+used_by = ["doc-verify", "rich-pptx-design", "docx-design", "xlsx-design"]
+
+[[dep]]
+name = "pdftoppm"
+kind = "bin"
+probe = ["pdftoppm", "-v"]
+brew = "brew install poppler"
+apt = "apt-get install -y poppler-utils"
+level = "required"
+used_by = ["doc-verify"]
+
+[[dep]]
+name = "pandoc"
+kind = "bin"
+probe = ["pandoc", "--version"]
+brew = "brew install pandoc"
+apt = "apt-get install -y pandoc"
+level = "required"
+used_by = ["docx-design"]
+
+[[dep]]
+name = "ffmpeg"
+kind = "bin"
+probe = ["ffmpeg", "-version"]
+brew = "brew install ffmpeg"
+apt = "apt-get install -y ffmpeg"
+level = "optional"
+used_by = ["video-editor", "silence-cutter", "voice-isolate"]
+
+[[dep]]
+name = "ffprobe"
+kind = "bin"
+probe = ["ffprobe", "-version"]
+brew = "brew install ffmpeg"
+apt = "apt-get install -y ffmpeg"
+level = "optional"
+used_by = ["video-editor"]
+
+[[dep]]
+name = "tesseract"
+kind = "bin"
+probe = ["tesseract", "--version"]
+brew = "brew install tesseract tesseract-lang"
+apt = "apt-get install -y tesseract-ocr tesseract-ocr-por"
+level = "optional"
+used_by = ["ocr"]
+
+[[dep]]
+name = "dot"
+kind = "bin"
+probe = ["dot", "-V"]
+brew = "brew install graphviz"
+apt = "apt-get install -y graphviz"
+level = "required"
+used_by = ["diagram-maker"]
+
+[[dep]]
+name = "mmdc"
+kind = "bin"
+probe = ["mmdc", "--version"]
+# PUPPETEER_SKIP_DOWNLOAD: o mmdc usa o Chrome do sistema (dep "chrome"), sem baixar outro Chromium (~150MB)
+npm = "PUPPETEER_SKIP_DOWNLOAD=true npm install -g @mermaid-js/mermaid-cli"
+level = "required"
+used_by = ["diagram-maker"]
+needs = ["node", "chrome"]
+
+[[dep]]
+name = "chrome"
+kind = "bin"
+probe = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "--version"]
+probe_alt = [["google-chrome", "--version"], ["google-chrome-stable", "--version"], ["chromium", "--version"], ["chromium-browser", "--version"]]
+brew = "brew install --cask google-chrome"
+apt = "apt-get install -y chromium"
+level = "required"
+used_by = ["diagram-maker"]
