@@ -1,0 +1,23 @@
+{
+  "title": "Acme Cofre: o assistente que guarda seus dados em casa",
+  "author": "Time Acme",
+  "date": "Fevereiro de 2027",
+  "footer": "Apresentação ilustrativa",
+  "slides": [
+    {"layout": "cover", "title": "Acme Cofre: o assistente que guarda seus dados em casa", "subtitle": "Proposta para o time de operações", "meta": "Fevereiro de 2027"},
+    {"layout": "agenda", "title": "Em 20 minutos: o problema, a solução e o pedido",
+     "items": [{"heading": "O problema", "text": "Onde os dados da empresa vivem hoje"}, {"heading": "A solução", "text": "Como o Cofre funciona"}, {"heading": "A prova", "text": "Resultados do piloto"}, {"heading": "O pedido", "text": "Decisão e próximos passos"}]},
+    {"layout": "big_stat", "title": "A maior parte do tempo de operações se perde procurando informação",
+     "value": "62%", "label": "do tempo gasto em busca e conferência", "text": "Em média, cada analista abre 14 sistemas por dia para fechar uma única tarefa de rotina.", "source": "Pesquisa interna com 38 analistas, 2026 (ilustrativa)"},
+    {"layout": "process", "title": "O Cofre transforma pedidos em resultados em quatro passos",
+     "items": [{"heading": "Pedido", "text": "O usuário descreve a tarefa em linguagem natural."}, {"heading": "Plano", "text": "O agente escolhe as fontes e as ferramentas."}, {"heading": "Execução", "text": "Um worker isolado executa e registra cada ação."}, {"heading": "Entrega", "text": "O resultado volta com a origem de cada dado."}],
+     "takeaway": "Nenhum dado sai da máquina do cliente sem aprovação explícita."},
+    {"layout": "split", "title": "No piloto, três equipes passaram a fechar a rotina na própria manhã",
+     "image": {"path": "example-image.png", "alt": "Ilustração abstrata em tons de azul e verde"},
+     "bullets": ["Financeiro: fechamento diário em 40 minutos", "Suprimentos: conciliação sem planilha manual", "Atendimento: respostas com a origem do dado"]},
+    {"layout": "quote", "title": "A equipe confirma o ganho de tempo",
+     "quote": "Antes eu abria quatorze telas para conferir um pedido. Hoje eu pergunto e vejo de onde veio cada número.", "author": "Marina Alves", "role": "Analista sênior de operações, piloto Acme"},
+    {"layout": "closing", "title": "Aprovar o piloto ampliado de 12 semanas", "subtitle": "Seis equipes, custo fixo, saída a qualquer momento",
+     "bullets": ["Decisão até 15 de março", "Início em abril com o time de operações"], "meta": "contato@acme.example"}
+  ]
+}

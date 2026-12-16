@@ -64,3 +64,18 @@ Defeitos que o lint ou a revisão visual acharam no próprio builder e foram cor
 
 Limites conhecidos: texto médio por heurística no builder (o lint confere de fato); marcas sem Georgia/Calibri instaladas
 caem em medida aproximada (avisado no lint); só PNG/JPEG; fase 2 (mais arquétipos, taste.md/narrative.md) e 3 (editar/rebrandar) pendentes.
+
+## Fase 2 — entregue
+15 layouts (novos: agenda, big_stat, process, quote, split, closing), `references/{layouts,narrative,taste}.md`,
+`example-outline-pitch.json` + imagem de exemplo, schema atualizado. O lint achou 4 defeitos meus nos layouts novos
+(imagem `cover` com dimensões invertidas, fonte do título do split, rodapé coberto, aspas sobrepostas), todos corrigidos.
+
+## Fase 3 — entregue
+`scripts/deck_edit.py`: inspect, colors, set-text, swap-image, replace-color, rebrand (cores, fontes, logo; avisa se o logo antigo
+fica), apply (tudo ou nada), diff, fix (cresce a caixa, senão reduz a fonte até o piso; re-mede; RESÍDUO e exit 2 para o que não dá).
+Testes: `core/tests/test_pptx_edit.py` (9). Verificado visualmente: rebrand acme -> cliente2 (cores, fontes e gráfico trocados).
+
+## Fase 4 — integração
+Dependências de sistema já estavam no manifesto (node, pptxgenjs, soffice, pdftoppm); `python-pptx` vem do requirements.txt da skill.
+Prerequisitos do SKILL.md usam `soffice --version` (executa o binário, pega o shim quebrado). diagram-maker aponta para o fluxo novo.
+Suíte relacionada: 99 testes passando (com python-pptx, Pillow, python-docx, openpyxl).

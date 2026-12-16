@@ -124,3 +124,36 @@ def test_unsupported_image_format_is_rejected(tmp_path, env):
     f.write_text(json.dumps(outline), encoding="utf8")
     r = build(f, tmp_path / "o.pptx", env)
     assert r.returncode == 1 and "PNG ou JPEG" in r.stderr
+
+
+PITCH = SK / "rich-pptx-design" / "references" / "example-outline-pitch.json"
+
+
+def test_pitch_example_uses_new_layouts_and_lints_clean(tmp_path, env):
+    out = tmp_path / "p.pptx"
+    r = build(PITCH, out, env)
+    assert r.returncode == 0, r.stderr
+    prs = Presentation(out)
+    layouts = [s.notes_slide.notes_text_frame.text.split("\n")[0] for s in prs.slides]
+    assert layouts == ["layout:cover", "layout:agenda", "layout:big_stat", "layout:process", "layout:split", "layout:quote", "layout:closing"]
+    W, H = prs.slide_width, prs.slide_height
+    pic = [sh for sh in prs.slides[4].shapes if sh.shape_type == 13][0]
+    assert pic.left >= 0 and pic.top >= 0 and pic.left + pic.width <= W and pic.top + pic.height <= H   # cover recorta, não vaza
+    assert pic._element.xpath(".//p:cNvPr")[0].get("descr")
+    lint = subprocess.run(["uv", "run", "--no-project", "--with", "python-pptx", "--with", "Pillow", "python", "-I", str(LINT), str(out), "--json"],
+                          capture_output=True, text=True, env=env)
+    res = json.loads(lint.stdout)
+    assert res["summary"]["error"] == 0, [f for s in res["slides"] for f in s["findings"] if f["severity"] == "error"]
+
+
+def test_new_layout_validation_errors(tmp_path, env):
+    bad = {"title": "x", "slides": [
+        {"layout": "agenda", "title": "a", "items": [{"heading": "um"}, {"heading": "dois"}]},
+        {"layout": "big_stat", "title": "b", "value": "62%"},
+        {"layout": "quote", "title": "c", "quote": "texto"},
+    ]}
+    f = tmp_path / "bad.json"
+    f.write_text(json.dumps(bad), encoding="utf8")
+    r = build(f, tmp_path / "x.pptx", env)
+    assert r.returncode == 1
+    assert "3–6 itens" in r.stderr and 'obrigatório "label"' in r.stderr and 'obrigatório "author"' in r.stderr

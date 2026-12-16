@@ -246,7 +246,7 @@ def lint(path: str, brand: dict | None = None) -> dict:
         notes = slide.notes_slide.notes_text_frame.text if slide.has_notes_slide else ""
         m = re.match(r"layout:(\w+)", notes)
         layout = m.group(1) if m else None
-        dark = layout in ("cover", "section")
+        dark = layout in ("cover", "section", "closing")
         texts = []  # (shape, role, box)
         chars = 0
 
@@ -358,7 +358,7 @@ def lint(path: str, brand: dict | None = None) -> dict:
                         "Use um layout que preencha (cards/kpis com takeaway) ou aumente a escala do conteúdo.")
         # repetição de layout
         prev_layouts.append(layout)
-        if layout and layout not in ("cover", "section") and len(prev_layouts) >= 3 and len(set(prev_layouts[-3:])) == 1:
+        if layout and layout not in ("cover", "section", "closing") and len(prev_layouts) >= 3 and len(set(prev_layouts[-3:])) == 1:
             add("repeated_layout", "warn", None, f"layout '{layout}' 3 vezes seguidas", "Varie o layout entre slides vizinhos.")
         if not dark and not any(role == "title" for _, role, _ in texts) and layout:
             add("title_missing", "error", None, "slide sem título", "Todo slide de conteúdo precisa de título-conclusão.")

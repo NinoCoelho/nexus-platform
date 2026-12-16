@@ -39,7 +39,7 @@ Only the engine you use is needed. `diagram.py check` reports all three (dot, mm
    ```
    Format by extension: `.png` for docx/pptx/xlsx (SVG is not embedded reliably), `.svg` for web/HTML, `.pdf` for print. `--transparent` for slides with colored backgrounds. `--scale 3` (Mermaid) / `--dpi 200` (Graphviz) control PNG resolution; the script warns when the image is small.
 4. **Look at the PNG** (open the image file): check clipped labels, overlapping edges, unreadable density. Fix the source and re-render. A diagram you did not look at is not done.
-5. Embed: in `docx-design` Markdown as `![legenda](flow.png)`; in `rich-pptx-design` as an image sized to the slide; in `xlsx-design` skip (use native charts).
+5. Embed: in `docx-design` Markdown as `![legenda](flow.png)`; in `rich-pptx-design` as `image{path,alt}` on a `bullets` slide (wide diagrams go below the text) or a `split` slide; in `xlsx-design` skip (use native charts).
 
 ## Mermaid tips
 - Direction: `flowchart LR` for processes that read left→right (fits slides/pages better), `TD` for hierarchies.

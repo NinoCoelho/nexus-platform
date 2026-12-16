@@ -70,7 +70,7 @@ function placeImage(s, img, box) { // "contain": cabe inteira na caixa, centrali
   let w = box.w, h = box.w / ar;
   if (cover ? h < box.h : h > box.h) { h = box.h; w = box.h * ar; }
   const opts = { path, altText: img.alt, objectName: "image" };
-  if (cover) s.addImage({ ...opts, x: box.x, y: box.y, w: box.w, h: box.h, sizing: { type: "cover", w, h } });
+  if (cover) s.addImage({ ...opts, x: box.x, y: box.y, w, h, sizing: { type: "cover", w: box.w, h: box.h } }); // w,h = imagem inteira; sizing = área visível
   else s.addImage({ ...opts, x: box.x + (box.w - w) / 2, y: box.y + (box.h - h) / 2, w, h });
   return ar;
 }
@@ -87,6 +87,12 @@ const LAYOUTS = {
   table: { need: ["title", "columns", "rows"], opt: ["note"], max: { rows: 8 } },
   timeline: { need: ["title", "items"], opt: ["takeaway"], range: { items: [3, 5] } },
   callout: { need: ["title", "claim", "bullets"], opt: [], max: { bullets: 4 } },
+  agenda: { need: ["title", "items"], opt: ["active"], range: { items: [3, 6] } },
+  big_stat: { need: ["title", "value", "label", "text"], opt: ["source"] },
+  process: { need: ["title", "items"], opt: ["takeaway"], range: { items: [3, 4] } },
+  quote: { need: ["title", "quote", "author"], opt: ["role"] },
+  split: { need: ["title", "image"], opt: ["bullets", "text"], max: { bullets: 4 } },
+  closing: { need: ["title"], opt: ["subtitle", "bullets", "meta"], max: { bullets: 4 } },
 };
 const FILLER = /lorem|ipsum|key readout|table index|click to add|\bTBD\b|\bXXX\b|texto aqui|título aqui/i;
 function validate(o) {
@@ -142,7 +148,7 @@ const lum = (hex) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12
   return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
 const onColor = (bg) => (lum(bg) > 0.4 ? C.text : "FFFFFF");
 function text(s, str, o) { s.addText(str, { margin: 0, fontFace: BF, color: TXT, valign: "top", ...o }); }
-function footer(s) { if (outline.footer) text(s, outline.footer, { x: M, y: 5.22, w: 7.5, h: 0.25, fontSize: 9, color: MUTE, objectName: "footer" }); }
+function footer(s, x = M, w = 7.5) { if (outline.footer) text(s, outline.footer, { x, y: 5.22, w, h: 0.25, fontSize: 9, color: MUTE, objectName: "footer" }); }
 function title(s, str) {
   const n = str.length, size = n <= 48 ? 28 : n <= 70 ? 26 : 24;
   text(s, str, { x: M, y: 0.38, w: 7.8, h: 0.95, fontFace: HF, fontSize: size, bold: true, color: C.primary, objectName: "title" });
@@ -260,6 +266,59 @@ const L = {
     text(s, d.claim, { x: M + 0.3, y: CT, w: W - 2 * M - 0.6, h: 1.15, fontFace: HF, fontSize: 22, bold: true, color: onColor(C.primary), valign: "middle", objectName: "claim" });
     text(s, bulletsOf(d.bullets, { paraSpaceAfter: 16 }), { x: M, y: CT + 1.4, w: W - 2 * M, h: CB - CT - 1.4, fontSize: 20, valign: "middle", objectName: "body" });
   },
+  agenda(s, d) {
+    title(s, d.title);
+    const n = d.items.length, rowH = Math.min(0.95, (CB - CT) / n), y0 = CT + (CB - CT - rowH * n) / 2;
+    d.items.forEach((it, i) => {
+      const y = y0 + i * rowH, on = d.active == null || d.active === i;
+      if (i) s.addShape(p.ShapeType.line, { x: M, y, w: W - 2 * M, h: 0, line: { color: "D9E0EA", width: 1 }, objectName: "decor:rule" + i });
+      text(s, String(i + 1).padStart(2, "0"), { x: M, y, w: 0.9, h: rowH, fontFace: HF, fontSize: 28, bold: true, color: on ? C.accent : "9AA5B5", valign: "middle", objectName: "kicker" });
+      text(s, it.text ? [{ text: it.heading, options: { fontFace: HF, fontSize: 20, bold: true, color: on ? C.primary : MUTE, breakLine: true } }, { text: it.text, options: { fontSize: 14, color: MUTE } }] : it.heading,
+        { x: M + 1.0, y, w: W - 2 * M - 1.0, h: rowH, valign: "middle", ...(it.text ? {} : { fontFace: HF, fontSize: 20, bold: true, color: on ? C.primary : MUTE }), objectName: "card-title" });
+    });
+  },
+  big_stat(s, d) {
+    title(s, d.title);
+    const size = fitSize(d.value, 4.6, [96, 80, 66, 54, 44]);
+    text(s, d.value, { x: M, y: CT + 0.1, w: 4.6, h: 1.9, fontFace: HF, fontSize: size, bold: true, color: C.accent, valign: "bottom", wrap: false, objectName: "kpi-value" });
+    text(s, d.label, { x: M, y: CT + 2.1, w: 4.6, h: 0.9, fontSize: 18, bold: true, color: C.primary, objectName: "kpi-label" });
+    s.addShape(p.ShapeType.rect, { x: 5.55, y: CT, w: 0.06, h: CB - CT, fill: { color: C.secondary }, line: { color: C.secondary }, objectName: "decor:statbar" });
+    text(s, d.text, { x: 5.9, y: CT, w: 3.5, h: CB - CT - (d.source ? 0.4 : 0), fontSize: 20, valign: "middle", objectName: "body" });
+    if (d.source) text(s, d.source, { x: 5.9, y: CB - 0.3, w: 3.5, h: 0.3, fontSize: 11, color: MUTE, objectName: "caption" });
+  },
+  process(s, d) {
+    title(s, d.title);
+    const n = d.items.length, gap = 0.45, w = (W - 2 * M - gap * (n - 1)) / n, bh = 1.0, y0 = d.takeaway ? 1.9 : 2.15;
+    d.items.forEach((it, i) => {
+      const x = M + i * (w + gap), fill = [C.primary, C.secondary][i % 2];
+      s.addShape(p.ShapeType.roundRect, { x, y: y0, w, h: bh, rectRadius: 0.08, fill: { color: fill }, line: { color: fill }, objectName: "decor:step" + i });
+      text(s, it.heading, { x: x + 0.1, y: y0, w: w - 0.2, h: bh, fontFace: HF, fontSize: n === 4 ? 16 : 18, bold: true, color: onColor(fill), align: "center", valign: "middle", objectName: "card-title" });
+      if (i < n - 1) s.addShape(p.ShapeType.rightArrow, { x: x + w + 0.08, y: y0 + bh / 2 - 0.14, w: gap - 0.16, h: 0.28, fill: { color: C.accent }, line: { color: C.accent }, objectName: "decor:arrow" + i });
+      text(s, it.text, { x, y: y0 + bh + 0.25, w, h: 1.3, fontSize: 14, align: "center", objectName: "body" });
+    });
+    if (d.takeaway) takeaway(s, d.takeaway, 4.3);
+  },
+  quote(s, d) {
+    title(s, d.title);
+    text(s, "\u201C", { x: M, y: CT - 0.1, w: 0.8, h: 1.1, fontFace: HF, fontSize: 96, bold: true, color: C.accent, wrap: false, objectName: "kicker" });
+    text(s, d.quote, { x: M + 0.9, y: CT + 0.2, w: W - 2 * M - 1.2, h: 2.1, fontFace: HF, fontSize: d.quote.length > 140 ? 22 : 26, color: C.primary, valign: "middle", objectName: "claim" });
+    text(s, [{ text: d.author, options: { bold: true, fontSize: 16, color: TXT, breakLine: !!d.role } }].concat(d.role ? [{ text: d.role, options: { fontSize: 14, color: MUTE } }] : []),
+      { x: M + 0.9, y: CT + 2.6, w: W - 2 * M - 1.2, h: 0.8, objectName: "caption-author" });
+  },
+  split(s, d) {
+    const img = { fit: "cover", ...d.image };
+    placeImage(s, img, { x: 0, y: 0, w: 4.6, h: H });
+    const x = 5.1, w = W - x - M;
+    text(s, d.title, { x, y: 0.38, w: 3.3, h: 1.8, fontFace: HF, fontSize: 24, bold: true, color: C.primary, objectName: "title" });
+    const body = d.bullets ? bulletsOf(d.bullets, { paraSpaceAfter: 12 }) : d.text;
+    text(s, body, { x, y: 2.4, w, h: CB - 2.4, fontSize: 16, valign: "top", objectName: "body" });
+  },
+  closing(s, d) {
+    text(s, d.title, { x: M, y: 1.3, w: 8.2, h: 1.9, fontFace: HF, fontSize: 38, bold: true, color: "FFFFFF", valign: "bottom", objectName: "title" });
+    if (d.subtitle) text(s, d.subtitle, { x: M, y: 3.6, w: 8, h: 0.5, fontSize: 18, color: "DCE6F2", objectName: "subtitle" });
+    if (d.bullets) text(s, bulletsOf(d.bullets, { paraSpaceAfter: 8 }), { x: M, y: d.subtitle ? 4.15 : 3.6, w: 8.2, h: 1.1, fontSize: 16, color: "DCE6F2", objectName: "body" });
+    if (d.meta) text(s, d.meta, { x: M, y: 5.0, w: 8, h: 0.3, fontSize: 12, color: "B7C7DA", objectName: "caption" });
+  },
 };
 function takeaway(s, str, y) {
   s.addShape(p.ShapeType.rect, { x: M, y, w: W - 2 * M, h: 0.7, fill: { color: C.surface }, line: { color: C.surface }, objectName: "decor:takeaway" });
@@ -270,10 +329,10 @@ function takeaway(s, str, y) {
 // ---------- build ----------
 outline.slides.forEach((d, i) => {
   const name = LAYOUTS[d.layout].alias || d.layout;
-  const dark = name === "cover" || name === "section";
+  const dark = name === "cover" || name === "section" || name === "closing";
   const s = p.addSlide({ masterName: dark ? "DARK" : "CONTENT" });
   L[name](s, d);
-  if (!dark) footer(s);
+  if (!dark) name === "split" ? footer(s, 5.1, 3.3) : footer(s);
   s.addNotes(`layout:${name}${d.notes ? "\n" + d.notes : ""}`);
 });
 await p.writeFile({ fileName: outPath });
