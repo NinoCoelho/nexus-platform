@@ -47,8 +47,11 @@ def _togglable(store: Any, config: Any, user_id: str) -> list[str]:
     (remove); sem linhas o universo é exatamente seed ∪ grants. O override
     individual desliga em cima disso (via _skill_view)."""
     seeded = [s.strip() for s in (config.seed_skills or "").split(",") if s.strip()]
-    universe = set(seeded) | set(store.granted_skills(user_id))
-    plan_id = (store.get_user(user_id) or {}).get("plan_id")
+    user_row = store.get_user(user_id) or {}
+    eff = getattr(store, "effective_org_skills", None)
+    org = eff({**user_row, "id": user_id}) if eff else set(store.granted_skills(user_id))
+    universe = set(seeded) | set(org)
+    plan_id = user_row.get("plan_id")
     if plan_id:
         for skill, enabled in store.get_group_skills(str(plan_id)).items():
             if enabled:

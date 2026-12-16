@@ -3,11 +3,12 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { Download, Pencil, Trash2, X } from "lucide-react";
+import { Download, Pencil, Send, Trash2, X } from "lucide-react";
 
 import { Button } from "../Button";
 import { RichMarkdown } from "../markdown/RichMarkdown";
 import { useT, t as tr } from "../../i18n";
+import { catalogApi } from "./catalogApi";
 import { errText, exportSkillFile, skillsApi, type SkillDetail } from "./api";
 
 /** Rótulos de origem. Getters: resolvem o idioma no momento do uso (não no import). */
@@ -34,6 +35,7 @@ export function SkillDrawer({ name, enabled, togglable, rev, onToggle, onEdit, o
   const [detail, setDetail] = useState<SkillDetail | null>(null);
   const [have, setHave] = useState<Set<string> | null>(null);
   const [err, setErr] = useState("");
+  const [info, setInfo] = useState("");
   const [confirm, setConfirm] = useState(false);
 
   useEffect(() => {
@@ -50,6 +52,17 @@ export function SkillDrawer({ name, enabled, togglable, rev, onToggle, onEdit, o
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose, confirm]);
+
+  async function publish(skill: string) {
+    setErr("");
+    setInfo("");
+    try {
+      const r = await catalogApi.publish(skill);
+      setInfo(t("skills.catalog.published", { name: r.name, version: r.version }));
+    } catch (e) {
+      setErr(errText(e));
+    }
+  }
 
   async function remove() {
     setConfirm(false);
@@ -71,6 +84,7 @@ export function SkillDrawer({ name, enabled, togglable, rev, onToggle, onEdit, o
         </header>
         <div className="sk-drawer-body">
           {err && <div className="banner">{err}</div>}
+          {info && <p className="sk-muted" role="status">{info}</p>}
           {!detail && !err && <p className="sk-muted">{t("skills.common.loading")}</p>}
           {detail && (
             <>
@@ -124,6 +138,9 @@ export function SkillDrawer({ name, enabled, togglable, rev, onToggle, onEdit, o
               </dl>
               <div className="sk-actions">
                 <Button size="compact" onClick={() => onEdit(detail)}><Pencil size={13} /> {t("skills.drawer.edit")}</Button>
+                {detail.trust !== "builtin" && (
+                  <Button size="compact" onClick={() => void publish(detail.name)}><Send size={13} /> {t("skills.catalog.publish")}</Button>
+                )}
                 <Button size="compact" onClick={() => exportSkillFile(detail.name, detail.raw)}><Download size={13} /> {t("skills.drawer.export")}</Button>
                 {confirm ? (
                   <>

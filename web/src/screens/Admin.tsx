@@ -7,6 +7,7 @@ import UsersSection from "../components/admin/UsersSection";
 import GroupsSection from "../components/admin/GroupsSection";
 import SessionsSection from "../components/admin/SessionsSection";
 import OrgCredentialsSection from "../components/admin/OrgCredentialsSection";
+import SkillCatalogSection from "../components/admin/SkillCatalogSection";
 import DevicesSection from "../components/admin/DevicesSection";
 import ModelsSection from "../components/admin/ModelsSection";
 import ProvidersSection from "../components/admin/ProvidersSection";
@@ -43,6 +44,7 @@ const NAV_GROUPS = [
       { id: "credentials", label: "org.nav.credentials" },
       { id: "workers", label: "org.nav.workers" },
     ],
+      { id: "skill-catalog", label: "org.nav.skillCatalog" },
   },
   {
     title: "org.nav.company",
@@ -156,6 +158,7 @@ export default function Admin() {
       {tab === "models-router" && (
         <>
           <ModelsSection />
+      {tab === "skill-catalog" && <SkillCatalogSection />}
           <ProvidersSection />
           <StrategiesSection />
         </>

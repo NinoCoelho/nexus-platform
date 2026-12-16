@@ -128,6 +128,31 @@ CREATE TABLE IF NOT EXISTS group_skills(
   enabled INTEGER NOT NULL, updated_at TEXT NOT NULL,
   PRIMARY KEY(group_id, skill)
 );
+CREATE TABLE IF NOT EXISTS skill_catalog(
+  name TEXT PRIMARY KEY, owner_id TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+  latest_version INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'published',
+  tier TEXT NOT NULL DEFAULT 'community',
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS skill_catalog_versions(
+  name TEXT NOT NULL, version INTEGER NOT NULL, sha256 TEXT NOT NULL,
+  requires_keys_json TEXT NOT NULL DEFAULT '[]', scan_report_json TEXT NOT NULL DEFAULT '{}',
+  published_at TEXT NOT NULL,
+  PRIMARY KEY(name, version)
+);
+CREATE TABLE IF NOT EXISTS skill_clones(
+  user_id TEXT NOT NULL, skill TEXT NOT NULL, origin_name TEXT NOT NULL,
+  origin_version INTEGER NOT NULL, cloned_at TEXT NOT NULL,
+  PRIMARY KEY(user_id, skill)
+);
+CREATE TABLE IF NOT EXISTS org_skill_access(
+  skill TEXT NOT NULL, group_id TEXT NOT NULL,
+  PRIMARY KEY(skill, group_id)
+);
+CREATE TABLE IF NOT EXISTS skill_catalog_audit(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, actor TEXT NOT NULL,
+  action TEXT NOT NULL, name TEXT NOT NULL, version INTEGER, detail TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS models(
   name TEXT PRIMARY KEY, base_url TEXT, api_key_env TEXT, upstream_model TEXT,
   input_price REAL, output_price REAL, is_default INTEGER, enabled INTEGER,
@@ -1124,8 +1149,13 @@ class PlatformStore:
                 "        WHERE (subject_type='user' AND subject_id=?)"
                 "           OR (subject_type='plan' AND subject_id=?)"
                 "           OR (subject_type='skill' AND subject_id IN ("
-                "               SELECT skill FROM skill_grants WHERE user_id=?)))))",
-                (uid, uid, plan_id, uid),
+                "               SELECT skill FROM skill_grants WHERE user_id=?"
+                "               UNION SELECT skill FROM org_skill_access"
+                "                WHERE group_id='*' OR group_id=?)))))"
+                # org primeiro, user por último: a credencial PRÓPRIA do usuário
+                # vence a corporativa de mesmo nome quando injetadas no env.
+                " ORDER BY CASE scope WHEN 'org' THEN 0 ELSE 1 END",
+                (uid, uid, plan_id, uid, plan_id),
             ).fetchall()
         return [dict(r) for r in rows]
 
@@ -1155,6 +1185,129 @@ class PlatformStore:
     # --- §14.1 overrides de skills por usuário -------------------------------
 
     def set_skill_override(self, user_id: str, skill: str, enabled: bool) -> None:
+    # --- catálogo de skills (publicar → clonar → promover) -------------------
+
+    def effective_org_skills(self, user: dict[str, Any]) -> set[str]:
+        """Skills org visíveis ao usuário: grant individual ∪ acesso por
+        grupo (`org_skill_access`, '*' = todos)."""
+        uid = str(user["id"])
+        plan_id = str(user.get("plan_id") or "")
+        rows = self._conn.execute(
+            "SELECT skill FROM skill_grants WHERE user_id=? "
+            "UNION SELECT skill FROM org_skill_access WHERE group_id='*' OR group_id=?",
+            (uid, plan_id),
+        ).fetchall()
+        return {str(r["skill"]) for r in rows}
+
+    def set_org_skill_access(self, skill: str, groups: list[str]) -> None:
+        with self.write_lock:
+            self._conn.execute("DELETE FROM org_skill_access WHERE skill=?", (skill,))
+            for g in sorted(set(groups)):
+                self._conn.execute(
+                    "INSERT INTO org_skill_access(skill, group_id) VALUES(?, ?)", (skill, g)
+                )
+            self._conn.commit()
+
+    def org_skill_access(self, skill: str) -> list[str]:
+        rows = self._conn.execute(
+            "SELECT group_id FROM org_skill_access WHERE skill=? ORDER BY group_id", (skill,)
+        ).fetchall()
+        return [str(r["group_id"]) for r in rows]
+
+    def catalog_get(self, name: str) -> dict[str, Any] | None:
+        row = self._conn.execute("SELECT * FROM skill_catalog WHERE name=?", (name,)).fetchone()
+        return dict(row) if row else None
+
+    def catalog_list(self, include_withdrawn: bool = False) -> list[dict[str, Any]]:
+        q = "SELECT * FROM skill_catalog"
+        if not include_withdrawn:
+            q += " WHERE status='published'"
+        return [dict(r) for r in self._conn.execute(q + " ORDER BY name").fetchall()]
+
+    def catalog_publish(
+        self, name: str, owner_id: str, description: str, sha256: str,
+        requires_keys_json: str, scan_report_json: str,
+    ) -> int:
+        """Nova versão imutável; cria o item na 1ª publicação. Devolve a versão."""
+        now = _now_iso()
+        with self.write_lock:
+            cur = self.catalog_get(name)
+            version = (int(cur["latest_version"]) + 1) if cur else 1
+            if cur is None:
+                self._conn.execute(
+                    "INSERT INTO skill_catalog(name, owner_id, description, latest_version,"
+                    " created_at, updated_at) VALUES(?,?,?,?,?,?)",
+                    (name, owner_id, description, version, now, now),
+                )
+            else:
+                self._conn.execute(
+                    "UPDATE skill_catalog SET description=?, latest_version=?, status='published',"
+                    " updated_at=? WHERE name=?",
+                    (description, version, now, name),
+                )
+            self._conn.execute(
+                "INSERT INTO skill_catalog_versions(name, version, sha256, requires_keys_json,"
+                " scan_report_json, published_at) VALUES(?,?,?,?,?,?)",
+                (name, version, sha256, requires_keys_json, scan_report_json, now),
+            )
+            self._conn.commit()
+        return version
+
+    def catalog_version(self, name: str, version: int) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT * FROM skill_catalog_versions WHERE name=? AND version=?", (name, version)
+        ).fetchone()
+        return dict(row) if row else None
+
+    def catalog_set(self, name: str, **cols: Any) -> None:
+        allowed = {"status", "tier"}
+        assert set(cols) <= allowed
+        sets = ", ".join(f"{k}=?" for k in cols)
+        with self.write_lock:
+            self._conn.execute(
+                f"UPDATE skill_catalog SET {sets}, updated_at=? WHERE name=?",
+                (*cols.values(), _now_iso(), name),
+            )
+            self._conn.commit()
+
+    def record_clone(self, user_id: str, skill: str, origin_name: str, origin_version: int) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "INSERT INTO skill_clones(user_id, skill, origin_name, origin_version, cloned_at)"
+                " VALUES(?,?,?,?,?) ON CONFLICT(user_id, skill) DO UPDATE SET"
+                " origin_name=excluded.origin_name, origin_version=excluded.origin_version,"
+                " cloned_at=excluded.cloned_at",
+                (user_id, skill, origin_name, origin_version, _now_iso()),
+            )
+            self._conn.commit()
+
+    def clone_updates(self, user_id: str) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT c.skill, c.origin_name, c.origin_version, k.latest_version"
+            " FROM skill_clones c JOIN skill_catalog k ON k.name=c.origin_name"
+            " WHERE c.user_id=? AND k.status='published' AND k.latest_version>c.origin_version",
+            (user_id,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def catalog_audit(
+        self, actor: str, action: str, name: str, version: int | None = None, detail: str = ""
+    ) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "INSERT INTO skill_catalog_audit(ts, actor, action, name, version, detail)"
+                " VALUES(?,?,?,?,?,?)",
+                (_now_iso(), actor, action, name, version, detail),
+            )
+            self._conn.commit()
+
+    def revoke_skill_everywhere(self, skill: str) -> None:
+        """Demote: tira grants individuais e acesso por grupo."""
+        with self.write_lock:
+            self._conn.execute("DELETE FROM skill_grants WHERE skill=?", (skill,))
+            self._conn.execute("DELETE FROM org_skill_access WHERE skill=?", (skill,))
+            self._conn.commit()
+
         """Toggle explícito do usuário (ligado ou desligado persistem)."""
         self._conn.execute(
             "INSERT INTO skill_overrides(user_id, skill, enabled, updated_at) "
