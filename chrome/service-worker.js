@@ -159,17 +159,22 @@ async function healAllTabs() {
   } catch (_) {}
 }
 
-getMap(ACTIVATED_KEY).then((m) => {
-  activatedTabs = m;
+// O clique no ícone ACORDA o worker e o listener roda antes do storage responder:
+// sem esperar isto, activatedTabs estava vazio e o clique era tratado como "abrir".
+let stateReady = getMap(ACTIVATED_KEY).then((m) => {
+  activatedTabs = { ...m, ...activatedTabs };
   healAllTabs();
 }).catch(() => {});
 
 // openTabs sobrevive ao sono do service worker (ele dorme ~30 s ocioso e antes
 // esquecia que o painel estava aberto: o 2º clique no ícone então "abria" de novo
 // em vez de fechar). Só zera ao iniciar o navegador.
-getMap(OPEN_KEY).then((m) => {
-  openTabs = { ...m, ...openTabs };
-}).catch(() => {});
+stateReady = Promise.all([
+  stateReady,
+  getMap(OPEN_KEY).then((m) => {
+    openTabs = { ...m, ...openTabs };
+  }).catch(() => {}),
+]);
 chrome.runtime.onStartup.addListener(() => {
   openTabs = {};
   chrome.storage.session.remove(OPEN_KEY).catch(() => {});
@@ -246,9 +251,12 @@ function tryOpen(tabId) {
 }
 
 async function onActivateGesture(tab, { toggle = true } = {}) {
+  await stateReady;
   // Só consulta o painel quando o ícone pode FECHAR (toggle). Atalhos que só abrem não esperam.
-  const open = toggle && activatedTabs[tab.id] != null ? await panelIsOpen(tab) : openTabs[tab.id] != null;
-  if (toggle && activatedTabs[tab.id] != null && open) {
+  // O painel respondendo "aberto" nesta aba basta para fechar, mesmo que o mapa de abas ativadas
+  // tenha se perdido.
+  const open = toggle ? await panelIsOpen(tab) : openTabs[tab.id] != null;
+  if (toggle && open) {
     finishTab(tab).catch((err) => {
       console.warn("[nexus] finishTab failed:", err && err.message);
     });
