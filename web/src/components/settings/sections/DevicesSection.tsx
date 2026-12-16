@@ -10,6 +10,7 @@ import { Input } from "../../Input";
 import { Button } from "../../Button";
 import { ConfirmDialog, Dialog, toast } from "../../ui";
 import { MobilePairDialog } from "../MobilePairDialog";
+import { SatellitePairDialog } from "../SatellitePairDialog";
 import { fmtLeft, usePairing } from "../usePairing";
 import {
   createChromePairCode,
@@ -23,9 +24,6 @@ import {
   fetchSatelliteDevices,
   revokeChromeDevice,
   revokeSatelliteDevice,
-  fetchSatelliteDownload,
-  fmtMb,
-  type SatelliteDownload,
   type ChromeDevice,
   type SatelliteDevice,
 } from "../satelliteApi";
@@ -151,9 +149,7 @@ export function DevicesSection() {
   const [phoneTarget, setPhoneTarget] = useState<MobileDevice | null>(null);
   const [phonePairOpen, setPhonePairOpen] = useState(false);
   const [eligible, setEligible] = useState(false);
-  const [satDl, setSatDl] = useState<SatelliteDownload | null>(null);
-  const [satPair, setSatPair] = useState<{ deep_link: string; token: string } | null>(null);
-  const [satBusy, setSatBusy] = useState(false);
+  const [satPairOpen, setSatPairOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -233,35 +229,12 @@ export function DevicesSection() {
     api<{ eligible: boolean }>("GET", "/api/satellite/onboarding")
       .then((o) => setEligible(!!o.eligible))
       .catch(() => setEligible(false));
-    fetchSatelliteDownload().then(setSatDl).catch(() => { /* sem instalador: segue sem o link */ });
   }, []);
-
-  // Convite aberto: acompanha a conexão e fecha o convite quando o app entra.
-  useEffect(() => {
-    if (!satPair) return;
-    const iv = setInterval(() => {
-      void fetchSatelliteDevices().then((list) => {
-        setDevices(list);
-        if (list.some((d) => d.connected)) setSatPair(null);
-      }).catch(() => {});
-    }, 3000);
-    return () => clearInterval(iv);
-  }, [satPair]);
-
-  async function pairSatellite() {
-    setSatBusy(true);
-    try {
-      setSatPair(await api("POST", "/api/satellite/pair"));
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setSatBusy(false);
-    }
-  }
 
   return (
     <>
       {error && <div className="banner">{error}</div>}
+      <SatellitePairDialog open={satPairOpen} onClose={() => setSatPairOpen(false)} onConnected={() => void load()} />
       <section className="settings-section">
         <h3>{t("settings.devices.title")}</h3>
         <p className="muted settings-help">
@@ -271,24 +244,11 @@ export function DevicesSection() {
           <div className="set-row">
             <div className="set-row-text">
               <span className="set-row-label">{t("settings.devices.connectTitle")}</span>
-              <span className="set-row-help">
-                {satPair ? t("settings.devices.waiting") : t("settings.devices.connectHelp")}
-              </span>
-              {satDl?.available && satDl.files.map((f) => (
-                <a key={f.filename} href={f.url} download style={{ fontSize: 12 }} title={f.filename}>
-                  {t("settings.devices.download", { target: f.platform === "macos" ? "macOS" : f.filename, size: fmtMb(f.size) })}
-                </a>
-              ))}
+              <span className="set-row-help">{t("settings.devices.connectHelp")}</span>
             </div>
-            {satPair ? (
-              <a className="btn btn-secondary compact" href={satPair.deep_link}>
-                {t("settings.devices.openApp")}
-              </a>
-            ) : (
-              <Button variant="primary" size="compact" disabled={satBusy} onClick={() => void pairSatellite()}>
-                {t("settings.devices.connect")}
-              </Button>
-            )}
+            <Button variant="primary" size="compact" onClick={() => setSatPairOpen(true)}>
+              {t("settings.devices.connect")}
+            </Button>
           </div>
         )}
         {devices && devices.length === 0 && (

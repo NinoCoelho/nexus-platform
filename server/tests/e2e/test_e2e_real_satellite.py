@@ -2,7 +2,7 @@
 
 Gateway e worker reais em diretório temporário, LLM FAKE, e o `nexus-satellite --headless`
 pareado pelo mesmo caminho do produto (`POST /api/satellite/pair` → token de pareamento →
-hello). Cobre o que os testes com satélite fake não cobrem: o pareamento do app, o relay de
+hello). Cobre o que os testes com satélite fake não cobrem: o pareamento do app (senha → código → token), o relay de
 verdade, a execução local do `terminal`, a recusa fora das pastas liberadas e a revogação.
 
 Opt-in: precisa do binário compilado (`cd satellite/src-tauri && cargo build --release`);
@@ -21,6 +21,7 @@ import pytest
 
 from test_e2e_satellite_degradation import _plan
 from e2e_support import (
+    PASSWORD,
     SEED,
     invite_and_accept,
     master_token,
@@ -77,10 +78,11 @@ async def test_real_satellite_pairs_runs_terminal_refuses_outside_and_revokes(tm
 
         # 1) o caminho do produto: o card gera o convite; o app pareia com ele
         async with gw.client(token) as u:
-            r = await u.post("/api/satellite/pair")
+            tk = (await u.post("/ext/reauth", json={"password": PASSWORD})).json()["ticket"]
+            r = await u.post("/api/satellite/pair-code", json={"ticket": tk})
             assert r.status_code == 200, r.text
             invite = r.json()
-        env = {**os.environ, "NEXUS_SATELLITE_CODE": invite["token"], "NEXUS_SATELLITE_STDERR": "1"}
+        env = {**os.environ, "NEXUS_SATELLITE_CODE": invite["code"], "NEXUS_SATELLITE_STDERR": "1"}
         sat = subprocess.Popen(
             [str(BIN), "--headless", "--server", f"http://127.0.0.1:{gw.port}",
              "--data-dir", str(tmp_path / "satdata"), "--allow-dir", str(allowed),

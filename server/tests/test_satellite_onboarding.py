@@ -29,6 +29,16 @@ def _device_row(gw, device_id: str) -> dict:
     return dict(row) if row else {}
 
 
+async def _mint(user, password: str) -> dict:
+    """Fluxo do produto: senha confirmada → código → troca pelo token do dispositivo."""
+    tk = (await user.post("/ext/reauth", json={"password": password})).json()["ticket"]
+    inv = (await user.post("/api/satellite/pair-code", json={"ticket": tk})).json()
+    r = await user.post("/satellite/pair", json={"code": inv["code"], "name": "meu mac"})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    return {"device_id": d["device_id"], "token": d["device_token"], "invite": inv}
+
+
 async def _hello(gw, token: str, device_id: str, *, close: bool = True):
     """Handshake hello → hello_ack. ``close=False`` mantém o satélite
     conectado (connected=True exige socket vivo)."""
@@ -91,9 +101,11 @@ async def test_onboarding_pair_and_hello(tmp_path: Path):
             assert status == {"eligible": True, "connected": False}
 
             # 2. mint: token sai uma vez, banco guarda só hash + janela
-            pair = (await user.post("/api/satellite/pair")).json()
-            assert pair["deep_link"].startswith("nexusplatform://pair?")
-            assert "gateway=" in pair["deep_link"] and f"token={pair['token']}" in pair["deep_link"]
+            pair = await _mint(user, "pw-on")
+            link = pair["invite"]["deep_link"]
+            assert link.startswith("nexusplatform://pair?")
+            assert "server=" in link and "code=" in link
+            assert pair["token"] not in link  # o token permanente nunca vai em URL
             row = _device_row(gw, pair["device_id"])
             assert row and row["user_id"] == uid
             assert row["token_hash"] != pair["token"]  # hash, nunca o valor
@@ -159,7 +171,8 @@ async def test_onboarding_denied_without_plan_flag(tmp_path: Path):
         async with gw.client(user_token) as user:
             status = (await user.get("/api/satellite/onboarding")).json()
             assert status == {"eligible": False, "connected": False}
-            denied = await user.post("/api/satellite/pair")
+            tk = (await user.post("/ext/reauth", json={"password": "pw-ns"})).json()["ticket"]
+            denied = await user.post("/api/satellite/pair-code", json={"ticket": tk})
             assert denied.status_code == 403  # negação limpa: sem card, sem token
     finally:
         await _stop_gateway(gw)
@@ -192,7 +205,7 @@ async def test_pairing_window_rejects_expired_token(tmp_path: Path):
         uid = await _uid_of(gw, master, "late@corp.com")
 
         async with gw.client(user_token) as user:
-            pair = (await user.post("/api/satellite/pair")).json()
+            pair = await _mint(user, "pw-late")
 
         # Simula a janela expirada sem o satélite ter conectado.
         conn = sqlite3.connect(str(gw.data_dir / "platform.db"))
@@ -210,5 +223,32 @@ async def test_pairing_window_rejects_expired_token(tmp_path: Path):
         row = _device_row(gw, pair["device_id"])
         assert row["expires_at"] == "2020-01-01T00:00:00+00:00"
         assert uid
+    finally:
+        await _stop_gateway(gw)
+
+
+@pytest.mark.timeout(300)
+async def test_pair_code_needs_password_and_is_single_use(tmp_path: Path):
+    """Sem senha confirmada não há convite; o código serve uma vez; erro uniforme."""
+    gw = await _start_gateway(tmp_path, bridge_tools=["terminal"])
+    try:
+        master = await _master_token(gw)
+        async with gw.client(master) as m:
+            plan = (await m.post("/admin/plans", json={"name": "sat5", "quota_monthly_usd": 20.0})).json()
+            inv = (await m.post("/admin/invites", json={"email": "once@corp.com", "plan_id": plan["id"], "ttl_hours": 24})).json()
+        async with gw.client() as anon:
+            user_token = (await anon.post("/auth/accept", json={"token": inv["token"], "password": "pw-once"})).json()["token"]
+        async with gw.client(user_token) as user:
+            # sem tíquete / tíquete falso: recusado
+            assert (await user.post("/api/satellite/pair-code", json={"ticket": ""})).status_code in (400, 401, 403)
+            assert (await user.post("/api/satellite/pair-code", json={"ticket": "falso"})).status_code in (400, 401, 403)
+            # o endpoint antigo, que dava o token só com a sessão, não existe mais
+            assert (await user.post("/api/satellite/pair")).status_code in (404, 405)
+            pair = await _mint(user, "pw-once")
+        async with gw.client() as anon:
+            again = await anon.post("/satellite/pair", json={"code": pair["invite"]["code"]})
+            wrong = await anon.post("/satellite/pair", json={"code": "ZZZZ-ZZZZ"})
+        assert again.status_code == 400 and wrong.status_code == 400  # uso único + erro uniforme
+        assert again.json() == wrong.json()
     finally:
         await _stop_gateway(gw)

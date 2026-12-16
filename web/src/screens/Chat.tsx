@@ -16,8 +16,9 @@ import { Thread } from "../components/chat/Thread";
 import { MASTER_BOT, type BotItem } from "../components/chat/bots";
 import { useAttachments } from "../components/chat/useAttachments";
 import {
-  fetchSatelliteDownload, fmtMb, type SatelliteDownload,
+  fetchSatelliteDownload, type SatelliteDownload,
 } from "../components/settings/satelliteApi";
+import { SatellitePairDialog } from "../components/settings/SatellitePairDialog";
 import { loadReasoning, saveReasoning, type ReasoningChoice } from "../apiRouting";
 import { useChatStream } from "../components/chat/useChatStream";
 import { useGlobalEvents } from "../hooks/useGlobalEvents";
@@ -72,7 +73,7 @@ export default function Chat({
       /* Storage bloqueado — vale só nesta sessão */
     }
   }
-  const [satPair, setSatPair] = useState<{ deep_link: string; token: string } | null>(null);
+  const [satPairOpen, setSatPairOpen] = useState(false);
   const [satDownload, setSatDownload] = useState<SatelliteDownload | null>(null);
   // confirmação passageira quando o computador conecta enquanto o card estava aberto
   const [satJustConnected, setSatJustConnected] = useState(false);
@@ -154,19 +155,11 @@ export default function Chat({
     if (!satellite.connected) { satWasOffline.current = true; return; }
     if (!satWasOffline.current) return;
     satWasOffline.current = false;
-    setSatPair(null);
+    setSatPairOpen(false);
     setSatJustConnected(true);
     const t = setTimeout(() => setSatJustConnected(false), 6000);
     return () => clearTimeout(t);
   }, [satellite]);
-
-  async function pairSatellite() {
-    try {
-      setSatPair(await api("POST", "/api/satellite/pair"));
-    } catch (e) {
-      setPageError(errorMessage(e));
-    }
-  }
 
   useEffect(() => {
     if (!selectedId) return;
@@ -522,41 +515,15 @@ export default function Chat({
                 {satDownload?.available && satDownload.version && ` · ${tr("chat.sat.latest", { v: satDownload.version })}`}
               </span>
             </span>
-            {satDownload?.available ? (
-              satDownload.files.map((f) => (
-                <a key={f.filename} href={f.url} download style={{ fontSize: 12 }} title={f.filename}>
-                  {tr("chat.sat.download", { target: f.platform === "macos" ? "macOS" : f.filename, size: fmtMb(f.size) })}
-                </a>
-              ))
-            ) : (
-              satDownload && (
-                <span className="muted" style={{ fontSize: 11 }}>
-                  {tr("chat.sat.noInstaller")}
-                </span>
-              )
-            )}
-            {satPair ? (
-              <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                <a href={satPair.deep_link} style={{ fontSize: 12 }}>{tr("chat.sat.open")}</a>
-                <button
-                  className="icon-btn"
-                  title={tr("chat.sat.copyToken")}
-                  onClick={() => void navigator.clipboard.writeText(satPair.token)}
-                >
-                  ⧉
-                </button>
-                <span className="muted" style={{ fontSize: 11 }}>{tr("chat.sat.waiting")}</span>
-              </span>
-            ) : (
-              <Button variant="primary" size="compact" onClick={() => void pairSatellite()}>
-                {tr("chat.sat.connect")}
-              </Button>
-            )}
+            <Button variant="primary" size="compact" onClick={() => setSatPairOpen(true)}>
+              {tr("chat.sat.connect")}
+            </Button>
             <button className="icon-btn" title={tr("chat.sat.dismiss")} onClick={dismissSatBanner}>
               ×
             </button>
           </div>
         )}
+        <SatellitePairDialog open={satPairOpen} onClose={() => setSatPairOpen(false)} />
         {chat.quotaHit && <div className="banner">{chat.quotaHit}</div>}
         {chat.retrying && (
           <div className="banner">

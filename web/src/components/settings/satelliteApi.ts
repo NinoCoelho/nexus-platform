@@ -64,6 +64,11 @@ export const reauthForPairing = (password: string) =>
 export const createChromePairCode = (ticket: string) =>
   api<{ code: string; expires_at: string }>("POST", "/ext/pair-code", { ticket });
 
+/** Satélite: convite de uso único (exige o tíquete da senha). O token permanente nunca sai aqui. */
+export const createSatellitePairCode = (ticket: string) =>
+  api<{ deep_link: string; code: string; server: string; expires_at: string }>(
+    "POST", "/api/satellite/pair-code", { ticket });
+
 /** iPhone pareado por QR (`GET /mobile/devices`). */
 export type MobileDevice = ChromeDevice;
 export const fetchMobileDevices = async (): Promise<MobileDevice[]> => {

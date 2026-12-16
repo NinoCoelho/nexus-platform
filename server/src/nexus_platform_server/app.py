@@ -49,6 +49,7 @@ from .routes_catalog import admin_router as catalog_admin_router
 from .routes_catalog import user_router as catalog_user_router
 from .routes_skills import user_router as skills_user_router
 from .routes_skills import admin_router as skills_admin_router
+from .routes_satellite import public_router as satellite_public_router
 from .routes_satellite import router as satellite_router
 from .routes_satellite_app import router as satellite_app_router
 from .routes_sessions import router as sessions_router
@@ -189,6 +190,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(llm_proxy_router)
     app.include_router(relay_router)
     app.include_router(extension_router)  # /ext/*, /downloads/chrome (extensão Chrome remota)
+    app.include_router(satellite_public_router)  # POST /satellite/pair (código → token)
     app.include_router(mobile_router)  # /mobile/* (pareamento do app iOS por QR)
     install_ext_cors(app)
     # catch-all /api POR ÚLTIMO — tudo que sobra vai pro worker do usuário
