@@ -41,6 +41,7 @@ def _accented_messages(path: Path) -> list[str]:
         for n in ast.walk(tree)
         if isinstance(n, ast.Constant) and isinstance(n.value, str)
         and id(n) not in docstrings and ACCENT.search(n.value)
+        and "%s" not in n.value  # formato de log (logs ficam em pt)
     ]
 
 

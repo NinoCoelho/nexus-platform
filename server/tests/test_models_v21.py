@@ -814,7 +814,7 @@ async def test_probe_401_maps_to_upstream_error_message(tmp_path: Path) -> None:
     assert resp.status_code == 502
     data = json.loads(resp.body)
     assert data["error"]["code"] == "upstream_error"
-    assert data["error"]["message"] == "chave inválida ou sem permissão"
+    assert data["error"]["message"] == "invalid key or insufficient permission"
     assert data["error"]["upstream_status"] == 401
     # a chave NUNCA aparece no erro
     assert "sk-live-888" not in resp.body.decode()
@@ -830,7 +830,7 @@ async def test_probe_403_same_message(tmp_path: Path) -> None:
 
     assert resp.status_code == 502
     data = json.loads(resp.body)
-    assert data["error"]["message"] == "chave inválida ou sem permissão"
+    assert data["error"]["message"] == "invalid key or insufficient permission"
 
 
 async def test_probe_network_failure_is_provider_unreachable(tmp_path: Path) -> None:

@@ -59,7 +59,7 @@ async def test_options_with_paired_offline_device_offer_wait(tmp_path: Path):
         app.state.platform.terminal_sandbox = FakeSandbox()
         err = (await _dispatch(port, {"tool": "terminal", "args": {"command": "ls"}})).json()["error"]
         assert err["options"] == ["server", "wait", "cancel"]
-        assert "MacBook do Nino está offline" in err["message"] and err["device_name"] == "MacBook do Nino"
+        assert "MacBook do Nino is offline" in err["message"] and err["device_name"] == "MacBook do Nino"
         # dispositivo revogado não conta como "computador para esperar"
         app.state.platform.store.revoke_device("d1")
         err = (await _dispatch(port, {"tool": "terminal", "args": {"command": "ls"}})).json()["error"]
@@ -120,11 +120,11 @@ def test_annotate_marks_destination_and_warns_on_change():
     assert out1["result"]["executed_on"] == {"kind": "device"} and "destination_changed" not in out1
     out2 = json.loads(_annotate_destination(srv, last, "s1"))
     ch = out2["destination_changed"]
-    assert ch["from"] == "device" and ch["to"] == "server" and "SANDBOX DO SERVIDOR" in ch["note"]
+    assert ch["from"] == "device" and ch["to"] == "server" and "SERVER SANDBOX" in ch["note"]
     out3 = json.loads(_annotate_destination(srv, last, "s1"))
     assert "destination_changed" not in out3  # mesmo destino: sem aviso
     out4 = json.loads(_annotate_destination(dev, last, "s1"))
-    assert out4["destination_changed"]["to"] == "device" and "COMPUTADOR" in out4["destination_changed"]["note"]
+    assert out4["destination_changed"]["to"] == "device" and "COMPUTER" in out4["destination_changed"]["note"]
     # outra conversa não herda o histórico
     assert "destination_changed" not in json.loads(_annotate_destination(srv, last, "s2"))
 

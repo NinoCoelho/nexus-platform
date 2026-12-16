@@ -166,7 +166,7 @@ async def test_gateway_job_flow(tmp_path: Path):
         assert r.status_code == 409 and fake.execs == []
         err = r.json()["error"]
         assert err["code"] == "confirmation_required" and err["options"] == ["server", "cancel"]
-        assert "SEGUNDO PLANO" in err["message"]
+        assert "BACKGROUND" in err["message"]
 
         r = await _dispatch(port, {**start, "confirmed": True})
         out = r.json()
@@ -212,7 +212,7 @@ def test_stub_registration_declares_the_tool():
     assert register_terminal_job_tool(reg, gateway_url="http://gw", instance_token="t") is True
     spec = registered[0].tool
     assert spec.name == "terminal_job" and spec.parameters["properties"]["action"]["enum"] == ["start", "list", "logs", "stop"]
-    assert "reanexar" in TERMINAL_JOB_DESCRIPTION
+    assert "reattach" in TERMINAL_JOB_DESCRIPTION
     # idempotente / sem gateway
     assert register_terminal_job_tool(SimpleNamespace(has=lambda n: True), gateway_url="http://gw", instance_token="t") is False
     assert register_terminal_job_tool(reg, gateway_url="", instance_token="t") is False

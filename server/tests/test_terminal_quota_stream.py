@@ -76,7 +76,7 @@ async def test_quota_blocks_before_running_and_reports_usage(tmp_path: Path):
         assert r.status_code == 413
         err = r.json()["error"]
         assert err["code"] == "workspace_quota_exceeded" and err["quota_mb"] == 1
-        assert "Limpar workspace" in err["message"]
+        assert "Clear workspace" in err["message"]
         assert len(fake.execs) == 1  # NÃO executou
     finally:
         await _stop(server)
@@ -98,7 +98,7 @@ async def test_command_that_overflows_is_flagged_in_its_result(tmp_path: Path):
         app.state.platform.terminal_sandbox = fake
         r = await _dispatch(port, {"tool": "terminal", "args": {"command": "dd"}, "confirmed": True})
         rep = r.json()["result"]["workspace"]
-        assert r.status_code == 200 and rep["over_quota"] is True and "cota" in rep["note"]
+        assert r.status_code == 200 and rep["over_quota"] is True and "quota" in rep["note"]
     finally:
         await _stop(server)
 

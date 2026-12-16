@@ -221,7 +221,7 @@ def test_strip_is_fail_closed_when_removal_fails(tmp_path: Path) -> None:
             self._inner.register(handler)
 
     inner = _registry(tmp_path)
-    with pytest.raises(RuntimeError, match="invariante"):
+    with pytest.raises(RuntimeError, match="invariant"):
         strip_machine_tools(
             _StubbornRegistry(inner),
             bridge_tools=set(),
