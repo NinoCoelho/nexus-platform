@@ -183,3 +183,11 @@ async def test_chrome_token_is_not_a_satellite_credential(app):
     assert store.get_active_device_by_token_hash(
         sha256_hex(out["device_token"]), kinds=("chrome",)
     ) is not None
+
+
+def test_default_chrome_dist_dir_is_repo_chrome_dist(monkeypatch):
+    """Sem override, o pacote vem de <raiz do repo>/chrome/dist (já apontou um nível acima)."""
+    monkeypatch.delenv("NEXUS_PLATFORM_CHROME_DIST", raising=False)
+    d = rx.chrome_dist_dir()
+    assert d.name == "dist" and d.parent.name == "chrome"
+    assert (d.parent / "manifest.json").is_file()

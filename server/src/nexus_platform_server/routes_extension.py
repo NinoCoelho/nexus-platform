@@ -293,7 +293,8 @@ def chrome_dist_dir() -> Path:
     override = os.environ.get("NEXUS_PLATFORM_CHROME_DIST")
     if override:
         return Path(override)
-    return Path(__file__).resolve().parents[3].parent / "chrome" / "dist"
+    # routes_extension.py → nexus_platform_server → src → server → <raiz do repo>
+    return Path(__file__).resolve().parents[3] / "chrome" / "dist"
 
 
 def _version_key(p: Path) -> tuple[int, ...]:
