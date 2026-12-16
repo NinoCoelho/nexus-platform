@@ -63,3 +63,15 @@ export const reauthForPairing = (password: string) =>
   api<{ ticket: string; expires_at: string }>("POST", "/ext/reauth", { password });
 export const createChromePairCode = (ticket: string) =>
   api<{ code: string; expires_at: string }>("POST", "/ext/pair-code", { ticket });
+
+/** iPhone pareado por QR (`GET /mobile/devices`). */
+export type MobileDevice = ChromeDevice;
+export const fetchMobileDevices = async (): Promise<MobileDevice[]> => {
+  const r = await api<unknown>("GET", "/mobile/devices");
+  return Array.isArray(r) ? (r as MobileDevice[]) : [];
+};
+export const revokeMobileDevice = (id: string) =>
+  api<{ ok: boolean }>("DELETE", `/mobile/devices/${encodeURIComponent(id)}`);
+/** `qr` já traz endereço + código embutidos: a tela só o desenha, nunca o mostra como texto. */
+export const createMobilePairQr = (ticket: string) =>
+  api<{ qr: string; expires_at: string }>("POST", "/mobile/pair-code", { ticket });

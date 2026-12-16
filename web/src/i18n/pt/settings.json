@@ -205,5 +205,20 @@
   "settings.ext.outdated": "atualização {version} disponível",
   "settings.voice.blocked": "A voz não está habilitada para o seu grupo. Fale com o administrador.",
   "settings.voice.managedByAdmin": "Gerenciado pelo administrador.",
-  "settings.agent.yoloBlocked": "Não habilitado para o seu grupo. Fale com o administrador."
+  "settings.agent.yoloBlocked": "Não habilitado para o seu grupo. Fale com o administrador.",
+  "settings.ios.title": "App no iPhone",
+  "settings.ios.help": "Conecte o app Nexus do seu iPhone lendo um QR. Não há senha no celular: o QR só aparece depois de você confirmar a sua aqui, e o aparelho pode ser desconectado a qualquer momento.",
+  "settings.ios.connect": "Conectar iPhone",
+  "settings.ios.empty": "Nenhum iPhone conectado.",
+  "settings.ios.dialogTitle": "Conectar o app do iPhone",
+  "settings.ios.reauthHelp": "Por segurança, confirme sua senha para gerar o QR. Ele cria um acesso permanente do iPhone a esta conta (revogável aqui mesmo).",
+  "settings.ios.reauthSubmit": "Confirmar e gerar QR",
+  "settings.ios.s1": "Abra o app Nexus no iPhone.",
+  "settings.ios.s2": "Na tela inicial, toque em “Escanear QR”.",
+  "settings.ios.s3": "Aponte a câmera para o código abaixo. Pronto: o app entra sozinho.",
+  "settings.ios.qrAlt": "QR de pareamento do iPhone",
+  "settings.ios.generating": "Gerando QR…",
+  "settings.ios.expires": "Vale por {time} e só pode ser lido uma vez.",
+  "settings.ios.expired": "QR expirado.",
+  "settings.ios.another": "Gerar outro QR"
 }

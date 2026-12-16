@@ -205,5 +205,20 @@
   "settings.ext.outdated": "actualización {version} disponible",
   "settings.voice.blocked": "La voz no está habilitada para tu grupo. Consulta al administrador.",
   "settings.voice.managedByAdmin": "Gestionado por el administrador.",
-  "settings.agent.yoloBlocked": "No habilitado para tu grupo. Consulta al administrador."
+  "settings.agent.yoloBlocked": "No habilitado para tu grupo. Consulta al administrador.",
+  "settings.ios.title": "App en el iPhone",
+  "settings.ios.help": "Conecta la app Nexus de tu iPhone escaneando un QR. No hay contraseña en el móvil: el QR solo aparece después de confirmar la tuya aquí, y el dispositivo se puede desconectar en cualquier momento.",
+  "settings.ios.connect": "Conectar iPhone",
+  "settings.ios.empty": "Ningún iPhone conectado.",
+  "settings.ios.dialogTitle": "Conectar la app del iPhone",
+  "settings.ios.reauthHelp": "Por seguridad, confirma tu contraseña para generar el QR. Crea un acceso permanente del iPhone a esta cuenta (revocable aquí mismo).",
+  "settings.ios.reauthSubmit": "Confirmar y generar QR",
+  "settings.ios.s1": "Abre la app Nexus en el iPhone.",
+  "settings.ios.s2": "En la pantalla inicial, toca “Escanear QR”.",
+  "settings.ios.s3": "Apunta la cámara al código de abajo. Listo: la app entra sola.",
+  "settings.ios.qrAlt": "QR de emparejamiento del iPhone",
+  "settings.ios.generating": "Generando QR…",
+  "settings.ios.expires": "Válido por {time} y solo se puede escanear una vez.",
+  "settings.ios.expired": "QR vencido.",
+  "settings.ios.another": "Generar otro QR"
 }
