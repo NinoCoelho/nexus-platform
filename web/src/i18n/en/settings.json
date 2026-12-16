@@ -195,5 +195,9 @@
   "settings.ext.copiedUrl": "Address copied. Paste it into a new Chrome tab.",
   "settings.ext.urlNote": "Chrome doesn't let a web page open chrome:// links: copy it and paste it into a new tab.",
   "settings.ext.serverLabel": "This server's address",
-  "settings.ext.copyAddress": "Copy address"
+  "settings.ext.copyAddress": "Copy address",
+  "settings.ext.reauthHelp": "For your security, confirm your password to generate a code. It creates lasting access for the extension to this account (revocable right here).",
+  "settings.ext.reauthEmail": "Account",
+  "settings.ext.reauthPassword": "Password",
+  "settings.ext.reauthSubmit": "Confirm and generate code"
 }

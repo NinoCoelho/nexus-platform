@@ -84,5 +84,6 @@
   "err.pair_codes_limit": "Ya tienes demasiados códigos de emparejamiento activos. Usa uno o espera a que venza.",
   "err.pair_code_invalid": "Código inválido o vencido.",
   "err.pair_rate_limited": "Demasiados intentos. Espera un minuto.",
-  "err.device_revoked": "Este dispositivo fue revocado."
+  "err.device_revoked": "Este dispositivo fue revocado.",
+  "err.reauth_required": "Confirma tu contraseña de nuevo para generar el código."
 }

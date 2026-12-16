@@ -195,5 +195,9 @@
   "settings.ext.copiedUrl": "Dirección copiada. Pégala en una pestaña nueva de Chrome.",
   "settings.ext.urlNote": "Chrome no deja que una página abra enlaces chrome://: cópiala y pégala en una pestaña nueva.",
   "settings.ext.serverLabel": "Dirección de este servidor",
-  "settings.ext.copyAddress": "Copiar dirección"
+  "settings.ext.copyAddress": "Copiar dirección",
+  "settings.ext.reauthHelp": "Por seguridad, confirma tu contraseña para generar un código. Crea un acceso permanente de la extensión a esta cuenta (revocable aquí mismo).",
+  "settings.ext.reauthEmail": "Cuenta",
+  "settings.ext.reauthPassword": "Contraseña",
+  "settings.ext.reauthSubmit": "Confirmar y generar código"
 }

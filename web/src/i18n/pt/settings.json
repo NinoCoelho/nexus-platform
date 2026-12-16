@@ -195,5 +195,9 @@
   "settings.ext.copiedUrl": "Endereço copiado. Cole numa nova aba do Chrome.",
   "settings.ext.urlNote": "O Chrome não deixa uma página abrir chrome:// por link: copie e cole numa nova aba.",
   "settings.ext.serverLabel": "Endereço deste servidor",
-  "settings.ext.copyAddress": "Copiar endereço"
+  "settings.ext.copyAddress": "Copiar endereço",
+  "settings.ext.reauthHelp": "Por segurança, confirme sua senha para gerar um código. Ele cria um acesso permanente da extensão a esta conta (revogável aqui mesmo).",
+  "settings.ext.reauthEmail": "Conta",
+  "settings.ext.reauthPassword": "Senha",
+  "settings.ext.reauthSubmit": "Confirmar e gerar código"
 }

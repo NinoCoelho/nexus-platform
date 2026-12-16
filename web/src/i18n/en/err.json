@@ -84,5 +84,6 @@
   "err.pair_codes_limit": "You already have too many active pairing codes. Use one or wait for it to expire.",
   "err.pair_code_invalid": "Invalid or expired code.",
   "err.pair_rate_limited": "Too many attempts. Wait a minute.",
-  "err.device_revoked": "This device was revoked."
+  "err.device_revoked": "This device was revoked.",
+  "err.reauth_required": "Confirm your password again to generate the code."
 }

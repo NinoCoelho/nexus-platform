@@ -52,3 +52,5 @@
 .ext-steps li::marker { color: var(--text-muted); font-weight: 600; }
 .ext-steps-copy { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; flex-wrap: wrap; }
 .ext-steps-copy code { padding: 3px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: var(--text-xs); user-select: all; }
+.ext-reauth { display: flex; flex-direction: column; gap: var(--space-3); max-width: 420px; }
+.ext-reauth .banner { margin: 0; }

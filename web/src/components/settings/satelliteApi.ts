@@ -31,4 +31,8 @@ export const fetchChromeDevices = async (): Promise<ChromeDevice[]> => {
 };
 export const revokeChromeDevice = (id: string) =>
   api<{ ok: boolean }>("DELETE", `/ext/devices/${encodeURIComponent(id)}`);
-export const createChromePairCode = () => api<{ code: string; expires_at: string }>("POST", "/ext/pair-code");
+/** Step-up: confere a senha de quem já está logado e devolve um tíquete curto (não abre sessão). */
+export const reauthForPairing = (password: string) =>
+  api<{ ticket: string; expires_at: string }>("POST", "/ext/reauth", { password });
+export const createChromePairCode = (ticket: string) =>
+  api<{ code: string; expires_at: string }>("POST", "/ext/pair-code", { ticket });
