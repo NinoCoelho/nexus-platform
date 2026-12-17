@@ -239,5 +239,16 @@
   "workflows.ed.data.origin.pin": "fijado",
   "workflows.ed.data.origin.schema": "esquema",
   "workflows.ed.trigPicker.title": "Añadir disparador",
-  "workflows.ed.trigPicker.search": "Buscar disparador…"
+  "workflows.ed.trigPicker.search": "Buscar disparador…",
+  "workflows.ed.step.botDefault": "Agente predeterminado",
+  "workflows.ed.session.view": "Ver sesión",
+  "workflows.ed.session.title": "Sesión del agente",
+  "workflows.ed.session.close": "Cerrar",
+  "workflows.ed.session.bot": "Bot: {bot}",
+  "workflows.ed.session.loading": "Cargando…",
+  "workflows.ed.session.empty": "Aún no hay mensajes.",
+  "workflows.ed.session.goal": "objetivo",
+  "workflows.ed.session.agent": "agente",
+  "workflows.ed.session.noResult": "(sin resultado)",
+  "workflows.ed.session.running": "Agente en ejecución…"
 }

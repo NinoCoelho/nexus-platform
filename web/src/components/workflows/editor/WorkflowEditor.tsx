@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage, useT } from "../../../i18n";
 import { Button } from "../../Button";
 import { Combobox } from "../../Popover";
+import { api } from "../../../api";
 import { ConfirmDialog, toast } from "../../ui";
 import {
   ValidationFailed, workflows, type CatalogAction, type Connector, type RecommendedMcp, type RunStatus, type TriggerDef,
@@ -11,6 +12,8 @@ import { type WfDoc, setStageField, stagesOf } from "../canvasModel.ts";
 import { CodeModal } from "./CodeModal";
 import FlowCanvas, { type Selection } from "./FlowCanvas";
 import { StepDrawer } from "./StepDrawer";
+import { SessionViewer } from "./SessionViewer";
+import { botOptions, stageSessionId, type BotLite } from "./agentSession.ts";
 import { RunPanel } from "./RunPanel";
 import { StepPicker } from "./StepPicker";
 import { TriggerPicker } from "./TriggerPicker";
@@ -57,6 +60,8 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
   const [runId, setRunId] = useState<string | null>(null);
   const [run, setRun] = useState<RunStatus | null>(null);
   const [saving, setSaving] = useState(false);
+  const [viewStage, setViewStage] = useState<string | null>(null);
+  const [bots, setBots] = useState<BotLite[]>([]);
   const [testing, setTesting] = useState(false);
   /** Etapa alvo do "Testar esta etapa" (abre o TestDialog no modo isolado). */
   const [stageTest, setStageTest] = useState<string | null>(null);
@@ -208,12 +213,18 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
     setSel({ kind: "stage", id: r.id });
   };
 
+  useEffect(() => { api<BotLite[]>("GET", "/api/bots").then((b) => setBots(Array.isArray(b) ? b : [])).catch(() => setBots([])); }, []);
+
   const widgets: Widgets = useMemo(() => ({
+    bot: ({ value, onChange, label }) => (
+      <Combobox aria-label={label} value={String(value ?? "")} onChange={(v) => onChange(v || undefined)}
+        options={botOptions(bots, t("workflows.ed.step.botDefault"))} />
+    ),
     workflow: ({ value, onChange, label }) => (
       <Combobox aria-label={label} value={String(value ?? "")} allowCustom onChange={(v) => onChange(v || undefined)}
         options={all.filter((w) => w.id !== id).map((w) => ({ value: w.id, label: w.name || w.id, hint: w.id }))} />
     ),
-  }), [all, id]);
+  }), [all, id, bots, t]);
 
   // ---- keyboard: Ctrl/Cmd+S, Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z / Y ----
   // on the document (not the wrapper): after clicking the canvas the focus sits on <body>
@@ -262,13 +273,13 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
           {doc && (
             <FlowCanvas doc={doc} catalog={catalog} triggerCatalog={trigCat} selection={sel} run={run} problems={problems}
               onSelect={setSel} onChange={commit}
-              onAnswer={(ok) => void answer(ok)} onExecute={(nid) => void onExecute(nid)} canExecute={canExecute} busy={executing || runActive}
+              onViewSession={setViewStage} onAnswer={(ok) => void answer(ok)} onExecute={(nid) => void onExecute(nid)} canExecute={canExecute} busy={executing || runActive}
               onAddAfter={(sid) => setPicker({ from: sid, to: null })} onInsert={(from, to) => setPicker({ from, to })} />
           )}
         </div>
         {doc && sel?.kind === "stage" && (
           <StepDrawer key={sel.id} doc={doc} stageId={sel.id} catalog={catalog} triggerCatalog={trigCat} run={run} widgets={widgets} problems={problems}
-            onChange={commit} onClose={() => setSel(null)} onTestStage={(sid) => setStageTest(sid)}
+            onChange={commit} onViewSession={setViewStage} onClose={() => setSel(null)} onTestStage={(sid) => setStageTest(sid)}
             onRename={(from, to) => { const n = renameStageClean(doc, from, to); if (n) { commit(n); setSel({ kind: "stage", id: to }); } }}
             onDelete={(sid) => { commit(removeStageClean(doc, sid)); setSel(null); }} />
         )}
@@ -279,6 +290,11 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
             onRotated={(p) => setWf((w) => (w ? { ...w, webhook_path: p } : w))} />
         )}
       </div>
+      {viewStage && stageSessionId(run?.stages[viewStage]) && (
+        <SessionViewer sessionId={stageSessionId(run?.stages[viewStage])!} live={run?.stages[viewStage]?.status === "RUNNING"}
+          bot={bots.find((b) => b.id === (run?.stages[viewStage]?.output as { bot?: string } | undefined)?.bot)?.name}
+          onClose={() => setViewStage(null)} />
+      )}
       {panel && <RunPanel runs={wf?.runs ?? []} selected={runId} run={run} onSelect={setRunId} />}
       {problems.length > 0 && doc && (
         <details className="wfe-problems"><summary>{t("workflows.ed.bar.problems", { n: problems.length })}</summary>

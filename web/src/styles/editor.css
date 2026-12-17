@@ -201,3 +201,6 @@
 .wfx-spin { width: 10px; height: 10px; border: 2px solid var(--border-strong); border-top-color: var(--accent); border-radius: 50%; animation: wfx-spin .8s linear infinite; }
 @keyframes wfx-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .wfx-spin { animation-duration: 2.4s; } }
+
+/* Agent step: "View session" link on the node */
+.wfx-session { margin-top: 4px; font-size: var(--text-xs); }

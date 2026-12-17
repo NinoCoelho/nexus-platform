@@ -26,6 +26,16 @@ log = logging.getLogger(__name__)
 Handler = Callable[[Stage, dict[str, Any]], Awaitable[dict[str, Any]]]
 
 
+class StageError(RuntimeError):
+    """A stage failure that carries partial ``output`` (e.g. the agent's session id) so the
+    run inspector can still link to what happened. The output is stored on the FAILED event only;
+    downstream stages never see it (``outputs()`` reads COMPLETED events)."""
+
+    def __init__(self, message: str, output: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.output = output
+
+
 class GatePending(Exception):
     """Raised by a gate handler: pause the run until ``resume`` supplies an answer."""
 
@@ -132,6 +142,7 @@ class Executor:
             self.store.add_event(run_id, stage.id, FAILED, error=f"no handler for stage type {stage.type!r}")
             return FAILED
         last_err = ""
+        last_out: dict[str, Any] | None = None
         for attempt in range(1, stage.retry.max_attempts + 1):
             self.store.add_event(run_id, stage.id, RUNNING, attempt=attempt)
             try:
@@ -144,15 +155,16 @@ class Executor:
                 return PAUSED
             except Exception as e:  # noqa: BLE001 - stage failure is data, not a crash
                 last_err = f"{type(e).__name__}: {e}"
+                last_out = getattr(e, "output", None)
                 log.warning("workflow %s stage %s attempt %d failed: %s", run_id, stage.id, attempt, last_err)
                 if attempt < stage.retry.max_attempts:
-                    self.store.add_event(run_id, stage.id, FAILED, attempt=attempt, error=last_err)
+                    self.store.add_event(run_id, stage.id, FAILED, attempt=attempt, error=last_err, output=last_out)
                     if stage.retry.backoff_s:
                         await self._sleep(stage.retry.backoff_s * attempt)
                 continue
             self.store.add_event(run_id, stage.id, COMPLETED, attempt=attempt, output=out or {})
             return COMPLETED
-        self.store.add_event(run_id, stage.id, FAILED, attempt=stage.retry.max_attempts, error=last_err)
+        self.store.add_event(run_id, stage.id, FAILED, attempt=stage.retry.max_attempts, error=last_err, output=last_out)
         return FAILED
 
     async def _rollback(self, wf: Workflow, run_id: str, ctx: dict[str, Any]) -> None:

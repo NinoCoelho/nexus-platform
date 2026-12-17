@@ -15,6 +15,7 @@ import { toast } from "../../ui";
 import type { Connector, RunStatus, TriggerDef } from "../api";
 import { type WfDoc, stagesOf, toggleDep, wouldCycle } from "../canvasModel.ts";
 import { connectorOf } from "./catalogModel.ts";
+import { stageSessionId } from "./agentSession.ts";
 import {
   NODE_H, NODE_W, arrange, positions, removeStageClean, removeTrigger, setPos, stageSummary,
   triggerKey, triggerSummary, triggersOf,
@@ -40,8 +41,10 @@ interface Ctx {
   canExecute: (id: string) => { ok: boolean; reason: "trigger" | "steps" | null; missing: string[] };
   /** An execution is in flight: every ▶ waits. */
   busy: boolean;
+  /** Opens the read-only viewer for an agent step's hidden session. */
+  onViewSession: (stageId: string) => void;
 }
-const CanvasCtx = createContext<Ctx>({ onAddAfter: () => {}, onInsert: () => {}, onAnswer: () => {}, onExecute: () => {}, canExecute: () => ({ ok: false, reason: null, missing: [] }), busy: false });
+const CanvasCtx = createContext<Ctx>({ onAddAfter: () => {}, onInsert: () => {}, onAnswer: () => {}, onExecute: () => {}, canExecute: () => ({ ok: false, reason: null, missing: [] }), busy: false, onViewSession: () => {} });
 
 function ExecButton({ id, running }: { id: string; running?: boolean }) {
   const { t } = useT();
@@ -79,6 +82,12 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
       <div className="wfx-node-id">{data.id}</div>
       {data.sub && <div className="wfx-node-sub">{data.sub}</div>}
       {data.error && <div className="wfx-node-err" title={data.error}>{data.error}</div>}
+      {data.sessionId ? (
+        <button type="button" className="link-btn wfx-session nodrag nopan" data-session={String(data.id)}
+          onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); ctx.onViewSession(String(data.id)); }}>
+          {t("workflows.ed.session.view")}
+        </button>
+      ) : null}
       {data.status === "PAUSED" && (
         <div className="wfx-gate nodrag">
           <button type="button" className="btn btn-primary compact" onClick={(e) => { e.stopPropagation(); ctx.onAnswer(true); }}>{t("workflows.approve")}</button>
@@ -152,9 +161,10 @@ interface Props {
   onExecute: (id: string) => void;
   canExecute: Ctx["canExecute"];
   busy: boolean;
+  onViewSession: (stageId: string) => void;
 }
 
-function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelect, onChange, onAddAfter, onInsert, onAnswer, onExecute, canExecute, busy }: Props) {
+function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelect, onChange, onAddAfter, onInsert, onAnswer, onExecute, canExecute, busy, onViewSession }: Props) {
   const { t } = useT();
   const rf = useReactFlow();
   const stages = stagesOf(doc);
@@ -173,7 +183,7 @@ function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelec
       out.push({
         id: s.id, type: "step", position: pos[s.id] ?? { x: 0, y: 0 },
         selected: selection?.kind === "stage" && selection.id === s.id,
-        data: { id: s.id, title: c.label, icon: c.connector?.icon, sub: stageSummary(s), status: run?.stages[s.id]?.status, error: run?.stages[s.id]?.error ?? undefined, problem: bad.has(s.id), pinned: !!s.pin },
+        data: { id: s.id, title: c.label, icon: c.connector?.icon, sub: stageSummary(s), status: run?.stages[s.id]?.status, error: run?.stages[s.id]?.error ?? undefined, problem: bad.has(s.id), pinned: !!s.pin, sessionId: s.type === "agent" ? stageSessionId(run?.stages[s.id]) : undefined },
       });
     }
     if (stages.length === 0) out.push({ id: "@add", type: "add", position: { x: NODE_W + 96, y: 0 }, data: {}, selectable: false, draggable: false, deletable: false });
@@ -249,7 +259,7 @@ function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelec
   useEffect(() => { if (!didFit.current && nodes.length) { didFit.current = true; fit(); } }, [nodes.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <CanvasCtx.Provider value={{ onAddAfter, onInsert, onAnswer, onExecute, canExecute, busy }}>
+    <CanvasCtx.Provider value={{ onAddAfter, onInsert, onAnswer, onExecute, canExecute, busy, onViewSession }}>
       <ReactFlow
         nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onNodesChange={onNodesChange}
         onNodeDragStop={(_, n) => { if (!n.id.startsWith("@add")) onChange(setPos(doc, n.id, n.position)); }}

@@ -46,25 +46,43 @@ def start_workflows(app: Any, agent: Any, sessions: Any) -> WorkflowService | No
                 raise RuntimeError(res.to_text()[:500])
             return res.to_text()
 
-        async def agent_turn(goal: str, ctx: dict[str, Any]) -> str:
+        async def agent_turn(goal: str, ctx: dict[str, Any], bot: str | None = None) -> dict[str, Any]:
+            from ..workflows.executor import StageError
             from .services.background_turn import run_background_turn
 
             run_id = ctx["run_id"]
+            # A bot is a project: running the turn in a session with ``project_id = bot.id`` is what
+            # gives it the bot's persona/vault (same as ``bot_consult``'s hidden child sessions);
+            # its pinned model is applied below. No bot = the default agent, as before.
+            project = None
+            if bot and bot != "main":
+                from ..server.project_store import ProjectStore
+
+                project = await asyncio.to_thread(ProjectStore(sessions._db_path).get, bot)
+                if project is None:
+                    raise ValueError(f"unknown bot {bot!r}")
             session = sessions.create(
                 context=f"Workflow run {run_id}",
                 origin={"kind": "workflow", "source": run_id, "run_id": run_id},
+                **({"project_id": project.id} if project else {}),
             )
             sid = getattr(session, "id", None) or session["id"]
-            result = await run_background_turn(
-                session_id=sid,
-                seed_message=goal,
-                agent_=agent,
-                store=sessions,
-                history_override=[],
-                job_type="workflow",
-                job_label=f"workflow {run_id[:8]}",
-            )
-            return result.final_reply()
+            sessions.mark_hidden(sid, True)  # never in the chat list; readable by id via GET /sessions/{id}
+            meta: dict[str, Any] = {"session_id": sid, **({"bot": bot} if bot else {})}
+            try:
+                result = await run_background_turn(
+                    session_id=sid,
+                    seed_message=goal,
+                    agent_=agent,
+                    store=sessions,
+                    history_override=[],
+                    model_id=(getattr(project, "model", "") or None) if project else None,
+                    job_type="workflow",
+                    job_label=f"workflow {run_id[:8]}",
+                )
+                return {"text": result.final_reply(), **meta}
+            except Exception as e:  # noqa: BLE001 — keep the session id on the failed stage
+                raise StageError(f"{type(e).__name__}: {e}", meta) from e
 
         from .. import host_policy
 

@@ -14,6 +14,7 @@ import type { JsonSchema } from "./schema.ts";
 import { type Variable, dataSources, stageVariables, triggerVariables } from "./variables.ts";
 import { DataMapContext, buildDataMap } from "./dataMap";
 import { DataPanel } from "./DataPanel";
+import { stageSessionId } from "./agentSession.ts";
 import type { TriggerDef } from "../api";
 import "../../../styles/editor.css";
 
@@ -29,12 +30,13 @@ interface Props {
   onRename: (from: string, to: string) => void;
   onDelete: (id: string) => void;
   onTestStage: (id: string) => void;
+  onViewSession: (stageId: string) => void;
   onClose: () => void;
 }
 
-const NATIVE_KEYS: Record<string, string[]> = { agent: ["goal", "choose", "default"], gate: ["prompt"], wait: ["seconds"], subflow: ["workflow", "input"], branch: [] };
+const NATIVE_KEYS: Record<string, string[]> = { agent: ["goal", "bot", "choose", "default"], gate: ["prompt"], wait: ["seconds"], subflow: ["workflow", "input"], branch: [] };
 
-export function StepDrawer({ doc, stageId, catalog, triggerCatalog, run, widgets, problems, onChange, onRename, onDelete, onTestStage, onClose }: Props) {
+export function StepDrawer({ doc, stageId, catalog, triggerCatalog, run, widgets, problems, onChange, onRename, onDelete, onTestStage, onViewSession, onClose }: Props) {
   const { t } = useT();
   const [tab, setTab] = useState("params");
   const [idDraft, setIdDraft] = useState<string | null>(null);
@@ -132,6 +134,9 @@ export function StepDrawer({ doc, stageId, catalog, triggerCatalog, run, widgets
             {pin && <div className="wf-banner info" role="status">📌 {t("workflows.ed.step.pin.on")}</div>}
             {action && <p className="help">{t("workflows.ed.step.returns", { keys: action.output_hint })}</p>}
             {out?.error && <p className="error-text">{out.error}</p>}
+            {stage.type === "agent" && stageSessionId(out) && (
+              <button type="button" className="link-btn" data-session-link onClick={() => onViewSession(stage.id)}>{t("workflows.ed.session.view")}</button>
+            )}
             {out?.output !== undefined
               ? <div className="wfx-json"><JsonTree value={out.output} /></div>
               : <p className="help">{t("workflows.ed.step.noOutput")}</p>}

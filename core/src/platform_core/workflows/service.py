@@ -57,7 +57,9 @@ def _scoped(ctx: dict[str, Any]):
 
 WORKFLOW_DIR = "workflows"
 ToolCall = Callable[[str, dict[str, Any]], Awaitable[str]]
-AgentTurn = Callable[[str, dict[str, Any]], Awaitable[str]]
+# (goal, ctx[, bot=<bot id>]) -> reply text, or {"text", "session_id", "bot"}. ``bot`` is only
+# passed when the stage sets one.
+AgentTurn = Callable[..., Awaitable["str | dict[str, Any]"]]
 McpCall = Callable[[str, str, dict[str, Any]], Awaitable[str]]
 SubflowRun = Callable[[str, dict[str, Any], dict[str, Any]], Awaitable[dict[str, Any]]]
 
@@ -137,12 +139,19 @@ def build_handlers(
                 "\n\nWhen you are done, decide which branch the workflow takes and end your reply with "
                 f"one final line exactly like `DECISION: <label>` where <label> is one of: {', '.join(choose)}."
             )
+        bot = str(stage.config["bot"]).strip() if stage.config.get("bot") else None
         with _scoped(ctx):
-            text = await agent_turn(goal, ctx)
+            res = await (agent_turn(goal, ctx, bot=bot) if bot else agent_turn(goal, ctx))
+        meta: dict[str, Any] = {}
+        if isinstance(res, dict):
+            text = str(res.get("text") or "")
+            meta = {k: res[k] for k in ("session_id", "bot") if res.get(k)}
+        else:
+            text = res
         if not choose:
-            return {"text": text}
+            return {"text": text, **meta}
         text, choice = parse_decision(text, choose, stage.config.get("default"))
-        return {"text": text, "choice": choice}
+        return {"text": text, "choice": choice, **meta}
 
     async def subflow(stage: Stage, ctx: dict[str, Any]) -> dict[str, Any]:
         if subflow_run is None:
@@ -496,6 +505,9 @@ class WorkflowService:
             sid: {k: ev[k] for k in ("status", "attempt", "error", "ts")}
             for sid, ev in self.store.stage_states(run_id).items()
         }
+        for sid, ev in self.store.stage_states(run_id).items():  # agent session link, also on failed stages
+            if isinstance(ev.get("output"), dict) and ev["output"].get("session_id"):
+                stages[sid]["session_id"] = ev["output"]["session_id"]
         if outputs:  # truncated copies for the run inspector; secrets never enter outputs' templates
             for sid, out in self.store.outputs(run_id).items():
                 text = json.dumps(out, ensure_ascii=False, default=str)

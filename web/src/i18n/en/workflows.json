@@ -239,5 +239,16 @@
   "workflows.ed.data.origin.pin": "pinned",
   "workflows.ed.data.origin.schema": "schema",
   "workflows.ed.trigPicker.title": "Add trigger",
-  "workflows.ed.trigPicker.search": "Search trigger…"
+  "workflows.ed.trigPicker.search": "Search trigger…",
+  "workflows.ed.step.botDefault": "Default agent",
+  "workflows.ed.session.view": "View session",
+  "workflows.ed.session.title": "Agent session",
+  "workflows.ed.session.close": "Close",
+  "workflows.ed.session.bot": "Bot: {bot}",
+  "workflows.ed.session.loading": "Loading…",
+  "workflows.ed.session.empty": "No messages yet.",
+  "workflows.ed.session.goal": "goal",
+  "workflows.ed.session.agent": "agent",
+  "workflows.ed.session.noResult": "(no result)",
+  "workflows.ed.session.running": "Agent running…"
 }

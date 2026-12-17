@@ -4,6 +4,7 @@ import * as cron from "./cron.ts";
 import * as cond from "./condition.ts";
 import * as sch from "./schema.ts";
 import * as vars from "./variables.ts";
+import * as ag from "./agentSession.ts";
 
 test("cron: presets build and parse back", () => {
   const specs = [
@@ -290,4 +291,19 @@ test("executableState: needs trigger data and every upstream step finished", () 
   assert.deepEqual(vars.executableState(stages, "c", run({ b: { status: "COMPLETED" } })), { ok: false, reason: "steps", missing: ["a"] });
   assert.equal(vars.executableState(stages, "c", run({ a: { status: "SKIPPED" }, b: { status: "COMPLETED" } })).ok, true);
   assert.deepEqual(vars.executableState(stages, "b", run({ a: { status: "FAILED" } })).missing, ["a"]);
+});
+
+test("agent session: id comes from the output (completed) or the status field (failed)", () => {
+  assert.equal(ag.stageSessionId({ output: { text: "x", session_id: "s1" } }), "s1");
+  assert.equal(ag.stageSessionId({ session_id: "s2", output: undefined }), "s2");
+  assert.equal(ag.stageSessionId({ output: { text: "x" } }), undefined);
+  assert.equal(ag.stageSessionId({ output: [1] }), undefined);
+  assert.equal(ag.stageSessionId(undefined), undefined);
+});
+
+test("agent bot options: default first, coordinator not duplicated", () => {
+  const o = ag.botOptions([{ id: "main", name: "Nico", handle: "nico" }, { id: "b1", name: "CFO", handle: "cfo", description: "Finance\nmore" }], "Default");
+  assert.deepEqual(o.map((x) => x.value), ["", "b1"]);
+  assert.equal(o[0].label, "Default");
+  assert.equal(o[1].hint, "@cfo · Finance");
 });

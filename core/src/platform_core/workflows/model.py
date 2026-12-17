@@ -218,6 +218,12 @@ def validate(wf: Workflow) -> list[str]:
             errs.append(f"stage {s.id}: tool stage needs 'tool'")
         if s.type == "agent" and not s.config.get("goal"):
             errs.append(f"stage {s.id}: agent stage needs 'goal'")
+        if "bot" in s.config and s.type != "agent":
+            errs.append(f"stage {s.id}: 'bot' is only valid on agent stages")
+        if s.type == "agent" and "bot" in s.config and s.config["bot"] is not None and not (
+            isinstance(s.config["bot"], str) and s.config["bot"].strip()
+        ):
+            errs.append(f"stage {s.id}: 'bot' must be a bot id (string)")
         if "choose" in s.config and s.type != "agent":
             errs.append(f"stage {s.id}: 'choose' is only valid on agent stages")
         if s.type == "agent" and "choose" in s.config:

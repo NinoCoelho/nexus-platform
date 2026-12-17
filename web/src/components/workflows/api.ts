@@ -33,7 +33,7 @@ export interface WorkflowDetail {
 export interface RunStatus extends RunSummary {
   /** What the run started with (`event` / `input` / `body`): real values to map `${trigger...}` from. */
   trigger?: { type?: string; event?: Record<string, unknown>; input?: Record<string, unknown>; body?: unknown };
-  stages: Record<string, { status: StageStatus; attempt: number; error: string | null; ts: string; output?: unknown }>;
+  stages: Record<string, { status: StageStatus; attempt: number; error: string | null; ts: string; output?: unknown; session_id?: string }>;
 }
 
 export interface CatalogAction {

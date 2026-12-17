@@ -239,5 +239,16 @@
   "workflows.ed.data.origin.pin": "fixado",
   "workflows.ed.data.origin.schema": "esquema",
   "workflows.ed.trigPicker.title": "Adicionar gatilho",
-  "workflows.ed.trigPicker.search": "Buscar gatilho…"
+  "workflows.ed.trigPicker.search": "Buscar gatilho…",
+  "workflows.ed.step.botDefault": "Agente padrão",
+  "workflows.ed.session.view": "Ver sessão",
+  "workflows.ed.session.title": "Sessão do agente",
+  "workflows.ed.session.close": "Fechar",
+  "workflows.ed.session.bot": "Bot: {bot}",
+  "workflows.ed.session.loading": "Carregando…",
+  "workflows.ed.session.empty": "Nenhuma mensagem ainda.",
+  "workflows.ed.session.goal": "objetivo",
+  "workflows.ed.session.agent": "agente",
+  "workflows.ed.session.noResult": "(sem resultado)",
+  "workflows.ed.session.running": "Agente em execução…"
 }

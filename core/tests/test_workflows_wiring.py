@@ -24,12 +24,17 @@ stages:
 class _Sessions:
     """Just enough of the session store for ``agent_turn``."""
 
-    def __init__(self) -> None:
+    def __init__(self, db_path=None) -> None:
         self.created: list[dict] = []
+        self.hidden: list[str] = []
+        self._db_path = db_path
 
-    def create(self, *, context: str, origin: dict):
-        self.created.append({"context": context, "origin": origin})
+    def create(self, *, context: str, origin: dict, project_id: str | None = None):
+        self.created.append({"context": context, "origin": origin, "project_id": project_id})
         return SimpleNamespace(id=f"s{len(self.created)}")
+
+    def mark_hidden(self, sid: str, hidden: bool = True) -> None:
+        self.hidden.append(sid)
 
     def publish(self, *a, **kw) -> None:  # gate notifications, unused here
         pass
@@ -68,3 +73,83 @@ async def test_agent_stage_returns_the_final_reply_text(tmp_path, monkeypatch):
     stage = st["stages"]["think"]
     assert stage["status"] == "COMPLETED", stage
     assert stage["output"]["text"].endswith("LOW risk"), stage
+
+
+WF_BOT = """
+id: assess
+triggers: [{type: manual}]
+stages:
+  - {id: think, type: agent, goal: "Assess", bot: BOTID}
+"""
+
+
+async def _run_with_bot(tmp_path, monkeypatch, bot_id, fake_turn):
+    from platform_core.server.project_store import ProjectStore
+
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    monkeypatch.setenv("NEXUS_VAULT_DIR", str(vault))
+    monkeypatch.setattr("platform_core.home._ROOT", tmp_path)
+    monkeypatch.setattr(background_turn, "run_background_turn", fake_turn)
+    import sqlite3
+
+    from platform_core.server.session_store.schema import _PROJECTS_SCHEMA
+
+    db = tmp_path / "sessions.db"
+    conn = sqlite3.connect(db)
+    conn.executescript(_PROJECTS_SCHEMA)
+    for col in ("model", "main_session_id"):
+        conn.execute(f"ALTER TABLE projects ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+    conn.execute("CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, project_id TEXT,"
+                 " hidden INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0)")
+    conn.commit()
+    conn.close()
+    store = ProjectStore(db)
+    proj = store.create(name="CFO", model="big-model")
+    sessions = _Sessions(db)
+    app = SimpleNamespace(state=SimpleNamespace())
+    agent = SimpleNamespace(_loom=SimpleNamespace(_tools=None), _handlers=SimpleNamespace())
+    svc = workflow_wiring.start_workflows(app, agent, sessions)
+    try:
+        svc.save("assess", WF_BOT.replace("BOTID", proj.id if bot_id == "real" else bot_id))
+        res = await svc.run("assess", {"type": "manual", "input": {}}, wait=True)
+        st = svc.status(res["run_id"], outputs=True)
+    finally:
+        workflow_wiring.set_service(None)
+    return st, sessions, proj
+
+
+async def test_agent_stage_with_bot_runs_hidden_session_as_that_bot(tmp_path, monkeypatch):
+    seen: dict = {}
+
+    async def fake_turn(**kwargs):
+        seen.update(kwargs)
+        return TurnResult(status="done", accumulated_text="ok")
+
+    st, sessions, proj = await _run_with_bot(tmp_path, monkeypatch, "real", fake_turn)
+    out = st["stages"]["think"]["output"]
+    assert st["status"] == "COMPLETED", st
+    assert out == {"text": "ok", "session_id": "s1", "bot": proj.id}
+    assert sessions.created[0]["project_id"] == proj.id
+    assert sessions.hidden == ["s1"]
+    assert seen["model_id"] == "big-model"
+
+
+async def test_agent_stage_unknown_bot_fails_clearly(tmp_path, monkeypatch):
+    async def fake_turn(**kwargs):
+        raise AssertionError("must not run")
+
+    st, sessions, _ = await _run_with_bot(tmp_path, monkeypatch, "ghost", fake_turn)
+    assert st["stages"]["think"]["status"] == "FAILED"
+    assert "unknown bot 'ghost'" in st["stages"]["think"]["error"]
+    assert sessions.created == []
+
+
+async def test_failed_agent_turn_keeps_session_id(tmp_path, monkeypatch):
+    async def fake_turn(**kwargs):
+        raise RuntimeError("boom")
+
+    st, sessions, proj = await _run_with_bot(tmp_path, monkeypatch, "real", fake_turn)
+    stage = st["stages"]["think"]
+    assert stage["status"] == "FAILED" and "boom" in stage["error"]
+    assert stage["session_id"] == "s1"
