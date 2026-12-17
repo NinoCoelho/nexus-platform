@@ -47,6 +47,7 @@ class StageTestBody(BaseModel):
     input: dict[str, Any] = {}
     event: dict[str, Any] | None = None
     body: dict[str, Any] | None = None
+    from_run: str | None = None  # reuse that run's trigger data and finished-stage outputs
 
 
 class HookBody(BaseModel):
@@ -264,20 +265,41 @@ async def run_workflow(wid: str, body: RunBody, svc: WorkflowService = Depends(_
         raise HTTPException(status_code=422, detail={"errors": e.errors}) from None
 
 
+def _sample_trigger(body: StageTestBody, *, explicit_only: bool = False) -> dict[str, Any]:
+    """Trigger data from a test body; with ``explicit_only`` just the fields the client sent."""
+    trigger: dict[str, Any] = {}
+    if "input" in body.model_fields_set or not explicit_only:
+        trigger["input"] = body.input
+    if body.event is not None:
+        trigger["event"] = body.event
+    if body.body is not None:
+        trigger["body"] = body.body
+    return trigger
+
+
+@router.post("/{wid}/trigger/test")
+async def test_trigger(wid: str, body: StageTestBody, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
+    """Run only the trigger: records its sample data so steps can be built and executed one by one."""
+    try:
+        return await svc.run_trigger(wid, _sample_trigger(body))
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="workflow not found") from None
+    except ManifestError as e:
+        raise HTTPException(status_code=422, detail={"errors": e.errors}) from None
+
+
 @router.post("/{wid}/stages/{sid}/test")
 async def test_stage(wid: str, sid: str, body: StageTestBody, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
     """Run a single stage in isolation (upstream outputs come from the stages' `pin` data)."""
     try:
-        trigger: dict[str, Any] = {"input": body.input}
-        if body.event is not None:
-            trigger["event"] = body.event
-        if body.body is not None:
-            trigger["body"] = body.body
-        return await svc.run_stage(wid, sid, trigger)
+        trigger = _sample_trigger(body, explicit_only=bool(body.from_run))
+        return await svc.run_stage(wid, sid, trigger, from_run=body.from_run)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="workflow not found") from None
     except KeyError:
         raise HTTPException(status_code=404, detail="stage not found") from None
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
     except ManifestError as e:
         raise HTTPException(status_code=422, detail={"errors": e.errors}) from None
 

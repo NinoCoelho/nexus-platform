@@ -229,3 +229,12 @@ async def test_stage_test_endpoint_runs_a_single_stage(ctx):
     assert set(states) == {"a", "b"}
     assert c.post("/workflows/st/stages/zz/test", json={}).status_code == 404
     assert c.post("/workflows/nope/stages/a/test", json={}).status_code == 404
+
+
+async def test_run_status_exposes_the_trigger_data(ctx):
+    c, _, svc = ctx
+    svc.save("tr", "id: tr\ntriggers: [{type: manual}]\nstages:\n  - {id: a, type: tool, tool: echo}\n")
+    rid = c.post("/workflows/tr/run", json={"input": {"q": 1}, "event": {"title": "Hi"}}).json()["run_id"]
+    trig = c.get(f"/workflows/runs/{rid}").json()["trigger"]
+    assert trig["event"] == {"title": "Hi"} and trig["input"] == {"q": 1}
+    assert "depth" not in trig and "test" not in trig

@@ -35,6 +35,9 @@ class GatePending(Exception):
         self.schema = schema or {}
 
 
+TRIGGER_ONLY = "@trigger"  # `only` value: record the trigger, execute no stage
+
+
 def definition_hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
@@ -77,10 +80,17 @@ class Executor:
         self.store.set_run_status(run_id, RUNNING)
         test = bool((run["trigger"] or {}).get("test"))
         only = (run["trigger"] or {}).get("only")  # single-stage test: skip every other stage silently
-        if test and only:
-            # Isolated test: skipped stages never run, so their pins seed the upstream outputs.
+        if test and only and only != TRIGGER_ONLY:
+            # Isolated test: upstream outputs come from `seed` (real outputs of an earlier run),
+            # falling back to the stage pins. Skipped stages never run.
+            seed = (run["trigger"] or {}).get("seed")
+            seed = seed if isinstance(seed, dict) else {}
             for s0 in wf.stages:
-                if s0.id != only and isinstance(s0.config.get("pin"), dict):
+                if s0.id == only:
+                    continue
+                if isinstance(seed.get(s0.id), dict):
+                    self.store.add_event(run_id, s0.id, COMPLETED, attempt=1, output=dict(seed[s0.id]))
+                elif isinstance(s0.config.get("pin"), dict):
                     self.store.add_event(run_id, s0.id, COMPLETED, attempt=1, output=dict(s0.config["pin"]))
         for sid in order:
             if only and sid != only:
@@ -101,8 +111,8 @@ class Executor:
             if stage.run_if is not None and not evaluate(str(stage.run_if), env):
                 self.store.add_event(run_id, sid, SKIPPED)
                 continue
-            if test and isinstance(stage.config.get("pin"), dict):
-                # Test run: the pinned mapping becomes the stage output without executing anything.
+            if test and sid != only and isinstance(stage.config.get("pin"), dict):
+                # Test run (the explicitly targeted stage always really executes): the pinned mapping becomes the stage output without executing anything.
                 self.store.add_event(run_id, sid, COMPLETED, attempt=1, output=dict(stage.config["pin"]))
                 continue
             outcome = await self._run_stage(stage, run_id, ctx)

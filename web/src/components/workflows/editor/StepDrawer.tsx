@@ -11,7 +11,9 @@ import { JsonTree } from "./JsonTree";
 import { SchemaForm, type Widgets } from "./SchemaForm";
 import { renameStageClean } from "./editorModel.ts";
 import type { JsonSchema } from "./schema.ts";
-import { type Variable, stageVariables, triggerVariables } from "./variables.ts";
+import { type Variable, dataSources, stageVariables, triggerVariables } from "./variables.ts";
+import { DataMapContext, buildDataMap } from "./dataMap";
+import { DataPanel } from "./DataPanel";
 import type { TriggerDef } from "../api";
 import "../../../styles/editor.css";
 
@@ -44,6 +46,9 @@ export function StepDrawer({ doc, stageId, catalog, triggerCatalog, run, widgets
     ...triggerVariables((doc.triggers ?? []) as { type: string }[], triggerCatalog),
     ...(stage ? stageVariables(stages as never, stage.id, lastOut) : []),
   ], [doc, triggerCatalog, stage, lastOut]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dataMap = useMemo(() => buildDataMap(stage ? dataSources({
+    stages: stages as never, triggers: (doc.triggers ?? []) as { type: string }[], stageId: stage.id, run, triggerCatalog,
+  }) : []), [doc, stage, run, triggerCatalog]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!stage) return null;
 
   const { connector, label } = connectorOf(catalog, stage);
@@ -89,12 +94,14 @@ export function StepDrawer({ doc, stageId, catalog, triggerCatalog, run, widgets
       footer={<Button variant="destructive" size="compact" onClick={() => onDelete(stage.id)}>{t("workflows.ed.step.delete")}</Button>}>
       {mine.length > 0 && <ul className="wf-errors">{mine.map((m, i) => <li key={i}>{m.replace(/^stage [^:]+: /, "")}</li>)}</ul>}
       {action?.description && <p className="help">{action.description}</p>}
+      <DataMapContext.Provider value={dataMap}>
       <Tabs label={label} active={tab} onChange={setTab}
         tabs={[{ id: "params", label: t("workflows.ed.step.params") }, { id: "cond", label: t("workflows.ed.step.condition"), badge: stage.run_if ? "•" : undefined },
           { id: "settings", label: t("workflows.ed.step.settings") }, { id: "output", label: t("workflows.ed.step.output") }]}>
         {tab === "params" && (isTool && !action
           ? <p className="help">{t("workflows.ed.step.unknownTool")}</p>
           : null)}
+        {(tab === "params" || tab === "cond") && <DataPanel sources={dataMap.sources} onRunUpTo={() => onTestStage(stage.id)} runDisabled={mine.length > 0} />}
         {tab === "params" && <SchemaForm schema={schema} value={value} onChange={setParams} variables={variables} widgets={widgets} />}
         {tab === "cond" && (
           <>
@@ -145,6 +152,7 @@ export function StepDrawer({ doc, stageId, catalog, triggerCatalog, run, widgets
           </>
         )}
       </Tabs>
+      </DataMapContext.Provider>
     </Drawer>
   );
 }

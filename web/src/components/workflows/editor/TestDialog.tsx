@@ -17,15 +17,17 @@ interface Props {
   dirty: boolean;
   /** Id da etapa selecionada em "Testar esta etapa": só ela executa (upstream vem dos pins). */
   stage?: string | null;
+  /** "Executar gatilho": só coleta o exemplo do gatilho; nenhuma etapa roda. */
+  triggerOnly?: boolean;
   onRun: (s: TestSample) => void;
   onClose: () => void;
 }
 
 /** Testar: escolhe o gatilho a simular, edita o payload de exemplo e avisa o que será executado de verdade. */
-export function TestDialog({ open, doc, catalog, triggerCatalog, dirty, stage, onRun, onClose }: Props) {
+export function TestDialog({ open, doc, catalog, triggerCatalog, dirty, stage, triggerOnly, onRun, onClose }: Props) {
   const { t } = useT();
   const payloads = useMemo(() => payloadsFor(doc, triggerCatalog), [doc, triggerCatalog]);
-  const risky = useMemo(() => mutatingSteps(doc, catalog).filter((r) => !stage || r.id === stage), [doc, catalog, stage]);
+  const risky = useMemo(() => (triggerOnly ? [] : mutatingSteps(doc, catalog).filter((r) => !stage || r.id === stage)), [doc, catalog, stage, triggerOnly]);
   const [which, setWhich] = useState(payloads[0]?.trigger ?? "manual");
   const [text, setText] = useState("{}");
   const current = payloads.find((p) => p.trigger === which) ?? payloads[0];
@@ -39,10 +41,10 @@ export function TestDialog({ open, doc, catalog, triggerCatalog, dirty, stage, o
   const fieldLabel = current?.kind === "event" ? "trigger.event" : current?.kind === "body" ? "trigger.body" : "trigger.input";
 
   return (
-    <Dialog open={open} title={stage ? t("workflows.ed.test.stageTitle") : t("workflows.ed.test.title")} onClose={onClose} wide
+    <Dialog open={open} title={triggerOnly ? t("workflows.ed.test.triggerTitle") : stage ? t("workflows.ed.test.stageTitle") : t("workflows.ed.test.title")} onClose={onClose} wide
       actions={<><Button onClick={onClose}>{t("workflows.ed.code.cancel")}</Button>
-        <Button variant="primary" disabled={!parsed.ok} onClick={run}>{stage ? t("workflows.ed.test.stageRun") : risky.length ? t("workflows.ed.test.runReal") : t("workflows.ed.test.run")}</Button></>}>
-      <p className="help">{stage ? t("workflows.ed.test.stageIntro") : t("workflows.ed.test.intro")}</p>
+        <Button variant="primary" disabled={!parsed.ok} onClick={run}>{triggerOnly ? t("workflows.ed.test.triggerRun") : stage ? t("workflows.ed.test.stageRun") : risky.length ? t("workflows.ed.test.runReal") : t("workflows.ed.test.run")}</Button></>}>
+      <p className="help">{triggerOnly ? t("workflows.ed.test.triggerIntro") : stage ? t("workflows.ed.test.stageIntro") : t("workflows.ed.test.intro")}</p>
       {risky.length > 0 && (
         <div className="wf-banner warn" role="alert">
           <strong>{t("workflows.ed.test.warn")}</strong>

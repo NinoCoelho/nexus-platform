@@ -31,6 +31,8 @@ export interface WorkflowDetail {
   runs: RunSummary[];
 }
 export interface RunStatus extends RunSummary {
+  /** What the run started with (`event` / `input` / `body`): real values to map `${trigger...}` from. */
+  trigger?: { type?: string; event?: Record<string, unknown>; input?: Record<string, unknown>; body?: unknown };
   stages: Record<string, { status: StageStatus; attempt: number; error: string | null; ts: string; output?: unknown }>;
 }
 
@@ -121,6 +123,14 @@ export const workflows = {
   /** Testa uma única etapa isolada: só ela executa; as saídas upstream vêm dos pins das demais. */
   runStage: (id: string, sid: string, sample: { input?: Record<string, unknown>; event?: Record<string, unknown>; body?: Record<string, unknown> } = {}) =>
     call<{ run_id: string }>("POST", `/workflows/${e(id)}/stages/${e(sid)}/test`, { input: sample.input ?? {}, event: sample.event ?? null, body: sample.body ?? null }),
+  /** Executa uma etapa de verdade reaproveitando gatilho e saídas de `fromRun` (construção incremental). */
+  testStage: (id: string, sid: string, sample: { input?: Record<string, unknown>; event?: Record<string, unknown>; body?: Record<string, unknown> } = {}, fromRun?: string | null) =>
+    call<{ run_id: string }>("POST", `/workflows/${e(id)}/stages/${e(sid)}/test`, {
+      ...(sample.input ? { input: sample.input } : {}), event: sample.event ?? null, body: sample.body ?? null, ...(fromRun ? { from_run: fromRun } : {}),
+    }),
+  /** Executa só o gatilho com dados de exemplo; nenhuma etapa roda. */
+  testTrigger: (id: string, sample: { input?: Record<string, unknown>; event?: Record<string, unknown>; body?: Record<string, unknown> } = {}) =>
+    call<{ run_id: string }>("POST", `/workflows/${e(id)}/trigger/test`, { input: sample.input ?? {}, event: sample.event ?? null, body: sample.body ?? null }),
   connectors: () => call<{ connectors: Connector[]; recommended_mcp: RecommendedMcp[] }>("GET", "/workflows/connectors")
     .then((r) => ({ list: r.connectors, recommended: r.recommended_mcp ?? [] })),
   triggerCatalog: () => call<{ triggers: Record<string, TriggerDef> }>("GET", "/workflows/triggers/catalog").then((r) => r.triggers),

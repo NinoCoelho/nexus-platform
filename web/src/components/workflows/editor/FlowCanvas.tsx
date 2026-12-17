@@ -35,8 +35,32 @@ interface Ctx {
   onAddAfter: (id: string | null) => void;
   onInsert: (from: string, to: string | null) => void;
   onAnswer: (ok: boolean) => void;
+  /** "Execute step" (▶): id is a stage id or a trigger key (`@trigger:<i>`). */
+  onExecute: (id: string) => void;
+  canExecute: (id: string) => { ok: boolean; reason: "trigger" | "steps" | null; missing: string[] };
+  /** An execution is in flight: every ▶ waits. */
+  busy: boolean;
 }
-const CanvasCtx = createContext<Ctx>({ onAddAfter: () => {}, onInsert: () => {}, onAnswer: () => {} });
+const CanvasCtx = createContext<Ctx>({ onAddAfter: () => {}, onInsert: () => {}, onAnswer: () => {}, onExecute: () => {}, canExecute: () => ({ ok: false, reason: null, missing: [] }), busy: false });
+
+function ExecButton({ id, running }: { id: string; running?: boolean }) {
+  const { t } = useT();
+  const ctx = useContext(CanvasCtx);
+  const st = ctx.canExecute(id);
+  const enabled = st.ok && !ctx.busy && !running;
+  const label = id.startsWith("@trigger:") ? t("workflows.ed.canvas.execTrigger") : t("workflows.ed.canvas.exec");
+  const why = st.reason === "steps" ? t("workflows.ed.canvas.execBlocked", { steps: st.missing.join(", ") })
+    : st.reason === "trigger" ? t("workflows.ed.canvas.execNeedTrigger") : "";
+  // aria-disabled (not `disabled`) keeps the button focusable so the reason stays reachable by keyboard/hover
+  return (
+    <button type="button" className={`wfx-exec nodrag nopan ${running ? "running" : ""}`} aria-label={enabled || !why ? label : `${label}: ${why}`}
+      title={enabled ? label : why || label} aria-disabled={!enabled || undefined} data-exec={id}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => { e.stopPropagation(); if (enabled) ctx.onExecute(id); }}>
+      {running ? <span className="wfx-spin" aria-hidden /> : "▶"}
+    </button>
+  );
+}
 
 type NodeData = Record<string, unknown> & { title?: string; sub?: string; icon?: string; status?: string; problem?: boolean; id?: string; error?: string };
 
@@ -62,6 +86,7 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
         </div>
       )}
       <Handle type="source" position={Position.Right} />
+      <ExecButton id={String(data.id)} running={data.status === "RUNNING"} />
       <button type="button" className="wfx-add nodrag" aria-label={t("workflows.ed.canvas.addAfter")} title={t("workflows.ed.canvas.addAfter")}
         onClick={(e) => { e.stopPropagation(); ctx.onAddAfter(String(data.id)); }}>+</button>
     </div>
@@ -74,6 +99,7 @@ function TriggerNode({ data, selected }: NodeProps<Node<NodeData>>) {
       <div className="wfx-node-head"><Zap size={16} aria-hidden /><span className="wfx-node-title">{data.title}</span></div>
       {data.sub && <div className="wfx-node-sub">{data.sub}</div>}
       <Handle type="source" position={Position.Right} />
+      <ExecButton id={String(data.id)} />
     </div>
   );
 }
@@ -123,9 +149,12 @@ interface Props {
   onAddAfter: (stageId: string | null) => void;
   onInsert: (from: string, to: string | null) => void;
   onAnswer: (ok: boolean) => void;
+  onExecute: (id: string) => void;
+  canExecute: Ctx["canExecute"];
+  busy: boolean;
 }
 
-function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelect, onChange, onAddAfter, onInsert, onAnswer }: Props) {
+function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelect, onChange, onAddAfter, onInsert, onAnswer, onExecute, canExecute, busy }: Props) {
   const { t } = useT();
   const rf = useReactFlow();
   const stages = stagesOf(doc);
@@ -137,7 +166,7 @@ function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelec
     const out: Node<NodeData>[] = trigs.map((tr, i) => ({
       id: triggerKey(i), type: "trigger", position: pos[triggerKey(i)], deletable: true,
       selected: selection?.kind === "trigger" && selection.index === i,
-      data: { title: triggerCatalog[tr.type]?.label ?? tr.type, sub: triggerSummary(tr) },
+      data: { id: triggerKey(i), title: triggerCatalog[tr.type]?.label ?? tr.type, sub: triggerSummary(tr) },
     }));
     for (const s of stages) {
       const c = connectorOf(catalog, s);
@@ -220,7 +249,7 @@ function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelec
   useEffect(() => { if (!didFit.current && nodes.length) { didFit.current = true; fit(); } }, [nodes.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <CanvasCtx.Provider value={{ onAddAfter, onInsert, onAnswer }}>
+    <CanvasCtx.Provider value={{ onAddAfter, onInsert, onAnswer, onExecute, canExecute, busy }}>
       <ReactFlow
         nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onNodesChange={onNodesChange}
         onNodeDragStop={(_, n) => { if (!n.id.startsWith("@add")) onChange(setPos(doc, n.id, n.position)); }}

@@ -164,3 +164,42 @@
 .runpanel-head { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-2); font-size: var(--text-sm); }
 .runpanel-sum { color: var(--text-muted); flex: 1; }
 .runpanel-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+
+/* Mapeamento de dados: painel, campo rico (chips + autocomplete) */
+.vf-wrap { position: relative; flex: 1; min-width: 0; border-radius: var(--radius-control); background: var(--surface); }
+.vf-wrap > .input { position: relative; z-index: 1; }
+.var-field .vf-wrap > .input.vf-on { background: transparent; color: transparent; caret-color: var(--text); }
+.var-field .vf-wrap > .input.vf-on::placeholder { color: var(--text-muted); }
+.vf-back { position: absolute; inset: 0; z-index: 0; overflow: hidden; border: 1px solid transparent; pointer-events: none; color: var(--text); }
+.vf-back:not(.multi) { display: flex; align-items: center; padding: 0 var(--space-3); }
+.vf-back.multi { padding: var(--space-2) var(--space-3); line-height: 1.45; }
+.vf-text { white-space: pre; }
+.vf-back.multi .vf-text { white-space: pre-wrap; word-break: break-word; }
+.vf-chip { background: var(--accent-subtle); color: var(--accent); border-radius: 3px; box-shadow: 0 0 0 1px var(--accent-subtle); font-family: var(--font-mono); font-size: .92em; }
+.vf-chip.bad { background: var(--danger-bg); color: var(--danger); box-shadow: 0 0 0 1px var(--danger-bg); }
+.dp { border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); margin-bottom: var(--space-3); }
+.dp-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-2); }
+.dp-toggle { background: none; border: 0; font: inherit; font-size: var(--text-sm); font-weight: 600; color: var(--text); cursor: pointer; padding: var(--space-1) 0; }
+.dp-toggle:focus-visible, .dp-node:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.dp-body { display: flex; flex-direction: column; gap: var(--space-2); padding: 0 var(--space-2) var(--space-2); max-height: 280px; overflow: auto; }
+.dp-body .help { margin: 0; font-size: var(--text-xs); color: var(--text-muted); }
+.dp-srchead { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-xs); font-weight: 600; margin-bottom: 2px; }
+.dp-badge { font-weight: 500; font-size: 11px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--border-strong); color: var(--text-muted); }
+.dp-badge.run { color: var(--success); border-color: var(--success); }
+.dp-badge.pin { color: var(--info); border-color: var(--info); }
+.dp-node { cursor: grab; border-radius: 4px; }
+.dp-node:hover { background: var(--hover); }
+.dp-type { color: var(--text-muted); margin-left: var(--space-2); font-style: italic; }
+.dp-tablewrap { overflow: auto; }
+.dp-table { width: 100%; border-collapse: collapse; font-size: var(--text-xs); }
+.dp-table th { text-align: left; color: var(--text-muted); font-weight: 600; padding: 2px var(--space-2); }
+.dp-table td { padding: 2px var(--space-2); border-top: 1px solid var(--border); word-break: break-all; }
+
+/* Execute step (▶): shown on hover / keyboard focus / selection */
+.wfx-exec { position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--elevated); color: var(--accent); cursor: pointer; font-size: 10px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; opacity: 0; z-index: 2; }
+.wfx-node:hover .wfx-exec, .wfx-node:focus-within .wfx-exec, .wfx-node.sel .wfx-exec, .wfx-exec.running { opacity: 1; }
+.wfx-exec[aria-disabled="true"] { color: var(--text-muted); cursor: not-allowed; }
+.wfx-exec:not([aria-disabled="true"]):hover { background: var(--accent); color: var(--on-primary); }
+.wfx-spin { width: 10px; height: 10px; border: 2px solid var(--border-strong); border-top-color: var(--accent); border-radius: 50%; animation: wfx-spin .8s linear infinite; }
+@keyframes wfx-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .wfx-spin { animation-duration: 2.4s; } }

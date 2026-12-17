@@ -217,3 +217,77 @@ test("catalogModel: sample payloads, parsing and run counts", () => {
   for (const bad of ["[1]", "nope", "3", "null"]) assert.equal(cm.parsePayload(bad).ok, false, bad);
   assert.deepEqual(cm.runCounts({ a: { status: "COMPLETED" }, b: { status: "FAILED" }, c: { status: "COMPLETED" } }), { COMPLETED: 2, FAILED: 1 });
 });
+
+test("flattenPaths: engine-valid paths, array indices, depth limit", () => {
+  const p = vars.flattenPaths({ a: 1, "x-y": { z: "s" }, items: [{ id: 7 }, { id: 8 }], from: true }, "payload.outputs.s");
+  const by = Object.fromEntries(p.map((n) => [n.path, n]));
+  assert.equal(by["payload.outputs.s.a"].type, "number");
+  assert.equal(by["payload.outputs.s['x-y']"].leaf, false);
+  assert.equal(by["payload.outputs.s['x-y'].z"].sample, "s");
+  assert.equal(by["payload.outputs.s.items[1].id"].sample, 8);
+  assert.equal(by["payload.outputs.s['from']"].type, "boolean"); // python keyword -> subscript
+  const deep = vars.flattenPaths({ a: { b: { c: 1 } } }, "r", 2);
+  assert.ok(deep.find((n) => n.path === "r.a.b").opaque);
+  assert.ok(!deep.find((n) => n.path === "r.a.b.c"));
+  assert.equal(vars.tokenOf("trigger.event.x"), "${trigger.event.x}");
+});
+
+test("dataSources: trigger first, upstream only, run > pin > schema", () => {
+  const stages = [
+    { id: "a", type: "tool", pin: { fromPin: 1 } },
+    { id: "b", type: "tool", pin: { fromPin: 2 }, run_after: ["a"] },
+    { id: "c", type: "agent", run_after: ["b"] },
+    { id: "d", type: "wait", run_after: ["c"] },
+    { id: "other", type: "tool" },
+  ];
+  const cat = { kanban: { event_shape: { title: "string", id: "string" } } };
+  const run = { trigger: { type: "manual", input: { q: "hi" } }, stages: { a: { output: { real: true } } } };
+  const s = vars.dataSources({ stages, triggers: [{ type: "kanban" }], stageId: "d", run, triggerCatalog: cat });
+  assert.deepEqual(s.map((x) => x.id), ["trigger", "a", "b", "c"]);
+  assert.deepEqual(s.map((x) => x.origin), ["run", "run", "pin", "schema"]);
+  assert.ok(s[0].paths.some((n) => n.path === "trigger.input.q"));
+  assert.ok(s[1].paths.some((n) => n.path === "payload.outputs.a.real"));
+  assert.ok(s[2].paths.some((n) => n.path === "payload.outputs.b.fromPin"));
+  assert.deepEqual(s[3].paths.map((n) => n.path), ["payload.outputs.c.text"]);
+  const noRun = vars.dataSources({ stages, triggers: [{ type: "kanban" }], stageId: "b", triggerCatalog: cat });
+  assert.equal(noRun[0].origin, "schema");
+  assert.deepEqual(noRun[0].paths.map((n) => n.path), ["trigger.event.title", "trigger.event.id"]);
+  assert.equal(noRun[1].origin, "pin");
+  assert.deepEqual(vars.dataSources({ stages, triggers: [], stageId: "a" }).length, 0);
+});
+
+test("isKnownPath flags unresolvable references only", () => {
+  const stages = [{ id: "a", type: "tool" }, { id: "b", type: "tool", run_after: ["a"] }];
+  const src = vars.dataSources({ stages, triggers: [], stageId: "b", run: { stages: { a: { output: { x: { y: 1 }, list: [{ id: 1 }] } } } } });
+  const idx = vars.pathIndex(src);
+  assert.equal(vars.isKnownPath("payload.outputs.a.x.y", idx), true);
+  assert.equal(vars.isKnownPath("payload.outputs['a']['x']['y']", idx), true);
+  assert.equal(vars.isKnownPath("payload.outputs.a.list[0].id", idx), true);
+  assert.equal(vars.isKnownPath("payload.outputs.a.nope", idx), false);
+  assert.equal(vars.isKnownPath("payload.outputs.zzz.x", idx), false);
+  assert.equal(vars.isKnownPath("something.else", idx), null);
+});
+
+test("autocomplete: activeExpr, filterPaths, completeExpr", () => {
+  assert.deepEqual(vars.activeExpr("hi ${trig", 9), { start: 5, query: "trig" });
+  assert.equal(vars.activeExpr("hi ${a} x", 9), null);
+  assert.equal(vars.activeExpr("no expr", 3), null);
+  const paths = ["trigger.event.title", "payload.outputs.a.title", "payload.outputs.a.id"];
+  assert.deepEqual(vars.filterPaths(paths, "trig"), ["trigger.event.title"]);
+  assert.deepEqual(vars.filterPaths(paths, "title"), ["trigger.event.title", "payload.outputs.a.title"]);
+  assert.deepEqual(vars.filterPaths(paths, "payload.outputs.a.i"), ["payload.outputs.a.id"]);
+  assert.equal(vars.filterPaths(paths, "").length, 3);
+  assert.deepEqual(vars.completeExpr("x ${tri", 7, "trigger.event.title"), { value: "x ${trigger.event.title}", caret: 24 });
+  assert.deepEqual(vars.completeExpr("${tri} y", 5, "t.x"), { value: "${t.x} y", caret: 6 });
+});
+
+test("executableState: needs trigger data and every upstream step finished", () => {
+  const stages = [{ id: "a", type: "tool" }, { id: "b", type: "tool", run_after: ["a"] }, { id: "c", type: "tool", run_after: ["b"] }];
+  const run = (st) => ({ trigger: { input: {} }, stages: st });
+  assert.deepEqual(vars.executableState(stages, "a", null), { ok: false, reason: "trigger", missing: [] });
+  assert.deepEqual(vars.executableState(stages, "a", { stages: {} }), { ok: false, reason: "trigger", missing: [] });
+  assert.equal(vars.executableState(stages, "a", run({})).ok, true);
+  assert.deepEqual(vars.executableState(stages, "c", run({ b: { status: "COMPLETED" } })), { ok: false, reason: "steps", missing: ["a"] });
+  assert.equal(vars.executableState(stages, "c", run({ a: { status: "SKIPPED" }, b: { status: "COMPLETED" } })).ok, true);
+  assert.deepEqual(vars.executableState(stages, "b", run({ a: { status: "FAILED" } })).missing, ["a"]);
+});

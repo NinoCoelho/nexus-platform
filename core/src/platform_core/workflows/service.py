@@ -22,7 +22,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from .executor import Executor, GatePending, Handler, definition_hash
+from .executor import TRIGGER_ONLY, Executor, GatePending, Handler, definition_hash
 from .expr import render
 from .model import ManifestError, Stage, Workflow, load_yaml
 from .store import COMPLETED, FAILED, PAUSED, WorkflowStore
@@ -381,14 +381,46 @@ class WorkflowService:
         owner: str | None = None,
         *,
         wait: bool = False,
+        from_run: str | None = None,
     ) -> dict[str, Any]:
-        """Test one stage in isolation: only it executes; upstream outputs come from stage pins."""
+        """Test one stage in isolation: only it executes; upstream outputs come from stage pins.
+
+        With ``from_run`` the trigger data and the outputs of that run's finished stages are
+        reused (seed), so a flow can be built incrementally, one executed step at a time.
+        """
         self._require_allowed()
         wf, text = self.load(wid)
         if sid not in {s.id for s in wf.stages}:
             raise KeyError(sid)
-        trig = {"type": "manual", "test": True, "only": sid}
+        trig: dict[str, Any] = {"type": "manual", "test": True, "only": sid}
+        if from_run:
+            prev = self.store.get_run(from_run)
+            if prev is None or prev["workflow_id"] != wid:
+                raise ValueError("from_run does not belong to this workflow")
+            ptrig = prev.get("trigger") or {}
+            trig.update({k: ptrig[k] for k in ("type", "input", "event", "body") if k in ptrig})
+            trig["seed"] = {
+                s_id: out for s_id, out in self.store.outputs(from_run).items()
+            }
         trig.update(trigger or {})
+        trig["test"], trig["only"] = True, sid
+        run_id = self.executor.start(wf, text, trig, owner)
+        return await self._launch(wf, run_id, wait)
+
+    async def run_trigger(
+        self,
+        wid: str,
+        trigger: dict[str, Any] | None = None,
+        owner: str | None = None,
+        *,
+        wait: bool = False,
+    ) -> dict[str, Any]:
+        """Test run that only records the trigger data (no stage executes)."""
+        self._require_allowed()
+        wf, text = self.load(wid)
+        trig = {"type": "manual"}
+        trig.update(trigger or {})
+        trig["test"], trig["only"] = True, TRIGGER_ONLY
         run_id = self.executor.start(wf, text, trig, owner)
         return await self._launch(wf, run_id, wait)
 
@@ -468,7 +500,12 @@ class WorkflowService:
             for sid, out in self.store.outputs(run_id).items():
                 text = json.dumps(out, ensure_ascii=False, default=str)
                 stages[sid]["output"] = out if len(text) <= _MAX_STATUS_OUT else {"truncated": text[:_MAX_STATUS_OUT] + "…"}
-        return {**{k: run[k] for k in ("id", "workflow_id", "status", "created_at", "updated_at")}, "stages": stages}
+        out = {**{k: run[k] for k in ("id", "workflow_id", "status", "created_at", "updated_at")}, "stages": stages}
+        if outputs:  # the data the run started with, so the editor can map ${trigger...} from real values
+            trig = {k: v for k, v in (run.get("trigger") or {}).items() if k in ("type", "event", "input", "body")}
+            text = json.dumps(trig, ensure_ascii=False, default=str)
+            out["trigger"] = trig if len(text) <= _MAX_STATUS_OUT else {"type": trig.get("type"), "truncated": True}
+        return out
 
     async def fire_webhook(self, token: str, payload: Any) -> dict[str, Any] | None:
         """Start the workflow bound to ``token`` (enabled only). None = unknown token."""
