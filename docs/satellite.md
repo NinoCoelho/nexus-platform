@@ -137,7 +137,7 @@ idioma). Não se traduz: nome do produto, nomes de dispositivo, caminhos, comand
   tool-cache; hoje a saída completa só existe via chunks (descartados) — o resultado final traz cabeça+cauda.
 - ~~Card de onboarding sem link de download~~ — **resolvido** (§9).
 - ~~Roteamento por device de origem~~ — **resolvido** (ver §10).
-- Sem assinatura/notarização nem auto-update (apenas a consulta de versão mínima); sem Windows/Linux testados.
+- Sem assinatura/notarização nem auto-update (apenas a consulta de versão mínima); Linux headless: `satellite/scripts/install.sh` + CI `.github/workflows/satellite-linux.yml` (x86_64/aarch64, glibc ≥ 2.35; instalador testado em Debian sem systemd, o trecho de pareamento/unit ainda não foi exercitado num host real); Windows não suportado (a tool `terminal` usa `sh`).
 - `browser`: subconjunto mínimo; `screenshot`, abas múltiplas e `evaluate` ficam de fora de propósito.
 
 ## 9. Pontas fechadas (worker + web) — decisões

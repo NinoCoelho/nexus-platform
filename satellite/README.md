@@ -7,6 +7,24 @@ com confirmação local e dentro das pastas que o usuário liberou.
 Arquitetura, segurança e decisões: [`docs/satellite.md`](../docs/satellite.md). Contrato do bridge:
 [`docs/bridge-protocol.md`](../docs/bridge-protocol.md).
 
+## Instalar em servidores Linux (x86_64 e aarch64/Ampere) — uma linha
+
+Em Configurações → Dispositivos → Parear, gere o código e rode **no servidor**:
+
+```bash
+curl -fsSL https://SEU-GATEWAY/download/satellite/install.sh | sudo sh -s -- \
+  --server https://SEU-GATEWAY --code XXXX-XXXX
+```
+
+Baixa o binário do próprio gateway (confere o SHA-256), cria o usuário `nexus-satellite`, pareia e sobe o serviço
+systemd. Padrão seguro: perfil **observer** (só leitura). Variações: `--profile autonomous --policy FILE --allow-dir /srv`,
+`--groups docker`, `--version 0.1.0`; atualizar = rodar de novo (sem código); remover = `--uninstall`.
+Pré-requisito: libs de runtime GTK/WebKit (`libwebkit2gtk-4.1-0 libgtk-3-0`; o script avisa o que falta).
+
+O gateway só serve o que estiver em `<data_dir>/satellite-dist/`: copie para lá o `install.sh` e os
+`nexus-satellite-<versão>-linux-<arch>.tar.gz` gerados pelo workflow **satellite-linux** (GitHub Actions: tag `satellite-vX.Y.Z`
+ou execução manual → artefatos/Release). Sem systemd (ex.: NAS): `--no-service` instala só o binário.
+
 ## Pré-requisitos
 
 - Rust (cargo ≥ 1.82), Node ≥ 20 + npm, macOS 11+ (alvo testado: macOS arm64).
