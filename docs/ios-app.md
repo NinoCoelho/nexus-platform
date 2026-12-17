@@ -15,7 +15,7 @@ o `Nexus.xcodeproj` também está versionado).
 xcodebuild -project ios/Nexus.xcodeproj -scheme Nexus \
   -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 
-# testes unitários (38). O Keychain só funciona em app assinado — mesmo ad-hoc:
+# testes unitários (56). O Keychain só funciona em app assinado — mesmo ad-hoc:
 xcodebuild test -project ios/Nexus.xcodeproj -scheme Nexus \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
   CODE_SIGN_IDENTITY="-" CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES
@@ -72,10 +72,29 @@ servidor (`device_revoked`) apaga o token de dispositivo e leva de volta à tela
 (kpi, barras, linhas, pizza, tabela via Swift Charts; somente leitura), **CSV/TSV**, imagem (zoom) e PDF.
 No topo do cofre, a seção “Apps” lista calendário, quadros e bancos. Edição de schema, importação e config de
 colunas continuam só na web. Rotas em `Core/NexusClient+Vault.swift`, modelos em `Core/VaultModels.swift`.
+
+**Aba Apps** (`Features/Vault/AppsView.swift`, ícone `square.grid.2x2`, entre Conversas/Navegador e Cofre): seletor
+com **Calendário**, **Quadros**, **Bancos** e **Painéis**. Painéis = bancos cujo dashboard
+(`GET vault/dashboard?folder=`) existe e tem widgets; são carregados no pai (um `Section` vazio nunca roda `.task`).
+
+**Documentos binários** (`.pptx`, `.docx`, `.xlsx` etc.): `VaultDocumentView` baixa o arquivo bruto
+(`vault/raw`) para `caches/vault-docs/<uuid>/` e abre no QuickLook, com botão de compartilhar. Antes caíam no
+leitor markdown e apareciam em branco.
+
+**Edição de notas markdown** (`NoteEditorView`): o botão de lápis no leitor abre um editor em tela cheia (texto
+bruto, monoespaçado, frontmatter incluído). Salvar fica desabilitado até haver mudança e grava via
+`PUT vault/file` (`{path, content}`); cancelar ou deslizar com alterações pede confirmação. O “+” numa pasta
+cria `<pasta>/<nome>.md` com um título e abre a nota (nunca sobrescreve uma existente). Kanban, calendário e
+tabelas continuam com editores próprios.
+
+Chat: mensagens do assistente sem texto visível (só chamadas de ferramenta) não renderizam bolha nem rodapé.
+O chat renderiza tabelas markdown (`TableBlockView`).
 O chat renderiza tabelas markdown (`TableBlockView`).
 
 Dev: `ios/tools/fake_server.py` tem fixtures de todas essas telas; em Debug,
-`NEXUS_DEBUG_VAULT_NOTE=<caminho>` abre o arquivo direto (ex.: `Projetos/Quadro.md`).
+`NEXUS_DEBUG_VAULT_NOTE=<caminho>` abre o arquivo direto (ex.: `Projetos/Quadro.md`),
+`NEXUS_DEBUG_TAB=apps`, `NEXUS_DEBUG_APPS_SECTION=calendar|boards|databases|dashboards` e
+`NEXUS_DEBUG_VAULT_EDIT=1` (abre o editor da nota). O servidor falso não tem `PUT /api/vault/file`.
 
 ## Segurança
 - **HTTPS obrigatório.** `ServerURL.normalize` recusa `http://`. Exceção só em build
