@@ -31,7 +31,7 @@
 .vault-caret { display: inline-block; width: 1.2em; color: var(--text-muted); font-size: 10px; }
 .vault-results-list { max-height: 45vh; overflow-y: auto; }
 .vault-sidebar .vault-result {
-  white-space: normal; padding: var(--space-2); border-radius: 0;
+  height: auto; min-height: 0; white-space: normal; padding: var(--space-2); border-radius: 0;
   border-bottom: 1px solid var(--border);
 }
 .vault-sidebar .vault-result:last-child { border-bottom: none; }
