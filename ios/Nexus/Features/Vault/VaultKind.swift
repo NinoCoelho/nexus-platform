@@ -10,7 +10,7 @@ enum VaultKind: Equatable {
         case "md", "mdx", "markdown": return .markdown
         case "csv", "tsv": return .csv
         case "txt", "json", "log", "yaml", "yml", "toml": return .text
-        case "png", "jpg", "jpeg", "gif", "webp", "svg", "heic": return .image
+        case "png", "jpg", "jpeg", "gif", "webp", "heic": return .image
         case "pdf": return .pdf
         default: return .other
         }

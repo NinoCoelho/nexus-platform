@@ -6,6 +6,8 @@ final class VaultViewsTests: XCTestCase {
         XCTAssertEqual(VaultKind.detect(path: "a.csv", text: nil), .csv)
         XCTAssertEqual(VaultKind.detect(path: "a.PNG", text: nil), .image)
         XCTAssertEqual(VaultKind.detect(path: "a.pdf", text: nil), .pdf)
+        // SVG não decodifica via UIImage: vai ao QuickLook (.other).
+        XCTAssertEqual(VaultKind.detect(path: "logo.svg", text: nil), .other)
         XCTAssertEqual(VaultKind.detect(path: "n.md", text: "# só texto"), .markdown)
         XCTAssertEqual(VaultKind.detect(path: "b.md", text: "---\nkanban-plugin: basic\n---\n# x"), .kanban)
         XCTAssertEqual(VaultKind.detect(path: "t.md", text: "---\ndata-table-plugin: basic\n---\n"), .datatable)
