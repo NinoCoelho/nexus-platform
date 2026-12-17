@@ -185,6 +185,8 @@ struct VaultFileView: View {
     @State private var kind: VaultKind?
     @State private var error: String?
     @State private var editing = false
+    @State private var shareURL: URL?
+    @State private var showShare = false
 
     var body: some View {
         switch kind {
@@ -215,15 +217,30 @@ struct VaultFileView: View {
         .toolbar {
             if content != nil {
                 ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        MarkdownClipboard.copy(rawContent)
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    } label: { Image(systemName: "doc.on.doc") }
+                        .accessibilityLabel(Text("Copiar"))
+                }
+                ToolbarItem(placement: .primaryAction) {
                     Button { editing = true } label: { Image(systemName: "square.and.pencil") }
                         .accessibilityLabel(Text("Editar"))
                 }
             }
         }
+        .sheet(isPresented: $showShare) {
+            ActivityShareSheet(items: [shareURL as Any? ?? rawContent].compactMap { $0 })
+        }
         .fullScreenCover(isPresented: $editing) {
             NoteEditorView(path: path, original: rawContent) { content = $0.isEmpty ? L10n.tr("(arquivo vazio)") : $0; rawContent = $0 }
         }
         .task { await load() }
+    }
+
+    private func shareFile() {
+        shareURL = BlockExport.file(named: (path as NSString).lastPathComponent, rawContent)
+        showShare = shareURL != nil
     }
 
     private func load() async {

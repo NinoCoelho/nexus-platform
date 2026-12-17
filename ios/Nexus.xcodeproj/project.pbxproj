@@ -34,6 +34,7 @@
 		697BE3402222539FC7882806 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6666A2B48F66FC88E7A8646B /* ChatView.swift */; };
 		6AB2D522A2B60A425A2FAE15 /* Voice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 956EC38C8018B4F5AA8C4620 /* Voice.swift */; };
 		711272A2EDFDCB7C9C4408C1 /* KanbanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D186035A78BF57A1AA8E69DA /* KanbanView.swift */; };
+		72B538B9679E17CC1786BA86 /* MarkdownClipboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6600CE0DA98C4E44ADB6EE10 /* MarkdownClipboard.swift */; };
 		74F6991B6E31ED9F345DC454 /* Newsreader-SemiBoldItalic.ttf in Resources */ = {isa = PBXBuildFile; fileRef = CB2D8B72C9519C5EE0561CFC /* Newsreader-SemiBoldItalic.ttf */; };
 		78B98FF17A74BF0F97E20937 /* VaultDocumentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54046D85A3969EFC1258193E /* VaultDocumentView.swift */; };
 		7B3509091559BC37D1ADE0CD /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB4F39A6D985BA9249E870F0 /* DashboardView.swift */; };
@@ -94,6 +95,7 @@
 		5CD38F4580BA57EAF8945FAE /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		62AE993CDA36ACE6BEB1FDF1 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		65FEF8BC3E4ADC53F17888D9 /* Newsreader-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Newsreader-Regular.ttf"; sourceTree = "<group>"; };
+		6600CE0DA98C4E44ADB6EE10 /* MarkdownClipboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownClipboard.swift; sourceTree = "<group>"; };
 		6666A2B48F66FC88E7A8646B /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
 		69ED62341195FDE8DC9B5405 /* NexusTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = NexusTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		69F9BDD6D041147C6AB21CE1 /* ContextRing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContextRing.swift; sourceTree = "<group>"; };
@@ -212,6 +214,7 @@
 				F8C9D1E14A2C3DC0DEBFF533 /* ComposerTextView.swift */,
 				69F9BDD6D041147C6AB21CE1 /* ContextRing.swift */,
 				3D7B30B6A3184F67B35B3D69 /* LoginView.swift */,
+				6600CE0DA98C4E44ADB6EE10 /* MarkdownClipboard.swift */,
 				E8B716BC9FE77CC11CB09A43 /* MarkdownText.swift */,
 				E00575FCF4935AFFFD84042A /* PartViews.swift */,
 				3028B29FBB0F352D36D65AF2 /* QRScannerView.swift */,
@@ -389,6 +392,7 @@
 				F6FE63FDE927EF55B18CA3EC /* Lenient.swift in Sources */,
 				615A1B02031183D2EEA8D30A /* Localization.swift in Sources */,
 				B69BA1E3DB580CE45FA7B5DA /* LoginView.swift in Sources */,
+				72B538B9679E17CC1786BA86 /* MarkdownClipboard.swift in Sources */,
 				4442F338363F26D2FEDE89A1 /* MarkdownText.swift in Sources */,
 				450C525EAAC6EED2833CE224 /* Models.swift in Sources */,
 				56A1FC9C1A5285DA29A904AD /* NexusApp.swift in Sources */,

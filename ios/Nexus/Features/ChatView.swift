@@ -1498,6 +1498,7 @@ struct MessageBubble: View {
     var onSelect: (() -> Void)? = nil
 
     @State private var copied = false
+    @State private var sharing = false
 
     // TTS availability/playback state lives on the shared speaker; being
     // observed here is what re-hides the Speak item the moment a server
@@ -1562,9 +1563,10 @@ struct MessageBubble: View {
                 textBubble
             }
         }
+        .sheet(isPresented: $sharing) { ActivityShareSheet(items: [message.content.displayText]) }
         .contextMenu {
             Button {
-                UIPasteboard.general.string = message.content.displayText
+                MarkdownClipboard.copy(message.content.displayText)
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             } label: {
                 Label("Copiar", systemImage: "doc.on.doc")
@@ -1648,6 +1650,8 @@ struct MessageBubble: View {
             }
             footerButton(icon: "character.cursor.ibeam", active: false, action: { onSelect?() })
                 .accessibilityLabel("Selecionar texto")
+            footerButton(icon: "square.and.arrow.up", active: false, action: { sharing = true })
+                .accessibilityLabel(Text("Compartilhar"))
             footerButton(
                 icon: copied ? "checkmark" : "doc.on.doc",
                 active: copied,
@@ -1675,7 +1679,7 @@ struct MessageBubble: View {
     }
 
     private func copyMessage() {
-        UIPasteboard.general.string = message.content.displayText
+        MarkdownClipboard.copy(message.content.displayText)
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         copied = true
         Task {

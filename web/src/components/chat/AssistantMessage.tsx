@@ -2,6 +2,7 @@ import { useT } from "../../i18n";
 import { hintText, thinkingWords, type RoutingHint } from "./liveWords";
 import { useRotatingWord } from "./useRotatingWord";
 import { useRef, useState } from "react";
+import { copyRich } from "../../clipboard";
 import {
   Copy, Check, RotateCcw, Pin, ThumbsUp, ThumbsDown, Volume2, Square, Forward, FileCode2, Brain,
 } from "lucide-react";
@@ -60,6 +61,7 @@ export function AssistantMsg({
   const [fb, setFb] = useState<"up" | "down" | null>(feedback ?? null);
   const [speaking, setSpeaking] = useState(false);
   const [raw, setRaw] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const [previewPath, setPreviewPath] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -107,7 +109,7 @@ export function AssistantMsg({
       {bot && <span className="bot-chip">@{bot.handle} · {bot.name}</span>}
       <ThinkingRow text={reasoning} live={reasoningLive} hint={hint} />
       {tools && tools.length > 0 && <ToolTimeline steps={tools} />}
-      <div className={`msg assistant ${raw ? "raw" : "md"}`}>
+      <div ref={bodyRef} className={`msg assistant ${raw ? "raw" : "md"}`}>
         {raw ? (
           <pre className="msg-raw">{content}</pre>
         ) : (
@@ -162,7 +164,7 @@ export function AssistantMsg({
           className="icon-btn"
           title={t("chat.msg.copy")}
           onClick={() => {
-            navigator.clipboard.writeText(content);
+            void copyRich(content, raw ? undefined : bodyRef.current?.innerHTML);
             setCopied(true);
             setTimeout(() => setCopied(false), 1500);
           }}
