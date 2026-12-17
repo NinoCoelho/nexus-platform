@@ -79,6 +79,7 @@ export default function Chat({
   const [satJustConnected, setSatJustConnected] = useState(false);
   const satWasOffline = useRef(false);
   const [notice, setNotice] = useState("");
+  const [teamInfo, setTeamInfo] = useState<{ name: string } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const att = useAttachments();
 
@@ -551,6 +552,7 @@ export default function Chat({
               onNew={() => setCreating(true)}
               onDuplicate={(b) => void copyBot(b)}
               onOpenTeam={openTeam}
+              teamName={teamInfo?.name ?? null}
             />
             <span className="bot-header-actions">
               <button
@@ -573,7 +575,7 @@ export default function Chat({
             </span>
           </div>
         )}
-        {sid && <TeamChips sessionId={sid} bots={botsView} refreshKey={messages.length} />}
+        {sid && <TeamChips sessionId={sid} bots={botsView} refreshKey={messages.length} onTeam={setTeamInfo} />}
         <Thread
           ref={scroller}
           bot={selected}

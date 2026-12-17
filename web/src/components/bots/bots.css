@@ -19,7 +19,9 @@
 .team-chips { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-1) var(--space-4); border-bottom: 1px solid var(--border); font-size: var(--text-xs); color: var(--text-secondary); }
 .team-chips-name { font-weight: 600; color: var(--text); font-size: var(--text-sm); }
 .team-chip { display: inline-flex; align-items: center; gap: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-pill); padding: 1px var(--space-2); color: var(--text); }
-.team-chips-mode { font-style: italic; }
+.team-chips-mode { font-style: italic; white-space: nowrap; }
+.team-chips .icon-btn.team-more-btn { width: auto; padding: 0 var(--space-2); white-space: nowrap; font-size: var(--text-xs); }
+.team-chips .team-chip { white-space: nowrap; }
 .team-pass-row { display: flex; justify-content: center; padding: var(--space-2) 0; }
 .team-pass-chip { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-xs); color: var(--text-muted); border: 1px dashed var(--border-strong); border-radius: var(--radius-pill); padding: 1px var(--space-3); }
 .bot-item[draggable="true"] { cursor: grab; }

@@ -24,6 +24,8 @@ type Props = {
   onDuplicate?: (bot: BotItem) => void;
   /** Abre o chat de um time (sessão + bot líder). Sem a prop, a seção de times fica oculta. */
   onOpenTeam?: (sessionId: string, leadId: string) => void;
+  /** Nome do time quando o chat aberto é de um time: aparece no lugar do bot líder. */
+  teamName?: string | null;
 };
 
 /** Seletor de bot do cabeçalho: busca, lista com estado "trabalhando" e menu por bot. */
@@ -63,9 +65,9 @@ export function BotSwitcher(p: Props) {
         title={t("chat.switcher.change")}
       >
         <span className={`bot-avatar ${p.working ? "working" : ""}`} style={{ color: selected.color || "var(--accent)" }}>
-          {icon(selected)}
+          {p.teamName ? <Users size={16} /> : icon(selected)}
         </span>
-        <span className="bot-switch-name">{selected.name}</span>
+        <span className="bot-switch-name">{p.teamName || selected.name}</span>
         {p.bots.some((b) => b.working && b.id !== selected.id) && <span className="bot-switch-dot" title={t("chat.switcher.otherWorking")} />}
         <ChevronDown size={15} />
       </button>

@@ -12,8 +12,10 @@ import "./bots.css";
  * membro (líder primeiro), modo de resposta e editar. Não renderiza nada
  * quando a sessão não é um time. Busca o time em `GET /sessions/{id}`.
  */
-export function TeamChips({ sessionId, bots, refreshKey = 0 }: {
+export function TeamChips({ sessionId, bots, refreshKey = 0, onTeam }: {
   sessionId: string | null;
+  /** Informa o time da sessão aberta (null se não for chat de time). */
+  onTeam?: (team: TeamInfo | null) => void;
   bots: BotItem[];
   /** Mude para recarregar (ex.: fim de turno). */
   refreshKey?: number;
@@ -22,6 +24,9 @@ export function TeamChips({ sessionId, bots, refreshKey = 0 }: {
   const [team, setTeam] = useState<TeamInfo | null>(null);
   const [editing, setEditing] = useState(false);
   const [cascadeMsg, setCascadeMsg] = useState("");
+
+  useEffect(() => { onTeam?.(team); }, [team]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onTeam?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     setTeam(null);
@@ -61,7 +66,7 @@ export function TeamChips({ sessionId, bots, refreshKey = 0 }: {
           );
         })}
         <span className="muted team-chips-mode">{team.mode === "round" ? t("skills.bots.chips.modeRound") : t("skills.bots.chips.modeLead")}</span>
-        <button className="icon-btn" title={t("skills.bots.chips.moreTitle")} onClick={() => void more()}>{t("skills.bots.chips.more")}</button>
+        <button className="icon-btn team-more-btn" title={t("skills.bots.chips.moreTitle")} onClick={() => void more()}>{t("skills.bots.chips.more")}</button>
         <button className="icon-btn" title={t("skills.bots.chips.edit")} aria-label={t("skills.bots.chips.edit")} onClick={() => setEditing(true)}>
           <Pencil size={13} />
         </button>
