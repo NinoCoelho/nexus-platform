@@ -22,7 +22,7 @@ def wf_yaml(wid: str, trigger: str, tool: str = "echo") -> str:
     ("{type: calendar}", "not available yet"),
     ("{type: channel}", "not available yet"),
     ("{type: satellite}", "not available yet"),
-    ("{type: mcp}", "not available yet"),
+    ("{type: mcp}", "expose: mcp"),
     ("{type: bogus}", "unknown trigger type"),
     ("{type: vault}", "needs 'path'"),
     ("{type: flow}", "needs 'workflow'"),
@@ -229,3 +229,53 @@ def test_kanban_card_events_reach_listeners(tmp_path, monkeypatch):
         hooks.remove_card_listener(listener)
     assert [e for e, _ in got] == ["created", "moved", "failed"]
     assert got[1][1]["lane_title"] == "Doing" and got[1][1]["from_lane_id"] == todo.id
+
+
+# -- hook trigger (satellite push) -----------------------------------------------------------
+
+KEY1, KEY2 = "a" * 32, "b" * 32
+
+
+def test_hook_trigger_validation_and_matching():
+    with pytest.raises(ManifestError) as e:
+        load_yaml(wf_yaml("w", "{type: hook}"))
+    assert "needs 'hook'" in " ".join(e.value.errors)
+    t = Trigger("hook", {"hook": "deploy"})
+    ev = {"hook": "deploy", "source": "satellite:dev1", "body": {}}
+    assert matches(t, "hook.received", ev)
+    assert not matches(t, "hook.received", {**ev, "hook": "other"})
+    assert not matches(t, "flow.completed", ev)
+    pinned = Trigger("hook", {"hook": "deploy", "device": "dev2"})
+    assert not matches(pinned, "hook.received", ev)
+    assert matches(pinned, "hook.received", {**ev, "source": "satellite:dev2"})
+
+
+async def test_hook_event_starts_workflow_and_dedupes(env):
+    svc, calls, *_ = env
+    svc.save("h", wf_yaml("h", "{type: hook, hook: deploy}").replace(
+        "tool: echo}", "tool: echo, args: {v: '${trigger.event.body.version}'}}"))
+    svc.set_enabled("h", True)
+    assert svc.emit_hook("deploy", "satellite:d1", {"version": "1.2"}, KEY1) is True
+    assert svc.emit_hook("deploy", "satellite:d1", {"version": "1.2"}, KEY1) is False  # resend
+    assert svc.emit_hook("deploy", "satellite:d2", {"version": "9"}, KEY1) is True  # other device
+    assert await svc.dispatch_pending() == 2
+    await settle(svc)
+    assert sorted(c[1]["v"] for c in calls) == ["1.2", "9"]
+
+
+async def test_hook_dedupe_survives_dispatch(env):
+    svc, calls, *_ = env
+    svc.save("h", wf_yaml("h", "{type: hook, hook: deploy}"))
+    svc.set_enabled("h", True)
+    assert svc.emit_hook("deploy", "satellite:d1", {}, KEY2)
+    await svc.dispatch_pending()
+    await settle(svc)
+    assert svc.emit_hook("deploy", "satellite:d1", {}, KEY2) is False  # processed rows keep the key
+    assert len(calls) == 1
+
+
+async def test_hook_blocked_when_group_lacks_workflows(env):
+    svc, _, _, state, _ = env
+    state["allowed"] = False
+    with pytest.raises(Exception):
+        svc.emit_hook("deploy", "satellite:d1", {}, KEY1)

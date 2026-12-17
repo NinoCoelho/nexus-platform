@@ -52,6 +52,7 @@ def _scoped(ctx: dict[str, Any]):
 WORKFLOW_DIR = "workflows"
 ToolCall = Callable[[str, dict[str, Any]], Awaitable[str]]
 AgentTurn = Callable[[str, dict[str, Any]], Awaitable[str]]
+McpCall = Callable[[str, str, dict[str, Any]], Awaitable[str]]
 
 # Unattended runs can never answer HITL prompts, and these would let a stored
 # (possibly agent-authored) manifest reach interactive or privileged surfaces.
@@ -61,7 +62,11 @@ DENIED_TOOLS = frozenset({
 })
 
 
-def build_handlers(tool_call: ToolCall | None, agent_turn: AgentTurn | None) -> dict[str, Handler]:
+def build_handlers(
+    tool_call: ToolCall | None,
+    agent_turn: AgentTurn | None,
+    mcp_call: McpCall | None = None,
+) -> dict[str, Handler]:
     def env(ctx: dict[str, Any]) -> dict[str, Any]:
         return {"payload": ctx["payload"], "trigger": ctx["trigger"]}
 
@@ -74,6 +79,14 @@ def build_handlers(tool_call: ToolCall | None, agent_turn: AgentTurn | None) -> 
         args = render(stage.config.get("args") or {}, env(ctx))
         with _scoped(ctx):
             return {"result": await tool_call(name, args)}
+
+    async def mcp_tool(stage: Stage, ctx: dict[str, Any]) -> dict[str, Any]:
+        if mcp_call is None:
+            raise RuntimeError("MCP is not wired")
+        args = render(stage.config.get("args") or {}, env(ctx))
+        with _scoped(ctx):
+            text = await mcp_call(str(stage.config["server"]), str(stage.config["tool"]), args)
+        return {"result": text}
 
     async def agent(stage: Stage, ctx: dict[str, Any]) -> dict[str, Any]:
         if agent_turn is None:
@@ -96,7 +109,10 @@ def build_handlers(tool_call: ToolCall | None, agent_turn: AgentTurn | None) -> 
         await asyncio.sleep(secs)
         return {"waited_s": secs}
 
-    return {"tool": tool, "agent": agent, "gate": gate, "branch": branch, "wait": wait}
+    return {
+        "tool": tool, "agent": agent, "gate": gate, "branch": branch, "wait": wait,
+        "mcp_tool": mcp_tool,
+    }
 
 
 class WorkflowService:
@@ -107,6 +123,7 @@ class WorkflowService:
         *,
         tool_call: ToolCall | None = None,
         agent_turn: AgentTurn | None = None,
+        mcp_call: McpCall | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         allowed: Callable[[], bool] = lambda: True,
         on_gate: Callable[[dict[str, Any]], Awaitable[None] | None] | None = None,
@@ -116,7 +133,7 @@ class WorkflowService:
         # revoking it stops cron/webhook/manual runs on the next tick, no respawn.
         self.allowed = allowed
         self._vault_root = vault_root
-        self.executor = Executor(store, build_handlers(tool_call, agent_turn), sleep=sleep)
+        self.executor = Executor(store, build_handlers(tool_call, agent_turn, mcp_call), sleep=sleep)
         self._tasks: dict[str, asyncio.Task[Any]] = {}
         self._on_gate = on_gate
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -351,6 +368,24 @@ class WorkflowService:
         seq = self.store.enqueue_event(kind, payload, depth=depth or 0, origin_wf=origin_wf)
         self._nudge()
         return seq
+
+    def emit_hook(self, hook: str, source: str, body: Any, idempotency_key: str) -> bool:
+        """Queue a hook pushed from outside (satellite). False = duplicate, already queued.
+
+        ``source`` is set by the gateway from the authenticated device
+        (``satellite:<device_id>``), never taken from the payload. Dedupe uses the
+        key for as long as the outbox row exists (pruned after 7 days), which is
+        what makes the satellite's at-least-once resend safe.
+        """
+        self._require_allowed()
+        seq = self.store.enqueue_event(
+            "hook.received",
+            {"hook": hook, "source": source, "body": body},
+            dedupe_key=f"{source}:{idempotency_key}",
+        )
+        if seq:
+            self._nudge()
+        return bool(seq)
 
     def _nudge(self) -> None:
         loop, wake = self._loop, self._wake

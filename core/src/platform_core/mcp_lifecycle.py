@@ -386,6 +386,19 @@ def start_mcp_server(
                 sorted(h.tool.name for h in extra_handlers),
             )
 
+    # ---- workflows as tools (opt-in; per-workflow `expose: mcp` still applies) ---
+    if "workflows" in (raw_expose or []):
+        main_loop = (chat_deps or {}).get("main_loop")
+        if main_loop is None:
+            log.warning("[mcp-server] 'workflows' in server_expose but no main loop — workflow tools unavailable")
+        else:
+            from .server.workflow_wiring import get_service
+            from .workflows import mcp_tools
+
+            mcp_tools.wire_deps(get_service, main_loop)
+            extra_handlers += list(mcp_tools.NEXUS_WORKFLOW_TOOLS)
+            log.info("[mcp-server] adding workflow tools: %s", sorted(h.tool.name for h in mcp_tools.NEXUS_WORKFLOW_TOOLS))
+
     port = getattr(mcp_cfg, "server_port", 18990)
 
     bridge = _NexusMcpBridge(

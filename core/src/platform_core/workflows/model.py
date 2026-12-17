@@ -18,7 +18,7 @@ from .expr import ExprError, compile_expr, referenced_outputs
 STAGE_TYPES = {"tool", "agent", "gate", "branch", "wait", "subflow", "mcp_tool"}
 # Only triggers that actually fire. Accepting a type that nothing dispatches
 # would let a workflow validate, activate and then silently never run.
-TRIGGER_TYPES = {"manual", "api", "cron", "webhook", "kanban", "vault", "flow"}
+TRIGGER_TYPES = {"manual", "api", "cron", "webhook", "kanban", "vault", "flow", "hook"}
 PLANNED_TRIGGER_TYPES = {"calendar", "channel", "satellite", "mcp"}
 KANBAN_EVENTS = {"created", "moved", "failed", "done"}
 _ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
@@ -59,6 +59,7 @@ class Workflow:
     version: int
     stages: list[Stage]
     name: str = ""
+    description: str = ""
     triggers: list[Trigger] = field(default_factory=list)
     groups: list[str] = field(default_factory=list)  # empty = owner only
     enabled: bool = False
@@ -116,12 +117,15 @@ def _build(raw: dict[str, Any]) -> tuple[Workflow, list[str]]:
         id=str(raw.get("id", "")),
         version=int(raw.get("version", 1) or 1),
         name=str(raw.get("name", "")),
+        description=str(raw.get("description", "") or ""),
         stages=stages,
         triggers=triggers,
         groups=[str(g) for g in (raw.get("groups") or [])],
         enabled=bool(raw.get("enabled", False)),
         expose_mcp=raw.get("expose") == "mcp",
     )
+    if raw.get("expose") not in (None, "mcp"):
+        errors.append("expose must be 'mcp' (the only supported value)")
     return wf, errors
 
 
@@ -195,7 +199,9 @@ def validate(wf: Workflow) -> list[str]:
         if s.type == "mcp_tool" and not (s.config.get("server") and s.config.get("tool")):
             errs.append(f"stage {s.id}: mcp_tool stage needs 'server' and 'tool'")
     for t in wf.triggers:
-        if t.type in PLANNED_TRIGGER_TYPES:
+        if t.type == "mcp":
+            errs.append("there is no 'mcp' trigger: set top-level `expose: mcp` to let MCP clients run this workflow")
+        elif t.type in PLANNED_TRIGGER_TYPES:
             errs.append(f"trigger type {t.type!r} is not available yet")
         elif t.type not in TRIGGER_TYPES:
             errs.append(f"unknown trigger type {t.type!r}")
@@ -207,6 +213,8 @@ def validate(wf: Workflow) -> list[str]:
             errs.append("flow trigger cannot point at its own workflow")
         elif t.type == "kanban" and t.config.get("event") not in (None, *KANBAN_EVENTS):
             errs.append(f"kanban trigger event must be one of {sorted(KANBAN_EVENTS)}")
+        elif t.type == "hook" and not _ID_RE.match(str(t.config.get("hook", ""))):
+            errs.append("hook trigger needs 'hook' (name, same slug rules as an id)")
         elif t.type == "cron" and not t.config.get("schedule"):
             errs.append("cron trigger needs 'schedule'")
     if not errs and topo_order(wf) is None:

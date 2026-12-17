@@ -11,6 +11,7 @@ import asyncio
 import contextlib
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
+from typing import Any
 
 import httpx
 from fastapi import FastAPI
@@ -101,6 +102,14 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     # §14.1 (live): a satellite connecting/disconnecting rewrites the worker's
     # capability state file, so the next turn's catalog already reflects it.
     relay_hub.set_connection_listener(supervisor.refresh_capability_state)
+
+    async def _forward_hook(user_id: str, body: dict[str, Any]) -> int:
+        """hook_event do satélite → worker do dono (canal confiável por socket Unix)."""
+        handle = await supervisor.ensure(user_id)
+        resp = await handle.client.post("/workflows/events/hook", json=body, timeout=15.0)
+        return int(resp.status_code)
+
+    relay_hub.set_hook_forwarder(_forward_hook)
     upstream_client = httpx.AsyncClient(timeout=httpx.Timeout(600.0))
 
     @asynccontextmanager

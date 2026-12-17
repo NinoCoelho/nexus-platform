@@ -13,6 +13,7 @@ from typing import Any
 from .model import Trigger
 
 VAULT_EVENT = "vault.changed"
+HOOK_EVENT = "hook.received"
 FLOW_EVENTS = ("flow.completed", "flow.failed")
 
 
@@ -44,6 +45,13 @@ def matches(trigger: Trigger, kind: str, payload: dict[str, Any]) -> bool:
         return not (cfg.get("lane") and not _lane_matches(str(cfg["lane"]), payload))
     if trigger.type == "vault":
         return kind == VAULT_EVENT and fnmatchcase(str(payload.get("path", "")), str(cfg.get("path", "")))
+    if trigger.type == "hook":
+        if kind != HOOK_EVENT or payload.get("hook") != cfg.get("hook"):
+            return False
+        # `device` pins the hook to one satellite (id or alias-free device id); it separates
+        # the owner's devices from each other — it is not a boundary against the owner.
+        dev = cfg.get("device")
+        return not dev or payload.get("source") == f"satellite:{dev}"
     if trigger.type == "flow":
         if kind not in FLOW_EVENTS or payload.get("workflow") != cfg.get("workflow"):
             return False

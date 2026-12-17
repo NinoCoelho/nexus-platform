@@ -96,3 +96,30 @@ def test_gateway_flag_is_opt_in():
 
     assert feature_snapshot(None)["can_workflows"] is False
     assert flag_allowed({"flags_json": '{"can_workflows": true}'}, "can_workflows") is True
+
+
+def _hook_body(**kw):
+    import base64
+    body = {"hook": "deploy", "source": "satellite:dev1", "idempotency_key": "c" * 32,
+            "payload_b64": base64.b64encode(b'{"v": 1}').decode()}
+    return {**body, **kw}
+
+
+def test_hook_route_accepts_dedupes_and_validates(ctx):
+    c, allowed, svc = ctx
+    r = c.post("/workflows/events/hook", json=_hook_body())
+    assert r.status_code == 202 and r.json()["duplicate"] is False
+    assert c.post("/workflows/events/hook", json=_hook_body()).json()["duplicate"] is True
+    ev = svc.store.pending_events()
+    assert len(ev) == 1 and ev[0]["payload"]["body"] == {"v": 1}
+    # non-JSON payloads are wrapped, never rejected
+    import base64
+    raw = base64.b64encode(b"plain text").decode()
+    assert c.post("/workflows/events/hook", json=_hook_body(idempotency_key="d" * 32, payload_b64=raw)).status_code == 202
+    for bad in (_hook_body(hook="Bad Name"), _hook_body(source="user:x"), _hook_body(idempotency_key="zz"),
+                _hook_body(payload_b64="!!!")):
+        assert c.post("/workflows/events/hook", json=bad).status_code == 422
+    big = base64.b64encode(b"x" * (256 * 1024 + 1)).decode()
+    assert c.post("/workflows/events/hook", json=_hook_body(idempotency_key="e" * 32, payload_b64=big)).status_code == 413
+    allowed["on"] = False
+    assert c.post("/workflows/events/hook", json=_hook_body(idempotency_key="f" * 32)).status_code == 403
