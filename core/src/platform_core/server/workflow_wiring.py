@@ -64,7 +64,7 @@ def start_workflows(app: Any, agent: Any, sessions: Any) -> WorkflowService | No
                 job_type="workflow",
                 job_label=f"workflow {run_id[:8]}",
             )
-            return result.final_reply
+            return result.final_reply()
 
         from .. import host_policy
 
