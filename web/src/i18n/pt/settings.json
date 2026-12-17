@@ -261,5 +261,14 @@
   "settings.devices.reauthBy": "parear de novo até {when}",
   "settings.devices.reauthExpired": "credencial expirada: pareie de novo",
   "settings.devices.readOnly": "só leitura",
-  "settings.devices.unattended": "sem supervisão"
+  "settings.devices.unattended": "sem supervisão",
+  "settings.nav.password": "Senha",
+  "settings.password.title": "Alterar senha",
+  "settings.password.help": "Os outros dispositivos e sessões da sua conta são desconectados; esta continua aberta. Mínimo de 8 caracteres.",
+  "settings.password.current": "Senha atual",
+  "settings.password.new": "Nova senha",
+  "settings.password.confirm": "Confirmar nova senha",
+  "settings.password.mismatch": "As senhas não coincidem.",
+  "settings.password.save": "Alterar senha",
+  "settings.password.saved": "Senha alterada"
 }

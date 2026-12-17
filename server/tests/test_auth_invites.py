@@ -237,3 +237,23 @@ async def test_password_reset_flow(tmp_path):
     with pytest.raises(ApiProblem) as sup:
         auth.reset_password("tok3", "newpass123")
     assert sup.value.code == "reset_used"
+
+
+async def test_change_password(tmp_path):
+    from nexus_platform_server.errors import ApiProblem
+
+    auth, store = make_auth(tmp_path)
+    auth.create_user("c@x.com", "oldpass123", role="user", plan_id=None)
+    a = auth.login("c@x.com", "oldpass123")
+    b = auth.login("c@x.com", "oldpass123")
+    uid = a["user"]["id"]
+    with pytest.raises(ApiProblem) as bad:
+        auth.change_password(uid, "wrong", "newpass123", a["session_id"])
+    assert bad.value.code == "invalid_credentials"
+    with pytest.raises(ApiProblem) as short:
+        auth.change_password(uid, "oldpass123", "short", a["session_id"])
+    assert short.value.code == "password_too_short"
+    assert auth.change_password(uid, "oldpass123", "newpass123", a["session_id"]) == 1
+    assert store.get_active_session(a["session_id"]) is not None
+    assert store.get_active_session(b["session_id"]) is None
+    assert auth.login("c@x.com", "newpass123")

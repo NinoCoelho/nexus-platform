@@ -10,6 +10,7 @@ import { useState, type ComponentType } from "react";
 import { Button } from "../Button";
 import { useT, type I18nKey } from "../../i18n";
 import { Dialog } from "../ui";
+import { PasswordSection } from "./sections/PasswordSection";
 import { CredentialsSection } from "./sections/CredentialsSection";
 import { DevicesSection } from "./sections/DevicesSection";
 import { SkillsSection } from "./sections/SkillsSection";
@@ -33,6 +34,7 @@ interface SettingsSectionEntry {
 // Modelos/provedores são do admin (gateway) — não entram aqui.
 const SECTIONS: SettingsSectionEntry[] = [
   { id: "credentials", labelKey: "settings.nav.credentials", component: CredentialsSection },
+  { id: "password", labelKey: "settings.nav.password", component: PasswordSection },
   { id: "skills", labelKey: "settings.nav.skills", component: SkillsSection },
   { id: "devices", labelKey: "settings.nav.devices", component: DevicesSection },
   { id: "terminal", labelKey: "settings.nav.terminal", component: TerminalWorkspaceSection },

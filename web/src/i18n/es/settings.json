@@ -261,5 +261,14 @@
   "settings.devices.reauthBy": "vuelve a emparejar antes del {when}",
   "settings.devices.reauthExpired": "credencial caducada: vuelve a emparejar",
   "settings.devices.readOnly": "solo lectura",
-  "settings.devices.unattended": "sin supervisión"
+  "settings.devices.unattended": "sin supervisión",
+  "settings.nav.password": "Contraseña",
+  "settings.password.title": "Cambiar contraseña",
+  "settings.password.help": "Los demás dispositivos y sesiones de tu cuenta se cierran; esta sigue abierta. Mínimo 8 caracteres.",
+  "settings.password.current": "Contraseña actual",
+  "settings.password.new": "Nueva contraseña",
+  "settings.password.confirm": "Confirmar nueva contraseña",
+  "settings.password.mismatch": "Las contraseñas no coinciden.",
+  "settings.password.save": "Cambiar contraseña",
+  "settings.password.saved": "Contraseña cambiada"
 }
