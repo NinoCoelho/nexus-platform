@@ -39,7 +39,8 @@ export function rowToExpr(r: Row): string {
 }
 
 export function toExpression(c: Condition): string {
-  return c.rows.filter((r) => isPath(r.path)).map(rowToExpr).join(` ${c.join} `);
+  // a row still being filled in (no field, or a comparison with no value yet) is not part of the condition
+  return c.rows.filter((r) => isPath(r.path) && (NO_VALUE.includes(r.op) || r.value !== "")).map(rowToExpr).join(` ${c.join} `);
 }
 
 /** Split on top-level and/or (outside quotes). null = mixed operators, parentheses or `not`. */

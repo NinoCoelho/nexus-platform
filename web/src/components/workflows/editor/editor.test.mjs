@@ -55,6 +55,8 @@ test("condition: rows <-> expression round trip", () => {
   assert.equal(cond.fromExpression("len(payload.x) > 1"), null);
   assert.deepEqual(cond.fromExpression("payload.a.b == 'x and y' or payload.a.c is null").join, "or");
   assert.equal(cond.toExpression({ join: "or", rows: [{ path: "bad path", op: "eq", value: "1" }] }), "");
+  // a row without a value yet is not part of the condition (no accidental `== ''`)
+  assert.equal(cond.toExpression({ join: "and", rows: [{ path: "payload.a.b", op: "eq", value: "" }, { path: "payload.a.c", op: "empty", value: "" }] }), "payload.a.c is null");
 });
 
 test("schema: kinds, coercion, prune and required", () => {
@@ -93,4 +95,84 @@ test("variables: trigger fields, upstream outputs only, last-run keys, insertion
   assert.ok(v.includes("${payload.outputs.a.result}") && v.includes("${payload.outputs.a.extra}"));
   assert.ok(v.includes("${payload.outputs.b.choice}") && !v.some((x) => x.includes(".z.")));
   assert.deepEqual(vars.insertAt("hello world", "${x}", 6, 11), { value: "hello ${x}", caret: 10 });
+});
+
+import * as em from "./editorModel.ts";
+
+const doc0 = () => ({ id: "w", triggers: [{ type: "manual" }, { type: "cron", schedule: "0 9 * * *" }], stages: [
+  { id: "a", type: "tool", tool: "echo", args: { url: "http://x" } },
+  { id: "b", type: "agent", goal: "do   the\nthing", run_after: ["a"] },
+] });
+
+test("editorModel: positions fall back to auto layout and prefer stored ones", () => {
+  const d = doc0();
+  const auto = em.positions(d);
+  assert.ok(auto.a.x > auto["@trigger:0"].x && auto.b.x > auto.a.x);
+  assert.notDeepEqual(auto["@trigger:0"], auto["@trigger:1"]);
+  const moved = em.setPos(d, "a", { x: 10.4, y: 20.6 });
+  assert.deepEqual(em.positions(moved).a, { x: 10, y: 21 });
+  assert.equal(d.layout, undefined); // immutable
+  assert.equal(em.arrange(moved).layout, undefined);
+  assert.deepEqual(em.storedLayout({ layout: { a: { x: "bad", y: 1 }, b: { x: 1, y: 2 } } }), { b: { x: 1, y: 2 } });
+});
+
+test("editorModel: add/insert stages keep ids unique, edges right and nodes apart", () => {
+  const d = doc0();
+  const r1 = em.addStageWith(d, { type: "tool", tool: "vault_read" }, "b");
+  assert.equal(r1.id, "vault_read1");
+  assert.deepEqual(r1.doc.stages.at(-1).run_after, ["b"]);
+  const r2 = em.addStageWith(r1.doc, { type: "tool", tool: "vault_read" }, "b"); // same anchor: must not overlap
+  assert.equal(r2.id, "vault_read2");
+  const p = em.positions(r2.doc);
+  assert.notDeepEqual(p.vault_read1, p.vault_read2);
+  assert.ok(Math.abs(p.vault_read1.y - p.vault_read2.y) >= em.NODE_H);
+  const mid = em.insertBetween(d, "a", "b", { type: "gate", prompt: "ok?" });
+  assert.deepEqual(mid.doc.stages.find((s) => s.id === "b").run_after, [mid.id]);
+  assert.deepEqual(mid.doc.stages.find((s) => s.id === mid.id).run_after, ["a"]);
+  const first = em.insertAtStart(d, { type: "wait", seconds: 5 });
+  assert.deepEqual(first.doc.stages.find((s) => s.id === "a").run_after, [first.id]);
+  assert.equal(first.doc.stages.find((s) => s.id === first.id).run_after, undefined);
+  assert.equal(em.addStageWith({ id: "x" }, { type: "branch" }).doc.stages[0].id, "branch1");
+});
+
+test("editorModel: remove/rename keep layout consistent", () => {
+  let d = em.setPos(em.setPos(doc0(), "a", { x: 1, y: 2 }), "b", { x: 3, y: 4 });
+  const r = em.renameStageClean(d, "a", "first");
+  assert.deepEqual(r.layout.first, { x: 1, y: 2 });
+  assert.equal(r.layout.a, undefined);
+  assert.deepEqual(r.stages[1].run_after, ["first"]);
+  assert.equal(em.renameStageClean(d, "a", "Bad Id"), null);
+  const rm = em.removeStageClean(d, "a");
+  assert.equal(rm.layout.a, undefined);
+  assert.equal(rm.stages[0].run_after, undefined);
+});
+
+test("editorModel: triggers add/set/remove and layout reindex", () => {
+  let d = em.addTrigger(doc0(), "kanban");
+  assert.deepEqual(d.triggers[2], { type: "kanban", event: "moved" });
+  d = em.setTrigger(d, 2, { type: "kanban", board: "b.md", lane: "", event: "done" });
+  assert.deepEqual(d.triggers[2], { type: "kanban", board: "b.md", event: "done" });
+  d = em.setPos(em.setPos(d, "@trigger:1", { x: 5, y: 5 }), "@trigger:2", { x: 9, y: 9 });
+  d = em.removeTrigger(d, 1);
+  assert.equal(d.triggers.length, 2);
+  assert.deepEqual(d.layout["@trigger:1"], { x: 9, y: 9 });
+  assert.equal(d.layout["@trigger:2"], undefined);
+  assert.equal(em.setTrigger(doc0(), 9, { type: "x" }).triggers.length, 2);
+});
+
+test("editorModel: summaries and history", () => {
+  assert.equal(em.stageSummary({ id: "a", type: "tool", tool: "echo", args: { url: "http://x" } }), "http://x");
+  assert.equal(em.stageSummary({ id: "a", type: "agent", goal: "do   the\nthing" }), "do the thing");
+  assert.equal(em.stageSummary({ id: "a", type: "mcp_tool", server: "slack", tool: "post" }), "slack · post");
+  assert.equal(em.stageSummary({ id: "a", type: "tool", tool: "x", args: { n: 1 } }), "x");
+  assert.equal(em.triggerSummary({ type: "kanban", board: "boards/main.md", lane: "Doing", event: "moved" }), "main.md · Doing · moved");
+  assert.equal(em.triggerSummary({ type: "manual" }), "");
+  let h = em.hNew(1);
+  h = em.hPush(h, 2); h = em.hPush(h, 3);
+  assert.equal(em.hPush(h, 3), h);
+  h = em.hUndo(h); assert.equal(h.present, 2);
+  h = em.hUndo(h); h = em.hUndo(h); assert.equal(h.present, 1);
+  h = em.hRedo(h); assert.equal(h.present, 2);
+  h = em.hPush(h, 9); assert.deepEqual(h.future, []);
+  assert.equal(em.hPush(em.hNew(0), 1, 1).past.length, 1);
 });

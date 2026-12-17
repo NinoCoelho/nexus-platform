@@ -44,3 +44,8 @@
 - `subflow` passava na validação mas não tinha handler (falhava só em runtime); triggers `calendar`/`channel` tiveram o mesmo risco.
 - Regra: ao adicionar um tipo de stage/trigger ao validador, adicionar o handler e um teste de execução no mesmo commit; o que não tem handler deve ser rejeitado com "ainda não disponível".
 - O `core/CLAUDE.md` deixou de dizer que workflows não devem ser reintroduzidos: só o motor legado segue removido; o do `platform_core` é decisão do dono.
+
+## Árvore compartilhada: outra sessão troca de branch no meio do trabalho (2026-12-17)
+- Sintoma: commits da Fase 2 caíram na `main` e os da Fases 0/1 ficaram só na `feat/workflows`; as rotas novas "sumiram" do working tree (a tree era da `main`).
+- Causa: outra sessão do Claude fez `git checkout main` no mesmo diretório entre dois commits meus. Também já tinha acontecido um `merge`/`stash` alheio revertendo edições não commitadas.
+- Regras: (1) rode `git branch --show-current` e `git log --oneline -3` imediatamente antes de CADA commit; (2) após commitar, confira que o commit está na branch esperada; (3) se o HEAD mudou, NÃO troque de branch (a outra sessão depende dela): traga os commits com `git diff X^ X | git apply --cached` + `git commit -C X` e depois `git apply` no working tree, que não toca nos arquivos dos outros; (4) commite cedo e em pedaços pequenos; (5) em testes com servidor local, nunca use a porta do gateway real (18900): use portas próprias e confira com `lsof` quem está escutando.

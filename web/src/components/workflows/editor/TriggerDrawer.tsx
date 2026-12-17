@@ -1,0 +1,144 @@
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { api } from "../../../api";
+import { useT } from "../../../i18n";
+import { Button } from "../../Button";
+import { Drawer } from "../../Drawer";
+import { Combobox } from "../../Popover";
+import { toast } from "../../ui";
+import { kanban, type Board, type BoardSummary } from "../../kanban/api";
+import { fetchSatelliteDevices, type SatelliteDevice } from "../../settings/satelliteApi";
+import { workflows as wfApi, type TriggerDef, type WorkflowSummary } from "../api";
+import type { WfDoc } from "../canvasModel.ts";
+import { CronPicker } from "./CronPicker";
+import { SchemaForm, type Widgets } from "./SchemaForm";
+import { setTrigger, triggersOf } from "./editorModel.ts";
+import "../../../styles/editor.css";
+
+interface Props {
+  doc: WfDoc;
+  index: number;
+  workflowId: string;
+  triggerCatalog: Record<string, TriggerDef>;
+  all: WorkflowSummary[];
+  webhookPath: string | null;
+  enabled: boolean;
+  dirty: boolean;
+  onChange: (doc: WfDoc) => void;
+  onRemove: (index: number) => void;
+  onClose: () => void;
+  onRotated: (path: string) => void;
+}
+
+/** fnmatch-style glob (the engine uses fnmatchcase: `*` also crosses `/`). */
+export const globToRegExp = (g: string) =>
+  new RegExp(`^${g.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`);
+
+const copy = async (s: string, ok: string) => { try { await navigator.clipboard.writeText(s); toast(ok, "success"); } catch { toast(s, "error"); } };
+
+export function TriggerDrawer({ doc, index, workflowId, triggerCatalog, all, webhookPath, enabled, dirty, onChange, onRemove, onClose, onRotated }: Props) {
+  const { t } = useT();
+  const trig = triggersOf(doc)[index];
+  const def = trig ? triggerCatalog[trig.type] : undefined;
+  const type = trig?.type;
+  const [boards, setBoards] = useState<BoardSummary[]>([]);
+  const [board, setBoard] = useState<Board | null>(null);
+  const [devices, setDevices] = useState<SatelliteDevice[]>([]);
+  const [files, setFiles] = useState<string[]>([]);
+
+  useEffect(() => { if (type === "kanban") kanban.listBoards().then(setBoards).catch(() => setBoards([])); }, [type]);
+  useEffect(() => {
+    if (type !== "kanban" || !trig?.board) { setBoard(null); return; }
+    let stop = false;
+    kanban.getBoard(String(trig.board)).then((b) => { if (!stop) setBoard(b); }).catch(() => { if (!stop) setBoard(null); });
+    return () => { stop = true; };
+  }, [type, trig?.board]);
+  useEffect(() => { if (type === "hook" || type === "satellite") fetchSatelliteDevices().then(setDevices).catch(() => setDevices([])); }, [type]);
+  useEffect(() => {
+    if (type !== "vault") return;
+    api<{ path: string; type: string }[]>("GET", "/api/vault/tree").then((r) => setFiles((Array.isArray(r) ? r : []).filter((e) => e.type === "file").map((e) => e.path))).catch(() => setFiles([]));
+  }, [type]);
+
+  const preview = useMemo(() => {
+    if (type !== "vault" || !trig?.path) return null;
+    try { const re = globToRegExp(String(trig.path)); const hit = files.filter((f) => re.test(f)); return { total: hit.length, sample: hit.slice(0, 6) }; } catch { return null; }
+  }, [type, trig?.path, files]);
+
+  if (!trig || !def) return null;
+  const set = (v: Record<string, unknown>) => onChange(setTrigger(doc, index, { type: trig.type, ...v }));
+  const { type: _t, ...config } = trig;
+
+  const widgets: Widgets = {
+    cron: ({ value, onChange: oc }) => <CronPicker value={String(value ?? "")} onChange={oc} />,
+    board: ({ value, onChange: oc, label }) => (
+      <Combobox aria-label={label} value={String(value ?? "")} allowCustom onChange={(v) => { oc(v || undefined); }}
+        options={boards.map((b) => ({ value: b.path, label: b.title || b.path, hint: b.path }))} />
+    ),
+    lane: ({ value, onChange: oc, label }) => (
+      <Combobox aria-label={label} value={String(value ?? "")} allowCustom onChange={(v) => oc(v || undefined)}
+        options={(board?.lanes ?? []).map((l) => ({ value: l.title, label: l.title }))} placeholder={board ? undefined : t("workflows.ed.trig.pickBoardFirst")} />
+    ),
+    "vault-glob": ({ value, onChange: oc, label }) => (
+      <>
+        <input className="input mono" aria-label={label} value={String(value ?? "")} placeholder="inbox/*.md" onChange={(e) => oc(e.target.value || undefined)} />
+        {preview && (
+          <div className="help">{t("workflows.ed.trig.matches", { n: preview.total })}
+            {preview.sample.length > 0 && <ul className="cron-next">{preview.sample.map((f) => <li key={f} className="mono">{f}</li>)}</ul>}</div>
+        )}
+      </>
+    ),
+    workflow: ({ value, onChange: oc, label }) => (
+      <Combobox aria-label={label} value={String(value ?? "")} allowCustom onChange={(v) => oc(v || undefined)}
+        options={all.filter((w) => w.id !== workflowId).map((w) => ({ value: w.id, label: w.name || w.id, hint: w.id }))} />
+    ),
+    device: ({ value, onChange: oc, label }) => (
+      <Combobox aria-label={label} value={String(value ?? "")} onChange={(v) => oc(v || undefined)}
+        options={[{ value: "", label: t("workflows.ed.trig.anyDevice") }, ...devices.map((d) => ({ value: d.device_id, label: d.alias || d.name, hint: d.hostname ?? undefined }))]} />
+    ),
+    "hook-name": ({ value, onChange: oc, label }) => <input className="input mono" aria-label={label} value={String(value ?? "")} placeholder="deploy" onChange={(e) => oc(e.target.value || undefined)} />,
+    sensor: ({ value, onChange: oc, label }) => <input className="input mono" aria-label={label} value={String(value ?? "")} placeholder="disk-full" onChange={(e) => oc(e.target.value || undefined)} />,
+  };
+
+  const events = Object.entries(def.event_shape);
+  let extra: ReactNode = null;
+  if (type === "webhook") {
+    extra = (
+      <div className="field">
+        <span className="label">{t("workflows.ed.trig.webhookPath")}</span>
+        {webhookPath && enabled && !dirty ? (
+          <>
+            <code className="wfx-code">{webhookPath}</code>
+            <div className="trig-actions">
+              <Button size="compact" onClick={() => void copy(webhookPath, t("workflows.ed.trig.copied"))}>{t("workflows.ed.trig.copy")}</Button>
+              <Button size="compact" onClick={() => void wfApi.rotateWebhook(workflowId).then((r) => { onRotated(r.webhook_path); toast(t("workflows.ed.trig.rotated"), "success"); }).catch((e) => toast(String(e.message ?? e), "error"))}>{t("workflows.ed.trig.rotate")}</Button>
+            </div>
+          </>
+        ) : <p className="help">{t("workflows.ed.trig.webhookNeedsSave")}</p>}
+        <p className="help">{t("workflows.ed.trig.webhookNote")}</p>
+      </div>
+    );
+  } else if (type === "hook") {
+    const name = String(trig.hook || "<name>");
+    extra = (
+      <div className="field"><span className="label">{t("workflows.ed.trig.cli")}</span>
+        <code className="wfx-code">{`nexus-satellite hook send ${name} --data '{"key":"value"}'`}</code>
+        <Button size="compact" onClick={() => void copy(`nexus-satellite hook send ${name} --data '{"key":"value"}'`, t("workflows.ed.trig.copied"))}>{t("workflows.ed.trig.copy")}</Button></div>
+    );
+  } else if (type === "satellite") {
+    extra = <p className="help">{t("workflows.ed.trig.sensorNote")}</p>;
+  } else if (type === "api" || type === "manual") {
+    extra = <p className="help">{type === "api" ? t("workflows.ed.trig.apiNote", { id: workflowId }) : t("workflows.ed.trig.manualNote")}</p>;
+  }
+
+  return (
+    <Drawer open modeless title={def.label} onClose={onClose} width={400}
+      footer={<Button variant="destructive" size="compact" onClick={() => onRemove(index)}>{t("workflows.ed.trig.remove")}</Button>}>
+      <p className="help">{def.description}</p>
+      <SchemaForm schema={def.config_schema} value={config} onChange={set} widgets={widgets} />
+      {extra}
+      {events.length > 0 && (
+        <div className="field"><span className="label">{t("workflows.ed.trig.available")}</span>
+          <ul className="trig-fields">{events.map(([k, ty]) => <li key={k}><code>{(type && ["kanban", "vault", "flow", "hook", "satellite"].includes(type) ? "trigger.event." : "trigger.") + k}</code> <small>{ty}</small></li>)}</ul></div>
+      )}
+    </Drawer>
+  );
+}

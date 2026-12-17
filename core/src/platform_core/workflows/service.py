@@ -345,6 +345,15 @@ class WorkflowService:
             self._sync_webhook_token(wf)
         return self.store.get_state(wid)
 
+    def rotate_webhook(self, wid: str) -> str:
+        """New secret URL token; the old one stops working at once. Needs a webhook trigger."""
+        wf, _ = self.load(wid)
+        if not any(t.type == "webhook" for t in wf.triggers):
+            raise ValueError("workflow has no webhook trigger")
+        token = secrets.token_hex(16)
+        self.store.set_webhook_token(wid, token)
+        return token
+
     # -- runs ---------------------------------------------------------------
 
     async def run(

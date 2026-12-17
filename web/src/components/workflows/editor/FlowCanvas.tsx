@@ -1,0 +1,244 @@
+import {
+  Background, BaseEdge, ConnectionMode, Controls, EdgeLabelRenderer, Handle, MiniMap, Panel, Position,
+  ReactFlow, ReactFlowProvider, getBezierPath, useNodesState, useReactFlow,
+  type Connection, type Edge, type EdgeProps, type Node, type NodeProps,
+} from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
+import { createContext, useContext, useEffect, useMemo, useRef } from "react";
+import {
+  BookOpen, Brain, Calendar, Clock, Folder, GitBranch, Globe, Hourglass, Kanban, Plug,
+  ShieldCheck, Sparkles, Workflow, Wrench, Zap, type LucideIcon,
+} from "lucide-react";
+import { useT } from "../../../i18n";
+import { toast } from "../../ui";
+import type { Connector, RunStatus, TriggerDef } from "../api";
+import { type StageDoc, type WfDoc, stagesOf, toggleDep, wouldCycle } from "../canvasModel.ts";
+import {
+  NODE_H, NODE_W, arrange, positions, removeStageClean, removeTrigger, setPos, stageSummary,
+  triggerKey, triggerSummary, triggersOf,
+} from "./editorModel.ts";
+import "../../../styles/editor.css";
+
+const ICONS: Record<string, LucideIcon> = {
+  sparkles: Sparkles, shield: ShieldCheck, hourglass: Hourglass, "git-branch": GitBranch, workflow: Workflow,
+  folder: Folder, kanban: Kanban, calendar: Calendar, brain: Brain, globe: Globe, clock: Clock, book: BookOpen,
+  wrench: Wrench, plug: Plug, zap: Zap,
+};
+export const iconFor = (name: string | undefined): LucideIcon => ICONS[name ?? ""] ?? Wrench;
+
+export type Selection = { kind: "stage"; id: string } | { kind: "trigger"; index: number } | null;
+
+interface Ctx { onAddAfter: (id: string | null) => void; onInsert: (from: string, to: string | null) => void }
+const CanvasCtx = createContext<Ctx>({ onAddAfter: () => {}, onInsert: () => {} });
+
+type NodeData = Record<string, unknown> & { title?: string; sub?: string; icon?: string; status?: string; problem?: boolean; id?: string };
+
+/** Connector that owns a stage, for its icon/label. Native stages map by type; tools by name; MCP by server+tool. */
+export function connectorOf(catalog: Connector[], s: StageDoc): { connector?: Connector; label: string } {
+  for (const c of catalog) {
+    for (const a of c.actions) {
+      const b = a.binding;
+      const hit = b.type === s.type && (b.type === "tool" ? b.tool === s.tool : b.type === "mcp_tool" ? b.server === s.server && b.tool === s.tool : true);
+      if (hit) return { connector: c, label: b.type === "tool" || b.type === "mcp_tool" ? a.label : c.name };
+    }
+  }
+  return { label: String(s.type) };
+}
+
+function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
+  const { t } = useT();
+  const ctx = useContext(CanvasCtx);
+  const I = iconFor(data.icon);
+  return (
+    <div className={`wfx-node ${selected ? "sel" : ""} ${data.status ? `st-${data.status}` : ""} ${data.problem ? "prob" : ""}`}
+      style={{ width: NODE_W, minHeight: NODE_H }} data-stage={data.id}>
+      <Handle type="target" position={Position.Left} />
+      <div className="wfx-node-head"><I size={16} aria-hidden /><span className="wfx-node-title">{data.title}</span>
+        {data.status && <span className="wfx-status" title={data.status}>{data.status === "COMPLETED" ? "✓" : data.status === "FAILED" ? "✕" : data.status === "RUNNING" ? "…" : data.status === "PAUSED" ? "⏸" : "·"}</span>}
+        {data.problem && <span className="wfx-prob" title={t("workflows.ed.canvas.problem")}>!</span>}</div>
+      <div className="wfx-node-id">{data.id}</div>
+      {data.sub && <div className="wfx-node-sub">{data.sub}</div>}
+      <Handle type="source" position={Position.Right} />
+      <button type="button" className="wfx-add nodrag" aria-label={t("workflows.ed.canvas.addAfter")} title={t("workflows.ed.canvas.addAfter")}
+        onClick={(e) => { e.stopPropagation(); ctx.onAddAfter(String(data.id)); }}>+</button>
+    </div>
+  );
+}
+
+function TriggerNode({ data, selected }: NodeProps<Node<NodeData>>) {
+  return (
+    <div className={`wfx-node wfx-trigger ${selected ? "sel" : ""}`} style={{ width: NODE_W, minHeight: NODE_H }}>
+      <div className="wfx-node-head"><Zap size={16} aria-hidden /><span className="wfx-node-title">{data.title}</span></div>
+      {data.sub && <div className="wfx-node-sub">{data.sub}</div>}
+      <Handle type="source" position={Position.Right} />
+    </div>
+  );
+}
+
+function AddNode() {
+  const { t } = useT();
+  const ctx = useContext(CanvasCtx);
+  return (
+    <button type="button" className="wfx-node wfx-addfirst nodrag" style={{ width: NODE_W, minHeight: NODE_H }} onClick={() => ctx.onAddAfter(null)}>
+      <Handle type="target" position={Position.Left} /><span>+ {t("workflows.ed.canvas.addFirst")}</span>
+    </button>
+  );
+}
+
+type PlusData = { from: string; to: string | null; label?: string };
+function PlusEdge({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, markerEnd, selected }: EdgeProps<Edge<PlusData>>) {
+  const { t } = useT();
+  const ctx = useContext(CanvasCtx);
+  const [path, lx, ly] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
+  return (
+    <>
+      <BaseEdge path={path} markerEnd={markerEnd} className={selected ? "wfx-edge sel" : "wfx-edge"} />
+      <EdgeLabelRenderer>
+        <div className="wfx-edge-label nodrag nopan" style={{ transform: `translate(-50%,-50%) translate(${lx}px,${ly}px)` }}>
+          {data?.label && <span className="wfx-edge-if" title={data.label}>{data.label}</span>}
+          {data && <button type="button" className="wfx-edge-plus" aria-label={t("workflows.ed.canvas.insert")} title={t("workflows.ed.canvas.insert")}
+            onClick={() => ctx.onInsert(data.from, data.to)}>+</button>}
+        </div>
+      </EdgeLabelRenderer>
+    </>
+  );
+}
+
+const nodeTypes = { step: StepNode, trigger: TriggerNode, add: AddNode };
+const edgeTypes = { plus: PlusEdge };
+
+interface Props {
+  doc: WfDoc;
+  catalog: Connector[];
+  triggerCatalog: Record<string, TriggerDef>;
+  selection: Selection;
+  run: RunStatus | null;
+  /** Mensagens do validador; as que começam com "stage <id>:" marcam o nó. */
+  problems: string[];
+  onSelect: (s: Selection) => void;
+  onChange: (doc: WfDoc) => void;
+  onAddAfter: (stageId: string | null) => void;
+  onInsert: (from: string, to: string | null) => void;
+}
+
+function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelect, onChange, onAddAfter, onInsert }: Props) {
+  const { t } = useT();
+  const rf = useReactFlow();
+  const stages = stagesOf(doc);
+  const trigs = triggersOf(doc);
+  const bad = useMemo(() => new Set(problems.map((p) => /^stage ([a-z0-9_-]+):/.exec(p)?.[1]).filter(Boolean) as string[]), [problems]);
+
+  const derived = useMemo(() => {
+    const pos = positions(doc);
+    const out: Node<NodeData>[] = trigs.map((tr, i) => ({
+      id: triggerKey(i), type: "trigger", position: pos[triggerKey(i)], deletable: true,
+      selected: selection?.kind === "trigger" && selection.index === i,
+      data: { title: triggerCatalog[tr.type]?.label ?? tr.type, sub: triggerSummary(tr) },
+    }));
+    for (const s of stages) {
+      const c = connectorOf(catalog, s);
+      out.push({
+        id: s.id, type: "step", position: pos[s.id] ?? { x: 0, y: 0 },
+        selected: selection?.kind === "stage" && selection.id === s.id,
+        data: { id: s.id, title: c.label, icon: c.connector?.icon, sub: stageSummary(s), status: run?.stages[s.id]?.status, problem: bad.has(s.id) },
+      });
+    }
+    if (stages.length === 0) out.push({ id: "@add", type: "add", position: { x: NODE_W + 96, y: 0 }, data: {}, selectable: false, draggable: false, deletable: false });
+    return out;
+  }, [doc, catalog, triggerCatalog, selection, run, bad]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const [nodes, setNodes, onNodesChange] = useNodesState<Node<NodeData>>(derived);
+  useEffect(() => setNodes(derived), [derived, setNodes]);
+
+  const edges = useMemo<Edge<PlusData>[]>(() => {
+    const out: Edge<PlusData>[] = [];
+    const roots = stages.filter((s) => !s.run_after?.length);
+    for (const s of stages) {
+      const label = s.run_if ? String(s.run_if).replace(/payload\.outputs\./g, "").slice(0, 28) : undefined;
+      for (const d of s.run_after ?? []) {
+        if (stages.some((x) => x.id === d)) out.push({ id: `${d}->${s.id}`, source: d, target: s.id, type: "plus", data: { from: d, to: s.id, label } });
+      }
+    }
+    for (const r of roots) {
+      const label = r.run_if ? String(r.run_if).replace(/payload\.outputs\./g, "").slice(0, 28) : undefined;
+      trigs.forEach((_, i) => out.push({ id: `${triggerKey(i)}->${r.id}`, source: triggerKey(i), target: r.id, type: "plus", data: { from: triggerKey(i), to: r.id, label } }));
+    }
+    if (stages.length === 0) trigs.forEach((_, i) => out.push({ id: `${triggerKey(i)}->@add`, source: triggerKey(i), target: "@add", type: "plus", data: { from: triggerKey(i), to: null }, selectable: false, deletable: false }));
+    return out;
+  }, [doc]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const connect = (c: Connection) => {
+    if (!c.source || !c.target) return;
+    if (c.source.startsWith("@trigger:")) { // trigger -> stage: that stage becomes a first step
+      const next = structuredClone(doc);
+      const s = stagesOf(next).find((x) => x.id === c.target);
+      if (s?.run_after) { delete s.run_after; onChange(next); }
+      return;
+    }
+    const next = stages.find((s) => s.id === c.target)?.run_after?.includes(c.source) ? null : toggleDep(doc, c.source, c.target);
+    if (next) onChange(next); else if (wouldCycle(stages, c.source, c.target)) toast(t("workflows.ed.canvas.cycle"), "error");
+  };
+
+  const onDelete = ({ nodes: ns, edges: es }: { nodes: Node[]; edges: Edge[] }) => {
+    let next = doc;
+    const gone = new Set(ns.map((n) => n.id));
+    // triggers highest index first so the remaining indexes stay valid
+    ns.filter((n) => n.id.startsWith("@trigger:")).map((n) => Number(n.id.split(":")[1])).sort((a, b) => b - a)
+      .forEach((i) => { next = removeTrigger(next, i); });
+    ns.filter((n) => !n.id.startsWith("@")).forEach((n) => { next = removeStageClean(next, n.id); });
+    for (const e of es) { // edges whose ends survive: drop only the dependency (never toggle it back on)
+      if (gone.has(e.source) || gone.has(e.target) || e.source.startsWith("@")) continue;
+      const tgt = stagesOf(next).find((s) => s.id === e.target);
+      if (tgt?.run_after?.includes(e.source)) next = toggleDep(next, e.source, e.target) ?? next;
+    }
+    if (next !== doc) { onChange(next); onSelect(null); }
+  };
+
+  // a newly selected stage that is off-screen scrolls into view (no re-fit: the user's pan/zoom stays)
+  const selId = selection?.kind === "stage" ? selection.id : null;
+  useEffect(() => {
+    if (!selId) return;
+    const raf = requestAnimationFrame(() => {
+      const n = rf.getNode(selId);
+      const box = document.querySelector(".wfx")?.getBoundingClientRect();
+      if (!n || !box) return;
+      const v = rf.getViewport();
+      const x = n.position.x * v.zoom + v.x, y = n.position.y * v.zoom + v.y;
+      const w = NODE_W * v.zoom, h = NODE_H * v.zoom;
+      // the right 420px are covered by the drawer, so "visible" means left of that
+      if (x < 0 || y < 0 || x + w > box.width - 420 || y + h > box.height) void rf.setCenter(n.position.x + NODE_W / 2 + 200, n.position.y + NODE_H / 2, { zoom: v.zoom, duration: 250 });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [selId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const fit = () => requestAnimationFrame(() => void rf.fitView({ padding: 0.2, duration: 200 }));
+  const didFit = useRef(false);
+  useEffect(() => { if (!didFit.current && nodes.length) { didFit.current = true; fit(); } }, [nodes.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <CanvasCtx.Provider value={{ onAddAfter, onInsert }}>
+      <ReactFlow
+        nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onNodesChange={onNodesChange}
+        onNodeDragStop={(_, n) => { if (!n.id.startsWith("@add")) onChange(setPos(doc, n.id, n.position)); }}
+        onNodeClick={(_, n) => { if (n.id.startsWith("@trigger:")) onSelect({ kind: "trigger", index: Number(n.id.split(":")[1]) }); else if (!n.id.startsWith("@")) onSelect({ kind: "stage", id: n.id }); }}
+        onPaneClick={() => onSelect(null)}
+        onConnect={connect} onDelete={onDelete}
+        isValidConnection={(c) => !!c.source && !!c.target && c.source !== c.target && !c.target.startsWith("@")}
+        connectionMode={ConnectionMode.Strict}
+        deleteKeyCode={["Backspace", "Delete"]} minZoom={0.3} maxZoom={1.6} proOptions={{ hideAttribution: true }}
+        aria-label={t("workflows.graph")}
+      >
+        <Background gap={20} />
+        <Controls showInteractive={false} />
+        <MiniMap pannable zoomable ariaLabel={t("workflows.ed.canvas.minimap")} />
+        <Panel position="top-right">
+          <button type="button" className="btn btn-secondary compact" onClick={() => { onChange(arrange(doc)); fit(); }}>{t("workflows.ed.canvas.arrange")}</button>
+        </Panel>
+      </ReactFlow>
+    </CanvasCtx.Provider>
+  );
+}
+
+export default function FlowCanvas(props: Props) {
+  return <div className="wfx"><ReactFlowProvider><Inner {...props} /></ReactFlowProvider></div>;
+}

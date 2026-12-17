@@ -148,3 +148,36 @@ def test_parse_and_render_roundtrip_for_the_visual_editor(ctx):
     allowed["on"] = False
     assert c.post("/workflows/parse", json={"yaml": WF}).status_code == 403
     assert c.post("/workflows/render", json={"doc": {}}).status_code == 403
+
+
+def test_rotate_webhook_replaces_the_token(ctx):
+    c, _, svc = ctx
+    svc.save("flow", WF)
+    svc.set_enabled("flow", True)
+    old = c.get("/workflows/flow").json()["webhook_path"]
+    new = c.post("/workflows/flow/webhook/rotate").json()["webhook_path"]
+    assert new != old and c.get("/workflows/flow").json()["webhook_path"] == new
+    assert svc.store.find_by_webhook_token(old.rsplit("/", 1)[1]) is None
+    svc.save("plain", "id: plain\ntriggers: [{type: manual}]\nstages:\n  - {id: a, type: tool, tool: echo}\n")
+    assert c.post("/workflows/plain/webhook/rotate").status_code == 409
+    assert c.post("/workflows/missing/webhook/rotate").status_code in (404, 409)
+
+
+async def test_run_accepts_a_sample_event_for_trigger_testing(ctx):
+    c, _, svc = ctx
+    seen = []
+
+    async def tool_call(name, args):
+        seen.append(args)
+        return "ok"
+
+    svc.executor.handlers["tool"] = __import__("platform_core.workflows.service", fromlist=["x"]).build_handlers(tool_call, None)["tool"]
+    svc.save("ev", "id: ev\ntriggers: [{type: manual}]\nstages:\n  - {id: a, type: tool, tool: echo, args: {t: '${trigger.event.title}'}}\n")
+    import asyncio
+    r = c.post("/workflows/ev/run", json={"event": {"title": "Hello"}})
+    assert r.status_code == 200
+    for _ in range(50):
+        if seen:
+            break
+        await asyncio.sleep(0.05)
+    assert seen and seen[0] == {"t": "Hello"}

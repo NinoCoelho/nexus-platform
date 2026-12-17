@@ -20,13 +20,13 @@ export function VariablePicker({ variables, onPick, disabled }: PickerProps) {
       <button ref={btn} type="button" className="var-btn" disabled={disabled} aria-haspopup="dialog" aria-expanded={open}
         title={t("workflows.ed.insertVar")} aria-label={t("workflows.ed.insertVar")} onClick={() => setOpen((o) => !o)}>{"{ }"}</button>
       <Popover open={open} anchor={btn} onClose={() => setOpen(false)} width={300} label={t("workflows.ed.insertVar")}>
-        {variables.length === 0 && <p className="combo-empty">{t("workflows.ed.varNone")}</p>}
+        {variables.length === 0 && <p className="cbx-empty">{t("workflows.ed.varNone")}</p>}
         {groups.map(([title, list]) => list.length > 0 && (
           <div key={title}>
-            <div className="combo-group">{title}</div>
-            <ul className="combo-list">
+            <div className="cbx-group">{title}</div>
+            <ul className="cbx-list">
               {list.map((v) => (
-                <li key={v.token} role="button" tabIndex={0} className="combo-opt"
+                <li key={v.token} role="button" tabIndex={0} className="cbx-opt"
                   onMouseDown={(e) => { e.preventDefault(); onPick(v.token); setOpen(false); }}
                   onKeyDown={(e) => { if (e.key === "Enter") { onPick(v.token); setOpen(false); } }}>
                   <span className="mono">{v.label}</span>{v.hint && <small>{v.hint}</small>}

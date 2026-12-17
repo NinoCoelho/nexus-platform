@@ -38,6 +38,7 @@ class YamlBody(BaseModel):
 
 class RunBody(BaseModel):
     input: dict[str, Any] = {}
+    event: dict[str, Any] | None = None  # sample event so steps reading ${trigger.event.x} can be tested
 
 
 class HookBody(BaseModel):
@@ -229,10 +230,24 @@ async def _toggle(svc: WorkflowService, wid: str, on: bool) -> dict[str, Any]:
     return {"enabled": st["enabled"], "webhook_path": f"/webhook/{token}" if token else None}
 
 
+@router.post("/{wid}/webhook/rotate")
+async def rotate_webhook(wid: str, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
+    try:
+        token = svc.rotate_webhook(wid)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="workflow not found") from None
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from None
+    return {"webhook_path": f"/webhook/{token}"}
+
+
 @router.post("/{wid}/run")
 async def run_workflow(wid: str, body: RunBody, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
     try:
-        return await svc.run(wid, {"type": "manual", "input": body.input})
+        trigger: dict[str, Any] = {"type": "manual", "input": body.input}
+        if body.event is not None:
+            trigger["event"] = body.event
+        return await svc.run(wid, trigger)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="workflow not found") from None
     except ManifestError as e:

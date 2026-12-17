@@ -1,0 +1,263 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { errorMessage, useT } from "../../../i18n";
+import { Button } from "../../Button";
+import { Combobox, Popover } from "../../Popover";
+import { ConfirmDialog, toast } from "../../ui";
+import {
+  ValidationFailed, workflows, type CatalogAction, type Connector, type RunStatus, type TriggerDef,
+  type WorkflowDetail, type WorkflowSummary,
+} from "../api";
+import { type WfDoc, setStageField, stagesOf } from "../canvasModel.ts";
+import { CodeModal } from "./CodeModal";
+import FlowCanvas, { type Selection } from "./FlowCanvas";
+import { StepDrawer } from "./StepDrawer";
+import { StepPicker } from "./StepPicker";
+import { TriggerDrawer } from "./TriggerDrawer";
+import type { Widgets } from "./SchemaForm";
+import {
+  addStageWith, addTrigger, hNew, hPush, hRedo, hUndo, insertAtStart, insertBetween, removeStageClean, removeTrigger,
+  renameStageClean, triggersOf, type History,
+} from "./editorModel.ts";
+import { stageFromBinding } from "./schema.ts";
+import "../../../styles/editor.css";
+
+const ACTIVE = new Set(["RUNNING", "PENDING"]);
+type PickerState = { from: string | null; to: string | null } | null; // null from = first step
+
+interface Props {
+  id: string;
+  onBack: () => void;
+  /** Novo workflow ainda não gravado: vive só na memória até o primeiro Salvar (o validador recusa zero etapas). */
+  draft?: WfDoc;
+}
+
+export default function WorkflowEditor({ id, onBack, draft }: Props) {
+  const { t } = useT();
+  const [wf, setWf] = useState<WorkflowDetail | null>(null);
+  const [hist, setHist] = useState<History<WfDoc | null>>(hNew<WfDoc | null>(draft ?? null));
+  const [baseline, setBaseline] = useState("");
+  const [yaml, setYaml] = useState("");
+  const [problems, setProblems] = useState<string[]>([]);
+  const [parseErrors, setParseErrors] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  const [catalog, setCatalog] = useState<Connector[]>([]);
+  const [trigCat, setTrigCat] = useState<Record<string, TriggerDef>>({});
+  const [all, setAll] = useState<WorkflowSummary[]>([]);
+  const [sel, setSel] = useState<Selection>(null);
+  const [picker, setPicker] = useState<PickerState>(null);
+  const [code, setCode] = useState(false);
+  const [del, setDel] = useState(false);
+  const [trigMenu, setTrigMenu] = useState(false);
+  const [runId, setRunId] = useState<string | null>(null);
+  const [run, setRun] = useState<RunStatus | null>(null);
+  const [saving, setSaving] = useState(false);
+  const trigBtn = useRef<HTMLButtonElement>(null);
+  const doc = hist.present;
+  const dirty = doc !== null && JSON.stringify(doc) !== baseline;
+
+  const reload = useCallback(async () => {
+    const d = await workflows.get(id);
+    setWf(d);
+    return d;
+  }, [id]);
+
+  // first load: definition (YAML -> document through the server) + catalogs
+  useEffect(() => {
+    let stop = false;
+    (async () => {
+      try {
+        const [d, conns, tc, list] = await Promise.all([draft ? null : workflows.get(id), workflows.connectors(), workflows.triggerCatalog(), workflows.list()]);
+        if (stop) return;
+        setCatalog(conns); setTrigCat(tc); setAll(list);
+        if (!d) return; // draft: the document is already in the history, baseline stays empty (= unsaved)
+        setWf(d);
+        const p = await workflows.parse(d.yaml);
+        if (stop) return;
+        setYaml(d.yaml);
+        if (p.ok && p.doc) { setHist(hNew(p.doc as WfDoc)); setBaseline(JSON.stringify(p.doc)); setProblems(p.errors); }
+        else setParseErrors(p.errors);
+      } catch (e) { if (!stop) setError(errorMessage(e)); }
+    })();
+    return () => { stop = true; };
+  }, [id, draft]);
+
+  // canonical YAML + validator problems for the current document (debounced; last answer wins)
+  const seq = useRef(0);
+  useEffect(() => {
+    if (!doc) return;
+    const n = ++seq.current;
+    const timer = setTimeout(() => {
+      workflows.render(doc).then((r) => { if (n === seq.current) { setYaml(r.yaml); setProblems(r.errors); } }).catch((e) => setError(errorMessage(e)));
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [doc]);
+
+  // follow the selected run until it ends
+  useEffect(() => {
+    if (!runId) { setRun(null); return; }
+    let stop = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      try {
+        const r = await workflows.runStatus(runId);
+        if (stop) return;
+        setRun(r);
+        if (ACTIVE.has(r.status)) timer = setTimeout(() => void tick(), 1500); else void reload();
+      } catch (e) { if (!stop) setError(errorMessage(e)); }
+    };
+    void tick();
+    return () => { stop = true; clearTimeout(timer); };
+  }, [runId, reload]);
+
+  const commit = useCallback((next: WfDoc) => setHist((h) => hPush(h, next)), []);
+  const guard = async (fn: () => Promise<void>) => { setError(""); try { await fn(); } catch (e) { setError(errorMessage(e)); } };
+
+  const save = useCallback(async (): Promise<boolean> => {
+    if (!doc) return false;
+    setSaving(true); setError("");
+    try {
+      const r = await workflows.render(doc);
+      await workflows.save(id, r.yaml);
+      setYaml(r.yaml); setBaseline(JSON.stringify(doc)); setProblems([]);
+      await reload();
+      toast(t("workflows.ed.bar.saved"), "success");
+      return true;
+    } catch (e) {
+      if (e instanceof ValidationFailed) setProblems(e.errors); else setError(errorMessage(e));
+      return false;
+    } finally { setSaving(false); }
+  }, [doc, id, reload, t]);
+
+  const discard = () => { void guard(async () => {
+    const d = await reload();
+    const p = await workflows.parse(d.yaml);
+    if (p.ok && p.doc) { setHist(hNew(p.doc as WfDoc)); setBaseline(JSON.stringify(p.doc)); setSel(null); }
+  }); };
+
+  const runNow = () => guard(async () => {
+    if (dirty && !(await save())) return;
+    const r = await workflows.run(id);
+    setRunId(r.run_id);
+  });
+  const toggle = () => guard(async () => { if (wf) { await workflows.setEnabled(id, !wf.enabled); await reload(); } });
+  const answer = (ok: boolean) => guard(async () => { if (runId) { await workflows.resume(runId, { ok }); setRun(await workflows.runStatus(runId)); } });
+
+  // ---- adding steps ----
+  const onPick = (_c: Connector, a: CatalogAction) => {
+    if (!doc || !picker) return;
+    const fields = stageFromBinding(a.binding, a.schema);
+    if (a.binding.type === "wait") fields.seconds = 60;
+    const { from, to } = picker;
+    let r: { doc: WfDoc; id: string };
+    if (from && !from.startsWith("@trigger:") && to) r = insertBetween(doc, from, to, fields);
+    else if (from && !from.startsWith("@trigger:")) r = addStageWith(doc, fields, from);
+    else if (to) { // trigger -> first step `to`: the new step goes in between
+      const base = addStageWith(doc, fields);
+      r = { id: base.id, doc: setStageField(base.doc, to, "run_after", [base.id]) };
+    } else r = stagesOf(doc).length ? insertAtStart(doc, fields) : addStageWith(doc, fields);
+    commit(r.doc);
+    setPicker(null);
+    setSel({ kind: "stage", id: r.id });
+  };
+
+  const widgets: Widgets = useMemo(() => ({
+    workflow: ({ value, onChange, label }) => (
+      <Combobox aria-label={label} value={String(value ?? "")} allowCustom onChange={(v) => onChange(v || undefined)}
+        options={all.filter((w) => w.id !== id).map((w) => ({ value: w.id, label: w.name || w.id, hint: w.id }))} />
+    ),
+  }), [all, id]);
+
+  // ---- keyboard: Ctrl/Cmd+S, Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z / Y ----
+  // on the document (not the wrapper): after clicking the canvas the focus sits on <body>
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || document.querySelector(".dialog-backdrop")) return;
+      const typing = (e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable='true']");
+      const k = e.key.toLowerCase();
+      if (k === "s") { e.preventDefault(); if (dirty) void save(); }
+      else if (k === "z" && !typing) { e.preventDefault(); setHist((h) => (e.shiftKey ? hRedo(h) : hUndo(h))); }
+      else if (k === "y" && !typing) { e.preventDefault(); setHist((h) => hRedo(h)); }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [dirty, save]);
+
+  const paused = run && Object.values(run.stages).some((s) => s.status === "PAUSED");
+  const runOptions = (wf?.runs ?? []).map((r) => ({ value: r.id, label: `${r.id.slice(0, 8)} · ${new Date(r.created_at).toLocaleString()} · ${t(`workflows.status.${r.status}` as never)}` }));
+  const triggerTypes = Object.keys(trigCat);
+
+  return (
+    <div className="wf wfe">
+      <header className="wfe-bar">
+        <Button variant="ghost" size="compact" onClick={onBack}>{t("workflows.back")}</Button>
+        <input className="wfe-name" aria-label={t("workflows.ed.bar.name")} value={String(doc?.name ?? "")} placeholder={id} disabled={!doc}
+          onChange={(e) => { if (doc) commit(setName(doc, e.target.value)); }} />
+        <span className="wf-code wfe-id">{id}</span>
+        {dirty && <span className="wfe-unsaved">{t("workflows.ed.bar.unsaved")}</span>}
+        <span className="wfe-spacer" />
+        <Button size="compact" variant="ghost" onClick={() => setHist(hUndo)} disabled={!hist.past.length} aria-label={t("workflows.ed.bar.undo")} title={t("workflows.ed.bar.undo")}>↶</Button>
+        <Button size="compact" variant="ghost" onClick={() => setHist(hRedo)} disabled={!hist.future.length} aria-label={t("workflows.ed.bar.redo")} title={t("workflows.ed.bar.redo")}>↷</Button>
+        <Button ref={trigBtn} size="compact" onClick={() => setTrigMenu((o) => !o)} disabled={!doc}>+ {t("workflows.ed.bar.addTrigger")}</Button>
+        <Popover open={trigMenu} anchor={trigBtn} onClose={() => setTrigMenu(false)} width={280}>
+          <ul className="cbx-list">{triggerTypes.map((k) => (
+            <li key={k} role="button" tabIndex={0} className="cbx-opt" onClick={() => { if (doc) { const next = addTrigger(doc, k); commit(next); setSel({ kind: "trigger", index: triggersOf(next).length - 1 }); } setTrigMenu(false); }}
+              onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLElement).click(); }}><span>{trigCat[k].label}</span><small>{trigCat[k].description.slice(0, 40)}</small></li>))}</ul>
+        </Popover>
+        {runOptions.length > 0 && <div className="wfe-runs"><Combobox aria-label={t("workflows.runs")} value={runId ?? ""} options={runOptions} placeholder={t("workflows.runs")} onChange={setRunId} /></div>}
+        <Button size="compact" onClick={() => setCode(true)}>{t("workflows.ed.bar.code")}</Button>
+        <Button size="compact" onClick={discard} disabled={!dirty}>{t("workflows.canvas.revert")}</Button>
+        <Button size="compact" variant="primary" onClick={() => void save()} disabled={!dirty || saving}>{t("workflows.save")}</Button>
+        {wf && <Button size="compact" onClick={() => void toggle()} disabled={dirty}>{wf.enabled ? t("workflows.disable") : t("workflows.enable")}</Button>}
+        <Button size="compact" variant="primary" onClick={() => void runNow()} disabled={!doc || problems.length > 0}>{t("workflows.run")}</Button>
+        <Button size="compact" variant="destructive" onClick={() => setDel(true)}>{t("workflows.delete")}</Button>
+      </header>
+      {error && <p className="wf-banner err" role="alert">{error}</p>}
+      {parseErrors.length > 0 && !doc && (
+        <div className="wf-banner err" role="alert">
+          <p>{t("workflows.ed.bar.unparsable")}</p><ul className="wf-errors">{parseErrors.map((m, i) => <li key={i}>{m}</li>)}</ul>
+        </div>
+      )}
+      {paused && (
+        <div className="wf-banner"><span>{t("workflows.gatePaused")}</span>{" "}
+          <Button size="compact" variant="primary" onClick={() => void answer(true)}>{t("workflows.approve")}</Button>{" "}
+          <Button size="compact" onClick={() => void answer(false)}>{t("workflows.reject")}</Button></div>
+      )}
+      <div className="wfe-body">
+        <div className="wfe-canvas">
+          {doc && (
+            <FlowCanvas doc={doc} catalog={catalog} triggerCatalog={trigCat} selection={sel} run={run} problems={problems}
+              onSelect={setSel} onChange={commit}
+              onAddAfter={(sid) => setPicker({ from: sid, to: null })} onInsert={(from, to) => setPicker({ from, to })} />
+          )}
+        </div>
+        {doc && sel?.kind === "stage" && (
+          <StepDrawer key={sel.id} doc={doc} stageId={sel.id} catalog={catalog} triggerCatalog={trigCat} run={run} widgets={widgets} problems={problems}
+            onChange={commit} onClose={() => setSel(null)}
+            onRename={(from, to) => { const n = renameStageClean(doc, from, to); if (n) { commit(n); setSel({ kind: "stage", id: to }); } }}
+            onDelete={(sid) => { commit(removeStageClean(doc, sid)); setSel(null); }} />
+        )}
+        {doc && sel?.kind === "trigger" && triggersOf(doc)[sel.index] && (
+          <TriggerDrawer key={`t${sel.index}`} doc={doc} index={sel.index} workflowId={id} triggerCatalog={trigCat} all={all}
+            webhookPath={wf?.webhook_path ?? null} enabled={!!wf?.enabled} dirty={dirty} onChange={commit} onClose={() => setSel(null)}
+            onRemove={(i) => { commit(removeTrigger(doc, i)); setSel(null); }}
+            onRotated={(p) => setWf((w) => (w ? { ...w, webhook_path: p } : w))} />
+        )}
+      </div>
+      {problems.length > 0 && doc && (
+        <details className="wfe-problems"><summary>{t("workflows.ed.bar.problems", { n: problems.length })}</summary>
+          <ul className="wf-errors">{problems.map((m, i) => <li key={i}>{m}</li>)}</ul></details>
+      )}
+      <StepPicker open={picker !== null} catalog={catalog} onPick={onPick} onClose={() => setPicker(null)} />
+      <CodeModal open={code} yaml={yaml} onApply={(d) => { commit(d); setSel(null); }} onClose={() => setCode(false)} />
+      <ConfirmDialog open={del} title={t("workflows.delete")} message={t("workflows.confirmDelete")} confirmLabel={t("workflows.delete")} destructive
+        onConfirm={() => { setDel(false); void guard(async () => { await workflows.remove(id); onBack(); }); }} onClose={() => setDel(false)} />
+    </div>
+  );
+}
+
+/** Display name; empty removes the key (the id is the fallback). */
+function setName(doc: WfDoc, name: string): WfDoc {
+  const next = { ...doc };
+  if (name) next.name = name; else delete next.name;
+  return next;
+}

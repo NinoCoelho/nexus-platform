@@ -1,0 +1,121 @@
+import { useMemo, useState } from "react";
+import { useT } from "../../../i18n";
+import { Button } from "../../Button";
+import { Drawer } from "../../Drawer";
+import { Tabs } from "../../Tabs";
+import type { CatalogAction, Connector, RunStatus } from "../api";
+import { type StageDoc, type WfDoc, ID_RE, setRetry, setStageField, stagesOf } from "../canvasModel.ts";
+import { ConditionBuilder } from "./ConditionBuilder";
+import { connectorOf } from "./FlowCanvas";
+import { SchemaForm, type Widgets } from "./SchemaForm";
+import { renameStageClean } from "./editorModel.ts";
+import type { JsonSchema } from "./schema.ts";
+import { type Variable, stageVariables, triggerVariables } from "./variables.ts";
+import type { TriggerDef } from "../api";
+import "../../../styles/editor.css";
+
+interface Props {
+  doc: WfDoc;
+  stageId: string;
+  catalog: Connector[];
+  triggerCatalog: Record<string, TriggerDef>;
+  run: RunStatus | null;
+  widgets: Widgets;
+  problems: string[];
+  onChange: (doc: WfDoc) => void;
+  onRename: (from: string, to: string) => void;
+  onDelete: (id: string) => void;
+  onClose: () => void;
+}
+
+const NATIVE_KEYS: Record<string, string[]> = { agent: ["goal", "choose", "default"], gate: ["prompt"], wait: ["seconds"], subflow: ["workflow", "input"], branch: [] };
+
+export function StepDrawer({ doc, stageId, catalog, triggerCatalog, run, widgets, problems, onChange, onRename, onDelete, onClose }: Props) {
+  const { t } = useT();
+  const [tab, setTab] = useState("params");
+  const [idDraft, setIdDraft] = useState<string | null>(null);
+  const stages = stagesOf(doc);
+  const stage = stages.find((s) => s.id === stageId) as StageDoc | undefined;
+  const lastOut = useMemo(() => Object.fromEntries(Object.entries(run?.stages ?? {}).filter(([, v]) => v.output !== undefined).map(([k, v]) => [k, v.output])), [run]);
+  const variables = useMemo<Variable[]>(() => [
+    ...triggerVariables((doc.triggers ?? []) as { type: string }[], triggerCatalog),
+    ...(stage ? stageVariables(stages as never, stage.id, lastOut) : []),
+  ], [doc, triggerCatalog, stage, lastOut]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!stage) return null;
+
+  const { connector, label } = connectorOf(catalog, stage);
+  const action: CatalogAction | undefined = connector?.actions.find((a) => (stage.type === "tool" ? a.binding.tool === stage.tool : stage.type === "mcp_tool" ? a.binding.server === stage.server && a.binding.tool === stage.tool : a.binding.type === stage.type));
+  const mine = problems.filter((p) => p.startsWith(`stage ${stage.id}:`));
+  const out = run?.stages[stage.id];
+
+  const isTool = stage.type === "tool" || stage.type === "mcp_tool";
+  const schema: JsonSchema = action?.schema ?? { type: "object", properties: isTool ? { args: { type: "object", title: "args" } } : {} };
+  const value: Record<string, unknown> = isTool
+    ? (action ? ((stage.args as Record<string, unknown>) ?? {}) : { args: stage.args })
+    : Object.fromEntries((NATIVE_KEYS[stage.type] ?? []).map((k) => [k, stage[k]]));
+  const setParams = (next: Record<string, unknown>) => {
+    if (isTool) { onChange(setStageField(doc, stage.id, "args", action ? (Object.keys(next).length ? next : undefined) : next.args)); return; }
+    let d = doc;
+    for (const k of NATIVE_KEYS[stage.type] ?? []) d = setStageField(d, stage.id, k, next[k]);
+    onChange(d);
+  };
+  const choosers = stages.filter((s) => s.type === "agent" && Array.isArray(s.choose) && (s.choose as string[]).length && s.id !== stage.id);
+  const addShortcut = (agent: string, labelName: string) => {
+    const cond = `payload.outputs.${agent}.choice == '${labelName}'`;
+    onChange(setStageField(doc, stage.id, "run_if", stage.run_if ? `${stage.run_if} and ${cond}` : cond));
+  };
+  const commitId = () => {
+    const v = (idDraft ?? stage.id).trim();
+    setIdDraft(null);
+    if (v !== stage.id && renameStageClean(doc, stage.id, v)) onRename(stage.id, v);
+  };
+
+  return (
+    <Drawer open modeless title={<span>{label}<small className="drawer-sub"> {stage.id}</small></span>} onClose={onClose} width={400}
+      footer={<Button variant="destructive" size="compact" onClick={() => onDelete(stage.id)}>{t("workflows.ed.step.delete")}</Button>}>
+      {mine.length > 0 && <ul className="wf-errors">{mine.map((m, i) => <li key={i}>{m.replace(/^stage [^:]+: /, "")}</li>)}</ul>}
+      {action?.description && <p className="help">{action.description}</p>}
+      <Tabs label={label} active={tab} onChange={setTab}
+        tabs={[{ id: "params", label: t("workflows.ed.step.params") }, { id: "cond", label: t("workflows.ed.step.condition"), badge: stage.run_if ? "•" : undefined },
+          { id: "settings", label: t("workflows.ed.step.settings") }, { id: "output", label: t("workflows.ed.step.output") }]}>
+        {tab === "params" && (isTool && !action
+          ? <p className="help">{t("workflows.ed.step.unknownTool")}</p>
+          : null)}
+        {tab === "params" && <SchemaForm schema={schema} value={value} onChange={setParams} variables={variables} widgets={widgets} />}
+        {tab === "cond" && (
+          <>
+            <ConditionBuilder value={stage.run_if as string | undefined} onChange={(e) => onChange(setStageField(doc, stage.id, "run_if", e))} variables={variables} />
+            {choosers.flatMap((c) => (c.choose as string[]).map((l) => (
+              <button key={`${c.id}:${l}`} type="button" className="link-btn" onClick={() => addShortcut(c.id, l)}>
+                {t("workflows.ed.step.onlyWhen", { step: c.id, label: l })}
+              </button>
+            )))}
+          </>
+        )}
+        {tab === "settings" && (
+          <>
+            <div className="field"><label htmlFor="st-id">{t("workflows.ed.step.id")}</label>
+              <input id="st-id" className={`input mono ${idDraft !== null && !ID_RE.test(idDraft) ? "invalid" : ""}`} value={idDraft ?? stage.id}
+                onChange={(e) => setIdDraft(e.target.value)} onBlur={commitId} onKeyDown={(e) => e.key === "Enter" && commitId()} />
+              <span className="help">{t("workflows.ed.step.idHint")}</span></div>
+            <div className="field"><label htmlFor="st-retry">{t("workflows.ed.step.retries")}</label>
+              <input id="st-retry" className="input" type="number" min={1} max={10} value={stage.retry?.max_attempts ?? ""}
+                onChange={(e) => onChange(setRetry(doc, stage.id, Number(e.target.value) || undefined, stage.retry?.backoff_s))} /></div>
+            <div className="field"><label htmlFor="st-back">{t("workflows.ed.step.backoff")}</label>
+              <input id="st-back" className="input" type="number" min={0} value={stage.retry?.backoff_s ?? ""}
+                onChange={(e) => onChange(setRetry(doc, stage.id, stage.retry?.max_attempts, Number(e.target.value) || undefined))} /></div>
+          </>
+        )}
+        {tab === "output" && (
+          <>
+            {action && <p className="help">{t("workflows.ed.step.returns", { keys: action.output_hint })}</p>}
+            {out?.error && <p className="error-text">{out.error}</p>}
+            {out?.output !== undefined
+              ? <pre className="wfx-json">{JSON.stringify(out.output, null, 2)}</pre>
+              : <p className="help">{t("workflows.ed.step.noOutput")}</p>}
+          </>
+        )}
+      </Tabs>
+    </Drawer>
+  );
+}

@@ -106,29 +106,29 @@ export function Combobox({ value, options, onChange, placeholder, allowCustom = 
       <button
         ref={btn}
         type="button"
-        className="input combo-btn"
+        className="input cbx-btn"
         disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={rest["aria-label"]}
         onClick={() => { setOpen((o) => !o); setIdx(0); }}
       >
-        <span className={current || value ? "" : "combo-placeholder"}>{current?.label ?? (value || placeholder || t("workflows.ed.select"))}</span>
-        <span aria-hidden className="combo-caret">▾</span>
+        <span className={current || value ? "" : "cbx-placeholder"}>{current?.label ?? (value || placeholder || t("workflows.ed.select"))}</span>
+        <span aria-hidden className="cbx-caret">▾</span>
       </button>
       <Popover open={open} anchor={btn} onClose={() => setOpen(false)} label={rest["aria-label"]}>
         <input
           autoFocus
-          className="input combo-search"
+          className="input cbx-search"
           value={q}
           placeholder={t("workflows.ed.search")}
           onChange={(e) => { setQ(e.target.value); setIdx(0); }}
           onKeyDown={onKey}
           aria-label={t("workflows.ed.search")}
         />
-        <ul className="combo-list" role="listbox">
+        <ul className="cbx-list" role="listbox">
           {shown.map((o, i) => {
-            const head = o.group && o.group !== lastGroup ? <li className="combo-group" role="presentation" key={`g-${o.group}`}>{o.group}</li> : null;
+            const head = o.group && o.group !== lastGroup ? <li className="cbx-group" role="presentation" key={`g-${o.group}`}>{o.group}</li> : null;
             lastGroup = o.group;
             return (
               <span key={o.value} style={{ display: "contents" }}>
@@ -137,7 +137,7 @@ export function Combobox({ value, options, onChange, placeholder, allowCustom = 
                   role="option"
                   aria-selected={o.value === value}
                   aria-disabled={o.disabled || undefined}
-                  className={`combo-opt ${i === idx ? "active" : ""} ${o.disabled ? "disabled" : ""}`}
+                  className={`cbx-opt ${i === idx ? "active" : ""} ${o.disabled ? "disabled" : ""}`}
                   onMouseEnter={() => setIdx(i)}
                   onMouseDown={(e) => { e.preventDefault(); if (!o.disabled) pick(o.value); }}
                 >
@@ -148,11 +148,11 @@ export function Combobox({ value, options, onChange, placeholder, allowCustom = 
             );
           })}
           {custom && (
-            <li role="option" aria-selected={false} className={`combo-opt ${idx === shown.length ? "active" : ""}`} onMouseDown={(e) => { e.preventDefault(); pick(custom); }}>
+            <li role="option" aria-selected={false} className={`cbx-opt ${idx === shown.length ? "active" : ""}`} onMouseDown={(e) => { e.preventDefault(); pick(custom); }}>
               <span>{custom}</span>
             </li>
           )}
-          {total === 0 && <li className="combo-empty">{t("workflows.ed.noResults")}</li>}
+          {total === 0 && <li className="cbx-empty">{t("workflows.ed.noResults")}</li>}
         </ul>
       </Popover>
     </>

@@ -1,5 +1,6 @@
 // Cliente das rotas /workflows do engine (via gateway, sempre autenticado).
 import { BASE, appFetch, httpError } from "../apps/http";
+import type { JsonSchema } from "./editor/schema";
 
 export type StageStatus = "PENDING" | "RUNNING" | "COMPLETED" | "SKIPPED" | "FAILED" | "PAUSED" | "ROLLED_BACK";
 
@@ -30,7 +31,35 @@ export interface WorkflowDetail {
   runs: RunSummary[];
 }
 export interface RunStatus extends RunSummary {
-  stages: Record<string, { status: StageStatus; attempt: number; error: string | null; ts: string }>;
+  stages: Record<string, { status: StageStatus; attempt: number; error: string | null; ts: string; output?: unknown }>;
+}
+
+export interface CatalogAction {
+  id: string;
+  label: string;
+  description: string;
+  schema: JsonSchema;
+  binding: { type: string; tool?: string; server?: string };
+  output_hint: string;
+  /** Pode alterar algo fora do workflow: o teste avisa antes de executar. */
+  mutating: boolean;
+}
+export interface Connector {
+  id: string;
+  name: string;
+  icon: string;
+  category: "native" | "tools" | "mcp";
+  kind: "builtin" | "tool" | "mcp";
+  auth: string;
+  connected?: boolean;
+  actions: CatalogAction[];
+}
+export interface TriggerDef {
+  label: string;
+  description: string;
+  config_schema: JsonSchema;
+  event_shape: Record<string, string>;
+  sample: Record<string, unknown>;
 }
 
 /** 403 com `feature_disabled:can_workflows` = o grupo não tem a permissão. */
@@ -74,20 +103,13 @@ export const workflows = {
   remove: (id: string) => call<{ ok: boolean }>("DELETE", `/workflows/${e(id)}`),
   setEnabled: (id: string, on: boolean) =>
     call<{ enabled: boolean; webhook_path: string | null }>("POST", `/workflows/${e(id)}/${on ? "enable" : "disable"}`),
-  run: (id: string) => call<{ run_id: string }>("POST", `/workflows/${e(id)}/run`, { input: {} }),
+  run: (id: string, input: Record<string, unknown> = {}) =>
+    call<{ run_id: string }>("POST", `/workflows/${e(id)}/run`, { input }),
+  connectors: () => call<{ connectors: Connector[] }>("GET", "/workflows/connectors").then((r) => r.connectors),
+  triggerCatalog: () => call<{ triggers: Record<string, TriggerDef> }>("GET", "/workflows/triggers/catalog").then((r) => r.triggers),
+  rotateWebhook: (id: string) => call<{ webhook_path: string }>("POST", `/workflows/${e(id)}/webhook/rotate`),
   runs: (id: string) => call<{ runs: RunSummary[] }>("GET", `/workflows/${e(id)}/runs`).then((r) => r.runs),
   runStatus: (runId: string) => call<RunStatus>("GET", `/workflows/runs/${e(runId)}`),
   resume: (runId: string, answer: Record<string, unknown>) =>
     call<{ run_id: string }>("POST", `/workflows/runs/${e(runId)}/resume`, { answer }),
 };
-
-export const NEW_TEMPLATE = (id: string) => `id: ${id}
-name: ${id}
-triggers:
-  - {type: manual}
-stages:
-  - id: step1
-    type: tool
-    tool: http_call
-    args: {url: "https://example.com"}
-`;

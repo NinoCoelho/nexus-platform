@@ -27,8 +27,8 @@ export function Tabs({ tabs, active, onChange, children, label }: TabsProps) {
     refs.current[tabs[n].id]?.focus();
   };
   return (
-    <div className="tabs">
-      <div className="tabs-list" role="tablist" aria-label={label} onKeyDown={onKey}>
+    <div className="uitabs">
+      <div className="tabs" role="tablist" aria-label={label} onKeyDown={onKey}>
         {tabs.map((x) => (
           <button
             key={x.id}
@@ -47,7 +47,7 @@ export function Tabs({ tabs, active, onChange, children, label }: TabsProps) {
           </button>
         ))}
       </div>
-      <div className="tabs-panel" role="tabpanel" id={`${base}-panel`} aria-labelledby={`${base}-tab-${active}`}>{children}</div>
+      <div className="uitabs-panel" role="tabpanel" id={`${base}-panel`} aria-labelledby={`${base}-tab-${active}`}>{children}</div>
     </div>
   );
 }
