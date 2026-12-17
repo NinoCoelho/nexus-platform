@@ -22,3 +22,5 @@
 .vault-preview-loading, .vault-preview-error { font-family: var(--font-reading); font-style: italic; color: var(--text-secondary); margin: var(--space-6) 0; }
 .vault-preview-error { color: var(--attention); }
 .vault-preview-app { min-height: 320px; overflow: auto; }
+
+.hash-ref { cursor: pointer; border: 0; font: inherit; vertical-align: baseline; margin: 0 2px; }

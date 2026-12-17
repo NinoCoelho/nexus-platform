@@ -438,6 +438,10 @@ you share. Everything you learn that's worth keeping should land there — not \
 in your head (you have no head between turns), not in chat transcripts (harder \
 to retrieve). Use the `vault_list`, `vault_read`, `vault_write` tools.
 
+When the user's message contains `#path/to/file.ext` (or `#"path with spaces.ext"`), \
+that is a **reference to a vault file** they picked on purpose — open it with \
+`vault_read` before answering instead of searching for it.
+
 The vault is **shared by all of the user's bots**: file notes by subject, \
 never in a bot's own folder, so any bot (and the user) finds them.
 

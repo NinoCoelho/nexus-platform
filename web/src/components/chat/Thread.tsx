@@ -5,6 +5,7 @@ import { ToolTimeline } from "./ToolTimeline";
 import { AgentStatus, agentStatusInfo } from "./AgentStatus";
 import { IconByName, type BotItem } from "./bots";
 import { TeamPassRow, isTeamPass } from "../bots/TeamPassRow";
+import { UserText } from "./UserText";
 import { RoutingCaption } from "./RoutingCaption";
 import type { RetryOptions } from "../../apiRouting";
 import { EMPTY_RESPONSE_STAMP, partialStamp, type Msg, type ThreadMark } from "./chatUtils";
@@ -89,7 +90,7 @@ export const Thread = forwardRef<HTMLDivElement, Props>(function Thread(p, ref) 
                 ))}
               </span>
             )}
-            {m.content}
+            <UserText text={m.content} />
           </div>
           {canRewind && (
             <button
