@@ -1,6 +1,6 @@
 ---
 name: workflow-builder
-description: "Create, validate, activate and monitor workflows (multi-step DAGs with tool/agent/approval stages and cron, webhook, kanban, vault, flow or satellite hook triggers) with workflow_manage. Use when the user asks to automate a multi-step process, chain tools, add an approval step, or run something on a schedule or from a webhook. Skip for a single recurring prompt (use manage_heartbeat) or a one-off calendar reminder."
+description: "Create, validate, activate and monitor workflows (multi-step DAGs with tool, agent, approval, subflow or MCP stages and manual, cron, webhook, kanban, vault, flow, hook or satellite triggers) with workflow_manage. Use when the user asks to automate a multi-step process, chain tools, add an approval step, or run something on a schedule or from a webhook. Skip for a single recurring prompt (use manage_heartbeat) or a one-off calendar reminder."
 type: procedure
 role: automation
 platform: nexus
@@ -41,7 +41,7 @@ triggers:
   - {type: cron, schedule: "0 9 * * *"}   # or: manual, webhook (see Triggers)
 stages:
   - id: fetch
-    type: tool               # tool | agent | gate | branch | wait
+    type: tool               # tool | agent | gate | branch | wait | subflow | mcp_tool
     tool: http_call
     args: {url: "https://example.com/api"}
     retry: {max_attempts: 3, backoff_s: 5}
@@ -65,7 +65,21 @@ stages:
   and/or/not, `in`, `len()`); it may only read outputs of upstream stages.
 - `${...}` in `args`/`goal`/`prompt` reads `payload.outputs.<stage>...` or
   `trigger.body...` (webhook body) / `trigger.input...` (manual input).
+  `$CREDENTIAL_NAME` in tool/mcp args is resolved from the user's credentials
+  at execution time only — never put secret values in the file.
 - A stage output is `{result: "<tool text>"}` for tools and `{text: ...}` for agents.
+- `pin:` (mapping) on a stage is editor-only test data: in a test run the stage
+  does not execute and the mapping becomes its output; real runs ignore it.
+- A top-level `layout:` key (node positions saved by the visual editor) is
+  tolerated and ignored by the engine.
+
+**Subflows and MCP.** A `subflow` stage runs another workflow inline:
+`{id: child-run, type: subflow, workflow: <wid>, input: {k: v}}` — the child's
+leaf outputs come back under this stage's output (`${payload.outputs.<sid>.outputs.<leaf>}`).
+Subflows cannot contain gates, must not cycle and nest at most 3 levels. An
+`mcp_tool` stage calls a configured MCP server tool: `{id: call, type: mcp_tool,
+server: <server>, tool: <name>, args: {...}}` — the server must be connected in
+Configurações → MCP.
 
 **Agent routing.** An agent stage can choose the path: add `choose: [urgent, normal, spam]`
 (2-12 lowercase labels) and optionally `default: normal`. The agent ends its reply with
@@ -105,8 +119,10 @@ A `gate` that pauses a run sends the user a notification (in-app and push).
 
 ## Limits
 
-- Not available yet: `mcp_tool`, `subflow` stages; `calendar`, `channel`,
-  `satellite`, `mcp` triggers (validation rejects them).
+- Not available yet: `calendar` and `channel` triggers (validation rejects
+  them; there is no `mcp` trigger either — set top-level `expose: mcp` instead).
+- `subflow` targets cannot contain `gate` stages, must not cycle and nest at
+  most 3 levels deep.
 - Blocked inside workflows: terminal, ask_user, browser, page, site_credentials,
   skill_manage, notify_user-style interactive tools, and workflow_manage itself.
   Use a `gate` for human input instead of `ask_user`.
