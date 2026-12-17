@@ -61,6 +61,12 @@ O **código do nexus é propriedade do platform** (`core/src/nexus` — pivot §
 | 4 | Extensão remote + push + hosts de infra | — |
 | 5 | KB global + Entra ID + SharePoint | — |
 
+## Documentação
+
+- **Contratos** (normativos, para quem altera o código): `docs/`.
+- **Site e documentação do produto**: repositório privado `nexus-landpage`. Publica, no Vercel (EN/PT), só o material de venda (landing, casos de uso, topologias de implantação). A documentação completa (manual, administração, arquitetura, segurança, API, FAQ cético) fica no mesmo repo e **não é publicada**: sai só pelo build interno (`npm run build:full`), para ser servida dentro do nexus.
+- `docs/architecture.md` termina com a tabela *Estado de implementação × contrato*: onde o código ainda desvia do desenho.
+
 ## Contratos normativos (`docs/`)
 
 1. `docs/bridge-protocol.md` — protocolo worker↔satélite; **`protocol_version` em toda mensagem**

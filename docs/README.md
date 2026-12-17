@@ -12,6 +12,8 @@ Estes documentos são a fonte da verdade. **Código não desvia deles sem atuali
 | [chrome-extension.md](chrome-extension.md) | extensão Chrome remota: instalação, segurança, rotas `/ext/*`, page tool |
 | [enterprise-identity-kb.md](enterprise-identity-kb.md) | login Entra ID (OIDC), KB global `/kb`, SharePoint como RAG com permission trimming |
 
+Documentação para leitores (manual, arquitetura, segurança, infraestrutura, casos de uso, FAQ cético): repositório privado `nexus-landpage` (build interno `build:full`), escrito a partir deste código e destes contratos. Se um contrato mudar aqui, a página correspondente lá precisa ser atualizada.
+
 Palavras-chave **DEVE / NÃO DEVE / PODE** seguem RFC 2119.
 
 | [fase1-brief.md](fase1-brief.md) | brief de execução da fase 1 (auto-contido) |

@@ -17,12 +17,12 @@ Contrato de implementação (fase 1, com regras de SO e quota embutidas). Fonte 
 | `invites` | token one-time, expiração |
 | `plans` | quota + flags (`can_create_skills`, tiers de modelo, terminal/delegate) |
 | `usage_events` | ledger de metering (por chamada LLM/tool: tokens, modelo, user, custo) |
-| `sessions` | sessões de login **revogáveis** — o JWT curto valida contra ela |
+| `auth_sessions` | sessões de login **revogáveis** — cada request valida o JWT contra ela (`revoked_at`/`expires_at`) |
 | `devices` | satélites/extensões: `device_id`, `last_seen`, escopo, revogável |
 
 Bootstrap: **primeira conta = master**. Convites por link copiável (SMTP depois; `[mail]` no config global).
 
-**Auth:** senha argon2; **JWT de 15–30 min**; revogação = apagar a linha em `sessions`/`devices` — desligamento ou perda de notebook desliga o acesso na hora (invariante nº 10).
+**Auth:** senha argon2; **JWT de 15–30 min**; revogação = invalidar a linha em `auth_sessions`/`devices` — desligamento ou perda de notebook desliga o acesso na hora (invariante nº 10).
 
 **SQLite sob concorrência:** WAL + `busy_timeout` + **um único writer serializado** (usage_events e scheduler gravam via fila do gateway). SQL portável — migração a Postgres quando a escala pedir, sem reescrita dolorosa.
 
@@ -63,6 +63,21 @@ Quando o host for Linux, worker sob sandbox (bubblewrap/systemd). No macOS de de
 7. **Repo nexus segue local-first** — mudanças de seam entram como features que beneficiam o produto solo; nada de `if corporativo` espalhado.
 8. Sem reintroduzir workflows/broker/tunnel (regras vigentes do nexus continuam valendo no worker).
 9. **Gateway e workers: UIDs Unix distintos** — chaves/DB do control plane `0600`; todo path de usuário validado com `realpath` dentro do `USER_HOME`.
-10. **Toda sessão/device é revogável em 1 clique**: JWT curto (15–30 min) + tabelas `sessions`/`devices` revogáveis.
+10. **Toda sessão/device é revogável em 1 clique**: JWT curto (15–30 min) + tabelas `auth_sessions`/`devices` revogáveis.
 11. **Quota excedida = `402 quota_exceeded` (não-retentável), nunca `429`**; orçamento checado antes da chamada e reconciliado no ledger ao final.
 12. **Bridge versionado** (`protocol_version` em toda mensagem); pendências mutáveis pós-park longo exigem confirmação local no satélite; credencial de site só via ticket single-use amarrado a `tool_call_id` + domínio exato.
+
+## Estado de implementação × contrato (verificado no código em 2026-12-17)
+
+Este documento é o **contrato**. Os desvios abaixo foram encontrados ao documentar o produto; cada um deve ser fechado no código ou o contrato deve ser revisado.
+
+| Contrato | Código hoje | Onde |
+|---|---|---|
+| JWT de 15–30 min (invariante nº 10) | `jwt_ttl_minutes` padrão **5.256.000** (~10 anos, commit `c07619b`, "sessão dura até logout"). A revogação funciona porque todo request confere `auth_sessions`; revogar só o *device* (iOS/Chrome) bloqueia renovação, mas o JWT já emitido segue válido até revogar a sessão | `server/.../config.py`, `auth.py` |
+| UIDs Unix distintos gateway ≠ worker (invariante nº 9) | `Popen` sem `user=`: o worker roda com o **mesmo UID** do gateway | `server/.../supervisor.py` |
+| UDS `0660`, grupo `nexus-ipc`, diretório `0750` | UDS por usuário em `<data>/ipc/<user_id>.sock`, sem `chmod 0660` explícito | `supervisor.py` |
+| Workers nunca veem chaves (invariante nº 2) | O ambiente do worker parte de `os.environ.copy()` do gateway: chaves exportadas como variável de ambiente (`api_key_env`) chegam ao worker; credenciais concedidas são decifradas no env do worker | `spawn_env.py` |
+| Sem workflows/broker/tunnel (invariante nº 8) | Existe engine de workflows no `platform_core`, decisão do dono registrada em `tasks/lessons.md` (YAML no vault, triggers cron/webhook/kanban/vault/flow/satellite/hook) | `core/src/platform_core`, `core/skills/workflow-builder` |
+| — | Uma única chave Fernet (SHA-256 do `jwt_secret`) cifra todos os segredos em repouso | `server/.../` (`jwt_secret`) |
+| — | `scripts/server-update.sh` checa `/health` por padrão; o gateway expõe `/healthz` (defina `NEXUS_HEALTH_URL`) | `scripts/server-update.sh` |
+| — | `DELETE /admin/devices/{id}` não derruba a conexão viva do satélite (o endpoint do usuário `DELETE /api/satellite/devices/{id}` derruba) | `routes_admin.py` |
