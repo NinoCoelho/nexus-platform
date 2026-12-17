@@ -168,7 +168,7 @@ Códigos de erro mostrados no login (`?oidc_error=`): `domain`, `not_provisioned
   `tool_discovery`, registradas **só** quando há conteúdo: algum espaço ou SharePoint ligado —
   `NEXUS_PLATFORM_KB=1` no spawn). O worker **não** lê arquivos da KB: chama o gateway com o
   token efêmero de instância, que resolve o dono do worker e aplica grant/ACL na consulta.
-  Resultados trazem `cite_as` = `[título](kb://…)`; a descrição da tool manda citar.
+  Resultados trazem `cite_as` = ``[título](kb://…)``; a descrição da tool manda citar.
 - **Citação**: `kb://<espaço>/<caminho>.md` e `kb://sp/<biblioteca>/<caminho>`. No chat, o link
   abre popup (como `vault://`) com "Abrir em Conhecimento"; o popup busca com a sessão do
   usuário — sem acesso, "não encontrado". Texto de documento é tratado como dado: o retorno da

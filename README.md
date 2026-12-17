@@ -1,6 +1,6 @@
 # Nexus Platform
 
-Produto corporativo multi-usuário sobre o [nexus](../nexus): **uma instância de servidor, N usuários**, cada um com seu vault, skills, sessões e credenciais — compartilhando infraestrutura (modelos/chaves, tools de servidor, skills globais). O loop agêntico roda no **servidor** (worker por usuário); tools que tocam a máquina do usuário **só existem no satélite local** (segurança por ausência física).
+Produto corporativo multi-usuário sobre o motor `nexus`: **uma instância de servidor, N usuários**, cada um com seu vault, skills, sessões e credenciais — compartilhando infraestrutura (modelos/chaves, tools de servidor, skills globais). O loop agêntico roda no **servidor** (worker por usuário); tools que tocam a máquina do usuário **só existem no satélite local** (segurança por ausência física).
 
 Cenário corporativo (não multi-tenant): isolamento por permissão/namespace, sem criptografia por usuário. Plano completo: `~/.opencode/plan/nexus-multiuser-platform-plan.md`.
 
@@ -56,8 +56,8 @@ O **código do nexus é propriedade do platform** (`core/src/nexus` — pivot §
 |---|---|---|
 | 0 | Fix HITL park/resume (repo nexus) | ✅ `ccb51c2` (branch `fix/hitl-respond-chokepoint`) |
 | 1 | Skeleton + auth/planos/supervisor/proxy LLM | 🚧 este skeleton |
-| 2 | Bridge de tools + satélite Tauri | contrato em `docs/bridge-protocol.md` (antes de código) |
-| 3 | Skills + credenciais | contrato em `docs/skills-lifecycle.md` |
+| 2 | Bridge de tools + satélite Tauri | contrato em [`docs/bridge-protocol.md`](docs/bridge-protocol.md) (antes de código) |
+| 3 | Skills + credenciais | contrato em [`docs/skills-lifecycle.md`](docs/skills-lifecycle.md) |
 | 4 | Extensão remote + push + hosts de infra | — |
 | 5 | KB global + Entra ID + SharePoint | — |
 
@@ -65,12 +65,12 @@ O **código do nexus é propriedade do platform** (`core/src/nexus` — pivot §
 
 - **Contratos** (normativos, para quem altera o código): `docs/`.
 - **Site e documentação do produto**: repositório privado `nexus-landpage`. Publica, no Vercel (EN/PT), só o material de venda (landing, casos de uso, topologias de implantação). A documentação completa (manual, administração, arquitetura, segurança, API, FAQ cético) fica no mesmo repo e **não é publicada**: sai só pelo build interno (`npm run build:full`), para ser servida dentro do nexus.
-- `docs/architecture.md` termina com a tabela *Estado de implementação × contrato*: onde o código ainda desvia do desenho.
+- [`docs/architecture.md`](docs/architecture.md) termina com a tabela *Estado de implementação × contrato*: onde o código ainda desvia do desenho.
 
 ## Contratos normativos (`docs/`)
 
-1. `docs/bridge-protocol.md` — protocolo worker↔satélite; **`protocol_version` em toda mensagem**
-2. `docs/tools-classification.md` — server-side vs satélite-only, por localidade de recurso
-3. `docs/pending-ops.md` — pendências de satélite (park/dequeue/confirmação mutável/roteamento por device)
-4. `docs/skills-lifecycle.md` — private → org → permissionada
-5. `docs/architecture.md` — gateway/workers/UDS/quota + **os 12 invariantes** (não regredir)
+1. [`docs/bridge-protocol.md`](docs/bridge-protocol.md) — protocolo worker↔satélite; **`protocol_version` em toda mensagem**
+2. [`docs/tools-classification.md`](docs/tools-classification.md) — server-side vs satélite-only, por localidade de recurso
+3. [`docs/pending-ops.md`](docs/pending-ops.md) — pendências de satélite (park/dequeue/confirmação mutável/roteamento por device)
+4. [`docs/skills-lifecycle.md`](docs/skills-lifecycle.md) — private → org → permissionada
+5. [`docs/architecture.md`](docs/architecture.md) — gateway/workers/UDS/quota + **os 12 invariantes** (não regredir)

@@ -125,7 +125,7 @@ O evento `context` alimenta o anel de contexto (também lido de `GET /api/sessio
 - Anexos: câmera, fototeca, arquivos, colar; sobem ao vault e a mensagem referencia o caminho.
 - Cofre: árvore, leitura, busca; links `vault://pasta/nota.md` nas respostas abrem a nota
   numa folha (espaços e acentos são codificados antes do parse do markdown). Links só
-  funcionam em sintaxe markdown `[texto](vault://...)`, não em texto solto.
+  funcionam em sintaxe markdown ``[texto](vault://...)``, não em texto solto.
 - Seleção de modelo: **removida**. O gateway decide (estratégias/NAIE) e o worker não
   conhece o catálogo do gateway.
 - Aba Navegador: só aparece se `/api/status` informar `browser_remote_control`.

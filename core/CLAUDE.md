@@ -28,7 +28,7 @@ For local development against a sibling checkout, clone loom next to nexus:
 
 ## Commands
 
-**Setup, baselines and known traps: [docs/development-setup.md](docs/development-setup.md).**
+**Setup, baselines and known traps: `docs/development-setup.md`.**
 Read it before concluding the toolchain is broken. Two things it will save you:
 `uv`/`ruff` are often already installed but absent from `PATH` (use
 `python -m uv`), and behind a corporate proxy `uv sync` fails on *only* the two
@@ -39,7 +39,7 @@ pre-existing failures (`--select F` = 9; the bare `ruff check` count of ~1,388 i
 a ruff-version artifact, since only `line-length` is configured and `ruff` is
 unpinned).
 
-Current program of work: [docs/uplift-plan.md](docs/uplift-plan.md).
+Current program of work: `docs/uplift-plan.md`.
 
 Backend (from `agent/`, managed by `uv`):
 
@@ -103,7 +103,7 @@ Tools wired into the loop live in `agent/src/nexus/tools/` and `agent/src/nexus/
 
 ### Model routing
 
-`agent/src/nexus/routing/` implements intelligent model selection based on configurable rules (**[docs/routing.md](docs/routing.md)** covers full configuration). Instead of always using `agent.default_model`, a `ModelRouter` evaluates `RoutingRule`s in priority order to automatically select the most appropriate model for each turn based on:
+`agent/src/nexus/routing/` implements intelligent model selection based on configurable rules (**`docs/routing.md`** covers full configuration). Instead of always using `agent.default_model`, a `ModelRouter` evaluates `RoutingRule`s in priority order to automatically select the most appropriate model for each turn based on:
 
 - **Time-based**: `time_range` (UTC, supports midnight-crossing), `days_of_week` (0=Monday, 6=Sunday)
 - **Cost-based**: `max_cost` threshold + `cost_window` (hour/day/month/session) + optional `cost_model` filter
@@ -319,7 +319,7 @@ Nexus is a **single-owner, local-first app**: the server binds to `127.0.0.1` **
 
 **Direct tailnet bind** (`[server] bind = "tailscale"` in config, or `nexus serve --bind tailscale`): `nexus/server/bind.py::resolve_bind_host` resolves the machine's Tailscale IPv4 (100.64.0.0/10) via the tailscale CLI (`tailscale ip -4`) with an ifconfig/`ip addr` scan fallback, and uvicorn binds **only** that IP — unreachable from the LAN or public internet. This is the transport for the native iOS client (see `ios/README.md` + the pairing section below). `nexus serve`/`main.main()` mint `~/.nexus/client_token` on first non-loopback start.
 
-The auth gate is `LoopbackOrTokenMiddleware` in [agent/src/nexus/server/app.py](agent/src/nexus/server/app.py). It splits requests on whether proxy headers (`x-forwarded-for` / `x-forwarded-host` / `cf-ray` / `cf-connecting-ip`) are present:
+The auth gate is `LoopbackOrTokenMiddleware` in `agent/src/nexus/server/app.py`. It splits requests on whether proxy headers (`x-forwarded-for` / `x-forwarded-host` / `cf-ray` / `cf-connecting-ip`) are present:
 
 - **No proxy headers + loopback IP** → bundled UI talking to its own server, bypass auth.
 - **Proxy headers present (even from a loopback IP)** → **401, always**. This is a deliberate tripwire against a hand-typed `tailscale funnel` (or any other proxy) pointed at the loopback port: the funnel delivers traffic that arrives on 127.0.0.1 carrying `x-forwarded-*`/`cf-*` headers, and there is no cookie-based tunnel flow anymore to authenticate it. If you need remote access, use the tailnet bind — never a funnel.
