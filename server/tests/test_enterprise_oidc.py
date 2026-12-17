@@ -243,3 +243,77 @@ async def test_oidc_without_secret_configured_fails_closed(tmp_path: Path) -> No
     install_transport(app, idp.handle)
     cb = await sso(app, idp)
     assert "oidc_error=config" in cb.headers["location"]
+
+
+# --- /admin/identity/oidc/check (assistente de onboarding) -------------------------
+
+
+def _graph_list(status: int = 200):
+    import httpx
+
+    from enterprise_fakes import GRAPH
+
+    def _h(request: httpx.Request):
+        url = str(request.url)
+        if url.startswith(f"{GRAPH}/users?") or url.startswith(f"{GRAPH}/groups?"):
+            return httpx.Response(status, json={"value": []})
+        return None
+
+    return _h
+
+
+def _by_id(body: dict) -> dict:
+    return {c["id"]: c for c in body["checks"]}
+
+
+async def test_oidc_check_all_ok_and_never_leaks_secret(tmp_path: Path) -> None:
+    app, idp, directory, master = await _setup(tmp_path)
+    install_transport(app, idp.handle, _graph_list(), directory.handle)
+    async with client(app, master) as m:
+        await m.put("/admin/identity/oidc", json={"redirect_uri": "https://gw.test/auth/oidc/callback"})
+        r = await m.post("/admin/identity/oidc/check", headers={"origin": "https://gw.test"})
+    assert r.status_code == 200 and SECRET not in r.text and "graph-app-token" not in r.text
+    c = _by_id(r.json())
+    assert {k: v["status"] for k, v in c.items()} == {
+        "config": "warn", "tenant": "ok", "secret": "ok", "graph": "ok", "redirect": "ok",
+    }  # client_id do fake não é GUID → warn
+    assert r.json()["can_enable"] is True
+
+
+async def test_oidc_check_bad_secret_and_missing_consent(tmp_path: Path) -> None:
+    import httpx
+
+    from enterprise_fakes import IDP, TID
+
+    app, idp, directory, master = await _setup(tmp_path)
+
+    def bad_secret(request: httpx.Request):
+        if str(request.url) == f"{IDP}/{TID}/oauth2/v2.0/token":
+            return httpx.Response(401, json={"error_description": "AADSTS7000215: Invalid client secret"})
+        return None
+
+    install_transport(app, bad_secret, idp.handle)
+    async with client(app, master) as m:
+        body = (await m.post("/admin/identity/oidc/check")).json()
+    c = _by_id(body)
+    assert c["secret"]["status"] == "fail" and c["secret"]["hint"] == "bad_secret"
+    assert c["graph"]["status"] == "skip" and body["can_enable"] is False
+
+    install_transport(app, idp.handle, _graph_list(403))
+    async with client(app, master) as m:
+        c = _by_id((await m.post("/admin/identity/oidc/check")).json())
+    assert c["graph"]["status"] == "warn" and "User.Read.All" in c["graph"]["detail"]
+
+
+async def test_oidc_check_config_failures_and_master_only(tmp_path: Path) -> None:
+    app, idp, _, master = await _setup(tmp_path)
+    install_transport(app, idp.handle)
+    async with client(app, master) as m:
+        await m.put("/admin/identity/oidc", json={"tenant": "common"})
+        c = _by_id((await m.post("/admin/identity/oidc/check")).json())
+    assert c["config"]["hint"] == "tenant_invalid" and c["tenant"]["status"] == "skip"
+    user = await make_user(app, master, "u@corp.com")
+    async with client(app, user) as u:
+        assert (await u.post("/admin/identity/oidc/check")).status_code == 403
+    async with client(app) as anon:
+        assert (await anon.post("/admin/identity/oidc/check")).status_code == 401

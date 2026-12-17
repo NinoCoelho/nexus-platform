@@ -36,6 +36,13 @@ outro para o SharePoint. Pode ser um só (basta usar o mesmo client ID/segredo n
 
 ### 2.1 App de login (OIDC + diretório)
 
+> **Assistente.** Em Admin → Identidade (Entra ID) há um passo a passo com checkpoints
+> (`POST /admin/identity/oidc/check`): `config` (tenant/client/segredo), `tenant` (metadata OIDC),
+> `secret` (token app-only; dicas para AADSTS7000215 segredo inválido — copiou o *Secret ID*, 7000222
+> expirado, 700016 client inexistente), `graph` (consentimento de `User.Read.All`/`GroupMember.Read.All`;
+> só *warn*) e `redirect` (http fora de localhost = falha). "Ativar" só habilita sem falhas.
+> A Redirect URI exibida vem do host usado pelo admin (`Origin`) e é gravada no passo 1.
+
 1. Entra admin center → *App registrations* → *New registration*. Nome: `Nexus Platform`.
    *Supported account types*: **Single tenant** (nunca multi-tenant: o `iss`/`tid` é fixado no tenant).
 2. *Redirect URI* (plataforma **Web**): `https://<host-do-gateway>/auth/oidc/callback`

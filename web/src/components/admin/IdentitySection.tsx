@@ -7,6 +7,7 @@ import { api } from "../../api";
 import { errorMessage, useT } from "../../i18n";
 import type { UserRow } from "../../types";
 import { Button } from "../Button";
+import EntraSetupWizard from "./EntraSetupWizard";
 import { Skeleton, toast } from "../ui";
 
 type Oidc = {
@@ -18,6 +19,7 @@ type Oidc = {
   secret_configured: boolean;
   redirect_uri: string;
   redirect_uri_effective: string;
+  redirect_uri_suggested: string;
   allowed_domains: string[];
   auto_provision: boolean;
   link_existing: boolean;
@@ -60,26 +62,29 @@ export default function IdentitySection({ users, onRefreshUsers }: { users: User
     void refresh();
   }, [refresh]);
 
-  async function saveOidc() {
-    if (!form) return;
+  async function saveOidc(override: Partial<Oidc> = {}): Promise<boolean> {
+    if (!form) return false;
+    const f = { ...form, ...override };
     try {
       await api("PUT", "/admin/identity/oidc", {
-        enabled: form.enabled,
-        tenant: form.tenant,
-        client_id: form.client_id,
-        redirect_uri: form.redirect_uri,
+        enabled: f.enabled,
+        tenant: f.tenant,
+        client_id: f.client_id,
+        redirect_uri: f.redirect_uri,
         allowed_domains: domains.split(/[,;\s]+/).filter(Boolean),
-        auto_provision: form.auto_provision,
-        link_existing: form.link_existing,
-        label: form.label,
-        sync_minutes: form.sync_minutes,
+        auto_provision: f.auto_provision,
+        link_existing: f.link_existing,
+        label: f.label,
+        sync_minutes: f.sync_minutes,
         ...(secret ? { client_secret: secret } : {}),
       });
       setSecret("");
       toast(t("org.identity.saved"));
-      void refresh();
+      await refresh();
+      return true;
     } catch (e) {
       toast(errorMessage(e), "error");
+      return false;
     }
   }
 
@@ -142,76 +147,16 @@ export default function IdentitySection({ users, onRefreshUsers }: { users: User
 
   return (
     <>
-      <section className="wide">
-        <h2>{t("org.identity.loginTitle")}</h2>
-        <p className="settings-help" style={{ marginTop: 0 }}>
-          {t("org.identity.loginHelp")}
-        </p>
-        {error && <div className="banner">{error}</div>}
-        <div className="admin-form-grid">
-          <label className="settings-field">
-            <span>{t("org.identity.enabled")}</span>
-            <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
-          </label>
-          <label className="settings-field">
-            <span>{t("org.identity.tenant")}</span>
-            <input value={form.tenant} onChange={(e) => setForm({ ...form, tenant: e.target.value })} />
-          </label>
-          <label className="settings-field">
-            <span>{t("org.identity.clientId")}</span>
-            <input value={form.client_id} onChange={(e) => setForm({ ...form, client_id: e.target.value })} />
-          </label>
-          <label className="settings-field">
-            <span>{t("org.identity.clientSecret")} {form.secret_configured && <em className="muted">{t("org.identity.configured")}</em>}</span>
-            <input
-              type="password"
-              autoComplete="new-password"
-              value={secret}
-              placeholder={form.secret_configured ? t("org.identity.secretReplacePh") : t("org.identity.secretPastePh")}
-              onChange={(e) => setSecret(e.target.value)}
-            />
-          </label>
-          <label className="settings-field">
-            <span>{t("org.identity.redirectUri")}</span>
-            <input
-              value={form.redirect_uri}
-              placeholder={form.redirect_uri_effective}
-              onChange={(e) => setForm({ ...form, redirect_uri: e.target.value })}
-            />
-          </label>
-          <label className="settings-field">
-            <span>{t("org.identity.domains")}</span>
-            <input value={domains} placeholder={t("org.identity.domainsPh")} onChange={(e) => setDomains(e.target.value)} />
-          </label>
-          <label className="settings-field">
-            <span>{t("org.identity.autoProvision")}</span>
-            <input type="checkbox" checked={form.auto_provision} onChange={(e) => setForm({ ...form, auto_provision: e.target.checked })} />
-          </label>
-          <label className="settings-field">
-            <span>{t("org.identity.linkExisting")}</span>
-            <input type="checkbox" checked={form.link_existing} onChange={(e) => setForm({ ...form, link_existing: e.target.checked })} />
-          </label>
-          <label className="settings-field">
-            <span>{t("org.identity.buttonText")}</span>
-            <input value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />
-          </label>
-          <label className="settings-field">
-            <span>{t("org.identity.syncEvery")}</span>
-            <input
-              type="number"
-              min={0}
-              value={form.sync_minutes}
-              onChange={(e) => setForm({ ...form, sync_minutes: Number(e.target.value) || 0 })}
-            />
-          </label>
-        </div>
-        <div className="admin-toolbar">
-          <Button variant="primary" onClick={() => void saveOidc()}>{t("common.save")}</Button>
-          <span className="muted">
-            {form.ready ? t("org.identity.ready") : t("org.identity.incomplete")}
-          </span>
-        </div>
-      </section>
+      {error && <div className="banner">{error}</div>}
+      <EntraSetupWizard
+        form={form}
+        setForm={(f) => setForm(f)}
+        domains={domains}
+        setDomains={setDomains}
+        secret={secret}
+        setSecret={setSecret}
+        onSave={(o) => saveOidc(o)}
+      />
 
       <section className="wide">
         <h2>{t("org.identity.mapTitle")}</h2>

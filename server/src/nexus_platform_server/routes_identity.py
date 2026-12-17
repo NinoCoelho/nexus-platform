@@ -7,6 +7,7 @@ Só master. O segredo do app (OIDC e SharePoint) é write-only: entra por PUT,
 from __future__ import annotations
 
 import asyncio
+import re
 import uuid
 from typing import Any
 
@@ -17,7 +18,8 @@ from .auth import Principal
 from .enterprise import ORG_OWNER
 from .enterprise_config import OidcConfig, SharepointConfig
 from .errors import ApiProblem
-from .graph import GraphError
+from .graph import GraphClient, GraphError
+from .oidc import OidcError
 from .security import encrypt_secret
 
 router = APIRouter(prefix="/admin")
@@ -92,6 +94,18 @@ def _save_secret(request: Request, name: str, value: str) -> None:
     )
 
 
+def _suggested_redirect(request: Request) -> str:
+    """Redirect URI com o host que o admin realmente usa (Origin/Referer),
+    não o que o gateway enxerga atrás de proxy ou do dev server."""
+    origin = request.headers.get("origin", "")
+    if not origin:
+        ref = request.headers.get("referer", "")
+        m = re.match(r"^(https?://[^/]+)", ref)
+        origin = m.group(1) if m else ""
+    base = origin or str(request.base_url)
+    return f"{base.rstrip('/')}/auth/oidc/callback"
+
+
 def _oidc_view(ent: Any, cfg: OidcConfig, request: Request) -> dict[str, Any]:
     return {
         "enabled": cfg.enabled,
@@ -102,6 +116,7 @@ def _oidc_view(ent: Any, cfg: OidcConfig, request: Request) -> dict[str, Any]:
         "secret_configured": ent.secret_configured(cfg.client_secret_credential),
         "redirect_uri": cfg.redirect_uri,
         "redirect_uri_effective": ent.oidc.redirect_uri(cfg, str(request.base_url)),
+        "redirect_uri_suggested": _suggested_redirect(request),
         "allowed_domains": list(cfg.allowed_domains),
         "auto_provision": cfg.auto_provision,
         "link_existing": cfg.link_existing,
@@ -264,3 +279,131 @@ def put_user_status(user_id: str, payload: StatusPayload, request: Request) -> d
     platform.enterprise.estore.set_user_status(user_id, payload.status)
     revoked = platform.store.revoke_all_sessions(user_id) if payload.status != "active" else 0
     return {"id": user_id, "status": payload.status, "revoked": revoked}
+
+
+# --- checkpoints do assistente ---------------------------------------------------
+
+_GUID = re.compile(r"^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
+_DOMAIN = re.compile(r"^([a-z0-9-]+\.)+[a-z]{2,}$", re.IGNORECASE)
+# Só o código AADSTS sai do corpo do IdP (o texto pode ecoar detalhes).
+_AADSTS = {
+    "7000215": "bad_secret",  # segredo inválido (copiou o Secret ID em vez do Value?)
+    "7000222": "expired_secret",
+    "700016": "unknown_client",  # client_id inexistente neste tenant
+    "90002": "unknown_tenant",
+}
+
+
+def _check(cid: str, status: str, hint: str = "", detail: str = "") -> dict[str, str]:
+    return {"id": cid, "status": status, "hint": hint, "detail": detail}
+
+
+async def _check_secret(ent: Any, cfg: OidcConfig, http: Any) -> dict[str, str]:
+    secret = ent.credential_value(cfg.client_secret_credential)
+    if not secret:
+        return _check("secret", "skip", "no_secret")
+    login_host = (
+        cfg.authority.split(f"/{cfg.tenant}")[0] if cfg.authority else "https://login.microsoftonline.com"
+    )
+    try:
+        resp = await http.post(
+            f"{login_host}/{cfg.tenant}/oauth2/v2.0/token",
+            data={
+                "grant_type": "client_credentials", "client_id": cfg.client_id,
+                "client_secret": secret, "scope": "https://graph.microsoft.com/.default",
+            },
+        )
+    except Exception as exc:
+        return _check("secret", "fail", "idp_unreachable", type(exc).__name__)
+    if resp.status_code == 200:
+        return _check("secret", "ok")
+    try:
+        text = str(resp.json().get("error_description", ""))
+    except Exception:
+        text = ""
+    m = re.search(r"AADSTS(\d+)", text)
+    code = m.group(1) if m else ""
+    return _check("secret", "fail", _AADSTS.get(code, "token_rejected"), f"HTTP {resp.status_code}" + (f" AADSTS{code}" if code else ""))
+
+
+async def _check_graph(ent: Any, http: Any) -> dict[str, str]:
+    graph: GraphClient | None = ent.directory_graph(http)
+    if graph is None:
+        return _check("graph", "skip", "no_secret")
+    missing: list[str] = []
+    try:
+        for path, perm in (("/users?$top=1", "User.Read.All"), ("/groups?$top=1", "GroupMember.Read.All")):
+            resp = await graph.request("GET", path)
+            if resp.status_code in (401, 403):
+                missing.append(perm)
+            elif resp.status_code != 200:
+                return _check("graph", "warn", "graph_error", f"HTTP {resp.status_code}")
+    except GraphError as exc:
+        return _check("graph", "skip", "secret_failed", str(exc))
+    if missing:
+        return _check("graph", "warn", "missing_consent", ", ".join(missing))
+    return _check("graph", "ok")
+
+
+@router.post("/identity/oidc/check")
+async def check_oidc(request: Request) -> dict[str, Any]:
+    """Verificações do assistente de onboarding. Cada uma é isolada; nenhuma
+    devolve segredo, token ou corpo do IdP (só códigos e dicas)."""
+    _master(request)
+    ent = _ent(request)
+    cfg = ent.oidc_config()
+    checks: list[dict[str, str]] = []
+
+    # 1. config
+    if not cfg.tenant or cfg.tenant.lower() in ("common", "organizations", "consumers"):
+        checks.append(_check("config", "fail", "tenant_invalid"))
+    elif not (_GUID.match(cfg.tenant) or _DOMAIN.match(cfg.tenant)):
+        checks.append(_check("config", "fail", "tenant_format"))
+    elif not cfg.client_id:
+        checks.append(_check("config", "fail", "client_missing"))
+    elif not ent.secret_configured(cfg.client_secret_credential):
+        checks.append(_check("config", "fail", "no_secret"))
+    elif not _GUID.match(cfg.client_id):
+        checks.append(_check("config", "warn", "client_not_guid"))
+    else:
+        checks.append(_check("config", "ok"))
+    config_ok = checks[0]["status"] in ("ok", "warn")
+
+    # 2. tenant
+    if not config_ok:
+        checks.append(_check("tenant", "skip", "config_first"))
+    else:
+        try:
+            await ent.oidc._metadata(cfg)
+            checks.append(_check("tenant", "ok"))
+        except OidcError as exc:
+            checks.append(_check("tenant", "fail", "tenant_unreachable", exc.code))
+
+    # 3-4. segredo e Graph
+    if checks[1]["status"] != "ok":
+        checks.append(_check("secret", "skip", "tenant_first"))
+        checks.append(_check("graph", "skip", "tenant_first"))
+    else:
+        async with ent.http_factory() as http:
+            sec = await _check_secret(ent, cfg, http)
+            checks.append(sec)
+            if sec["status"] == "ok":
+                checks.append(await _check_graph(ent, http))
+            else:
+                checks.append(_check("graph", "skip", "secret_first"))
+
+    # 5. redirect
+    effective = ent.oidc.redirect_uri(cfg, str(request.base_url))
+    suggested = _suggested_redirect(request)
+    local = re.match(r"^http://(localhost|127\.0\.0\.1)(:\d+)?/", effective)
+    if effective.startswith("http://") and not local:
+        checks.append(_check("redirect", "fail", "redirect_http", effective))
+    elif effective != suggested:
+        checks.append(_check("redirect", "warn", "redirect_differs", effective))
+    else:
+        checks.append(_check("redirect", "ok", detail=effective))
+
+    ok = all(c["status"] in ("ok", "warn", "skip") for c in checks) and not any(
+        c["status"] == "skip" for c in checks if c["id"] != "graph"
+    )
+    return {"checks": checks, "can_enable": ok, "redirect_uri": effective}
