@@ -22,3 +22,31 @@ def set_lane_change_hook(fn: LaneChangeHook | None) -> None:
     """
     global _lane_change_hook
     _lane_change_hook = fn
+
+
+# Additional, independent observers of card events (created / moved / failed /
+# done). Separate from the single lane-change slot above, which the server owns
+# for lane auto-dispatch; listeners here must never be able to displace it.
+CardListener = Callable[..., None]
+_card_listeners: list[CardListener] = []
+
+
+def add_card_listener(fn: CardListener) -> None:
+    if fn not in _card_listeners:
+        _card_listeners.append(fn)
+
+
+def remove_card_listener(fn: CardListener) -> None:
+    if fn in _card_listeners:
+        _card_listeners.remove(fn)
+
+
+def notify_card_event(event: str, **info: object) -> None:
+    """Best-effort fan-out; a failing listener never breaks the board write."""
+    for fn in list(_card_listeners):
+        try:
+            fn(event, **info)
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).exception("card listener raised on %s", event)

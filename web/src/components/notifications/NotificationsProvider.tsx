@@ -39,9 +39,10 @@ function Inner({ openSession, children }: { openSession: (id: string) => void; c
   const missed = useMissedTasks();
   useGlobalEvents((e) => {
     const d = e.data;
-    const open = e.sessionId && e.sessionId !== "__calendar__" ? () => openSession(e.sessionId!) : undefined;
+    const open = e.sessionId && !e.sessionId.startsWith("__") ? () => openSession(e.sessionId!) : undefined;
     if (e.kind === "user_request") notify(t("notifications.desktop.needsYou"), String(d.prompt ?? ""), open);
     else if (e.kind === "calendar_alarm") notify(String(d.title ?? t("notifications.alarm.default")), String(d.body ?? ""));
+    else if (e.kind === "workflow_gate") notify(t("notifications.desktop.workflowGate"), `${String(d.workflow_name ?? "")}: ${String(d.prompt ?? "")}`.replace(/^: /, ""));
     else if (e.kind === "job_done") notify(t("notifications.desktop.jobDone"), String(d.title ?? d.type ?? ""), open);
   });
   return (

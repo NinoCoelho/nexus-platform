@@ -16,10 +16,11 @@ import yaml
 from .expr import ExprError, compile_expr, referenced_outputs
 
 STAGE_TYPES = {"tool", "agent", "gate", "branch", "wait", "subflow", "mcp_tool"}
-TRIGGER_TYPES = {
-    "manual", "api", "cron", "webhook", "calendar", "kanban", "vault",
-    "flow", "channel", "satellite", "mcp",
-}
+# Only triggers that actually fire. Accepting a type that nothing dispatches
+# would let a workflow validate, activate and then silently never run.
+TRIGGER_TYPES = {"manual", "api", "cron", "webhook", "kanban", "vault", "flow"}
+PLANNED_TRIGGER_TYPES = {"calendar", "channel", "satellite", "mcp"}
+KANBAN_EVENTS = {"created", "moved", "failed", "done"}
 _ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
 
 
@@ -194,8 +195,20 @@ def validate(wf: Workflow) -> list[str]:
         if s.type == "mcp_tool" and not (s.config.get("server") and s.config.get("tool")):
             errs.append(f"stage {s.id}: mcp_tool stage needs 'server' and 'tool'")
     for t in wf.triggers:
-        if t.type not in TRIGGER_TYPES:
+        if t.type in PLANNED_TRIGGER_TYPES:
+            errs.append(f"trigger type {t.type!r} is not available yet")
+        elif t.type not in TRIGGER_TYPES:
             errs.append(f"unknown trigger type {t.type!r}")
+        elif t.type == "vault" and not t.config.get("path"):
+            errs.append("vault trigger needs 'path' (glob, e.g. inbox/*.md)")
+        elif t.type == "flow" and not t.config.get("workflow"):
+            errs.append("flow trigger needs 'workflow' (id of the upstream workflow)")
+        elif t.type == "flow" and t.config.get("workflow") == wf.id:
+            errs.append("flow trigger cannot point at its own workflow")
+        elif t.type == "kanban" and t.config.get("event") not in (None, *KANBAN_EVENTS):
+            errs.append(f"kanban trigger event must be one of {sorted(KANBAN_EVENTS)}")
+        elif t.type == "cron" and not t.config.get("schedule"):
+            errs.append("cron trigger needs 'schedule'")
     if not errs and topo_order(wf) is None:
         errs.append("dependency cycle among stages")
     return errs

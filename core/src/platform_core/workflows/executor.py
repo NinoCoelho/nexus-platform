@@ -56,8 +56,15 @@ class Executor:
     def start(self, wf: Workflow, def_text: str, trigger: dict[str, Any] | None = None, owner: str | None = None) -> str:
         return self.store.create_run(wf.id, definition_hash(def_text), trigger or {}, owner)
 
-    def _ctx(self, run_id: str, trigger: dict[str, Any]) -> dict[str, Any]:
-        return {"run_id": run_id, "trigger": trigger, "payload": {"outputs": self.store.outputs(run_id)}}
+    def _ctx(self, run_id: str, run: dict[str, Any]) -> dict[str, Any]:
+        trigger = run["trigger"]
+        return {
+            "run_id": run_id,
+            "workflow_id": run["workflow_id"],
+            "depth": int(trigger.get("depth", 0) or 0),
+            "trigger": trigger,
+            "payload": {"outputs": self.store.outputs(run_id)},
+        }
 
     async def execute(self, wf: Workflow, run_id: str) -> str:
         """Advance the run as far as possible. Returns the run status."""
@@ -76,7 +83,7 @@ class Executor:
             if st and st["status"] == PAUSED:
                 self.store.set_run_status(run_id, PAUSED)
                 return PAUSED
-            ctx = self._ctx(run_id, run["trigger"])
+            ctx = self._ctx(run_id, run)
             if st and st["status"] == FAILED:
                 # Failed and not re-armed: the run stays failed until resume() re-arms it.
                 self.store.set_run_status(run_id, FAILED)

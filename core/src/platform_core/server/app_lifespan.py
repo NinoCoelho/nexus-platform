@@ -812,6 +812,8 @@ def create_lifespan(state: dict[str, Any]):
             _shutdown_vault_cache(_vault_cache_task)
             _shutdown_vault_watcher()
             _shutdown_heartbeat(app)
+            from .workflow_wiring import stop_workflows
+            await stop_workflows(app)
             _shutdown_local_llm()
             _shutdown_ocr()
             _shutdown_memory_store()

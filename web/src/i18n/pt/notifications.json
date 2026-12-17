@@ -54,5 +54,6 @@
   "notifications.sub.received": "Tarefa recebida",
   "notifications.sub.note": "Mostra o que acontece a partir de agora; o que ele fez antes de você abrir não aparece.",
   "notifications.sub.waiting": "Aguardando atividade…",
-  "notifications.sub.error": "Erro: {error}"
+  "notifications.sub.error": "Erro: {error}",
+  "notifications.desktop.workflowGate": "Workflow aguardando aprovação"
 }

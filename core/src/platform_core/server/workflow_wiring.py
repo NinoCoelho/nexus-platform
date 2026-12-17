@@ -7,8 +7,10 @@ only exist once the app is built.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import time
 from typing import Any
 
 from ..home import root as home_root
@@ -66,19 +68,109 @@ def start_workflows(app: Any, agent: Any, sessions: Any) -> WorkflowService | No
 
         from .. import host_policy
 
+        async def on_gate(info: dict[str, Any]) -> None:
+            await _notify_gate(sessions, info)
+
         svc = WorkflowService(
             store, vault_root, tool_call=tool_call, agent_turn=agent_turn,
             allowed=lambda: host_policy.feature_allowed("can_workflows"),
+            on_gate=on_gate,
         )
         set_service(svc)
         app.state.workflow_service = svc
         agent._handlers.workflow_service_getter = get_service
 
+        _connect_kanban(svc)
+        app.state.workflow_vault_task = _connect_vault(svc)
+        try:
+            svc.start_dispatcher()
+        except RuntimeError:  # no running loop (sync/test context): events wait in the outbox
+            log.warning("workflow dispatcher not started: no running event loop")
         log.info("workflow service started")
         return svc
     except Exception:  # noqa: BLE001 — never block server boot
         log.exception("workflow service failed to start; workflows disabled")
         return None
+
+
+async def _notify_gate(sessions: Any, info: dict[str, Any]) -> None:
+    """Tell the user a workflow is waiting for approval (in-app event + push)."""
+    from .events import SessionEvent
+
+    sessions.publish("__workflows__", SessionEvent(kind="workflow_gate", data={
+        "session_id": "__workflows__", **info,
+    }))
+    try:
+        from ..push import apns as push_apns
+        from ..push import sender as push_sender
+
+        data = {
+            "prompt": f"{info.get('workflow_name', '')}: {info.get('prompt', '')}".strip(": "),
+            "request_id": info.get("run_id"),
+            "kind": "workflow_gate",
+        }
+        if push_sender.is_configured():
+            await push_sender.fan_out(store=sessions, session_id="__workflows__", request_data=data)
+        if push_apns.is_configured():
+            await push_apns.fan_out_apns(store=sessions, session_id="__workflows__", request_data=data)
+    except Exception:  # noqa: BLE001 — push is best-effort
+        log.warning("workflow gate push failed", exc_info=True)
+
+
+def _connect_kanban(svc: WorkflowService) -> None:
+    """Card events -> outbox, through the extra-listener list (the lane-change
+    slot belongs to the server's lane auto-dispatch and is left alone)."""
+    from ..vault_kanban import hooks
+
+    def listener(event: str, **info: Any) -> None:
+        svc.emit(f"kanban.{event}", info)
+
+    hooks.add_card_listener(listener)
+
+
+_VAULT_EVENTS = ("vault.updated", "vault.kanban_updated")
+_DEBOUNCE_S = 3.0
+
+
+def _connect_vault(svc: WorkflowService) -> asyncio.Task[None] | None:
+    """Vault changes (API writes and external edits via the watcher) -> outbox."""
+    from . import event_bus
+    from ..workflows.triggers import VAULT_EVENT, ignored_vault_path
+
+    try:
+        q = event_bus.subscribe()
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return None
+    last: dict[str, float] = {}
+
+    async def pump() -> None:
+        try:
+            while True:
+                ev = await q.get()
+                path = str(ev.get("path") or "")
+                if ev.get("type") not in _VAULT_EVENTS or ignored_vault_path(path):
+                    continue
+                now = time.monotonic()
+                if now - last.get(path, -1e9) < _DEBOUNCE_S:
+                    continue  # the API write and the file watcher both report the same change
+                last[path] = now
+                if len(last) > 2048:
+                    last.clear()
+                svc.emit(VAULT_EVENT, {"path": path})
+        finally:
+            event_bus.unsubscribe(q)
+
+    return loop.create_task(pump())
+
+
+async def stop_workflows(app: Any) -> None:
+    svc = getattr(app.state, "workflow_service", None)
+    if svc is not None:
+        await svc.stop_dispatcher()
+    task = getattr(app.state, "workflow_vault_task", None)
+    if task is not None:
+        task.cancel()
 
 
 def describe_error(exc: Exception) -> str:
