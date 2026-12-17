@@ -57,9 +57,13 @@ async def test_version_whoami_and_download(tmp_path: Path, monkeypatch):
             dist.mkdir(parents=True)
             (dist / "Nexus-Satelite_0.2.0_aarch64.dmg").write_bytes(b"dmg-bytes")
             (dist / "segredo.txt").write_text("não listar")
+            (dist / "nexus-satellite-0.2.0-linux-aarch64.tar.gz").write_bytes(b"tgz")
             lst = (await c.get("/api/satellite/download")).json()
             assert lst["available"] and lst["version"] == "0.2.0"
-            assert [f["filename"] for f in lst["files"]] == ["Nexus-Satelite_0.2.0_aarch64.dmg"]
+            assert {f["filename"]: f["platform"] for f in lst["files"]} == {
+                "Nexus-Satelite_0.2.0_aarch64.dmg": "macos",
+                "nexus-satellite-0.2.0-linux-aarch64.tar.gz": "linux",
+            }
             r = await c.get("/download/satellite/Nexus-Satelite_0.2.0_aarch64.dmg")
             assert r.status_code == 200 and r.content == b"dmg-bytes" and r.headers["x-content-sha256"]
             assert (await c.get("/download/satellite/segredo.txt")).status_code == 404

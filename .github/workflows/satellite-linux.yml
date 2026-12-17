@@ -1,0 +1,112 @@
+name: satellite-linux
+
+# Binários do satélite para Linux (x86_64 e aarch64/Ampere).
+# - tag `satellite-v<versão>`  → compila, publica em uma GitHub Release
+# - workflow_dispatch          → compila e deixa como artefato do run (para testar)
+# Os .tar.gz também podem ser copiados para <data_dir>/satellite-dist/ do gateway:
+# o install.sh baixa de lá (GET /download/satellite/<arquivo>).
+on:
+  push:
+    tags: ["satellite-v*"]
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/satellite-linux.yml"
+      - "satellite/scripts/install.sh"
+
+permissions:
+  contents: write   # só a release; o job de build não usa
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64,  runner: ubuntu-22.04 }
+          - { arch: aarch64, runner: ubuntu-22.04-arm }
+    # ubuntu-22.04 de propósito: o binário liga glibc/webkit2gtk-4.1 do build;
+    # compilar no mais antigo suportado mantém compatibilidade (glibc ≥ 2.35).
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dependências do sistema (Tauri 2)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libssl-dev libwebkit2gtk-4.1-dev \
+            libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: satellite/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: satellite/src-tauri
+
+      - name: Frontend
+        working-directory: satellite
+        run: npm ci && npm run build
+
+      - name: Testes do núcleo (sem GUI)
+        working-directory: satellite/src-tauri
+        run: cargo test --lib --locked
+
+      - name: Binário release
+        working-directory: satellite/src-tauri
+        run: cargo build --release --locked
+
+      - name: Empacotar
+        id: pack
+        run: |
+          ver=$(jq -r .version satellite/src-tauri/tauri.conf.json)
+          name="nexus-satellite-${ver}-linux-${{ matrix.arch }}"
+          mkdir -p "dist/${name}"
+          cp satellite/src-tauri/target/release/nexus-satellite "dist/${name}/"
+          cp satellite/scripts/install.sh "dist/${name}/"
+          cp satellite/scripts/install.sh dist/install.sh
+          tar -C dist -czf "dist/${name}.tar.gz" "${name}"
+          (cd dist && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")
+          echo "file=dist/${name}.tar.gz" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke test do binário empacotado
+        run: |
+          tar -xzf "${{ steps.pack.outputs.file }}" -C "$RUNNER_TEMP"
+          bin=$(ls "$RUNNER_TEMP"/nexus-satellite-*/nexus-satellite)
+          ldd "$bin" | grep -q "not found" && { ldd "$bin"; exit 1; } || true
+          # sem servidor/código o headless sobe e espera (despareado): 124 = ficou de pé = ok
+          rc=0; timeout 5 "$bin" --headless --data-dir "$RUNNER_TEMP/nx" || rc=$?
+          test "$rc" -eq 124 || test "$rc" -eq 0 || { echo "saiu com $rc"; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexus-satellite-linux-${{ matrix.arch }}
+          path: |
+            dist/*.tar.gz*
+            dist/install.sh
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/satellite-v')
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: nexus-satellite-linux-*
+          merge-multiple: true
+          path: dist
+      - name: Publicar release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/* \
+            --repo "${GITHUB_REPOSITORY}" --title "Satélite ${GITHUB_REF_NAME#satellite-v}" \
+            --notes "Binários Linux do satélite (x86_64 e aarch64). Instalação: docs/satellite.md §Linux." \
+            || gh release upload "${GITHUB_REF_NAME}" dist/* --clobber --repo "${GITHUB_REPOSITORY}"

@@ -765,3 +765,23 @@ def test_delete_model_clears_strategy_references(tmp_path: Path) -> None:
     economy = store.get_strategy("economy")
     assert economy is not None and economy["fallback"] is None  # segue configurada
     assert store.get_strategy("balanced") is None  # principal apagado = linha sai
+
+
+def test_provider_create_with_empty_env_name(tmp_path: Path) -> None:
+    """Regressão: o diálogo manda api_key_env "" (fallback legado vazio) com a
+    chave no corpo — antes dava 422 pelo pattern de nome de env var."""
+    store = PlatformStore(tmp_path / "platform.db")
+    request = _request(store, _config(tmp_path))
+    request.app.state.platform.auth._secret = "test-secret"  # cifra a chave
+    created = routes_providers.create_provider(
+        ProviderPayload(
+            name="Z.AI - Coding Plan",
+            base_url="https://api.z.ai/api/coding/paas/v4",
+            api_key_env="",
+            api_key="sk-test-123",
+        ),
+        request,
+    )
+    assert created["api_key_env"] is None
+    assert created["has_key"] is True
+    assert "api_key_enc" not in created
