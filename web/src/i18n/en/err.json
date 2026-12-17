@@ -85,5 +85,9 @@
   "err.pair_code_invalid": "Invalid or expired code.",
   "err.pair_rate_limited": "Too many attempts. Wait a minute.",
   "err.device_revoked": "This device was revoked.",
-  "err.reauth_required": "Confirm your password again to generate the code."
+  "err.reauth_required": "Confirm your password again to generate the code.",
+  "err.reset_not_found": "This reset link is invalid.",
+  "err.reset_used": "This reset link has already been used.",
+  "err.reset_expired": "This reset link has expired — ask the administrator for a new one.",
+  "err.password_too_short": "The password must be at least 8 characters."
 }

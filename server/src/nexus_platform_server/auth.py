@@ -139,6 +139,30 @@ class AuthService:
         self._store.mark_invite_used(invite_token)
         return self._issue_session(user, user_agent)
 
+    def reset_password(
+        self, token: str, password: str, user_agent: str = ""
+    ) -> dict[str, Any]:
+        """Consome um token de reset (emitido pelo master), troca a senha, revoga
+        TODAS as sessões antigas e abre uma nova."""
+        if len(password) < 8:
+            raise ApiProblem(422, "password too short", code="password_too_short")
+        token_hash = sha256_hex(token)
+        reset = self._store.get_password_reset(token_hash)
+        if not reset:
+            raise ApiProblem(404, "reset link not found", code="reset_not_found")
+        if reset["used_at"]:
+            raise ApiProblem(400, "reset link already used", code="reset_used")
+        if str(reset["expires_at"]) <= _dt.datetime.now(_dt.UTC).isoformat():
+            raise ApiProblem(400, "reset link expired", code="reset_expired")
+        user = self._store.get_user(str(reset["user_id"]))
+        if not user or user["status"] != "active":
+            raise ApiProblem(404, "user not found", code="user_not_found")
+        if not self._store.consume_password_reset(token_hash):
+            raise ApiProblem(400, "reset link already used", code="reset_used")
+        self._store.set_user_password_hash(str(user["id"]), hash_password(password))
+        self._store.revoke_all_sessions(str(user["id"]))
+        return self._issue_session(user, user_agent)
+
     def _issue_session(self, user: dict[str, Any], user_agent: str) -> dict[str, Any]:
 
         session_id = secrets.token_hex(12)

@@ -42,6 +42,17 @@ export default function UserDialog({
   const [quota, setQuota] = useState<QuotaSnapshot | null>(null);
   const [confirm, setConfirm] = useState<null | "revoke" | "quota">(null);
   const [error, setError] = useState("");
+  const [resetLink, setResetLink] = useState("");
+
+  async function generateResetLink() {
+    setError("");
+    try {
+      const out = await api<{ link: string }>("POST", `/admin/users/${user.id}/password-reset`);
+      setResetLink(out.link);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
 
   // Dados do diálogo (skills visíveis, uso do mês, quota restante).
   useEffect(() => {
@@ -216,7 +227,23 @@ export default function UserDialog({
           <Button variant="secondary" onClick={() => setConfirm("quota")}>
             {t("org.userDialog.resetQuota")}
           </Button>
+          <Button variant="secondary" onClick={() => void generateResetLink()}>
+            {t("org.userDialog.resetPassword")}
+          </Button>
         </div>
+        {resetLink && (
+          <div style={{ marginTop: "var(--space-3)" }}>
+            <strong>{t("org.userDialog.resetLinkTitle")}</strong>
+            <p className="settings-help">{t("org.userDialog.resetLinkHelp", { email: user.email })}</p>
+            <input className="input" readOnly value={resetLink} onFocus={(e) => e.currentTarget.select()} style={{ width: "100%" }} />
+            <Button
+              variant="secondary"
+              onClick={() => { void navigator.clipboard.writeText(resetLink); toast(t("org.userDialog.linkCopied")); }}
+            >
+              {t("org.userDialog.copyLink")}
+            </Button>
+          </div>
+        )}
       </section>
 
       <footer className="settings-footer">

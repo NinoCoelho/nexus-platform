@@ -9,9 +9,11 @@ import type { I18nKey } from "../i18n";
 
 export function AuthScreen({
   acceptToken,
+  resetToken = null,
   onAuthed,
 }: {
   acceptToken: string | null;
+  resetToken?: string | null;
   onAuthed: (me: Me) => void;
 }) {
   const [bootstrapOpen, setBootstrapOpen] = useState<boolean | null>(null);
@@ -27,6 +29,7 @@ export function AuthScreen({
     },
     [onAuthed],
   );
+  if (resetToken) return <Reset tokenParam={resetToken} onAuthed={done} />;
   if (acceptToken) return <Accept tokenParam={acceptToken} onAuthed={done} />;
   if (bootstrapOpen === null) return <Shell><p className="muted">…</p></Shell>;
   if (bootstrapOpen) return <Bootstrap onAuthed={done} />;
@@ -153,6 +156,37 @@ function Login({ onAuthed }: { onAuthed: (token: string) => void }) {
             </Button>
           </>
         )}
+        <p className="muted auth-note" style={{ textAlign: "center", marginTop: "var(--space-4)" }}>{t("auth.login.forgot")}</p>
+        {error && <p className="error">{error}</p>}
+    </Shell>
+  );
+}
+
+function Reset({ tokenParam, onAuthed }: { tokenParam: string; onAuthed: (token: string) => void }) {
+  const { t } = useT();
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  return (
+    <Shell>
+        <h1 className="auth-title">{t("auth.reset.title")}</h1>
+        <p className="muted auth-note">{t("auth.reset.note")}</p>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              const r = await api<{ token: string }>("POST", "/auth/reset", { token: tokenParam, password });
+              window.history.replaceState({}, "", window.location.pathname);
+              onAuthed(r.token);
+            } catch (err) {
+              setError(errorMessage(err));
+            }
+          }}
+        >
+          <Input label={t("auth.field.password")} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" minLength={8} />
+          <Button variant="primary" style={{ width: "100%" }} type="submit">
+            {t("auth.reset.submit")}
+          </Button>
+        </form>
         {error && <p className="error">{error}</p>}
     </Shell>
   );

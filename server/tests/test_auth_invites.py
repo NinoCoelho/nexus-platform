@@ -192,3 +192,48 @@ async def test_auth_and_invite_errors_carry_stable_codes_for_the_ui(tmp_path):
         parse_uri("http://x")
     problem_kb = kb_err(kb.value)
     assert (problem_kb.code, problem_kb.status_code) == ("kb_uri_scheme", 400)
+
+
+async def test_password_reset_flow(tmp_path):
+    import datetime as dt
+
+    from nexus_platform_server.errors import ApiProblem
+
+    auth, store = make_auth(tmp_path)
+    user = auth.create_user("r@x.com", "oldpass123", role="user", plan_id=None)
+    old = auth.login("r@x.com", "oldpass123")
+
+    def issue(token: str, hours: int = 1) -> None:
+        exp = (dt.datetime.now(dt.UTC) + dt.timedelta(hours=hours)).isoformat()
+        store.create_password_reset(sha256_hex(token), user["id"], exp, "admin")
+
+    issue("tok1")
+    with pytest.raises(ApiProblem) as short:
+        auth.reset_password("tok1", "short")
+    assert short.value.code == "password_too_short"
+
+    issued = auth.reset_password("tok1", "newpass123")
+    assert auth.login("r@x.com", "newpass123")["token"]
+    with pytest.raises(ApiProblem):
+        auth.login("r@x.com", "oldpass123")
+    # sessões antigas morreram; a nova vale
+    assert store.get_active_session(old["session_id"]) is None
+    assert store.get_active_session(issued["session_id"]) is not None
+    # uso único
+    with pytest.raises(ApiProblem) as used:
+        auth.reset_password("tok1", "another123")
+    assert used.value.code == "reset_used"
+    # token desconhecido e expirado
+    with pytest.raises(ApiProblem) as nf:
+        auth.reset_password("nope", "newpass123")
+    assert nf.value.code == "reset_not_found"
+    issue("tok2", hours=-1)
+    with pytest.raises(ApiProblem) as exp:
+        auth.reset_password("tok2", "newpass123")
+    assert exp.value.code == "reset_expired"
+    # emitir novo invalida o pendente anterior
+    issue("tok3")
+    issue("tok4")
+    with pytest.raises(ApiProblem) as sup:
+        auth.reset_password("tok3", "newpass123")
+    assert sup.value.code == "reset_used"
