@@ -20,5 +20,13 @@ fn main() {
         println!("nexus-satellite {}", nexus_satellite_lib::protocol::APP_VERSION);
         return;
     }
-    nexus_satellite_lib::gui::run();
+    #[cfg(feature = "gui")]
+    {
+        nexus_satellite_lib::gui::run();
+    }
+    #[cfg(not(feature = "gui"))]
+    {
+        eprintln!("binário CLI (sem GUI): use --headless --server URL [--code CÓDIGO]");
+        std::process::exit(2);
+    }
 }

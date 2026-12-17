@@ -15,10 +15,23 @@ name = "nexus-satellite"
 path = "src/main.rs"
 
 [features]
-default = ["custom-protocol"]
-# Usa o frontend embutido (frontendDist). Sem o CLI do Tauri, e esta feature que faz
-# `cargo build --release` servir dist/ em vez do devUrl.
+default = ["gui"]
+# GUI completa (janela/bandeja/plugins). Inclui o frontend embutido (custom-protocol):
+# `cargo build --release` segue servindo dist/ em vez do devUrl.
+gui = [
+    "dep:tauri",
+    "dep:tauri-plugin-autostart",
+    "dep:tauri-plugin-deep-link",
+    "dep:tauri-plugin-dialog",
+    "dep:tauri-plugin-notification",
+    "dep:tauri-plugin-single-instance",
+    "custom-protocol",
+]
 custom-protocol = ["tauri/custom-protocol"]
+# Sem `gui`: binário CLI puro (mesmo --headless, sem Tauri/wry/WebKit na linkagem).
+# Feito para servidores (EL9 etc.) onde webkit2gtk-4.1 não existe:
+#   cargo build --release --no-default-features
+
 
 [profile.release]
 opt-level = "s"
@@ -45,12 +58,12 @@ serde_json = "1.0.157"
 sha2 = "0.11"
 ring = "0.17"
 sysinfo = { version = "0.40.5", default-features = false, features = ["system", "disk"] }
-tauri = { version = "2.11.6", features = ["tray-icon", "image-png"] }
-tauri-plugin-autostart = "2.5.1"
-tauri-plugin-deep-link = "2.4.10"
-tauri-plugin-dialog = "2.7.3"
-tauri-plugin-notification = "2.4.0"
-tauri-plugin-single-instance = "2.4.5"
+tauri = { version = "2.11.6", features = ["tray-icon", "image-png"], optional = true }
+tauri-plugin-autostart = { version = "2.5.1", optional = true }
+tauri-plugin-deep-link = { version = "2.4.10", optional = true }
+tauri-plugin-dialog = { version = "2.7.3", optional = true }
+tauri-plugin-notification = { version = "2.4.0", optional = true }
+tauri-plugin-single-instance = { version = "2.4.5", optional = true }
 thiserror = "2.0.21"
 tokio = { version = "1.53.4", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util", "fs", "net", "signal"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }

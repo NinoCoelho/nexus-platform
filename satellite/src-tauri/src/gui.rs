@@ -20,11 +20,6 @@ type Cx<'a> = State<'a, Arc<Core>>;
 #[derive(Default)]
 struct PendingLink(Mutex<Option<PairLink>>);
 
-pub fn install_crypto_provider() {
-    // Um único provider de TLS no processo (reqwest e tokio-tungstenite usam rustls).
-    #[allow(deprecated)]
-    let _ = rustls::crypto::ring::default_provider().install_default();
-}
 
 // --- ícones da bandeja ---------------------------------------------------------
 
@@ -438,7 +433,7 @@ fn notify_confirm(app: &AppHandle, v: &ConfirmView, lang: Lang) {
 }
 
 pub fn run() {
-    install_crypto_provider();
+    crate::crypto::install_crypto_provider();
     let data_dir = default_data_dir();
     let _ = std::fs::create_dir_all(&data_dir);
     crate::logx::init(&logs_dir(&data_dir));

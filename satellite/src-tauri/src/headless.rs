@@ -43,7 +43,7 @@ pub fn run(args: &[String]) -> i32 {
 }
 
 async fn main(args: &[String]) -> i32 {
-    crate::gui::install_crypto_provider();
+    crate::crypto::install_crypto_provider();
     let data_dir = arg_value(args, "--data-dir").map(PathBuf::from).unwrap_or_else(default_data_dir);
     let _ = std::fs::create_dir_all(&data_dir);
     crate::logx::init(&logs_dir(&data_dir));

@@ -11,7 +11,9 @@ pub mod cmdpolicy;
 pub mod config;
 pub mod core;
 pub mod dispatch;
+#[cfg(feature = "gui")]
 pub mod gui;
+pub mod crypto;
 pub mod headless;
 pub mod hooks;
 pub mod receiver;
