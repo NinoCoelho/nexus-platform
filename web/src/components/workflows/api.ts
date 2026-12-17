@@ -54,6 +54,17 @@ export interface Connector {
   connected?: boolean;
   actions: CatalogAction[];
 }
+/** Sugestão curada de servidor MCP ainda não configurado (mostrada no seletor de etapas). */
+export interface RecommendedMcp {
+  id: string;
+  name: string;
+  icon: string;
+  description: string;
+  /** Endpoint hosted ou repo do servidor. */
+  host: string;
+  /** Substrings que identificam um servidor já configurado com esse nome. */
+  match: string[];
+}
 export interface TriggerDef {
   label: string;
   description: string;
@@ -110,7 +121,8 @@ export const workflows = {
   /** Testa uma única etapa isolada: só ela executa; as saídas upstream vêm dos pins das demais. */
   runStage: (id: string, sid: string, sample: { input?: Record<string, unknown>; event?: Record<string, unknown>; body?: Record<string, unknown> } = {}) =>
     call<{ run_id: string }>("POST", `/workflows/${e(id)}/stages/${e(sid)}/test`, { input: sample.input ?? {}, event: sample.event ?? null, body: sample.body ?? null }),
-  connectors: () => call<{ connectors: Connector[] }>("GET", "/workflows/connectors").then((r) => r.connectors),
+  connectors: () => call<{ connectors: Connector[]; recommended_mcp: RecommendedMcp[] }>("GET", "/workflows/connectors")
+    .then((r) => ({ list: r.connectors, recommended: r.recommended_mcp ?? [] })),
   triggerCatalog: () => call<{ triggers: Record<string, TriggerDef> }>("GET", "/workflows/triggers/catalog").then((r) => r.triggers),
   rotateWebhook: (id: string) => call<{ webhook_path: string }>("POST", `/workflows/${e(id)}/webhook/rotate`),
   runs: (id: string) => call<{ runs: RunSummary[] }>("GET", `/workflows/${e(id)}/runs`).then((r) => r.runs),

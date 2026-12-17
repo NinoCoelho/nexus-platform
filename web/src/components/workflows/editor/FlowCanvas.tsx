@@ -6,8 +6,9 @@ import {
 import "@xyflow/react/dist/style.css";
 import { createContext, useContext, useEffect, useMemo, useRef } from "react";
 import {
-  BookOpen, Brain, Calendar, Clock, Folder, GitBranch, Globe, Hourglass, Kanban, Plug,
-  ShieldCheck, Sparkles, Workflow, Wrench, Zap, type LucideIcon,
+  BookOpen, Boxes, Brain, Calendar, Clock, Cloud, CreditCard, Database, FileText, Folder, Frame, GitBranch, Globe,
+  Hourglass, Image, Kanban, Mail, MessageSquare, Monitor, Plug, Search, ShieldCheck, Sparkles, Workflow, Wrench, Zap,
+  type LucideIcon,
 } from "lucide-react";
 import { useT } from "../../../i18n";
 import { toast } from "../../ui";
@@ -23,7 +24,8 @@ import "../../../styles/editor.css";
 const ICONS: Record<string, LucideIcon> = {
   sparkles: Sparkles, shield: ShieldCheck, hourglass: Hourglass, "git-branch": GitBranch, workflow: Workflow,
   folder: Folder, kanban: Kanban, calendar: Calendar, brain: Brain, globe: Globe, clock: Clock, book: BookOpen,
-  wrench: Wrench, plug: Plug, zap: Zap,
+  wrench: Wrench, plug: Plug, zap: Zap, mail: Mail, message: MessageSquare, boxes: Boxes, "credit-card": CreditCard,
+  frame: Frame, image: Image, monitor: Monitor, search: Search, cloud: Cloud, database: Database, "file-text": FileText,
 };
 export const iconFor = (name: string | undefined): LucideIcon => ICONS[name ?? ""] ?? Wrench;
 

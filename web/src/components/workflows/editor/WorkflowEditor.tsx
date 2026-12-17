@@ -4,7 +4,7 @@ import { Button } from "../../Button";
 import { Combobox, Popover } from "../../Popover";
 import { ConfirmDialog, toast } from "../../ui";
 import {
-  ValidationFailed, workflows, type CatalogAction, type Connector, type RunStatus, type TriggerDef,
+  ValidationFailed, workflows, type CatalogAction, type Connector, type RecommendedMcp, type RunStatus, type TriggerDef,
   type WorkflowDetail, type WorkflowSummary,
 } from "../api";
 import { type WfDoc, setStageField, stagesOf } from "../canvasModel.ts";
@@ -43,6 +43,7 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
   const [parseErrors, setParseErrors] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [catalog, setCatalog] = useState<Connector[]>([]);
+  const [recMcp, setRecMcp] = useState<RecommendedMcp[]>([]);
   const [trigCat, setTrigCat] = useState<Record<string, TriggerDef>>({});
   const [all, setAll] = useState<WorkflowSummary[]>([]);
   const [sel, setSel] = useState<Selection>(null);
@@ -72,9 +73,9 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
     let stop = false;
     (async () => {
       try {
-        const [d, conns, tc, list] = await Promise.all([draft ? null : workflows.get(id), workflows.connectors(), workflows.triggerCatalog(), workflows.list()]);
+        const [d, cat, tc, list] = await Promise.all([draft ? null : workflows.get(id), workflows.connectors(), workflows.triggerCatalog(), workflows.list()]);
         if (stop) return;
-        setCatalog(conns); setTrigCat(tc); setAll(list);
+        setCatalog(cat.list); setRecMcp(cat.recommended); setTrigCat(tc); setAll(list);
         if (!d) return; // draft: the document is already in the history, baseline stays empty (= unsaved)
         setWf(d);
         const p = await workflows.parse(d.yaml);
@@ -256,7 +257,7 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
       )}
       {doc && <TestDialog open={testing || stageTest !== null} doc={doc} catalog={catalog} triggerCatalog={trigCat} dirty={dirty} stage={stageTest}
         onRun={(s) => void runTest(s)} onClose={() => { setTesting(false); setStageTest(null); }} />}
-      <StepPicker open={picker !== null} catalog={catalog} onPick={onPick} onClose={() => setPicker(null)} />
+      <StepPicker open={picker !== null} catalog={catalog} recommended={recMcp} onPick={onPick} onClose={() => setPicker(null)} />
       <CodeModal open={code} yaml={yaml} onApply={(d) => { commit(d); setSel(null); }} onClose={() => setCode(false)} />
       <ConfirmDialog open={del} title={t("workflows.delete")} message={t("workflows.confirmDelete")} confirmLabel={t("workflows.delete")} destructive
         onConfirm={() => { setDel(false); void guard(async () => { await workflows.remove(id); onBack(); }); }} onClose={() => setDel(false)} />

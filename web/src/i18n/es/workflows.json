@@ -160,6 +160,8 @@
   "workflows.ed.picker.disconnected": "desconectado",
   "workflows.ed.picker.emptyMcp": "Servidores MCP sin herramientas: {names}. Conéctalos en Ajustes.",
   "workflows.ed.picker.native": "Control del flujo",
+  "workflows.ed.picker.recHint": "Para conectar uno de estos, añádelo en [mcp.servers] del ~/.nexus-platform/config.toml del servidor — pasa a aparecer en las listas de arriba.",
+  "workflows.ed.picker.recommended": "MCP recomendados",
   "workflows.ed.picker.search": "Buscar acción, herramienta o conector…",
   "workflows.ed.picker.title": "Añadir paso",
   "workflows.ed.picker.tools": "Herramientas",

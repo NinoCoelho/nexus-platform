@@ -136,3 +136,15 @@ async def test_run_status_includes_truncated_stage_outputs(env):
 def test_editor_layout_key_is_tolerated_and_roundtrips_through_load():
     wf = load_yaml("id: x\nlayout: {a: {x: 10, y: 20}}\ntriggers: [{type: manual}]\nstages:\n  - {id: a, type: tool, tool: echo}\n")
     assert wf.id == "x" and [s.id for s in wf.stages] == ["a"]
+
+
+def test_recommended_mcp_is_curated_and_deduplicated():
+    from platform_core.workflows.connectors import build_catalog
+
+    recs = build_catalog([])["recommended_mcp"]
+    assert len(recs) == 20
+    ids = [r["id"] for r in recs]
+    assert len(set(ids)) == len(ids)
+    for r in recs:
+        assert r["name"] and r["description"] and r["host"] and r["match"]
+        assert "password" not in str(r).lower() and "token" not in r["id"]

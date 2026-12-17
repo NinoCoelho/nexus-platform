@@ -98,6 +98,11 @@
 .trig-card.active .trig-card-head strong { color: var(--accent); }
 .trig-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .stp-list { list-style: none; margin: var(--space-3) 0 0; padding: 0; max-height: 52vh; overflow: auto; }
+.stp-rec { margin-top: var(--space-3); max-height: 32vh; overflow: auto; }
+.stp-rec ul { list-style: none; margin: 0; padding: 0; }
+.stp-item.rec { cursor: default; }
+.stp-item.rec:hover { border-color: transparent; background: transparent; }
+.stp-host { margin-left: auto; font-size: var(--text-xs); color: var(--text-muted); white-space: nowrap; }
 .stp-item { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); cursor: pointer; }
 .stp-item.active, .stp-item:hover { background: var(--hover); }
 .stp-item.disabled { opacity: .5; cursor: default; }

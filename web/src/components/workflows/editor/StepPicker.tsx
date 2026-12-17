@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../../i18n";
 import { Badge, Dialog } from "../../ui";
-import type { CatalogAction, Connector } from "../api";
+import type { CatalogAction, Connector, RecommendedMcp } from "../api";
 import { iconFor } from "./FlowCanvas";
 import "../../../styles/editor.css";
 
 interface Props {
   open: boolean;
   catalog: Connector[];
+  /** Servidores MCP sugeridos ainda não configurados (lista curada do catálogo). */
+  recommended?: RecommendedMcp[];
   onPick: (connector: Connector, action: CatalogAction) => void;
   onClose: () => void;
 }
@@ -15,7 +17,7 @@ interface Props {
 const CATS: Connector["category"][] = ["native", "tools", "mcp"];
 
 /** Modal de busca: o que esta etapa faz? Nativos, ferramentas do agente e um grupo por servidor MCP. */
-export function StepPicker({ open, catalog, onPick, onClose }: Props) {
+export function StepPicker({ open, catalog, recommended = [], onPick, onClose }: Props) {
   const { t } = useT();
   const [q, setQ] = useState("");
   const [idx, setIdx] = useState(0);
@@ -36,6 +38,11 @@ export function StepPicker({ open, catalog, onPick, onClose }: Props) {
     return out;
   }, [catalog, q]);
   const empty = useMemo(() => catalog.filter((c) => c.kind === "mcp" && c.actions.length === 0), [catalog]);
+  /** Curados que ainda não têm servidor configurado (caso por substring no nome). */
+  const recs = useMemo(() => {
+    const names = catalog.filter((c) => c.kind === "mcp").map((c) => c.name.toLowerCase());
+    return recommended.filter((r) => !r.match.some((m) => names.some((n) => n.includes(m.toLowerCase()))));
+  }, [catalog, recommended]);
   const label = (c: Connector) => (c.category === "native" ? t("workflows.ed.picker.native") : c.category === "tools" ? `${t("workflows.ed.picker.tools")} · ${c.name}` : `MCP · ${c.name}`);
   const pick = (i: number) => { const r = rows[i]; if (r && !r.disabled) onPick(r.c, r.a); };
   let last = "";
@@ -70,6 +77,24 @@ export function StepPicker({ open, catalog, onPick, onClose }: Props) {
         })}
         {rows.length === 0 && <li className="cbx-empty">{t("workflows.ed.noResults")}</li>}
       </ul>
+      {!q && recs.length > 0 && (
+        <div className="stp-rec" aria-label={t("workflows.ed.picker.recommended")}>
+          <div className="cbx-group">{t("workflows.ed.picker.recommended")}</div>
+          <ul>
+            {recs.map((r) => {
+              const I = iconFor(r.icon);
+              return (
+                <li key={r.id} className="stp-item rec">
+                  <I size={16} aria-hidden />
+                  <span className="stp-text"><strong>{r.name}</strong><small>{r.description}</small></span>
+                  <code className="stp-host">{r.host}</code>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="help">{t("workflows.ed.picker.recHint")}</p>
+        </div>
+      )}
       {!q && empty.length > 0 && <p className="help">{t("workflows.ed.picker.emptyMcp", { names: empty.map((c) => c.name).join(", ") })}</p>}
     </Dialog>
   );
