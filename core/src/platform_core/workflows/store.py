@@ -1,0 +1,186 @@
+"""Run state for workflows: SQLite, append-only stage ledger.
+
+Definitions live in the vault (source of truth). This store only holds
+*execution* state, so it is safe to rebuild/discard without losing workflows.
+The latest event per stage is the stage's status, so a run can always be
+reconstructed after a restart.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from ..sqlite_base import SqliteStore
+
+PENDING, RUNNING, COMPLETED, SKIPPED, FAILED, PAUSED, ROLLED_BACK = (
+    "PENDING", "RUNNING", "COMPLETED", "SKIPPED", "FAILED", "PAUSED", "ROLLED_BACK",
+)
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS workflow_runs (
+    id            TEXT PRIMARY KEY,
+    workflow_id   TEXT NOT NULL,
+    def_hash      TEXT NOT NULL,
+    status        TEXT NOT NULL,
+    trigger_json  TEXT NOT NULL DEFAULT '{}',
+    owner         TEXT,
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_wfruns_wf ON workflow_runs(workflow_id, created_at);
+CREATE TABLE IF NOT EXISTS workflow_stage_events (
+    seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id     TEXT NOT NULL,
+    stage_id   TEXT NOT NULL,
+    status     TEXT NOT NULL,
+    attempt    INTEGER NOT NULL DEFAULT 1,
+    output_json TEXT,
+    error      TEXT,
+    ts         TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_wfev_run ON workflow_stage_events(run_id, seq);
+CREATE TABLE IF NOT EXISTS workflow_state (
+    workflow_id  TEXT PRIMARY KEY,
+    enabled      INTEGER NOT NULL DEFAULT 0,
+    webhook_token TEXT,
+    last_cron_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_wfstate_token ON workflow_state(webhook_token) WHERE webhook_token IS NOT NULL;
+"""
+
+
+def _now() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class WorkflowStore(SqliteStore):
+    _SCHEMA = _SCHEMA
+
+    def __init__(self, db_path: Path) -> None:
+        super().__init__(db_path)
+
+    def create_run(
+        self, workflow_id: str, def_hash: str, trigger: dict[str, Any], owner: str | None = None
+    ) -> str:
+        rid = uuid.uuid4().hex
+        now = _now()
+        self._db.execute(
+            "INSERT INTO workflow_runs (id, workflow_id, def_hash, status, trigger_json, owner, created_at, updated_at) "
+            "VALUES (?, ?, ?, 'PENDING', ?, ?, ?, ?)",
+            (rid, workflow_id, def_hash, json.dumps(trigger, ensure_ascii=False), owner, now, now),
+        )
+        self._db.commit()
+        return rid
+
+    def get_run(self, run_id: str) -> dict[str, Any] | None:
+        row = self._db.execute("SELECT * FROM workflow_runs WHERE id=?", (run_id,)).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["trigger"] = json.loads(d.pop("trigger_json"))
+        return d
+
+    def set_run_status(self, run_id: str, status: str) -> None:
+        self._db.execute(
+            "UPDATE workflow_runs SET status=?, updated_at=? WHERE id=?", (status, _now(), run_id)
+        )
+        self._db.commit()
+
+    def list_runs(self, workflow_id: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+        sql = "SELECT id, workflow_id, status, owner, created_at, updated_at FROM workflow_runs"
+        args: tuple = ()
+        if workflow_id:
+            sql += " WHERE workflow_id=?"
+            args = (workflow_id,)
+        sql += " ORDER BY created_at DESC, rowid DESC LIMIT ?"
+        return [dict(r) for r in self._db.execute(sql, (*args, limit)).fetchall()]
+
+    def add_event(
+        self,
+        run_id: str,
+        stage_id: str,
+        status: str,
+        *,
+        attempt: int = 1,
+        output: dict[str, Any] | None = None,
+        error: str | None = None,
+    ) -> None:
+        self._db.execute(
+            "INSERT INTO workflow_stage_events (run_id, stage_id, status, attempt, output_json, error, ts) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                run_id, stage_id, status, attempt,
+                json.dumps(output, ensure_ascii=False) if output is not None else None,
+                error, _now(),
+            ),
+        )
+        self._db.commit()
+
+    def events(self, run_id: str) -> list[dict[str, Any]]:
+        rows = self._db.execute(
+            "SELECT seq, stage_id, status, attempt, output_json, error, ts "
+            "FROM workflow_stage_events WHERE run_id=? ORDER BY seq",
+            (run_id,),
+        ).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["output"] = json.loads(d.pop("output_json")) if d["output_json"] is not None else None
+            out.append(d)
+        return out
+
+    def stage_states(self, run_id: str) -> dict[str, dict[str, Any]]:
+        """Latest event per stage (the stage's effective state)."""
+        states: dict[str, dict[str, Any]] = {}
+        for ev in self.events(run_id):
+            states[ev["stage_id"]] = ev
+        return states
+
+    def outputs(self, run_id: str) -> dict[str, Any]:
+        """Outputs of COMPLETED stages, keyed by stage id."""
+        return {
+            sid: ev["output"] or {}
+            for sid, ev in self.stage_states(run_id).items()
+            if ev["status"] == COMPLETED
+        }
+
+    # -- operational state (activation is runtime state, not part of the YAML) --
+
+    def get_state(self, workflow_id: str) -> dict[str, Any]:
+        row = self._db.execute(
+            "SELECT enabled, webhook_token, last_cron_at FROM workflow_state WHERE workflow_id=?",
+            (workflow_id,),
+        ).fetchone()
+        if not row:
+            return {"enabled": False, "webhook_token": None, "last_cron_at": None}
+        return {"enabled": bool(row[0]), "webhook_token": row[1], "last_cron_at": row[2]}
+
+    def _upsert_state(self, workflow_id: str, **cols: Any) -> None:
+        self._db.execute("INSERT OR IGNORE INTO workflow_state (workflow_id) VALUES (?)", (workflow_id,))
+        for k, v in cols.items():
+            assert k in {"enabled", "webhook_token", "last_cron_at"}
+            self._db.execute(f"UPDATE workflow_state SET {k}=? WHERE workflow_id=?", (v, workflow_id))
+        self._db.commit()
+
+    def set_enabled(self, workflow_id: str, enabled: bool) -> None:
+        self._upsert_state(workflow_id, enabled=int(enabled))
+
+    def set_webhook_token(self, workflow_id: str, token: str | None) -> None:
+        self._upsert_state(workflow_id, webhook_token=token)
+
+    def set_last_cron(self, workflow_id: str, iso: str) -> None:
+        self._upsert_state(workflow_id, last_cron_at=iso)
+
+    def find_by_webhook_token(self, token: str) -> str | None:
+        row = self._db.execute(
+            "SELECT workflow_id FROM workflow_state WHERE webhook_token=? AND enabled=1", (token,)
+        ).fetchone()
+        return row[0] if row else None
+
+    def delete_state(self, workflow_id: str) -> None:
+        self._db.execute("DELETE FROM workflow_state WHERE workflow_id=?", (workflow_id,))
+        self._db.commit()

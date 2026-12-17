@@ -34,3 +34,8 @@
 - O projeto **nexus** (motor legado) é open source. A **nexus-platform** é proprietária e não será open source.
 - Em material público (vídeos, YouTube, README de marketing, site) nunca dizer "open source", nem linkar GitHub/repo, nem sugerir que o código está disponível. "Self-hosted" ≠ open source.
 - Antes de publicar qualquer texto sobre a plataforma, rode grep por `open.?source|github|license` e confirme que nada insinua código aberto.
+
+## Workflows: definição vive no vault (2026-12-17)
+- Correção do usuário: o YAML de workflow fica no **vault**, como kanban/calendário/skills. SQLite guarda só estado de execução (`workflow_runs`, `workflow_stage_events`) e índices derivados reconstruíveis.
+- Regra geral: conteúdo editável por humano/agente → vault; estado de runtime → SQLite. Não criar store paralelo para definições.
+- O `core/CLAUDE.md` (legado) registra que um engine de workflows foi removido de propósito (triplicava heartbeat + calendário). Ao reintroduzir, não duplicar scheduler: cron deve delegar a heartbeats e o executor não pode ter loop próprio de agendamento.

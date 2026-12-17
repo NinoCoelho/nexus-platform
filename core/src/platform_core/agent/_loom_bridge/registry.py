@@ -63,6 +63,7 @@ class AgentHandlers:
         site_credentials: Any | None = None,
         coordinator_getter: Any | None = None,
         browser: Any | None = None,
+        workflow_service_getter: Any | None = None,
     ) -> None:
         self.ask_user = ask_user
         self.terminal = terminal
@@ -77,6 +78,7 @@ class AgentHandlers:
         self.site_credentials = site_credentials
         self.coordinator_getter = coordinator_getter
         self.browser = browser
+        self.workflow_service_getter = workflow_service_getter
 
 
 def build_tool_registry(
@@ -118,6 +120,7 @@ def build_tool_registry(
     from platform_core.tools.datatable_tool import DATATABLE_MANAGE_TOOL, handle_datatable_tool
     from platform_core.tools.dispatch_card_tool import DISPATCH_CARD_TOOL, handle_dispatch_card_tool
     from platform_core.tools.heartbeat_tool import HEARTBEAT_MANAGE_TOOL, handle_heartbeat_manage_tool
+    from platform_core.tools.workflow_tool import WORKFLOW_MANAGE_TOOL, handle_workflow_manage_tool
     from platform_core.tools.history_recall_tool import HISTORY_RECALL_TOOL, handle_history_recall
     from platform_core.tools.http_call import HTTP_CALL_TOOL, HttpCallHandler
     from platform_core.tools.team_package import TEAM_PACKAGE_TOOL, handle_team_package
@@ -468,6 +471,9 @@ def build_tool_registry(
     async def _manage_heartbeat(args: dict) -> str:
         return await handle_heartbeat_manage_tool(args, handlers.hb_manager_getter)
 
+    async def _workflow_manage(args: dict) -> str:
+        return await handle_workflow_manage_tool(args, handlers.workflow_service_getter)
+
     async def _dashboard(args: dict) -> str:
         result = handle_dashboard_tool(args)
         if args.get("action") == "delete_database" and '"ok": true' in result:
@@ -488,6 +494,7 @@ def build_tool_registry(
         (CALENDAR_MANAGE_TOOL, handle_calendar_tool),
         (DISPATCH_CARD_TOOL, _dispatch_card),
         (HEARTBEAT_MANAGE_TOOL, _manage_heartbeat),
+        (WORKFLOW_MANAGE_TOOL, _workflow_manage),
         (TEAM_PACKAGE_TOOL, _team_package),
         (DATATABLE_MANAGE_TOOL, handle_datatable_tool),
         (DASHBOARD_MANAGE_TOOL, _dashboard),

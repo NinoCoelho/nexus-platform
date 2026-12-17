@@ -579,6 +579,7 @@ def create_app(
     from .routes.ext_delegate import router as ext_delegate_router
     from .routes.graph import router as graph_router
     from .routes.heartbeat import router as heartbeat_router
+    from .routes.workflows import router as workflows_router
     from .routes.jobs import router as jobs_router
     from .routes.local_creds import router as local_creds_router
     from .routes.local_llm import router as local_llm_router
@@ -644,6 +645,7 @@ def create_app(
     app.include_router(tts_router)
     app.include_router(webhook_router)
     app.include_router(heartbeat_router)
+    app.include_router(workflows_router)
     app.include_router(cookies_router)
     app.include_router(dream_router)
     app.include_router(mcp_router)

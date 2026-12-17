@@ -26,8 +26,10 @@ def test_defaults_open_except_yolo() -> None:
         "can_ios": True,
         "can_yolo_session": False,
         "can_yolo_jobs": False,
+        "can_workflows": False,
     }
     assert feature_snapshot(None)["can_yolo_session"] is False
+    assert feature_snapshot(None)["can_workflows"] is False
 
 
 def test_explicit_flags_win() -> None:

@@ -796,6 +796,8 @@ def create_lifespan(state: dict[str, Any]):
         _startup_hitl_sweep(sessions)
         await _startup_graphrag(graphrag_cfg, nexus_cfg)
         _notice_orphan_workflows()
+        from .workflow_wiring import start_workflows
+        start_workflows(app, agent, sessions)
         _startup_heartbeat_calendar(
             app, agent, sessions, job_tracker, publish_job_event,
         )

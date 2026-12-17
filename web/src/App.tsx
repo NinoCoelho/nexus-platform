@@ -5,6 +5,7 @@ import {
   CalendarDays,
   Database,
   Columns3,
+  Workflow,
   Brain,
   Lightbulb,
   MessageSquare,
@@ -28,6 +29,8 @@ import { AuthScreen } from "./screens/Auth";
 import Chat from "./screens/Chat";
 import Vault from "./screens/Vault";
 import Kanban from "./screens/Kanban";
+import Workflows from "./screens/Workflows";
+import { featureAllowed, type EngineConfig } from "./components/settings/common";
 import Calendar from "./screens/Calendar";
 // Apps (painel, gráficos, tabelas) é pesado: só baixa quando o usuário abre a tela.
 const Apps = lazy(() => import("./screens/Apps"));
@@ -52,6 +55,7 @@ type View =
   | "kb"
   | "calendar"
   | "kanban"
+  | "workflows"
   | "apps"
   | "mente"
   | "suggestions"
@@ -64,6 +68,7 @@ const NAV: { id: View; icon: React.ReactNode }[] = [
   { id: "kb", icon: <Library size={16} /> },
   { id: "calendar", icon: <CalendarDays size={16} /> },
   { id: "kanban", icon: <Columns3 size={16} /> },
+  { id: "workflows", icon: <Workflow size={16} /> },
   { id: "apps", icon: <Database size={16} /> },
   { id: "mente", icon: <Brain size={16} /> },
   { id: "suggestions", icon: <Lightbulb size={16} /> },
@@ -76,6 +81,7 @@ const NAV_KEYS = {
   kb: "shell.nav.kb",
   calendar: "shell.nav.calendar",
   kanban: "shell.nav.kanban",
+  workflows: "shell.nav.workflows",
   apps: "shell.nav.apps",
   mente: "shell.nav.mente",
   suggestions: "shell.nav.suggestions",
@@ -88,6 +94,15 @@ const COLLAPSED_KEY = "nxp-sidebar-collapsed";
 export default function App() {
   const { t } = useT();
   const [view, setView] = useState<View>("loading");
+  const [workflowsAllowed, setWorkflowsAllowed] = useState(false);
+  const signedIn = view !== "loading" && view !== "auth";
+  // Permissão do grupo (can_workflows): esconde o item de menu quando não liberado.
+  useEffect(() => {
+    if (!signedIn) return;
+    api<EngineConfig>("GET", "/api/config")
+      .then((c) => setWorkflowsAllowed(featureAllowed(c, "can_workflows")))
+      .catch(() => setWorkflowsAllowed(false));
+  }, [signedIn]);
   const [me, setMe] = useState<Me | null>(null);
   // Idioma da conta (null = seguir o navegador) vale assim que o perfil chega.
   useEffect(() => { if (me) applyAccountLanguage(me.language ?? null); }, [me]);
@@ -236,7 +251,7 @@ export default function App() {
           <span className="brand-word">nexus</span>
         </div>
         <nav>
-          {NAV.map((item) => (
+          {NAV.filter((item) => item.id !== "workflows" || workflowsAllowed).map((item) => (
             <button
               key={item.id}
               className={`nav-item ${view === item.id ? "active" : ""}`}
@@ -315,6 +330,7 @@ export default function App() {
           <Knowledge openUri={pendingKbUri} onConsumedOpenUri={() => setPendingKbUri(null)} />
         )}
         {view === "kanban" && <Kanban />}
+        {view === "workflows" && <Workflows />}
         {view === "calendar" && <Calendar />}
         {view === "apps" && (
           <Suspense fallback={<p className="ax-note ax-loading">{t("common.loading")}</p>}>
