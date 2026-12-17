@@ -3,7 +3,7 @@
 
 use crate::calls::Begin;
 use crate::core::{Activity, ConfirmView, Core, Decision};
-use crate::policy::{effective_mutable, needs_confirmation, ConfirmInput, ConfirmReason};
+use crate::policy::{effective_mutable, is_read_only_call, needs_confirmation, ConfirmInput, ConfirmReason};
 use crate::protocol::{self, ToolCall, MAX_FRAME_BYTES};
 use crate::tools::{self, Ctx, Progress, ToolError};
 use serde_json::json;
@@ -47,6 +47,34 @@ fn outcome_of(code: &str) -> &'static str {
     }
 }
 
+/// Registro de auditoria (JSONL). `summary` já vem redigido; `cwd` é o diretório efetivo, se houver.
+#[allow(clippy::too_many_arguments)]
+fn audit_entry(
+    core: &Core,
+    call: &ToolCall,
+    origin: &Origin,
+    phase: &str,
+    decision: &str,
+    mutable: bool,
+    summary: &str,
+    cwd: &Option<String>,
+) -> serde_json::Value {
+    let s = core.settings();
+    json!({
+        "v": 1,
+        "ts": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        "phase": phase,
+        "call_id": call.call_id,
+        "tool": call.tool,
+        "origin": match origin { Origin::Live => "live", Origin::Pending { .. } => "pending_queue" },
+        "mutable": mutable,
+        "decision": decision,
+        "summary": summary,
+        "cwd": cwd,
+        "mode": {"read_only": s.read_only, "unattended": s.unattended},
+    })
+}
+
 pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
     match core.calls.lock().map(|mut c| c.begin(&call.call_id)) {
         Ok(Begin::Cached(frame)) => {
@@ -73,15 +101,20 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
     crate::info!("call {} tool={} início: {}", call.call_id, call.tool, summary);
 
     let mut ack_sent = false;
+    // Auditoria local: a decisão (`audit_decision`) é preenchida em cada ponto do fluxo.
+    let mut audit_decision: &'static str = "unknown";
+    let mutable_local = effective_mutable(&call.tool, &call.args);
     let result: Result<serde_json::Value, ToolError> = async {
         let st = core.conn_state();
         if st == crate::core::ConnState::UpdateRequired {
+            audit_decision = "refused_upgrade";
             return Err(ToolError::new("upgrade_required", "atualize o app do satélite"));
         }
         if !tools::SUPPORTED_TOOLS.contains(&call.tool.as_str()) || !catalog_allows(&core, &call.tool) {
+            audit_decision = "refused_catalog";
             return Err(ToolError::new("unknown_tool", format!("tool '{}' fora do catálogo deste device", call.tool)));
         }
-        let mutable = effective_mutable(&call.tool, &call.args, call.mutable);
+        let mutable = mutable_local;
         let (from_pending, parked, server_requires) = match &origin {
             Origin::Live => (false, None, false),
             Origin::Pending { parked_at, server_requires, .. } => (true, parked_seconds(parked_at), *server_requires),
@@ -94,8 +127,42 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
             server_requires,
             confirm_live_mutable: settings.confirm_live_mutable,
             folder_trusted: folder_trusted(&core, &desc.cwd),
+            unattended: settings.unattended,
         });
         let pending_op = if let Origin::Pending { op_id, .. } = &origin { Some(op_id.clone()) } else { None };
+        // Modo só leitura: decisão local e anterior a qualquer confirmação.
+        if settings.read_only && !is_read_only_call(&call.tool, &call.args) {
+            audit_decision = "refused_read_only";
+            if let Some(op) = &pending_op {
+                core.send(protocol::frame("pending_ack", json!({"op_id": op, "decision": "rejected"})));
+            }
+            return Err(ToolError::new(
+                "read_only_device",
+                "este computador está em modo só leitura: só consultas (leitura de arquivos, net_check, jobs) são permitidas",
+            ));
+        }
+        // Sem supervisão não há quem aprove: o que ainda exigiria confirmação (fila offline) é
+        // recusado na hora — jamais executado por omissão e sem prender a chamada por 24 h.
+        if reason.is_some() && settings.unattended {
+            audit_decision = "refused_unattended_queue";
+            crate::warn!("call {} recusada: modo sem supervisão não executa operações da fila offline", call.call_id);
+            if let Some(op) = &pending_op {
+                core.send(protocol::frame("pending_ack", json!({"op_id": op, "decision": "rejected"})));
+            }
+            return Err(ToolError::new(
+                "rejected_by_device",
+                "modo sem supervisão: operações que ficaram na fila offline não são executadas neste computador; refaça o pedido agora",
+            ));
+        }
+        audit_decision = if reason.is_some() {
+            "approved" // ajustado abaixo se o dono negar
+        } else if !mutable {
+            "read"
+        } else if settings.unattended {
+            "unattended"
+        } else {
+            "no_confirmation_required"
+        };
         if let Some(reason) = reason {
             let view = ConfirmView {
                 id: uuid::Uuid::new_v4().simple().to_string(),
@@ -117,12 +184,28 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
             if cancel.is_cancelled() {
                 return Err(ToolError::new("cancelled", "cancelado antes da confirmação"));
             }
+            if core.auto_approve.load(std::sync::atomic::Ordering::Relaxed) {
+                audit_decision = "approved_by_auto_approve_flag";
+            }
             if decision == Decision::Deny {
+                audit_decision = "denied";
                 if let Some(op) = &pending_op {
                     core.send(protocol::frame("pending_ack", json!({"op_id": op, "decision": "rejected"})));
                     ack_sent = true;
                 }
                 return Err(ToolError::new("rejected_by_device", "o usuário recusou a execução neste computador"));
+            }
+        }
+        // Write-ahead: o registro de que VAI executar existe antes da execução. Sem supervisão
+        // ninguém mais vê o que roda, então sem registro não há execução (falha fechada).
+        if let Err(e) = core.audit.append(&audit_entry(&core, &call, &origin, "start", audit_decision, mutable, &summary, &desc.cwd)) {
+            crate::error!("auditoria: não foi possível gravar o início de {}: {e}", call.call_id);
+            if settings.unattended {
+                audit_decision = "refused_audit_unavailable";
+                return Err(ToolError::new(
+                    "audit_unavailable",
+                    "não foi possível gravar o registro de auditoria local; a execução foi recusada",
+                ));
             }
         }
         if let (Some(op), false) = (&pending_op, ack_sent) {
@@ -144,6 +227,7 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
     .await;
     core.clear_cancel(&call.call_id);
 
+    let mut error_code: Option<String> = None;
     let (frame, outcome) = match result {
         Ok(v) => {
             let f = protocol::tool_result_ok(&call, v);
@@ -155,6 +239,7 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
         }
         Err(e) => {
             crate::warn!("call {} falhou: {} — {}", call.call_id, e.code, e.message);
+            error_code = Some(e.code.clone());
             (protocol::tool_result_err(&call.call_id, &call.msg_id, &e.code, &e.message), outcome_of(&e.code))
         }
     };
@@ -165,6 +250,15 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
         c.finish(&call.call_id, frame, delivered);
     }
     crate::info!("call {} fim: {} ({} ms)", call.call_id, outcome, started.elapsed().as_millis());
+    let mut end = audit_entry(&core, &call, &origin, "end", audit_decision, mutable_local, &summary, &desc.cwd);
+    end["outcome"] = json!(outcome);
+    end["duration_ms"] = json!(started.elapsed().as_millis() as u64);
+    if let Some(code) = &error_code {
+        end["error_code"] = json!(code);
+    }
+    if let Err(e) = core.audit.append(&end) {
+        crate::error!("auditoria: não foi possível gravar o fim de {}: {e}", call.call_id);
+    }
     core.record(Activity {
         ts: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         call_id: call.call_id.clone(),

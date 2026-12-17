@@ -113,6 +113,8 @@ pub struct Core {
     pub headless: bool,
     /// Só testes/headless: aprova confirmações automaticamente.
     pub auto_approve: AtomicBool,
+    /// Registro local de tudo que foi decidido/executado (`<data-dir>/audit.log`).
+    pub audit: crate::audit::Audit,
     pub events: broadcast::Sender<UiEvent>,
     pub wake: Notify,
     pub calls: Mutex<CallTable>,
@@ -144,6 +146,7 @@ impl Core {
             ConnState::Disconnected
         };
         Arc::new(Core {
+            audit: crate::audit::Audit::new(&data_dir),
             data_dir,
             settings: RwLock::new(settings),
             tokens,

@@ -133,6 +133,8 @@ function settingsView(st: Settings): string {
     <div class="actions" style="margin-top:14px"><button class="btn" data-act="add-dir">${esc(t("settings.addDir"))}</button></div>
     <h2>${esc(t("settings.security"))}</h2>
     ${tog("confirm_live", st.confirm_live_mutable, t("settings.confirmLive"), t("settings.confirmLiveHint"))}
+    ${tog("unattended", st.unattended, t("settings.unattended"), t("settings.unattendedHint"))}
+    ${tog("read_only", st.read_only, t("settings.readOnly"), t("settings.readOnlyHint"))}
     ${st.trusted_dirs.length ? `<p class="hint" style="margin-top:14px">${esc(t("settings.trusted"))}</p>${dirs(st.trusted_dirs, "rm-trusted", "")}` : ""}
     <h2>${esc(t("settings.device"))}</h2>
     <label class="field" style="margin-top:6px"><span>${esc(t("settings.name"))}</span><input name="device_name" type="text" value="${esc(st.device_name)}" maxlength="60" /></label>
@@ -273,9 +275,11 @@ app.addEventListener("click", (ev) => {
   if (t.dataset.toggle) {
     const on = t.getAttribute("aria-checked") !== "true";
     t.setAttribute("aria-checked", String(on));
-    const p = t.dataset.toggle === "autostart"
-      ? call("set_autostart", { enabled: on }).catch((e) => { alert(String(e)); })
-      : call("set_confirm_live", { enabled: on });
+    const cmd: Record<string, string> = {
+      autostart: "set_autostart", unattended: "set_unattended", read_only: "set_read_only",
+    };
+    // autostart/unattended podem ser recusados (sem pasta liberada…): avisa e o refresh desfaz o botão
+    const p = call(cmd[t.dataset.toggle] ?? "set_confirm_live", { enabled: on }).catch((e) => { alert(String(e)); });
     void p.then(refresh);
   }
 });

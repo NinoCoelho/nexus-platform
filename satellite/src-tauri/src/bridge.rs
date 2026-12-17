@@ -168,6 +168,14 @@ async fn session(core: &Arc<Core>, server: &str, token: &str) -> End {
             "device_id": settings.device_id.clone().unwrap_or_default(),
             "app_version": APP_VERSION,
             "os": crate::tools::os_label(),
+            "hostname": crate::tools::hostname(),
+            "mode": {"read_only": settings.read_only, "unattended": settings.unattended},
+            "allowed_roots": core
+                .paths()
+                .roots()
+                .iter()
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect::<Vec<_>>(),
             "capabilities": crate::tools::SUPPORTED_TOOLS,
             "supported_protocol_versions": SUPPORTED_PROTOCOLS,
             "jobs": core.jobs.hello_jobs(),

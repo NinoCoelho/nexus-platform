@@ -2,10 +2,19 @@
 //!
 //! Uso (testes e servidores): `nexus-satellite --headless --server URL
 //! [--code CÓDIGO | env NEXUS_SATELLITE_CODE] --data-dir DIR --allow-dir PASTA…
-//! [--auto-approve] [--keychain]`. Sem `--keychain` o token fica SÓ em memória.
-//! `--auto-approve` aprova confirmações locais sem perguntar (somente testes).
+//! [--auto-approve] [--keychain | --persist-token] [--unattended | --attended]`.
+//! Sem `--keychain`/`--persist-token` o token fica SÓ em memória.
+//!
+//! - `--unattended`: modo sem supervisão para servidores sem tela. Comandos ao vivo que alteram algo
+//!   rodam sem confirmar (sempre dentro das `--allow-dir`; exige ao menos uma); operações que ficaram
+//!   na fila offline são recusadas automaticamente. `--attended` desliga (o valor fica em settings.json).
+//! - `--read-only`: só consultas (leitura de arquivos, `net_check`, jobs); recusa `terminal`, escrita e
+//!   navegador. Ideal para monitoramento; `--read-write` desliga. Combina com `--unattended`.
+//! - `--persist-token`: guarda o token em `<data-dir>/device-token.json` (0600) para o serviço
+//!   reconectar sozinho após reiniciar (systemd/launchd) sem novo código de pareamento.
+//! - `--auto-approve`: aprova TODA confirmação local sem perguntar (somente testes).
 
-use crate::config::{default_data_dir, logs_dir, KeychainStore, MemoryStore, Settings, TokenStore};
+use crate::config::{default_data_dir, logs_dir, FileStore, KeychainStore, MemoryStore, Settings, TokenStore};
 use crate::core::{ConnState, Core, UiEvent};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -42,8 +51,35 @@ async fn main(args: &[String]) -> i32 {
     if args.iter().any(|a| a == "--no-confirm-live") {
         settings.confirm_live_mutable = false;
     }
-    let tokens: Box<dyn TokenStore> =
-        if args.iter().any(|a| a == "--keychain") { Box::new(KeychainStore) } else { Box::new(MemoryStore::default()) };
+    if args.iter().any(|a| a == "--attended") {
+        settings.unattended = false;
+    }
+    if args.iter().any(|a| a == "--unattended") {
+        if settings.allowed_dirs.is_empty() {
+            eprintln!("--unattended exige ao menos uma pasta liberada (--allow-dir PASTA): sem isso o modo não tem limite definido");
+            return 2;
+        }
+        settings.unattended = true;
+    }
+    if args.iter().any(|a| a == "--read-only") {
+        settings.read_only = true;
+    }
+    if args.iter().any(|a| a == "--read-write") {
+        settings.read_only = false;
+    }
+    let keychain = args.iter().any(|a| a == "--keychain");
+    let persist = args.iter().any(|a| a == "--persist-token");
+    if keychain && persist {
+        eprintln!("use --keychain OU --persist-token, não os dois");
+        return 2;
+    }
+    let tokens: Box<dyn TokenStore> = if keychain {
+        Box::new(KeychainStore)
+    } else if persist {
+        Box::new(FileStore::new(&data_dir))
+    } else {
+        Box::new(MemoryStore::default())
+    };
     let core = Core::new(data_dir, settings, tokens, true);
     if args.iter().any(|a| a == "--auto-approve") {
         core.auto_approve.store(true, Ordering::Relaxed);
@@ -57,8 +93,8 @@ async fn main(args: &[String]) -> i32 {
             return 2;
         }
         println!("PAIRED device_id={}", core.settings().device_id.unwrap_or_default());
-    } else if core.settings().server.is_some() && !args.iter().any(|a| a == "--keychain") {
-        eprintln!("settings.json tem um servidor, mas sem --keychain o token não persiste: informe --server e --code");
+    } else if core.settings().server.is_some() && !keychain && !persist {
+        eprintln!("settings.json tem um servidor, mas sem --keychain/--persist-token o token não persiste: informe --server e --code");
         return 2;
     }
 

@@ -128,6 +128,8 @@ pub struct ConfirmInput {
     pub confirm_live_mutable: bool,
     /// Pasta (cwd efetivo) já marcada como "sempre nesta pasta".
     pub folder_trusted: bool,
+    /// Modo sem supervisão: não há ninguém para confirmar chamadas ao vivo.
+    pub unattended: bool,
 }
 
 /// `requires_confirmation = mutable AND (offline_queued OR parked > 120s)` (§7),
@@ -139,7 +141,9 @@ pub fn needs_confirmation(i: &ConfirmInput) -> Option<ConfirmReason> {
     if i.from_pending || i.server_requires || i.parked_seconds.is_some_and(|s| s > PARK_CONFIRM_SECS) {
         return Some(ConfirmReason::Parked);
     }
-    if i.confirm_live_mutable && !i.folder_trusted {
+    // Sem supervisão a camada estrita não tem a quem perguntar: o limite passa a ser só a
+    // allowlist de pastas (aplicada por cada tool). A fila offline (acima) segue SEM exceção.
+    if i.confirm_live_mutable && !i.folder_trusted && !i.unattended {
         return Some(ConfirmReason::LocalStrict);
     }
     None
@@ -148,12 +152,27 @@ pub fn needs_confirmation(i: &ConfirmInput) -> Option<ConfirmReason> {
 /// Mutabilidade efetiva: o catálogo marca; para as tools cujo `action` o
 /// satélite define, a classificação local por ação é a autoridade (§14: no
 /// `terminal_job` só o `start` é mutável).
-pub fn effective_mutable(tool: &str, args: &serde_json::Value, frame_mutable: bool) -> bool {
+/// Chamadas que comprovadamente NÃO alteram o computador. Decisão LOCAL (o modo só leitura não
+/// confia no `mutable` do frame): tudo fora desta lista é tratado como escrita.
+pub fn is_read_only_call(tool: &str, args: &serde_json::Value) -> bool {
+    let action = args.get("action").and_then(|a| a.as_str()).unwrap_or("");
+    match tool {
+        "net_check" | "delegate_status" => true,
+        "filesystem" => matches!(action, "read" | "list" | "stat"),
+        "terminal_job" => matches!(action, "list" | "logs"),
+        _ => false,
+    }
+}
+
+pub fn effective_mutable(tool: &str, args: &serde_json::Value) -> bool {
     let action = args.get("action").and_then(|a| a.as_str()).unwrap_or("");
     match tool {
         "terminal_job" => action == "start",
         "filesystem" => !matches!(action, "read" | "list" | "stat"),
-        _ => frame_mutable,
+        "net_check" | "delegate_status" => false,
+        // terminal, browser, agent_delegate, site_credentials… e qualquer tool futura: a classificação
+        // é LOCAL e conservadora. O `mutable` do frame (vem do servidor) nunca afrouxa a política.
+        _ => true,
     }
 }
 
@@ -170,7 +189,24 @@ mod tests {
             server_requires: false,
             confirm_live_mutable: false,
             folder_trusted: false,
+            unattended: false,
         }
+    }
+
+    #[test]
+    fn unattended_skips_live_strict_but_never_the_offline_queue() {
+        let mut i = inp(true);
+        i.confirm_live_mutable = true;
+        i.unattended = true;
+        assert_eq!(needs_confirmation(&i), None, "ao vivo roda sem perguntar");
+        i.from_pending = true;
+        assert_eq!(needs_confirmation(&i), Some(ConfirmReason::Parked), "fila offline continua exigindo");
+        i.from_pending = false;
+        i.parked_seconds = Some(500);
+        assert_eq!(needs_confirmation(&i), Some(ConfirmReason::Parked));
+        i.parked_seconds = None;
+        i.mutable = false;
+        assert_eq!(needs_confirmation(&i), None);
     }
 
     #[test]
@@ -214,12 +250,32 @@ mod tests {
     }
 
     #[test]
+    fn read_only_allowlist_is_local_and_strict() {
+        assert!(is_read_only_call("net_check", &json!({"action":"http"})));
+        assert!(is_read_only_call("filesystem", &json!({"action":"read"})));
+        assert!(is_read_only_call("terminal_job", &json!({"action":"logs"})));
+        assert!(!is_read_only_call("filesystem", &json!({"action":"write"})));
+        assert!(!is_read_only_call("filesystem", &json!({})));
+        assert!(!is_read_only_call("terminal_job", &json!({"action":"stop"})));
+        assert!(!is_read_only_call("terminal_job", &json!({"action":"start"})));
+        // um shell não é provável de ser só leitura, mesmo que o servidor diga `mutable:false`
+        assert!(!is_read_only_call("terminal", &json!({"command":"ls"})));
+        assert!(!is_read_only_call("browser", &json!({})));
+        assert!(!is_read_only_call("coisa_nova", &json!({})));
+        assert!(!effective_mutable("net_check", &json!({})));
+        // o servidor dizer `mutable:false` não pode afrouxar nada: as tools de risco são sempre mutáveis
+        for t in ["terminal", "browser", "agent_delegate", "site_credentials", "tool_nova"] {
+            assert!(effective_mutable(t, &json!({})), "{t}");
+        }
+    }
+
+    #[test]
     fn terminal_job_only_start_is_mutable() {
-        assert!(effective_mutable("terminal_job", &json!({"action":"start"}), false));
-        assert!(!effective_mutable("terminal_job", &json!({"action":"logs"}), true));
-        assert!(!effective_mutable("filesystem", &json!({"action":"read"}), true));
-        assert!(effective_mutable("filesystem", &json!({"action":"write"}), false));
-        assert!(effective_mutable("terminal", &json!({}), true));
+        assert!(effective_mutable("terminal_job", &json!({"action":"start"})));
+        assert!(!effective_mutable("terminal_job", &json!({"action":"logs"})));
+        assert!(!effective_mutable("filesystem", &json!({"action":"read"})));
+        assert!(effective_mutable("filesystem", &json!({"action":"write"})));
+        assert!(effective_mutable("terminal", &json!({})));
     }
 
     #[test]

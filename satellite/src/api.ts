@@ -48,6 +48,10 @@ export interface Settings {
   allowed_dirs: string[];
   trusted_dirs: string[];
   confirm_live_mutable: boolean;
+  /** Modo sem supervisão: comandos ao vivo rodam sem confirmar; fila offline é recusada. */
+  unattended: boolean;
+  /** Modo só leitura: só consultas; recusa terminal, escrita e navegador. */
+  read_only: boolean;
   autostart: boolean;
   paused: boolean;
   /** legado (não usado) */
@@ -116,7 +120,7 @@ const mockSettings = (): Settings => ({
   server: "https://nexus.adimax.com.br", device_name: "MacBook Pro de Ana",
   allowed_dirs: ["/Users/ana/Projetos", "/Users/ana/Documentos/contratos"],
   trusted_dirs: ["/Users/ana/Projetos/nexus-api"],
-  confirm_live_mutable: true, autostart: true, paused: false, lang: "pt-BR",
+  confirm_live_mutable: true, unattended: false, read_only: false, autostart: true, paused: false, lang: "pt-BR",
   account_lang: params.get("lang"), onboarded: params.get("onb") !== "0",
 });
 

@@ -54,6 +54,12 @@ async def _connected(gw, token: str, want: bool) -> bool:
 
 
 @pytest.mark.timeout(600)
+def _audit(data_dir: Path) -> list[dict]:
+    log = data_dir / "audit.log"
+    assert log.exists(), "o satélite não gravou audit.log"
+    return [json.loads(line) for line in log.read_text().splitlines()]
+
+
 async def test_real_satellite_pairs_runs_terminal_refuses_outside_and_revokes(tmp_path: Path):
     allowed = tmp_path / "allowed"
     outside = tmp_path / "outside"
@@ -105,6 +111,20 @@ async def test_real_satellite_pairs_runs_terminal_refuses_outside_and_revokes(tm
         assert "fora das pastas liberadas" in blob, blob[:800]
         assert not (outside / "leak.txt").exists(), "satélite executou fora das pastas liberadas"
 
+        # 3b) auditoria local: write-ahead (start) + fim (end) de cada chamada, mesmo a recusada
+        entries = _audit(tmp_path / "satdata")
+        terminals = [e for e in entries if e["tool"] == "terminal"]
+        by_call: dict[str, list[dict]] = {}
+        for e in terminals:
+            by_call.setdefault(e["call_id"], []).append(e)
+        assert len(by_call) == 2, terminals
+        for evs in by_call.values():
+            assert [e["phase"] for e in evs] == ["start", "end"], evs  # toda intenção tem desfecho
+        ok_call, refused_call = sorted(by_call.values(), key=lambda evs: evs[0]["ts"])
+        assert ok_call[1]["outcome"] == "ok" and ok_call[0]["mutable"] is True
+        assert MARK in ok_call[0]["summary"] and ok_call[0]["decision"] == "approved_by_auto_approve_flag"
+        assert refused_call[1]["outcome"] == "erro" and "leak.txt" in refused_call[0]["summary"]
+
         # 4) revogar no servidor derruba o satélite
         async with gw.client(token) as u:
             devs = (await u.get("/api/satellite/devices")).json()
@@ -112,6 +132,65 @@ async def test_real_satellite_pairs_runs_terminal_refuses_outside_and_revokes(tm
             r = await u.delete(f"/api/satellite/devices/{devs[0]['device_id']}")
             assert r.status_code == 200, r.text
         assert await _connected(gw, token, False), "satélite revogado continuou conectado"
+    finally:
+        if sat is not None and sat.poll() is None:
+            sat.terminate()
+            try:
+                sat.wait(10)
+            except subprocess.TimeoutExpired:
+                sat.kill()
+        await _stop_gateway(gw)
+
+
+@pytest.mark.parametrize("mode", ["unattended", "read_only"])
+async def test_real_satellite_headless_modes(tmp_path: Path, mode: str):
+    """`--unattended`: roda sem NENHUMA confirmação (sem --auto-approve). `--read-only`: o terminal é
+    recusado localmente. Nos dois casos a decisão fica no audit.log."""
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    gw = await _start_gateway(
+        tmp_path, seed_skills=SEED, bridge_tools=["terminal", "filesystem"],
+        tool_script=[
+            {"tool": "terminal", "arguments": {
+                "command": f"echo {MARK} > proof.txt && cat proof.txt", "cwd": str(allowed)}},
+            {"content": "t1"},
+        ],
+    )
+    sat: subprocess.Popen | None = None
+    try:
+        master = await master_token(gw)
+        plan = await _plan(gw, master)
+        token, _uid = await invite_and_accept(gw, master, "dev@corp.com", plan)
+        async with gw.client(token) as u:
+            tk = (await u.post("/ext/reauth", json={"password": PASSWORD})).json()["ticket"]
+            invite = (await u.post("/api/satellite/pair-code", json={"ticket": tk})).json()
+        flag = "--unattended" if mode == "unattended" else "--read-only"
+        env = {**os.environ, "NEXUS_SATELLITE_CODE": invite["code"], "NEXUS_SATELLITE_STDERR": "1"}
+        sat = subprocess.Popen(
+            [str(BIN), "--headless", "--server", f"http://127.0.0.1:{gw.port}",
+             "--data-dir", str(tmp_path / "satdata"), "--allow-dir", str(allowed), flag],
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )
+        assert await _connected(gw, token, True), "satélite não conectou ao relay"
+
+        async with gw.client(token) as u:
+            frames, _ = await stream_chat(u, "rode", model="platform-test")
+            devs = (await u.get("/api/satellite/devices")).json()
+        blob = json.dumps(frames, ensure_ascii=False)
+        entries = _audit(tmp_path / "satdata")
+        (dev,) = devs
+        assert dev["read_only"] is (mode == "read_only") and dev["unattended"] is (mode == "unattended"), dev
+        if mode == "unattended":
+            assert MARK in blob, blob[:800]
+            assert (allowed / "proof.txt").read_text().strip() == MARK
+            assert [e["phase"] for e in entries] == ["start", "end"]
+            assert entries[0]["decision"] == "unattended" and entries[1]["outcome"] == "ok"
+        else:
+            assert "read_only_device" in blob, blob[:800]
+            assert not (allowed / "proof.txt").exists(), "executou em modo só leitura"
+            assert [e["phase"] for e in entries] == ["end"], entries  # recusa: nada foi iniciado
+            assert entries[0]["decision"] == "refused_read_only" and entries[0]["error_code"] == "read_only_device"
+        assert all(e["mode"][mode] is True for e in entries)
     finally:
         if sat is not None and sat.poll() is None:
             sat.terminate()

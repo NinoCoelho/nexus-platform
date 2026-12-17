@@ -277,6 +277,9 @@ fn remove_allowed_dir(core: Cx, path: String) {
     core.update_settings(|s| {
         s.allowed_dirs.retain(|p| *p != path);
         s.trusted_dirs.retain(|p| !std::path::Path::new(p).starts_with(&path));
+        if s.allowed_dirs.is_empty() {
+            s.unattended = false; // sem pastas liberadas o modo sem supervisão não pode ficar ligado
+        }
     });
 }
 
@@ -288,6 +291,20 @@ fn remove_trusted_dir(core: Cx, path: String) {
 #[tauri::command]
 fn set_confirm_live(core: Cx, enabled: bool) {
     core.update_settings(|s| s.confirm_live_mutable = enabled);
+}
+
+#[tauri::command]
+fn set_unattended(core: Cx, enabled: bool) -> Result<(), String> {
+    if enabled && core.settings().allowed_dirs.is_empty() {
+        return Err(crate::i18n::tr(core.lang(), "err.unattendedNeedsDir"));
+    }
+    core.update_settings(|s| s.unattended = enabled);
+    Ok(())
+}
+
+#[tauri::command]
+fn set_read_only(core: Cx, enabled: bool) {
+    core.update_settings(|s| s.read_only = enabled);
 }
 
 #[tauri::command]
@@ -372,6 +389,8 @@ pub fn run() {
             remove_allowed_dir,
             remove_trusted_dir,
             set_confirm_live,
+            set_unattended,
+            set_read_only,
             set_device_name,
             set_autostart,
             open_logs_dir,

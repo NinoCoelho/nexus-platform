@@ -6,6 +6,7 @@ pub mod credential;
 pub mod delegate;
 pub mod fs;
 pub mod jobs;
+pub mod net;
 pub mod terminal;
 
 use crate::core::{CancelRx, Core};
@@ -44,6 +45,7 @@ pub const SUPPORTED_TOOLS: &[&str] = &[
     "site_credentials",
     "site_credential_fill",
     "browser",
+    "net_check",
 ];
 
 /// Streaming de saída (`tool_progress`, §6.4) com spill > 1 MiB.
@@ -140,6 +142,7 @@ pub async fn run(ctx: &Ctx) -> ToolResult {
         "delegate_status" => delegate::status(ctx).await,
         "site_credentials" | "site_credential_fill" => credential::run(ctx).await,
         "browser" => browser::run(ctx).await,
+        "net_check" => net::run(ctx).await,
         other => Err(ToolError::new("unknown_tool", format!("tool '{other}' não existe neste satélite"))),
     }
 }
@@ -197,6 +200,18 @@ pub fn summarize(call: &ToolCall, d: &Describe) -> String {
 
 pub fn os_label() -> &'static str {
     std::env::consts::OS
+}
+
+/// Nome da máquina (gethostname). Só informativo: o alias que o agente usa é do usuário.
+pub fn hostname() -> String {
+    let mut buf = [0u8; 256];
+    // SAFETY: buf tem 256 bytes e gethostname escreve no máximo `len` (com NUL em caso de truncamento).
+    let rc = unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) };
+    if rc != 0 {
+        return String::new();
+    }
+    let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+    String::from_utf8_lossy(&buf[..end]).trim().to_string()
 }
 
 pub fn executed_on(cwd: &str) -> Value {

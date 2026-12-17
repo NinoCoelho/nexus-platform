@@ -3,6 +3,7 @@
 //! A lógica (bridge, tools, políticas) não depende de Tauri: o binário roda com
 //! `--headless` sobre o mesmo `Core` que a janela/bandeja usam.
 
+pub mod audit;
 pub mod bridge;
 pub mod calls;
 pub mod config;

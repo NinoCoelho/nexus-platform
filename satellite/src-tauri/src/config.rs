@@ -21,6 +21,14 @@ pub struct Settings {
     /// Pastas marcadas "Sempre nesta pasta" (só dispensam a confirmação local estrita).
     pub trusted_dirs: Vec<String>,
     pub confirm_live_mutable: bool,
+    /// Modo sem supervisão (servidores sem tela): chamadas AO VIVO que alteram algo rodam sem
+    /// confirmar (sempre dentro de `allowed_dirs`); operações da fila offline são recusadas
+    /// automaticamente (nunca executadas). Só pode ser ligado com ao menos uma pasta liberada.
+    pub unattended: bool,
+    /// Modo só leitura: recusa QUALQUER chamada que não seja comprovadamente de leitura
+    /// (classificação local, não a do servidor): sem `terminal`, sem escrita, sem navegador.
+    /// Leitura de arquivos, `net_check` e consulta de jobs seguem. Combina com `unattended`.
+    pub read_only: bool,
     pub autostart: bool,
     pub paused: bool,
     /// Legado (não usado): o idioma efetivo vem de `account_lang` › SO › en.
@@ -49,6 +57,8 @@ impl Default for Settings {
             allowed_dirs: vec![],
             trusted_dirs: vec![],
             confirm_live_mutable: true,
+            unattended: false,
+            read_only: false,
             autostart: false,
             paused: false,
             lang: "pt-BR".into(),
@@ -194,9 +204,86 @@ impl TokenStore for MemoryStore {
     }
 }
 
+/// Token em arquivo (`device-token.json`, 0600 no Unix) para servidores sem Keychain que
+/// precisam reconectar sozinhos após reiniciar (`--persist-token`).
+pub struct FileStore {
+    path: PathBuf,
+    lock: Mutex<()>,
+}
+
+impl FileStore {
+    pub fn new(data_dir: &Path) -> Self {
+        FileStore { path: data_dir.join("device-token.json"), lock: Mutex::new(()) }
+    }
+
+    fn read(&self) -> BTreeMap<String, String> {
+        std::fs::read_to_string(&self.path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    }
+
+    fn write(&self, map: &BTreeMap<String, String>) -> Result<(), String> {
+        use std::io::Write;
+        if let Some(dir) = self.path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        let tmp = self.path.with_extension("json.tmp");
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600); // o token nunca fica legível por outros usuários
+        }
+        let mut f = opts.open(&tmp).map_err(|e| e.to_string())?;
+        f.write_all(&serde_json::to_vec(map).unwrap_or_default()).map_err(|e| e.to_string())?;
+        drop(f);
+        std::fs::rename(&tmp, &self.path).map_err(|e| e.to_string())
+    }
+}
+
+impl TokenStore for FileStore {
+    fn get(&self, server: &str) -> Option<String> {
+        let _g = self.lock.lock().ok()?;
+        self.read().get(server).cloned()
+    }
+    fn set(&self, server: &str, token: &str) -> Result<(), String> {
+        let _g = self.lock.lock().map_err(|e| e.to_string())?;
+        let mut m = self.read();
+        m.insert(server.into(), token.into());
+        self.write(&m)
+    }
+    fn delete(&self, server: &str) {
+        if let Ok(_g) = self.lock.lock() {
+            let mut m = self.read();
+            if m.remove(server).is_some() {
+                let _ = self.write(&m);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_store_roundtrip_and_private_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        let st = FileStore::new(dir.path());
+        assert_eq!(st.get("https://a"), None);
+        st.set("https://a", "tok-a").unwrap();
+        st.set("https://b", "tok-b").unwrap();
+        // outra instância (reinício do processo) enxerga o token
+        assert_eq!(FileStore::new(dir.path()).get("https://a").as_deref(), Some("tok-a"));
+        st.delete("https://a");
+        assert_eq!(st.get("https://a"), None);
+        assert_eq!(st.get("https://b").as_deref(), Some("tok-b"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dir.path().join("device-token.json")).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
 
     #[test]
     fn server_normalization_enforces_tls_off_loopback() {
