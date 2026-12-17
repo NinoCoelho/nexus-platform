@@ -167,16 +167,14 @@
 
 /* Mapeamento de dados: painel, campo rico (chips + autocomplete) */
 .vf-wrap { position: relative; flex: 1; min-width: 0; border-radius: var(--radius-control); background: var(--surface); }
-.vf-wrap > .input { position: relative; z-index: 1; }
-.var-field .vf-wrap > .input.vf-on { background: transparent; color: transparent; caret-color: var(--text); }
-.var-field .vf-wrap > .input.vf-on::placeholder { color: var(--text-muted); }
-.vf-back { position: absolute; inset: 0; z-index: 0; overflow: hidden; border: 1px solid transparent; pointer-events: none; color: var(--text); }
-.vf-back:not(.multi) { display: flex; align-items: center; padding: 0 var(--space-3); }
-.vf-back.multi { padding: var(--space-2) var(--space-3); line-height: 1.45; }
-.vf-text { white-space: pre; }
-.vf-back.multi .vf-text { white-space: pre-wrap; word-break: break-word; }
-.vf-chip { background: var(--accent-subtle); color: var(--accent); border-radius: 3px; box-shadow: 0 0 0 1px var(--accent-subtle); font-family: var(--font-mono); font-size: .92em; }
-.vf-chip.bad { background: var(--danger-bg); color: var(--danger); box-shadow: 0 0 0 1px var(--danger-bg); }
+.vf-wrap > .input { position: relative; z-index: 1; display: block; width: 100%; }
+/* The field keeps its own (real, visible) text and caret; the backdrop behind it only paints the chip backgrounds. */
+.var-field .vf-wrap > .input.vf-on { background: transparent; }
+.vf-back { position: absolute; left: 0; top: 0; z-index: 0; overflow: hidden; pointer-events: none; color: transparent; border-style: solid; border-color: transparent; margin: 0; }
+.vf-back:not(.multi) { white-space: pre; display: flex; align-items: center; }
+.vf-back.multi { white-space: pre-wrap; overflow-wrap: break-word; }
+.vf-chip { color: transparent; background: var(--accent-subtle); border-radius: 3px; box-shadow: 0 0 0 1px var(--accent-subtle); padding: 0; }
+.vf-chip.bad { background: var(--danger-bg); box-shadow: 0 0 0 1px var(--danger); }
 .dp { border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); margin-bottom: var(--space-3); }
 .dp-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-2); }
 .dp-toggle { background: none; border: 0; font: inherit; font-size: var(--text-sm); font-weight: 600; color: var(--text); cursor: pointer; padding: var(--space-1) 0; }

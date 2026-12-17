@@ -47,7 +47,7 @@
   font-weight: bold;
 }
 
-.cbx-list {
+.cbx .cbx-list {
   position: absolute;
   top: 100%;
   left: 0;
@@ -88,7 +88,7 @@
   color: var(--accent);
 }
 
-.cbx-empty {
+.cbx .cbx-empty {
   padding: 8px 10px;
   font-size: 12px;
   color: var(--text-muted);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../../i18n";
 import { Popover } from "../../Popover";
 import { type Variable, activeExpr, completeExpr, filterPaths, insertAt, isKnownPath } from "./variables";
@@ -78,10 +78,9 @@ export function VarField({ value, onChange, variables, multiline, placeholder, i
   const owner = useRef({}).current;
   const map = useDataMap();
   const [caret, setCaret] = useState(0);
-  const [focused, setFocused] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
+  /** Autocomplete only while the user is typing an expression: armed by input, disarmed by clicks, blur, Esc. */
+  const [armed, setArmed] = useState(false);
   const [sel, setSel] = useState(0);
-  const [scroll, setScroll] = useState({ left: 0, top: 0 });
   const valueRef = useRef(value);
   valueRef.current = value;
   const onChangeRef = useRef(onChange);
@@ -90,59 +89,88 @@ export function VarField({ value, onChange, variables, multiline, placeholder, i
   const insert = (token: string) => {
     const n = el.current;
     const v = valueRef.current;
-    const r = insertAt(v, token, n?.selectionStart ?? v.length, n?.selectionEnd ?? v.length);
+    // A field the user never focused has its caret at 0: append instead of prepending.
+    const at = n && touched.current ? n.selectionStart ?? v.length : v.length;
+    const end = n && touched.current ? n.selectionEnd ?? at : at;
+    const r = insertAt(v, token, at, end);
     onChangeRef.current(r.value);
+    touched.current = true;
     requestAnimationFrame(() => { n?.focus(); n?.setSelectionRange(r.caret, r.caret); });
   };
-  const pick = insert;
+  const touched = useRef(false);
   useEffect(() => () => clearActiveField(owner), [owner]);
 
   const paths = useMemo(() => map?.paths ?? (variables ?? []).map((v) => v.token.replace(/^\$\{|\}$/g, "")), [map, variables]);
-  const act = focused && !dismissed ? activeExpr(value, caret) : null;
+  const act = armed ? activeExpr(value, caret) : null;
   const options = useMemo(() => (act ? filterPaths(paths, act.query) : []), [act?.query, paths]); // eslint-disable-line react-hooks/exhaustive-deps
-  const open = !!act && options.length > 0;
+  const open = options.length > 0;
   const cur = Math.min(sel, Math.max(0, options.length - 1));
   const accept = (path: string) => {
     const r = completeExpr(value, caret, path);
+    setArmed(false);
     if (!r) return;
     onChange(r.value);
-    setDismissed(false);
     requestAnimationFrame(() => { el.current?.focus(); el.current?.setSelectionRange(r.caret, r.caret); setCaret(r.caret); });
   };
-  const sync = () => {
-    const n = el.current;
-    if (!n) return;
-    setCaret(n.selectionStart ?? 0);
-    setScroll({ left: n.scrollLeft, top: n.scrollTop });
+
+  const hasChips = value.includes("${");
+  /** The backdrop must lay text out exactly like the field: copy the metrics that affect wrapping and position. */
+  const mirror = () => {
+    const n = el.current, b = back.current;
+    if (!n || !b) return;
+    const cs = getComputedStyle(n);
+    for (const k of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing", "lineHeight", "textIndent", "tabSize",
+      "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth", "boxSizing"] as const) {
+      b.style[k] = cs[k];
+    }
+    // The field's own scrollbar narrows its text box; keep the backdrop's wrapping width identical.
+    b.style.width = `${n.clientWidth + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth)}px`;
+    b.style.height = `${n.offsetHeight}px`;
+    b.scrollTop = n.scrollTop;
+    b.scrollLeft = n.scrollLeft;
   };
+  useLayoutEffect(mirror);
+  useEffect(() => {
+    const n = el.current;
+    if (!n || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => mirror());
+    ro.observe(n);
+    return () => ro.disconnect();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const caretNow = () => setCaret(el.current?.selectionStart ?? 0);
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (!open) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setSel((cur + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length); }
     else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); accept(options[cur]); }
-    else if (e.key === "Escape") { e.stopPropagation(); setDismissed(true); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setArmed(false); }
   };
-  const hasChips = value.includes("${");
   const check = (expr: string) => (map ? isKnownPath(expr, map.index) : null);
   const common = {
     ref: el, id, value, placeholder, "aria-label": rest["aria-label"],
+    "aria-autocomplete": "list" as const, "aria-expanded": open,
     className: `input ${multiline ? "textarea" : ""} ${hasChips ? "vf-on" : ""}`,
-    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => { onChange(e.target.value); setDismissed(false); setSel(0); requestAnimationFrame(sync); },
-    onFocus: () => { setFocused(true); setActiveField(owner, insert); sync(); },
-    onBlur: () => setFocused(false),
-    onSelect: sync, onKeyUp: sync, onClick: sync, onScroll: sync, onKeyDown,
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      onChange(e.target.value); setCaret(e.target.selectionStart ?? 0); setArmed(true); setSel(0);
+    },
+    onFocus: () => { touched.current = true; setActiveField(owner, insert); },
+    onBlur: () => setArmed(false),
+    onMouseDown: () => setArmed(false),
+    onKeyUp: (e: React.KeyboardEvent) => { if (!open || !["ArrowDown", "ArrowUp", "Enter", "Tab"].includes(e.key)) caretNow(); },
+    onSelect: caretNow,
+    onScroll: mirror,
+    onKeyDown,
     onDrop: () => { setActiveField(owner, insert); }, // the browser itself inserts the dropped text/plain at the pointer
   };
   return (
     <div className={`var-field ${multiline ? "multi" : ""}`}>
       <div ref={wrap} className="vf-wrap">
         {hasChips && (
-          <div ref={back} className={`vf-back ${multiline ? "multi" : ""}`} aria-hidden="true">
-            <div className="vf-text" style={{ transform: `translate(${-scroll.left}px, ${-scroll.top}px)` }}><Highlight value={value} check={check} /></div>
-          </div>
+          <div ref={back} className={`vf-back ${multiline ? "multi" : ""}`} aria-hidden="true"><Highlight value={value} check={check} /></div>
         )}
         {multiline ? <textarea rows={3} {...common} /> : <input {...common} />}
       </div>
-      <Popover open={open} anchor={wrap} onClose={() => setDismissed(true)} width={320} label={t("workflows.ed.insertVar")}>
+      <Popover open={open} anchor={wrap} onClose={() => setArmed(false)} width={320} label={t("workflows.ed.insertVar")}>
         <ul className="cbx-list" role="listbox">
           {options.map((p, i) => (
             <li key={p} role="option" aria-selected={i === cur} className={`cbx-opt ${i === cur ? "active" : ""}`}
@@ -152,7 +180,7 @@ export function VarField({ value, onChange, variables, multiline, placeholder, i
           ))}
         </ul>
       </Popover>
-      {variables && <VariablePicker variables={variables} onPick={pick} />}
+      {variables && <VariablePicker variables={variables} onPick={insert} />}
     </div>
   );
 }
