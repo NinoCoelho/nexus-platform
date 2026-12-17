@@ -123,3 +123,28 @@ def test_hook_route_accepts_dedupes_and_validates(ctx):
     assert c.post("/workflows/events/hook", json=_hook_body(idempotency_key="e" * 32, payload_b64=big)).status_code == 413
     allowed["on"] = False
     assert c.post("/workflows/events/hook", json=_hook_body(idempotency_key="f" * 32)).status_code == 403
+
+
+def test_parse_and_render_roundtrip_for_the_visual_editor(ctx):
+    c, allowed, _ = ctx
+    r = c.post("/workflows/parse", json={"yaml": "# note\n" + WF}).json()
+    assert r["ok"] and r["errors"] == []
+    doc = r["doc"]
+    assert [s["id"] for s in doc["stages"]] == ["a", "b"] and doc["triggers"] == [{"type": "webhook"}]
+    doc["stages"].append({"id": "c", "type": "tool", "tool": "echo", "run_after": ["b"]})
+    out = c.post("/workflows/render", json={"doc": doc}).json()
+    assert out["errors"] == []
+    assert out["yaml"].index("id: flow") < out["yaml"].index("stages:")  # key order kept
+    again = c.post("/workflows/parse", json={"yaml": out["yaml"]}).json()
+    assert [s["id"] for s in again["doc"]["stages"]] == ["a", "b", "c"]
+    # an invalid-but-parseable manifest still opens in the canvas, with its problems listed
+    bad = c.post("/workflows/parse", json={"yaml": "id: x\nstages:\n  - {id: a, type: tool}\n"}).json()
+    assert bad["ok"] and bad["doc"]["stages"][0]["id"] == "a" and bad["errors"]
+    # render reports validation errors too, instead of refusing
+    assert c.post("/workflows/render", json={"doc": {"id": "x", "stages": []}}).json()["errors"]
+    # non-mapping / broken YAML
+    assert c.post("/workflows/parse", json={"yaml": "- a\n- b"}).json()["ok"] is False
+    assert c.post("/workflows/parse", json={"yaml": "a: [unclosed"}).json()["ok"] is False
+    allowed["on"] = False
+    assert c.post("/workflows/parse", json={"yaml": WF}).status_code == 403
+    assert c.post("/workflows/render", json={"doc": {}}).status_code == 403

@@ -65,6 +65,12 @@ export const workflows = {
   get: (id: string) => call<WorkflowDetail>("GET", `/workflows/${e(id)}`),
   save: (id: string, yaml: string) => call<{ ok: boolean; graph: Graph }>("PUT", `/workflows/${e(id)}`, { yaml }),
   validate: (yaml: string) => call<{ ok: boolean; errors: string[] }>("POST", "/workflows/validate", { yaml }),
+  /** YAML -> JSON do editor visual (abre mesmo um manifesto que o validador recusa). */
+  parse: (yaml: string) =>
+    call<{ ok: boolean; doc: Record<string, unknown> | null; errors: string[] }>("POST", "/workflows/parse", { yaml }),
+  /** JSON do editor visual -> YAML canônico (a ordem das chaves é mantida; comentários não). */
+  render: (doc: Record<string, unknown>) =>
+    call<{ yaml: string; errors: string[] }>("POST", "/workflows/render", { doc }),
   remove: (id: string) => call<{ ok: boolean }>("DELETE", `/workflows/${e(id)}`),
   setEnabled: (id: string, on: boolean) =>
     call<{ enabled: boolean; webhook_path: string | null }>("POST", `/workflows/${e(id)}/${on ? "enable" : "disable"}`),

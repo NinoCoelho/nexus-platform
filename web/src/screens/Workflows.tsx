@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../components/Button";
 import { Input } from "../components/Input";
-import MermaidBlock from "../components/markdown/MermaidBlock";
 import { ConfirmDialog } from "../components/ui";
 import {
   FeatureDisabledError, NEW_TEMPLATE, ValidationFailed, workflows,
   type RunStatus, type WorkflowDetail, type WorkflowSummary,
 } from "../components/workflows/api";
-import { graphToMermaid } from "../components/workflows/graph";
+import type { WfDoc } from "../components/workflows/canvasModel";
+import WorkflowCanvas from "../components/workflows/WorkflowCanvas";
 import { errorMessage, useT } from "../i18n";
 import "../styles/workflows.css";
 
@@ -92,6 +92,11 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
   const [runId, setRunId] = useState<string | null>(null);
   const [run, setRun] = useState<RunStatus | null>(null);
   const [del, setDel] = useState(false);
+  const [doc, setDoc] = useState<WfDoc | null>(null);
+  const [parseErrors, setParseErrors] = useState<string[]>([]);
+  const [problems, setProblems] = useState<string[]>([]);
+  const rendered = useRef("");   // YAML que o próprio canvas gerou: já está refletido em `doc`
+  const renderSeq = useRef(0);   // só a última edição do canvas vale (respostas podem chegar fora de ordem)
 
   const load = useCallback(async () => {
     try {
@@ -101,6 +106,35 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
     } catch (e) { setError(errorMessage(e)); }
   }, [id]);
   useEffect(() => { void load(); }, [load]);
+
+  // YAML (digitado ou carregado) -> documento do canvas.
+  useEffect(() => {
+    if (!text || text === rendered.current) return;
+    let stop = false;
+    const timer = setTimeout(async () => {
+      try {
+        const r = await workflows.parse(text);
+        if (stop) return;
+        setDoc(r.ok ? (r.doc as WfDoc) : null);
+        setParseErrors(r.ok ? [] : r.errors);
+        setProblems(r.ok ? r.errors : []);
+      } catch (e) { if (!stop) setError(errorMessage(e)); }
+    }, 300);
+    return () => { stop = true; clearTimeout(timer); };
+  }, [text]);
+
+  // Edição no canvas -> YAML canônico (o texto vira "alterado"; só grava ao salvar).
+  const onCanvas = (next: WfDoc) => {
+    setDoc(next);
+    const seq = ++renderSeq.current;
+    void workflows.render(next).then((r) => {
+      if (seq !== renderSeq.current) return;
+      rendered.current = r.yaml;
+      setText(r.yaml);
+      setProblems(r.errors);
+    }).catch((e) => setError(errorMessage(e)));
+  };
+  const revert = () => { if (wf) { rendered.current = ""; renderSeq.current++; setText(wf.yaml); setErrors([]); setInfo(""); } };
 
   // Acompanha a execução selecionada enquanto ela não termina.
   useEffect(() => {
@@ -171,15 +205,14 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
           <div className="wf-actions">
             <Button size="compact" onClick={() => void validate()}>{t("workflows.validate")}</Button>
             <Button size="compact" variant="primary" onClick={() => void save()} disabled={!dirty}>{t("workflows.save")}</Button>
+            <Button size="compact" onClick={revert} disabled={!dirty}>{t("workflows.canvas.revert")}</Button>
           </div>
           {errors.length > 0 && <ul className="wf-errors">{errors.map((m, i) => <li key={i}>{m}</li>)}</ul>}
         </section>
         <section className="wf-col">
           <h3 className="wf-h">{t("workflows.graph")}</h3>
           <div className="wf-graph">
-            {wf?.graph.valid && wf.graph.nodes.length > 0
-              ? <MermaidBlock code={graphToMermaid(wf.graph, run)} fallback={<pre className="wf-code">{wf.graph.nodes.map((n) => n.id).join(" → ")}</pre>} />
-              : <p className="wf-note">{(wf?.graph.errors ?? []).join(" · ") || "…"}</p>}
+            <WorkflowCanvas doc={doc} parseErrors={parseErrors} problems={problems} run={run} onChange={onCanvas} />
           </div>
           {paused && (
             <div className="wf-actions">

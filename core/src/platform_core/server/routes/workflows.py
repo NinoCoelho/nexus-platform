@@ -11,6 +11,7 @@ import json
 import re
 from typing import Any
 
+import yaml
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
@@ -94,6 +95,38 @@ async def receive_hook(body: HookBody, svc: WorkflowService = Depends(_svc)) -> 
 @router.get("")
 async def list_workflows(svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
     return {"workflows": svc.list()}
+
+
+class DocBody(BaseModel):
+    doc: dict[str, Any]
+
+
+_MAX_DOC_BYTES = 256 * 1024
+
+
+@router.post("/parse")
+async def parse_yaml(body: YamlBody, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
+    """YAML → plain JSON for the visual editor. Semantic problems do not block it: the canvas
+    can open (and fix) a workflow that the validator rejects. Only YAML that is not a mapping fails."""
+    if len(body.yaml.encode("utf-8")) > _MAX_DOC_BYTES:
+        raise HTTPException(status_code=413, detail="workflow too large")
+    try:
+        doc = yaml.safe_load(body.yaml)
+    except yaml.YAMLError as e:
+        return {"ok": False, "doc": None, "errors": [f"invalid YAML: {e}"]}
+    if not isinstance(doc, dict):
+        return {"ok": False, "doc": None, "errors": ["manifest must be a mapping"]}
+    # safe_load can yield dates/sets; round-trip through JSON so the client gets plain data.
+    return {"ok": True, "doc": json.loads(json.dumps(doc, default=str)), "errors": svc.validate(body.yaml)}
+
+
+@router.post("/render")
+async def render_yaml(body: DocBody, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
+    """JSON from the visual editor → canonical YAML (key order kept; comments are not)."""
+    if len(json.dumps(body.doc, default=str).encode("utf-8")) > _MAX_DOC_BYTES:
+        raise HTTPException(status_code=413, detail="workflow too large")
+    text = yaml.safe_dump(body.doc, sort_keys=False, allow_unicode=True, default_flow_style=False, width=100)
+    return {"yaml": text, "errors": svc.validate(text)}
 
 
 @router.post("/validate")
