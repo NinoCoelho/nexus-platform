@@ -27,6 +27,7 @@ target/
 !satellite/src-tauri/icons/*.png
 !chrome/icons/*.png
 !brand/**/*.png
+!ios/Nexus/Assets.xcassets/**/*.png
 
 # memória local de agentes (não versionar)
 **/.claude/agent-memory/

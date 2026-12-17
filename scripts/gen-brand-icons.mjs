@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Gera o ícone da marca ("n" itálico + ponto vermelho) em todos os tamanhos usados
-// pelo web, admin, extensão Chrome e satélite (Tauri). Fonte única: este arquivo.
+// pelo web, admin, extensão Chrome, satélite (Tauri) e app iOS. Fonte única: este arquivo.
 // Uso: node scripts/gen-brand-icons.mjs [--preview <dir>]   (sem flag: grava no repo)
 //      Requer: web/node_modules (playwright-core + chromium) e, p/ o .icns, macOS (iconutil).
 import { chromium } from "../web/node_modules/playwright-core/index.mjs";
@@ -55,6 +55,8 @@ const jobs = [
   // satélite (Tauri) — a bandeja continua monocromática (template do SO), não muda
   [32, "satellite/src-tauri/icons/32x32.png"], [128, "satellite/src-tauri/icons/128x128.png"],
   [256, "satellite/src-tauri/icons/128x128@2x.png"], [512, "satellite/src-tauri/icons/icon.png"],
+  // iOS: 1024 quadrado cheio e opaco (sem alpha) — o iOS aplica a máscara de cantos
+  [1024, "ios/Nexus/Assets.xcassets/AppIcon.appiconset/AppIcon.png", { radius: 0, opaque: true }],
 ];
 for (const [px, rel, o] of jobs) { await render(px, dest(rel), o); console.log("ok", rel); }
 
