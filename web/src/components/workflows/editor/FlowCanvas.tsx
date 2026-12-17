@@ -12,7 +12,8 @@ import {
 import { useT } from "../../../i18n";
 import { toast } from "../../ui";
 import type { Connector, RunStatus, TriggerDef } from "../api";
-import { type StageDoc, type WfDoc, stagesOf, toggleDep, wouldCycle } from "../canvasModel.ts";
+import { type WfDoc, stagesOf, toggleDep, wouldCycle } from "../canvasModel.ts";
+import { connectorOf } from "./catalogModel.ts";
 import {
   NODE_H, NODE_W, arrange, positions, removeStageClean, removeTrigger, setPos, stageSummary,
   triggerKey, triggerSummary, triggersOf,
@@ -28,22 +29,14 @@ export const iconFor = (name: string | undefined): LucideIcon => ICONS[name ?? "
 
 export type Selection = { kind: "stage"; id: string } | { kind: "trigger"; index: number } | null;
 
-interface Ctx { onAddAfter: (id: string | null) => void; onInsert: (from: string, to: string | null) => void }
-const CanvasCtx = createContext<Ctx>({ onAddAfter: () => {}, onInsert: () => {} });
-
-type NodeData = Record<string, unknown> & { title?: string; sub?: string; icon?: string; status?: string; problem?: boolean; id?: string };
-
-/** Connector that owns a stage, for its icon/label. Native stages map by type; tools by name; MCP by server+tool. */
-export function connectorOf(catalog: Connector[], s: StageDoc): { connector?: Connector; label: string } {
-  for (const c of catalog) {
-    for (const a of c.actions) {
-      const b = a.binding;
-      const hit = b.type === s.type && (b.type === "tool" ? b.tool === s.tool : b.type === "mcp_tool" ? b.server === s.server && b.tool === s.tool : true);
-      if (hit) return { connector: c, label: b.type === "tool" || b.type === "mcp_tool" ? a.label : c.name };
-    }
-  }
-  return { label: String(s.type) };
+interface Ctx {
+  onAddAfter: (id: string | null) => void;
+  onInsert: (from: string, to: string | null) => void;
+  onAnswer: (ok: boolean) => void;
 }
+const CanvasCtx = createContext<Ctx>({ onAddAfter: () => {}, onInsert: () => {}, onAnswer: () => {} });
+
+type NodeData = Record<string, unknown> & { title?: string; sub?: string; icon?: string; status?: string; problem?: boolean; id?: string; error?: string };
 
 function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
   const { t } = useT();
@@ -58,6 +51,13 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
         {data.problem && <span className="wfx-prob" title={t("workflows.ed.canvas.problem")}>!</span>}</div>
       <div className="wfx-node-id">{data.id}</div>
       {data.sub && <div className="wfx-node-sub">{data.sub}</div>}
+      {data.error && <div className="wfx-node-err" title={data.error}>{data.error}</div>}
+      {data.status === "PAUSED" && (
+        <div className="wfx-gate nodrag">
+          <button type="button" className="btn btn-primary compact" onClick={(e) => { e.stopPropagation(); ctx.onAnswer(true); }}>{t("workflows.approve")}</button>
+          <button type="button" className="btn btn-secondary compact" onClick={(e) => { e.stopPropagation(); ctx.onAnswer(false); }}>{t("workflows.reject")}</button>
+        </div>
+      )}
       <Handle type="source" position={Position.Right} />
       <button type="button" className="wfx-add nodrag" aria-label={t("workflows.ed.canvas.addAfter")} title={t("workflows.ed.canvas.addAfter")}
         onClick={(e) => { e.stopPropagation(); ctx.onAddAfter(String(data.id)); }}>+</button>
@@ -119,9 +119,10 @@ interface Props {
   onChange: (doc: WfDoc) => void;
   onAddAfter: (stageId: string | null) => void;
   onInsert: (from: string, to: string | null) => void;
+  onAnswer: (ok: boolean) => void;
 }
 
-function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelect, onChange, onAddAfter, onInsert }: Props) {
+function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelect, onChange, onAddAfter, onInsert, onAnswer }: Props) {
   const { t } = useT();
   const rf = useReactFlow();
   const stages = stagesOf(doc);
@@ -140,7 +141,7 @@ function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelec
       out.push({
         id: s.id, type: "step", position: pos[s.id] ?? { x: 0, y: 0 },
         selected: selection?.kind === "stage" && selection.id === s.id,
-        data: { id: s.id, title: c.label, icon: c.connector?.icon, sub: stageSummary(s), status: run?.stages[s.id]?.status, problem: bad.has(s.id) },
+        data: { id: s.id, title: c.label, icon: c.connector?.icon, sub: stageSummary(s), status: run?.stages[s.id]?.status, error: run?.stages[s.id]?.error ?? undefined, problem: bad.has(s.id) },
       });
     }
     if (stages.length === 0) out.push({ id: "@add", type: "add", position: { x: NODE_W + 96, y: 0 }, data: {}, selectable: false, draggable: false, deletable: false });
@@ -216,7 +217,7 @@ function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelec
   useEffect(() => { if (!didFit.current && nodes.length) { didFit.current = true; fit(); } }, [nodes.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <CanvasCtx.Provider value={{ onAddAfter, onInsert }}>
+    <CanvasCtx.Provider value={{ onAddAfter, onInsert, onAnswer }}>
       <ReactFlow
         nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onNodesChange={onNodesChange}
         onNodeDragStop={(_, n) => { if (!n.id.startsWith("@add")) onChange(setPos(doc, n.id, n.position)); }}

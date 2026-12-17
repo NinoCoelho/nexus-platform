@@ -11,7 +11,9 @@ import { type WfDoc, setStageField, stagesOf } from "../canvasModel.ts";
 import { CodeModal } from "./CodeModal";
 import FlowCanvas, { type Selection } from "./FlowCanvas";
 import { StepDrawer } from "./StepDrawer";
+import { RunPanel } from "./RunPanel";
 import { StepPicker } from "./StepPicker";
+import { TestDialog, type TestSample } from "./TestDialog";
 import { TriggerDrawer } from "./TriggerDrawer";
 import type { Widgets } from "./SchemaForm";
 import {
@@ -51,6 +53,8 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
   const [runId, setRunId] = useState<string | null>(null);
   const [run, setRun] = useState<RunStatus | null>(null);
   const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [panel, setPanel] = useState(false);
   const trigBtn = useRef<HTMLButtonElement>(null);
   const doc = hist.present;
   const dirty = doc !== null && JSON.stringify(doc) !== baseline;
@@ -134,10 +138,13 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
     if (p.ok && p.doc) { setHist(hNew(p.doc as WfDoc)); setBaseline(JSON.stringify(p.doc)); setSel(null); }
   }); };
 
-  const runNow = () => guard(async () => {
+  const runTest = (sample: TestSample) => guard(async () => {
+    setTesting(false);
     if (dirty && !(await save())) return;
-    const r = await workflows.run(id);
+    const r = await workflows.run(id, sample.input, { event: sample.event, body: sample.body });
     setRunId(r.run_id);
+    setPanel(true);
+    setSel(null);
   });
   const toggle = () => guard(async () => { if (wf) { await workflows.setEnabled(id, !wf.enabled); await reload(); } });
   const answer = (ok: boolean) => guard(async () => { if (runId) { await workflows.resume(runId, { ok }); setRun(await workflows.runStatus(runId)); } });
@@ -182,8 +189,6 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
     return () => document.removeEventListener("keydown", onKey);
   }, [dirty, save]);
 
-  const paused = run && Object.values(run.stages).some((s) => s.status === "PAUSED");
-  const runOptions = (wf?.runs ?? []).map((r) => ({ value: r.id, label: `${r.id.slice(0, 8)} · ${new Date(r.created_at).toLocaleString()} · ${t(`workflows.status.${r.status}` as never)}` }));
   const triggerTypes = Object.keys(trigCat);
 
   return (
@@ -203,12 +208,12 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
             <li key={k} role="button" tabIndex={0} className="cbx-opt" onClick={() => { if (doc) { const next = addTrigger(doc, k); commit(next); setSel({ kind: "trigger", index: triggersOf(next).length - 1 }); } setTrigMenu(false); }}
               onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLElement).click(); }}><span>{trigCat[k].label}</span><small>{trigCat[k].description.slice(0, 40)}</small></li>))}</ul>
         </Popover>
-        {runOptions.length > 0 && <div className="wfe-runs"><Combobox aria-label={t("workflows.runs")} value={runId ?? ""} options={runOptions} placeholder={t("workflows.runs")} onChange={setRunId} /></div>}
+        <Button size="compact" onClick={() => setPanel((o) => !o)} aria-expanded={panel}>{t("workflows.runs")}{wf?.runs.length ? ` (${wf.runs.length})` : ""}</Button>
         <Button size="compact" onClick={() => setCode(true)}>{t("workflows.ed.bar.code")}</Button>
         <Button size="compact" onClick={discard} disabled={!dirty}>{t("workflows.canvas.revert")}</Button>
         <Button size="compact" variant="primary" onClick={() => void save()} disabled={!dirty || saving}>{t("workflows.save")}</Button>
         {wf && <Button size="compact" onClick={() => void toggle()} disabled={dirty}>{wf.enabled ? t("workflows.disable") : t("workflows.enable")}</Button>}
-        <Button size="compact" variant="primary" onClick={() => void runNow()} disabled={!doc || problems.length > 0}>{t("workflows.run")}</Button>
+        <Button size="compact" variant="primary" onClick={() => setTesting(true)} disabled={!doc || problems.length > 0}>{t("workflows.ed.test.button")}</Button>
         <Button size="compact" variant="destructive" onClick={() => setDel(true)}>{t("workflows.delete")}</Button>
       </header>
       {error && <p className="wf-banner err" role="alert">{error}</p>}
@@ -217,17 +222,12 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
           <p>{t("workflows.ed.bar.unparsable")}</p><ul className="wf-errors">{parseErrors.map((m, i) => <li key={i}>{m}</li>)}</ul>
         </div>
       )}
-      {paused && (
-        <div className="wf-banner"><span>{t("workflows.gatePaused")}</span>{" "}
-          <Button size="compact" variant="primary" onClick={() => void answer(true)}>{t("workflows.approve")}</Button>{" "}
-          <Button size="compact" onClick={() => void answer(false)}>{t("workflows.reject")}</Button></div>
-      )}
       <div className="wfe-body">
         <div className="wfe-canvas">
           {doc && (
             <FlowCanvas doc={doc} catalog={catalog} triggerCatalog={trigCat} selection={sel} run={run} problems={problems}
               onSelect={setSel} onChange={commit}
-              onAddAfter={(sid) => setPicker({ from: sid, to: null })} onInsert={(from, to) => setPicker({ from, to })} />
+              onAnswer={(ok) => void answer(ok)} onAddAfter={(sid) => setPicker({ from: sid, to: null })} onInsert={(from, to) => setPicker({ from, to })} />
           )}
         </div>
         {doc && sel?.kind === "stage" && (
@@ -243,10 +243,12 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
             onRotated={(p) => setWf((w) => (w ? { ...w, webhook_path: p } : w))} />
         )}
       </div>
+      {panel && <RunPanel runs={wf?.runs ?? []} selected={runId} run={run} onSelect={setRunId} />}
       {problems.length > 0 && doc && (
         <details className="wfe-problems"><summary>{t("workflows.ed.bar.problems", { n: problems.length })}</summary>
           <ul className="wf-errors">{problems.map((m, i) => <li key={i}>{m}</li>)}</ul></details>
       )}
+      {doc && <TestDialog open={testing} doc={doc} catalog={catalog} triggerCatalog={trigCat} dirty={dirty} onRun={(s) => void runTest(s)} onClose={() => setTesting(false)} />}
       <StepPicker open={picker !== null} catalog={catalog} onPick={onPick} onClose={() => setPicker(null)} />
       <CodeModal open={code} yaml={yaml} onApply={(d) => { commit(d); setSel(null); }} onClose={() => setCode(false)} />
       <ConfirmDialog open={del} title={t("workflows.delete")} message={t("workflows.confirmDelete")} confirmLabel={t("workflows.delete")} destructive

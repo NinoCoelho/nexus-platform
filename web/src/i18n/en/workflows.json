@@ -191,5 +191,16 @@
   "workflows.ed.trig.sensorNote": "The sensor is defined on the satellite (sensors.json). Here you only pick which sensor starts this workflow.",
   "workflows.ed.trig.webhookNeedsSave": "Save and enable the workflow to generate the secret address.",
   "workflows.ed.trig.webhookNote": "Served by your worker (/webhook/<token>). The gateway does not publish this path to the internet: call it from the worker's address (local network or tailnet).",
-  "workflows.ed.trig.webhookPath": "Secret address"
+  "workflows.ed.trig.webhookPath": "Secret address",
+  "workflows.ed.json.items": "{n} items",
+  "workflows.ed.runs.clear": "Back to design",
+  "workflows.ed.test.title": "Test workflow",
+  "workflows.ed.test.button": "Test",
+  "workflows.ed.test.run": "Run test",
+  "workflows.ed.test.runReal": "Run for real",
+  "workflows.ed.test.intro": "The test runs the saved workflow with the payload below, as if the trigger had fired. The result shows on each step.",
+  "workflows.ed.test.warn": "These steps run for real and may change data:",
+  "workflows.ed.test.willSave": "Unsaved changes will be saved before running.",
+  "workflows.ed.test.simulate": "Simulate trigger",
+  "workflows.ed.test.payload": "Sample payload ({field})"
 }

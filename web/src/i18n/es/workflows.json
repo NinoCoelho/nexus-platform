@@ -191,5 +191,16 @@
   "workflows.ed.trig.sensorNote": "El sensor se define en el satélite (sensors.json). Aquí solo eliges qué sensor inicia este workflow.",
   "workflows.ed.trig.webhookNeedsSave": "Guarda y activa el workflow para generar la dirección secreta.",
   "workflows.ed.trig.webhookNote": "Lo sirve tu worker (/webhook/<token>). El gateway no publica esta ruta en internet: llámala desde la dirección del worker (red local o tailnet).",
-  "workflows.ed.trig.webhookPath": "Dirección secreta"
+  "workflows.ed.trig.webhookPath": "Dirección secreta",
+  "workflows.ed.json.items": "{n} elementos",
+  "workflows.ed.runs.clear": "Volver al diseño",
+  "workflows.ed.test.title": "Probar workflow",
+  "workflows.ed.test.button": "Probar",
+  "workflows.ed.test.run": "Ejecutar prueba",
+  "workflows.ed.test.runReal": "Ejecutar de verdad",
+  "workflows.ed.test.intro": "La prueba ejecuta el workflow guardado con el payload de abajo, como si el disparador se hubiera activado. El resultado aparece en cada paso.",
+  "workflows.ed.test.warn": "Estos pasos se ejecutan de verdad y pueden modificar datos:",
+  "workflows.ed.test.willSave": "Los cambios sin guardar se guardarán antes de ejecutar.",
+  "workflows.ed.test.simulate": "Simular el disparador",
+  "workflows.ed.test.payload": "Payload de ejemplo ({field})"
 }

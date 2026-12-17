@@ -181,3 +181,24 @@ async def test_run_accepts_a_sample_event_for_trigger_testing(ctx):
             break
         await asyncio.sleep(0.05)
     assert seen and seen[0] == {"t": "Hello"}
+
+
+async def test_run_accepts_a_sample_webhook_body(ctx):
+    c, _, svc = ctx
+    seen = []
+
+    async def tool_call(name, args):
+        seen.append(args)
+        return "ok"
+
+    from platform_core.workflows.service import build_handlers
+
+    svc.executor.handlers["tool"] = build_handlers(tool_call, None)["tool"]
+    svc.save("wh", "id: wh\ntriggers: [{type: webhook}]\nstages:\n  - {id: a, type: tool, tool: echo, args: {t: '${trigger.body.title}'}}\n")
+    import asyncio
+    assert c.post("/workflows/wh/run", json={"body": {"title": "Hi"}}).status_code == 200
+    for _ in range(50):
+        if seen:
+            break
+        await asyncio.sleep(0.05)
+    assert seen == [{"t": "Hi"}]

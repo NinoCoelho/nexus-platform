@@ -39,6 +39,7 @@ class YamlBody(BaseModel):
 class RunBody(BaseModel):
     input: dict[str, Any] = {}
     event: dict[str, Any] | None = None  # sample event so steps reading ${trigger.event.x} can be tested
+    body: dict[str, Any] | None = None  # sample webhook body for ${trigger.body.x}
 
 
 class HookBody(BaseModel):
@@ -247,6 +248,8 @@ async def run_workflow(wid: str, body: RunBody, svc: WorkflowService = Depends(_
         trigger: dict[str, Any] = {"type": "manual", "input": body.input}
         if body.event is not None:
             trigger["event"] = body.event
+        if body.body is not None:
+            trigger["body"] = body.body
         return await svc.run(wid, trigger)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="workflow not found") from None

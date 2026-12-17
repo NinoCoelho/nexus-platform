@@ -12,7 +12,8 @@
     "check:i18n": "node scripts/check-i18n.mjs",
     "test:i18n": "node --test scripts/i18n.test.mjs",
     "test:canvas": "node --test src/components/workflows/canvasModel.test.mjs",
-    "test:editor": "node --test src/components/workflows/editor/editor.test.mjs"
+    "test:editor": "node --test src/components/workflows/editor/editor.test.mjs",
+    "test:e2e": "bash e2e/run.sh"
   },
   "dependencies": {
     "@fontsource-variable/ibm-plex-sans": "^5.3.1",

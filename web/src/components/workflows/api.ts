@@ -103,8 +103,9 @@ export const workflows = {
   remove: (id: string) => call<{ ok: boolean }>("DELETE", `/workflows/${e(id)}`),
   setEnabled: (id: string, on: boolean) =>
     call<{ enabled: boolean; webhook_path: string | null }>("POST", `/workflows/${e(id)}/${on ? "enable" : "disable"}`),
-  run: (id: string, input: Record<string, unknown> = {}) =>
-    call<{ run_id: string }>("POST", `/workflows/${e(id)}/run`, { input }),
+  /** `event`/`body`: sample trigger payload for tests (steps reading ${trigger.event.x} / ${trigger.body.x}). */
+  run: (id: string, input: Record<string, unknown> = {}, sample?: { event?: Record<string, unknown>; body?: Record<string, unknown> }) =>
+    call<{ run_id: string }>("POST", `/workflows/${e(id)}/run`, { input, ...sample }),
   connectors: () => call<{ connectors: Connector[] }>("GET", "/workflows/connectors").then((r) => r.connectors),
   triggerCatalog: () => call<{ triggers: Record<string, TriggerDef> }>("GET", "/workflows/triggers/catalog").then((r) => r.triggers),
   rotateWebhook: (id: string) => call<{ webhook_path: string }>("POST", `/workflows/${e(id)}/webhook/rotate`),

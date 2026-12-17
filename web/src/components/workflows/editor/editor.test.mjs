@@ -176,3 +176,44 @@ test("editorModel: summaries and history", () => {
   h = em.hPush(h, 9); assert.deepEqual(h.future, []);
   assert.equal(em.hPush(em.hNew(0), 1, 1).past.length, 1);
 });
+
+
+import * as cm from "./catalogModel.ts";
+
+const CAT = [
+  { id: "vault", name: "Vault", icon: "folder", category: "tools", kind: "tool", auth: "none", actions: [
+    { id: "vault_read", label: "vault_read", description: "", schema: {}, binding: { type: "tool", tool: "vault_read" }, output_hint: "result", mutating: false },
+    { id: "vault_write", label: "vault_write", description: "", schema: {}, binding: { type: "tool", tool: "vault_write" }, output_hint: "result", mutating: true }] },
+  { id: "mcp:slack", name: "slack", icon: "plug", category: "mcp", kind: "mcp", auth: "mcp_server", connected: true, actions: [
+    { id: "post", label: "post", description: "", schema: {}, binding: { type: "mcp_tool", server: "slack", tool: "post" }, output_hint: "result", mutating: true }] },
+  { id: "gate", name: "Approval", icon: "shield", category: "native", kind: "builtin", auth: "none", actions: [
+    { id: "gate", label: "Approval", description: "", schema: {}, binding: { type: "gate" }, output_hint: "", mutating: false }] },
+];
+
+test("catalogModel: connector lookup by stage and mutating steps (unknown = mutating)", () => {
+  assert.equal(cm.connectorOf(CAT, { id: "a", type: "tool", tool: "vault_read" }).connector.id, "vault");
+  assert.equal(cm.connectorOf(CAT, { id: "a", type: "mcp_tool", server: "slack", tool: "post" }).label, "post");
+  assert.equal(cm.connectorOf(CAT, { id: "a", type: "gate" }).label, "Approval");
+  assert.deepEqual(cm.connectorOf(CAT, { id: "a", type: "tool", tool: "nope" }), { label: "tool" });
+  const doc = { stages: [
+    { id: "r", type: "tool", tool: "vault_read" }, { id: "w", type: "tool", tool: "vault_write" },
+    { id: "m", type: "mcp_tool", server: "slack", tool: "post" }, { id: "g", type: "gate" }, { id: "wt", type: "wait" },
+    { id: "u", type: "tool", tool: "removed_tool" }, { id: "ag", type: "agent", goal: "x" }, { id: "sf", type: "subflow", workflow: "x" },
+  ] };
+  assert.deepEqual(cm.mutatingSteps(doc, CAT).map((x) => x.id), ["w", "m", "u", "ag", "sf"]);
+  assert.deepEqual(cm.mutatingSteps({ stages: [{ id: "r", type: "tool", tool: "vault_read" }] }, CAT), []);
+});
+
+test("catalogModel: sample payloads, parsing and run counts", () => {
+  const tc = { manual: { sample: { input: { n: 1 } } }, kanban: { sample: { board: "b.md", title: "T" } }, webhook: { sample: { body: { a: 1 } } } };
+  const p = cm.payloadsFor({ triggers: [{ type: "manual" }, { type: "kanban" }, { type: "kanban" }, { type: "webhook" }] }, tc);
+  assert.deepEqual(p.map((x) => [x.trigger, x.kind]), [["kanban", "event"], ["webhook", "body"], ["manual", "input"]]); // events first, deduped
+  assert.deepEqual(p[1].sample, { a: 1 });
+  assert.deepEqual(p[0].sample, { board: "b.md", title: "T" });
+  assert.deepEqual(p[2].sample, { n: 1 });
+  assert.deepEqual(cm.payloadsFor({ triggers: [] }, tc)[0], { trigger: "manual", kind: "input", sample: {} });
+  assert.deepEqual(cm.parsePayload(""), { ok: true, value: {} });
+  assert.deepEqual(cm.parsePayload('{"a":1}'), { ok: true, value: { a: 1 } });
+  for (const bad of ["[1]", "nope", "3", "null"]) assert.equal(cm.parsePayload(bad).ok, false, bad);
+  assert.deepEqual(cm.runCounts({ a: { status: "COMPLETED" }, b: { status: "FAILED" }, c: { status: "COMPLETED" } }), { COMPLETED: 2, FAILED: 1 });
+});

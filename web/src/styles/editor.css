@@ -133,3 +133,21 @@
 .wfx-edge-if { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; background: var(--warning-bg); color: var(--warning); border-radius: var(--radius-pill); padding: 0 6px; }
 .wfx-edge-plus { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--elevated); color: var(--accent); cursor: pointer; line-height: 1; opacity: 0; font-size: 13px; padding: 0; }
 .wfx-edge-label:hover .wfx-edge-plus, .wfx-edge-plus:focus-visible { opacity: 1; }
+
+/* Fase 4: teste, gate no nó, erro no nó, árvore JSON, histórico */
+.wfx-node-err { margin-top: 4px; font-size: var(--text-xs); color: var(--danger); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wfx-gate { display: flex; gap: var(--space-1); margin-top: var(--space-2); }
+.wf-banner.warn { color: var(--warning); background: var(--warning-bg); border-radius: var(--radius-control); margin: 0; }
+.wf-banner.warn ul { margin: var(--space-1) 0 0; padding-left: var(--space-4); }
+.jt-row, .jt-node > summary { font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.6; word-break: break-word; }
+.jt-children { padding-left: var(--space-4); border-left: 1px solid var(--border); margin-left: 3px; }
+.jt-node > summary { cursor: pointer; }
+.jt-key { color: var(--text-muted); }
+.jt-sum { color: var(--text-muted); }
+.jt-string { color: var(--success); }
+.jt-number, .jt-boolean { color: var(--info); }
+.jt-null { color: var(--text-muted); }
+.runpanel { border-top: 1px solid var(--border); background: var(--surface); max-height: 220px; overflow: auto; padding: var(--space-2) var(--space-4); }
+.runpanel-head { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-2); font-size: var(--text-sm); }
+.runpanel-sum { color: var(--text-muted); flex: 1; }
+.runpanel-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }

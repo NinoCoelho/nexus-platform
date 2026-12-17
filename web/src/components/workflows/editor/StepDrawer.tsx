@@ -6,7 +6,8 @@ import { Tabs } from "../../Tabs";
 import type { CatalogAction, Connector, RunStatus } from "../api";
 import { type StageDoc, type WfDoc, ID_RE, setRetry, setStageField, stagesOf } from "../canvasModel.ts";
 import { ConditionBuilder } from "./ConditionBuilder";
-import { connectorOf } from "./FlowCanvas";
+import { connectorOf } from "./catalogModel.ts";
+import { JsonTree } from "./JsonTree";
 import { SchemaForm, type Widgets } from "./SchemaForm";
 import { renameStageClean } from "./editorModel.ts";
 import type { JsonSchema } from "./schema.ts";
@@ -111,7 +112,7 @@ export function StepDrawer({ doc, stageId, catalog, triggerCatalog, run, widgets
             {action && <p className="help">{t("workflows.ed.step.returns", { keys: action.output_hint })}</p>}
             {out?.error && <p className="error-text">{out.error}</p>}
             {out?.output !== undefined
-              ? <pre className="wfx-json">{JSON.stringify(out.output, null, 2)}</pre>
+              ? <div className="wfx-json"><JsonTree value={out.output} /></div>
               : <p className="help">{t("workflows.ed.step.noOutput")}</p>}
           </>
         )}

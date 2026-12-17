@@ -191,5 +191,16 @@
   "workflows.ed.trig.sensorNote": "O sensor é definido no satélite (sensors.json). Aqui você só escolhe qual sensor inicia este workflow.",
   "workflows.ed.trig.webhookNeedsSave": "Salve e ative o workflow para gerar o endereço secreto.",
   "workflows.ed.trig.webhookNote": "Servido pelo seu worker (/webhook/<token>). O gateway não publica este caminho na internet: chame-o a partir do endereço do worker (rede local ou tailnet).",
-  "workflows.ed.trig.webhookPath": "Endereço secreto"
+  "workflows.ed.trig.webhookPath": "Endereço secreto",
+  "workflows.ed.json.items": "{n} itens",
+  "workflows.ed.runs.clear": "Voltar ao desenho",
+  "workflows.ed.test.title": "Testar workflow",
+  "workflows.ed.test.button": "Testar",
+  "workflows.ed.test.run": "Executar teste",
+  "workflows.ed.test.runReal": "Executar de verdade",
+  "workflows.ed.test.intro": "O teste executa o workflow salvo com o payload abaixo, como se o gatilho tivesse disparado. O resultado aparece em cada etapa.",
+  "workflows.ed.test.warn": "Estas etapas são executadas de verdade e podem alterar dados:",
+  "workflows.ed.test.willSave": "As alterações não salvas serão salvas antes de executar.",
+  "workflows.ed.test.simulate": "Simular o gatilho",
+  "workflows.ed.test.payload": "Payload de exemplo ({field})"
 }
