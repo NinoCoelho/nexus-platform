@@ -24,7 +24,7 @@ from ..agent.loop import Agent
 from ..agent.page_tool import PageHandler
 from ..skills.registry import SkillRegistry
 from .app_lifespan import create_lifespan
-from .app_subagents import create_subagent_runner
+from .app_subagents import create_bot_consult_runner, create_subagent_runner
 from .events import SessionEvent
 from .job_tracker import JobTracker, set_global_tracker
 from .session_store import SessionStore
@@ -671,6 +671,14 @@ def create_app(
 
     # ── wire the spawn_subagents agent tool ───────────────────────────────────
     agent._handlers.subagent_runner = create_subagent_runner(
+        agent=agent,
+        sessions=sessions,
+        job_tracker=job_tracker,
+        publish_job_event=_publish_job_event,
+    )
+
+    # ── wire bot_consult (coordinated @mentions: owner consults other bots) ──
+    agent._handlers.bot_consult_runner = create_bot_consult_runner(
         agent=agent,
         sessions=sessions,
         job_tracker=job_tracker,

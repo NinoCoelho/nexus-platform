@@ -586,10 +586,16 @@ async def chat_stream_route(
         # happens at LLM-call time in the prompt builder — this is only the
         # UI hint.
         try:
-            from ...agent.bots import resolve_mention_target
+            from ...agent.bots import resolve_mention_target, session_has_team
 
-            _target = resolve_mention_target(
-                _effective_message, own_project_id=session.project_id
+            # Only team chats switch personas on @mention; ordinary chats
+            # coordinate via bot_consult, so the owner keeps the bubble.
+            _target = (
+                resolve_mention_target(
+                    _effective_message, own_project_id=session.project_id
+                )
+                if session_has_team(session.id)
+                else None
             )
             _bot_info = None
             if _target is not None:

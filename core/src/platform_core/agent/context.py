@@ -253,3 +253,9 @@ def allowed_tools_for_context(session_context: str | None) -> frozenset[str] | N
 # - the prompt builder (per-surface standing instructions).
 # Empty string = unknown/background context; gates treat it as unrestricted.
 TURN_SURFACE: ContextVar[str] = ContextVar("nexus_turn_surface", default="")
+
+# True while a ``bot_consult`` child turn runs as the *coordinator* guest
+# (the chat owner consulted @<coordinator-name>). The child session has no
+# project, so the prompt builder reads this to render the trimmed guest
+# coordinator block instead of a bare unprojected identity.
+CONSULT_GUEST: ContextVar[bool] = ContextVar("CONSULT_GUEST", default=False)

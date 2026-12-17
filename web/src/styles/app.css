@@ -1534,6 +1534,87 @@ button:where([class^="at-"], [class*=" at-"], [class^="ax-"], [class*=" ax-"],
   white-space: pre-wrap;
 }
 
+/* Diálogo dono → bots consultados (bot_consult): um "grupo temporário". */
+.consult-panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-menu);
+  font-size: 13px;
+  margin-bottom: var(--space-2);
+  max-width: var(--measure, 720px);
+}
+.consult-head {
+  align-items: center;
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  font-size: 12px;
+  gap: 6px;
+  padding: var(--space-2) var(--space-3);
+  width: 100%;
+}
+.consult-chev { transition: transform var(--motion-fast) var(--ease-out); }
+.consult-panel.open .consult-chev { transform: rotate(90deg); }
+.consult-title { flex: 1; text-align: left; }
+.consult-body,
+.consult-transcript {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0 var(--space-3) var(--space-3);
+}
+.consult-round { display: flex; flex-direction: column; gap: var(--space-1); }
+.consult-bubble {
+  border-radius: var(--radius-card);
+  max-width: 88%;
+  overflow-wrap: anywhere;
+  padding: var(--space-2) var(--space-3);
+}
+.consult-bubble > :last-child { margin-bottom: 0; }
+.consult-bubble.owner {
+  align-self: flex-end;
+  background: var(--accent-subtle);
+}
+.consult-bubble.bot {
+  align-self: flex-start;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.consult-bubble.failed { border-color: var(--border-strong); }
+.consult-from {
+  color: var(--accent);
+  display: block;
+  font-size: 11px;
+  margin-bottom: 2px;
+}
+.consult-bubble.owner .consult-from { color: var(--text-secondary); }
+.consult-tools { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 var(--space-1); }
+.consult-tool {
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  display: inline-flex;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  gap: 3px;
+  padding: 0 6px;
+}
+.consult-tool.running { color: var(--accent); }
+.consult-error { color: var(--text-secondary); font-size: 12px; margin: var(--space-1) 0 0; }
+.consult-link {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 11px;
+  margin-top: var(--space-1);
+  padding: 0;
+  text-decoration: underline;
+}
+.consult-link:hover { color: var(--text); }
+
 .tool-timeline {
   border: 1px solid var(--border);
   border-radius: var(--radius-menu);

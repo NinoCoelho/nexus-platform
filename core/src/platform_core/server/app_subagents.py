@@ -166,3 +166,170 @@ def create_subagent_runner(
         ])
 
     return _subagent_runner
+
+
+# Tools a consulted bot never gets: HITL belongs to the chat owner, and a
+# consulted bot must not fan out into further consults / dispatches / admin.
+CONSULT_DENIED_TOOLS: frozenset[str] = frozenset({
+    "ask_user", "bot_consult", "session_dispatch", "bot_config", "teams",
+    "spawn_subagents",
+})
+
+
+def _registry_tool_names(registry: Any) -> set[str]:
+    handlers = getattr(registry, "_handlers", None)
+    if isinstance(handlers, dict):
+        return set(handlers)
+    try:
+        return {s.name for s in registry.specs()}
+    except Exception:
+        return set()
+
+
+def create_bot_consult_runner(
+    *,
+    agent: Agent,
+    sessions: Any,
+    job_tracker: Any,
+    publish_job_event: Any,
+):
+    """Runner behind the ``bot_consult`` tool: one round of the chat owner
+    talking to another bot. The consulted bot runs a full agent loop (its
+    persona, vault and tools) in a hidden child session with
+    ``project_id = bot.id``; rounds on the same child continue its history.
+    Progress is published on the *parent* session bus as ``bot_dialog``
+    events so the UI can render the group conversation live."""
+    from ..agent.context import ALLOWED_TOOLS, CONSULT_GUEST
+
+    async def _consult(
+        *,
+        parent_session_id: str,
+        bot: dict[str, Any],
+        project_id: str | None,
+        guest_coordinator: bool,
+        message: str,
+        consult_id: str,
+        child_session_id: str | None,
+        history: list[Any] | None,
+    ) -> dict[str, Any]:
+        def emit(phase: str, **extra: Any) -> None:
+            data = {
+                "type": "bot_dialog",
+                "consult_id": consult_id,
+                "child_session_id": child_session_id,
+                "bot": bot,
+                "phase": phase,
+                **extra,
+            }
+            try:
+                sessions.publish(parent_session_id, SessionEvent(kind="bot_dialog", data=data))
+            except Exception:
+                log.debug("bot_dialog publish failed", exc_info=True)
+
+        if child_session_id is None:
+            child = sessions.create_child(
+                parent_session_id=parent_session_id,
+                hidden=True,
+                project_id=project_id,
+                title=f"@{bot.get('handle', '')} · consulta",
+            )
+            child_session_id = child.id
+            history = []
+        elif history is None:
+            try:
+                existing = sessions.get(child_session_id)
+                history = list(existing.history) if existing else []
+            except Exception:
+                history = []
+
+        emit("ask", text=message)
+
+        sub = Agent(
+            provider=agent._nexus_provider,
+            registry=agent._registry,
+            provider_registry=agent._provider_registry,
+            nexus_cfg=agent._nexus_cfg,
+            home=agent._home,
+            permissions=agent._permissions,
+        )
+        sub._sessions = sessions
+
+        parent_allowed = ALLOWED_TOOLS.get(None)
+        base = set(parent_allowed) if parent_allowed is not None else _registry_tool_names(agent._registry)
+        allowed = frozenset(base - CONSULT_DENIED_TOOLS)
+
+        job_id = job_tracker.start(
+            type="subagent",
+            label=f"@{bot.get('handle', '')}",
+            session_id=parent_session_id,
+            extra={"child_session_id": child_session_id, "prompt": _truncate_preview(message, 1500)},
+            publish_fn=publish_job_event,
+        )
+
+        depth_token = SUBAGENT_DEPTH.set(SUBAGENT_DEPTH.get() + 1)
+        sid_token = CURRENT_SESSION_ID.set(child_session_id)
+        allowed_token = ALLOWED_TOOLS.set(allowed)
+        guest_token = CONSULT_GUEST.set(bool(guest_coordinator))
+        reply = ""
+        final_messages: Any = None
+        error: str | None = None
+        try:
+            try:
+                async for event in sub.run_turn_stream(
+                    message,
+                    history=list(history or []),
+                    session_id=child_session_id,
+                ):
+                    etype = event.get("type")
+                    if etype == "delta":
+                        chunk = event.get("text", "") or ""
+                        reply += chunk
+                        if chunk:
+                            emit("delta", text=chunk)
+                    elif etype == "tool_exec_start":
+                        emit("tool", tool={
+                            "name": event.get("name", ""),
+                            "status": "running",
+                            "call_id": event.get("call_id"),
+                        })
+                    elif etype == "tool_exec_result":
+                        emit("tool", tool={
+                            "name": event.get("name", ""),
+                            "status": "done",
+                            "call_id": event.get("call_id"),
+                        })
+                    elif etype == "done":
+                        final_messages = event.get("messages")
+                        if not reply and event.get("reply"):
+                            reply = str(event.get("reply") or "")
+                    elif etype == "error":
+                        error = str(event.get("message") or event.get("detail") or "consult error")
+            except Exception as exc:
+                log.exception("bot consult crashed (child=%s)", child_session_id)
+                error = f"consult crashed: {exc!r}"
+        finally:
+            CONSULT_GUEST.reset(guest_token)
+            ALLOWED_TOOLS.reset(allowed_token)
+            CURRENT_SESSION_ID.reset(sid_token)
+            SUBAGENT_DEPTH.reset(depth_token)
+            if final_messages is not None:
+                try:
+                    sessions.replace_history(child_session_id, final_messages)
+                except Exception:
+                    log.exception("bot consult: persist history failed (child=%s)", child_session_id)
+            try:
+                job_tracker.done(job_id, publish_fn=publish_job_event)
+            except Exception:
+                pass
+            if error is not None:
+                emit("error", error=error)
+            else:
+                emit("done", text=reply)
+        return {
+            "child_session_id": child_session_id,
+            "reply": reply,
+            "messages": final_messages,
+            "error": error,
+        }
+
+    return _consult

@@ -107,6 +107,8 @@ _DEFAULT_CORE = frozenset({
     # a declared tool, so it collapsed into repeating skill_view (observed 6x).
     "skills_list", "skill_view", "skill_manage",
     "spawn_subagents",
+    # Coordinated @mentions: the owner consults mentioned bots.
+    "bot_consult",
     "context_status",
     "history_recall", "tool_search",
     # Corporate KB (registered by the platform worker only when there is

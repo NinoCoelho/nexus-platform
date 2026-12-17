@@ -64,12 +64,14 @@ class AgentHandlers:
         coordinator_getter: Any | None = None,
         browser: Any | None = None,
         workflow_service_getter: Any | None = None,
+        bot_consult_runner: Any | None = None,
     ) -> None:
         self.ask_user = ask_user
         self.terminal = terminal
         self.notify_user = notify_user
         self.dispatcher = dispatcher
         self.subagent_runner = subagent_runner
+        self.bot_consult_runner = bot_consult_runner
         self.delegate_job_tracker = delegate_job_tracker
         self.delegate_publish = delegate_publish
         self.delegate_on_complete = delegate_on_complete
@@ -486,7 +488,23 @@ def build_tool_registry(
     async def _team_package(args: dict) -> str:
         return await handle_team_package(args)
 
+    from platform_core.tools.bot_consult_tool import BOT_CONSULT_TOOL, handle_bot_consult
+
+    async def _bot_consult(args: dict) -> str:
+        def _is_coord(sid: str) -> bool:
+            from platform_core.coordinator import get_service
+
+            svc = get_service()
+            return bool(svc is not None and svc.is_coordinator(sid))
+
+        return await handle_bot_consult(
+            args,
+            runner=getattr(handlers, "bot_consult_runner", None),
+            is_coordinator_session=_is_coord,
+        )
+
     _TOOL_TABLE: list[tuple[Any, Any]] = [
+        (BOT_CONSULT_TOOL, _bot_consult),
         (HTTP_CALL_TOOL, _http_call),
         (VAULT_SEMANTIC_SEARCH_TOOL, _vault_semantic_search),
         (KANBAN_MANAGE_TOOL, handle_kanban_tool),

@@ -303,5 +303,11 @@
   "chat.mic.transcribingAria": "Transcribiendo audio",
   "chat.mic.record": "Grabar audio",
   "chat.page.edit": "Editar",
-  "chat.page.delete": "Eliminar"
+  "chat.page.delete": "Eliminar",
+  "chat.consult.title": "Conversación con {who}",
+  "chat.consult.waiting": "pensando…",
+  "chat.consult.transcript": "Ver transcripción",
+  "chat.consult.transcriptTitle": "Transcripción · @{handle}",
+  "chat.consult.failed": "La consulta falló",
+  "chat.consult.loading": "Cargando…"
 }

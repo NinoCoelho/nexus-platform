@@ -258,6 +258,7 @@ def build_loom_agent(
         )
         project = None
         coordinator = False
+        session_id = None
         try:
             from ...home import sessions_db
             from ...server.project_store import ProjectStore
@@ -281,26 +282,60 @@ def build_loom_agent(
         # @<coordinator-name> (e.g. @nico) pulls the coordinator's persona
         # into any chat — except the master chat itself, where it is a
         # self-mention.
+        #
+        # Persona switching is now limited to **team** sessions. In an
+        # ordinary chat the owner keeps the turn and coordinates: the
+        # mentioned bots are consulted as sub-agents through ``bot_consult``
+        # (see ``consult_directive`` below). Inside a consult child turn
+        # (SUBAGENT_DEPTH > 0) mentions are plain text — no rerouting.
         coordinator_guest = False
+        consult_directive = ""
         try:
+            from ..context import CONSULT_GUEST, SUBAGENT_DEPTH
+
+            if CONSULT_GUEST.get(False):
+                project = None
+                coordinator = True
+                coordinator_guest = True
             last_user = next(
                 (m for m in reversed(messages) if m.role == lt.Role.USER), None
             )
-            if last_user is not None and isinstance(last_user.content, str) and last_user.content:
-                from ..bots import resolve_mention_target
-
-                target = resolve_mention_target(
-                    last_user.content, own_project_id=project.id if project else None
+            if (
+                SUBAGENT_DEPTH.get() == 0
+                and last_user is not None
+                and isinstance(last_user.content, str)
+                and last_user.content
+            ):
+                from ..bots import (
+                    consult_directive_for,
+                    resolve_mention_target,
+                    resolve_mention_targets,
+                    session_has_team,
                 )
-                if target is not None:
-                    kind, val = target
-                    if kind == "coordinator" and not coordinator:
-                        project = None
-                        coordinator = True
-                        coordinator_guest = True
-                    elif kind == "bot":
-                        project = val
-                        coordinator = False
+
+                own_pid = project.id if project else None
+                if session_id and session_has_team(session_id):
+                    target = resolve_mention_target(
+                        last_user.content, own_project_id=own_pid
+                    )
+                    if target is not None:
+                        kind, val = target
+                        if kind == "coordinator" and not coordinator:
+                            project = None
+                            coordinator = True
+                            coordinator_guest = True
+                        elif kind == "bot":
+                            project = val
+                            coordinator = False
+                else:
+                    targets = [
+                        t for t in resolve_mention_targets(
+                            last_user.content, own_project_id=own_pid
+                        )
+                        # @<coordinator> in the master chat is a self-mention.
+                        if not (t[0] == "coordinator" and coordinator)
+                    ]
+                    consult_directive = consult_directive_for(targets)
         except Exception:
             pass
         # Publish the resolved project for _choose_model: a bot with its own
@@ -330,6 +365,7 @@ def build_loom_agent(
             sys_prompt += BUDGET_EXCEEDED_HINT
         # Live window pressure, refreshed at every tool-result boundary.
         sys_prompt += CONTEXT_PRESSURE.get("")
+        sys_prompt += consult_directive
 
         # History SYSTEM messages are dropped so stale prompts from earlier
         # turns don't stack — but compaction stores its session-memory summary

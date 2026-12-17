@@ -1,10 +1,16 @@
 """Bot mention resolution — @handle routing for multi-bot conversations.
 
-Any chat can become a group: @mentioning a bot's handle in a user message
-routes that turn to the mentioned bot — its persona drives the reply, which
-is attributed to it in the transcript. Routing happens at LLM-call time (the
-prompt builder resolves the trailing user message), so every surface (web,
-queued injections, resumed turns) gets it without plumbing.
+Two models, by session kind:
+
+* **Ordinary chats — coordinated mentions.** The chat owner keeps the turn;
+  the prompt builder injects :func:`consult_directive_for` and the owner
+  consults each mentioned bot through the ``bot_consult`` tool (a full agent
+  loop in a hidden child session, multi-round within the turn). The UI shows
+  the exchange as a group-conversation panel inside the owner's reply.
+* **Team chats — persona switch.** @mentioning a member routes that turn to
+  it (its persona drives the reply, attributed at read time). Routing happens
+  at LLM-call time from the trailing user message, so every surface gets it
+  without plumbing. :func:`session_has_team` is the gate.
 """
 
 from __future__ import annotations
@@ -121,6 +127,36 @@ def resolve_mention_target(
         if coordinator is not False and coordinator is not None and handle == coordinator["handle"]:
             return ("coordinator", coordinator)
     return None
+
+
+def resolve_mention_targets(
+    message: str,
+    *,
+    own_project_id: str | None,
+    project_store: Any = None,
+    coordinator: dict | None | False = None,
+) -> list[tuple[str, Any]]:
+    """Every distinct bot @mentioned in ``message`` (order of appearance),
+    excluding the chat's own bot. Same shape and precedence rules as
+    :func:`resolve_mention_target` — used by the coordinated-mention flow,
+    where the chat owner consults each mentioned bot via ``bot_consult``."""
+    out: list[tuple[str, Any]] = []
+    seen: set[str] = set()
+    if coordinator is None:
+        coordinator = coordinator_identity()
+    for handle in parse_mentions(message):
+        if handle in seen:
+            continue
+        seen.add(handle)
+        target = resolve_mention_target(
+            f"@{handle}",
+            own_project_id=own_project_id,
+            project_store=project_store,
+            coordinator=coordinator,
+        )
+        if target is not None:
+            out.append(target)
+    return out
 
 
 def resolve_mention_project(
@@ -306,3 +342,58 @@ def attribute_bot_replies(
         elif role == "assistant":
             msg["bot"] = current
     return messages
+
+
+def session_has_team(session_id: str, *, db_path: Any = None) -> bool:
+    """True when ``session_id`` is a team (group) chat. Team chats keep the
+    persona-switch mention routing; ordinary chats coordinate via
+    ``bot_consult`` instead. Fails closed (False) on any error."""
+    if not session_id:
+        return False
+    try:
+        import sqlite3
+
+        if db_path is None:
+            from ..home import sessions_db
+
+            db_path = sessions_db()
+        con = sqlite3.connect(str(db_path), timeout=2)
+        try:
+            row = con.execute(
+                "SELECT team FROM sessions WHERE id = ?", (session_id,)
+            ).fetchone()
+        finally:
+            con.close()
+        return bool(row and row[0] and str(row[0]).strip() not in ("", "null"))
+    except Exception:
+        return False
+
+
+def _target_label(target: tuple[str, Any]) -> tuple[str, str]:
+    kind, val = target
+    if kind == "bot":
+        return (val.handle or "", val.name or val.handle or "")
+    return (str(val.get("handle") or ""), str(val.get("name") or ""))
+
+
+def consult_directive_for(targets: list[tuple[str, Any]]) -> str:
+    """System-prompt directive telling the chat owner to coordinate the bots
+    the user @mentioned (consult them with ``bot_consult``, then answer).
+    Empty when nothing was mentioned."""
+    labels = [_target_label(t) for t in targets]
+    labels = [(h, n) for h, n in labels if h]
+    if not labels:
+        return ""
+    who = ", ".join(f"@{h} ({n})" if n and n != h else f"@{h}" for h, n in labels)
+    return (
+        "\n\n## Mentioned bots — you coordinate\n"
+        f"The user mentioned {who} in their last message. You stay the one "
+        "answering this turn: consult each mentioned bot with the `bot_consult` "
+        "tool (`bot` = its @handle, `message` = what you want from it). They "
+        "only see what you send them, so give each one the context it needs. "
+        "You may run several rounds — follow-up questions, or asking one bot "
+        "to react to another's answer — and the same bot remembers earlier "
+        "rounds within this turn. When you have what you need, answer the "
+        "user yourself, synthesizing and crediting the bots' contributions. "
+        "Do not role-play the other bots."
+    )

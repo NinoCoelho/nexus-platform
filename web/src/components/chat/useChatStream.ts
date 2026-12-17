@@ -15,6 +15,7 @@ import {
   appendDelta, appendReasoning, applyToolEvent, dropEmptyAssistant, setBot, setMsgHint, settleTools,
 } from "./streamEvents";
 import { applyToolProgress } from "./toolProgress";
+import { applyBotDialog, type BotDialogEvent } from "./consult";
 import { useHitl } from "./useHitl";
 
 /** Histórico com as ferramentas (linha do tempo ao recarregar). A janela é em mensagens e
@@ -499,6 +500,8 @@ export function useChatStream(opts: {
       hitlEventRef.current(kind, data);
       if (kind === "tool_progress") {
         setMessages((p) => applyToolProgress(p, data));
+      } else if (kind === "bot_dialog") {
+        setMessages((p) => applyBotDialog(p, data as BotDialogEvent));
       } else if (kind === "user_enqueued" && typeof data.qid === "string") {
         const item = { qid: data.qid, text: String(data.text ?? "") };
         setQueued((q) => (q.some((x) => x.qid === item.qid) ? q : [...q, item]));

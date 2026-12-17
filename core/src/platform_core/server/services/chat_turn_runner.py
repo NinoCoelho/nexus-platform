@@ -457,6 +457,12 @@ class ChatTurnRunner:
             except Exception:
                 log.exception("turn job tracker close failed")
             self.store._trace_suppressed.discard(self.session_id)
+            try:
+                from ...tools.bot_consult_tool import end_consults
+
+                end_consults(self.session_id)
+            except Exception:
+                log.debug("end_consults failed", exc_info=True)
             # Terminal marker: subscribers keep the SSE open past `done`
             # (chained turns) and only close on this event.
             try:

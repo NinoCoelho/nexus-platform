@@ -289,9 +289,18 @@ async def get_session(
         is_master = _svc is not None and _svc.is_coordinator(session_id)
     except Exception:
         pass
-    messages = attribute_bot_replies(
-        messages, own_project_id=session.project_id, is_master=is_master
-    )
+    from ...agent.bots import session_has_team
+
+    if session_has_team(session_id):
+        messages = attribute_bot_replies(
+            messages, own_project_id=session.project_id, is_master=is_master
+        )
+    else:
+        # Ordinary chats: @mentions are coordinated by the owner via
+        # bot_consult, so every reply is the owner's.
+        for _m in messages:
+            if str(getattr(_m.get("role"), "value", _m.get("role")) or "").lower() == "assistant":
+                _m["bot"] = None
 
     # Windowing happens after enrichment and attribution so a paged response is
     # byte-identical to the corresponding slice of a full one — attribution in

@@ -20,9 +20,23 @@ export type ToolStep = {
   durationMs?: number;
   /** Saída parcial enquanto roda; some quando o resultado final chega. */
   progress?: ToolProgress;
+  /** Só em passos `bot_consult`: resposta do bot chegando ao vivo. */
+  consult?: ConsultLive;
 };
 
 export type BotRef = { id?: string; handle: string; name: string };
+
+/** Estado ao vivo de uma consulta `bot_consult` (diálogo dono → outro bot). */
+export type ConsultLive = {
+  /** consult_id do backend (uma rodada). */
+  id?: string;
+  bot?: BotRef;
+  text: string;
+  tools: { name: string; status: "running" | "done" }[];
+  status: "running" | "done" | "error";
+  error?: string;
+  childSessionId?: string;
+};
 
 export type Msg = {
   role: "user" | "assistant";

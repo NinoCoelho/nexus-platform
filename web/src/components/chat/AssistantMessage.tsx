@@ -10,6 +10,8 @@ import { api, getToken } from "../../api";
 import { VaultPreview, VaultSessionScope } from "./VaultLink";
 import { RichMarkdown } from "../markdown/RichMarkdown";
 import { ToolTimeline } from "./ToolTimeline";
+import { BotDialogPanel } from "./BotDialogPanel";
+import { CONSULT_TOOL } from "./consult";
 import type { BotRef, ToolStep } from "./chatUtils";
 
 async function synthesizeSpeech(text: string): Promise<string> {
@@ -108,7 +110,10 @@ export function AssistantMsg({
     <div className="msg-assistant-wrap">
       {bot && <span className="bot-chip">@{bot.handle} · {bot.name}</span>}
       <ThinkingRow text={reasoning} live={reasoningLive} hint={hint} />
-      {tools && tools.length > 0 && <ToolTimeline steps={tools} />}
+      {tools && tools.some((s) => s.name === CONSULT_TOOL) && <BotDialogPanel steps={tools} />}
+      {tools && tools.some((s) => s.name !== CONSULT_TOOL) && (
+        <ToolTimeline steps={tools.filter((s) => s.name !== CONSULT_TOOL)} />
+      )}
       <div ref={bodyRef} className={`msg assistant ${raw ? "raw" : "md"}`}>
         {raw ? (
           <pre className="msg-raw">{content}</pre>
