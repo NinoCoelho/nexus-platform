@@ -85,5 +85,9 @@
   "err.pair_code_invalid": "Código inválido o vencido.",
   "err.pair_rate_limited": "Demasiados intentos. Espera un minuto.",
   "err.device_revoked": "Este dispositivo fue revocado.",
-  "err.reauth_required": "Confirma tu contraseña de nuevo para generar el código."
+  "err.reauth_required": "Confirma tu contraseña de nuevo para generar el código.",
+  "err.reset_not_found": "Este enlace de restablecimiento no es válido.",
+  "err.reset_used": "Este enlace de restablecimiento ya fue utilizado.",
+  "err.reset_expired": "Este enlace de restablecimiento ha expirado — pide uno nuevo al administrador.",
+  "err.password_too_short": "La contraseña debe tener al menos 8 caracteres."
 }

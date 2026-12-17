@@ -37,6 +37,10 @@ CREATE TABLE IF NOT EXISTS invites(
   expires_at TEXT NOT NULL, used_at TEXT, created_by TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS password_resets(
+  token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at TEXT NOT NULL,
+  used_at TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS auth_sessions(
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL, token_hash TEXT NOT NULL,
   created_at TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT,
@@ -535,6 +539,47 @@ class PlatformStore:
     def list_invites(self) -> list[dict[str, Any]]:
         rows = self._conn.execute("SELECT * FROM invites ORDER BY created_at DESC").fetchall()
         return [dict(r) for r in rows]
+
+    # --- reset de senha ----------------------------------------------------
+    def create_password_reset(
+        self, token_hash: str, user_id: str, expires_at: str, created_by: str
+    ) -> None:
+        """Um reset pendente por usuário: emitir outro invalida os anteriores."""
+        with self.write_lock:
+            self._conn.execute(
+                "UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL",
+                (_now_iso(), user_id),
+            )
+            self._conn.execute(
+                "INSERT INTO password_resets(token_hash, user_id, expires_at, created_by,"
+                " created_at) VALUES(?,?,?,?,?)",
+                (token_hash, user_id, expires_at, created_by, _now_iso()),
+            )
+            self._conn.commit()
+
+    def get_password_reset(self, token_hash: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT * FROM password_resets WHERE token_hash = ?", (token_hash,)
+        ).fetchone()
+        return dict(row) if row else None
+
+    def consume_password_reset(self, token_hash: str) -> bool:
+        """Marca como usado de forma atômica; False se já usado (corrida)."""
+        with self.write_lock:
+            cur = self._conn.execute(
+                "UPDATE password_resets SET used_at = ? WHERE token_hash = ? AND used_at IS NULL",
+                (_now_iso(), token_hash),
+            )
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    def set_user_password_hash(self, user_id: str, password_hash: str) -> bool:
+        with self.write_lock:
+            cur = self._conn.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ?", (password_hash, user_id)
+            )
+            self._conn.commit()
+            return cur.rowcount > 0
 
     # --- auth sessions -----------------------------------------------------
     def create_session(

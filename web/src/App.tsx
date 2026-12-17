@@ -107,6 +107,7 @@ export default function App() {
   // Idioma da conta (null = seguir o navegador) vale assim que o perfil chega.
   useEffect(() => { if (me) applyAccountLanguage(me.language ?? null); }, [me]);
   const [acceptToken, setAcceptToken] = useState<string | null>(null);
+  const [resetToken, setResetToken] = useState<string | null>(null);
   const [collapsedPref, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1");
   // Telas estreitas (≤620px) sempre recolhem o trilho — a preferência salva
   // volta a valer quando a janela alarga.
@@ -173,6 +174,12 @@ export default function App() {
         });
       return;
     }
+    const resetParam = url.searchParams.get("reset");
+    if (resetParam) {
+      setResetToken(resetParam);
+      setView("auth");
+      return;
+    }
     const tokenParam = url.searchParams.get("token");
     if (tokenParam) {
       setAcceptToken(tokenParam);
@@ -218,7 +225,7 @@ export default function App() {
 
   if (view === "loading") return <p style={{ margin: "20vh auto", textAlign: "center" }}>…</p>;
   if (view === "auth")
-    return <AuthScreen acceptToken={acceptToken} onAuthed={(profile) => { setMe(profile); setView("chat"); }} />;
+    return <AuthScreen acceptToken={acceptToken} resetToken={resetToken} onAuthed={(profile) => { setMe(profile); setView("chat"); }} />;
 
   const meSafe = me!;
   const quota = meSafe.quota;

@@ -91,6 +91,32 @@ def revoke_user_sessions(user_id: str, request: Request) -> dict[str, Any]:
     return {"revoked": store.revoke_all_sessions(user_id)}
 
 
+class ResetPayload(BaseModel):
+    ttl_hours: int = Field(default=1, gt=0, le=72)
+
+
+@router.post("/users/{user_id}/password-reset")
+def create_password_reset(
+    user_id: str, request: Request, payload: ResetPayload | None = None
+) -> dict[str, Any]:
+    """Gera um link de uso único para o usuário definir nova senha (não há envio
+    de e-mail: o master repassa o link). Só o hash do token fica no banco."""
+    principal = _master(request)
+    store = request.app.state.platform.store
+    user = store.get_user(user_id)
+    if user is None:
+        raise ApiProblem(404, "user not found", code="user_not_found")
+    ttl = (payload or ResetPayload()).ttl_hours
+    token = gen_token(24)
+    expires_at = (_dt.datetime.now(_dt.UTC) + _dt.timedelta(hours=ttl)).isoformat()
+    store.create_password_reset(sha256_hex(token), user_id, expires_at, principal.user_id)
+    return {
+        "email": user["email"],
+        "expires_at": expires_at,
+        "link": f"{request.base_url}?reset={token}",
+    }
+
+
 @router.get("/sessions")
 def list_sessions(request: Request, user_id: str | None = None) -> list[dict[str, Any]]:
     _master(request)

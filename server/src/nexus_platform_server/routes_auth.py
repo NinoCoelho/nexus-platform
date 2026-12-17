@@ -60,6 +60,14 @@ def accept(payload: AcceptPayload, request: Request) -> dict[str, Any]:
     )
 
 
+@router.post("/reset")
+def reset(payload: AcceptPayload, request: Request) -> dict[str, Any]:
+    platform = _platform(request)
+    return platform.auth.reset_password(
+        payload.token, payload.password, request.headers.get("user-agent", "")
+    )
+
+
 @router.post("/logout")
 def logout(request: Request) -> dict[str, str]:
     principal: Principal | None = _platform(request).auth.principal_from_bearer(request)

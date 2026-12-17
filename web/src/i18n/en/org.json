@@ -593,5 +593,10 @@
   "org.identity.wizard.hint.graph_error": "Graph returned an unexpected error.",
   "org.identity.wizard.hint.redirect_http": "http:// is only accepted for localhost — use https://.",
   "org.identity.wizard.hint.redirect_differs": "Differs from the address you are using now; make sure it is the one registered in Entra.",
-  "org.groupDialog.featWorkflows": "Workflows (run multi-step automations, including unattended)"
+  "org.groupDialog.featWorkflows": "Workflows (run multi-step automations, including unattended)",
+  "org.userDialog.resetPassword": "Generate password reset link",
+  "org.userDialog.resetLinkTitle": "Password reset link",
+  "org.userDialog.resetLinkHelp": "Send this link to {email}. It works once and expires in 1 hour; the user's other sessions are signed out when it is used.",
+  "org.userDialog.copyLink": "Copy link",
+  "org.userDialog.linkCopied": "Link copied"
 }
