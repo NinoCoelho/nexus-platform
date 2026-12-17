@@ -11,19 +11,43 @@ dependency on the server lifespan and is unit-testable.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
 import secrets
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from .executor import Executor, GatePending, Handler, definition_hash
 from .expr import render
 from .model import ManifestError, Stage, Workflow, load_yaml
-from .store import WorkflowStore
+from .store import COMPLETED, FAILED, PAUSED, WorkflowStore
+from .triggers import matches
 
 log = logging.getLogger(__name__)
+
+# Loop guards for event triggers. A run started by an event inherits depth+1;
+# events emitted from inside a run carry that depth and the workflow that
+# caused them, so A->B->A cycles and self-triggering writes are cut off.
+MAX_EVENT_DEPTH = 4
+MAX_RUNS_PER_MINUTE = 20
+
+# (workflow_id, depth) of the stage currently executing in this task. Producers
+# (kanban/vault hooks) read it so events caused by a workflow are attributed to it.
+CURRENT_RUN: contextvars.ContextVar[tuple[str, int] | None] = contextvars.ContextVar(
+    "workflow_current_run", default=None
+)
+
+
+@contextmanager
+def _scoped(ctx: dict[str, Any]):
+    token = CURRENT_RUN.set((str(ctx.get("workflow_id", "")), int(ctx.get("depth", 0))))
+    try:
+        yield
+    finally:
+        CURRENT_RUN.reset(token)
 
 WORKFLOW_DIR = "workflows"
 ToolCall = Callable[[str, dict[str, Any]], Awaitable[str]]
@@ -48,13 +72,15 @@ def build_handlers(tool_call: ToolCall | None, agent_turn: AgentTurn | None) -> 
         if tool_call is None:
             raise RuntimeError("tool execution is not wired")
         args = render(stage.config.get("args") or {}, env(ctx))
-        return {"result": await tool_call(name, args)}
+        with _scoped(ctx):
+            return {"result": await tool_call(name, args)}
 
     async def agent(stage: Stage, ctx: dict[str, Any]) -> dict[str, Any]:
         if agent_turn is None:
             raise RuntimeError("agent execution is not wired")
         goal = render(str(stage.config["goal"]), env(ctx))
-        return {"text": await agent_turn(goal, ctx)}
+        with _scoped(ctx):
+            return {"text": await agent_turn(goal, ctx)}
 
     async def gate(stage: Stage, ctx: dict[str, Any]) -> dict[str, Any]:
         raise GatePending(
@@ -83,6 +109,7 @@ class WorkflowService:
         agent_turn: AgentTurn | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         allowed: Callable[[], bool] = lambda: True,
+        on_gate: Callable[[dict[str, Any]], Awaitable[None] | None] | None = None,
     ) -> None:
         self.store = store
         # Group permission (``can_workflows``), re-read on every call so that
@@ -91,6 +118,10 @@ class WorkflowService:
         self._vault_root = vault_root
         self.executor = Executor(store, build_handlers(tool_call, agent_turn), sleep=sleep)
         self._tasks: dict[str, asyncio.Task[Any]] = {}
+        self._on_gate = on_gate
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._wake: asyncio.Event | None = None
+        self._dispatcher: asyncio.Task[None] | None = None
 
     def _require_allowed(self) -> None:
         if not self.allowed():
@@ -185,13 +216,51 @@ class WorkflowService:
         self._require_allowed()
         wf, text = self.load(wid)
         run_id = self.executor.start(wf, text, trigger or {"type": "manual"}, owner)
-        coro = self.executor.execute(wf, run_id)
+        return await self._launch(wf, run_id, wait)
+
+    async def _launch(self, wf: Workflow, run_id: str, wait: bool) -> dict[str, Any]:
+        coro = self._execute(wf, run_id)
         if wait:
             return {"run_id": run_id, "status": await coro}
         task = asyncio.ensure_future(self._guard(coro, run_id))
         self._tasks[run_id] = task
         task.add_done_callback(lambda _t, r=run_id: self._tasks.pop(r, None))
         return {"run_id": run_id, "status": "RUNNING"}
+
+    async def _execute(self, wf: Workflow, run_id: str) -> str:
+        """Run to the next stopping point, then announce the outcome.
+
+        FAILED/COMPLETED emit a ``flow.*`` event (other workflows may trigger on
+        it); PAUSED notifies the user that a gate needs an answer.
+        """
+        status = await self.executor.execute(wf, run_id)
+        run = self.store.get_run(run_id) or {}
+        depth = int((run.get("trigger") or {}).get("depth", 0) or 0)
+        if status in (COMPLETED, FAILED):
+            self.store.enqueue_event(
+                f"flow.{status.lower()}",
+                {"workflow": wf.id, "run_id": run_id, "status": status},
+                depth=depth,
+            )
+            self._nudge()
+        elif status == PAUSED and self._on_gate is not None:
+            try:
+                res = self._on_gate(self._gate_info(wf, run_id))
+                if asyncio.iscoroutine(res):
+                    await res
+            except Exception:  # noqa: BLE001 — a notifier bug must not fail the run
+                log.exception("workflow gate notifier failed")
+        return status
+
+    def _gate_info(self, wf: Workflow, run_id: str) -> dict[str, Any]:
+        for sid, ev in self.store.stage_states(run_id).items():
+            if ev["status"] == PAUSED:
+                return {
+                    "workflow_id": wf.id, "workflow_name": wf.name or wf.id, "run_id": run_id,
+                    "stage_id": sid, "prompt": (ev["output"] or {}).get("prompt", ""),
+                }
+        return {"workflow_id": wf.id, "workflow_name": wf.name or wf.id, "run_id": run_id,
+                "stage_id": "", "prompt": ""}
 
     async def _guard(self, coro: Awaitable[str], run_id: str) -> str:
         try:
@@ -208,13 +277,7 @@ class WorkflowService:
             raise KeyError(run_id)
         wf, _ = self.load(run["workflow_id"])
         self.executor.resume(wf, run_id, answer=answer)
-        coro = self.executor.execute(wf, run_id)
-        if wait:
-            return {"run_id": run_id, "status": await coro}
-        task = asyncio.ensure_future(self._guard(coro, run_id))
-        self._tasks[run_id] = task
-        task.add_done_callback(lambda _t, r=run_id: self._tasks.pop(r, None))
-        return {"run_id": run_id, "status": "RUNNING"}
+        return await self._launch(wf, run_id, wait)
 
     def status(self, run_id: str) -> dict[str, Any]:
         run = self.store.get_run(run_id)
@@ -270,6 +333,106 @@ class WorkflowService:
                     fired.append(wid)
                     break
         return fired
+
+    # -- event triggers (kanban / vault / flow) via a persistent outbox --------
+
+    def emit(self, kind: str, payload: dict[str, Any], *, depth: int | None = None,
+             origin_wf: str | None = None) -> int:
+        """Enqueue an event. Thread-safe; durable (survives restarts).
+
+        When called from inside a running stage the event is attributed to that
+        workflow and inherits its depth, which is what lets the dispatcher cut
+        self-triggering writes and A->B->A chains.
+        """
+        cur = CURRENT_RUN.get()
+        if cur is not None:
+            origin_wf = origin_wf or cur[0]
+            depth = cur[1] if depth is None else depth
+        seq = self.store.enqueue_event(kind, payload, depth=depth or 0, origin_wf=origin_wf)
+        self._nudge()
+        return seq
+
+    def _nudge(self) -> None:
+        loop, wake = self._loop, self._wake
+        if loop is not None and wake is not None:
+            loop.call_soon_threadsafe(wake.set)
+
+    async def dispatch_pending(self) -> int:
+        """Match queued events against enabled workflows and start runs."""
+        events = self.store.pending_events()
+        if not events:
+            return 0
+        if not self.allowed():
+            for ev in events:
+                self.store.mark_event(ev["seq"], "DROPPED", "not allowed")
+            return 0
+        candidates: list[tuple[str, Workflow]] = []
+        for item in self.list():
+            if item["enabled"] and item.get("valid"):
+                try:
+                    candidates.append((item["id"], self.load(item["id"])[0]))
+                except Exception:  # noqa: BLE001
+                    continue
+        since = (datetime.now(UTC) - timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        fired_total = 0
+        for ev in events:
+            notes: list[str] = []
+            if ev["depth"] >= MAX_EVENT_DEPTH:
+                self.store.mark_event(ev["seq"], "DROPPED", f"depth>={MAX_EVENT_DEPTH}")
+                continue
+            for wid, wf in candidates:
+                if not any(matches(t, ev["kind"], ev["payload"]) for t in wf.triggers):
+                    continue
+                if ev["origin_wf"] == wid:
+                    notes.append(f"{wid}: skipped (caused by itself)")
+                    continue
+                if self.store.count_runs_since(wid, since) >= MAX_RUNS_PER_MINUTE:
+                    notes.append(f"{wid}: rate-limited")
+                    continue
+                try:
+                    await self.run(wid, {"type": ev["kind"], "event": ev["payload"], "depth": ev["depth"] + 1})
+                    notes.append(f"{wid}: fired")
+                    fired_total += 1
+                except Exception as e:  # noqa: BLE001
+                    log.exception("workflow %s failed to start from event %s", wid, ev["kind"])
+                    notes.append(f"{wid}: error {e}")
+            self.store.mark_event(ev["seq"], "DONE", "; ".join(notes) or "no match")
+        return fired_total
+
+    def start_dispatcher(self) -> None:
+        """Run the outbox dispatcher on the current loop (idempotent)."""
+        if self._dispatcher is not None and not self._dispatcher.done():
+            return
+        self._loop = asyncio.get_running_loop()
+        self._wake = asyncio.Event()
+
+        async def loop() -> None:
+            assert self._wake is not None
+            ticks = 0
+            while True:
+                try:
+                    await asyncio.wait_for(self._wake.wait(), timeout=5.0)
+                except TimeoutError:
+                    pass
+                self._wake.clear()
+                try:
+                    await self.dispatch_pending()
+                    ticks += 1
+                    if ticks % 720 == 0:  # ~hourly at the 5s safety poll
+                        self.store.prune_outbox()
+                except Exception:  # noqa: BLE001
+                    log.exception("workflow dispatcher iteration failed")
+
+        self._dispatcher = asyncio.ensure_future(loop())
+
+    async def stop_dispatcher(self) -> None:
+        t, self._dispatcher = self._dispatcher, None
+        if t is not None:
+            t.cancel()
+            try:
+                await t
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
 
 
 __all__ = ["WorkflowService", "build_handlers", "definition_hash", "DENIED_TOOLS"]

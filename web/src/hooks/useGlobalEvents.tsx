@@ -7,7 +7,7 @@
  * (routes/notifications.py). Kinds: user_request, user_request_auto,
  * user_request_cancelled, user_request_answered, calendar_alert, calendar_alarm, job_started,
  * job_done, voice_ack, settings_changed, browser_event, turn_started,
- * turn_settled.
+ * turn_settled, workflow_gate (`session_id` = `__workflows__`).
  */
 import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
 import { subscribeSse } from "../components/apps/http";

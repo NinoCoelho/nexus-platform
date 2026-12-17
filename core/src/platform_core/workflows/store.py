@@ -9,8 +9,10 @@ reconstructed after a restart.
 from __future__ import annotations
 
 import json
+import sqlite3
 import uuid
-from datetime import UTC, datetime
+from contextlib import closing
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +45,17 @@ CREATE TABLE IF NOT EXISTS workflow_stage_events (
     ts         TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_wfev_run ON workflow_stage_events(run_id, seq);
+CREATE TABLE IF NOT EXISTS workflow_outbox (
+    seq         INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind        TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    depth       INTEGER NOT NULL DEFAULT 0,
+    origin_wf   TEXT,
+    status      TEXT NOT NULL DEFAULT 'NEW',
+    note        TEXT,
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_wfoutbox_status ON workflow_outbox(status, seq);
 CREATE TABLE IF NOT EXISTS workflow_state (
     workflow_id  TEXT PRIMARY KEY,
     enabled      INTEGER NOT NULL DEFAULT 0,
@@ -62,6 +75,7 @@ class WorkflowStore(SqliteStore):
 
     def __init__(self, db_path: Path) -> None:
         super().__init__(db_path)
+        self._path = db_path
 
     def create_run(
         self, workflow_id: str, def_hash: str, trigger: dict[str, Any], owner: str | None = None
@@ -184,3 +198,54 @@ class WorkflowStore(SqliteStore):
     def delete_state(self, workflow_id: str) -> None:
         self._db.execute("DELETE FROM workflow_state WHERE workflow_id=?", (workflow_id,))
         self._db.commit()
+
+    # -- event outbox ----------------------------------------------------------
+    # Producers (kanban/vault hooks) run on arbitrary threads, so each outbox
+    # call uses its own short-lived connection (WAL) instead of the shared one.
+
+    def _conn(self) -> sqlite3.Connection:
+        c = sqlite3.connect(str(self._path), timeout=10)
+        c.row_factory = sqlite3.Row
+        return c
+
+    def enqueue_event(
+        self, kind: str, payload: dict[str, Any], *, depth: int = 0, origin_wf: str | None = None
+    ) -> int:
+        with closing(self._conn()) as c:
+            cur = c.execute(
+                "INSERT INTO workflow_outbox (kind, payload_json, depth, origin_wf, created_at) VALUES (?, ?, ?, ?, ?)",
+                (kind, json.dumps(payload, ensure_ascii=False, default=str), depth, origin_wf, _now()),
+            )
+            c.commit()
+            return int(cur.lastrowid or 0)
+
+    def pending_events(self, limit: int = 100) -> list[dict[str, Any]]:
+        with closing(self._conn()) as c:
+            rows = c.execute(
+                "SELECT seq, kind, payload_json, depth, origin_wf FROM workflow_outbox "
+                "WHERE status='NEW' ORDER BY seq LIMIT ?", (limit,),
+            ).fetchall()
+        return [
+            {"seq": r["seq"], "kind": r["kind"], "payload": json.loads(r["payload_json"]),
+             "depth": r["depth"], "origin_wf": r["origin_wf"]}
+            for r in rows
+        ]
+
+    def mark_event(self, seq: int, status: str, note: str | None = None) -> None:
+        with closing(self._conn()) as c:
+            c.execute("UPDATE workflow_outbox SET status=?, note=? WHERE seq=?", (status, note, seq))
+            c.commit()
+
+    def prune_outbox(self, keep_days: int = 7) -> int:
+        cutoff = (datetime.now(UTC) - timedelta(days=keep_days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        with closing(self._conn()) as c:
+            cur = c.execute("DELETE FROM workflow_outbox WHERE status!='NEW' AND created_at < ?", (cutoff,))
+            c.commit()
+            return cur.rowcount or 0
+
+    def count_runs_since(self, workflow_id: str, since_iso: str) -> int:
+        row = self._db.execute(
+            "SELECT COUNT(*) FROM workflow_runs WHERE workflow_id=? AND created_at >= ?",
+            (workflow_id, since_iso),
+        ).fetchone()
+        return int(row[0])

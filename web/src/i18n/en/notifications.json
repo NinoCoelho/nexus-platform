@@ -54,5 +54,6 @@
   "notifications.sub.received": "Task received",
   "notifications.sub.note": "Shows what happens from now on; what it did before you opened this isn't shown.",
   "notifications.sub.waiting": "Waiting for activity…",
-  "notifications.sub.error": "Error: {error}"
+  "notifications.sub.error": "Error: {error}",
+  "notifications.desktop.workflowGate": "Workflow waiting for approval"
 }

@@ -1,0 +1,231 @@
+"""Event triggers: matchers, durable outbox, loop guards, flow chaining, gates."""
+
+from __future__ import annotations
+
+import pytest
+
+from platform_core import vault_kanban
+from platform_core.vault_kanban import hooks
+from platform_core.workflows import ManifestError, WorkflowStore, load_yaml
+from platform_core.workflows.model import Trigger
+from platform_core.workflows.service import MAX_EVENT_DEPTH, CURRENT_RUN, WorkflowService
+from platform_core.workflows.triggers import ignored_vault_path, matches
+
+
+def wf_yaml(wid: str, trigger: str, tool: str = "echo") -> str:
+    return f"id: {wid}\ntriggers:\n  - {trigger}\nstages:\n  - {{id: s, type: tool, tool: {tool}}}\n"
+
+
+# -- validation ---------------------------------------------------------------
+
+@pytest.mark.parametrize("trig,msg", [
+    ("{type: calendar}", "not available yet"),
+    ("{type: channel}", "not available yet"),
+    ("{type: satellite}", "not available yet"),
+    ("{type: mcp}", "not available yet"),
+    ("{type: bogus}", "unknown trigger type"),
+    ("{type: vault}", "needs 'path'"),
+    ("{type: flow}", "needs 'workflow'"),
+    ("{type: flow, workflow: self}", "own workflow"),
+    ("{type: kanban, event: exploded}", "event must be one of"),
+    ("{type: cron}", "needs 'schedule'"),
+])
+def test_invalid_triggers_are_rejected(trig, msg):
+    with pytest.raises(ManifestError) as e:
+        load_yaml(wf_yaml("self", trig))
+    assert msg in " ".join(e.value.errors)
+
+
+# -- matchers -------------------------------------------------------------------
+
+def test_kanban_matching():
+    t = Trigger("kanban", {"board": "projects/*.md", "lane": "doing", "event": "moved"})
+    ev = {"board": "projects/a.md", "lane_title": "Doing", "lane_id": "x1"}
+    assert matches(t, "kanban.moved", ev)
+    assert not matches(t, "kanban.created", ev)
+    assert not matches(t, "kanban.moved", {**ev, "board": "other/a.md"})
+    assert not matches(t, "kanban.moved", {**ev, "lane_title": "Done", "lane_id": "x2"})
+    assert matches(Trigger("kanban", {}), "kanban.failed", ev)  # no filters = any card event
+
+
+def test_vault_and_flow_matching():
+    v = Trigger("vault", {"path": "inbox/*.md"})
+    assert matches(v, "vault.changed", {"path": "inbox/a.md"})
+    assert not matches(v, "vault.changed", {"path": "notes/a.md"})
+    assert not matches(v, "kanban.moved", {"path": "inbox/a.md"})
+    f = Trigger("flow", {"workflow": "up", "on": "failed"})
+    assert matches(f, "flow.failed", {"workflow": "up"})
+    assert not matches(f, "flow.completed", {"workflow": "up"})
+    assert not matches(f, "flow.failed", {"workflow": "other"})
+    assert matches(Trigger("flow", {"workflow": "up"}), "flow.completed", {"workflow": "up"})
+
+
+@pytest.mark.parametrize("path,ignored", [
+    ("workflows/x.yaml", True), (".tool-cache/a.md", True), ("a/.hidden/b.md", True),
+    ("_system/o.csv", True), ("inbox/a.md", False), ("", True),
+])
+def test_ignored_vault_paths(path, ignored):
+    assert ignored_vault_path(path) is ignored
+
+
+# -- service ------------------------------------------------------------------------
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    monkeypatch.setenv("NEXUS_VAULT_DIR", str(vault))
+    calls: list[tuple[str, dict]] = []
+    gates: list[dict] = []
+    state = {"allowed": True, "fail": set()}
+
+    async def tool_call(name, args):
+        calls.append((name, args))
+        if name in state["fail"]:
+            raise RuntimeError("boom")
+        return "ok"
+
+    def make(db: str = "wf.db"):
+        store = WorkflowStore(tmp_path / db)
+        svc = WorkflowService(store, lambda: vault, tool_call=tool_call,
+                              allowed=lambda: state["allowed"], on_gate=gates.append)
+        return svc
+
+    svc = make()
+    yield svc, calls, gates, state, make
+    svc.store.close()
+
+
+async def settle(svc):
+    for t in list(svc._tasks.values()):
+        await t
+
+
+async def test_kanban_event_starts_workflow_with_payload(env):
+    svc, calls, *_ = env
+    svc.save("onmove", wf_yaml("onmove", "{type: kanban, lane: Doing}").replace(
+        "tool: echo}", "tool: echo, args: {t: '${trigger.event.title}'}}"))
+    svc.set_enabled("onmove", True)
+    svc.emit("kanban.moved", {"board": "b.md", "lane_title": "Doing", "lane_id": "l", "title": "Fix bug"})
+    assert await svc.dispatch_pending() == 1
+    await settle(svc)
+    assert calls == [("echo", {"t": "Fix bug"})]
+    # the kanban event is consumed; what remains is the run's own flow.completed
+    assert [e["kind"] for e in svc.store.pending_events()] == ["flow.completed"]
+
+
+async def test_disabled_workflow_ignores_events(env):
+    svc, calls, *_ = env
+    svc.save("w", wf_yaml("w", "{type: kanban}"))
+    svc.emit("kanban.created", {"board": "b.md"})
+    assert await svc.dispatch_pending() == 0
+    assert calls == []
+
+
+async def test_outbox_survives_restart(env, tmp_path):
+    svc, calls, _, _, make = env
+    svc.save("w", wf_yaml("w", "{type: vault, path: 'inbox/*.md'}"))
+    svc.set_enabled("w", True)
+    svc.emit("vault.changed", {"path": "inbox/a.md"})  # dispatcher never ran
+    svc.store.close()
+    svc2 = make()  # "restart": new process over the same db
+    assert await svc2.dispatch_pending() == 1
+    await settle(svc2)
+    assert len(calls) == 1
+    svc2.store.close()
+
+
+async def test_self_caused_event_is_skipped(env):
+    svc, calls, *_ = env
+    svc.save("w", wf_yaml("w", "{type: vault, path: 'out/*.md'}"))
+    svc.set_enabled("w", True)
+    token = CURRENT_RUN.set(("w", 0))  # as if emitted by a stage of workflow "w"
+    try:
+        svc.emit("vault.changed", {"path": "out/a.md"})
+    finally:
+        CURRENT_RUN.reset(token)
+    assert await svc.dispatch_pending() == 0
+    assert calls == []
+
+
+async def test_depth_guard_cuts_chains(env):
+    svc, calls, *_ = env
+    svc.save("w", wf_yaml("w", "{type: kanban}"))
+    svc.set_enabled("w", True)
+    svc.emit("kanban.created", {"board": "b"}, depth=MAX_EVENT_DEPTH)
+    assert await svc.dispatch_pending() == 0
+    assert calls == []
+
+
+async def test_flow_trigger_chains_and_cycle_terminates(env):
+    svc, calls, *_ = env
+    svc.save("a", wf_yaml("a", "{type: flow, workflow: b}"))
+    svc.save("b", wf_yaml("b", "{type: flow, workflow: a}"))
+    svc.set_enabled("a", True)
+    svc.set_enabled("b", True)
+    await svc.run("a", wait=True)  # a done -> triggers b -> triggers a -> ...
+    for _ in range(MAX_EVENT_DEPTH + 3):
+        if not await svc.dispatch_pending():
+            break
+        await settle(svc)
+    assert 2 <= len(calls) <= MAX_EVENT_DEPTH + 2  # bounded, did not loop forever
+
+
+async def test_flow_failed_trigger_gets_upstream_info(env):
+    svc, calls, _, state, _ = env
+    svc.save("up", wf_yaml("up", "{type: manual}", tool="bad"))
+    svc.save("watch", "id: watch\ntriggers:\n  - {type: flow, workflow: up, on: failed}\n"
+             "stages:\n  - {id: s, type: tool, tool: alert, args: {run: '${trigger.event.run_id}'}}\n")
+    svc.set_enabled("watch", True)
+    state["fail"].add("bad")
+    res = await svc.run("up", wait=True)
+    assert res["status"] == "FAILED"
+    assert await svc.dispatch_pending() == 1
+    await settle(svc)
+    assert calls[-1] == ("alert", {"run": res["run_id"]})
+
+
+async def test_revoked_permission_drops_events(env):
+    svc, calls, _, state, _ = env
+    svc.save("w", wf_yaml("w", "{type: kanban}"))
+    svc.set_enabled("w", True)
+    svc.emit("kanban.created", {"board": "b"})
+    state["allowed"] = False
+    assert await svc.dispatch_pending() == 0
+    assert calls == []
+    assert svc.store.pending_events() == []
+
+
+async def test_gate_pause_notifies_user(env):
+    svc, _, gates, *_ = env
+    svc.save("g", "id: g\nname: Deploy\nstages:\n  - {id: ok, type: gate, prompt: 'Ship it?'}\n")
+    res = await svc.run("g", wait=True)
+    assert res["status"] == "PAUSED"
+    assert gates == [{"workflow_id": "g", "workflow_name": "Deploy", "run_id": res["run_id"],
+                      "stage_id": "ok", "prompt": "Ship it?"}]
+
+
+# -- real kanban hooks -------------------------------------------------------------
+
+def test_kanban_card_events_reach_listeners(tmp_path, monkeypatch):
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    monkeypatch.setenv("NEXUS_VAULT_DIR", str(vault))
+    got: list[tuple[str, dict]] = []
+
+    def listener(event, **info):
+        got.append((event, info))
+
+    hooks.add_card_listener(listener)
+    try:
+        vault_kanban.write_board("b.md", vault_kanban.create_empty("b.md", "B", ["Todo", "Doing"]))
+        board = vault_kanban.read_board("b.md")
+        todo, doing = board.lanes[0], board.lanes[1]
+        card = vault_kanban.add_card("b.md", todo.id, "Task")
+        vault_kanban.move_card("b.md", card.id, doing.id)
+        vault_kanban.update_card("b.md", card.id, {"status": "failed", "error": "exception"})
+        vault_kanban.update_card("b.md", card.id, {"title": "renamed"})  # no status change
+    finally:
+        hooks.remove_card_listener(listener)
+    assert [e for e, _ in got] == ["created", "moved", "failed"]
+    assert got[1][1]["lane_title"] == "Doing" and got[1][1]["from_lane_id"] == todo.id

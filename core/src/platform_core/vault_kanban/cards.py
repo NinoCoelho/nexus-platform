@@ -67,6 +67,10 @@ def add_card(
         except Exception:
             import logging
             logging.getLogger(__name__).exception("lane_change_hook raised on add_card")
+    _hooks_mod.notify_card_event(
+        "created", board=path, card_id=card.id, title=card.title,
+        lane_id=lane.id, lane_title=lane.title, status=card.status,
+    )
     return card
 
 
@@ -79,7 +83,8 @@ def update_card(
     found = _find_card(board, card_id)
     if found is None:
         raise KeyError(f"card {card_id!r} not found")
-    _, card, _ = found
+    lane, card, _ = found
+    old_status = card.status
     if "title" in updates:
         card.title = str(updates["title"])
     if "body" in updates:
@@ -123,6 +128,13 @@ def update_card(
         raw = updates["assignees"]
         card.assignees = _coerce_str_list(raw)
     write_board(path, board)
+    if card.status != old_status and card.status in ("failed", "done"):
+        import platform_core.vault_kanban.hooks as _hooks_mod
+
+        _hooks_mod.notify_card_event(
+            card.status, board=path, card_id=card.id, title=card.title,
+            lane_id=lane.id, lane_title=lane.title, status=card.status, error=card.error,
+        )
     return card
 
 
@@ -165,6 +177,12 @@ def move_card(
             # Never let a misbehaving hook break a successful move.
             import logging
             logging.getLogger(__name__).exception("lane_change_hook raised")
+    if src_lane.id != dst_lane.id:
+        _hooks_mod.notify_card_event(
+            "moved", board=path, card_id=card.id, title=card.title,
+            lane_id=dst_lane.id, lane_title=dst_lane.title,
+            from_lane_id=src_lane.id, status=card.status,
+        )
     return card
 
 
