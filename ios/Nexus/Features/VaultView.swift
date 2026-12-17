@@ -202,13 +202,22 @@ struct VaultApps: Equatable {
     var boards: [VaultAppSummary] = []
     var calendars: [CalendarSummary] = []
     var databases: [DatabaseSummary] = []
+    /// Bancos que têm painel (widgets) configurado.
+    var dashboards: [DashboardInfo] = []
     var isEmpty: Bool { boards.isEmpty && calendars.isEmpty && databases.isEmpty }
 
     static func load(_ c: NexusClient) async -> VaultApps {
         async let b = try? c.kanbanBoards()
         async let cal = try? c.calendars()
         async let d = try? c.databases()
-        return VaultApps(boards: await b ?? [], calendars: await cal ?? [], databases: await d ?? [])
+        let dbs = await d ?? []
+        let dashboards = await withTaskGroup(of: DashboardInfo?.self) { group in
+            for db in dbs { group.addTask { try? await c.dashboard(folder: db.folder) } }
+            var out: [DashboardInfo] = []
+            for await info in group { if let info, info.exists != false, !info.widgets.isEmpty { out.append(info) } }
+            return out.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        }
+        return VaultApps(boards: await b ?? [], calendars: await cal ?? [], databases: dbs, dashboards: dashboards)
     }
 }
 

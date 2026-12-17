@@ -4,13 +4,14 @@ import SwiftUI
 /// pela árvore do cofre.
 struct AppsView: View {
     enum Section: String, CaseIterable, Identifiable {
-        case calendar, boards, databases
+        case calendar, boards, databases, dashboards
         var id: String { rawValue }
         var title: LocalizedStringKey {
             switch self {
             case .calendar: return "Agenda"
             case .boards: return "Quadros"
             case .databases: return "Bancos"
+            case .dashboards: return "Painéis"
             }
         }
     }
@@ -19,6 +20,15 @@ struct AppsView: View {
     @State private var section: Section = .calendar
     @State private var apps = VaultApps()
     @State private var loaded = false
+
+    init() {
+        #if DEBUG
+        // Só Debug: NEXUS_DEBUG_APPS_SECTION=calendar|boards|databases|dashboards
+        if let raw = ProcessInfo.processInfo.environment["NEXUS_DEBUG_APPS_SECTION"], let s = Section(rawValue: raw) {
+            _section = State(initialValue: s)
+        }
+        #endif
+    }
 
     var body: some View {
         NavigationStack {
@@ -33,6 +43,7 @@ struct AppsView: View {
                 case .calendar: CalendarView()
                 case .boards: boardList
                 case .databases: databaseList
+                case .dashboards: dashboardList
                 }
             }
             .background(Theme.background)
@@ -55,6 +66,23 @@ struct AppsView: View {
         .scrollContentBackground(.hidden)
         .refreshable { if let c = servers.client { apps = await VaultApps.load(c) } }
         .navigationTitle("Quadros")
+    }
+
+    private var dashboardList: some View {
+        List {
+            ForEach(apps.dashboards, id: \.folder) { d in
+                NavigationLink { DashboardView(folder: d.folder) } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label(d.title, systemImage: "chart.bar.xaxis")
+                        Text("\(d.widgets.count) widgets").font(.caption).foregroundStyle(Theme.subtleText)
+                    }
+                }
+            }
+            if loaded && apps.dashboards.isEmpty { Text("Nenhum painel").foregroundStyle(Theme.subtleText) }
+        }
+        .scrollContentBackground(.hidden)
+        .refreshable { if let c = servers.client { apps = await VaultApps.load(c) } }
+        .navigationTitle("Painéis")
     }
 
     private var databaseList: some View {

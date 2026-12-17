@@ -224,7 +224,7 @@ struct DashboardWidget: Codable, Identifiable, Hashable {
     }
 }
 
-struct DashboardInfo: Codable {
+struct DashboardInfo: Codable, Equatable {
     var folder: String
     var title: String
     var widgets: [DashboardWidget]
