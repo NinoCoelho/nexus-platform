@@ -18,10 +18,29 @@ from .expr import ExprError, compile_expr, referenced_outputs
 STAGE_TYPES = {"tool", "agent", "gate", "branch", "wait", "subflow", "mcp_tool"}
 # Only triggers that actually fire. Accepting a type that nothing dispatches
 # would let a workflow validate, activate and then silently never run.
-TRIGGER_TYPES = {"manual", "api", "cron", "webhook", "kanban", "vault", "flow", "hook"}
-PLANNED_TRIGGER_TYPES = {"calendar", "channel", "satellite", "mcp"}
+TRIGGER_TYPES = {"manual", "api", "cron", "webhook", "kanban", "vault", "flow", "hook", "satellite"}
+PLANNED_TRIGGER_TYPES = {"calendar", "channel", "mcp"}
+SENSOR_HOOK_PREFIX = "sensor-"  # reserved for satellite sensors; plain `hook` triggers cannot use it
 KANBAN_EVENTS = {"created", "moved", "failed", "done"}
 _ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
+
+
+MAX_CHOICES = 12
+
+
+def _check_choose(s: Stage) -> list[str]:
+    """Agent routing: ``choose`` lists the branches the agent may pick, ``default`` is the fallback."""
+    ch = s.config.get("choose")
+    if not isinstance(ch, list) or not (2 <= len(ch) <= MAX_CHOICES) or not all(
+        isinstance(c, str) and _ID_RE.match(c) for c in ch
+    ):
+        return [f"stage {s.id}: 'choose' must be a list of 2-{MAX_CHOICES} labels (lowercase slugs)"]
+    errs = []
+    if len(set(ch)) != len(ch):
+        errs.append(f"stage {s.id}: 'choose' has duplicate labels")
+    if s.config.get("default") is not None and s.config["default"] not in ch:
+        errs.append(f"stage {s.id}: 'default' must be one of choose")
+    return errs
 
 
 class ManifestError(ValueError):
@@ -179,6 +198,11 @@ def validate(wf: Workflow) -> list[str]:
                 errs.append(f"stage {s.id}: run_after references unknown stage {d!r}")
             if d == s.id:
                 errs.append(f"stage {s.id}: depends on itself")
+        for ref, lit in re.findall(r"outputs\.([a-z][a-z0-9_-]*)\.choice\s*==\s*['\"]([^'\"]*)['\"]", str(s.run_if or "")):
+            src = next((x for x in wf.stages if x.id == ref), None)
+            if src is not None and src.type == "agent" and isinstance(src.config.get("choose"), list) \
+                    and lit not in src.config["choose"]:
+                errs.append(f"stage {s.id}: run_if compares {ref}.choice to {lit!r}, which is not in its choose list")
         if s.run_if is not None:
             try:
                 tree = compile_expr(str(s.run_if))
@@ -194,6 +218,10 @@ def validate(wf: Workflow) -> list[str]:
             errs.append(f"stage {s.id}: tool stage needs 'tool'")
         if s.type == "agent" and not s.config.get("goal"):
             errs.append(f"stage {s.id}: agent stage needs 'goal'")
+        if "choose" in s.config and s.type != "agent":
+            errs.append(f"stage {s.id}: 'choose' is only valid on agent stages")
+        if s.type == "agent" and "choose" in s.config:
+            errs.extend(_check_choose(s))
         if s.type == "subflow" and not s.config.get("workflow"):
             errs.append(f"stage {s.id}: subflow stage needs 'workflow'")
         if s.type == "mcp_tool" and not (s.config.get("server") and s.config.get("tool")):
@@ -215,6 +243,12 @@ def validate(wf: Workflow) -> list[str]:
             errs.append(f"kanban trigger event must be one of {sorted(KANBAN_EVENTS)}")
         elif t.type == "hook" and not _ID_RE.match(str(t.config.get("hook", ""))):
             errs.append("hook trigger needs 'hook' (name, same slug rules as an id)")
+        elif t.type == "hook" and str(t.config["hook"]).startswith(SENSOR_HOOK_PREFIX):
+            errs.append("hook names starting with 'sensor-' are reserved: use a `satellite` trigger with `sensor:`")
+        elif t.type == "satellite" and not _ID_RE.match(str(t.config.get("sensor", ""))):
+            errs.append("satellite trigger needs 'sensor' (the sensor name defined on the satellite)")
+        elif t.type == "satellite" and t.config.get("state", "fired") not in ("fired", "cleared", "any"):
+            errs.append("satellite trigger 'state' must be fired, cleared or any")
         elif t.type == "cron" and not t.config.get("schedule"):
             errs.append("cron trigger needs 'schedule'")
     if not errs and topo_order(wf) is None:

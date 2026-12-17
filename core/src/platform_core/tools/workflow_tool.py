@@ -19,7 +19,7 @@ WORKFLOW_MANAGE_TOOL = ToolSpec(
         "Create, validate, run and monitor workflows (DAGs of tool/agent/gate/"
         "branch/wait stages, stored as vault YAML at workflows/<id>.yaml). "
         "Always call validate before save; a definition that fails validation "
-        "is rejected. Triggers: manual, cron, webhook, kanban, vault, flow, hook (satellite push). "
+        "is rejected. Triggers: manual, cron, webhook, kanban, vault, flow, hook (satellite push), satellite (sensor). "
         "Actions: list | get | validate | save | delete | enable | disable | "
         "run | status | runs | resume. Read the 'workflow-builder' skill first."
     ),

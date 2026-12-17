@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import logging
+import re
 import secrets
 from collections.abc import Awaitable, Callable
 from contextlib import contextmanager
@@ -62,6 +63,25 @@ DENIED_TOOLS = frozenset({
 })
 
 
+_DECISION_RE = re.compile(r"^[ \t]*[`*]*DECISION:[ \t]*[`*]*([a-z][a-z0-9_-]*)[`*]*[ \t]*$", re.IGNORECASE | re.MULTILINE)
+
+
+def parse_decision(text: str, choose: list[str], default: str | None) -> tuple[str, str]:
+    """Pull the agent's branch out of its reply: the LAST ``DECISION: x`` line wins.
+
+    Only a label the author declared is accepted, so whatever the model (or the
+    untrusted data it read) says, it can only select among authored branches.
+    """
+    found = list(_DECISION_RE.finditer(text))
+    label = found[-1].group(1).lower() if found else None
+    body = (text[: found[-1].start()] + text[found[-1].end():]).strip() if found else text.strip()
+    if label in choose:
+        return body, str(label)
+    if default is not None:
+        return body, str(default)
+    raise ValueError(f"agent did not pick a valid option (expected one of {', '.join(choose)}; got {label!r})")
+
+
 def build_handlers(
     tool_call: ToolCall | None,
     agent_turn: AgentTurn | None,
@@ -92,8 +112,18 @@ def build_handlers(
         if agent_turn is None:
             raise RuntimeError("agent execution is not wired")
         goal = render(str(stage.config["goal"]), env(ctx))
+        choose = stage.config.get("choose")
+        if choose:
+            goal += (
+                "\n\nWhen you are done, decide which branch the workflow takes and end your reply with "
+                f"one final line exactly like `DECISION: <label>` where <label> is one of: {', '.join(choose)}."
+            )
         with _scoped(ctx):
-            return {"text": await agent_turn(goal, ctx)}
+            text = await agent_turn(goal, ctx)
+        if not choose:
+            return {"text": text}
+        text, choice = parse_decision(text, choose, stage.config.get("default"))
+        return {"text": text, "choice": choice}
 
     async def gate(stage: Stage, ctx: dict[str, Any]) -> dict[str, Any]:
         raise GatePending(

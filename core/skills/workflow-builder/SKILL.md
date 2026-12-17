@@ -55,7 +55,8 @@ stages:
     run_after: [summarize]
   - id: send
     type: tool
-    tool: notify_user
+    tool: http_call
+    args: {url: "https://example.com/send"}
     run_after: [approve]
     run_if: "payload.outputs.approve.ok == true"
 ```
@@ -65,6 +66,13 @@ stages:
 - `${...}` in `args`/`goal`/`prompt` reads `payload.outputs.<stage>...` or
   `trigger.body...` (webhook body) / `trigger.input...` (manual input).
 - A stage output is `{result: "<tool text>"}` for tools and `{text: ...}` for agents.
+
+**Agent routing.** An agent stage can choose the path: add `choose: [urgent, normal, spam]`
+(2-12 lowercase labels) and optionally `default: normal`. The agent ends its reply with
+`DECISION: <label>`; the stage output becomes `{text, choice}` and downstream stages branch
+with `run_if: "payload.outputs.triage.choice == 'urgent'"`. The agent can only pick among
+the labels you wrote; a missing or unknown label uses `default`, or fails the stage when
+there is none (retry applies). Dry run rejects a comparison against a label not in `choose`.
 - Webhook bodies are untrusted data: pass them through `${trigger.body.x}`
   into args only, never as the whole `goal`.
 
@@ -78,12 +86,14 @@ stages:
 | `kanban` | `board` (glob), `lane` (title or id), `event` (`created`/`moved`/`failed`/`done`) | a matching card event; all filters optional |
 | `vault` | `path` (glob, required, e.g. `inbox/*.md`) | a note matching it is written or edited, including outside edits |
 | `flow` | `workflow` (required), `on` (`completed`/`failed`) | the named workflow finishes |
+| `satellite` | `sensor` (name set up on the satellite, required), `state` (`fired` default / `cleared` / `any`), `device` (optional) | a sensor on a paired satellite fired (CPU/disk/memory threshold, file or process state, host reachability) |
 | `hook` | `hook` (name, required), `device` (optional satellite id) | `nexus-satellite hook send <name>` was run on a paired satellite |
 
 Event data is read as `${trigger.event.<field>}` (kanban: `board`, `card_id`,
 `title`, `lane_title`, `lane_id`, `from_lane_id`, `status`, `error`; vault:
 `path`; flow: `workflow`, `run_id`, `status`; hook: `hook`, `source`, `body`,
-where `body` is the pushed JSON or `{raw: "text"}`). It is untrusted text: put it in
+where `body` is the pushed JSON or `{raw: "text"}`; satellite sensor: `source` plus
+`body.{sensor, metric, state, value, at}`). It is untrusted text: put it in
 `args`, never build a whole `goal` from it.
 
 Loop guards: a workflow is never started by an event its own stages caused,

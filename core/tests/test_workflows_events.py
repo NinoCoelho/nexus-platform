@@ -21,7 +21,9 @@ def wf_yaml(wid: str, trigger: str, tool: str = "echo") -> str:
 @pytest.mark.parametrize("trig,msg", [
     ("{type: calendar}", "not available yet"),
     ("{type: channel}", "not available yet"),
-    ("{type: satellite}", "not available yet"),
+    ("{type: satellite}", "needs 'sensor'"),
+    ("{type: satellite, sensor: cpu, state: boom}", "must be fired, cleared or any"),
+    ("{type: hook, hook: sensor-cpu}", "reserved"),
     ("{type: mcp}", "expose: mcp"),
     ("{type: bogus}", "unknown trigger type"),
     ("{type: vault}", "needs 'path'"),
@@ -279,3 +281,37 @@ async def test_hook_blocked_when_group_lacks_workflows(env):
     state["allowed"] = False
     with pytest.raises(Exception):
         svc.emit_hook("deploy", "satellite:d1", {}, KEY1)
+
+
+# -- satellite sensor trigger ---------------------------------------------------------------------
+
+def _sensor_event(state="fired", device="d1", sensor="cpu-hot", value=95.0):
+    return {"hook": f"sensor-{sensor}", "source": f"satellite:{device}",
+            "body": {"sensor": sensor, "metric": "cpu_pct", "state": state, "value": value}}
+
+
+def test_satellite_trigger_matching():
+    t = Trigger("satellite", {"sensor": "cpu-hot"})
+    assert matches(t, "hook.received", _sensor_event())
+    assert not matches(t, "hook.received", _sensor_event(state="cleared"))  # default: fired only
+    assert matches(Trigger("satellite", {"sensor": "cpu-hot", "state": "cleared"}), "hook.received", _sensor_event("cleared"))
+    assert matches(Trigger("satellite", {"sensor": "cpu-hot", "state": "any"}), "hook.received", _sensor_event("cleared"))
+    assert not matches(t, "hook.received", _sensor_event(sensor="other"))
+    assert not matches(Trigger("satellite", {"sensor": "cpu-hot", "device": "d2"}), "hook.received", _sensor_event())
+    assert matches(Trigger("satellite", {"sensor": "cpu-hot", "device": "d1"}), "hook.received", _sensor_event())
+    # a plain hook trigger never sees sensor events, and vice versa
+    assert not matches(Trigger("hook", {"hook": "cpu-hot"}), "hook.received", _sensor_event())
+    assert not matches(t, "hook.received", {"hook": "cpu-hot", "source": "satellite:d1", "body": {"state": "fired"}})
+    assert not matches(t, "hook.received", {"hook": "sensor-cpu-hot", "source": "satellite:d1", "body": "not-a-dict"})
+
+
+async def test_sensor_event_runs_workflow_with_value(env):
+    svc, calls, *_ = env
+    svc.save("hot", wf_yaml("hot", "{type: satellite, sensor: cpu-hot}").replace(
+        "tool: echo}", "tool: echo, args: {v: '${trigger.event.body.value}', from: '${trigger.event.source}'}}"))
+    svc.set_enabled("hot", True)
+    ev = _sensor_event()
+    assert svc.emit_hook(ev["hook"], ev["source"], ev["body"], KEY1)
+    assert await svc.dispatch_pending() == 1
+    await settle(svc)
+    assert calls == [("echo", {"v": 95.0, "from": "satellite:d1"})] or calls == [("echo", {"v": "95.0", "from": "satellite:d1"})]

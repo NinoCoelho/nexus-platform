@@ -52,6 +52,15 @@ def matches(trigger: Trigger, kind: str, payload: dict[str, Any]) -> bool:
         # the owner's devices from each other — it is not a boundary against the owner.
         dev = cfg.get("device")
         return not dev or payload.get("source") == f"satellite:{dev}"
+    if trigger.type == "satellite":
+        if kind != HOOK_EVENT or payload.get("hook") != f"sensor-{cfg.get('sensor')}":
+            return False
+        body = payload.get("body")
+        state = body.get("state") if isinstance(body, dict) else None
+        if cfg.get("state", "fired") not in ("any", state):
+            return False
+        dev = cfg.get("device")
+        return not dev or payload.get("source") == f"satellite:{dev}"
     if trigger.type == "flow":
         if kind not in FLOW_EVENTS or payload.get("workflow") != cfg.get("workflow"):
             return False
