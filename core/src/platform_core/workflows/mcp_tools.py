@@ -21,7 +21,7 @@ from typing import Any
 
 from ..mcp_chat import _McpToolHandler
 from .model import Workflow
-from .service import WorkflowService
+from .service import WorkflowService, leaf_outputs
 
 _DEPS: dict[str, Any] = {}
 _TERMINAL = {"COMPLETED", "FAILED"}
@@ -61,14 +61,10 @@ def _exposed(svc: WorkflowService, wid: str) -> Workflow:
 
 
 def _leaf_outputs(svc: WorkflowService, wf: Workflow, run_id: str) -> dict[str, Any]:
-    depended = {d for s in wf.stages for d in s.run_after}
-    outs = svc.store.outputs(run_id)
     result: dict[str, Any] = {}
-    for s in wf.stages:
-        if s.id in depended or s.id not in outs:
-            continue
-        text = json.dumps(outs[s.id], ensure_ascii=False, default=str)
-        result[s.id] = text if len(text) <= _MAX_OUT else text[:_MAX_OUT] + "…[truncated]"
+    for sid, out in leaf_outputs(svc.store, wf, run_id).items():
+        text = json.dumps(out, ensure_ascii=False, default=str)
+        result[sid] = text if len(text) <= _MAX_OUT else text[:_MAX_OUT] + "…[truncated]"
     return result
 
 

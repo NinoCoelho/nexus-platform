@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import json
 import logging
 import re
 import secrets
@@ -33,6 +34,8 @@ log = logging.getLogger(__name__)
 # events emitted from inside a run carry that depth and the workflow that
 # caused them, so A->B->A cycles and self-triggering writes are cut off.
 MAX_EVENT_DEPTH = 4
+MAX_SUBFLOW_DEPTH = 3  # a workflow may call a workflow that calls a workflow... at most this deep
+_MAX_SUBFLOW_OUT = 64_000  # chars of JSON handed back to the parent stage
 MAX_RUNS_PER_MINUTE = 20
 
 # (workflow_id, depth) of the stage currently executing in this task. Producers
@@ -54,6 +57,7 @@ WORKFLOW_DIR = "workflows"
 ToolCall = Callable[[str, dict[str, Any]], Awaitable[str]]
 AgentTurn = Callable[[str, dict[str, Any]], Awaitable[str]]
 McpCall = Callable[[str, str, dict[str, Any]], Awaitable[str]]
+SubflowRun = Callable[[str, dict[str, Any], dict[str, Any]], Awaitable[dict[str, Any]]]
 
 # Unattended runs can never answer HITL prompts, and these would let a stored
 # (possibly agent-authored) manifest reach interactive or privileged surfaces.
@@ -82,10 +86,18 @@ def parse_decision(text: str, choose: list[str], default: str | None) -> tuple[s
     raise ValueError(f"agent did not pick a valid option (expected one of {', '.join(choose)}; got {label!r})")
 
 
+def leaf_outputs(store: WorkflowStore, wf: Workflow, run_id: str) -> dict[str, Any]:
+    """Outputs of the stages nothing depends on: what a finished workflow "returns"."""
+    depended = {d for s in wf.stages for d in s.run_after}
+    outs = store.outputs(run_id)
+    return {s.id: outs[s.id] for s in wf.stages if s.id not in depended and s.id in outs}
+
+
 def build_handlers(
     tool_call: ToolCall | None,
     agent_turn: AgentTurn | None,
     mcp_call: McpCall | None = None,
+    subflow_run: SubflowRun | None = None,
 ) -> dict[str, Handler]:
     def env(ctx: dict[str, Any]) -> dict[str, Any]:
         return {"payload": ctx["payload"], "trigger": ctx["trigger"]}
@@ -125,6 +137,12 @@ def build_handlers(
         text, choice = parse_decision(text, choose, stage.config.get("default"))
         return {"text": text, "choice": choice}
 
+    async def subflow(stage: Stage, ctx: dict[str, Any]) -> dict[str, Any]:
+        if subflow_run is None:
+            raise RuntimeError("subflows are not wired")
+        child_input = render(stage.config.get("input") or {}, env(ctx))
+        return await subflow_run(str(stage.config["workflow"]), child_input, ctx)
+
     async def gate(stage: Stage, ctx: dict[str, Any]) -> dict[str, Any]:
         raise GatePending(
             str(render(stage.config.get("prompt", "Approval required"), env(ctx))),
@@ -141,7 +159,7 @@ def build_handlers(
 
     return {
         "tool": tool, "agent": agent, "gate": gate, "branch": branch, "wait": wait,
-        "mcp_tool": mcp_tool,
+        "mcp_tool": mcp_tool, "subflow": subflow,
     }
 
 
@@ -163,7 +181,9 @@ class WorkflowService:
         # revoking it stops cron/webhook/manual runs on the next tick, no respawn.
         self.allowed = allowed
         self._vault_root = vault_root
-        self.executor = Executor(store, build_handlers(tool_call, agent_turn, mcp_call), sleep=sleep)
+        self.executor = Executor(
+            store, build_handlers(tool_call, agent_turn, mcp_call, self._run_subflow), sleep=sleep
+        )
         self._tasks: dict[str, asyncio.Task[Any]] = {}
         self._on_gate = on_gate
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -194,16 +214,84 @@ class WorkflowService:
 
     def validate(self, text: str) -> list[str]:
         try:
-            load_yaml(text)
+            wf = load_yaml(text)
         except ManifestError as e:
             return e.errors
-        return []
+        return self.check_subflows(wf)
+
+    def check_subflows(self, wf: Workflow) -> list[str]:
+        """Cross-workflow checks the single-file validator cannot do: the target exists and is
+        valid, no cycle (A -> B -> A, or itself), no gate inside (a subflow runs inline and
+        cannot wait for a human), and the nesting stays within ``MAX_SUBFLOW_DEPTH``."""
+        errs: list[str] = []
+        checked: set[str] = set()
+
+        def visit(w: Workflow, path: list[str]) -> None:
+            for s in w.stages:
+                if s.type != "subflow":
+                    continue
+                tid = str(s.config.get("workflow") or "")
+                if not tid:
+                    continue  # the manifest validator already reports it
+                if tid in path:
+                    errs.append(f"stage {s.id}: subflow {tid!r} would create a cycle ({' -> '.join([*path, tid])})")
+                    continue
+                if len(path) > MAX_SUBFLOW_DEPTH:
+                    errs.append(f"stage {s.id}: subflows nested deeper than {MAX_SUBFLOW_DEPTH} levels")
+                    continue
+                try:
+                    child, _ = self.load(tid)
+                except Exception:  # noqa: BLE001 — missing file, bad YAML, anything
+                    errs.append(f"stage {s.id}: subflow target {tid!r} does not exist or is invalid")
+                    continue
+                if tid not in checked:
+                    checked.add(tid)
+                    if any(x.type == "gate" for x in child.stages):
+                        errs.append(f"stage {s.id}: subflow {tid!r} has a gate stage; subflows run inline and cannot wait for approval")
+                visit(child, [*path, tid])
+
+        visit(wf, [wf.id])
+        return errs
+
+    async def _run_subflow(self, wid: str, child_input: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+        """Run another workflow inline for a ``subflow`` stage and hand back its leaf outputs.
+
+        Inline on purpose: it does not emit ``flow.*`` events nor gate notifications (the child
+        is an implementation detail of the parent), and runtime guards re-check what ``save``
+        checked, because a definition can change between saving the parent and running it.
+        """
+        trig = ctx.get("trigger") or {}
+        chain = list(trig.get("chain") or [ctx["workflow_id"]])
+        depth = int(trig.get("subdepth", 0) or 0) + 1
+        if depth > MAX_SUBFLOW_DEPTH:
+            raise RuntimeError(f"subflows nested deeper than {MAX_SUBFLOW_DEPTH} levels")
+        if wid in chain:
+            raise RuntimeError(f"subflow {wid!r} would create a cycle ({' -> '.join([*chain, wid])})")
+        child, text = self.load(wid)
+        parent = self.store.get_run(ctx["run_id"]) or {}
+        child_trigger = {
+            "type": "subflow", "input": child_input, "parent_run": ctx["run_id"],
+            "subdepth": depth, "chain": [*chain, wid], "depth": ctx.get("depth", 0),
+        }
+        run_id = self.executor.start(child, text, child_trigger, parent.get("owner"))
+        status = await self.executor.execute(child, run_id)
+        if status == PAUSED:
+            raise RuntimeError(f"subflow {wid!r} paused at a gate; subflows cannot contain gates")
+        if status != COMPLETED:
+            bad = next((f"{sid}: {ev['error']}" for sid, ev in self.store.stage_states(run_id).items() if ev["status"] == FAILED), status)
+            raise RuntimeError(f"subflow {wid!r} {status.lower()} ({bad})")
+        outputs = leaf_outputs(self.store, child, run_id)
+        if len(json.dumps(outputs, ensure_ascii=False, default=str)) > _MAX_SUBFLOW_OUT:
+            outputs = {"truncated": True, "stages": sorted(outputs)}
+        return {"run_id": run_id, "outputs": outputs}
 
     def save(self, wid: str, text: str) -> Workflow:
         """Validate then write via the vault (hooks, history). Invalid text is refused."""
         wf = load_yaml(text)
         if wf.id != wid:
             raise ManifestError([f"id {wf.id!r} must equal file name {wid!r}"])
+        if errs := self.check_subflows(wf):
+            raise ManifestError(errs)
         from .. import vault
 
         vault.write_file(f"{WORKFLOW_DIR}/{wid}.yaml", text)
@@ -500,4 +588,4 @@ class WorkflowService:
                 pass
 
 
-__all__ = ["WorkflowService", "build_handlers", "definition_hash", "DENIED_TOOLS"]
+__all__ = ["WorkflowService", "build_handlers", "definition_hash", "leaf_outputs", "DENIED_TOOLS"]

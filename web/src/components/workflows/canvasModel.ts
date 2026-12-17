@@ -30,7 +30,7 @@ export const FIELDS: Record<string, FieldSpec[]> = {
   agent: [{ key: "goal", kind: "textarea", required: true }, { key: "choose", kind: "list" }, { key: "default", kind: "text" }],
   gate: [{ key: "prompt", kind: "textarea" }, { key: "schema", kind: "json" }],
   wait: [{ key: "seconds", kind: "number" }],
-  subflow: [{ key: "workflow", kind: "text", required: true }],
+  subflow: [{ key: "workflow", kind: "text", required: true }, { key: "input", kind: "json" }],
   branch: [],
 };
 
@@ -40,7 +40,7 @@ const DEFAULTS: Record<string, Record<string, Json>> = {
   agent: { goal: "Describe what the agent should do" },
   gate: { prompt: "Approve?" },
   wait: { seconds: 60 },
-  subflow: { workflow: "" },
+  subflow: { workflow: "", input: {} },
   branch: {},
 };
 

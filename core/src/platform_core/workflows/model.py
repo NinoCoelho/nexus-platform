@@ -224,6 +224,8 @@ def validate(wf: Workflow) -> list[str]:
             errs.extend(_check_choose(s))
         if s.type == "subflow" and not s.config.get("workflow"):
             errs.append(f"stage {s.id}: subflow stage needs 'workflow'")
+        if s.type == "subflow" and not isinstance(s.config.get("input", {}), dict):
+            errs.append(f"stage {s.id}: subflow 'input' must be a mapping")
         if s.type == "mcp_tool" and not (s.config.get("server") and s.config.get("tool")):
             errs.append(f"stage {s.id}: mcp_tool stage needs 'server' and 'tool'")
     for t in wf.triggers:

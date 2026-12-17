@@ -39,3 +39,8 @@
 - Correção do usuário: o YAML de workflow fica no **vault**, como kanban/calendário/skills. SQLite guarda só estado de execução (`workflow_runs`, `workflow_stage_events`) e índices derivados reconstruíveis.
 - Regra geral: conteúdo editável por humano/agente → vault; estado de runtime → SQLite. Não criar store paralelo para definições.
 - O `core/CLAUDE.md` (legado) registra que um engine de workflows foi removido de propósito (triplicava heartbeat + calendário). Ao reintroduzir, não duplicar scheduler: cron deve delegar a heartbeats e o executor não pode ter loop próprio de agendamento.
+
+## Validador não pode aceitar tipo sem handler (2026-12-17)
+- `subflow` passava na validação mas não tinha handler (falhava só em runtime); triggers `calendar`/`channel` tiveram o mesmo risco.
+- Regra: ao adicionar um tipo de stage/trigger ao validador, adicionar o handler e um teste de execução no mesmo commit; o que não tem handler deve ser rejeitado com "ainda não disponível".
+- O `core/CLAUDE.md` deixou de dizer que workflows não devem ser reintroduzidos: só o motor legado segue removido; o do `platform_core` é decisão do dono.

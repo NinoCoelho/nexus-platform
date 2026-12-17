@@ -20,3 +20,11 @@ O worker e o servidor importam **somente** `platform_core` (`platform_core.agent
   `~/.nexus/`). Use-o para entender conceitos, mas mapeie os caminhos para
   `core/src/platform_core/…` e o estado para `~/.nexus-platform/`.
 - Skills bundled (`core/skills/`) são compartilhadas; essas sim valem para o platform.
+
+## Workflows
+
+- Motor: `core/src/platform_core/workflows/` (model, executor, service, store, triggers, expr, mcp_tools); tool do agente `tools/workflow_tool.py`; skill `core/skills/workflow-builder/`; rotas `core/src/platform_core/server/routes/workflows.py`.
+- Web: `web/src/screens/Workflows.tsx`, `web/src/components/workflows/`, `web/src/styles/workflows.css`.
+- Definição no vault (`workflows/<id>.yaml`), estado em SQLite, liberado por grupo com `can_workflows`. Detalhes e regras: seção "Workflows" do `core/CLAUDE.md`.
+- Satélite: `docs/satellite-hooks.md` e `docs/satellite-sensors.md`.
+- Testes: `cd core && uv run pytest tests -q` (`test_workflows_*.py`); web: `npm run test:canvas`.
