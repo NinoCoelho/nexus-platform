@@ -200,6 +200,26 @@ Um usuário pode parear N computadores (laptop, servidor, file server…). Cada 
   - **Modo sem supervisão** (`--unattended`, ou o interruptor em Settings no app): comandos AO VIVO que alteram algo rodam sem
     confirmar, sempre dentro das pastas liberadas (exige ao menos uma). Operações que ficaram na **fila offline** são
     recusadas na hora (`rejected_by_device`), nunca executadas. `--attended` desliga. Só o dono, na máquina, liga/desliga.
+  - **Perfis** (definidos só na máquina, `--profile` ou Settings): `interactive` (padrão: o dono confirma), `autonomous`
+    (= sem supervisão + política de comandos) e `observer` (= só leitura). As flags `--unattended`/`--read-only` continuam valendo.
+  - **Política de comandos** do perfil autônomo: `<data-dir>/policy.json` (ou `--policy FILE`, que a torna OBRIGATÓRIA: faltando
+    ou inválida o satélite nem sobe e, em execução, recusa tudo). Sem arquivo e sem `--policy`, o autônomo roda qualquer
+    comando dentro das pastas (o app avisa). O arquivo é relido a cada chamada.
+    ```json
+    { "version": 1,
+      "tools": ["terminal", "filesystem:read", "net_check"],
+      "commands": { "allow": ["df -h", "systemctl status *", "docker ps **", "tail -n * /var/log/*"],
+                    "deny":  ["docker ps -a"] },
+      "limits": { "timeout_ms": 60000 } }
+    ```
+    Regras: token literal; `*` = um argumento; `**` no fim = zero ou mais; token terminado em `*` = prefixo; `deny` vence.
+    `tools` omitido = terminal, terminal_job, filesystem, net_check, delegate_status (navegador, credenciais e `agent_delegate`
+    exigem ser listados). `filesystem:read` libera só read/list/stat. `limits.timeout_ms` limita o tempo que o servidor pede.
+    **O comando tem de ser exatamente o que parece**: recusa operadores de shell (`; & | < > ( ) { }`), `$`/crase, glob e `~`
+    fora de aspas, `\`, quebra de linha, `VAR=x cmd`, `..` em argumento, programa por caminho relativo e `env` na chamada.
+    `bash/sh/zsh/env/xargs/eval/exec/source/sudo/su/doas/pkexec` nunca passam, nem por regra. A recusa devolve ao agente a lista
+    do que é permitido. Limite: um executável permitido numa pasta onde o agente pode ESCREVER pode ser trocado (o app avisa;
+    scripts por hash — A2 — fecham isso).
   - **Modo só leitura** (`--read-only` / `--read-write`, ou Settings): aceita só `net_check`, `delegate_status`,
     `filesystem` read/list/stat e `terminal_job` list/logs; recusa o resto com `read_only_device` (classificação local,
     ignora o `mutable` do servidor). Combina com sem supervisão.
@@ -208,7 +228,7 @@ Um usuário pode parear N computadores (laptop, servidor, file server…). Cada 
   - **Auditoria local** (`<data-dir>/audit.log`, JSONL, 0600, só `append`, rotação 10 MB × 5): cada chamada gera `end`
     (decisão, resultado, duração) e, quando vai executar, antes disso um `start` (write-ahead — uma queda no meio deixa o rastro).
     `decision`: `read`, `no_confirmation_required`, `unattended`, `approved`, `denied`, `refused_read_only`,
-    `refused_unattended_queue`, `refused_catalog`, `refused_upgrade`, `refused_audit_unavailable`. Resumo redigido (segredos
+    `refused_unattended_queue`, `refused_policy`, `refused_catalog`, `refused_upgrade`, `refused_audit_unavailable`. Resumo redigido (segredos
     mascarados). No modo sem supervisão, se o `start` não puder ser gravado a chamada é **recusada** (falha fechada). Fica só na
     máquina (o servidor não lê). Limite: quem tem escrita no disco pode alterá-lo; encadeamento por hash é passo futuro.
   - O satélite informa `hello.mode {read_only, unattended}`; `list_devices` e a tela Dispositivos mostram os selos.
