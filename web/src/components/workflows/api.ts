@@ -103,9 +103,13 @@ export const workflows = {
   remove: (id: string) => call<{ ok: boolean }>("DELETE", `/workflows/${e(id)}`),
   setEnabled: (id: string, on: boolean) =>
     call<{ enabled: boolean; webhook_path: string | null }>("POST", `/workflows/${e(id)}/${on ? "enable" : "disable"}`),
-  /** `event`/`body`: sample trigger payload for tests (steps reading ${trigger.event.x} / ${trigger.body.x}). */
-  run: (id: string, input: Record<string, unknown> = {}, sample?: { event?: Record<string, unknown>; body?: Record<string, unknown> }) =>
-    call<{ run_id: string }>("POST", `/workflows/${e(id)}/run`, { input, ...sample }),
+  /** `event`/`body`: sample trigger payload for tests (steps reading ${trigger.event.x} / ${trigger.body.x}).
+   *  `test` (default): stages with a `pin` mapping return it instead of executing. */
+  run: (id: string, input: Record<string, unknown> = {}, sample?: { event?: Record<string, unknown>; body?: Record<string, unknown> }, test = true) =>
+    call<{ run_id: string }>("POST", `/workflows/${e(id)}/run`, { input, ...sample, test }),
+  /** Testa uma única etapa isolada: só ela executa; as saídas upstream vêm dos pins das demais. */
+  runStage: (id: string, sid: string, sample: { input?: Record<string, unknown>; event?: Record<string, unknown>; body?: Record<string, unknown> } = {}) =>
+    call<{ run_id: string }>("POST", `/workflows/${e(id)}/stages/${e(sid)}/test`, { input: sample.input ?? {}, event: sample.event ?? null, body: sample.body ?? null }),
   connectors: () => call<{ connectors: Connector[] }>("GET", "/workflows/connectors").then((r) => r.connectors),
   triggerCatalog: () => call<{ triggers: Record<string, TriggerDef> }>("GET", "/workflows/triggers/catalog").then((r) => r.triggers),
   rotateWebhook: (id: string) => call<{ webhook_path: string }>("POST", `/workflows/${e(id)}/webhook/rotate`),

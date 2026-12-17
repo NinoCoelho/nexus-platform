@@ -40,6 +40,13 @@ class RunBody(BaseModel):
     input: dict[str, Any] = {}
     event: dict[str, Any] | None = None  # sample event so steps reading ${trigger.event.x} can be tested
     body: dict[str, Any] | None = None  # sample webhook body for ${trigger.body.x}
+    test: bool = False  # test run: stages with a `pin` mapping return it instead of executing
+
+
+class StageTestBody(BaseModel):
+    input: dict[str, Any] = {}
+    event: dict[str, Any] | None = None
+    body: dict[str, Any] | None = None
 
 
 class HookBody(BaseModel):
@@ -250,9 +257,27 @@ async def run_workflow(wid: str, body: RunBody, svc: WorkflowService = Depends(_
             trigger["event"] = body.event
         if body.body is not None:
             trigger["body"] = body.body
-        return await svc.run(wid, trigger)
+        return await svc.run(wid, trigger, test=body.test)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="workflow not found") from None
+    except ManifestError as e:
+        raise HTTPException(status_code=422, detail={"errors": e.errors}) from None
+
+
+@router.post("/{wid}/stages/{sid}/test")
+async def test_stage(wid: str, sid: str, body: StageTestBody, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
+    """Run a single stage in isolation (upstream outputs come from the stages' `pin` data)."""
+    try:
+        trigger: dict[str, Any] = {"input": body.input}
+        if body.event is not None:
+            trigger["event"] = body.event
+        if body.body is not None:
+            trigger["body"] = body.body
+        return await svc.run_stage(wid, sid, trigger)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="workflow not found") from None
+    except KeyError:
+        raise HTTPException(status_code=404, detail="stage not found") from None
     except ManifestError as e:
         raise HTTPException(status_code=422, detail={"errors": e.errors}) from None
 

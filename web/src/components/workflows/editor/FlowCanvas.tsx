@@ -47,6 +47,7 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
       style={{ width: NODE_W, minHeight: NODE_H }} data-stage={data.id}>
       <Handle type="target" position={Position.Left} />
       <div className="wfx-node-head"><I size={16} aria-hidden /><span className="wfx-node-title">{data.title}</span>
+        {data.pinned ? <span className="wfx-pin" title={t("workflows.ed.step.pin.on")}>📌</span> : null}
         {data.status && <span className="wfx-status" title={data.status}>{data.status === "COMPLETED" ? "✓" : data.status === "FAILED" ? "✕" : data.status === "RUNNING" ? "…" : data.status === "PAUSED" ? "⏸" : "·"}</span>}
         {data.problem && <span className="wfx-prob" title={t("workflows.ed.canvas.problem")}>!</span>}</div>
       <div className="wfx-node-id">{data.id}</div>
@@ -141,7 +142,7 @@ function Inner({ doc, catalog, triggerCatalog, selection, run, problems, onSelec
       out.push({
         id: s.id, type: "step", position: pos[s.id] ?? { x: 0, y: 0 },
         selected: selection?.kind === "stage" && selection.id === s.id,
-        data: { id: s.id, title: c.label, icon: c.connector?.icon, sub: stageSummary(s), status: run?.stages[s.id]?.status, error: run?.stages[s.id]?.error ?? undefined, problem: bad.has(s.id) },
+        data: { id: s.id, title: c.label, icon: c.connector?.icon, sub: stageSummary(s), status: run?.stages[s.id]?.status, error: run?.stages[s.id]?.error ?? undefined, problem: bad.has(s.id), pinned: !!s.pin },
       });
     }
     if (stages.length === 0) out.push({ id: "@add", type: "add", position: { x: NODE_W + 96, y: 0 }, data: {}, selectable: false, draggable: false, deletable: false });

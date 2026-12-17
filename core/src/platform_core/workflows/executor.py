@@ -75,7 +75,16 @@ class Executor:
         if order is None:
             raise ValueError("workflow has a dependency cycle")
         self.store.set_run_status(run_id, RUNNING)
+        test = bool((run["trigger"] or {}).get("test"))
+        only = (run["trigger"] or {}).get("only")  # single-stage test: skip every other stage silently
+        if test and only:
+            # Isolated test: skipped stages never run, so their pins seed the upstream outputs.
+            for s0 in wf.stages:
+                if s0.id != only and isinstance(s0.config.get("pin"), dict):
+                    self.store.add_event(run_id, s0.id, COMPLETED, attempt=1, output=dict(s0.config["pin"]))
         for sid in order:
+            if only and sid != only:
+                continue
             stage = wf.stage(sid)
             st = self.store.stage_states(run_id).get(sid)
             if st and st["status"] in (COMPLETED, SKIPPED):
@@ -91,6 +100,10 @@ class Executor:
             env = {"payload": ctx["payload"], "trigger": ctx["trigger"]}
             if stage.run_if is not None and not evaluate(str(stage.run_if), env):
                 self.store.add_event(run_id, sid, SKIPPED)
+                continue
+            if test and isinstance(stage.config.get("pin"), dict):
+                # Test run: the pinned mapping becomes the stage output without executing anything.
+                self.store.add_event(run_id, sid, COMPLETED, attempt=1, output=dict(stage.config["pin"]))
                 continue
             outcome = await self._run_stage(stage, run_id, ctx)
             if outcome == PAUSED:

@@ -363,10 +363,33 @@ class WorkflowService:
         owner: str | None = None,
         *,
         wait: bool = False,
+        test: bool = False,
     ) -> dict[str, Any]:
         self._require_allowed()
         wf, text = self.load(wid)
-        run_id = self.executor.start(wf, text, trigger or {"type": "manual"}, owner)
+        trig = dict(trigger or {"type": "manual"})
+        if test:
+            trig["test"] = True  # stages with a `pin` mapping return it instead of executing
+        run_id = self.executor.start(wf, text, trig, owner)
+        return await self._launch(wf, run_id, wait)
+
+    async def run_stage(
+        self,
+        wid: str,
+        sid: str,
+        trigger: dict[str, Any] | None = None,
+        owner: str | None = None,
+        *,
+        wait: bool = False,
+    ) -> dict[str, Any]:
+        """Test one stage in isolation: only it executes; upstream outputs come from stage pins."""
+        self._require_allowed()
+        wf, text = self.load(wid)
+        if sid not in {s.id for s in wf.stages}:
+            raise KeyError(sid)
+        trig = {"type": "manual", "test": True, "only": sid}
+        trig.update(trigger or {})
+        run_id = self.executor.start(wf, text, trig, owner)
         return await self._launch(wf, run_id, wait)
 
     async def _launch(self, wf: Workflow, run_id: str, wait: bool) -> dict[str, Any]:
@@ -386,6 +409,9 @@ class WorkflowService:
         """
         status = await self.executor.execute(wf, run_id)
         run = self.store.get_run(run_id) or {}
+        if (run.get("trigger") or {}).get("test"):
+            # Test runs are invisible to the engine: no flow.* events, no gate push.
+            return status
         depth = int((run.get("trigger") or {}).get("depth", 0) or 0)
         if status in (COMPLETED, FAILED):
             self.store.enqueue_event(

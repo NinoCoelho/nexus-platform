@@ -54,6 +54,8 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
   const [run, setRun] = useState<RunStatus | null>(null);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
+  /** Etapa alvo do "Testar esta etapa" (abre o TestDialog no modo isolado). */
+  const [stageTest, setStageTest] = useState<string | null>(null);
   const [panel, setPanel] = useState(false);
   const trigBtn = useRef<HTMLButtonElement>(null);
   const doc = hist.present;
@@ -140,11 +142,15 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
 
   const runTest = (sample: TestSample) => guard(async () => {
     setTesting(false);
+    const only = stageTest;
+    setStageTest(null);
     if (dirty && !(await save())) return;
-    const r = await workflows.run(id, sample.input, { event: sample.event, body: sample.body });
+    const r = only
+      ? await workflows.runStage(id, only, sample)
+      : await workflows.run(id, sample.input, { event: sample.event, body: sample.body });
     setRunId(r.run_id);
     setPanel(true);
-    setSel(null);
+    setSel(only ? { kind: "stage", id: only } : null);
   });
   const toggle = () => guard(async () => { if (wf) { await workflows.setEnabled(id, !wf.enabled); await reload(); } });
   const answer = (ok: boolean) => guard(async () => { if (runId) { await workflows.resume(runId, { ok }); setRun(await workflows.runStatus(runId)); } });
@@ -232,7 +238,7 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
         </div>
         {doc && sel?.kind === "stage" && (
           <StepDrawer key={sel.id} doc={doc} stageId={sel.id} catalog={catalog} triggerCatalog={trigCat} run={run} widgets={widgets} problems={problems}
-            onChange={commit} onClose={() => setSel(null)}
+            onChange={commit} onClose={() => setSel(null)} onTestStage={(sid) => setStageTest(sid)}
             onRename={(from, to) => { const n = renameStageClean(doc, from, to); if (n) { commit(n); setSel({ kind: "stage", id: to }); } }}
             onDelete={(sid) => { commit(removeStageClean(doc, sid)); setSel(null); }} />
         )}
@@ -248,7 +254,8 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
         <details className="wfe-problems"><summary>{t("workflows.ed.bar.problems", { n: problems.length })}</summary>
           <ul className="wf-errors">{problems.map((m, i) => <li key={i}>{m}</li>)}</ul></details>
       )}
-      {doc && <TestDialog open={testing} doc={doc} catalog={catalog} triggerCatalog={trigCat} dirty={dirty} onRun={(s) => void runTest(s)} onClose={() => setTesting(false)} />}
+      {doc && <TestDialog open={testing || stageTest !== null} doc={doc} catalog={catalog} triggerCatalog={trigCat} dirty={dirty} stage={stageTest}
+        onRun={(s) => void runTest(s)} onClose={() => { setTesting(false); setStageTest(null); }} />}
       <StepPicker open={picker !== null} catalog={catalog} onPick={onPick} onClose={() => setPicker(null)} />
       <CodeModal open={code} yaml={yaml} onApply={(d) => { commit(d); setSel(null); }} onClose={() => setCode(false)} />
       <ConfirmDialog open={del} title={t("workflows.delete")} message={t("workflows.confirmDelete")} confirmLabel={t("workflows.delete")} destructive

@@ -228,6 +228,8 @@ def validate(wf: Workflow) -> list[str]:
             errs.append(f"stage {s.id}: subflow 'input' must be a mapping")
         if s.type == "mcp_tool" and not (s.config.get("server") and s.config.get("tool")):
             errs.append(f"stage {s.id}: mcp_tool stage needs 'server' and 'tool'")
+        if "pin" in s.config and not isinstance(s.config["pin"], dict):
+            errs.append(f"stage {s.id}: 'pin' must be a mapping (its keys become the stage outputs in test runs)")
     for t in wf.triggers:
         if t.type == "mcp":
             errs.append("there is no 'mcp' trigger: set top-level `expose: mcp` to let MCP clients run this workflow")

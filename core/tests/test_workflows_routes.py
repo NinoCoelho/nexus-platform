@@ -202,3 +202,30 @@ async def test_run_accepts_a_sample_webhook_body(ctx):
             break
         await asyncio.sleep(0.05)
     assert seen == [{"t": "Hi"}]
+
+
+async def test_stage_test_endpoint_runs_a_single_stage(ctx):
+    import asyncio
+
+    c, _, svc = ctx
+    wf = (
+        "id: st\ntriggers: [{type: manual}]\nstages:\n"
+        "  - {id: a, type: tool, tool: one, pin: {msg: canned}}\n"
+        "  - {id: b, type: tool, run_after: [a], tool: two, args: {got: '${payload.outputs.a.msg}'}}\n"
+    )
+    svc.save("st", wf)
+    r = c.post("/workflows/st/stages/b/test", json={})
+    assert r.status_code == 200
+    run_id = r.json()["run_id"]
+    for _ in range(50):
+        states = svc.store.stage_states(run_id)
+        if states.get("b", {}).get("status") == "COMPLETED":
+            break
+        await asyncio.sleep(0.05)
+    assert states["b"]["status"] == "COMPLETED"
+    assert states["b"]["output"] == {"result": "ok"}
+    # a's pin was pre-seeded as the upstream output; nothing else ran
+    assert states["a"]["output"] == {"msg": "canned"}
+    assert set(states) == {"a", "b"}
+    assert c.post("/workflows/st/stages/zz/test", json={}).status_code == 404
+    assert c.post("/workflows/nope/stages/a/test", json={}).status_code == 404

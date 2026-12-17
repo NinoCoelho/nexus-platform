@@ -6,7 +6,7 @@ import { Tabs } from "../../Tabs";
 import type { CatalogAction, Connector, RunStatus } from "../api";
 import { type StageDoc, type WfDoc, ID_RE, setRetry, setStageField, stagesOf } from "../canvasModel.ts";
 import { ConditionBuilder } from "./ConditionBuilder";
-import { connectorOf } from "./catalogModel.ts";
+import { connectorOf, parsePayload } from "./catalogModel.ts";
 import { JsonTree } from "./JsonTree";
 import { SchemaForm, type Widgets } from "./SchemaForm";
 import { renameStageClean } from "./editorModel.ts";
@@ -26,15 +26,17 @@ interface Props {
   onChange: (doc: WfDoc) => void;
   onRename: (from: string, to: string) => void;
   onDelete: (id: string) => void;
+  onTestStage: (id: string) => void;
   onClose: () => void;
 }
 
 const NATIVE_KEYS: Record<string, string[]> = { agent: ["goal", "choose", "default"], gate: ["prompt"], wait: ["seconds"], subflow: ["workflow", "input"], branch: [] };
 
-export function StepDrawer({ doc, stageId, catalog, triggerCatalog, run, widgets, problems, onChange, onRename, onDelete, onClose }: Props) {
+export function StepDrawer({ doc, stageId, catalog, triggerCatalog, run, widgets, problems, onChange, onRename, onDelete, onTestStage, onClose }: Props) {
   const { t } = useT();
   const [tab, setTab] = useState("params");
   const [idDraft, setIdDraft] = useState<string | null>(null);
+  const [pinDraft, setPinDraft] = useState<string | null>(null);
   const stages = stagesOf(doc);
   const stage = stages.find((s) => s.id === stageId) as StageDoc | undefined;
   const lastOut = useMemo(() => Object.fromEntries(Object.entries(run?.stages ?? {}).filter(([, v]) => v.output !== undefined).map(([k, v]) => [k, v.output])), [run]);
@@ -69,6 +71,17 @@ export function StepDrawer({ doc, stageId, catalog, triggerCatalog, run, widgets
     const v = (idDraft ?? stage.id).trim();
     setIdDraft(null);
     if (v !== stage.id && renameStageClean(doc, stage.id, v)) onRename(stage.id, v);
+  };
+
+  // ---- pin: saída simulada usada pelo Testar no lugar da execução real ----
+  const pin = stage.pin && typeof stage.pin === "object" && !Array.isArray(stage.pin) ? (stage.pin as Record<string, unknown>) : undefined;
+  const pinText = pinDraft ?? (pin ? JSON.stringify(pin, null, 2) : "");
+  const pinParsed = parsePayload(pinText);
+  const applyPin = () => {
+    if (!pinParsed.ok) return;
+    const v = pinParsed.value as Record<string, unknown>;
+    onChange(setStageField(doc, stage.id, "pin", v && Object.keys(v).length ? v : undefined));
+    setPinDraft(null);
   };
 
   return (
@@ -109,11 +122,26 @@ export function StepDrawer({ doc, stageId, catalog, triggerCatalog, run, widgets
         )}
         {tab === "output" && (
           <>
+            {pin && <div className="wf-banner info" role="status">📌 {t("workflows.ed.step.pin.on")}</div>}
             {action && <p className="help">{t("workflows.ed.step.returns", { keys: action.output_hint })}</p>}
             {out?.error && <p className="error-text">{out.error}</p>}
             {out?.output !== undefined
               ? <div className="wfx-json"><JsonTree value={out.output} /></div>
               : <p className="help">{t("workflows.ed.step.noOutput")}</p>}
+            <div className="field">
+              <label htmlFor="st-pin">{t("workflows.ed.step.pin.label")}</label>
+              <textarea id="st-pin" className={`input textarea mono ${pinParsed.ok ? "" : "invalid"}`} rows={5} spellCheck={false}
+                aria-invalid={!pinParsed.ok || undefined} value={pinText} onChange={(e) => setPinDraft(e.target.value)} />
+              <span className="help">{t("workflows.ed.step.pin.hint")}</span>
+            </div>
+            {!pinParsed.ok && <span className="error-text">{t("workflows.ed.jsonInvalid")}</span>}
+            <div className="wfe-row">
+              <Button size="compact" onClick={applyPin} disabled={!pinParsed.ok}>{pin ? t("workflows.ed.step.pin.update") : t("workflows.ed.step.pin.set")}</Button>
+              {pin && <Button size="compact" variant="ghost" onClick={() => { onChange(setStageField(doc, stage.id, "pin", undefined)); setPinDraft(null); }}>{t("workflows.ed.step.pin.remove")}</Button>}
+              <span className="wfe-spacer" />
+              <Button size="compact" variant="primary" disabled={mine.length > 0}
+                onClick={() => onTestStage(stage.id)}>{t("workflows.ed.step.test")}</Button>
+            </div>
           </>
         )}
       </Tabs>
