@@ -37,7 +37,7 @@ PROTOCOL_VERSION = 1
 # Versão mínima aceita do app satélite (override por env, ex.: após um major).
 MIN_APP_VERSION = "0.1.0"
 _FILENAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,120}$")
-_EXTS = (".dmg", ".app.tar.gz", ".zip", ".msi", ".exe", ".AppImage", ".deb")
+_EXTS = (".dmg", ".app.tar.gz", ".zip", ".msi", ".exe", ".AppImage", ".deb", ".tar.gz", ".sh")
 
 
 def min_app_version() -> str:
@@ -128,7 +128,11 @@ def satellite_download_list(request: Request) -> dict[str, Any]:
                 "filename": p.name,
                 "size": p.stat().st_size,
                 "url": f"/download/satellite/{p.name}",
-                "platform": "macos" if p.name.endswith((".dmg", ".app.tar.gz")) else "other",
+                "platform": (
+                    "macos"
+                    if p.name.endswith((".dmg", ".app.tar.gz"))
+                    else "linux" if ("-linux-" in p.name or p.name == "install.sh") else "other"
+                ),
             }
             for p in files
         ],
