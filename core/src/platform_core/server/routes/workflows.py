@@ -1,0 +1,149 @@
+"""Workflow HTTP API (per-user worker). Definitions live in the vault.
+
+Gated by the group permission ``can_workflows`` via ``host_policy`` (the
+gateway writes it into the live state file; no respawn needed to revoke).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
+
+from ...workflows.model import ManifestError, load_yaml
+from ...workflows.service import WorkflowService
+
+router = APIRouter(prefix="/workflows", tags=["workflows"])
+
+
+def _svc(request: Request) -> WorkflowService:
+    svc = getattr(request.app.state, "workflow_service", None)
+    if svc is None:
+        raise HTTPException(status_code=503, detail="workflow service not initialised")
+    if not svc.allowed():
+        raise HTTPException(status_code=403, detail="feature_disabled:can_workflows")
+    return svc
+
+
+class YamlBody(BaseModel):
+    yaml: str
+
+
+class RunBody(BaseModel):
+    input: dict[str, Any] = {}
+
+
+class ResumeBody(BaseModel):
+    answer: dict[str, Any] | None = None
+
+
+def _graph(text: str) -> dict[str, Any]:
+    """Nodes/edges for the read-only graph view; tolerant of invalid YAML."""
+    try:
+        wf = load_yaml(text)
+    except ManifestError as e:
+        return {"valid": False, "errors": e.errors, "nodes": [], "edges": [], "triggers": []}
+    return {
+        "valid": True,
+        "errors": [],
+        "name": wf.name,
+        "triggers": [{"type": t.type, **t.config} for t in wf.triggers],
+        "nodes": [{"id": s.id, "type": s.type, "run_if": s.run_if} for s in wf.stages],
+        "edges": [[d, s.id] for s in wf.stages for d in s.run_after],
+    }
+
+
+@router.get("")
+async def list_workflows(svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
+    return {"workflows": svc.list()}
+
+
+@router.post("/validate")
+async def validate(body: YamlBody, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
+    errs = svc.validate(body.yaml)
+    return {"ok": not errs, "errors": errs}
+
+
+@router.get("/runs/{run_id}")
+async def run_status(run_id: str, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
+    try:
+        return svc.status(run_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="run not found") from None
+
+
+@router.post("/runs/{run_id}/resume")
+async def resume_run(run_id: str, body: ResumeBody, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
+    try:
+        return await svc.resume(run_id, body.answer)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="run not found") from None
+
+
+@router.get("/{wid}")
+async def get_workflow(wid: str, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
+    try:
+        text = svc.get_text(wid)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="workflow not found") from None
+    st = svc.store.get_state(wid)
+    webhook = f"/webhook/{st['webhook_token']}" if st["webhook_token"] else None
+    return {
+        "id": wid, "yaml": text, "enabled": st["enabled"], "webhook_path": webhook,
+        "graph": _graph(text), "runs": svc.store.list_runs(wid, limit=20),
+    }
+
+
+@router.put("/{wid}")
+async def save_workflow(wid: str, body: YamlBody, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
+    try:
+        wf = svc.save(wid, body.yaml)
+    except ManifestError as e:
+        raise HTTPException(status_code=422, detail={"errors": e.errors}) from None
+    return {"ok": True, "id": wf.id, "graph": _graph(body.yaml)}
+
+
+@router.delete("/{wid}")
+async def delete_workflow(wid: str, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
+    try:
+        svc.delete(wid)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="workflow not found") from None
+    return {"ok": True}
+
+
+@router.post("/{wid}/enable")
+async def enable(wid: str, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
+    return await _toggle(svc, wid, True)
+
+
+@router.post("/{wid}/disable")
+async def disable(wid: str, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
+    return await _toggle(svc, wid, False)
+
+
+async def _toggle(svc: WorkflowService, wid: str, on: bool) -> dict[str, Any]:
+    try:
+        st = svc.set_enabled(wid, on)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="workflow not found") from None
+    except ManifestError as e:
+        raise HTTPException(status_code=422, detail={"errors": e.errors}) from None
+    token = st["webhook_token"]
+    return {"enabled": st["enabled"], "webhook_path": f"/webhook/{token}" if token else None}
+
+
+@router.post("/{wid}/run")
+async def run_workflow(wid: str, body: RunBody, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
+    try:
+        return await svc.run(wid, {"type": "manual", "input": body.input})
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="workflow not found") from None
+    except ManifestError as e:
+        raise HTTPException(status_code=422, detail={"errors": e.errors}) from None
+
+
+@router.get("/{wid}/runs")
+async def list_runs(wid: str, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
+    return {"runs": svc.store.list_runs(wid, limit=50)}

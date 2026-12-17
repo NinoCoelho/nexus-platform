@@ -69,7 +69,7 @@ export const ADMIN_SEARCH_INDEX: AdminSearchEntry[] = [
 
   // Permissões de grupo (abre a aba Grupos; o diálogo é aberto pelo usuário)
   ...(["org.groupDialog.featVoice", "org.groupDialog.featYoloSession", "org.groupDialog.featYoloJobs",
-    "org.groupDialog.featExtension", "org.groupDialog.featIos"] as I18nKey[]).map((label): AdminSearchEntry => ({
+    "org.groupDialog.featExtension", "org.groupDialog.featIos", "org.groupDialog.featWorkflows"] as I18nKey[]).map((label): AdminSearchEntry => ({
     tab: "groups", label, group: "org.nav.people", parent: "org.nav.groups",
   })),
 ];

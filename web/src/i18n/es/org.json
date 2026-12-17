@@ -597,5 +597,6 @@
   "org.userDialog.resetLinkTitle": "Enlace de restablecimiento de contraseña",
   "org.userDialog.resetLinkHelp": "Envía este enlace a {email}. Funciona una sola vez y expira en 1 hora; las demás sesiones del usuario se cierran al usarlo.",
   "org.userDialog.copyLink": "Copiar enlace",
-  "org.userDialog.linkCopied": "Enlace copiado"
+  "org.userDialog.linkCopied": "Enlace copiado",
+  "org.groupDialog.featWorkflows": "Workflows (ejecutar automatizaciones de varios pasos, incluso sin supervisión)"
 }

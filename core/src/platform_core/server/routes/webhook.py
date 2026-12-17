@@ -112,11 +112,39 @@ def _local_webhook_url(request: Request, token: str | None) -> str | None:
     return f"{str(request.base_url).rstrip('/')}/webhook/{token}"
 
 
+async def _workflow_webhook(token: str, request: Request) -> Response:
+    """Token not bound to a kanban lane: try an enabled workflow's webhook trigger.
+
+    The body is passed as data (``trigger.body``) and never interpreted by an
+    LLM here; stages only see it through explicit ``${trigger.body...}`` refs.
+    """
+    from ..workflow_wiring import get_service
+
+    svc = get_service()
+    if svc is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="unknown webhook token")
+    raw = await request.body()
+    if len(raw) > 256 * 1024:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="payload too large")
+    try:
+        payload = json.loads(raw) if raw else {}
+    except ValueError:
+        payload = {"raw": raw.decode("utf-8", errors="replace")}
+    res = await svc.fire_webhook(token, payload)
+    if res is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="unknown webhook token")
+    return Response(
+        content=json.dumps({"ok": True, "run_id": res["run_id"]}),
+        status_code=status.HTTP_202_ACCEPTED,
+        media_type="application/json",
+    )
+
+
 @router.post("/webhook/{token}")
 async def webhook_receive(token: str, request: Request) -> Response:
     found = _find_lane_by_token(token)
     if found is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="unknown webhook token")
+        return await _workflow_webhook(token, request)
 
     board_path, lane_id, lane_title = found
 

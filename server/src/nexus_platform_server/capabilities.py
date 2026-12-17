@@ -83,6 +83,8 @@ FEATURE_DEFAULTS: dict[str, bool] = {
     "can_ios": True,
     "can_yolo_session": False,
     "can_yolo_jobs": False,
+    # Workflows são opt-in por grupo (executam tools sem supervisão).
+    "can_workflows": False,
 }
 
 

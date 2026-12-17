@@ -597,5 +597,6 @@
   "org.userDialog.resetLinkTitle": "Link de redefinição de senha",
   "org.userDialog.resetLinkHelp": "Envie este link para {email}. Vale uma única vez e expira em 1 hora; as outras sessões do usuário são encerradas quando for usado.",
   "org.userDialog.copyLink": "Copiar link",
-  "org.userDialog.linkCopied": "Link copiado"
+  "org.userDialog.linkCopied": "Link copiado",
+  "org.groupDialog.featWorkflows": "Workflows (executar automações em várias etapas, inclusive sem supervisão)"
 }

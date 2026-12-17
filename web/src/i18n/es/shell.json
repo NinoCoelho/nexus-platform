@@ -59,5 +59,6 @@
   "shell.calendar.snoozed": "Alarma pospuesta {minutes} min",
   "shell.calendar.alarmFailed": "No se pudo actualizar la alarma",
   "shell.nav.suggestions": "Sugerencias",
-  "shell.palette.kw.suggestions": "skills sueños propuestas revisar bandeja"
+  "shell.palette.kw.suggestions": "skills sueños propuestas revisar bandeja",
+  "shell.nav.workflows": "Workflows"
 }
