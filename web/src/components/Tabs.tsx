@@ -1,0 +1,53 @@
+import { type KeyboardEvent, type ReactNode, useId, useRef } from "react";
+
+export interface TabDef { id: string; label: ReactNode; badge?: ReactNode }
+
+interface TabsProps {
+  tabs: TabDef[];
+  active: string;
+  onChange: (id: string) => void;
+  children: ReactNode; // conteúdo do painel ativo
+  label?: string;
+}
+
+/** Abas acessíveis (WAI-ARIA tabs): setas/Home/End movem o foco e ativam. */
+export function Tabs({ tabs, active, onChange, children, label }: TabsProps) {
+  const base = useId();
+  const refs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const onKey = (e: KeyboardEvent) => {
+    const i = tabs.findIndex((x) => x.id === active);
+    let n = -1;
+    if (e.key === "ArrowRight") n = (i + 1) % tabs.length;
+    else if (e.key === "ArrowLeft") n = (i - 1 + tabs.length) % tabs.length;
+    else if (e.key === "Home") n = 0;
+    else if (e.key === "End") n = tabs.length - 1;
+    if (n < 0) return;
+    e.preventDefault();
+    onChange(tabs[n].id);
+    refs.current[tabs[n].id]?.focus();
+  };
+  return (
+    <div className="tabs">
+      <div className="tabs-list" role="tablist" aria-label={label} onKeyDown={onKey}>
+        {tabs.map((x) => (
+          <button
+            key={x.id}
+            ref={(el) => { refs.current[x.id] = el; }}
+            type="button"
+            role="tab"
+            id={`${base}-tab-${x.id}`}
+            aria-selected={x.id === active}
+            aria-controls={`${base}-panel`}
+            tabIndex={x.id === active ? 0 : -1}
+            className={`tab ${x.id === active ? "active" : ""}`}
+            onClick={() => onChange(x.id)}
+          >
+            {x.label}
+            {x.badge != null && <span className="tab-badge">{x.badge}</span>}
+          </button>
+        ))}
+      </div>
+      <div className="tabs-panel" role="tabpanel" id={`${base}-panel`} aria-labelledby={`${base}-tab-${active}`}>{children}</div>
+    </div>
+  );
+}
