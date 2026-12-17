@@ -199,6 +199,17 @@ async def vault_file(path: str, request: Request):
     return {"path": path, "content": "# " + path.rsplit("/", 1)[-1] + "\n\n" + MD, "tags": ["financeiro"]}
 
 
+@app.get("/api/vault/raw")
+async def vault_raw(path: str, request: Request):
+    """Binário de teste (FAKE_DOC=/caminho/arquivo) para o visualizador de documentos."""
+    from fastapi.responses import Response
+    _auth(request)
+    doc = os.environ.get("FAKE_DOC")
+    if not doc:
+        raise HTTPException(404)
+    return Response(open(doc, "rb").read(), media_type="application/octet-stream")
+
+
 @app.get("/api/vault/search")
 async def vault_search(q: str, request: Request, limit: int = 30):
     _auth(request)

@@ -160,6 +160,7 @@ struct VaultFileView: View {
         case .dashboard: DashboardView(folder: (path as NSString).deletingLastPathComponent)
         case .csv: CSVView(path: path)
         case .image, .pdf: VaultMediaView(path: path, kind: kind!)
+        case .other: VaultDocumentView(path: path)
         default: reader
         }
     }
@@ -183,7 +184,8 @@ struct VaultFileView: View {
     private func load() async {
         // Mídia e CSV não precisam do texto; decide pela extensão antes de baixar.
         let byExt = VaultKind.byExtension(path)
-        if [.csv, .image, .pdf].contains(byExt) { kind = byExt; return }
+        // Binários (pptx, docx, xlsx, áudio, zip…) não têm texto: vão direto ao QuickLook.
+        if [.csv, .image, .pdf, .other].contains(byExt) { kind = byExt; return }
         guard let client = servers.client else { return }
         do {
             let file = try await client.vaultFile(path: path)
