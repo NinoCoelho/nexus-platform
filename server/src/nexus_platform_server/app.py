@@ -50,6 +50,7 @@ from .routes_catalog import user_router as catalog_user_router
 from .routes_skills import user_router as skills_user_router
 from .routes_skills import admin_router as skills_admin_router
 from .routes_satellite import public_router as satellite_public_router
+from .signing import CommandSigner
 from .routes_satellite import router as satellite_router
 from .routes_satellite_app import router as satellite_app_router
 from .routes_sessions import router as sessions_router
@@ -81,6 +82,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     enterprise = Enterprise(config, store, auth)  # Fase 5: OIDC, KB, SharePoint
     quota = QuotaEngine(store)
     relay_hub = RelayHub(config.bridge_tools, store)
+    relay_hub.signer = CommandSigner(config.data_dir)  # Tier C: comandos ao satélite assinados
     terminal_sandbox = (
         TerminalSandbox(
             image=config.terminal_image,

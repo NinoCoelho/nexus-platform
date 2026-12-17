@@ -161,6 +161,8 @@ def _derive_profile(d: dict[str, Any]) -> str:
 class RelayHub:
     """Conexões vivas + futures de tool_call em voo + park de pendências."""
 
+    signer: Any = None  # CommandSigner (Tier C); None = frames sem assinatura (testes/legado)
+
     PENDING_TTL_SECS = 24 * 3600  # pending-ops.md: expiração ~24h
     TICKET_TTL_SECS = 30  # bridge §8: ticket single-use, ~30s
 
@@ -227,6 +229,20 @@ class RelayHub:
             with contextlib.suppress(Exception):
                 await ws.close(code=4401)
 
+    def _sig_fields(
+        self, *, device_id: str, call_id: str, tool: str, args: dict[str, Any], timeout_ms: int,
+        mutable: bool, ttl_s: int,
+    ) -> dict[str, Any]:
+        """``{"sig": …}`` do comando (Tier C), ou ``{}`` sem assinador/sem destino definido."""
+        if self.signer is None or not device_id:
+            return {}
+        return {
+            "sig": self.signer.sign(
+                device_id=device_id, call_id=call_id, tool=tool, args=args,
+                timeout_ms=timeout_ms, mutable=mutable, ttl_s=ttl_s,
+            )
+        }
+
     def dequeue_for_user(self, device_id: str, user_id: str) -> list[dict[str, Any]]:
         """Expira antigas + entrega as queued do usuário no device que acabou
         de conectar: as destinadas a ele + as sem alvo (legado, device_id='')."""
@@ -241,6 +257,16 @@ class RelayHub:
             mutable = bool(op["mutable"])
             requires = mutable and (parked_seconds > 120 or True)  # parkada offline
             call = json.loads(str(op["call"]))
+            if "sig" not in call:
+                # op parada sem destino fixo (legado): só agora se sabe a máquina; assina para ela
+                call.update(
+                    self._sig_fields(
+                        device_id=device_id, call_id=str(call.get("call_id") or op["op_id"]),
+                        tool=str(call.get("tool") or ""), args=call.get("args") or {},
+                        timeout_ms=int(call.get("timeout_ms") or 0), mutable=bool(call.get("mutable", True)),
+                        ttl_s=self.PENDING_TTL_SECS + 300,
+                    )
+                )
             out.append(
                 {
                     "op_id": op["op_id"],
@@ -365,6 +391,11 @@ class RelayHub:
                     args=args,
                     timeout_ms=timeout_ms,
                     mutable=mutable,
+                    **self._sig_fields(
+                        device_id=device_id or "", call_id=op_id, tool=tool, args=args,
+                        timeout_ms=timeout_ms, mutable=mutable,
+                        ttl_s=self.PENDING_TTL_SECS + 300,
+                    ),
                 ),
                 tool=tool,
                 mutable=mutable,
@@ -386,6 +417,11 @@ class RelayHub:
                     args=args,
                     timeout_ms=timeout_ms,
                     mutable=tool_mutable(tool, args),
+                    **self._sig_fields(
+                        device_id=device_id, call_id=call_id, tool=tool, args=args,
+                        timeout_ms=timeout_ms, mutable=tool_mutable(tool, args),
+                        ttl_s=int(timeout_ms / 1000) + 120,
+                    ),
                 ),
             )
             ticket_domain = _ticket_domain(tool, args)

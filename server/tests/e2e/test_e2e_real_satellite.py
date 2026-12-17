@@ -443,3 +443,89 @@ async def test_real_satellite_survives_access_expiry_via_refresh_and_rotates_on_
             except subprocess.TimeoutExpired:
                 sat.kill()
         await _stop_gateway(gw)
+
+
+@pytest.mark.timeout(600)
+async def test_real_satellite_verifies_gateway_signatures_and_refuses_a_wrong_pin(tmp_path: Path):
+    """Tier C com o binário real: o pin vem do pareamento; comando legítimo roda (assinatura conferida
+    de verdade); com o pin adulterado tudo é recusado e auditado; `--allow-unsigned` é decisão explícita."""
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    gw = await _start_gateway(
+        tmp_path, seed_skills=SEED, bridge_tools=["terminal"],
+        tool_script=[
+            {"tool": "terminal", "arguments": {"command": f"echo {MARK} > a.txt && cat a.txt", "cwd": str(allowed)}},
+            {"content": "t1"},
+            {"tool": "terminal", "arguments": {"command": "echo wrong > b.txt", "cwd": str(allowed)}},
+            {"content": "t2"},
+            {"tool": "terminal", "arguments": {"command": "echo off > c.txt", "cwd": str(allowed)}},
+            {"content": "t3"},
+        ],
+    )
+    sat: subprocess.Popen | None = None
+    data = tmp_path / "satdata"
+
+    def _launch(code: str | None, *extra: str) -> subprocess.Popen:
+        env = {**os.environ, "NEXUS_SATELLITE_STDERR": "1"}
+        if code:
+            env["NEXUS_SATELLITE_CODE"] = code
+        return subprocess.Popen(
+            [str(BIN), "--headless", "--server", f"http://127.0.0.1:{gw.port}", "--data-dir", str(data),
+             "--allow-dir", str(allowed), "--persist-token", "--auto-approve", *extra],
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )
+
+    def _stop() -> None:
+        nonlocal sat
+        if sat is not None and sat.poll() is None:
+            sat.terminate()
+            try:
+                sat.wait(10)
+            except subprocess.TimeoutExpired:
+                sat.kill()
+
+    try:
+        master = await master_token(gw)
+        plan = await _plan(gw, master)
+        token, _uid = await invite_and_accept(gw, master, "sig-e2e@corp.com", plan)
+        async with gw.client(token) as u:
+            tk = (await u.post("/ext/reauth", json={"password": PASSWORD})).json()["ticket"]
+            invite = (await u.post("/api/satellite/pair-code", json={"ticket": tk})).json()
+
+        sat = _launch(invite["code"], "--require-signed")
+        assert await _connected(gw, token, True), "satélite não conectou"
+        settings = json.loads((data / "settings.json").read_text())
+        assert settings["server_key"]["kid"], "o pin da chave do gateway não foi gravado no pareamento"
+
+        # 1) comando legítimo: assinatura conferida de verdade (e a primeira chamada passa pelo nonce)
+        async with gw.client(token) as u:
+            frames, _ = await stream_chat(u, "rode", model="platform-test")
+        assert MARK in json.dumps(frames, ensure_ascii=False)
+        assert (allowed / "a.txt").read_text().strip() == MARK
+
+        # 2) pin adulterado em disco (outra chave, mesmo kid): tudo recusado, nada executa
+        _stop()
+        assert await _connected(gw, token, False)
+        settings["server_key"]["key"] = "A" * 43  # 32 bytes de zeros em base64url: não é a chave do gateway
+        (data / "settings.json").write_text(json.dumps(settings))
+        sat = _launch(None, "--require-signed")
+        assert await _connected(gw, token, True)
+        async with gw.client(token) as u:
+            frames, _ = await stream_chat(u, "rode errado", model="platform-test")
+        blob = json.dumps(frames, ensure_ascii=False)
+        assert "comando recusado" in blob and "assinatura" in blob, blob[:800]
+        assert not (allowed / "b.txt").exists(), "executou comando com assinatura que não confere"
+        refused = [e for e in _audit(data) if e.get("decision") == "refused_signature"]
+        assert refused and all(e["phase"] == "end" for e in refused), refused  # nunca chegou a 'start'
+
+        # 3) --allow-unsigned: o dono assume o risco explicitamente e o comando roda
+        _stop()
+        assert await _connected(gw, token, False)
+        sat = _launch(None, "--allow-unsigned")
+        assert await _connected(gw, token, True)
+        async with gw.client(token) as u:
+            frames, _ = await stream_chat(u, "rode sem", model="platform-test")
+        assert (allowed / "c.txt").read_text().strip() == "off"
+    finally:
+        _stop()
+        await _stop_gateway(gw)

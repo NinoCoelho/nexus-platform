@@ -206,6 +206,9 @@ def satellite_pair(payload: SatellitePairPayload, request: Request) -> dict[str,
             uid, device_id, tags=invite_tags or None, is_default=True if (make_default or first) else None
         )
     out: dict[str, Any] = {"device_id": device_id, "device_token": token}  # token: uma única vez
+    signer = getattr(platform.relay_hub, "signer", None)
+    if signer is not None:  # chave pública do gateway: o app a fixa (pin) para verificar os comandos
+        out["server_key"] = signer.public_info()
     if payload.refresh:
         refresh = gen_token(32)
         platform.store.set_device_session(
@@ -239,6 +242,25 @@ def _check_refresh_rate(request: Request, device_id: str) -> None:
         if len(table) > 4096:  # higiene
             for k in [k for k, q in table.items() if not q or now - q[-1] > ext._PAIR_WINDOW_S]:
                 table.pop(k, None)
+
+
+@public_router.get("/satellite/server-key")
+def satellite_server_key(request: Request) -> dict[str, Any]:
+    """Chave pública que assina os comandos. Autenticado (Bearer do device): o satélite pareado
+    antes do Tier C a busca uma vez e a fixa; depois disso só aceita comandos com ela."""
+    platform = request.app.state.platform
+    auth = request.headers.get("authorization", "")
+    token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    device = (
+        platform.store.get_active_device_by_token_hash(sha256_hex(token), kinds=(KIND,))
+        if token else None
+    )
+    signer = getattr(platform.relay_hub, "signer", None)
+    if device is None:
+        raise ApiProblem(401, "unauthorized", code="unauthorized")
+    if signer is None:
+        raise ApiProblem(404, "signing not enabled", code="signing_disabled")
+    return signer.public_info()
 
 
 @public_router.post("/satellite/refresh")
