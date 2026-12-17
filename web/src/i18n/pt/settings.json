@@ -238,5 +238,17 @@
   "settings.sat.expired": "Convite expirado.",
   "settings.sat.another": "Gerar outro convite",
   "settings.sat.generating": "Gerando convite…",
-  "settings.sat.connected": "Computador conectado. O agente já pode usar terminal e arquivos desta máquina."
+  "settings.sat.connected": "Computador conectado. O agente já pode usar terminal e arquivos desta máquina.",
+  "settings.devices.default": "padrão",
+  "settings.devices.edit": "Editar",
+  "settings.devices.save": "Salvar",
+  "settings.devices.cancel": "Cancelar",
+  "settings.devices.saved": "Dispositivo atualizado",
+  "settings.devices.alias": "Nome para o agente",
+  "settings.devices.aliasHelp": "É o que o agente usa para escolher esta máquina (ex.: laptop, srv-prod). Único na conta.",
+  "settings.devices.tags": "Etiquetas",
+  "settings.devices.tagsHelp": "Separadas por vírgula (ex.: servidor, arquivos).",
+  "settings.devices.makeDefault": "Usar como padrão quando houver mais de um computador conectado",
+  "settings.devices.readOnly": "só leitura",
+  "settings.devices.unattended": "sem supervisão"
 }

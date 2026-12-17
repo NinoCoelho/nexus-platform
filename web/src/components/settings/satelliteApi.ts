@@ -10,10 +10,30 @@ export type SatelliteDownload = {
 };
 
 /** Satélite pareado (`GET /api/satellite/devices`). */
-export type SatelliteDevice = { device_id: string; name: string; last_seen: string; connected: boolean };
+export type SatelliteDevice = {
+  device_id: string;
+  name: string;
+  /** Nome que o agente usa em `target` (único por conta, editável). */
+  alias: string;
+  tags: string[];
+  default: boolean;
+  os: string | null;
+  hostname: string | null;
+  tools: string[];
+  allowed_roots: string[];
+  /** Modos declarados pelo satélite (a recusa é sempre local à máquina). */
+  read_only: boolean;
+  unattended: boolean;
+  last_seen: string;
+  connected: boolean;
+};
+
+export type SatelliteProfile = { alias?: string; tags?: string[]; default?: boolean };
 
 export const fetchSatelliteDownload = () => api<SatelliteDownload>("GET", "/api/satellite/download");
 export const fetchSatelliteDevices = () => api<SatelliteDevice[]>("GET", "/api/satellite/devices");
+export const updateSatelliteDevice = (id: string, body: SatelliteProfile) =>
+  api<{ device: SatelliteDevice | null }>("PATCH", `/api/satellite/devices/${encodeURIComponent(id)}`, body);
 export const revokeSatelliteDevice = (id: string) =>
   api<{ revoked: boolean }>("DELETE", `/api/satellite/devices/${encodeURIComponent(id)}`);
 

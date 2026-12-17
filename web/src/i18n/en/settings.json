@@ -238,5 +238,17 @@
   "settings.sat.expired": "Invite expired.",
   "settings.sat.another": "Create another invite",
   "settings.sat.generating": "Creating invite…",
-  "settings.sat.connected": "Computer connected. The agent can now use this machine's terminal and files."
+  "settings.sat.connected": "Computer connected. The agent can now use this machine's terminal and files.",
+  "settings.devices.default": "default",
+  "settings.devices.edit": "Edit",
+  "settings.devices.save": "Save",
+  "settings.devices.cancel": "Cancel",
+  "settings.devices.saved": "Device updated",
+  "settings.devices.alias": "Name for the agent",
+  "settings.devices.aliasHelp": "What the agent uses to pick this machine (e.g. laptop, srv-prod). Unique per account.",
+  "settings.devices.tags": "Tags",
+  "settings.devices.tagsHelp": "Comma-separated (e.g. server, files).",
+  "settings.devices.makeDefault": "Use as default when more than one computer is connected",
+  "settings.devices.readOnly": "read-only",
+  "settings.devices.unattended": "unattended"
 }

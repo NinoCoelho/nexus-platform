@@ -11,6 +11,7 @@ import { Button } from "../../Button";
 import { ConfirmDialog, Dialog, toast } from "../../ui";
 import { MobilePairDialog } from "../MobilePairDialog";
 import { SatellitePairDialog } from "../SatellitePairDialog";
+import { SatelliteDeviceRow } from "./SatelliteDeviceRow";
 import { fmtLeft, usePairing } from "../usePairing";
 import {
   createChromePairCode,
@@ -257,17 +258,7 @@ export function DevicesSection() {
           </p>
         )}
         {devices?.map((d) => (
-          <div key={d.device_id} className="set-row">
-            <div className="set-row-text">
-              <span className="set-row-label">{d.name}</span>
-              <span className="set-row-help">
-                {d.connected ? t("settings.devices.connected") : t("settings.devices.disconnected", { when: fmtWhen(d.last_seen) })}
-              </span>
-            </div>
-            <Button variant="destructive" size="compact" onClick={() => setTarget(d)}>
-              {t("settings.devices.revoke")}
-            </Button>
-          </div>
+          <SatelliteDeviceRow key={d.device_id} device={d} onRevoke={() => setTarget(d)} onChanged={() => void load()} />
         ))}
       </section>
       <section className="settings-section">
