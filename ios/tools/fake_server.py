@@ -50,7 +50,10 @@ Se quiser, preparo o relatório para a diretoria."""
 MESSAGES = {
     "s-main": [
         {"seq": 1, "role": "user", "content": "Como está o fechamento de novembro?"},
-        {"seq": 2, "role": "assistant", "content": MD},
+        # Turnos só com tool calls (content vazio): não devem gerar balão/rodapé.
+        {"seq": 2, "role": "assistant", "content": "", "tool_calls": [{"id": "t1", "name": "vault_read", "arguments": {}}]},
+        {"seq": 3, "role": "assistant", "content": "", "tool_calls": [{"id": "t2", "name": "vault_read", "arguments": {}}]},
+        {"seq": 4, "role": "assistant", "content": MD},
     ],
     "s-fin": [
         {"seq": 1, "role": "user", "content": "Concilie as contas de novembro."},
