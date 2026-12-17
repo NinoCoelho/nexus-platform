@@ -29,3 +29,8 @@
 - `auto_continue_max` só retoma texto; tool call cortada no meio do JSON ou turno sem texto caía direto no banner (`auto_continue=0` no log). Ex.: salvar skill grande num único `skill_manage`.
 - Fix: `_maybe_split_retry` (`[agent].length_retry_max`) descarta a call parcial e pede para refazer em partes; prompt orienta `create` enxuto + `patch`.
 - Ao ver `turn ended truncated` no log, olhe `auto_continue=` e `reply_len=` primeiro. `DEFAULT_MAX_OUTPUT_TOKENS` (8192) fica de propósito: subir arrisca 400 em APIs estritas.
+
+## Licenciamento: "nexus" é open source, a nexus-platform NÃO (2026-12-16)
+- O projeto **nexus** (motor legado) é open source. A **nexus-platform** é proprietária e não será open source.
+- Em material público (vídeos, YouTube, README de marketing, site) nunca dizer "open source", nem linkar GitHub/repo, nem sugerir que o código está disponível. "Self-hosted" ≠ open source.
+- Antes de publicar qualquer texto sobre a plataforma, rode grep por `open.?source|github|license` e confirme que nada insinua código aberto.

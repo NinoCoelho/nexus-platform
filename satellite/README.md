@@ -78,8 +78,10 @@ xcrun stapler staple "src-tauri/target/release/bundle/macos/Nexus Satélite.app"
 
 ## Ícones
 
-`python3 scripts/gen_icons.py` regenera os ícones (app + 4 variantes monocromáticas da bandeja: conectado,
-desconectado, pendência, pausado) sem dependências externas; no macOS também gera o `.icns` via `iconutil`.
+O ícone do app (o "n." com ponto vermelho, igual ao do web, admin e extensão Chrome) vem de
+`node scripts/gen-brand-icons.mjs` na raiz do repo (png + `.icns` via `iconutil` no macOS).
+`python3 scripts/gen_icons.py` regenera só as 4 variantes monocromáticas da bandeja (conectado,
+desconectado, pendência, pausado), sem dependências externas.
 
 ## Testes
 

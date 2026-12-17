@@ -2,7 +2,8 @@
 """Gera os ícones do satélite (PNG puro, sem dependências).
 
 Bandeja (template monocromático, só alfa): connected / disconnected / pending / paused.
-App: quadrado arredondado papel + órbita em tinta (#0f5c57), mais .icns via `iconutil` (macOS).
+O ícone do APP (png + .icns) não é mais gerado aqui: vem de `scripts/gen-brand-icons.mjs` (raiz do repo),
+que mantém o mesmo "n." de web, admin e extensão. Este script cuida só da bandeja.
 Uso: python3 scripts/gen_icons.py
 """
 import math, os, struct, subprocess, sys, zlib
@@ -107,17 +108,6 @@ def main():
     os.makedirs(os.path.join(OUT, "tray"), exist_ok=True)
     for kind in ("connected", "disconnected", "pending", "paused"):
         png(os.path.join(OUT, "tray", f"{kind}.png"), 44, 44, render(44, tray(kind), (0, 0, 0)))
-    for name, n in (("32x32.png", 32), ("128x128.png", 128), ("128x128@2x.png", 256), ("icon.png", 512)):
-        png(os.path.join(OUT, name), n, n, render_app(n))
-    iconset = os.path.join(OUT, "icon.iconset")
-    os.makedirs(iconset, exist_ok=True)
-    for n in (16, 32, 128, 256, 512):
-        png(os.path.join(iconset, f"icon_{n}x{n}.png"), n, n, render_app(n))
-        png(os.path.join(iconset, f"icon_{n}x{n}@2x.png"), n * 2, n * 2, render_app(n * 2))
-    if sys.platform == "darwin":
-        subprocess.run(["iconutil", "-c", "icns", iconset, "-o", os.path.join(OUT, "icon.icns")], check=True)
-    import shutil
-    shutil.rmtree(iconset)
 
 
 main()
