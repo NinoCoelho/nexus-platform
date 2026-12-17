@@ -25,6 +25,12 @@ import { errorMessage, fmtDate as fmtLocalDate, getLang, LOCALES, useT } from ".
 
 type TreeEntry = { path: string; type: "file" | "dir"; size: number; mtime: number };
 type SearchResult = { path: string; snippet?: string };
+
+/** Renderiza o snippet do FTS5 (`<mark>…</mark>`) como elementos React — sem innerHTML. */
+function Snippet({ text }: { text: string }) {
+  const parts = text.replace(/\s+/g, " ").split(/<\/?mark>/);
+  return <>{parts.map((p, i) => (i % 2 ? <mark key={i}>{p}</mark> : p))}</>;
+}
 type NoteMeta = {
   title?: string;
   tags?: string[];
@@ -521,12 +527,15 @@ export default function Vault({
               <span>{"tag" in resultsInfo ? t("vault.results.tagLabel", { tag: resultsInfo.tag }) : t("vault.results.label", { n: resultsInfo.n })}</span>
               <button className="link" onClick={() => { setResults([]); setQ(""); setFTag(""); setFFolder(""); }}>{t("vault.results.clear")}</button>
             </div>
+            <div className="vault-results-list">
             {results.map((r) => (
-              <button key={r.path} className="vault-item vault-result" onClick={() => void openFile(r.path)}>
-                <span>{r.path.split("/").pop()}</span>
-                {r.snippet && <span className="vault-snippet">{String(r.snippet).slice(0, 80)}…</span>}
+              <button key={r.path} className={`vault-item vault-result ${r.path === selected ? "active" : ""}`} title={r.path} onClick={() => void openFile(r.path)}>
+                <span className="vault-result-name">{r.path.split("/").pop()}</span>
+                {r.path.includes("/") && <span className="vault-result-dir">{r.path.slice(0, r.path.lastIndexOf("/"))}</span>}
+                {r.snippet && <span className="vault-snippet"><Snippet text={String(r.snippet)} /></span>}
               </button>
             ))}
+            </div>
           </div>
         )}
         <div className="vault-label vault-label-row">

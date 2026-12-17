@@ -163,7 +163,7 @@ def search(query: str, limit: int = 50) -> list[dict]:
                 """
                 SELECT
                     path,
-                    snippet(vault_fts, 1, '<mark>', '</mark>', '…', 20),
+                    snippet(vault_fts, 1, '<mark>', '</mark>', '…', 32),
                     rank
                 FROM vault_fts
                 WHERE vault_fts MATCH ?
