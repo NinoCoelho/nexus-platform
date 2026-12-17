@@ -3,6 +3,7 @@
 
 use crate::auth::Creds;
 use crate::config::normalize_server;
+use crate::signing::ServerKey;
 use crate::core::{ConnState, Core};
 use crate::i18n::{tr, trv, Lang};
 use serde_json::Value;
@@ -94,6 +95,42 @@ pub async fn refresh_account_lang(core: Arc<Core>, server: String, token: String
     }
 }
 
+fn parse_server_key(v: Option<&Value>) -> Option<ServerKey> {
+    let v = v?;
+    let (kid, key) = (v.get("kid")?.as_str()?, v.get("public_key")?.as_str()?);
+    (v.get("alg").and_then(Value::as_str).unwrap_or("ed25519") == "ed25519" && !kid.is_empty() && !key.is_empty())
+        .then(|| ServerKey { kid: kid.into(), key: key.into() })
+}
+
+/// Satélite pareado antes do Tier C (ou servidor que passou a assinar depois): busca a chave UMA vez
+/// e a fixa. Só roda sem pin; trocar um pin existente exige parear de novo (senão um servidor
+/// comprometido simplesmente trocaria a chave e anularia a verificação).
+pub async fn ensure_server_key(core: &Core, server: &str, access: &str) {
+    if core.settings().server_key.is_some() {
+        return;
+    }
+    let Ok(r) = reqwest::Client::new()
+        .get(format!("{server}/satellite/server-key"))
+        .bearer_auth(access)
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+    else {
+        return;
+    };
+    if !r.status().is_success() {
+        return; // servidor antigo (404): segue sem assinatura em `Auto`
+    }
+    if let Some(k) = parse_server_key(r.json::<Value>().await.ok().as_ref()) {
+        crate::info!("chave do gateway fixada ({})", k.kid);
+        core.update_settings(|s| {
+            if s.server_key.is_none() {
+                s.server_key = Some(k);
+            }
+        });
+    }
+}
+
 /// Confere a credencial guardada, renovando o access se preciso. `Invalid` só quando o servidor
 /// a recusa de fato (refresh morto, ou access negado mesmo após renovar à força); rede = `Unknown`.
 pub async fn verify(core: &Core, server: &str) -> TokenStatus {
@@ -132,7 +169,7 @@ fn computer_name(lang: Lang) -> String {
 
 /// Troca o código de pareamento (uso único, 10 min) pelo token do dispositivo. O token
 /// permanente nunca passa por URL: só volta nesta resposta.
-async fn exchange_code(server: &str, code: &str, name: &str) -> Result<Creds, TokenStatus> {
+async fn exchange_code(server: &str, code: &str, name: &str) -> Result<(Creds, Option<ServerKey>), TokenStatus> {
     let r = reqwest::Client::new()
         .post(format!("{server}/satellite/pair"))
         .json(&serde_json::json!({ "code": code, "name": name, "refresh": true }))
@@ -145,10 +182,11 @@ async fn exchange_code(server: &str, code: &str, name: &str) -> Result<Creds, To
             let v: Value = r.json().await.map_err(|_| TokenStatus::Unknown)?;
             let access = v.get("device_token").and_then(Value::as_str).ok_or(TokenStatus::Unknown)?;
             // servidor antigo não conhece `refresh`: devolve só o token permanente
-            Ok(match v.get("refresh_token").and_then(Value::as_str) {
+            let creds = match v.get("refresh_token").and_then(Value::as_str) {
                 Some(r) => Creds::rotating(access, r, v.get("expires_in").and_then(Value::as_i64).unwrap_or(900)),
                 None => Creds::legacy(access),
-            })
+            };
+            Ok((creds, parse_server_key(v.get("server_key"))))
         }
         400 | 401 | 403 | 404 | 429 => Err(TokenStatus::Invalid),
         _ => Err(TokenStatus::Unknown),
@@ -169,7 +207,7 @@ pub async fn pair(core: &Arc<Core>, server: &str, code: &str) -> Result<(), Stri
         TokenStatus::Invalid => tr(lang, "err.codeInvalid"),
         _ => trv(lang, "err.cannotReach", &[("server", &server)]),
     };
-    let creds = exchange_code(&server, code, &name).await.map_err(fail)?;
+    let (creds, server_key) = exchange_code(&server, code, &name).await.map_err(fail)?;
     let who = whoami(&server, &creds.access).await.map_err(fail)?;
     // Troca de servidor/dispositivo: limpa o token antigo.
     if let Some(old) = core.settings().server.filter(|s| *s != server) {
@@ -180,6 +218,7 @@ pub async fn pair(core: &Arc<Core>, server: &str, code: &str) -> Result<(), Stri
         s.server = Some(server.clone());
         s.device_id = Some(who.device_id.clone());
         s.device_alias = Some(who.alias.clone()).filter(|a| !a.is_empty());
+        s.server_key = server_key.clone(); // pin da chave que assina os comandos (Tier C)
         if s.device_name.is_empty() {
             s.device_name = computer_name(lang);
         }
@@ -201,6 +240,7 @@ pub fn unpair(core: &Arc<Core>, reason: Option<String>) {
         s.server = None;
         s.device_id = None;
         s.device_alias = None;
+        s.server_key = None;
     });
     core.cancel_all();
     core.deny_all_confirms();

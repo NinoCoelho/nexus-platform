@@ -278,3 +278,18 @@ funcionando, só aparece com menos metadados; (c) catálogo dinâmico não vai n
   /api/satellite/devices` / `list_devices` devolvem `profile` e `refresh_expires_at` (a web avisa a <14 dias do vencimento: "parear de novo").
 - `GET /relay/whoami` devolve `alias`; o app Mac o mostra (somente leitura — edita-se na web) junto do perfil efetivo e do tipo de credencial
   (`rotating` | `permanent` | `none`), via comando `get_identity`.
+
+### 10.y Comandos assinados (Tier C)
+O gateway assina cada `tool_call` (ao vivo, parado na fila e entregue no `pending_dequeue`) com Ed25519; o satélite só executa o que confere.
+- **Cobre:** versão, `kid`, o `device_id` DESTE dispositivo, `call_id`, tool, `timeout_ms`, `mutable`, `iat`, `exp`, nonce e o SHA-256 dos args.
+  `sig.args` leva a string canônica assinada; o app confere a assinatura sobre esses bytes **e** que `parse(sig.args) == args` (dois serializadores
+  JSON não precisam concordar; há um vetor Python→Rust em `signing.rs`). Ao vivo `exp` = timeout + 2 min; ops paradas assinam no `park` com `exp` = 24 h + 5 min
+  (o banco de ops não ganha o poder de forjar); op parada sem destino fixo (legado) é assinada na entrega.
+- **Chave:** `relay-signing.key` (semente, 0600) na pasta de dados do gateway. A pública vai na resposta de `/satellite/pair` (`server_key`) e o app a **fixa**
+  (pin) em `settings.json`. Satélite pareado antes: `GET /satellite/server-key` (Bearer do device) busca UMA vez, só se não houver pin. **Trocar um pin exige
+  parear de novo** (senão um gateway comprometido trocaria a chave e anularia a verificação). Rotação da chave = repareamento da frota.
+- **Anti-replay:** nonce visto até o `exp` (`seen-nonces.jsonl`, 0600), persistido: um replay não vence reinício. Falha de verificação **não** gasta o nonce.
+- **Modo local** (decisão do dono, nunca do servidor): `auto` (padrão: exige assim que há pin; servidor antigo sem chave segue como antes), `--require-signed`
+  (exige sempre; sem pin recusa tudo), `--allow-unsigned` (desliga, com aviso). Recusa = erro `signature_invalid`, auditoria `refused_signature` (sem `start`).
+- **Não prova** que o usuário quis aquele comando (continua sendo confirmação/perfil/política locais) e **não** protege de um gateway que tenha a chave.
+  Protege de: adulteração no caminho (proxy/TLS terminado fora), banco de ops paradas alterado, replay, comando destinado a outra máquina.

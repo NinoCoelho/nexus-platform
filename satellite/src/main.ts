@@ -241,7 +241,8 @@ function identityRows(): string {
   const alias = i.alias ? `<span class="mono selectable">${esc(i.alias)}</span>` : `<span class="muted">${esc(t("settings.aliasNone"))}</span>`;
   return `<div class="row"><div class="k">${esc(t("settings.alias"))}</div><div class="v">${alias}<p class="hint">${esc(t("settings.aliasHint"))}</p></div></div>
     <div class="row"><div class="k">${esc(t("settings.profile"))}</div><div class="v">${esc(t(`settings.profile.${i.profile}`))}</div></div>
-    <div class="row"><div class="k">${esc(t("settings.credential"))}</div><div class="v">${esc(t(`settings.credential.${i.credential}`))}</div></div>`;
+    <div class="row"><div class="k">${esc(t("settings.credential"))}</div><div class="v">${esc(t(`settings.credential.${i.credential}`))}</div></div>
+    <div class="row"><div class="k">${esc(t("settings.signed"))}</div><div class="v">${esc(t(`settings.signed.${i.signed}`))}</div></div>`;
 }
 
 function policyRow(): string {

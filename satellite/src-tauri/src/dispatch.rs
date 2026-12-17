@@ -146,6 +146,27 @@ fn pinned_script(core: &Core, argv: &[String]) -> Pinned {
     }
 }
 
+/// Gate de assinatura (Tier C). `Auto` só exige quando já há chave fixada; `Required` sempre.
+fn verify_signature(core: &Core, call: &ToolCall) -> Result<(), String> {
+    use crate::signing::{verify, SigError, Signed, SignedMode};
+    let st = core.settings();
+    let required = match st.signed {
+        SignedMode::Off => return Ok(()),
+        SignedMode::Required => true,
+        SignedMode::Auto => st.server_key.is_some(),
+    };
+    if !required {
+        return Ok(());
+    }
+    let Some(pin) = st.server_key.as_ref() else { return Err(SigError::NoPin.describe()) };
+    let device_id = st.device_id.clone().unwrap_or_default();
+    let c = Signed {
+        call_id: &call.call_id, tool: &call.tool, args: &call.args,
+        timeout_ms: call.wire_timeout_ms, mutable: call.wire_mutable, sig: call.sig.as_ref(),
+    };
+    verify(&c, pin, &device_id, chrono::Utc::now().timestamp(), &core.nonces).map_err(|e| e.describe())
+}
+
 pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
     match core.calls.lock().map(|mut c| c.begin(&call.call_id)) {
         Ok(Begin::Cached(frame)) => {
@@ -184,6 +205,11 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
         if st == crate::core::ConnState::UpdateRequired {
             audit_decision = "refused_upgrade";
             return Err(ToolError::new("upgrade_required", "atualize o app do satélite"));
+        }
+        // Tier C: antes de qualquer decisão local, o comando tem de vir do gateway pareado.
+        if let Err(why) = verify_signature(&core, &call) {
+            audit_decision = "refused_signature";
+            return Err(ToolError::new("signature_invalid", format!("comando recusado: {why}")));
         }
         if !tools::SUPPORTED_TOOLS.contains(&call.tool.as_str()) || !catalog_allows(&core, &call.tool) {
             audit_decision = "refused_catalog";

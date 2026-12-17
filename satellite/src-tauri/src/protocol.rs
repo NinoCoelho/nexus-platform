@@ -93,6 +93,18 @@ pub struct ToolCall {
     /// Frame `tool_call` original (usado no `in_reply_to`).
     #[serde(default)]
     pub msg_id: String,
+    /// Assinatura do gateway (Tier C), como veio no frame.
+    #[serde(default)]
+    pub sig: Option<Value>,
+    /// `timeout_ms`/`mutable` EXATAMENTE como o gateway os assinou (o resto do app os ajusta/ignora).
+    #[serde(default)]
+    pub wire_timeout_ms: u64,
+    #[serde(default = "default_true")]
+    pub wire_mutable: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl ToolCall {
@@ -111,6 +123,9 @@ impl ToolCall {
             timeout_ms: clamp_timeout(v.get("timeout_ms").and_then(Value::as_u64)),
             mutable: v.get("mutable").and_then(Value::as_bool).unwrap_or(true),
             msg_id: v.get("msg_id").and_then(Value::as_str).unwrap_or("").to_string(),
+            sig: v.get("sig").filter(|x| x.is_object()).cloned(),
+            wire_timeout_ms: v.get("timeout_ms").and_then(Value::as_u64).unwrap_or(0),
+            wire_mutable: v.get("mutable").and_then(Value::as_bool).unwrap_or(true),
         })
     }
 }

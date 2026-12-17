@@ -117,6 +117,8 @@ pub struct Core {
     pub audit: crate::audit::Audit,
     /// Scripts pinados por hash (aprovações do dono, pedidos pendentes, cópias imutáveis).
     pub scripts: crate::scripts::Scripts,
+    /// Nonces de comandos assinados já vistos (anti-replay, persistido).
+    pub nonces: crate::signing::Nonces,
     pub events: broadcast::Sender<UiEvent>,
     pub wake: Notify,
     pub calls: Mutex<CallTable>,
@@ -150,6 +152,7 @@ impl Core {
         Arc::new(Core {
             audit: crate::audit::Audit::new(&data_dir),
             scripts: crate::scripts::Scripts::new(&data_dir),
+            nonces: crate::signing::Nonces::new(&data_dir),
             data_dir,
             settings: RwLock::new(settings),
             tokens,

@@ -34,6 +34,10 @@ pub struct Settings {
     pub policy_path: String,
     /// Nome que o agente usa em `target` (editável SÓ na web; o app o mostra, lido do servidor).
     pub device_alias: Option<String>,
+    /// Chave pública do gateway fixada no pareamento (Tier C). Pública: pode ficar no settings.json.
+    pub server_key: Option<crate::signing::ServerKey>,
+    /// Exigência de comandos assinados (decisão local do dono).
+    pub signed: crate::signing::SignedMode,
     pub autostart: bool,
     pub paused: bool,
     /// Legado (não usado): o idioma efetivo vem de `account_lang` › SO › en.
@@ -66,6 +70,8 @@ impl Default for Settings {
             read_only: false,
             policy_path: String::new(),
             device_alias: None,
+            server_key: None,
+            signed: crate::signing::SignedMode::Auto,
             autostart: false,
             paused: false,
             lang: "pt-BR".into(),

@@ -2,7 +2,7 @@
 //!
 //! Uso (testes e servidores): `nexus-satellite --headless --server URL
 //! [--code CÓDIGO | env NEXUS_SATELLITE_CODE] --data-dir DIR --allow-dir PASTA…
-//! [--auto-approve] [--keychain | --persist-token] [--unattended | --attended]`.
+//! [--auto-approve] [--keychain | --persist-token] [--unattended | --attended] [--require-signed | --allow-unsigned]`.
 //! Sem `--keychain`/`--persist-token` o token fica SÓ em memória.
 //!
 //! - `--unattended`: modo sem supervisão para servidores sem tela. Comandos ao vivo que alteram algo
@@ -100,6 +100,19 @@ async fn main(args: &[String]) -> i32 {
     if args.iter().any(|a| a == "--read-write") {
         settings.read_only = false;
     }
+    let (req, off) = (args.iter().any(|a| a == "--require-signed"), args.iter().any(|a| a == "--allow-unsigned"));
+    if req && off {
+        eprintln!("use --require-signed OU --allow-unsigned, não os dois");
+        return 2;
+    }
+    if req {
+        settings.signed = crate::signing::SignedMode::Required;
+    } else if off {
+        settings.signed = crate::signing::SignedMode::Off;
+        eprintln!("AVISO: --allow-unsigned: este dispositivo aceita comandos sem assinatura do gateway");
+    } else if args.iter().any(|a| a == "--signed-auto") {
+        settings.signed = crate::signing::SignedMode::Auto;
+    }
     let keychain = args.iter().any(|a| a == "--keychain");
     let persist = args.iter().any(|a| a == "--persist-token");
     if keychain && persist {
@@ -131,6 +144,13 @@ async fn main(args: &[String]) -> i32 {
         return 2;
     }
 
+    {
+        let st = core.settings();
+        println!("SIGNED mode={:?} pinned={}", st.signed, st.server_key.as_ref().map_or("none", |k| k.kid.as_str()));
+        if st.unattended && st.server_key.is_none() && st.signed != crate::signing::SignedMode::Off {
+            eprintln!("AVISO: perfil autônomo sem chave do gateway fixada: comandos sem assinatura serão aceitos até a chave ser obtida (--require-signed recusa)");
+        }
+    }
     let mut rx = core.events.subscribe();
     tokio::spawn(crate::bridge::run(core.clone()));
     let c2 = core.clone();

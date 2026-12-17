@@ -109,6 +109,7 @@ pub async fn run(core: Arc<Core>) {
             }
         };
         core.set_state(ConnState::Connecting, None);
+        pairing::ensure_server_key(&core, &server, &token).await; // Tier C: antes de aceitar comandos
         let started = Instant::now();
         match session(&core, &server, &token).await {
             End::Revoked => {

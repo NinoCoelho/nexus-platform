@@ -400,6 +400,8 @@ struct Identity {
     profile: crate::config::Profile,
     /// `rotating` (access curto + refresh) | `permanent` (formato antigo) | `none`.
     credential: &'static str,
+    /// Comandos assinados: `enforced` (chave fixada ou exigido) | `off`.
+    signed: &'static str,
 }
 
 #[tauri::command]
@@ -410,7 +412,14 @@ fn get_identity(core: Cx) -> Identity {
         Some(raw) if crate::auth::Creds::decode(&raw).refresh.is_some() => "rotating",
         Some(_) => "permanent",
     };
-    Identity { alias: st.device_alias.clone(), profile: st.profile(), credential }
+    use crate::signing::SignedMode;
+    let signed = match st.signed {
+        SignedMode::Off => "off",
+        SignedMode::Required => "enforced",
+        SignedMode::Auto if st.server_key.is_some() => "enforced",
+        SignedMode::Auto => "off",
+    };
+    Identity { alias: st.device_alias.clone(), profile: st.profile(), credential, signed }
 }
 
 // --- bootstrap ------------------------------------------------------------------------
