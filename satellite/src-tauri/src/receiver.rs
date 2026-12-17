@@ -597,7 +597,11 @@ mod tests {
         let (crt, key) = (d.path().join("c.pem"), d.path().join("k.pem"));
         let ok = std::process::Command::new("openssl")
             .args(["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost",
-                   "-addext", "subjectAltName=DNS:localhost", "-keyout"])
+                   "-addext", "subjectAltName=DNS:localhost",
+                   // OpenSSL 3.x marca CA:TRUE por padrão em `req -x509`; rustls recusa cert de CA
+                   // como end-entity (CaUsedAsEndEntity). LibreSSL antigo não exigia isto — por isso
+                   // o teste passava no macOS e falhava no CI.
+                   "-addext", "basicConstraints=critical,CA:false", "-keyout"])
             .arg(&key).arg("-out").arg(&crt)
             .output();
         let Ok(out) = ok else { return }; // sem openssl no ambiente: pula
