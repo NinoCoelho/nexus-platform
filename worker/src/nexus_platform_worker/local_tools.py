@@ -37,6 +37,32 @@ LOCAL_TOOLS = frozenset(
 )
 
 
+TARGET_DESCRIPTION = (
+    "Which of the user's computers (satellites) runs this, by its alias from `list_devices` "
+    "(e.g. 'laptop', 'srv-prod'). Optional when only one computer is connected or one is "
+    "marked as default; REQUIRED otherwise. For terminal/terminal_job, 'server' = the "
+    "platform's own sandbox."
+)
+
+
+def with_target(spec: Any) -> Any:
+    """Cópia da spec com o parâmetro opcional ``target`` (multi-satélite).
+
+    Só o schema muda: o gateway tira ``target`` dos args antes de falar com o satélite."""
+    import copy
+    import dataclasses
+
+    params = copy.deepcopy(spec.parameters)
+    props = params.setdefault("properties", {})
+    if "target" in props:
+        return spec
+    props["target"] = {"type": "string", "description": TARGET_DESCRIPTION}
+    try:
+        return dataclasses.replace(spec, parameters=params)
+    except TypeError:
+        return type(spec)(name=spec.name, description=spec.description, parameters=params)
+
+
 def _registered_specs(registry: Any) -> dict[str, Any]:
     """Todo handler registrado, inclusive os escondidos pela descoberta."""
     handlers = getattr(registry, "_handlers", None)
@@ -84,7 +110,7 @@ def strip_machine_tools(
                 approve = make_chat_approver(registry) if name == "terminal" else None
                 registry.register(
                     _SimpleToolHandler(
-                        specs[name],
+                        with_target(specs[name]) if name != "page" else specs[name],
                         make_bridge_proxy(gateway_url, instance_token, name, approve),
                     )
                 )
@@ -324,7 +350,7 @@ def register_terminal_job_tool(registry: Any, *, gateway_url: str, instance_toke
     try:
         registry.register(
             _SimpleToolHandler(
-                spec,
+                with_target(spec),
                 make_bridge_proxy(
                     gateway_url, instance_token, "terminal_job", make_chat_approver(registry)
                 ),
@@ -378,9 +404,104 @@ def register_filesystem_tool(registry: Any, *, gateway_url: str, instance_token:
     )
     try:
         registry.register(
-            _SimpleToolHandler(spec, make_bridge_proxy(gateway_url, instance_token, "filesystem"))
+            _SimpleToolHandler(
+                with_target(spec), make_bridge_proxy(gateway_url, instance_token, "filesystem")
+            )
         )
     except Exception:
         log.exception("bridge: falha ao registrar o stub de filesystem")
+        return False
+    return True
+
+
+LIST_DEVICES_DESCRIPTION = (
+    "Lists the user's computers (satellites) with alias, tags, OS, hostname, online status, "
+    "which one is the default, the tools each exposes and the folders it may access. Call it "
+    "before using terminal/filesystem/browser when more than one computer exists or when unsure "
+    "where something should run; pass the chosen alias as `target`."
+)
+
+
+def register_list_devices_tool(registry: Any, *, gateway_url: str, instance_token: str) -> bool:
+    """Registra ``list_devices`` (somente leitura; consulta o gateway)."""
+    from platform_core.agent._loom_bridge.registry import _SimpleToolHandler
+    from platform_core.agent.llm import ToolSpec
+
+    if not gateway_url or registry.has("list_devices"):
+        return False
+
+    async def _list(_args: dict[str, Any]) -> str:
+        import json
+
+        import httpx
+
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.get(
+                    f"{gateway_url}/internal/bridge/devices",
+                    headers={"Authorization": f"Bearer {instance_token}"},
+                )
+            if resp.status_code == 200:
+                return resp.text
+            return json.dumps({"ok": False, "error": {"code": f"http_{resp.status_code}"}})
+        except Exception as exc:  # gateway fora — erro claro pro loop
+            return json.dumps({"ok": False, "error": {"code": "bridge_unreachable", "message": str(exc)}})
+
+    spec = ToolSpec(
+        name="list_devices",
+        description=LIST_DEVICES_DESCRIPTION,
+        parameters={"type": "object", "properties": {}},
+    )
+    try:
+        registry.register(_SimpleToolHandler(spec, _list))
+    except Exception:
+        log.exception("bridge: falha ao registrar list_devices")
+        return False
+    return True
+
+
+NET_CHECK_DESCRIPTION = (
+    "Read-only network diagnostics run FROM one of the user's computers (satellite), so they "
+    "show what THAT machine can reach. action=ping (host, count?), action=tcp (host, port: is "
+    "the port open?) and action=http (url: a single GET for health checks; returns status, "
+    "latency and the first 2 KB of the body). Unreachable is a normal result "
+    "(`reachable:false` + error), not a tool failure. Works even on computers in read-only mode. "
+    "Pass `target` to pick the machine."
+)
+
+
+def register_net_check_tool(registry: Any, *, gateway_url: str, instance_token: str) -> bool:
+    """Registra o stub ``net_check`` (execução SEMPRE num satélite, via gateway)."""
+    from platform_core.agent._loom_bridge.registry import _SimpleToolHandler
+    from platform_core.agent.llm import ToolSpec
+
+    from .bridge import make_bridge_proxy
+
+    if not gateway_url or registry.has("net_check"):
+        return False
+    spec = ToolSpec(
+        name="net_check",
+        description=NET_CHECK_DESCRIPTION,
+        parameters={
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["ping", "tcp", "http"]},
+                "host": {"type": "string", "description": "Hostname or IP (ping, tcp)."},
+                "port": {"type": "integer", "description": "TCP port 1-65535 (tcp)."},
+                "url": {"type": "string", "description": "http(s) URL for one GET (http)."},
+                "count": {"type": "integer", "description": "Ping packets, 1-10 (default 3)."},
+                "timeout_ms": {"type": "integer", "description": "Per-check limit, 200-30000 (default 5000)."},
+            },
+            "required": ["action"],
+        },
+    )
+    try:
+        registry.register(
+            _SimpleToolHandler(
+                with_target(spec), make_bridge_proxy(gateway_url, instance_token, "net_check")
+            )
+        )
+    except Exception:
+        log.exception("bridge: falha ao registrar o stub de net_check")
         return False
     return True

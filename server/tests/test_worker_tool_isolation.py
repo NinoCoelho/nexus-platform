@@ -112,7 +112,10 @@ def test_partial_bridge_keeps_only_the_requested_stub(tmp_path: Path) -> None:
     assert "browser" not in names
     # O LLM vê a tool normal — a spec é a original, não uma inventada.
     stubbed = _spec(registry, "terminal")
-    assert stubbed.parameters == original.parameters
+    # só ganha o parâmetro opcional `target` (multi-satélite); o resto é a spec original
+    extra = dict(stubbed.parameters["properties"])
+    assert extra.pop("target")["type"] == "string"
+    assert {**stubbed.parameters, "properties": extra} == original.parameters
     assert stubbed.description == original.description
 
 

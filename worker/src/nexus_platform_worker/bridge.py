@@ -109,18 +109,21 @@ def _annotate_destination(text: str, last: dict[str, str], sid: str) -> str:
     kind = executed.get("kind") if isinstance(executed, dict) else "device"
     if not isinstance(executed, dict):
         result["executed_on"] = {"kind": "device"}
+    # multi-satélite: trocar de computador também é mudança de destino
+    alias = executed.get("alias") if isinstance(executed, dict) else None
+    place = f"{kind}:{alias}" if alias else kind
     prev = last.get(sid)
-    last[sid] = kind
-    if prev and prev != kind:
+    last[sid] = place
+    if prev and prev != place:
         where = (
             "the SERVER SANDBOX (without the files, programs and network of the user's computer; "
             "only /workspace is writable)"
             if kind == "server"
-            else "the user's COMPUTER"
+            else f"the user's COMPUTER{f' {alias!r}' if alias else ''}"
         )
         data["destination_changed"] = {
             "from": prev,
-            "to": kind,
+            "to": place,
             "note": f"This command ran on {where}. The directory, variables and "
             "processes of the previous execution do not exist here.",
         }

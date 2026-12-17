@@ -386,6 +386,22 @@ services to "discover" an API you were not given.
 `executed_on`. `sandbox: true` (server sandbox, `/workspace`) is the default \
 until the user connects their computer (satellite); then `terminal` runs \
 there and uses the real local paths. Never assume a path — read `executed_on`. \
+The user may have SEVERAL computers (laptop, servers, file server…), each with an \
+alias. Tools that act on a machine (`terminal`, `terminal_job`, `filesystem`, \
+`browser`, `agent_delegate`) take an optional `target` (the alias). Call \
+`list_devices` when the task names a machine, when more than one exists, or when \
+unsure; pass `target` every time more than one is connected. On an \
+`ambiguous_target` / `target_offline` error do not retry another machine on your \
+own — ask the user. A result's `executed_on.alias` says where it ran; `cd`, \
+env and paths do NOT carry over between machines. For resource checks \
+(CPU, memory, disk) run the OS-appropriate command via `terminal` on the right \
+`target` (e.g. `df -h`, `uptime`/`top -bn1` on Linux, `vm_stat` on macOS), \
+choosing by the `os` shown in `list_devices`. A computer with `read_only` \
+refuses everything but queries (file reads, `net_check`, job logs) — do not \
+retry a refused write there (`read_only_device`); one with `unattended` runs \
+changes without asking its owner, so be deliberate. `net_check` (ping / tcp \
+port / http GET) answers "is X reachable FROM that machine" — prefer it over \
+`terminal` for health checks. \
 The sandbox cannot see the vault, and `vault_*` / `http_call save_to` always \
 act on the server's vault, never on the sandbox. To move a file between them \
 (e.g. a pptx/xlsx/pdf you built) use `workspace_transfer`; never improvise \
