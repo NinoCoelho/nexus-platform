@@ -5,11 +5,16 @@ import { Input } from "../../Input";
 import { Dialog } from "../../ui";
 import type { TriggerDef } from "../api";
 import { ID_RE } from "../canvasModel.ts";
+import { Braces, Clock, Folder, Globe, Kanban, Plug, Play, Satellite, Workflow, type LucideIcon } from "lucide-react";
 import "../../../styles/editor.css";
 
 interface Props { open: boolean; triggerCatalog: Record<string, TriggerDef>; taken: string[]; onCreate: (id: string, trigger: string) => void; onClose: () => void }
 
 const ORDER = ["manual", "cron", "webhook", "kanban", "vault", "flow", "hook", "satellite", "api"];
+const ICONS: Record<string, LucideIcon> = {
+  manual: Play, cron: Clock, webhook: Globe, kanban: Kanban, vault: Folder,
+  flow: Workflow, hook: Plug, satellite: Satellite, api: Braces,
+};
 
 /** Nome + gatilho inicial (cartões). Abre o editor visual já com o gatilho e o "+" para a primeira etapa. */
 export function NewWorkflowDialog({ open, triggerCatalog, taken, onCreate, onClose }: Props) {
@@ -24,11 +29,15 @@ export function NewWorkflowDialog({ open, triggerCatalog, taken, onCreate, onClo
         error={bad ? (taken.includes(id) ? t("workflows.ed.new.taken") : t("workflows.ed.new.badId")) : undefined} autoFocus />
       <div className="field"><span className="label">{t("workflows.ed.new.trigger")}</span>
         <div className="trig-cards" role="radiogroup" aria-label={t("workflows.ed.new.trigger")}>
-          {ORDER.filter((k) => triggerCatalog[k]).map((k) => (
-            <button key={k} type="button" role="radio" aria-checked={trigger === k} className={`trig-card ${trigger === k ? "active" : ""}`} onClick={() => setTrigger(k)}>
-              <strong>{triggerCatalog[k].label}</strong><small>{triggerCatalog[k].description}</small>
-            </button>
-          ))}
+          {ORDER.filter((k) => triggerCatalog[k]).map((k) => {
+            const I = ICONS[k] ?? Play;
+            return (
+              <button key={k} type="button" role="radio" aria-checked={trigger === k} className={`trig-card ${trigger === k ? "active" : ""}`} onClick={() => setTrigger(k)}>
+                <span className="trig-card-head"><I size={15} aria-hidden /><strong>{triggerCatalog[k].label}</strong></span>
+                <small>{triggerCatalog[k].description}</small>
+              </button>
+            );
+          })}
         </div></div>
     </Dialog>
   );
