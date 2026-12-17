@@ -45,6 +45,13 @@ final class VaultViewsTests: XCTestCase {
         XCTAssertNotEqual(a.occurrenceKey, b.occurrenceKey)
     }
 
+    func testMarkdownTableParsing() {
+        let blocks = MarkdownText(markdown: "antes\n\n| A | B |\n|---|:-:|\n| 1 | 2 |\n| 3 |\n\ndepois").parse("antes\n\n| A | B |\n|---|:-:|\n| 1 | 2 |\n| 3 |\n\ndepois")
+        guard blocks.count == 3, case .table(let h, let r) = blocks[1] else { return XCTFail("esperava parágrafo, tabela, parágrafo: \(blocks)") }
+        XCTAssertEqual(h, ["A", "B"]); XCTAssertEqual(r, [["1", "2"], ["3"]])
+        if case .paragraph = MarkdownText(markdown: "").parse("| só | pipes |")[0] {} else { XCTFail("sem separador vira parágrafo") }
+    }
+
     func testDateParsingDayAndISO() {
         XCTAssertNotNil(DateParsing.date("2026-03-05"))
         XCTAssertNotNil(DateParsing.date("2026-03-05T10:00:00Z"))

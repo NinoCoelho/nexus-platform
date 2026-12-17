@@ -35,6 +35,7 @@ struct MarkdownText: View {
         case bullet(items: [String])
         case ordered(items: [String])
         case quote(String)
+        case table(header: [String], rows: [[String]])
         case divider
     }
 
@@ -46,7 +47,19 @@ struct MarkdownText: View {
         var codeLines: [String]?
         var codeLang: String?
         var quote: [String] = []
+        var tableLines: [String] = []
 
+        func flushTable() {
+            guard !tableLines.isEmpty else { return }
+            let cells = tableLines.map(Self.tableCells)
+            // Tabela GFM exige o separador |---|---| na 2ª linha; sem ele é parágrafo.
+            if cells.count >= 2, cells[1].allSatisfy({ !$0.isEmpty && $0.allSatisfy { "-: ".contains($0) } }) {
+                blocks.append(.table(header: cells[0], rows: Array(cells.dropFirst(2))))
+            } else {
+                blocks.append(.paragraph(tableLines.joined(separator: " ")))
+            }
+            tableLines = []
+        }
         func flushParagraph() {
             if !paragraph.isEmpty {
                 blocks.append(.paragraph(paragraph.joined(separator: " ")))
@@ -72,7 +85,7 @@ struct MarkdownText: View {
             }
         }
         func flushAll() {
-            flushParagraph(); flushBullets(); flushOrdered(); flushQuote()
+            flushParagraph(); flushBullets(); flushOrdered(); flushQuote(); flushTable()
         }
 
         for rawLine in source.split(separator: "\n", omittingEmptySubsequences: false) {
@@ -110,6 +123,12 @@ struct MarkdownText: View {
                 blocks.append(.heading(level: level, text: String(trimmed.dropFirst(level)).trimmingCharacters(in: .whitespaces)))
                 continue
             }
+            if trimmed.hasPrefix("|") && trimmed.dropFirst().contains("|") {
+                flushParagraph(); flushBullets(); flushOrdered(); flushQuote()
+                tableLines.append(trimmed)
+                continue
+            }
+            if !tableLines.isEmpty { flushTable() }
             if trimmed.hasPrefix("> ") || trimmed == ">" {
                 flushParagraph(); flushBullets(); flushOrdered()
                 quote.append(String(trimmed.dropFirst(trimmed == ">" ? 1 : 2)))
@@ -193,9 +212,18 @@ struct MarkdownText: View {
                 Rectangle().fill(Theme.accent.opacity(0.5)).frame(width: 2)
                 inline(text, font: Theme.reading(17, italic: true)).foregroundStyle(Theme.inkSecondary)
             }
+        case .table(let header, let rows):
+            TableBlockView(header: header, rows: rows, cell: { inline($0, font: .callout) })
         case .divider:
             Divider()
         }
+    }
+
+    static func tableCells(_ line: String) -> [String] {
+        var t = line.trimmingCharacters(in: .whitespaces)
+        if t.hasPrefix("|") { t.removeFirst() }
+        if t.hasSuffix("|") { t.removeLast() }
+        return t.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
     @ViewBuilder
@@ -338,4 +366,37 @@ enum VaultLink {
 
 extension Notification.Name {
     static let openVaultNote = Notification.Name("nexus.openVaultNote")
+}
+
+
+// MARK: - Table
+
+/// Tabela GFM: cabeçalho em destaque, zebra leve, rolagem horizontal quando larga.
+struct TableBlockView<Cell: View>: View {
+    let header: [String]
+    let rows: [[String]]
+    let cell: (String) -> Cell
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+                GridRow {
+                    ForEach(Array(header.enumerated()), id: \.offset) { _, h in
+                        cell(h).fontWeight(.semibold).padding(.horizontal, 10).padding(.vertical, 7)
+                    }
+                }
+                .background(Theme.selected)
+                ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
+                    GridRow {
+                        ForEach(0..<header.count, id: \.self) { c in
+                            cell(c < r.count ? r[c] : "").padding(.horizontal, 10).padding(.vertical, 7)
+                        }
+                    }
+                    .background(i % 2 == 1 ? Theme.panel : Color.clear)
+                }
+            }
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.border))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+        }
+    }
 }
