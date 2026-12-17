@@ -62,11 +62,26 @@ def _dist_dir(request: Request) -> Path:
     return Path(request.app.state.platform.config.data_dir) / "satellite-dist"
 
 
+def _repo_install_sh(request: Request) -> Path | None:
+    """install.sh do próprio checkout: o one-liner `curl | sudo sh` funciona
+    sem depender de cópia manual para satellite-dist/ (que continua valendo
+    para binários). Só existe no deploy a partir do repo (produção/checkout)."""
+    root = Path(__file__).resolve().parents[3]
+    candidate = root / "satellite" / "scripts" / "install.sh"
+    if candidate.is_file():
+        return candidate
+    return None
+
+
 def _files(request: Request) -> list[Path]:
     d = _dist_dir(request)
-    if not d.is_dir():
-        return []
-    return sorted(p for p in d.iterdir() if p.is_file() and p.name.endswith(_EXTS))
+    out: list[Path] = []
+    if d.is_dir():
+        out.extend(p for p in d.iterdir() if p.is_file() and p.name.endswith(_EXTS))
+    repo_sh = _repo_install_sh(request)
+    if repo_sh is not None and not any(p.name == "install.sh" for p in out):
+        out.append(repo_sh)
+    return sorted(out)
 
 
 def _latest(files: list[Path]) -> str:
@@ -119,8 +134,11 @@ def relay_whoami(request: Request) -> JSONResponse:
 @router.get("/api/satellite/download")
 def satellite_download_list(request: Request) -> dict[str, Any]:
     files = _files(request)
+    # available = há BINÁRIOS instaláveis (card de download); o install.sh do
+    # repo entra na lista sempre (one-liner do pareamento de servidores), mas
+    # sozinho não liga o card.
     return {
-        "available": bool(files),
+        "available": any(p.name != "install.sh" for p in files),
         "version": _latest(files),
         "min_app_version": min_app_version(),
         "files": [
@@ -144,6 +162,8 @@ def satellite_download(filename: str, request: Request) -> FileResponse:
     if not _FILENAME_RE.match(filename):
         raise ApiProblem(404, "file not found", code="file_not_found")
     target = _dist_dir(request) / filename
+    if not target.is_file():
+        target = _repo_install_sh(request) or target  # install.sh pode vir do repo
     if not target.is_file() or target.name not in {p.name for p in _files(request)}:
         raise ApiProblem(404, "file not found", code="file_not_found")
     digest = hashlib.sha256(target.read_bytes()).hexdigest()

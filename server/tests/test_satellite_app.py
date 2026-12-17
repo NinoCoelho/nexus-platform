@@ -63,6 +63,7 @@ async def test_version_whoami_and_download(tmp_path: Path, monkeypatch):
             assert {f["filename"]: f["platform"] for f in lst["files"]} == {
                 "Nexus-Satelite_0.2.0_aarch64.dmg": "macos",
                 "nexus-satellite-0.2.0-linux-aarch64.tar.gz": "linux",
+                "install.sh": "linux",  # servido do checkout (repo), não do dist
             }
             r = await c.get("/download/satellite/Nexus-Satelite_0.2.0_aarch64.dmg")
             assert r.status_code == 200 and r.content == b"dmg-bytes" and r.headers["x-content-sha256"]

@@ -1,10 +1,16 @@
 name: satellite-linux
 
-# Binários do satélite para Linux (x86_64 e aarch64/Ampere).
+# Binários do satélite para Linux (x86_64 e aarch64/Ampere) — sabor CLI puro.
+# Desde o 853adb0 (feature 'gui'): o binário Linux é buildado com
+# --no-default-features (sem Tauri/wry/WebKit — ldd só libc). Motivo: o alvo
+# Linux É servidor headless (install.sh / --headless); EL9 (OL/Alma/Rocky) não
+# tem webkit2gtk-4.1 em repo nenhum e o GUI nesses hosts não abre de qualquer
+# forma. Desktop continua sendo macOS/Windows (builds próprios).
 # - tag `satellite-v<versão>`  → compila, publica em uma GitHub Release
 # - workflow_dispatch          → compila e deixa como artefato do run (para testar)
 # Os .tar.gz também podem ser copiados para <data_dir>/satellite-dist/ do gateway:
-# o install.sh baixa de lá (GET /download/satellite/<arquivo>).
+# o install.sh baixa de lá (GET /download/satellite/<arquivo>) — ou direto do
+# repo (o gateway serve satellite/scripts/install.sh em /download/satellite/install.sh).
 on:
   push:
     tags: ["satellite-v*"]
@@ -31,18 +37,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Dependências do sistema (Tauri 2)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config libssl-dev libwebkit2gtk-4.1-dev \
-            libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: satellite/package-lock.json
+      # CLI puro (--no-default-features): sem Tauri/wry/GTK/WebKit — sem deps de
+      # sistema além do toolchain. (Se a feature 'gui' voltar ao Linux, os pacotes
+      # apt + build do frontend voltam aqui.)
+      - name: Toolchain
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential pkg-config
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -50,17 +49,13 @@ jobs:
         with:
           workspaces: satellite/src-tauri
 
-      - name: Frontend
-        working-directory: satellite
-        run: npm ci && npm run build
-
       - name: Testes do núcleo (sem GUI)
         working-directory: satellite/src-tauri
-        run: cargo test --lib --locked
+        run: cargo test --lib --locked --no-default-features
 
-      - name: Binário release
+      - name: Binário CLI puro (servidores: sem Tauri/wry/WebKit)
         working-directory: satellite/src-tauri
-        run: cargo build --release --locked
+        run: cargo build --release --locked --no-default-features
 
       - name: Empacotar
         id: pack
@@ -80,6 +75,8 @@ jobs:
           tar -xzf "${{ steps.pack.outputs.file }}" -C "$RUNNER_TEMP"
           bin=$(ls "$RUNNER_TEMP"/nexus-satellite-*/nexus-satellite)
           ldd "$bin" | grep -q "not found" && { ldd "$bin"; exit 1; } || true
+          # CLI puro: webkit/gtk NÃO pode aparecer na linkagem (EL9 depende disso)
+          ! ldd "$bin" | grep -qiE "webkit|gtk|soup" || { echo "binário linka GUI (esperado CLI puro)"; ldd "$bin"; exit 1; }
           # sem servidor/código o headless sobe e espera (despareado): 124 = ficou de pé = ok
           rc=0; timeout 5 "$bin" --headless --data-dir "$RUNNER_TEMP/nx" || rc=$?
           test "$rc" -eq 124 || test "$rc" -eq 0 || { echo "saiu com $rc"; exit 1; }
