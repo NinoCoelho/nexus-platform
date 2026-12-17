@@ -57,7 +57,9 @@ pub async fn run(ctx: &Ctx) -> ToolResult {
 
     let settings = ctx.core.settings();
     let server = settings.server.clone().ok_or_else(|| ToolError::failed("satélite não pareado"))?;
-    let token = ctx.core.tokens.get(&server).ok_or_else(|| ToolError::failed("sem device token"))?;
+    let token = crate::auth::access_token(&ctx.core, &server, false)
+        .await
+        .map_err(|e| ToolError::failed(format!("sem credencial de dispositivo válida: {e:?}")))?;
     let resp = reqwest::Client::new()
         .post(format!("{server}/relay/credential/redeem"))
         .bearer_auth(token)

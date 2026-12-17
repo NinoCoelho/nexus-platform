@@ -1,6 +1,7 @@
 //! Pareamento: link `nexus://pair?...`, código manual (servidor + código) e
 //! validação do device token SEM consumir a janela de pareamento.
 
+use crate::auth::Creds;
 use crate::config::normalize_server;
 use crate::core::{ConnState, Core};
 use crate::i18n::{tr, trv, Lang};
@@ -85,9 +86,26 @@ pub async fn refresh_account_lang(core: Arc<Core>, server: String, token: String
     }
 }
 
-pub async fn token_status(server: &str, token: &str) -> TokenStatus {
-    match whoami(server, token).await {
+/// Confere a credencial guardada, renovando o access se preciso. `Invalid` só quando o servidor
+/// a recusa de fato (refresh morto, ou access negado mesmo após renovar à força); rede = `Unknown`.
+pub async fn verify(core: &Core, server: &str) -> TokenStatus {
+    use crate::auth::{access_token, AuthError};
+    let tok = match access_token(core, server, false).await {
+        Ok(t) => t,
+        Err(AuthError::Transient(_)) => return TokenStatus::Unknown,
+        Err(_) => return TokenStatus::Invalid,
+    };
+    match whoami(server, &tok).await {
         Ok(_) => TokenStatus::Valid,
+        Err(TokenStatus::Invalid) => {
+            // access negado apesar de parecer válido (relógio torto): uma renovação à força decide
+            match access_token(core, server, true).await {
+                Ok(t2) if t2 != tok => whoami(server, &t2).await.map_or_else(|s| s, |_| TokenStatus::Valid),
+                Ok(_) => TokenStatus::Invalid,
+                Err(AuthError::Transient(_)) => TokenStatus::Unknown,
+                Err(_) => TokenStatus::Invalid,
+            }
+        }
         Err(s) => s,
     }
 }
@@ -106,10 +124,10 @@ fn computer_name(lang: Lang) -> String {
 
 /// Troca o código de pareamento (uso único, 10 min) pelo token do dispositivo. O token
 /// permanente nunca passa por URL: só volta nesta resposta.
-async fn exchange_code(server: &str, code: &str, name: &str) -> Result<String, TokenStatus> {
+async fn exchange_code(server: &str, code: &str, name: &str) -> Result<Creds, TokenStatus> {
     let r = reqwest::Client::new()
         .post(format!("{server}/satellite/pair"))
-        .json(&serde_json::json!({ "code": code, "name": name }))
+        .json(&serde_json::json!({ "code": code, "name": name, "refresh": true }))
         .timeout(Duration::from_secs(15))
         .send()
         .await
@@ -117,10 +135,12 @@ async fn exchange_code(server: &str, code: &str, name: &str) -> Result<String, T
     match r.status().as_u16() {
         200 => {
             let v: Value = r.json().await.map_err(|_| TokenStatus::Unknown)?;
-            v.get("device_token")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-                .ok_or(TokenStatus::Unknown)
+            let access = v.get("device_token").and_then(Value::as_str).ok_or(TokenStatus::Unknown)?;
+            // servidor antigo não conhece `refresh`: devolve só o token permanente
+            Ok(match v.get("refresh_token").and_then(Value::as_str) {
+                Some(r) => Creds::rotating(access, r, v.get("expires_in").and_then(Value::as_i64).unwrap_or(900)),
+                None => Creds::legacy(access),
+            })
         }
         400 | 401 | 403 | 404 | 429 => Err(TokenStatus::Invalid),
         _ => Err(TokenStatus::Unknown),
@@ -141,14 +161,13 @@ pub async fn pair(core: &Arc<Core>, server: &str, code: &str) -> Result<(), Stri
         TokenStatus::Invalid => tr(lang, "err.codeInvalid"),
         _ => trv(lang, "err.cannotReach", &[("server", &server)]),
     };
-    let token = exchange_code(&server, code, &name).await.map_err(fail)?;
-    let code = token.as_str(); // daqui em diante o segredo é o token do dispositivo
-    let who = whoami(&server, code).await.map_err(fail)?;
+    let creds = exchange_code(&server, code, &name).await.map_err(fail)?;
+    let who = whoami(&server, &creds.access).await.map_err(fail)?;
     // Troca de servidor/dispositivo: limpa o token antigo.
     if let Some(old) = core.settings().server.filter(|s| *s != server) {
         core.tokens.delete(&old);
     }
-    core.tokens.set(&server, code)?;
+    core.tokens.set(&server, &creds.encode())?;
     core.update_settings(|s| {
         s.server = Some(server.clone());
         s.device_id = Some(who.device_id.clone());

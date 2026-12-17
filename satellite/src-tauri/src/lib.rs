@@ -4,6 +4,7 @@
 //! `--headless` sobre o mesmo `Core` que a janela/bandeja usam.
 
 pub mod audit;
+pub mod auth;
 pub mod bridge;
 pub mod calls;
 pub mod cmdpolicy;

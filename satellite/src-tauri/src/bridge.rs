@@ -5,6 +5,7 @@
 //! jobs vivos (§14), `min_app_version`/`supported_protocol_versions` e
 //! revogação remota (token inválido ⇒ volta a "não pareado").
 
+use crate::auth::{self, AuthError};
 use crate::core::{ConnState, Core};
 use crate::dispatch::{self, Origin};
 use crate::i18n::{tr, trv};
@@ -85,10 +86,27 @@ pub async fn run(core: Arc<Core>) {
             idle(&core, Duration::from_secs(5)).await;
             continue;
         }
-        let Some(token) = core.tokens.get(&server) else {
-            crate::warn!("device token ausente do armazenamento seguro: voltando a 'não pareado'");
-            pairing::unpair(&core, Some("token ausente do Keychain".into()));
-            continue;
+        let token = match auth::access_token(&core, &server, false).await {
+            Ok(t) => t,
+            Err(AuthError::Missing) => {
+                crate::warn!("device token ausente do armazenamento seguro: voltando a 'não pareado'");
+                pairing::unpair(&core, Some("token ausente do Keychain".into()));
+                continue;
+            }
+            Err(AuthError::Dead) => {
+                crate::warn!("refresh recusado pelo servidor: dispositivo revogado ou credencial expirada");
+                pairing::unpair(&core, Some("a credencial deste dispositivo foi revogada ou expirou: pareie de novo".into()));
+                continue;
+            }
+            Err(AuthError::Transient(why)) => {
+                // servidor inalcançável não despareia: espera e tenta de novo
+                crate::warn!("renovação do token adiada: {why}");
+                core.set_state(ConnState::Disconnected, Some(why));
+                let wait = with_jitter(backoff);
+                backoff = next_backoff(backoff);
+                idle(&core, wait).await;
+                continue;
+            }
         };
         core.set_state(ConnState::Connecting, None);
         let started = Instant::now();
@@ -140,7 +158,7 @@ async fn session(core: &Arc<Core>, server: &str, token: &str) -> End {
         Ok(Ok((ws, _))) => ws,
         Ok(Err(e)) => {
             // 401/403 no handshake = token inválido/revogado (o gateway fecha antes do accept).
-            if pairing::token_status(server, token).await == pairing::TokenStatus::Invalid {
+            if pairing::verify(core, server).await == pairing::TokenStatus::Invalid {
                 return End::Revoked;
             }
             return End::Retry(trv(core.lang(), "conn.cannotConnect", &[("e", &e.to_string())]));
@@ -245,7 +263,7 @@ async fn session(core: &Arc<Core>, server: &str, token: &str) -> End {
                 }
                 if last_auth.elapsed() >= recheck {
                     last_auth = Instant::now();
-                    if pairing::token_status(server, token).await == pairing::TokenStatus::Invalid { break End::Revoked; }
+                    if pairing::verify(core, server).await == pairing::TokenStatus::Invalid { break End::Revoked; }
                 }
             }
             _ = core.wake.notified() => {
