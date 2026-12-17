@@ -313,6 +313,12 @@ struct ChatView: View {
                             VStack(spacing: 0) {
                                 ForEach(Array(displayMessages.enumerated()), id: \.element.seq) { index, message in
                                     let previous = index > 0 ? displayMessages[index - 1] : nil
+                                    if !message.hasVisibleContent {
+                                        // Turno do assistente só com chamadas de ferramenta: sem texto,
+                                        // sem balão (antes saía um rodapé de ações vazio). Mantém o id
+                                        // para o autoscroll continuar achando a última mensagem.
+                                        Color.clear.frame(height: 0).id(message.seq)
+                                    } else {
                                     if let label = daySeparatorLabel(for: message, after: previous) {
                                         dayHeader(label)
                                     }
@@ -328,6 +334,7 @@ struct ChatView: View {
                                     )
                                     .padding(.top, rowGap(for: message, after: previous))
                                     .id(message.seq)
+                                    }
                                 }
                                 if searchNoResults {
                                     Text("Nada encontrado")

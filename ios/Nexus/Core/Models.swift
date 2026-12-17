@@ -230,6 +230,18 @@ enum MessageContent: Equatable {
     }
 }
 
+extension ChatMessage {
+    /// Falso para turno do assistente sem texto nem anexos (só tool calls).
+    var hasVisibleContent: Bool {
+        if role == "user" || role == "tool" { return true }
+        switch content {
+        case .text(let s): return !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .parts(let parts):
+            return parts.contains { $0.renderKind != "text" || !($0.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        }
+    }
+}
+
 struct ChatMessage: Codable, Identifiable, Equatable {
     var seq: Int
     var role: String
