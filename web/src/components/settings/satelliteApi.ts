@@ -90,9 +90,26 @@ export const createChromePairCode = (ticket: string) =>
 
 /** Satélite: convite de uso único (exige o tíquete da senha). O token permanente nunca sai aqui. */
 export type SatelliteInviteIdentity = { alias?: string; tags?: string[]; make_default?: boolean };
+export type SatelliteInvite = {
+  deep_link: string;
+  code: string;
+  server: string;
+  expires_at: string;
+  /** Status do convite (p/ fechar só no device NOVO, não em qualquer connected). */
+  invite_id: string;
+};
 export const createSatellitePairCode = (ticket: string, identity: SatelliteInviteIdentity = {}) =>
-  api<{ deep_link: string; code: string; server: string; expires_at: string }>(
-    "POST", "/api/satellite/pair-code", { ticket, ...identity });
+  api<SatelliteInvite>("POST", "/api/satellite/pair-code", { ticket, ...identity });
+
+/** Status do convite: active | consumed | expired (+ device que consumiu). */
+export type SatelliteInviteStatus = {
+  status: "active" | "consumed" | "expired";
+  expires_at: string;
+  device_id?: string;
+  device_alias?: string;
+};
+export const fetchSatelliteInviteStatus = (inviteId: string) =>
+  api<SatelliteInviteStatus>("GET", `/api/satellite/invites/${encodeURIComponent(inviteId)}`);
 
 /** iPhone pareado por QR (`GET /mobile/devices`). */
 export type MobileDevice = ChromeDevice;

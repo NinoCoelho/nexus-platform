@@ -3,22 +3,23 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-import { api } from "../../api";
 import { useT } from "../../i18n";
 import { Button } from "../Button";
+import { toast } from "../ui";
 import { Input } from "../Input";
 import { Dialog } from "../ui";
 import {
   createSatellitePairCode,
   fetchSatelliteDevices,
   fetchSatelliteDownload,
+  fetchSatelliteInviteStatus,
+  type SatelliteInvite,
   fmtMb,
   type SatelliteDevice,
   type SatelliteDownload,
 } from "./satelliteApi";
 import { fmtLeft, usePairing } from "./usePairing";
 
-type Invite = { deep_link: string; code: string; server: string; expires_at: string };
 
 export function SatellitePairDialog({
   open,
@@ -44,14 +45,16 @@ export function SatellitePairDialog({
       }),
     [alias, tags, makeDefault],
   );
-  const p = usePairing<Invite>(open, create);
+  const p = usePairing<SatelliteInvite>(open, create);
   const [dl, setDl] = useState<SatelliteDownload | null>(null);
-  const [connected, setConnected] = useState(false);
+  /** device que consumiu ESTE convite (null = convite ainda ativo/expirado) */
+  const [consumedBy, setConsumedBy] = useState<{ id: string; alias: string } | null>(null);
   const [showCode, setShowCode] = useState(false);
+  const hasInstallScript = !!dl?.files.some((f) => f.filename === "install.sh");
 
   useEffect(() => {
     if (!open) {
-      setConnected(false);
+      setConsumedBy(null);
       setShowCode(false);
       setAlias("");
       setTags("");
@@ -62,32 +65,36 @@ export function SatellitePairDialog({
     fetchSatelliteDownload().then(setDl).catch(() => { /* sem instalador: segue sem o link */ });
   }, [open]);
 
-  // Com o convite aberto, acompanha a conexão e avisa quando o app entrar.
-  const waiting = p.pair !== null && !p.expired && !connected;
+  // Com o convite aberto, acompanha ESTE convite (não o connected geral):
+  // reconexão de outra máquina não fecha o dialog — só o device NOVO que
+  // consumiu o código. Fallback: gateway antigo sem a rota de invites.
+  const waiting = p.pair !== null && !p.expired && consumedBy === null;
   useEffect(() => {
-    if (!waiting) return;
+    if (!waiting || !p.pair?.invite_id) return;
     const iv = setInterval(() => {
-      void api<{ connected: boolean }>("GET", "/api/satellite/onboarding")
-        .then((o) => {
-          if (o.connected) {
-            setConnected(true);
+      void fetchSatelliteInviteStatus(p.pair!.invite_id)
+        .then((st) => {
+          if (st.status === "consumed") {
+            setConsumedBy({ id: st.device_id ?? "", alias: st.device_alias ?? "" });
             onConnected?.();
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          /* rota ausente (gateway antigo): continua aberto até expirar */
+        });
     }, 2500);
     return () => clearInterval(iv);
-  }, [waiting, onConnected]);
+  }, [waiting, p.pair, onConnected]);
 
   return (
     <Dialog
       open={open}
-      title={t("settings.sat.dialogTitle")}
+      title={t(existing.length > 0 ? "settings.sat.addDialogTitle" : "settings.sat.dialogTitle")}
       onClose={onClose}
       wide
       actions={
         <>
-          {p.stage === "code" && !connected && (
+          {p.stage === "code" && !consumedBy && (
             <Button variant="secondary" onClick={p.another}>
               {t("settings.sat.another")}
             </Button>
@@ -128,8 +135,12 @@ export function SatellitePairDialog({
             {t("settings.sat.reauthSubmit")}
           </Button>
         </form>
-      ) : connected ? (
-        <p className="settings-help">{t("settings.sat.connected")}</p>
+      ) : consumedBy ? (
+        <p className="settings-help">
+          {consumedBy.alias
+            ? t("settings.sat.consumedBy", { name: consumedBy.alias })
+            : t("settings.sat.connected")}
+        </p>
       ) : (
         <div className="qr-stage">
           <ol className="ext-steps">
@@ -151,6 +162,7 @@ export function SatellitePairDialog({
           {p.error && <div className="banner">{p.error}</div>}
           {p.pair ? (
             <>
+              {/* Desktop: deep link continua o caminho primário */}
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                 <a className="btn btn-primary" href={p.pair.deep_link} aria-disabled={p.expired}>
                   {t("settings.sat.openApp")}
@@ -164,8 +176,95 @@ export function SatellitePairDialog({
                   {t("settings.sat.manualHelp", { server: p.pair.server, code: p.pair.code })}
                 </p>
               )}
+
+              {/* Servidor (Linux): código e one-liner de 1ª classe — visíveis desde o início */}
+              <div className="set-row" style={{ marginTop: 12 }}>
+                <div className="set-row-text">
+                  <span className="set-row-label">{t("settings.sat.serverTitle")}</span>
+                  <span className="set-row-help">{t("settings.sat.serverHelp")}</span>
+                  <code
+                    className="pair-code"
+                    style={{
+                      display: "inline-block",
+                      marginTop: 6,
+                      padding: "4px 10px",
+                      borderRadius: 6,
+                      fontSize: 16,
+                      letterSpacing: 1,
+                      cursor: "pointer",
+                    }}
+                    title={t("settings.sat.copyCode")}
+                    onClick={() => {
+                      void navigator.clipboard
+                        .writeText(p.pair!.code)
+                        .then(() => {
+                          toast(t("settings.sat.copiedCode"), "success");
+                        })
+                        .catch(() => {});
+                    }}
+                  >
+                    {p.pair.code}
+                  </code>
+                  {" "}
+                  <button
+                    type="button"
+                    className="btn btn-secondary compact"
+                    onClick={() => {
+                      void navigator.clipboard
+                        .writeText(p.pair!.code)
+                        .then(() => {
+                          toast(t("settings.sat.copiedCode"), "success");
+                        })
+                        .catch(() => {});
+                    }}
+                  >
+                    {t("settings.sat.copyCode")}
+                  </button>
+                </div>
+              </div>
+              {hasInstallScript ? (
+                <div className="set-row" style={{ marginTop: 8 }}>
+                  <div className="set-row-text">
+                    <span className="set-row-label">{t("settings.sat.oneLinerTitle")}</span>
+                    <span className="set-row-help">{t("settings.sat.oneLinerHelp")}</span>
+                    <div style={{ display: "flex", gap: 8, marginTop: 6, alignItems: "center" }}>
+                      <code
+                        style={{
+                          flex: 1,
+                          padding: "6px 10px",
+                          borderRadius: 6,
+                          fontSize: 12,
+                          wordBreak: "break-all",
+                          background: "var(--bg-muted, #eee)",
+                        }}
+                      >
+                        {`curl -fsSL ${p.pair.server}/download/satellite/install.sh | sudo sh -s -- --server ${p.pair.server} --code ${p.pair.code}`}
+                      </code>
+                      <button
+                        type="button"
+                        className="btn btn-secondary compact"
+                        onClick={() => {
+                          void navigator.clipboard
+                            .writeText(
+                              `curl -fsSL ${p.pair!.server}/download/satellite/install.sh | sudo sh -s -- --server ${p.pair!.server} --code ${p.pair!.code}`,
+                            )
+                            .then(() => {
+                              toast(t("settings.sat.copiedCmd"), "success");
+                            })
+                            .catch(() => {});
+                        }}
+                      >
+                        {t("settings.sat.copyCmd")}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
               <p className="muted settings-help">
-                {p.expired ? t("settings.sat.expired") : t("settings.sat.waiting", { time: fmtLeft(p.left) })}
+                {p.expired
+                  ? t("settings.sat.expired")
+                  : t("settings.sat.waitingAdd", { time: fmtLeft(p.left) })}
               </p>
             </>
           ) : (

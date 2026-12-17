@@ -244,11 +244,13 @@ export function DevicesSection() {
         {eligible && (
           <div className="set-row">
             <div className="set-row-text">
-              <span className="set-row-label">{t("settings.devices.connectTitle")}</span>
+              <span className="set-row-label">
+                {t(devices && devices.length > 0 ? "settings.devices.addTitle" : "settings.devices.connectTitle")}
+              </span>
               <span className="set-row-help">{t("settings.devices.connectHelp")}</span>
             </div>
             <Button variant="primary" size="compact" onClick={() => setSatPairOpen(true)}>
-              {t("settings.devices.connect")}
+              {t(devices && devices.length > 0 ? "settings.devices.add" : "settings.devices.connect")}
             </Button>
           </div>
         )}
