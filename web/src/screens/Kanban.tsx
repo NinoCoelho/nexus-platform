@@ -78,6 +78,27 @@ export default function Kanban() {
             <li key={b.path}>
               <button className="kb-board" onClick={() => setOpen(b.path)}>
                 <span className="kb-board-title">{b.title || b.path}</span>
+                {b.stats && (
+                  <>
+                    <span className="kb-board-count">
+                      <strong>{b.stats.total}</strong> {t("kanban.home.cards")}
+                      <span aria-hidden> · </span>{b.stats.lanes.length} {t("kanban.home.lanes")}
+                    </span>
+                    {b.stats.total > 0 && (
+                      <span className="kb-board-bar" role="img" aria-label={b.stats.lanes.map((l) => `${l.title}: ${l.count}`).join(", ")}>
+                        {b.stats.lanes.map((l, i) => l.count > 0 && (
+                          <span key={i} style={{ flexGrow: l.count, background: l.color || undefined }} data-i={Math.min(i, 4)} title={`${l.title}: ${l.count}`} />
+                        ))}
+                      </span>
+                    )}
+                    <span className="kb-board-chips">
+                      {b.stats.running > 0 && <span className="kb-chip run">{b.stats.running} {t("kanban.home.running")}</span>}
+                      {b.stats.failed > 0 && <span className="kb-chip bad">{b.stats.failed} {t("kanban.home.failed")}</span>}
+                      {b.stats.overdue > 0 && <span className="kb-chip warn">{b.stats.overdue} {t("kanban.home.overdue")}</span>}
+                      {b.stats.done > 0 && <span className="kb-chip ok">{b.stats.done} {t("kanban.home.done")}</span>}
+                    </span>
+                  </>
+                )}
                 <span className="kb-board-path">{b.path}</span>
               </button>
             </li>

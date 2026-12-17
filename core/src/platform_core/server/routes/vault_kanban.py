@@ -120,7 +120,7 @@ async def vault_kanban_delete_card(card_id: str, path: str) -> None:
 
 @router.get("/vault/kanban/boards")
 async def vault_kanban_boards() -> dict:
-    """List every kanban board in the vault as ``[{path, title}]``."""
+    """List every kanban board in the vault as ``[{path, title, stats}]``."""
     from ... import vault_kanban
     boards = vault_kanban.list_boards()
     return {"boards": boards, "count": len(boards)}

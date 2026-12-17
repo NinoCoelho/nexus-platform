@@ -38,7 +38,15 @@ export interface Board {
   card_max_retries?: number;
   card_max_iterations?: number;
 }
-export interface BoardSummary { path: string; title: string }
+export interface BoardStats {
+  total: number;
+  done: number;
+  running: number;
+  failed: number;
+  overdue: number;
+  lanes: { title: string; count: number; color?: string | null }[];
+}
+export interface BoardSummary { path: string; title: string; stats?: BoardStats }
 export interface WebhookInfo { enabled: boolean; url: string | null; token: string | null }
 
 export interface CardPatch {

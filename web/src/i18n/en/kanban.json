@@ -135,5 +135,11 @@
   "kanban.dialog.revoke": "Revoke URL",
   "kanban.dialog.webhookHelp": "External services can send a POST to create cards in this lane.",
   "kanban.dialog.copied": "Copied",
-  "kanban.dialog.copy": "Copy"
+  "kanban.dialog.copy": "Copy",
+  "kanban.home.cards": "cards",
+  "kanban.home.lanes": "lanes",
+  "kanban.home.running": "running",
+  "kanban.home.failed": "failed",
+  "kanban.home.overdue": "overdue",
+  "kanban.home.done": "done"
 }

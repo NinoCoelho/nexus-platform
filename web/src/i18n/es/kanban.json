@@ -135,5 +135,11 @@
   "kanban.dialog.revoke": "Revocar URL",
   "kanban.dialog.webhookHelp": "Los servicios externos pueden enviar un POST para crear tarjetas en este carril.",
   "kanban.dialog.copied": "Copiado",
-  "kanban.dialog.copy": "Copiar"
+  "kanban.dialog.copy": "Copiar",
+  "kanban.home.cards": "tarjetas",
+  "kanban.home.lanes": "columnas",
+  "kanban.home.running": "en ejecución",
+  "kanban.home.failed": "con error",
+  "kanban.home.overdue": "vencidas",
+  "kanban.home.done": "hechas"
 }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from .. import vault
@@ -50,8 +51,25 @@ def update_board(path: str, updates: dict[str, Any]) -> Board:
     return board
 
 
+def _board_stats(board: Board) -> dict[str, Any]:
+    """Resumo barato para os cards da home: totais, por lane, em execução, falhas, atrasados."""
+    today = date.today().isoformat()
+    cards = [c for lane in board.lanes for c in lane.cards]
+    # a última lane é "concluído" só quando há mais de uma lane
+    last = board.lanes[-1] if len(board.lanes) > 1 else None
+    done_ids = {id(c) for c in last.cards} if last else set()
+    return {
+        "total": len(cards),
+        "done": len(done_ids),
+        "running": sum(1 for c in cards if c.status == "running"),
+        "failed": sum(1 for c in cards if c.status == "failed"),
+        "overdue": sum(1 for c in cards if c.due and c.due < today and id(c) not in done_ids),
+        "lanes": [{"title": lane.title, "count": len(lane.cards), "color": lane.color} for lane in board.lanes],
+    }
+
+
 def list_boards() -> list[dict[str, Any]]:
-    """Return ``[{path, title}]`` for every kanban board in the vault.
+    """Return ``[{path, title, stats}]`` for every kanban board in the vault.
 
     Title resolution: parsed board title (frontmatter ``title`` → first H1 →
     parser default "Kanban") with a final fallback to the filename stem when
@@ -80,7 +98,7 @@ def list_boards() -> list[dict[str, Any]]:
             stem = path.rsplit("/", 1)[-1].removesuffix(".md")
             if stem:
                 title = stem
-        out.append({"path": path, "title": title})
+        out.append({"path": path, "title": title, "stats": _board_stats(board)})
     out.sort(key=lambda b: b["title"].lower())
     return out
 
