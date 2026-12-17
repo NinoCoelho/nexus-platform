@@ -115,6 +115,8 @@ pub struct Core {
     pub auto_approve: AtomicBool,
     /// Registro local de tudo que foi decidido/executado (`<data-dir>/audit.log`).
     pub audit: crate::audit::Audit,
+    /// Scripts pinados por hash (aprovações do dono, pedidos pendentes, cópias imutáveis).
+    pub scripts: crate::scripts::Scripts,
     pub events: broadcast::Sender<UiEvent>,
     pub wake: Notify,
     pub calls: Mutex<CallTable>,
@@ -147,6 +149,7 @@ impl Core {
         };
         Arc::new(Core {
             audit: crate::audit::Audit::new(&data_dir),
+            scripts: crate::scripts::Scripts::new(&data_dir),
             data_dir,
             settings: RwLock::new(settings),
             tokens,
@@ -198,7 +201,8 @@ impl Core {
     }
 
     pub fn paths(&self) -> PathPolicy {
-        PathPolicy::new(&self.settings().allowed_dirs)
+        // a pasta de dados do satélite (aprovações, auditoria, política) nunca é acessível às tools
+        PathPolicy::new(&self.settings().allowed_dirs).with_deny(&[self.data_dir.clone()])
     }
 
     pub fn next_seq(&self) -> u64 {

@@ -7,6 +7,7 @@ pub mod delegate;
 pub mod fs;
 pub mod jobs;
 pub mod net;
+pub mod sys;
 pub mod terminal;
 
 use crate::core::{CancelRx, Core};
@@ -46,6 +47,7 @@ pub const SUPPORTED_TOOLS: &[&str] = &[
     "site_credential_fill",
     "browser",
     "net_check",
+    "sys_check",
 ];
 
 /// Streaming de saída (`tool_progress`, §6.4) com spill > 1 MiB.
@@ -143,6 +145,7 @@ pub async fn run(ctx: &Ctx) -> ToolResult {
         "site_credentials" | "site_credential_fill" => credential::run(ctx).await,
         "browser" => browser::run(ctx).await,
         "net_check" => net::run(ctx).await,
+        "sys_check" => sys::run(ctx).await,
         other => Err(ToolError::new("unknown_tool", format!("tool '{other}' não existe neste satélite"))),
     }
 }

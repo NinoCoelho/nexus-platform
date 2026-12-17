@@ -37,7 +37,7 @@ const NEVER: &[&str] = &[
 
 /// Ferramentas liberadas quando o arquivo existe mas não tem `tools`. Navegador, credenciais e
 /// `agent_delegate` (que executa outro agente) exigem ser listados de propósito.
-const DEFAULT_TOOLS: &[&str] = &["terminal", "terminal_job", "filesystem", "net_check", "delegate_status"];
+const DEFAULT_TOOLS: &[&str] = &["terminal", "terminal_job", "filesystem", "net_check", "sys_check", "delegate_status"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rule {
@@ -57,6 +57,15 @@ pub struct Policy {
 pub enum Verdict {
     Allow,
     Deny { code: &'static str, message: String },
+}
+
+/// Como `Verdict`, mas distingue o que foi **proibido** (deny/NEVER/sintaxe) do que apenas **não está
+/// na lista**: só este último pode ser um script pinado por hash (`scripts.rs`).
+#[derive(Debug, PartialEq)]
+pub enum Outcome {
+    Allow,
+    Deny { code: &'static str, message: String },
+    NotListed { argv: Vec<String>, message: String },
 }
 
 #[derive(Deserialize, Default)]
@@ -130,12 +139,21 @@ impl Policy {
 
     /// Decide se a chamada pode rodar sem humano. Só o que NÃO é `Allow` é recusado.
     pub fn check(&self, tool: &str, args: &Value) -> Verdict {
+        match self.evaluate(tool, args) {
+            Outcome::Allow => Verdict::Allow,
+            Outcome::Deny { code, message } => Verdict::Deny { code, message },
+            Outcome::NotListed { message, .. } => Verdict::Deny { code: "command_not_allowed", message },
+        }
+    }
+
+    pub fn evaluate(&self, tool: &str, args: &Value) -> Outcome {
+        let deny = |code: &'static str, message: String| Outcome::Deny { code, message };
         if !self.tool_allowed(tool, args) {
             return deny("tool_not_allowed", format!("a política local deste computador não libera a ferramenta '{tool}'"));
         }
         let runs_command = tool == "terminal" || (tool == "terminal_job" && args.get("action").and_then(Value::as_str) == Some("start"));
         if !runs_command {
-            return Verdict::Allow;
+            return Outcome::Allow;
         }
         if args.get("env").and_then(Value::as_object).is_some_and(|m| !m.is_empty()) {
             return deny("command_not_allowed", "a política local não aceita `env` na chamada".into());
@@ -154,16 +172,16 @@ impl Policy {
             return deny("command_not_allowed", format!("comando bloqueado pela política local: {}", argv.join(" ")));
         }
         if self.allow.iter().any(|r| r.matches(&argv)) {
-            return Verdict::Allow;
+            return Outcome::Allow;
         }
         let mut shown: Vec<&str> = self.allow_text.iter().take(20).map(String::as_str).collect();
         if self.allow_text.len() > 20 {
             shown.push("…");
         }
-        deny(
-            "command_not_allowed",
-            format!("comando fora da lista permitida deste computador. Permitidos: {}", if shown.is_empty() { "(nenhum)".into() } else { shown.join(" | ") }),
-        )
+        Outcome::NotListed {
+            argv,
+            message: format!("comando fora da lista permitida deste computador. Permitidos: {}", if shown.is_empty() { "(nenhum)".into() } else { shown.join(" | ") }),
+        }
     }
 
     /// Avisos para o dono (não bloqueiam): brechas que a allowlist sozinha não fecha.
@@ -181,10 +199,6 @@ impl Policy {
         }
         w
     }
-}
-
-fn deny(code: &'static str, message: String) -> Verdict {
-    Verdict::Deny { code, message }
 }
 
 impl Rule {
@@ -208,6 +222,15 @@ impl Rule {
             }
         })
     }
+}
+
+/// `padrão` (mesma sintaxe dos argumentos de uma regra: `*`, `**` no fim, prefixo`*`) casa com `args`?
+/// Padrão vazio = nenhum argumento. Usado pelos scripts pinados.
+pub fn args_match(pattern: &str, args: &[String]) -> bool {
+    let Ok(r) = rule(&format!("x {pattern}")) else { return false };
+    let mut argv = vec!["x".to_string()];
+    argv.extend_from_slice(args);
+    r.matches(&argv)
 }
 
 /// Lê o comando como o shell o leria SE ele fosse só palavras. Qualquer construção que o shell trataria
@@ -388,12 +411,14 @@ mod tests {
     fn tools_default_and_explicit() {
         let p = pol(&["df -h"], &[]);
         assert_eq!(p.check("net_check", &json!({"action": "tcp"})), Verdict::Allow);
+        assert_eq!(p.check("sys_check", &json!({"action": "all"})), Verdict::Allow);
         assert_eq!(p.check("filesystem", &json!({"action": "write"})), Verdict::Allow);
         for t in ["browser", "agent_delegate", "site_credentials", "site_credential_fill", "tool_nova"] {
             assert!(matches!(p.check(t, &json!({})), Verdict::Deny { code: "tool_not_allowed", .. }), "{t}");
         }
         let only_read = Policy::parse(r#"{"tools":["filesystem:read","net_check"],"commands":{"allow":[]}}"#).unwrap();
         assert_eq!(only_read.check("filesystem", &json!({"action": "read"})), Verdict::Allow);
+        assert!(matches!(only_read.check("sys_check", &json!({"action": "cpu"})), Verdict::Deny { code: "tool_not_allowed", .. }));
         assert!(matches!(only_read.check("filesystem", &json!({"action": "write"})), Verdict::Deny { .. }));
         assert!(matches!(only_read.check("terminal", &term("df -h")), Verdict::Deny { code: "tool_not_allowed", .. }));
     }

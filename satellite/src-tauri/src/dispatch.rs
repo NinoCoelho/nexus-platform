@@ -76,6 +76,76 @@ fn audit_entry(
     })
 }
 
+fn with_script(mut entry: serde_json::Value, script: &Option<serde_json::Value>) -> serde_json::Value {
+    if let Some(s) = script {
+        entry["script"] = s.clone();
+    }
+    entry
+}
+
+struct PinnedRun {
+    path: String,
+    sha256: String,
+    /// Comando já reescrito para a cópia imutável (`'<cópia>' 'arg1' …`).
+    command: String,
+}
+
+enum Pinned {
+    Run(PinnedRun),
+    /// O comando não é uma tentativa de rodar um script (programa não absoluto): vale a recusa da política.
+    NotAScript,
+    Refused { decision: &'static str, code: &'static str, message: String, audit: Option<serde_json::Value> },
+}
+
+/// Um comando fora da allowlist cujo programa é um caminho ABSOLUTO pode ser um script aprovado por hash.
+fn pinned_script(core: &Core, argv: &[String]) -> Pinned {
+    use crate::scripts::Auth;
+    let prog = &argv[0];
+    if !prog.starts_with('/') {
+        return Pinned::NotAScript;
+    }
+    let hint = |path: &str, sha: &str| {
+        format!("nexus-satellite --approve-script '{path}' --sha256 {sha}   (ou no app: Configurações → Scripts do agente)")
+    };
+    match core.scripts.authorize(prog, &core.paths()) {
+        Auth::Run { copy, sha256, path, args } => {
+            if !crate::cmdpolicy::args_match(&args, &argv[1..]) {
+                return Pinned::Refused {
+                    decision: "refused_script_args",
+                    code: "command_not_allowed",
+                    message: format!("o script {path} está aprovado, mas só com argumentos que casem com '{args}'"),
+                    audit: Some(json!({"path": path, "sha256": sha256})),
+                };
+            }
+            let mut command = crate::scripts::sh_quote(&copy.to_string_lossy());
+            for a in &argv[1..] {
+                command.push(' ');
+                command.push_str(&crate::scripts::sh_quote(a));
+            }
+            Pinned::Run(PinnedRun { path, sha256, command })
+        }
+        Auth::NotApproved { sha256, path } => Pinned::Refused {
+            decision: "refused_script_not_approved",
+            code: "script_not_approved",
+            message: format!("o script {path} não foi aprovado pelo dono deste computador (sha256 {sha256}). Peça a aprovação, que se faz na máquina: {}", hint(&path, &sha256)),
+            audit: Some(json!({"path": path, "sha256": sha256})),
+        },
+        Auth::Changed { sha256, path, approved_sha256 } => Pinned::Refused {
+            decision: "refused_script_changed",
+            code: "script_changed",
+            message: format!("o script {path} mudou depois de aprovado (aprovado {}…, agora {sha256}). Uma nova aprovação do dono é necessária: {}", &approved_sha256[..12], hint(&path, &sha256)),
+            audit: Some(json!({"path": path, "sha256": sha256, "approved_sha256": approved_sha256})),
+        },
+        Auth::CopyBroken { path } => Pinned::Refused {
+            decision: "refused_script_copy_broken",
+            code: "script_not_approved",
+            message: format!("a cópia aprovada de {path} está ausente ou foi adulterada; o dono precisa aprovar de novo"),
+            audit: Some(json!({"path": path})),
+        },
+        Auth::Missing(_) => Pinned::NotAScript,
+    }
+}
+
 pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
     match core.calls.lock().map(|mut c| c.begin(&call.call_id)) {
         Ok(Begin::Cached(frame)) => {
@@ -105,6 +175,9 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
     // Auditoria local: a decisão (`audit_decision`) é preenchida em cada ponto do fluxo.
     let mut audit_decision: &'static str = "unknown";
     let mut policy_timeout: Option<u64> = None;
+    // script pinado: comando reescrito para a cópia imutável + dados para a auditoria
+    let mut rewritten_command: Option<String> = None;
+    let mut script_audit: Option<serde_json::Value> = None;
     let mutable_local = effective_mutable(&call.tool, &call.args);
     let result: Result<serde_json::Value, ToolError> = async {
         let st = core.conn_state();
@@ -153,10 +226,34 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
                     return Err(ToolError::new("policy_invalid", format!("a política local deste computador está inválida ou ausente; nada roda sem ela: {why}")));
                 }
                 crate::cmdpolicy::State::Loaded(p) => {
-                    if let crate::cmdpolicy::Verdict::Deny { code, message } = p.check(&call.tool, &call.args) {
-                        audit_decision = "refused_policy";
-                        crate::warn!("call {} recusada pela política local: {message}", call.call_id);
-                        return Err(ToolError::new(code, message));
+                    use crate::cmdpolicy::Outcome;
+                    match p.evaluate(&call.tool, &call.args) {
+                        Outcome::Allow => {}
+                        Outcome::Deny { code, message } => {
+                            audit_decision = "refused_policy";
+                            crate::warn!("call {} recusada pela política local: {message}", call.call_id);
+                            return Err(ToolError::new(code, message));
+                        }
+                        // fora da lista: só passa se for um script que o DONO aprovou por hash
+                        Outcome::NotListed { argv, message } => match pinned_script(&core, &argv) {
+                            Pinned::Run(run) => {
+                                crate::info!("call {} usa o script pinado {} ({})", call.call_id, run.path, &run.sha256[..12]);
+                                script_audit = Some(json!({"path": run.path, "sha256": run.sha256}));
+                                rewritten_command = Some(run.command);
+                            }
+                            Pinned::NotAScript => {
+                                audit_decision = "refused_policy";
+                                crate::warn!("call {} recusada pela política local: {message}", call.call_id);
+                                return Err(ToolError::new("command_not_allowed", message));
+                            }
+                            Pinned::Refused { decision, code, message, audit } => {
+                                audit_decision = decision;
+                                script_audit = audit;
+                                crate::warn!("call {} recusada: {message}", call.call_id);
+                                core.emit(crate::core::UiEvent::Status); // o app mostra o pedido pendente
+                                return Err(ToolError::new(code, message));
+                            }
+                        },
                     }
                     policy_timeout = p.timeout_ms;
                 }
@@ -175,7 +272,9 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
                 "modo sem supervisão: operações que ficaram na fila offline não são executadas neste computador; refaça o pedido agora",
             ));
         }
-        audit_decision = if reason.is_some() {
+        audit_decision = if rewritten_command.is_some() {
+            "pinned_script"
+        } else if reason.is_some() {
             "approved" // ajustado abaixo se o dono negar
         } else if !mutable {
             "read"
@@ -219,7 +318,7 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
         }
         // Write-ahead: o registro de que VAI executar existe antes da execução. Sem supervisão
         // ninguém mais vê o que roda, então sem registro não há execução (falha fechada).
-        if let Err(e) = core.audit.append(&audit_entry(&core, &call, &origin, "start", audit_decision, mutable, &summary, &desc.cwd)) {
+        if let Err(e) = core.audit.append(&with_script(audit_entry(&core, &call, &origin, "start", audit_decision, mutable, &summary, &desc.cwd), &script_audit)) {
             crate::error!("auditoria: não foi possível gravar o início de {}: {e}", call.call_id);
             if settings.unattended {
                 audit_decision = "refused_audit_unavailable";
@@ -233,6 +332,9 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
             core.send(protocol::frame("pending_ack", json!({"op_id": op, "decision": "executing"})));
         }
         let mut run_call = call.clone();
+        if let Some(cmd) = &rewritten_command {
+            run_call.args["command"] = json!(cmd); // roda a cópia aprovada, nunca o arquivo do agente
+        }
         if let Some(limit) = policy_timeout {
             run_call.timeout_ms = run_call.timeout_ms.min(limit); // limite do dono: o servidor não o amplia
         }
@@ -275,7 +377,7 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
         c.finish(&call.call_id, frame, delivered);
     }
     crate::info!("call {} fim: {} ({} ms)", call.call_id, outcome, started.elapsed().as_millis());
-    let mut end = audit_entry(&core, &call, &origin, "end", audit_decision, mutable_local, &summary, &desc.cwd);
+    let mut end = with_script(audit_entry(&core, &call, &origin, "end", audit_decision, mutable_local, &summary, &desc.cwd), &script_audit);
     end["outcome"] = json!(outcome);
     end["duration_ms"] = json!(started.elapsed().as_millis() as u64);
     if let Some(code) = &error_code {

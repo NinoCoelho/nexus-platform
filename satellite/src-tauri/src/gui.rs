@@ -342,6 +342,39 @@ fn open_data_dir(core: Cx) {
         .spawn();
 }
 
+// --- scripts pinados por hash (só o dono, aqui na máquina, aprova) ---------------------
+
+#[tauri::command]
+fn list_scripts(core: Cx) -> crate::scripts::Data {
+    core.scripts.list()
+}
+
+#[tauri::command]
+fn script_preview(core: Cx, path: String, sha256: String) -> Result<String, String> {
+    core.scripts.preview(&path, &sha256)
+}
+
+/// Exige o hash que o dono viu (`sha256`): se o arquivo mudou depois do pedido, não aprova.
+#[tauri::command]
+fn approve_script(core: Cx, path: String, sha256: String, args: Option<String>) -> Result<(), String> {
+    core.scripts.approve(&path, Some(&sha256), args.as_deref(), "ui").map(|_| ())?;
+    core.emit(crate::core::UiEvent::Status);
+    Ok(())
+}
+
+#[tauri::command]
+fn revoke_script(core: Cx, path: String) -> Result<(), String> {
+    core.scripts.revoke(&path, "ui")?;
+    core.emit(crate::core::UiEvent::Status);
+    Ok(())
+}
+
+#[tauri::command]
+fn dismiss_script(core: Cx, path: String) {
+    core.scripts.dismiss_pending(&path);
+    core.emit(crate::core::UiEvent::Status);
+}
+
 #[derive(serde::Serialize)]
 struct PolicyStatus {
     /// "absent" | "loaded" | "broken"
@@ -423,6 +456,11 @@ pub fn run() {
             open_logs_dir,
             open_data_dir,
             get_policy_status,
+            list_scripts,
+            script_preview,
+            approve_script,
+            revoke_script,
+            dismiss_script,
         ])
         .on_window_event(|window, event| {
             // Fechar a janela NÃO encerra o app: fica na bandeja.

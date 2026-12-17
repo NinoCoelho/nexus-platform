@@ -3,12 +3,18 @@
 //! - `tcp`  : abre uma conexão TCP (host + porta) e mede a latência — "a porta está aberta?".
 //! - `http` : um GET (health check) com limite de redirecionamentos, tempo e corpo.
 //! - `ping` : ICMP via o `ping` do sistema (sem privilégios; argumentos sem shell).
+//! - `dns`  : resolve um nome (endereços + `resolve_ms`).
+//!
+//! `targets` (até 10; texto ou objeto que sobrepõe os args) repete a mesma `action` em paralelo e
+//! devolve uma tabela `results`. `http` em https também informa o vencimento do certificado.
 //!
 //! Nunca altera nada localmente, por isso roda também no modo só leitura. O resultado é DADO:
 //! "inalcançável" volta como `reachable: false` (não como erro da tool), para o agente raciocinar.
 
 use super::{str_arg, Ctx, ToolError, ToolResult};
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const DEFAULT_TIMEOUT_MS: u64 = 5_000;
@@ -23,17 +29,114 @@ pub async fn run(ctx: &Ctx) -> ToolResult {
     );
     let mut cancel = ctx.cancel.clone();
     let work = async {
-        match str_arg(a, "action").unwrap_or("") {
-            "tcp" => tcp(a, timeout).await,
-            "http" => http(a, timeout).await,
-            "ping" => ping(a, timeout).await,
-            other => Err(ToolError::bad_args(format!("action '{other}' (use tcp, http ou ping)"))),
+        let action = str_arg(a, "action").unwrap_or("");
+        match a.get("targets") {
+            Some(t) if !t.is_null() => multi(action, t, a, timeout).await,
+            _ => one(action, a, timeout).await,
         }
     };
     tokio::select! {
         r = work => r,
         _ = cancel.cancelled() => Err(ToolError::new("cancelled", "cancelado")),
     }
+}
+
+async fn one(action: &str, a: &Value, timeout: Duration) -> ToolResult {
+    match action {
+        "tcp" => tcp(a, timeout).await,
+        "http" => http(a, timeout).await,
+        "ping" => ping(a, timeout).await,
+        "dns" => dns(a, timeout).await,
+        other => Err(ToolError::bad_args(format!("action '{other}' (use tcp, http, ping ou dns)"))),
+    }
+}
+
+const MAX_TARGETS: usize = 10;
+
+/// Args de uma checagem a partir de um item de `targets`: texto (host, `host:porta` ou url,
+/// conforme a action) ou objeto (sobrepõe os args de cima).
+fn target_args(action: &str, base: &Value, t: &Value) -> Result<Value, ToolError> {
+    let mut args = base.clone();
+    if let Some(o) = args.as_object_mut() {
+        o.remove("targets");
+    }
+    match t {
+        Value::String(s) => {
+            let (k, v) = match action {
+                "http" => ("url", json!(s)),
+                "tcp" => {
+                    let (h, p) = s.rsplit_once(':').ok_or_else(|| ToolError::bad_args("alvo tcp deve ser host:porta"))?;
+                    let p: u16 = p.parse().map_err(|_| ToolError::bad_args(format!("porta inválida em {s}")))?;
+                    args["port"] = json!(p);
+                    ("host", json!(h))
+                }
+                _ => ("host", json!(s)),
+            };
+            args[k] = v;
+        }
+        Value::Object(o) => {
+            for (k, v) in o {
+                args[k.as_str()] = v.clone();
+            }
+        }
+        _ => return Err(ToolError::bad_args("cada alvo é texto ou objeto")),
+    }
+    Ok(args)
+}
+
+async fn multi(action: &str, targets: &Value, base: &Value, timeout: Duration) -> ToolResult {
+    let list = targets.as_array().ok_or_else(|| ToolError::bad_args("targets deve ser uma lista"))?;
+    if list.is_empty() || list.len() > MAX_TARGETS {
+        return Err(ToolError::bad_args(format!("targets: de 1 a {MAX_TARGETS} itens")));
+    }
+    if !matches!(action, "ping" | "tcp" | "http" | "dns") {
+        return one(action, base, timeout).await; // devolve o erro de action inválida
+    }
+    let jobs = list.iter().map(|t| async move {
+        let r = match target_args(action, base, t) {
+            Ok(args) => one(action, &args, timeout).await,
+            Err(e) => Err(e),
+        };
+        match r {
+            Ok(v) => v,
+            // erro de uso numa linha não derruba a tabela inteira
+            Err(e) => json!({"action": action, "target": t, "reachable": false, "error": e.message}),
+        }
+    });
+    let results = futures_util::future::join_all(jobs).await;
+    let ok = results.iter().filter(|r| r["reachable"] == true || r.get("addresses").is_some()).count();
+    Ok(json!({"action": action, "count": results.len(), "ok": ok, "failed": results.len() - ok, "results": results}))
+}
+
+async fn dns(a: &Value, timeout: Duration) -> ToolResult {
+    let host = host_arg(a)?.trim_start_matches('[').trim_end_matches(']');
+    let t0 = Instant::now();
+    let out = match tokio::time::timeout(timeout, tokio::net::lookup_host((host, 0))).await {
+        Ok(Ok(addrs)) => {
+            let mut v: Vec<String> = addrs.map(|s| s.ip().to_string()).collect();
+            v.sort();
+            v.dedup();
+            v.truncate(32);
+            json!({"reachable": !v.is_empty(), "addresses": v, "resolve_ms": ms(t0.elapsed())})
+        }
+        Ok(Err(_)) => json!({"reachable": false, "error": "dns_failure", "resolve_ms": ms(t0.elapsed())}),
+        Err(_) => json!({"reachable": false, "error": "timeout"}),
+    };
+    Ok(merge(json!({"action": "dns", "host": host}), out))
+}
+
+/// Vencimento e emissor do certificado folha (DER) de um https.
+fn tls_details(der: &[u8]) -> Option<Value> {
+    use x509_parser::prelude::*;
+    let (_, cert) = X509Certificate::from_der(der).ok()?;
+    let not_after = cert.validity().not_after.timestamp();
+    let days_left = (not_after - chrono::Utc::now().timestamp()).div_euclid(86_400);
+    let issuer = cert.issuer().iter_common_name().next().and_then(|c| c.as_str().ok()).map(str::to_string);
+    Some(json!({
+        "tls_days_left": days_left,
+        "tls_not_after": chrono::DateTime::from_timestamp(not_after, 0).map(|d| d.to_rfc3339()),
+        "tls_issuer": issuer,
+    }))
 }
 
 /// Host/IP sem nada que um programa possa tomar por opção ou que quebre a linha de comando.
@@ -65,7 +168,8 @@ async fn tcp(a: &Value, timeout: Duration) -> ToolResult {
     let out = match tokio::time::timeout(timeout, tokio::net::TcpStream::connect((host_clean, port))).await {
         Ok(Ok(s)) => {
             let peer = s.peer_addr().map(|p| p.to_string()).unwrap_or_default();
-            json!({"reachable": true, "latency_ms": ms(t0.elapsed()), "peer": peer})
+            let t = ms(t0.elapsed());
+            json!({"reachable": true, "latency_ms": t, "connect_ms": t, "peer": peer})
         }
         Ok(Err(e)) => json!({"reachable": false, "error": classify_io(&e)}),
         Err(_) => json!({"reachable": false, "error": "timeout"}),
@@ -96,9 +200,19 @@ async fn http(a: &Value, timeout: Duration) -> ToolResult {
     if !matches!(url.scheme(), "http" | "https") {
         return Err(ToolError::bad_args("só http/https"));
     }
+    let hops = Arc::new(AtomicUsize::new(0));
+    let hops2 = hops.clone();
     let client = reqwest::Client::builder()
         .timeout(timeout)
-        .redirect(reqwest::redirect::Policy::limited(5))
+        .redirect(reqwest::redirect::Policy::custom(move |att| {
+            if att.previous().len() > 5 {
+                att.error("too many redirects")
+            } else {
+                hops2.store(att.previous().len(), Ordering::Relaxed);
+                att.follow()
+            }
+        }))
+        .tls_info(true)
         .user_agent(concat!("nexus-satellite-netcheck/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| ToolError::failed(e.to_string()))?;
@@ -122,6 +236,11 @@ async fn http(a: &Value, timeout: Duration) -> ToolResult {
     let status = resp.status();
     let content_type = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     let final_url = resp.url().to_string();
+    let tls = resp
+        .extensions()
+        .get::<reqwest::tls::TlsInfo>()
+        .and_then(|i| i.peer_certificate())
+        .and_then(tls_details);
     let mut body: Vec<u8> = Vec::new();
     while body.len() < BODY_SNIPPET {
         match resp.chunk().await {
@@ -130,7 +249,7 @@ async fn http(a: &Value, timeout: Duration) -> ToolResult {
         }
     }
     body.truncate(BODY_SNIPPET);
-    Ok(json!({
+    let mut out = json!({
         "action": "http",
         "url": url.as_str(),
         "final_url": final_url,
@@ -138,9 +257,16 @@ async fn http(a: &Value, timeout: Duration) -> ToolResult {
         "status": status.as_u16(),
         "success": status.is_success(),
         "latency_ms": ms(latency),
+        "ttfb_ms": ms(latency), // até os cabeçalhos (= latency_ms, mantido por compatibilidade)
+        "total_ms": ms(t0.elapsed()),
+        "redirects": hops.load(Ordering::Relaxed),
         "content_type": content_type,
         "body_snippet": String::from_utf8_lossy(&body),
-    }))
+    });
+    if let Some(t) = tls {
+        out = merge(out, t);
+    }
+    Ok(out)
 }
 
 async fn ping(a: &Value, timeout: Duration) -> ToolResult {
@@ -169,6 +295,7 @@ async fn ping(a: &Value, timeout: Duration) -> ToolResult {
     };
     Ok(json!({
         "action": "ping", "host": host, "count": count, "reachable": reachable,
+        "loss_percent": stats.loss_pct, "min_ms": stats.min, "avg_ms": stats.avg, "max_ms": stats.max,
         "packet_loss_pct": stats.loss_pct, "rtt_min_ms": stats.min, "rtt_avg_ms": stats.avg, "rtt_max_ms": stats.max,
         "output_tail": tail,
     }))
@@ -275,5 +402,88 @@ mod tests {
         assert!(bad.is_err());
         let down = http(&json!({"url": "http://127.0.0.1:1/"}), Duration::from_secs(2)).await.unwrap();
         assert_eq!(down["reachable"], false);
+    }
+
+    #[test]
+    fn ping_json_keeps_old_fields_and_adds_summary_names() {
+        // contrato de campos: os nomes novos espelham os antigos
+        let st = parse_ping("3 packets transmitted, 3 received, 0.0% packet loss\nround-trip min/avg/max/stddev = 1.0/2.0/3.0/0.5 ms");
+        assert_eq!((st.min, st.avg, st.max, st.loss_pct), (Some(1.0), Some(2.0), Some(3.0), Some(0.0)));
+    }
+
+    #[test]
+    fn tls_details_reads_expiry_and_issuer_cn() {
+        use base64::Engine;
+        let der = base64::engine::general_purpose::STANDARD.decode("MIICrjCCAZYCCQDqYQjWZgM92TANBgkqhkiG9w0BAQsFADAYMRYwFAYDVQQDDA1OZXh1cyBUZXN0IENBMCAXDTI2MTIxNzAzMjAxM1oYDzIxMjYxMTIzMDMyMDEzWjAYMRYwFAYDVQQDDA1OZXh1cyBUZXN0IENBMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5ozFy/ZEFuOecZ0ucPf4ltp1WxE7E+81msTBxEp8A4yBsooElFrUEGNIQQZq0X/xahRmbERkLLdze7YtZnIo02ENfHIJvEwDaPKohD0s/bOq4wgDhuPI5j3ZhSBOb65uMvEK12U6OoRW97Tact54cxIKTCrfU80d8d35kbd8qrf3YvfZbKhXIF6z3sIv6JslLUqieyYgheem8Uwg1nzyEho35JN+DXZYnvXQEgPwx3oIWafZLqLqFiWLY+BarOw+m1vwAU9SKX9otKRd/Uf8RKwrDAqiNqCifqXzHd/UhpKWQBOMwaCa6eVUK2SKTYemRP6lI3CAxcoWzU0mbySsKQIDAQABMA0GCSqGSIb3DQEBCwUAA4IBAQBmfaRgcEDQNuK+vzQzenxjJLIWYxEPomNJKeJHscl5H/D5+IoGov+iyPLiT8jvI1PdhbocRPrCO5RwFQpHI0ecfmLVUV27KIqw8pXDK2+FQ8RDqwxYtFTuT/CuisFNFyGrogeIDrNrJBMLh7TeYNlkAFq2AIG0bxROzSgu+uaxeUh80kWaQkJ+OVtd4mGX4ZLX24It1AR4szWvE7t/po71HyUwuk7hmVJk8+v2gulot4tRs3xYhWLblnimcS/K7TdBW5qtwVVOko7y1GyrZ3KpG+JjdRxrbvNVY05NItzZnz5s5Zzt4jOV5oH42DK45QOtsY+kJgU8oYaGKG9i5WKp").unwrap();
+        let t = tls_details(&der).unwrap();
+        assert!(t["tls_days_left"].as_i64().unwrap() > 1000);
+        assert!(t["tls_not_after"].as_str().unwrap().starts_with("2126-11-23"));
+        assert_eq!(t["tls_issuer"], "Nexus Test CA");
+        assert!(tls_details(b"lixo").is_none());
+    }
+
+    #[tokio::test]
+    async fn dns_resolves_localhost_and_reports_failures() {
+        let r = dns(&json!({"host": "localhost"}), Duration::from_secs(3)).await.unwrap();
+        assert_eq!(r["reachable"], true);
+        assert!(r["addresses"].as_array().unwrap().iter().any(|a| a == "127.0.0.1" || a == "::1"));
+        assert!(r["resolve_ms"].is_number());
+        let bad = dns(&json!({"host": "nao-existe.invalid"}), Duration::from_secs(3)).await.unwrap();
+        assert_eq!(bad["reachable"], false);
+        assert!(dns(&json!({"host": "a b"}), Duration::from_secs(1)).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn targets_run_a_table_and_are_capped() {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        let base = json!({"action": "tcp", "targets": [format!("127.0.0.1:{port}"), {"host": "127.0.0.1", "port": 1}, "sem-porta", 7]});
+        let r = multi("tcp", &base["targets"], &base, Duration::from_secs(2)).await.unwrap();
+        let rows = r["results"].as_array().unwrap();
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[0]["reachable"], true);
+        assert_eq!(rows[0]["connect_ms"], rows[0]["latency_ms"]);
+        assert_eq!(rows[1]["reachable"], false);
+        assert!(rows[2]["error"].as_str().unwrap().contains("host:porta"));
+        assert!(rows[3]["error"].is_string());
+        assert_eq!((r["ok"].as_u64(), r["failed"].as_u64()), (Some(1), Some(3)));
+        let many: Vec<Value> = (0..11).map(|i| json!(format!("h{i}"))).collect();
+        assert!(multi("dns", &json!(many), &json!({"action": "dns"}), Duration::from_secs(1)).await.is_err());
+        assert!(multi("dns", &json!([]), &json!({}), Duration::from_secs(1)).await.is_err());
+        let dnsrows = multi("dns", &json!(["localhost"]), &json!({"action": "dns"}), Duration::from_secs(3)).await.unwrap();
+        assert_eq!(dnsrows["ok"], 1);
+    }
+
+    #[tokio::test]
+    async fn http_counts_redirects_and_reports_timings() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = l.accept().await {
+                let mut buf = [0u8; 2048];
+                let n = s.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+                let n: u32 = path.trim_start_matches("/r").parse().unwrap_or(0);
+                let resp = if path.starts_with("/r") && n > 0 {
+                    format!("HTTP/1.1 302 Found\r\nLocation: /r{}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", n - 1)
+                } else if path.starts_with("/r") {
+                    "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".to_string()
+                } else {
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+                };
+                let _ = s.write_all(resp.as_bytes()).await;
+            }
+        });
+        let ok = http(&json!({"url": format!("http://127.0.0.1:{port}/r3")}), Duration::from_secs(3)).await.unwrap();
+        assert_eq!((ok["status"].clone(), ok["redirects"].clone()), (json!(200), json!(3)));
+        assert!(ok["final_url"].as_str().unwrap().ends_with("/r0"));
+        assert!(ok["total_ms"].as_f64().unwrap() >= ok["ttfb_ms"].as_f64().unwrap());
+        assert!(ok.get("tls_days_left").is_none());
+        let too_many = http(&json!({"url": format!("http://127.0.0.1:{port}/r9")}), Duration::from_secs(3)).await.unwrap();
+        assert_eq!(too_many["reachable"], false);
+        let five = http(&json!({"url": format!("http://127.0.0.1:{port}/r5")}), Duration::from_secs(3)).await.unwrap();
+        assert_eq!(five["redirects"], 5);
     }
 }

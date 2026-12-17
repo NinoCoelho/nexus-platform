@@ -2,6 +2,10 @@
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // comandos do dono sobre scripts pinados (não sobem o app nem o daemon)
+    if let Some(code) = nexus_satellite_lib::scripts::cli(&args) {
+        std::process::exit(code);
+    }
     if args.iter().any(|a| a == "--headless") {
         std::process::exit(nexus_satellite_lib::headless::run(&args));
     }

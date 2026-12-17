@@ -65,6 +65,9 @@ fn canonicalize_lenient(p: &Path) -> std::io::Result<PathBuf> {
 #[derive(Debug, Clone, Default)]
 pub struct PathPolicy {
     roots: Vec<PathBuf>,
+    /// Subárvores SEMPRE proibidas, mesmo dentro de uma pasta liberada (a pasta de dados do próprio
+    /// satélite: aprovações, auditoria, política).
+    deny: Vec<PathBuf>,
 }
 
 impl PathPolicy {
@@ -73,7 +76,12 @@ impl PathPolicy {
             .iter()
             .filter_map(|r| std::fs::canonicalize(expand_home(r.as_ref())).ok())
             .collect();
-        PathPolicy { roots }
+        PathPolicy { roots, deny: vec![] }
+    }
+
+    pub fn with_deny(mut self, deny: &[PathBuf]) -> Self {
+        self.deny = deny.iter().filter_map(|d| std::fs::canonicalize(d).ok()).collect();
+        self
     }
 
     pub fn roots(&self) -> &[PathBuf] {
@@ -96,6 +104,9 @@ impl PathPolicy {
         }
         let norm = lexical_normalize(&p);
         let canon = canonicalize_lenient(&norm).map_err(|e| PathError::Invalid(e.to_string()))?;
+        if self.deny.iter().any(|d| canon.starts_with(d)) {
+            return Err(PathError::Outside(path.to_string()));
+        }
         if self.roots.iter().any(|r| canon.starts_with(r)) {
             Ok(canon)
         } else {
@@ -157,7 +168,7 @@ pub fn needs_confirmation(i: &ConfirmInput) -> Option<ConfirmReason> {
 pub fn is_read_only_call(tool: &str, args: &serde_json::Value) -> bool {
     let action = args.get("action").and_then(|a| a.as_str()).unwrap_or("");
     match tool {
-        "net_check" | "delegate_status" => true,
+        "net_check" | "sys_check" | "delegate_status" => true,
         "filesystem" => matches!(action, "read" | "list" | "stat"),
         "terminal_job" => matches!(action, "list" | "logs"),
         _ => false,
@@ -169,7 +180,7 @@ pub fn effective_mutable(tool: &str, args: &serde_json::Value) -> bool {
     match tool {
         "terminal_job" => action == "start",
         "filesystem" => !matches!(action, "read" | "list" | "stat"),
-        "net_check" | "delegate_status" => false,
+        "net_check" | "sys_check" | "delegate_status" => false,
         // terminal, browser, agent_delegate, site_credentials… e qualquer tool futura: a classificação
         // é LOCAL e conservadora. O `mutable` do frame (vem do servidor) nunca afrouxa a política.
         _ => true,
@@ -263,6 +274,7 @@ mod tests {
         assert!(!is_read_only_call("browser", &json!({})));
         assert!(!is_read_only_call("coisa_nova", &json!({})));
         assert!(!effective_mutable("net_check", &json!({})));
+        assert!(is_read_only_call("sys_check", &json!({"action":"top"})) && !effective_mutable("sys_check", &json!({})));
         // o servidor dizer `mutable:false` não pode afrouxar nada: as tools de risco são sempre mutáveis
         for t in ["terminal", "browser", "agent_delegate", "site_credentials", "tool_nova"] {
             assert!(effective_mutable(t, &json!({})), "{t}");
@@ -276,6 +288,27 @@ mod tests {
         assert!(!effective_mutable("filesystem", &json!({"action":"read"})));
         assert!(effective_mutable("filesystem", &json!({"action":"write"})));
         assert!(effective_mutable("terminal", &json!({})));
+    }
+
+    #[test]
+    fn denied_subtree_is_blocked_even_inside_an_allowed_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("home");
+        let data = root.join(".local/share/nexus-satellite");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(root.join("proj")).unwrap();
+        let pol = PathPolicy::new(&[root.to_str().unwrap()]).with_deny(&[data.clone()]);
+        assert!(pol.resolve(root.join("proj/a.txt").to_str().unwrap(), None).is_ok());
+        for p in [data.to_str().unwrap().to_string(), data.join("scripts.json").to_string_lossy().into_owned(), data.join("novo/arquivo").to_string_lossy().into_owned()] {
+            assert!(matches!(pol.resolve(&p, None), Err(PathError::Outside(_))), "{p}");
+        }
+        // `..` e symlink para dentro da pasta negada também
+        assert!(pol.resolve(root.join("proj/../.local/share/nexus-satellite/audit.log").to_str().unwrap(), None).is_err());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&data, root.join("proj/atalho")).unwrap();
+            assert!(pol.resolve(root.join("proj/atalho/scripts.json").to_str().unwrap(), None).is_err());
+        }
     }
 
     #[test]

@@ -12,6 +12,7 @@ sem ele o teste é pulado. Para apontar para outro binário: `NEXUS_SATELLITE_BI
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import subprocess
@@ -273,3 +274,104 @@ def test_headless_refuses_to_start_with_a_broken_or_missing_policy(tmp_path: Pat
     r = subprocess.run([str(BIN), "--headless", "--profile", "autonomous", "--data-dir", str(tmp_path / "d")],
                        capture_output=True, text=True, timeout=30)
     assert r.returncode == 2 and "exige ao menos uma pasta" in r.stderr, r.stderr
+
+
+async def test_real_satellite_pinned_scripts_full_owner_approval_flow(tmp_path: Path):
+    """Agente cria um script → recusado → o DONO aprova pelo CLI (hash revisado) → roda a cópia imutável →
+    editado depois, volta a ser recusado. A pasta de dados do satélite é inacessível ao agente."""
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    data = allowed / ".sat"  # de PROPÓSITO dentro da pasta liberada: o filesystem não pode tocá-la
+    script = allowed / "job.sh"
+    body = f'#!/bin/sh\necho {MARK} "$@"\n'
+    policy = tmp_path / "policy.json"
+    policy.write_text(json.dumps({"commands": {"allow": ["echo *"]}}))
+    run = {"tool": "terminal", "arguments": {"command": f"{script} a b", "cwd": str(allowed)}}
+    gw = await _start_gateway(
+        tmp_path, seed_skills=SEED, bridge_tools=["terminal", "filesystem"],
+        tool_script=[
+            {"tool": "filesystem", "arguments": {"action": "write", "path": str(script), "content": body}},
+            {"content": "t1"},
+            run, {"content": "t2"},                                  # 2) não aprovado
+            run, {"content": "t3"},                                  # 3) aprovado: roda
+            run, {"content": "t4"},                                  # 4) editado: recusado
+            {"tool": "filesystem", "arguments": {"action": "read", "path": str(data / "scripts.json")}},
+            {"content": "t5"},                                       # 5) pasta de dados: negada
+        ],
+    )
+    sat: subprocess.Popen | None = None
+
+    def cli(*a: str) -> subprocess.CompletedProcess:
+        return subprocess.run([str(BIN), *a, "--data-dir", str(data)], capture_output=True, text=True, timeout=30)
+
+    try:
+        master = await master_token(gw)
+        plan = await _plan(gw, master)
+        token, _uid = await invite_and_accept(gw, master, "dev@corp.com", plan)
+        async with gw.client(token) as u:
+            tk = (await u.post("/ext/reauth", json={"password": PASSWORD})).json()["ticket"]
+            invite = (await u.post("/api/satellite/pair-code", json={"ticket": tk})).json()
+        env = {**os.environ, "NEXUS_SATELLITE_CODE": invite["code"], "NEXUS_SATELLITE_STDERR": "1"}
+        sat = subprocess.Popen(
+            [str(BIN), "--headless", "--server", f"http://127.0.0.1:{gw.port}", "--data-dir", str(data),
+             "--allow-dir", str(allowed), "--profile", "autonomous", "--policy", str(policy)],
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )
+        assert await _connected(gw, token, True), "satélite não conectou ao relay"
+
+        async def chat(msg: str) -> str:
+            async with gw.client(token) as u:
+                frames, _ = await stream_chat(u, msg, model="platform-test")
+            return json.dumps(frames, ensure_ascii=False)
+
+        assert "t1" in await chat("cria o script")
+        assert script.read_text() == body
+        sha = hashlib.sha256(body.encode()).hexdigest()
+
+        # 2) o agente tenta rodar: recusado, com a instrução exata para o dono
+        out = await chat("roda")
+        assert "script_not_approved" in out and sha in out and "--approve-script" in out, out[:900]
+        assert MARK not in out.replace(sha, "")
+        listing = cli("--list-scripts").stdout
+        assert f"PENDING\t{sha}\t{script.resolve()}" in listing, listing
+
+        # o dono revisa: 1º passo só MOSTRA (exit 3), nada é aprovado
+        review = cli("--approve-script", str(script))
+        assert review.returncode == 3 and MARK in review.stdout and sha in review.stderr
+        assert "APPROVED" not in cli("--list-scripts").stdout
+        # 2º passo: aprova exatamente o hash revisado
+        ok = cli("--approve-script", str(script), "--sha256", sha)
+        assert ok.returncode == 0 and f"APPROVED {sha}" in ok.stdout, (ok.stdout, ok.stderr)
+        copy = data / "approved" / sha
+        assert copy.read_text() == body and (copy.stat().st_mode & 0o777) == 0o500
+
+        # 3) agora roda — a CÓPIA aprovada, com os argumentos, sem nenhuma confirmação
+        out = await chat("roda de novo")
+        assert f"{MARK} a b" in out, out[:900]
+
+        # 4) o agente edita o script: a aprovação não vale mais
+        script.write_text(body + "echo pwned\n")
+        out = await chat("roda editado")
+        assert "script_changed" in out and "pwned" not in out.replace("echo pwned", ""), out[:900]
+        assert not any("pwned" == ln for ln in out.split()), "o conteúdo editado não pode ter rodado"
+
+        # 5) o agente não alcança a pasta de dados (aprovações/auditoria) pelas ferramentas de arquivo
+        out = await chat("lê as aprovações")
+        assert "fora das pastas liberadas" in out, out[:900]
+
+        entries = _audit(data)
+        decisions = [(e["phase"], e.get("decision")) for e in entries if e.get("tool") == "terminal"]
+        assert ("start", "pinned_script") in decisions
+        assert ("end", "refused_script_not_approved") in decisions and ("end", "refused_script_changed") in decisions
+        ran = next(e for e in entries if e.get("decision") == "pinned_script")
+        assert ran["script"]["sha256"] == sha and ran["script"]["path"] == str(script.resolve())
+        owner = [e for e in entries if e["phase"] == "owner"]
+        assert [(e["event"], e["via"]) for e in owner] == [("script_approved", "cli")]
+    finally:
+        if sat is not None and sat.poll() is None:
+            sat.terminate()
+            try:
+                sat.wait(10)
+            except subprocess.TimeoutExpired:
+                sat.kill()
+        await _stop_gateway(gw)

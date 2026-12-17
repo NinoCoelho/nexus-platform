@@ -4,7 +4,7 @@ import "@fontsource-variable/ibm-plex-sans";
 import "@fontsource/ibm-plex-mono/400.css";
 import "./styles.css";
 import { LANG_LABELS, LOCALES, getLang, matchLang, rich, setLanguage, t, type Key } from "./i18n";
-import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type PolicyStatus, type Settings, type Status } from "./api";
+import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type PolicyStatus, type ScriptsData, type Settings, type Status } from "./api";
 
 type View = "status" | "confirm" | "activity" | "settings";
 
@@ -15,6 +15,9 @@ const state = {
   activity: [] as Activity[],
   settings: null as Settings | null,
   policy: null as PolicyStatus | null,
+  scripts: null as ScriptsData | null,
+  /** pré-visualização aberta: chave `${path}|${sha256}` → texto (ou erro) */
+  preview: {} as Record<string, string>,
   info: null as AppInfo | null,
   link: null as string | null,
   form: { server: "", code: "", error: "", busy: false },
@@ -135,7 +138,7 @@ function settingsView(st: Settings): string {
     <h2>${esc(t("settings.security"))}</h2>
     ${tog("confirm_live", st.confirm_live_mutable, t("settings.confirmLive"), t("settings.confirmLiveHint"))}
     ${tog("unattended", st.unattended, t("settings.unattended"), t("settings.unattendedHint"))}
-    ${st.unattended ? policyRow() : ""}
+    ${st.unattended ? policyRow() + scriptsBlock() : ""}
     ${tog("read_only", st.read_only, t("settings.readOnly"), t("settings.readOnlyHint"))}
     ${st.trusted_dirs.length ? `<p class="hint" style="margin-top:14px">${esc(t("settings.trusted"))}</p>${dirs(st.trusted_dirs, "rm-trusted", "")}` : ""}
     <h2>${esc(t("settings.device"))}</h2>
@@ -239,10 +242,33 @@ function policyRow(): string {
     <button class="link end" data-act="policy-dir">${esc(t("settings.policyOpen"))}</button></div>`;
 }
 
+const shortHash = (h: string) => h.slice(0, 12);
+
+/** Scripts do agente: o dono VÊ o conteúdo antes de aprovar; aprovar vale só para aquele hash. */
+function scriptsBlock(): string {
+  const d = state.scripts;
+  if (!d || (!d.pending.length && !d.approved.length)) return `<p class="hint">${esc(t("settings.scriptsNone"))}</p>`;
+  const pre = (path: string, sha: string) => {
+    const txt = state.preview[`${path}|${sha}`];
+    return txt === undefined ? "" : `<pre class="code">${esc(txt)}</pre>`;
+  };
+  const pending = d.pending.map((p) => `<div class="row"><div class="v"><div>${esc(p.path)}</div>
+      <p class="hint">${esc(t("settings.scriptPending", { hash: shortHash(p.sha256) }))}</p>${pre(p.path, p.sha256)}</div>
+      <span class="end"><button class="link" data-act="script-view" data-path="${esc(p.path)}" data-sha="${esc(p.sha256)}">${esc(t("settings.scriptView"))}</button>
+      <button class="link" data-act="script-approve" data-path="${esc(p.path)}" data-sha="${esc(p.sha256)}">${esc(t("settings.scriptApprove"))}</button>
+      <button class="link" data-act="script-dismiss" data-path="${esc(p.path)}">${esc(t("settings.scriptDismiss"))}</button></span></div>`).join("");
+  const approved = d.approved.map((a) => `<div class="row"><div class="v"><div>${esc(a.path)}</div>
+      <p class="hint">${esc(t("settings.scriptApproved", { hash: shortHash(a.sha256) }))}</p>${pre(a.path, a.sha256)}</div>
+      <span class="end"><button class="link" data-act="script-view" data-path="${esc(a.path)}" data-sha="${esc(a.sha256)}">${esc(t("settings.scriptView"))}</button>
+      <button class="link" data-act="script-revoke" data-path="${esc(a.path)}">${esc(t("settings.scriptRevoke"))}</button></span></div>`).join("");
+  return `<h3>${esc(t("settings.scripts"))}</h3><p class="hint">${esc(t("settings.scriptsHelp"))}</p>${pending}${approved}`;
+}
+
 async function refresh(): Promise<void> {
-  [state.status, state.confirms, state.activity, state.settings, state.link, state.policy] = await Promise.all([
+  [state.status, state.confirms, state.activity, state.settings, state.link, state.policy, state.scripts] = await Promise.all([
     call<Status>("get_status"), call<Confirm[]>("get_confirms"), call<Activity[]>("get_activity"),
     call<Settings>("get_settings"), call<string | null>("pending_link"), call<PolicyStatus>("get_policy_status"),
+    call<ScriptsData>("list_scripts"),
   ]);
   setLanguage(state.settings?.account_lang);
   render();
@@ -265,6 +291,19 @@ async function act(name: string, el: HTMLElement): Promise<void> {
     case "redo": await call("set_onboarded", { done: false }); state.wiz.step = 0; break;
     case "logs": await call("open_logs_dir"); return;
     case "policy-dir": await call("open_data_dir"); return;
+    case "script-view": {
+      const { path = "", sha = "" } = el.dataset;
+      state.preview[`${path}|${sha}`] = await call<string>("script_preview", { path, sha256: sha }).catch((e) => String(e));
+      render(); return;
+    }
+    case "script-approve": {
+      const { path = "", sha = "" } = el.dataset;
+      // aprova EXATAMENTE o hash do pedido; se o arquivo mudou, o backend recusa
+      await call("approve_script", { path, sha256: sha }).catch((e) => { alert(String(e)); });
+      state.preview = {}; await refresh(); return;
+    }
+    case "script-revoke": await call("revoke_script", { path: el.dataset.path ?? "" }).catch((e) => { alert(String(e)); }); state.preview = {}; await refresh(); return;
+    case "script-dismiss": await call("dismiss_script", { path: el.dataset.path ?? "" }); await refresh(); return;
     case "link-no": await call("dismiss_link"); state.link = null; break;
     case "link-ok":
       state.form.busy = true; state.form.error = ""; render();

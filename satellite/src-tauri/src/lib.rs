@@ -18,4 +18,5 @@ pub mod pairing;
 pub mod policy;
 pub mod protocol;
 pub mod redact;
+pub mod scripts;
 pub mod tools;

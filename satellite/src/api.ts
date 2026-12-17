@@ -45,6 +45,12 @@ export interface Activity {
 /** Política local de comandos do perfil autônomo (`get_policy_status`). */
 export type PolicyStatus = { state: "absent" | "loaded" | "broken"; rules: number; detail: string };
 
+/** Scripts pinados por hash (`list_scripts`). */
+export type ScriptsData = {
+  approved: { path: string; sha256: string; args: string; approved_at: string }[];
+  pending: { path: string; sha256: string; size: number; first_seen: string; last_seen: string; count: number }[];
+};
+
 export interface Settings {
   server: string | null;
   device_name: string;

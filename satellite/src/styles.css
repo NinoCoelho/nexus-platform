@@ -167,3 +167,6 @@ main.pair .steps { margin: 14px 0 0; }
 main.pair .steps li { padding-bottom: 8px; }
 main.pair label.field { margin-top: 12px; }
 main.pair .actions { margin-top: 16px; }
+
+/* revisão de script antes de aprovar: o dono precisa ler o que está aprovando */
+pre.code { margin: 8px 0 0; padding: 10px 12px; max-height: 260px; overflow: auto; font: 12px/1.5 var(--mono, "IBM Plex Mono", monospace); background: var(--surface-2, rgba(127,127,127,.12)); border-radius: 8px; white-space: pre-wrap; word-break: break-all; }
