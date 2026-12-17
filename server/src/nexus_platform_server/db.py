@@ -298,6 +298,9 @@ class PlatformStore:
             self._ensure_column("pairing_codes", "alias", "TEXT")  # identidade pedida no convite
             self._ensure_column("pairing_codes", "tags_json", "TEXT")
             self._ensure_column("pairing_codes", "make_default", "INTEGER NOT NULL DEFAULT 0")
+            # status do convite: quem consumiu (p/ a UI fechar no device NOVO, não em qualquer connected)
+            self._ensure_column("pairing_codes", "invite_id", "TEXT")
+            self._ensure_column("pairing_codes", "consumed_device", "TEXT")
             self._ensure_column("devices", "alias", "TEXT")
             self._ensure_column("devices", "tags_json", "TEXT NOT NULL DEFAULT '[]'")
             self._ensure_column("devices", "is_default", "INTEGER NOT NULL DEFAULT 0")
@@ -708,15 +711,34 @@ class PlatformStore:
         alias: str | None = None,
         tags: list[str] | None = None,
         make_default: bool = False,
+        invite_id: str | None = None,
     ) -> None:
         with self.write_lock:
             self._conn.execute(
                 "INSERT INTO pairing_codes(code_hash, user_id, kind, created_at, expires_at,"
-                " alias, tags_json, make_default) VALUES(?,?,?,?,?,?,?,?)",
+                " alias, tags_json, make_default, invite_id) VALUES(?,?,?,?,?,?,?,?,?)",
                 (
                     code_hash, user_id, kind, _now_iso(), expires_at,
-                    alias or None, json.dumps(tags or []), int(make_default),
+                    alias or None, json.dumps(tags or []), int(make_default), invite_id,
                 ),
+            )
+            self._conn.commit()
+
+    def get_pairing_invite(self, invite_id: str) -> dict[str, Any] | None:
+        """Status do convite p/ a UI (quem gerou): nunca expõe o código em si."""
+        row = self._conn.execute(
+            "SELECT invite_id, user_id, kind, created_at, expires_at, used_at,"
+            " consumed_device, alias FROM pairing_codes WHERE invite_id = ?",
+            (invite_id,),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def set_pairing_consumed_device(self, code_hash: str, device_id: str) -> None:
+        """Marca QUAL device consumiu o convite (depois da troca código→token)."""
+        with self.write_lock:
+            self._conn.execute(
+                "UPDATE pairing_codes SET consumed_device = ? WHERE code_hash = ?",
+                (device_id, code_hash),
             )
             self._conn.commit()
 

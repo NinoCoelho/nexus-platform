@@ -252,3 +252,55 @@ async def test_pair_code_needs_password_and_is_single_use(tmp_path: Path):
         assert again.json() == wrong.json()
     finally:
         await _stop_gateway(gw)
+
+
+async def test_invite_status_new_device_closes_not_reconnect(tmp_path: Path):
+    """§Add machine: o dialog polla o CONVITE, não o connected geral.
+
+    Com um device já conectado, gerar convite novo não pode fechar o card:
+    status segue 'active' até ESTE convite ser consumido por um device novo.
+    """
+    gw = await _start_gateway(tmp_path, bridge_tools=["terminal"])
+    try:
+        master = await _master_token(gw)
+        async with gw.client(master) as m:
+            plan = (
+                await m.post(
+                    "/admin/plans", json={"name": "sat9", "quota_monthly_usd": 20.0}
+                )
+            ).json()
+            inv = (
+                await m.post(
+                    "/admin/invites",
+                    json={"email": "addmach@corp.com", "plan_id": plan["id"], "ttl_hours": 24},
+                )
+            ).json()
+        async with gw.client() as anon:
+            acc = await anon.post(
+                "/auth/accept", json={"token": inv["token"], "password": "pw-am"}
+            )
+        async with gw.client(acc.json()["token"]) as user:
+            # 1) primeiro satélite conectado (o "Mac do usuário")
+            first = await _mint(user, "pw-am")
+            _ack, _ws = await _hello(gw, first["token"], first["device_id"], close=False)
+
+            # 2) convite p/ a SEGUNDA máquina: segue active mesmo com connected=true
+            tk = (await user.post("/ext/reauth", json={"password": "pw-am"})).json()["ticket"]
+            inv2 = (
+                await user.post("/api/satellite/pair-code", json={"ticket": tk, "alias": "a1"})
+            ).json()
+            assert inv2.get("invite_id"), inv2
+            st = (await user.get(f"/api/satellite/invites/{inv2['invite_id']}")).json()
+            assert st["status"] == "active", st
+
+            # 3) segundo device consome ESTE convite → consumed + device certo
+            r = await user.post("/satellite/pair", json={"code": inv2["code"], "name": "srv a1"})
+            assert r.status_code == 200, r.text
+            dev2 = r.json()["device_id"]
+            st = (await user.get(f"/api/satellite/invites/{inv2['invite_id']}")).json()
+            assert st["status"] == "consumed", st
+            assert st["device_id"] == dev2, st
+            assert st.get("device_alias") == "a1", st
+        await _ws.close()
+    finally:
+        await _stop_gateway(gw)

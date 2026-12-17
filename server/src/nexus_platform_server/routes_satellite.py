@@ -149,9 +149,11 @@ def satellite_pair_code(payload: SatellitePairCodePayload, request: Request) -> 
     expires_at = (
         _dt.datetime.now(_dt.UTC) + _dt.timedelta(minutes=ext.PAIR_CODE_TTL_MIN)
     ).isoformat()
+    invite_id = f"inv-{uuid.uuid4().hex[:12]}"
     store.create_pairing_code(
         sha256_hex(raw), principal.user_id, KIND, expires_at,
         alias=alias, tags=payload.tags, make_default=payload.make_default,
+        invite_id=invite_id,
     )
     code = f"{raw[:4]}-{raw[4:]}"
     server = server_url(request)
@@ -160,7 +162,35 @@ def satellite_pair_code(payload: SatellitePairCodePayload, request: Request) -> 
         "code": code,  # fallback manual (digitar no app); o botão usa o deep_link
         "server": server,
         "expires_at": expires_at,
+        "invite_id": invite_id,  # status do convite (p/ a UI não fechar por reconexão alheia)
     }
+
+
+@router.get("/invites/{invite_id}")
+def satellite_invite_status(invite_id: str, request: Request) -> dict[str, Any]:
+    """Status do convite para QUEM o gerou (auth de sessão + dono do convite).
+
+    A UI polla isto com o convite aberto: fecha apenas quando ESTE convite foi
+    consumido (device novo entrou), nunca porque outro device conectou. O código
+    em si nunca aparece aqui — só o estado (active|consumed|expired).
+    """
+    principal = _principal(request)
+    row = request.app.state.platform.store.get_pairing_invite(invite_id)
+    if not row or str(row.get("user_id")) != principal.user_id or row.get("kind") != KIND:
+        raise ApiProblem(404, "invite not found", code="invite_not_found")
+    now = _dt.datetime.now(_dt.UTC).isoformat()
+    out: dict[str, Any] = {
+        "expires_at": str(row.get("expires_at") or ""),
+        "status": (
+            "consumed" if row.get("used_at") else ("expired" if str(row.get("expires_at") or "") <= now else "active")
+        ),
+    }
+    dev_id = str(row.get("consumed_device") or "")
+    if out["status"] == "consumed" and dev_id:
+        device = request.app.state.platform.store.get_device(principal.user_id, dev_id)
+        out["device_id"] = dev_id
+        out["device_alias"] = str((device or {}).get("alias") or "") if device else ""
+    return out
 
 
 @public_router.post("/satellite/pair")
@@ -189,6 +219,7 @@ def satellite_pair(payload: SatellitePairPayload, request: Request) -> dict[str,
         token_hash=sha256_hex(token),
         expires_at=expires_at,
     )
+    platform.store.set_pairing_consumed_device(sha256_hex(code), device_id)
     # alias legível e único por usuário (editável depois); o agente o usa em `target`
     uid = str(user["id"])
     # identidade escolhida na web (convite) vence o nome do computador
