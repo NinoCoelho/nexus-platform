@@ -335,6 +335,27 @@ pub fn cli(args: &[String]) -> Option<i32> {
                 }
             }
         }
+        Some("secret") => {
+            let Some(name) = args.get(2).filter(|a| !a.starts_with("--")) else {
+                eprintln!("uso: nexus-satellite hook secret <nome>   (gera/rotaciona o segredo HMAC do receptor HTTP)");
+                return Some(2);
+            };
+            match crate::receiver::new_secret(&data_dir, name) {
+                Ok(s) => {
+                    println!("{s}");
+                    eprintln!(
+                        "segredo de '{name}' (mostrado só agora). Assine: HMAC-SHA256 com esta string como chave sobre \"<timestamp>.<nonce>.<corpo>\".\nConfig: {} (bind padrão {}; fora do loopback exige tls_cert/tls_key). Reinicie o satélite.",
+                        crate::receiver::config_path(&data_dir).display(),
+                        crate::receiver::DEFAULT_BIND
+                    );
+                    Some(0)
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    Some(2)
+                }
+            }
+        }
         Some("list") => {
             for it in pending(&data_dir) {
                 println!("PENDING\t{}\t{}\t{}", it.id, it.hook, it.created_at);

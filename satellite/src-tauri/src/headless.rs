@@ -61,8 +61,9 @@ async fn main(args: &[String]) -> i32 {
         Some("interactive") => (settings.unattended, settings.read_only) = (false, false),
         Some("autonomous") => (settings.unattended, settings.read_only) = (true, false),
         Some("observer") => (settings.unattended, settings.read_only) = (false, true),
+        Some("edge") => (settings.unattended, settings.read_only, settings.edge) = (false, true, true),
         Some(other) => {
-            eprintln!("--profile '{other}' desconhecido (use interactive, autonomous ou observer)");
+            eprintln!("--profile '{other}' desconhecido (use interactive, autonomous, observer ou edge)");
             return 2;
         }
     }
@@ -153,6 +154,7 @@ async fn main(args: &[String]) -> i32 {
     }
     let mut rx = core.events.subscribe();
     tokio::spawn(crate::bridge::run(core.clone()));
+    tokio::spawn(crate::receiver::serve(core.clone()));
     let c2 = core.clone();
     tokio::spawn(async move {
         let mut last = ConnState::Unpaired;

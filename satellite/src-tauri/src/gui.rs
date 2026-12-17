@@ -566,6 +566,7 @@ pub fn run() {
             });
 
             tauri::async_runtime::spawn(crate::bridge::run(core.clone()));
+            tauri::async_runtime::spawn(crate::receiver::serve(core.clone()));
 
             if start_hidden && core.settings().server.is_some() {
                 hide_window(&handle);

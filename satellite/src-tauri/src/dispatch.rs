@@ -231,6 +231,17 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
             unattended: settings.unattended,
         });
         let pending_op = if let Origin::Pending { op_id, .. } = &origin { Some(op_id.clone()) } else { None };
+        // Perfil de borda: nenhuma tool remota, nunca (nem leitura).
+        if settings.edge {
+            audit_decision = "refused_edge";
+            if let Some(op) = &pending_op {
+                core.send(protocol::frame("pending_ack", json!({"op_id": op, "decision": "rejected"})));
+            }
+            return Err(ToolError::new(
+                "edge_device",
+                "este computador é um receptor de hooks (perfil edge): não executa ferramentas remotas",
+            ));
+        }
         // Modo só leitura: decisão local e anterior a qualquer confirmação.
         if settings.read_only && !is_read_only_call(&call.tool, &call.args) {
             audit_decision = "refused_read_only";

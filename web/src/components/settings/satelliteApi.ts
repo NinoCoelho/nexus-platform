@@ -25,7 +25,7 @@ export type SatelliteDevice = {
   read_only: boolean;
   unattended: boolean;
   /** Perfil declarado pelo satélite no hello (interactive | autonomous | observer). */
-  profile: "interactive" | "autonomous" | "observer";
+  profile: "interactive" | "autonomous" | "observer" | "edge";
   /** Quando o refresh vence (ISO); depois disso o app precisa parear de novo. Null = token permanente. */
   refresh_expires_at: string | null;
   last_seen: string;

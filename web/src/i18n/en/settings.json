@@ -258,6 +258,7 @@
   "settings.devices.profile.interactive": "interactive",
   "settings.devices.profile.autonomous": "autonomous",
   "settings.devices.profile.observer": "observer",
+  "settings.devices.profile.edge": "edge",
   "settings.devices.reauthBy": "pair again by {when}",
   "settings.devices.reauthExpired": "credential expired: pair again",
   "settings.devices.readOnly": "read-only",

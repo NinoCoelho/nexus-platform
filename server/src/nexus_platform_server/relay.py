@@ -152,7 +152,7 @@ def _parse_iso_ts(value: str) -> float:
         return 0.0
 
 
-_PROFILES = ("interactive", "autonomous", "observer")
+_PROFILES = ("interactive", "autonomous", "observer", "edge")
 
 
 def _derive_profile(d: dict[str, Any]) -> str:

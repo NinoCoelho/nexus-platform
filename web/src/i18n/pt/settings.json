@@ -258,6 +258,7 @@
   "settings.devices.profile.interactive": "interativo",
   "settings.devices.profile.autonomous": "autônomo",
   "settings.devices.profile.observer": "observador",
+  "settings.devices.profile.edge": "borda",
   "settings.devices.reauthBy": "parear de novo até {when}",
   "settings.devices.reauthExpired": "credencial expirada: pareie de novo",
   "settings.devices.readOnly": "só leitura",

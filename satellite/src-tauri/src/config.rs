@@ -29,6 +29,9 @@ pub struct Settings {
     /// (classificação local, não a do servidor): sem `terminal`, sem escrita, sem navegador.
     /// Leitura de arquivos, `net_check` e consulta de jobs seguem. Combina com `unattended`.
     pub read_only: bool,
+    /// Perfil de borda: máquina exposta à internet que SÓ recebe hooks. Recusa TODA tool remota e
+    /// anuncia zero capacidades (não é um shell remoto). Tem precedência sobre os demais perfis.
+    pub edge: bool,
     /// Arquivo da política de comandos do perfil autônomo. Vazio = `<data-dir>/policy.json` (ausente
     /// = sem política). Preenchido (`--policy FILE`) = EXIGIDO: se faltar ou estiver inválido, recusa tudo.
     pub policy_path: String,
@@ -68,6 +71,7 @@ impl Default for Settings {
             confirm_live_mutable: true,
             unattended: false,
             read_only: false,
+            edge: false,
             policy_path: String::new(),
             device_alias: None,
             server_key: None,
@@ -94,11 +98,15 @@ pub enum Profile {
     Autonomous,
     /// Só consultas.
     Observer,
+    /// Só recebe hooks: nenhuma tool remota.
+    Edge,
 }
 
 impl Settings {
     pub fn profile(&self) -> Profile {
-        if self.read_only {
+        if self.edge {
+            Profile::Edge
+        } else if self.read_only {
             Profile::Observer
         } else if self.unattended {
             Profile::Autonomous
@@ -299,6 +307,14 @@ impl TokenStore for FileStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edge_profile_wins_over_the_others() {
+        let s = Settings { edge: true, read_only: true, unattended: true, ..Settings::default() };
+        assert_eq!(s.profile(), Profile::Edge);
+        assert_eq!(serde_json::to_string(&s.profile()).unwrap(), "\"edge\"");
+        assert_eq!(Settings::default().profile(), Profile::Interactive);
+    }
 
     #[test]
     fn file_store_roundtrip_and_private_mode() {

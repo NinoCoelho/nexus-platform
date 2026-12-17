@@ -14,6 +14,7 @@ pub mod dispatch;
 pub mod gui;
 pub mod headless;
 pub mod hooks;
+pub mod receiver;
 pub mod i18n;
 pub mod logx;
 pub mod pairing;

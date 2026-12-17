@@ -195,7 +195,7 @@ async fn session(core: &Arc<Core>, server: &str, token: &str) -> End {
                 .iter()
                 .map(|p| p.to_string_lossy().into_owned())
                 .collect::<Vec<_>>(),
-            "capabilities": crate::tools::SUPPORTED_TOOLS,
+            "capabilities": if settings.edge { &[][..] } else { crate::tools::SUPPORTED_TOOLS },
             "supported_protocol_versions": SUPPORTED_PROTOCOLS,
             "jobs": core.jobs.hello_jobs(),
         }),
