@@ -116,7 +116,9 @@ async def test_terminal_job_goes_to_connected_satellite_and_tool_progress_is_acc
                              json={"tool": "terminal_job", "args": {"action": "list"}})
             await sat
             assert r.status_code == 200, r.text
-            assert r.json()["result"] == {"jobs": []}
+            res = r.json()["result"]
+            # o gateway acrescenta QUAL computador executou (multi-satélite)
+            assert res.pop("executed_on")["device_id"] == "dev-1" and res == {"jobs": []}
             await ws.close()
     finally:
         await _stop(server)

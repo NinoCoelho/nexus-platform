@@ -40,6 +40,8 @@ TOOL_MUTABILITY: dict[str, bool] = {
     "terminal_job": True,
     "filesystem": True,
     "site_credential_fill": True,
+    # diagnóstico de rede (ping/porta/HTTP GET): nunca altera o computador
+    "net_check": False,
 }
 
 
@@ -102,6 +104,31 @@ class BridgeOffline(Exception):
 
 class BridgeTimeout(Exception):
     code = "timeout"
+
+
+class TargetError(Exception):
+    """Falha ao escolher o satélite-alvo (multi-máquina). ``code`` vai ao agente."""
+
+    code = "target_error"
+    status = 409
+
+    def __init__(self, message: str, devices: list[dict[str, Any]] | None = None) -> None:
+        super().__init__(message)
+        self.message = message
+        self.devices = devices or []
+
+
+class AmbiguousTarget(TargetError):
+    code = "ambiguous_target"
+
+
+class TargetNotFound(TargetError):
+    code = "target_not_found"
+    status = 404
+
+
+class TargetOffline(TargetError):
+    code = "target_offline"
 
 
 class TicketDenied(Exception):
@@ -190,12 +217,11 @@ class RelayHub:
 
     def dequeue_for_user(self, device_id: str, user_id: str) -> list[dict[str, Any]]:
         """Expira antigas + entrega as queued do usuário no device que acabou
-        de conectar (2b: qualquer device do usuário; roteamento fino por
-        device de origem é 2c)."""
+        de conectar: as destinadas a ele + as sem alvo (legado, device_id='')."""
         self.store.expire_old_pending(
             (_dt.datetime.now(_dt.UTC) - _dt.timedelta(seconds=self.PENDING_TTL_SECS)).isoformat()
         )
-        ops = self.store.queued_pending_ops_for_user(user_id)
+        ops = self.store.queued_pending_ops_for_device(user_id, device_id)
         out: list[dict[str, Any]] = []
         now = _now_iso_ts()
         for op in ops:
@@ -217,12 +243,99 @@ class RelayHub:
     def user_devices_connected(self, user_id: str) -> list[str]:
         return [d for d, u in self._user_of.items() if u == user_id]
 
+    # --- multi-satélite: escolha do alvo ------------------------------------
+    def describe_devices(self, user_id: str) -> list[dict[str, Any]]:
+        """Catálogo dos satélites do usuário (sem segredos) — base do erro de
+        ambiguidade, de ``list_devices`` e da UI."""
+        out: list[dict[str, Any]] = []
+        for d in self.store.list_devices_of_kind(user_id, "satellite"):
+            # convite ainda não usado (nunca conectou) não é dispositivo
+            if not d.get("last_seen") and not self.is_connected(str(d["device_id"])):
+                continue
+            if not d.get("alias"):  # satélite pareado antes do multi-máquina
+                d["alias"] = self.store.assign_alias(
+                    user_id, str(d["device_id"]), str(d.get("name") or "satellite")
+                )
+            out.append(
+                {
+                    "device_id": d["device_id"],
+                    "alias": d.get("alias") or d["device_id"],
+                    "name": d.get("name"),
+                    "tags": json.loads(d.get("tags_json") or "[]"),
+                    "default": bool(d.get("is_default")),
+                    "os": d.get("os"),
+                    "hostname": d.get("hostname"),
+                    "tools": json.loads(d.get("capabilities_json") or "[]"),
+                    "allowed_roots": json.loads(d.get("allowed_roots_json") or "[]"),
+                    "read_only": bool(d.get("read_only")),
+                    "unattended": bool(d.get("unattended")),
+                    "online": self.is_connected(str(d["device_id"])),
+                    "last_seen": d.get("last_seen"),
+                }
+            )
+        return out
+
+    def resolve_target(
+        self, user_id: str, target: str | None, *, allow_offline: bool = False
+    ) -> str | None:
+        """Escolhe o satélite. Devolve ``device_id``; ``None`` = nenhum conectado
+        (sem ``target``) → o chamador mantém o comportamento antigo (sandbox/park).
+
+        - ``target`` (alias ou device_id): precisa ser do usuário; offline ⇒
+          ``TargetOffline`` (ou o device_id mesmo assim, se ``allow_offline`` — park).
+        - sem ``target``: 1 online ⇒ ele; 2+ ⇒ o marcado como padrão (se online),
+          senão ``AmbiguousTarget``.
+        """
+        devices = self.describe_devices(user_id)
+        if target:
+            want = target.strip().lower()
+            match = next(
+                (d for d in devices if want in (str(d["alias"]).lower(), str(d["device_id"]).lower())),
+                None,
+            )
+            if match is None:  # inexistente e de outro usuário são indistinguíveis
+                raise TargetNotFound(
+                    f"no computer named {target!r}; use one of: "
+                    + (", ".join(str(d["alias"]) for d in devices) or "(none paired)"),
+                    devices,
+                )
+            if not match["online"] and not allow_offline:
+                raise TargetOffline(f"computer {match['alias']!r} is offline", devices)
+            return str(match["device_id"])
+        # conexões vivas são a verdade; o banco só enriquece (alias/padrão)
+        known = {str(d["device_id"]): d for d in devices}
+        online = [
+            known.get(did)
+            or {"device_id": did, "alias": did, "tags": [], "default": False, "os": None, "online": True}
+            for did in self.user_devices_connected(user_id)
+        ]
+        if not online:
+            return None
+        if len(online) == 1:
+            return str(online[0]["device_id"])
+        default = next((d for d in online if d["default"]), None)
+        if default is not None:
+            return str(default["device_id"])
+        raise AmbiguousTarget(
+            "more than one computer is connected; pass `target` with one of: "
+            + ", ".join(str(d["alias"]) for d in online),
+            online,
+        )
+
     # --- dispatch (worker → satélite) --------------------------------------
     async def dispatch(
-        self, user_id: str, tool: str, args: dict[str, Any], timeout_ms: int
+        self,
+        user_id: str,
+        tool: str,
+        args: dict[str, Any],
+        timeout_ms: int,
+        device_id: str | None = None,
     ) -> dict[str, Any]:
-        devices = self.user_devices_connected(user_id)
-        if not devices:
+        """``device_id`` já resolvido (``resolve_target``). ``None`` = escolher aqui
+        (sem alvo: 1 online / padrão; nenhum online ⇒ park sem alvo)."""
+        if device_id is None:
+            device_id = self.resolve_target(user_id, None)
+        if device_id is None or not self.is_connected(device_id):
             # Park (pending-ops.md): fila no stub de presença; o satélite
             # executa no connect (dequeue). O worker recebe device_offline+op_id.
             op_id = uuid.uuid4().hex
@@ -230,7 +343,7 @@ class RelayHub:
             self.store.insert_pending_op(
                 op_id=op_id,
                 user_id=user_id,
-                device_id="",
+                device_id=device_id or "",
                 call_json=_frame(
                     "tool_call",
                     call_id=op_id,
@@ -244,7 +357,6 @@ class RelayHub:
                 parked_at=_now_iso(),
             )
             raise BridgeOffline(op_id=op_id)
-        device_id = devices[0]
         call_id = uuid.uuid4().hex
         loop = asyncio.get_running_loop()
         fut: asyncio.Future = loop.create_future()
@@ -276,7 +388,7 @@ class RelayHub:
                     ),
                 )
             result = await asyncio.wait_for(fut, timeout=timeout_ms / 1000.0)
-            return result
+            return {**result, "_device_id": device_id}
         except asyncio.TimeoutError:
             raise BridgeTimeout() from None
         finally:
@@ -379,6 +491,7 @@ class RelayHub:
             # Handshake primeiro; pendências parkadas e catálogo vêm depois,
             # nesta ordem (pending-ops.md / §14.1). pending_count = real.
             user_id = self._user_of.get(device_id, "")
+            self._persist_hello(device_id, frame)
             ops = self.dequeue_for_user(device_id, user_id) if user_id else []
             await self._send(
                 ws,
@@ -411,6 +524,26 @@ class RelayHub:
         else:
             # aditivo dentro do major: no-op com aviso (bridge §3)
             print(f"relay: frame desconhecido ignorado: {ftype!r}", flush=True)
+
+    def _persist_hello(self, device_id: str, frame: dict[str, Any]) -> None:
+        """Guarda os/hostname/ferramentas/pastas que o satélite declara (best-effort)."""
+
+        def _strs(v: Any) -> list[str]:
+            return [str(x)[:200] for x in v][:64] if isinstance(v, list) else []
+
+        mode = frame.get("mode") if isinstance(frame.get("mode"), dict) else {}
+        try:
+            self.store.update_device_hello(
+                device_id,
+                os_name=str(frame.get("os") or "")[:40] or None,
+                hostname=str(frame.get("hostname") or "")[:100] or None,
+                capabilities=_strs(frame.get("capabilities")),
+                allowed_roots=_strs(frame.get("allowed_roots")),
+                read_only=bool(mode.get("read_only")),
+                unattended=bool(mode.get("unattended")),
+            )
+        except Exception:
+            log.exception("relay: falha ao persistir hello de %s", device_id)
 
     def _catalog_frame(self) -> str:
         return _frame(
@@ -538,6 +671,26 @@ def _err(status: int, code: str, message: str) -> JSONResponse:
     )
 
 
+@router.get("/internal/bridge/devices")
+async def bridge_devices(request: Request) -> JSONResponse:
+    """Catálogo dos computadores do usuário para a tool `list_devices` (somente leitura)."""
+    from .llm_proxy import _instance_handle
+
+    platform = request.app.state.platform
+    handle, auth_error = _instance_handle(request)
+    if auth_error is not None:
+        return auth_error
+    devices = platform.relay_hub.describe_devices(handle.user_id)
+    for d in devices:
+        d.pop("device_id", None)  # o modelo endereça por alias, nunca por id interno
+        d.pop("name", None)
+    return JSONResponse({"ok": True, "devices": devices})
+
+
+# Sempre no gateway/extensão: nunca escolhem satélite (nem exigem desambiguação).
+_GATEWAY_LOCAL_TOOLS = frozenset({"socket", "page"})
+
+
 @router.post("/internal/bridge/dispatch")
 async def bridge_dispatch(request: Request) -> JSONResponse:
     """Worker → gateway → satélite. Auth = token efêmero de instância."""
@@ -558,6 +711,34 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
     if not isinstance(args, dict):
         return _err(400, "invalid_request", "'args' deve ser objeto")
     timeout_ms = int(body.get("timeout_ms") or 600000)
+    # Multi-satélite: `target` = alias/device_id do computador, ou "server" (sandbox).
+    # Sai dos args para o satélite nunca ver um campo que não é dele.
+    arg_target = args.pop("target", None)
+    target = str(body.get("target") or arg_target or "").strip() or None
+    hub = platform.relay_hub
+    parking = body.get("on_offline") == "park"
+    to_server = target is not None and target.lower() == "server"
+    if to_server and tool not in ("terminal", "terminal_job"):
+        return _err(400, "invalid_target", "target 'server' only applies to terminal/terminal_job")
+    device_id: str | None = None
+    if tool not in _GATEWAY_LOCAL_TOOLS and not to_server:
+        try:
+            device_id = hub.resolve_target(handle.user_id, target, allow_offline=parking)
+        except TargetError as exc:
+            return JSONResponse(
+                {
+                    "error": {
+                        "message": exc.message,
+                        "type": exc.code,
+                        "code": exc.code,
+                        "devices": [
+                            {k: d.get(k) for k in ("alias", "tags", "os", "online", "default")}
+                            for d in exc.devices
+                        ],
+                    }
+                },
+                status_code=exc.status,
+            )
 
     # §14.1 — entitlement: satellite é permissão de plano — default PERMITIDO
     # (flag ausente/true); plano pode restringir explicitamente com false.
@@ -570,8 +751,7 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
     if (
         tool == "terminal"
         and user
-        and body.get("on_offline") != "park"
-        and not platform.relay_hub.user_devices_connected(handle.user_id)
+        and (to_server or (not parking and device_id is None))
     ):
         from .terminal_dispatch import server_terminal
         from .terminal_sandbox import terminal_policy
@@ -597,7 +777,7 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
     # o sandbox do gateway (can_server_terminal + terminal_max_jobs > 0); sem os dois,
     # erro explícito — um `start` não é estacionado na fila (executaria horas depois).
     # docs/server-terminal.md.
-    if tool == "terminal_job" and not platform.relay_hub.user_devices_connected(handle.user_id):
+    if tool == "terminal_job" and (to_server or device_id is None):
         from .terminal_dispatch import server_terminal_job
         from .terminal_sandbox import terminal_policy as _tp
 
@@ -612,6 +792,11 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
             sandbox=getattr(platform, "terminal_sandbox", None),
             store=platform.store, user=user, policy=job_policy, args=args,
             confirmed=body.get("confirmed") is True,
+        )
+    if to_server:  # pediu o servidor explicitamente e o plano não o permite: nunca cai no satélite
+        return _err(
+            403, "terminal_not_enabled",
+            "server terminal is not enabled for your group — pick a computer with `target`",
         )
     # Tool `socket` (docs/server-socket.md): SEMPRE no gateway, nunca no satélite
     # nem no worker. Permissão = flag do grupo + allowlist de destinos.
@@ -641,7 +826,9 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
     if flags.get("can_satellite") is False:
         return _err(403, "satellite_not_enabled", "satellite capability not enabled for this plan")
     try:
-        result = await platform.relay_hub.dispatch(handle.user_id, str(tool), args, timeout_ms)
+        result = await hub.dispatch(
+            handle.user_id, str(tool), args, timeout_ms, device_id=device_id
+        )
     except BridgeOffline as exc:
         return JSONResponse(
             {
@@ -658,8 +845,20 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
         return _err(504, "timeout", "satellite did not respond within timeout_ms")
     ok = bool(result.get("ok"))
     payload: dict[str, Any] = {"ok": ok, "call_id": result.get("call_id")}
+    ran_on = next(
+        (d for d in hub.describe_devices(handle.user_id) if d["device_id"] == result.get("_device_id")),
+        None,
+    )
     if ok:
         payload["result"] = result.get("result")
+        if ran_on and isinstance(payload["result"], dict):
+            # o worker lê `result.executed_on` para avisar mudança de destino
+            # o satélite já informa kind/os/cwd; o gateway acrescenta QUAL computador
+            payload["result"]["executed_on"] = {
+                **(payload["result"].get("executed_on") or {"kind": "satellite", "os": ran_on["os"]}),
+                "alias": ran_on["alias"],
+                "device_id": ran_on["device_id"],
+            }
     else:
         payload["error"] = result.get("error") or {
             "code": "execution_failed",

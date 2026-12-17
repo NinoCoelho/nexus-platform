@@ -37,8 +37,8 @@ CAPABILITY_STATE_FILE = "capability-state.json"
 
 # Tools que só o satélite executa (o servidor não tem equivalente). `terminal_job`
 # também roda no sandbox do servidor (plano com jobs) — ver bridge_tools_for_plan.
-SATELLITE_ONLY_TOOLS = frozenset({"filesystem"})
-SATELLITE_TOOLS_HINT = "terminal, terminal_job, filesystem, browser"
+SATELLITE_ONLY_TOOLS = frozenset({"filesystem", "net_check"})
+SATELLITE_TOOLS_HINT = "terminal, terminal_job, filesystem, browser, net_check"
 
 
 def bridge_tools_for_plan(

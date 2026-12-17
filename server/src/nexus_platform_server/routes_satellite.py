@@ -28,7 +28,7 @@ from typing import Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .auth import Principal
 from .capabilities import plan_flags
@@ -79,6 +79,7 @@ def onboarding_status(request: Request) -> dict[str, Any]:
     return {
         "eligible": _satellite_enabled(platform, principal.user_id),
         "connected": _connected(platform, principal.user_id),
+        "connected_count": len(platform.relay_hub.user_devices_connected(principal.user_id)),
     }
 
 
@@ -140,6 +141,8 @@ def satellite_pair(payload: SatellitePairPayload, request: Request) -> dict[str,
         token_hash=sha256_hex(token),
         expires_at=expires_at,
     )
+    # alias legível e único por usuário (editável depois); o agente o usa em `target`
+    platform.store.assign_alias(str(user["id"]), device_id, payload.name or "satellite")
     return {"device_id": device_id, "device_token": token}  # token: uma única vez
 
 
@@ -152,19 +155,52 @@ def list_my_devices(request: Request) -> list[dict[str, Any]]:
     principal = _principal(request)
     platform = request.app.state.platform
     out = []
-    for d in platform.store.list_devices(principal.user_id):
-        if d.get("kind") != "satellite" or d.get("revoked_at") or not d.get("last_seen"):
-            continue
+    for d in platform.relay_hub.describe_devices(principal.user_id):
         out.append(
             {
-                "device_id": d["device_id"],
+                **d,
                 "name": d.get("name") or "satellite",
-                "last_seen": d.get("last_seen"),
-                "connected": platform.relay_hub.is_connected(str(d["device_id"])),
+                "connected": d["online"],  # compat com o cliente antigo
             }
         )
     out.sort(key=lambda d: str(d["last_seen"]), reverse=True)
     return out
+
+
+class DeviceProfilePayload(BaseModel):
+    alias: str | None = Field(default=None, max_length=60)
+    tags: list[str] | None = Field(default=None, max_length=12)
+    default: bool | None = None
+
+
+@router.patch("/devices/{device_id}")
+def update_my_device(
+    device_id: str, payload: DeviceProfilePayload, request: Request
+) -> dict[str, Any]:
+    """Alias, tags e padrão de um satélite (só do próprio usuário)."""
+    principal = _principal(request)
+    platform = request.app.state.platform
+    err = platform.store.update_device_profile(
+        principal.user_id,
+        device_id,
+        alias=payload.alias,
+        tags=payload.tags,
+        is_default=payload.default,
+    )
+    if err == "not_found":
+        raise ApiProblem(404, "device not found", code="device_not_found")
+    if err:
+        raise ApiProblem(409, "alias unavailable", code=err)
+    return {
+        "device": next(
+            (
+                d
+                for d in platform.relay_hub.describe_devices(principal.user_id)
+                if d["device_id"] == device_id
+            ),
+            None,
+        )
+    }
 
 
 @router.delete("/devices/{device_id}")

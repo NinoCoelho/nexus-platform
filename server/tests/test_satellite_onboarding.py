@@ -98,7 +98,7 @@ async def test_onboarding_pair_and_hello(tmp_path: Path):
         async with gw.client(user_token) as user:
             # 1. elegível, ainda não conectado
             status = (await user.get("/api/satellite/onboarding")).json()
-            assert status == {"eligible": True, "connected": False}
+            assert status == {"eligible": True, "connected": False, "connected_count": 0}
 
             # 2. mint: token sai uma vez, banco guarda só hash + janela
             pair = await _mint(user, "pw-on")
@@ -170,7 +170,7 @@ async def test_onboarding_denied_without_plan_flag(tmp_path: Path):
 
         async with gw.client(user_token) as user:
             status = (await user.get("/api/satellite/onboarding")).json()
-            assert status == {"eligible": False, "connected": False}
+            assert status == {"eligible": False, "connected": False, "connected_count": 0}
             tk = (await user.post("/ext/reauth", json={"password": "pw-ns"})).json()["ticket"]
             denied = await user.post("/api/satellite/pair-code", json={"ticket": tk})
             assert denied.status_code == 403  # negação limpa: sem card, sem token

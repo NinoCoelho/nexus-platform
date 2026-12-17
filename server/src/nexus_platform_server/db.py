@@ -282,6 +282,17 @@ class PlatformStore:
             # criados antes da coluna ganham aqui):
             self._ensure_column("devices", "expires_at", "TEXT")  # §14.1
             self._ensure_column("devices", "client_version", "TEXT")  # versão da extensão pareada
+            # Multi-satélite: identidade legível + metadados do hello.
+            self._ensure_column("devices", "alias", "TEXT")
+            self._ensure_column("devices", "tags_json", "TEXT NOT NULL DEFAULT '[]'")
+            self._ensure_column("devices", "is_default", "INTEGER NOT NULL DEFAULT 0")
+            self._ensure_column("devices", "os", "TEXT")
+            self._ensure_column("devices", "hostname", "TEXT")
+            self._ensure_column("devices", "capabilities_json", "TEXT NOT NULL DEFAULT '[]'")
+            self._ensure_column("devices", "allowed_roots_json", "TEXT NOT NULL DEFAULT '[]'")
+            # modos declarados pelo satélite (informativos: a recusa é local ao satélite)
+            self._ensure_column("devices", "read_only", "INTEGER NOT NULL DEFAULT 0")
+            self._ensure_column("devices", "unattended", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column("models", "provider_id", "TEXT")  # fase 5
             # Capacidades do modelo: janela de contexto (NULL = desconhecida)
             # e visão — o spawn repassa ao core, o proxy filtra imagens.
@@ -661,7 +672,10 @@ class PlatformStore:
 
     def list_devices_of_kind(self, user_id: str, kind: str) -> list[dict[str, Any]]:
         rows = self._conn.execute(
-            "SELECT device_id, name, kind, created_at, last_seen, client_version FROM devices "
+            "SELECT device_id, name, kind, created_at, last_seen, client_version, alias,"
+            " tags_json, is_default, os, hostname, capabilities_json, allowed_roots_json,"
+            " read_only, unattended"
+            " FROM devices "
             "WHERE user_id = ? AND kind = ? AND revoked_at IS NULL ORDER BY created_at DESC",
             (user_id, kind),
         ).fetchall()
@@ -707,6 +721,132 @@ class PlatformStore:
                 "SELECT device_id, user_id, name, kind, last_seen, revoked_at FROM devices"
             ).fetchall()
         return [dict(r) for r in rows]
+
+    # --- multi-satélite: perfil do device ----------------------------------
+    @staticmethod
+    def slugify_alias(text: str) -> str:
+        import re
+
+        slug = re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")[:32]
+        return slug or "satellite"
+
+    def assign_alias(self, user_id: str, device_id: str, base: str) -> str:
+        """Dá ao device um alias único por usuário (``base``, ``base-2``…).
+
+        Idempotente: se o device já tem alias, devolve-o sem mudar."""
+        with self.write_lock:
+            cur = self._conn.execute(
+                "SELECT alias FROM devices WHERE device_id = ? AND user_id = ?",
+                (device_id, user_id),
+            ).fetchone()
+            if cur is None:
+                return ""
+            if cur["alias"]:
+                return str(cur["alias"])
+            taken = {
+                str(r["alias"])
+                for r in self._conn.execute(
+                    "SELECT alias FROM devices WHERE user_id = ? AND alias IS NOT NULL",
+                    (user_id,),
+                ).fetchall()
+            }
+            root = self.slugify_alias(base)
+            alias, n = root, 2
+            while alias in taken or alias == "server":  # 'server' = sandbox do gateway
+                alias = f"{root}-{n}"
+                n += 1
+            self._conn.execute(
+                "UPDATE devices SET alias = ? WHERE device_id = ?", (alias, device_id)
+            )
+            self._conn.commit()
+            return alias
+
+    def get_device(self, user_id: str, device_id: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT * FROM devices WHERE device_id = ? AND user_id = ? AND revoked_at IS NULL",
+            (device_id, user_id),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def update_device_hello(
+        self,
+        device_id: str,
+        *,
+        os_name: str | None,
+        hostname: str | None,
+        capabilities: list[str],
+        allowed_roots: list[str],
+        read_only: bool = False,
+        unattended: bool = False,
+    ) -> None:
+        """Persiste o que o satélite declara no ``hello`` (não toca alias/tags/default)."""
+        with self.write_lock:
+            self._conn.execute(
+                "UPDATE devices SET os = ?, hostname = ?, capabilities_json = ?,"
+                " allowed_roots_json = ?, read_only = ?, unattended = ? WHERE device_id = ?",
+                (
+                    os_name,
+                    hostname,
+                    json.dumps(capabilities, ensure_ascii=False),
+                    json.dumps(allowed_roots, ensure_ascii=False),
+                    int(read_only),
+                    int(unattended),
+                    device_id,
+                ),
+            )
+            self._conn.commit()
+
+    def update_device_profile(
+        self,
+        user_id: str,
+        device_id: str,
+        *,
+        alias: str | None = None,
+        tags: list[str] | None = None,
+        is_default: bool | None = None,
+    ) -> str | None:
+        """Edição do usuário. Devolve None se ok, ou o código do erro
+        (``not_found`` | ``alias_taken`` | ``alias_reserved``)."""
+        with self.write_lock:
+            row = self._conn.execute(
+                "SELECT device_id FROM devices WHERE device_id = ? AND user_id = ?"
+                " AND revoked_at IS NULL",
+                (device_id, user_id),
+            ).fetchone()
+            if row is None:
+                return "not_found"
+            if alias is not None:
+                slug = self.slugify_alias(alias)
+                if slug == "server":
+                    return "alias_reserved"
+                clash = self._conn.execute(
+                    "SELECT 1 FROM devices WHERE user_id = ? AND alias = ? AND device_id != ?",
+                    (user_id, slug, device_id),
+                ).fetchone()
+                if clash:
+                    return "alias_taken"
+                self._conn.execute(
+                    "UPDATE devices SET alias = ? WHERE device_id = ?", (slug, device_id)
+                )
+            if tags is not None:
+                clean = sorted({self.slugify_alias(t) for t in tags if str(t).strip()})[:12]
+                self._conn.execute(
+                    "UPDATE devices SET tags_json = ? WHERE device_id = ?",
+                    (json.dumps(clean), device_id),
+                )
+            if is_default is True:
+                self._conn.execute(
+                    "UPDATE devices SET is_default = 0 WHERE user_id = ?", (user_id,)
+                )
+                self._conn.execute(
+                    "UPDATE devices SET is_default = 1 WHERE device_id = ?", (device_id,)
+                )
+            elif is_default is False:
+                self._conn.execute(
+                    "UPDATE devices SET is_default = 0 WHERE device_id = ?", (device_id,)
+                )
+            self._conn.commit()
+            return None
 
     def revoke_device(self, device_id: str) -> bool:
         with self.write_lock:
@@ -1005,6 +1145,15 @@ class PlatformStore:
             "SELECT * FROM pending_ops WHERE user_id = ? AND status = 'queued'"
             " ORDER BY parked_at",
             (user_id,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def queued_pending_ops_for_device(self, user_id: str, device_id: str) -> list[dict[str, Any]]:
+        """Ops queued destinadas a este device + as sem alvo (legado, device_id='')."""
+        rows = self._conn.execute(
+            "SELECT * FROM pending_ops WHERE user_id = ? AND status = 'queued'"
+            " AND (device_id = ? OR device_id = '') ORDER BY parked_at",
+            (user_id, device_id),
         ).fetchall()
         return [dict(r) for r in rows]
 
