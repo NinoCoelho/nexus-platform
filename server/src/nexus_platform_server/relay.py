@@ -100,6 +100,33 @@ def _ticket_domain(tool: str, args: dict[str, Any]) -> str:
     return ""
 
 
+_SENSOR_NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
+MAX_SENSORS = 32
+
+
+def sanitize_sensors(raw: Any) -> list[dict[str, str]]:
+    """Entrada do satélite não é confiável: até 32, nome no formato de id, textos curtos."""
+    out: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "")
+        if not _SENSOR_NAME_RE.match(name) or name in seen:
+            continue
+        seen.add(name)
+        out.append(
+            {
+                "name": name,
+                "kind": str(item.get("kind") or "")[:20],
+                "metric": str(item.get("metric") or "")[:40],
+            }
+        )
+        if len(out) >= MAX_SENSORS:
+            break
+    return out
+
+
 class BridgeOffline(Exception):
     code = "device_offline"
 
@@ -323,6 +350,7 @@ class RelayHub:
                     "hostname": d.get("hostname"),
                     "tools": json.loads(d.get("capabilities_json") or "[]"),
                     "allowed_roots": json.loads(d.get("allowed_roots_json") or "[]"),
+                    "sensors": json.loads(d.get("sensors_json") or "[]"),
                     "read_only": bool(d.get("read_only")),
                     "unattended": bool(d.get("unattended")),
                     "profile": d.get("profile") or _derive_profile(d),
@@ -585,6 +613,8 @@ class RelayHub:
             if ops:
                 await self._send(ws, _frame("pending_dequeue", ops=ops))
             await self._send(ws, self._catalog_frame())
+        elif ftype == "sensors":
+            self._persist_sensors(device_id, frame.get("sensors"))
         elif ftype == "hook_event":
             await self._handle_hook_event(device_id, frame, ws)
         elif ftype in ("pong", "tool_progress"):
@@ -676,8 +706,17 @@ class RelayHub:
                     else None
                 ),
             )
+            # hello de satélite antigo não traz "sensors": vira lista vazia
+            self._persist_sensors(device_id, frame.get("sensors"))
         except Exception:
             log.exception("relay: falha ao persistir hello de %s", device_id)
+
+    def _persist_sensors(self, device_id: str, raw: Any) -> None:
+        """Sensores locais (nome/kind/metric) anunciados pelo satélite; sanitiza e guarda."""
+        try:
+            self.store.update_device_sensors(device_id, sanitize_sensors(raw))
+        except Exception:
+            log.exception("relay: falha ao persistir sensores de %s", device_id)
 
     def _catalog_frame(self) -> str:
         return _frame(

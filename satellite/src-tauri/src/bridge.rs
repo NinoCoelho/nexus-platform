@@ -198,6 +198,7 @@ async fn session(core: &Arc<Core>, server: &str, token: &str) -> End {
             "capabilities": if settings.edge { &[][..] } else { crate::tools::SUPPORTED_TOOLS },
             "supported_protocol_versions": SUPPORTED_PROTOCOLS,
             "jobs": core.jobs.hello_jobs(),
+            "sensors": crate::sensors::hello_list(&core.data_dir),
         }),
     );
     let _ = tx.send(hello);

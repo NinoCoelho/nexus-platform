@@ -204,6 +204,7 @@
   "workflows.ed.trig.remove": "Remove trigger",
   "workflows.ed.trig.rotate": "Generate new address",
   "workflows.ed.trig.rotated": "New address generated; the old one stopped working",
+  "workflows.ed.trig.sensorNone": "No sensors announced — type the name (e.g. disk-full)",
   "workflows.ed.trig.sensorNote": "The sensor is defined on the satellite (sensors.json). Here you only pick which sensor starts this workflow.",
   "workflows.ed.trig.webhookNeedsSave": "Save and enable the workflow to generate the secret address.",
   "workflows.ed.trig.webhookNote": "Served by your worker (/webhook/<token>). The gateway does not publish this path to the internet: call it from the worker's address (local network or tailnet).",

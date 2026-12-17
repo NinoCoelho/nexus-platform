@@ -21,6 +21,8 @@ export type SatelliteDevice = {
   hostname: string | null;
   tools: string[];
   allowed_roots: string[];
+  /** Sensores locais anunciados pelo satélite (só nome/kind/metric; vazio em satélites antigos). */
+  sensors?: { name: string; kind: string; metric: string }[];
   /** Modos declarados pelo satélite (a recusa é sempre local à máquina). */
   read_only: boolean;
   unattended: boolean;

@@ -173,6 +173,35 @@ async def test_hello_persists_metadata_but_not_user_fields(tmp_path: Path):
         server.should_exit = True
 
 
+async def test_sensors_announced_in_hello_and_updated_by_frame(tmp_path: Path):
+    app, server, _ = await _serve(tmp_path)
+    try:
+        uid = _user(app, None)
+        _pair(app, uid, "dev-a", "Laptop", online=True)
+        hub = app.state.platform.relay_hub
+
+        async def _send(ws, frame):
+            pass
+
+        hub._send = _send  # type: ignore[method-assign]
+        many = [{"name": f"s{i}", "kind": "sys", "metric": "cpu_pct"} for i in range(40)]
+        bad = [{"name": "Bad Name"}, {"name": "x" * 80}, "str", {"name": "ok", "kind": "k" * 99, "metric": "m", "target": "/x"}]
+        hello = {"protocol_version": 1, "type": "hello", "sensors": bad + many}
+        await hub.handle_incoming("dev-a", json.dumps(hello), SimpleNamespace())
+        (d,) = hub.describe_devices(uid)
+        assert len(d["sensors"]) == 32 and d["sensors"][0] == {"name": "ok", "kind": "k" * 20, "metric": "m"}
+        frame = {"protocol_version": 1, "type": "sensors", "sensors": [{"name": "disco", "kind": "sys", "metric": "disk_pct"}]}
+        await hub.handle_incoming("dev-a", json.dumps(frame), SimpleNamespace())
+        (d,) = hub.describe_devices(uid)
+        assert d["sensors"] == [{"name": "disco", "kind": "sys", "metric": "disk_pct"}]
+        # satélite antigo: hello sem "sensors" zera a lista
+        await hub.handle_incoming("dev-a", json.dumps({"protocol_version": 1, "type": "hello"}), SimpleNamespace())
+        (d,) = hub.describe_devices(uid)
+        assert d["sensors"] == []
+    finally:
+        server.should_exit = True
+
+
 async def test_profile_rules_alias_unique_default_exclusive(tmp_path: Path):
     app, server, _ = await _serve(tmp_path)
     try:

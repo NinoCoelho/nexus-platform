@@ -48,6 +48,9 @@ TRIGGERS: dict[str, dict[str, Any]] = {
                     {"device": {"type": _S, "x-widget": "device", "title": "Device"},
                      "sensor": {"type": _S, "x-widget": "sensor", "title": "Sensor"},
                      "state": {"type": _S, "enum": ["fired", "cleared", "any"], "title": "State"}},
-                    {"hook": "string", "source": "string", "body": "object"},
-                    {"hook": "sensor-disk", "source": "satellite:laptop", "body": {"state": "fired", "value": "91"}}, ("sensor",)),
+                    {"hook": "string", "source": "string", "body.sensor": "string", "body.state": "string",
+                     "body.value": "number", "body.metric": "string", "body.kind": "string", "body.at": "string"},
+                    {"hook": "sensor-disk", "source": "satellite:laptop",
+                     "body": {"sensor": "disk", "kind": "sys", "metric": "disk_pct", "state": "fired", "value": 91.2,
+                              "at": "2026-01-01T09:00:00.000Z"}}, ("sensor",)),
 }

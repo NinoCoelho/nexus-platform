@@ -204,6 +204,7 @@
   "workflows.ed.trig.remove": "Quitar disparador",
   "workflows.ed.trig.rotate": "Generar nueva dirección",
   "workflows.ed.trig.rotated": "Nueva dirección generada; la anterior dejó de funcionar",
+  "workflows.ed.trig.sensorNone": "Ningún sensor anunciado — escribe el nombre (p. ej. disk-full)",
   "workflows.ed.trig.sensorNote": "El sensor se define en el satélite (sensors.json). Aquí solo eliges qué sensor inicia este workflow.",
   "workflows.ed.trig.webhookNeedsSave": "Guarda y activa el workflow para generar la dirección secreta.",
   "workflows.ed.trig.webhookNote": "Lo sirve tu worker (/webhook/<token>). El gateway no publica esta ruta en internet: llámala desde la dirección del worker (red local o tailnet).",

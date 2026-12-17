@@ -197,6 +197,22 @@ pub fn load(data_dir: &Path) -> Result<Vec<SensorDef>, Vec<String>> {
     }
 }
 
+/// Lista anunciada ao servidor (hello / frame `sensors`): só nome, kind e metric — nunca
+/// alvo/caminho/host. Só sensores ativos (os desligados não disparam, então não servem de gatilho).
+pub fn announce_list(defs: &[SensorDef]) -> Value {
+    Value::Array(
+        defs.iter()
+            .filter(|d| d.enabled)
+            .map(|d| json!({"name": d.name, "kind": d.kind, "metric": d.metric}))
+            .collect(),
+    )
+}
+
+/// Para o `hello`: lista vazia se o arquivo não existe ou é inválido.
+pub fn hello_list(data_dir: &Path) -> Value {
+    announce_list(&load(data_dir).unwrap_or_default())
+}
+
 // --- máquina de estados ---------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -390,6 +406,7 @@ pub async fn run(core: Arc<Core>) {
     let mut slots: HashMap<String, Slot> = HashMap::new();
     let mut loaded_mtime: Option<SystemTime> = None;
     let mut first = true;
+    let mut announced: Option<Value> = None;
     let started = Instant::now();
     loop {
         tokio::time::sleep(Duration::from_secs(1)).await;
@@ -399,6 +416,15 @@ pub async fn run(core: Arc<Core>) {
             loaded_mtime = mtime;
             match load(&data_dir) {
                 Ok(defs) => {
+                    // Mudou a lista com o satélite conectado: avisa o servidor sem esperar reconectar
+                    // (sem conexão, `send` é no-op e o próximo `hello` já leva a lista atual).
+                    let list = announce_list(&defs);
+                    if announced.as_ref() != Some(&list) {
+                        if announced.is_some() {
+                            core.send(crate::protocol::frame("sensors", json!({"sensors": list.clone()})));
+                        }
+                        announced = Some(list);
+                    }
                     let mut next = HashMap::new();
                     for d in defs.into_iter().filter(|d| d.enabled) {
                         // sensor inalterado mantém o estado (não redispara por causa de um reload)
@@ -523,6 +549,25 @@ mod tests {
     }
     fn lt(v: f64) -> Cond {
         Cond { op: Op::Lt, value: v }
+    }
+
+    #[test]
+    fn announce_lists_only_enabled_and_never_targets() {
+        let a = SensorDef { name: "cpu".into(), kind: "sys".into(), metric: "cpu_pct".into(), target: "/segredo".into(), ..SensorDef::default() };
+        let b = SensorDef { name: "off".into(), enabled: false, ..a.clone() };
+        let v = announce_list(&[a, b]);
+        assert_eq!(v, json!([{"name": "cpu", "kind": "sys", "metric": "cpu_pct"}]));
+        assert!(!v.to_string().contains("segredo"));
+    }
+
+    #[test]
+    fn hello_list_is_empty_without_or_with_invalid_file() {
+        let dir = std::env::temp_dir().join(format!("nx-sens-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(hello_list(&dir), json!([]));
+        std::fs::write(config_path(&dir), "{nao e json").unwrap();
+        assert_eq!(hello_list(&dir), json!([]));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

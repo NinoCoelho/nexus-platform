@@ -33,6 +33,19 @@ interface Props {
 export const globToRegExp = (g: string) =>
   new RegExp(`^${g.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`);
 
+/** Sensors the user's satellites announce: the picked device's own, or the union (deduped by name) with device names as hint. */
+export function sensorChoices(devices: SatelliteDevice[], deviceId: string) {
+  const byName = new Map<string, { kind: string; metric: string; on: string[] }>();
+  for (const d of deviceId ? devices.filter((x) => x.device_id === deviceId) : devices) {
+    for (const s of d.sensors ?? []) {
+      const e = byName.get(s.name) ?? { kind: s.kind, metric: s.metric, on: [] };
+      e.on.push(d.alias || d.name);
+      byName.set(s.name, e);
+    }
+  }
+  return [...byName].map(([name, e]) => ({ value: name, label: name, hint: [`${e.kind} · ${e.metric}`, ...(deviceId ? [] : [e.on.join(", ")])].join(" · ") }));
+}
+
 const copy = async (s: string, ok: string) => { try { await navigator.clipboard.writeText(s); toast(ok, "success"); } catch { toast(s, "error"); } };
 
 export function TriggerDrawer({ doc, index, workflowId, triggerCatalog, all, webhookPath, enabled, dirty, onChange, onRemove, onClose, onRotated }: Props) {
@@ -67,6 +80,8 @@ export function TriggerDrawer({ doc, index, workflowId, triggerCatalog, all, web
   const set = (v: Record<string, unknown>) => onChange(setTrigger(doc, index, { type: trig.type, ...v }));
   const { type: _t, ...config } = trig;
 
+  const sensorOptions = sensorChoices(devices, trig.device ? String(trig.device) : "");
+
   const widgets: Widgets = {
     cron: ({ value, onChange: oc }) => <CronPicker value={String(value ?? "")} onChange={oc} />,
     board: ({ value, onChange: oc, label }) => (
@@ -95,7 +110,10 @@ export function TriggerDrawer({ doc, index, workflowId, triggerCatalog, all, web
         options={[{ value: "", label: t("workflows.ed.trig.anyDevice") }, ...devices.map((d) => ({ value: d.device_id, label: d.alias || d.name, hint: d.hostname ?? undefined }))]} />
     ),
     "hook-name": ({ value, onChange: oc, label }) => <input className="input mono" aria-label={label} value={String(value ?? "")} placeholder="deploy" onChange={(e) => oc(e.target.value || undefined)} />,
-    sensor: ({ value, onChange: oc, label }) => <input className="input mono" aria-label={label} value={String(value ?? "")} placeholder="disk-full" onChange={(e) => oc(e.target.value || undefined)} />,
+    sensor: ({ value, onChange: oc, label }) => (
+      <Combobox aria-label={label} value={String(value ?? "")} allowCustom onChange={(v) => oc(v || undefined)}
+        options={sensorOptions} placeholder={sensorOptions.length ? undefined : t("workflows.ed.trig.sensorNone")} />
+    ),
   };
 
   const events = Object.entries(def.event_shape);

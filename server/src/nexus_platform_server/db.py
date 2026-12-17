@@ -308,6 +308,8 @@ class PlatformStore:
             self._ensure_column("devices", "hostname", "TEXT")
             self._ensure_column("devices", "capabilities_json", "TEXT NOT NULL DEFAULT '[]'")
             self._ensure_column("devices", "allowed_roots_json", "TEXT NOT NULL DEFAULT '[]'")
+            # sensores locais anunciados pelo satélite (só nome/kind/metric)
+            self._ensure_column("devices", "sensors_json", "TEXT NOT NULL DEFAULT '[]'")
             # modos declarados pelo satélite (informativos: a recusa é local ao satélite)
             self._ensure_column("devices", "read_only", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column("devices", "unattended", "INTEGER NOT NULL DEFAULT 0")
@@ -778,7 +780,7 @@ class PlatformStore:
         rows = self._conn.execute(
             "SELECT device_id, name, kind, created_at, last_seen, client_version, alias,"
             " tags_json, is_default, os, hostname, capabilities_json, allowed_roots_json,"
-            " read_only, unattended, profile, refresh_expires_at"
+            " sensors_json, read_only, unattended, profile, refresh_expires_at"
             " FROM devices "
             "WHERE user_id = ? AND kind = ? AND revoked_at IS NULL ORDER BY created_at DESC",
             (user_id, kind),
@@ -989,6 +991,15 @@ class PlatformStore:
                     profile,
                     device_id,
                 ),
+            )
+            self._conn.commit()
+
+    def update_device_sensors(self, device_id: str, sensors: list[dict[str, str]]) -> None:
+        """Lista de sensores locais que o satélite anuncia (hello ou frame ``sensors``)."""
+        with self.write_lock:
+            self._conn.execute(
+                "UPDATE devices SET sensors_json = ? WHERE device_id = ?",
+                (json.dumps(sensors, ensure_ascii=False), device_id),
             )
             self._conn.commit()
 

@@ -204,6 +204,7 @@
   "workflows.ed.trig.remove": "Remover gatilho",
   "workflows.ed.trig.rotate": "Gerar novo endereço",
   "workflows.ed.trig.rotated": "Novo endereço gerado; o anterior parou de funcionar",
+  "workflows.ed.trig.sensorNone": "Nenhum sensor anunciado — digite o nome (ex.: disk-full)",
   "workflows.ed.trig.sensorNote": "O sensor é definido no satélite (sensors.json). Aqui você só escolhe qual sensor inicia este workflow.",
   "workflows.ed.trig.webhookNeedsSave": "Salve e ative o workflow para gerar o endereço secreto.",
   "workflows.ed.trig.webhookNote": "Servido pelo seu worker (/webhook/<token>). O gateway não publica este caminho na internet: chame-o a partir do endereço do worker (rede local ou tailnet).",

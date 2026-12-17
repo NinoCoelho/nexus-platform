@@ -61,6 +61,14 @@ triggers:
 # in stage args: ${trigger.event.body.value}, ${trigger.event.source}
 ```
 
+## Announced to the server
+
+The satellite tells the server which sensors it has, so the workflow editor can offer them in a dropdown:
+the `hello` frame carries `sensors: [{name, kind, metric}]` (enabled, valid definitions only; empty if the
+file is missing or invalid), and a `sensors` frame with the same list is sent when `sensors.json` is
+reloaded with a different list while connected. Targets, paths, hosts and thresholds never leave the
+machine. Older satellites announce nothing; the editor still accepts a typed name.
+
 ## Not implemented yet
 
 `usb` and `command` sensors (the latter needs the local command policy). A local
