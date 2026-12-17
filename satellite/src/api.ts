@@ -42,6 +42,9 @@ export interface Activity {
   duration_ms: number;
 }
 
+/** Identidade/credencial do dispositivo (`get_identity`): nada secreto. */
+export type Identity = { alias: string | null; profile: "interactive" | "autonomous" | "observer"; credential: "rotating" | "permanent" | "none" };
+
 /** Política local de comandos do perfil autônomo (`get_policy_status`). */
 export type PolicyStatus = { state: "absent" | "loaded" | "broken"; rules: number; detail: string };
 
@@ -140,6 +143,7 @@ export async function call<T>(cmd: string, args?: Record<string, unknown>): Prom
     case "get_confirms": return mockConfirms() as T;
     case "get_activity": return mockActivity() as T;
     case "get_settings": return mockSettings() as T;
+    case "get_identity": return { alias: "macbook-ana", profile: "interactive", credential: "rotating" } as T;
     case "app_info": return { version: "0.1.0", data_dir: "~/Library/Application Support/br.com.opex.nexus-platform.satellite", logs_dir: "…/logs", platform: "macos" } as T;
     case "pending_link": return (mockMode === "link" ? "https://nexus.adimax.com.br" : null) as T;
     default: return undefined as T;

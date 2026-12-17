@@ -393,6 +393,26 @@ fn get_policy_status(core: Cx) -> PolicyStatus {
     }
 }
 
+/// Identidade e credencial do dispositivo, para a tela de Ajustes (nada secreto).
+#[derive(serde::Serialize)]
+struct Identity {
+    alias: Option<String>,
+    profile: crate::config::Profile,
+    /// `rotating` (access curto + refresh) | `permanent` (formato antigo) | `none`.
+    credential: &'static str,
+}
+
+#[tauri::command]
+fn get_identity(core: Cx) -> Identity {
+    let st = core.settings();
+    let credential = match st.server.as_deref().and_then(|s| core.tokens.get(s)) {
+        None => "none",
+        Some(raw) if crate::auth::Creds::decode(&raw).refresh.is_some() => "rotating",
+        Some(_) => "permanent",
+    };
+    Identity { alias: st.device_alias.clone(), profile: st.profile(), credential }
+}
+
 // --- bootstrap ------------------------------------------------------------------------
 
 fn notify_confirm(app: &AppHandle, v: &ConfirmView, lang: Lang) {
@@ -456,6 +476,7 @@ pub fn run() {
             open_logs_dir,
             open_data_dir,
             get_policy_status,
+            get_identity,
             list_scripts,
             script_preview,
             approve_script,

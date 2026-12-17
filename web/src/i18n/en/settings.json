@@ -253,6 +253,13 @@
   "settings.devices.tags": "Tags",
   "settings.devices.tagsHelp": "Comma-separated (e.g. server, files).",
   "settings.devices.makeDefault": "Use as default when more than one computer is connected",
+  "settings.sat.identityHelp": "Optional: name this computer so the agent knows where to run things (e.g. prod-server).",
+  "settings.sat.existing": "Already connected: {list}.",
+  "settings.devices.profile.interactive": "interactive",
+  "settings.devices.profile.autonomous": "autonomous",
+  "settings.devices.profile.observer": "observer",
+  "settings.devices.reauthBy": "pair again by {when}",
+  "settings.devices.reauthExpired": "credential expired: pair again",
   "settings.devices.readOnly": "read-only",
   "settings.devices.unattended": "unattended"
 }

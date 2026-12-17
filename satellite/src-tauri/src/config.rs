@@ -32,6 +32,8 @@ pub struct Settings {
     /// Arquivo da política de comandos do perfil autônomo. Vazio = `<data-dir>/policy.json` (ausente
     /// = sem política). Preenchido (`--policy FILE`) = EXIGIDO: se faltar ou estiver inválido, recusa tudo.
     pub policy_path: String,
+    /// Nome que o agente usa em `target` (editável SÓ na web; o app o mostra, lido do servidor).
+    pub device_alias: Option<String>,
     pub autostart: bool,
     pub paused: bool,
     /// Legado (não usado): o idioma efetivo vem de `account_lang` › SO › en.
@@ -63,6 +65,7 @@ impl Default for Settings {
             unattended: false,
             read_only: false,
             policy_path: String::new(),
+            device_alias: None,
             autostart: false,
             paused: false,
             lang: "pt-BR".into(),

@@ -53,11 +53,18 @@ export function SatelliteDeviceRow({
     }
   }
 
+  const left = d.refresh_expires_at ? Date.parse(d.refresh_expires_at) - Date.now() : null;
+  const reauth =
+    left === null || Number.isNaN(left) || left > 14 * 86_400_000
+      ? null
+      : left <= 0
+        ? t("settings.devices.reauthExpired")
+        : t("settings.devices.reauthBy", { when: fmtWhen(d.refresh_expires_at as string) });
   const meta = [
     d.os,
     d.hostname,
-    d.read_only ? t("settings.devices.readOnly") : null,
-    d.unattended ? t("settings.devices.unattended") : null,
+    t(`settings.devices.profile.${d.profile ?? "interactive"}`),
+    reauth,
   ].filter(Boolean).join(" · ");
   return (
     <div className="set-row" style={editing ? { flexWrap: "wrap" } : undefined}>

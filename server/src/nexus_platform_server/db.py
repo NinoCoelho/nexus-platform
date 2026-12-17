@@ -290,6 +290,10 @@ class PlatformStore:
             self._ensure_column("devices", "refresh_expires_at", "TEXT")
             self._ensure_column("devices", "prev_refresh_hash", "TEXT")
             self._ensure_column("devices", "refresh_rotated_at", "TEXT")
+            self._ensure_column("devices", "profile", "TEXT")  # interactive|autonomous|observer
+            self._ensure_column("pairing_codes", "alias", "TEXT")  # identidade pedida no convite
+            self._ensure_column("pairing_codes", "tags_json", "TEXT")
+            self._ensure_column("pairing_codes", "make_default", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column("devices", "alias", "TEXT")
             self._ensure_column("devices", "tags_json", "TEXT NOT NULL DEFAULT '[]'")
             self._ensure_column("devices", "is_default", "INTEGER NOT NULL DEFAULT 0")
@@ -638,12 +642,25 @@ class PlatformStore:
         return d
 
     # --- pairing codes (extensão Chrome) -----------------------------------
-    def create_pairing_code(self, code_hash: str, user_id: str, kind: str, expires_at: str) -> None:
+    def create_pairing_code(
+        self,
+        code_hash: str,
+        user_id: str,
+        kind: str,
+        expires_at: str,
+        *,
+        alias: str | None = None,
+        tags: list[str] | None = None,
+        make_default: bool = False,
+    ) -> None:
         with self.write_lock:
             self._conn.execute(
-                "INSERT INTO pairing_codes(code_hash, user_id, kind, created_at, expires_at) "
-                "VALUES(?,?,?,?,?)",
-                (code_hash, user_id, kind, _now_iso(), expires_at),
+                "INSERT INTO pairing_codes(code_hash, user_id, kind, created_at, expires_at,"
+                " alias, tags_json, make_default) VALUES(?,?,?,?,?,?,?,?)",
+                (
+                    code_hash, user_id, kind, _now_iso(), expires_at,
+                    alias or None, json.dumps(tags or []), int(make_default),
+                ),
             )
             self._conn.commit()
 
@@ -683,7 +700,7 @@ class PlatformStore:
         rows = self._conn.execute(
             "SELECT device_id, name, kind, created_at, last_seen, client_version, alias,"
             " tags_json, is_default, os, hostname, capabilities_json, allowed_roots_json,"
-            " read_only, unattended"
+            " read_only, unattended, profile, refresh_expires_at"
             " FROM devices "
             "WHERE user_id = ? AND kind = ? AND revoked_at IS NULL ORDER BY created_at DESC",
             (user_id, kind),
@@ -820,6 +837,15 @@ class PlatformStore:
         slug = re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")[:32]
         return slug or "satellite"
 
+    def alias_in_use(self, user_id: str, alias: str) -> bool:
+        slug = self.slugify_alias(alias)
+        return bool(
+            self._conn.execute(
+                "SELECT 1 FROM devices WHERE user_id = ? AND alias = ? AND revoked_at IS NULL",
+                (user_id, slug),
+            ).fetchone()
+        )
+
     def assign_alias(self, user_id: str, device_id: str, base: str) -> str:
         """Dá ao device um alias único por usuário (``base``, ``base-2``…).
 
@@ -868,12 +894,13 @@ class PlatformStore:
         allowed_roots: list[str],
         read_only: bool = False,
         unattended: bool = False,
+        profile: str | None = None,
     ) -> None:
         """Persiste o que o satélite declara no ``hello`` (não toca alias/tags/default)."""
         with self.write_lock:
             self._conn.execute(
                 "UPDATE devices SET os = ?, hostname = ?, capabilities_json = ?,"
-                " allowed_roots_json = ?, read_only = ?, unattended = ? WHERE device_id = ?",
+                " allowed_roots_json = ?, read_only = ?, unattended = ?, profile = ? WHERE device_id = ?",
                 (
                     os_name,
                     hostname,
@@ -881,6 +908,7 @@ class PlatformStore:
                     json.dumps(allowed_roots, ensure_ascii=False),
                     int(read_only),
                     int(unattended),
+                    profile,
                     device_id,
                 ),
             )

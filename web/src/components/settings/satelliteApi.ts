@@ -24,6 +24,10 @@ export type SatelliteDevice = {
   /** Modos declarados pelo satélite (a recusa é sempre local à máquina). */
   read_only: boolean;
   unattended: boolean;
+  /** Perfil declarado pelo satélite no hello (interactive | autonomous | observer). */
+  profile: "interactive" | "autonomous" | "observer";
+  /** Quando o refresh vence (ISO); depois disso o app precisa parear de novo. Null = token permanente. */
+  refresh_expires_at: string | null;
   last_seen: string;
   connected: boolean;
 };
@@ -85,9 +89,10 @@ export const createChromePairCode = (ticket: string) =>
   api<{ code: string; expires_at: string }>("POST", "/ext/pair-code", { ticket });
 
 /** Satélite: convite de uso único (exige o tíquete da senha). O token permanente nunca sai aqui. */
-export const createSatellitePairCode = (ticket: string) =>
+export type SatelliteInviteIdentity = { alias?: string; tags?: string[]; make_default?: boolean };
+export const createSatellitePairCode = (ticket: string, identity: SatelliteInviteIdentity = {}) =>
   api<{ deep_link: string; code: string; server: string; expires_at: string }>(
-    "POST", "/api/satellite/pair-code", { ticket });
+    "POST", "/api/satellite/pair-code", { ticket, ...identity });
 
 /** iPhone pareado por QR (`GET /mobile/devices`). */
 export type MobileDevice = ChromeDevice;

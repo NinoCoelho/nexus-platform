@@ -269,3 +269,12 @@ Um usuário pode parear N computadores (laptop, servidor, file server…). Cada 
 Riscos/pendências: (a) o modo sem supervisão é amplo (qualquer comando nas pastas), agora com auditoria local mas ainda sem política
 de allowlist de comandos (perfis/A' do plano zero-trust); (b) o satélite antigo (sem `hostname`/`allowed_roots` no hello) continua
 funcionando, só aparece com menos metadados; (c) catálogo dinâmico não vai no prompt (cache): vem de `list_devices`.
+
+### 10.x Identidade no pareamento e perfil na lista (fase 4)
+- O convite (`POST /api/satellite/pair-code`) aceita `alias`, `tags` e `make_default` (guardados em `pairing_codes`); `/satellite/pair` os aplica ao
+  device. Alias reservado (`server`) = 400 e já em uso = 409 **na web**, não minutos depois no app. O **primeiro** satélite vira o padrão sozinho;
+  os seguintes só com `make_default`.
+- O `hello` já trazia `mode.profile`; o servidor agora o persiste (`devices.profile`; hello antigo = deduzido de read_only/unattended) e `GET
+  /api/satellite/devices` / `list_devices` devolvem `profile` e `refresh_expires_at` (a web avisa a <14 dias do vencimento: "parear de novo").
+- `GET /relay/whoami` devolve `alias`; o app Mac o mostra (somente leitura — edita-se na web) junto do perfil efetivo e do tipo de credencial
+  (`rotating` | `permanent` | `none`), via comando `get_identity`.

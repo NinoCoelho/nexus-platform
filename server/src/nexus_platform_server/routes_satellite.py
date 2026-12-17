@@ -22,6 +22,7 @@ card, sem token.
 from __future__ import annotations
 
 import datetime as _dt
+import json
 import os
 import secrets
 import time
@@ -52,6 +53,14 @@ class SatellitePairPayload(BaseModel):
     # Cliente novo pede access curto + refresh rotativo. Ausente = token permanente (clientes
     # antigos não sabem renovar e quebrariam em 15 min).
     refresh: bool = False
+
+
+class SatellitePairCodePayload(ext.PairCodePayload):
+    """Convite com a identidade já escolhida na web (tudo opcional)."""
+
+    alias: str | None = Field(default=None, max_length=60)
+    tags: list[str] | None = Field(default=None, max_length=12)
+    make_default: bool = False
 
 
 class SatelliteRefreshPayload(BaseModel):
@@ -114,7 +123,7 @@ def onboarding_status(request: Request) -> dict[str, Any]:
 
 
 @router.post("/pair-code")
-def satellite_pair_code(payload: ext.PairCodePayload, request: Request) -> dict[str, Any]:
+def satellite_pair_code(payload: SatellitePairCodePayload, request: Request) -> dict[str, Any]:
     """Convite de pareamento: exige a SENHA confirmada na web (tíquete de reauth).
 
     Devolve um código curto de uso único (10 min) e o link que abre o app com ele. O token
@@ -130,11 +139,20 @@ def satellite_pair_code(payload: ext.PairCodePayload, request: Request) -> dict[
     store.prune_pairing_codes()
     if store.count_active_pairing_codes(principal.user_id, KIND) >= ext.PAIR_MAX_ACTIVE:
         raise ApiProblem(429, "too many active pairing codes", code="pair_codes_limit")
+    alias = (payload.alias or "").strip() or None
+    if alias:
+        if store.slugify_alias(alias) in ("", "server"):
+            raise ApiProblem(400, "alias reserved or empty", code="alias_reserved")
+        if store.alias_in_use(principal.user_id, alias):  # falha cedo: não no app, minutos depois
+            raise ApiProblem(409, "alias already in use", code="alias_taken")
     raw = "".join(secrets.choice(ext._CODE_ALPHABET) for _ in range(8))
     expires_at = (
         _dt.datetime.now(_dt.UTC) + _dt.timedelta(minutes=ext.PAIR_CODE_TTL_MIN)
     ).isoformat()
-    store.create_pairing_code(sha256_hex(raw), principal.user_id, KIND, expires_at)
+    store.create_pairing_code(
+        sha256_hex(raw), principal.user_id, KIND, expires_at,
+        alias=alias, tags=payload.tags, make_default=payload.make_default,
+    )
     code = f"{raw[:4]}-{raw[4:]}"
     server = server_url(request)
     return {
@@ -172,7 +190,21 @@ def satellite_pair(payload: SatellitePairPayload, request: Request) -> dict[str,
         expires_at=expires_at,
     )
     # alias legível e único por usuário (editável depois); o agente o usa em `target`
-    platform.store.assign_alias(str(user["id"]), device_id, payload.name or "satellite")
+    uid = str(user["id"])
+    # identidade escolhida na web (convite) vence o nome do computador
+    invite_alias = str((row or {}).get("alias") or "").strip()
+    first = not platform.relay_hub.describe_devices(uid)  # antes de existir outro satélite pareado
+    platform.store.assign_alias(uid, device_id, invite_alias or payload.name or "satellite")
+    try:
+        invite_tags = json.loads((row or {}).get("tags_json") or "[]")
+    except ValueError:
+        invite_tags = []
+    make_default = bool((row or {}).get("make_default"))
+    if invite_tags or make_default or first:
+        # o primeiro satélite vira o padrão (desempata quando surgir o segundo)
+        platform.store.update_device_profile(
+            uid, device_id, tags=invite_tags or None, is_default=True if (make_default or first) else None
+        )
     out: dict[str, Any] = {"device_id": device_id, "device_token": token}  # token: uma única vez
     if payload.refresh:
         refresh = gen_token(32)

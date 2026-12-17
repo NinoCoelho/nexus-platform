@@ -148,6 +148,16 @@ def _parse_iso_ts(value: str) -> float:
         return 0.0
 
 
+_PROFILES = ("interactive", "autonomous", "observer")
+
+
+def _derive_profile(d: dict[str, Any]) -> str:
+    """Satélite antigo (hello sem `profile`): deduz dos booleans, como o próprio app faz."""
+    if d.get("read_only"):
+        return "observer"
+    return "autonomous" if d.get("unattended") else "interactive"
+
+
 class RelayHub:
     """Conexões vivas + futures de tool_call em voo + park de pendências."""
 
@@ -271,6 +281,8 @@ class RelayHub:
                     "allowed_roots": json.loads(d.get("allowed_roots_json") or "[]"),
                     "read_only": bool(d.get("read_only")),
                     "unattended": bool(d.get("unattended")),
+                    "profile": d.get("profile") or _derive_profile(d),
+                    "refresh_expires_at": d.get("refresh_expires_at"),
                     "online": self.is_connected(str(d["device_id"])),
                     "last_seen": d.get("last_seen"),
                 }
@@ -543,6 +555,11 @@ class RelayHub:
                 allowed_roots=_strs(frame.get("allowed_roots")),
                 read_only=bool(mode.get("read_only")),
                 unattended=bool(mode.get("unattended")),
+                profile=(
+                    str(mode["profile"])
+                    if str(mode.get("profile") or "") in _PROFILES
+                    else None
+                ),
             )
         except Exception:
             log.exception("relay: falha ao persistir hello de %s", device_id)

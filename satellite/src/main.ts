@@ -4,7 +4,7 @@ import "@fontsource-variable/ibm-plex-sans";
 import "@fontsource/ibm-plex-mono/400.css";
 import "./styles.css";
 import { LANG_LABELS, LOCALES, getLang, matchLang, rich, setLanguage, t, type Key } from "./i18n";
-import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type PolicyStatus, type ScriptsData, type Settings, type Status } from "./api";
+import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type Identity, type PolicyStatus, type ScriptsData, type Settings, type Status } from "./api";
 
 type View = "status" | "confirm" | "activity" | "settings";
 
@@ -15,6 +15,7 @@ const state = {
   activity: [] as Activity[],
   settings: null as Settings | null,
   policy: null as PolicyStatus | null,
+  identity: null as Identity | null,
   scripts: null as ScriptsData | null,
   /** pré-visualização aberta: chave `${path}|${sha256}` → texto (ou erro) */
   preview: {} as Record<string, string>,
@@ -142,6 +143,7 @@ function settingsView(st: Settings): string {
     ${tog("read_only", st.read_only, t("settings.readOnly"), t("settings.readOnlyHint"))}
     ${st.trusted_dirs.length ? `<p class="hint" style="margin-top:14px">${esc(t("settings.trusted"))}</p>${dirs(st.trusted_dirs, "rm-trusted", "")}` : ""}
     <h2>${esc(t("settings.device"))}</h2>
+    ${identityRows()}
     <label class="field" style="margin-top:6px"><span>${esc(t("settings.name"))}</span><input name="device_name" type="text" value="${esc(st.device_name)}" maxlength="60" /></label>
     ${tog("autostart", st.autostart, t("settings.autostart"), t("settings.autostartHint"))}
     <div class="row"><div class="k">${esc(t("settings.language"))}</div><div class="v">${esc(langValue(st))}</div></div>
@@ -232,6 +234,16 @@ function render(): void {
 }
 
 // ---- ações ---------------------------------------------------------------------------------------
+/** Como o agente enxerga este computador: alias (editável só na web), perfil efetivo e credencial. */
+function identityRows(): string {
+  const i = state.identity;
+  if (!i) return "";
+  const alias = i.alias ? `<span class="mono selectable">${esc(i.alias)}</span>` : `<span class="muted">${esc(t("settings.aliasNone"))}</span>`;
+  return `<div class="row"><div class="k">${esc(t("settings.alias"))}</div><div class="v">${alias}<p class="hint">${esc(t("settings.aliasHint"))}</p></div></div>
+    <div class="row"><div class="k">${esc(t("settings.profile"))}</div><div class="v">${esc(t(`settings.profile.${i.profile}`))}</div></div>
+    <div class="row"><div class="k">${esc(t("settings.credential"))}</div><div class="v">${esc(t(`settings.credential.${i.credential}`))}</div></div>`;
+}
+
 function policyRow(): string {
   const p = state.policy;
   const line = !p || p.state === "absent" ? t("settings.policyNone")
@@ -265,10 +277,10 @@ function scriptsBlock(): string {
 }
 
 async function refresh(): Promise<void> {
-  [state.status, state.confirms, state.activity, state.settings, state.link, state.policy, state.scripts] = await Promise.all([
+  [state.status, state.confirms, state.activity, state.settings, state.link, state.policy, state.scripts, state.identity] = await Promise.all([
     call<Status>("get_status"), call<Confirm[]>("get_confirms"), call<Activity[]>("get_activity"),
     call<Settings>("get_settings"), call<string | null>("pending_link"), call<PolicyStatus>("get_policy_status"),
-    call<ScriptsData>("list_scripts"),
+    call<ScriptsData>("list_scripts"), call<Identity>("get_identity"),
   ]);
   setLanguage(state.settings?.account_lang);
   render();

@@ -107,6 +107,7 @@ def relay_whoami(request: Request) -> JSONResponse:
         {
             "device_id": str(device["device_id"]),
             "name": str(device.get("name") or ""),
+            "alias": str(device.get("alias") or ""),
             "kind": str(device.get("kind") or "satellite"),
             "language": language,
             "min_app_version": min_app_version(),

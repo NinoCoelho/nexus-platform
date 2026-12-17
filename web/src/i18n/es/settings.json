@@ -253,6 +253,13 @@
   "settings.devices.tags": "Etiquetas",
   "settings.devices.tagsHelp": "Separadas por comas (p. ej. servidor, archivos).",
   "settings.devices.makeDefault": "Usar como predeterminado cuando haya más de un equipo conectado",
+  "settings.sat.identityHelp": "Opcional: ponle un nombre a este equipo para que el agente sepa dónde ejecutar (p. ej. servidor-prod).",
+  "settings.sat.existing": "Ya conectados: {list}.",
+  "settings.devices.profile.interactive": "interactivo",
+  "settings.devices.profile.autonomous": "autónomo",
+  "settings.devices.profile.observer": "observador",
+  "settings.devices.reauthBy": "vuelve a emparejar antes del {when}",
+  "settings.devices.reauthExpired": "credencial caducada: vuelve a emparejar",
   "settings.devices.readOnly": "solo lectura",
   "settings.devices.unattended": "sin supervisión"
 }

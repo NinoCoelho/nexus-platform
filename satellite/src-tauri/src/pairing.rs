@@ -42,6 +42,8 @@ pub enum TokenStatus {
 pub struct Whoami {
     pub device_id: String,
     pub name: String,
+    /// Alias do dispositivo (o `target` do agente); vazio = servidor antigo, sem o campo.
+    pub alias: String,
     /// Idioma da conta, se o servidor informa: `None` = campo ausente (não mexe),
     /// `Some(None)` = conta sem idioma (seguir o SO), `Some(Some(x))` = idioma da conta.
     pub language: Option<Option<String>>,
@@ -61,6 +63,7 @@ async fn whoami(server: &str, token: &str) -> Result<Whoami, TokenStatus> {
             Ok(Whoami {
                 device_id: v.get("device_id").and_then(Value::as_str).unwrap_or("").to_string(),
                 name: v.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
+                alias: v.get("alias").and_then(Value::as_str).unwrap_or("").to_string(),
                 language: v.get("language").map(|l| l.as_str().map(str::to_string)),
             })
         }
@@ -82,6 +85,11 @@ pub fn apply_account_lang(core: &Core, language: Option<Option<String>>) {
 /// Depois de conectar: pergunta de novo o idioma da conta (mudou no site → muda aqui).
 pub async fn refresh_account_lang(core: Arc<Core>, server: String, token: String) {
     if let Ok(w) = whoami(&server, &token).await {
+        // o alias muda na web: reflete aqui sem repareamento
+        let alias = Some(w.alias).filter(|a| !a.is_empty());
+        if alias.is_some() && core.settings().device_alias != alias {
+            core.update_settings(|s| s.device_alias = alias);
+        }
         apply_account_lang(&core, w.language);
     }
 }
@@ -171,6 +179,7 @@ pub async fn pair(core: &Arc<Core>, server: &str, code: &str) -> Result<(), Stri
     core.update_settings(|s| {
         s.server = Some(server.clone());
         s.device_id = Some(who.device_id.clone());
+        s.device_alias = Some(who.alias.clone()).filter(|a| !a.is_empty());
         if s.device_name.is_empty() {
             s.device_name = computer_name(lang);
         }
@@ -191,6 +200,7 @@ pub fn unpair(core: &Arc<Core>, reason: Option<String>) {
     core.update_settings(|s| {
         s.server = None;
         s.device_id = None;
+        s.device_alias = None;
     });
     core.cancel_all();
     core.deny_all_confirms();

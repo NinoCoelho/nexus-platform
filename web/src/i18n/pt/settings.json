@@ -253,6 +253,13 @@
   "settings.devices.tags": "Etiquetas",
   "settings.devices.tagsHelp": "Separadas por vírgula (ex.: servidor, arquivos).",
   "settings.devices.makeDefault": "Usar como padrão quando houver mais de um computador conectado",
+  "settings.sat.identityHelp": "Opcional: dê um nome a este computador para o agente saber onde executar (ex.: servidor-prod).",
+  "settings.sat.existing": "Já conectados: {list}.",
+  "settings.devices.profile.interactive": "interativo",
+  "settings.devices.profile.autonomous": "autônomo",
+  "settings.devices.profile.observer": "observador",
+  "settings.devices.reauthBy": "parear de novo até {when}",
+  "settings.devices.reauthExpired": "credencial expirada: pareie de novo",
   "settings.devices.readOnly": "só leitura",
   "settings.devices.unattended": "sem supervisão"
 }
