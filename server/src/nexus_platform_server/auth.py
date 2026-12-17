@@ -139,6 +139,18 @@ class AuthService:
         self._store.mark_invite_used(invite_token)
         return self._issue_session(user, user_agent)
 
+    def change_password(
+        self, user_id: str, current_password: str, new_password: str,
+        keep_session_id: str | None,
+    ) -> int:
+        """Troca a senha de quem está logado (confere a atual) e derruba as OUTRAS
+        sessões; devolve quantas foram revogadas."""
+        if len(new_password) < 8:
+            raise ApiProblem(422, "password too short", code="password_too_short")
+        self.reauthenticate(user_id, current_password)
+        self._store.set_user_password_hash(user_id, hash_password(new_password))
+        return self._store.revoke_other_sessions(user_id, keep_session_id)
+
     def reset_password(
         self, token: str, password: str, user_agent: str = ""
     ) -> dict[str, Any]:

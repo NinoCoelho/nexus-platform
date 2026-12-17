@@ -68,6 +68,24 @@ def reset(payload: AcceptPayload, request: Request) -> dict[str, Any]:
     )
 
 
+class PasswordChange(BaseModel):
+    current_password: str
+    new_password: str
+
+
+@router.post("/password")
+def change_password(payload: PasswordChange, request: Request) -> dict[str, Any]:
+    platform = _platform(request)
+    principal = platform.auth.principal_from_bearer(request)
+    if principal is None:
+        raise ApiProblem(401, "unauthorized", code="unauthorized")
+    revoked = platform.auth.change_password(
+        principal.user_id, payload.current_password, payload.new_password,
+        principal.session_id,
+    )
+    return {"ok": True, "revoked": revoked}
+
+
 @router.post("/logout")
 def logout(request: Request) -> dict[str, str]:
     principal: Principal | None = _platform(request).auth.principal_from_bearer(request)

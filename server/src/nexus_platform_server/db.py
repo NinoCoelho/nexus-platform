@@ -628,6 +628,17 @@ class PlatformStore:
             self._conn.commit()
             return cur.rowcount
 
+    def revoke_other_sessions(self, user_id: str, keep_session_id: str | None) -> int:
+        """Revoga as sessões ativas do usuário, exceto ``keep_session_id``."""
+        with self.write_lock:
+            cur = self._conn.execute(
+                "UPDATE auth_sessions SET revoked_at = ?"
+                " WHERE user_id = ? AND revoked_at IS NULL AND id IS NOT ?",
+                (_now_iso(), user_id, keep_session_id),
+            )
+            self._conn.commit()
+            return cur.rowcount
+
     def list_sessions(self, user_id: str | None = None) -> list[dict[str, Any]]:
         if user_id:
             rows = self._conn.execute(

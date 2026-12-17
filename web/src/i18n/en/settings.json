@@ -262,5 +262,14 @@
   "settings.devices.reauthBy": "pair again by {when}",
   "settings.devices.reauthExpired": "credential expired: pair again",
   "settings.devices.readOnly": "read-only",
-  "settings.devices.unattended": "unattended"
+  "settings.devices.unattended": "unattended",
+  "settings.nav.password": "Password",
+  "settings.password.title": "Change password",
+  "settings.password.help": "Other devices and sessions on your account are signed out; this one stays open. Minimum 8 characters.",
+  "settings.password.current": "Current password",
+  "settings.password.new": "New password",
+  "settings.password.confirm": "Confirm new password",
+  "settings.password.mismatch": "The passwords don't match.",
+  "settings.password.save": "Change password",
+  "settings.password.saved": "Password changed"
 }
