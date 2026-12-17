@@ -86,6 +86,8 @@ struct KanbanCard: Codable, Identifiable, Hashable {
     var body: String?
     var session_id: String?
     var status: String?       // running | done | failed
+    var retries: Int?         // tentativas automáticas de "continuar" já gastas
+    var error: String?        // iteration_limit | exception | incomplete | cancelled
     var due: String?
     var priority: String?     // low | med | high | urgent
     var labels: [String]?

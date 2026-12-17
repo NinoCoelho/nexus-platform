@@ -12,6 +12,8 @@ interface NumField { key: string; label: I18nKey; help: I18nKey; min: number; ma
 const FIELDS: NumField[] = [
   { key: "max_iterations", label: "settings.agent.maxIterations", help: "settings.agent.maxIterations.help", min: 1, max: 200 },
   { key: "max_iterations_scheduled", label: "settings.agent.maxIterationsScheduled", help: "settings.agent.maxIterationsScheduled.help", min: 0, max: 1000 },
+  { key: "card_max_iterations", label: "settings.agent.cardMaxIterations", help: "settings.agent.cardMaxIterations.help", min: 1, max: 1000 },
+  { key: "card_max_retries", label: "settings.agent.cardMaxRetries", help: "settings.agent.cardMaxRetries.help", min: 0, max: 10 },
   { key: "auto_compact_threshold_pct", label: "settings.agent.compact", help: "settings.agent.compact.help", min: 20, max: 100 },
   { key: "auto_continue_max", label: "settings.agent.autoContinue", help: "settings.agent.autoContinue.help", min: 0, max: 10 },
   { key: "empty_retry_max", label: "settings.agent.emptyRetry", help: "settings.agent.emptyRetry.help", min: 0, max: 5 },

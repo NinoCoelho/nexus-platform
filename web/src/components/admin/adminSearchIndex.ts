@@ -42,6 +42,8 @@ export const ADMIN_SEARCH_INDEX: AdminSearchEntry[] = [
   ...([
     ["defaults.max_iterations", "org.platform.maxIterations", "org.platform.maxIterations.hint"],
     ["defaults.max_iterations_scheduled", "org.platform.maxIterationsScheduled", "org.platform.maxIterationsScheduled.hint"],
+    ["defaults.card_max_iterations", "org.platform.cardMaxIterations", "org.platform.cardMaxIterations.hint"],
+    ["defaults.card_max_retries", "org.platform.cardMaxRetries", "org.platform.cardMaxRetries.hint"],
     ["defaults.auto_continue_max", "org.platform.autoContinue", "org.platform.autoContinue.hint"],
     ["defaults.empty_retry_max", "org.platform.emptyRetry", "org.platform.emptyRetry.hint"],
     ["defaults.auto_compact_threshold_pct", "org.platform.compact", "org.platform.compact.hint"],

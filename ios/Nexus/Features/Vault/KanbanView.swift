@@ -20,7 +20,8 @@ struct KanbanView: View {
                             LaneColumn(lane: lane, board: board,
                                        onOpen: { editing = $0 },
                                        onAdd: { newCardLane = lane },
-                                       onMove: { card, to in Task { await move(card, to: to) } })
+                                       onMove: { card, to in Task { await move(card, to: to) } },
+                                       onRetry: { card, mode in Task { await retry(card, mode: mode) } })
                                 .containerRelativeFrame(.horizontal) { w, _ in min(w * 0.82, 340) }
                         }
                     }
@@ -50,6 +51,14 @@ struct KanbanView: View {
         }
     }
 
+    private func retry(_ cardId: String, mode: String) async {
+        guard let client = servers.client else { return }
+        do {
+            try await client.kanbanRetryCard(path: path, id: cardId, mode: mode)
+            await load()
+        } catch { self.error = error.localizedDescription }
+    }
+
     private func load() async {
         guard let client = servers.client else { return }
         do { board = try await client.kanbanBoard(path: path); error = nil }
@@ -73,6 +82,7 @@ private struct LaneColumn: View {
     let onOpen: (KanbanCard) -> Void
     let onAdd: () -> Void
     let onMove: (String, String) -> Void
+    let onRetry: (String, String) -> Void
     @State private var targeted = false
 
     private var overWip: Bool { lane.wip_limit.map { lane.cards.count > $0 } ?? false }
@@ -91,7 +101,7 @@ private struct LaneColumn: View {
             }
             VStack(spacing: 8) {
                 ForEach(lane.cards) { card in
-                    CardRow(card: card)
+                    CardRow(card: card, onRetry: { mode in onRetry(card.id, mode) })
                         .onTapGesture { onOpen(card) }
                         .draggable(card.id)
                         .contextMenu {
@@ -122,6 +132,7 @@ private struct LaneColumn: View {
 
 private struct CardRow: View {
     let card: KanbanCard
+    var onRetry: (String) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -156,10 +167,38 @@ private struct CardRow: View {
 
     @ViewBuilder private var statusIcon: some View {
         switch card.status {
-        case "running": ProgressView().controlSize(.small)
+        case "running":
+            HStack(spacing: 4) {
+                if let k = card.retries, k > 0 {
+                    Text("tentativa \(k)").font(.caption2).foregroundStyle(Theme.subtleText)
+                }
+                ProgressView().controlSize(.small)
+            }
         case "done": Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.zoneOk)
-        case "failed": Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.danger)
+        case "failed":
+            // Falhou depois dos retries automáticos: o ícone abre o retry manual.
+            Menu {
+                if let why = Self.errorText(card.error) { Text(why) }
+                if card.session_id != nil {
+                    Button { onRetry("continue") } label: { Label("Continuar de onde parou", systemImage: "arrow.clockwise") }
+                }
+                Button { onRetry("restart") } label: { Label("Recomeçar do zero", systemImage: "arrow.counterclockwise") }
+            } label: {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.danger)
+                    .frame(minWidth: 28, minHeight: 28)
+            }
+            .accessibilityLabel(Text("Falhou — opções de retry"))
         default: EmptyView()
+        }
+    }
+
+    static func errorText(_ e: String?) -> String? {
+        switch e {
+        case "iteration_limit": return "Esgotou o limite de iterações."
+        case "exception": return "Erro interno durante a execução."
+        case "incomplete": return "A execução terminou sem concluir."
+        case "cancelled": return "Parado manualmente."
+        default: return nil
         }
     }
 

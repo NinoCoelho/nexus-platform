@@ -76,7 +76,9 @@ class KanbanQueue:
             except asyncio.CancelledError:
                 from .. import vault_kanban
                 try:
-                    vault_kanban.update_card(board_path, card_id, {"status": "failed"})
+                    vault_kanban.update_card(
+                        board_path, card_id, {"status": "failed", "error": "cancelled"},
+                    )
                 except Exception:
                     log.exception("kanban_queue: cancel status update failed for %s", card_id)
                 raise
@@ -148,3 +150,36 @@ def init_queue() -> KanbanQueue:
     global _queue
     _queue = KanbanQueue()
     return _queue
+
+
+def reconcile_orphaned_cards() -> int:
+    """Mark cards left ``running`` by a previous process as failed/incomplete.
+
+    The queue is in-memory, so at startup no card can legitimately be running;
+    any that are were cut off by a crash or restart and would otherwise spin
+    forever. They become ``failed`` with ``error=incomplete`` so the UI offers
+    a manual "continue". Returns how many cards were fixed. Best-effort.
+    """
+    from .. import vault_kanban
+
+    fixed = 0
+    try:
+        boards = vault_kanban.list_boards()
+    except Exception:
+        log.exception("reconcile: could not list boards")
+        return 0
+    for b in boards:
+        try:
+            board = vault_kanban.read_board(b["path"])
+            for lane in board.lanes:
+                for card in lane.cards:
+                    if card.status == "running":
+                        vault_kanban.update_card(
+                            b["path"], card.id, {"status": "failed", "error": "incomplete"},
+                        )
+                        fixed += 1
+        except Exception:
+            log.exception("reconcile: board %s failed", b.get("path"))
+    if fixed:
+        log.warning("kanban: %d orphaned running card(s) marked failed", fixed)
+    return fixed

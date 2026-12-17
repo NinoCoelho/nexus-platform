@@ -66,6 +66,10 @@ class TurnResult:
     # ``error_note`` says why.
     limit_reached: bool = False
     error_note: str = ""
+    # Why a failed run failed: "iteration_limit" | "exception" | "incomplete"
+    # (stream ended without a ``done``). Empty on success. Lets callers (the
+    # kanban auto-retry) tell resumable failures apart.
+    error_kind: str = ""
 
     def final_reply(self) -> str:
         """The last assistant message, falling back to the streamed text.
@@ -182,6 +186,7 @@ async def run_background_turn(
                                 break
                 elif etype == "limit_reached":
                     result.limit_reached = True
+                    result.error_kind = "iteration_limit"
                     result.error_note = (
                         f"iteration limit reached after {event.get('iterations', 0)} "
                         "iterations; the run was cut short"
@@ -208,9 +213,14 @@ async def run_background_turn(
                 if result.final_messages is not None and not result.limit_reached
                 else "failed"
             )
-        except Exception:
+            if result.status == "failed" and not result.error_kind:
+                result.error_kind = "incomplete"
+                result.error_note = "the run ended without finishing"
+        except Exception as exc:
             log.exception("background turn: agent loop crashed")
             result.status = "failed"
+            result.error_kind = "exception"
+            result.error_note = f"agent loop crashed: {type(exc).__name__}: {exc}"[:300]
         finally:
             if ephemeral:
                 pass  # nothing is written back — see the docstring

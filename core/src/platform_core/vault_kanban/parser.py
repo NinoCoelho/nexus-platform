@@ -10,6 +10,7 @@ import yaml
 
 from .models import (
     CARD_PRIORITIES,
+    CARD_ERRORS,
     CARD_STATUSES,
     KANBAN_PLUGIN_KEY,
     Board,
@@ -69,6 +70,13 @@ def _apply_card_meta(card: Card, meta: dict[str, str]) -> None:
         card.session_id = meta["session"]
     if "status" in meta and meta["status"] in CARD_STATUSES:
         card.status = meta["status"]
+    if "retries" in meta:
+        try:
+            card.retries = max(0, int(meta["retries"]))
+        except ValueError:
+            pass
+    if "error" in meta and meta["error"] in CARD_ERRORS:
+        card.error = meta["error"]
     if "due" in meta:
         card.due = meta["due"]
     if "priority" in meta and meta["priority"] in CARD_PRIORITIES:
@@ -301,6 +309,10 @@ def serialize(board: Board) -> str:
                 out.append(f"    <!-- nx:session={card.session_id} -->")
             if card.status:
                 out.append(f"    <!-- nx:status={card.status} -->")
+            if card.retries:
+                out.append(f"    <!-- nx:retries={card.retries} -->")
+            if card.error:
+                out.append(f"    <!-- nx:error={card.error} -->")
             if card.due:
                 out.append(f"    <!-- nx:due={card.due} -->")
             if card.priority:

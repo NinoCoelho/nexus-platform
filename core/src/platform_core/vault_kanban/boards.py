@@ -37,6 +37,15 @@ def update_board(path: str, updates: dict[str, Any]) -> Board:
         board.title = updates["title"]
     if "board_prompt" in updates:
         board.board_prompt = updates["board_prompt"]
+    # Per-board overrides of agent.card_max_retries / card_max_iterations,
+    # kept in the frontmatter. ``None``/"" clears the override.
+    for key in ("card_max_retries", "card_max_iterations"):
+        if key in updates:
+            raw = updates[key]
+            if raw is None or raw == "":
+                board.frontmatter.pop(key, None)
+            else:
+                board.frontmatter[key] = max(0, int(raw))
     write_board(path, board)
     return board
 

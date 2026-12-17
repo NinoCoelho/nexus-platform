@@ -131,6 +131,12 @@ def _compose_card_context_seed(
         "`update_card` to change title/body/status/labels/etc. Use your "
         "vault tools for related files (typically in the same folder).*"
     )
+    parts.append("")
+    parts.append(
+        "*Long tasks: work in small steps and keep a short checklist of "
+        "progress and what remains in the card body (`update_card`), so a "
+        "run that is interrupted can be resumed cheaply.*"
+    )
     return "\n".join(parts)
 
 
@@ -429,6 +435,9 @@ async def _dispatch_impl(
         updates: dict[str, Any] = {"session_id": session.id}
         if mode == "background":
             updates["status"] = "running"
+            # A fresh dispatch starts a new retry budget.
+            updates["retries"] = 0
+            updates["error"] = None
         try:
             vault_kanban.update_card(path, card_id, updates)
         except Exception:

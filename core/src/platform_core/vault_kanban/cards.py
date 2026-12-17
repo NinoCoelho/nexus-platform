@@ -6,7 +6,7 @@ import uuid
 from typing import Any
 
 from .boards import read_board, write_board
-from .models import CARD_PRIORITIES, CARD_STATUSES, Board, Card, Lane
+from .models import CARD_ERRORS, CARD_PRIORITIES, CARD_STATUSES, Board, Card, Lane
 
 
 def _find_card(board: Board, card_id: str) -> tuple[Lane, Card, int] | None:
@@ -95,6 +95,16 @@ def update_card(
             card.status = raw
         else:
             raise ValueError(f"invalid status {raw!r}; allowed: {sorted(CARD_STATUSES)}")
+    if "retries" in updates:
+        card.retries = max(0, int(updates["retries"] or 0))
+    if "error" in updates:
+        raw = updates["error"]
+        if not raw:
+            card.error = None
+        elif raw in CARD_ERRORS:
+            card.error = raw
+        else:
+            raise ValueError(f"invalid error {raw!r}; allowed: {sorted(CARD_ERRORS)}")
     if "due" in updates:
         raw = updates["due"]
         card.due = str(raw).strip() if raw else None

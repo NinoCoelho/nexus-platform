@@ -47,13 +47,24 @@ async def vault_kanban_create(body: dict) -> dict:
 
 @router.patch("/vault/kanban")
 async def vault_kanban_patch_board(body: dict, path: str) -> dict:
-    """Update board-level fields. Body: {title?, board_prompt?}."""
+    """Update board-level fields. Body: {title?, board_prompt?,
+    card_max_retries?, card_max_iterations?} (the last two are overrides;
+    null clears them)."""
     from ... import vault_kanban
     updates: dict[str, Any] = {}
     if "title" in body:
         updates["title"] = body["title"]
     if "board_prompt" in body:
         updates["board_prompt"] = body["board_prompt"] or None
+    for key in ("card_max_retries", "card_max_iterations"):
+        if key in body:
+            try:
+                updates[key] = None if body[key] in (None, "") else int(body[key])
+            except (TypeError, ValueError):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"{key} must be an integer",
+                )
     if not updates:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="no fields to update")
     try:
@@ -194,7 +205,9 @@ async def vault_kanban_cancel_card(card_id: str, path: str) -> dict:
                 detail="card is not running or queued",
             )
         try:
-            vault_kanban.update_card(path, card_id, {"status": "failed"})
+            vault_kanban.update_card(
+                path, card_id, {"status": "failed", "error": "cancelled"},
+            )
         except Exception:
             log.exception("cancel: status update failed for card %s", card_id)
     return {"ok": True, "card_id": card_id}
@@ -205,13 +218,25 @@ async def vault_kanban_retry_card(
     card_id: str,
     path: str,
     request: Request,
+    mode: str = "restart",
 ) -> dict:
+    """Manual retry. ``mode=continue`` resumes the card's session with a
+    "continue" message (fresh retry budget); ``mode=restart`` re-dispatches
+    the card from its seed (the historical behaviour)."""
     from ..deps import get_agent, get_sessions
-    from .vault_dispatch import _dispatch_impl
+    if mode not in ("continue", "restart"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="mode must be 'continue' or 'restart'",
+        )
     a = get_agent(request)
     store = get_sessions(request)
     try:
-        result = await _dispatch_impl(
+        if mode == "continue":
+            from .vault_dispatch_helpers import continue_card
+            return await continue_card(path=path, card_id=card_id, a=a, store=store)
+        from .vault_dispatch import _dispatch_impl
+        return await _dispatch_impl(
             path=path, card_id=card_id, mode="background", a=a, store=store,
         )
     except ValueError as exc:
@@ -220,4 +245,3 @@ async def vault_kanban_retry_card(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     except KeyError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
-    return result

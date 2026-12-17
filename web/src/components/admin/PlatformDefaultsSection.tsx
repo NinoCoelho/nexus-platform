@@ -17,6 +17,8 @@ interface SearchCfg { enabled?: boolean; strategy?: string; providers?: SearchPr
 const LIMIT_FIELDS = [
   { key: "max_iterations", label: "org.platform.maxIterations", hint: "org.platform.maxIterations.hint", def: 32, min: 1, max: 200 },
   { key: "max_iterations_scheduled", label: "org.platform.maxIterationsScheduled", hint: "org.platform.maxIterationsScheduled.hint", def: 64, min: 0, max: 1000 },
+  { key: "card_max_iterations", label: "org.platform.cardMaxIterations", hint: "org.platform.cardMaxIterations.hint", def: 128, min: 1, max: 1000 },
+  { key: "card_max_retries", label: "org.platform.cardMaxRetries", hint: "org.platform.cardMaxRetries.hint", def: 3, min: 0, max: 10 },
   { key: "auto_continue_max", label: "org.platform.autoContinue", hint: "org.platform.autoContinue.hint", def: 2, min: 0, max: 10 },
   { key: "empty_retry_max", label: "org.platform.emptyRetry", hint: "org.platform.emptyRetry.hint", def: 1, min: 0, max: 5 },
 ] as const;

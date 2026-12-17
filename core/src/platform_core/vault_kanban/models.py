@@ -11,6 +11,9 @@ KANBAN_PLUGIN_KEY = "kanban-plugin"
 
 CARD_STATUSES = {"running", "done", "failed"}
 CARD_PRIORITIES = {"low", "med", "high", "urgent"}
+# Why a card ended in "failed" (``Card.error``). "cancelled" is a deliberate
+# stop and is never auto-retried; the rest are resumable.
+CARD_ERRORS = {"iteration_limit", "exception", "incomplete", "cancelled"}
 
 
 @dataclass
@@ -27,6 +30,10 @@ class Card:
     priority: str | None = None   # one of CARD_PRIORITIES
     labels: list[str] = field(default_factory=list)
     assignees: list[str] = field(default_factory=list)
+    # Auto-retry bookkeeping: how many "continue" retries were spent on the
+    # current run, and why the last run failed (one of CARD_ERRORS).
+    retries: int = 0
+    error: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"id": self.id, "title": self.title, "body": self.body}
@@ -44,6 +51,10 @@ class Card:
             out["labels"] = list(self.labels)
         if self.assignees:
             out["assignees"] = list(self.assignees)
+        if self.retries:
+            out["retries"] = self.retries
+        if self.error:
+            out["error"] = self.error
         return out
 
 
@@ -79,6 +90,24 @@ class Board:
     frontmatter: dict[str, Any] = field(default_factory=dict)
     board_prompt: str | None = None
 
+    def _fm_int(self, key: str) -> int | None:
+        try:
+            v = int(self.frontmatter.get(key))
+        except (TypeError, ValueError):
+            return None
+        return v if v >= 0 else None
+
+    @property
+    def card_max_retries(self) -> int | None:
+        """Per-board override of ``agent.card_max_retries`` (frontmatter)."""
+        return self._fm_int("card_max_retries")
+
+    @property
+    def card_max_iterations(self) -> int | None:
+        """Per-board override of ``agent.card_max_iterations`` (frontmatter)."""
+        v = self._fm_int("card_max_iterations")
+        return v or None
+
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
             "title": self.title,
@@ -86,6 +115,10 @@ class Board:
         }
         if self.board_prompt is not None:
             out["board_prompt"] = self.board_prompt
+        if self.card_max_retries is not None:
+            out["card_max_retries"] = self.card_max_retries
+        if self.card_max_iterations is not None:
+            out["card_max_iterations"] = self.card_max_iterations
         return out
 
 

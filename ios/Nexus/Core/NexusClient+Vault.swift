@@ -17,6 +17,13 @@ extension NexusClient {
         catch { throw APIError.decode("\(T.self): \(String(describing: error).prefix(300))") }
     }
 
+    // MARK: Notas
+
+    /// PUT /vault/file — cria ou sobrescreve uma nota (mesmo contrato do web).
+    func vaultWriteFile(path: String, content: String) async throws {
+        try await fire("vault/file", method: "PUT", body: ["path": path, "content": content])
+    }
+
     // MARK: Kanban
 
     func kanbanBoards() async throws -> [VaultAppSummary] {
@@ -35,6 +42,11 @@ extension NexusClient {
 
     func kanbanPatchCard(path: String, id: String, patch: [String: AnyJSON]) async throws {
         try await fire("vault/kanban/cards/\(id)", method: "PATCH", body: patch, query: ["path": path])
+    }
+
+    /// Retry manual de um card falhado: mode = "continue" (mesma sessão) | "restart" (do zero).
+    func kanbanRetryCard(path: String, id: String, mode: String) async throws {
+        try await fire("vault/kanban/cards/\(id)/retry", method: "POST", query: ["path": path, "mode": mode])
     }
 
     func kanbanDeleteCard(path: String, id: String) async throws {

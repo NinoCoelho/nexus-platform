@@ -64,6 +64,14 @@ def _start_vault_cache_listener() -> asyncio.Task[None]:
     return asyncio.create_task(_vault_cache_listener())
 
 
+async def _startup_reconcile_cards() -> None:
+    try:
+        from .kanban_queue import reconcile_orphaned_cards
+        await asyncio.to_thread(reconcile_orphaned_cards)
+    except Exception:
+        log.exception("kanban reconcile failed")
+
+
 def _startup_vault_watcher(nexus_cfg: Any) -> None:
     if not getattr(nexus_cfg, "vault", None) or not nexus_cfg.vault.watch:
         return
@@ -782,6 +790,7 @@ def create_lifespan(state: dict[str, Any]):
         _vault_cache_task = _start_vault_cache_listener()
         _startup_tmp_dir_sweep()
         _startup_vault_watcher(nexus_cfg)
+        await _startup_reconcile_cards()
         await _startup_local_llm(mutable_state, agent)
         await _startup_ocr()
         _startup_hitl_sweep(sessions)

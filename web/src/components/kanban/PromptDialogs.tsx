@@ -25,6 +25,8 @@ export function BoardDialog({ board, onClose, onSaved, onMoved }: {
   const { t } = useT();
   const [title, setTitle] = useState(board.title);
   const [prompt, setPrompt] = useState(board.board_prompt ?? "");
+  const [retries, setRetries] = useState(board.card_max_retries != null ? String(board.card_max_retries) : "");
+  const [iters, setIters] = useState(board.card_max_iterations != null ? String(board.card_max_iterations) : "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
@@ -33,7 +35,10 @@ export function BoardDialog({ board, onClose, onSaved, onMoved }: {
     setErr("");
     try {
       const newTitle = title.trim() || board.title;
-      await kanban.patchBoard(board.path, { title: newTitle, board_prompt: prompt.trim() || null });
+      await kanban.patchBoard(board.path, { title: newTitle, board_prompt: prompt.trim() || null,
+        card_max_retries: retries.trim() === "" ? null : Math.max(0, Math.min(10, Number(retries) || 0)),
+        card_max_iterations: iters.trim() === "" ? null : Math.max(1, Math.min(1000, Number(iters) || 1)),
+      });
       // Título mudou: renomeia o arquivo também, se o destino estiver livre.
       const target = newTitle !== board.title ? renamedPath(board.path, newTitle) : null;
       if (target && target.toLowerCase() !== board.path.toLowerCase()) {
@@ -66,6 +71,16 @@ export function BoardDialog({ board, onClose, onSaved, onMoved }: {
             placeholder={t("kanban.dialog.boardPromptPlaceholder")} />
         </label>
         <p className="kbx-help">{t("kanban.dialog.boardPromptHelp")}</p>
+        <label className="kbx-field">
+          <span>{t("kanban.dialog.cardMaxRetries")}</span>
+          <Input type="number" min={0} max={10} value={retries} onChange={(e) => setRetries(e.target.value)} />
+        </label>
+        <p className="kbx-help">{t("kanban.dialog.cardMaxRetriesHelp")}</p>
+        <label className="kbx-field">
+          <span>{t("kanban.dialog.cardMaxIterations")}</span>
+          <Input type="number" min={1} max={1000} value={iters} onChange={(e) => setIters(e.target.value)} />
+        </label>
+        <p className="kbx-help">{t("kanban.dialog.cardMaxIterationsHelp")}</p>
         <p className="kbx-help mono">{board.path}</p>
       </div>
     </Dialog>

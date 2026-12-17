@@ -96,6 +96,9 @@ export function CardDialog({ boardPath, lanes, card, laneId, onClose, onChanged,
       {card && st === "running" && (
         <Button variant="secondary" disabled={busy} onClick={() => void run(() => kanban.cancelCard(boardPath, card.id))}>{t("kanban.card.stop")}</Button>
       )}
+      {card && st === "failed" && card.session_id && (
+        <Button variant="secondary" disabled={busy} onClick={() => void run(() => kanban.retryCard(boardPath, card.id, "continue"))}>{t("kanban.retry.continue")}</Button>
+      )}
       {card && st !== "running" && (
         <Button variant="secondary" disabled={busy} onClick={() => void run(() => kanban.dispatchCard(boardPath, card.id))}>
           {st ? t("kanban.card.runAgain") : t("kanban.card.runAgent")}

@@ -87,6 +87,8 @@ ADMIN_ONLY_CONFIG_BRANCHES = ("providers", "models", "delegate", "browser")
 AGENT_LIMIT_KEYS = (
     "max_iterations",
     "max_iterations_scheduled",
+    "card_max_iterations",
+    "card_max_retries",
     "auto_compact_threshold_pct",
     "auto_continue_max",
     "length_retry_max",

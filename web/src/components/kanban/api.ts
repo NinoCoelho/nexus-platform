@@ -2,6 +2,8 @@
 import { BASE, appFetch, httpError } from "../apps/http";
 
 export type CardStatus = "running" | "done" | "failed";
+export type CardError = "iteration_limit" | "exception" | "incomplete" | "cancelled";
+export type RetryMode = "continue" | "restart";
 export type Priority = "low" | "med" | "high" | "urgent";
 
 export interface Card {
@@ -10,6 +12,10 @@ export interface Card {
   body?: string;
   session_id?: string;
   status?: CardStatus;
+  /** Tentativas automáticas de "continuar" já gastas nesta execução. */
+  retries?: number;
+  /** Motivo da última falha. */
+  error?: CardError;
   due?: string;
   priority?: Priority;
   labels?: string[];
@@ -29,6 +35,8 @@ export interface Board {
   title: string;
   lanes: Lane[];
   board_prompt?: string;
+  card_max_retries?: number;
+  card_max_iterations?: number;
 }
 export interface BoardSummary { path: string; title: string }
 export interface WebhookInfo { enabled: boolean; url: string | null; token: string | null }
@@ -69,7 +77,7 @@ export const kanban = {
   deleteBoard: (path: string) => call<void>("DELETE", `/vault/file?${q(path)}`),
   /** Move/renomeia o arquivo do board (rota genérica do vault). */
   moveBoard: (from: string, to: string) => call<void>("POST", "/vault/move", { from, to }),
-  patchBoard: (path: string, patch: { title?: string; board_prompt?: string | null }) =>
+  patchBoard: (path: string, patch: { title?: string; board_prompt?: string | null; card_max_retries?: number | null; card_max_iterations?: number | null }) =>
     call<Board>("PATCH", `/vault/kanban?${q(path)}`, patch),
   addCard: (path: string, c: { lane: string; title: string; body?: string }) =>
     call<Card>("POST", `/vault/kanban/cards?${q(path)}`, c),
@@ -77,7 +85,8 @@ export const kanban = {
     call<Card>("PATCH", `/vault/kanban/cards/${e(id)}?${q(path)}`, patch),
   deleteCard: (path: string, id: string) => call<void>("DELETE", `/vault/kanban/cards/${e(id)}?${q(path)}`),
   cancelCard: (path: string, id: string) => call<unknown>("POST", `/vault/kanban/cards/${e(id)}/cancel?${q(path)}`),
-  retryCard: (path: string, id: string) => call<unknown>("POST", `/vault/kanban/cards/${e(id)}/retry?${q(path)}`),
+  retryCard: (path: string, id: string, mode: RetryMode = "restart") =>
+    call<unknown>("POST", `/vault/kanban/cards/${e(id)}/retry?${q(path)}&mode=${mode}`),
   /** Executa o card em segundo plano com o agente (usa prompt/modelo da coluna). */
   dispatchCard: (path: string, id: string) =>
     call<{ session_id: string }>("POST", "/vault/dispatch", { path, card_id: id, mode: "background" }),

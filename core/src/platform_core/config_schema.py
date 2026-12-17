@@ -101,6 +101,12 @@ class AgentConfig(BaseModel):
     # segments until this total is spent, then the run ends as failed with a
     # clear note. 0 disables auto-extension (one segment, like before).
     max_iterations_scheduled: int = 64
+    # Kanban cards: total iteration budget per run (cards run unattended and
+    # are usually longer than a chat turn) and how many automatic "continue"
+    # retries a failed run gets before the card stays failed. Boards can
+    # override both in their frontmatter. 0 retries disables auto-retry.
+    card_max_iterations: int = 128
+    card_max_retries: int = 3
     # Sampling temperature. 0.0 keeps tool-calling deterministic — bumping it
     # introduces creativity at the cost of brittle JSON args, so most users
     # should leave it at 0.

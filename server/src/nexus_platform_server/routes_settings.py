@@ -135,6 +135,8 @@ class AgentLimits(BaseModel):
     model_config = ConfigDict(extra="forbid")
     max_iterations: int | None = Field(default=None, ge=1, le=200)
     max_iterations_scheduled: int | None = Field(default=None, ge=0, le=1000)
+    card_max_iterations: int | None = Field(default=None, ge=1, le=1000)
+    card_max_retries: int | None = Field(default=None, ge=0, le=10)
     auto_compact_threshold_pct: int | None = Field(default=None, ge=20, le=100)
     auto_continue_max: int | None = Field(default=None, ge=0, le=10)
     empty_retry_max: int | None = Field(default=None, ge=0, le=5)

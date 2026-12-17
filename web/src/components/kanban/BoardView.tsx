@@ -4,7 +4,8 @@ import { Input } from "../Input";
 import { ConfirmDialog, Dialog } from "../ui";
 import { errorMessage, useT } from "../../i18n";
 import { ActivityDialog } from "./ActivityDialog";
-import { CardDialog, priorityLabel, statusLabel } from "./CardDialog";
+import { CardDialog, priorityLabel } from "./CardDialog";
+import { CardStatusBadge } from "./CardStatusBadge";
 import { FilterBar, NO_FILTERS, isFiltering, matches, type Filters } from "./FilterBar";
 import { BoardDialog, LaneDialog } from "./PromptDialogs";
 import { kanban, type Board, type Card, type Lane } from "./api";
@@ -205,7 +206,7 @@ export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onB
                 >
                   <div className="kanban-card-title kb-card-title">{card.title}</div>
                   <div className="kb-card-meta kbx-meta">
-                    {card.status && <span className={`kbx-status ${card.status}`}>{statusLabel(card.status)}</span>}
+                    <CardStatusBadge card={card} boardPath={path} maxRetries={board.card_max_retries} onChanged={reload} />
                     {card.priority && <span className={`kb-chip kbx-prio-${card.priority}`}>{priorityLabel(card.priority)}</span>}
                     {card.due && <span className={`kb-due${card.due < today() && lane.id !== board.lanes[board.lanes.length - 1]?.id ? " kbx-late" : ""}`}>{t("kanban.card.due", { date: card.due })}</span>}
                   </div>
