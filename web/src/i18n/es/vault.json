@@ -134,5 +134,7 @@
   "vault.chart.proposeWidgets": "Sugerir gráficos",
   "vault.chart.widgetsTitle": "Gráficos para el panel",
   "vault.chart.addWidgets": "Añadir al panel",
-  "vault.chart.widgetsAdded": "{n} gráfico(s) añadido(s) al panel de la carpeta"
+  "vault.chart.widgetsAdded": "{n} gráfico(s) añadido(s) al panel de la carpeta",
+  "vault.md.mode.visual": "Visual",
+  "vault.md.mode.code": "Código"
 }

@@ -3,7 +3,8 @@ import { Button } from "../Button";
 import { Input } from "../Input";
 import { Dialog } from "../ui";
 import { errorMessage, t, useT } from "../../i18n";
-import { RichMarkdown } from "../markdown/RichMarkdown";
+import { RichMarkdown, toggleTaskLine } from "../markdown/RichMarkdown";
+import MarkdownEditor from "../markdown/MarkdownEditor";
 import { useNotifications } from "../notifications/NotificationsProvider";
 import { kanban, type Card, type Lane, type Priority } from "./api";
 
@@ -39,7 +40,6 @@ export function CardDialog({ boardPath, lanes, card, laneId, onClose, onChanged,
   const [labels, setLabels] = useState((card?.labels ?? []).join(", "));
   const [assignees, setAssignees] = useState((card?.assignees ?? []).join(", "));
   const [lane, setLane] = useState(laneId);
-  const [preview, setPreview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
@@ -143,16 +143,8 @@ export function CardDialog({ boardPath, lanes, card, laneId, onClose, onChanged,
             <Input value={labels} onChange={(e) => setLabels(e.target.value)} placeholder={t("kanban.card.labelsPlaceholder")} />
           </label>
           <div className="kbx-field">
-            <span className="kbx-tabs">
-              {t("kanban.card.description")}
-              <button type="button" className={`kbx-tab${!preview ? " on" : ""}`} onClick={() => setPreview(false)}>{t("kanban.card.write")}</button>
-              <button type="button" className={`kbx-tab${preview ? " on" : ""}`} onClick={() => setPreview(true)}>{t("kanban.card.preview")}</button>
-            </span>
-            {preview ? (
-              <div className="kbx-md kbx-preview">{body.trim() ? <RichMarkdown text={body} /> : <em>{t("kanban.card.nothingToPreview")}</em>}</div>
-            ) : (
-              <textarea className="input kbx-textarea" rows={9} value={body} onChange={(e) => setBody(e.target.value)} placeholder={t("kanban.card.bodyPlaceholder")} />
-            )}
+            <span>{t("kanban.card.description")}</span>
+            <MarkdownEditor label={t("kanban.card.description")} value={body} onChange={setBody} />
           </div>
         </form>
       ) : card && (
@@ -167,7 +159,7 @@ export function CardDialog({ boardPath, lanes, card, laneId, onClose, onChanged,
             </div>
           )}
           <div className="kbx-md">
-            {card.body?.trim() ? <RichMarkdown text={card.body} /> : <p className="kbx-empty">{t("kanban.card.noBody")}</p>}
+            {card.body?.trim() ? <RichMarkdown text={card.body} onToggleTask={(line) => { const next = toggleTaskLine(card.body ?? "", line); if (next !== card.body) void run(() => kanban.patchCard(boardPath, card.id, { body: next })); }} /> : <p className="kbx-empty">{t("kanban.card.noBody")}</p>}
           </div>
         </div>
       )}

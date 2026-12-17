@@ -6,7 +6,7 @@ import { Input } from "../components/Input";
 import { ConfirmDialog, Dialog, toast } from "../components/ui";
 import { appFetch } from "../components/apps/http";
 import FilePreview from "../components/vault/FilePreview";
-import MdEditor from "../components/vault/MdEditor";
+import MarkdownEditor from "../components/markdown/MarkdownEditor";
 import LinksPanel from "../components/vault/LinksPanel";
 import HistoryPanel from "../components/vault/HistoryPanel";
 import DispatchDialog from "../components/vault/DispatchDialog";
@@ -17,7 +17,8 @@ import { PathDialog } from "../components/vault/FolderDialogs";
 import { previewKind } from "../components/vault/highlight";
 import "../components/vault/vault.css";
 import { RichMarkdown } from "../components/markdown/RichMarkdown";
-import CsvEditor from "../components/apps/csv/CsvEditor";
+import VaultAppView from "../components/vault/VaultAppView";
+import { APP_KINDS, detectVaultKind } from "../components/vault/kind";
 import { useImportFlow } from "../components/apps/import/launcher";
 import "../styles/vault.css";
 import { errorMessage, fmtDate as fmtLocalDate, getLang, LOCALES, useT } from "../i18n";
@@ -177,6 +178,19 @@ export default function Vault({
       })
       .catch(() => {});
   }, [tree]);
+
+  /** Board/tabela gravam o arquivo por conta própria: relê antes de editar o markdown cru. */
+  async function startEdit() {
+    let text = content ?? "";
+    if (selected && isApp) {
+      try {
+        const data = await api<{ content?: string }>("GET", `/api/vault/file?path=${encodeURIComponent(selected)}`);
+        if (typeof data.content === "string") { text = data.content; setContent(text); }
+      } catch (e) { setError(errorMessage(e)); return; }
+    }
+    setDraft(text);
+    setEditing(true);
+  }
 
   async function openFile(path: string) {
     setError("");
@@ -463,11 +477,13 @@ export default function Vault({
   const sourceSid = /^conversation:(.+)$/.exec(meta.source ?? "")?.[1] ?? null;
   const title = selected ? (selected.split("/").pop() ?? selected).replace(/\.md$/i, "") : "";
   const dir = selected && selected.includes("/") ? selected.slice(0, selected.lastIndexOf("/")) : "";
-  const isCsv = !!selected && /\.(csv|tsv)$/i.test(selected);
   const rawKind = selected ? previewKind(selected) : "binary";
   // extensão desconhecida mas legível como texto → trata como texto
   const kind = rawKind === "binary" && !binary ? "text" : rawKind;
   const isMd = kind === "markdown";
+  const detected = selected && !binary ? detectVaultKind(selected, content) : null;
+  const appKind = detected && APP_KINDS.includes(detected) ? detected : null;
+  const isApp = appKind !== null;
   const hasFiles = tree.some((e) => e.type === "file");
 
   const [moveHintA, moveHintB] = t("vault.move.hint", { example: "\u0001", folders: "notes, research, docs, people, areas, meetings, journal" }).split("\u0001");
@@ -566,7 +582,7 @@ export default function Vault({
                 {dir && <span className="vault-dir">{dir}</span>}
                 <span className="vault-name">{selected.split("/").pop()}</span>
               </div>
-              {!binary && kind !== "binary" && !editing && <Button size="compact" onClick={() => { setDraft(content); setEditing(true); }}>{t("vault.toolbar.edit")}</Button>}
+              {!binary && kind !== "binary" && !editing && <Button size="compact" onClick={() => void startEdit()}>{t("vault.toolbar.edit")}</Button>}
               {!editing && <Button variant="ghost" size="compact" onClick={() => { setMovePath(selected); setMoving(true); }}>{t("vault.toolbar.move")}</Button>}
               {!editing && isMd && <Button variant="ghost" size="compact" onClick={() => setDispatchOpen(true)}>{t("vault.toolbar.sendToBot")}</Button>}
               {!editing && isMd && kbWritable && <Button variant="ghost" size="compact" onClick={() => setPublishOpen(true)}>{t("vault.toolbar.publishKb")}</Button>}
@@ -577,13 +593,22 @@ export default function Vault({
               {editing && <Button variant="ghost" size="compact" onClick={() => setEditing(false)}>{t("vault.toolbar.cancel")}</Button>}
               <Button variant="destructive" size="compact" onClick={() => void remove()}>{t("vault.toolbar.delete")}</Button>
             </div>
-            {isCsv && !editing ? (
-              <div className="vault-csv"><CsvEditor key={selected} path={selected} /></div>
+            {appKind && !editing ? (
+              <div className="vault-csv">
+                <VaultAppView
+                  kind={appKind}
+                  path={selected}
+                  onNavigate={(p) => void openFile(p)}
+                  onClose={() => { setSelected(null); setContent(null); }}
+                  onGone={() => { setSelected(null); setContent(null); void refreshTree(); }}
+                  onOpenVaultPath={(p) => void openFile(p)}
+                />
+              </div>
             ) : (
             <div className="vault-scroll">
               {editing ? (
                 isMd ? (
-                  <MdEditor label={t("vault.editor.aria", { title })} value={draft} onChange={setDraft} />
+                  <MarkdownEditor label={t("vault.editor.aria", { title })} value={draft} onChange={setDraft} defaultMode={isApp ? "code" : "visual"} />
                 ) : (
                   <textarea
                     className="vault-editor"

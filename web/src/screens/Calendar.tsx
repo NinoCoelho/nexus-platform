@@ -30,7 +30,8 @@ function slugify(s: string): string {
   return s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w-]+/g, "_").replace(/^_+|_+$/g, "") || "calendario";
 }
 
-export default function Calendar() {
+/** `onlyPath`: mostra só esse calendário (usado pelo Vault ao abrir um arquivo calendar-plugin). */
+export default function Calendar({ onlyPath }: { onlyPath?: string } = {}) {
   const { t } = useT();
   const [mode, setMode] = useState<ViewMode>("month");
   const [anchor, setAnchor] = useState(() => new Date());
@@ -53,18 +54,18 @@ export default function Calendar() {
 
   const loadCalendars = useCallback(async () => {
     try {
-      const list = await cal.listCalendars();
+      const list = (await cal.listCalendars()).filter((c) => !onlyPath || c.path === onlyPath);
       setCalendars(list);
       // migração única: cores antigas do navegador -> engine
       if (await migrateLegacyColors(list, (p, color) => cal.patchCalendar(p, { color }))) {
-        setCalendars(await cal.listCalendars());
+        setCalendars((await cal.listCalendars()).filter((c) => !onlyPath || c.path === onlyPath));
       }
     } catch (e) {
       setError(cal.errMsg(e));
     } finally {
       setLoaded(true);
     }
-  }, []);
+  }, [onlyPath]);
 
   const loadEvents = useCallback(async () => {
     try {
@@ -99,7 +100,7 @@ export default function Calendar() {
     return colorVar(colorToken(path ?? "", Math.max(0, i), calendars[i]?.color));
   }, [calendars]);
 
-  const visibleEvents = useMemo(() => events.filter((e) => !hidden.has(e.path ?? "")), [events, hidden]);
+  const visibleEvents = useMemo(() => events.filter((e) => !hidden.has(e.path ?? "") && (!onlyPath || e.path === onlyPath)), [events, hidden, onlyPath]);
 
   function toggleHidden(path: string) {
     setHidden((h) => {

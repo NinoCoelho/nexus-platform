@@ -91,7 +91,24 @@ function textOf(node: ReactNode): string {
   return Children.toArray(node).map((c) => (typeof c === "string" || typeof c === "number" ? String(c) : isValidElement(c) ? textOf((c as ReactElement<{ children?: ReactNode }>).props.children) : "")).join("");
 }
 
-export function RichMarkdown({ text, onVaultLink, onProposeCharts }: { text: string; onVaultLink?: (path: string) => void; onProposeCharts?: (table: MdTable) => void }) {
+/** Inverte `[ ]`↔`[x]` na linha (0-based) indicada; devolve o texto inalterado se não for tarefa. */
+export function toggleTaskLine(md: string, line: number): string {
+  const lines = md.split("\n");
+  const l = lines[line];
+  if (l === undefined) return md;
+  const next = l.replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\]/, (_, pre: string, mark: string) => `${pre}[${mark === " " ? "x" : " "}]`);
+  if (next === l) return md;
+  lines[line] = next;
+  return lines.join("\n");
+}
+
+export function RichMarkdown({ text, onVaultLink, onProposeCharts, onToggleTask }: {
+  text: string;
+  onVaultLink?: (path: string) => void;
+  onProposeCharts?: (table: MdTable) => void;
+  /** Quando presente, os checkboxes de tarefa ficam clicáveis; recebe a linha (0-based) do item. */
+  onToggleTask?: (line: number) => void;
+}) {
   const { t, lang } = useT();
   const source = useMemo(() => wikiToLinks(text), [text]);
   const openAt = useMemo(() => openFenceStart(source), [source]);
@@ -111,6 +128,21 @@ export function RichMarkdown({ text, onVaultLink, onProposeCharts }: { text: str
       }
       const external = !!href && /^https?:/i.test(href);
       return <a href={href} {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}>{children}</a>;
+    },
+    input: ({ node, type, checked, disabled: _d, ...rest }) => {
+      if (type !== "checkbox") return <input type={type} {...rest} />;
+      const line = (node?.position?.start.line ?? 1) - 1;
+      return (
+        <input
+          type="checkbox"
+          checked={!!checked}
+          readOnly={!onToggleTask}
+          disabled={!onToggleTask}
+          className={onToggleTask ? "rm-task" : undefined}
+          aria-label={t("vault.md.task.title")}
+          onChange={() => onToggleTask?.(line)}
+        />
+      );
     },
     table: ({ node, children }) => {
       const tbl = tables.find((x) => x.startLine === (node?.position?.start.line ?? 0) - 1);
@@ -150,7 +182,7 @@ export function RichMarkdown({ text, onVaultLink, onProposeCharts }: { text: str
       }
       return plain;
     },
-  }), [onVaultLink, onProposeCharts, openAt, tables, lines, t, lang]);
+  }), [onVaultLink, onProposeCharts, onToggleTask, openAt, tables, lines, t, lang]);
 
   return (
     <ReactMarkdown remarkPlugins={[remarkGfm]} urlTransform={vaultUrlTransform} components={components}>

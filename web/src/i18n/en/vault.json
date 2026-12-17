@@ -134,5 +134,7 @@
   "vault.chart.proposeWidgets": "Suggest charts",
   "vault.chart.widgetsTitle": "Charts for the dashboard",
   "vault.chart.addWidgets": "Add to dashboard",
-  "vault.chart.widgetsAdded": "{n} chart(s) added to the folder dashboard"
+  "vault.chart.widgetsAdded": "{n} chart(s) added to the folder dashboard",
+  "vault.md.mode.visual": "Visual",
+  "vault.md.mode.code": "Code"
 }

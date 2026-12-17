@@ -10,12 +10,13 @@
  */
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { FileText } from "lucide-react";
 import { api, fetchVaultBlob } from "../../api";
 import { Button } from "../Button";
 import { Dialog } from "../ui";
+import { RichMarkdown } from "../markdown/RichMarkdown";
+import VaultAppView from "../vault/VaultAppView";
+import { APP_KINDS, detectVaultKind, kindByExtension, splitFrontmatter, type VaultKind } from "../vault/kind";
 import { errorMessage, useT } from "../../i18n";
 import "../../styles/vault.css";
 import "../../styles/vault-link.css";
@@ -57,17 +58,6 @@ export function VaultSessionScope({ sessionId, children }: { sessionId?: string 
   );
 }
 
-type Kind = "markdown" | "text" | "image" | "pdf" | "other";
-
-function kindOf(path: string): Kind {
-  const ext = path.split(".").pop()?.toLowerCase() ?? "";
-  if (["md", "mdx", "markdown"].includes(ext)) return "markdown";
-  if (["txt", "csv", "tsv", "json", "log", "yaml", "yml", "toml"].includes(ext)) return "text";
-  if (["png", "jpg", "jpeg", "gif", "webp", "svg"].includes(ext)) return "image";
-  if (ext === "pdf") return "pdf";
-  return "other";
-}
-
 /** Componente `a` do ReactMarkdown: vault → botão com popup; resto → nova aba. */
 export function MarkdownLink({ href, children }: { href?: string; children?: ReactNode }) {
   const { t } = useT();
@@ -94,7 +84,8 @@ export function VaultPreview({ path, onClose }: { path: string; onClose: () => v
   const [text, setText] = useState<string | null>(null);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const kind = kindOf(path);
+  const [effectiveKind, setEffectiveKind] = useState<VaultKind>(() => kindByExtension(path));
+  const kind = effectiveKind;
 
   useEffect(() => {
     let alive = true;
@@ -102,14 +93,18 @@ export function VaultPreview({ path, onClose }: { path: string; onClose: () => v
     const sid = sessionId ? `&session_id=${encodeURIComponent(sessionId)}` : "";
     (async () => {
       try {
-        if (kind === "markdown" || kind === "text") {
+        const base = kindByExtension(path);
+        if (base === "csv") return; // CsvEditor carrega sozinho
+        if (base === "markdown" || base === "text") {
           const data = await api<{ path?: string; content?: string; binary?: boolean }>(
             "GET",
             `/api/vault/file?path=${encodeURIComponent(path)}${sid}`,
           );
           if (!alive) return;
+          const content = typeof data.content === "string" ? data.content : "";
           if (data.path) setEffective(data.path);
-          setText(typeof data.content === "string" ? data.content : "");
+          setEffectiveKind(detectVaultKind(data.path ?? path, content));
+          setText(content);
         } else {
           const blob = await fetchVaultBlob(path, sessionId);
           if (!alive) return;
@@ -129,10 +124,10 @@ export function VaultPreview({ path, onClose }: { path: string; onClose: () => v
       alive = false;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [path, sessionId, kind]);
+  }, [path, sessionId]);
 
   const name = effective.split("/").pop() ?? effective;
-  const title = name.replace(/\.mdx?$/i, "");
+  const title = name.replace(/\.(mdx?|csv|tsv)$/i, "");
   const dir = effective.includes("/") ? effective.slice(0, effective.lastIndexOf("/")) : "";
 
   return (
@@ -159,10 +154,16 @@ export function VaultPreview({ path, onClose }: { path: string; onClose: () => v
       <div className="vault-preview">
         {error ? (
           <p className="vault-preview-error" role="alert">{error}</p>
+        ) : APP_KINDS.includes(kind) ? (
+          kind !== "csv" && text === null ? <p className="vault-preview-loading">{t("chat.vault.loading")}</p> : (
+            <div className="vault-preview-app">
+              <VaultAppView kind={kind} path={effective} onNavigate={setEffective} onClose={onClose} onGone={onClose} onOpenVaultPath={onOpenInVault ? (p) => { onClose(); onOpenInVault(p); } : setEffective} />
+            </div>
+          )
         ) : kind === "markdown" ? (
           text === null ? <p className="vault-preview-loading">{t("chat.vault.loading")}</p> : (
             <article className="vault-content markdown">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown>
+              <RichMarkdown text={splitFrontmatter(text).body} />
             </article>
           )
         ) : kind === "text" ? (

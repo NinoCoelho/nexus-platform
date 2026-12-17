@@ -1,0 +1,13 @@
+.mde-modes { display: inline-flex; gap: 2px; margin-bottom: var(--space-2); padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); }
+.mde-mode { border: 0; background: transparent; color: var(--text-secondary); padding: 2px var(--space-3); border-radius: var(--radius-control); font: inherit; font-size: var(--text-sm); cursor: pointer; }
+.mde-mode.on { background: var(--border); color: var(--text-primary, inherit); }
+.vault-mdbtn.on { background: var(--border); }
+.mde-visual .mde-content { min-height: 160px; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); font-family: var(--font-reading); font-size: var(--text-reading); line-height: var(--leading-reading); outline: none; }
+.mde-visual .mde-content:focus { border-color: var(--accent, var(--border)); }
+.mde-content ul[data-type="taskList"] { list-style: none; padding-left: var(--space-2); }
+.mde-content ul[data-type="taskList"] li { display: flex; align-items: flex-start; gap: var(--space-2); }
+.mde-content ul[data-type="taskList"] li > label { flex: none; margin-top: 0.3em; user-select: none; }
+.mde-content ul[data-type="taskList"] li > label input { cursor: pointer; }
+.mde-content ul[data-type="taskList"] li > div { flex: 1; }
+.mde-content ul[data-type="taskList"] li[data-checked="true"] > div { text-decoration: line-through; color: var(--text-muted); }
+.mde-content p { margin: 0 0 var(--space-2); }

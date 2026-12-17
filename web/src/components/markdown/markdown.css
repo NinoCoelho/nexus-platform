@@ -38,3 +38,4 @@ a.rm-vault-link { cursor: pointer; }
 }
 .rm-table-wrap:hover .rm-table-viz, .rm-table-viz:focus-visible { opacity: 1; }
 .rm-table-viz:hover { color: var(--text); background: var(--hover); }
+.rm-task { cursor: pointer; }
