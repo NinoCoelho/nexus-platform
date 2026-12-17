@@ -25,6 +25,7 @@ target/
 !web/public/*.png
 !admin/public/*.png
 !satellite/src-tauri/icons/*.png
+!satellite/src-tauri/icons/tray/*.png
 !chrome/icons/*.png
 !brand/**/*.png
 !ios/Nexus/Assets.xcassets/**/*.png
