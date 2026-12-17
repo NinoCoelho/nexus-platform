@@ -127,7 +127,7 @@ idioma). Não se traduz: nome do produto, nomes de dispositivo, caminhos, comand
 - **Spill**: o satélite transmite os chunks e o `output_ref`, mas o gateway ainda **não persiste** `tool_progress` no
   tool-cache; hoje a saída completa só existe via chunks (descartados) — o resultado final traz cabeça+cauda.
 - ~~Card de onboarding sem link de download~~ — **resolvido** (§9).
-- Roteamento por device de origem (`pending-ops.md`) segue “qualquer device do usuário” no gateway.
+- ~~Roteamento por device de origem~~ — **resolvido** (ver §10).
 - Sem assinatura/notarização nem auto-update (apenas a consulta de versão mínima); sem Windows/Linux testados.
 - `browser`: subconjunto mínimo; `screenshot`, abas múltiplas e `evaluate` ficam de fora de propósito.
 
@@ -166,3 +166,52 @@ idioma). Não se traduz: nome do produto, nomes de dispositivo, caminhos, comand
 
 **Ainda aberto:** persistência/spill de `tool_progress` no gateway (a saída completa além de 64 KiB não é recuperável pela UI);
 `tool_progress` só é emitido hoje pelo caminho `terminal` (o worker rotula `tool: "terminal"`); jobs/`filesystem` não streamam.
+
+## 10. Vários satélites por usuário
+
+Um usuário pode parear N computadores (laptop, servidor, file server…). Cada um é um `devices` com
+`kind='satellite'`:
+
+- **Identidade.** `device_id` (estável, interno) + `alias` (único por usuário, slug minúsculo; nasce do nome do
+  computador no pareamento e o usuário edita em Configurações → Dispositivos) + `tags` livres + `is_default`
+  (no máximo um). `server` é reservado (= sandbox do gateway). O que o satélite declara no `hello`
+  (`os`, `hostname`, `capabilities`, `allowed_roots`) é persistido a cada conexão; alias/tags/padrão nunca são
+  sobrescritos pelo cliente.
+- **Escolha do alvo** (`RelayHub.resolve_target`). O agente passa `target` (alias ou device_id) em `terminal`,
+  `terminal_job`, `filesystem`, `browser`, `agent_delegate`, `delegate_status`, `site_credentials`. O gateway tira
+  `target` dos args antes de falar com o satélite.
+  1. `target` informado → precisa ser do usuário (de outro = `target_not_found`, indistinguível de inexistente);
+     offline → `target_offline` (ou fila, com `on_offline=park`). `target="server"` = sandbox (só terminal/terminal_job;
+     sem permissão do plano → 403, nunca cai no satélite).
+  2. Sem `target`: nenhum online → comportamento anterior (sandbox/fila); 1 online → ele; 2+ online → o padrão,
+     se estiver online, senão **`ambiguous_target`** (409) listando os aliases. Nada é adivinhado.
+- **Resultado.** `result.executed_on` ganha `alias` e `device_id`; o worker trata troca de computador como
+  `destination_changed` (cwd/env/processos não atravessam máquinas).
+- **Fila offline.** `pending_ops.device_id` guarda o destino; o `dequeue` entrega ao device certo (+ as ops sem alvo, legado).
+- **Agente.** Tool `list_devices` (somente leitura, `GET /internal/bridge/devices`) devolve alias, tags, os, hostname,
+  online, padrão, ferramentas e pastas permitidas — nunca `device_id`/tokens. O prompt manda usar `target` sempre
+  que houver mais de um computador e perguntar ao usuário em vez de tentar outra máquina por conta própria.
+- **Monitoramento** (CPU/RAM/disco): sem tool dedicada; o agente roda o comando do SO (`os` do `list_devices`) via `terminal`.
+- **API.** `GET /api/satellite/devices` (lista rica), `PATCH /api/satellite/devices/{id}` (`alias`, `tags`, `default`),
+  `GET /api/satellite/onboarding` (+ `connected_count`).
+- **Servidores sem tela e monitoramento** (detalhes e roadmap zero-trust em `tasks`/plano):
+  - `--headless` roda sem janela. `--persist-token` guarda o token em `<data-dir>/device-token.json` (0600) para reiniciar
+    sozinho (systemd/launchd); sem ele (ou `--keychain`) o token fica só em memória.
+  - **Modo sem supervisão** (`--unattended`, ou o interruptor em Settings no app): comandos AO VIVO que alteram algo rodam sem
+    confirmar, sempre dentro das pastas liberadas (exige ao menos uma). Operações que ficaram na **fila offline** são
+    recusadas na hora (`rejected_by_device`), nunca executadas. `--attended` desliga. Só o dono, na máquina, liga/desliga.
+  - **Modo só leitura** (`--read-only` / `--read-write`, ou Settings): aceita só `net_check`, `delegate_status`,
+    `filesystem` read/list/stat e `terminal_job` list/logs; recusa o resto com `read_only_device` (classificação local,
+    ignora o `mutable` do servidor). Combina com sem supervisão.
+  - **`net_check`** (somente leitura): `ping` (host, count), `tcp` (host, port) e `http` (url; um GET, ≤5 redirects, corpo ≤2 KB),
+    a partir DESSE computador. Inalcançável volta como `reachable:false`.
+  - **Auditoria local** (`<data-dir>/audit.log`, JSONL, 0600, só `append`, rotação 10 MB × 5): cada chamada gera `end`
+    (decisão, resultado, duração) e, quando vai executar, antes disso um `start` (write-ahead — uma queda no meio deixa o rastro).
+    `decision`: `read`, `no_confirmation_required`, `unattended`, `approved`, `denied`, `refused_read_only`,
+    `refused_unattended_queue`, `refused_catalog`, `refused_upgrade`, `refused_audit_unavailable`. Resumo redigido (segredos
+    mascarados). No modo sem supervisão, se o `start` não puder ser gravado a chamada é **recusada** (falha fechada). Fica só na
+    máquina (o servidor não lê). Limite: quem tem escrita no disco pode alterá-lo; encadeamento por hash é passo futuro.
+  - O satélite informa `hello.mode {read_only, unattended}`; `list_devices` e a tela Dispositivos mostram os selos.
+Riscos/pendências: (a) o modo sem supervisão é amplo (qualquer comando nas pastas), agora com auditoria local mas ainda sem política
+de allowlist de comandos (perfis/A' do plano zero-trust); (b) o satélite antigo (sem `hostname`/`allowed_roots` no hello) continua
+funcionando, só aparece com menos metadados; (c) catálogo dinâmico não vai no prompt (cache): vem de `list_devices`.

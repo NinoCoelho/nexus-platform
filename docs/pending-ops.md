@@ -16,7 +16,7 @@ Reusa a maquinaria HITL-park da fase 0 do nexus: park aos 30s, snapshot durável
 
 ## Roteamento por device
 
-- A op carrega o `device_id` de **origem** (desktop, notebook…). Dequeue **só no device certo**.
+- A op carrega o `device_id` de **origem** (desktop, notebook…). Dequeue **só no device certo** (implementado: `pending_ops.device_id` = destino resolvido; vazio = sem alvo/legado, entregue a qualquer device — ver `satellite.md` §10).
 - Exceção explícita: o usuário **PODE** escolher executar em outro device dele no UI do satélite (`claim_by_other_device`) — sempre com decisão humana e auditada.
 
 ## Expiração
