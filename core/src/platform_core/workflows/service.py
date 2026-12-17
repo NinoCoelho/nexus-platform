@@ -27,6 +27,7 @@ from .expr import render
 from .model import ManifestError, Stage, Workflow, load_yaml
 from .store import COMPLETED, FAILED, PAUSED, WorkflowStore
 from .triggers import matches
+from ..secrets_substitute import resolve as resolve_secrets
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +36,7 @@ log = logging.getLogger(__name__)
 # caused them, so A->B->A cycles and self-triggering writes are cut off.
 MAX_EVENT_DEPTH = 4
 MAX_SUBFLOW_DEPTH = 3  # a workflow may call a workflow that calls a workflow... at most this deep
+_MAX_STATUS_OUT = 8_000  # per-stage output shown in the run inspector
 _MAX_SUBFLOW_OUT = 64_000  # chars of JSON handed back to the parent stage
 MAX_RUNS_PER_MINUTE = 20
 
@@ -102,20 +104,25 @@ def build_handlers(
     def env(ctx: dict[str, Any]) -> dict[str, Any]:
         return {"payload": ctx["payload"], "trigger": ctx["trigger"]}
 
+    def _stage_args(stage: Stage, ctx: dict[str, Any]) -> dict[str, Any]:
+        # `$NAME` secrets are resolved on the AUTHORED template, before `${...}` rendering:
+        # data coming from a trigger payload can never smuggle a `$SECRET` into a call.
+        return render(resolve_secrets(stage.config.get("args") or {}), env(ctx))
+
     async def tool(stage: Stage, ctx: dict[str, Any]) -> dict[str, Any]:
         name = str(stage.config["tool"])
         if name in DENIED_TOOLS:
             raise PermissionError(f"tool {name!r} is not allowed in workflows")
         if tool_call is None:
             raise RuntimeError("tool execution is not wired")
-        args = render(stage.config.get("args") or {}, env(ctx))
+        args = _stage_args(stage, ctx)
         with _scoped(ctx):
             return {"result": await tool_call(name, args)}
 
     async def mcp_tool(stage: Stage, ctx: dict[str, Any]) -> dict[str, Any]:
         if mcp_call is None:
             raise RuntimeError("MCP is not wired")
-        args = render(stage.config.get("args") or {}, env(ctx))
+        args = _stage_args(stage, ctx)
         with _scoped(ctx):
             text = await mcp_call(str(stage.config["server"]), str(stage.config["tool"]), args)
         return {"result": text}
@@ -414,7 +421,7 @@ class WorkflowService:
         self.executor.resume(wf, run_id, answer=answer)
         return await self._launch(wf, run_id, wait)
 
-    def status(self, run_id: str) -> dict[str, Any]:
+    def status(self, run_id: str, *, outputs: bool = False) -> dict[str, Any]:
         run = self.store.get_run(run_id)
         if run is None:
             raise KeyError(run_id)
@@ -422,6 +429,10 @@ class WorkflowService:
             sid: {k: ev[k] for k in ("status", "attempt", "error", "ts")}
             for sid, ev in self.store.stage_states(run_id).items()
         }
+        if outputs:  # truncated copies for the run inspector; secrets never enter outputs' templates
+            for sid, out in self.store.outputs(run_id).items():
+                text = json.dumps(out, ensure_ascii=False, default=str)
+                stages[sid]["output"] = out if len(text) <= _MAX_STATUS_OUT else {"truncated": text[:_MAX_STATUS_OUT] + "…"}
         return {**{k: run[k] for k in ("id", "workflow_id", "status", "created_at", "updated_at")}, "stages": stages}
 
     async def fire_webhook(self, token: str, payload: Any) -> dict[str, Any] | None:

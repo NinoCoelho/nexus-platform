@@ -38,6 +38,10 @@ async def list_servers(request: Request) -> list[dict[str, Any]]:
             tools = [h for h in cached if h.namespace == name or (name and h.tool.name.startswith(f"{name}__"))]
             entry["tool_count"] = len(tools)
             entry["tools"] = [h.tool.name for h in tools]
+            entry["tool_specs"] = [  # additive: schemas for editors (names above stay as they were)
+                {"name": h.tool.name, "description": h.tool.description, "parameters": h.tool.parameters}
+                for h in tools
+            ]
         out.append(entry)
     return out
 
@@ -216,6 +220,7 @@ async def list_tools(request: Request) -> list[dict[str, Any]]:
             entry: dict[str, Any] = {
                 "name": h.tool.name,
                 "description": h.tool.description,
+                "parameters": h.tool.parameters,
             }
             if h.meta:
                 entry["meta"] = h.meta

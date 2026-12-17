@@ -15,8 +15,10 @@ import yaml
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
+from ...workflows.connectors import build_catalog
 from ...workflows.model import ManifestError, load_yaml
 from ...workflows.service import WorkflowService
+from ...workflows.triggers_catalog import TRIGGERS
 
 router = APIRouter(prefix="/workflows", tags=["workflows"])
 
@@ -135,10 +137,33 @@ async def validate(body: YamlBody, svc: WorkflowService = Depends(_svc)) -> dict
     return {"ok": not errs, "errors": errs}
 
 
+def _tool_specs(request: Request) -> list[tuple[str, str, dict[str, Any]]]:
+    agent = getattr(request.app.state, "agent", None)
+    reg = getattr(getattr(agent, "_loom", None), "_tools", None)
+    out: list[tuple[str, str, dict[str, Any]]] = []
+    for name, h in (getattr(reg, "_handlers", None) or {}).items():
+        spec = getattr(h, "tool", None)
+        if spec is not None:
+            out.append((str(name), str(getattr(spec, "description", "") or ""), getattr(spec, "parameters", None) or {}))
+    return out
+
+
+@router.get("/connectors")
+async def connectors(request: Request, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
+    mgr = getattr(request.app.state, "mcp_manager", None)
+    servers = {n: bool(mgr.is_connected(n)) for n in getattr(mgr, "server_names", [])} if mgr else {}
+    return build_catalog(_tool_specs(request), getattr(mgr, "_cached_handlers", []) if mgr else [], servers)
+
+
+@router.get("/triggers/catalog")
+async def triggers_catalog(svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
+    return {"triggers": TRIGGERS}
+
+
 @router.get("/runs/{run_id}")
 async def run_status(run_id: str, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
     try:
-        return svc.status(run_id)
+        return svc.status(run_id, outputs=True)
     except KeyError:
         raise HTTPException(status_code=404, detail="run not found") from None
 

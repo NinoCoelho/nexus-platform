@@ -1,0 +1,53 @@
+"""Trigger catalog: per type, a config schema (with ``x-widget`` hints), the event
+fields a step can reference as ``${trigger.event.<field>}``, and a sample payload.
+
+Static on purpose: it mirrors ``model.py``/``triggers.py`` and a test keeps them in sync.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+_S = "string"
+
+
+def _t(label: str, desc: str, props: dict[str, Any], event: dict[str, str], sample: dict[str, Any], required: tuple[str, ...] = ()) -> dict[str, Any]:
+    return {
+        "label": label, "description": desc,
+        "config_schema": {"type": "object", "properties": props, "required": list(required)},
+        "event_shape": event, "sample": sample,
+    }
+
+
+TRIGGERS: dict[str, dict[str, Any]] = {
+    "manual": _t("Manual", "Started by a person with the Run button.", {}, {"input": "object"}, {"input": {}}),
+    "api": _t("API call", "Started by an authenticated call to the workflows API.", {}, {"input": "object"}, {"input": {}}),
+    "cron": _t("Schedule", "Runs on a schedule (delegated to heartbeats).",
+               {"schedule": {"type": _S, "x-widget": "cron", "title": "Schedule"}}, {"at": "string"}, {"at": "2026-01-01T09:00:00Z"}, ("schedule",)),
+    "webhook": _t("Webhook", "Runs when its secret URL receives a request.", {}, {"body": "object"}, {"body": {"example": True}}),
+    "kanban": _t("Kanban card", "Runs when a card is created, moved or finishes.",
+                 {"board": {"type": _S, "x-widget": "board", "title": "Board"},
+                  "lane": {"type": _S, "x-widget": "lane", "title": "Lane"},
+                  "event": {"type": _S, "enum": ["created", "moved", "failed", "done"], "title": "Event"}},
+                 {"board": "string", "lane_title": "string", "card_id": "string", "title": "string"},
+                 {"board": "boards/main.md", "lane_title": "Doing", "card_id": "c1", "title": "Example card"}),
+    "vault": _t("Vault file", "Runs when a vault file matching a pattern changes.",
+                {"path": {"type": _S, "x-widget": "vault-glob", "title": "Path pattern"}},
+                {"path": "string"}, {"path": "notes/example.md"}, ("path",)),
+    "flow": _t("Another workflow", "Runs when another workflow completes or fails.",
+               {"workflow": {"type": _S, "x-widget": "workflow", "title": "Workflow"},
+                "on": {"type": _S, "enum": ["any", "completed", "failed"], "title": "When"}},
+               {"workflow": "string", "run_id": "string", "status": "string"},
+               {"workflow": "other", "run_id": "r1", "status": "COMPLETED"}, ("workflow",)),
+    "hook": _t("Hook", "Runs when a satellite delivers a named hook.",
+               {"hook": {"type": _S, "x-widget": "hook-name", "title": "Hook name"},
+                "device": {"type": _S, "x-widget": "device", "title": "Only from device"}},
+               {"hook": "string", "source": "string", "body": "object"},
+               {"hook": "deploy", "source": "satellite:laptop", "body": {}}, ("hook",)),
+    "satellite": _t("Satellite sensor", "Runs when a satellite sensor fires or clears.",
+                    {"device": {"type": _S, "x-widget": "device", "title": "Device"},
+                     "sensor": {"type": _S, "x-widget": "sensor", "title": "Sensor"},
+                     "state": {"type": _S, "enum": ["fired", "cleared", "any"], "title": "State"}},
+                    {"hook": "string", "source": "string", "body": "object"},
+                    {"hook": "sensor-disk", "source": "satellite:laptop", "body": {"state": "fired", "value": "91"}}, ("sensor",)),
+}
