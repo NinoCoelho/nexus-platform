@@ -23,6 +23,18 @@ def _get_manager(request: Request) -> Any:
     return mgr
 
 
+@router.get("/recommended")
+async def recommended_servers() -> dict[str, Any]:
+    """Curated MCP suggestions (single source: the workflows connectors catalog).
+
+    Deliberately independent of the manager: this must answer even when no MCP
+    server is configured yet — that is exactly when it is most useful.
+    """
+    from ...workflows.connectors import RECOMMENDED_MCP
+
+    return {"recommended": RECOMMENDED_MCP}
+
+
 @router.get("/servers")
 async def list_servers(request: Request) -> list[dict[str, Any]]:
     mgr = _get_manager(request)
