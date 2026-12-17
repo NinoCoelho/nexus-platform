@@ -178,12 +178,21 @@ async def tree(request: Request):
         {"path": "Jurídico", "type": "dir"},
         {"path": "Jurídico/Contrato Aurora.md", "type": "file", "size": 1200},
         {"path": "Inbox.md", "type": "file", "size": 120},
+        {"path": "Projetos/Quadro.md", "type": "file", "size": 300},
+        {"path": "Projetos/Agenda.md", "type": "file", "size": 300},
+        {"path": "Projetos/Clientes.md", "type": "file", "size": 300},
+        {"path": "Projetos/Painel.md", "type": "file", "size": 300},
+        {"path": "Projetos", "type": "dir"},
     ]
 
 
 @app.get("/api/vault/file")
 async def vault_file(path: str, request: Request):
     _auth(request)
+    plugin = {"Quadro.md": "kanban-plugin: basic", "Agenda.md": "calendar-plugin: basic",
+              "Clientes.md": "data-table-plugin: basic", "Painel.md": "data-dashboard: true"}.get(path.rsplit("/", 1)[-1])
+    if plugin:
+        return {"path": path, "content": f"---\n{plugin}\n---\n", "tags": []}
     return {"path": path, "content": "# " + path.rsplit("/", 1)[-1] + "\n\n" + MD, "tags": ["financeiro"]}
 
 
@@ -192,6 +201,102 @@ async def vault_search(q: str, request: Request, limit: int = 30):
     _auth(request)
     return {"results": [{"path": "Financeiro/Fechamento novembro.md", "title": "Fechamento novembro",
                          "snippet": "…a conciliação de novembro fechou sem divergências…"}]}
+
+
+def _iso(days: int, hour: int = 10) -> str:
+    t = time.gmtime(NOW + days * 86400)
+    return time.strftime("%Y-%m-%dT", t) + f"{hour:02d}:00:00Z"
+
+
+@app.get("/api/vault/kanban/boards")
+async def kb_boards(request: Request):
+    _auth(request)
+    return {"boards": [{"path": "Projetos/Quadro.md", "title": "Lançamento v2"}]}
+
+
+@app.get("/api/vault/kanban")
+async def kb_board(path: str, request: Request):
+    _auth(request)
+    return {"path": path, "title": "Lançamento v2", "lanes": [
+        {"id": "todo", "title": "A fazer", "color": "text-muted", "cards": [
+            {"id": "c1", "title": "Revisar contrato Aurora", "body": "Checar cláusulas de rescisão.", "priority": "high", "labels": ["jurídico"], "due": "2026-12-20"},
+            {"id": "c2", "title": "Conciliar novembro", "priority": "med", "labels": ["financeiro", "mensal"]}]},
+        {"id": "doing", "title": "Em andamento", "color": "attention", "wip_limit": 2, "cards": [
+            {"id": "c3", "title": "Gerar relatório de fluxo de caixa", "status": "running", "priority": "urgent", "due": "2026-12-10"}]},
+        {"id": "done", "title": "Concluído", "color": "success", "cards": [
+            {"id": "c4", "title": "Atualizar planilha de custos", "status": "done"}]},
+    ]}
+
+
+@app.get("/api/vault/calendar/list")
+async def cal_list(request: Request):
+    _auth(request)
+    return {"calendars": [{"path": "Projetos/Agenda.md", "title": "Agenda", "timezone": "America/Sao_Paulo", "auto_trigger": False, "event_count": 4, "color": "accent"}]}
+
+
+@app.get("/api/vault/calendar/events")
+async def cal_events(request: Request):
+    _auth(request)
+    base = {"path": "Projetos/Agenda.md", "calendar_title": "Agenda", "status": "scheduled"}
+    return {"events": [
+        {**base, "id": "e1", "title": "Reunião com Financeiro", "start": _iso(0, 13), "end": _iso(0, 14)},
+        {**base, "id": "e2", "title": "Revisão semanal", "start": _iso(0, 17), "end": _iso(0, 18), "rrule": "FREQ=WEEKLY"},
+        {**base, "id": "e3", "title": "Prazo do contrato", "start": _iso(2)[:10], "all_day": True},
+        {**base, "id": "e4", "title": "Fechamento do mês", "start": _iso(5, 9), "status": "done"},
+    ]}
+
+
+_TABLE = {"path": "Projetos/Clientes.md", "schema": {"title": "Clientes", "fields": [
+    {"name": "nome", "label": "Nome", "kind": "text", "required": True},
+    {"name": "status", "label": "Status", "kind": "select", "choices": ["Lead", "Ativo", "Inativo"]},
+    {"name": "valor", "label": "Valor mensal", "kind": "number"},
+    {"name": "ativo", "label": "Ativo", "kind": "boolean"},
+    {"name": "desde", "label": "Cliente desde", "kind": "date"}], "table": {"primary_key": "nome"}},
+    "views": [{"name": "Maiores", "sort": {"field": "valor", "dir": "desc"}}],
+    "rows": [
+        {"_id": "r1", "nome": "Aurora Ltda", "status": "Ativo", "valor": 4800, "ativo": True, "desde": "2024-03-01"},
+        {"_id": "r2", "nome": "Boreal S.A.", "status": "Lead", "valor": 0, "ativo": False, "desde": "2026-11-12"},
+        {"_id": "r3", "nome": "Cobalto & Cia", "status": "Ativo", "valor": 12500.5, "ativo": True, "desde": "2023-07-20"}]}
+
+
+@app.get("/api/vault/datatable/databases")
+async def dt_dbs(request: Request):
+    _auth(request)
+    return {"databases": [{"folder": "Projetos", "title": "CRM", "table_count": 1}]}
+
+
+@app.get("/api/vault/datatable/list")
+async def dt_list(folder: str, request: Request):
+    _auth(request)
+    return {"folder": folder, "count": 1, "tables": [{"path": "Projetos/Clientes.md", "title": "Clientes", "row_count": 3, "field_count": 5}]}
+
+
+@app.get("/api/vault/datatable")
+async def dt_get(path: str, request: Request):
+    _auth(request)
+    return _TABLE
+
+
+@app.get("/api/vault/dashboard")
+async def dash(folder: str, request: Request):
+    _auth(request)
+    return {"folder": folder, "title": "Painel comercial", "exists": True, "widgets": [
+        {"id": "w1", "title": "Receita mensal", "viz_type": "kpi"},
+        {"id": "w2", "title": "Receita por cliente", "viz_type": "bar", "viz_config": {"x_field": "cliente", "y_field": "valor"}},
+        {"id": "w3", "title": "Evolução", "viz_type": "line", "viz_config": {"x_field": "mes", "y_field": "valor"}},
+        {"id": "w4", "title": "Status", "viz_type": "donut", "viz_config": {"x_field": "status", "y_field": "n"}}]}
+
+
+@app.post("/api/vault/dashboard/widgets/{wid}/execute")
+async def dash_exec(wid: str, request: Request):
+    _auth(request)
+    rows = {
+        "w1": ([("total", "number")], [{"total": 17300.5}]),
+        "w2": ([("cliente", "text"), ("valor", "number")], [{"cliente": "Aurora", "valor": 4800}, {"cliente": "Boreal", "valor": 900}, {"cliente": "Cobalto", "valor": 12500}]),
+        "w3": ([("mes", "text"), ("valor", "number")], [{"mes": m, "valor": v} for m, v in zip(["Jul", "Ago", "Set", "Out", "Nov"], [8, 11, 9, 14, 17])]),
+        "w4": ([("status", "text"), ("n", "number")], [{"status": "Ativo", "n": 12}, {"status": "Lead", "n": 5}, {"status": "Inativo", "n": 2}]),
+    }[wid]
+    return {"widget_id": wid, "executed_at": "now", "result": {"columns": [{"name": n, "type": t} for n, t in rows[0]], "rows": rows[1], "row_count": len(rows[1])}}
 
 
 @app.post("/api/devices/push")

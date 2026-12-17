@@ -60,7 +60,7 @@ final class NexusClient {
         self.streamSession = URLSession(configuration: streams)
     }
 
-    private func request(_ path: String, method: String = "GET", body: Encodable? = nil, query: [String: String] = [:]) -> URLRequest {
+    func request(_ path: String, method: String = "GET", body: Encodable? = nil, query: [String: String] = [:]) -> URLRequest {
         var components = URLComponents(url: profile.baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty {
             components.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
@@ -92,7 +92,7 @@ final class NexusClient {
         return false
     }
 
-    private func run(_ req: URLRequest, retried: Bool = false) async throws -> Data {
+    func run(_ req: URLRequest, retried: Bool = false) async throws -> Data {
         let data: Data
         let response: URLResponse
         do {
@@ -160,7 +160,7 @@ final class NexusClient {
         }
     }
 
-    private func get<T: Decodable>(_ path: String, query: [String: String] = [:]) async throws -> T {
+    func get<T: Decodable>(_ path: String, query: [String: String] = [:]) async throws -> T {
         let data = try await run(request(path, query: query))
         do {
             return try decoder.decode(T.self, from: data)
@@ -172,7 +172,7 @@ final class NexusClient {
         }
     }
 
-    private func send<T: Decodable>(_ path: String, method: String, body: Encodable? = nil) async throws -> T {
+    func send<T: Decodable>(_ path: String, method: String, body: Encodable? = nil) async throws -> T {
         let data = try await run(request(path, method: method, body: body))
         return try decoder.decode(T.self, from: data)
     }

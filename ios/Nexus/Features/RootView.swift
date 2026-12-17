@@ -71,6 +71,9 @@ struct RootView: View {
             case "settings": selectedTab = .settings
             default: break
             }
+            if let note = env["NEXUS_DEBUG_VAULT_NOTE"] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { vaultNote = VaultNoteRef(path: note) }
+            }
             if let sid = env["NEXUS_DEBUG_SESSION"] {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { openSessionId = sid }
             }

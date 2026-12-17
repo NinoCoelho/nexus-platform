@@ -64,6 +64,19 @@ vale para REST e para a abertura de SSE). Falha de rede na renovação **não** 
 servidor (`device_revoked`) apaga o token de dispositivo e leva de volta à tela "Escanear QR", com o aviso
 "Este aparelho foi desconectado". Não há senha guardada no aparelho.
 
+## Cofre: visualizações ricas
+`VaultFileView` escolhe a visualização por extensão + frontmatter (`Features/Vault/VaultKind.swift`, espelha
+`web/src/components/vault/kind.ts`): **kanban** (colunas com snap, arrastar/“Mover para…”, editar/criar cartão),
+**calendário** (grade mensal + agenda do dia, criar/editar/concluir evento; recorrentes só título/notas/lembrete),
+**data-table** (cartões, busca, visões salvas, editar/criar/excluir linha; `formula`/`rollup` só leitura), **dashboard**
+(kpi, barras, linhas, pizza, tabela via Swift Charts; somente leitura), **CSV/TSV**, imagem (zoom) e PDF.
+No topo do cofre, a seção “Apps” lista calendário, quadros e bancos. Edição de schema, importação e config de
+colunas continuam só na web. Rotas em `Core/NexusClient+Vault.swift`, modelos em `Core/VaultModels.swift`.
+O chat renderiza tabelas markdown (`TableBlockView`).
+
+Dev: `ios/tools/fake_server.py` tem fixtures de todas essas telas; em Debug,
+`NEXUS_DEBUG_VAULT_NOTE=<caminho>` abre o arquivo direto (ex.: `Projetos/Quadro.md`).
+
 ## Segurança
 - **HTTPS obrigatório.** `ServerURL.normalize` recusa `http://`. Exceção só em build
   Debug e só para `localhost`/`127.0.0.1`/`::1`; o ATS espelha isso: `Info.plist`

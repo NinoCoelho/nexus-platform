@@ -10,39 +10,48 @@
 		02004EF03C6C673F2DD99F32 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 570F19E49A95BB6479DBC6B5 /* RootView.swift */; };
 		0510CB9F7B967D82B06410AD /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 22C0ADA82196A595FA7C8016 /* Assets.xcassets */; };
 		079EDFB217FE8B2F8D0F3551 /* BotsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D438A072913F2B4303C52BB6 /* BotsView.swift */; };
+		0CC535C21F97633A4E4FFE25 /* CalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3BF7C6B9CB770E33184AE6E /* CalendarView.swift */; };
 		15FFE908ECBD5985CE0E9A0B /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62AE993CDA36ACE6BEB1FDF1 /* SettingsView.swift */; };
 		16F474AAF4D563F17FE245EC /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = A5D95CF5878B67F9C248A4B6 /* InfoPlist.xcstrings */; };
 		17BC5CC3EB6900366D8A9DDB /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E87B77E2A3530AE91B3A93C /* Keychain.swift */; };
 		1DF88220C22695DCB00A2814 /* LocalizationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24F904F912953F1428CE7A83 /* LocalizationTests.swift */; };
+		210AE3109CE1EDA162FC2368 /* VaultKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AB5E62CD9763D57AE563D78 /* VaultKind.swift */; };
 		23604297EFFB388E255BEDB2 /* SSE.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9DDF21B731BB586C9026347 /* SSE.swift */; };
 		31BCF53D9EFD7A2A47BC220B /* QRScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3028B29FBB0F352D36D65AF2 /* QRScannerView.swift */; };
 		34132C6FD366E576B58A3394 /* SSETests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38E5A8379D2A0C47AE5CD13D /* SSETests.swift */; };
 		4442F338363F26D2FEDE89A1 /* MarkdownText.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8B716BC9FE77CC11CB09A43 /* MarkdownText.swift */; };
 		44F614EE3DDDCF88D7A414BF /* Newsreader-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 7ACBDA73186A8E2D38A66A57 /* Newsreader-SemiBold.ttf */; };
 		450C525EAAC6EED2833CE224 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4E314C3AE1EB15C218DDF12 /* Models.swift */; };
+		4A19A2363BF3483FEF0B2CDC /* NexusClient+Vault.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43B1F15968E0F6925EBC55D9 /* NexusClient+Vault.swift */; };
 		4FDFA64E57120D324D7E901F /* Newsreader-Italic.ttf in Resources */ = {isa = PBXBuildFile; fileRef = C9CFAC29DDD89D275653C507 /* Newsreader-Italic.ttf */; };
 		53CE63B2E4C67860FD425CD2 /* PartViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = E00575FCF4935AFFFD84042A /* PartViews.swift */; };
 		5458A587A1F83C91128A29B1 /* ServerURLTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F69D6237090B345F8AC76B5D /* ServerURLTests.swift */; };
+		54767C9EA3D4864C68CA16BB /* DatabaseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFC489E307BB2B43EDFD523E /* DatabaseView.swift */; };
 		56A1FC9C1A5285DA29A904AD /* NexusApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC04BDAB61F82D3189AC43C6 /* NexusApp.swift */; };
 		58D98370D2032AAC736E1008 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CD38F4580BA57EAF8945FAE /* Theme.swift */; };
 		615A1B02031183D2EEA8D30A /* Localization.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A421B7B77FBF7043659BDD /* Localization.swift */; };
 		641DF19B6E1D234E6169EDAF /* Newsreader-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 65FEF8BC3E4ADC53F17888D9 /* Newsreader-Regular.ttf */; };
 		697BE3402222539FC7882806 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6666A2B48F66FC88E7A8646B /* ChatView.swift */; };
 		6AB2D522A2B60A425A2FAE15 /* Voice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 956EC38C8018B4F5AA8C4620 /* Voice.swift */; };
+		711272A2EDFDCB7C9C4408C1 /* KanbanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D186035A78BF57A1AA8E69DA /* KanbanView.swift */; };
 		74F6991B6E31ED9F345DC454 /* Newsreader-SemiBoldItalic.ttf in Resources */ = {isa = PBXBuildFile; fileRef = CB2D8B72C9519C5EE0561CFC /* Newsreader-SemiBoldItalic.ttf */; };
+		7B3509091559BC37D1ADE0CD /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB4F39A6D985BA9249E870F0 /* DashboardView.swift */; };
 		82993592E39609E588355B60 /* StubProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0522525E00E56DC01619FAE8 /* StubProtocol.swift */; };
+		886EB3E024AC862E465D5A1A /* VaultMediaView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFAEE4AFB6D3D59B24D6CA1B /* VaultMediaView.swift */; };
 		915A0D67A3311C0A6EE6FEA7 /* AuthClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ADB5CBE429CE9CFD5243377 /* AuthClient.swift */; };
 		9E20CA1BB8EDF8456DF19EB1 /* StoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2ED384280517B9194326B912 /* StoreTests.swift */; };
 		B3D3F61F4068EF1BECB8FF3D /* VaultView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0237CE424C3252D67E14393 /* VaultView.swift */; };
 		B69BA1E3DB580CE45FA7B5DA /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D7B30B6A3184F67B35B3D69 /* LoginView.swift */; };
 		BAB2C6D81AEFC2FB0DB1CFBE /* Attachments.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DF87D6EBD5AA751E5E816C3 /* Attachments.swift */; };
 		C62B911E4E99BA7EF36EF139 /* ClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B11FC3EAFD5A141E6950C3C4 /* ClientTests.swift */; };
+		CC7B1481E241B247347D3D55 /* VaultModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29E6B5498694397DFA45A51A /* VaultModels.swift */; };
 		CD4EDF83278EA1169BB610BF /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 240FCEAB8C2C51766D69A90B /* Localizable.xcstrings */; };
 		D0F01F729F29A61B172ADFAE /* NexusClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DBB6CCF29BA55BE54EF28E1 /* NexusClient.swift */; };
 		D19DFAECA7E3CF5F86104FF1 /* BrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41227FB2AD24E78563ADE66E /* BrowserView.swift */; };
 		D9F89EB44F3EB5FE5D050FC0 /* ServerStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD9A7639122EC167B6E7566C /* ServerStore.swift */; };
 		DEBAB95FEDA9A4631D6B6991 /* PairingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7E79F1775E429C597E3BADB /* PairingTests.swift */; };
 		E0367195E90BCF150128F94C /* PairingLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CF6350F17F9AAF7465DCFF1 /* PairingLink.swift */; };
+		EB038B3752568041A306A0B2 /* VaultViewsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFBF47A66882C988973214A5 /* VaultViewsTests.swift */; };
 		F1BB405BB1ED0B8B6E8B3315 /* ServerURL.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33B4A46950803D29D976D708 /* ServerURL.swift */; };
 		F21349A3694286FC29D75D1E /* ComposerTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C9D1E14A2C3DC0DEBFF533 /* ComposerTextView.swift */; };
 		F6FE63FDE927EF55B18CA3EC /* Lenient.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10631D886FFDD7DD968B3F9 /* Lenient.swift */; };
@@ -61,17 +70,20 @@
 
 /* Begin PBXFileReference section */
 		0522525E00E56DC01619FAE8 /* StubProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StubProtocol.swift; sourceTree = "<group>"; };
+		0AB5E62CD9763D57AE563D78 /* VaultKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultKind.swift; sourceTree = "<group>"; };
 		0CF6350F17F9AAF7465DCFF1 /* PairingLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingLink.swift; sourceTree = "<group>"; };
 		0E87B77E2A3530AE91B3A93C /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
 		22C0ADA82196A595FA7C8016 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		240FCEAB8C2C51766D69A90B /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		24F904F912953F1428CE7A83 /* LocalizationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalizationTests.swift; sourceTree = "<group>"; };
+		29E6B5498694397DFA45A51A /* VaultModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultModels.swift; sourceTree = "<group>"; };
 		2ED384280517B9194326B912 /* StoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreTests.swift; sourceTree = "<group>"; };
 		3028B29FBB0F352D36D65AF2 /* QRScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScannerView.swift; sourceTree = "<group>"; };
 		33B4A46950803D29D976D708 /* ServerURL.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerURL.swift; sourceTree = "<group>"; };
 		38E5A8379D2A0C47AE5CD13D /* SSETests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSETests.swift; sourceTree = "<group>"; };
 		3D7B30B6A3184F67B35B3D69 /* LoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginView.swift; sourceTree = "<group>"; };
 		41227FB2AD24E78563ADE66E /* BrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserView.swift; sourceTree = "<group>"; };
+		43B1F15968E0F6925EBC55D9 /* NexusClient+Vault.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NexusClient+Vault.swift"; sourceTree = "<group>"; };
 		4DF87D6EBD5AA751E5E816C3 /* Attachments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Attachments.swift; sourceTree = "<group>"; };
 		570F19E49A95BB6479DBC6B5 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		5CD38F4580BA57EAF8945FAE /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
@@ -84,6 +96,7 @@
 		7DBB6CCF29BA55BE54EF28E1 /* NexusClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NexusClient.swift; sourceTree = "<group>"; };
 		956EC38C8018B4F5AA8C4620 /* Voice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Voice.swift; sourceTree = "<group>"; };
 		9ADB5CBE429CE9CFD5243377 /* AuthClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthClient.swift; sourceTree = "<group>"; };
+		A3BF7C6B9CB770E33184AE6E /* CalendarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarView.swift; sourceTree = "<group>"; };
 		A5D95CF5878B67F9C248A4B6 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		A7E79F1775E429C597E3BADB /* PairingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingTests.swift; sourceTree = "<group>"; };
 		B11FC3EAFD5A141E6950C3C4 /* ClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientTests.swift; sourceTree = "<group>"; };
@@ -94,10 +107,15 @@
 		CB2D8B72C9519C5EE0561CFC /* Newsreader-SemiBoldItalic.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Newsreader-SemiBoldItalic.ttf"; sourceTree = "<group>"; };
 		CD9A7639122EC167B6E7566C /* ServerStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerStore.swift; sourceTree = "<group>"; };
 		D0237CE424C3252D67E14393 /* VaultView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultView.swift; sourceTree = "<group>"; };
+		D186035A78BF57A1AA8E69DA /* KanbanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KanbanView.swift; sourceTree = "<group>"; };
 		D438A072913F2B4303C52BB6 /* BotsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BotsView.swift; sourceTree = "<group>"; };
 		E00575FCF4935AFFFD84042A /* PartViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartViews.swift; sourceTree = "<group>"; };
 		E4E314C3AE1EB15C218DDF12 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		E8B716BC9FE77CC11CB09A43 /* MarkdownText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownText.swift; sourceTree = "<group>"; };
+		EB4F39A6D985BA9249E870F0 /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
+		EFAEE4AFB6D3D59B24D6CA1B /* VaultMediaView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultMediaView.swift; sourceTree = "<group>"; };
+		EFBF47A66882C988973214A5 /* VaultViewsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultViewsTests.swift; sourceTree = "<group>"; };
+		EFC489E307BB2B43EDFD523E /* DatabaseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatabaseView.swift; sourceTree = "<group>"; };
 		F69D6237090B345F8AC76B5D /* ServerURLTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerURLTests.swift; sourceTree = "<group>"; };
 		F8C9D1E14A2C3DC0DEBFF533 /* ComposerTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerTextView.swift; sourceTree = "<group>"; };
 		FC04BDAB61F82D3189AC43C6 /* NexusApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NexusApp.swift; sourceTree = "<group>"; };
@@ -105,6 +123,19 @@
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
+		0894E15E9E171BEDCD310D2B /* Vault */ = {
+			isa = PBXGroup;
+			children = (
+				A3BF7C6B9CB770E33184AE6E /* CalendarView.swift */,
+				EB4F39A6D985BA9249E870F0 /* DashboardView.swift */,
+				EFC489E307BB2B43EDFD523E /* DatabaseView.swift */,
+				D186035A78BF57A1AA8E69DA /* KanbanView.swift */,
+				0AB5E62CD9763D57AE563D78 /* VaultKind.swift */,
+				EFAEE4AFB6D3D59B24D6CA1B /* VaultMediaView.swift */,
+			);
+			path = Vault;
+			sourceTree = "<group>";
+		};
 		0EBCEF7719D6AE51AC9B466C /* NexusTests */ = {
 			isa = PBXGroup;
 			children = (
@@ -115,6 +146,7 @@
 				38E5A8379D2A0C47AE5CD13D /* SSETests.swift */,
 				2ED384280517B9194326B912 /* StoreTests.swift */,
 				0522525E00E56DC01619FAE8 /* StubProtocol.swift */,
+				EFBF47A66882C988973214A5 /* VaultViewsTests.swift */,
 			);
 			path = NexusTests;
 			sourceTree = "<group>";
@@ -178,6 +210,7 @@
 				62AE993CDA36ACE6BEB1FDF1 /* SettingsView.swift */,
 				D0237CE424C3252D67E14393 /* VaultView.swift */,
 				956EC38C8018B4F5AA8C4620 /* Voice.swift */,
+				0894E15E9E171BEDCD310D2B /* Vault */,
 			);
 			path = Features;
 			sourceTree = "<group>";
@@ -209,10 +242,12 @@
 				C10631D886FFDD7DD968B3F9 /* Lenient.swift */,
 				E4E314C3AE1EB15C218DDF12 /* Models.swift */,
 				7DBB6CCF29BA55BE54EF28E1 /* NexusClient.swift */,
+				43B1F15968E0F6925EBC55D9 /* NexusClient+Vault.swift */,
 				0CF6350F17F9AAF7465DCFF1 /* PairingLink.swift */,
 				CD9A7639122EC167B6E7566C /* ServerStore.swift */,
 				33B4A46950803D29D976D708 /* ServerURL.swift */,
 				C9DDF21B731BB586C9026347 /* SSE.swift */,
+				29E6B5498694397DFA45A51A /* VaultModels.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -321,6 +356,7 @@
 				5458A587A1F83C91128A29B1 /* ServerURLTests.swift in Sources */,
 				9E20CA1BB8EDF8456DF19EB1 /* StoreTests.swift in Sources */,
 				82993592E39609E588355B60 /* StubProtocol.swift in Sources */,
+				EB038B3752568041A306A0B2 /* VaultViewsTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -332,9 +368,13 @@
 				915A0D67A3311C0A6EE6FEA7 /* AuthClient.swift in Sources */,
 				079EDFB217FE8B2F8D0F3551 /* BotsView.swift in Sources */,
 				D19DFAECA7E3CF5F86104FF1 /* BrowserView.swift in Sources */,
+				0CC535C21F97633A4E4FFE25 /* CalendarView.swift in Sources */,
 				697BE3402222539FC7882806 /* ChatView.swift in Sources */,
 				F21349A3694286FC29D75D1E /* ComposerTextView.swift in Sources */,
 				FB74174F6CD76003D760ACC5 /* ContextRing.swift in Sources */,
+				7B3509091559BC37D1ADE0CD /* DashboardView.swift in Sources */,
+				54767C9EA3D4864C68CA16BB /* DatabaseView.swift in Sources */,
+				711272A2EDFDCB7C9C4408C1 /* KanbanView.swift in Sources */,
 				17BC5CC3EB6900366D8A9DDB /* Keychain.swift in Sources */,
 				F6FE63FDE927EF55B18CA3EC /* Lenient.swift in Sources */,
 				615A1B02031183D2EEA8D30A /* Localization.swift in Sources */,
@@ -342,6 +382,7 @@
 				4442F338363F26D2FEDE89A1 /* MarkdownText.swift in Sources */,
 				450C525EAAC6EED2833CE224 /* Models.swift in Sources */,
 				56A1FC9C1A5285DA29A904AD /* NexusApp.swift in Sources */,
+				4A19A2363BF3483FEF0B2CDC /* NexusClient+Vault.swift in Sources */,
 				D0F01F729F29A61B172ADFAE /* NexusClient.swift in Sources */,
 				E0367195E90BCF150128F94C /* PairingLink.swift in Sources */,
 				53CE63B2E4C67860FD425CD2 /* PartViews.swift in Sources */,
@@ -352,6 +393,9 @@
 				F1BB405BB1ED0B8B6E8B3315 /* ServerURL.swift in Sources */,
 				15FFE908ECBD5985CE0E9A0B /* SettingsView.swift in Sources */,
 				58D98370D2032AAC736E1008 /* Theme.swift in Sources */,
+				210AE3109CE1EDA162FC2368 /* VaultKind.swift in Sources */,
+				886EB3E024AC862E465D5A1A /* VaultMediaView.swift in Sources */,
+				CC7B1481E241B247347D3D55 /* VaultModels.swift in Sources */,
 				B3D3F61F4068EF1BECB8FF3D /* VaultView.swift in Sources */,
 				6AB2D522A2B60A425A2FAE15 /* Voice.swift in Sources */,
 			);

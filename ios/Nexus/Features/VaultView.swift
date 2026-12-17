@@ -73,6 +73,7 @@ struct VaultFolderView: View {
     @State private var entries: [VaultTreeEntry] = []
     @State private var error: String?
     @State private var loading = true
+    @State private var apps = VaultApps()
 
     private var folders: [VaultTreeEntry] { entries.filter(\.isDirectory).sorted { $0.name < $1.name } }
     private var files: [VaultTreeEntry] { entries.filter { !$0.isDirectory }.sorted { $0.name < $1.name } }
@@ -82,6 +83,7 @@ struct VaultFolderView: View {
             if let error {
                 Section { ErrorBanner(message: error) }
             }
+            if prefix.isEmpty && !apps.isEmpty { VaultAppsSection(apps: apps) }
             if !folders.isEmpty {
                 Section {
                     ForEach(folders) { folder in
@@ -104,7 +106,7 @@ struct VaultFolderView: View {
                     NavigationLink {
                         VaultFileView(path: file.path)
                     } label: {
-                        Label(file.name, systemImage: "doc.text")
+                        Label(file.name, systemImage: VaultKind.byExtension(file.path).symbol)
                     }
                 }
             } header: {
@@ -115,7 +117,10 @@ struct VaultFolderView: View {
         .background(Theme.background)
         .navigationTitle(prefix.isEmpty ? L10n.tr("Cofre") : (prefix as NSString).lastPathComponent)
         .navigationBarTitleDisplayMode(prefix.isEmpty ? .large : .inline)
-        .task { await load() }
+        .task {
+            await load()
+            if prefix.isEmpty, let c = servers.client { apps = await VaultApps.load(c) }
+        }
     }
 
     private func load() async {
@@ -137,14 +142,29 @@ struct VaultFolderView: View {
     }
 }
 
+/// Abre um arquivo do vault na visualização certa (kanban, calendário, banco,
+/// dashboard, CSV, imagem, PDF) ou como markdown.
 struct VaultFileView: View {
     let path: String
 
     @Environment(ServerStore.self) private var servers
     @State private var content: String?
+    @State private var kind: VaultKind?
     @State private var error: String?
 
     var body: some View {
+        switch kind {
+        case .kanban: KanbanView(path: path)
+        case .calendar: CalendarView(onlyPath: path)
+        case .datatable: DataTableView(path: path)
+        case .dashboard: DashboardView(folder: (path as NSString).deletingLastPathComponent)
+        case .csv: CSVView(path: path)
+        case .image, .pdf: VaultMediaView(path: path, kind: kind!)
+        default: reader
+        }
+    }
+
+    private var reader: some View {
         ScrollView {
             if let content {
                 MarkdownText(markdown: content)
@@ -161,13 +181,53 @@ struct VaultFileView: View {
     }
 
     private func load() async {
+        // Mídia e CSV não precisam do texto; decide pela extensão antes de baixar.
+        let byExt = VaultKind.byExtension(path)
+        if [.csv, .image, .pdf].contains(byExt) { kind = byExt; return }
         guard let client = servers.client else { return }
         do {
             let file = try await client.vaultFile(path: path)
             content = file.content ?? L10n.tr("(arquivo vazio)")
             error = nil
+            let detected = VaultKind.detect(path: path, text: file.content)
+            if detected != .markdown && detected != .other { kind = detected }
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+/// Atalhos no topo do cofre: quadros, calendários e bancos de dados.
+struct VaultApps: Equatable {
+    var boards: [VaultAppSummary] = []
+    var calendars: [CalendarSummary] = []
+    var databases: [DatabaseSummary] = []
+    var isEmpty: Bool { boards.isEmpty && calendars.isEmpty && databases.isEmpty }
+
+    static func load(_ c: NexusClient) async -> VaultApps {
+        async let b = try? c.kanbanBoards()
+        async let cal = try? c.calendars()
+        async let d = try? c.databases()
+        return VaultApps(boards: await b ?? [], calendars: await cal ?? [], databases: await d ?? [])
+    }
+}
+
+struct VaultAppsSection: View {
+    let apps: VaultApps
+
+    var body: some View {
+        Section {
+            if !apps.calendars.isEmpty {
+                NavigationLink { CalendarView() } label: { Label("Calendário", systemImage: "calendar") }
+            }
+            ForEach(apps.boards) { b in
+                NavigationLink { KanbanView(path: b.path) } label: { Label(b.title, systemImage: "rectangle.split.3x1") }
+            }
+            ForEach(apps.databases) { d in
+                NavigationLink { DatabaseTablesView(folder: d.folder, title: d.title) } label: {
+                    Label(d.title, systemImage: "cylinder.split.1x2")
+                }
+            }
+        } header: { Text("Apps") }
     }
 }
