@@ -53,7 +53,7 @@ jobs:
         working-directory: satellite/src-tauri
         run: cargo test --lib --locked --no-default-features
 
-      - name: Binário CLI puro (servidores: sem Tauri/wry/WebKit)
+      - name: "Binário CLI puro (servidores — sem Tauri/wry/WebKit)"
         working-directory: satellite/src-tauri
         run: cargo build --release --locked --no-default-features
 
