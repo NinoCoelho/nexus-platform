@@ -6,6 +6,10 @@ fn main() {
     if let Some(code) = nexus_satellite_lib::scripts::cli(&args) {
         std::process::exit(code);
     }
+    // `hook send|list`: grava no spool e sai (o app/daemon em execução entrega pelo relay)
+    if let Some(code) = nexus_satellite_lib::hooks::cli(&args) {
+        std::process::exit(code);
+    }
     if args.iter().any(|a| a == "--headless") {
         std::process::exit(nexus_satellite_lib::headless::run(&args));
     }

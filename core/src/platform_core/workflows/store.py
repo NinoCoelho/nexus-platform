@@ -76,6 +76,15 @@ class WorkflowStore(SqliteStore):
     def __init__(self, db_path: Path) -> None:
         super().__init__(db_path)
         self._path = db_path
+        # Phase 5: idempotency key for events pushed from outside (satellite hooks).
+        cols = {r[1] for r in self._db.execute("PRAGMA table_info(workflow_outbox)").fetchall()}
+        if "dedupe_key" not in cols:
+            self._db.execute("ALTER TABLE workflow_outbox ADD COLUMN dedupe_key TEXT")
+        self._db.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_wfoutbox_dedupe ON workflow_outbox(dedupe_key) "
+            "WHERE dedupe_key IS NOT NULL"
+        )
+        self._db.commit()
 
     def create_run(
         self, workflow_id: str, def_hash: str, trigger: dict[str, Any], owner: str | None = None
@@ -209,15 +218,18 @@ class WorkflowStore(SqliteStore):
         return c
 
     def enqueue_event(
-        self, kind: str, payload: dict[str, Any], *, depth: int = 0, origin_wf: str | None = None
+        self, kind: str, payload: dict[str, Any], *, depth: int = 0, origin_wf: str | None = None,
+        dedupe_key: str | None = None,
     ) -> int:
+        """Insert an event; returns its seq, or 0 if ``dedupe_key`` was already queued/seen."""
         with closing(self._conn()) as c:
             cur = c.execute(
-                "INSERT INTO workflow_outbox (kind, payload_json, depth, origin_wf, created_at) VALUES (?, ?, ?, ?, ?)",
-                (kind, json.dumps(payload, ensure_ascii=False, default=str), depth, origin_wf, _now()),
+                "INSERT OR IGNORE INTO workflow_outbox (kind, payload_json, depth, origin_wf, created_at, dedupe_key) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (kind, json.dumps(payload, ensure_ascii=False, default=str), depth, origin_wf, _now(), dedupe_key),
             )
             c.commit()
-            return int(cur.lastrowid or 0)
+            return int(cur.lastrowid or 0) if cur.rowcount else 0
 
     def pending_events(self, limit: int = 100) -> list[dict[str, Any]]:
         with closing(self._conn()) as c:

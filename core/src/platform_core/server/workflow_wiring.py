@@ -68,11 +68,21 @@ def start_workflows(app: Any, agent: Any, sessions: Any) -> WorkflowService | No
 
         from .. import host_policy
 
+        async def mcp_call(server: str, tool: str, args: dict[str, Any]) -> str:
+            mgr = getattr(app.state, "mcp_manager", None)  # resolved per call: MCP starts after us
+            client = getattr(mgr, "_clients", {}).get(server) if mgr is not None else None
+            if client is None:
+                raise RuntimeError(f"MCP server {server!r} is not connected")
+            res = await client.call_tool(tool, args)
+            if getattr(res, "is_error", False):
+                raise RuntimeError(res.to_text()[:500])
+            return res.to_text()
+
         async def on_gate(info: dict[str, Any]) -> None:
             await _notify_gate(sessions, info)
 
         svc = WorkflowService(
-            store, vault_root, tool_call=tool_call, agent_turn=agent_turn,
+            store, vault_root, tool_call=tool_call, agent_turn=agent_turn, mcp_call=mcp_call,
             allowed=lambda: host_policy.feature_allowed("can_workflows"),
             on_gate=on_gate,
         )

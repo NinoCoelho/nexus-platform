@@ -6,6 +6,9 @@ gateway writes it into the live state file; no respawn needed to revoke).
 
 from __future__ import annotations
 
+import base64
+import json
+import re
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -34,6 +37,13 @@ class RunBody(BaseModel):
     input: dict[str, Any] = {}
 
 
+class HookBody(BaseModel):
+    hook: str
+    source: str
+    idempotency_key: str
+    payload_b64: str = ""
+
+
 class ResumeBody(BaseModel):
     answer: dict[str, Any] | None = None
 
@@ -52,6 +62,33 @@ def _graph(text: str) -> dict[str, Any]:
         "nodes": [{"id": s.id, "type": s.type, "run_if": s.run_if} for s in wf.stages],
         "edges": [[d, s.id] for s in wf.stages for d in s.run_after],
     }
+
+
+_MAX_HOOK_BYTES = 256 * 1024
+_HOOK_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
+_SOURCE_RE = re.compile(r"^satellite:[A-Za-z0-9_-]{1,64}$")
+_KEY_RE = re.compile(r"^[a-f0-9]{32}$")
+
+
+@router.post("/events/hook", status_code=202)
+async def receive_hook(body: HookBody, svc: WorkflowService = Depends(_svc)) -> dict[str, Any]:
+    """Hook pushed by a satellite, relayed by the gateway (which sets ``source`` from the
+    authenticated device). 202 means the event is in the durable outbox; a duplicate
+    idempotency key is also 202 (``duplicate: true``) so retries are safe."""
+    if not (_HOOK_RE.match(body.hook) and _SOURCE_RE.match(body.source) and _KEY_RE.match(body.idempotency_key)):
+        raise HTTPException(status_code=422, detail="invalid hook, source or idempotency_key")
+    try:
+        raw = base64.b64decode(body.payload_b64, validate=True) if body.payload_b64 else b""
+    except ValueError:
+        raise HTTPException(status_code=422, detail="payload_b64 is not valid base64") from None
+    if len(raw) > _MAX_HOOK_BYTES:
+        raise HTTPException(status_code=413, detail="payload too large")
+    try:
+        payload: Any = json.loads(raw) if raw else {}
+    except ValueError:
+        payload = {"raw": raw.decode("utf-8", errors="replace")}
+    new = svc.emit_hook(body.hook, body.source, payload, body.idempotency_key)
+    return {"ok": True, "duplicate": not new}
 
 
 @router.get("")

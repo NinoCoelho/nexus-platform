@@ -212,6 +212,7 @@ async fn session(core: &Arc<Core>, server: &str, token: &str) -> End {
     let mut catalog_seen = false;
     let mut hello_at = Instant::now();
     let mut acked = false;
+    crate::hooks::reset_inflight();
 
     let end = loop {
         tokio::select! {
@@ -257,6 +258,9 @@ async fn session(core: &Arc<Core>, server: &str, token: &str) -> End {
                     last_ping = Instant::now();
                     awaiting = Some(Instant::now());
                     let _ = tx.send(protocol::frame("ping", json!({})));
+                }
+                if acked {
+                    crate::hooks::pump(core, &tx);
                 }
                 if !held_ops.is_empty() && hello_at.elapsed() > Duration::from_secs(5) {
                     // catálogo não chegou: as ops falham fechadas (unknown_tool) em vez de ficarem presas
@@ -398,6 +402,7 @@ fn on_frame(core: &Arc<Core>, tx: &mpsc::UnboundedSender<String>, inc: Incoming,
                 _ => {}
             }
         }
+        "hook_ack" => crate::hooks::on_ack(core, b),
         other => crate::warn!("frame desconhecido ignorado: type={other:?} protocol_version={:?}", b.get("protocol_version")),
     }
     None

@@ -12,14 +12,18 @@ import asyncio
 import contextlib
 import datetime as _dt
 import json
+import collections
 import logging
+import re
+import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
+from .capabilities import flag_allowed
 from .routes_satellite_app import app_version_too_old, min_app_version
 from .security import PAIRED_CLIENT_KINDS, sha256_hex
 
@@ -158,6 +162,14 @@ def _derive_profile(d: dict[str, Any]) -> str:
     return "autonomous" if d.get("unattended") else "interactive"
 
 
+# Hooks do satélite (hook_event → worker do usuário). Os tetos espelham os do core/satélite.
+HOOK_MAX_B64 = 360_000  # ≈ 256 KiB em bytes brutos
+HOOK_RATE_PER_MIN = 120  # por dispositivo; acima disso o satélite recebe `retry` e reenvia depois
+_HOOK_NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
+_HOOK_ID_RE = re.compile(r"^[a-f0-9]{32}$")
+HookForwarder = Callable[[str, dict[str, Any]], Awaitable[int]]
+
+
 class RelayHub:
     """Conexões vivas + futures de tool_call em voo + park de pendências."""
 
@@ -177,6 +189,12 @@ class RelayHub:
         # §14.1 (live): gateway callback fired when a device connects/disconnects,
         # so a running worker's capability state is refreshed without a respawn.
         self._connection_listener: Callable[[str], None] | None = None
+        # Hooks: entrega ao worker do usuário (injetado pelo app; None em testes sem worker).
+        self._hook_forwarder: HookForwarder | None = None
+        self._hook_hits: dict[str, collections.deque[float]] = {}
+
+    def set_hook_forwarder(self, fn: HookForwarder | None) -> None:
+        self._hook_forwarder = fn
 
     def set_connection_listener(self, fn: Callable[[str], None] | None) -> None:
         self._connection_listener = fn
@@ -567,6 +585,8 @@ class RelayHub:
             if ops:
                 await self._send(ws, _frame("pending_dequeue", ops=ops))
             await self._send(ws, self._catalog_frame())
+        elif ftype == "hook_event":
+            await self._handle_hook_event(device_id, frame, ws)
         elif ftype in ("pong", "tool_progress"):
             # tool_progress (§6.4): liveness/streaming parcial aceito; o gateway
             # ainda não persiste os chunks (o resultado final traz a saída).
@@ -574,6 +594,65 @@ class RelayHub:
         else:
             # aditivo dentro do major: no-op com aviso (bridge §3)
             print(f"relay: frame desconhecido ignorado: {ftype!r}", flush=True)
+
+    def _hook_rate_ok(self, device_id: str) -> bool:
+        now = time.monotonic()
+        hits = self._hook_hits.setdefault(device_id, collections.deque())
+        while hits and now - hits[0] > 60.0:
+            hits.popleft()
+        if len(hits) >= HOOK_RATE_PER_MIN:
+            return False
+        hits.append(now)
+        return True
+
+    async def _handle_hook_event(self, device_id: str, frame: dict[str, Any], ws: WebSocket) -> None:
+        """Satellite hook → the owner's worker. Always answers with a ``hook_ack``:
+
+        ``accepted`` (durably queued in the worker's outbox; also for duplicates),
+        ``rejected`` (permanent — the satellite parks the item) or ``retry``
+        (transient — the satellite keeps it on disk and resends).
+        The ``source`` is derived from the authenticated device, never from the frame.
+        """
+        hook_id = str(frame.get("hook_id", ""))
+
+        async def ack(status: str, code: str | None = None) -> None:
+            extra = {"code": code} if code else {}
+            await self._send(ws, _frame("hook_ack", hook_id=hook_id, status=status, **extra))
+
+        hook = str(frame.get("hook", ""))
+        b64 = frame.get("payload_b64", "")
+        if not (_HOOK_NAME_RE.match(hook) and _HOOK_ID_RE.match(hook_id)):
+            return await ack("rejected", "bad_hook")
+        if not isinstance(b64, str) or len(b64) > HOOK_MAX_B64:
+            return await ack("rejected", "payload_too_large")
+        user_id = self._user_of.get(device_id, "")
+        user = self.store.get_user(user_id) if user_id else None
+        if user is None:
+            return await ack("rejected", "unknown_user")
+        if not flag_allowed(self.store.get_plan(str(user.get("plan_id") or "")), "can_workflows"):
+            return await ack("rejected", "feature_disabled")
+        if not self._hook_rate_ok(device_id):
+            return await ack("retry", "rate_limited")
+        if self._hook_forwarder is None:
+            return await ack("retry", "unavailable")
+        body = {
+            "hook": hook,
+            "source": f"satellite:{device_id}",
+            "idempotency_key": hook_id,
+            "payload_b64": b64,
+        }
+        try:
+            status = await self._hook_forwarder(user_id, body)
+        except Exception:  # worker fora do ar/spawn falhou: transitório, o satélite reenvia
+            log.warning("relay: hook %s não entregue ao worker (user %s)", hook, user_id, exc_info=True)
+            return await ack("retry", "worker_unavailable")
+        if status in (200, 202):
+            return await ack("accepted")
+        if status == 403:
+            return await ack("rejected", "feature_disabled")
+        if status in (413, 422):
+            return await ack("rejected", "invalid")
+        await ack("retry", f"worker_{status}")
 
     def _persist_hello(self, device_id: str, frame: dict[str, Any]) -> None:
         """Guarda os/hostname/ferramentas/pastas que o satélite declara (best-effort)."""
