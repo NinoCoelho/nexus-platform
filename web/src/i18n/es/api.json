@@ -11,6 +11,7 @@
   "api.strategy.local.help": "Excluye la nube: privacidad obligatoria. Sin una configuración válida, el envío falla con un error claro; nunca recurre a un modelo en la nube.",
   "api.err.modelUpstream": "No se puede acceder al proveedor del modelo: reintenta o cambia de modelo.",
   "api.err.invalidData": "Datos no válidos: el proveedor y el modelo upstream son obligatorios; revisa también los precios (≥ 0).",
+  "api.err.invalidFields": "Datos no válidos en: {fields}. Revisa los valores e inténtalo de nuevo.",
   "api.err.modelNotFound": "Modelo no encontrado.",
   "api.err.probeRefused": "El proveedor rechazó el listado: probablemente la clave no es válida o no tiene permiso.",
   "api.err.probeUnreachable": "Proveedor inaccesible: revisa la URL base y la red del servidor.",

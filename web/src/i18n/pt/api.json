@@ -11,6 +11,7 @@
   "api.strategy.local.help": "Exclui a nuvem — privacidade obrigatória. Sem configuração válida o envio falha com erro claro; nunca cai para um modelo de nuvem.",
   "api.err.modelUpstream": "Provedor do modelo inalcançável — tente de novo ou troque de modelo.",
   "api.err.invalidData": "Dados inválidos — provedor e modelo upstream são obrigatórios; confira também os preços (≥ 0).",
+  "api.err.invalidFields": "Dados inválidos em: {fields}. Confira os valores e tente de novo.",
   "api.err.modelNotFound": "Modelo não encontrado.",
   "api.err.probeRefused": "O provedor recusou a listagem — provavelmente a chave está inválida ou sem permissão.",
   "api.err.probeUnreachable": "Provedor inalcançável — confira a base URL e a rede do servidor.",

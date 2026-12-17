@@ -11,6 +11,7 @@
   "api.strategy.local.help": "Excludes the cloud — privacy is mandatory. Without a valid configuration, sending fails with a clear error; it never falls back to a cloud model.",
   "api.err.modelUpstream": "The model's provider is unreachable — try again or switch models.",
   "api.err.invalidData": "Invalid data — provider and upstream model are required; also check the prices (≥ 0).",
+  "api.err.invalidFields": "Invalid data in: {fields}. Check the values and try again.",
   "api.err.modelNotFound": "Model not found.",
   "api.err.probeRefused": "The provider refused the listing — the key is probably invalid or lacks permission.",
   "api.err.probeUnreachable": "Provider unreachable — check the base URL and the server's network.",
