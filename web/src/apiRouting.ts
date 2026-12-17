@@ -161,12 +161,27 @@ export function retryErrorMessage(e: unknown): string | null {
 /* ---- admin: observabilidade ------------------------------------------------- */
 
 export type ClassifierDownload = { state: string; reason: string | null };
+/** O que o painel pode gravar (PUT /admin/routing/classifier). */
+export type ClassifierOverride = {
+  implementation: "heuristic" | "spawn_router" | "onnx";
+  auto_download?: boolean;
+  model_path?: string;
+  tokenizer_path?: string;
+  input_names?: string[];
+  timeout_ms?: number;
+};
+
 export type RoutingStatus = {
   shadow: boolean;
   max_total_attempts: number | null;
   retention_days: number | null;
   classifier_impl: string | null;
   classifier_download: ClassifierDownload | null;
+  /** "panel" = override salvo pelo Admin; "toml" = [routing.classifier] */
+  classifier_source: "panel" | "toml";
+  classifier_override: ClassifierOverride | null;
+  /** O heurístico está servindo no lugar do classificador escolhido (e por quê). */
+  classifier_fallback: { active: boolean; reason: string | null };
 };
 
 export type RoutingCandidate = { model: string; score: number | null; discarded?: boolean | string; reason?: string };
@@ -208,6 +223,8 @@ export type RoutingSummary = {
   by_model: { model: string; count: number; est_usd: number | null; actual_usd: number | null }[];
   by_source: Record<string, number>;
   by_policy: Record<string, number>;
+  /** por que a afinidade reaproveitou o modelo: tool_loop | same_or_lower_tier */
+  by_affinity_reason: Record<string, number>;
   fallback_rate: number | null;
   avg_attempts: number | null;
   error_rate: number | null;
@@ -231,10 +248,22 @@ export async function getRoutingStatus(): Promise<RoutingStatus> {
   };
 }
 
-function classifierInfo(c: unknown): Pick<RoutingStatus, "classifier_impl" | "classifier_download"> {
+function classifierInfo(
+  c: unknown,
+): Pick<
+  RoutingStatus,
+  "classifier_impl" | "classifier_download" | "classifier_source" | "classifier_override" | "classifier_fallback"
+> {
   const o = (c && typeof c === "object" ? c : {}) as Record<string, unknown>;
   const dl = o.download && typeof o.download === "object" ? (o.download as Record<string, unknown>) : null;
+  const ov = o.override && typeof o.override === "object" ? (o.override as ClassifierOverride) : null;
   return {
+    classifier_source: o.source === "panel" ? "panel" : "toml",
+    classifier_override: ov,
+    classifier_fallback: {
+      active: o.fallback_active === true,
+      reason: typeof o.fallback_reason === "string" ? o.fallback_reason : null,
+    },
     classifier_impl: typeof o.implementation === "string" ? o.implementation : null,
     classifier_download: dl
       ? { state: String(dl.state ?? ""), reason: typeof dl.reason === "string" ? dl.reason : null }
@@ -250,6 +279,16 @@ function countMap(v: unknown): Record<string, number> {
   return out;
 }
 
+/** Escolhe o classificador (vale em todos os processos em segundos, sem restart). */
+export async function setRoutingClassifier(body: ClassifierOverride): Promise<void> {
+  await api("PUT", "/admin/routing/classifier", body);
+}
+
+/** Remove o override do painel: volta ao [routing.classifier] do TOML. */
+export async function resetRoutingClassifier(): Promise<void> {
+  await api("DELETE", "/admin/routing/classifier");
+}
+
 export async function getRoutingSummary(days = 7): Promise<RoutingSummary> {
   const d = await api<Record<string, unknown>>("GET", `/admin/routing/summary?days=${days}`);
   const sh = d.shadow as Record<string, unknown> | null | undefined;
@@ -262,6 +301,7 @@ export async function getRoutingSummary(days = 7): Promise<RoutingSummary> {
     })),
     by_source: countMap(d.by_source),
     by_policy: countMap(d.by_policy),
+    by_affinity_reason: countMap(d.by_affinity_reason),
     fallback_rate: numOrNull(d.fallback_rate),
     avg_attempts: numOrNull(d.avg_attempts),
     error_rate: numOrNull(d.error_rate),

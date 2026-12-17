@@ -6,10 +6,11 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { ApiError } from "../../api";
 import { strategyLabel } from "../../apiModels";
-import { fmtDateTime, fmtNumber, t, useT, type I18nKey } from "../../i18n";
+import { errorMessage, fmtDateTime, fmtNumber, t, useT, type I18nKey } from "../../i18n";
 import {
-  formatUsd, getRoutingStatus, getRoutingSummary, listRoutingDecisions, reasoningWord, sourceLabel,
-  type RoutingDecision, type RoutingStatus, type RoutingSummary,
+  formatUsd, getRoutingStatus, getRoutingSummary, listRoutingDecisions, reasoningWord, resetRoutingClassifier,
+  setRoutingClassifier, sourceLabel,
+  type ClassifierOverride, type RoutingDecision, type RoutingStatus, type RoutingSummary,
 } from "../../apiRouting";
 import { EmptyState, Skeleton } from "../ui";
 import "../../styles/models.css";
@@ -70,6 +71,121 @@ function Breakdown({ title, data, label }: { title: string; data: Record<string,
   );
 }
 
+const IMPLS: ClassifierOverride["implementation"][] = ["heuristic", "spawn_router", "onnx"];
+
+// Seletor do classificador de complexidade (PUT/DELETE /admin/routing/classifier).
+// O heurístico é sempre o fallback determinístico; o servidor valida e rejeita
+// config inutilizável (422) — o detail dele aparece aqui.
+function ClassifierPicker({ status, onChanged }: { status: RoutingStatus; onChanged: (notice: string) => void }) {
+  const { t } = useT();
+  const ov = status.classifier_override;
+  const [impl, setImpl] = useState<ClassifierOverride["implementation"]>(
+    IMPLS.find((i) => i === (ov?.implementation ?? status.classifier_impl)) ?? "heuristic",
+  );
+  const [autoDownload, setAutoDownload] = useState(ov?.auto_download ?? true);
+  const [modelPath, setModelPath] = useState(ov?.model_path ?? "");
+  const [tokenizerPath, setTokenizerPath] = useState(ov?.tokenizer_path ?? "");
+  const [inputNames, setInputNames] = useState((ov?.input_names ?? ["input_ids", "attention_mask"]).join(", "));
+  const [timeoutMs, setTimeoutMs] = useState(String(ov?.timeout_ms ?? 500));
+  const [busy, setBusy] = useState(false);
+  const [errorText, setErrorText] = useState("");
+
+  const run = async (fn: () => Promise<void>, okText: string) => {
+    setBusy(true);
+    setErrorText("");
+    try {
+      await fn();
+      onChanged(okText); // o pai guarda o aviso: este formulário remonta com o novo estado
+    } catch (e) {
+      setErrorText(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const save = () => {
+    const body: ClassifierOverride = { implementation: impl };
+    if (impl === "spawn_router") body.auto_download = autoDownload;
+    if (impl === "onnx") {
+      body.model_path = modelPath.trim();
+      if (tokenizerPath.trim()) body.tokenizer_path = tokenizerPath.trim();
+      body.input_names = inputNames.split(",").map((v) => v.trim()).filter(Boolean);
+      body.timeout_ms = Number(timeoutMs);
+    }
+    void run(() => setRoutingClassifier(body), t("admin.routing.classifier.saved"));
+  };
+
+  return (
+    <div className="routing-classifier">
+      <h3>{t("admin.routing.classifier.title")}</h3>
+      <p className="muted">{t("admin.routing.classifier.hint")}</p>
+      <div className="admin-toolbar">
+        <label>
+          {t("admin.routing.classifier.impl")}{" "}
+          <select value={impl} disabled={busy} onChange={(e) => setImpl(e.target.value as ClassifierOverride["implementation"])}>
+            {IMPLS.map((i) => (
+              <option key={i} value={i}>{t(`admin.routing.classifier.impl.${i}` as I18nKey)}</option>
+            ))}
+          </select>
+        </label>
+        <span className="muted">
+          {status.classifier_source === "panel"
+            ? t("admin.routing.classifier.sourcePanel")
+            : t("admin.routing.classifier.sourceToml")}
+        </span>
+      </div>
+      {impl === "spawn_router" && (
+        <label>
+          <input type="checkbox" checked={autoDownload} disabled={busy} onChange={(e) => setAutoDownload(e.target.checked)} />{" "}
+          {t("admin.routing.classifier.autoDownload")}
+        </label>
+      )}
+      {impl === "onnx" && (
+        <div className="routing-classifier-fields">
+          <label>
+            {t("admin.routing.classifier.modelPath")}
+            <input value={modelPath} disabled={busy} onChange={(e) => setModelPath(e.target.value)} placeholder="/…/model.onnx" />
+          </label>
+          <label>
+            {t("admin.routing.classifier.tokenizerPath")}
+            <input value={tokenizerPath} disabled={busy} onChange={(e) => setTokenizerPath(e.target.value)} />
+          </label>
+          <label>
+            {t("admin.routing.classifier.inputNames")}
+            <input value={inputNames} disabled={busy} onChange={(e) => setInputNames(e.target.value)} />
+          </label>
+          <label>
+            {t("admin.routing.classifier.timeout")}
+            <input type="number" min={50} max={30000} value={timeoutMs} disabled={busy} onChange={(e) => setTimeoutMs(e.target.value)} />
+          </label>
+        </div>
+      )}
+      <div className="admin-toolbar">
+        <button type="button" disabled={busy || (impl === "onnx" && !modelPath.trim())} onClick={save}>
+          {t("admin.routing.classifier.save")}
+        </button>
+        {status.classifier_source === "panel" && (
+          <button
+            type="button"
+            className="ghost"
+            disabled={busy}
+            onClick={() => void run(resetRoutingClassifier, t("admin.routing.classifier.saved"))}
+          >
+            {t("admin.routing.classifier.reset")}
+          </button>
+        )}
+      </div>
+      {status.classifier_fallback.active && (
+        <div className="banner">
+          {t("admin.routing.classifier.fallbackActive")}
+          {status.classifier_fallback.reason && <> ({status.classifier_fallback.reason})</>}
+        </div>
+      )}
+      {errorText && <div className="banner" role="alert">{errorText}</div>}
+    </div>
+  );
+}
+
 export default function RoutingSection() {
   const { t } = useT();
   const [status, setStatus] = useState<RoutingStatus | null>(null);
@@ -77,6 +193,8 @@ export default function RoutingSection() {
   const [days, setDays] = useState(7);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     let alive = true;
@@ -90,7 +208,7 @@ export default function RoutingSection() {
       setLoading(false);
     });
     return () => { alive = false; };
-  }, [days]);
+  }, [days, reload]);
 
   return (
     <section className="wide">
@@ -122,6 +240,16 @@ export default function RoutingSection() {
           )}
         </p>
       )}
+
+      {status && (
+        // key: o formulário reinicia com o que o servidor devolveu depois de salvar/resetar
+        <ClassifierPicker
+          key={`${status.classifier_source}:${JSON.stringify(status.classifier_override)}`}
+          status={status}
+          onChanged={(text) => { setNotice(text); setReload((n) => n + 1); }}
+        />
+      )}
+      {notice && <p className="muted" role="status">{notice}</p>}
 
       {error && <div className="banner">{error}</div>}
 
@@ -172,6 +300,13 @@ export default function RoutingSection() {
 
           <div className="routing-block routing-split">
             <Breakdown title={t("admin.routing.bySource")} data={summary.by_source} label={sourceLabel} />
+            {Object.keys(summary.by_affinity_reason).length > 0 && (
+              <Breakdown
+                title={t("admin.routing.byAffinityReason")}
+                data={summary.by_affinity_reason}
+                label={(k) => t(`admin.routing.affinity.${k}` as I18nKey)}
+              />
+            )}
             <Breakdown title={t("admin.routing.byPolicy")} data={summary.by_policy} label={(k) => (k === "none" || k === "" ? t("admin.routing.noPolicy") : strategyLabel(k))} />
           </div>
 

@@ -9,10 +9,20 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Body, Request
 
-from .classifier import get_runtime
+from .classifier import (
+    OVERRIDE_KEY,
+    ClassifierRuntime,
+    apply_override,
+    effective_classifier_cfg,
+    get_runtime,
+    invalidate_override_cache,
+    read_override,
+    sanitize_override,
+)
 from .db import ROUTING_RETENTION_DAYS
+from .errors import ApiProblem
 from .routes_models import _master
 
 admin_router = APIRouter(prefix="/admin/routing")
@@ -33,14 +43,60 @@ def _view(row: dict[str, Any]) -> dict[str, Any]:
 @admin_router.get("/status")
 def routing_status(request: Request) -> dict[str, Any]:
     _master(request)
-    config = request.app.state.platform.config
+    return _status(request)
+
+
+def _status(request: Request) -> dict[str, Any]:
+    platform = request.app.state.platform
+    config = platform.config
+    override = read_override(platform, fresh=True)
     return {
         "shadow": bool(getattr(config, "shadow", False)),
         "max_total_attempts": int(config.max_total_attempts),
         "retention_days": ROUTING_RETENTION_DAYS,
         # NAIE 5: classificador de complexidade servido (+ sombra, se houver)
-        "classifier": get_runtime(getattr(config, "classifier", None)).status(),
+        "classifier": {
+            **get_runtime(effective_classifier_cfg(platform)).status(),
+            "source": "panel" if override else "toml",
+            "override": override,
+        },
     }
+
+
+@admin_router.put("/classifier")
+def set_classifier(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """Escolhe o classificador pelo painel (heuristic | spawn_router | onnx).
+    Vale em todos os processos em poucos segundos, sem restart. O heurístico
+    continua sendo o fallback determinístico de qualquer implementação."""
+    _master(request)
+    platform = request.app.state.platform
+    try:
+        override = sanitize_override(body)
+    except ValueError as e:
+        raise ApiProblem(422, str(e), code="invalid_classifier") from e
+    cfg = apply_override(platform.config.classifier, override)
+    if cfg.implementation != "heuristic" and ClassifierRuntime(cfg).served.name.startswith(
+        "heuristic"
+    ):
+        raise ApiProblem(422, "classifier config is not usable", code="invalid_classifier")
+    platform.store.set_global_setting(OVERRIDE_KEY, override)
+    invalidate_override_cache(platform)
+    if cfg.implementation == "spawn_router":
+        try:
+            get_runtime(cfg).prepare()  # download em segundo plano
+        except Exception:
+            pass  # o heurístico serve enquanto isso; o status mostra o motivo
+    return _status(request)
+
+
+@admin_router.delete("/classifier")
+def reset_classifier(request: Request) -> dict[str, Any]:
+    """Remove o override do painel: volta ao [routing.classifier] do TOML."""
+    _master(request)
+    platform = request.app.state.platform
+    platform.store.delete_global_setting(OVERRIDE_KEY)
+    invalidate_override_cache(platform)
+    return _status(request)
 
 
 @admin_router.get("/decisions")

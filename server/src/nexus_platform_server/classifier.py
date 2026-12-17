@@ -32,7 +32,7 @@ import re
 import threading
 import time
 from collections import OrderedDict, deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, NamedTuple, Protocol, runtime_checkable
 
@@ -837,6 +837,22 @@ class ClassifierRuntime:
             out["last_error"] = "onnx classifier not usable (missing model_path or invalid config)"
         if self.shadow is not None:
             out["shadow"] = {**self.shadow.status(), "dropped": self.shadow_dropped}
+        # O heurístico é sempre o fallback determinístico: aqui só se informa
+        # quando ele está servindo no lugar do classificador configurado.
+        want = self.cfg.implementation
+        dl = out.get("download") or {}
+        fallback = want != "heuristic" and (
+            served is self._heuristic
+            or out["circuit_open"]
+            or (sr and dl.get("state") != "ready")
+        )
+        out["configured_implementation"] = want
+        out["fallback_active"] = bool(fallback)
+        out["fallback_reason"] = (
+            (out.get("last_error") or (dl.get("state") if sr else None) or "unavailable")
+            if fallback
+            else None
+        )
         return out
 
 
@@ -859,3 +875,124 @@ def get_runtime(cfg: ClassifierConfig | None = None) -> ClassifierRuntime:
 def reset_registry() -> None:
     with _RUNTIMES_LOCK:
         _RUNTIMES.clear()
+
+
+# --- override pelo painel Admin --------------------------------------------------
+# Precedência: painel (global_settings) > [routing.classifier] do TOML > heurístico.
+# O override mora no DB (e não em platform.config) para valer em TODOS os processos
+# do gateway sem restart: cada um relê com um TTL curto.
+
+OVERRIDE_KEY = "routing_classifier"
+OVERRIDE_IMPLS = ("heuristic", "spawn_router", "onnx")
+_OVERRIDE_FIELDS = (
+    "implementation", "auto_download", "model_path", "tokenizer_path",
+    "output", "labels", "thresholds", "timeout_ms", "input_names",
+)  # fmt: skip
+_OVERRIDE_TTL_SECS = 5.0
+
+
+def sanitize_override(raw: object) -> dict[str, Any]:
+    """Valida o pedido do painel e devolve só as chaves aceitas, normalizadas.
+    Levanta ValueError com mensagem para o operador. Reaproveita
+    `ClassifierConfig.from_raw` (tolerante) só depois de checar o que ele
+    engoliria em silêncio (implementação desconhecida, caminho inexistente)."""
+    if not isinstance(raw, dict):
+        raise ValueError("body must be an object")
+    impl = str(raw.get("implementation", "")).strip().lower()
+    if impl not in OVERRIDE_IMPLS:
+        raise ValueError(f"implementation must be one of {', '.join(OVERRIDE_IMPLS)}")
+    out: dict[str, Any] = {"implementation": impl}
+    if "timeout_ms" in raw:
+        t = raw["timeout_ms"]
+        if isinstance(t, bool) or not isinstance(t, int) or not 50 <= t <= 30_000:
+            raise ValueError("timeout_ms must be an integer between 50 and 30000")
+        out["timeout_ms"] = t
+    if impl == "spawn_router":
+        if "auto_download" in raw:
+            if not isinstance(raw["auto_download"], bool):
+                raise ValueError("auto_download must be a boolean")
+            out["auto_download"] = raw["auto_download"]
+    elif impl == "onnx":
+        model = str(raw.get("model_path") or "").strip()
+        if not model:
+            raise ValueError("model_path is required for onnx")
+        mp = Path(model)
+        if not mp.is_absolute() or mp.suffix.lower() != ".onnx" or not mp.is_file():
+            raise ValueError("model_path must be an absolute path to an existing .onnx file")
+        out["model_path"] = str(mp)
+        tok = str(raw.get("tokenizer_path") or "").strip()
+        if tok:
+            tp = Path(tok)
+            if not tp.is_absolute() or not tp.is_file():
+                raise ValueError("tokenizer_path must be an absolute path to an existing file")
+            out["tokenizer_path"] = str(tp)
+        if "input_names" in raw:
+            names = raw["input_names"]
+            if not (isinstance(names, list) and names and all(isinstance(v, str) and v for v in names)):
+                raise ValueError("input_names must be a non-empty list of strings")
+            out["input_names"] = names
+        if "output" in raw:
+            o = str(raw["output"]).strip().lower()
+            if o not in ("score", "logits"):
+                raise ValueError("output must be 'score' or 'logits'")
+            out["output"] = o
+        if "labels" in raw:
+            lb = raw["labels"]
+            if not (isinstance(lb, list) and lb and all(isinstance(v, str) and v for v in lb)):
+                raise ValueError("labels must be a non-empty list of strings")
+            out["labels"] = lb
+        if "thresholds" in raw:
+            th = raw["thresholds"]
+            try:
+                vals = [float(th[k]) for k in ("simple", "medium", "complex")]
+            except (TypeError, KeyError, ValueError):
+                raise ValueError("thresholds needs numeric simple/medium/complex") from None
+            if not vals[0] <= vals[1] <= vals[2]:
+                raise ValueError("thresholds must be increasing (simple <= medium <= complex)")
+            out["thresholds"] = {"simple": vals[0], "medium": vals[1], "complex": vals[2]}
+    return out
+
+
+def apply_override(base: ClassifierConfig, override: dict[str, Any] | None) -> ClassifierConfig:
+    """`base` (TOML) com as chaves do override por cima. Sem override = base."""
+    if not override:
+        return base
+    parsed = ClassifierConfig.from_raw(override)
+    fields = {k: getattr(parsed, k) for k in _OVERRIDE_FIELDS if k in override}
+    if override.get("implementation") == "heuristic":
+        fields["shadow_compare"] = False
+    return replace(base, **fields)
+
+
+def read_override(platform: Any, *, fresh: bool = False) -> dict[str, Any] | None:
+    """Override salvo (cache de ~5 s por store; `fresh` ou PUT/DELETE invalidam)."""
+    store = getattr(platform, "store", None)
+    if store is None or not hasattr(store, "get_global_setting"):
+        return None
+    cached = getattr(store, "_clf_override_cache", None)
+    now = time.monotonic()
+    if not fresh and cached is not None and now - cached[0] < _OVERRIDE_TTL_SECS:
+        return cached[1]
+    try:
+        value = store.get_global_setting(OVERRIDE_KEY)
+    except Exception:
+        _log.warning("classifier override read failed", exc_info=True)
+        return cached[1] if cached is not None else None
+    try:
+        store._clf_override_cache = (now, value)
+    except AttributeError:
+        pass
+    return value
+
+
+def invalidate_override_cache(platform: Any) -> None:
+    store = getattr(platform, "store", None)
+    if store is not None and hasattr(store, "_clf_override_cache"):
+        store._clf_override_cache = None
+
+
+def effective_classifier_cfg(platform: Any) -> ClassifierConfig:
+    """Config servida: override do painel sobre o TOML (ver precedência acima)."""
+    base = getattr(getattr(platform, "config", None), "classifier", None)
+    base = base if isinstance(base, ClassifierConfig) else ClassifierConfig()
+    return apply_override(base, read_override(platform))

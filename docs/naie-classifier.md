@@ -20,6 +20,26 @@ implementation = "spawn_router"
 
 `implementation` desconhecida volta ao heurístico. Sem a chave, nada muda.
 
+## Escolher pelo painel Admin
+
+Admin → Roteamento → "Classificador de complexidade" escolhe entre `heuristic`,
+`spawn_router` e `onnx` (modelo próprio: caminho absoluto de um `.onnx` existente,
+tokenizer opcional, nomes das entradas, `timeout_ms`). A API é
+`PUT /admin/routing/classifier` (master) e `DELETE` para voltar ao TOML.
+
+- **Precedência:** painel (`global_settings["routing_classifier"]`) > `[routing.classifier]`
+  do TOML > heurístico. O TOML nunca é reescrito; `/admin/routing/status` informa
+  `classifier.source` (`panel`|`toml`) e o `override` ativo.
+- **Sem restart, vários processos:** cada processo relê o override do banco a cada ~5 s
+  (o que recebeu o PUT, na hora). Trocar a implementação muda a `classifier_version` e,
+  por isso, descarta a afinidade de sessão guardada (esperado).
+- **Fallback determinístico:** o heurístico serve sempre que o modelo falha, estoura o
+  `timeout_ms`, está com o circuito aberto ou ainda baixando. O status mostra
+  `fallback_active` e `fallback_reason`. Config inutilizável é rejeitada com 422 e nada é gravado.
+- **Afinidade:** `/admin/routing/summary` traz `by_affinity_reason` (`tool_loop` = chamadas
+  dentro do loop de ferramentas, sempre reaproveitam o modelo; `same_or_lower_tier` = mensagem
+  nova que não subiu de nível). Explica por que a maioria das decisões é `affinity`.
+
 ## Download automático
 
 Ao subir, o gateway dispara uma thread daemon que verifica/baixa o modelo para

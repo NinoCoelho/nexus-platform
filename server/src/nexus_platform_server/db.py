@@ -221,7 +221,7 @@ _ROUTING_COLUMNS = (
     "fallback_used", "candidates_json", "cost_estimate_usd", "cost_actual_usd",
     "latency_ms", "status", "http_status", "shadow_model", "shadow_policy",
     "classifier", "classifier_score", "classifier_tier",
-    "classifier_shadow_tier", "classifier_shadow_score",
+    "classifier_shadow_tier", "classifier_shadow_score", "affinity_reason",
 )  # fmt: skip
 # o desfecho (preenchido no fim do pedido) é o único subconjunto atualizável
 _ROUTING_OUTCOME_COLUMNS = (
@@ -324,6 +324,7 @@ class PlatformStore:
             self._ensure_column("routing_decisions", "classifier_tier", "TEXT")
             self._ensure_column("routing_decisions", "classifier_shadow_tier", "TEXT")
             self._ensure_column("routing_decisions", "classifier_shadow_score", "REAL")
+            self._ensure_column("routing_decisions", "affinity_reason", "TEXT")
             self._conn.commit()
 
     def _ensure_column(self, table: str, column: str, decl: str) -> None:
@@ -1761,6 +1762,11 @@ class PlatformStore:
             )
             self._conn.commit()
 
+    def delete_global_setting(self, key: str) -> None:
+        with self.write_lock:
+            self._conn.execute("DELETE FROM global_settings WHERE key = ?", (key,))
+            self._conn.commit()
+
     def get_router_config(self) -> dict[str, Any] | None:
         row = self._conn.execute("SELECT * FROM router_config WHERE id = 1").fetchone()
         return dict(row) if row else None
@@ -2170,6 +2176,12 @@ class PlatformStore:
             "by_model": by_model,
             "by_source": _counts("route_source"),
             "by_policy": _counts("policy"),
+            # por que a afinidade reaproveitou o modelo (tool_loop|same_or_lower_tier)
+            "by_affinity_reason": {
+                k: v
+                for k, v in _counts("affinity_reason").items()
+                if k != "none"
+            },
             "fallback_rate": int(tot["fb"]) / n if n else 0.0,
             "avg_attempts": float(tot["avg_att"]),
             "error_rate": int(tot["err"]) / n if n else 0.0,

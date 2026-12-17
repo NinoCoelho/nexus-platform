@@ -96,7 +96,13 @@ from .cost_estimator import (
 from .db import USAGE_SESSION, USAGE_STRATEGY, USAGE_UPSTREAM
 from .escalation import PRIMARY, DEFAULT_MAX_TOTAL, Attempt, plan_attempts, retriable_failure
 from .model_caps import REASONING_LEVELS, deployment_effective, load_levels, load_quality
-from .classifier import ClassifierResult, HEURISTIC_VERSION, get_runtime, select_text
+from .classifier import (
+    ClassifierResult,
+    HEURISTIC_VERSION,
+    effective_classifier_cfg,
+    get_runtime,
+    select_text,
+)
 from .policies import (
     COMPLEX_HINTS,
     CODE_DECL_RE,
@@ -429,14 +435,12 @@ def _candidates(platform: Any) -> list[Candidate]:
 def _classify(platform: Any, messages: Any) -> ClassifierResult:
     """Classifica o turno com o classificador configurado ([routing.classifier]).
     Nunca levanta: ONNX com falha/timeout já devolve o heurístico."""
-    cfg = getattr(getattr(platform, "config", None), "classifier", None)
-    return get_runtime(cfg).classify(without_system(messages))
+    return get_runtime(effective_classifier_cfg(platform)).classify(without_system(messages))
 
 
 def _classifier_version(platform: Any) -> str:
     """Versão do classificador CONFIGURADO (estável entre fallbacks pontuais)."""
-    cfg = getattr(getattr(platform, "config", None), "classifier", None)
-    return get_runtime(cfg).version
+    return get_runtime(effective_classifier_cfg(platform)).version
 
 
 def _classifier_audit(platform: Any, res: ClassifierResult, messages: Any) -> dict[str, Any]:
@@ -448,8 +452,7 @@ def _classifier_audit(platform: Any, res: ClassifierResult, messages: Any) -> di
         "classifier_score": res.score,
         "classifier_tier": res.tier,
     }
-    cfg = getattr(getattr(platform, "config", None), "classifier", None)
-    shadow = get_runtime(cfg).shadow_result(messages)
+    shadow = get_runtime(effective_classifier_cfg(platform)).shadow_result(messages)
     if shadow is not None:
         out["classifier_shadow_tier"], out["classifier_shadow_score"] = shadow
     return out
@@ -874,6 +877,7 @@ class _AffinityCtx(NamedTuple):
     policy: str
     fail_count: int  # contagem ANTERIOR ao turno
     classifier_version: str = ""  # NAIE 5 / RT-026: quem classificou o tier guardado
+    reason: str = ""  # por que reaproveitou: tool_loop | same_or_lower_tier ("" = reclassificou)
 
 
 def _requested_key(requested: Any) -> str:
@@ -1004,6 +1008,7 @@ def _apply_affinity(
                 str(state["effective_policy"]),
                 int(state["fail_count"]),
                 cls_version,
+                "tool_loop" if in_tool_loop else "same_or_lower_tier",
             )
             return stored, ctx
     policy = (
@@ -1328,6 +1333,9 @@ async def chat_completions(request: Request) -> Response:
                 http_status=http_status,
                 shadow_model=shadow_model or None,
                 shadow_policy=shadow_policy or None,
+                affinity_reason=(
+                    affinity.reason if affinity is not None and route_source == "affinity" else None
+                ),
                 **_classifier_audit(platform, cls_result, messages),
             )
         except Exception:

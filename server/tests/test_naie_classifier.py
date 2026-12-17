@@ -695,6 +695,8 @@ def test_admin_status_reports_heuristic_classifier(tmp_path: Path) -> None:
     assert out["classifier"] == {
         "implementation": "heuristic", "name": "heuristic", "version": HEURISTIC_VERSION,
         "loaded": True, "circuit_open": False, "failures": 0, "avg_latency_ms": None, "last_error": None,
+        "configured_implementation": "heuristic", "fallback_active": False, "fallback_reason": None,
+        "source": "toml", "override": None,
     }
 
 
@@ -810,3 +812,149 @@ def test_standalone_messages_do_not_inherit_context(standalone: str) -> None:
 @pytest.mark.parametrize("follow", ["y si es enorme?", "sí", "vale", "continúa", "dale", "pero el costo?"])
 def test_spanish_follow_up_cues_inherit_context(follow: str) -> None:
     assert ContextAnalyzer.looks_like_follow_up(follow)
+
+
+# ── seletor pelo painel Admin (override em global_settings) ──────────────────
+
+
+def _db_file(p: Any) -> Path:
+    return Path(p.store._conn.execute("PRAGMA database_list").fetchone()[2])
+
+
+def _put(p: Any, body: dict[str, Any], role: str | None = "master") -> dict[str, Any]:
+    return routes_routing.set_classifier(_areq(p, role), body)
+
+
+def test_put_requires_master(tmp_path: Path) -> None:
+    from nexus_platform_server.errors import ApiProblem
+
+    p = _tiered(tmp_path, _Up())
+    for role, status in (("user", 403), (None, 401)):
+        with pytest.raises(ApiProblem) as e:
+            _put(p, {"implementation": "heuristic"}, role)
+        assert e.value.status_code == status
+    with pytest.raises(ApiProblem) as e:
+        routes_routing.reset_classifier(_areq(p, "user"))
+    assert e.value.status_code == 403
+    assert p.store.get_global_setting(clf_mod.OVERRIDE_KEY) is None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"implementation": "magic"},
+        {},
+        {"implementation": "onnx"},  # sem model_path
+        {"implementation": "onnx", "model_path": "relativo.onnx"},
+        {"implementation": "onnx", "model_path": "/nao/existe.onnx"},
+        {"implementation": "heuristic", "timeout_ms": 1},
+        {"implementation": "spawn_router", "auto_download": "sim"},
+    ],
+)
+def test_put_rejects_invalid(tmp_path: Path, body: dict[str, Any]) -> None:
+    from nexus_platform_server.errors import ApiProblem
+
+    p = _tiered(tmp_path, _Up())
+    with pytest.raises(ApiProblem) as e:
+        _put(p, body)
+    assert e.value.status_code == 422
+    assert p.store.get_global_setting(clf_mod.OVERRIDE_KEY) is None
+
+
+def test_put_rejects_wrong_extension_and_bad_thresholds(tmp_path: Path, tiny_model: Path) -> None:
+    from nexus_platform_server.errors import ApiProblem
+
+    txt = tmp_path / "m.txt"
+    txt.write_bytes(b"x")
+    p = _tiered(tmp_path, _Up())
+    for body in (
+        {"implementation": "onnx", "model_path": str(txt)},
+        {"implementation": "onnx", "model_path": str(tiny_model), "tokenizer_path": str(tmp_path / "x.json")},
+        {"implementation": "onnx", "model_path": str(tiny_model), "output": "bad"},
+        {"implementation": "onnx", "model_path": str(tiny_model),
+         "thresholds": {"simple": 0.9, "medium": 0.5, "complex": 0.6}},
+    ):
+        with pytest.raises(ApiProblem) as e:
+            _put(p, body)
+        assert e.value.status_code == 422
+
+
+def test_put_onnx_switches_classifier_and_delete_restores_toml(tmp_path: Path, tiny_model: Path) -> None:
+    p = _tiered(tmp_path, _Up())
+    assert routes_routing.routing_status(_areq(p))["classifier"]["source"] == "toml"
+    st = _put(p, {"implementation": "onnx", "model_path": str(tiny_model),
+                  "input_names": ["input_ids"], "timeout_ms": 2000})["classifier"]
+    assert (st["implementation"], st["source"], st["fallback_active"]) == ("onnx", "panel", False)
+    assert st["override"]["model_path"] == str(tiny_model)
+    assert clf_mod.effective_classifier_cfg(p).implementation == "onnx"
+    assert p.config.classifier == ClassifierConfig()  # o TOML não foi mutado
+    st = routes_routing.reset_classifier(_areq(p))["classifier"]
+    assert (st["implementation"], st["source"], st["override"]) == ("heuristic", "toml", None)
+    assert p.store.get_global_setting(clf_mod.OVERRIDE_KEY) is None
+
+
+def test_put_heuristic_overrides_toml_onnx(tmp_path: Path, tiny_model: Path) -> None:
+    p = _tiered(tmp_path, _Up())
+    p.config.classifier = _onnx_cfg(tiny_model, shadow_compare=True)
+    assert routes_routing.routing_status(_areq(p))["classifier"]["implementation"] == "onnx"
+    st = _put(p, {"implementation": "heuristic"})["classifier"]
+    assert st["implementation"] == "heuristic" and "shadow" not in st
+    assert clf_mod.effective_classifier_cfg(p).shadow_compare is False
+
+
+def test_override_propagates_to_other_process_after_ttl(tmp_path: Path, tiny_model: Path) -> None:
+    """Dois processos = duas conexões ao mesmo DB: o outro só vê o override
+    depois do TTL (ou do `fresh`); nada de restart."""
+    p = _tiered(tmp_path, _Up())
+    other = SimpleNamespace(store=PlatformStore(_db_file(p)), config=p.config)
+    assert clf_mod.effective_classifier_cfg(other).implementation == "heuristic"
+    _put(p, {"implementation": "onnx", "model_path": str(tiny_model)})
+    assert clf_mod.effective_classifier_cfg(other).implementation == "heuristic"  # ainda no cache
+    other.store._clf_override_cache = (time.monotonic() - 60, None)  # TTL vencido
+    assert clf_mod.effective_classifier_cfg(other).implementation == "onnx"
+
+
+def test_override_survives_new_store(tmp_path: Path, tiny_model: Path) -> None:
+    p = _tiered(tmp_path, _Up())
+    _put(p, {"implementation": "onnx", "model_path": str(tiny_model)})
+    reopened = SimpleNamespace(store=PlatformStore(_db_file(p)), config=p.config)
+    assert clf_mod.effective_classifier_cfg(reopened).model_path == str(tiny_model)
+
+
+def test_status_reports_fallback_when_configured_model_is_unusable(tmp_path: Path, tiny_model: Path) -> None:
+    p = _tiered(tmp_path, _Up())
+    _put(p, {"implementation": "onnx", "model_path": str(tiny_model), "input_names": ["input_ids"]})
+    rt = get_runtime(clf_mod.effective_classifier_cfg(p))
+    rt.served._open_until = time.monotonic() + 30  # circuito aberto
+    rt.served.last_error = "boom"
+    st = routes_routing.routing_status(_areq(p))["classifier"]
+    assert st["fallback_active"] is True and st["fallback_reason"] == "boom"
+    assert rt.classify(SIMPLE).label.startswith("heuristic")  # serve o determinístico
+
+
+async def test_gateway_uses_panel_override_and_version_invalidates_affinity(
+    tmp_path: Path, tiny_model: Path
+) -> None:
+    p = _tiered(tmp_path, _Up())
+    await _call(p, SIMPLE)
+    await _call(p, SIMPLE)
+    assert [r["route_source"] for r in _rows(p)] == ["classified", "affinity"]
+    _put(p, {"implementation": "onnx", "model_path": str(tiny_model), "input_names": ["input_ids"]})
+    await _call(p, SIMPLE)
+    last = _rows(p)[-1]
+    assert last["route_source"] == "classified" and last["classifier"].startswith("onnx:")
+
+
+# ── affinity_reason ──────────────────────────────────────────────────────────
+
+
+async def test_affinity_reason_recorded_and_summarized(tmp_path: Path) -> None:
+    p = _tiered(tmp_path, _Up())
+    await _call(p, SIMPLE)  # classified
+    await _call(p, SIMPLE)  # mensagem nova, mesmo tier
+    await _call(p, TOOL_LOOP)  # loop de ferramentas
+    rows = _rows(p)
+    assert [r["route_source"] for r in rows] == ["classified", "affinity", "affinity"]
+    assert [r["affinity_reason"] for r in rows] == [None, "same_or_lower_tier", "tool_loop"]
+    s = routes_routing.routing_summary(_areq(p), days=7)
+    assert s["by_affinity_reason"] == {"same_or_lower_tier": 1, "tool_loop": 1}
