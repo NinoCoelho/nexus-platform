@@ -375,3 +375,71 @@ async def test_real_satellite_pinned_scripts_full_owner_approval_flow(tmp_path: 
             except subprocess.TimeoutExpired:
                 sat.kill()
         await _stop_gateway(gw)
+
+
+@pytest.mark.timeout(600)
+async def test_real_satellite_survives_access_expiry_via_refresh_and_rotates_on_disk(
+    tmp_path: Path, monkeypatch
+):
+    """Tier B com o binário real: access de 2 s ⇒ toda conexão passa pelo refresh; o satélite
+    reinicia sem código usando o refresh gravado (0600), que roda a cada renovação."""
+    monkeypatch.setenv("NEXUS_SATELLITE_ACCESS_TTL_S", "2")
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    gw = await _start_gateway(tmp_path, seed_skills=SEED, bridge_tools=["terminal"])
+    sat: subprocess.Popen | None = None
+    cred = tmp_path / "satdata" / "device-token.json"
+
+    def _launch(code: str | None) -> subprocess.Popen:
+        env = {**os.environ, "NEXUS_SATELLITE_STDERR": "1"}
+        if code:
+            env["NEXUS_SATELLITE_CODE"] = code
+        return subprocess.Popen(
+            [str(BIN), "--headless", "--server", f"http://127.0.0.1:{gw.port}",
+             "--data-dir", str(tmp_path / "satdata"), "--allow-dir", str(allowed),
+             "--persist-token", "--auto-approve"],
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )
+
+    def _stored() -> dict:
+        raw = next(iter(json.loads(cred.read_text()).values()))
+        assert raw.startswith("{"), "credencial no formato antigo: o refresh não foi adotado"
+        return json.loads(raw)
+
+    try:
+        master = await master_token(gw)
+        plan = await _plan(gw, master)
+        token, _uid = await invite_and_accept(gw, master, "refresh-e2e@corp.com", plan)
+        async with gw.client(token) as u:
+            tk = (await u.post("/ext/reauth", json={"password": PASSWORD})).json()["ticket"]
+            invite = (await u.post("/api/satellite/pair-code", json={"ticket": tk})).json()
+
+        sat = _launch(invite["code"])
+        assert await _connected(gw, token, True), "satélite não conectou"
+        first = _stored()
+        assert cred.stat().st_mode & 0o777 == 0o600
+
+        # derruba o processo, deixa o access (2 s) vencer e sobe SEM código: só o refresh gravado
+        sat.terminate()
+        sat.wait(10)
+        assert await _connected(gw, token, False)
+        await asyncio.sleep(3)
+        sat = _launch(None)
+        assert await _connected(gw, token, True), "não reconectou usando o refresh gravado"
+        second = _stored()
+        assert second["r"] != first["r"], "o refresh não rotacionou no disco"
+        assert second["a"] != first["a"]
+
+        # revogação continua derrubando (o refresh também morre)
+        async with gw.client(token) as u:
+            devs = (await u.get("/api/satellite/devices")).json()
+            assert (await u.delete(f"/api/satellite/devices/{devs[0]['device_id']}")).status_code == 200
+        assert await _connected(gw, token, False)
+    finally:
+        if sat is not None and sat.poll() is None:
+            sat.terminate()
+            try:
+                sat.wait(10)
+            except subprocess.TimeoutExpired:
+                sat.kill()
+        await _stop_gateway(gw)

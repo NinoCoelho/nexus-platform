@@ -83,6 +83,15 @@ O servidor passa a emitir ticket também para o `site_credentials` do nexus (`ac
 - **O link nunca pareia sozinho**: abre a janela com “Parear com *host*?” e exige clique — um link malicioso de uma página
   não pode apontar o satélite para um servidor do atacante (que passaria a executar comandos aqui).
 - Depois da troca, o app valida o token com `GET /relay/whoami` (Bearer), que devolve `device_id`.
+- **Access curto + refresh rotativo (Tier B).** O app pede `refresh: true` no pareamento e recebe um *access* de 15 min (`NEXUS_SATELLITE_ACCESS_TTL_S`)
+  e um *refresh* de 90 dias (`NEXUS_SATELLITE_REFRESH_TTL_S`, **renovado a cada rotação**: um servidor offline por semanas não precisa repareamento;
+  além do prazo, sim). `POST /satellite/refresh` (`device_id` + `refresh_token`, sem auth, limite próprio) devolve um par novo e invalida o anterior.
+  O satélite renova 60 s antes de vencer, **uma renovação por vez**, e grava o par novo **antes** de usá-lo.
+  Só `401` do refresh desfaz o pareamento; rede fora/5xx/429 = tenta depois (nunca desparea por servidor indisponível).
+  **Reuso**: apresentar o refresh *anterior* fora da janela de graça (60 s, para a resposta perdida na rede) é tratado como token clonado e **revoga o
+  dispositivo** (derruba o WS). O access só é conferido no handshake: revogar continua derrubando a conexão viva (`kick`). Cliente antigo (sem `refresh`)
+  segue com o token permanente; o banco guarda só hashes (`access_expires_at`, `refresh_hash`, `prev_refresh_hash`).
+  Credencial local = uma string no mesmo `TokenStore` (JSON `{a,r,e}`; o formato antigo, token cru, continua lendo).
 - Token: Keychain (`keyring`, serviço `br.com.opex.nexus-platform.satellite`). Headless: só memória, a menos que `--keychain`.
 - Logs sempre redigidos (`redact.rs`: Bearer, `password=`, `token`, chaves `sk-…`, e segredos exatos registrados);
   testado em `tests/logging.rs`.

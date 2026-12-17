@@ -283,6 +283,13 @@ class PlatformStore:
             self._ensure_column("devices", "expires_at", "TEXT")  # §14.1
             self._ensure_column("devices", "client_version", "TEXT")  # versão da extensão pareada
             # Multi-satélite: identidade legível + metadados do hello.
+            # Tier B: access token curto + refresh rotativo (só devices que pedem; NULL = token
+            # permanente do formato antigo, que continua valendo).
+            self._ensure_column("devices", "access_expires_at", "TEXT")
+            self._ensure_column("devices", "refresh_hash", "TEXT")
+            self._ensure_column("devices", "refresh_expires_at", "TEXT")
+            self._ensure_column("devices", "prev_refresh_hash", "TEXT")
+            self._ensure_column("devices", "refresh_rotated_at", "TEXT")
             self._ensure_column("devices", "alias", "TEXT")
             self._ensure_column("devices", "tags_json", "TEXT NOT NULL DEFAULT '[]'")
             self._ensure_column("devices", "is_default", "INTEGER NOT NULL DEFAULT 0")
@@ -617,8 +624,9 @@ class PlatformStore:
         # NÃO são credencial da API geral (o token da extensão só serve em /ext).
         row = self._conn.execute(
             "SELECT * FROM devices WHERE token_hash = ? AND revoked_at IS NULL "
-            "AND (expires_at IS NULL OR expires_at > ?)",
-            (token_hash, _now_iso()),
+            "AND (expires_at IS NULL OR expires_at > ?) "
+            "AND (access_expires_at IS NULL OR access_expires_at > ?)",
+            (token_hash, _now_iso(), _now_iso()),
         ).fetchone()
         if not row:
             return None
@@ -681,6 +689,87 @@ class PlatformStore:
             (user_id, kind),
         ).fetchall()
         return [dict(r) for r in rows]
+
+    def set_device_session(
+        self,
+        device_id: str,
+        *,
+        access_hash: str,
+        access_expires_at: str,
+        refresh_hash: str,
+        refresh_expires_at: str,
+    ) -> None:
+        """Emissão inicial (pareamento) de access curto + refresh rotativo."""
+        with self.write_lock:
+            self._conn.execute(
+                "UPDATE devices SET token_hash = ?, access_expires_at = ?, refresh_hash = ?, "
+                "refresh_expires_at = ?, prev_refresh_hash = NULL, refresh_rotated_at = ? "
+                "WHERE device_id = ?",
+                (access_hash, access_expires_at, refresh_hash, refresh_expires_at, _now_iso(), device_id),
+            )
+            self._conn.commit()
+
+    def rotate_device_refresh(
+        self,
+        device_id: str,
+        presented_hash: str,
+        *,
+        access_hash: str,
+        access_expires_at: str,
+        refresh_hash: str,
+        refresh_expires_at: str,
+        grace_s: int,
+    ) -> dict[str, Any] | None:
+        """Troca atômica do refresh. Devolve a linha do device se rotacionou, senão ``None``.
+
+        - refresh atual válido → rotaciona (o anterior fica em ``prev`` por ``grace_s``);
+        - o ANTERIOR dentro da janela de graça → rotaciona de novo (a resposta anterior se
+          perdeu na rede; sem isso um soluço de rede revogaria um dispositivo honesto);
+        - o anterior FORA da janela = reuso (token roubado ou clone) → revoga o device;
+        - qualquer outro valor/expirado/revogado → ``None`` sem efeito.
+        """
+        import datetime as _dt
+        import hmac
+
+        with self.write_lock:
+            row = self._conn.execute(
+                "SELECT * FROM devices WHERE device_id = ? AND revoked_at IS NULL AND kind = 'satellite'",
+                (device_id,),
+            ).fetchone()
+            if not row or not row["refresh_hash"]:
+                return None
+            d = dict(row)
+            now = _now_iso()
+            cur = str(d["refresh_hash"])
+            prev = str(d.get("prev_refresh_hash") or "")
+            if hmac.compare_digest(cur, presented_hash):
+                if str(d.get("refresh_expires_at") or "") <= now:
+                    return None
+                old = cur
+            elif prev and hmac.compare_digest(prev, presented_hash):
+                rotated = str(d.get("refresh_rotated_at") or "")
+                try:
+                    age = (_dt.datetime.now(_dt.UTC) - _dt.datetime.fromisoformat(rotated)).total_seconds()
+                except ValueError:
+                    age = grace_s + 1
+                if age > grace_s:
+                    self._conn.execute(
+                        "UPDATE devices SET revoked_at = ? WHERE device_id = ?", (now, device_id)
+                    )
+                    self._conn.commit()
+                    d["_reuse"] = True
+                    return d
+                old = cur
+            else:
+                return None
+            self._conn.execute(
+                "UPDATE devices SET token_hash = ?, access_expires_at = ?, refresh_hash = ?, "
+                "refresh_expires_at = ?, prev_refresh_hash = ?, refresh_rotated_at = ? "
+                "WHERE device_id = ?",
+                (access_hash, access_expires_at, refresh_hash, refresh_expires_at, old, now, device_id),
+            )
+            self._conn.commit()
+            return d
 
     def mark_device_paired(self, device_id: str) -> None:
         """Primeiro hello bem-sucedido: consome a janela de pareamento.

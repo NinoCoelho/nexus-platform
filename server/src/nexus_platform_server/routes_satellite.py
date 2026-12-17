@@ -22,8 +22,11 @@ card, sem token.
 from __future__ import annotations
 
 import datetime as _dt
+import os
 import secrets
+import time
 import uuid
+from collections import defaultdict, deque
 from typing import Any
 from urllib.parse import quote
 
@@ -46,10 +49,37 @@ KIND = "satellite"
 class SatellitePairPayload(BaseModel):
     code: str
     name: str | None = None
+    # Cliente novo pede access curto + refresh rotativo. Ausente = token permanente (clientes
+    # antigos não sabem renovar e quebrariam em 15 min).
+    refresh: bool = False
+
+
+class SatelliteRefreshPayload(BaseModel):
+    device_id: str
+    refresh_token: str
 
 # Janela do token de PAREAMENTO. Curto de propósito: é um convite de 15 min,
 # não um credential. Depois do primeiro hello o device fica permanente.
 PAIRING_WINDOW_MINUTES = 15
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return max(1, int(os.environ.get(name, "") or default))
+    except ValueError:
+        return default
+
+
+# Tier B. Access curto limita o estrago de um vazamento; o refresh dura bastante porque um
+# servidor/headless pode ficar offline por dias e não pode exigir repareamento (cada rotação
+# renova a janela). A janela de graça cobre a resposta perdida na rede.
+ACCESS_TTL_S = _env_int("NEXUS_SATELLITE_ACCESS_TTL_S", 15 * 60)
+REFRESH_TTL_S = _env_int("NEXUS_SATELLITE_REFRESH_TTL_S", 90 * 24 * 3600)
+REFRESH_GRACE_S = _env_int("NEXUS_SATELLITE_REFRESH_GRACE_S", 60)
+
+
+def _iso_in(seconds: int) -> str:
+    return (_dt.datetime.now(_dt.UTC) + _dt.timedelta(seconds=seconds)).isoformat()
 
 
 def _principal(request: Request) -> Principal:
@@ -143,7 +173,78 @@ def satellite_pair(payload: SatellitePairPayload, request: Request) -> dict[str,
     )
     # alias legível e único por usuário (editável depois); o agente o usa em `target`
     platform.store.assign_alias(str(user["id"]), device_id, payload.name or "satellite")
-    return {"device_id": device_id, "device_token": token}  # token: uma única vez
+    out: dict[str, Any] = {"device_id": device_id, "device_token": token}  # token: uma única vez
+    if payload.refresh:
+        refresh = gen_token(32)
+        platform.store.set_device_session(
+            device_id,
+            access_hash=sha256_hex(token),
+            access_expires_at=_iso_in(ACCESS_TTL_S),
+            refresh_hash=sha256_hex(refresh),
+            refresh_expires_at=_iso_in(REFRESH_TTL_S),
+        )
+        # a janela de pareamento é substituída pelo prazo do access/refresh
+        platform.store.mark_device_paired(device_id)
+        out.update(refresh_token=refresh, expires_in=ACCESS_TTL_S)
+    return out
+
+
+_refresh_by_device: dict[str, deque[float]] = defaultdict(deque)
+_refresh_by_ip: dict[str, deque[float]] = defaultdict(deque)
+_REFRESH_PER_DEVICE = 12  # por minuto: o legítimo renova a cada ~15 min
+_REFRESH_PER_IP = 300  # uma frota atrás do mesmo NAT
+
+
+def _check_refresh_rate(request: Request, device_id: str) -> None:
+    """Limite próprio (não divide balde com o pareamento: frotas renovam em ciclo)."""
+    now = time.monotonic()
+    ip = request.client.host if request.client else "?"
+    if ext._hit(_refresh_by_device[device_id[:64]], _REFRESH_PER_DEVICE, now) or ext._hit(
+        _refresh_by_ip[ip], _REFRESH_PER_IP, now
+    ):
+        raise ApiProblem(429, "too many attempts", code="refresh_rate_limited")
+    for table in (_refresh_by_device, _refresh_by_ip):
+        if len(table) > 4096:  # higiene
+            for k in [k for k, q in table.items() if not q or now - q[-1] > ext._PAIR_WINDOW_S]:
+                table.pop(k, None)
+
+
+@public_router.post("/satellite/refresh")
+async def satellite_refresh(payload: SatelliteRefreshPayload, request: Request) -> dict[str, Any]:
+    """Troca o refresh por um novo par access+refresh (rotativo). SEM auth: o refresh é a credencial.
+
+    Erro uniforme 401 para inexistente/expirado/revogado/reusado. Reuso do refresh antigo fora
+    da janela de graça REVOGA o dispositivo (sinal de token clonado)."""
+    _check_refresh_rate(request, payload.device_id)
+    platform = request.app.state.platform
+    access = gen_token(24)
+    refresh = gen_token(32)
+    row = platform.store.rotate_device_refresh(
+        payload.device_id,
+        sha256_hex(payload.refresh_token),
+        access_hash=sha256_hex(access),
+        access_expires_at=_iso_in(ACCESS_TTL_S),
+        refresh_hash=sha256_hex(refresh),
+        refresh_expires_at=_iso_in(REFRESH_TTL_S),
+        grace_s=REFRESH_GRACE_S,
+    )
+    if row is not None and row.get("_reuse"):
+        await platform.relay_hub.kick(payload.device_id)  # derruba a conexão viva
+        row = None
+    user = platform.store.get_user(str(row["user_id"])) if row else None
+    if (
+        not row
+        or not user
+        or user["status"] != "active"
+        or not _satellite_enabled(platform, str(user["id"]))
+    ):
+        raise ApiProblem(401, "invalid refresh token", code="refresh_invalid")
+    return {
+        "device_id": payload.device_id,
+        "device_token": access,
+        "refresh_token": refresh,
+        "expires_in": ACCESS_TTL_S,
+    }
 
 
 @router.get("/devices")
