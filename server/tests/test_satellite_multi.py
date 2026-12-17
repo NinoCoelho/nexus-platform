@@ -214,6 +214,10 @@ async def test_hello_modes_and_net_check_is_read_only_everywhere(tmp_path: Path)
     from nexus_platform_server.relay import TOOL_MUTABILITY, tool_mutable
 
     assert TOOL_MUTABILITY["net_check"] is False and tool_mutable("net_check", {}) is False
+    assert TOOL_MUTABILITY["sys_check"] is False and tool_mutable("sys_check", {"action": "top"}) is False
+    from nexus_platform_server.capabilities import SATELLITE_ONLY_TOOLS
+
+    assert {"net_check", "sys_check"} <= SATELLITE_ONLY_TOOLS
     app, server, port = await _serve(tmp_path)
     try:
         uid = _user(app, None)
@@ -236,5 +240,7 @@ async def test_hello_modes_and_net_check_is_read_only_everywhere(tmp_path: Path)
         r = await _dispatch(port, {"tool": "net_check", "args": {"action": "tcp", "host": "x", "port": 22}})
         assert r.status_code == 200 and sent[-1][1]["mutable"] is False
         assert r.json()["result"]["executed_on"]["alias"] == "monitor"
+        r = await _dispatch(port, {"tool": "sys_check", "args": {"action": "all"}})
+        assert r.status_code == 200 and sent[-1][1]["mutable"] is False
     finally:
         server.should_exit = True

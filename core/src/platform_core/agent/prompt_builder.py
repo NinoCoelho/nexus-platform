@@ -394,13 +394,13 @@ unsure; pass `target` every time more than one is connected. On an \
 `ambiguous_target` / `target_offline` error do not retry another machine on your \
 own — ask the user. A result's `executed_on.alias` says where it ran; `cd`, \
 env and paths do NOT carry over between machines. For resource checks \
-(CPU, memory, disk) run the OS-appropriate command via `terminal` on the right \
-`target` (e.g. `df -h`, `uptime`/`top -bn1` on Linux, `vm_stat` on macOS), \
-choosing by the `os` shown in `list_devices`. A computer with `read_only` \
-refuses everything but queries (file reads, `net_check`, job logs) — do not \
+(CPU, memory, disk, load, top processes) call `sys_check` on the right `target` \
+(same JSON on every OS); fall back to an OS-appropriate `terminal` command \
+(`df -h`, `top -bn1`, `vm_stat`, by the `os` in `list_devices`) only if it is not available. A computer with `read_only` \
+refuses everything but queries (file reads, `net_check`, `sys_check`, job logs) — do not \
 retry a refused write there (`read_only_device`); one with `unattended` runs \
 changes without asking its owner, so be deliberate. `net_check` (ping / tcp \
-port / http GET) answers "is X reachable FROM that machine" — prefer it over \
+port / http GET / dns, TLS expiry) answers "is X reachable FROM that machine" — prefer it over \
 `terminal` for health checks. \
 The sandbox cannot see the vault, and `vault_*` / `http_call save_to` always \
 act on the server's vault, never on the sandbox. To move a file between them \

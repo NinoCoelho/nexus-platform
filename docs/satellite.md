@@ -213,22 +213,47 @@ Um usuário pode parear N computadores (laptop, servidor, file server…). Cada 
       "limits": { "timeout_ms": 60000 } }
     ```
     Regras: token literal; `*` = um argumento; `**` no fim = zero ou mais; token terminado em `*` = prefixo; `deny` vence.
-    `tools` omitido = terminal, terminal_job, filesystem, net_check, delegate_status (navegador, credenciais e `agent_delegate`
+    `tools` omitido = terminal, terminal_job, filesystem, net_check, sys_check, delegate_status (navegador, credenciais e `agent_delegate`
     exigem ser listados). `filesystem:read` libera só read/list/stat. `limits.timeout_ms` limita o tempo que o servidor pede.
     **O comando tem de ser exatamente o que parece**: recusa operadores de shell (`; & | < > ( ) { }`), `$`/crase, glob e `~`
     fora de aspas, `\`, quebra de linha, `VAR=x cmd`, `..` em argumento, programa por caminho relativo e `env` na chamada.
     `bash/sh/zsh/env/xargs/eval/exec/source/sudo/su/doas/pkexec` nunca passam, nem por regra. A recusa devolve ao agente a lista
     do que é permitido. Limite: um executável permitido numa pasta onde o agente pode ESCREVER pode ser trocado (o app avisa;
     scripts por hash — A2 — fecham isso).
-  - **Modo só leitura** (`--read-only` / `--read-write`, ou Settings): aceita só `net_check`, `delegate_status`,
+  - **Scripts pinados por hash** (perfil autônomo com política): o agente pode criar um script (com `filesystem`) e rodá-lo
+    pelo CAMINHO ABSOLUTO, mas só depois que o DONO o aprova na máquina. A aprovação é do conteúdo exato (sha256) e do caminho:
+    editar o arquivo ou copiá-lo para outro lugar invalida. **Aprovar = copiar**: o conteúdo revisado vai para
+    `<data-dir>/approved/<sha256>` (0500) e a execução usa essa cópia imutável, nunca o arquivo do agente (sem janela entre
+    conferir e executar). Fluxo: agente escreve → tenta rodar → recusa `script_not_approved` (com o sha256 e o comando de
+    aprovação) e o pedido aparece em Configurações → Scripts do agente, com o conteúdo para revisar; editado depois de aprovado
+    → `script_changed`. CLI do dono: `nexus-satellite --list-scripts`, `--approve-script PATH` (só MOSTRA o conteúdo e o hash,
+    exit 3) e `--approve-script PATH --sha256 H [--script-args '*']` (aprova só se o arquivo ainda tiver aquele hash),
+    `--revoke-script PATH|SHA`. `--script-args` limita os argumentos (mesma sintaxe das regras; padrão `**`). O script aprovado roda
+    SEM a allowlist (o dono o revisou): trate a revisão como revisão de código. Auditoria: `decision` `pinned_script`,
+    `refused_script_not_approved|changed|args|copy_broken` e eventos `phase:"owner"` (`script_approved`/`script_revoked`, `via` cli|ui).
+    A pasta de dados do satélite é **sempre negada** às ferramentas de arquivo, mesmo dentro de uma pasta liberada. Limite: um
+    comando permitido pela política que escreva em disco com o mesmo usuário ainda poderia forjar aprovações — use um usuário
+    dedicado e a pasta de dados 0700.
+  - **Modo só leitura** (`--read-only` / `--read-write`, ou Settings): aceita só `net_check`, `sys_check`, `delegate_status`,
     `filesystem` read/list/stat e `terminal_job` list/logs; recusa o resto com `read_only_device` (classificação local,
     ignora o `mutable` do servidor). Combina com sem supervisão.
-  - **`net_check`** (somente leitura): `ping` (host, count), `tcp` (host, port) e `http` (url; um GET, ≤5 redirects, corpo ≤2 KB),
-    a partir DESSE computador. Inalcançável volta como `reachable:false`.
+  - **`net_check`** (somente leitura): `ping` (host, count → `min_ms/avg_ms/max_ms/loss_percent`), `tcp` (host, port →
+    `connect_ms`), `http` (url; um GET, ≤5 redirects, corpo ≤2 KB → `status`, `ttfb_ms`, `total_ms`, `redirects`, `final_url` e,
+    em https, `tls_days_left`, `tls_not_after`, `tls_issuer`) e `dns` (host → `addresses`, `resolve_ms`), a partir DESSE
+    computador. `targets` (≤10; texto — host, `host:porta` ou URL conforme a action — ou objeto que sobrepõe os args) roda a
+    mesma action em paralelo e devolve `results` (tabela) + `ok`/`failed`. Inalcançável volta como `reachable:false`. Os campos
+    antigos (`latency_ms`, `packet_loss_pct`, `rtt_*_ms`) continuam. Certificado inválido/expirado aparece como erro de conexão.
+  - **`sys_check`** (somente leitura, sem shell; crate `sysinfo`, mesmo JSON no macOS e no Linux; também vale no modo só leitura,
+    no autônomo e na lista `tools` da política): `uptime` (`uptime_secs`, `boot_time`, `load_avg` 1m/5m/15m, `hostname`, `os`,
+    `kernel`), `cpu` (`usage_percent`, `per_core`, `cores`; amostra de ~1 s), `memory` (`total/used/available_bytes`,
+    `used_percent`, swap), `disk` (por montagem: `mount`, `fs`, `total/used/available_bytes`, `used_percent`; ignora sistemas
+    virtuais; `path` opcional escolhe a montagem que o contém), `top` (`by`=cpu|memory, `limit`≤20: `name`, `pid`, `cpu_percent`
+    [100 = um núcleo], `memory_bytes`; NUNCA linha de comando nem ambiente) e `all` (uptime+cpu+memory+disk). Toda resposta traz
+    `summary` (texto curto). A auditoria o trata como as demais tools (decisão `read`).
   - **Auditoria local** (`<data-dir>/audit.log`, JSONL, 0600, só `append`, rotação 10 MB × 5): cada chamada gera `end`
     (decisão, resultado, duração) e, quando vai executar, antes disso um `start` (write-ahead — uma queda no meio deixa o rastro).
     `decision`: `read`, `no_confirmation_required`, `unattended`, `approved`, `denied`, `refused_read_only`,
-    `refused_unattended_queue`, `refused_policy`, `refused_catalog`, `refused_upgrade`, `refused_audit_unavailable`. Resumo redigido (segredos
+    `refused_unattended_queue`, `refused_policy`, `pinned_script`, `refused_script_*`, `refused_catalog`, `refused_upgrade`, `refused_audit_unavailable`. Resumo redigido (segredos
     mascarados). No modo sem supervisão, se o `start` não puder ser gravado a chamada é **recusada** (falha fechada). Fica só na
     máquina (o servidor não lê). Limite: quem tem escrita no disco pode alterá-lo; encadeamento por hash é passo futuro.
   - O satélite informa `hello.mode {read_only, unattended}`; `list_devices` e a tela Dispositivos mostram os selos.

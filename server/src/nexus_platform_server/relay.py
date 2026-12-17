@@ -42,6 +42,8 @@ TOOL_MUTABILITY: dict[str, bool] = {
     "site_credential_fill": True,
     # diagnóstico de rede (ping/porta/HTTP GET): nunca altera o computador
     "net_check": False,
+    # sensores do sistema (uptime/CPU/memória/disco/top): só leem
+    "sys_check": False,
 }
 
 

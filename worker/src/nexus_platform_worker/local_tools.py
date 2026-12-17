@@ -462,9 +462,12 @@ def register_list_devices_tool(registry: Any, *, gateway_url: str, instance_toke
 
 NET_CHECK_DESCRIPTION = (
     "Read-only network diagnostics run FROM one of the user's computers (satellite), so they "
-    "show what THAT machine can reach. action=ping (host, count?), action=tcp (host, port: is "
-    "the port open?) and action=http (url: a single GET for health checks; returns status, "
-    "latency and the first 2 KB of the body). Unreachable is a normal result "
+    "show what THAT machine can reach. action=ping (host, count?; min/avg/max/loss_percent), "
+    "action=tcp (host, port: is the port open?; connect_ms), action=http (url: a single GET for "
+    "health checks; returns status, ttfb_ms, total_ms, redirects, final_url, the first 2 KB of the "
+    "body and, for https, tls_days_left/tls_not_after) and action=dns (host: addresses, resolve_ms). "
+    "Pass `targets` (max 10: hosts, host:port or URLs, matching the action) to check several at "
+    "once and get a results table. Unreachable is a normal result "
     "(`reachable:false` + error), not a tool failure. Works even on computers in read-only mode. "
     "Pass `target` to pick the machine."
 )
@@ -485,11 +488,18 @@ def register_net_check_tool(registry: Any, *, gateway_url: str, instance_token: 
         parameters={
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["ping", "tcp", "http"]},
+                "action": {"type": "string", "enum": ["ping", "tcp", "http", "dns"]},
                 "host": {"type": "string", "description": "Hostname or IP (ping, tcp)."},
                 "port": {"type": "integer", "description": "TCP port 1-65535 (tcp)."},
                 "url": {"type": "string", "description": "http(s) URL for one GET (http)."},
                 "count": {"type": "integer", "description": "Ping packets, 1-10 (default 3)."},
+                "targets": {
+                    "type": "array",
+                    "maxItems": 10,
+                    "items": {"type": ["string", "object"]},
+                    "description": "Run the same action on up to 10 targets: host (ping, dns), "
+                    "host:port (tcp) or URL (http); an object overrides the other args per target.",
+                },
                 "timeout_ms": {"type": "integer", "description": "Per-check limit, 200-30000 (default 5000)."},
             },
             "required": ["action"],
@@ -503,5 +513,51 @@ def register_net_check_tool(registry: Any, *, gateway_url: str, instance_token: 
         )
     except Exception:
         log.exception("bridge: falha ao registrar o stub de net_check")
+        return False
+    return True
+
+
+SYS_CHECK_DESCRIPTION = (
+    "Read-only health sensors of one of the user's computers (satellite), without running shell "
+    "commands; same JSON on macOS and Linux. action=uptime (uptime, load average, hostname, os, "
+    "kernel), cpu (usage total and per core, sampled ~1 s), memory (RAM/swap bytes and used_percent), "
+    "disk (per mount: total/used/available/used_percent; optional `path` for the mount holding it), "
+    "top (by=cpu|memory, limit<=20: name, pid, cpu_percent, memory_bytes; never command lines) and "
+    "all (uptime+cpu+memory+disk). Prefer it over `terminal` (df, top, vm_stat) for resource "
+    "checks. Works even on computers in read-only mode. Pass `target` to pick the machine."
+)
+
+
+def register_sys_check_tool(registry: Any, *, gateway_url: str, instance_token: str) -> bool:
+    """Registra o stub ``sys_check`` (execução SEMPRE num satélite, via gateway)."""
+    from platform_core.agent._loom_bridge.registry import _SimpleToolHandler
+    from platform_core.agent.llm import ToolSpec
+
+    from .bridge import make_bridge_proxy
+
+    if not gateway_url or registry.has("sys_check"):
+        return False
+    spec = ToolSpec(
+        name="sys_check",
+        description=SYS_CHECK_DESCRIPTION,
+        parameters={
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["uptime", "cpu", "memory", "disk", "top", "all"]},
+                "path": {"type": "string", "description": "Only the disk holding this path (disk)."},
+                "by": {"type": "string", "enum": ["cpu", "memory"], "description": "Sort key (top, default cpu)."},
+                "limit": {"type": "integer", "description": "Processes to list, 1-20 (top, default 10)."},
+            },
+            "required": ["action"],
+        },
+    )
+    try:
+        registry.register(
+            _SimpleToolHandler(
+                with_target(spec), make_bridge_proxy(gateway_url, instance_token, "sys_check")
+            )
+        )
+    except Exception:
+        log.exception("bridge: falha ao registrar o stub de sys_check")
         return False
     return True
