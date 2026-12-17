@@ -1797,7 +1797,7 @@ struct TextSelectionSheet: View {
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
-                            UIPasteboard.general.string = text
+                            MarkdownClipboard.copy(text)
                             UINotificationFeedbackGenerator().notificationOccurred(.success)
                             copiedAll = true
                             Task {
