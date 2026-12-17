@@ -11,8 +11,9 @@ struct MarkdownText: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            ForEach(Array(parse(markdown).enumerated()), id: \.offset) { _, block in
-                blockView(block)
+            let blocks = parse(markdown)
+            ForEach(Array(blocks.enumerated()), id: \.offset) { i, block in
+                blockView(block, previous: i > 0 ? blocks[i - 1] : nil)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -39,7 +40,22 @@ struct MarkdownText: View {
         case divider
     }
 
-    func parse(_ source: String) -> [Block] {
+    /// Remove o front matter YAML (`---` … `---`) do topo; notas do agente chegam a ter mais de um.
+    static func strippingFrontMatter(_ source: String) -> String {
+        var text = Substring(source)
+        while true {
+            let t = text.drop { $0 == "\n" || $0 == " " }
+            guard t.hasPrefix("---\n"), let end = t.dropFirst(4).range(of: "\n---") else { break }
+            let rest = t[end.upperBound...]
+            // O fechamento precisa terminar a linha (não é `----` nem `---x`).
+            guard rest.isEmpty || rest.first == "\n" || rest.first == "\r" else { break }
+            text = rest
+        }
+        return String(text)
+    }
+
+    func parse(_ raw: String) -> [Block] {
+        let source = Self.strippingFrontMatter(raw)
         var blocks: [Block] = []
         var paragraph: [String] = []
         var bullets: [String] = []
@@ -180,7 +196,7 @@ struct MarkdownText: View {
     // MARK: - Rendering
 
     @ViewBuilder
-    private func blockView(_ block: Block) -> some View {
+    private func blockView(_ block: Block, previous: Block?) -> some View {
         switch block {
         case .paragraph(let text):
             inline(text)
@@ -188,7 +204,17 @@ struct MarkdownText: View {
             inline(text, font: Theme.reading(level <= 2 ? 23 : 19, weight: .semibold))
                 .padding(.top, 6)
         case .code(let lang, let body):
-            CodeBlockView(lang: lang, code: body)
+            switch lang?.lowercased() {
+            case "mermaid": MermaidBlockView(code: body)
+            case "chart", "nexus-chart":
+                // `from: table` lê a tabela GFM imediatamente anterior.
+                if case .table(let h, let r)? = previous {
+                    ChartBlockView(code: body, table: MdTable(headers: h, rows: r))
+                } else {
+                    ChartBlockView(code: body, table: nil)
+                }
+            default: CodeBlockView(lang: lang, code: body)
+            }
         case .bullet(let items):
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
@@ -371,32 +397,46 @@ extension Notification.Name {
 
 // MARK: - Table
 
-/// Tabela GFM: cabeçalho em destaque, zebra leve, rolagem horizontal quando larga.
+/// Tabela GFM: cabeçalho em destaque, zebra leve, rolagem horizontal quando larga;
+/// com expandir (tela cheia) e compartilhar (imagem ou CSV).
 struct TableBlockView<Cell: View>: View {
     let header: [String]
     let rows: [[String]]
     let cell: (String) -> Cell
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-                GridRow {
-                    ForEach(Array(header.enumerated()), id: \.offset) { _, h in
-                        cell(h).fontWeight(.semibold).padding(.horizontal, 10).padding(.vertical, 7)
-                    }
-                }
-                .background(Theme.selected)
-                ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
-                    GridRow {
-                        ForEach(0..<header.count, id: \.self) { c in
-                            cell(c < r.count ? r[c] : "").padding(.horizontal, 10).padding(.vertical, 7)
-                        }
-                    }
-                    .background(i % 2 == 1 ? Theme.panel : Color.clear)
+        BlockChrome(
+            title: nil, fullTitle: L10n.tr("Tabela"),
+            share: { @MainActor in BlockExport.image(grid, dark: scheme == .dark).map { [$0] } },
+            extraShare: (L10n.tr("Compartilhar como CSV"), {
+                BlockExport.file(named: "tabela.csv", BlockExport.csv(header: header, rows: rows)).map { [$0] }
+            }),
+            inline: { ScrollView(.horizontal, showsIndicators: false) { grid } },
+            full: { grid }
+        )
+    }
+
+    private var grid: some View {
+        Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+            GridRow {
+                ForEach(Array(header.enumerated()), id: \.offset) { _, h in
+                    cell(h).fontWeight(.semibold).padding(.horizontal, 10).padding(.vertical, 7)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.selected)
                 }
             }
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.border))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
+                GridRow {
+                    ForEach(0..<header.count, id: \.self) { c in
+                        cell(c < r.count ? r[c] : "").padding(.horizontal, 10).padding(.vertical, 7)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(i % 2 == 1 ? Theme.background.opacity(0.6) : Color.clear)
+                    }
+                }
+            }
         }
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.border))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 }

@@ -196,6 +196,9 @@ async def vault_file(path: str, request: Request):
               "Clientes.md": "data-table-plugin: basic", "Painel.md": "data-dashboard: true"}.get(path.rsplit("/", 1)[-1])
     if plugin:
         return {"path": path, "content": f"---\n{plugin}\n---\n", "tags": []}
+    # FAKE_NOTE=/caminho/nota.md: serve esse markdown em "Inbox.md" (testa gráficos/diagramas/tabelas).
+    if os.environ.get("FAKE_NOTE") and path == "Inbox.md":
+        return {"path": path, "content": open(os.environ["FAKE_NOTE"], encoding="utf-8").read(), "tags": []}
     return {"path": path, "content": "# " + path.rsplit("/", 1)[-1] + "\n\n" + MD, "tags": ["financeiro"]}
 
 
@@ -330,6 +333,53 @@ async def push_del(request: Request):
 async def debug_push():
     return JSONResponse({"count": len(STATE["push"])})
 
+
+
+# ---- Cérebro (dados fixos) ----
+_ENT = [(1, "Opex", "empresa", 9), (2, "LGMG", "cliente", 5), (3, "Máquinas mecânicas", "setor", 4), (4, "Espírito Santo", "região", 4),
+        (5, "Poliformas", "cliente", 2), (6, "Oculus", "cliente", 2), (7, "Fertilizantes", "setor", 3), (8, "G7", "cliente", 1)]
+_EDGES = [(1, 2, "atende"), (1, 5, "atende"), (1, 6, "atende"), (1, 8, "atende"), (2, 3, "atua em"), (3, 4, "forte em"), (7, 8, "atua em"), (1, 4, "sede")]
+
+
+@app.get("/api/brain/overview")
+async def brain_overview(request: Request):
+    _auth(request)
+    return {"memories": 14, "insights": 5, "pinned": 2, "new_this_week": 4, "last_updated": "2026-12-16T10:00:00Z",
+            "graph": {"enabled": True, "entities": len(_ENT), "relations": len(_EDGES), "top": [{"id": 1, "name": "Opex", "type": "empresa"}]}}
+
+
+@app.get("/api/brain/feed")
+async def brain_feed(request: Request, limit: int = 30, kind: str | None = None):
+    _auth(request)
+    items = [{"key": f"m{i}", "kind": "memory" if i % 3 else "insight", "title": t, "preview": "Resumo curto do que o agente aprendeu sobre " + t.lower() + ".",
+              "tags": ["opex"], "pinned": i == 0, "source_path": f"memory/m{i}.md", "ts": "2026-12-16T10:00:00Z"}
+             for i, t in enumerate(["Prefere respostas diretas", "Clientes do ES", "Fechamento mensal dia 5", "Setor promissor: máquinas"])]
+    return {"items": [i for i in items if kind is None or i["kind"] == kind], "total": len(items)}
+
+
+@app.get("/api/graph/knowledge/entities")
+async def k_entities(request: Request, search: str | None = None, limit: int = 50):
+    _auth(request)
+    es = [{"id": i, "name": n, "type": t, "degree": d} for i, n, t, d in _ENT if not search or search.lower() in n.lower()]
+    return {"enabled": True, "entities": es, "total": len(es)}
+
+
+@app.get("/api/graph/knowledge/entity/{eid}")
+async def k_entity(eid: int, request: Request):
+    _auth(request)
+    n = {i: (nm, t) for i, nm, t, _ in _ENT}
+    rels = [{"entity_id": b if a == eid else a, "entity_name": n[b if a == eid else a][0], "entity_type": n[b if a == eid else a][1],
+             "relation": r, "direction": "outgoing" if a == eid else "incoming", "strength": 1} for a, b, r in _EDGES if eid in (a, b)]
+    return {"enabled": True, "entity": {"id": eid, "name": n[eid][0], "type": n[eid][1], "description": "Entidade de exemplo."},
+            "type_path": ["Entidade", n[eid][1]], "degree": len(rels), "relations": rels,
+            "chunks": [{"chunk_id": "c1", "source_path": "Inbox.md", "heading": "Setor promissor"}]}
+
+
+@app.get("/api/graph/knowledge/subgraph")
+async def k_sub(seed: int, request: Request, hops: int = 2, width: int = 25):
+    _auth(request)
+    return {"enabled": True, "nodes": [{"id": i, "name": n, "type": t, "degree": d} for i, n, t, d in _ENT],
+            "edges": [{"source": a, "target": b, "relation": r, "strength": 1} for a, b, r in _EDGES]}
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()

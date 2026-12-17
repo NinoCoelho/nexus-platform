@@ -9,7 +9,7 @@ struct RootView: View {
     @State private var vaultNote: VaultNoteRef?
 
     enum Tab: Hashable {
-        case bots, browser, apps, vault, settings
+        case bots, browser, apps, vault, brain, settings
     }
 
     private var showsBrowser: Bool {
@@ -34,6 +34,9 @@ struct RootView: View {
                     VaultView()
                         .tabItem { Label("Cofre", systemImage: "books.vertical") }
                         .tag(Tab.vault)
+                    BrainView()
+                        .tabItem { Label("Cérebro", systemImage: "brain") }
+                        .tag(Tab.brain)
                     SettingsView()
                         .tabItem { Label("Ajustes", systemImage: "gearshape") }
                         .tag(Tab.settings)
@@ -72,6 +75,7 @@ struct RootView: View {
             switch env["NEXUS_DEBUG_TAB"] {
             case "vault": selectedTab = .vault
             case "apps": selectedTab = .apps
+            case "brain": selectedTab = .brain
             case "settings": selectedTab = .settings
             default: break
             }
