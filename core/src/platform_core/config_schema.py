@@ -497,6 +497,9 @@ class McpServerEntry(BaseModel):
     url: str = ""
     headers: dict[str, str] = Field(default_factory=dict)
     enabled: bool = True
+    # "oauth": hosted server using the MCP OAuth flow (tokens live in secrets
+    # under ``mcp:<name>``, see mcp_oauth.py). Only meaningful for sse/http.
+    auth: Literal["none", "oauth"] = "none"
 
 
 class McpConfig(BaseModel):

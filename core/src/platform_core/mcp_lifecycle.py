@@ -10,7 +10,7 @@ The manager is stored on ``app.state.mcp_manager`` and closed during shutdown.
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Literal
 
 from loom.mcp.client import McpClient
 from loom.mcp.config import McpServerConfig
@@ -20,6 +20,111 @@ from loom.mcp.manager import McpManager
 from .secrets_substitute import resolve as _resolve_secrets
 
 log = logging.getLogger(__name__)
+
+
+class NexusMcpServerConfig(McpServerConfig):
+    """loom's config plus the auth mode (loom has no notion of OAuth)."""
+
+    auth: Literal["none", "oauth"] = "none"
+
+
+class NexusMcpClient(McpClient):
+    """McpClient that can pass an ``httpx.Auth`` (OAuth) to the HTTP transports.
+
+    loom's client builds the transport itself and exposes no auth hook, so the
+    http branches of ``__aenter__`` are reproduced here; stdio and everything
+    after the transport (session, tools, resources...) is loom's.
+    """
+
+    def __init__(self, config: McpServerConfig, auth: Any = None) -> None:
+        super().__init__(config)
+        self._auth = auth
+
+    async def __aenter__(self) -> McpClient:
+        cfg = self._config
+        auth = self._auth
+        if auth is None and getattr(cfg, "auth", "none") == "oauth" and cfg.transport != "stdio":
+            from . import mcp_oauth
+
+            if not mcp_oauth.has_tokens(cfg.name):
+                raise mcp_oauth.McpNeedsAuth(f"MCP server {cfg.name!r} requires authorization")
+            auth = mcp_oauth.make_provider(cfg.name, cfg.url or "")
+        if auth is None or cfg.transport == "stdio":
+            return await super().__aenter__()
+
+        from mcp import ClientSession
+
+        if not cfg.url:
+            raise ValueError(f"MCP server '{cfg.name}' requires 'url' for {cfg.transport} transport")
+        if cfg.transport == "streamable-http":
+            from mcp.client.streamable_http import streamablehttp_client
+
+            self._transport_cm = streamablehttp_client(cfg.url, headers=cfg.headers or None, auth=auth)
+        else:
+            from mcp.client.sse import sse_client
+
+            self._transport_cm = sse_client(cfg.url, headers=cfg.headers or None, auth=auth)
+        try:
+            result = await self._transport_cm.__aenter__()
+            self._session = ClientSession(result[0], result[1])
+            await self._session.__aenter__()
+            await self._session.initialize()
+        except BaseExceptionGroup as eg:
+            # The SDK runs the auth flow inside anyio task groups, which wrap
+            # our McpNeedsAuth; surface it unwrapped so callers can match it.
+            from .mcp_oauth import McpNeedsAuth
+
+            needs = eg.subgroup(McpNeedsAuth)
+            if needs is not None:
+                raise needs.exceptions[0] from None
+            raise
+        return self
+
+
+class NexusMcpManager(McpManager):
+    """McpManager whose clients understand ``auth="oauth"`` servers."""
+
+    async def __aenter__(self) -> McpManager:
+        from .mcp_oauth import McpNeedsAuth
+
+        for name, config in self._configs.items():
+            try:
+                client = NexusMcpClient(config)
+                await client.__aenter__()
+                self._clients[name] = client
+                log.info("[mcp] connected to server %r (%s)", name, config.transport)
+            except McpNeedsAuth:
+                log.info("[mcp] server %r needs authorization (Settings > MCP > Authorize)", name)
+            except Exception:
+                log.exception("[mcp] failed to connect server %r", name)
+        return self
+
+    async def reconnect(self, server_name: str) -> None:
+        if server_name not in self._configs:
+            raise ValueError(f"Unknown MCP server: {server_name!r}")
+        old = self._clients.pop(server_name, None)
+        if old is not None:
+            try:
+                await old.__aexit__(None, None, None)
+            except Exception:
+                log.exception("[mcp] error closing %r during reconnect", server_name)
+        client = NexusMcpClient(self._configs[server_name])
+        await client.__aenter__()
+        self._clients[server_name] = client
+        log.info("[mcp] reconnected server %r", server_name)
+
+
+def server_config_from_entry(name: str, entry: Any) -> NexusMcpServerConfig:
+    """Resolve ``$SECRET`` refs and build the runtime config for one entry."""
+    return NexusMcpServerConfig(
+        name=name,
+        transport=entry.transport,
+        command=entry.command or None,
+        env=_resolve_secrets(entry.env),
+        url=_resolve_secrets(entry.url) or None,
+        headers=_resolve_secrets(entry.headers),
+        auth=getattr(entry, "auth", "none"),
+    )
 
 
 def build_mcp_manager(nexus_cfg: Any) -> McpManager | None:
@@ -34,18 +139,10 @@ def build_mcp_manager(nexus_cfg: Any) -> McpManager | None:
     for name, entry in servers.items():
         if not getattr(entry, "enabled", True):
             continue
-        cfg = McpServerConfig(
-            name=name,
-            transport=entry.transport,
-            command=entry.command or None,
-            env=_resolve_secrets(entry.env),
-            url=_resolve_secrets(entry.url) or None,
-            headers=_resolve_secrets(entry.headers),
-        )
-        configs.append(cfg)
+        configs.append(server_config_from_entry(name, entry))
     if not configs:
         return None
-    return McpManager(configs)
+    return NexusMcpManager(configs)
 
 
 async def start_mcp(
@@ -151,16 +248,17 @@ async def test_mcp_connection(config: dict[str, Any]) -> dict[str, Any]:
     if transport != "stdio" and not url:
         return {"ok": False, "error": "URL is required for remote transport", "tool_count": 0, "tools": []}
 
-    cfg = McpServerConfig(
+    cfg = NexusMcpServerConfig(
         name=name,
         transport=transport,
         command=command or None,
         env=env,
         url=url or None,
         headers=headers,
+        auth=config.get("auth") or "none",
     )
     try:
-        client = McpClient(cfg)
+        client = NexusMcpClient(cfg)
         async with client:
             handlers = await client.list_tools()
             tools = [h.tool.name for h in handlers]
@@ -171,6 +269,10 @@ async def test_mcp_connection(config: dict[str, Any]) -> dict[str, Any]:
                 "error": None,
             }
     except Exception as e:
+        from .mcp_oauth import McpNeedsAuth
+
+        if isinstance(e, McpNeedsAuth):
+            return {"ok": False, "needs_auth": True, "error": str(e), "tool_count": 0, "tools": []}
         log.warning("[mcp] test connection failed: %s", e)
         return {"ok": False, "error": str(e), "tool_count": 0, "tools": []}
 

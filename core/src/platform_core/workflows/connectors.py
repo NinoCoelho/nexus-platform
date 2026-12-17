@@ -189,3 +189,25 @@ RECOMMENDED_MCP: list[dict[str, Any]] = [
      "description": "Read and edit an Obsidian vault via the Local REST API plugin",
      "host": "mcp-obsidian (community)", "match": ["obsidian"]},
 ]
+
+
+# How "Connect" in Settings > MCP prefills the add dialog. Hosted vendor servers
+# use streamable-http (OAuth via dynamic client registration where the vendor
+# supports it; Google's hosted endpoint has no DCR, so it stays header-token).
+# Entries not listed here have no known endpoint and open an empty dialog.
+_RECOMMENDED_CONNECT: dict[str, dict[str, Any]] = {
+    "google-workspace": {"transport": "streamable-http", "url": "https://gmailmcp.googleapis.com/mcp/v1", "auth": "none"},
+    "slack": {"transport": "streamable-http", "url": "https://mcp.slack.com/mcp", "auth": "oauth"},
+    "notion": {"transport": "streamable-http", "url": "https://mcp.notion.com/mcp", "auth": "oauth"},
+    "linear": {"transport": "streamable-http", "url": "https://mcp.linear.app/mcp", "auth": "oauth"},
+    "atlassian": {"transport": "streamable-http", "url": "https://mcp.atlassian.com/v2/mcp", "auth": "oauth"},
+    "stripe": {"transport": "streamable-http", "url": "https://mcp.stripe.com", "auth": "oauth"},
+    "figma": {"transport": "streamable-http", "url": "https://mcp.figma.com/mcp", "auth": "oauth"},
+    "canva": {"transport": "streamable-http", "url": "https://api.canva.com/connect/v1/mcp", "auth": "oauth"},
+    "github": {"transport": "streamable-http", "url": "https://api.githubcopilot.com/mcp/", "auth": "oauth"},
+    "context7": {"transport": "streamable-http", "url": "https://mcp.context7.com/mcp", "auth": "none"},
+    "playwright": {"transport": "stdio", "command": ["npx", "-y", "@playwright/mcp@latest"], "auth": "none"},
+    "memory": {"transport": "stdio", "command": ["npx", "-y", "@modelcontextprotocol/server-memory"], "auth": "none"},
+}
+for _rec in RECOMMENDED_MCP:
+    _rec.update(_RECOMMENDED_CONNECT.get(_rec["id"], {}))

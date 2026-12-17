@@ -216,6 +216,7 @@ def _cfg_to_dict(cfg: NexusConfig) -> dict[str, Any]:
                     "url": entry.url,
                     "headers": entry.headers,
                     "enabled": entry.enabled,
+                    "auth": entry.auth,
                 }
                 for name, entry in cfg.mcp.servers.items()
             },
