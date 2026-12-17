@@ -619,7 +619,16 @@ export function describeModelError(e: unknown): string {
   if (code === "unknown_model") return t("err.unknown_model");
   if (code === "quota_exceeded") return t("err.quota");
   if (code === "upstream_error") return t("api.err.modelUpstream");
-  if (e.status === 422) return t("api.err.invalidData");
+  if (e.status === 422) {
+    // FastAPI: detail = [{loc: ["body", "campo"], msg}] — nomeia os campos.
+    const raw = (body as { detail?: unknown }).detail;
+    const fields = Array.isArray(raw)
+      ? [...new Set(raw.map((d) => (Array.isArray(d?.loc) ? String(d.loc[d.loc.length - 1]) : "")).filter(Boolean))]
+      : [];
+    return fields.length
+      ? t("api.err.invalidFields", { fields: fields.join(", ") })
+      : t("api.err.invalidData");
+  }
   if (e.status === 404) return t("api.err.modelNotFound");
   return detail || proxy?.message || errorMessage(e);
 }

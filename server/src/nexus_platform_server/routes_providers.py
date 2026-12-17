@@ -71,13 +71,18 @@ def _store(request: Request) -> PlatformStore:
     return request.app.state.platform.store
 
 
+# O diálogo manda "" quando o fallback legado está vazio; "" = sem env var
+# (no PATCH, limpa). Só o formato não vazio é validado.
+_ENV_NAME_OR_EMPTY = r"^([A-Z][A-Z0-9_]*)?$"
+
+
 # --- payloads -----------------------------------------------------------------
 
 
 class ProviderPayload(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     base_url: str | None = Field(default=None, pattern=_BASE_URL_PATTERN)
-    api_key_env: str | None = Field(default=None, pattern=_ENV_NAME_PATTERN)
+    api_key_env: str | None = Field(default=None, pattern=_ENV_NAME_OR_EMPTY)
     api_key: str | None = Field(default=None, max_length=8000)  # plaintext → cifra
     local: bool = False
     enabled: bool = True
@@ -89,7 +94,7 @@ class ProviderPatch(BaseModel):
 
     name: str | None = Field(default=None, min_length=1, max_length=100)
     base_url: str | None = Field(default=None, pattern=_BASE_URL_PATTERN)
-    api_key_env: str | None = Field(default=None, pattern=_ENV_NAME_PATTERN)
+    api_key_env: str | None = Field(default=None, pattern=_ENV_NAME_OR_EMPTY)
     api_key: str | None = Field(default=None, max_length=8000)
     local: bool | None = None
     enabled: bool | None = None
@@ -150,7 +155,7 @@ def create_provider(payload: ProviderPayload, request: Request) -> dict[str, Any
         provider_id=provider_id,
         name=payload.name,
         base_url=_norm_base_url(payload.base_url),
-        api_key_env=payload.api_key_env,
+        api_key_env=payload.api_key_env or None,
         local=payload.local,
         enabled=payload.enabled,
         api_key_enc=enc,
