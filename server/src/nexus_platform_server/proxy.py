@@ -24,6 +24,12 @@ _DROP_REQ = {
     "authorization", "host", "content-length", "connection", "cookie", "accept-encoding",
     # vem só da conta autenticada (abaixo) — nunca do cliente
     "x-nexus-lang",
+    # proxies externos (tailscale serve, cloudflared…): o worker rejeita request
+    # com x-forwarded-*/forwarded (401 incondicional — política do motor single-
+    # user). O gateway é o único hop entre browser e worker; header de proxy
+    # externo não vaza pra dentro.
+    "x-forwarded-for", "x-forwarded-proto", "x-forwarded-host",
+    "x-forwarded-port", "x-forwarded-server", "forwarded",
 }
 _LANG_HEADER = "X-Nexus-Lang"
 _ACCOUNT_LANGS = ("pt", "en", "es")
