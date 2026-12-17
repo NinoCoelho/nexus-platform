@@ -318,6 +318,14 @@ impl Core {
         }
     }
 
+    /// Estado atual da política de comandos (relida do disco a cada chamada).
+    pub fn command_policy(&self) -> crate::cmdpolicy::State {
+        let s = self.settings();
+        let required = !s.policy_path.is_empty();
+        let path = if required { PathBuf::from(&s.policy_path) } else { crate::cmdpolicy::default_path(&self.data_dir) };
+        crate::cmdpolicy::load(&path, required)
+    }
+
     // --- confirmações -----------------------------------------------------------
     pub fn list_confirms(&self) -> Vec<ConfirmView> {
         self.confirms.lock().map(|c| c.iter().map(|p| p.view.clone()).collect()).unwrap_or_default()

@@ -72,6 +72,7 @@ fn audit_entry(
         "summary": summary,
         "cwd": cwd,
         "mode": {"read_only": s.read_only, "unattended": s.unattended},
+        "profile": s.profile(),
     })
 }
 
@@ -103,6 +104,7 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
     let mut ack_sent = false;
     // Auditoria local: a decisão (`audit_decision`) é preenchida em cada ponto do fluxo.
     let mut audit_decision: &'static str = "unknown";
+    let mut policy_timeout: Option<u64> = None;
     let mutable_local = effective_mutable(&call.tool, &call.args);
     let result: Result<serde_json::Value, ToolError> = async {
         let st = core.conn_state();
@@ -140,6 +142,25 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
                 "read_only_device",
                 "este computador está em modo só leitura: só consultas (leitura de arquivos, net_check, jobs) são permitidas",
             ));
+        }
+        // Perfil autônomo: a política local de comandos é o limite (não há humano para perguntar).
+        if settings.unattended {
+            match core.command_policy() {
+                crate::cmdpolicy::State::Absent => {}
+                crate::cmdpolicy::State::Broken(why) => {
+                    audit_decision = "refused_policy";
+                    crate::error!("call {} recusada: política local inutilizável: {why}", call.call_id);
+                    return Err(ToolError::new("policy_invalid", format!("a política local deste computador está inválida ou ausente; nada roda sem ela: {why}")));
+                }
+                crate::cmdpolicy::State::Loaded(p) => {
+                    if let crate::cmdpolicy::Verdict::Deny { code, message } = p.check(&call.tool, &call.args) {
+                        audit_decision = "refused_policy";
+                        crate::warn!("call {} recusada pela política local: {message}", call.call_id);
+                        return Err(ToolError::new(code, message));
+                    }
+                    policy_timeout = p.timeout_ms;
+                }
+            }
         }
         // Sem supervisão não há quem aprove: o que ainda exigiria confirmação (fila offline) é
         // recusado na hora — jamais executado por omissão e sem prender a chamada por 24 h.
@@ -211,9 +232,13 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
         if let (Some(op), false) = (&pending_op, ack_sent) {
             core.send(protocol::frame("pending_ack", json!({"op_id": op, "decision": "executing"})));
         }
+        let mut run_call = call.clone();
+        if let Some(limit) = policy_timeout {
+            run_call.timeout_ms = run_call.timeout_ms.min(limit); // limite do dono: o servidor não o amplia
+        }
         let ctx = Ctx {
             core: core.clone(),
-            call: call.clone(),
+            call: run_call,
             cancel: cancel.clone(),
             progress: Progress::new(core.clone(), &call.call_id),
         };

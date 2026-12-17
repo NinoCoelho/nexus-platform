@@ -42,6 +42,9 @@ export interface Activity {
   duration_ms: number;
 }
 
+/** Política local de comandos do perfil autônomo (`get_policy_status`). */
+export type PolicyStatus = { state: "absent" | "loaded" | "broken"; rules: number; detail: string };
+
 export interface Settings {
   server: string | null;
   device_name: string;

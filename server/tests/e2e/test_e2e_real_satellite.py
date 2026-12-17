@@ -199,3 +199,77 @@ async def test_real_satellite_headless_modes(tmp_path: Path, mode: str):
             except subprocess.TimeoutExpired:
                 sat.kill()
         await _stop_gateway(gw)
+
+
+async def test_real_satellite_autonomous_profile_enforces_command_policy(tmp_path: Path):
+    """`--profile autonomous --policy FILE`: o que casa roda sem humano; o resto é recusado localmente,
+    com a lista do que é permitido na mensagem, e o audit.log registra as duas decisões."""
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    policy = tmp_path / "policy.json"
+    policy.write_text(json.dumps({"commands": {"allow": ["echo *"]}}))
+    gw = await _start_gateway(
+        tmp_path, seed_skills=SEED, bridge_tools=["terminal"],
+        tool_script=[
+            {"tool": "terminal", "arguments": {"command": f"echo {MARK}", "cwd": str(allowed)}},
+            {"content": "t1"},
+            {"tool": "terminal", "arguments": {"command": "cat /etc/hostname", "cwd": str(allowed)}},
+            {"content": "t2"},
+        ],
+    )
+    sat: subprocess.Popen | None = None
+    try:
+        master = await master_token(gw)
+        plan = await _plan(gw, master)
+        token, _uid = await invite_and_accept(gw, master, "dev@corp.com", plan)
+        async with gw.client(token) as u:
+            tk = (await u.post("/ext/reauth", json={"password": PASSWORD})).json()["ticket"]
+            invite = (await u.post("/api/satellite/pair-code", json={"ticket": tk})).json()
+        env = {**os.environ, "NEXUS_SATELLITE_CODE": invite["code"], "NEXUS_SATELLITE_STDERR": "1"}
+        sat = subprocess.Popen(
+            [str(BIN), "--headless", "--server", f"http://127.0.0.1:{gw.port}",
+             "--data-dir", str(tmp_path / "satdata"), "--allow-dir", str(allowed),
+             "--profile", "autonomous", "--policy", str(policy)],
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )
+        assert await _connected(gw, token, True), "satélite não conectou ao relay"
+
+        async with gw.client(token) as u:
+            ok_frames, _ = await stream_chat(u, "rode", model="platform-test")
+            bad_frames, _ = await stream_chat(u, "rode outro", model="platform-test")
+        assert MARK in json.dumps(ok_frames, ensure_ascii=False)
+        bad = json.dumps(bad_frames, ensure_ascii=False)
+        assert "command_not_allowed" in bad and "echo *" in bad, bad[:800]
+
+        entries = _audit(tmp_path / "satdata")
+        ran = [e for e in entries if e["tool"] == "terminal" and e["phase"] == "start"]
+        refused = [e for e in entries if e["phase"] == "end" and e.get("decision") == "refused_policy"]
+        assert len(ran) == 1 and ran[0]["decision"] == "unattended" and ran[0]["mode"]["unattended"] is True
+        assert len(refused) == 1 and refused[0]["error_code"] == "command_not_allowed"
+        assert not any("hostname" in e["summary"] for e in entries if e["phase"] == "start"), "o recusado não pode ter iniciado"
+    finally:
+        if sat is not None and sat.poll() is None:
+            sat.terminate()
+            try:
+                sat.wait(10)
+            except subprocess.TimeoutExpired:
+                sat.kill()
+        await _stop_gateway(gw)
+
+
+def test_headless_refuses_to_start_with_a_broken_or_missing_policy(tmp_path: Path):
+    """Política exigida e inutilizável = o satélite nem sobe (falha fechada, exit 2)."""
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    bad = tmp_path / "bad.json"
+    bad.write_text("{ nope")
+    for policy in (bad, tmp_path / "missing.json"):
+        r = subprocess.run(
+            [str(BIN), "--headless", "--data-dir", str(tmp_path / "d"), "--allow-dir", str(allowed),
+             "--profile", "autonomous", "--policy", str(policy)],
+            capture_output=True, text=True, timeout=30,
+        )
+        assert r.returncode == 2 and "--policy inválida" in r.stderr, (policy, r.returncode, r.stderr)
+    r = subprocess.run([str(BIN), "--headless", "--profile", "autonomous", "--data-dir", str(tmp_path / "d")],
+                       capture_output=True, text=True, timeout=30)
+    assert r.returncode == 2 and "exige ao menos uma pasta" in r.stderr, r.stderr

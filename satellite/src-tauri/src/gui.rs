@@ -333,6 +333,33 @@ fn open_logs_dir(core: Cx) {
     open_logs(&core);
 }
 
+/// Abre a pasta de dados (onde ficam `policy.json` e `audit.log`).
+#[tauri::command]
+fn open_data_dir(core: Cx) {
+    let _ = std::fs::create_dir_all(&core.data_dir);
+    let _ = std::process::Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" })
+        .arg(&core.data_dir)
+        .spawn();
+}
+
+#[derive(serde::Serialize)]
+struct PolicyStatus {
+    /// "absent" | "loaded" | "broken"
+    state: &'static str,
+    rules: usize,
+    detail: String,
+}
+
+#[tauri::command]
+fn get_policy_status(core: Cx) -> PolicyStatus {
+    use crate::cmdpolicy::State;
+    match core.command_policy() {
+        State::Absent => PolicyStatus { state: "absent", rules: 0, detail: String::new() },
+        State::Loaded(p) => PolicyStatus { state: "loaded", rules: p.rule_count(), detail: p.warnings(&core.settings().allowed_dirs).join("\n") },
+        State::Broken(e) => PolicyStatus { state: "broken", rules: 0, detail: e },
+    }
+}
+
 // --- bootstrap ------------------------------------------------------------------------
 
 fn notify_confirm(app: &AppHandle, v: &ConfirmView, lang: Lang) {
@@ -394,6 +421,8 @@ pub fn run() {
             set_device_name,
             set_autostart,
             open_logs_dir,
+            open_data_dir,
+            get_policy_status,
         ])
         .on_window_event(|window, event| {
             // Fechar a janela NÃO encerra o app: fica na bandeja.

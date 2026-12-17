@@ -6,6 +6,7 @@
 pub mod audit;
 pub mod bridge;
 pub mod calls;
+pub mod cmdpolicy;
 pub mod config;
 pub mod core;
 pub mod dispatch;

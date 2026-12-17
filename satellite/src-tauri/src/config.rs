@@ -29,6 +29,9 @@ pub struct Settings {
     /// (classificação local, não a do servidor): sem `terminal`, sem escrita, sem navegador.
     /// Leitura de arquivos, `net_check` e consulta de jobs seguem. Combina com `unattended`.
     pub read_only: bool,
+    /// Arquivo da política de comandos do perfil autônomo. Vazio = `<data-dir>/policy.json` (ausente
+    /// = sem política). Preenchido (`--policy FILE`) = EXIGIDO: se faltar ou estiver inválido, recusa tudo.
+    pub policy_path: String,
     pub autostart: bool,
     pub paused: bool,
     /// Legado (não usado): o idioma efetivo vem de `account_lang` › SO › en.
@@ -59,6 +62,7 @@ impl Default for Settings {
             confirm_live_mutable: true,
             unattended: false,
             read_only: false,
+            policy_path: String::new(),
             autostart: false,
             paused: false,
             lang: "pt-BR".into(),
@@ -71,7 +75,29 @@ impl Default for Settings {
     }
 }
 
+/// Perfil do dispositivo, definido localmente pelo dono (nunca pelo servidor).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Profile {
+    /// Máquina de uma pessoa: o dono confirma o que altera algo.
+    Interactive,
+    /// Servidor sem ninguém na frente: roda sem confirmar, dentro das pastas e da política de comandos.
+    Autonomous,
+    /// Só consultas.
+    Observer,
+}
+
 impl Settings {
+    pub fn profile(&self) -> Profile {
+        if self.read_only {
+            Profile::Observer
+        } else if self.unattended {
+            Profile::Autonomous
+        } else {
+            Profile::Interactive
+        }
+    }
+
     pub fn load(dir: &Path) -> Settings {
         std::fs::read_to_string(dir.join("settings.json"))
             .ok()

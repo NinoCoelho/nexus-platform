@@ -169,7 +169,7 @@ async fn session(core: &Arc<Core>, server: &str, token: &str) -> End {
             "app_version": APP_VERSION,
             "os": crate::tools::os_label(),
             "hostname": crate::tools::hostname(),
-            "mode": {"read_only": settings.read_only, "unattended": settings.unattended},
+            "mode": {"read_only": settings.read_only, "unattended": settings.unattended, "profile": settings.profile()},
             "allowed_roots": core
                 .paths()
                 .roots()

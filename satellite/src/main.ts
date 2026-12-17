@@ -4,7 +4,7 @@ import "@fontsource-variable/ibm-plex-sans";
 import "@fontsource/ibm-plex-mono/400.css";
 import "./styles.css";
 import { LANG_LABELS, LOCALES, getLang, matchLang, rich, setLanguage, t, type Key } from "./i18n";
-import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type Settings, type Status } from "./api";
+import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type PolicyStatus, type Settings, type Status } from "./api";
 
 type View = "status" | "confirm" | "activity" | "settings";
 
@@ -14,6 +14,7 @@ const state = {
   confirms: [] as Confirm[],
   activity: [] as Activity[],
   settings: null as Settings | null,
+  policy: null as PolicyStatus | null,
   info: null as AppInfo | null,
   link: null as string | null,
   form: { server: "", code: "", error: "", busy: false },
@@ -134,6 +135,7 @@ function settingsView(st: Settings): string {
     <h2>${esc(t("settings.security"))}</h2>
     ${tog("confirm_live", st.confirm_live_mutable, t("settings.confirmLive"), t("settings.confirmLiveHint"))}
     ${tog("unattended", st.unattended, t("settings.unattended"), t("settings.unattendedHint"))}
+    ${st.unattended ? policyRow() : ""}
     ${tog("read_only", st.read_only, t("settings.readOnly"), t("settings.readOnlyHint"))}
     ${st.trusted_dirs.length ? `<p class="hint" style="margin-top:14px">${esc(t("settings.trusted"))}</p>${dirs(st.trusted_dirs, "rm-trusted", "")}` : ""}
     <h2>${esc(t("settings.device"))}</h2>
@@ -227,10 +229,20 @@ function render(): void {
 }
 
 // ---- ações ---------------------------------------------------------------------------------------
+function policyRow(): string {
+  const p = state.policy;
+  const line = !p || p.state === "absent" ? t("settings.policyNone")
+    : p.state === "loaded" ? t("settings.policyLoaded", { n: String(p.rules) })
+    : t("settings.policyBroken", { e: p.detail });
+  const extra = p?.state === "loaded" && p.detail ? `<p class="hint">${esc(p.detail)}</p>` : "";
+  return `<div class="row"><div class="v"><div>${esc(t("settings.policy"))}</div><p class="hint">${esc(line)}</p>${extra}</div>
+    <button class="link end" data-act="policy-dir">${esc(t("settings.policyOpen"))}</button></div>`;
+}
+
 async function refresh(): Promise<void> {
-  [state.status, state.confirms, state.activity, state.settings, state.link] = await Promise.all([
+  [state.status, state.confirms, state.activity, state.settings, state.link, state.policy] = await Promise.all([
     call<Status>("get_status"), call<Confirm[]>("get_confirms"), call<Activity[]>("get_activity"),
-    call<Settings>("get_settings"), call<string | null>("pending_link"),
+    call<Settings>("get_settings"), call<string | null>("pending_link"), call<PolicyStatus>("get_policy_status"),
   ]);
   setLanguage(state.settings?.account_lang);
   render();
@@ -252,6 +264,7 @@ async function act(name: string, el: HTMLElement): Promise<void> {
     case "wiz-skip": case "wiz-finish": await call("set_onboarded", { done: true }); state.wiz.step = 0; state.view = "status"; break;
     case "redo": await call("set_onboarded", { done: false }); state.wiz.step = 0; break;
     case "logs": await call("open_logs_dir"); return;
+    case "policy-dir": await call("open_data_dir"); return;
     case "link-no": await call("dismiss_link"); state.link = null; break;
     case "link-ok":
       state.form.busy = true; state.form.error = ""; render();

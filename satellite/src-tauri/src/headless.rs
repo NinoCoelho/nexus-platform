@@ -8,6 +8,10 @@
 //! - `--unattended`: modo sem supervisão para servidores sem tela. Comandos ao vivo que alteram algo
 //!   rodam sem confirmar (sempre dentro das `--allow-dir`; exige ao menos uma); operações que ficaram
 //!   na fila offline são recusadas automaticamente. `--attended` desliga (o valor fica em settings.json).
+//! - `--profile interactive|autonomous|observer`: o perfil do dispositivo (`autonomous` = `--unattended`,
+//!   `observer` = `--read-only`). `--policy FILE`: política de comandos do perfil autônomo (ver `cmdpolicy.rs`);
+//!   se o arquivo faltar ou for inválido o satélite recusa tudo (falha fechada). Sem `--policy` e sem
+//!   `<data-dir>/policy.json`, o autônomo roda qualquer comando dentro das pastas (avisado no log).
 //! - `--read-only`: só consultas (leitura de arquivos, `net_check`, jobs); recusa `terminal`, escrita e
 //!   navegador. Ideal para monitoramento; `--read-write` desliga. Combina com `--unattended`.
 //! - `--persist-token`: guarda o token em `<data-dir>/device-token.json` (0600) para o serviço
@@ -51,15 +55,44 @@ async fn main(args: &[String]) -> i32 {
     if args.iter().any(|a| a == "--no-confirm-live") {
         settings.confirm_live_mutable = false;
     }
+    // `--profile` primeiro; as flags antigas (--unattended/--read-only) continuam valendo por cima.
+    match arg_value(args, "--profile").as_deref() {
+        None => {}
+        Some("interactive") => (settings.unattended, settings.read_only) = (false, false),
+        Some("autonomous") => (settings.unattended, settings.read_only) = (true, false),
+        Some("observer") => (settings.unattended, settings.read_only) = (false, true),
+        Some(other) => {
+            eprintln!("--profile '{other}' desconhecido (use interactive, autonomous ou observer)");
+            return 2;
+        }
+    }
+    if let Some(p) = arg_value(args, "--policy") {
+        let path = std::fs::canonicalize(&p).unwrap_or_else(|_| PathBuf::from(&p));
+        match crate::cmdpolicy::load(&path, true) {
+            crate::cmdpolicy::State::Loaded(pol) => {
+                for w in pol.warnings(&settings.allowed_dirs) {
+                    eprintln!("AVISO política: {w}");
+                }
+                println!("POLICY rules={} file={}", pol.rule_count(), path.display());
+            }
+            crate::cmdpolicy::State::Broken(e) => {
+                eprintln!("--policy inválida: {e}");
+                return 2;
+            }
+            crate::cmdpolicy::State::Absent => unreachable!("required=true nunca devolve Absent"),
+        }
+        settings.policy_path = path.to_string_lossy().into_owned();
+    }
     if args.iter().any(|a| a == "--attended") {
         settings.unattended = false;
     }
     if args.iter().any(|a| a == "--unattended") {
-        if settings.allowed_dirs.is_empty() {
-            eprintln!("--unattended exige ao menos uma pasta liberada (--allow-dir PASTA): sem isso o modo não tem limite definido");
-            return 2;
-        }
         settings.unattended = true;
+    }
+    // vale para QUALQUER caminho que ligou o perfil autônomo (--profile, --unattended ou settings.json)
+    if settings.unattended && settings.allowed_dirs.is_empty() {
+        eprintln!("o perfil autônomo/--unattended exige ao menos uma pasta liberada (--allow-dir PASTA): sem isso o modo não tem limite definido");
+        return 2;
     }
     if args.iter().any(|a| a == "--read-only") {
         settings.read_only = true;
