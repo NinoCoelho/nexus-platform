@@ -32,6 +32,20 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(req.value(forHTTPHeaderField: "Authorization"), "Bearer tok-1")
     }
 
+    func testVaultWriteFileSendsPutWithPathAndContent() async throws {
+        StubProtocol.reset { _ in .json("{\"ok\":true}") }
+        try await makeClient(FakeAuthority()).vaultWriteFile(path: "Notas/a b.md", content: "# Olá\n\ntexto")
+        let req = try XCTUnwrap(StubProtocol.requests.first)
+        XCTAssertEqual(req.httpMethod, "PUT")
+        XCTAssertEqual(req.url?.absoluteString, "https://nexus.test/api/vault/file")
+        // URLProtocol entrega o corpo como stream.
+        let stream = try XCTUnwrap(req.httpBodyStream); stream.open(); defer { stream.close() }
+        var data = Data(); var buf = [UInt8](repeating: 0, count: 1024)
+        while stream.hasBytesAvailable { let n = stream.read(&buf, maxLength: buf.count); if n <= 0 { break }; data.append(buf, count: n) }
+        let body = try JSONDecoder().decode([String: String].self, from: data)
+        XCTAssertEqual(body, ["path": "Notas/a b.md", "content": "# Olá\n\ntexto"])
+    }
+
     func test401RenewsAndRetriesOnce() async throws {
         StubProtocol.reset { req in
             req.value(forHTTPHeaderField: "Authorization") == "Bearer tok-2" ? .json("[]") : .json("{}", status: 401)

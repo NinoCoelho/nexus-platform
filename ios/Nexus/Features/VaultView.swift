@@ -74,6 +74,9 @@ struct VaultFolderView: View {
     @State private var error: String?
     @State private var loading = true
     @State private var apps = VaultApps()
+    @State private var showNew = false
+    @State private var newName = ""
+    @State private var openPath: String?
 
     private var folders: [VaultTreeEntry] { entries.filter(\.isDirectory).sorted { $0.name < $1.name } }
     private var files: [VaultTreeEntry] { entries.filter { !$0.isDirectory }.sorted { $0.name < $1.name } }
@@ -117,10 +120,38 @@ struct VaultFolderView: View {
         .background(Theme.background)
         .navigationTitle(prefix.isEmpty ? L10n.tr("Cofre") : (prefix as NSString).lastPathComponent)
         .navigationBarTitleDisplayMode(prefix.isEmpty ? .large : .inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { newName = ""; showNew = true } label: { Image(systemName: "plus") }
+                    .accessibilityLabel(Text("Nova nota"))
+            }
+        }
+        .alert("Nova nota", isPresented: $showNew) {
+            TextField("Nome da nota", text: $newName).textInputAutocapitalization(.sentences)
+            Button("Criar") { Task { await createNote() } }
+            Button("Cancelar", role: .cancel) {}
+        }
+        .navigationDestination(item: $openPath) { VaultFileView(path: $0) }
         .task {
             await load()
             if prefix.isEmpty, let c = servers.client { apps = await VaultApps.load(c) }
         }
+    }
+
+    /// Cria `<pasta>/<nome>.md` com um título e abre a nota.
+    private func createNote() async {
+        guard let client = servers.client else { return }
+        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "/", with: "-")
+        guard !name.isEmpty else { return }
+        let file = name.lowercased().hasSuffix(".md") ? name : name + ".md"
+        let path = prefix.isEmpty ? file : prefix + "/" + file
+        do {
+            // Não sobrescreve uma nota que já existe.
+            if entries.contains(where: { $0.path == path }) { openPath = path; return }
+            try await client.vaultWriteFile(path: path, content: "# \((file as NSString).deletingPathExtension)\n\n")
+            await load()
+            openPath = path
+        } catch { self.error = error.localizedDescription }
     }
 
     private func load() async {
@@ -149,8 +180,11 @@ struct VaultFileView: View {
 
     @Environment(ServerStore.self) private var servers
     @State private var content: String?
+    /// Texto cru do arquivo (o que o editor abre); `content` pode ser o aviso de vazio.
+    @State private var rawContent = ""
     @State private var kind: VaultKind?
     @State private var error: String?
+    @State private var editing = false
 
     var body: some View {
         switch kind {
@@ -178,6 +212,17 @@ struct VaultFileView: View {
         }
         .navigationTitle((path as NSString).lastPathComponent)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if content != nil {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { editing = true } label: { Image(systemName: "square.and.pencil") }
+                        .accessibilityLabel(Text("Editar"))
+                }
+            }
+        }
+        .fullScreenCover(isPresented: $editing) {
+            NoteEditorView(path: path, original: rawContent) { content = $0.isEmpty ? L10n.tr("(arquivo vazio)") : $0; rawContent = $0 }
+        }
         .task { await load() }
     }
 
@@ -189,10 +234,14 @@ struct VaultFileView: View {
         guard let client = servers.client else { return }
         do {
             let file = try await client.vaultFile(path: path)
+            rawContent = file.content ?? ""
             content = file.content ?? L10n.tr("(arquivo vazio)")
             error = nil
             let detected = VaultKind.detect(path: path, text: file.content)
             if detected != .markdown && detected != .other { kind = detected }
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["NEXUS_DEBUG_VAULT_EDIT"] != nil { editing = true }
+            #endif
         } catch {
             self.error = error.localizedDescription
         }

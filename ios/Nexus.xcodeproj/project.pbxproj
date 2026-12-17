@@ -39,6 +39,7 @@
 		7B3509091559BC37D1ADE0CD /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB4F39A6D985BA9249E870F0 /* DashboardView.swift */; };
 		82993592E39609E588355B60 /* StubProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0522525E00E56DC01619FAE8 /* StubProtocol.swift */; };
 		886EB3E024AC862E465D5A1A /* VaultMediaView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFAEE4AFB6D3D59B24D6CA1B /* VaultMediaView.swift */; };
+		88AEEFB37F9674E2023ABB2C /* NoteEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12C57451CD87EC2A6073C850 /* NoteEditorView.swift */; };
 		915A0D67A3311C0A6EE6FEA7 /* AuthClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ADB5CBE429CE9CFD5243377 /* AuthClient.swift */; };
 		9DCD6ABB651C551B63676604 /* AppsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF4936ECECBFB0A9A5AA13A4 /* AppsView.swift */; };
 		9E20CA1BB8EDF8456DF19EB1 /* StoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2ED384280517B9194326B912 /* StoreTests.swift */; };
@@ -75,6 +76,7 @@
 		0AB5E62CD9763D57AE563D78 /* VaultKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultKind.swift; sourceTree = "<group>"; };
 		0CF6350F17F9AAF7465DCFF1 /* PairingLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingLink.swift; sourceTree = "<group>"; };
 		0E87B77E2A3530AE91B3A93C /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
+		12C57451CD87EC2A6073C850 /* NoteEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteEditorView.swift; sourceTree = "<group>"; };
 		22C0ADA82196A595FA7C8016 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		240FCEAB8C2C51766D69A90B /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		24F904F912953F1428CE7A83 /* LocalizationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalizationTests.swift; sourceTree = "<group>"; };
@@ -135,6 +137,7 @@
 				EB4F39A6D985BA9249E870F0 /* DashboardView.swift */,
 				EFC489E307BB2B43EDFD523E /* DatabaseView.swift */,
 				D186035A78BF57A1AA8E69DA /* KanbanView.swift */,
+				12C57451CD87EC2A6073C850 /* NoteEditorView.swift */,
 				54046D85A3969EFC1258193E /* VaultDocumentView.swift */,
 				0AB5E62CD9763D57AE563D78 /* VaultKind.swift */,
 				EFAEE4AFB6D3D59B24D6CA1B /* VaultMediaView.swift */,
@@ -391,6 +394,7 @@
 				56A1FC9C1A5285DA29A904AD /* NexusApp.swift in Sources */,
 				4A19A2363BF3483FEF0B2CDC /* NexusClient+Vault.swift in Sources */,
 				D0F01F729F29A61B172ADFAE /* NexusClient.swift in Sources */,
+				88AEEFB37F9674E2023ABB2C /* NoteEditorView.swift in Sources */,
 				E0367195E90BCF150128F94C /* PairingLink.swift in Sources */,
 				53CE63B2E4C67860FD425CD2 /* PartViews.swift in Sources */,
 				31BCF53D9EFD7A2A47BC220B /* QRScannerView.swift in Sources */,
