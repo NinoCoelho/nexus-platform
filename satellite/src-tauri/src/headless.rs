@@ -155,6 +155,7 @@ async fn main(args: &[String]) -> i32 {
     let mut rx = core.events.subscribe();
     tokio::spawn(crate::bridge::run(core.clone()));
     tokio::spawn(crate::receiver::serve(core.clone()));
+    tokio::spawn(crate::sensors::run(core.clone()));
     let c2 = core.clone();
     tokio::spawn(async move {
         let mut last = ConnState::Unpaired;

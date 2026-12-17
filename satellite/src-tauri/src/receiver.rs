@@ -91,6 +91,9 @@ pub fn new_secret(data_dir: &Path, hook: &str) -> Result<String, String> {
     if !valid_hook_name(hook) {
         return Err(format!("nome de hook inválido '{hook}'"));
     }
+    if hook.starts_with(crate::sensors::HOOK_PREFIX) {
+        return Err(format!("o prefixo '{}' é reservado aos sensores locais", crate::sensors::HOOK_PREFIX));
+    }
     let mut cfg = load_config(data_dir).unwrap_or_default();
     let bytes: [u8; 32] = rand::random();
     let secret = to_hex(&bytes);
@@ -342,7 +345,7 @@ pub async fn handle<S: AsyncRead + AsyncWrite + Unpin>(
     let hdr = |k: &str| req.headers.get(k).map(String::as_str).unwrap_or("");
     let (ts_s, nonce, sig) = (hdr("x-nexus-timestamp"), hdr("x-nexus-nonce"), hdr("x-nexus-signature"));
     // Hook desconhecido e assinatura ruim respondem IGUAL (não revela quais hooks existem).
-    let known = valid_hook_name(hook).then(|| cfg.hooks.get(hook)).flatten();
+    let known = (valid_hook_name(hook) && !hook.starts_with(crate::sensors::HOOK_PREFIX)).then(|| cfg.hooks.get(hook)).flatten();
     let secret = known.map(|h| h.secret.as_str()).unwrap_or("0000000000000000");
     let ts = ts_s.parse::<i64>().ok();
     let tag = sig.strip_prefix("sha256=").and_then(from_hex);
@@ -385,6 +388,9 @@ pub fn check_config(cfg: &ReceiverConfig) -> Result<std::net::SocketAddr, String
     let tls = !cfg.tls_cert.is_empty() && !cfg.tls_key.is_empty();
     if !addr.ip().is_loopback() && !tls {
         return Err(format!("bind {addr} fora do loopback exige tls_cert e tls_key (TLS é obrigatório)"));
+    }
+    if let Some(n) = cfg.hooks.keys().find(|n| n.starts_with(crate::sensors::HOOK_PREFIX)) {
+        return Err(format!("hook '{n}': o prefixo '{}' é reservado aos sensores locais", crate::sensors::HOOK_PREFIX));
     }
     if cfg.hooks.values().any(|h| h.secret.len() < 32) {
         return Err("segredo curto demais (rode hook secret de novo)".into());
@@ -529,6 +535,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sensor_namespace_cannot_be_spoofed_over_http() {
+        let d = tempfile::tempdir().unwrap();
+        let mut c = cfg();
+        // mesmo que alguém coloque o segredo na config na mão, o prefixo é recusado
+        c.hooks.insert("sensor-disk".into(), HookSecret { secret: SECRET.into() });
+        assert!(check_config(&c).is_err());
+        let (code, _) = run(signed("sensor-disk", "n0nce-n0nce-n0nce-sp", "{}"), &c, d.path(), &Guard::default(), "1.2.3.4").await;
+        assert_eq!(code, 401);
+        assert!(crate::hooks::pending(d.path()).is_empty());
+    }
+
+    #[tokio::test]
     async fn stale_timestamp_and_tampered_body_are_refused() {
         let d = tempfile::tempdir().unwrap();
         let g = Guard::default();
@@ -651,6 +669,7 @@ mod tests {
         assert_ne!(a, b);
         assert_eq!(load_config(d.path()).unwrap().hooks["deploy"].secret, b);
         assert!(new_secret(d.path(), "Bad Name").is_err());
+        assert!(new_secret(d.path(), "sensor-x").is_err()); // namespace dos sensores
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

@@ -10,6 +10,9 @@ fn main() {
     if let Some(code) = nexus_satellite_lib::hooks::cli(&args) {
         std::process::exit(code);
     }
+    if let Some(code) = nexus_satellite_lib::sensors::cli(&args) {
+        std::process::exit(code);
+    }
     if args.iter().any(|a| a == "--headless") {
         std::process::exit(nexus_satellite_lib::headless::run(&args));
     }
