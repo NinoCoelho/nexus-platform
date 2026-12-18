@@ -9,7 +9,7 @@ struct RootView: View {
     @State private var vaultNote: VaultNoteRef?
 
     enum Tab: Hashable {
-        case bots, browser, apps, vault, brain, settings
+        case bots, browser, apps, dashboards, vault, brain, settings
     }
 
     private var showsBrowser: Bool {
@@ -31,6 +31,9 @@ struct RootView: View {
                     AppsView()
                         .tabItem { Label("Apps", systemImage: "square.grid.2x2") }
                         .tag(Tab.apps)
+                    DashboardsView()
+                        .tabItem { Label("Dashboards", systemImage: "chart.bar.xaxis") }
+                        .tag(Tab.dashboards)
                     VaultView()
                         .tabItem { Label("Cofre", systemImage: "books.vertical") }
                         .tag(Tab.vault)
