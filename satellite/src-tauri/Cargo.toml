@@ -1,6 +1,6 @@
 [package]
 name = "nexus-satellite"
-version = "0.2.1"
+version = "0.3.0"
 description = "Satélite do Nexus Platform: tool host local (bridge outbound-only)"
 edition = "2021"
 rust-version = "1.82"
