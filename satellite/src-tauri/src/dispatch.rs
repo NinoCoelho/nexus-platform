@@ -363,6 +363,10 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
             if core.auto_approve.load(std::sync::atomic::Ordering::Relaxed) {
                 audit_decision = "approved_by_auto_approve_flag";
             }
+            if is_desktop {
+                // quem respondeu ao popup mexeu no mouse real: não é takeover
+                tools::desktop::rebase_pointer();
+            }
             if is_desktop && decision != Decision::Deny && !from_pending {
                 tools::desktop::grant_session_for(&desk_bot);
             }

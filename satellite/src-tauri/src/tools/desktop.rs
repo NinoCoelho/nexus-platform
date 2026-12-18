@@ -223,6 +223,19 @@ pub fn halt() {
     end_session();
 }
 
+/// Takeover humano: pausa a automação (retomada só local), mas MANTÉM a aprovação da sessão — o
+/// usuário só mexeu no mouse, não revogou nada; ao retomar não precisa aprovar tudo de novo.
+fn pause_for_takeover() {
+    HALTED.store(true, Ordering::SeqCst);
+    clear_ghosts();
+}
+
+/// Responder a um popup de confirmação exige mexer no mouse real; isso não é takeover. Chamado
+/// logo após cada confirmação de desktop: a próxima ação toma a posição atual como referência.
+pub fn rebase_pointer() {
+    *LAST_POINTER.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 // ── Sessão de desktop: aprovação LOCAL com prazo ──
 // Ver ou controlar a tela é sempre decidido por quem está na frente do computador, mesmo com a
 // confirmação estrita desligada. Uma aprovação vale por `SESSION_SECS`; depois, ou após `halt`,
@@ -621,7 +634,7 @@ fn perform_cancellable(args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResu
     // Takeover: o ponteiro não está onde o deixamos → um humano assumiu.
     if let (Some(last), Ok(now)) = (*LAST_POINTER.lock().unwrap(), en.location()) {
         if (now.0 - last.0).abs() > TAKEOVER_PX || (now.1 - last.1).abs() > TAKEOVER_PX {
-            halt();
+            pause_for_takeover();
             return Err(ToolError::new("human_takeover", "o mouse foi movido pelo usuário; automação pausada"));
         }
     }
@@ -903,6 +916,25 @@ mod tests {
         resume();
         assert!(!session_active(), "retomar não reaprova: o usuário precisa confirmar de novo");
         assert!(is_desktop_tool("desktop_act") && is_desktop_tool("desktop_observe") && !is_desktop_tool("terminal"));
+    }
+
+    #[test]
+    fn takeover_pauses_but_keeps_the_session_and_rebase_forgets_the_pointer() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+        resume();
+        let bot = Bot::default();
+        grant_session_for(&bot);
+        *LAST_POINTER.lock().unwrap() = Some((10, 10));
+        rebase_pointer();
+        assert!(LAST_POINTER.lock().unwrap().is_none(), "responder ao popup não vira takeover");
+        pause_for_takeover();
+        assert!(is_halted());
+        assert!(session_active_for(&bot), "takeover não revoga a aprovação");
+        resume();
+        assert!(session_active_for(&bot), "retomar não pede aprovação de novo");
+        halt();
+        assert!(!session_active_for(&bot), "Parar/halt continua revogando");
+        resume();
     }
 
     #[test]

@@ -344,6 +344,16 @@ async function act(name: string, el: HTMLElement): Promise<void> {
   await refresh();
 }
 
+// Aprovar/negar sem o mouse: o robô está usando o ponteiro, então o teclado resolve o primeiro pedido.
+window.addEventListener("keydown", (ev) => {
+  if (state.view !== "confirm" || !state.confirms.length || ev.repeat) return;
+  if (ev.key !== "Enter" && ev.key !== "Escape") return;
+  const el = ev.target as HTMLElement | null;
+  if (el && el.closest("button,a,input,textarea,select")) return; // o foco já tem o seu próprio Enter
+  ev.preventDefault();
+  void call("resolve_confirm", { id: state.confirms[0].id, decision: ev.key === "Enter" ? "approve" : "deny" }).then(refresh);
+});
+
 app.addEventListener("click", (ev) => {
   const t = (ev.target as HTMLElement).closest<HTMLElement>("[data-view],[data-act],[data-dec],[data-toggle]");
   if (!t) return;
