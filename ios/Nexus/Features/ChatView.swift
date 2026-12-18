@@ -81,6 +81,10 @@ struct ChatView: View {
     // whether the viewport sits at the end (drives autoScroll and the
     // jump-to-bottom button) and carry the one-shot scroll after load.
     @State private var isAtBottom = true
+    @State private var lastDistance: CGFloat = 0
+    @State private var userScrolling = false
+    @State private var settleUntil = Date.distantPast
+    @State private var jumpingUntil = Date.distantPast
     @State private var initialScrollToken = 0
 
     // In-chat search (local, over the in-memory transcript).
@@ -597,7 +601,8 @@ struct ChatView: View {
                             .padding(12)
                             .background(bottomSentinel)
                         }
-                        .modifier(ScrollDistanceObserver { distance in updateAtBottom(distance <= Self.atBottomSlack) })
+                        .modifier(ScrollDistanceObserver(onChange: { distance in distanceChanged(distance, page: viewport.size.height) },
+                                                         onUserScroll: { userScrolling = $0 }))
                         .overlay(alignment: .bottom) {
                             jumpToBottom(proxy: proxy)
                         }
@@ -617,7 +622,7 @@ struct ChatView: View {
                         // while this holds; scrolling up releases it.
                         if #available(iOS 18, *) { return }   // iOS 18+: onScrollGeometryChange (abaixo)
                         let distance = bottomY - viewport.size.height
-                        updateAtBottom(distance <= Self.atBottomSlack)
+                        distanceChanged(distance, page: viewport.size.height)
                     }
                     // The keyboard shrinks the scroll view without moving
                     // the offset — re-land on the bottom if we were there.
@@ -666,6 +671,20 @@ struct ChatView: View {
     /// Folga (pt) até o fim em que ainda contamos como "no fim" (botão some, auto-scroll segue).
     private static let atBottomSlack: CGFloat = 120
 
+    /// Medição do ScrollView. Durante a rolagem animada do botão as leituras
+    /// intermediárias (ainda longe do fim) são ignoradas, senão o botão reaparece.
+    private func distanceChanged(_ distance: CGFloat, page: CGFloat) {
+        lastDistance = distance
+        if Date() < jumpingUntil { return }
+        if distance <= Self.atBottomSlack { updateAtBottom(true); return }
+        // Tolerância: o botão só aparece depois de ~meia página rolada para cima;
+        // entre a folga do fim e meia página mantém o estado atual (histerese).
+        guard distance >= page * 0.5 else { return }
+        // Longe do fim: só vale como "o usuário saiu do fim" se ele está mexendo na rolagem
+        // ou o conteúdo não está crescendo sozinho (streaming/recarga geram saltos momentâneos).
+        if userScrolling || !(isStreaming || Date() < settleUntil) { updateAtBottom(false) }
+    }
+
     private func updateAtBottom(_ atBottom: Bool) {
         if atBottom != isAtBottom {
             isAtBottom = atBottom
@@ -693,8 +712,14 @@ struct ChatView: View {
                     withAnimation(.easeOut(duration: 0.25)) {
                         proxy.scrollTo("chatEnd", anchor: .bottom)
                     }
-                    isAtBottom = true     // some já ao tocar; a medição confirma ao fim da rolagem
+                    isAtBottom = true     // some já ao tocar
                     autoScroll = true
+                    jumpingUntil = Date().addingTimeInterval(0.8)
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(0.85))
+                        jumpingUntil = .distantPast
+                        updateAtBottom(lastDistance <= Self.atBottomSlack)   // confirma pelo estado final
+                    }
                 } label: {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 15, weight: .bold))
@@ -1562,6 +1587,7 @@ struct ChatView: View {
         toolActivity = nil
         streamingBot = nil
         isStreaming = false
+        settleUntil = Date().addingTimeInterval(1.5)   // a recarga do histórico troca as linhas
         // Pull authoritative history in the background (titles, attribution).
         if let sid = resolvedSessionId ?? sessionId {
             Task {
@@ -2303,12 +2329,16 @@ private extension View {
 /// próprio ScrollView (iOS 18+) — mais confiável que a sentinela por preference.
 private struct ScrollDistanceObserver: ViewModifier {
     let onChange: (CGFloat) -> Void
+    let onUserScroll: (Bool) -> Void
     func body(content: Content) -> some View {
         if #available(iOS 18, *) {
             content.onScrollGeometryChange(for: CGFloat.self) { g in
                 g.contentSize.height - g.contentOffset.y - g.containerSize.height + g.contentInsets.bottom
             } action: { _, distance in
                 onChange(distance)
+            }
+            .onScrollPhaseChange { _, phase in
+                onUserScroll(phase == .interacting || phase == .decelerating)
             }
         } else {
             content
