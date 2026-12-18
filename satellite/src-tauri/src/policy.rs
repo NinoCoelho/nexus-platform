@@ -276,7 +276,7 @@ mod tests {
         assert!(!effective_mutable("net_check", &json!({})));
         assert!(is_read_only_call("sys_check", &json!({"action":"top"})) && !effective_mutable("sys_check", &json!({})));
         // o servidor dizer `mutable:false` não pode afrouxar nada: as tools de risco são sempre mutáveis
-        for t in ["terminal", "browser", "agent_delegate", "site_credentials", "tool_nova"] {
+        for t in ["terminal", "browser", "agent_delegate", "site_credentials", "desktop_observe", "tool_nova"] {
             assert!(effective_mutable(t, &json!({})), "{t}");
         }
     }

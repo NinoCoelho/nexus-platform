@@ -4,6 +4,7 @@
 pub mod browser;
 pub mod credential;
 pub mod delegate;
+pub mod desktop;
 pub mod fs;
 pub mod jobs;
 pub mod net;
@@ -48,6 +49,7 @@ pub const SUPPORTED_TOOLS: &[&str] = &[
     "browser",
     "net_check",
     "sys_check",
+    "desktop_observe",
 ];
 
 /// Streaming de saída (`tool_progress`, §6.4) com spill > 1 MiB.
@@ -146,6 +148,7 @@ pub async fn run(ctx: &Ctx) -> ToolResult {
         "browser" => browser::run(ctx).await,
         "net_check" => net::run(ctx).await,
         "sys_check" => sys::run(ctx).await,
+        "desktop_observe" => desktop::run(ctx).await,
         other => Err(ToolError::new("unknown_tool", format!("tool '{other}' não existe neste satélite"))),
     }
 }
