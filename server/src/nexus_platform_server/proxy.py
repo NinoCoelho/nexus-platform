@@ -30,6 +30,11 @@ _DROP_REQ = {
     # externo não vaza pra dentro.
     "x-forwarded-for", "x-forwarded-proto", "x-forwarded-host",
     "x-forwarded-port", "x-forwarded-server", "forwarded",
+    # cloudflared/edge: cf-* e cdn-loop chegam do túnel Cloudflare e
+    # disparam a política "proxy headers -> 401" do worker (cf-ray,
+    # cf-connecting-ip). O gateway continua sendo o único hop autenticado.
+    "cf-ray", "cf-connecting-ip", "cf-ipcountry", "cf-visitor",
+    "cf-warp-tag-id", "cf-worker", "cdn-loop", "true-client-ip", "x-real-ip",
 }
 _LANG_HEADER = "X-Nexus-Lang"
 _ACCOUNT_LANGS = ("pt", "en", "es")
