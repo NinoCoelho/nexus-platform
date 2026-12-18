@@ -17,6 +17,7 @@ const H: f64 = 42.0;
 
 /// Para tudo agora: trava as ações, encerra a sessão e atualiza bandeja/HUD.
 pub fn stop(app: &AppHandle, core: &Arc<Core>) {
+    crate::info!("desktop: parada pedida pelo usuário");
     desktop::halt();
     core.emit(UiEvent::Status);
     sync(app);
@@ -34,7 +35,8 @@ pub fn sync(app: &AppHandle) {
     match (want, app.get_webview_window(LABEL)) {
         (true, None) => create(app),
         (false, Some(w)) => {
-            let _ = w.close();
+            // destroy, não close: não depende de nenhum tratador de CloseRequested.
+            let _ = w.destroy();
         }
         _ => {}
     }
@@ -67,6 +69,9 @@ fn create(app: &AppHandle) {
         .always_on_top(true)
         .skip_taskbar(true)
         .focused(false)
+        // A barra nunca tem foco: sem isto o 1º clique (que só ativaria o app) é engolido e o
+        // botão Parar parece morto.
+        .accept_first_mouse(true)
         .shadow(true)
         .visible_on_all_workspaces(true)
         .build();

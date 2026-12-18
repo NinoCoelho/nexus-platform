@@ -69,7 +69,14 @@ fn observe(args: &Value) -> ToolResult {
     let (sw, sh) = (mon.width().unwrap_or(iw), mon.height().unwrap_or(ih));
     let active = Window::all()
         .ok()
-        .and_then(|ws| ws.into_iter().find(|w| w.is_focused().unwrap_or(false) && !w.is_minimized().unwrap_or(false)))
+        .and_then(|ws| {
+            // Faixas finas (barra de título/menu) também aparecem como "focadas": ignora < 100 px
+            // e fica com a maior janela focada.
+            ws.into_iter()
+                .filter(|w| w.is_focused().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
+                .filter(|w| w.height().unwrap_or(0) >= 100 && w.width().unwrap_or(0) >= 100)
+                .max_by_key(|w| w.width().unwrap_or(0) as u64 * w.height().unwrap_or(0) as u64)
+        })
         .map(|w| {
             json!({
                 "app": w.app_name().unwrap_or_default(),
@@ -480,5 +487,43 @@ mod tests {
         assert_eq!(e.code, "unsupported_platform");
         resume();
         assert!(!is_halted());
+    }
+
+    // ── Testes ao vivo (mexem no computador real): `cargo test --lib live_ -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live_observe_saves_a_screenshot() {
+        use base64::Engine;
+        let r = observe(&json!({})).expect("captura (permissão de Gravação de Tela?)");
+        let img = &r["image"];
+        let bytes = base64::engine::general_purpose::STANDARD.decode(img["data_b64"].as_str().unwrap()).unwrap();
+        let out = std::env::var("DESKTOP_SMOKE_OUT").unwrap_or_else(|_| "/tmp/desktop_smoke.jpg".into());
+        std::fs::write(&out, &bytes).unwrap();
+        println!("saved {out} ({} bytes) image={}x{} screen={} scale={} displays={} active={}",
+            bytes.len(), img["width"], img["height"], r["screen"], r["scale"], r["displays"], r["active_window"]);
+        assert!(bytes.starts_with(&[0xff, 0xd8]));
+    }
+
+    #[test]
+    #[ignore]
+    fn live_move_lands_where_mapped() {
+        use enigo::{Enigo, Mouse, Settings};
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+        resume();
+        let r = observe(&json!({})).expect("captura");
+        let (iw, ih) = (r["image"]["width"].as_f64().unwrap(), r["image"]["height"].as_f64().unwrap());
+        let (sw, sh) = (r["screen"]["width"].as_f64().unwrap(), r["screen"]["height"].as_f64().unwrap());
+        let (ox, oy) = (r["screen"]["origin_x"].as_f64().unwrap(), r["screen"]["origin_y"].as_f64().unwrap());
+        for (fx, fy) in [(0.5, 0.5), (0.25, 0.75)] {
+            let out = perform(&json!({"action": "move", "x": iw * fx, "y": ih * fy})).expect("move (Acessibilidade?)");
+            std::thread::sleep(Duration::from_millis(150));
+            let en = Enigo::new(&Settings::default()).unwrap();
+            let (x, y) = en.location().unwrap();
+            let (ex, ey) = (ox + sw * fx, oy + sh * fy);
+            println!("target img=({:.0},{:.0}) expected screen=({:.0},{:.0}) actual=({x},{y}) result={out}", iw * fx, ih * fy, ex, ey);
+            assert!(((x as f64) - ex).abs() <= 2.0 && ((y as f64) - ey).abs() <= 2.0, "ponteiro fora do esperado");
+        }
+        halt();
+        resume();
     }
 }

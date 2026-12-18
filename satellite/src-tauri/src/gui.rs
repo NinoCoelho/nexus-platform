@@ -132,6 +132,46 @@ fn show_window(app: &AppHandle) {
     }
 }
 
+/// Só a janela principal vira bandeja ao fechar. Qualquer outra (a barra do desktop) fecha de
+/// verdade: antes o tratador valia para todas e a barra nunca sumia depois do Parar.
+fn keep_alive_on_close(label: &str) -> bool {
+    label == "main"
+}
+
+#[cfg(test)]
+mod close_tests {
+    use super::keep_alive_on_close;
+
+    #[test]
+    fn only_the_main_window_stays_alive() {
+        assert!(keep_alive_on_close("main"));
+        assert!(!keep_alive_on_close("hud"));
+    }
+}
+
+/// Confirmação pendente = pop-up na frente de tudo (a pessoa está noutro app e precisa aprovar sem
+/// procurar o satélite). Ao esvaziar a fila, volta ao estado anterior (escondida / sem sempre-no-topo).
+static RAISED_FROM_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn raise_for_confirm(app: &AppHandle, pending: bool) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let Some(w) = app.get_webview_window("main") else { return };
+    if pending {
+        if !w.is_visible().unwrap_or(false) {
+            RAISED_FROM_HIDDEN.store(true, SeqCst);
+        }
+        show_window(app);
+        let _ = w.set_always_on_top(true);
+        let _ = w.center();
+        let _ = w.set_focus();
+    } else {
+        let _ = w.set_always_on_top(false);
+        if RAISED_FROM_HIDDEN.swap(false, SeqCst) {
+            hide_window(app);
+        }
+    }
+}
+
 fn hide_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.hide();
@@ -521,8 +561,10 @@ pub fn run() {
         .on_window_event(|window, event| {
             // Fechar a janela NÃO encerra o app: fica na bandeja.
             if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                hide_window(window.app_handle());
+                if keep_alive_on_close(window.label()) {
+                    api.prevent_close();
+                    hide_window(window.app_handle());
+                }
             }
         })
         .setup(move |app| {
@@ -586,9 +628,16 @@ pub fn run() {
                             let _ = h3.emit("status", &s);
                         }
                         Ok(UiEvent::Confirms) => {
-                            let _ = h3.emit("confirms", c3.list_confirms());
+                            let list = c3.list_confirms();
+                            if list.is_empty() {
+                                raise_for_confirm(&h3, false);
+                            }
+                            let _ = h3.emit("confirms", list);
                         }
-                        Ok(UiEvent::ConfirmRequested(v)) => notify_confirm(&h3, &v, c3.lang()),
+                        Ok(UiEvent::ConfirmRequested(v)) => {
+                            notify_confirm(&h3, &v, c3.lang());
+                            raise_for_confirm(&h3, true);
+                        }
                         Ok(UiEvent::Activity(a)) => {
                             let _ = h3.emit("activity", &a);
                         }

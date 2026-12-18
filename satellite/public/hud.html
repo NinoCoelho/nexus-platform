@@ -20,5 +20,11 @@
   document.getElementById("t").textContent = T[0];
   const b = document.getElementById("b");
   b.textContent = T[1];
-  b.onclick = () => window.__TAURI_INTERNALS__.invoke("desktop_stop");
+  b.onclick = () => {
+    b.disabled = true;
+    window.__TAURI_INTERNALS__.invoke("desktop_stop").catch((e) => {
+      b.disabled = false;
+      document.getElementById("t").textContent = "Stop failed: " + e + " — use Ctrl+Alt+Shift+Esc";
+    });
+  };
 </script></body></html>
