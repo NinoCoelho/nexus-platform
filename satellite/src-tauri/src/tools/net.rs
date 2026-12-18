@@ -375,6 +375,8 @@ mod tests {
         drop(l);
         let closed = tcp(&json!({"host": "127.0.0.1", "port": port}), Duration::from_secs(2)).await.unwrap();
         assert_eq!(closed["reachable"], false);
+        // no Windows a porta fechada em loopback pode expirar em vez de recusar
+        #[cfg(not(windows))]
         assert_eq!(closed["error"], "connection_refused");
         assert!(tcp(&json!({"host": "127.0.0.1", "port": 0}), Duration::from_secs(1)).await.is_err());
     }
