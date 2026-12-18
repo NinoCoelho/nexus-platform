@@ -517,7 +517,25 @@ pub fn is_destructive_label(label: &str) -> bool {
 /// Esta chamada de `desktop_act` precisa de confirmação própria, mesmo dentro de uma sessão aprovada.
 pub fn is_destructive_act(args: &Value) -> bool {
     let act = args.get("action").and_then(Value::as_str).unwrap_or("");
+    if act == "key" {
+        return is_sensitive_key(args.get("keys").and_then(Value::as_str).unwrap_or(""));
+    }
     needs_label(act) && is_destructive_label(args.get("label").and_then(Value::as_str).unwrap_or(""))
+}
+
+/// Teclas que confirmam/executam algo (Enter) ou abrem/atalham o sistema (Cmd/Ctrl/Alt + algo): não
+/// dá para saber o alvo pelo texto, então pedem confirmação mesmo dentro da sessão aprovada. Atalhos de
+/// edição inofensivos (copiar, colar, selecionar tudo, desfazer) passam. Combinação inválida também
+/// pergunta (o erro de parse sai depois, sem efeito).
+pub fn is_sensitive_key(combo: &str) -> bool {
+    let Ok((mods, key)) = parse_combo(combo) else { return true };
+    match key {
+        KeySpec::Named("enter") => true,
+        KeySpec::Char(c) if !mods.is_empty() && mods.iter().all(|m| *m == "meta" || *m == "ctrl") && mods.len() == 1 => {
+            !matches!(c, 'a' | 'c' | 'v' | 'x' | 'z' | 'y')
+        }
+        _ => mods.iter().any(|m| matches!(*m, "meta" | "ctrl" | "alt")),
+    }
 }
 
 pub fn describe_act(a: &Value) -> String {
@@ -915,6 +933,19 @@ mod tests {
         assert!(is_destructive_act(&json!({"action": "click", "label": "Send"})));
         assert!(!is_destructive_act(&json!({"action": "type", "label": "Send"})), "só ações de apontar");
         assert!(!is_destructive_act(&json!({"action": "click"})));
+    }
+
+    #[test]
+    fn sensitive_keys_reconfirm_but_edit_shortcuts_do_not() {
+        for k in ["enter", "return", "cmd+space", "ctrl+alt+delete", "cmd+q", "meta+shift+3", "alt+tab", "ctrl+w", "cmd+enter", "lixo+x"] {
+            assert!(is_sensitive_key(k), "{k}");
+        }
+        for k in ["cmd+a", "cmd+c", "ctrl+v", "cmd+z", "tab", "escape", "backspace", "down", "shift+tab", "f5", "a"] {
+            assert!(!is_sensitive_key(k), "{k}");
+        }
+        assert!(is_destructive_act(&json!({"action": "key", "keys": "enter"})));
+        assert!(!is_destructive_act(&json!({"action": "key", "keys": "cmd+c"})));
+        assert!(!is_destructive_act(&json!({"action": "type", "text": "oi"})));
     }
 
     #[test]

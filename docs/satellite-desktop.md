@@ -32,6 +32,8 @@ modelo escolhido pelo usuário é respeitado: o agente avisa para trocar. Códig
 - Todo clique/arrasto leva um `label` obrigatório ("botão Enviar"). Rótulos destrutivos (enviar,
   apagar, pagar, comprar, confirmar... em PT/EN/ES) pedem **confirmação local própria**, mesmo
   dentro da sessão aprovada. O rótulo vem do modelo: reduz o risco, não é garantia.
+- `key` com **Enter** ou com Cmd/Ctrl/Alt + tecla (Cmd+Espaço, Alt+Tab, Cmd+Q...) também pede
+  confirmação própria; só atalhos de edição (Cmd/Ctrl + A/C/V/X/Z/Y) e teclas de navegação passam.
 - Takeover só detecta o **mouse**; teclado digitado pelo usuário durante uma ação não é detectado.
 - O `terminal` pode fazer o mesmo por fora (osascript/System Events, `screencapture`, `cliclick`):
   o prompt proíbe, mas quem quer garantia deve negar esses comandos na `policy.json` do dispositivo.
