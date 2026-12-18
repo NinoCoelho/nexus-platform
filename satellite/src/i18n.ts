@@ -120,6 +120,8 @@ const pt = {
   "confirm.always": "Sempre nesta pasta",
   "confirm.alwaysHint": "Não perguntar de novo para comandos nesta pasta",
   "confirm.alwaysOff": "Indisponível para pedidos enfileirados",
+  "confirm.alwaysSession": "Sempre nesta sessão",
+  "confirm.alwaysSessionHint": "Não perguntar mais por Enter e atalhos nesta sessão (envio/apagar/pagar ainda perguntam)",
 
   "activity.title": "Atividade recente",
   "activity.empty": "Ainda nada por aqui. O que o Nexus fizer neste computador fica registrado nesta lista.",
@@ -312,6 +314,8 @@ const en: Dict = {
   "confirm.always": "Always in this folder",
   "confirm.alwaysHint": "Don’t ask again for commands in this folder",
   "confirm.alwaysOff": "Not available for queued requests",
+  "confirm.alwaysSession": "Always in this session",
+  "confirm.alwaysSessionHint": "Stop asking about Enter and shortcuts this session (send/delete/pay still ask)",
 
   "activity.title": "Recent activity",
   "activity.empty": "Nothing here yet. Whatever Nexus does on this computer is logged in this list.",
@@ -498,6 +502,8 @@ const es: Dict = {
   "confirm.always": "Siempre en esta carpeta",
   "confirm.alwaysHint": "No volver a preguntar por comandos en esta carpeta",
   "confirm.alwaysOff": "No disponible para solicitudes en cola",
+  "confirm.alwaysSession": "Siempre en esta sesión",
+  "confirm.alwaysSessionHint": "No volver a preguntar por Enter y atajos en esta sesión (enviar/borrar/pagar aún preguntan)",
 
   "activity.title": "Actividad reciente",
   "activity.empty": "Aún no hay nada. Lo que Nexus haga en esta computadora queda registrado en esta lista.",

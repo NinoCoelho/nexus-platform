@@ -243,7 +243,7 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
         // Sessão aprovada não cobre cliques difíceis de desfazer (enviar, apagar, pagar...): cada um
         // pergunta de novo, e `unattended` já foi recusado acima.
         let needs_desktop_confirm = is_desktop
-            && (!tools::desktop::session_active_for(&desk_bot) || tools::desktop::is_destructive_act(&call.args));
+            && (!tools::desktop::session_active_for(&desk_bot) || tools::desktop::needs_extra_confirm(&call.args, &desk_bot));
         let reason = if reason.is_none() && needs_desktop_confirm {
             Some(ConfirmReason::LocalStrict)
         } else {
@@ -352,7 +352,7 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
                 ),
                 cwd: desc.cwd.clone(),
                 reason,
-                can_trust: reason == ConfirmReason::LocalStrict && desc.cwd.is_some(),
+                can_trust: (reason == ConfirmReason::LocalStrict && desc.cwd.is_some()) || is_desktop,
                 created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
                 queued_offline: from_pending,
             };
@@ -369,6 +369,9 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
             }
             if is_desktop && decision != Decision::Deny && !from_pending {
                 tools::desktop::grant_session_for(&desk_bot);
+                if decision == Decision::Always {
+                    tools::desktop::trust_session_for(&desk_bot);
+                }
             }
             if decision == Decision::Deny {
                 audit_decision = "denied";

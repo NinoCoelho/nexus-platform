@@ -258,7 +258,29 @@ pub fn grant_session_for(bot: &Bot) {
         None => v.push((bot.clone(), until)),
     }
 }
+/// Bots a quem o usuário disse "sempre nesta sessão": teclas sensíveis (Enter, Cmd+tecla) deixam de
+/// perguntar. Cliques destrutivos (enviar/apagar/pagar...) continuam perguntando. Acaba com a
+/// sessão, no Stop ou ao expirar.
+static TRUSTED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+pub fn trust_session_for(bot: &Bot) {
+    let mut v = TRUSTED.lock().unwrap_or_else(|e| e.into_inner());
+    if !v.contains(&bot.id) {
+        v.push(bot.id.clone());
+    }
+}
+fn is_trusted_for(bot: &Bot) -> bool {
+    session_active_for(bot) && TRUSTED.lock().unwrap_or_else(|e| e.into_inner()).contains(&bot.id)
+}
+/// Esta chamada precisa de confirmação própria dentro da sessão aprovada?
+pub fn needs_extra_confirm(args: &Value, bot: &Bot) -> bool {
+    let act = args.get("action").and_then(Value::as_str).unwrap_or("");
+    if act == "key" {
+        return !is_trusted_for(bot) && is_sensitive_key(args.get("keys").and_then(Value::as_str).unwrap_or(""));
+    }
+    is_destructive_act(args)
+}
 pub fn end_session() {
+    TRUSTED.lock().unwrap_or_else(|e| e.into_inner()).clear();
     SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     clear_ghosts();
 }
@@ -963,6 +985,23 @@ mod tests {
     }
 
     #[test]
+    fn trusting_the_session_skips_key_prompts_but_not_destructive_clicks() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+        resume();
+        end_session();
+        let bot = Bot::default();
+        let enter = json!({"action": "key", "keys": "enter"});
+        let send = json!({"action": "click", "label": "Send"});
+        grant_session_for(&bot);
+        assert!(needs_extra_confirm(&enter, &bot));
+        trust_session_for(&bot);
+        assert!(!needs_extra_confirm(&enter, &bot), "Enter passa com 'sempre'");
+        assert!(needs_extra_confirm(&send, &bot), "enviar continua perguntando");
+        end_session();
+        assert!(needs_extra_confirm(&enter, &bot), "o 'sempre' acaba com a sessão");
+    }
+
+    #[test]
     fn sensitive_keys_reconfirm_but_edit_shortcuts_do_not() {
         for k in ["enter", "return", "cmd+space", "ctrl+alt+delete", "cmd+q", "meta+shift+3", "alt+tab", "ctrl+w", "cmd+enter", "lixo+x"] {
             assert!(is_sensitive_key(k), "{k}");
@@ -1081,6 +1120,7 @@ mod tests {
 
     #[test]
     #[ignore]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     fn live_move_lands_where_mapped() {
         use enigo::{Enigo, Mouse, Settings};
         let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());

@@ -108,7 +108,7 @@ function confirmView(): string {
       <div class="meta"><span>${esc(t("confirm.destination"))}</span><span>${esc(c.destination)}</span><span>${esc(t("confirm.folder"))}</span><span class="mono selectable">${esc(c.cwd ?? "—")}</span></div>
       ${c.queued_offline ? `<div class="why">${esc(t("confirm.queued"))}</div>` : ""}
       <div class="actions"><button class="btn primary" data-dec="approve">${esc(t("confirm.approve"))}</button><button class="btn" data-dec="deny">${esc(t("confirm.deny"))}</button>
-        <button class="link" data-dec="always" ${c.can_trust ? "" : "disabled"} title="${esc(c.can_trust ? t("confirm.alwaysHint") : t("confirm.alwaysOff"))}">${esc(t("confirm.always"))}</button></div>
+        <button class="link" data-dec="always" ${c.can_trust ? "" : "disabled"} title="${esc(c.can_trust ? t(c.tool.startsWith("desktop_") ? "confirm.alwaysSessionHint" : "confirm.alwaysHint") : t("confirm.alwaysOff"))}">${esc(t(c.tool.startsWith("desktop_") ? "confirm.alwaysSession" : "confirm.always"))}</button></div>
     </section>`).join("")}</div></main>`;
 }
 
