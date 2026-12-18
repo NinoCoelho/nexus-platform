@@ -227,6 +227,23 @@
   font-size: 10.5px;
   color: var(--muted);
 }
+.model-matrix { min-width: 300px; padding: 4px 0; }
+.model-matrix-body { max-height: 280px; overflow-y: auto; }
+.model-matrix-row {
+  display: grid;
+  grid-template-columns: 1fr 64px 64px;
+  align-items: center;
+  padding: 2px 8px;
+}
+.model-matrix-head { font-size: 11px; font-weight: 600; color: var(--muted); text-align: center; padding-bottom: 4px; }
+.model-matrix-name { display: flex; align-items: center; gap: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.model-matrix-cell {
+  background: none; border: 0; cursor: pointer; font-size: 15px; line-height: 1;
+  padding: 6px 0; color: var(--muted); border-radius: 6px;
+}
+.model-matrix-cell:hover:not(:disabled) { background: var(--hover, rgba(127,127,127,.15)); }
+.model-matrix-cell.on { color: var(--accent, currentColor); }
+.model-matrix-cell:disabled { opacity: .4; cursor: not-allowed; }
 .model-picker-menu .menu-item:disabled { opacity: 0.55; cursor: not-allowed; }
 .model-picker-more-wrap { position: relative; }
 .model-picker-more .model-picker-more-icon {

@@ -41,7 +41,7 @@ aponta para modelo apagado/desabilitado aparece como "missing" e o runtime
 devolve 503 strategy_unconfigured — quebrado é visível, nunca silencioso.
 
 GET /api/models (autenticado como usuário) devolve o mínimo para o seletor:
-{"strategies": [lista fixa], "models": [{name, default}]} dos modelos
+{"strategies": [lista fixa], "models": [{name, default, default_plan, default_execute}]} dos modelos
 ENABLED visíveis ao grupo — sem base_url, sem env names (o nome da env var
 é interno do deployment).
 """
@@ -142,7 +142,9 @@ class ModelPayload(_CapsValidators):
     routing_enabled: bool = True
     allow_fallback: bool = True
     cached_input_price: float | None = Field(default=None, ge=0)
-
+    # modelo padrão do modo plano / do modo execução do chat (um de cada; marcar promove)
+    default_plan: bool = False
+    default_execute: bool = False
 
 
 class ModelPatch(_CapsValidators):
@@ -169,7 +171,8 @@ class ModelPatch(_CapsValidators):
     routing_enabled: bool | None = None
     allow_fallback: bool | None = None
     cached_input_price: float | None = Field(default=None, ge=0)
-
+    default_plan: bool | None = None
+    default_execute: bool | None = None
 
 
 class RouterPayload(BaseModel):
@@ -265,6 +268,8 @@ def _with_provider_names(
         # NAIE fase 1: flags como bool real + implantação efetiva
         row["routing_enabled"] = bool(row.get("routing_enabled", 1))
         row["allow_fallback"] = bool(row.get("allow_fallback", 1))
+        row["default_plan"] = bool(row.get("default_plan", 0))
+        row["default_execute"] = bool(row.get("default_execute", 0))
         row["deployment_effective"] = deployment_effective(
             row.get("deployment"), bool(provider and provider["local"])
         )
@@ -454,6 +459,9 @@ def create_model(payload: ModelPayload, request: Request) -> dict[str, Any]:
         allow_fallback=payload.allow_fallback,
         cached_input_price=payload.cached_input_price,
     )
+    for role in ("plan", "execute"):
+        if getattr(payload, f"default_{role}"):
+            store.set_model_role_default(payload.name, role, True)
     return _present(store, payload.name)
 
 
@@ -479,6 +487,7 @@ def patch_model(name: str, payload: ModelPatch, request: Request) -> dict[str, A
     # Renome do NOME LÓGICO (v2.1): campo `name` no PATCH — reservas e
     # colisão validadas ANTES de tocar qualquer tabela (o rename é troca de
     # PK e falha inteiro, nunca pela metade).
+    role_flags = {r: patch.pop(f"default_{r}") for r in ("plan", "execute") if f"default_{r}" in patch}
     new_name = patch.pop("name", None)
     if new_name is not None and new_name != name:
         _reject_reserved(new_name)
@@ -532,6 +541,10 @@ def patch_model(name: str, payload: ModelPatch, request: Request) -> dict[str, A
         allow_fallback=bool(merged.get("allow_fallback")),
         cached_input_price=merged.get("cached_input_price"),
     )
+    for role, on in role_flags.items():
+        if on and not merged["enabled"]:
+            raise ApiProblem(409, "a disabled model cannot be the plan/execute default", code="default_role_disabled")
+        store.set_model_role_default(name, role, bool(on))
     return _present(store, name)
 
 
@@ -703,7 +716,12 @@ def list_my_models(request: Request) -> dict[str, Any]:
     user = platform.store.get_user(principal.user_id)
     plan = platform.store.get_plan(user["plan_id"]) if user else None
     models = [
-        {"name": row["name"], "default": bool(row["is_default"])}
+        {
+            "name": row["name"],
+            "default": bool(row["is_default"]),
+            "default_plan": bool(row.get("default_plan", 0)),
+            "default_execute": bool(row.get("default_execute", 0)),
+        }
         for row in model_catalog(platform)
         if row["enabled"] and model_allowed(plan, str(row["name"]))
     ]

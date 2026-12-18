@@ -251,7 +251,17 @@ export default function ModelsSection() {
                 <td className="num">
                   {fmtPrice(m.input_price)} / {fmtPrice(m.output_price)}
                 </td>
-                <td>{m.is_default ? <Badge tone="accent">default</Badge> : <span className="muted">—</span>}</td>
+                <td>
+                  {m.is_default || m.default_plan || m.default_execute ? (
+                    <>
+                      {m.is_default && <Badge tone="accent">default</Badge>}{" "}
+                      {m.default_plan && <Badge tone="accent">{t("admin.models.badge.plan")}</Badge>}{" "}
+                      {m.default_execute && <Badge tone="accent">{t("admin.models.badge.execute")}</Badge>}
+                    </>
+                  ) : (
+                    <span className="muted">—</span>
+                  )}
+                </td>
                 <td>
                   {m.enabled ? (
                     <Badge tone="success">{t("admin.providers.badge.enabled")}</Badge>

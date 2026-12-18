@@ -29,6 +29,9 @@ export type ModelRow = {
   input_price: number; // US$ / Mtok
   output_price: number; // US$ / Mtok
   is_default: boolean;
+  /** Modelo padrão do modo plano / do modo execução do chat (um de cada). */
+  default_plan: boolean;
+  default_execute: boolean;
   enabled: boolean;
   /** Janela de contexto em tokens (1024–10.000.000); null = desconhecida. */
   context_window: number | null;
@@ -67,6 +70,8 @@ export type ModelPayload = {
   input_price: number;
   output_price: number;
   is_default: boolean;
+  default_plan?: boolean;
+  default_execute?: boolean;
   enabled: boolean;
   /** Omitido/null = desconhecida. */
   context_window?: number | null;
@@ -90,6 +95,8 @@ export type ModelPatch = {
   input_price?: number;
   output_price?: number;
   is_default?: boolean;
+  default_plan?: boolean;
+  default_execute?: boolean;
   enabled?: boolean;
   /** null explícito limpa (volta a "desconhecida"); ausente mantém. */
   context_window?: number | null;
@@ -113,6 +120,9 @@ export type RouterConfig = {
 export type UserModel = {
   name: string;
   default: boolean;
+  /** Padrão do modo plano / execução (ausente em gateways antigos = false). */
+  default_plan?: boolean;
+  default_execute?: boolean;
   /** Níveis de raciocínio, se o gateway os anuncia ([] = não suporta; ausente = desconhecido). */
   reasoning_levels?: string[];
 };
@@ -166,6 +176,8 @@ function normalizeModel(row: Record<string, unknown>): ModelRow {
     input_price: Number(row.input_price ?? 0),
     output_price: Number(row.output_price ?? 0),
     is_default: asBool(row.is_default),
+    default_plan: asBool(row.default_plan),
+    default_execute: asBool(row.default_execute),
     enabled: asBool(row.enabled),
     context_window:
       typeof row.context_window === "number" && Number.isFinite(row.context_window)
@@ -312,7 +324,13 @@ export type ModelCatalog = {
 export async function listModelCatalog(): Promise<ModelCatalog> {
   const data = await api<{
     strategies?: unknown;
-    models?: { name: unknown; default: unknown; reasoning_levels?: unknown }[];
+    models?: {
+      name: unknown;
+      default: unknown;
+      default_plan?: unknown;
+      default_execute?: unknown;
+      reasoning_levels?: unknown;
+    }[];
     unconfigured?: unknown;
   }>("GET", "/api/models");
   return {
@@ -325,6 +343,8 @@ export async function listModelCatalog(): Promise<ModelCatalog> {
     models: (Array.isArray(data.models) ? data.models : []).map((m) => ({
       name: String(m.name ?? ""),
       default: Boolean(m.default),
+      default_plan: Boolean(m.default_plan),
+      default_execute: Boolean(m.default_execute),
       ...(Array.isArray(m.reasoning_levels)
         ? { reasoning_levels: m.reasoning_levels.filter((x): x is string => typeof x === "string") }
         : {}),

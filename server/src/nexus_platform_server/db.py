@@ -318,6 +318,9 @@ class PlatformStore:
             # e visão — o spawn repassa ao core, o proxy filtra imagens.
             self._ensure_column("models", "context_window", "INTEGER")
             self._ensure_column("models", "vision", "INTEGER NOT NULL DEFAULT 0")
+            # padrões por papel do chat (modo plano / modo execução); no máximo um modelo cada
+            self._ensure_column("models", "default_plan", "INTEGER NOT NULL DEFAULT 0")
+            self._ensure_column("models", "default_execute", "INTEGER NOT NULL DEFAULT 0")
             # NAIE fase 1: capacidades de raciocínio/qualidade/implantação/roteamento
             self._ensure_column("models", "reasoning_levels", "TEXT NOT NULL DEFAULT '[]'")
             self._ensure_column("models", "quality", "TEXT NOT NULL DEFAULT '{}'")
@@ -1842,6 +1845,24 @@ class PlatformStore:
                 ),
             )
             self._conn.commit()
+
+    def set_model_role_default(self, name: str, role: str, on: bool) -> bool:
+        """Marca/desmarca `name` como modelo padrão do papel `plan` ou `execute`.
+
+        Único por papel (marcar promove e desmarca o anterior, na mesma transação). Fica FORA de
+        `upsert_model` de propósito: o upsert reescreve a linha inteira e uma edição qualquer
+        zeraria o papel. Devolve False se o modelo não existe."""
+        if role not in ("plan", "execute"):
+            raise ValueError(f"papel desconhecido: {role}")
+        col = f"default_{role}"
+        with self.write_lock:
+            if self._conn.execute("SELECT 1 FROM models WHERE name = ?", (name,)).fetchone() is None:
+                return False
+            if on:
+                self._conn.execute(f"UPDATE models SET {col} = 0 WHERE {col} = 1")
+            self._conn.execute(f"UPDATE models SET {col} = ? WHERE name = ?", (1 if on else 0, name))
+            self._conn.commit()
+        return True
 
     def list_models(self, enabled_only: bool = False) -> list[dict[str, Any]]:
         query = "SELECT * FROM models"

@@ -7,7 +7,9 @@ export const CHAT_MODES: readonly ChatMode[] = ["auto", "plan"];
 export const CHAT_MODE_KEY = "nxp-chat-mode";
 export const MODEL_BY_MODE_KEY = "nxp-chat-model-by-mode";
 
-export type ModelByMode = Record<ChatMode, string>;
+/** Slots de modelo: um por modo + `execute` (modelo do turno de execução do plano; não é um modo). */
+export type ModelSlot = ChatMode | "execute";
+export type ModelByMode = Record<ModelSlot, string>;
 
 /** Liga/desliga o Plan. */
 export function nextMode(m: ChatMode): ChatMode {
@@ -27,8 +29,8 @@ export function sendMode(toggle: ChatMode, planStatus: string | null | undefined
 
 type Store = Pick<Storage, "getItem">;
 
-/** Lê o modelo por modo (dois slots); sem a chave, semeia com `legacyModel`.
- * Entradas ausentes/inválidas (inclusive `execute` antigo) são ignoradas. */
+/** Lê o modelo por slot (auto, plan, execute); sem a chave, semeia com `legacyModel`.
+ * Entradas ausentes/inválidas são ignoradas. */
 export function loadModelByMode(store: Store | null, legacyModel: string): ModelByMode {
   let saved: Partial<Record<string, unknown>> = {};
   try {
@@ -37,9 +39,9 @@ export function loadModelByMode(store: Store | null, legacyModel: string): Model
   } catch {
     /* JSON inválido/Storage bloqueado: usa o legado */
   }
-  const pick = (m: ChatMode) =>
+  const pick = (m: ModelSlot) =>
     typeof saved[m] === "string" && saved[m] ? (saved[m] as string) : legacyModel;
-  return { auto: pick("auto"), plan: pick("plan") };
+  return { auto: pick("auto"), plan: pick("plan"), execute: pick("execute") };
 }
 
 export function loadMode(): ChatMode {
@@ -47,5 +49,45 @@ export function loadMode(): ChatMode {
     return parseMode(localStorage.getItem(CHAT_MODE_KEY));
   } catch {
     return "auto";
+  }
+}
+
+/** Padrões do gateway por papel (flags "padrão do plano" / "padrão da execução" na lista de modelos). */
+export type RoleDefaults = { plan?: string; execute?: string };
+
+function readSaved(store: Pick<Storage, "getItem"> | null): Partial<Record<ModelSlot, unknown>> {
+  try {
+    const raw = store?.getItem(MODEL_BY_MODE_KEY);
+    return raw ? (JSON.parse(raw) ?? {}) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Modo plano/execução SEM escolha salva herda o padrão do gateway; quem já escolheu não muda.
+ * Só em memória: nada é gravado, então trocar o padrão no admin vale na próxima abertura. */
+export function applyRoleDefaults(
+  store: Pick<Storage, "getItem"> | null,
+  current: ModelByMode,
+  defaults: RoleDefaults,
+): ModelByMode {
+  const saved = readSaved(store);
+  const out = { ...current };
+  for (const m of ["plan", "execute"] as const) {
+    if (!saved[m] && defaults[m]) out[m] = defaults[m] as string;
+  }
+  return out;
+}
+
+/** Grava SÓ a escolha deste modo (mescla com o salvo): padrões herdados dos outros modos não congelam. */
+export function saveModelChoice(
+  store: Pick<Storage, "getItem" | "setItem"> | null,
+  mode: ModelSlot,
+  model: string,
+): void {
+  try {
+    store?.setItem(MODEL_BY_MODE_KEY, JSON.stringify({ ...readSaved(store), [mode]: model }));
+  } catch {
+    /* Storage cheio/bloqueado — segue só em memória */
   }
 }

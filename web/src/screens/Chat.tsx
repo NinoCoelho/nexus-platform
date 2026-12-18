@@ -5,7 +5,8 @@ import { Button } from "../components/Button";
 import { ConfirmDialog, Dialog } from "../components/ui";
 import { loadChatModel, AUTO_CHAT_MODEL } from "../components/ModelPicker";
 import {
-  CHAT_MODE_KEY, MODEL_BY_MODE_KEY, loadMode, loadModelByMode, parseMode, sendMode, type ChatMode, type ModelByMode,
+  CHAT_MODE_KEY, applyRoleDefaults, loadMode, loadModelByMode, parseMode, saveModelChoice, sendMode,
+  type ChatMode, type ModelByMode, type ModelSlot, type RoleDefaults,
 } from "../components/chat/modes";
 import { latestPlan } from "../components/chat/planModel";
 import { PlanActionsContext } from "../components/chat/PlanCard";
@@ -328,14 +329,19 @@ export default function Chat({
   });
 
   // ---- ações do composer -----------------------------------------------------
-  function changeChatModel(m: string) {
-    const next = { ...modelByMode, [mode]: m };
-    setModelByMode(next);
-    try {
-      localStorage.setItem(MODEL_BY_MODE_KEY, JSON.stringify(next));
-    } catch {
-      /* Storage cheio/bloqueado — segue só em memória */
-    }
+  function changeModelFor(forMode: ModelSlot, m: string) {
+    setModelByMode((cur) => ({ ...cur, [forMode]: m }));
+    let store: Storage | null = null;
+    try { store = localStorage; } catch { /* Storage bloqueado */ }
+    saveModelChoice(store, forMode, m); // só este modo: os padrões herdados dos outros não congelam
+  }
+  const changeChatModel = (m: string) => changeModelFor(mode, m);
+
+  // Padrões do gateway (plano/execução) para quem ainda não escolheu nada nesse modo.
+  function applyModelDefaults(d: RoleDefaults) {
+    let store: Storage | null = null;
+    try { store = localStorage; } catch { /* Storage bloqueado */ }
+    setModelByMode((cur) => applyRoleDefaults(store, cur, d));
   }
 
   function changeMode(m: ChatMode) {
@@ -354,10 +360,16 @@ export default function Chat({
     saveReasoning(r);
   }
 
-  const sendArgs = (extra: { attachments: import("../components/chat/chatUtils").MsgAttachment[] }) => ({
+  const sendArgs = (extra: { attachments: import("../components/chat/chatUtils").MsgAttachment[] }) => {
+    const m = sendMode(mode, planStatus(), busy);
+    return turnArgs(m, extra);
+  };
+  // Turno de execução usa o modelo do slot `execute`; os demais, o do modo atual.
+  const turnArgs = (m: string, extra: { attachments: import("../components/chat/chatUtils").MsgAttachment[] }) => ({
     botId: selected?.id ?? "",
-    model: chatModel !== AUTO_CHAT_MODEL ? chatModel : "",
-    mode: sendMode(mode, planStatus(), busy),
+    model: ((m === "execute" ? modelByMode.execute : chatModel) !== AUTO_CHAT_MODEL
+      ? (m === "execute" ? modelByMode.execute : chatModel) : ""),
+    mode: m,
     reasoning,
     restoreInput: setInput,
     ...extra,
@@ -384,7 +396,7 @@ export default function Chat({
   // persistida; o toggle do usuário não muda).
   async function approvePlan(path: string) {
     await api("POST", "/api/plans/approve-plan", { path });
-    void chat.send({ ...sendArgs({ attachments: [] }), mode: "execute", text: tr("chat.plan.executeMsg") });
+    void chat.send({ ...turnArgs("execute", { attachments: [] }), text: tr("chat.plan.executeMsg") });
   }
 
   async function cancelPlan(path: string) {
@@ -664,6 +676,9 @@ export default function Chat({
           compactedAt={chat.compactedAt}
           chatModel={chatModel}
           onModel={changeChatModel}
+          executeModel={modelByMode.execute}
+          onExecuteModel={(m) => changeModelFor("execute", m)}
+          onModelDefaults={applyModelDefaults}
           mode={mode}
           onMode={changeMode}
           reasoning={reasoning}

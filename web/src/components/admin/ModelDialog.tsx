@@ -165,6 +165,8 @@ type FormState = {
   input_price: string;
   output_price: string;
   is_default: boolean;
+  default_plan: boolean;
+  default_execute: boolean;
   enabled: boolean;
   /** Janela de contexto em tokens; "" = desconhecida. */
   context_window: string;
@@ -221,6 +223,8 @@ function formFrom(row: ModelRow | null): FormState {
     input_price: row ? String(row.input_price) : "0",
     output_price: row ? String(row.output_price) : "0",
     is_default: row?.is_default ?? false,
+    default_plan: row?.default_plan ?? false,
+    default_execute: row?.default_execute ?? false,
     enabled: row?.enabled ?? true,
     context_window: row?.context_window != null ? String(row.context_window) : "",
     vision: row?.vision ?? false,
@@ -461,6 +465,9 @@ export function ModelDialog({
         if (form.routing_enabled !== model.routing_enabled) patch.routing_enabled = form.routing_enabled;
         if (form.allow_fallback !== model.allow_fallback) patch.allow_fallback = form.allow_fallback;
         if (cached !== model.cached_input_price) patch.cached_input_price = cached;
+        // Papéis do chat: só quando mudaram (reenviar "true" num modelo desabilitado daria 409).
+        if (form.default_plan !== model.default_plan) patch.default_plan = form.default_plan;
+        if (form.default_execute !== model.default_execute) patch.default_execute = form.default_execute;
         // Renome do nome LÓGICO — só vai quando mudou (o nome da URL é o
         // original; um backend que ainda não aceita renome só 422 com o
         // motivo no banner).
@@ -478,6 +485,8 @@ export function ModelDialog({
           routing_enabled: form.routing_enabled,
           allow_fallback: form.allow_fallback,
           cached_input_price: cached,
+          default_plan: form.default_plan,
+          default_execute: form.default_execute,
         });
       }
       onSaved();
@@ -715,6 +724,22 @@ export function ModelDialog({
               onChange={(e) => set("is_default", e.target.checked)}
             />
             {t("admin.modelDialog.isDefault")}
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={form.default_plan}
+              onChange={(e) => set("default_plan", e.target.checked)}
+            />
+            {t("admin.modelDialog.defaultPlan")}
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={form.default_execute}
+              onChange={(e) => set("default_execute", e.target.checked)}
+            />
+            {t("admin.modelDialog.defaultExecute")}
           </label>
           <label>
             <input

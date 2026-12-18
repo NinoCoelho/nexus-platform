@@ -6,7 +6,7 @@ import { ReasoningPicker } from "./ReasoningPicker";
 import type { ReasoningChoice } from "../../apiRouting";
 import { MicButton } from "./voice/MicButton";
 import { QueueChips } from "./QueueChips";
-import { nextMode, type ChatMode } from "./modes";
+import { nextMode, type ChatMode, type RoleDefaults } from "./modes";
 import { usePicker } from "./usePicker";
 import { humanSize, type MsgAttachment, type QueuedItem } from "./chatUtils";
 import type { Attachments } from "./useAttachments";
@@ -26,6 +26,10 @@ type Props = {
   compactedAt: Date | null;
   chatModel: string;
   onModel: (m: string) => void;
+  /** Modelo do modo execução + setter: no modo plano o seletor vira matriz Plano × Execução. */
+  executeModel: string;
+  onExecuteModel: (m: string) => void;
+  onModelDefaults: (d: RoleDefaults) => void;
   mode: ChatMode;
   onMode: (m: ChatMode) => void;
   reasoning: ReasoningChoice;
@@ -118,7 +122,16 @@ export function Composer(p: Props) {
       )}
       <div className="composer-tools">
         <ContextRing snap={p.ctx} compactedAt={p.compactedAt} />
-        <ModelPicker value={p.chatModel} onChange={p.onModel} />
+        <ModelPicker
+          value={p.chatModel}
+          onChange={p.onModel}
+          onDefaults={p.onModelDefaults}
+          matrix={
+            p.mode === "plan"
+              ? { plan: p.chatModel, execute: p.executeModel, onPlan: p.onModel, onExecute: p.onExecuteModel }
+              : undefined
+          }
+        />
         <ReasoningPicker value={p.reasoning} onChange={p.onReasoning} model={p.chatModel} />
         <button
           type="button"
