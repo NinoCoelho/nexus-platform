@@ -61,8 +61,27 @@ fn jobs_dir(core: &Core) -> PathBuf {
     core.data_dir.join("jobs")
 }
 
+#[cfg(unix)]
 fn pid_alive(pid: i32) -> bool {
     pid > 1 && unsafe { libc::kill(pid, 0) } == 0
+}
+
+#[cfg(windows)]
+fn pid_alive(pid: i32) -> bool {
+    use windows_sys::Win32::{Foundation::CloseHandle, System::Threading::OpenProcess};
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    if pid <= 0 {
+        return false;
+    }
+    // SAFETY: OpenProcess/CloseHandle só recebem valores; o handle devolvido é fechado aqui mesmo.
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32);
+        if h.is_null() {
+            return false;
+        }
+        CloseHandle(h);
+    }
+    true
 }
 
 impl JobManager {

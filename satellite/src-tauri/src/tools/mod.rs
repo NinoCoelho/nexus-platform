@@ -221,6 +221,12 @@ pub fn os_label() -> &'static str {
 }
 
 /// Nome da máquina (gethostname). Só informativo: o alias que o agente usa é do usuário.
+#[cfg(windows)]
+pub fn hostname() -> String {
+    std::env::var("COMPUTERNAME").unwrap_or_default().trim().to_string()
+}
+
+#[cfg(not(windows))]
 pub fn hostname() -> String {
     let mut buf = [0u8; 256];
     // SAFETY: buf tem 256 bytes e gethostname escreve no máximo `len` (com NUL em caso de truncamento).
