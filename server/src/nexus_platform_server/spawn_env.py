@@ -9,6 +9,7 @@ prompt ou transcrição (invariante nº 15); revogação vale no próximo spawn.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from collections.abc import Callable
@@ -267,11 +268,13 @@ def _apply_model_caps(env: dict[str, str], config: Any, store: Any, user: dict[s
     # Herdado do ambiente do gateway não pode vazar para o worker.
     env.pop("NEXUS_LLM_CONTEXT_WINDOW", None)
     env.pop("NEXUS_LLM_TAGS", None)
+    env.pop("NEXUS_LLM_VISION_MODELS", None)
     try:
         plan = store.get_plan(str(user.get("plan_id") or ""))
         ns = SimpleNamespace(store=store, config=config)
         windows: list[int] = []
         vision = False
+        vision_names: list[str] = []
         for row in store.list_models(enabled_only=True):
             entry = _entry_from_row(ns, row)
             if entry is None or not model_allowed(plan, entry.name):
@@ -280,9 +283,13 @@ def _apply_model_caps(env: dict[str, str], config: Any, store: Any, user: dict[s
             if window > 0:
                 windows.append(window)
             vision = vision or entry.vision
+            if entry.vision:
+                vision_names.append(entry.name)
         if windows:
             env["NEXUS_LLM_CONTEXT_WINDOW"] = str(min(windows))
         if vision:
             env["NEXUS_LLM_TAGS"] = "vision"
+        # Quais modelos (por nome no gateway) veem imagens: o controle do desktop só roda neles.
+        env["NEXUS_LLM_VISION_MODELS"] = json.dumps(vision_names)
     except Exception:
         log.exception("capacidades de modelo: falha no spawn")

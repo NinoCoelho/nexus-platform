@@ -115,6 +115,10 @@ _DEFAULT_CORE = frozenset({
     # machine task, so hiding it behind tool_search costs a discovery round-trip
     # (and small models re-search instead of calling it). Inert when unregistered.
     "list_devices",
+    # Desktop control (registered only for groups with can_desktop). Hidden behind tool_search
+    # the model announced `desktop_observe` but could only emit `terminal` (observed: dozens of
+    # trivial shell calls until the loop guard fired) — it must be declared to be callable.
+    "desktop_observe", "desktop_act",
     # Phased plan files (Plan/Execute chat modes); must be callable without discovery.
     "plan",
     # Corporate KB (registered by the platform worker only when there is
@@ -124,6 +128,14 @@ _DEFAULT_CORE = frozenset({
     # configured, so these names are inert otherwise).
     "agent_delegate", "delegate_status",
 })
+
+# Core tools the HOST registers AFTER ``build_tool_registry`` returns (the worker adds its bridge
+# stubs once the core registry — and therefore this install — already ran). Filtering the core by
+# "is it in the registry right now" silently dropped them: the model had to ``tool_search`` for
+# ``list_devices`` / ``desktop_observe`` and, constrained to declared tools, never called them
+# (observed 2026-12-18). Advertising is by handler presence at call time, so listing them here
+# is inert when a host never registers them.
+_HOST_LATE_CORE = frozenset({"list_devices", "desktop_observe", "desktop_act"})
 
 # Core set for a short-context model (``overflow.PROFILE_MINIMAL``). The full
 # core costs ~3.2K tokens of schemas, which on an 8K window is more than the
@@ -585,7 +597,8 @@ def install_tool_discovery(registry: Any) -> bool:
         _CORE = frozenset(valid)
     else:
         # Keep defaults that actually exist (conditional tools may be absent).
-        _CORE = frozenset(n for n in _DEFAULT_CORE if n in (getattr(registry, "_handlers", {}) or {})) | {"tool_search"}
+        _present = getattr(registry, "_handlers", {}) or {}
+        _CORE = frozenset(n for n in _DEFAULT_CORE if n in _present or n in _HOST_LATE_CORE) | {"tool_search"}
 
     try:
         _STICKY_MAX = max(16, int(getattr(agent_cfg, "tool_discovery_sticky_max", 28) or 28))

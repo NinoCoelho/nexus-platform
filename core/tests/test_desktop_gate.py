@@ -75,3 +75,28 @@ def test_follow_up_in_a_desktop_session_stays_on_vision():
 
 def test_code_talk_about_screens_is_not_a_desktop_request():
     assert classify_turn(message="fix the login screen component, it renders twice", desktop_enabled=True) != "vision"
+
+
+# ── plataforma: o gateway (flag `vision` da tabela de modelos) é a autoridade ──
+@pytest.mark.parametrize(("chosen", "expected"), [
+    ("GLM-Flash", True), ("glm-flash", True), ("GLM+", True), ("GLM", False),
+    (None, True), ("auto", True), ("_env/default", True), ("auto:cheapest", True),
+])
+def test_gateway_flag_decides_in_platform_mode(monkeypatch, chosen, expected):
+    monkeypatch.setenv("NEXUS_LLM_VISION_MODELS", json.dumps(["GLM-Flash", "GLM+"]))
+    t = ctx.CHOSEN_MODEL.set(chosen)
+    try:
+        assert desktop_gate.turn_has_vision() is expected
+        assert desktop_gate.vision_model_ids() == ["GLM-Flash", "GLM+"]
+    finally:
+        ctx.CHOSEN_MODEL.reset(t)
+
+
+def test_gateway_without_any_vision_model_refuses_even_for_auto(monkeypatch):
+    monkeypatch.setenv("NEXUS_LLM_VISION_MODELS", "[]")
+    t = ctx.CHOSEN_MODEL.set("auto")
+    try:
+        assert desktop_gate.turn_has_vision() is False
+        assert "No vision model is configured" in json.loads(desktop_gate.refusal("desktop_act"))["error"]["message"]
+    finally:
+        ctx.CHOSEN_MODEL.reset(t)
