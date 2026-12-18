@@ -3,11 +3,44 @@ import { ChevronRight, Loader2, MessagesSquare, Wrench } from "lucide-react";
 import { api } from "../../api";
 import { Dialog } from "../ui";
 import { useT } from "../../i18n";
-import type { ToolStep } from "./chatUtils";
+import type { BotRef, ToolStep } from "./chatUtils";
+import { IconByName, type BotItem } from "./bots";
 import { consultEntries, type ConsultEntry } from "./consult";
 import { RichMarkdown } from "../markdown/RichMarkdown";
 
 type Row = { role: string; content: string };
+
+// Lista de bots compartilhada entre painéis (uma busca por carga da página).
+let botsCache: Promise<BotItem[]> | null = null;
+function useBotList(): BotItem[] {
+  const [bots, setBots] = useState<BotItem[]>([]);
+  useEffect(() => {
+    let alive = true;
+    botsCache ??= api<BotItem[]>("GET", "/api/bots")
+      .then((l) => (Array.isArray(l) ? l : []))
+      .catch(() => {
+        botsCache = null;
+        return [];
+      });
+    botsCache.then((l) => alive && setBots(l));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return bots;
+}
+
+const norm = (h?: string) => (h ?? "").replace(/^@/, "").toLowerCase();
+
+/** Avatar do bot (ícone + cor configurados), no mesmo estilo do seletor de bots. */
+function BotAvatar({ bot }: { bot?: Pick<BotItem, "icon" | "color"> }) {
+  const color = bot?.color || "var(--accent)";
+  return (
+    <span className="bot-avatar consult-avatar" style={{ color }} aria-hidden>
+      <IconByName name={bot?.icon || "Sparkles"} size={14} color={bot?.color || undefined} />
+    </span>
+  );
+}
 
 /** Transcrição completa da sessão filha (o bot consultado, com o que ele fez). */
 function TranscriptDialog({ entry, onClose }: { entry: ConsultEntry; onClose: () => void }) {
@@ -42,8 +75,10 @@ function TranscriptDialog({ entry, onClose }: { entry: ConsultEntry; onClose: ()
 }
 
 /** Diálogo entre o dono do chat e os bots que ele consultou neste turno. */
-export function BotDialogPanel({ steps }: { steps: ToolStep[] }) {
+export function BotDialogPanel({ steps, owner }: { steps: ToolStep[]; owner?: BotRef | null }) {
   const { t } = useT();
+  const bots = useBotList();
+  const ownerBot = owner ? bots.find((b) => (owner.id && b.id === owner.id) || norm(b.handle) === norm(owner.handle)) : undefined;
   const entries = consultEntries(steps);
   const running = entries.some((e) => e.status === "running");
   const [open, setOpen] = useState<boolean | null>(null);
@@ -64,10 +99,15 @@ export function BotDialogPanel({ steps }: { steps: ToolStep[] }) {
         <div className="consult-body">
           {entries.map((e) => (
             <div key={e.id} className="consult-round">
+              <div className="consult-row owner">
               <div className="consult-bubble owner">
                 <span className="consult-from">→ @{e.handle}</span>
                 <RichMarkdown text={e.ask} />
               </div>
+              <BotAvatar bot={ownerBot} />
+              </div>
+              <div className="consult-row bot">
+              <BotAvatar bot={bots.find((b) => norm(b.handle) === e.handle)} />
               <div className={`consult-bubble bot${e.status === "error" ? " failed" : ""}`}>
                 <span className="consult-from">
                   @{e.handle}{e.name && e.name !== e.handle ? ` · ${e.name}` : ""}
@@ -94,6 +134,7 @@ export function BotDialogPanel({ steps }: { steps: ToolStep[] }) {
                     {t("chat.consult.transcript")}
                   </button>
                 )}
+              </div>
               </div>
             </div>
           ))}

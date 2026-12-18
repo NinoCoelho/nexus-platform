@@ -110,7 +110,7 @@ export function AssistantMsg({
     <div className="msg-assistant-wrap">
       {bot && <span className="bot-chip">@{bot.handle} · {bot.name}</span>}
       <ThinkingRow text={reasoning} live={reasoningLive} hint={hint} />
-      {tools && tools.some((s) => s.name === CONSULT_TOOL) && <BotDialogPanel steps={tools} />}
+      {tools && tools.some((s) => s.name === CONSULT_TOOL) && <BotDialogPanel steps={tools} owner={bot} />}
       {tools && tools.some((s) => s.name !== CONSULT_TOOL) && (
         <ToolTimeline steps={tools.filter((s) => s.name !== CONSULT_TOOL)} planCard={false} />
       )}
