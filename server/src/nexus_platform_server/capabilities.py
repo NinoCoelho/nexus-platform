@@ -119,6 +119,8 @@ FEATURE_DEFAULTS: dict[str, bool] = {
     "can_workflows": False,
     # Controle do desktop (screenshot + mouse/teclado no satélite): opt-in por grupo.
     "can_desktop": False,
+    # Dashboards publicáveis (snapshot no gateway, link público/restrito): opt-in por grupo.
+    "can_dashboards": False,
 }
 
 
@@ -137,7 +139,8 @@ def feature_snapshot(plan: dict[str, Any] | None) -> dict[str, bool]:
 GLOBAL_VOICE_KEY = "voice"
 GLOBAL_SEARCH_KEY = "search"
 GLOBAL_AGENT_KEY = "agent"
-GLOBAL_KEYS = (GLOBAL_VOICE_KEY, GLOBAL_SEARCH_KEY, GLOBAL_AGENT_KEY)
+GLOBAL_BRANDING_KEY = "branding"
+GLOBAL_KEYS = (GLOBAL_VOICE_KEY, GLOBAL_SEARCH_KEY, GLOBAL_AGENT_KEY, GLOBAL_BRANDING_KEY)
 
 
 def capability_env(

@@ -28,6 +28,7 @@ def test_defaults_open_except_yolo() -> None:
         "can_yolo_jobs": False,
         "can_workflows": False,
         "can_desktop": False,
+        "can_dashboards": False,
     }
     assert feature_snapshot(None)["can_desktop"] is False
     assert feature_snapshot(None)["can_yolo_session"] is False
