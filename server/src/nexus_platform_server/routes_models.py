@@ -438,6 +438,8 @@ def create_model(payload: ModelPayload, request: Request) -> dict[str, Any]:
     _require_provider(store, payload.provider_id)
     if _find_model(store, payload.name) is not None:
         raise ApiProblem(409, "model already exists", code="model_exists")
+    if (payload.default_plan or payload.default_execute) and not payload.enabled:
+        raise ApiProblem(409, "a disabled model cannot be the plan/execute default", code="default_role_disabled")
     store.upsert_model(
         name=payload.name,
         # base_url/api_key_env não vêm mais do payload (v2.1): o dono é o

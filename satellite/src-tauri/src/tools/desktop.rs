@@ -320,9 +320,13 @@ static INPUT_LOCK: Mutex<()> = Mutex::new(());
 static HOLDER: Mutex<String> = Mutex::new(String::new());
 const INPUT_WAIT: Duration = Duration::from_secs(20);
 
-fn acquire_input(bot: &Bot, wait: Duration) -> Result<MutexGuard<'static, ()>, ToolError> {
+fn acquire_input(bot: &Bot, wait: Duration, cancel: &AtomicBool) -> Result<MutexGuard<'static, ()>, ToolError> {
     let deadline = Instant::now() + wait;
     loop {
+        // Chamada cancelada enquanto esperava a vez: nunca age depois do cancelamento.
+        if cancel.load(Ordering::SeqCst) {
+            return Err(ToolError::new("cancelled", "cancelado"));
+        }
         match INPUT_LOCK.try_lock() {
             Ok(g) => {
                 *HOLDER.lock().unwrap_or_else(|e| e.into_inner()) = bot.name.clone();
@@ -422,14 +426,18 @@ pub fn needs_label(action: &str) -> bool {
     matches!(action, "click" | "double_click" | "right_click" | "drag")
 }
 
-/// Radicais (EN/PT/ES) de rótulos cujo clique é difícil de desfazer: enviar, apagar, pagar,
-/// comprar, confirmar... Comparação por prefixo de palavra, sem depender de acento.
-const DESTRUCTIVE_STEMS: &[&str] = &[
-    "send", "envi", "enviar", "delet", "apag", "elimin", "borr", "remov", "quit", "excl", "erase", "discard", "descart",
-    "pay", "pag", "buy", "compr", "purchas", "order", "pedi", "checkout", "subscri", "assin", "submit", "confirm",
-    "transfer", "publish", "publi", "post", "sign", "format", "reset", "restaur", "empty", "esvaz", "vaci", "uninstall",
-    "desinstal", "logout", "sair", "cancel", "unsubscri", "grant", "autoriz", "permit", "accept", "aceit", "acept", "agree",
-    "concord", "finaliz", "finish", "place", "emit", "wire", "donate", "doar",
+/// Radicais sem ambiguidade (EN/PT/ES): qualquer palavra que COMECE com eles conta.
+const DESTRUCTIVE_PREFIXES: &[&str] = &[
+    "delet", "apag", "elimin", "remov", "exclu", "excluir", "erase", "discard", "descart", "purchas", "checkout",
+    "subscri", "assin", "submit", "confirm", "transfer", "publish", "publica", "restaur", "uninstall", "desinstal",
+    "unsubscri", "autoriz", "finaliz", "donate", "envia", "envio", "envie",
+];
+/// Palavras curtas que só contam inteiras (como prefixo pegariam "page", "signal", "wireless",
+/// "placeholder", "postal", "formatting"...).
+const DESTRUCTIVE_WORDS: &[&str] = &[
+    "send", "pay", "pago", "pagar", "pagamento", "buy", "compra", "comprar", "order", "pedido", "pedir", "post",
+    "sign", "quit", "reset", "format", "empty", "vaciar", "esvaziar", "borrar", "accept", "aceitar", "aceptar",
+    "agree", "concordo", "grant", "permitir", "allow", "emitir", "finish", "wire", "doar", "formatar",
 ];
 
 /// O `label` descreve uma ação difícil de desfazer? (Reduz o risco; não é garantia: o rótulo vem
@@ -439,7 +447,7 @@ pub fn is_destructive_label(label: &str) -> bool {
         .to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
-        .any(|w| DESTRUCTIVE_STEMS.iter().any(|st| w.starts_with(st)))
+        .any(|w| DESTRUCTIVE_WORDS.contains(&w) || DESTRUCTIVE_PREFIXES.iter().any(|st| w.starts_with(st)))
 }
 
 /// Esta chamada de `desktop_act` precisa de confirmação própria, mesmo dentro de uma sessão aprovada.
@@ -473,15 +481,25 @@ pub async fn act(ctx: &Ctx) -> ToolResult {
         o.remove("_bot");
     }
     let mut cancel = ctx.cancel.clone();
-    let work = tokio::task::spawn_blocking(move || perform(&args, &bot));
+    let stop = std::sync::Arc::new(AtomicBool::new(false));
+    let stop2 = stop.clone();
+    let work = tokio::task::spawn_blocking(move || perform_cancellable(&args, &bot, &stop2));
     tokio::select! {
         r = work => r.map_err(|e| ToolError::failed(e.to_string()))?,
-        _ = cancel.cancelled() => Err(ToolError::new("cancelled", "cancelado")),
+        _ = cancel.cancelled() => {
+            stop.store(true, Ordering::SeqCst);
+            Err(ToolError::new("cancelled", "cancelado"))
+        }
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(test)]
 fn perform(args: &Value, bot: &Bot) -> ToolResult {
+    perform_cancellable(args, bot, &AtomicBool::new(false))
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn perform_cancellable(args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResult {
     use enigo::{Axis, Button, Direction, Enigo, Key, Keyboard, Mouse, Settings};
     use xcap::Monitor;
 
@@ -508,7 +526,7 @@ fn perform(args: &Value, bot: &Bot) -> ToolResult {
     }
 
     // Um mouse, um teclado: ações de bots diferentes entram uma por vez.
-    let _input = acquire_input(bot, INPUT_WAIT)?;
+    let _input = acquire_input(bot, INPUT_WAIT, cancel)?;
     let mut en = Enigo::new(&Settings::default())
         .map_err(|e| ToolError::new("input_failed", format!("sem acesso à entrada ({e}). No macOS libere em Ajustes do Sistema > Privacidade e Segurança > Acessibilidade")))?;
     let fail = |e: enigo::InputError| ToolError::new("input_failed", e.to_string());
@@ -678,7 +696,7 @@ fn glide(en: &mut enigo::Enigo, bot: &Bot, to: (i32, i32)) -> Result<(), enigo::
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn perform(_args: &Value, _bot: &Bot) -> ToolResult {
+fn perform_cancellable(_args: &Value, _bot: &Bot, _cancel: &AtomicBool) -> ToolResult {
     Err(ToolError::new("unsupported_platform", "desktop_act só existe no macOS e no Windows"))
 }
 
@@ -765,10 +783,12 @@ mod tests {
     #[test]
     fn destructive_labels_cover_en_pt_es() {
         for l in ["Send", "botão Enviar", "Delete file", "Apagar tudo", "Pagar agora", "Comprar", "Confirm purchase",
-                  "Eliminar cuenta", "Submit", "Transferir R$ 500", "Sign out", "Aceitar e continuar", "Empty trash"] {
+                  "Eliminar cuenta", "Submit", "Transferir R$ 500", "Sign out", "Aceitar e continuar", "Empty trash",
+                  "Enviar mensagem", "Pay now", "Borrar todo"] {
             assert!(is_destructive_label(l), "{l}");
         }
-        for l in ["7", "Calculator button 7", "campo de busca", "Open", "File menu", "Próximo", "Scroll bar"] {
+        for l in ["7", "Calculator button 7", "campo de busca", "Open", "File menu", "Próximo", "Scroll bar", "Next page", "Página inicial", "Signal", "Wireless",
+                  "Placeholder", "Postal code", "Formatting toolbar", "Environment", "Cancelar", "Permitted apps"] {
             assert!(!is_destructive_label(l), "{l}");
         }
         assert!(is_destructive_act(&json!({"action": "click", "label": "Send"})));
@@ -846,12 +866,17 @@ mod tests {
         resume();
         let a = Bot { id: "a".into(), name: "Alfa".into(), color: String::new() };
         let b = Bot { id: "b".into(), name: "Beta".into(), color: String::new() };
-        let held = acquire_input(&a, Duration::from_millis(50)).unwrap();
-        let e = acquire_input(&b, Duration::from_millis(60)).unwrap_err();
+        let held = acquire_input(&a, Duration::from_millis(50), &AtomicBool::new(false)).unwrap();
+        let e = acquire_input(&b, Duration::from_millis(60), &AtomicBool::new(false)).unwrap_err();
         assert_eq!(e.code, "desktop_busy");
         assert!(e.message.contains("Alfa"));
         drop(held);
-        assert!(acquire_input(&b, Duration::from_millis(50)).is_ok());
+        assert!(acquire_input(&b, Duration::from_millis(50), &AtomicBool::new(false)).is_ok());
+        // cancelado enquanto espera: não pega a vez nem age depois
+        let held = acquire_input(&a, Duration::from_millis(50), &AtomicBool::new(false)).unwrap();
+        let e = acquire_input(&b, Duration::from_secs(5), &AtomicBool::new(true)).unwrap_err();
+        assert_eq!(e.code, "cancelled");
+        drop(held);
     }
 
     // ── Testes ao vivo (mexem no computador real): `cargo test --lib live_ -- --ignored --nocapture`

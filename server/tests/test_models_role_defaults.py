@@ -68,3 +68,14 @@ def test_user_catalog_exposes_the_flags(tmp_path: Path) -> None:
     assert by["m2"]["default_plan"] and not by["m2"]["default_execute"]
     assert by["m1"]["default_execute"] and not by["m1"]["default_plan"]
     assert store.set_model_role_default("nope", "plan", True) is False
+
+
+def test_create_disabled_with_a_role_is_refused(tmp_path: Path) -> None:
+    from nexus_platform_server.errors import ApiProblem  # type: ignore[attr-defined]
+
+    store = PlatformStore(tmp_path / "platform.db")
+    request = _request(store, _config(tmp_path))
+    pid = _provider_with_key(store)
+    with pytest.raises(ApiProblem):
+        routes_models.create_model(
+            ModelPayload(name="x", provider_id=pid, upstream_model="x", enabled=False, default_plan=True), request)
