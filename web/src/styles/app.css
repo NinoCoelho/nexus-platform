@@ -1778,3 +1778,45 @@ button:where([class^="at-"], [class*=" at-"], [class^="ax-"], [class*=" ax-"],
 }
 
 .nav-badge { margin-left: auto; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--bg); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
+
+/* Cartão do plano (tool `plan`) */
+.plan-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-menu);
+  font-size: 13px;
+  margin-bottom: var(--space-2);
+  max-width: var(--measure, 720px);
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface);
+}
+.plan-head { display: flex; align-items: center; gap: var(--space-2); justify-content: space-between; }
+.plan-title { font-weight: 600; }
+.plan-status, .plan-gate {
+  font-size: 11px; padding: 1px 8px; border-radius: 999px;
+  background: var(--border); color: var(--text-secondary);
+}
+.plan-status.executing, .plan-status.approved { background: var(--warning-bg); color: var(--warning); }
+.plan-status.done { background: var(--success-bg); color: var(--success); }
+.plan-status.abandoned { background: var(--danger-bg); color: var(--danger); }
+.plan-gate.user { background: var(--warning-bg); color: var(--warning); }
+.plan-progress { color: var(--text-muted); font-size: 12px; margin: 2px 0 var(--space-2); }
+.plan-phases, .plan-steps { list-style: none; margin: 0; padding: 0; }
+.plan-phase-head {
+  display: flex; align-items: center; gap: 6px; width: 100%;
+  background: none; border: 0; padding: 4px 0; cursor: pointer; color: inherit; text-align: left;
+}
+.plan-phase-head .rot { transform: rotate(90deg); }
+.plan-phase.current .plan-phase-name { font-weight: 600; }
+.plan-phase-name { flex: 1; }
+.plan-phase-count { color: var(--text-muted); font-size: 12px; }
+.plan-phase-body { padding: 0 0 var(--space-2) 19px; }
+.plan-step { display: flex; align-items: baseline; gap: 6px; padding: 2px 0; }
+.plan-step-mark { display: inline-flex; align-self: center; color: var(--text-muted); }
+.plan-step.done .plan-step-mark { color: var(--success); }
+.plan-step.failed .plan-step-mark { color: var(--danger); }
+.plan-step.done .plan-step-text, .plan-step.skipped .plan-step-text { color: var(--text-muted); }
+.plan-step.skipped .plan-step-text { text-decoration: line-through; }
+.plan-step-note { color: var(--text-muted); font-size: 12px; }
+.plan-exit { margin: var(--space-1) 0 0; color: var(--text-secondary); font-size: 12px; }
+.plan-actions { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
+.plan-error { color: var(--danger); margin: var(--space-1) 0 0; }

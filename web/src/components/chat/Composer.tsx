@@ -6,6 +6,7 @@ import { ReasoningPicker } from "./ReasoningPicker";
 import type { ReasoningChoice } from "../../apiRouting";
 import { MicButton } from "./voice/MicButton";
 import { QueueChips } from "./QueueChips";
+import { CHAT_MODES, nextMode, type ChatMode } from "./modes";
 import { usePicker } from "./usePicker";
 import { humanSize, type MsgAttachment, type QueuedItem } from "./chatUtils";
 import type { Attachments } from "./useAttachments";
@@ -25,6 +26,8 @@ type Props = {
   compactedAt: Date | null;
   chatModel: string;
   onModel: (m: string) => void;
+  mode: ChatMode;
+  onMode: (m: ChatMode) => void;
   reasoning: ReasoningChoice;
   onReasoning: (r: ReasoningChoice) => void;
   queued: QueuedItem[];
@@ -81,6 +84,11 @@ export function Composer(p: Props) {
         return;
       }
     }
+    if (e.key === "Tab" && e.shiftKey) {
+      e.preventDefault();
+      p.onMode(nextMode(p.mode));
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       submit();
@@ -88,7 +96,7 @@ export function Composer(p: Props) {
   }
 
   return (
-    <div className="composer">
+    <div className={`composer${p.mode !== "auto" ? ` composer--${p.mode}` : ""}`}>
       <QueueChips items={p.queued} onRemove={p.onRemoveQueued} />
       {att.pending.length > 0 && (
         <div className="composer-attachments">
@@ -164,6 +172,20 @@ export function Composer(p: Props) {
           <ContextRing snap={p.ctx} compactedAt={p.compactedAt} />
           <ModelPicker value={p.chatModel} onChange={p.onModel} />
           <ReasoningPicker value={p.reasoning} onChange={p.onReasoning} model={p.chatModel} />
+          <div className="mode-switch" role="radiogroup" aria-label={t("chat.mode.label")} title={t("chat.mode.hint")}>
+            {CHAT_MODES.map((m) => (
+              <button
+                key={m}
+                type="button"
+                role="radio"
+                aria-checked={p.mode === m}
+                className={p.mode === m ? "on" : ""}
+                onClick={() => p.onMode(m)}
+              >
+                {t(`chat.mode.${m}`)}
+              </button>
+            ))}
+          </div>
           <MicButton
             disabled={!bot}
             onText={(txt) => p.setInput((cur) => (cur.trim() ? `${cur.trimEnd()} ${txt}` : txt))}

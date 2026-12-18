@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Check, ChevronRight, Loader2, Wrench, X } from "lucide-react";
 import type { ToolStep } from "./chatUtils";
 import { previewOf } from "./toolProgress";
+import { PlanCard } from "./PlanCard";
+import { latestPlan } from "./planModel";
 import { fmtNumber, useT } from "../../i18n";
 
 function fmtDuration(ms?: number): string {
@@ -51,7 +53,20 @@ function LiveOutput({ progress }: { progress: NonNullable<ToolStep["progress"]> 
 }
 
 /** Linha do tempo compacta das ferramentas usadas na resposta. */
-export function ToolTimeline({ steps }: { steps: ToolStep[] }) {
+export function ToolTimeline({ steps: all }: { steps: ToolStep[] }) {
+  // `plan` vira um cartão (último resultado = estado atual); só cai na linha
+  // do tempo se o resultado não puder ser lido (ou ainda estiver rodando).
+  const plan = latestPlan(all);
+  const steps = plan ? all.filter((s) => s.name !== "plan" || latestPlan([s]) === null) : all;
+  return (
+    <>
+      {plan && <PlanCard result={plan} />}
+      {steps.length > 0 && <ToolList steps={steps} />}
+    </>
+  );
+}
+
+function ToolList({ steps }: { steps: ToolStep[] }) {
   const { t } = useT();
   const running = steps.some((s) => s.status === "running");
   const [open, setOpen] = useState<boolean | null>(null);

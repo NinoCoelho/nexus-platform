@@ -44,6 +44,8 @@ export type SendArgs = {
   botId: string;
   /** Modelo explícito ("" = automático). */
   model: string;
+  /** Modo do chat; "auto" (ou ausente) = comportamento atual, não envia. */
+  mode?: string;
   /** Raciocínio do composer ("auto"/ausente = não envia). */
   reasoning?: string;
   attachments: MsgAttachment[];
@@ -411,6 +413,7 @@ export function useChatStream(opts: {
     const payload: Record<string, unknown> = { message: a.text, surface: "web", project_id: a.botId };
     if (sidRef.current) payload.session_id = sidRef.current;
     if (a.model) payload.model = a.model;
+    payload.mode = a.mode ?? "auto";
     if (a.reasoning && a.reasoning !== "auto") payload.inference = { reasoning: a.reasoning };
     if (a.attachments.length) {
       payload.attachments = a.attachments.map((x) => ({ vault_path: x.vaultPath, mime_type: x.mime }));

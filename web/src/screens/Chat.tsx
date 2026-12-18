@@ -4,6 +4,10 @@ import { api, sseStream } from "../api";
 import { Button } from "../components/Button";
 import { ConfirmDialog, Dialog } from "../components/ui";
 import { loadChatModel, AUTO_CHAT_MODEL } from "../components/ModelPicker";
+import {
+  CHAT_MODE_KEY, MODEL_BY_MODE_KEY, loadMode, loadModelByMode, type ChatMode, type ModelByMode,
+} from "../components/chat/modes";
+import { PlanActionsContext } from "../components/chat/PlanCard";
 import { VaultLinkProvider } from "../components/chat/VaultLink";
 import { BotFormDialog, type BotForm } from "../components/chat/BotFormDialog";
 import { BotSwitcher } from "../components/chat/BotSwitcher";
@@ -42,7 +46,15 @@ export default function Chat({
   const [input, setInput] = useState("");
   // Modelo do composer: "auto" delega ao roteador do gateway; nome explícito
   // vai no payload do envio (e o erro do proxy volta como banner do chat).
-  const [chatModel, setChatModel] = useState<string>(loadChatModel);
+  // Modo (auto/plan/execute) e um modelo por modo; sem a chave nova, os três
+  // nascem do valor antigo de `nxp-chat-model`.
+  const [mode, setModeState] = useState<ChatMode>(loadMode);
+  const [modelByMode, setModelByMode] = useState<ModelByMode>(() => {
+    let store: Storage | null = null;
+    try { store = localStorage; } catch { /* Storage bloqueado */ }
+    return loadModelByMode(store, loadChatModel());
+  });
+  const chatModel = modelByMode[mode];
   const [reasoning, setReasoning] = useState<ReasoningChoice>(loadReasoning);
   const [pageError, setPageError] = useState("");
   const [search, setSearch] = useState("");
@@ -314,9 +326,19 @@ export default function Chat({
 
   // ---- ações do composer -----------------------------------------------------
   function changeChatModel(m: string) {
-    setChatModel(m);
+    const next = { ...modelByMode, [mode]: m };
+    setModelByMode(next);
     try {
-      localStorage.setItem("nxp-chat-model", m);
+      localStorage.setItem(MODEL_BY_MODE_KEY, JSON.stringify(next));
+    } catch {
+      /* Storage cheio/bloqueado — segue só em memória */
+    }
+  }
+
+  function changeMode(m: ChatMode) {
+    setModeState(m);
+    try {
+      localStorage.setItem(CHAT_MODE_KEY, m);
     } catch {
       /* Storage cheio/bloqueado — segue só em memória */
     }
@@ -330,6 +352,7 @@ export default function Chat({
   const sendArgs = (extra: { attachments: import("../components/chat/chatUtils").MsgAttachment[] }) => ({
     botId: selected?.id ?? "",
     model: chatModel !== AUTO_CHAT_MODEL ? chatModel : "",
+    mode,
     reasoning,
     restoreInput: setInput,
     ...extra,
@@ -341,6 +364,14 @@ export default function Chat({
     if (busy && attachments.length) { chat.setError(tr("chat.err.attachBusy")); return; }
     setPageError("");
     void chat.send({ ...sendArgs({ attachments }), text });
+  }
+
+  // Aprova o plano no servidor, vira para Execute e dispara a execução (o modo
+  // vai explícito: o state de `mode` só atualiza no próximo render).
+  async function approvePlan(path: string) {
+    await api("POST", "/api/plans/approve-plan", { path });
+    changeMode("execute");
+    void chat.send({ ...sendArgs({ attachments: [] }), mode: "execute", text: tr("chat.plan.executeMsg") });
   }
 
   function resend() {
@@ -499,6 +530,7 @@ export default function Chat({
 
   return (
     <VaultLinkProvider value={{ sessionId: sid, onOpenInVault }}>
+    <PlanActionsContext.Provider value={{ approve: approvePlan }}>
     <div className="chat-wrap">
       <div className="chat-main">
         {satJustConnected && (
@@ -615,6 +647,8 @@ export default function Chat({
           compactedAt={chat.compactedAt}
           chatModel={chatModel}
           onModel={changeChatModel}
+          mode={mode}
+          onMode={changeMode}
           reasoning={reasoning}
           onReasoning={changeReasoning}
           queued={chat.queued}
@@ -726,6 +760,7 @@ export default function Chat({
         onClose={() => setDeleting(null)}
       />
     </div>
+    </PlanActionsContext.Provider>
     </VaultLinkProvider>
   );
 }

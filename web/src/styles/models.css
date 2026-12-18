@@ -445,3 +445,17 @@
 .routing-classifier h3 { margin: 0; }
 .routing-classifier-fields { display: grid; gap: var(--space-2); max-width: 560px; }
 .routing-classifier-fields label { display: grid; gap: 4px; font-size: 12.5px; }
+
+/* Modo do chat (Auto · Plan · Execute) */
+.mode-switch {
+  display: inline-flex; height: 30px; padding: 2px; gap: 2px; flex: none;
+  border: 1px solid var(--border); border-radius: var(--radius-pill);
+}
+.mode-switch button {
+  border: 0; background: none; color: var(--text-muted); cursor: pointer;
+  padding: 0 10px; border-radius: var(--radius-pill); font: inherit; font-size: var(--text-xs);
+}
+.mode-switch button:hover { color: var(--text); }
+.mode-switch button.on { background: var(--accent-subtle); color: var(--accent); font-weight: 600; }
+.composer--plan .composer-box,
+.composer--execute .composer-box { border-color: var(--accent); }

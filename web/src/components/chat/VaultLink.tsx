@@ -44,6 +44,11 @@ export function vaultUrlTransform(url: string): string {
 type Ctx = { sessionId: string | null; onOpenInVault?: (path: string) => void };
 const VaultLinkContext = createContext<Ctx>({ sessionId: null });
 
+/** Navega para um arquivo no vault (undefined fora do chat completo). */
+export function useOpenInVault(): ((path: string) => void) | undefined {
+  return useContext(VaultLinkContext).onOpenInVault;
+}
+
 export function VaultLinkProvider({ value, children }: { value: Ctx; children: ReactNode }) {
   return <VaultLinkContext.Provider value={value}>{children}</VaultLinkContext.Provider>;
 }
