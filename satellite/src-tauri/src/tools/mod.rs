@@ -5,6 +5,8 @@ pub mod browser;
 pub mod credential;
 pub mod delegate;
 pub mod desktop;
+#[cfg(target_os = "macos")]
+pub mod bg;
 pub mod fs;
 pub mod jobs;
 pub mod net;
