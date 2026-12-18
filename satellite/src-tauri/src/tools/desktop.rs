@@ -30,6 +30,21 @@ pub async fn run(ctx: &Ctx) -> ToolResult {
     }
 }
 
+/// Windows: sem consciência de DPI por monitor, `xcap` (pixels físicos) e `enigo` (coordenadas
+/// virtualizadas) discordam em telas com escala ≠ 100% e o clique cai fora. Pede PER_MONITOR_V2
+/// uma única vez; se o processo já tem uma (o Tauri costuma definir), a chamada só falha, sem efeito.
+#[cfg(target_os = "windows")]
+fn ensure_dpi_aware() {
+    use windows_sys::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    // SAFETY: chamada Win32 sem ponteiros do chamador; a constante é um handle pseudo-contexto.
+    ONCE.call_once(|| unsafe {
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    });
+}
+#[cfg(not(target_os = "windows"))]
+fn ensure_dpi_aware() {}
+
 /// Dimensões de saída preservando a proporção, com o maior lado limitado a `max_edge`.
 pub fn fit_dims(w: u32, h: u32, max_edge: u32) -> (u32, u32) {
     let long = w.max(h);
@@ -46,6 +61,7 @@ fn observe(args: &Value) -> ToolResult {
     use image::{imageops::FilterType, DynamicImage};
     use xcap::{Monitor, Window};
 
+    ensure_dpi_aware();
     let monitors = Monitor::all().map_err(|e| permission_hint(&e.to_string()))?;
     if monitors.is_empty() {
         return Err(ToolError::new("no_display", "nenhum monitor encontrado"));
@@ -503,6 +519,7 @@ fn perform_cancellable(args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResu
     use enigo::{Axis, Button, Direction, Enigo, Key, Keyboard, Mouse, Settings};
     use xcap::Monitor;
 
+    ensure_dpi_aware();
     if is_halted() {
         return Err(ToolError::new(
             "halted",

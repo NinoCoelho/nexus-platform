@@ -1,0 +1,64 @@
+name: satellite-desktop-check
+
+# Compila e testa o satélite COM GUI no macOS e no Windows (o `satellite-linux` só cobre o CLI puro).
+# Existe porque o controle do desktop (xcap/enigo/HUD/cursor, windows-sys, objc2) tem código por SO
+# que nenhum teste local no outro SO alcança: um erro de compilação no Windows só apareceria na hora
+# de publicar. Não publica nada.
+on:
+  pull_request:
+    paths:
+      - "satellite/**"
+      - ".github/workflows/satellite-desktop-check.yml"
+  push:
+    branches: [main]
+    paths:
+      - "satellite/**"
+      - ".github/workflows/satellite-desktop-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: satellite
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: satellite/package-lock.json
+
+      # O `tauri::generate_context!` embute `../dist`: sem o frontend o build nem começa.
+      - name: Frontend
+        run: |
+          npm ci
+          npm run build
+          npm test
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: satellite/src-tauri
+
+      - name: cargo check (GUI)
+        working-directory: satellite/src-tauri
+        run: cargo check --locked --all-targets
+
+      - name: cargo test (lib + integração)
+        working-directory: satellite/src-tauri
+        run: cargo test --locked
+
+      - name: cargo check (CLI puro)
+        working-directory: satellite/src-tauri
+        run: cargo check --locked --no-default-features
