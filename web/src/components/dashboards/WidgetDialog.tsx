@@ -1,0 +1,101 @@
+import { useEffect, useState } from "react";
+import { Button } from "../Button";
+import { Dialog } from "../ui";
+import { useT } from "../../i18n";
+import VaultPicker from "./VaultPicker";
+import { WIDGET_TYPES, draftFromWidget, emptyDraft, sourceKind, validateDraft, type EditorWidget, type WidgetDraft } from "./editorModel";
+
+const TABLE_EXTS = [".csv", ".tsv"];
+/** Extensões compatíveis por tipo de widget de arquivo. */
+const PATH_ACCEPT: Record<string, string[] | undefined> = {
+  note: [".md"], kanban: [".md"], calendar: [".md"],
+  csv: [".csv", ".tsv"], datatable: [".csv", ".tsv", ".md"],
+  image: [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"],
+};
+
+/** Adicionar (initial = null) ou editar um widget: título, tipo, fonte no vault e config básica. */
+export default function WidgetDialog({ open, initial, onSave, onClose }: {
+  open: boolean;
+  initial: EditorWidget | null;
+  onSave: (d: WidgetDraft) => Promise<void>;
+  onClose: () => void;
+}) {
+  const { t } = useT();
+  const [d, setD] = useState<WidgetDraft>(emptyDraft());
+  const [errs, setErrs] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [serverErr, setServerErr] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    setD(initial ? draftFromWidget(initial) : emptyDraft());
+    setErrs([]);
+    setServerErr("");
+  }, [open, initial]);
+
+  const kind = sourceKind(d.type);
+  const set = (p: Partial<WidgetDraft>) => setD((x) => ({ ...x, ...p }));
+
+  const submit = async () => {
+    const e = validateDraft(d);
+    setErrs(e);
+    if (e.length) return;
+    setBusy(true);
+    setServerErr("");
+    try { await onSave(d); } catch (x) { setServerErr((x as Error).message); } finally { setBusy(false); }
+  };
+
+  return (
+    <Dialog
+      open={open}
+      wide
+      title={initial ? t("dashboards.widgetDialog.edit") : t("dashboards.widgetDialog.add")}
+      onClose={onClose}
+      actions={<>
+        <Button variant="secondary" onClick={onClose}>{t("common.cancel")}</Button>
+        <Button variant="primary" loading={busy} onClick={() => void submit()}>{t("common.save")}</Button>
+      </>}
+    >
+      <form className="de-form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        <div className="field">
+          <label htmlFor="dw-type">{t("dashboards.widgetDialog.type")}</label>
+          <select id="dw-type" className="input" value={d.type} onChange={(e) => set({ type: e.target.value })}>
+            {WIDGET_TYPES.map((w) => <option key={w.type} value={w.type}>{t(`dashboards.type.${w.type}` as never)}</option>)}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="dw-title">{t("dashboards.widgetDialog.title")}</label>
+          <input id="dw-title" className="input" value={d.title} onChange={(e) => set({ title: e.target.value })} />
+        </div>
+        {(kind === "path" || kind === "opt_path") && (
+          <div className="field">
+            <label>{t(kind === "path" ? "dashboards.widgetDialog.file" : "dashboards.widgetDialog.fileOpt")}</label>
+            <VaultPicker accept={PATH_ACCEPT[d.type]} label={t("dashboards.widgetDialog.file")} value={d.path ? [d.path] : []} onChange={(v) => set({ path: v[0] ?? "" })} />
+            <span className="help">{t(`dashboards.hint.${d.type}` as never)}</span>
+          </div>
+        )}
+        {kind === "query" && (
+          <>
+            <div className="field">
+              <label>{t("dashboards.widgetDialog.tables")}</label>
+              <VaultPicker multiple withFolders accept={TABLE_EXTS} label={t("dashboards.widgetDialog.tables")} value={d.tables} onChange={(v) => set({ tables: v })} />
+            </div>
+            <div className="field">
+              <label htmlFor="dw-query">{t("dashboards.widgetDialog.query")}</label>
+              <textarea id="dw-query" className="input de-code" rows={4} spellCheck={false} value={d.query} onChange={(e) => set({ query: e.target.value })} />
+              <span className="help">{t("dashboards.widgetDialog.queryHelp")}</span>
+            </div>
+          </>
+        )}
+        {d.type === "text" && (
+          <div className="field">
+            <label htmlFor="dw-text">{t("dashboards.widgetDialog.text")}</label>
+            <textarea id="dw-text" className="input" rows={4} value={d.text} onChange={(e) => set({ text: e.target.value })} />
+          </div>
+        )}
+        {errs.length > 0 && <ul className="de-err" role="alert">{errs.map((k) => <li key={k}>{t(k as never)}</li>)}</ul>}
+        {serverErr && <p className="de-err" role="alert">{serverErr}</p>}
+      </form>
+    </Dialog>
+  );
+}

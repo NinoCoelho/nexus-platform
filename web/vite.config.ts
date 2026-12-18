@@ -10,8 +10,10 @@ export default defineConfig({
     port: 1900,
     proxy: {
       "/api": gateway,
+      "/dashboards-pub": gateway,
       "/auth": gateway,
       "/admin": gateway,
+      "/directory": gateway,
       "/quota": gateway,
       "/healthz": gateway,
     },

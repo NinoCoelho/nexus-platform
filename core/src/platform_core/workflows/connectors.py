@@ -26,6 +26,7 @@ _GROUPS: dict[str, tuple[str, str, str]] = {
     "search": ("web", "Web", "globe"),
     "heartbeat": ("heartbeat", "Heartbeat", "clock"),
     "knowledge": ("knowledge", "Knowledge", "book"),
+    "dashboard": ("dashboard", "Dashboards", "monitor"),
 }
 _READONLY = re.compile(r"(^|_)(read|list|get|search|view|query|find|stats|status|describe|fetch)(_|$)")
 

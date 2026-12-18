@@ -6,6 +6,7 @@ import {
   Database,
   Columns3,
   Workflow,
+  LayoutDashboard,
   Brain,
   Lightbulb,
   MessageSquare,
@@ -31,10 +32,12 @@ import Vault from "./screens/Vault";
 import Kanban from "./screens/Kanban";
 import Workflows from "./screens/Workflows";
 import { ApprovalBanner } from "./components/satellite/ApprovalBanner";
+import { OPEN_DASHBOARD_EVENT } from "./components/dashboards/PublishWidgetDialog";
 import { featureAllowed, type EngineConfig } from "./components/settings/common";
 import Calendar from "./screens/Calendar";
 // Apps (painel, gráficos, tabelas) é pesado: só baixa quando o usuário abre a tela.
 const Apps = lazy(() => import("./screens/Apps"));
+const Dashboards = lazy(() => import("./screens/Dashboards"));
 import Admin from "./screens/Admin";
 import Sessions from "./screens/Sessions";
 import Knowledge from "./screens/Knowledge";
@@ -46,6 +49,9 @@ const SuggestionsInbox = lazy(() => import("./components/suggestions/Suggestions
 import { useSuggestionCount } from "./components/suggestions/SuggestionsInbox";
 import { NotificationsProvider } from "./components/notifications/NotificationsProvider";
 import { NotificationsHeader } from "./components/notifications/NotificationsHeader";
+import { dashboardSlug } from "./components/dashboards/model";
+// Visualizador de dashboards (/d/<slug>): tela cheia, sem o shell, funciona sem sessão.
+const DashboardViewer = lazy(() => import("./components/dashboards/DashboardViewer"));
 
 type View =
   | "loading"
@@ -57,6 +63,7 @@ type View =
   | "calendar"
   | "kanban"
   | "workflows"
+  | "dashboards"
   | "apps"
   | "mente"
   | "suggestions"
@@ -70,6 +77,7 @@ const NAV: { id: View; icon: React.ReactNode }[] = [
   { id: "calendar", icon: <CalendarDays size={16} /> },
   { id: "kanban", icon: <Columns3 size={16} /> },
   { id: "workflows", icon: <Workflow size={16} /> },
+  { id: "dashboards", icon: <LayoutDashboard size={16} /> },
   { id: "apps", icon: <Database size={16} /> },
   { id: "mente", icon: <Brain size={16} /> },
   { id: "suggestions", icon: <Lightbulb size={16} /> },
@@ -83,6 +91,7 @@ const NAV_KEYS = {
   calendar: "shell.nav.calendar",
   kanban: "shell.nav.kanban",
   workflows: "shell.nav.workflows",
+  dashboards: "shell.nav.dashboards",
   apps: "shell.nav.apps",
   mente: "shell.nav.mente",
   suggestions: "shell.nav.suggestions",
@@ -93,9 +102,23 @@ const SIDEBAR_KEY = "nxp-sidebar-w";
 const COLLAPSED_KEY = "nxp-sidebar-collapsed";
 
 export default function App() {
+  const slug = dashboardSlug(window.location.pathname);
+  if (slug) return <Suspense fallback={null}><DashboardViewer slug={slug} /></Suspense>;
+  return <Shell />;
+}
+
+function Shell() {
   const { t } = useT();
   const [view, setView] = useState<View>("loading");
   const [workflowsAllowed, setWorkflowsAllowed] = useState(false);
+  const [dashboardsAllowed, setDashboardsAllowed] = useState(false);
+  const [pendingDashboard, setPendingDashboard] = useState<string | null>(null);
+  // "Abrir dashboard" do toast de Publicar em dashboard (widget de app).
+  useEffect(() => {
+    const h = (e: Event) => { setPendingDashboard(String((e as CustomEvent).detail)); setView("dashboards"); };
+    window.addEventListener(OPEN_DASHBOARD_EVENT, h);
+    return () => window.removeEventListener(OPEN_DASHBOARD_EVENT, h);
+  }, []);
   const [satelliteAllowed, setSatelliteAllowed] = useState(false);
   const signedIn = view !== "loading" && view !== "auth";
   // Permissão do grupo (can_workflows): esconde o item de menu quando não liberado.
@@ -104,9 +127,10 @@ export default function App() {
     api<EngineConfig>("GET", "/api/config")
       .then((c) => {
         setWorkflowsAllowed(featureAllowed(c, "can_workflows"));
+        setDashboardsAllowed(featureAllowed(c, "can_dashboards"));
         setSatelliteAllowed(featureAllowed(c, "can_satellite"));
       })
-      .catch(() => { setWorkflowsAllowed(false); setSatelliteAllowed(false); });
+      .catch(() => { setWorkflowsAllowed(false); setDashboardsAllowed(false); setSatelliteAllowed(false); });
   }, [signedIn]);
   const [me, setMe] = useState<Me | null>(null);
   // Idioma da conta (null = seguir o navegador) vale assim que o perfil chega.
@@ -263,7 +287,7 @@ export default function App() {
           <span className="brand-word">nexus</span>
         </div>
         <nav>
-          {NAV.filter((item) => item.id !== "workflows" || workflowsAllowed).map((item) => (
+          {NAV.filter((item) => (item.id !== "workflows" || workflowsAllowed) && (item.id !== "dashboards" || dashboardsAllowed)).map((item) => (
             <button
               key={item.id}
               className={`nav-item ${view === item.id ? "active" : ""}`}
@@ -344,6 +368,11 @@ export default function App() {
         )}
         {view === "kanban" && <Kanban />}
         {view === "workflows" && <Workflows />}
+        {view === "dashboards" && (
+          <Suspense fallback={<p className="ax-note ax-loading">{t("common.loading")}</p>}>
+            <Dashboards openId={pendingDashboard} onOpenConsumed={() => setPendingDashboard(null)} />
+          </Suspense>
+        )}
         {view === "calendar" && <Calendar />}
         {view === "apps" && (
           <Suspense fallback={<p className="ax-note ax-loading">{t("common.loading")}</p>}>

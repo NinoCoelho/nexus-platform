@@ -178,6 +178,14 @@ CREATE TABLE IF NOT EXISTS models(
 CREATE TABLE IF NOT EXISTS global_settings(
   key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at TEXT
 );
+CREATE TABLE IF NOT EXISTS published_dashboards(
+  slug TEXT PRIMARY KEY, owner_user_id TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
+  access TEXT NOT NULL DEFAULT 'private',
+  group_ids_json TEXT NOT NULL DEFAULT '[]', user_ids_json TEXT NOT NULL DEFAULT '[]',
+  snapshot_json TEXT NOT NULL DEFAULT '{}', branding_json TEXT,
+  version INTEGER NOT NULL DEFAULT 1, updated_at TEXT,
+  published INTEGER NOT NULL DEFAULT 1
+);
 CREATE TABLE IF NOT EXISTS router_config(
   id INTEGER PRIMARY KEY CHECK (id=1), default_model TEXT, fallback_model TEXT,
   complex_enabled INTEGER, complex_model TEXT, updated_at TEXT
@@ -1997,6 +2005,80 @@ class PlatformStore:
                 (key, json.dumps(value, ensure_ascii=False), _now_iso()),
             )
             self._conn.commit()
+
+    # --- dashboards publicados (slug permanente: despublicar não libera) -----
+    def get_published_dashboard(self, slug: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT * FROM published_dashboards WHERE slug = ?", (slug,)
+        ).fetchone()
+        return dict(row) if row else None
+
+    def published_dashboard_owners(self) -> set[str]:
+        """Donos com ao menos um dashboard publicado (published=1) — consulta barata."""
+        rows = self._conn.execute(
+            "SELECT DISTINCT owner_user_id FROM published_dashboards WHERE published = 1"
+        ).fetchall()
+        return {str(r["owner_user_id"]) for r in rows}
+
+    def upsert_published_dashboard(
+        self,
+        slug: str,
+        owner_user_id: str,
+        *,
+        title: str,
+        access: str,
+        group_ids: list[str],
+        user_ids: list[str],
+        snapshot: dict[str, Any],
+        branding: dict[str, Any] | None,
+        updated_at: str,
+    ) -> int | None:
+        """Cria/atualiza e devolve a nova ``version``; None se o slug é de outro dono."""
+        with self.write_lock:
+            row = self._conn.execute(
+                "SELECT owner_user_id, version FROM published_dashboards WHERE slug = ?",
+                (slug,),
+            ).fetchone()
+            if row and str(row["owner_user_id"]) != owner_user_id:
+                return None
+            version = int(row["version"]) + 1 if row else 1
+            self._conn.execute(
+                "INSERT INTO published_dashboards(slug, owner_user_id, title, access,"
+                " group_ids_json, user_ids_json, snapshot_json, branding_json, version,"
+                " updated_at, published) VALUES(?,?,?,?,?,?,?,?,?,?,1)"
+                " ON CONFLICT(slug) DO UPDATE SET title=excluded.title,"
+                " access=excluded.access, group_ids_json=excluded.group_ids_json,"
+                " user_ids_json=excluded.user_ids_json, snapshot_json=excluded.snapshot_json,"
+                " branding_json=excluded.branding_json, version=excluded.version,"
+                " updated_at=excluded.updated_at, published=1",
+                (
+                    slug, owner_user_id, title, access,
+                    json.dumps(group_ids), json.dumps(user_ids),
+                    json.dumps(snapshot, ensure_ascii=False),
+                    json.dumps(branding, ensure_ascii=False) if branding else None,
+                    version, updated_at,
+                ),
+            )
+            self._conn.commit()
+            return version
+
+    def unpublish_dashboard(self, slug: str, owner_user_id: str) -> bool | None:
+        """True = despublicado; False = slug inexistente; None = de outro dono."""
+        with self.write_lock:
+            row = self._conn.execute(
+                "SELECT owner_user_id FROM published_dashboards WHERE slug = ?", (slug,)
+            ).fetchone()
+            if not row:
+                return False
+            if str(row["owner_user_id"]) != owner_user_id:
+                return None
+            self._conn.execute(
+                "UPDATE published_dashboards SET published = 0, version = version + 1"
+                " WHERE slug = ?",
+                (slug,),
+            )
+            self._conn.commit()
+            return True
 
     def delete_global_setting(self, key: str) -> None:
         with self.write_lock:

@@ -192,6 +192,9 @@ def _with_host(out: dict[str, Any]) -> dict[str, Any]:
     from ... import host_policy
 
     out["host"] = {"features": host_policy.features(), "locked": _locked_keys()}
+    branding = host_policy.global_section("branding")
+    if branding:
+        out["host"]["branding"] = branding
     return out
 
 

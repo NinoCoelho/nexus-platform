@@ -224,6 +224,11 @@ do_start() {
   say "subindo o gateway em $HOST:$PORT (log: $LOG_FILE)…"
   [ "$HOST" = "127.0.0.1" ] || say "  escutando em $HOST: acessível pela rede (a autenticação é do próprio gateway)"
   cd "$REPO" || return 1
+  # Os workers falam com o gateway por esta URL (proxy LLM, publicação de
+  # dashboards…). Sem derivá-la de --port, uma instância em outra porta mandaria
+  # tudo para o gateway padrão (18900). Um valor já definido (ex.: secrets.env,
+  # proxy reverso) tem precedência.
+  export NEXUS_PLATFORM_GATEWAY_URL="${NEXUS_PLATFORM_GATEWAY_URL:-http://127.0.0.1:$PORT}"
   NEXUS_PLATFORM_HOME="$HOME_DIR" nohup uv run uvicorn nexus_platform_server.app:create_app \
     --factory --host "$HOST" --port "$PORT" --timeout-graceful-shutdown 5 \
     >>"$LOG_FILE" 2>&1 &

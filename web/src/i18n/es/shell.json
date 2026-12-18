@@ -64,6 +64,7 @@
   "shell.nav.suggestions": "Sugerencias",
   "shell.palette.kw.suggestions": "skills sueños propuestas revisar bandeja",
   "shell.nav.workflows": "Workflows",
+  "shell.nav.dashboards": "Paneles",
   "shell.approvals.title": "Aprobaciones del equipo",
   "shell.approvals.pending": "Solicitud de control del equipo",
   "shell.approvals.bot": "Bot",

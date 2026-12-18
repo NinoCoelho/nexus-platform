@@ -1,0 +1,89 @@
+/** Lógica pura do visualizador de dashboards (sem React; testada em model.test.mjs). */
+
+export const GRID_COLS = 12;
+export const STALE_MS = 24 * 3600 * 1000;
+
+export interface SnapshotWidget {
+  id: string;
+  type: string;
+  title?: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  data: Record<string, unknown> | null;
+  error?: string | null;
+}
+
+// Marca única do app (admin → gateway → snapshot): ver web/src/branding.ts.
+export type { Branding } from "../../branding";
+import type { Branding } from "../../branding";
+
+export interface Snapshot {
+  version?: number;
+  slug: string;
+  title: string;
+  updated_at: string;
+  branding?: Branding | null;
+  access?: { mode?: string };
+  widgets: SnapshotWidget[];
+}
+
+const int = (v: unknown, fallback: number): number => {
+  const n = Math.floor(Number(v));
+  return Number.isFinite(n) ? n : fallback;
+};
+
+/** Ordem de leitura (y, depois x): usada no DOM e na visão compacta de coluna única. */
+export function sortWidgets<T extends { id: string; x: number; y: number }>(ws: readonly T[]): T[] {
+  return [...ws].sort((a, b) => int(a.y, 0) - int(b.y, 0) || int(a.x, 0) - int(b.x, 0) || a.id.localeCompare(b.id));
+}
+
+/** Posição no grid de 12 colunas (linhas 1-based), com x/w/h saneados. */
+export function gridPlacement(w: Pick<SnapshotWidget, "x" | "y" | "w" | "h">) {
+  const x = Math.min(GRID_COLS - 1, Math.max(0, int(w.x, 0)));
+  const span = Math.min(GRID_COLS - x, Math.max(1, int(w.w, 1)));
+  const y = Math.max(0, int(w.y, 0));
+  const h = Math.max(1, int(w.h, 1));
+  return { col: `${x + 1} / span ${span}`, row: `${y + 1} / span ${h}`, x, y, w: span, h };
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** "dd/MM/yyyy HH:mm" no fuso do leitor (ou em `timeZone`, para testes). "" se inválido. */
+export function formatStamp(iso: string | null | undefined, timeZone?: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(d);
+  const g = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return `${pad(Number(g("day")))}/${pad(Number(g("month")))}/${g("year")} ${pad(Number(g("hour")))}:${pad(Number(g("minute")))}`;
+}
+
+/** Defasado = `updated_at` mais velho que o limite (worker parado). Data inválida não alarma. */
+export function isStale(iso: string | null | undefined, now: number = Date.now(), limitMs: number = STALE_MS): boolean {
+  if (!iso) return false;
+  const t = new Date(iso).getTime();
+  return Number.isFinite(t) && now - t > limitMs;
+}
+
+/** Refetch só se a versão mudou (ou se ainda não há versão conhecida). */
+export function versionChanged(current: unknown, next: unknown): boolean {
+  if (next == null) return false;
+  if (current == null) return true;
+  return String(current) !== String(next);
+}
+
+/** Extrai o slug de `/d/<slug>` (com ou sem barra final); null para outros caminhos. */
+export function dashboardSlug(pathname: string): string | null {
+  const m = /^\/d\/([A-Za-z0-9_-]+)\/?$/.exec(pathname);
+  return m ? m[1] : null;
+}
+
+/** URL de fonte aceita só se for https. */
+export function safeFontUrl(url: string | null | undefined): string | null {
+  return url && /^https:\/\//i.test(url) ? url : null;
+}

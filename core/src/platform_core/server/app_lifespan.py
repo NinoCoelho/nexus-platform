@@ -798,6 +798,8 @@ def create_lifespan(state: dict[str, Any]):
         _notice_orphan_workflows()
         from .workflow_wiring import start_workflows
         start_workflows(app, agent, sessions)
+        from .dashboard_wiring import start_dashboards
+        await start_dashboards(app, agent)
         _startup_heartbeat_calendar(
             app, agent, sessions, job_tracker, publish_job_event,
         )
@@ -814,6 +816,8 @@ def create_lifespan(state: dict[str, Any]):
             _shutdown_heartbeat(app)
             from .workflow_wiring import stop_workflows
             await stop_workflows(app)
+            from .dashboard_wiring import stop_dashboards
+            await stop_dashboards(app)
             _shutdown_local_llm()
             _shutdown_ocr()
             _shutdown_memory_store()

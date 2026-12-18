@@ -12,7 +12,9 @@
     "check:i18n": "node scripts/check-i18n.mjs",
     "test:i18n": "node --test scripts/i18n.test.mjs",
     "test:chat": "node --test src/components/chat/consult.test.mjs",
+    "test:branding": "node --test src/branding.test.mjs",
     "test:canvas": "node --test src/components/workflows/canvasModel.test.mjs",
+    "test:dashboards": "node --test src/components/dashboards/model.test.mjs src/components/dashboards/editorModel.test.mjs src/components/dashboards/vizAdapter.test.mjs src/components/dashboards/approval.test.mjs src/components/dashboards/directoryModel.test.mjs src/components/dashboards/publishModel.test.mjs src/components/dashboards/liveModel.test.mjs",
     "test:editor": "node --test src/components/workflows/editor/editor.test.mjs",
     "test:e2e": "bash e2e/run.sh"
   },
@@ -36,6 +38,7 @@
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "react-grid-layout": "^3.1.0",
     "react-markdown": "^10.1.0",
     "recharts": "^3.11.3",
     "remark-gfm": "^4.0.1",

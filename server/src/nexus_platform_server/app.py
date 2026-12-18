@@ -51,10 +51,12 @@ from .routes_catalog import user_router as catalog_user_router
 from .routes_skills import user_router as skills_user_router
 from .routes_skills import admin_router as skills_admin_router
 from .routes_satellite import public_router as satellite_public_router
+from .routes_dashboards import router as dashboards_pub_router
+from .routes_directory import router as directory_router
 from .signing import CommandSigner
 from .routes_satellite import router as satellite_router
-from .routes_satellite_app import router as satellite_app_router
 from .routes_satellite_approvals import router as satellite_approvals_router
+from .routes_satellite_app import router as satellite_app_router
 from .routes_sessions import router as sessions_router
 from .push_apns import NullPushSender
 from .routes_devices import ensure_schema as ensure_push_schema
@@ -193,8 +195,8 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(sessions_router)  # /api/sessions/overview — antes do catch-all
     app.include_router(devices_router)  # /api/devices/push — antes do catch-all
     app.include_router(satellite_router)
-    app.include_router(satellite_app_router)  # /relay/version, /relay/whoami, /download/satellite
     app.include_router(satellite_approvals_router)  # /api/satellite/approvals, /{id}/desktop-halt
+    app.include_router(satellite_app_router)  # /relay/version, /relay/whoami, /download/satellite
     app.include_router(terminal_admin_router)
     app.include_router(terminal_user_router)  # /api/terminal/workspace — antes do catch-all /api
     app.include_router(socket_admin_router)
@@ -206,6 +208,8 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(extension_router)  # /ext/*, /downloads/chrome (extensão Chrome remota)
     app.include_router(satellite_public_router)  # POST /satellite/pair (código → token)
     app.include_router(mobile_router)  # /mobile/* (pareamento do app iOS por QR)
+    app.include_router(directory_router)  # /directory/groups|users — antes do catch-all
+    app.include_router(dashboards_pub_router)  # /dashboards-pub/*, /d/{slug} — antes do SPA fallback
     install_ext_cors(app)
     # catch-all /api POR ÚLTIMO — tudo que sobra vai pro worker do usuário
     app.include_router(api_proxy_router)

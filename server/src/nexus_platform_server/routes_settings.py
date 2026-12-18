@@ -14,7 +14,8 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from .auth import Principal
-from .capabilities import GLOBAL_AGENT_KEY, GLOBAL_SEARCH_KEY, GLOBAL_VOICE_KEY
+from .branding import validate_branding
+from .capabilities import GLOBAL_AGENT_KEY, GLOBAL_BRANDING_KEY, GLOBAL_SEARCH_KEY, GLOBAL_VOICE_KEY
 from .errors import ApiProblem
 
 router = APIRouter(prefix="/admin/settings")
@@ -155,5 +156,24 @@ def put_agent(payload: AgentLimits, request: Request) -> dict[str, Any]:
     _master(request)
     value = payload.model_dump(exclude_none=True)
     request.app.state.platform.store.set_global_setting(GLOBAL_AGENT_KEY, value)
+    _refresh_all(request)
+    return value
+
+
+@router.get("/branding")
+def get_branding(request: Request) -> dict[str, Any]:
+    _master(request)
+    return request.app.state.platform.store.get_global_setting(GLOBAL_BRANDING_KEY) or {}
+
+
+@router.put("/branding")
+async def put_branding(request: Request) -> dict[str, Any]:
+    _master(request)
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    value = validate_branding(body)
+    request.app.state.platform.store.set_global_setting(GLOBAL_BRANDING_KEY, value)
     _refresh_all(request)
     return value

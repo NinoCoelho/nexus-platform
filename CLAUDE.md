@@ -29,6 +29,14 @@ O worker e o servidor importam **somente** `platform_core` (`platform_core.agent
 - Satélite: `docs/satellite-hooks.md` e `docs/satellite-sensors.md`.
 - Testes: `cd core && uv run pytest tests -q` (`test_workflows_*.py`); web: `npm run test:canvas`.
 
+## Dashboards publicáveis
+
+- Core: `core/src/platform_core/dashboards/` (model, service, widgets, sql_sandbox, snapshot, publisher, gateway_sink, approvals, app_import); tool do agente `tools/dashboard_publish_tool.py`; skill `core/skills/dashboard-builder/`; rotas `core/src/platform_core/server/routes/dashboards.py`; ligação em `server/dashboard_wiring.py`.
+- Gateway: `server/src/nexus_platform_server/routes_dashboards.py` (`/dashboards-pub/*`, `/d/{slug}`), `routes_directory.py` (`/directory/*`), `branding.py`, tabela `published_dashboards` em `db.py`, keep-alive em `supervisor.py`.
+- Web: `web/src/screens/Dashboards.tsx`, `web/src/components/dashboards/`.
+- Definição no vault (`dashboards/<id>.yaml`), snapshot no gateway, liberado por grupo com `can_dashboards`. Regras: seção "Dashboards publicáveis" do `core/CLAUDE.md`.
+- Testes: `cd core && uv run pytest tests -q` (`test_dashboards_*.py`, `test_dashboard_publish_tool.py`); gateway: `server/tests/test_dashboards_pub.py`, `test_branding.py`, `test_directory.py`, `test_worker_keepalive_dashboards.py`; web: `npm run test:dashboards`.
+
 ## Release do satélite (obrigatório a cada versão)
 
 1. Bump em `satellite/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json}`, commit, tag `satellite-vX.Y.Z`, push (o CI `satellite-linux` publica o release com os binários Linux).
