@@ -25,7 +25,7 @@ def test_contract_shape_and_broken_widget_does_not_break(svc):
     svc.add_widget(d.id, {"id": "t", "type": "text", "config": {"text": "ok"}})
     d = svc.set_access(d.id, {"mode": "restricted", "groups": ["g1"], "users": ["u1"]})
     snap = build_snapshot(d)
-    assert list(snap) == ["version", "slug", "title", "updated_at", "branding", "access", "widgets"]
+    assert list(snap) == ["version", "slug", "title", "updated_at", "branding", "access", "refresh", "widgets"]
     assert snap["version"] == 1 and snap["slug"] == d.slug and snap["title"] == "Vendas"
     assert snap["branding"] is None
     assert snap["access"] == {"mode": "restricted", "groups": ["g1"], "users": ["u1"]}

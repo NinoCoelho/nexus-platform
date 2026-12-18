@@ -25,6 +25,11 @@ _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,80}-[a-z0-9]{6}$")
 _SUFFIX_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
 _MAX_COORD = 1000
 
+# Automatic refresh (time-based republish). "off" = only when the vault changes.
+REFRESH_SECONDS: dict[str, int] = {"30s": 30, "1m": 60, "5m": 300, "15m": 900, "1h": 3600}
+REFRESH_VALUES = ("off", *REFRESH_SECONDS)
+_REFRESH_HINT = "deve ser um de " + ", ".join(REFRESH_VALUES)
+
 
 class DashboardError(ValueError):
     def __init__(self, errors: list[str]) -> None:
@@ -44,6 +49,19 @@ def slugify(text: str) -> str:
 
 def new_slug(title: str) -> str:
     return f"{slugify(title)}-{''.join(secrets.choice(_SUFFIX_ALPHABET) for _ in range(6))}"
+
+
+def refresh_seconds(value: str | None) -> int | None:
+    """Seconds for a refresh value; ``None`` for off/inherit/absent."""
+    return REFRESH_SECONDS.get(value) if isinstance(value, str) else None
+
+
+def effective_refresh(d: "Dashboard", w: "Widget") -> int | None:
+    """Seconds between recomputes of ``w`` (None = never by time): widget value, else the dashboard's."""
+    own = w.config.get("refresh")
+    if own in (None, "inherit"):
+        return refresh_seconds(d.refresh)
+    return refresh_seconds(own)
 
 
 @dataclass
@@ -83,13 +101,19 @@ class Dashboard:
     widgets: list[Widget] = field(default_factory=list)
     access: Access = field(default_factory=Access)
     updated_at: str = ""
+    refresh: str = "off"
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "id": self.id, "title": self.title, "slug": self.slug,
+            "id": self.id, "title": self.title, "slug": self.slug, "refresh": self.refresh,
             "widgets": [w.to_dict() for w in self.widgets],
             "access": self.access.to_dict(), "updated_at": self.updated_at,
         }
+
+    def refresh_interval(self) -> int | None:
+        """Smallest effective widget refresh (seconds), or None when nothing refreshes by time."""
+        vals = [v for w in self.widgets if (v := effective_refresh(self, w))]
+        return min(vals) if vals else None
 
     def content_fingerprint(self) -> list[dict[str, Any]]:
         """Layout + widget data (what bumps ``updated_at``); title/access do not."""
@@ -130,6 +154,9 @@ def parse_widget(raw: Any, errs: list[str], index: int = 0) -> Widget | None:
     if not isinstance(config, dict):
         errs.append(f"{where}: 'config' deve ser um mapa")
         config = {}
+    wr = config.get("refresh")
+    if wr is not None and wr != "inherit" and wr not in REFRESH_VALUES:
+        errs.append(f"{where}: config.refresh {_REFRESH_HINT} ou inherit")
     title = raw.get("title")
     if isinstance(title, str) and title.strip():  # top-level title is shorthand for config.title
         config = {**config, "title": title.strip()}
@@ -185,12 +212,18 @@ def from_dict(doc: Any) -> Dashboard:
     ids = [w.id for w in widgets]
     errs.extend(f"widget {i}: id duplicado" for i in sorted({i for i in ids if ids.count(i) > 1}))
     access = parse_access(doc.get("access"), errs)
+    refresh = doc.get("refresh", "off")
+    if refresh is None:
+        refresh = "off"
+    if refresh not in REFRESH_VALUES:
+        errs.append(f"'refresh' {_REFRESH_HINT}")
+        refresh = "off"
     updated = doc.get("updated_at") or ""
     if errs:
         raise DashboardError(errs)
     return Dashboard(
         id=str(did), title=str(title).strip(), slug=str(slug), widgets=widgets,
-        access=access, updated_at=str(updated),
+        access=access, updated_at=str(updated), refresh=str(refresh),
     )
 
 

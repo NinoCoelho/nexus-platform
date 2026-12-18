@@ -3,7 +3,7 @@
 Contract (consumed by the gateway)::
 
     {"version": 1, "slug", "title", "updated_at", "branding": None,
-     "access": {"mode", "groups", "users"},
+     "access": {"mode", "groups", "users"}, "refresh": "off"|"30s"|...,
      "widgets": [{"id", "type", "title", "x", "y", "w", "h", "data", "error"}]}
 
 A widget that fails to resolve has ``data: None`` and an ``error`` string; it
@@ -68,5 +68,5 @@ def build_snapshot(dashboard: Dashboard) -> dict[str, Any]:
     return {
         "version": SNAPSHOT_VERSION, "slug": dashboard.slug, "title": dashboard.title,
         "updated_at": updated, "branding": None, "access": dashboard.access.to_dict(),
-        "widgets": widgets,
+        "refresh": dashboard.refresh, "widgets": widgets,
     }

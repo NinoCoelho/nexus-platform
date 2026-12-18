@@ -18,7 +18,7 @@ from ..dashboards.snapshot import build_snapshot
 _ACTIONS = [
     "list", "get", "create", "save", "add_widget", "update_widget", "remove_widget",
     "set_data", "import_app_widget", "preview", "publish", "unpublish", "set_access", "regenerate_slug",
-    "rename",
+    "rename", "set_refresh", "refresh_now",
 ]
 
 DASHBOARD_PUBLISH_MANAGE_TOOL = ToolSpec(
@@ -33,7 +33,9 @@ DASHBOARD_PUBLISH_MANAGE_TOOL = ToolSpec(
         "Atualize métricas com set_data (não edite YAML à mão). "
         "Ações: list | get | create | save | add_widget | update_widget | remove_widget | "
         "set_data | import_app_widget | preview | publish | unpublish | set_access | regenerate_slug | rename "
-        "(id, title: muda só o título; o endereço /d/<slug> não muda). "
+        "(id, title: muda só o título; o endereço /d/<slug> não muda) | "
+        "set_refresh (id, refresh: off|30s|1m|5m|15m|1h; atualização automática do dashboard, padrão off = só quando o vault muda; "
+        "por widget use config.refresh = inherit|off|valor) | refresh_now (id: recalcula e publica agora; 1 a cada 5 s). "
         "SEGURANÇA: o agente NÃO pode tornar um dashboard público (set_access/save -> public) nem "
         "adicionar/alterar 'source' ou importar widget de app em dashboard já público; essas ações "
         "falham e exigem que o usuário faça pela tela Publicar. Restricted (com login), título, "
@@ -58,6 +60,11 @@ DASHBOARD_PUBLISH_MANAGE_TOOL = ToolSpec(
                 "description": "Campos a alterar (update_widget): type, title, source, config, x, y, w, h.",
             },
             "data": {"description": "Dados estáticos do widget (set_data): valor, lista, texto..."},
+            "refresh": {
+                "type": "string",
+                "enum": ["off", "30s", "1m", "5m", "15m", "1h"],
+                "description": "set_refresh: intervalo de atualização automática do dashboard.",
+            },
             "access": {
                 "type": "object",
                 "description": "set_access: {mode: private|public|restricted, groups: [], users: []}.",
@@ -132,6 +139,9 @@ async def handle_dashboard_publish_manage_tool(
             return json.dumps({"ok": True, **_summary(svc.set_data(did, wid, args.get("data")))})
         if action == "rename":
             return json.dumps({"ok": True, **_summary(svc.rename(did, args.get("title") or ""))})
+        if action == "set_refresh":
+            d = svc.set_refresh(did, args.get("refresh"))
+            return json.dumps({"ok": True, **_summary(d), "refresh": d.refresh})
         if action == "set_access":
             return json.dumps({"ok": True, **_summary(svc.set_access(did, args.get("access") or {}, "agent"))})
         if action == "regenerate_slug":
@@ -142,6 +152,13 @@ async def handle_dashboard_publish_manage_tool(
             old = svc.get(did).slug
             d = svc.regenerate_slug(did)
             return json.dumps({"ok": True, **_summary(d), "old_url": _url(old)})
+        if action == "refresh_now":
+            pub = publisher_getter() if publisher_getter else None
+            if pub is None:
+                return json.dumps({"ok": False, "error": "publisher not initialised"})
+            res = await pub.refresh_now(did)
+            return json.dumps({"ok": True, "id": did, "pushed": res["pushed"],
+                               "updated_at": res["snapshot"]["updated_at"]})
         if action in ("publish", "unpublish"):
             pub = publisher_getter() if publisher_getter else None
             if pub is None:

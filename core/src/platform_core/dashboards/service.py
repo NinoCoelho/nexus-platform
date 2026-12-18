@@ -159,7 +159,7 @@ class DashboardService:
                 item.update(
                     title=dash.title, slug=dash.slug, widgets=len(dash.widgets),
                     access=dash.access.mode, effective_access=eff, pending_approval=pending,
-                    updated_at=dash.updated_at, valid=True,
+                    updated_at=dash.updated_at, refresh=dash.refresh, valid=True,
                 )
             except (DashboardError, OSError) as e:
                 item.update(valid=False, errors=getattr(e, "errors", [str(e)]))
@@ -241,6 +241,19 @@ class DashboardService:
         if d.title == title:
             return d
         d.title = title
+        out = self._write(d)
+        self._emit(did, "content")
+        return out
+
+    def set_refresh(self, did: str, value: Any) -> Dashboard:
+        """Dashboard-level auto refresh; like the title it never moves ``updated_at`` or the slug."""
+        d = self.get(did)
+        raw = d.to_dict()
+        raw["refresh"] = value
+        new = from_dict(raw).refresh  # validates (PT-BR errors)
+        if new == d.refresh:
+            return d
+        d.refresh = new
         out = self._write(d)
         self._emit(did, "content")
         return out

@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from ...dashboards import widgets as widget_registry
 from ...dashboards.model import DashboardError, dump_yaml
-from ...dashboards.publisher import DashboardPublisher, NullSink, PublishFailed, SinkResult
+from ...dashboards.publisher import DashboardPublisher, NullSink, PublishFailed, RefreshRateLimited, SinkResult
 from ...dashboards.service import DashboardService
 from ...dashboards.snapshot import build_snapshot
 
@@ -47,8 +47,9 @@ class CreateBody(BaseModel):
     id: str | None = None
 
 
-class RenameBody(BaseModel):
-    title: str = ""
+class PatchBody(BaseModel):
+    title: str | None = None
+    refresh: Any = None  # validated by the service (PT-BR errors); None = not sent
 
 
 class DataBody(BaseModel):
@@ -132,9 +133,16 @@ async def save_dashboard(did: str, body: YamlBody, svc: DashboardService = Depen
 
 
 @router.patch("/{did}")
-async def rename_dashboard(did: str, body: RenameBody, svc: DashboardService = Depends(_svc)) -> dict[str, Any]:
-    """Rename only: the slug (public address) never changes."""
-    return _view(_call(svc.rename, did, body.title))
+async def patch_dashboard(did: str, body: PatchBody, svc: DashboardService = Depends(_svc)) -> dict[str, Any]:
+    """``{title?, refresh?}`` (at least one). Neither moves the slug (public address) or ``updated_at``."""
+    if body.title is None and body.refresh is None:
+        raise HTTPException(status_code=422, detail={"errors": ["informe title e/ou refresh"]})
+    d = None
+    if body.title is not None:
+        d = _call(svc.rename, did, body.title)
+    if body.refresh is not None:
+        d = _call(svc.set_refresh, did, body.refresh)
+    return _view(d)
 
 
 @router.delete("/{did}")
@@ -222,6 +230,25 @@ async def publish_dashboard(did: str, pub: DashboardPublisher = Depends(_publish
         "version": st["version"] if st["version"] is not None else snap.get("version"),
         "updated_at": snap["updated_at"], "delivered": not isinstance(pub.sink, NullSink),
     }
+
+
+@router.post("/{did}/refresh")
+async def refresh_dashboard(did: str, pub: DashboardPublisher = Depends(_publisher)) -> dict[str, Any]:
+    """"Update now": recompute and push (1 per 5 s per dashboard; 429 beyond that)."""
+    try:
+        res = await pub.refresh_now(did)
+    except RefreshRateLimited as e:
+        raise HTTPException(
+            status_code=429, detail={"errors": [str(e)]}, headers={"Retry-After": str(e.retry_after)},
+        ) from e
+    except DashboardError as e:
+        raise HTTPException(status_code=409, detail={"errors": e.errors}) from e
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="dashboard not found") from None
+    except PublishFailed as e:
+        raise _gateway_error(e.result) from e
+    return {"ok": True, "pushed": res["pushed"], "updated_at": res["snapshot"]["updated_at"],
+            "publish_status": _publish_status(pub, did)}
 
 
 @router.post("/{did}/unpublish")

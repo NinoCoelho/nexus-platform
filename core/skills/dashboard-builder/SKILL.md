@@ -67,6 +67,22 @@ size (default 4x3).
 
 Queries are `SELECT`/`WITH` only over the declared tables.
 
+## Automatic refresh
+
+By default a published dashboard is recomputed only when the vault changes
+(`refresh: off`). For data that changes without a vault event (calendar "today",
+synced sources, date-relative queries) set a time-based refresh:
+
+- Dashboard: `set_refresh` (id, refresh) with `off | 30s | 1m | 5m | 15m | 1h`.
+- Per widget: `config.refresh` in `add_widget`/`update_widget` = `inherit` (default,
+  uses the dashboard's), `off` (never by time) or a value. Widget value wins.
+- `refresh_now` (id) recomputes and publishes immediately (max 1 per 5 s).
+
+Use the longest interval that still looks fresh (5m-1h for most; 30s only for live
+boards). Static or vault-event-driven dashboards should stay `off`. Private or
+approval-held dashboards are never refreshed. Identical data is not re-pushed and
+`updated_at` only moves when data changed.
+
 ## Rules
 
 - Never edit the YAML by hand; use the actions.
