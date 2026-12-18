@@ -42,6 +42,7 @@
 		74F6991B6E31ED9F345DC454 /* Newsreader-SemiBoldItalic.ttf in Resources */ = {isa = PBXBuildFile; fileRef = CB2D8B72C9519C5EE0561CFC /* Newsreader-SemiBoldItalic.ttf */; };
 		78B98FF17A74BF0F97E20937 /* VaultDocumentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54046D85A3969EFC1258193E /* VaultDocumentView.swift */; };
 		7B3509091559BC37D1ADE0CD /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB4F39A6D985BA9249E870F0 /* DashboardView.swift */; };
+		80A01EC0F0195A34C665CCEA /* PlanCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9597EC546EF36A052B8F4250 /* PlanCard.swift */; };
 		82993592E39609E588355B60 /* StubProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0522525E00E56DC01619FAE8 /* StubProtocol.swift */; };
 		886EB3E024AC862E465D5A1A /* VaultMediaView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFAEE4AFB6D3D59B24D6CA1B /* VaultMediaView.swift */; };
 		88AEEFB37F9674E2023ABB2C /* NoteEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12C57451CD87EC2A6073C850 /* NoteEditorView.swift */; };
@@ -114,6 +115,7 @@
 		88B753D1ED1B53C6D13C5B8E /* mermaid.min.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = mermaid.min.js; sourceTree = "<group>"; };
 		8A04E71064C444D5D79B0132 /* ChartSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChartSpec.swift; sourceTree = "<group>"; };
 		956EC38C8018B4F5AA8C4620 /* Voice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Voice.swift; sourceTree = "<group>"; };
+		9597EC546EF36A052B8F4250 /* PlanCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanCard.swift; sourceTree = "<group>"; };
 		9ADB5CBE429CE9CFD5243377 /* AuthClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthClient.swift; sourceTree = "<group>"; };
 		9E8F2B10D63259DED17A7943 /* RichBlocks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RichBlocks.swift; sourceTree = "<group>"; };
 		A3BF7C6B9CB770E33184AE6E /* CalendarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarView.swift; sourceTree = "<group>"; };
@@ -253,6 +255,7 @@
 				6600CE0DA98C4E44ADB6EE10 /* MarkdownClipboard.swift */,
 				E8B716BC9FE77CC11CB09A43 /* MarkdownText.swift */,
 				E00575FCF4935AFFFD84042A /* PartViews.swift */,
+				9597EC546EF36A052B8F4250 /* PlanCard.swift */,
 				3028B29FBB0F352D36D65AF2 /* QRScannerView.swift */,
 				570F19E49A95BB6479DBC6B5 /* RootView.swift */,
 				62AE993CDA36ACE6BEB1FDF1 /* SettingsView.swift */,
@@ -456,6 +459,7 @@
 				88AEEFB37F9674E2023ABB2C /* NoteEditorView.swift in Sources */,
 				E0367195E90BCF150128F94C /* PairingLink.swift in Sources */,
 				53CE63B2E4C67860FD425CD2 /* PartViews.swift in Sources */,
+				80A01EC0F0195A34C665CCEA /* PlanCard.swift in Sources */,
 				31BCF53D9EFD7A2A47BC220B /* QRScannerView.swift in Sources */,
 				3EBA435771625342699B1888 /* RichBlocks.swift in Sources */,
 				02004EF03C6C673F2DD99F32 /* RootView.swift in Sources */,

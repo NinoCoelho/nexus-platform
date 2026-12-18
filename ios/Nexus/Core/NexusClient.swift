@@ -185,6 +185,34 @@ final class NexusClient {
     /// currently serve. Read-only; iOS never PUTs routing state back.
     func routing() async throws -> RoutingInfo { try await get("routing") }
 
+    /// GET /models — catálogo do usuário (estratégias + modelos), o mesmo do seletor web.
+    struct ModelCatalog: Decodable {
+        struct Item: Decodable { var name: String; var reasoningLevels: [String]?
+            var defaultPlan: Bool?; var defaultExecute: Bool?
+            enum CodingKeys: String, CodingKey {
+                case name
+                case reasoningLevels = "reasoning_levels"
+                case defaultPlan = "default_plan", defaultExecute = "default_execute"
+            } }
+        var strategies: [String]?
+        var unconfigured: [String]?
+        var models: [Item]?
+    }
+    func modelCatalog() async throws -> ModelCatalog { try await get("models") }
+
+    /// POST /plans/approve-plan | /plans/cancel-plan (sem turno de LLM).
+    func planAction(_ action: String, path: String) async throws {
+        struct B: Encodable { var path: String }
+        struct R: Decodable { var ok: Bool? }
+        let _: R = try await send("plans/\(action)-plan", method: "POST", body: B(path: path))
+    }
+
+    /// PUT /sessions/{id}/mode — persiste o modo da conversa (best-effort).
+    func setSessionMode(sessionId: String, mode: String) async {
+        struct B: Encodable { var mode: String }
+        _ = try? await run(request("sessions/\(sessionId)/mode", method: "PUT", body: B(mode: mode)))
+    }
+
     func bots() async throws -> [Bot] { try await get("bots") }
 
     func sessions(limit: Int = 100, projectId: String? = nil) async throws -> [SessionSummary] {
@@ -292,13 +320,18 @@ final class NexusClient {
         /// nil (no "model": null on the wire) — omission means "use the
         /// server's default routing".
         var model: String?
+        /// "auto" | "plan" — mesmo contrato do chat web (sempre enviado).
+        var mode: String = "auto"
+        /// Raciocínio escolhido; nil (Auto) omite a chave e o roteador decide.
+        var inference: Inference?
+        struct Inference: Encodable { var reasoning: String }
         /// Client surface tag — lets the server (and every other channel)
         /// tell where each message/turn came from. Always "ios" from this
         /// app; the server defaults to "web" when absent.
         var surface: String = "ios"
 
         enum CodingKeys: String, CodingKey {
-            case message, attachments, model, surface
+            case message, attachments, model, mode, inference, surface
             case sessionId = "session_id"
             case projectId = "project_id"
         }
@@ -312,11 +345,14 @@ final class NexusClient {
         attachments: [ChatAttachment]? = nil,
         projectId: String? = nil,
         model: String? = nil,
+        mode: String = "auto",
+        reasoning: String? = nil,
         surface: String = "ios"
     ) -> AsyncThrowingStream<ChatStreamEvent, Error> {
         var req = request("chat/stream", method: "POST", body: SendMessageBody(
             sessionId: sessionId, message: message, attachments: attachments,
-            projectId: projectId, model: model, surface: surface
+            projectId: projectId, model: model, mode: mode,
+            inference: reasoning.map { SendMessageBody.Inference(reasoning: $0) }, surface: surface
         ))
         req.timeoutInterval = 60 * 30
         req.setValue("text/event-stream", forHTTPHeaderField: "Accept")

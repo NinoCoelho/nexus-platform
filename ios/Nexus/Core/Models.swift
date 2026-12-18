@@ -434,7 +434,7 @@ struct QueueEvent: Codable, Equatable {
 enum ChatStreamEvent: Equatable {
     case delta(String)
     case thinking(String)
-    case tool(name: String?, preview: String?)
+    case tool(name: String?, preview: String?, result: String? = nil)
     case done(StreamDone)
     case error(StreamError)
     case limitReached
@@ -456,7 +456,8 @@ enum ChatStreamEvent: Equatable {
         case "thinking":
             return .thinking(obj?.stringValue ?? "")
         case "tool":
-            return .tool(name: obj?["name"]?.stringValue, preview: obj?["result_preview"]?.stringValue)
+            return .tool(name: obj?["name"]?.stringValue, preview: obj?["result_preview"]?.stringValue,
+                         result: obj?["result"]?.stringValue)
         case "done":
             var payload = StreamDone(sessionId: nil, reply: nil, iterations: nil, model: nil)
             payload.sessionId = obj?["session_id"]?.stringValue

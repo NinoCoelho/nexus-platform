@@ -19,6 +19,8 @@ struct ChatView: View {
     @State private var streamingText = ""
     @State private var thinkingText = ""
     @State private var toolActivity: String?
+    /// Plano mais recente vindo do stream (cartão ao vivo); o histórico o substitui ao fim do turno.
+    @State private var livePlan: PlanResult?
     @State private var streamingBot: String?
     @State private var isStreaming = false
     @State private var queuedMessages: [QueuedMessage] = []
@@ -27,6 +29,17 @@ struct ChatView: View {
     // selectedModel = nil → server default; the "model" key is then omitted
     // from the chat body entirely (never "auto").
     @State private var models: [String] = []
+    /// Estratégias do catálogo (economy/balanced/…); "automatic" = selectedModel nil.
+    @State private var strategies: [String] = []
+    /// Modelos cujo catálogo anuncia reasoning_levels vazio (sem raciocínio).
+    @State private var noReasoning: Set<String> = []
+    /// Modo do chat ("auto" | "plan") e raciocínio ("auto"|off|low|medium|high|max).
+    @State private var chatMode: String = "auto"
+    /// Modelos por papel no modo Plano (nil = Auto); `selectedModel` vale no modo Auto.
+    @State private var planModel: String?
+    @State private var executeModel: String?
+    @State private var showMatrix = false
+    @State private var reasoning: String = "auto"
     @State private var selectedModel: String?
     @State private var formValues: [String: String] = [:]
     @State private var error: String?
@@ -119,11 +132,6 @@ struct ChatView: View {
         .navigationTitle(title.isEmpty ? (bot?.name ?? L10n.tr("Conversa")) : title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                if !models.isEmpty {
-                    modelMenu
-                }
-            }
             if effectiveSessionId != nil || contextSnap != nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showContextCard = true } label: {
@@ -214,42 +222,226 @@ struct ChatView: View {
 
     // MARK: - Model picker
 
-    /// Toolbar menu: "Automático (servidor)" plus the real ids /routing offers.
-    /// The button shows the active choice truncated; a routing failure or
-    /// empty list degrades gracefully (menu hidden — never blocks chat).
+    // MARK: - Composer options (modelo · raciocínio · plano)
+
+    private static let strategyLabels: [String: String] = [
+        "economy": "Econômico", "balanced": "Balanceado",
+        "performance": "Desempenho", "local": "Somente local",
+    ]
+    private static let reasoningLevels: [(id: String, label: String)] = [
+        ("auto", "Auto"), ("off", "Desligado"), ("low", "Baixo"),
+        ("medium", "Médio"), ("high", "Alto"), ("max", "Máximo"),
+    ]
+
+    private func dynTr(_ s: String) -> String { L10n.tr(String.LocalizationValue(stringLiteral: s)) }
+
+    private var modelLabel: String {
+        guard let m = selectedModel else { return L10n.tr("Auto") }
+        if m.hasPrefix("strategy:") {
+            let id = String(m.dropFirst("strategy:".count))
+            return dynTr(Self.strategyLabels[id] ?? id)
+        }
+        return m
+    }
+
+    /// Mesmas opções do chat web: seletor de modelo, raciocínio e Plano.
+    @ViewBuilder
+    private var composerOptions: some View {
+        HStack(spacing: 8) {
+            if !models.isEmpty || !strategies.isEmpty {
+                modelMenu
+            }
+            if selectedModel.map({ !noReasoning.contains($0) }) ?? true {
+                reasoningMenu
+            }
+            Spacer(minLength: 8)
+            planToggle
+        }
+        .font(.footnote)
+    }
+
+    @ViewBuilder
     private var modelMenu: some View {
-        Menu {
-            Button {
-                selectModel(nil)
-            } label: {
-                if selectedModel == nil {
-                    Label("Automático (servidor)", systemImage: "checkmark")
-                } else {
-                    Text("Automático (servidor)")
+        if chatMode == "plan" { matrixButton } else { autoModelMenu }
+    }
+
+    private func label(for v: String?) -> String {
+        guard let v else { return L10n.tr("Auto") }
+        if v.hasPrefix("strategy:") {
+            let id = String(v.dropFirst("strategy:".count))
+            return dynTr(Self.strategyLabels[id] ?? id)
+        }
+        return v
+    }
+
+    /// Opções na ordem do seletor web: Auto, estratégias, modelos.
+    private var allOptions: [(value: String?, label: String)] {
+        var out: [(String?, String)] = [(nil, L10n.tr("Auto"))]
+        out += strategies.filter { $0 != "automatic" }.map { ("strategy:\($0)", label(for: "strategy:\($0)")) }
+        out += models.map { ($0, $0) }
+        return out
+    }
+
+    /// Modo Plano: painel com uma linha por modelo e duas colunas (Plano · Execução).
+    private var matrixButton: some View {
+        Button { showMatrix = true } label: {
+            HStack(spacing: 4) {
+                Text("\(label(for: planModel)) → \(label(for: executeModel))")
+                    .lineLimit(1).truncationMode(.tail).frame(maxWidth: 170)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold))
+            }
+            .chipStyle(active: planModel != nil || executeModel != nil)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Modelos do plano e da execução")
+        .popover(isPresented: $showMatrix) { matrixPanel.presentationCompactAdaptation(.popover) }
+    }
+
+    private var matrixPanel: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Spacer()
+                Text(L10n.tr("Plano")).frame(width: 64)
+                Text(L10n.tr("Execução")).frame(width: 64)
+            }
+            .font(.caption.weight(.semibold)).foregroundStyle(Theme.subtleText)
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            Divider()
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(Array(allOptions.enumerated()), id: \.offset) { _, o in
+                        HStack {
+                            Text(o.label).font(.footnote).lineLimit(1).truncationMode(.middle)
+                            Spacer(minLength: 8)
+                            matrixCell(on: planModel == o.value) { planModel = o.value; store("plan", o.value) }
+                            matrixCell(on: executeModel == o.value) { executeModel = o.value; store("execute", o.value) }
+                        }
+                        .padding(.horizontal, 14).padding(.vertical, 2)
+                    }
                 }
             }
-            Section("Modelo") {
-                ForEach(models, id: \.self) { id in
-                    Button {
-                        selectModel(id)
-                    } label: {
-                        if selectedModel == id {
-                            Label(id, systemImage: "checkmark")
-                        } else {
-                            Text(id)
+            .frame(maxHeight: 320)
+        }
+        .frame(width: 300)
+        .padding(.bottom, 6)
+    }
+
+    private func matrixCell(on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: on ? "largecircle.fill.circle" : "circle")
+                .font(.title3).foregroundStyle(on ? Theme.accent : Theme.borderStrong)
+                .frame(width: 64, height: 40)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private var autoModelMenu: some View {
+        Menu {
+            Button { selectModel(nil) } label: {
+                if selectedModel == nil { Label(L10n.tr("Auto"), systemImage: "checkmark") }
+                else { Text(L10n.tr("Auto")) }
+            }
+            if !strategies.isEmpty {
+                Section("Estratégia") {
+                    ForEach(strategies.filter { $0 != "automatic" }, id: \.self) { id in
+                        let v = "strategy:\(id)"
+                        Button { selectModel(v) } label: {
+                            let t = dynTr(Self.strategyLabels[id] ?? id)
+                            if selectedModel == v { Label(t, systemImage: "checkmark") } else { Text(t) }
+                        }
+                    }
+                }
+            }
+            if !models.isEmpty {
+                Section("Modelo") {
+                    ForEach(models, id: \.self) { id in
+                        Button { selectModel(id) } label: {
+                            if selectedModel == id { Label(id, systemImage: "checkmark") } else { Text(id) }
                         }
                     }
                 }
             }
         } label: {
-            Text(selectedModel ?? L10n.tr("Automático"))
-                .font(.caption)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: 120)
-                .foregroundStyle(Theme.subtleText)
+            HStack(spacing: 4) {
+                Text(modelLabel).lineLimit(1).truncationMode(.tail).frame(maxWidth: 120)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold))
+            }
+            .chipStyle(active: selectedModel != nil)
         }
         .accessibilityLabel("Modelo da conversa")
+    }
+
+    private var reasoningMenu: some View {
+        Menu {
+            ForEach(Self.reasoningLevels, id: \.id) { lvl in
+                Button { selectReasoning(lvl.id) } label: {
+                    if reasoning == lvl.id { Label(dynTr(lvl.label), systemImage: "checkmark") }
+                    else { Text(dynTr(lvl.label)) }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "brain")
+                if reasoning != "auto", let l = Self.reasoningLevels.first(where: { $0.id == reasoning }) {
+                    Text(dynTr(l.label))
+                }
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold))
+            }
+            .chipStyle(active: reasoning != "auto")
+        }
+        .accessibilityLabel("Raciocínio")
+    }
+
+    /// Interruptor de verdade (arrastar ou tocar): o formato de switch deixa
+    /// evidente que é liga/desliga, ao contrário de um botão-pílula.
+    private var planToggle: some View {
+        Toggle(isOn: Binding(
+            get: { chatMode == "plan" },
+            set: { setMode($0 ? "plan" : "auto") }
+        )) {
+            Text(L10n.tr("Plano")).font(.footnote.weight(.medium))
+                .foregroundStyle(chatMode == "plan" ? Theme.accent : Theme.inkSecondary)
+        }
+        .toggleStyle(.switch)
+        .tint(Theme.accent)
+        .fixedSize()
+        .accessibilityHint(L10n.tr("Liga ou desliga o modo plano"))
+    }
+
+    /// Seq da mensagem de `plan` mais recente (só ela tem Executar/Cancelar).
+    private var latestPlanSeq: Int? {
+        messages.last { $0.role == "tool" && PlanResult.parse($0.content.displayText) != nil }?.seq
+    }
+
+    /// Aprova o plano e dispara UM turno com mode=execute (flag por turno).
+    private func approvePlan(_ path: String) async throws {
+        guard let client = servers.client else { return }
+        try await client.planAction("approve", path: path)
+        let text = L10n.tr("Execute o plano.")
+        messages.append(ChatMessage(
+            seq: (messages.last?.seq ?? 0) + 1, role: "user", content: .text(text),
+            toolCalls: nil, toolCallId: nil, createdAt: nil, feedback: nil, pinned: nil, bot: nil))
+        startStream(client: client, message: text, sessionId: effectiveSessionId,
+                    model: selectedModel, modeOverride: "execute")
+    }
+
+    private func cancelPlan(_ path: String) async throws {
+        guard let client = servers.client else { return }
+        try await client.planAction("cancel", path: path)
+    }
+
+    private func setMode(_ m: String) {
+        chatMode = m
+        UserDefaults.standard.set(m, forKey: "chat.mode")
+        if let sid = effectiveSessionId, let client = servers.client {
+            Task { await client.setSessionMode(sessionId: sid, mode: m) }
+        }
+    }
+
+    private func selectReasoning(_ r: String) {
+        reasoning = r
+        UserDefaults.standard.set(r, forKey: "chat.reasoning")
     }
 
     private func selectModel(_ id: String?) {
@@ -259,41 +451,47 @@ struct ChatView: View {
 
     /// Per-server persistence: the app supports multiple paired servers,
     /// so the key embeds the active profile's id (`chat.model.<profile-id>`).
-    private var modelStorageKey: String? {
-        servers.active.map { "chat.model.\($0.id.uuidString)" }
+    private func modelKey(_ slot: String) -> String? {
+        servers.active.map { "chat.model.\($0.id.uuidString)" + (slot.isEmpty ? "" : ".\(slot)") }
     }
+    private var modelStorageKey: String? { modelKey("") }
 
-    private var storedModel: String? {
-        guard let key = modelStorageKey else { return nil }
-        return UserDefaults.standard.string(forKey: key)
+    private func stored(_ slot: String) -> String? {
+        modelKey(slot).flatMap { UserDefaults.standard.string(forKey: $0) }
     }
+    private var storedModel: String? { stored("") }
 
-    private func storeModel(_ value: String?) {
-        guard let key = modelStorageKey else { return }
-        if let value {
-            UserDefaults.standard.set(value, forKey: key)
-        } else {
-            UserDefaults.standard.removeObject(forKey: key)
-        }
+    private func store(_ slot: String, _ value: String?) {
+        guard let key = modelKey(slot) else { return }
+        if let value { UserDefaults.standard.set(value, forKey: key) }
+        else { UserDefaults.standard.removeObject(forKey: key) }
+    }
+    private func storeModel(_ value: String?) { store("", value) }
+
+    /// Modelo do turno: Plano/Execução têm slot próprio; Auto usa `selectedModel`.
+    private func modelForTurn(_ mode: String) -> String? {
+        mode == "plan" ? planModel : mode == "execute" ? executeModel : selectedModel
     }
 
     private func loadRouting() async {
-        // Plataforma: o servidor roteia por conta própria (estratégias/NAIE).
-        // O worker não conhece os modelos do catálogo do gateway, então não há
-        // seletor de modelo no app — `models` fica vazio e o menu some.
-        return
+        chatMode = UserDefaults.standard.string(forKey: "chat.mode") == "plan" ? "plan" : "auto"
+        reasoning = UserDefaults.standard.string(forKey: "chat.reasoning") ?? "auto"
         guard let client = servers.client else { return }
-        guard let info = try? await client.routing() else { return }
-        // "auto" is a web-only concept here: iOS offers Default (omitted
-        // key) + real ids, so filter it defensively.
-        let ids = info.availableModels.filter { !$0.isEmpty && $0.lowercased() != "auto" }
-        models = ids
-        // Pre-select the stored choice — but only if this server still
-        // offers it. Otherwise fall back to the default silently WITHOUT
-        // clearing storage (the model may reappear after a reconnect).
-        if let stored = storedModel, ids.contains(stored) {
-            selectedModel = stored
+        guard let cat = try? await client.modelCatalog() else { return }
+        let items = cat.models ?? []
+        models = items.map(\.name).filter { !$0.isEmpty }
+        let broken = Set(cat.unconfigured ?? [])
+        strategies = (cat.strategies ?? []).filter { !broken.contains($0) }
+        noReasoning = Set(items.filter { $0.reasoningLevels?.isEmpty == true }.map(\.name))
+        // Restaura a escolha salva só se este servidor ainda a oferece.
+        func offered(_ v: String) -> Bool {
+            models.contains(v)
+                || (v.hasPrefix("strategy:") && strategies.contains(String(v.dropFirst("strategy:".count))))
         }
+        if let v = storedModel, offered(v) { selectedModel = v }
+        // Plano/Execução sem escolha salva herdam o padrão do gateway (só em memória).
+        planModel = stored("plan").flatMap { offered($0) ? $0 : nil } ?? items.first { $0.defaultPlan == true }?.name
+        executeModel = stored("execute").flatMap { offered($0) ? $0 : nil } ?? items.first { $0.defaultExecute == true }?.name
     }
 
     // MARK: - Transcript
@@ -322,6 +520,16 @@ struct ChatView: View {
                                     if let label = daySeparatorLabel(for: message, after: previous) {
                                         dayHeader(label)
                                     }
+                                    if message.role == "tool", let plan = PlanResult.parse(message.content.displayText) {
+                                        PlanCard(
+                                            plan: plan,
+                                            interactive: message.seq == latestPlanSeq && !isStreaming,
+                                            onApprove: { path in try await approvePlan(path) },
+                                            onCancel: { path in try await cancelPlan(path) }
+                                        )
+                                        .padding(.top, rowGap(for: message, after: previous))
+                                        .id(message.seq)
+                                    } else {
                                     MessageBubble(
                                         message: message,
                                         highlight: highlightTerm,
@@ -335,6 +543,7 @@ struct ChatView: View {
                                     .padding(.top, rowGap(for: message, after: previous))
                                     .id(message.seq)
                                     }
+                                    }
                                 }
                                 if searchNoResults {
                                     Text("Nada encontrado")
@@ -346,6 +555,12 @@ struct ChatView: View {
                                     ThinkingBlock(text: thinkingText)
                                         .padding(.top, 10)
                                         .id("thinking")
+                                }
+                                if let livePlan {
+                                    PlanCard(plan: livePlan, interactive: false,
+                                             onApprove: { _ in }, onCancel: { _ in })
+                                        .padding(.top, 10)
+                                        .id("livePlan")
                                 }
                                 if isStreaming {
                                     VStack(alignment: .leading, spacing: 6) {
@@ -730,6 +945,7 @@ struct ChatView: View {
             if !stagedAttachments.isEmpty {
                 stagedStrip
             }
+            composerOptions
             composerCapsule
         }
         .padding(.horizontal)
@@ -925,6 +1141,7 @@ struct ChatView: View {
         do {
             let session = try await client.session(sid)
             messages = session.messages
+            livePlan = nil
             title = session.title
             error = nil
             Task { contextSnap = await client.contextSnapshot(sessionId: sid) }
@@ -1219,9 +1436,11 @@ struct ChatView: View {
         message: String,
         attachments: [ChatAttachment]? = nil,
         sessionId: String?,
-        model: String? = nil
+        model: String? = nil,
+        modeOverride: String? = nil
     ) {
         isStreaming = true
+        livePlan = nil
         streamingText = ""
         thinkingText = ""
         toolActivity = nil
@@ -1231,7 +1450,8 @@ struct ChatView: View {
             do {
                 for try await event in client.chatStream(
                     sessionId: sessionId, message: message, attachments: attachments,
-                    projectId: bot.map(\.id), model: model
+                    projectId: bot.map(\.id), model: modelForTurn(modeOverride ?? chatMode),
+                    mode: modeOverride ?? chatMode, reasoning: reasoning == "auto" ? nil : reasoning
                 ) {
                     await MainActor.run { handle(event) }
                 }
@@ -1269,7 +1489,8 @@ struct ChatView: View {
             streamingText += text
         case .thinking(let text):
             thinkingText += text
-        case .tool(let name, let preview):
+        case .tool(let name, let preview, let result):
+            if name == "plan", let result, let plan = PlanResult.parse(result) { livePlan = plan }
             var line = name ?? "tool"
             if let preview { line += " · " + String(preview.prefix(60)) }
             toolActivity = line
@@ -2051,5 +2272,17 @@ struct FlowLayout: Layout {
 extension View {
     func hideKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+}
+
+
+private extension View {
+    /// Pílula do composer (modelo · raciocínio · Plano); acentuada quando ativa.
+    func chipStyle(active: Bool) -> some View {
+        self.padding(.horizontal, 12).frame(minHeight: 34)
+            .foregroundStyle(active ? Theme.accent : Theme.ink)
+            .background(active ? Theme.accent.opacity(0.12) : Theme.panel, in: Capsule())
+            .overlay(Capsule().stroke(active ? Theme.accent.opacity(0.6) : Theme.borderStrong, lineWidth: 1))
+            .contentShape(Capsule())
     }
 }
