@@ -21,9 +21,11 @@ systemd. Padrão seguro: perfil **observer** (só leitura). Variações: `--prof
 `--groups docker`, `--version 0.1.0`; atualizar = rodar de novo (sem código); remover = `--uninstall`.
 Pré-requisito: libs de runtime GTK/WebKit (`libwebkit2gtk-4.1-0 libgtk-3-0`; o script avisa o que falta).
 
-O gateway só serve o que estiver em `<data_dir>/satellite-dist/`: copie para lá o `install.sh` e os
-`nexus-satellite-<versão>-linux-<arch>.tar.gz` gerados pelo workflow **satellite-linux** (GitHub Actions: tag `satellite-vX.Y.Z`
-ou execução manual → artefatos/Release). Sem systemd (ex.: NAS): `--no-service` instala só o binário.
+O gateway só serve o que estiver em `<data_dir>/satellite-dist/`. **A cada release** (depois de empurrar a tag
+`satellite-vX.Y.Z`), rode `satellite/scripts/publish.sh [X.Y.Z]`: espera o CI anexar os `.tar.gz` Linux, compila e anexa o
+DMG do Mac (o CI não roda macOS), confere os SHA-256, copia tudo para `satellite-dist/` (mantém as 2 versões mais novas) e
+confirma em `/relay/version`. Sem isso o one-liner continua instalando a versão antiga. Sem systemd (ex.: NAS): `--no-service`
+instala só o binário.
 
 ## Pré-requisitos
 

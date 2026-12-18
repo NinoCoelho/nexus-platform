@@ -28,3 +28,9 @@ O worker e o servidor importam **somente** `platform_core` (`platform_core.agent
 - Definição no vault (`workflows/<id>.yaml`), estado em SQLite, liberado por grupo com `can_workflows`. Detalhes e regras: seção "Workflows" do `core/CLAUDE.md`.
 - Satélite: `docs/satellite-hooks.md` e `docs/satellite-sensors.md`.
 - Testes: `cd core && uv run pytest tests -q` (`test_workflows_*.py`); web: `npm run test:canvas`.
+
+## Release do satélite (obrigatório a cada versão)
+
+1. Bump em `satellite/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json}`, commit, tag `satellite-vX.Y.Z`, push (o CI `satellite-linux` publica o release com os binários Linux).
+2. Rode `satellite/scripts/publish.sh X.Y.Z`: compila/anexa o DMG do Mac e copia tudo para `~/.nexus-platform/satellite-dist/`. O gateway só serve o que está lá — esquecer este passo faz o one-liner Linux e o card do Mac entregarem a versão antiga.
+3. Confirme `curl localhost:18900/relay/version` → `latest_app_version` = X.Y.Z.
