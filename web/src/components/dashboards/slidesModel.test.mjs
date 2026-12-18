@@ -33,13 +33,13 @@ test("slideDuration: manual sem timer, TV sempre automático", () => {
   assert.equal(m.slideDuration(S("a", { duration: 0 }), "manual", false), 0);
   assert.equal(m.slideDuration(S("a", { duration: 20 }), "auto", false), 20);
   const tv = m.slideDuration(S("a", { duration: 0, markdown: "palavra ".repeat(33) }), "manual", true);
-  assert.equal(Math.round(tv), 15);
-  assert.equal(m.slideDuration(S("a", { duration: 0, kind: "table" }), "manual", true), 12);
+  assert.equal(Math.round(tv), 10); // 3 + 33/5
+  assert.equal(m.slideDuration(S("a", { duration: 0, kind: "table" }), "manual", true), 8);
 });
 
-test("estimateDuration respeita limites 8..60", () => {
-  assert.equal(m.estimateDuration({ kind: "text", markdown: "oi" }), 8);
-  assert.equal(m.estimateDuration({ kind: "text", markdown: "w ".repeat(5000) }), 60);
+test("estimateDuration respeita limites 5..40", () => {
+  assert.equal(m.estimateDuration({ kind: "text", markdown: "oi" }), 5);
+  assert.equal(m.estimateDuration({ kind: "text", markdown: "w ".repeat(5000) }), 40);
 });
 
 test("remainingSeconds/progressFraction", () => {

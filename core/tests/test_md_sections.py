@@ -84,15 +84,15 @@ def test_stable_ids_and_duplicates():
 
 def test_durations():
     long = "# L\n" + "palavra " * 600
-    assert m.build_slides("# S\num dois")[0][0]["duration"] == 8
-    assert m.build_slides(long)[0][0]["duration"] == 60
-    mid = m.build_slides("# S\n" + "w " * 33)[0][0]["duration"]
-    assert mid == 15  # 5 + 33/3.3
-    assert m.build_slides("# S\n```chart\n{}\n```")[0][0]["duration"] == 12
+    assert m.build_slides("# S\num dois")[0][0]["duration"] == 5
+    assert m.build_slides(long)[0][0]["duration"] == 40
+    mid = m.build_slides("# S\n" + "w " * 50)[0][0]["duration"]
+    assert mid == 13  # 3 + 50/5
+    assert m.build_slides("# S\n```chart\n{}\n```")[0][0]["duration"] == 8
     tbl = "# S\n|a|b|\n|-|-|\n" + "|1|2|\n" * 100
-    assert m.build_slides(tbl)[0][0]["duration"] == 45
-    assert m.build_slides("# S\n|a|b|\n|-|-|\n")[0][0]["duration"] == 10
-    assert m.build_slides("# S\num dois", speed=2)[0][0]["duration"] == 4
+    assert m.build_slides(tbl)[0][0]["duration"] == 30
+    assert m.build_slides("# S\n|a|b|\n|-|-|\n")[0][0]["duration"] == 6
+    assert m.build_slides("# S\num dois", speed=2)[0][0]["duration"] == 2
     assert m.build_slides("# S\num dois", interval=20)[0][0]["duration"] == 20
     assert m.build_slides("# S\num dois", interval="manual")[0][0]["duration"] == 0
 

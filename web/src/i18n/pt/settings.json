@@ -6,6 +6,8 @@
   "settings.language.error": "Não foi possível salvar o idioma",
   "settings.title": "Configurações",
   "settings.nav.aria": "Seções das configurações",
+  "settings.search.placeholder": "Buscar nas configurações…",
+  "settings.search.empty": "Nada encontrado",
   "settings.nav.credentials": "Credenciais",
   "settings.nav.mcp": "MCP",
   "settings.nav.skills": "Skills",

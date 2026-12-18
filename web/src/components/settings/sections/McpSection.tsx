@@ -125,7 +125,7 @@ export function McpSection() {
           })}
           {servers !== null && configured.length === 0 && <p className="muted">{t("settings.mcp.empty")}</p>}
         </div>
-        <div className="settings-form">
+        <div className="set-actions">
           <Button variant="primary" disabled={busy !== ""} onClick={() => setDialog({})}><Plus size={13} /> {t("settings.mcp.add")}</Button>
           <Button disabled={busy !== ""} onClick={() => void act("reload", async () => { await api("POST", "/api/mcp/reload"); })}>{t("settings.mcp.reload")}</Button>
           <Button disabled={busy !== ""} onClick={() => void act("refresh", async () => { await api("POST", "/api/mcp/refresh"); })}>{t("settings.mcp.refresh")}</Button>

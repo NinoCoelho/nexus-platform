@@ -1,5 +1,5 @@
 /* Configurações — editorial (redesign 2026-12-14) */
-.dialog.dialog-wide:has(.settings-body) { width: min(620px, 94vw); max-width: 620px; }
+.dialog.dialog-wide:has(.settings-body) { width: min(980px, 94vw); max-width: 980px; }
 
 .settings-nav { flex-basis: 132px; border-right-color: var(--border); }
 .settings-nav-item { font-size: var(--text-sm); position: relative; height: auto; min-height: 32px; /* rótulos longos (es/pt) quebram linha */ }
@@ -65,15 +65,17 @@
   margin-top: var(--space-5);
   padding-top: var(--space-4);
   border-top: 1px solid var(--border);
-  grid-template-columns: 1fr 112px;
+  display: flex;            /* campos um embaixo do outro */
+  flex-direction: column;
+  align-items: stretch;
   gap: var(--space-3);
 }
+.settings-content .settings-form { max-width: 440px; }
+.settings-form > button, .settings-form > .btn { align-self: flex-start; }
 .settings-field > span { font-size: var(--text-xs); color: var(--text-secondary); }
 .settings-field input,
 .settings-field select { height: 32px; font-size: var(--text-sm); }
 .settings-form > button { height: 32px; }
-.settings-form .settings-field:nth-of-type(3) { grid-column: 1 / 2; }
-.settings-form > button { grid-column: 2; }
 .settings-footer { margin-top: var(--space-5); }
 
 /* skills */
@@ -104,9 +106,6 @@
 .switch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 @media (max-width: 620px) {
-  .settings-form { grid-template-columns: 1fr 1fr; }
-  .settings-form .settings-field:nth-of-type(3) { grid-column: 1 / -1; }
-  .settings-form > button { grid-column: 1 / -1; }
   .settings-nav-item.active::before { display: none; }
   .settings-nav-item.active { border-color: var(--text); }
 }
@@ -119,6 +118,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  height: min(700px, calc(100dvh - 48px)); /* tamanho fixo: não muda de seção p/ seção */
 }
 .dialog:has(.settings-body) .settings-body { flex: 1 1 auto; min-height: 0; }
 .dialog:has(.settings-body) .settings-content {
@@ -133,3 +133,35 @@
   .dialog:has(.settings-body) .settings-content { overflow: visible; }
 }
 
+
+/* Coluna lateral: busca fixa no topo, lista de seções rola sozinha. */
+.settings-side {
+  flex: 0 0 210px;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+  padding-right: var(--space-3);
+  border-right: 1px solid var(--border);
+}
+.settings-side .settings-nav { flex: 1 1 auto; min-height: 0; overflow-y: auto; border-right: 0; padding-right: 0; }
+.settings-search {
+  width: 100%;
+  height: 34px;
+  padding: 0 var(--space-3);
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--text);
+  background: var(--bg, transparent);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}
+.settings-search:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.settings-nav-empty { margin: var(--space-2); font-size: var(--text-sm); color: var(--text-muted); }
+.dialog:has(.settings-body) .settings-content { padding: 0 var(--space-3) 0 var(--space-2); }
+@media (max-width: 620px) {
+  .dialog.dialog-wide:has(.settings-body) { height: calc(100dvh - 48px); }
+  .settings-side { flex: none; align-self: auto; padding-right: 0; border-right: 0; }
+  .settings-side .settings-nav { flex-direction: row; overflow-x: auto; overflow-y: hidden; }
+}

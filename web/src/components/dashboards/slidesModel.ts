@@ -46,11 +46,11 @@ export function parseSlides(raw: unknown): Slide[] {
 
 export const isManual = (interval: unknown): boolean => interval === "manual";
 
-/** Mesma fórmula do core para texto (~200 ppm), usada só quando o slide vem sem duração no modo TV. */
+/** Mesma fórmula do core para texto (~300 ppm), usada só quando o slide vem sem duração no modo TV. */
 export function estimateDuration(s: Pick<Slide, "kind" | "markdown">): number {
-  if (s.kind !== "text") return 12;
+  if (s.kind !== "text") return 8;
   const words = (s.markdown.match(/\S+/g) ?? []).length;
-  return Math.min(60, Math.max(8, 5 + words / 3.3));
+  return Math.min(40, Math.max(5, 3 + words / 5));
 }
 
 /**

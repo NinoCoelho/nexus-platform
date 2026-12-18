@@ -203,3 +203,5 @@
 .de-pubmd-modes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .de-pubmd-modes label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
 .de-pubmd-modes small { display: block; color: var(--text-muted); }
+/* No editor o corpo do widget ignora o mouse (o arrasto é pelo cabeçalho); os controles do slideshow precisam clicar. */
+.de-item .dash-slides-bar, .de-item .dash-slides-bar * { pointer-events: auto; }

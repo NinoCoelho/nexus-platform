@@ -5,7 +5,7 @@
 // Desktop usa nav lateral; em largura estreita a nav vira chips (CSS em
 // app.css, bloco "settings shell").
 
-import { useState, type ComponentType } from "react";
+import { useMemo, useState, type ComponentType } from "react";
 
 import { Button } from "../Button";
 import { useT, type I18nKey } from "../../i18n";
@@ -54,23 +54,45 @@ export function SettingsShell({ open, onClose }: { open: boolean; onClose: () =>
   const { t } = useT();
   const [activeId, setActiveId] = useState(SECTIONS[0].id);
   const ActiveSection = (SECTIONS.find((s) => s.id === activeId) ?? SECTIONS[0]).component;
+  const [query, setQuery] = useState("");
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return q ? SECTIONS.filter((s) => t(s.labelKey).toLowerCase().includes(q)) : SECTIONS;
+  }, [query, t]);
 
   return (
     <Dialog open={open} title={t("settings.title")} onClose={onClose} wide>
       <div className="settings-body">
-        <nav className="settings-nav" aria-label={t("settings.nav.aria")}>
-          {SECTIONS.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              className={`settings-nav-item ${s.id === activeId ? "active" : ""}`}
-              aria-current={s.id === activeId}
-              onClick={() => setActiveId(s.id)}
-            >
-              {t(s.labelKey)}
-            </button>
-          ))}
-        </nav>
+        <div className="settings-side">
+          <input
+            type="search"
+            className="settings-search"
+            value={query}
+            placeholder={t("settings.search.placeholder")}
+            aria-label={t("settings.search.placeholder")}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && visible.length > 0) {
+                setActiveId(visible[0].id);
+                setQuery("");
+              }
+            }}
+          />
+          <nav className="settings-nav" aria-label={t("settings.nav.aria")}>
+            {visible.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                className={`settings-nav-item ${s.id === activeId ? "active" : ""}`}
+                aria-current={s.id === activeId}
+                onClick={() => setActiveId(s.id)}
+              >
+                {t(s.labelKey)}
+              </button>
+            ))}
+            {visible.length === 0 && <p className="settings-nav-empty">{t("settings.search.empty")}</p>}
+          </nav>
+        </div>
         <div className="settings-content">
           <ActiveSection />
         </div>

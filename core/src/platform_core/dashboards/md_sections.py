@@ -200,10 +200,10 @@ def _clamp(v: float, lo: float, hi: float) -> float:
 
 def base_duration(block: Block) -> float:
     if block.kind == "text":
-        return _clamp(5 + len(block.text.split()) / 3.3, 8, 60)
+        return _clamp(3 + len(block.text.split()) / 5, 5, 40)
     if block.kind == "table":
-        return _clamp(8 + block.rows * 0.6, 10, 45)
-    return 12.0
+        return _clamp(6 + block.rows * 0.4, 6, 30)
+    return 8.0
 
 
 def _duration(block: Block, interval: Any, speed: float) -> int:

@@ -6,6 +6,8 @@
   "settings.language.error": "Could not save the language",
   "settings.title": "Settings",
   "settings.nav.aria": "Settings sections",
+  "settings.search.placeholder": "Search settings…",
+  "settings.search.empty": "No matches",
   "settings.nav.credentials": "Credentials",
   "settings.nav.mcp": "MCP",
   "settings.nav.skills": "Skills",
