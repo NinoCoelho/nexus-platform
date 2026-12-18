@@ -258,10 +258,16 @@ class WorkerSupervisor:
             in_flight=set(self._locks),
         )
         # evicção idle com graceful drain
+        keep: set[str] | None = None  # donos de dashboard publicado (lazy, 1 consulta/varredura)
         for user_id, handle in list(self._workers.items()):
             idle = now - handle.last_active
             if idle < self._config.worker_idle_secs or handle.active_streams > 0:
                 continue
+            if self._config.keep_alive_published_dashboards:
+                if keep is None:
+                    keep = self._published_owners()
+                if user_id in keep:
+                    continue  # o worker do dono reconstrói o snapshot das TVs
             if await busy_with_turn(handle):
                 continue
             await self._terminate(handle)
@@ -276,10 +282,25 @@ class WorkerSupervisor:
             for handle in by_lru[:excess]:
                 if handle.active_streams > 0:
                     continue
+                if self._config.keep_alive_published_dashboards and handle.user_id in (
+                    self._published_owners()
+                ):
+                    log.warning(
+                        "teto de workers (%s) estourado: derrubando worker de %s mesmo com"
+                        " dashboard publicado (snapshot ficará congelado até o próximo uso)",
+                        self._config.worker_cap, handle.user_id,
+                    )
                 if await busy_with_turn(handle):
                     continue
                 await self._terminate(handle)
                 await self._cleanup(handle)
+
+    def _published_owners(self) -> set[str]:
+        try:
+            return self._store.published_dashboard_owners()
+        except Exception:
+            log.exception("keep-alive: falha ao consultar dashboards publicados")
+            return set()
 
     async def _terminate(self, handle: WorkerHandle) -> None:
         if handle.proc.poll() is None:

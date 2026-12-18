@@ -12,6 +12,7 @@ O slug é permanente: despublicar não o libera para outro dono.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import time
@@ -20,7 +21,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from .auth import Principal, require_principal
 from .capabilities import flag_allowed
@@ -37,6 +38,19 @@ _NO_STORE = {"Cache-Control": "no-store"}
 _PUBLIC_MAX = 300
 _PUBLIC_WINDOW = 60.0
 _public_hits: dict[str, deque[float]] = {}
+
+
+# Push (SSE): broadcaster em memória por slug (gateway single-process).
+_SSE_PER_SLUG = 200
+_SSE_PER_IP = 20
+_SSE_HEARTBEAT = 20.0
+_subs: dict[str, set[asyncio.Queue[dict[str, Any]]]] = {}
+_sse_ip: dict[str, int] = {}
+
+
+def _notify(slug: str, event: dict[str, Any]) -> None:
+    for q in list(_subs.get(slug, ())):
+        q.put_nowait(event)
 
 
 def _rate_limit_public(request: Request) -> None:
@@ -121,6 +135,10 @@ async def publish(slug: str, request: Request) -> JSONResponse:
     )
     if version is None:
         raise ApiProblem(409, "slug belongs to another owner", code="slug_taken")
+    if mode == "private":  # leitores atuais perdem o acesso
+        _notify(slug, {"type": "unpublished"})
+    else:
+        _notify(slug, {"type": "version", "version": version})
     return JSONResponse(
         {"slug": slug, "version": version, "updated_at": updated_at, "url": f"/d/{slug}"},
         headers=_NO_STORE,
@@ -136,6 +154,7 @@ def unpublish(slug: str, request: Request) -> JSONResponse:
         raise _not_found()
     if res is None:
         raise ApiProblem(403, "slug belongs to another owner", code="forbidden")
+    _notify(slug, {"type": "unpublished"})
     return JSONResponse({"slug": slug, "published": False}, headers=_NO_STORE)
 
 
@@ -166,6 +185,53 @@ def read_version(slug: str, request: Request) -> JSONResponse:
     return JSONResponse(
         {"slug": slug, "version": row["version"], "updated_at": row["updated_at"]},
         headers=_NO_STORE,
+    )
+
+
+def _sse(event: str, data: dict[str, Any]) -> bytes:
+    return f"event: {event}\ndata: {json.dumps(data)}\n\n".encode()
+
+
+@router.get("/dashboards-pub/{slug}/events")
+async def events(slug: str, request: Request) -> StreamingResponse:
+    """SSE: ``version`` a cada novo snapshot; ``unpublished`` (e fecha) ao despublicar.
+    Mesmo ACL do GET do snapshot (Bearer; o viewer usa fetch-stream, não EventSource)."""
+    row = _readable_row(request, slug)
+    ip = request.client.host if request.client else "?"
+    if len(_subs.get(slug, ())) >= _SSE_PER_SLUG or _sse_ip.get(ip, 0) >= _SSE_PER_IP:
+        raise ApiProblem(429, "too many live connections", code="rate_limited")
+    q: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+    _subs.setdefault(slug, set()).add(q)
+    _sse_ip[ip] = _sse_ip.get(ip, 0) + 1
+
+    async def gen():
+        try:
+            yield _sse("hello", {"version": row["version"]})
+            while True:
+                try:
+                    ev = await asyncio.wait_for(q.get(), _SSE_HEARTBEAT)
+                except asyncio.TimeoutError:
+                    yield b": ping\n\n"
+                    continue
+                if ev["type"] == "unpublished":
+                    yield _sse("unpublished", {})
+                    return
+                yield _sse("version", {"version": ev["version"]})
+        finally:
+            subs = _subs.get(slug)
+            if subs is not None:
+                subs.discard(q)
+                if not subs:
+                    _subs.pop(slug, None)
+            n = _sse_ip.get(ip, 1) - 1
+            if n > 0:
+                _sse_ip[ip] = n
+            else:
+                _sse_ip.pop(ip, None)
+
+    return StreamingResponse(
+        gen(), media_type="text/event-stream",
+        headers={**_NO_STORE, "X-Accel-Buffering": "no", "Connection": "keep-alive"},
     )
 
 

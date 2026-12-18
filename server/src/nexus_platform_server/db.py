@@ -2013,6 +2013,13 @@ class PlatformStore:
         ).fetchone()
         return dict(row) if row else None
 
+    def published_dashboard_owners(self) -> set[str]:
+        """Donos com ao menos um dashboard publicado (published=1) — consulta barata."""
+        rows = self._conn.execute(
+            "SELECT DISTINCT owner_user_id FROM published_dashboards WHERE published = 1"
+        ).fetchall()
+        return {str(r["owner_user_id"]) for r in rows}
+
     def upsert_published_dashboard(
         self,
         slug: str,

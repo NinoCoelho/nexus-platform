@@ -168,6 +168,9 @@ class PlatformConfig:
     terminal_image: str = "nexus-terminal:latest"
     terminal_docker_bin: str = "docker"
     terminal_idle_secs: int = 900
+    # [workers] keep_alive_published_dashboards — poupa da evicção por inatividade o worker
+    # cujo dono tem dashboard publicado (é ele que reconstrói o snapshot das TVs).
+    keep_alive_published_dashboards: bool = True
     # [routing] — teto de tentativas por pedido no proxy LLM (escada de
     # escalonamento, NAIE 3.2): primário + retry + fallback + escalation.
     max_total_attempts: int = 4
@@ -236,6 +239,9 @@ class PlatformConfig:
             spawn_timeout_secs=int(workers_cfg.get("spawn_timeout_secs", 90)),
             sweep_secs=int(workers_cfg.get("sweep_secs", 30)),
             seed_skills=workers_cfg.get("seed_skills") or None,
+            keep_alive_published_dashboards=bool(
+                workers_cfg.get("keep_alive_published_dashboards", True)
+            ),
             bridge_tools=[
                 t.strip() for t in str(workers_cfg.get("bridge_tools", "")).split(",") if t.strip()
             ],

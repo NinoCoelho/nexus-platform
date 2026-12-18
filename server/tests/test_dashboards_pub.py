@@ -158,3 +158,63 @@ async def test_ingestion_requires_flag_and_worker_token(app) -> None:
         bad = await c.put(f"/dashboards-pub/{SLUG}", json={"widgets": 1}, headers=_w("owner"))
         assert bad.status_code == 422
         assert (await _put(c, _snap(), slug="Bad Slug")).status_code in (404, 422)
+
+
+async def _collect(c, url, headers=None) -> str:
+    async with c.stream("GET", url, headers=headers or {}) as r:
+        assert r.status_code == 200
+        assert r.headers["content-type"].startswith("text/event-stream")
+        return "".join([chunk async for chunk in r.aiter_text()])
+
+
+async def _wait_subs(slug, n=1):
+    import asyncio
+    for _ in range(200):
+        if len(rd._subs.get(slug, ())) >= n:
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("no SSE subscriber")
+
+
+async def test_sse_events_after_put_and_unpublish(app) -> None:
+    import asyncio
+    async with _client(app) as c:
+        await _put(c, _snap("public"))
+        task = asyncio.create_task(_collect(c, f"/dashboards-pub/{SLUG}/events"))
+        await _wait_subs(SLUG)
+        assert (await _put(c, _snap("public", title="Novo"))).json()["version"] == 2
+        assert (await c.delete(f"/dashboards-pub/{SLUG}", headers=_w("owner"))).status_code == 200
+        body = await asyncio.wait_for(task, 5)
+    assert 'event: hello\ndata: {"version": 1}' in body
+    assert 'event: version\ndata: {"version": 2}' in body
+    assert "event: unpublished" in body
+    assert SLUG not in rd._subs and not rd._sse_ip  # limpeza
+
+
+async def test_sse_acl(app) -> None:
+    import asyncio
+    url = f"/dashboards-pub/{SLUG}/events"
+    async with _client(app) as c:
+        assert (await c.get(url)).status_code == 404  # inexistente
+        await _put(c, _snap("private"))
+        assert (await c.get(url)).status_code == 404
+        await _put(c, _snap("restricted", groups=["dash"]))
+        assert (await c.get(url)).status_code == 401
+        assert (await c.get(url, headers=_login(app, "n@x.com"))).status_code == 403
+        task = asyncio.create_task(_collect(c, url, _login(app, "g@x.com")))
+        await _wait_subs(SLUG)
+        await _put(c, _snap("private"))  # vira privado: leitores recebem unpublished
+        assert "event: unpublished" in await asyncio.wait_for(task, 5)
+
+
+async def test_sse_connection_limit(app, monkeypatch) -> None:
+    import asyncio
+    monkeypatch.setattr(rd, "_SSE_PER_SLUG", 1)
+    url = f"/dashboards-pub/{SLUG}/events"
+    async with _client(app) as c:
+        await _put(c, _snap("public"))
+        task = asyncio.create_task(_collect(c, url))
+        await _wait_subs(SLUG)
+        assert (await c.get(url)).status_code == 429
+        await c.delete(f"/dashboards-pub/{SLUG}", headers=_w("owner"))
+        await asyncio.wait_for(task, 5)
