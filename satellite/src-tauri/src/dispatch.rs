@@ -362,7 +362,7 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
                     // o aprovador vê o texto COMPLETO da ação (não um prefixo); o gateway aceita até 4200
                     "summary": desc.command,
                     "bot": {"id": desk_bot.id, "name": desk_bot.name},
-                    "app": tools::desktop::focused_app().unwrap_or_default(),
+                    "app": call.args.get("app").and_then(|v| v.as_str()).map(str::to_string).or_else(tools::desktop::focused_app).unwrap_or_default(),
                     "destructive": tools::desktop::is_destructive_act(&call.args),
                 })
             });

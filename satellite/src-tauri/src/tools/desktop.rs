@@ -105,6 +105,12 @@ pub fn fit_dims(w: u32, h: u32, max_edge: u32) -> (u32, u32) {
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn observe(args: &Value) -> ToolResult {
+    if let Some(app) = args.get("app").and_then(Value::as_str) {
+        #[cfg(target_os = "macos")]
+        return super::bg_act::observe(app);
+        #[cfg(not(target_os = "macos"))]
+        return Err(ToolError::new("unsupported", format!("`app` (segundo plano, \"{app}\") só existe no macOS")));
+    }
     if away_active() {
         away_gate(&[])?; // a captura é da tela inteira: ao menos o app em foco tem de ser permitido
     }
@@ -345,6 +351,9 @@ pub fn needs_extra_confirm(args: &Value, bot: &Bot) -> bool {
     if act == "type" {
         return !is_trusted_for(bot) && type_has_newline(args);
     }
+    if act == "set_text" {
+        return !is_trusted_for(bot); // apaga o conteúdo do campo
+    }
     if act == "key" {
         return !is_trusted_for(bot) && is_sensitive_key(args.get("keys").and_then(Value::as_str).unwrap_or(""));
     }
@@ -430,6 +439,17 @@ pub fn ghost_snapshot() -> Vec<CursorEvt> {
         .iter()
         .map(|(b, p)| CursorEvt { kind: "snapshot", bot: b.clone(), from: *p, to: *p, dur_ms: 0 })
         .collect()
+}
+/// Cursor fantasma de uma ação em segundo plano (não mexe no ponteiro real).
+#[cfg(target_os = "macos")]
+pub(crate) fn ghost_to(bot: &Bot, to: (i32, i32)) {
+    let from = GHOSTS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(b, _)| b.id == bot.id).map(|(_, p)| *p).unwrap_or(to);
+    emit("move", bot, from, to, move_duration_ms(((to.0 - from.0) as f64).hypot((to.1 - from.1) as f64)));
+    emit("click", bot, to, to, 0);
+}
+#[cfg(target_os = "macos")]
+pub(crate) fn ghost_typing(bot: &Bot, at: (i32, i32)) {
+    emit("typing", bot, at, at, 0);
 }
 fn emit(kind: &'static str, bot: &Bot, from: (i32, i32), to: (i32, i32), dur_ms: u64) {
     if kind != "typing" {
@@ -648,6 +668,13 @@ pub fn is_sensitive_key(combo: &str) -> bool {
 }
 
 pub fn describe_act(a: &Value) -> String {
+    let base = describe_act_inner(a);
+    match a.get("app").and_then(Value::as_str) {
+        Some(app) => format!("{base} [em segundo plano: {app}]"),
+        None => base,
+    }
+}
+fn describe_act_inner(a: &Value) -> String {
     let act = a.get("action").and_then(Value::as_str).unwrap_or("?");
     let n = |k: &str| a.get(k).and_then(Value::as_f64).map(|v| v.round() as i64);
     match act {
@@ -657,6 +684,7 @@ pub fn describe_act(a: &Value) -> String {
             n("x"),
             n("y")
         ),
+        "set_text" => format!("set_text {:?}", a.get("text").and_then(Value::as_str).unwrap_or("")),
         "type" => format!("type {:?}", a.get("text").and_then(Value::as_str).unwrap_or("")),
         "key" => format!("key {}", a.get("keys").and_then(Value::as_str).unwrap_or("")),
         "drag" => format!("drag ({:?},{:?}) → ({:?},{:?})", n("x"), n("y"), n("to_x"), n("to_y")),
@@ -709,6 +737,13 @@ fn perform_cancellable(args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResu
         return Err(ToolError::bad_args(
             "label obrigatório: diga o que está sendo clicado (ex.: \"botão Enviar\") para o usuário poder avaliar",
         ));
+    }
+
+    if let Some(app) = args.get("app").and_then(Value::as_str) {
+        #[cfg(target_os = "macos")]
+        return super::bg_act::act(app, args, bot, cancel);
+        #[cfg(not(target_os = "macos"))]
+        return Err(ToolError::new("unsupported", format!("`app` (segundo plano, \"{app}\") só existe no macOS")));
     }
 
     if action == "wait" {
@@ -1031,6 +1066,15 @@ fn perform_cancellable(_args: &Value, _bot: &Bot, _cancel: &AtomicBool) -> ToolR
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn background_app_shows_in_description_and_set_text_needs_confirm() {
+        let a = json!({"action": "set_text", "text": "oi", "app": "TextEdit"});
+        assert!(describe_act(&a).contains("[em segundo plano: TextEdit]"));
+        assert!(describe_act(&a).starts_with("set_text"));
+        let bot = Bot { id: "b".into(), name: "b".into(), color: "#000".into() };
+        assert!(needs_extra_confirm(&a, &bot));
+        assert!(!describe_act(&json!({"action": "wait"})).contains("segundo plano"));
+    }
     use super::*;
     /// Os testes de halt/sessão mexem em estáticos do processo: serializa.
     static GLOBAL: Mutex<()> = Mutex::new(());

@@ -96,3 +96,15 @@ Frames (satélite→gateway): `away_state`, `confirm_remote`, `confirm_remote_do
 `confirm_decision`, `desktop_halt`. Limites: sem push no celular enquanto o APNs não estiver
 configurado (a web precisa estar aberta); a lista vale por app, não por janela ou site (liberar um
 navegador libera tudo dentro dele).
+
+## Modo segundo plano (`app`, só macOS)
+
+`desktop_observe {app}` e `desktop_act {app, ...}` agem na janela de UM app **sem trazê-lo à frente e
+sem mexer no mouse/teclado reais** (Acessibilidade + eventos por PID). As coordenadas são pixels da imagem
+da janela devolvida pelo `observe`. Funcionam: clique/duplo/direito (AXPress, com evento de mouse como
+reserva), `scroll`, `type`, `key` e `set_text` (substitui o campo em foco e confirma lendo de volta).
+
+Limites: sem `drag`/`move`; atalhos com **Cmd** e itens de menu não funcionam em app inativo (recusados com
+`unsupported`); `set_text` pede confirmação como o Enter; com o Stage Manager ligado, apps fora do palco só
+têm miniatura e o observe responde `window_is_thumbnail`. No Modo ausente o app alvo precisa estar na
+lista. Não há bloqueio de takeover (o usuário continua usando o computador).

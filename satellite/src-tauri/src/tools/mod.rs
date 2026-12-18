@@ -7,6 +7,8 @@ pub mod delegate;
 pub mod desktop;
 #[cfg(target_os = "macos")]
 pub mod bg;
+#[cfg(target_os = "macos")]
+pub mod bg_act;
 pub mod fs;
 pub mod jobs;
 pub mod net;

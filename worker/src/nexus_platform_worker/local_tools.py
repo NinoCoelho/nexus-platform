@@ -571,7 +571,8 @@ DESKTOP_OBSERVE_DESCRIPTION = (
     "`image.width`x`image.height` px) and is NOT inlined in this result. `scale` maps image px to "
     "screen px. `windows` lists visible windows (app, title, `display` index, bounds): use it to pick "
     "the right `display` instead of capturing every monitor. Call it again after every `desktop_act`, and stop and ask if the screen is not "
-    "what you expect. Optional `display` (0-based). Pass `target` to pick the machine."
+    "what you expect. Optional `display` (0-based). macOS only: pass `app` (e.g. \"TextEdit\") to capture ONE app's window "
+    "without bringing it to the front (background mode, see `desktop_act`). Pass `target` to pick the machine."
 )
 
 DESKTOP_ACT_DESCRIPTION = (
@@ -583,7 +584,10 @@ DESKTOP_ACT_DESCRIPTION = (
     "you are clicking (e.g. \"button 7\", \"Send\"); risky ones (send, delete, pay...) ask the user again. "
     "The user can stop you at any time (Stop button or Ctrl+Alt+Shift+Esc): "
     "on `halted` stop and tell the user, do not retry; if a result has `user_moved` the user touched the mouse: observe again before the next action. Never type secrets "
-    "you were not given for this task. Pass `target` to pick the machine."
+    "you were not given for this task. macOS only, BACKGROUND MODE: add `app` (name from `windows`) to act on that app's "
+    "window WITHOUT focusing it or touching the user's mouse/keyboard; coordinates are then pixels of "
+    "`desktop_observe {app}`. Works: click/double_click/right_click, scroll, type, key (no cmd+ combos), wait, and "
+    "`set_text` (replaces the focused field's whole text). No drag/move. Pass `target` to pick the machine."
 )
 
 _DESKTOP_KEEP = 5
@@ -672,7 +676,10 @@ def register_desktop_tools(registry: Any, *, gateway_url: str, instance_token: s
                 description=DESKTOP_OBSERVE_DESCRIPTION,
                 parameters={
                     "type": "object",
-                    "properties": {"display": {"type": "integer", "description": "Monitor index (default: primary)."}},
+                    "properties": {
+                        "display": {"type": "integer", "description": "Monitor index (default: primary)."},
+                        "app": {"type": "string", "description": "macOS: capture this app's window in the background."},
+                    },
                 },
             ),
             observe,
@@ -686,7 +693,7 @@ def register_desktop_tools(registry: Any, *, gateway_url: str, instance_token: s
                     "properties": {
                         "action": {
                             "type": "string",
-                            "enum": ["click", "double_click", "right_click", "move", "drag", "scroll", "type", "key", "wait"],
+                            "enum": ["click", "double_click", "right_click", "move", "drag", "scroll", "type", "key", "wait", "set_text"],
                         },
                         "x": {"type": "number"},
                         "y": {"type": "number"},
@@ -698,6 +705,7 @@ def register_desktop_tools(registry: Any, *, gateway_url: str, instance_token: s
                         "keys": {"type": "string"},
                         "ms": {"type": "integer"},
                         "display": {"type": "integer"},
+                        "app": {"type": "string", "description": "macOS background mode: act on this app's window without focusing it."},
                         "label": {
                             "type": "string",
                             "description": "Required for click/double_click/right_click/drag: what you are clicking.",
