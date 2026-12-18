@@ -47,6 +47,10 @@ class CreateBody(BaseModel):
     id: str | None = None
 
 
+class RenameBody(BaseModel):
+    title: str = ""
+
+
 class DataBody(BaseModel):
     data: Any = None
 
@@ -87,8 +91,13 @@ def _call(fn: Any, *args: Any) -> Any:
 
 
 @router.get("")
-async def list_dashboards(svc: DashboardService = Depends(_svc)) -> dict[str, Any]:
-    return {"dashboards": svc.list()}
+async def list_dashboards(pub: DashboardPublisher = Depends(_publisher)) -> dict[str, Any]:
+    """Each valid item carries ``pending_approval`` and ``publish_status`` (same shape as ``GET /{did}``)."""
+    items = pub.service.list()
+    for it in items:
+        if it.get("valid"):
+            it["publish_status"] = _publish_status(pub, it["id"])
+    return {"dashboards": items}
 
 
 @router.get("/widget-types")
@@ -108,7 +117,7 @@ async def create_dashboard(body: CreateBody, svc: DashboardService = Depends(_sv
 
 def _publish_status(pub: DashboardPublisher, did: str) -> dict[str, Any]:
     st = pub.publish_status(did)
-    return {k: st[k] for k in ("status", "last_error", "last_error_code", "last_error_at", "retryable", "published_at")}
+    return {k: st[k] for k in ("status", "last_error", "last_error_code", "last_error_at", "retryable", "published_at", "pending_approval")}
 
 
 @router.get("/{did}")
@@ -119,7 +128,13 @@ async def get_dashboard(did: str, pub: DashboardPublisher = Depends(_publisher))
 
 @router.put("/{did}")
 async def save_dashboard(did: str, body: YamlBody, svc: DashboardService = Depends(_svc)) -> dict[str, Any]:
-    return _view(_call(svc.save, did, body.yaml))
+    return _view(_call(svc.save, did, body.yaml, "ui"))
+
+
+@router.patch("/{did}")
+async def rename_dashboard(did: str, body: RenameBody, svc: DashboardService = Depends(_svc)) -> dict[str, Any]:
+    """Rename only: the slug (public address) never changes."""
+    return _view(_call(svc.rename, did, body.title))
 
 
 @router.delete("/{did}")
@@ -135,12 +150,12 @@ async def regenerate_slug(did: str, svc: DashboardService = Depends(_svc)) -> di
 
 @router.put("/{did}/access")
 async def set_access(did: str, body: dict[str, Any], svc: DashboardService = Depends(_svc)) -> dict[str, Any]:
-    return _view(_call(svc.set_access, did, body))
+    return _view(_call(svc.set_access, did, body, "ui"))
 
 
 @router.post("/{did}/widgets", status_code=201)
 async def add_widget(did: str, body: dict[str, Any], svc: DashboardService = Depends(_svc)) -> dict[str, Any]:
-    return _view(_call(svc.add_widget, did, body))
+    return _view(_call(svc.add_widget, did, body, "ui"))
 
 
 class ImportWidgetBody(BaseModel):
@@ -150,17 +165,17 @@ class ImportWidgetBody(BaseModel):
 
 @router.post("/{did}/import-widget", status_code=201)
 async def import_widget(did: str, body: ImportWidgetBody, svc: DashboardService = Depends(_svc)) -> dict[str, Any]:
-    return _view(_call(svc.import_app_widget, did, body.folder, body.widget_id))
+    return _view(_call(svc.import_app_widget, did, body.folder, body.widget_id, None, "ui"))
 
 
 @router.patch("/{did}/widgets/{wid}")
 async def update_widget(did: str, wid: str, body: dict[str, Any], svc: DashboardService = Depends(_svc)) -> dict[str, Any]:
-    return _view(_call(svc.update_widget, did, wid, body))
+    return _view(_call(svc.update_widget, did, wid, body, "ui"))
 
 
 @router.delete("/{did}/widgets/{wid}")
 async def remove_widget(did: str, wid: str, svc: DashboardService = Depends(_svc)) -> dict[str, Any]:
-    return _view(_call(svc.remove_widget, did, wid))
+    return _view(_call(svc.remove_widget, did, wid, "ui"))
 
 
 @router.put("/{did}/widgets/{wid}/data")
@@ -176,12 +191,19 @@ async def widget_data(did: str, wid: str, svc: DashboardService = Depends(_svc))
 @router.get("/{did}/snapshot")
 async def snapshot_preview(did: str, pub: DashboardPublisher = Depends(_publisher)) -> dict[str, Any]:
     """What would be published right now (no side effects on the gateway)."""
-    d = _call(pub.service.get, did)
+    d, _ = _call(lambda: pub.service.effective(pub.service.get(did)))
     return {
         "ok": True,
         "snapshot": await asyncio.to_thread(build_snapshot, d),
         "publish_status": _publish_status(pub, did),
     }
+
+
+@router.post("/{did}/approve")
+async def approve_dashboard(did: str, pub: DashboardPublisher = Depends(_publisher)) -> dict[str, Any]:
+    """Human approval (UI only) of the access mode + sources currently in the YAML; republishes."""
+    d = _call(pub.service.approve, did, "ui")
+    return {**_view(d), "publish_status": _publish_status(pub, did)}
 
 
 @router.post("/{did}/publish")

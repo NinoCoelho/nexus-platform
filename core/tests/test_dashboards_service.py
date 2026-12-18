@@ -45,7 +45,7 @@ def test_slug_immutable_on_save_even_if_yaml_carries_another(svc):
     # republish through widget edits
     svc.add_widget(d.id, NOTE)
     svc.update_widget(d.id, "n1", {"x": 3})
-    svc.set_access(d.id, {"mode": "public"})
+    svc.set_access(d.id, {"mode": "public"}, "ui")
     assert svc.get(d.id).slug == slug
 
 

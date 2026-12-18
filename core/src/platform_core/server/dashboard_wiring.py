@@ -9,6 +9,8 @@ from typing import Any
 from ..dashboards.gateway_sink import GatewaySink
 from ..dashboards.publisher import DashboardPublisher
 from ..dashboards.service import DashboardService
+from ..dashboards.approvals import ApprovalStore
+from ..home import root as home_root
 from ..home import vault_root
 
 log = logging.getLogger(__name__)
@@ -25,7 +27,7 @@ def _gateway_sink() -> GatewaySink | None:
 async def _republish(pub: DashboardPublisher, svc: DashboardService) -> None:
     """Give the gateway the current snapshot of every already-published dashboard."""
     for item in svc.list():
-        if not item.get("valid") or item.get("access") == "private":
+        if not item.get("valid") or item.get("effective_access") == "private":
             continue
         try:
             await pub.publish(item["id"])
@@ -37,7 +39,11 @@ async def start_dashboards(app: Any, agent: Any | None = None) -> DashboardServi
     try:
         from .. import host_policy
 
-        svc = DashboardService(vault_root, allowed=lambda: host_policy.feature_allowed("can_dashboards"))
+        svc = DashboardService(
+            vault_root,
+            allowed=lambda: host_policy.feature_allowed("can_dashboards"),
+            approvals=ApprovalStore(home_root() / "dashboards.db"),  # outside the vault: agent can't write it
+        )
         app.state.dashboard_service = svc
         if agent is not None:  # late-bound getters for the agent tool
             agent._handlers.dashboard_service_getter = lambda: getattr(app.state, "dashboard_service", None)

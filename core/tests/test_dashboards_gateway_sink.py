@@ -127,6 +127,7 @@ def wiring_env(tmp_path, monkeypatch):
     v.mkdir()
     monkeypatch.setenv("NEXUS_VAULT_DIR", str(v))
     monkeypatch.setattr(dashboard_wiring, "vault_root", lambda: v)
+    monkeypatch.setattr(dashboard_wiring, "home_root", lambda: tmp_path / "home")  # never the real home
     from platform_core import host_policy
 
     monkeypatch.setattr(host_policy, "feature_allowed", lambda name: True)
@@ -147,10 +148,13 @@ async def test_standalone_uses_null_sink(wiring_env, monkeypatch):
 async def test_gateway_env_wires_sink_and_republishes(wiring_env, monkeypatch):
     from platform_core.dashboards import DashboardService
 
-    svc = DashboardService(lambda: wiring_env)
+    from platform_core.dashboards.approvals import ApprovalStore
+
+    # same db the wiring opens (home/dashboards.db): the human approval survives restarts
+    svc = DashboardService(lambda: wiring_env, approvals=ApprovalStore(wiring_env.parent / "home" / "dashboards.db"))
     d = svc.create("Painel")
     svc.add_widget(d.id, {"id": "t", "type": "text", "config": {"text": "a"}})
-    svc.set_access(d.id, {"mode": "public", "groups": [], "users": []})
+    svc.set_access(d.id, {"mode": "public", "groups": [], "users": []}, "ui")
     svc.create("Privado")  # private: must not be pushed
 
     monkeypatch.setenv("NEXUS_PLATFORM_GATEWAY_URL", "http://gw")

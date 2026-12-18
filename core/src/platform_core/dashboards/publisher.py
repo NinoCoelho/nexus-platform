@@ -27,13 +27,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
+from .approvals import is_held
 from .model import Dashboard, DashboardError
 from .service import DASHBOARD_DIR, DashboardService
 from .snapshot import build_snapshot
 
 log = logging.getLogger(__name__)
 
-DEBOUNCE_SECONDS = 2.0
+DEBOUNCE_SECONDS = 0.3
 RETRY_BASE_SECONDS = 30.0
 RETRY_MAX_SECONDS = 600.0
 
@@ -160,9 +161,12 @@ class DashboardPublisher:
 
     async def publish(self, did: str) -> dict[str, Any]:
         """Force a push. Raises ``PublishFailed`` if the sink did not accept it."""
-        d = self.service.get(did)
+        d, pending = self.service.effective(self.service.get(did))  # fresh YAML read
+        if is_held(d.access.mode, pending):
+            raise DashboardError([f"aprovação pendente ({pending['reason']}): aprove pela tela Publicar"])
         if d.access.mode == "private":
-            raise DashboardError(["dashboard é private: defina access (public/restricted) antes de publicar"])
+            hint = f" (aprovação pendente: {pending['reason']})" if pending else ""
+            raise DashboardError([f"dashboard é private: defina access (public/restricted) antes de publicar{hint}"])
         snap, res = await self._push(d, force=True)
         if res is not None and not res.ok:
             raise PublishFailed(res)
@@ -196,6 +200,7 @@ class DashboardPublisher:
             "published_at": st.get("published_at"),
             "url": st.get("url"),
             "version": st.get("version"),
+            "pending_approval": self.service.pending_approval(did),
         }
 
     # -- internals -----------------------------------------------------------
@@ -264,8 +269,11 @@ class DashboardPublisher:
             self._sources.pop(did, None)
             return
         self._sources[did] = referenced_paths(d)
+        d, pend = self.service.effective(d)
         if d.access.mode == "private":
             return
+        if is_held(d.access.mode, pend):
+            return  # sources changed outside the UI: keep the last approved snapshot up
         pending = self._retry.get(did)
         if respect_backoff and pending and time.monotonic() < pending[1]:
             return
@@ -306,12 +314,14 @@ class DashboardPublisher:
                     self._retry.pop(did, None)
                     return
             if kind == "access":
-                d = self.service.get(did)
+                d, pend = self.service.effective(self.service.get(did))
                 if d.access.mode == "private":
                     self._last.pop(d.slug, None)
                     self._dead.pop(d.slug, None)
                     self._retry.pop(did, None)
                     await self._unpublish_slug(did, d.slug)
+                    return
+                if is_held(d.access.mode, pend):
                     return
                 await self._push(d, force=True)
                 return
@@ -375,7 +385,7 @@ class DashboardPublisher:
                 if not res.ok and res.retryable:
                     self._unpub_retry.add(slug)
             for item in self.service.list():
-                if item.get("valid") and item.get("access") != "private":
+                if item.get("valid") and item.get("effective_access") != "private":
                     await self._refresh(item["id"], respect_backoff=True)
 
 

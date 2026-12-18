@@ -53,7 +53,7 @@ async def test_private_never_pushes(ctx):
 
 async def test_set_data_pushes_when_public_and_noop_does_not(ctx):
     svc, pub, sink, did, _ = ctx
-    svc.set_access(did, {"mode": "public"})
+    svc.set_access(did, {"mode": "public"}, "ui")
     await pub.drain()
     assert len(sink.pushed) == 1  # access change publishes
     svc.set_data(did, "t", "b")
@@ -87,7 +87,7 @@ async def test_access_to_private_unpublishes_and_delete_unpublishes(ctx):
 
 async def test_regenerate_slug_unpublishes_old_and_pushes_new(ctx):
     svc, pub, sink, did, _ = ctx
-    svc.set_access(did, {"mode": "public"})
+    svc.set_access(did, {"mode": "public"}, "ui")
     old = svc.get(did).slug
     new = svc.regenerate_slug(did).slug
     await pub.drain()
@@ -100,7 +100,7 @@ async def test_explicit_publish_unpublish(ctx):
 
     with pytest.raises(DashboardError):
         await pub.publish(did)
-    svc.set_access(did, {"mode": "public"})
+    svc.set_access(did, {"mode": "public"}, "ui")
     await pub.drain()
     n = len(sink.pushed)
     await pub.publish(did)  # forced even if identical
@@ -112,7 +112,7 @@ async def test_explicit_publish_unpublish(ctx):
 
 async def test_vault_event_debounced_and_only_for_referenced_files(ctx):
     svc, pub, sink, did, v = ctx
-    svc.set_access(did, {"mode": "public"})
+    svc.set_access(did, {"mode": "public"}, "ui")
     await pub.drain()
     pub.reindex()
     base = len(sink.pushed)
@@ -146,7 +146,7 @@ async def test_sink_failure_does_not_break_service(ctx):
         raise RuntimeError("gateway down")
 
     sink.push = boom
-    svc.set_access(did, {"mode": "public"})
+    svc.set_access(did, {"mode": "public"}, "ui")
     svc.set_data(did, "t", "x")
     await pub.drain()
     assert svc.get(did).widgets[0].config["data"] == "x"
@@ -154,7 +154,7 @@ async def test_sink_failure_does_not_break_service(ctx):
 
 async def test_periodic_refresh_picks_up_external_change(ctx):
     svc, pub, sink, did, v = ctx
-    svc.set_access(did, {"mode": "public"})
+    svc.set_access(did, {"mode": "public"}, "ui")
     await pub.drain()
     base = len(sink.pushed)
     pub.refresh_interval = 0.05
@@ -196,7 +196,7 @@ def _fail(status, code, retryable, message=""):
 async def test_failed_push_does_not_record_last_and_is_resent(ctx):
     svc, pub, sink, did, _ = ctx
     sink.result = _fail(503, "http_503", True)
-    svc.set_access(did, {"mode": "public"})
+    svc.set_access(did, {"mode": "public"}, "ui")
     await pub.drain()
     n = len(sink.pushed)
     st = pub.publish_status(did)
@@ -214,7 +214,7 @@ async def test_retryable_failure_backs_off_in_periodic_refresh(ctx):
     svc, pub, sink, did, _ = ctx
     pub.retry_base = 0.3
     sink.result = _fail(None, "network_error", True)
-    svc.set_access(did, {"mode": "public"})
+    svc.set_access(did, {"mode": "public"}, "ui")
     await pub.drain()
     n = len(sink.pushed)
     await pub._refresh(did, respect_backoff=True)  # still inside the backoff window
@@ -229,7 +229,7 @@ async def test_backoff_is_bounded(ctx):
     svc, pub, sink, did, _ = ctx
     pub.retry_base, pub.retry_max = 10.0, 25.0
     sink.result = _fail(500, "http_500", True)
-    svc.set_access(did, {"mode": "public"})
+    svc.set_access(did, {"mode": "public"}, "ui")
     await pub.drain()
     for _ in range(4):
         await pub._push(svc.get(did), force=True)
@@ -242,7 +242,7 @@ async def test_backoff_is_bounded(ctx):
 async def test_non_retryable_failure_recorded_and_not_spammed(ctx):
     svc, pub, sink, did, _ = ctx
     sink.result = _fail(403, "feature_disabled", False, "off")
-    svc.set_access(did, {"mode": "public"})
+    svc.set_access(did, {"mode": "public"}, "ui")
     await pub.drain()
     n = len(sink.pushed)
     st = pub.publish_status(did)
@@ -261,7 +261,7 @@ async def test_non_retryable_failure_recorded_and_not_spammed(ctx):
 
 async def test_unpublish_failure_raises_and_keeps_dashboard_public(ctx):
     svc, pub, sink, did, _ = ctx
-    svc.set_access(did, {"mode": "public"})
+    svc.set_access(did, {"mode": "public"}, "ui")
     await pub.drain()
     sink.result = _fail(401, "unauthorized", False)
     with pytest.raises(PublishFailed):
@@ -273,7 +273,7 @@ async def test_unpublish_failure_raises_and_keeps_dashboard_public(ctx):
 
 async def test_access_private_unpublish_failure_is_retried_periodically(ctx):
     svc, pub, sink, did, _ = ctx
-    svc.set_access(did, {"mode": "public"})
+    svc.set_access(did, {"mode": "public"}, "ui")
     await pub.drain()
     slug = svc.get(did).slug
     sink.result = _fail(502, "http_502", True)
@@ -346,3 +346,51 @@ def test_route_unpublish_failure_502_then_ok(tmp_path, monkeypatch):
     assert c.get(f"/dashboards/{did}").json()["dashboard"]["access"]["mode"] == "public"
     sink.result = SinkResult()
     assert c.post(f"/dashboards/{did}/unpublish").status_code == 200
+
+
+# -- rename (title only; address stable) ----------------------------------------
+
+
+def test_route_rename_validates_and_keeps_slug(tmp_path, monkeypatch):
+    c, did, _ = _routes_app(tmp_path, monkeypatch, FakeSink())
+    slug = c.get(f"/dashboards/{did}").json()["dashboard"]["slug"]
+    r = c.patch(f"/dashboards/{did}", json={"title": "  Novo nome  "})
+    assert r.status_code == 200 and r.json()["ok"] is True
+    assert r.json()["dashboard"]["title"] == "Novo nome" and r.json()["dashboard"]["slug"] == slug
+    assert c.get(f"/dashboards/{did}").json()["dashboard"]["slug"] == slug
+    for bad in ("", "   ", "x" * 81):
+        r = c.patch(f"/dashboards/{did}", json={"title": bad})
+        assert r.status_code == 422 and "título" in r.json()["detail"]["errors"][0]
+    assert c.patch(f"/dashboards/{did}", json={"title": "x" * 80}).status_code == 200
+    assert c.patch("/dashboards/nope", json={"title": "A"}).status_code == 404
+
+
+async def test_rename_republishes_same_slug_new_title_without_touching_updated_at(ctx):
+    svc, pub, sink, did, _ = ctx
+    svc.set_access(did, {"mode": "public"}, "ui")
+    await pub.drain()
+    before = svc.get(did)
+    n = len(sink.pushed)
+    svc.rename(did, "Outro título")
+    await pub.drain()
+    after = svc.get(did)
+    assert after.slug == before.slug and after.updated_at == before.updated_at
+    assert len(sink.pushed) == n + 1
+    snap = sink.pushed[-1]
+    assert snap["slug"] == before.slug and snap["title"] == "Outro título"
+    assert snap["updated_at"] == sink.pushed[-2]["updated_at"]
+
+
+def test_list_has_pending_approval_and_publish_status(tmp_path, monkeypatch):
+    c, did, _ = _routes_app(tmp_path, monkeypatch, FakeSink())  # approved public via UI
+    item = c.get("/dashboards").json()["dashboards"][0]
+    assert item["pending_approval"] is None and item["publish_status"]["pending_approval"] is None
+    assert set(item["publish_status"]) == set(c.get(f"/dashboards/{did}").json()["publish_status"])
+    c.put(f"/dashboards/{did}/access", json={"mode": "restricted"})
+    c.post(f"/dashboards/{did}/approve")
+    # an out-of-band edit to public (not approved by a human) must show up as pending
+    v = tmp_path / "vault" / "dashboards" / f"{did}.yaml"
+    v.write_text(v.read_text(encoding="utf-8").replace("mode: restricted", "mode: public"), encoding="utf-8")
+    item = c.get("/dashboards").json()["dashboards"][0]
+    assert item["pending_approval"]["requested_mode"] == "public" and item["pending_approval"]["reason"]
+    assert item["publish_status"]["pending_approval"] == item["pending_approval"]

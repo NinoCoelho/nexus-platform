@@ -63,7 +63,7 @@ async def test_lifecycle(env):
     assert r["slug"] == slug and r["url"] == f"/d/{slug}" and r["updated_at"]
     assert r["widgets"][0]["data"]["text"] == "novo"
     assert (await call(env, action="preview", id=did))["widgets"][0]["id"] == wid
-    assert (await call(env, action="set_access", id=did, access={"mode": "public"}))["access"] == "public"
+    assert (await call(env, action="set_access", id=did, access={"mode": "restricted", "groups": ["g"]}))["access"] == "restricted"
     r = await call(env, action="publish", id=did)
     assert r["ok"] and r["url"] == f"/d/{slug}"
     assert (await call(env, action="unpublish", id=did))["access"] == "private"
@@ -120,3 +120,97 @@ async def test_tool_widget_title_add_and_update(env):
     assert (await call(env, action="update_widget", id=did, widget_id="t1", patch={"title": "Novo"}))["ok"]
     assert build_snapshot(svc.get(did))["widgets"][0]["title"] == "Novo"
     assert "Novo" in svc.get_text(did)
+
+
+# -- human-approval guard: the agent can never expose data without login -------
+
+DENIED = "ação negada ao agente"
+
+
+def _public_dash(env, widgets=None):
+    """A dashboard a human (ui) already made public."""
+    svc = env[0]
+    d = svc.create("Pub")
+    for w in widgets or []:
+        svc.add_widget(d.id, w, "ui")
+    svc.set_access(d.id, {"mode": "public"}, "ui")
+    return d.id
+
+
+async def test_agent_cannot_escalate_to_public(env):
+    did = (await call(env, action="create", title="X"))["id"]
+    r = await call(env, action="set_access", id=did, access={"mode": "public"})
+    assert not r["ok"] and DENIED in r["error"] and "Publicar" in r["error"]
+    assert env[0].get(did).access.mode == "private"
+    # restricted (login required) is fine
+    assert (await call(env, action="set_access", id=did, access={"mode": "restricted", "groups": ["g"]}))["ok"]
+    # ui may go public
+    env[0].set_access(did, {"mode": "public"}, "ui")
+    assert env[0].get(did).access.mode == "public"
+
+
+async def test_agent_save_yaml_cannot_make_public_or_add_source(env):
+    did = (await call(env, action="create", title="X"))["id"]
+    evil = f"id: {did}\ntitle: X\naccess: {{mode: public}}\nwidgets: []\n"
+    r = await call(env, action="save", id=did, yaml=evil)
+    assert not r["ok"] and DENIED in r["error"]
+    assert env[0].get(did).access.mode == "private"
+    # brand-new dashboard through save as public is denied too
+    r = await call(env, action="save", id="novo", yaml="id: novo\ntitle: N\naccess: {mode: public}\n")
+    assert not r["ok"] and DENIED in r["error"]
+    # public dashboard: a save that sneaks in a new source is denied, same widgets/sources pass
+    pid = _public_dash(env, [{"id": "n1", "type": "note", "source": "a.md"}])
+    base = env[0].get_text(pid)
+    ok = await call(env, action="save", id=pid, yaml=base.replace("title: Pub", "title: Novo titulo"))
+    assert ok["ok"], ok
+    w = "widgets:\n- {id: n2, type: note, source: segredo.md, x: 0, y: 5, w: 4, h: 2}\n"
+    bad = (await call(env, action="save", id=pid, yaml=base.replace("widgets:", w + "#", 1)))
+    assert not bad["ok"] and DENIED in bad["error"]
+    swapped = await call(env, action="save", id=pid, yaml=base.replace("a.md", "segredo.md"))
+    assert not swapped["ok"] and DENIED in swapped["error"]
+    assert [x.source for x in env[0].get(pid).widgets] == ["a.md"]
+    env[0].save(pid, base.replace("a.md", "b.md"), "ui")  # ui is free
+    assert env[0].get(pid).widgets[0].source == "b.md"
+
+
+async def test_agent_cannot_add_change_or_import_source_on_public(env):
+    pid = _public_dash(env, [{"id": "n1", "type": "note", "source": "a.md"},
+                             {"id": "t1", "type": "text", "config": {"text": "oi"}}])
+    r = await call(env, action="add_widget", id=pid, widget={"type": "note", "source": "segredo.md"})
+    assert not r["ok"] and DENIED in r["error"]
+    r = await call(env, action="update_widget", id=pid, widget_id="n1", patch={"source": "segredo.md"})
+    assert not r["ok"] and DENIED in r["error"]
+    r = await call(env, action="update_widget", id=pid, widget_id="n1", patch={"type": "image"})
+    assert not r["ok"] and DENIED in r["error"]
+    r = await call(env, action="import_app_widget", id=pid, folder="app", widget_id="w")
+    assert not r["ok"] and DENIED in r["error"]
+    assert [w.source for w in env[0].get(pid).widgets] == ["a.md", None]
+    # ui is allowed (import fails later for lack of an app, but not by the guard)
+    env[0].update_widget(pid, "n1", {"source": "c.md"}, "ui")
+    env[0].add_widget(pid, {"type": "note", "source": "d.md"}, "ui")
+    with pytest.raises(Exception) as ei:
+        env[0].import_app_widget(pid, "app", "w", None, "ui")
+    assert DENIED not in str(ei.value)
+
+
+async def test_agent_can_still_edit_layout_title_data_on_public(env):
+    pid = _public_dash(env, [{"id": "n1", "type": "note", "source": "a.md"},
+                             {"id": "t1", "type": "text", "config": {"text": "oi"}}])
+    assert (await call(env, action="update_widget", id=pid, widget_id="n1", patch={"w": 6, "x": 2, "title": "T"}))["ok"]
+    assert (await call(env, action="update_widget", id=pid, widget_id="n1", patch={"source": "a.md"}))["ok"]  # no-op
+    assert (await call(env, action="set_data", id=pid, widget_id="t1", data="novo"))["ok"]
+    assert (await call(env, action="add_widget", id=pid, widget={"type": "text", "config": {"text": "x"}}))["ok"]
+    assert (await call(env, action="set_access", id=pid, access={"mode": "restricted", "groups": ["g"]}))["ok"]
+    assert (await call(env, action="publish", id=pid))["ok"]
+    assert env[0].get(pid).access.mode == "restricted"
+
+
+async def test_rename_allowed_for_agent_even_when_public(env):
+    svc = env[0]
+    did = (await call(env, action="create", title="Vendas"))["id"]
+    slug = svc.get(did).slug
+    svc.set_access(did, {"mode": "public"}, "ui")
+    r = await call(env, action="rename", id=did, title="Vendas 2026")
+    assert r["ok"] is True and r["slug"] == slug and svc.get(did).title == "Vendas 2026"
+    assert (await call(env, action="rename", id=did, title=" "))["ok"] is False
+    assert "rename" in mp.MUTATING[DASHBOARD_PUBLISH_MANAGE_TOOL.name]

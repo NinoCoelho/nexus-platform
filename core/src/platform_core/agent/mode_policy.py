@@ -214,7 +214,7 @@ MUTATING: dict[str, frozenset[str]] = {
     "workflow_manage": _s("save", "delete", "enable", "disable", "run", "resume"),
     "dashboard_publish_manage": _s(
         "create", "save", "add_widget", "update_widget", "remove_widget", "set_data",
-        "import_app_widget", "publish", "unpublish", "set_access", "regenerate_slug",
+        "import_app_widget", "publish", "unpublish", "set_access", "regenerate_slug", "rename",
     ),
     "page": _s(
         "click", "type", "scroll", "navigate", "js", "extract", "save_flow",

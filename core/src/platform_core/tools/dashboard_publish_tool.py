@@ -18,6 +18,7 @@ from ..dashboards.snapshot import build_snapshot
 _ACTIONS = [
     "list", "get", "create", "save", "add_widget", "update_widget", "remove_widget",
     "set_data", "import_app_widget", "preview", "publish", "unpublish", "set_access", "regenerate_slug",
+    "rename",
 ]
 
 DASHBOARD_PUBLISH_MANAGE_TOOL = ToolSpec(
@@ -31,7 +32,12 @@ DASHBOARD_PUBLISH_MANAGE_TOOL = ToolSpec(
         "import_app_widget (folder, widget_id): copia um widget de um app (pasta com _data.md) para o dashboard; o app não muda. "
         "Atualize métricas com set_data (não edite YAML à mão). "
         "Ações: list | get | create | save | add_widget | update_widget | remove_widget | "
-        "set_data | import_app_widget | preview | publish | unpublish | set_access | regenerate_slug. "
+        "set_data | import_app_widget | preview | publish | unpublish | set_access | regenerate_slug | rename "
+        "(id, title: muda só o título; o endereço /d/<slug> não muda). "
+        "SEGURANÇA: o agente NÃO pode tornar um dashboard público (set_access/save -> public) nem "
+        "adicionar/alterar 'source' ou importar widget de app em dashboard já público; essas ações "
+        "falham e exigem que o usuário faça pela tela Publicar. Restricted (com login), título, "
+        "posição/tamanho e set_data continuam permitidos. "
         "Leia a skill 'dashboard-builder' antes."
     ),
     parameters={
@@ -39,7 +45,7 @@ DASHBOARD_PUBLISH_MANAGE_TOOL = ToolSpec(
         "properties": {
             "action": {"type": "string", "enum": _ACTIONS},
             "id": {"type": "string", "description": "Id do dashboard (nome do arquivo)."},
-            "title": {"type": "string", "description": "Título (create)."},
+            "title": {"type": "string", "description": "Título (create/rename)."},
             "yaml": {"type": "string", "description": "YAML completo (save). O slug armazenado é preservado."},
             "widget": {
                 "type": "object",
@@ -111,21 +117,23 @@ async def handle_dashboard_publish_manage_tool(
             d = svc.create(args.get("title") or "", did or None)
             return json.dumps({"ok": True, **_summary(d)})
         if action == "save":
-            return json.dumps({"ok": True, **_summary(svc.save(did, args.get("yaml") or ""))})
+            return json.dumps({"ok": True, **_summary(svc.save(did, args.get("yaml") or "", "agent"))})
         if action == "add_widget":
-            d = svc.add_widget(did, args.get("widget") or {})
+            d = svc.add_widget(did, args.get("widget") or {}, "agent")
             return json.dumps({"ok": True, **_summary(d), "widget_id": d.widgets[-1].id})
         if action == "update_widget":
-            return json.dumps({"ok": True, **_summary(svc.update_widget(did, wid, args.get("patch") or {}))})
+            return json.dumps({"ok": True, **_summary(svc.update_widget(did, wid, args.get("patch") or {}, "agent"))})
         if action == "remove_widget":
             return json.dumps({"ok": True, **_summary(svc.remove_widget(did, wid))})
         if action == "import_app_widget":
-            d = svc.import_app_widget(did, args.get("folder") or "", wid)
+            d = svc.import_app_widget(did, args.get("folder") or "", wid, None, "agent")
             return json.dumps({"ok": True, **_summary(d), "widget_id": d.widgets[-1].id})
         if action == "set_data":
             return json.dumps({"ok": True, **_summary(svc.set_data(did, wid, args.get("data")))})
+        if action == "rename":
+            return json.dumps({"ok": True, **_summary(svc.rename(did, args.get("title") or ""))})
         if action == "set_access":
-            return json.dumps({"ok": True, **_summary(svc.set_access(did, args.get("access") or {}))})
+            return json.dumps({"ok": True, **_summary(svc.set_access(did, args.get("access") or {}, "agent"))})
         if action == "regenerate_slug":
             if args.get("confirm") is not True:
                 return json.dumps({"ok": False, "error": (

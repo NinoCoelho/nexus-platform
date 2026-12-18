@@ -44,7 +44,8 @@ _SOURCE_KIND: dict[str, str] = {
     "calendar": "opt_path", "text": "none", **dict.fromkeys(QUERY_TYPES, "query"),
 }
 _SELECT_RE = re.compile(r"^\s*(SELECT|WITH)\b", re.IGNORECASE)
-# DuckDB can read arbitrary files/URLs from SQL; the sandbox is "only the declared tables".
+# Defence in depth only: the real isolation is ``sql_sandbox`` (external access off +
+# locked config). This denylist just rejects obvious abuse early, at validation time.
 _FORBIDDEN_SQL = re.compile(
     r"\b(read_\w+|\w+_scan|glob|getenv|current_setting|pragma_\w+|duckdb_\w+|query|query_table|"
     r"load_extension|install_extension|sniff_csv)\s*\(|\b(from|join)\s*['\"]|;",
@@ -198,12 +199,12 @@ def _kanban(source: str | None, config: dict[str, Any]) -> dict[str, Any]:
 
 def _query(type_: str) -> Handler:
     def handler(source: Any, config: dict[str, Any]) -> dict[str, Any]:
-        from ..widget_query import execute_widget_query
+        from .sql_sandbox import run_query
 
         if (err := validate_source(type_, source)) is not None:
             raise WidgetError(f"widget {type_!r}: {err}")
         tables = [_safe_file(type_, t)[0] for t in source["tables"]]
-        res = execute_widget_query("", source["query"], tables)
+        res = run_query(tables, source["query"])
         if res.get("error"):
             raise WidgetError(f"consulta falhou: {res['error']}")
         out: dict[str, Any] = {
