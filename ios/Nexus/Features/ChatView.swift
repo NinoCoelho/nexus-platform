@@ -597,7 +597,7 @@ struct ChatView: View {
                             .padding(12)
                             .background(bottomSentinel)
                         }
-                        .modifier(ScrollDistanceObserver { distance in updateAtBottom(distance <= 64) })
+                        .modifier(ScrollDistanceObserver { distance in updateAtBottom(distance <= Self.atBottomSlack) })
                         .overlay(alignment: .bottom) {
                             jumpToBottom(proxy: proxy)
                         }
@@ -617,7 +617,7 @@ struct ChatView: View {
                         // while this holds; scrolling up releases it.
                         if #available(iOS 18, *) { return }   // iOS 18+: onScrollGeometryChange (abaixo)
                         let distance = bottomY - viewport.size.height
-                        updateAtBottom(distance <= 64)
+                        updateAtBottom(distance <= Self.atBottomSlack)
                     }
                     // The keyboard shrinks the scroll view without moving
                     // the offset — re-land on the bottom if we were there.
@@ -663,6 +663,9 @@ struct ChatView: View {
         }
     }
 
+    /// Folga (pt) até o fim em que ainda contamos como "no fim" (botão some, auto-scroll segue).
+    private static let atBottomSlack: CGFloat = 120
+
     private func updateAtBottom(_ atBottom: Bool) {
         if atBottom != isAtBottom {
             isAtBottom = atBottom
@@ -690,6 +693,8 @@ struct ChatView: View {
                     withAnimation(.easeOut(duration: 0.25)) {
                         proxy.scrollTo("chatEnd", anchor: .bottom)
                     }
+                    isAtBottom = true     // some já ao tocar; a medição confirma ao fim da rolagem
+                    autoScroll = true
                 } label: {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 15, weight: .bold))
