@@ -122,10 +122,18 @@ say "binário em $BIN"
 command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ] || \
   die "systemd não encontrado. O binário está instalado; rode manualmente: $BIN --headless --help"
 
+# O agente roda comandos via "$SHELL -l -c": o usuário do serviço precisa de um shell real
+# (com nologin o terminal falha com "This account is currently not available").
+SVC_SHELL=/bin/sh
+for s in /bin/bash /usr/bin/bash; do [ -x "$s" ] && { SVC_SHELL=$s; break; }; done
 if ! id "$SVC_USER" >/dev/null 2>&1; then
   say "criando usuário $SVC_USER"
-  useradd --system --home-dir "$DATA" --shell /usr/sbin/nologin "$SVC_USER" 2>/dev/null \
-    || useradd -r -d "$DATA" -s /sbin/nologin "$SVC_USER"
+  useradd --system --home-dir "$DATA" --shell "$SVC_SHELL" "$SVC_USER" 2>/dev/null \
+    || useradd -r -d "$DATA" -s "$SVC_SHELL" "$SVC_USER"
+else
+  case "$(getent passwd "$SVC_USER" | cut -d: -f7)" in
+    */nologin|*/false|"") say "ajustando shell de $SVC_USER para $SVC_SHELL"; usermod -s "$SVC_SHELL" "$SVC_USER" ;;
+  esac
 fi
 if [ -n "$GROUPS_EXTRA" ]; then usermod -aG "$GROUPS_EXTRA" "$SVC_USER"; fi
 mkdir -p "$DATA"; chown "$SVC_USER" "$DATA"; chmod 700 "$DATA"
@@ -176,6 +184,7 @@ Restart=always
 RestartSec=5
 NoNewPrivileges=yes
 Environment=NEXUS_SATELLITE_STDERR=1
+Environment=SHELL=$SVC_SHELL
 
 [Install]
 WantedBy=multi-user.target

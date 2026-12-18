@@ -202,7 +202,7 @@ curl -fsSL http://gw.exemplo.ts.net:18900/download/satellite/install.sh \
 3. baixa e **confere o SHA-256** contra o cabeçalho `X-Content-SHA256` do gateway (com `--from URL` exige `--sha256`);
 4. extrai, checa bibliotecas com `ldd` (aborta listando o que falta);
 5. se já havia serviço, **para** o serviço; instala o binário em `/usr/local/bin/nexus-satellite` (0755);
-6. cria o usuário de sistema `nexus-satellite` (shell `nologin`, home `/var/lib/nexus-satellite`), adiciona a `--groups` se pedido,
+6. cria o usuário de sistema `nexus-satellite` (shell `/bin/bash`, home `/var/lib/nexus-satellite`), adiciona a `--groups` se pedido,
    cria `/var/lib/nexus-satellite` (0700);
 7. **pareia** (só se não existir `device-token.json`): roda o binário como esse usuário, espera a linha `PAIRED` (até 40 s) e encerra;
 8. **reescreve** `/etc/systemd/system/nexus-satellite.service`, `daemon-reload`, `enable --now`, e confere `is-active`.
@@ -257,7 +257,7 @@ pareamento ele fica em `settings.json`. O usuário do serviço precisa conseguir
 Para instalar o binário sem o script (`--no-service`, NAS, imagem própria), use a mesma unit e faça o pareamento à mão:
 
 ```bash
-sudo useradd --system --home-dir /var/lib/nexus-satellite --shell /usr/sbin/nologin nexus-satellite
+sudo useradd --system --home-dir /var/lib/nexus-satellite --shell /bin/bash nexus-satellite
 sudo install -d -m 0700 -o nexus-satellite /var/lib/nexus-satellite
 # 1ª vez: pareia e fica rodando; aguarde a linha "PAIRED device_id=..." e então Ctrl+C
 sudo -u nexus-satellite env NEXUS_SATELLITE_CODE='<CÓDIGO>' \
@@ -559,7 +559,7 @@ sudo -u nexus-satellite env NEXUS_SATELLITE_DATA_DIR=/var/lib/nexus-satellite ne
 | `signature_invalid`: "comando recusado: assinatura expirada / com data no futuro (relógio?)" | relógio do servidor fora de ±120 s | ative NTP |
 | `signature_invalid`: "assinado por uma chave diferente da fixada" | o gateway trocou/regenerou `relay-signing.key` | pareie de novo (o pin só muda assim) |
 | `signature_invalid`: "chave do gateway ainda não fixada" | `--require-signed` sem pin (gateway antigo) | atualize o gateway ou use `Auto` |
-| `terminal` falha de imediato (ex.: "This account is currently not available") | o `terminal` usa `$SHELL -l -c`; o usuário do instalador tem shell `nologin` e o systemd costuma definir `$SHELL` para `User=` — **a confirmar** | drop-in com `Environment=SHELL=/bin/bash` e reinicie |
+| `terminal` falha de imediato (ex.: "This account is currently not available") | o `terminal` usa `$SHELL -l -c`; instalações antigas criaram o usuário com shell `nologin` e o systemd define `$SHELL` a partir dele | reinstale com o `install.sh` atual, ou `sudo usermod -s /bin/bash nexus-satellite && sudo systemctl restart nexus-satellite` |
 | `timeout` / "tempo limite excedido" / gateway 504 "satellite did not respond within timeout_ms" | comando acima do `timeout_ms` (ou do teto `limits.timeout_ms`), ou satélite caiu no meio | use `terminal_job` para tarefas longas; veja o log |
 | `Chrome não encontrado...` | `browser` sem Chrome no host | não exponha `browser` em servidor |
 | `binário CLI (sem GUI): use --headless --server URL [--code CÓDIGO]` | executou sem `--headless` | use a unit gerada |

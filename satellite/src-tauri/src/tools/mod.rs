@@ -258,5 +258,34 @@ pub async fn kill_tree(_pgid: i32) {}
 
 /// Shell do usuário (para herdar o PATH do login — apps de GUI não herdam).
 pub fn login_shell() -> String {
-    std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/zsh".into())
+    resolve_shell(std::env::var("SHELL").ok(), |p| std::path::Path::new(p).exists())
+}
+
+/// Ignora `$SHELL` vazio ou de conta sem login (`nologin`/`false`: usuário de serviço do systemd)
+/// e cai para um shell real.
+fn resolve_shell(env: Option<String>, exists: impl Fn(&str) -> bool) -> String {
+    if let Some(s) = env.filter(|s| !s.is_empty()) {
+        let base = s.rsplit('/').next().unwrap_or("");
+        if base != "nologin" && base != "false" {
+            return s;
+        }
+    }
+    let fallbacks: &[&str] =
+        if cfg!(target_os = "macos") { &["/bin/zsh"] } else { &["/bin/bash", "/usr/bin/bash", "/bin/sh"] };
+    fallbacks.iter().find(|p| exists(p)).copied().unwrap_or("/bin/sh").to_string()
+}
+
+#[cfg(test)]
+mod shell_tests {
+    use super::resolve_shell;
+
+    #[test]
+    fn nologin_cai_para_shell_real() {
+        let ex = |p: &str| p == "/bin/bash" || p == "/bin/zsh";
+        let r = resolve_shell(Some("/usr/sbin/nologin".into()), ex);
+        assert!(r == "/bin/bash" || r == "/bin/zsh");
+        assert_eq!(resolve_shell(Some("/bin/fish".into()), ex), "/bin/fish");
+        assert_ne!(resolve_shell(Some("/bin/false".into()), ex), "/bin/false");
+        assert_ne!(resolve_shell(None, ex), "");
+    }
 }
