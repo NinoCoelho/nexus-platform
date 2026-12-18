@@ -24,6 +24,7 @@ from ..context import (
 from ..llm import ChatMessage, ContentPart, LLMProvider, Role, StreamEvent
 from ._builder import build_loom_agent
 from .budget import check_tool_budget
+from ..mode_policy import reset_turn as reset_plan_rejections
 from .repeat_guard import fold_repeated_tool_pairs, reset_turn as reset_repeat_guard
 from ..tool_discovery import seed_sticky_from_history
 from .helpers import (
@@ -981,6 +982,7 @@ class Agent:
         )
         reset_turn_notices()
         reset_repeat_guard(session_id or "")
+        reset_plan_rejections(session_id or "")
         CURRENT_HISTORY.set(stripped_history)
         CURRENT_CONTEXT_WINDOW.set(effective_window)
         TOOL_BUDGET_EXCEEDED.set(False)

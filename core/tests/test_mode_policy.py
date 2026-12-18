@@ -45,6 +45,13 @@ def env(tmp_path: Path, monkeypatch):
     CURRENT_SESSION_ID.reset(tok)
 
 
+@pytest.fixture(autouse=True)
+def _clean_rejects():
+    mp._REJECTS.clear()
+    yield
+    mp._REJECTS.clear()
+
+
 @pytest.fixture()
 def real_registry(env, monkeypatch) -> ToolRegistry:
     """The real registry, every optional tool switched on."""
@@ -308,6 +315,7 @@ def test_plan_mode_hides_and_rejects_mutating():
             ("kanban_manage", {"action": "delete_card"}), ("kanban_manage", {}),
             ("kanban_manage", {"action": "nope"}),
         ]:
+            mp.reset_turn("")  # one rejection per turn: first-rejection text
             res = run(reg.dispatch(name, args))
             assert res.is_error and res.text == mp.DENY_MESSAGE, (name, args)
         assert ran == []
@@ -474,3 +482,59 @@ def test_chat_request_accepts_mode():
     assert ChatRequest(message="x", mode="plan").mode == "plan"
     assert normalize_mode(ChatRequest(message="x", mode="PLAN").mode) == "plan"
     assert normalize_mode("rm -rf") == "auto"
+
+
+# ------------------------------------------------- rejection text variants
+
+
+def test_rejection_without_plan_then_stop_then_reset_on_new_turn():
+    reg, _ = _toy_registry()
+    with _in_mode("plan"):
+        assert run(reg.dispatch("terminal", {})).text == mp.DENY_MESSAGE
+        assert run(reg.dispatch("terminal", {})).text == mp.STOP_MESSAGE
+        assert run(reg.dispatch("vault_write", {})).text == mp.STOP_MESSAGE
+        mp.reset_turn("")  # next turn
+        assert run(reg.dispatch("terminal", {})).text == mp.DENY_MESSAGE
+
+
+def test_rejection_with_active_plan_says_approve_then_stop(env):
+    from platform_core import vault_plans as vp
+
+    vp.create_plan(
+        "T", "c", [{"name": "P", "gate": "auto", "steps": ["a"], "exit_check": "x"}],
+        "sess-mode",
+    )
+    reg, _ = _toy_registry()
+    with _in_mode("plan"):
+        first = run(reg.dispatch("terminal", {}))
+        assert first.is_error and first.text == mp.PLAN_READY_MESSAGE
+        assert "Approve and execute" in first.text and "Shift+Tab" in first.text
+        assert run(reg.dispatch("terminal", {})).text == mp.STOP_MESSAGE
+
+
+def test_rejection_counter_is_per_session_and_capped(monkeypatch):
+    reg, _ = _toy_registry()
+    with _in_mode("plan"):
+        tok = CURRENT_SESSION_ID.set("other-sess")
+        try:
+            assert run(reg.dispatch("terminal", {})).text == mp.DENY_MESSAGE
+        finally:
+            CURRENT_SESSION_ID.reset(tok)
+        assert run(reg.dispatch("terminal", {})).text == mp.DENY_MESSAGE  # sess-mode unaffected
+    for i in range(mp._REJECTS_CAP + 50):
+        tok = CURRENT_SESSION_ID.set(f"s{i}")
+        try:
+            with _in_mode("plan"):
+                run(reg.dispatch("terminal", {}))
+        finally:
+            CURRENT_SESSION_ID.reset(tok)
+    assert len(mp._REJECTS) <= mp._REJECTS_CAP
+
+
+def test_active_plan_lookup_failure_falls_back(monkeypatch):
+    import platform_core.vault_plans.store as st
+
+    monkeypatch.setattr(st, "active_plan", lambda sid: (_ for _ in ()).throw(RuntimeError("x")))
+    reg, _ = _toy_registry()
+    with _in_mode("plan"):
+        assert run(reg.dispatch("terminal", {})).text == mp.DENY_MESSAGE

@@ -350,6 +350,7 @@ async def get_session(
         "context": session.context,
         "project_id": session.project_id,
         "team": team,
+        "mode": await asyncio.to_thread(store.get_mode, session_id),
         "messages": messages,
         "pending": pending,
         # Pagination metadata. `has_more` means older messages exist above the
@@ -392,6 +393,29 @@ async def archive_session(
                 status_code=422, detail="the coordinator master chat cannot be archived"
             )
     await asyncio.to_thread(store.mark_archived, session_id, bool(body.get("archived", True)))
+
+
+@router.put("/sessions/{session_id}/mode")
+async def set_session_mode(
+    session_id: str,
+    body: dict,
+    store: SessionStore = Depends(get_sessions),
+    locale: str = Depends(get_locale),
+) -> dict:
+    """Persist the session's chat mode. Body: ``{"mode": "auto|plan|execute"}``."""
+    from ...agent.chat_mode import MODES
+
+    mode = body.get("mode")
+    if not isinstance(mode, str) or mode.strip().lower() not in MODES:
+        raise HTTPException(status_code=422, detail=f"mode must be one of {list(MODES)}")
+    if await asyncio.to_thread(store.get, session_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=t("errors.sessions.not_found_named", locale, session_id=session_id),
+        )
+    mode = mode.strip().lower()
+    await asyncio.to_thread(store.set_mode, session_id, mode)
+    return {"session_id": session_id, "mode": mode}
 
 
 @router.post("/sessions/archive-bulk", status_code=status.HTTP_200_OK)

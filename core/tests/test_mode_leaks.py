@@ -140,6 +140,48 @@ async def test_queued_turn_runs_in_its_own_mode(store):
     assert current_mode() == "auto"
 
 
+async def test_enqueue_execute_during_plan_chains_and_runs_execute(store):
+    from platform_core.server.services.chat_turn_runner import ChatTurnRunner
+
+    s = store.create()
+    seen: list[tuple[str, str]] = []
+
+    async def _stream(*_a, **_k):
+        seen.append((current_mode(), runner.message))
+        yield {"type": "done", "reply": "ok", "messages": [], "usage": {}}
+
+    runner = ChatTurnRunner(
+        agent=SimpleNamespace(run_turn_stream=_stream),  # type: ignore[arg-type]
+        store=store, session_id=s.id, message="plan it", context="", model_id="",
+        pre_turn_history=[], attachment_parts=None, resume_working_messages=None,
+        tracker=SimpleNamespace(done=lambda *a, **k: None),  # type: ignore[arg-type]
+        turn_job_id="job", publish_job_event=None, mode="plan",
+    )
+    assert runner.enqueue("vai", mode="execute")
+    assert runner.queue[0].chain_only is True and runner.queue[0].mode == "execute"
+    await runner.start()
+    assert seen == [("plan", "plan it"), ("execute", "vai")]
+    assert current_mode() == "auto"
+
+
+async def test_enqueue_with_unset_runner_mode_reads_session_mode(store):
+    """Runner built without a mode: the first enqueue resolves the stored mode
+    (not None), so an Execute message still chains behind a Plan turn."""
+    from platform_core.server.services.chat_turn_runner import ChatTurnRunner
+
+    s = store.create()
+    store.set_mode(s.id, "plan")
+    runner = ChatTurnRunner(
+        agent=SimpleNamespace(run_turn_stream=None),  # type: ignore[arg-type]
+        store=store, session_id=s.id, message="x", context="", model_id="",
+        pre_turn_history=[], attachment_parts=None, resume_working_messages=None,
+        tracker=SimpleNamespace(done=lambda *a, **k: None),  # type: ignore[arg-type]
+        turn_job_id="job", publish_job_event=None,
+    )
+    assert runner.enqueue("vai", mode="execute")
+    assert runner.queue[0].chain_only is True
+
+
 async def test_runner_without_mode_uses_session_mode(store):
     from platform_core.server.services.chat_turn_runner import ChatTurnRunner
 
@@ -336,3 +378,52 @@ def test_approve_plan_route(vault):
     vp.set_status(p2, "abandoned")
     vp.write_plan(path, p2)
     assert c.post("/plans/approve-plan", json={"path": path}).status_code == 409
+
+
+# ---------------------------------------------------------------- 4. session mode route
+
+
+def _mode_client(store):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from platform_core.server.routes.sessions import router
+
+    app = FastAPI()
+    app.state.sessions = store
+    app.include_router(router)
+    return TestClient(app)
+
+
+def test_session_mode_get_put_roundtrip(store):
+    c = _mode_client(store)
+    s = store.get_or_create(None)
+    assert c.get(f"/sessions/{s.id}").json()["mode"] == "auto"
+    r = c.put(f"/sessions/{s.id}/mode", json={"mode": "execute"})
+    assert r.status_code == 200 and r.json() == {"session_id": s.id, "mode": "execute"}
+    assert c.get(f"/sessions/{s.id}").json()["mode"] == "execute"
+    assert store.get_mode(s.id) == "execute"
+    for bad in ({"mode": "bogus"}, {}, {"mode": 3}):
+        assert c.put(f"/sessions/{s.id}/mode", json=bad).status_code == 422
+    assert store.get_mode(s.id) == "execute"  # invalid never normalizes to auto
+    assert c.put("/sessions/nope/mode", json={"mode": "plan"}).status_code == 404
+
+
+async def test_resume_picks_up_mode_put_after_park(store):
+    c = _mode_client(store)
+    s = store.get_or_create(None)
+    store.set_mode(s.id, "plan")
+    _park(store, s.id)
+    assert c.put(f"/sessions/{s.id}/mode", json={"mode": "execute"}).status_code == 200
+    seen: list[str] = []
+
+    class FakeAgent:
+        async def continue_after_hitl(self, *, session_id, request_id, answer):
+            seen.append(current_mode())
+            yield {"type": "done", "session_id": session_id, "reply": "ok", "trace": [],
+                   "skills_touched": [], "iterations": 1, "usage": {}, "messages": None}
+
+    prepared = await prepare_parked_resume(store, session_id=s.id, request_id="r1", raw_answer="Continue")
+    assert prepared is not None and prepared.mode == "execute"
+    [e async for e in drive_parked_resume(FakeAgent(), store, prepared)]
+    assert seen == ["execute"]

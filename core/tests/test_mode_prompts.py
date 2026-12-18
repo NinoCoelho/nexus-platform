@@ -62,6 +62,15 @@ def test_plan_block():
     assert "## Mode: PLAN" in _prompt("plan", "minimal")
 
 
+@pytest.mark.parametrize("profile", ["full", "minimal"])
+def test_plan_block_dead_end_guidance(profile):
+    p = _prompt("plan", profile)
+    assert "Shift+Tab" in p
+    assert "does NOT change the mode" in p
+    assert "Never retry" in p
+    assert "turn off plan mode" in p
+
+
 def test_execute_with_plan():
     path, _ = vp.create_plan(
         "Ship thing",

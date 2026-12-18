@@ -1079,16 +1079,21 @@ different system or area. A plan of 3 steps or fewer with no rule-1 step is one 
 phase. Every phase needs an exit_check. gate=auto continues after the exit check \
 passes; gate=user pauses and asks.
 
-End the turn by summarising the plan and telling the user to approve it. Do not \
-start executing."""
+After creating the plan, end the turn: summarise it and tell the user to press \
+"Approve and execute" on the plan card or switch to Execute (Shift+Tab). Do not \
+start executing. Typing "approve" or "go" in chat does NOT change the mode. Never \
+retry a blocked tool, and never offer or ask (ask_user) to "turn off plan mode"."""
 
 _PLAN_MODE_MIN = (
     "## Mode: PLAN (read-only)\n\n"
     "Plan only; mutating tools are blocked. Investigate, `ask_user` for user "
     "decisions, then `plan` action=create with phases (gate auto|user, steps, "
     "exit_check). New phase before irreversible steps (gate=user), after unknown "
-    "findings, at user decisions, past ~7 steps, or on a system change. Summarise "
-    "and ask the user to approve; do not execute."
+    "findings, at user decisions, past ~7 steps, or on a system change. After "
+    "creating the plan end the turn: tell the user to press Approve and execute on "
+    "the card or switch to Execute (Shift+Tab); do not execute. Typing "
+    "\"approve\"/\"go\" does NOT change the mode. Never retry blocked tools or "
+    "offer to turn off plan mode."
 )
 
 _EXECUTE_RULES = """Work the current phase's steps in order. After EACH step call `plan` \

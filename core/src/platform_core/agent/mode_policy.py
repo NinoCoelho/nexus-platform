@@ -18,11 +18,13 @@ Layers 2-4 (completeness test, behavioural canary, vault storage guard) live in
 from __future__ import annotations
 
 import logging
+from collections import OrderedDict
 from typing import Any
 
 from loom.tools import ToolRegistry, ToolResult
 
 from .chat_mode import is_plan_mode
+from .context import CURRENT_SESSION_ID
 
 log = logging.getLogger(__name__)
 
@@ -32,6 +34,48 @@ DENY_MESSAGE = (
     "plan mode: this tool/action is not allowed while planning. "
     "Add it as a step in the plan instead."
 )
+
+
+PLAN_READY_MESSAGE = (
+    "Plan mode is read-only and the plan is ready. Tell the user to press "
+    "'Approve and execute' on the plan card or switch to Execute (Shift+Tab). "
+    "Do not retry this tool."
+)
+STOP_MESSAGE = (
+    "STOP: plan mode blocks this. End your turn now with a plain text reply; "
+    "do not call more tools."
+)
+
+# Rejections per session in the current turn; reset at every turn start
+# (``reset_turn``, called next to the repeat-guard reset in the agent loop).
+_REJECTS: "OrderedDict[str, int]" = OrderedDict()
+_REJECTS_CAP = 256
+
+
+def reset_turn(session_id: str | None) -> None:
+    _REJECTS.pop(session_id or "", None)
+
+
+def _has_active_plan(session_id: str) -> bool:
+    if not session_id:
+        return False
+    try:
+        from ..vault_plans.store import active_plan
+
+        return active_plan(session_id) is not None
+    except Exception:  # noqa: BLE001 - any failure => the no-plan text
+        return False
+
+
+def _rejection_text() -> str:
+    sid = CURRENT_SESSION_ID.get() or ""
+    n = _REJECTS.pop(sid, 0) + 1
+    _REJECTS[sid] = n
+    while len(_REJECTS) > _REJECTS_CAP:
+        _REJECTS.popitem(last=False)
+    if n >= 2:
+        return STOP_MESSAGE
+    return PLAN_READY_MESSAGE if _has_active_plan(sid) else DENY_MESSAGE
 
 
 def _s(*actions: str) -> frozenset[str]:
@@ -242,7 +286,7 @@ def install_mode_guard(registry: ToolRegistry) -> None:
             # to keep that recovery path and the normal "Unknown tool" error.
             if handler is not None and not allows(name, args, handler):
                 log.info("plan mode: denied %s action=%r", name, _action_of(args))
-                return ToolResult(text=DENY_MESSAGE, is_error=True)
+                return ToolResult(text=_rejection_text(), is_error=True)
         return await wrapped_dispatch(name, args)
 
     def specs() -> list[Any]:
@@ -258,6 +302,6 @@ def install_mode_guard(registry: ToolRegistry) -> None:
 
 
 __all__ = [
-    "ALWAYS_ALLOWED", "ANY", "DENY_MESSAGE", "MUTATING", "READ_ONLY",
+    "ALWAYS_ALLOWED", "ANY", "DENY_MESSAGE", "PLAN_READY_MESSAGE", "STOP_MESSAGE", "reset_turn", "MUTATING", "READ_ONLY",
     "advertisable", "allows", "install_mode_guard",
 ]
