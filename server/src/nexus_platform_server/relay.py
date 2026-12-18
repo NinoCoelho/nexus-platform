@@ -23,7 +23,7 @@ from typing import Any
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
-from .capabilities import DESKTOP_TOOLS, flag_allowed
+from .capabilities import DESKTOP_TOOLS, flag_allowed, sanitize_bot
 from .routes_satellite_app import app_version_too_old, min_app_version
 from .security import PAIRED_CLIENT_KINDS, sha256_hex
 
@@ -887,6 +887,13 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
     if not isinstance(args, dict):
         return _err(400, "invalid_request", "'args' deve ser objeto")
     timeout_ms = int(body.get("timeout_ms") or 600000)
+    # Identidade do bot (cursor do desktop): só o worker a define, via corpo. Um `_bot` vindo do
+    # modelo em `args` é descartado; o valor saneado entra em args e é coberto pela assinatura.
+    args.pop("_bot", None)
+    if tool in DESKTOP_TOOLS:
+        bot = sanitize_bot(body.get("bot"))
+        if bot:
+            args["_bot"] = bot
     # Multi-satélite: `target` = alias/device_id do computador, ou "server" (sandbox).
     # Sai dos args para o satélite nunca ver um campo que não é dele.
     arg_target = args.pop("target", None)

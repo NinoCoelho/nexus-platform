@@ -159,3 +159,14 @@ def test_desktop_tools_are_opt_in_per_group() -> None:
 def test_desktop_tools_count_as_mutable() -> None:
     assert tool_mutable("desktop_observe", {}) is True
     assert tool_mutable("desktop_act", {"action": "click"}) is True
+
+
+def test_sanitize_bot_limits_and_drops_garbage() -> None:
+    from nexus_platform_server.capabilities import sanitize_bot
+
+    assert sanitize_bot(None) is None
+    assert sanitize_bot({"name": "x"}) is None  # sem id
+    bot = sanitize_bot({"id": "b1", "name": "Max\x00<script>" + "x" * 80, "color": "#12AB3f"})
+    assert bot and bot["id"] == "b1" and len(bot["name"]) <= 24 and "\x00" not in bot["name"]
+    assert bot["color"] == "#12AB3f"
+    assert sanitize_bot({"id": "b1", "color": "red"})["color"] == ""

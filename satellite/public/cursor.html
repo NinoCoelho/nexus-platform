@@ -1,0 +1,93 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Nexus cursor</title>
+<style>
+  html,body{margin:0;height:100%;background:transparent;overflow:hidden;pointer-events:none;user-select:none;
+    font:600 11px -apple-system,Segoe UI,sans-serif}
+  .g{position:absolute;left:0;top:0;will-change:transform;transition:opacity .4s}
+  .g.idle{opacity:.35}
+  .arrow{width:22px;height:22px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}
+  .tag{position:absolute;left:16px;top:18px;padding:2px 8px;border-radius:10px;color:#fff;white-space:nowrap;
+    box-shadow:0 1px 4px rgba(0,0,0,.35)}
+  .typing::after{content:" ⌨ …"}
+  .ring{position:absolute;left:0;top:0;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;
+    border:2px solid;animation:r .5s ease-out forwards}
+  @keyframes r{to{transform:scale(4.5);opacity:0}}
+</style></head>
+<body>
+<script>
+  const q = new URLSearchParams(location.search);
+  const OX = +q.get("ox") || 0, OY = +q.get("oy") || 0, K = +q.get("k") || 1;
+  const ghosts = new Map(); // bot.id -> {el, tag, x, y, anim, idle}
+  const css = (p) => [(p[0] - OX) * K, (p[1] - OY) * K];
+  const inside = (p) => p[0] >= -40 && p[1] >= -40 && p[0] <= innerWidth + 40 && p[1] <= innerHeight + 40;
+
+  function ghost(bot, at) {
+    let g = ghosts.get(bot.id);
+    if (g) { g.tag.textContent = bot.name; return g; }
+    const el = document.createElement("div");
+    el.className = "g";
+    el.innerHTML =
+      `<svg class="arrow" viewBox="0 0 24 24"><path d="M3 2l17 8.5-7.2 2.2L10 20z" fill="${bot.color}" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>` +
+      `<div class="tag" style="background:${bot.color}"></div>`;
+    const tag = el.querySelector(".tag");
+    tag.textContent = bot.name;
+    document.body.appendChild(el);
+    g = { el, tag, x: at[0], y: at[1], anim: 0, idle: 0, color: bot.color };
+    ghosts.set(bot.id, g);
+    place(g, at[0], at[1]);
+    return g;
+  }
+  function place(g, x, y) { g.x = x; g.y = y; g.el.style.transform = `translate(${x}px,${y}px)`; }
+  function wake(g) {
+    g.el.classList.remove("idle");
+    clearTimeout(g.idle);
+    g.idle = setTimeout(() => g.el.classList.add("idle"), 8000);
+  }
+  function glide(g, to, ms) {
+    cancelAnimationFrame(g.anim);
+    const [x0, y0] = [g.x, g.y];
+    const dx = to[0] - x0, dy = to[1] - y0, dist = Math.hypot(dx, dy);
+    if (!ms || dist < 3) return place(g, to[0], to[1]);
+    const bow = dist * 0.07, cx = x0 + dx / 2 - dy / dist * bow, cy = y0 + dy / 2 + dx / dist * bow;
+    const t0 = performance.now();
+    const step = (now) => {
+      const t = Math.min(1, (now - t0) / ms), e = t * t * (3 - 2 * t), u = 1 - e;
+      place(g, u * u * x0 + 2 * u * e * cx + e * e * to[0], u * u * y0 + 2 * u * e * cy + e * e * to[1]);
+      if (t < 1) g.anim = requestAnimationFrame(step);
+    };
+    g.anim = requestAnimationFrame(step);
+  }
+  function ring(g) {
+    const r = document.createElement("div");
+    r.className = "ring";
+    r.style.borderColor = g.color;
+    r.style.transform = `translate(${g.x}px,${g.y}px)`;
+    r.style.left = r.style.top = "0";
+    document.body.appendChild(r);
+    setTimeout(() => r.remove(), 600);
+  }
+  function handle(ev) {
+    const to = css(ev.to), from = css(ev.from);
+    if (ev.kind === "typing") {
+      const g = ghosts.get(ev.bot.id);
+      if (!g) return;
+      g.tag.classList.add("typing"); wake(g);
+      clearTimeout(g.typing); g.typing = setTimeout(() => g.tag.classList.remove("typing"), 1400);
+      return;
+    }
+    // O monitor só mostra o cursor que está sobre ele (ou que acabou de sair dele, p/ fechar o trajeto).
+    const known = ghosts.get(ev.bot.id);
+    if (!known && !inside(to) && !(ev.kind === "move" && inside(from))) return;
+    const g = ghost(ev.bot, known ? [known.x, known.y] : (ev.kind === "snapshot" ? to : from));
+    wake(g);
+    if (ev.kind === "click") { ring(g); return; }
+    if (!inside(to) && !inside([g.x, g.y])) { g.el.style.display = "none"; return; }
+    g.el.style.display = "";
+    glide(g, to, ev.kind === "move" ? ev.dur_ms : 0);
+  }
+  const T = window.__TAURI_INTERNALS__;
+  // Eventos do Rust (canal global) + retrato do que já aconteceu antes desta janela existir.
+  const cbId = T.transformCallback((e) => handle(e.payload));
+  T.invoke("plugin:event|listen", { event: "desktop-cursor", target: { kind: "Any" }, handler: cbId }).catch(() => {});
+  T.invoke("cursor_snapshot").then((l) => l.forEach(handle)).catch(() => {});
+</script></body></html>

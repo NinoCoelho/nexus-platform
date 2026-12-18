@@ -15,6 +15,8 @@ pub mod dispatch;
 pub mod gui;
 #[cfg(feature = "gui")]
 pub mod hud;
+#[cfg(feature = "gui")]
+pub mod cursor;
 pub mod crypto;
 pub mod headless;
 pub mod hooks;

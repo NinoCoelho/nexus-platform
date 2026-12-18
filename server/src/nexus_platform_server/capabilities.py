@@ -44,6 +44,32 @@ SATELLITE_ONLY_TOOLS = frozenset(
 DESKTOP_TOOLS = frozenset({"desktop_observe", "desktop_act"})
 SATELLITE_TOOLS_HINT = "terminal, terminal_job, filesystem, browser, net_check, sys_check"
 
+_BOT_COLOR_RE = __import__("re").compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def sanitize_bot(raw: object) -> dict[str, str] | None:
+    """Identidade do bot (``{id, name, color}``) vinda do worker, limitada e sem controles.
+
+    Vira o cursor do desktop no satélite: nome curto, cor só ``#rrggbb``; qualquer outra coisa é
+    descartada para nada do que o modelo/worker mande virar markup ou texto longo na tela.
+    """
+    if not isinstance(raw, dict):
+        return None
+
+    def clean(v: object, n: int) -> str:
+        return "".join(ch for ch in str(v or "") if ch.isprintable())[:n].strip()
+
+    bot_id = clean(raw.get("id"), 64)
+    if not bot_id:
+        return None
+    color = clean(raw.get("color"), 7)
+    return {
+        "id": bot_id,
+        "name": clean(raw.get("name"), 24) or "Bot",
+        "color": color if _BOT_COLOR_RE.match(color) else "",
+    }
+
+
 
 def bridge_tools_for_plan(
     tools: list[str] | tuple[str, ...],

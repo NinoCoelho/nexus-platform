@@ -105,3 +105,9 @@ async def test_vision_model_reaches_the_satellite(stubs, monkeypatch) -> None:
     assert (await _invoke(reg, "desktop_observe"))["ok"] is True
     assert (await _invoke(reg, "desktop_act"))["ok"] is True
     assert calls == ["desktop_observe", "desktop_act"]
+
+
+def test_bot_identity_none_without_session() -> None:
+    from nexus_platform_worker import bridge
+
+    assert bridge._bot_identity() is None

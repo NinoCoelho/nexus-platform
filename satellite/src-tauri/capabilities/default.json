@@ -4,7 +4,8 @@
   "description": "Janela principal",
   "windows": [
     "main",
-    "hud"
+    "hud",
+    "cursor-*"
   ],
   "permissions": [
     "core:default"

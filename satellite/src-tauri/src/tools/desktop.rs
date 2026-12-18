@@ -11,8 +11,9 @@
 
 use super::{Ctx, ToolError, ToolResult};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock, TryLockError};
 use std::time::{Duration, Instant};
 
 /// Maior lado da imagem enviada ao modelo.
@@ -133,19 +134,37 @@ pub fn halt() {
 // confirmação estrita desligada. Uma aprovação vale por `SESSION_SECS`; depois, ou após `halt`,
 // a próxima chamada pergunta de novo. Sem supervisão não há quem aprove: recusa.
 pub const SESSION_SECS: u64 = 15 * 60;
-static SESSION_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
+/// Aprovações por bot: cada bot pede a sua; Parar/halt encerra todas.
+static SESSIONS: Mutex<Vec<(Bot, Instant)>> = Mutex::new(Vec::new());
 
 pub fn is_desktop_tool(tool: &str) -> bool {
     matches!(tool, "desktop_observe" | "desktop_act")
 }
+/// Há alguma sessão de bot válida (HUD/bandeja).
 pub fn session_active() -> bool {
-    SESSION_UNTIL.lock().unwrap().is_some_and(|t| Instant::now() < t)
+    let now = Instant::now();
+    SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|(_, t)| now < *t)
 }
-pub fn grant_session() {
-    *SESSION_UNTIL.lock().unwrap() = Some(Instant::now() + Duration::from_secs(SESSION_SECS));
+pub fn session_active_for(bot: &Bot) -> bool {
+    let now = Instant::now();
+    SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|(b, t)| b.id == bot.id && now < *t)
+}
+pub fn grant_session_for(bot: &Bot) {
+    let mut v = SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
+    let until = Instant::now() + Duration::from_secs(SESSION_SECS);
+    match v.iter_mut().find(|(b, _)| b.id == bot.id) {
+        Some(e) => *e = (bot.clone(), until),
+        None => v.push((bot.clone(), until)),
+    }
 }
 pub fn end_session() {
-    *SESSION_UNTIL.lock().unwrap() = None;
+    SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    clear_ghosts();
+}
+/// Bots com sessão válida (a barra de aviso lista quem está no controle).
+pub fn active_bots() -> Vec<Bot> {
+    let now = Instant::now();
+    SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|(_, t)| now < *t).map(|(b, _)| b.clone()).collect()
 }
 pub fn resume() {
     HALTED.store(false, Ordering::SeqCst);
@@ -153,6 +172,148 @@ pub fn resume() {
 }
 pub fn is_halted() -> bool {
     HALTED.load(Ordering::SeqCst)
+}
+
+// ── Identidade do bot e cursor fantasma ──
+/// Quem está agindo. Vem assinado em `args._bot` (o gateway o sanitiza; o modelo não o define).
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct Bot {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+}
+impl Default for Bot {
+    fn default() -> Self {
+        Bot { id: "bot".into(), name: "Bot".into(), color: String::new() }
+    }
+}
+const PALETTE: [&str; 8] = ["#3e63dd", "#30a46c", "#f76b15", "#8e4ec6", "#12a594", "#d6409f", "#ab6400", "#0090ff"];
+
+pub fn bot_from_args(args: &Value) -> Bot {
+    let b = args.get("_bot");
+    let get = |k: &str| b.and_then(|b| b.get(k)).and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let id = get("id");
+    if id.is_empty() {
+        return Bot::default();
+    }
+    let mut name: String = get("name").chars().filter(|c| !c.is_control()).take(24).collect();
+    if name.is_empty() {
+        name = "Bot".into();
+    }
+    let c = get("color");
+    let ok = c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit());
+    let color = if ok { c } else { PALETTE[(id_hash(&id) % PALETTE.len() as u64) as usize].to_string() };
+    Bot { id, name, color }
+}
+fn id_hash(s: &str) -> u64 {
+    s.bytes().fold(1469598103934665603u64, |h, b| (h ^ b as u64).wrapping_mul(1099511628211))
+}
+
+/// Evento para o cursor fantasma (janelas transparentes desenhadas pela GUI).
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct CursorEvt {
+    /// "move" | "click" | "typing" | "snapshot"
+    pub kind: &'static str,
+    pub bot: Bot,
+    pub from: (i32, i32),
+    pub to: (i32, i32),
+    pub dur_ms: u64,
+}
+type Sink = Box<dyn Fn(&CursorEvt) + Send + Sync>;
+static SINK: OnceLock<Sink> = OnceLock::new();
+pub fn set_cursor_sink(f: impl Fn(&CursorEvt) + Send + Sync + 'static) {
+    let _ = SINK.set(Box::new(f));
+}
+/// Última posição conhecida de cada cursor fantasma (janela recém-criada pede um retrato).
+static GHOSTS: Mutex<Vec<(Bot, (i32, i32))>> = Mutex::new(Vec::new());
+fn clear_ghosts() {
+    GHOSTS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+pub fn ghost_snapshot() -> Vec<CursorEvt> {
+    GHOSTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .map(|(b, p)| CursorEvt { kind: "snapshot", bot: b.clone(), from: *p, to: *p, dur_ms: 0 })
+        .collect()
+}
+fn emit(kind: &'static str, bot: &Bot, from: (i32, i32), to: (i32, i32), dur_ms: u64) {
+    if kind != "typing" {
+        let mut g = GHOSTS.lock().unwrap_or_else(|e| e.into_inner());
+        match g.iter_mut().find(|(b, _)| b.id == bot.id) {
+            Some(e) => *e = (bot.clone(), to),
+            None => g.push((bot.clone(), to)),
+        }
+    }
+    if let Some(f) = SINK.get() {
+        f(&CursorEvt { kind, bot: bot.clone(), from, to, dur_ms });
+    }
+}
+
+// ── Movimento "humano" ──
+/// Duração do deslize: 150 ms + distância/2,5 px/ms, no máximo 700 ms.
+pub fn move_duration_ms(dist: f64) -> u64 {
+    (150.0 + dist / 2.5).min(700.0) as u64
+}
+/// Caminho de `from` até `to`: curva de Bézier quadrática levemente arqueada com aceleração
+/// suave (ease in-out). O último ponto é EXATAMENTE `to`.
+pub fn path_points(from: (i32, i32), to: (i32, i32), seed: u64) -> Vec<(i32, i32)> {
+    let (dx, dy) = ((to.0 - from.0) as f64, (to.1 - from.1) as f64);
+    let dist = dx.hypot(dy);
+    if dist < 3.0 {
+        return vec![to];
+    }
+    let steps = ((move_duration_ms(dist) / 16) as usize).clamp(4, 45);
+    let sign = if seed & 1 == 0 { 1.0 } else { -1.0 };
+    let bow = dist * (0.05 + ((seed >> 1) % 6) as f64 * 0.01) * sign;
+    let (cx, cy) = (from.0 as f64 + dx / 2.0 - dy / dist * bow, from.1 as f64 + dy / 2.0 + dx / dist * bow);
+    let mut pts = Vec::with_capacity(steps);
+    for i in 1..steps {
+        let t = i as f64 / steps as f64;
+        let e = t * t * (3.0 - 2.0 * t);
+        let u = 1.0 - e;
+        let x = u * u * from.0 as f64 + 2.0 * u * e * cx + e * e * to.0 as f64;
+        let y = u * u * from.1 as f64 + 2.0 * u * e * cy + e * e * to.1 as f64;
+        pts.push((x.round() as i32, y.round() as i32));
+    }
+    pts.push(to);
+    pts
+}
+/// Movimento suave ligado? (desligável nas configurações / "reduzir movimento").
+static SMOOTH: AtomicBool = AtomicBool::new(true);
+pub fn set_smooth(on: bool) {
+    SMOOTH.store(on, Ordering::Relaxed);
+}
+
+// ── Entrada exclusiva: um mouse e um teclado para todos os bots ──
+static INPUT_LOCK: Mutex<()> = Mutex::new(());
+static HOLDER: Mutex<String> = Mutex::new(String::new());
+const INPUT_WAIT: Duration = Duration::from_secs(20);
+
+fn acquire_input(bot: &Bot, wait: Duration) -> Result<MutexGuard<'static, ()>, ToolError> {
+    let deadline = Instant::now() + wait;
+    loop {
+        match INPUT_LOCK.try_lock() {
+            Ok(g) => {
+                *HOLDER.lock().unwrap_or_else(|e| e.into_inner()) = bot.name.clone();
+                return Ok(g);
+            }
+            Err(TryLockError::Poisoned(p)) => return Ok(p.into_inner()),
+            Err(TryLockError::WouldBlock) => {
+                if is_halted() {
+                    return Err(ToolError::new("halted", "controle do desktop interrompido pelo usuário"));
+                }
+                if Instant::now() >= deadline {
+                    let who = HOLDER.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    return Err(ToolError::new(
+                        "desktop_busy",
+                        format!("o mouse/teclado está em uso por '{who}'; tente de novo em instantes"),
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
 }
 
 /// Onde NÓS deixamos o ponteiro da última vez. Se ele estiver em outro lugar na próxima ação,
@@ -163,7 +324,7 @@ const TAKEOVER_PX: i32 = 8;
 const MAX_ACTIONS_PER_MIN: usize = 120;
 const MAX_TYPE_CHARS: usize = 2_000;
 const MAX_WAIT_MS: u64 = 10_000;
-static RECENT: Mutex<Vec<Instant>> = Mutex::new(Vec::new());
+static RECENT: LazyLock<Mutex<HashMap<String, Vec<Instant>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn rate_check(now: Instant, recent: &mut Vec<Instant>) -> bool {
     recent.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
@@ -239,9 +400,13 @@ pub fn describe_act(a: &Value) -> String {
 }
 
 pub async fn act(ctx: &Ctx) -> ToolResult {
-    let args = ctx.call.args.clone();
+    let bot = bot_from_args(&ctx.call.args);
+    let mut args = ctx.call.args.clone();
+    if let Some(o) = args.as_object_mut() {
+        o.remove("_bot");
+    }
     let mut cancel = ctx.cancel.clone();
-    let work = tokio::task::spawn_blocking(move || perform(&args));
+    let work = tokio::task::spawn_blocking(move || perform(&args, &bot));
     tokio::select! {
         r = work => r.map_err(|e| ToolError::failed(e.to_string()))?,
         _ = cancel.cancelled() => Err(ToolError::new("cancelled", "cancelado")),
@@ -249,8 +414,8 @@ pub async fn act(ctx: &Ctx) -> ToolResult {
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-fn perform(args: &Value) -> ToolResult {
-    use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
+fn perform(args: &Value, bot: &Bot) -> ToolResult {
+    use enigo::{Axis, Button, Direction, Enigo, Key, Keyboard, Mouse, Settings};
     use xcap::Monitor;
 
     if is_halted() {
@@ -259,7 +424,7 @@ fn perform(args: &Value) -> ToolResult {
             "controle do desktop interrompido pelo usuário; peça para retomar no app do satélite",
         ));
     }
-    if !rate_check(Instant::now(), &mut RECENT.lock().unwrap()) {
+    if !rate_check(Instant::now(), RECENT.lock().unwrap().entry(bot.id.clone()).or_default()) {
         return Err(ToolError::new("rate_limited", format!("limite de {MAX_ACTIONS_PER_MIN} ações por minuto")));
     }
     let action = args.get("action").and_then(Value::as_str).unwrap_or("");
@@ -270,6 +435,8 @@ fn perform(args: &Value) -> ToolResult {
         return Ok(json!({"ok": true, "action": "wait", "ms": ms}));
     }
 
+    // Um mouse, um teclado: ações de bots diferentes entram uma por vez.
+    let _input = acquire_input(bot, INPUT_WAIT)?;
     let mut en = Enigo::new(&Settings::default())
         .map_err(|e| ToolError::new("input_failed", format!("sem acesso à entrada ({e}). No macOS libere em Ajustes do Sistema > Privacidade e Segurança > Acessibilidade")))?;
     let fail = |e: enigo::InputError| ToolError::new("input_failed", e.to_string());
@@ -303,7 +470,7 @@ fn perform(args: &Value) -> ToolResult {
     match action {
         "move" | "click" | "double_click" | "right_click" => {
             let (x, y) = point("x", "y")?;
-            en.move_mouse(x, y, Coordinate::Abs).map_err(fail)?;
+            glide(&mut en, bot, (x, y)).map_err(fail)?;
             pointer = Some((x, y));
             std::thread::sleep(Duration::from_millis(60));
             let (btn, n) = match action {
@@ -313,6 +480,7 @@ fn perform(args: &Value) -> ToolResult {
                 _ => (None, 0),
             };
             if let Some(b) = btn {
+                emit("click", bot, (x, y), (x, y), 0);
                 for _ in 0..n {
                     en.button(b, Direction::Click).map_err(fail)?;
                     std::thread::sleep(Duration::from_millis(40));
@@ -322,10 +490,10 @@ fn perform(args: &Value) -> ToolResult {
         "drag" => {
             let (x, y) = point("x", "y")?;
             let (tx, ty) = point("to_x", "to_y")?;
-            en.move_mouse(x, y, Coordinate::Abs).map_err(fail)?;
+            glide(&mut en, bot, (x, y)).map_err(fail)?;
             en.button(Button::Left, Direction::Press).map_err(fail)?;
             std::thread::sleep(Duration::from_millis(80));
-            let r = en.move_mouse(tx, ty, Coordinate::Abs);
+            let r = glide(&mut en, bot, (tx, ty));
             std::thread::sleep(Duration::from_millis(80));
             // sempre solta o botão, mesmo se o movimento falhou
             en.button(Button::Left, Direction::Release).map_err(fail)?;
@@ -337,7 +505,7 @@ fn perform(args: &Value) -> ToolResult {
             let dx = num("dx").unwrap_or(0.0).clamp(-50.0, 50.0) as i32;
             if args.get("x").is_some() {
                 let (x, y) = point("x", "y")?;
-                en.move_mouse(x, y, Coordinate::Abs).map_err(fail)?;
+                glide(&mut en, bot, (x, y)).map_err(fail)?;
                 pointer = Some((x, y));
             }
             if dy != 0 {
@@ -355,7 +523,17 @@ fn perform(args: &Value) -> ToolResult {
             if text.chars().count() > MAX_TYPE_CHARS {
                 return Err(ToolError::bad_args(format!("text acima de {MAX_TYPE_CHARS} caracteres")));
             }
-            en.text(text).map_err(fail)?;
+            if let Ok(loc) = en.location() {
+                emit("typing", bot, loc, loc, 0);
+            }
+            // em blocos curtos: dá para ver o texto aparecendo
+            let chars: Vec<char> = text.chars().collect();
+            for chunk in chars.chunks(10) {
+                en.text(&chunk.iter().collect::<String>()).map_err(fail)?;
+                if chars.len() > 10 && SMOOTH.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+            }
         }
         "key" => {
             let combo = args.get("keys").and_then(Value::as_str).unwrap_or("");
@@ -378,6 +556,9 @@ fn perform(args: &Value) -> ToolResult {
                     "f11" => Key::F11, _ => Key::F12,
                 },
             };
+            if let Ok(loc) = en.location() {
+                emit("typing", bot, loc, loc, 0);
+            }
             let mut down = Vec::new();
             let mut res = Ok(());
             for m in &mods {
@@ -404,8 +585,28 @@ fn perform(args: &Value) -> ToolResult {
     Ok(json!({"ok": true, "action": action, "pointer": pointer.map(|p| json!({"x": p.0, "y": p.1}))}))
 }
 
+/// Leva o ponteiro REAL até `to` por um caminho suave, avisando o cursor fantasma para que os dois
+/// se movam juntos (o clique cai exatamente onde o fantasma está).
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn glide(en: &mut enigo::Enigo, bot: &Bot, to: (i32, i32)) -> Result<(), enigo::InputError> {
+    use enigo::{Coordinate, Mouse};
+    let from = en.location().unwrap_or(to);
+    let dist = ((to.0 - from.0) as f64).hypot((to.1 - from.1) as f64);
+    if !SMOOTH.load(Ordering::Relaxed) || dist < 3.0 {
+        emit("move", bot, from, to, 0);
+        return en.move_mouse(to.0, to.1, Coordinate::Abs);
+    }
+    emit("move", bot, from, to, move_duration_ms(dist));
+    let seed = id_hash(&bot.id) ^ (to.0 as u64).wrapping_mul(31) ^ (to.1 as u64).wrapping_mul(17);
+    for p in path_points(from, to, seed) {
+        en.move_mouse(p.0, p.1, Coordinate::Abs)?;
+        std::thread::sleep(Duration::from_millis(16));
+    }
+    Ok(())
+}
+
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn perform(_args: &Value) -> ToolResult {
+fn perform(_args: &Value, _bot: &Bot) -> ToolResult {
     Err(ToolError::new("unsupported_platform", "desktop_act só existe no macOS e no Windows"))
 }
 
@@ -466,7 +667,7 @@ mod tests {
     #[test]
     fn halt_ends_the_session_and_resume_does_not_restore_it() {
         let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
-        grant_session();
+        grant_session_for(&Bot::default());
         assert!(session_active());
         halt();
         assert!(!session_active());
@@ -480,13 +681,82 @@ mod tests {
         let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
         halt();
         assert!(is_halted());
-        let e = perform(&json!({"action": "wait", "ms": 1})).unwrap_err();
+        let e = perform(&json!({"action": "wait", "ms": 1}), &Bot::default()).unwrap_err();
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         assert_eq!(e.code, "halted");
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         assert_eq!(e.code, "unsupported_platform");
         resume();
         assert!(!is_halted());
+    }
+
+    #[test]
+    fn path_ends_exactly_and_stays_near_the_line() {
+        for seed in 0..12u64 {
+            let (a, b) = ((100, 100), (900, 500));
+            let pts = path_points(a, b, seed);
+            assert_eq!(*pts.last().unwrap(), b);
+            assert!(pts.len() >= 4 && pts.len() <= 45);
+            let dist = 800f64.hypot(400.0);
+            for p in &pts {
+                // distância do ponto à reta a-b
+                let d = ((b.1 - a.1) as f64 * (p.0 - a.0) as f64 - (b.0 - a.0) as f64 * (p.1 - a.1) as f64).abs() / dist;
+                assert!(d <= dist * 0.12, "curva demais: {d}");
+            }
+        }
+        assert_eq!(path_points((5, 5), (6, 6), 0), vec![(6, 6)]);
+        assert!(move_duration_ms(5000.0) <= 700 && move_duration_ms(0.0) >= 150);
+    }
+
+    #[test]
+    fn bot_comes_from_signed_args_with_safe_defaults() {
+        assert_eq!(bot_from_args(&json!({"action": "click"})), Bot::default());
+        let b = bot_from_args(&json!({"_bot": {"id": "b1", "name": "Max\u{7}", "color": "#12ab3f"}}));
+        assert_eq!((b.id.as_str(), b.name.as_str(), b.color.as_str()), ("b1", "Max", "#12ab3f"));
+        let b = bot_from_args(&json!({"_bot": {"id": "b1", "name": "", "color": "javascript:x"}}));
+        assert_eq!(b.name, "Bot");
+        assert!(b.color.starts_with('#') && b.color.len() == 7, "cor inválida cai na paleta");
+        // mesma id, mesma cor
+        assert_eq!(b.color, bot_from_args(&json!({"_bot": {"id": "b1"}})).color);
+    }
+
+    #[test]
+    fn sessions_are_per_bot_and_halt_ends_all() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+        end_session();
+        let (a, b) = (Bot { id: "a".into(), ..Bot::default() }, Bot { id: "b".into(), ..Bot::default() });
+        grant_session_for(&a);
+        assert!(session_active_for(&a) && !session_active_for(&b));
+        grant_session_for(&b);
+        assert_eq!(active_bots().len(), 2);
+        halt();
+        assert!(!session_active_for(&a) && !session_active_for(&b));
+        resume();
+    }
+
+    #[test]
+    fn rate_limit_is_per_bot() {
+        let t0 = Instant::now();
+        let mut m: HashMap<String, Vec<Instant>> = HashMap::new();
+        for _ in 0..MAX_ACTIONS_PER_MIN {
+            assert!(rate_check(t0, m.entry("a".into()).or_default()));
+        }
+        assert!(!rate_check(t0, m.entry("a".into()).or_default()));
+        assert!(rate_check(t0, m.entry("b".into()).or_default()), "outro bot não é afetado");
+    }
+
+    #[test]
+    fn input_lock_serializes_and_reports_the_holder() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+        resume();
+        let a = Bot { id: "a".into(), name: "Alfa".into(), color: String::new() };
+        let b = Bot { id: "b".into(), name: "Beta".into(), color: String::new() };
+        let held = acquire_input(&a, Duration::from_millis(50)).unwrap();
+        let e = acquire_input(&b, Duration::from_millis(60)).unwrap_err();
+        assert_eq!(e.code, "desktop_busy");
+        assert!(e.message.contains("Alfa"));
+        drop(held);
+        assert!(acquire_input(&b, Duration::from_millis(50)).is_ok());
     }
 
     // ── Testes ao vivo (mexem no computador real): `cargo test --lib live_ -- --ignored --nocapture`
@@ -515,7 +785,7 @@ mod tests {
         let (sw, sh) = (r["screen"]["width"].as_f64().unwrap(), r["screen"]["height"].as_f64().unwrap());
         let (ox, oy) = (r["screen"]["origin_x"].as_f64().unwrap(), r["screen"]["origin_y"].as_f64().unwrap());
         for (fx, fy) in [(0.5, 0.5), (0.25, 0.75)] {
-            let out = perform(&json!({"action": "move", "x": iw * fx, "y": ih * fy})).expect("move (Acessibilidade?)");
+            let out = perform(&json!({"action": "move", "x": iw * fx, "y": ih * fy}), &Bot::default()).expect("move (Acessibilidade?)");
             std::thread::sleep(Duration::from_millis(150));
             let en = Enigo::new(&Settings::default()).unwrap();
             let (x, y) = en.location().unwrap();

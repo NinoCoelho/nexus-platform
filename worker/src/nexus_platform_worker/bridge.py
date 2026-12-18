@@ -34,6 +34,27 @@ def _session_id() -> str:
         return ""
 
 
+def _bot_identity() -> dict[str, str] | None:
+    """Bot dono da sessão em curso: ``{id, name, color}``, para o cursor do desktop.
+
+    Sessão sem projeto = chat do coordenador (master). Best-effort: sem store/sessão ⇒ None
+    (o satélite usa um cursor neutro). Vai no CORPO do dispatch, nunca em ``args`` (modelo).
+    """
+    sid = _session_id()
+    if not sid:
+        return None
+    try:
+        from platform_core.home import sessions_db
+        from platform_core.server.project_store import ProjectStore
+
+        proj = ProjectStore(sessions_db()).get_project_for_session(sid)
+    except Exception:
+        return None
+    if proj is None:
+        return {"id": "main", "name": "Main", "color": ""}
+    return {"id": str(proj.id), "name": str(proj.name or "Bot"), "color": str(proj.color or "")}
+
+
 def _wants_stream() -> bool:
     """Streaming parcial só quando há para onde mandar (app do core ligou o sink)."""
     try:
@@ -158,6 +179,10 @@ def make_bridge_proxy(
             body["confirmed"] = True
         if park:
             body["on_offline"] = "park"
+        if tool in ("desktop_observe", "desktop_act"):
+            bot = _bot_identity()
+            if bot:
+                body["bot"] = bot
         if tool == "terminal" and _wants_stream():
             body["stream"] = True
         if tool == "terminal":

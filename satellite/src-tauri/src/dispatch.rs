@@ -239,7 +239,8 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
                 "o controle do desktop exige alguém na frente do computador para aprovar; indisponível no modo sem supervisão",
             ));
         }
-        let reason = if reason.is_none() && is_desktop && !tools::desktop::session_active() {
+        let desk_bot = tools::desktop::bot_from_args(&call.args);
+        let reason = if reason.is_none() && is_desktop && !tools::desktop::session_active_for(&desk_bot) {
             Some(ConfirmReason::LocalStrict)
         } else {
             reason
@@ -359,7 +360,7 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
                 audit_decision = "approved_by_auto_approve_flag";
             }
             if is_desktop && decision != Decision::Deny && !from_pending {
-                tools::desktop::grant_session();
+                tools::desktop::grant_session_for(&desk_bot);
             }
             if decision == Decision::Deny {
                 audit_decision = "denied";

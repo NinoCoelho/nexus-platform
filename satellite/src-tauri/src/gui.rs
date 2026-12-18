@@ -251,6 +251,17 @@ async fn pair_with_code(core: Cx<'_>, server: String, code: String) -> Result<()
     pairing::pair(&core, &server, &code).await
 }
 
+/// Retrato dos cursores fantasma (a janela recém-criada ainda não viu os eventos).
+#[tauri::command]
+fn cursor_snapshot() -> Vec<crate::tools::desktop::CursorEvt> {
+    crate::tools::desktop::ghost_snapshot()
+}
+
+#[tauri::command]
+fn desktop_bots() -> Vec<crate::tools::desktop::Bot> {
+    crate::tools::desktop::active_bots()
+}
+
 /// Botão Parar do HUD.
 #[tauri::command]
 fn desktop_stop(app: AppHandle, core: Cx) {
@@ -527,6 +538,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_status,
             desktop_stop,
+            cursor_snapshot,
+            desktop_bots,
             get_confirms,
             get_activity,
             get_settings,
@@ -656,6 +669,7 @@ pub fn run() {
                 }
             }
             crate::hud::watch(handle.clone());
+            crate::cursor::install(&handle);
 
             tauri::async_runtime::spawn(crate::bridge::run(core.clone()));
             tauri::async_runtime::spawn(crate::receiver::serve(core.clone()));

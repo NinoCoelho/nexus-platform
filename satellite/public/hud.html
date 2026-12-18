@@ -6,10 +6,12 @@
   .dot{width:9px;height:9px;border-radius:50%;background:#e5484d;animation:p 1.2s infinite}
   @keyframes p{50%{opacity:.35}}
   .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .b{display:inline-flex;align-items:center;gap:4px;margin-right:8px;font-size:12px}
+  .b i{width:8px;height:8px;border-radius:50%}
   button{background:#e5484d;color:#fff;border:0;border-radius:6px;padding:5px 12px;font:inherit;font-weight:600;cursor:pointer}
   button:hover{background:#f05e63}
 </style></head>
-<body><div class="bar"><span class="dot"></span><span class="t" id="t"></span><button id="b"></button></div>
+<body><div class="bar"><span class="dot"></span><span class="t" id="t"></span><span id="bots"></span><button id="b"></button></div>
 <script>
   const L = (navigator.language || "en").slice(0, 2);
   const T = {
@@ -18,6 +20,18 @@
     en: ["Nexus is controlling your computer", "Stop"],
   }[L] || ["Nexus is controlling your computer", "Stop"];
   document.getElementById("t").textContent = T[0];
+  const bots = document.getElementById("bots");
+  const refresh = () => window.__TAURI_INTERNALS__.invoke("desktop_bots").then((l) => {
+    bots.replaceChildren(...l.map((x) => {
+      const e = document.createElement("span");
+      e.className = "b";
+      const d = document.createElement("i");
+      d.style.background = x.color || "#888";
+      e.append(d, document.createTextNode(x.name));
+      return e;
+    }));
+  }).catch(() => {});
+  refresh(); setInterval(refresh, 1000);
   const b = document.getElementById("b");
   b.textContent = T[1];
   b.onclick = () => {

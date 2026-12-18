@@ -185,7 +185,14 @@ pub fn describe(core: &Core, call: &ToolCall) -> Describe {
             command: format!("{} :: {}", s("agent"), s("task")),
             cwd: cwd_of(&s("cwd")),
         },
-        "desktop_act" => Describe { command: format!("desktop {}", crate::tools::desktop::describe_act(a)), cwd: None },
+        "desktop_act" => Describe {
+            command: format!("[{}] desktop {}", crate::tools::desktop::bot_from_args(a).name, crate::tools::desktop::describe_act(a)),
+            cwd: None,
+        },
+        "desktop_observe" => Describe {
+            command: format!("[{}] desktop observe (captura de tela)", crate::tools::desktop::bot_from_args(a).name),
+            cwd: None,
+        },
         "browser" => Describe {
             command: format!("browser {} {}", s("action"), if a.get("url").is_some() { s("url") } else { s("selector") }),
             cwd: None,

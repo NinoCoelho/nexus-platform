@@ -12,7 +12,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 const LABEL: &str = "hud";
-const W: f64 = 400.0;
+const W: f64 = 540.0;
 const H: f64 = 42.0;
 
 /// Para tudo agora: trava as ações, encerra a sessão e atualiza bandeja/HUD.
@@ -86,7 +86,7 @@ fn create(app: &AppHandle) {
 }
 
 #[cfg(target_os = "macos")]
-fn exclude_from_capture(win: &WebviewWindow) {
+pub(crate) fn exclude_from_capture(win: &WebviewWindow) {
     use objc2_app_kit::{NSWindow, NSWindowSharingType};
     if let Ok(p) = win.ns_window() {
         // SAFETY: ponteiro NSWindow válido, e estamos na main thread (run_on_main_thread).
@@ -95,7 +95,7 @@ fn exclude_from_capture(win: &WebviewWindow) {
 }
 
 #[cfg(target_os = "windows")]
-fn exclude_from_capture(win: &WebviewWindow) {
+pub(crate) fn exclude_from_capture(win: &WebviewWindow) {
     const WDA_EXCLUDEFROMCAPTURE: u32 = 0x11;
     if let Ok(h) = win.hwnd() {
         // SAFETY: HWND válido pertencente a esta janela.
