@@ -137,3 +137,81 @@ def test_calendar_widget_lists_events(vault):
     assert out["count"] == 1 and out["events"][0]["title"] == "Reunião"
     assert reg.resolve("calendar", None, {})["ok"]
     assert reg.resolve("calendar", "naoexiste.md", {})["ok"] is False
+
+
+# -- markdown: note excerpt + slides ---------------------------------------------
+
+DOC = "intro\n# 1 abc\num\n## 1.1 def\ndois\n### 1.1.1 x\ntres\n# Outro\nquatro\n"
+
+
+def test_note_section_returns_only_excerpt(vault):
+    (vault / "doc.md").write_text(DOC, encoding="utf-8")
+    r = reg.resolve("note", "doc.md", {"section": "1 abc", "include_children": False})
+    assert r["ok"] and r["markdown"] == "# 1 abc\num" and r["section"] == "1 abc"
+    assert "Outro" not in r["markdown"] and "intro" not in r["markdown"]
+    r = reg.resolve("note", "doc.md", {"section": "1 abc"})  # children on by default
+    assert r["markdown"].endswith("tres") and "quatro" not in r["markdown"]
+    r = reg.resolve("note", "doc.md", {})
+    assert r["markdown"] == DOC and "section" not in r
+
+
+def test_note_section_missing_is_clear_error(vault):
+    (vault / "doc.md").write_text(DOC, encoding="utf-8")
+    r = reg.resolve("note", "doc.md", {"section": "Nada"})
+    assert not r["ok"] and "seção não encontrada" in r["error"]
+
+
+def test_slides_widget_snapshot_shape(vault):
+    (vault / "relatorio.md").write_text("# 1 abc\num\n## 1.1 def\n|a|b|\n|-|-|\n|1|2|\n", encoding="utf-8")
+    r = reg.resolve("slides", "relatorio.md", {"interval": 20})
+    assert r["ok"] and r["type"] == "slides" and r["path"] == "relatorio.md"
+    assert r["truncated"] is False and r["interval"] == 20
+    assert [(s["title"], s["kind"], s["duration"]) for s in r["slides"]] == [("1 abc", "text", 20), ("1.1 def", "table", 20)]
+    assert set(r["slides"][0]) == {"id", "title", "level", "part", "parts", "kind", "markdown", "duration"}
+    assert reg.resolve("slides", "relatorio.md", {"interval": "manual"})["slides"][0]["duration"] == 0
+
+
+def test_slides_untitled_md_uses_file_name_and_rejects_non_md(vault):
+    (vault / "sem-titulo.md").write_text("so texto", encoding="utf-8")
+    s = reg.resolve("slides", "sem-titulo.md", {})["slides"]
+    assert [(x["title"], x["level"]) for x in s] == [("sem-titulo", 0)]
+    r = reg.resolve("slides", "vendas.csv", {})
+    assert not r["ok"] and "apenas .md" in r["error"]
+
+
+def test_slides_source_validation(vault):
+    assert reg.validate_source("slides", None) and reg.validate_source("slides", {"tables": ["a"]})
+    assert reg.validate_source("slides", "../x.md")
+    assert reg.validate_source("slides", "doc.md") is None
+    assert "slides" in reg.ACCEPTED
+
+
+@pytest.mark.parametrize("typ,cfg,frag", [
+    ("note", {"section": 3}, "config.section"),
+    ("note", {"section": "x" * 201}, "config.section"),
+    ("note", {"include_children": "sim"}, "config.include_children"),
+    ("slides", {"max_level": 0}, "config.max_level"),
+    ("slides", {"max_level": 7}, "config.max_level"),
+    ("slides", {"max_level": True}, "config.max_level"),
+    ("slides", {"interval": 4}, "config.interval"),
+    ("slides", {"interval": 301}, "config.interval"),
+    ("slides", {"interval": "rapido"}, "config.interval"),
+    ("slides", {"speed": 0.4}, "config.speed"),
+    ("slides", {"speed": 2.1}, "config.speed"),
+    ("slides", {"include_intro": 1}, "config.include_intro"),
+])
+def test_md_widget_config_validation_pt_br(vault, typ, cfg, frag):
+    s = DashboardService(lambda: vault)
+    d = s.create("V")
+    with pytest.raises(DashboardError) as ei:
+        s.add_widget(d.id, {"type": typ, "source": "doc.md", "config": cfg})
+    assert frag in str(ei.value)
+
+
+def test_md_widget_config_valid_values(vault):
+    s = DashboardService(lambda: vault)
+    d = s.create("V")
+    s.add_widget(d.id, {"id": "a", "type": "slides", "source": "doc.md",
+                        "config": {"max_level": 6, "interval": "auto", "speed": 0.5, "include_intro": False}})
+    s.add_widget(d.id, {"id": "b", "type": "slides", "source": "doc.md", "config": {"interval": 300, "speed": 2}})
+    s.add_widget(d.id, {"id": "c", "type": "note", "source": "doc.md", "config": {"section": "A > B", "include_children": False}})

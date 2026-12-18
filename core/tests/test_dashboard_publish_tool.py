@@ -214,3 +214,23 @@ async def test_rename_allowed_for_agent_even_when_public(env):
     assert r["ok"] is True and r["slug"] == slug and svc.get(did).title == "Vendas 2026"
     assert (await call(env, action="rename", id=did, title=" "))["ok"] is False
     assert "rename" in mp.MUTATING[DASHBOARD_PUBLISH_MANAGE_TOOL.name]
+
+
+async def test_agent_cannot_add_or_retarget_slides_on_public_but_can_tune_config(env):
+    pid = _public_dash(env, [{"id": "sl", "type": "slides", "source": "a.md"}])
+    r = await call(env, action="add_widget", id=pid, widget={"type": "slides", "source": "segredo.md"})
+    assert not r["ok"] and DENIED in r["error"]
+    r = await call(env, action="update_widget", id=pid, widget_id="sl", patch={"source": "segredo.md"})
+    assert not r["ok"] and DENIED in r["error"]
+    r = await call(env, action="update_widget", id=pid, widget_id="sl", patch={"type": "note"})
+    assert not r["ok"] and DENIED in r["error"]
+    assert (await call(env, action="update_widget", id=pid, widget_id="sl", patch={"config": {"speed": 2}}))["ok"]
+    bad = await call(env, action="update_widget", id=pid, widget_id="sl", patch={"config": {"speed": 9}})
+    assert not bad["ok"] and "config.speed" in bad["error"]
+    assert env[0].get(pid).widgets[0].source == "a.md"
+
+
+def test_tool_description_lists_slides():
+    from platform_core.tools.dashboard_publish_tool import DASHBOARD_PUBLISH_MANAGE_TOOL as T
+
+    assert "slides" in T.description and "config.section" in T.description

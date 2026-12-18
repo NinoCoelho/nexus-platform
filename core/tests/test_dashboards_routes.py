@@ -34,6 +34,7 @@ def test_group_gate_returns_403_on_every_route(ctx):
     assert c.delete("/dashboards/x").status_code == 403
     assert c.post("/dashboards/x/widgets", json={}).status_code == 403
     assert c.get("/dashboards/widget-types").status_code == 403
+    assert c.get("/dashboards/md-outline", params={"path": "nota.md"}).status_code == 403
 
 
 def test_missing_service_is_503():
@@ -99,7 +100,7 @@ def test_widget_not_found_and_types(ctx):
     did = c.post("/dashboards", json={"title": "D"}).json()["dashboard"]["id"]
     assert c.patch(f"/dashboards/{did}/widgets/nope", json={"x": 1}).status_code == 404
     t = c.get("/dashboards/widget-types").json()
-    assert "kpi" in t["accepted"] and "note" in t["accepted"] and t["planned"] == []
+    assert "kpi" in t["accepted"] and "note" in t["accepted"] and "slides" in t["accepted"] and t["planned"] == []
 
 
 def test_widget_title_via_post_and_patch(ctx):
@@ -113,3 +114,26 @@ def test_widget_title_via_post_and_patch(ctx):
     assert c.patch(f"/dashboards/{did}/widgets/nota", json={"title": "Outro"}).status_code == 200
     assert snap() == "Outro"
     assert "Outro" in str(c.get(f"/dashboards/{did}").json())
+
+
+def test_md_outline_route(ctx):
+    c, allowed = ctx
+    vault = __import__("os").environ["NEXUS_VAULT_DIR"]
+    from pathlib import Path
+
+    (Path(vault) / "doc.md").write_text("# A\num dois\n## B\n# A\nx\n", encoding="utf-8")
+    (Path(vault) / "dados.csv").write_text("a\n1\n", encoding="utf-8")
+    r = c.get("/dashboards/md-outline", params={"path": "doc.md"})
+    assert r.status_code == 200
+    assert r.json() == {"path": "doc.md", "sections": [
+        {"level": 1, "title": "A", "ref": "A", "ordinal": 1, "words": 2},
+        {"level": 2, "title": "B", "ref": "A > B", "ordinal": 1, "words": 0},
+        {"level": 1, "title": "A", "ref": "A#2", "ordinal": 2, "words": 1},
+    ]}
+    for bad, code in [("../x.md", 422), ("/etc/passwd.md", 422), ("dados.csv", 422), ("nao-existe.md", 404), ("", 422)]:
+        resp = c.get("/dashboards/md-outline", params={"path": bad})
+        assert resp.status_code == code, bad
+        assert isinstance(resp.json()["detail"], str)
+    assert "apenas arquivos .md" in c.get("/dashboards/md-outline", params={"path": "dados.csv"}).json()["detail"]
+    allowed["on"] = False
+    assert c.get("/dashboards/md-outline", params={"path": "doc.md"}).status_code == 403

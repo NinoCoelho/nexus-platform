@@ -127,6 +127,36 @@ def _int(v: Any, name: str, lo: int, errs: list[str], where: str) -> int:
     return v
 
 
+def _num(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def config_errors(typ: Any, config: dict[str, Any]) -> list[str]:
+    """PT-BR errors for the md-widget config keys (``note`` trecho, ``slides``)."""
+    errs: list[str] = []
+    if typ == "note":
+        sec = config.get("section")
+        if sec is not None and (not isinstance(sec, str) or len(sec) > 200):
+            errs.append("config.section deve ser texto de até 200 caracteres")
+        if "include_children" in config and not isinstance(config["include_children"], bool):
+            errs.append("config.include_children deve ser true ou false")
+    elif typ == "slides":
+        ml = config.get("max_level")
+        if ml is not None and (isinstance(ml, bool) or not isinstance(ml, int) or not 1 <= ml <= 6):
+            errs.append("config.max_level deve ser inteiro entre 1 e 6")
+        iv = config.get("interval")
+        if iv is not None and iv not in ("auto", "manual") and (
+            isinstance(iv, bool) or not isinstance(iv, int) or not 5 <= iv <= 300
+        ):
+            errs.append("config.interval deve ser auto, manual ou segundos (inteiro de 5 a 300)")
+        sp = config.get("speed")
+        if sp is not None and (not _num(sp) or not 0.5 <= sp <= 2):
+            errs.append("config.speed deve ser número entre 0.5 e 2")
+        if "include_intro" in config and not isinstance(config["include_intro"], bool):
+            errs.append("config.include_intro deve ser true ou false")
+    return errs
+
+
 def parse_widget(raw: Any, errs: list[str], index: int = 0) -> Widget | None:
     where = f"widget #{index + 1}"
     if not isinstance(raw, dict):
@@ -157,6 +187,7 @@ def parse_widget(raw: Any, errs: list[str], index: int = 0) -> Widget | None:
     wr = config.get("refresh")
     if wr is not None and wr != "inherit" and wr not in REFRESH_VALUES:
         errs.append(f"{where}: config.refresh {_REFRESH_HINT} ou inherit")
+    errs.extend(f"{where}: {e}" for e in config_errors(typ, config))
     title = raw.get("title")
     if isinstance(title, str) and title.strip():  # top-level title is shorthand for config.title
         config = {**config, "title": title.strip()}

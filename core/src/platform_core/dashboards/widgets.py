@@ -10,7 +10,7 @@ resolve time to stay *inside* the vault (no ``..``, no symlink out). There is
 no handler that takes a path from a request.
 
 Source shapes by type:
-* note/csv/kanban/datatable/image: ``"path"``
+* note/slides/csv/kanban/datatable/image: ``"path"`` (note/slides: ``.md``)
 * kpi/bar/line/area/pie/donut/table: ``{tables: [paths], query: "SELECT ..."}``
 * calendar: optional ``"calendar.md"`` (all calendars when omitted)
 * text: no source (``config.data`` from set_data, else ``config.text``)
@@ -27,6 +27,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from . import md_sections
+
 Handler = Callable[[Any, dict[str, Any]], dict[str, Any]]
 
 NOTE_MAX_CHARS = 20_000
@@ -40,7 +42,7 @@ QUERY_MAX_CHARS = 4_000
 QUERY_TYPES = ("kpi", "bar", "line", "area", "pie", "donut", "table")
 # What each type needs as ``source``: a path, a query spec, an optional path or nothing.
 _SOURCE_KIND: dict[str, str] = {
-    "note": "path", "csv": "path", "kanban": "path", "datatable": "path", "image": "path",
+    "note": "path", "slides": "path", "csv": "path", "kanban": "path", "datatable": "path", "image": "path",
     "calendar": "opt_path", "text": "none", **dict.fromkeys(QUERY_TYPES, "query"),
 }
 _SELECT_RE = re.compile(r"^\s*(SELECT|WITH)\b", re.IGNORECASE)
@@ -54,6 +56,10 @@ _FORBIDDEN_SQL = re.compile(
 
 
 class WidgetError(Exception):
+    pass
+
+
+class WidgetNotFound(WidgetError):
     pass
 
 
@@ -160,12 +166,62 @@ def _read_text(type_: str, source: str | None) -> tuple[str, str]:
     return rel, str(res.get("content", ""))
 
 
-def _note(source: str | None, config: dict[str, Any]) -> dict[str, Any]:
-    rel, text = _read_text("note", source)
+def _read_md(type_: str, source: str | None) -> tuple[str, str]:
+    rel, text = _read_text(type_, source)
     if not rel.lower().endswith(".md"):
-        raise WidgetError(f"widget 'note' lê apenas .md: {rel!r}")
+        raise WidgetError(f"widget {type_!r} lê apenas .md: {rel!r}")
+    return rel, text
+
+
+def _note(source: str | None, config: dict[str, Any]) -> dict[str, Any]:
+    rel, text = _read_md("note", source)
     cap = min(int(config.get("max_chars") or NOTE_MAX_CHARS), NOTE_MAX_CHARS)
-    return {"type": "note", "path": rel, "markdown": text[:cap], "truncated": len(text) > cap}
+    extra: dict[str, Any] = {}
+    section = config.get("section")
+    if isinstance(section, str) and section.strip():
+        found = md_sections.find_section(text, section, config.get("include_children") is not False)
+        if found is None:
+            raise WidgetError(f"seção não encontrada em {rel!r}: {section!r}")
+        extra["section"], text = found
+    return {"type": "note", "path": rel, "markdown": text[:cap], "truncated": len(text) > cap, **extra}
+
+
+def _slides(source: str | None, config: dict[str, Any]) -> dict[str, Any]:
+    rel, text = _read_md("slides", source)
+    interval = config.get("interval", "auto")
+    slides, truncated = md_sections.build_slides(
+        text,
+        max_level=int(config.get("max_level") or 6),
+        include_intro=config.get("include_intro") is not False,
+        interval=interval,
+        speed=float(config.get("speed") or 1),
+        fallback_title=Path(rel).stem,
+    )
+    return {"type": "slides", "path": rel, "truncated": truncated, "interval": interval, "slides": slides}
+
+
+def md_outline(path: Any) -> tuple[str, list[dict[str, Any]]]:
+    """Headings of a vault ``.md`` for the section picker. Raises ``WidgetNotFound`` (404) or ``WidgetError`` (422)."""
+    from .. import vault
+
+    if (err := path_error(path)) is not None:
+        raise WidgetError(err)
+    rel = vault.normalize_rel(path)
+    if not rel.lower().endswith(".md"):
+        raise WidgetError(f"apenas arquivos .md têm seções: {rel!r}")
+    try:
+        real = vault.resolve_path(rel)
+    except ValueError as e:
+        raise WidgetError(f"caminho fora do vault: {rel!r}") from e
+    if not real.is_file():
+        raise WidgetNotFound(f"arquivo não encontrado: {rel!r}")
+    try:
+        res = vault.read_file(rel)
+    except (OSError, ValueError) as e:
+        raise WidgetError(f"não foi possível ler {rel!r}: {e}") from e
+    if res.get("binary"):
+        raise WidgetError(f"{rel!r} não é texto")
+    return rel, md_sections.outline(str(res.get("content", "")))
 
 
 def _csv(source: str | None, config: dict[str, Any]) -> dict[str, Any]:
@@ -276,7 +332,7 @@ def _calendar(source: str | None, config: dict[str, Any]) -> dict[str, Any]:
 
 
 _HANDLERS: dict[str, Handler] = {
-    "note": _note, "csv": _csv, "kanban": _kanban, "datatable": _datatable,
+    "note": _note, "slides": _slides, "csv": _csv, "kanban": _kanban, "datatable": _datatable,
     "text": _text, "image": _image, "calendar": _calendar,
     **{t: _query(t) for t in QUERY_TYPES},
 }

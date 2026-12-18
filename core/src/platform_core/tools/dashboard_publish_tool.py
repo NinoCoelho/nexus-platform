@@ -26,7 +26,10 @@ DASHBOARD_PUBLISH_MANAGE_TOOL = ToolSpec(
     description=(
         "Cria, edita e publica dashboards com endereço fixo (/d/<slug>), públicos ou "
         "restritos a grupos/usuários. Widgets: kpi, bar, line, area, pie, donut, table, "
-        "note, csv, kanban, datatable, calendar, text, image. A 'source' dos widgets de "
+        "note, slides, csv, kanban, datatable, calendar, text, image. note publica um .md "
+        "(config.section = título ou 'A > B' e include_children para só um trecho); slides vira "
+        "slideshow de um .md (um slide por título, tabela/chart/mermaid em slide próprio; config: "
+        "max_level 1-6, interval auto|manual|5-300, speed 0.5-2, include_intro). A 'source' dos widgets de "
         "vault é o caminho a partir da raiz do vault (ex.: notas/vendas.md), não caminho do disco. "
         "Fluxo: create -> add_widget -> preview -> ajustar -> set_access -> publish. "
         "import_app_widget (folder, widget_id): copia um widget de um app (pasta com _data.md) para o dashboard; o app não muda. "

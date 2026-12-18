@@ -106,6 +106,18 @@ async def widget_types(svc: DashboardService = Depends(_svc)) -> dict[str, Any]:
     return {"accepted": sorted(widget_registry.ACCEPTED), "planned": sorted(widget_registry.PLANNED)}
 
 
+@router.get("/md-outline")
+async def md_outline(path: str, svc: DashboardService = Depends(_svc)) -> dict[str, Any]:
+    """Headings of a vault ``.md`` (read-only) for the section picker."""
+    try:
+        rel, sections = widget_registry.md_outline(path)
+    except widget_registry.WidgetNotFound as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except widget_registry.WidgetError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    return {"path": rel, "sections": sections}
+
+
 @router.get("/app-widgets")
 async def app_widgets(folder: str, svc: DashboardService = Depends(_svc)) -> dict[str, Any]:
     return {"folder": folder, "widgets": _call(svc.list_app_widgets, folder)}

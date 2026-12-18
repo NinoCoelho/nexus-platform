@@ -58,7 +58,8 @@ size (default 4x3).
 | `bar`, `line`, `area` | comparison / trend over time | same query source |
 | `pie`, `donut` | share of a whole (few slices) | same query source |
 | `table` | query result as a grid | same query source |
-| `note` | markdown text from a vault note | path to `.md` |
+| `note` | markdown text from a vault note; `config.section` ("Title" or "A > B", "Title#2" for duplicates) + `include_children` (default true) publishes only that part | path to `.md` |
+| `slides` | slideshow of a `.md`: one slide per heading (content up to the NEXT heading of any level; a parent does not include its children); each table / ```chart / ```mermaid is its own slide; auto-advance proportional to size. Config: `max_level` 1-6, `interval` auto\|manual\|5-300 s, `speed` 0.5-2, `include_intro` | path to `.md` |
 | `kanban` | board status | path to the kanban file |
 | `csv` | raw CSV rows (`limit`, `sort`) | path to `.csv` |
 | `datatable` | a vault data-table | path |

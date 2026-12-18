@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from platform_core.dashboards import DashboardPublisher, DashboardService
-from platform_core.dashboards.publisher import PublishFailed, SinkResult
+from platform_core.dashboards.publisher import PublishFailed, SinkResult, referenced_paths
 from platform_core.server.routes.dashboards import router
 
 
@@ -394,3 +394,23 @@ def test_list_has_pending_approval_and_publish_status(tmp_path, monkeypatch):
     item = c.get("/dashboards").json()["dashboards"][0]
     assert item["pending_approval"]["requested_mode"] == "public" and item["pending_approval"]["reason"]
     assert item["publish_status"]["pending_approval"] == item["pending_approval"]
+
+
+async def test_md_edit_republishes_slides_and_section(ctx):
+    svc, pub, sink, did, v = ctx
+    (v / "deck.md").write_text("# A\num\n## B\ndois\n", encoding="utf-8")
+    svc.add_widget(did, {"id": "sl", "type": "slides", "source": "deck.md"})
+    svc.add_widget(did, {"id": "se", "type": "note", "source": "deck.md", "config": {"section": "A > B"}})
+    svc.set_access(did, {"mode": "public"}, "ui")
+    await pub.drain()
+    pub.reindex()
+    assert "deck.md" in referenced_paths(svc.get(did))
+    base = len(sink.pushed)
+    (v / "deck.md").write_text("# A\num\n## B\ndois EDITADO\n", encoding="utf-8")
+    pub.handle_event({"type": "vault.indexed", "path": "deck.md"})
+    await asyncio.sleep(0.3)
+    assert len(sink.pushed) == base + 1
+    ws = {w["id"]: w["data"] for w in sink.pushed[-1]["widgets"]}
+    assert ws["sl"]["slides"][1]["markdown"] == "dois EDITADO"
+    assert ws["se"]["markdown"] == "## B\ndois EDITADO" and "um" not in ws["se"]["markdown"]
+    assert "A" not in ws["se"]["markdown"].replace("EDITADO", "")  # only the excerpt leaves the vault
