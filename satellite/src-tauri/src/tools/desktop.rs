@@ -178,7 +178,12 @@ fn observe(args: &Value) -> ToolResult {
         })
         .collect();
     wins.sort_by_key(|(area, _)| std::cmp::Reverse(*area));
-    let windows: Vec<Value> = wins.into_iter().take(20).map(|(_, v)| v).collect();
+    let windows: Vec<Value> = wins
+        .into_iter()
+        .map(|(_, v)| v)
+        .filter(|v| app_allowed(v.get("app").and_then(Value::as_str).unwrap_or("")))
+        .take(20)
+        .collect();
 
     Ok(json!({
         "display": idx,
@@ -191,7 +196,8 @@ fn observe(args: &Value) -> ToolResult {
         },
         "screen": {"width": sw, "height": sh, "origin_x": mon.x().unwrap_or(0), "origin_y": mon.y().unwrap_or(0)},
         "scale": {"x": sw as f64 / iw as f64, "y": sh as f64 / ih as f64},
-        "active_window": active,
+        "active_window": active.filter(|a| app_allowed(a.get("app").and_then(Value::as_str).unwrap_or(""))),
+        "away_mode": away_active(),
     }))
 }
 
@@ -220,7 +226,66 @@ static HALTED: AtomicBool = AtomicBool::new(false);
 
 pub fn halt() {
     HALTED.store(true, Ordering::SeqCst);
+    away_stop();
     end_session();
+}
+
+// ── Modo ausente ──
+// Ligado SÓ localmente (GUI) e por prazo: enquanto está ativo, as confirmações do desktop também
+// vão ao gateway para aprovação remota (com a senha do dono) e as ações só valem nos apps da lista.
+// Fica em memória: reiniciar o satélite desliga (nunca sobrevive a um reboot sem o dono).
+pub const AWAY_MAX_HOURS: f64 = 8.0;
+struct Away {
+    until: Instant,
+    until_iso: String,
+    apps: Vec<String>,
+}
+static AWAY: Mutex<Option<Away>> = Mutex::new(None);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AwayInfo {
+    pub until_iso: String,
+    pub apps: Vec<String>,
+}
+
+pub fn away_start(hours: f64, apps: &[String]) -> Result<AwayInfo, String> {
+    let apps: Vec<String> = apps.iter().map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect();
+    if apps.is_empty() {
+        return Err("escolha ao menos um app permitido".into());
+    }
+    if !(hours > 0.0 && hours <= AWAY_MAX_HOURS) {
+        return Err(format!("duração deve estar entre 0 e {AWAY_MAX_HOURS} horas"));
+    }
+    let secs = (hours * 3600.0) as u64;
+    let until_iso = (chrono::Utc::now() + chrono::Duration::seconds(secs as i64))
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    *AWAY.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some(Away { until: Instant::now() + Duration::from_secs(secs), until_iso: until_iso.clone(), apps: apps.clone() });
+    Ok(AwayInfo { until_iso, apps })
+}
+pub fn away_stop() {
+    *AWAY.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+/// Estado atual (expira sozinho).
+pub fn away_info() -> Option<AwayInfo> {
+    let mut g = AWAY.lock().unwrap_or_else(|e| e.into_inner());
+    if g.as_ref().is_some_and(|a| Instant::now() >= a.until) {
+        *g = None;
+    }
+    g.as_ref().map(|a| AwayInfo { until_iso: a.until_iso.clone(), apps: a.apps.clone() })
+}
+pub fn away_active() -> bool {
+    away_info().is_some()
+}
+/// O app está na lista do modo ausente? (nome exato, sem diferenciar maiúsculas; sem modo ausente = sim)
+pub fn app_allowed(app: &str) -> bool {
+    match away_info() {
+        None => true,
+        Some(a) => {
+            let app = app.trim().to_lowercase();
+            !app.is_empty() && a.apps.iter().any(|x| x.to_lowercase() == app)
+        }
+    }
 }
 
 /// Responder a um popup de confirmação exige mexer no mouse real; isso não conta como "o usuário
@@ -672,6 +737,19 @@ fn perform_cancellable(args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResu
             .ok_or_else(|| ToolError::bad_args(format!("({kx},{ky}) fora da imagem {}x{}", img.0, img.1)))
     };
 
+    if away_active() {
+        let mut pts: Vec<(i32, i32)> = Vec::new();
+        match action {
+            "move" | "click" | "double_click" | "right_click" => pts.push(point("x", "y")?),
+            "drag" => {
+                pts.push(point("x", "y")?);
+                pts.push(point("to_x", "to_y")?);
+            }
+            _ => {}
+        }
+        away_gate(&pts)?;
+    }
+
     let mut pointer: Option<(i32, i32)> = None;
     match action {
         "move" | "click" | "double_click" | "right_click" => {
@@ -848,6 +926,64 @@ fn press_combo(en: &mut enigo::Enigo, bot: &Bot, mods: &[&'static str], key: Key
 }
 
 
+/// Janela em foco (a maior, ignorando faixas finas): app + retângulo.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn focused_window() -> Option<(String, i32, i32, i32, i32)> {
+    xcap::Window::all()
+        .ok()?
+        .into_iter()
+        .filter(|w| w.is_focused().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
+        .filter(|w| w.height().unwrap_or(0) >= 100 && w.width().unwrap_or(0) >= 100)
+        .max_by_key(|w| w.width().unwrap_or(0) as u64 * w.height().unwrap_or(0) as u64)
+        .map(|w| {
+            (
+                w.app_name().unwrap_or_default(),
+                w.x().unwrap_or(0),
+                w.y().unwrap_or(0),
+                w.width().unwrap_or(0) as i32,
+                w.height().unwrap_or(0) as i32,
+            )
+        })
+}
+
+/// Nome do app em foco (para mostrar no pedido remoto).
+pub fn focused_app() -> Option<String> {
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        focused_window().map(|w| w.0)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        None
+    }
+}
+
+/// Modo ausente: a ação só vale se o app em foco está na lista E todo ponto do mouse cai DENTRO da
+/// janela em foco (a janela em foco é a mais à frente: nada de outro app fica por cima dela, então o
+/// clique não escapa para outro app; barra de menus e Dock ficam de fora — use atalhos de teclado).
+/// Sem conseguir identificar a janela em foco: recusa.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn away_gate(points: &[(i32, i32)]) -> Result<(), ToolError> {
+    let Some((app, x, y, w, h)) = focused_window() else {
+        return Err(ToolError::new("app_not_allowed", "modo ausente: não consegui identificar o app em foco"));
+    };
+    if !app_allowed(&app) {
+        return Err(ToolError::new(
+            "app_not_allowed",
+            format!("modo ausente: o app em foco ({app}) não está na lista permitida"),
+        ));
+    }
+    for (px, py) in points {
+        if *px < x || *py < y || *px >= x + w || *py >= y + h {
+            return Err(ToolError::new(
+                "app_not_allowed",
+                "modo ausente: o ponto está fora da janela do app permitido",
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Leva o ponteiro REAL até `to` por um caminho suave, avisando o cursor fantasma para que os dois
 /// se movam juntos (o clique cai exatamente onde o fantasma está).
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -999,6 +1135,36 @@ mod tests {
         assert!(needs_extra_confirm(&send, &bot), "enviar continua perguntando");
         end_session();
         assert!(needs_extra_confirm(&enter, &bot), "o 'sempre' acaba com a sessão");
+    }
+
+    #[test]
+    fn away_mode_validates_expires_and_ends_on_halt() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+        resume();
+        away_stop();
+        assert!(app_allowed("Safari"), "sem modo ausente tudo vale");
+        assert!(away_start(1.0, &[]).is_err(), "precisa de ao menos um app");
+        assert!(away_start(1.0, &["  ".to_string()]).is_err());
+        assert!(away_start(0.0, &["BBEdit".to_string()]).is_err());
+        assert!(away_start(9.0, &["BBEdit".to_string()]).is_err(), "máximo 8 h");
+        let info = away_start(2.0, &["BBEdit".to_string(), " Terminal ".to_string()]).unwrap();
+        assert_eq!(info.apps, vec!["BBEdit", "Terminal"]);
+        assert!(away_active());
+        assert!(app_allowed("bbedit") && app_allowed("Terminal"));
+        assert!(!app_allowed("Safari") && !app_allowed(""), "fora da lista ou desconhecido = não");
+        halt();
+        assert!(!away_active(), "Stop encerra o modo ausente");
+        resume();
+    }
+
+    #[test]
+    fn away_mode_expires_by_itself() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+        away_stop();
+        *AWAY.lock().unwrap() =
+            Some(Away { until: Instant::now() - Duration::from_secs(1), until_iso: String::new(), apps: vec!["X".into()] });
+        assert!(!away_active());
+        assert!(AWAY.lock().unwrap().is_none());
     }
 
     #[test]

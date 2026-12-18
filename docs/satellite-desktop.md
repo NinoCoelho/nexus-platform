@@ -66,3 +66,29 @@ para a tela (Retina/DPI) com `scale`.
 `satellite/src-tauri/src/tools/desktop.rs`, `hud.rs`, `dispatch.rs` (sessão), `gui.rs` (bandeja/atalho);
 `server/.../capabilities.py` (`can_desktop`), `relay.py` (enforcement); `worker/.../local_tools.py`
 (`register_desktop_tools`); `core/.../agent/mode_policy.py` (mutável no modo plano).
+
+## Modo ausente (aprovar pelo celular, de longe)
+
+Para deixar o agente trabalhando enquanto você está fora. Liga-se **só no computador**
+(Configurações do satélite → "Modo ausente": apps permitidos + duração de 1 a 8 h). Nunca pelo gateway:
+uma sessão web roubada não consegue liberar o controle do computador. Fica em memória: reiniciar o
+satélite, Stop (botão do HUD, Ctrl+Alt+Shift+Esc ou o Stop remoto) ou o fim do prazo desligam.
+
+- **Aprovação remota.** Com o modo ligado, cada confirmação do desktop também vai ao gateway
+  (`confirm_remote`) e aparece na web (banner "Pedido de controle do computador"). Aprovar exige a
+  **senha da conta a cada vez**; negar não. Vale a primeira resposta (Mac ou web); sem resposta em 2 min
+  o pedido é negado. Aprovar à distância vale só para aquela chamada: nunca vira "Sempre nesta sessão".
+  Enviar/apagar/pagar continuam pedindo aprovação explícita.
+- **Só os apps da lista.** Antes de cada ação o satélite confere o app em foco (nome exato) e, para
+  mouse, que o ponto cai **dentro da janela em foco**; senão recusa com `app_not_allowed` (também
+  recusa se não conseguir identificar a janela). Barra de menus e Dock ficam fora: use atalhos.
+  `desktop_observe` lista só janelas dos apps permitidos, mas a captura continua sendo a tela inteira.
+- **Stop remoto.** Botão "Parar controle do computador" na web: encerra sessões e desliga o modo.
+  Retomar só localmente.
+- **Registro.** Cada decisão remota fica no log do gateway (`desktop_approvals`, 7 dias) e a lista
+  "Aprovações recentes" mostra quem decidiu e quando.
+
+Frames (satélite→gateway): `away_state`, `confirm_remote`, `confirm_remote_done`; (gateway→satélite):
+`confirm_decision`, `desktop_halt`. Limites: sem push no celular enquanto o APNs não estiver
+configurado (a web precisa estar aberta); a lista vale por app, não por janela ou site (liberar um
+navegador libera tudo dentro dele).

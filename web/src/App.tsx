@@ -30,6 +30,7 @@ import Chat from "./screens/Chat";
 import Vault from "./screens/Vault";
 import Kanban from "./screens/Kanban";
 import Workflows from "./screens/Workflows";
+import { ApprovalBanner } from "./components/satellite/ApprovalBanner";
 import { featureAllowed, type EngineConfig } from "./components/settings/common";
 import Calendar from "./screens/Calendar";
 // Apps (painel, gráficos, tabelas) é pesado: só baixa quando o usuário abre a tela.
@@ -95,13 +96,17 @@ export default function App() {
   const { t } = useT();
   const [view, setView] = useState<View>("loading");
   const [workflowsAllowed, setWorkflowsAllowed] = useState(false);
+  const [satelliteAllowed, setSatelliteAllowed] = useState(false);
   const signedIn = view !== "loading" && view !== "auth";
   // Permissão do grupo (can_workflows): esconde o item de menu quando não liberado.
   useEffect(() => {
     if (!signedIn) return;
     api<EngineConfig>("GET", "/api/config")
-      .then((c) => setWorkflowsAllowed(featureAllowed(c, "can_workflows")))
-      .catch(() => setWorkflowsAllowed(false));
+      .then((c) => {
+        setWorkflowsAllowed(featureAllowed(c, "can_workflows"));
+        setSatelliteAllowed(featureAllowed(c, "can_satellite"));
+      })
+      .catch(() => { setWorkflowsAllowed(false); setSatelliteAllowed(false); });
   }, [signedIn]);
   const [me, setMe] = useState<Me | null>(null);
   // Idioma da conta (null = seguir o navegador) vale assim que o perfil chega.
@@ -318,6 +323,7 @@ export default function App() {
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
 
       <main className="main-area">
+        <ApprovalBanner enabled={satelliteAllowed} />
         {view === "chat" && (
           <Chat
             openSessionId={pendingChatSession}

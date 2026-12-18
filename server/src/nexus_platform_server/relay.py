@@ -23,6 +23,7 @@ from typing import Any
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
+from . import desktop_approvals
 from .capabilities import DESKTOP_TOOLS, flag_allowed, sanitize_bot
 from .routes_satellite_app import app_version_too_old, min_app_version
 from .security import PAIRED_CLIENT_KINDS, sha256_hex
@@ -222,6 +223,8 @@ class RelayHub:
         # Hooks: entrega ao worker do usuário (injetado pelo app; None em testes sem worker).
         self._hook_forwarder: HookForwarder | None = None
         self._hook_hits: dict[str, collections.deque[float]] = {}
+        # Modo ausente: estado por device (volátil — some ao desconectar)
+        self._away: dict[str, dict[str, Any]] = {}
 
     def set_hook_forwarder(self, fn: HookForwarder | None) -> None:
         self._hook_forwarder = fn
@@ -262,6 +265,7 @@ class RelayHub:
         if self._conns.get(device_id) is ws:
             self._conns.pop(device_id, None)
             user_id = self._user_of.pop(device_id, None)
+            self._away.pop(device_id, None)
             with contextlib.suppress(Exception):
                 self.store.touch_device(device_id)
             if user_id:
@@ -269,6 +273,21 @@ class RelayHub:
 
     def is_connected(self, device_id: str) -> bool:
         return device_id in self._conns
+
+    def away_states(self, user_id: str) -> list[tuple[str, dict[str, Any]]]:
+        """Devices do usuário em modo ausente ativo (e conectados)."""
+        return [
+            (d, s) for d, s in self._away.items()
+            if self._user_of.get(d) == user_id and s.get("active")
+        ]
+
+    async def send_to_device(self, device_id: str, type_: str, **fields: Any) -> bool:
+        """Envia um frame ao satélite conectado; ``False`` se offline."""
+        ws = self._conns.get(device_id)
+        if ws is None:
+            return False
+        await self._send(ws, _frame(type_, **fields))
+        return True
 
     async def kick(self, device_id: str) -> None:
         """Derruba a conexão viva de um device (revogado)."""
@@ -584,6 +603,21 @@ class RelayHub:
                 self.store.set_pending_op_status(op_id, "rejected")
             elif decision == "deferred":
                 self.store.set_pending_op_status(op_id, "queued")
+        elif ftype == "away_state":
+            apps = frame.get("apps")
+            until = frame.get("until")
+            self._away[device_id] = {
+                "active": frame.get("active") is True,
+                "until": str(until)[:40] if until else None,
+                "apps": [str(a)[:100] for a in apps][:50] if isinstance(apps, list) else [],
+            }
+        elif ftype == "confirm_remote":
+            self._handle_confirm_remote(device_id, frame)
+        elif ftype == "confirm_remote_done":
+            outcome = str(frame.get("outcome", ""))
+            user_id = self._user_of.get(device_id, "")
+            if user_id and outcome in desktop_approvals.OUTCOMES:
+                desktop_approvals.close(self.store, device_id, user_id, str(frame.get("id", "")), outcome)
         elif ftype == "ping":
             await self._send(ws, _frame("pong"))
         elif ftype == "hello":
@@ -627,6 +661,20 @@ class RelayHub:
         else:
             # aditivo dentro do major: no-op com aviso (bridge §3)
             print(f"relay: frame desconhecido ignorado: {ftype!r}", flush=True)
+
+    def _handle_confirm_remote(self, device_id: str, frame: dict[str, Any]) -> None:
+        """Pedido de aprovação remota. Device/usuário vêm da conexão, nunca do frame."""
+        user_id = self._user_of.get(device_id, "")
+        if not user_id or not self._away.get(device_id, {}).get("active"):
+            return
+        req = desktop_approvals.sanitize_request(frame, desktop_approvals.now())
+        if req is None:
+            log.warning("relay: confirm_remote inválido ignorado (device %s)", device_id)
+            return
+        try:
+            desktop_approvals.insert(self.store, device_id, user_id, req)
+        except Exception:
+            log.exception("relay: falha ao registrar confirm_remote de %s", device_id)
 
     def _hook_rate_ok(self, device_id: str) -> bool:
         now = time.monotonic()

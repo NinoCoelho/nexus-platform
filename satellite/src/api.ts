@@ -48,6 +48,9 @@ export type Identity = { alias: string | null; profile: "interactive" | "autonom
 /** Permissões do controle do desktop (`desktop_permissions`); só o macOS tem o que conceder. */
 export type DesktopPerms = { platform: "macos" | "windows" | "other"; screen: boolean; input: boolean };
 
+/** Modo ausente (`away_status`): aprovações remotas + só os apps da lista, por prazo. */
+export type AwayStatus = { active: boolean; until: string | null; apps: string[] };
+
 /** Política local de comandos do perfil autônomo (`get_policy_status`). */
 export type PolicyStatus = { state: "absent" | "loaded" | "broken"; rules: number; detail: string };
 

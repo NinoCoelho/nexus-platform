@@ -312,6 +312,7 @@ fn on_frame(core: &Arc<Core>, tx: &mpsc::UnboundedSender<String>, inc: Incoming,
         "hello_ack" => {
             *st.acked = true;
             *st.hello_at = Instant::now();
+            core.sync_away(true);
             let supported: Vec<u64> = b
                 .get("supported_protocol_versions")
                 .and_then(Value::as_array)
@@ -402,6 +403,18 @@ fn on_frame(core: &Arc<Core>, tx: &mpsc::UnboundedSender<String>, inc: Incoming,
                 "device_replaced" => return Some(End::Replaced),
                 _ => {}
             }
+        }
+        "confirm_decision" => {
+            let id = b.get("id").and_then(Value::as_str).unwrap_or("");
+            let approve = b.get("decision").and_then(Value::as_str) == Some("approve");
+            let by = b.get("decided_by").and_then(Value::as_str).unwrap_or("?");
+            crate::info!("decisão remota para {id}: {} (por {by})", if approve { "aprovar" } else { "negar" });
+            core.resolve_remote(id, approve);
+        }
+        "desktop_halt" => {
+            crate::warn!("parada remota do controle do computador");
+            crate::tools::desktop::halt();
+            core.sync_away(false);
         }
         "hook_ack" => crate::hooks::on_ack(core, b),
         other => crate::warn!("frame desconhecido ignorado: type={other:?} protocol_version={:?}", b.get("protocol_version")),

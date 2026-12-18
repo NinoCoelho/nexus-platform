@@ -142,6 +142,7 @@ pub const TABLE: &[(&str, [&str; 3])] = &[
     ("dialog.pickFolder", ["Liberar uma pasta para o Nexus", "Allow a folder for Nexus", "Habilitar una carpeta para Nexus"]),
     ("err.rootDir", ["não é permitido liberar a raiz do disco", "allowing the disk root isn’t permitted", "no se permite habilitar la raíz del disco"]),
     ("err.noPendingLink", ["nenhum link pendente", "no pending link", "no hay un enlace pendiente"]),
+    ("err.awayNeedsAttended", ["o Modo ausente não funciona com o modo sem supervisão ligado", "away mode does not work while unattended mode is on", "el modo ausente no funciona con el modo sin supervisión activado"]),
     ("err.unattendedNeedsDir", ["libere ao menos uma pasta antes de ligar o modo sem supervisão", "allow at least one folder before turning on unattended mode", "permite al menos una carpeta antes de activar el modo sin supervisión"]),
     ("err.codeRequired", ["informe o código de pareamento", "enter the pairing code", "ingresa el código de vinculación"]),
     ("err.codeInvalid", [

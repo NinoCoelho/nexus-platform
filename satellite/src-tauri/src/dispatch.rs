@@ -356,7 +356,16 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
                 created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
                 queued_offline: from_pending,
             };
-            let decision = core.confirm(view, cancel.clone()).await;
+            // Modo ausente: o mesmo pedido também vai ao gateway para aprovação pelo celular.
+            let remote = (is_desktop && tools::desktop::away_active()).then(|| {
+                json!({
+                    "summary": desc.command.chars().take(400).collect::<String>(),
+                    "bot": {"id": desk_bot.id, "name": desk_bot.name},
+                    "app": tools::desktop::focused_app().unwrap_or_default(),
+                    "destructive": tools::desktop::is_destructive_act(&call.args),
+                })
+            });
+            let decision = core.confirm_with_remote(view, cancel.clone(), remote).await;
             if cancel.is_cancelled() {
                 return Err(ToolError::new("cancelled", "cancelado antes da confirmação"));
             }

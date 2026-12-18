@@ -84,6 +84,15 @@ CREATE TABLE IF NOT EXISTS pending_ops(
   result TEXT, origin_session_id TEXT, updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_pending_device ON pending_ops(device_id, status);
+CREATE TABLE IF NOT EXISTS desktop_approvals(
+  id TEXT NOT NULL, device_id TEXT NOT NULL, user_id TEXT NOT NULL,
+  call_id TEXT NOT NULL DEFAULT '', tool TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '',
+  bot_json TEXT NOT NULL DEFAULT '{}', app TEXT NOT NULL DEFAULT '',
+  destructive INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT NOT NULL, expires_at TEXT NOT NULL, decided_by TEXT, decided_at TEXT,
+  PRIMARY KEY(user_id, id)
+);
+CREATE INDEX IF NOT EXISTS ix_desktop_approvals_user ON desktop_approvals(user_id, status);
 CREATE TABLE IF NOT EXISTS terminal_audit(
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, user_id TEXT NOT NULL,
   op_id TEXT NOT NULL, destination TEXT NOT NULL DEFAULT 'server',

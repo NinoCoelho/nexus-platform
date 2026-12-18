@@ -4,7 +4,7 @@ import "@fontsource-variable/ibm-plex-sans";
 import "@fontsource/ibm-plex-mono/400.css";
 import "./styles.css";
 import { LANG_LABELS, LOCALES, getLang, matchLang, rich, setLanguage, t, type Key } from "./i18n";
-import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type DesktopPerms, type Identity, type PolicyStatus, type ScriptsData, type Settings, type Status } from "./api";
+import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type AwayStatus, type DesktopPerms, type Identity, type PolicyStatus, type ScriptsData, type Settings, type Status } from "./api";
 
 type View = "status" | "confirm" | "activity" | "settings";
 
@@ -17,6 +17,8 @@ const state = {
   policy: null as PolicyStatus | null,
   identity: null as Identity | null,
   perms: null as DesktopPerms | null,
+  away: null as AwayStatus | null,
+  awayError: "",
   scripts: null as ScriptsData | null,
   /** pré-visualização aberta: chave `${path}|${sha256}` → texto (ou erro) */
   preview: {} as Record<string, string>,
@@ -142,6 +144,7 @@ function settingsView(st: Settings): string {
     ${tog("unattended", st.unattended, t("settings.unattended"), t("settings.unattendedHint"))}
     ${st.unattended ? policyRow() + scriptsBlock() : ""}
     ${permsBlock()}
+    ${awayBlock()}
     ${tog("read_only", st.read_only, t("settings.readOnly"), t("settings.readOnlyHint"))}
     ${st.trusted_dirs.length ? `<p class="hint" style="margin-top:14px">${esc(t("settings.trusted"))}</p>${dirs(st.trusted_dirs, "rm-trusted", "")}` : ""}
     <h2>${esc(t("settings.device"))}</h2>
@@ -166,6 +169,23 @@ function permsBlock(): string {
   return `<h3>${esc(t("settings.desktop"))}</h3><p class="hint">${esc(t("settings.desktopHelp"))}</p>
     ${row("screen", t("settings.permScreen"), p.screen)}${row("input", t("settings.permInput"), p.input)}
     ${p.screen && p.input ? "" : `<p class="hint">${esc(t("settings.permRestart"))}</p>`}`;
+}
+
+/** Modo ausente: sair de casa e aprovar pelo celular, só nos apps escolhidos. */
+function awayBlock(): string {
+  if (!state.perms || state.perms.platform === "other") return "";
+  const a = state.away;
+  if (a?.active) {
+    const until = a.until ? new Date(a.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+    return `<h3>${esc(t("settings.away"))}</h3>
+      <p class="hint">${esc(t("settings.awayOn", { until, apps: a.apps.join(", ") }))}</p>
+      <div class="row"><div class="v"></div><button class="btn" data-act="away-stop">${esc(t("settings.awayStop"))}</button></div>`;
+  }
+  return `<h3>${esc(t("settings.away"))}</h3><p class="hint">${esc(t("settings.awayHelp"))}</p>
+    <label class="field"><span>${esc(t("settings.awayApps"))}</span><input name="away_apps" type="text" placeholder="${esc(t("settings.awayAppsPh"))}" maxlength="200" /></label>
+    <label class="field"><span>${esc(t("settings.awayHours"))}</span><select name="away_hours">${[1, 2, 4, 8].map((h) => `<option value="${h}"${h === 2 ? " selected" : ""}>${h} h</option>`).join("")}</select></label>
+    ${state.awayError ? `<p class="hint" style="color:#e5484d">${esc(state.awayError)}</p>` : ""}
+    <div class="row"><div class="v"></div><button class="btn primary" data-act="away-start">${esc(t("settings.awayStart"))}</button></div>`;
 }
 
 /** "Português" quando vem da conta; "Português (automático)" quando segue o dispositivo. */
@@ -299,6 +319,7 @@ async function refresh(): Promise<void> {
     call<ScriptsData>("list_scripts"), call<Identity>("get_identity"),
     call<DesktopPerms>("desktop_permissions").catch(() => null),
   ]);
+  state.away = await call<AwayStatus>("away_status").catch(() => null);
   setLanguage(state.settings?.account_lang);
   render();
 }
@@ -319,6 +340,14 @@ async function act(name: string, el: HTMLElement): Promise<void> {
     case "wiz-skip": case "wiz-finish": await call("set_onboarded", { done: true }); state.wiz.step = 0; state.view = "status"; break;
     case "redo": await call("set_onboarded", { done: false }); state.wiz.step = 0; break;
     case "logs": await call("open_logs_dir"); return;
+    case "away-start": {
+      const apps = (document.querySelector<HTMLInputElement>('[name="away_apps"]')?.value ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+      const hours = Number(document.querySelector<HTMLSelectElement>('[name="away_hours"]')?.value ?? "2");
+      try { state.away = await call<AwayStatus>("away_start", { hours, apps }); state.awayError = ""; }
+      catch (e) { state.awayError = String(e); }
+      await refresh(); return;
+    }
+    case "away-stop": state.away = await call<AwayStatus>("away_stop"); state.awayError = ""; await refresh(); return;
     case "perm": await call("desktop_permission_action", { kind: el.dataset.kind }).catch((e) => { alert(String(e)); }); await refresh(); return;
     case "policy-dir": await call("open_data_dir"); return;
     case "script-view": {

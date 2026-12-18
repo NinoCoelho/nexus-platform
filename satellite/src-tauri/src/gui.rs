@@ -275,6 +275,39 @@ fn desktop_permissions() -> DesktopPerms {
     }
 }
 
+#[derive(serde::Serialize)]
+struct AwayStatus {
+    active: bool,
+    until: Option<String>,
+    apps: Vec<String>,
+}
+
+/// Modo ausente: aprovações remotas + só os apps da lista. Sempre ligado AQUI, nunca pelo gateway.
+#[tauri::command]
+fn away_status() -> AwayStatus {
+    match crate::tools::desktop::away_info() {
+        Some(a) => AwayStatus { active: true, until: Some(a.until_iso), apps: a.apps },
+        None => AwayStatus { active: false, until: None, apps: vec![] },
+    }
+}
+
+#[tauri::command]
+fn away_start(core: Cx, hours: f64, apps: Vec<String>) -> Result<AwayStatus, String> {
+    if core.settings().unattended {
+        return Err(crate::i18n::tr(core.lang(), "err.awayNeedsAttended"));
+    }
+    crate::tools::desktop::away_start(hours, &apps)?;
+    core.sync_away(false);
+    Ok(away_status())
+}
+
+#[tauri::command]
+fn away_stop(core: Cx) -> AwayStatus {
+    crate::tools::desktop::away_stop();
+    core.sync_away(false);
+    away_status()
+}
+
 /// Pede a permissão (`screen`: mostra o diálogo do sistema uma vez) e abre o painel certo em
 /// Ajustes do Sistema. `kind` é "screen" ou "input".
 #[tauri::command]
@@ -592,6 +625,9 @@ pub fn run() {
             cursor_snapshot,
             desktop_permissions,
             desktop_permission_action,
+            away_status,
+            away_start,
+            away_stop,
             desktop_bots,
             get_confirms,
             get_activity,

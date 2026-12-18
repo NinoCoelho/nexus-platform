@@ -48,6 +48,10 @@ pub fn watch(app: AppHandle) {
         loop {
             tokio::time::sleep(Duration::from_millis(500)).await;
             sync(&app);
+            // Modo ausente expira sozinho: avisa o gateway quando o estado muda.
+            if let Some(core) = app.try_state::<std::sync::Arc<crate::core::Core>>() {
+                core.sync_away(false);
+            }
         }
     });
 }

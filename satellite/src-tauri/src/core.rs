@@ -6,7 +6,7 @@ use crate::config::{Settings, TokenStore};
 use crate::policy::{ConfirmReason, PathPolicy};
 use crate::protocol::APP_VERSION;
 use serde::Serialize;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -106,6 +106,9 @@ impl CancelRx {
     }
 }
 
+/// Quanto o gateway espera uma decisão remota antes de negar.
+pub const REMOTE_CONFIRM_SECS: u64 = 120;
+
 pub struct Core {
     pub data_dir: PathBuf,
     pub settings: RwLock<Settings>,
@@ -124,6 +127,10 @@ pub struct Core {
     pub calls: Mutex<CallTable>,
     status: Mutex<StatusInner>,
     confirms: Mutex<Vec<PendingConfirm>>,
+    /// Confirmações enviadas ao gateway (Modo ausente) e ainda sem resposta.
+    remote_pending: Mutex<HashSet<String>>,
+    /// Último estado de Modo ausente informado ao gateway (para só reenviar quando muda).
+    away_sent: Mutex<Option<Option<crate::tools::desktop::AwayInfo>>>,
     activity: Mutex<VecDeque<Activity>>,
     out: Mutex<Option<mpsc::UnboundedSender<String>>>,
     cancels: Mutex<HashMap<String, watch::Sender<bool>>>,
@@ -169,6 +176,8 @@ impl Core {
                 catalog: vec![],
             }),
             confirms: Mutex::new(vec![]),
+            remote_pending: Mutex::new(HashSet::new()),
+            away_sent: Mutex::new(None),
             activity: Mutex::new(VecDeque::new()),
             out: Mutex::new(None),
             cancels: Mutex::new(HashMap::new()),
@@ -339,7 +348,19 @@ impl Core {
     }
 
     /// Pede confirmação local e espera a decisão (ou o cancelamento da chamada).
-    pub async fn confirm(&self, view: ConfirmView, mut cancel: CancelRx) -> Decision {
+    pub async fn confirm(&self, view: ConfirmView, cancel: CancelRx) -> Decision {
+        self.confirm_with_remote(view, cancel, None).await
+    }
+
+    /// Como `confirm`, mas com `remote` (corpo de `confirm_remote`) o pedido também vai ao gateway
+    /// para aprovação à distância: vale a PRIMEIRA resposta (Mac ou celular) e, sem resposta em
+    /// `REMOTE_CONFIRM_SECS`, nega (quem está fora não vê o popup local).
+    pub async fn confirm_with_remote(
+        &self,
+        view: ConfirmView,
+        mut cancel: CancelRx,
+        remote: Option<serde_json::Value>,
+    ) -> Decision {
         if self.auto_approve.load(Ordering::Relaxed) {
             crate::warn!("auto-approve ativo: aprovando '{}' sem perguntar", view.tool);
             return Decision::Approve;
@@ -349,21 +370,82 @@ impl Core {
         if let Ok(mut c) = self.confirms.lock() {
             c.push(PendingConfirm { view: view.clone(), tx });
         }
+        let timeout = if let Some(mut body) = remote {
+            body["id"] = serde_json::json!(id);
+            body["call_id"] = serde_json::json!(view.call_id);
+            body["tool"] = serde_json::json!(view.tool);
+            let exp = chrono::Utc::now() + chrono::Duration::seconds(REMOTE_CONFIRM_SECS as i64);
+            body["expires_at"] = serde_json::json!(exp.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+            if let Ok(mut r) = self.remote_pending.lock() {
+                r.insert(id.clone());
+            }
+            self.send(crate::protocol::frame("confirm_remote", body));
+            std::time::Duration::from_secs(REMOTE_CONFIRM_SECS)
+        } else {
+            // Sem resposta por 24 h = recusa (nunca executa por omissão).
+            std::time::Duration::from_secs(24 * 3600)
+        };
         self.emit(UiEvent::ConfirmRequested(view));
         self.emit(UiEvent::Confirms);
         self.emit(UiEvent::Status);
+        let mut timed_out = false;
         let decision = tokio::select! {
             d = rx => d.unwrap_or(Decision::Deny),
             _ = cancel.cancelled() => Decision::Deny,
-            // Sem resposta por 24 h = recusa (nunca executa por omissão).
-            _ = tokio::time::sleep(std::time::Duration::from_secs(24 * 3600)) => Decision::Deny,
+            _ = tokio::time::sleep(timeout) => { timed_out = true; Decision::Deny }
         };
         if let Ok(mut c) = self.confirms.lock() {
             c.retain(|p| p.view.id != id);
         }
+        // Ainda marcado como remoto = ninguém respondeu pelo gateway: fecha o pedido lá.
+        let still_remote = self.remote_pending.lock().map(|mut r| r.remove(&id)).unwrap_or(false);
+        if still_remote {
+            let outcome = if timed_out {
+                "expired"
+            } else if cancel.is_cancelled() {
+                "cancelled"
+            } else if decision == Decision::Deny {
+                "local_denied"
+            } else {
+                "local_approved"
+            };
+            self.send(crate::protocol::frame("confirm_remote_done", serde_json::json!({"id": id, "outcome": outcome})));
+        }
         self.emit(UiEvent::Confirms);
         self.emit(UiEvent::Status);
         decision
+    }
+
+    /// Decisão vinda do gateway (celular). Só vale para pedidos que NÓS enviamos; aprova ou nega
+    /// apenas aquela chamada (nunca "sempre") e fecha o pedido lá.
+    pub fn resolve_remote(&self, id: &str, approve: bool) -> bool {
+        let was_remote = self.remote_pending.lock().map(|mut r| r.remove(id)).unwrap_or(false);
+        if !was_remote {
+            return false;
+        }
+        let ok = self.resolve_confirm(id, if approve { Decision::Approve } else { Decision::Deny });
+        let outcome = if approve { "remote_approved" } else { "remote_denied" };
+        self.send(crate::protocol::frame("confirm_remote_done", serde_json::json!({"id": id, "outcome": outcome})));
+        ok
+    }
+
+    /// Informa ao gateway o estado do Modo ausente quando ele muda (ou `force` após reconectar).
+    pub fn sync_away(&self, force: bool) {
+        let now = crate::tools::desktop::away_info();
+        let mut last = match self.away_sent.lock() {
+            Ok(l) => l,
+            Err(_) => return,
+        };
+        if !force && last.as_ref() == Some(&now) {
+            return;
+        }
+        let body = match &now {
+            Some(a) => serde_json::json!({"active": true, "until": a.until_iso, "apps": a.apps}),
+            None => serde_json::json!({"active": false, "until": null, "apps": []}),
+        };
+        if self.send(crate::protocol::frame("away_state", body)) || !force {
+            *last = Some(now);
+        }
     }
 
     pub fn resolve_confirm(&self, id: &str, decision: Decision) -> bool {
