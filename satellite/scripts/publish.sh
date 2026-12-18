@@ -57,6 +57,16 @@ if [ "$MAC" -eq 1 ]; then
     [ "$(uname -s)" = Darwin ] || { echo "DMG precisa de macOS (use --no-mac)" >&2; exit 1; }
     CUR="$(grep -m1 '"version"' satellite/src-tauri/tauri.conf.json | sed -E 's/.*"([0-9][^"]*)".*/\1/')"
     [ "$CUR" = "$VER" ] || { echo "tauri.conf.json está em $CUR, não $VER — faça checkout da tag antes" >&2; exit 1; }
+    # Assinatura estável: o macOS prende Acessibilidade/Gravação de Tela à ASSINATURA do app. Ad hoc
+    # (sem identidade) muda a cada build: o toggle continua ligado em Ajustes mas deixa de valer e o
+    # sistema volta a pedir. Com Developer ID a permissão sobrevive às atualizações.
+    # NEXUS_SIGN_IDENTITY="-" (ou NEXUS_SIGN=0) força ad hoc.
+    if [ "${NEXUS_SIGN:-1}" != 0 ] && [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
+      APPLE_SIGNING_IDENTITY="${NEXUS_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Developer ID Application:[^"]*\)".*/\1/p' | head -n1)}"
+      [ -n "$APPLE_SIGNING_IDENTITY" ] && [ "$APPLE_SIGNING_IDENTITY" != "-" ] && export APPLE_SIGNING_IDENTITY || unset APPLE_SIGNING_IDENTITY
+    fi
+    if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then say "assinando com: $APPLE_SIGNING_IDENTITY"
+    else say "AVISO: sem identidade de assinatura — o macOS vai pedir Acessibilidade/Gravação de Tela de novo a cada versão"; fi
     say "compilando .app do Mac"
     (cd satellite && cargo tauri build --bundles app)
     DMG="$(bash satellite/scripts/make_dmg.sh)"

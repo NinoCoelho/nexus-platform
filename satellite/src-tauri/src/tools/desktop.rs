@@ -30,6 +30,54 @@ pub async fn run(ctx: &Ctx) -> ToolResult {
     }
 }
 
+/// Permissões do macOS (consulta sem diálogo). Fora do macOS tudo é "concedido".
+#[cfg(target_os = "macos")]
+mod mac_perm {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGPreflightScreenCaptureAccess() -> bool;
+        fn CGRequestScreenCaptureAccess() -> bool;
+    }
+    #[link(name = "ApplicationServices", kind = "framework")]
+    extern "C" {
+        fn AXIsProcessTrusted() -> bool;
+    }
+    // SAFETY (as três): funções C sem argumentos que só consultam/pedem a permissão do processo.
+    pub fn accessibility() -> bool {
+        unsafe { AXIsProcessTrusted() }
+    }
+    pub fn screen() -> bool {
+        unsafe { CGPreflightScreenCaptureAccess() }
+    }
+    pub fn request_screen() -> bool {
+        unsafe { CGRequestScreenCaptureAccess() }
+    }
+}
+#[cfg(target_os = "macos")]
+pub use mac_perm::{request_screen as request_screen_access, screen as screen_access_allowed};
+#[cfg(not(target_os = "macos"))]
+pub fn screen_access_allowed() -> bool {
+    true
+}
+#[cfg(not(target_os = "macos"))]
+pub fn request_screen_access() -> bool {
+    true
+}
+/// Acessibilidade (necessária para mouse/teclado).
+pub fn input_access_allowed() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        mac_perm::accessibility()
+    }
+    #[cfg(not(target_os = "macos"))]
+    true
+}
+
+/// Mensagem quando o macOS recusa mouse/teclado. O caso típico é o toggle ligado em Ajustes mas
+/// inútil: a permissão vale para a ASSINATURA do binário, e um app reinstalado/recompilado sem
+/// assinatura estável é, para o macOS, outro programa.
+pub const INPUT_DENIED_HINT: &str = "sem permissão de Acessibilidade para este app. Em Ajustes do Sistema > Privacidade e Segurança > Acessibilidade, remova 'Nexus Satélite' com o botão − e adicione de novo (ou rode: tccutil reset Accessibility br.com.opex.nexus-platform.satellite), ligue e reabra o Satélite";
+
 /// Windows: sem consciência de DPI por monitor, `xcap` (pixels físicos) e `enigo` (coordenadas
 /// virtualizadas) discordam em telas com escala ≠ 100% e o clique cai fora. Pede PER_MONITOR_V2
 /// uma única vez; se o processo já tem uma (o Tauri costuma definir), a chamada só falha, sem efeito.
@@ -544,7 +592,11 @@ fn perform_cancellable(args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResu
 
     // Um mouse, um teclado: ações de bots diferentes entram uma por vez.
     let _input = acquire_input(bot, INPUT_WAIT, cancel)?;
-    let mut en = Enigo::new(&Settings::default())
+    // Sem isto o `enigo` abriria o diálogo do macOS a CADA ação enquanto não houver permissão.
+    if !input_access_allowed() {
+        return Err(ToolError::new("input_failed", INPUT_DENIED_HINT));
+    }
+    let mut en = Enigo::new(&Settings { open_prompt_to_get_permissions: false, ..Settings::default() })
         .map_err(|e| ToolError::new("input_failed", format!("sem acesso à entrada ({e}). No macOS libere em Ajustes do Sistema > Privacidade e Segurança > Acessibilidade")))?;
     let fail = |e: enigo::InputError| ToolError::new("input_failed", e.to_string());
 

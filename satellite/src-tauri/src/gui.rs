@@ -259,29 +259,20 @@ struct DesktopPerms {
     input: bool,
 }
 
-#[cfg(target_os = "macos")]
-mod mac_perms {
-    #[link(name = "CoreGraphics", kind = "framework")]
-    extern "C" {
-        pub fn CGPreflightScreenCaptureAccess() -> bool;
-        pub fn CGRequestScreenCaptureAccess() -> bool;
-    }
-    #[link(name = "ApplicationServices", kind = "framework")]
-    extern "C" {
-        pub fn AXIsProcessTrusted() -> bool;
-    }
-}
-
 #[tauri::command]
 fn desktop_permissions() -> DesktopPerms {
-    #[cfg(target_os = "macos")]
-    {
-        // SAFETY: funções C sem argumentos que só consultam o estado de permissão do processo.
-        let (screen, input) = unsafe { (mac_perms::CGPreflightScreenCaptureAccess(), mac_perms::AXIsProcessTrusted()) };
-        DesktopPerms { platform: "macos", screen, input }
+    use crate::tools::desktop;
+    DesktopPerms {
+        platform: if cfg!(target_os = "macos") {
+            "macos"
+        } else if cfg!(target_os = "windows") {
+            "windows"
+        } else {
+            "other"
+        },
+        screen: desktop::screen_access_allowed(),
+        input: desktop::input_access_allowed(),
     }
-    #[cfg(not(target_os = "macos"))]
-    DesktopPerms { platform: if cfg!(target_os = "windows") { "windows" } else { "other" }, screen: true, input: true }
 }
 
 /// Pede a permissão (`screen`: mostra o diálogo do sistema uma vez) e abre o painel certo em
@@ -292,8 +283,7 @@ fn desktop_permission_action(kind: String) -> Result<(), String> {
     {
         let pane = match kind.as_str() {
             "screen" => {
-                // SAFETY: ver `desktop_permissions`.
-                unsafe { mac_perms::CGRequestScreenCaptureAccess() };
+                crate::tools::desktop::request_screen_access();
                 "Privacy_ScreenCapture"
             }
             "input" => "Privacy_Accessibility",
