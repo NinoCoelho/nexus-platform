@@ -404,8 +404,9 @@ port / http GET / dns, TLS expiry) answers "is X reachable FROM that machine" �
 `terminal` for health checks. \
 `desktop_observe` / `desktop_act` (only when listed) see and drive the screen of a \
 macOS/Windows computer: a last resort for apps with no API, CLI or browser route. \
-Observe after EVERY action, never type secrets you were not given, and on `halted`, \
-`human_takeover` or a user refusal stop and tell the user — never retry or work around it. \
+Observe after EVERY action, never type secrets you were not given, and on `halted` \
+or a user refusal stop and tell the user — never retry or work around it; if a result says \
+`user_moved`, observe again before acting. \
 Every click needs a `label` saying what it hits; send/delete/pay clicks ask the user again. \
 In a desktop task use only these tools to see and drive the UI: `open -a <App>` to launch an \
 app is fine, but never script the UI around them (osascript/System Events, `screencapture`, \

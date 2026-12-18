@@ -582,7 +582,7 @@ DESKTOP_ACT_DESCRIPTION = (
     "observe again afterwards. Every click/double_click/right_click/drag REQUIRES `label`: say what "
     "you are clicking (e.g. \"button 7\", \"Send\"); risky ones (send, delete, pay...) ask the user again. "
     "The user can stop you at any time (Stop button or Ctrl+Alt+Shift+Esc): "
-    "on `halted` or `human_takeover` stop and tell the user, do not retry. Never type secrets "
+    "on `halted` stop and tell the user, do not retry; if a result has `user_moved` the user touched the mouse: observe again before the next action. Never type secrets "
     "you were not given for this task. Pass `target` to pick the machine."
 )
 

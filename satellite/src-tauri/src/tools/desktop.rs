@@ -223,15 +223,9 @@ pub fn halt() {
     end_session();
 }
 
-/// Takeover humano: pausa a automação (retomada só local), mas MANTÉM a aprovação da sessão — o
-/// usuário só mexeu no mouse, não revogou nada; ao retomar não precisa aprovar tudo de novo.
-fn pause_for_takeover() {
-    HALTED.store(true, Ordering::SeqCst);
-    clear_ghosts();
-}
-
-/// Responder a um popup de confirmação exige mexer no mouse real; isso não é takeover. Chamado
-/// logo após cada confirmação de desktop: a próxima ação toma a posição atual como referência.
+/// Responder a um popup de confirmação exige mexer no mouse real; isso não conta como "o usuário
+/// mexeu". Chamado logo após cada confirmação de desktop: a próxima ação toma a posição atual como
+/// referência.
 pub fn rebase_pointer() {
     *LAST_POINTER.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
@@ -428,7 +422,7 @@ fn acquire_input(bot: &Bot, wait: Duration, cancel: &AtomicBool) -> Result<Mutex
 }
 
 /// Onde NÓS deixamos o ponteiro da última vez. Se ele estiver em outro lugar na próxima ação,
-/// um humano mexeu no mouse: pausa tudo (takeover).
+/// um humano mexeu no mouse: só avisa (`user_moved`), não pausa.
 static LAST_POINTER: Mutex<Option<(i32, i32)>> = Mutex::new(None);
 const TAKEOVER_PX: i32 = 8;
 
@@ -631,13 +625,13 @@ fn perform_cancellable(args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResu
         .map_err(|e| ToolError::new("input_failed", format!("sem acesso à entrada ({e}). No macOS libere em Ajustes do Sistema > Privacidade e Segurança > Acessibilidade")))?;
     let fail = |e: enigo::InputError| ToolError::new("input_failed", e.to_string());
 
-    // Takeover: o ponteiro não está onde o deixamos → um humano assumiu.
-    if let (Some(last), Ok(now)) = (*LAST_POINTER.lock().unwrap(), en.location()) {
-        if (now.0 - last.0).abs() > TAKEOVER_PX || (now.1 - last.1).abs() > TAKEOVER_PX {
-            pause_for_takeover();
-            return Err(ToolError::new("human_takeover", "o mouse foi movido pelo usuário; automação pausada"));
-        }
-    }
+    // O usuário pode mexer no mouse/teclado a qualquer momento e a automação CONTINUA (só o Stop
+    // explícito, botão ou atalho, para). Se o ponteiro não está onde o deixamos, avisamos o modelo no
+    // resultado (`user_moved`) para ele olhar a tela de novo antes de confiar no foco.
+    let user_moved = match (*LAST_POINTER.lock().unwrap(), en.location()) {
+        (Some(last), Ok(now)) => (now.0 - last.0).abs() > TAKEOVER_PX || (now.1 - last.1).abs() > TAKEOVER_PX,
+        _ => false,
+    };
 
     let monitors = Monitor::all().map_err(|e| permission_hint(&e.to_string()))?;
     let idx = match args.get("display").and_then(Value::as_u64) {
@@ -728,7 +722,12 @@ fn perform_cancellable(args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResu
     if let Ok(loc) = en.location() {
         *LAST_POINTER.lock().unwrap() = Some(pointer.unwrap_or(loc));
     }
-    Ok(json!({"ok": true, "action": action, "pointer": pointer.map(|p| json!({"x": p.0, "y": p.1}))}))
+    let mut out = json!({"ok": true, "action": action, "pointer": pointer.map(|p| json!({"x": p.0, "y": p.1}))});
+    if user_moved {
+        out["user_moved"] = json!(true);
+        out["note"] = json!("o usuário mexeu no mouse antes desta ação: observe a tela de novo para conferir a janela em foco");
+    }
+    Ok(out)
 }
 
 // ── Teclado: SEMPRE na thread principal ──
@@ -919,7 +918,7 @@ mod tests {
     }
 
     #[test]
-    fn takeover_pauses_but_keeps_the_session_and_rebase_forgets_the_pointer() {
+    fn rebase_forgets_the_pointer_and_halt_still_revokes_the_session() {
         let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
         resume();
         let bot = Bot::default();
@@ -927,11 +926,7 @@ mod tests {
         *LAST_POINTER.lock().unwrap() = Some((10, 10));
         rebase_pointer();
         assert!(LAST_POINTER.lock().unwrap().is_none(), "responder ao popup não vira takeover");
-        pause_for_takeover();
-        assert!(is_halted());
-        assert!(session_active_for(&bot), "takeover não revoga a aprovação");
-        resume();
-        assert!(session_active_for(&bot), "retomar não pede aprovação de novo");
+        assert!(session_active_for(&bot), "mexer no mouse não revoga a aprovação");
         halt();
         assert!(!session_active_for(&bot), "Parar/halt continua revogando");
         resume();

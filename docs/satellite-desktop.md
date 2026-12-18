@@ -26,7 +26,9 @@ modelo escolhido pelo usuário é respeitado: o agente avisa para trocar. Códig
 - Barra vermelha (HUD) sempre visível durante a sessão, com botão Parar, **excluída das capturas**.
 - Parar: botão do HUD, item da bandeja ou `Ctrl+Alt+Shift+Esc`. Trava toda ação e encerra a sessão.
   Retomar só pela bandeja (local) e **não** reaprova a sessão.
-- Pausa por takeover: ponteiro fora de onde a automação o deixou (>8 px) → `human_takeover` + trava.
+- O usuário pode mexer no mouse ou digitar durante a automação: ela **continua**. Se o ponteiro estava
+  fora de onde foi deixado (>8 px), o resultado traz `user_moved` para o modelo reobservar a tela.
+  Só o Stop explícito (botão do HUD ou Ctrl+Alt+Shift+Esc) pausa.
 - Limites: 120 ações/min, `type` ≤ 2000 caracteres, `wait` ≤ 10 s.
 - Texto digitado aparece na confirmação, mas é ocultado em logs/atividade; screenshots nunca vão a log.
 - Todo clique/arrasto leva um `label` obrigatório ("botão Enviar"). Rótulos destrutivos (enviar,
@@ -44,8 +46,8 @@ modelo escolhido pelo usuário é respeitado: o agente avisa para trocar. Códig
 - A identidade (`{id,name,color}`) vai no corpo do dispatch (worker → gateway, que a sanitiza e a grava
   em `args._bot`, coberta pela assinatura). O modelo não a define.
 - Há um só mouse e um só teclado: ações de bots diferentes **entram uma por vez**; quem espera mais
-  de 20 s recebe `desktop_busy`. Sessão aprovada (15 min) e limite de ações são **por bot**; Parar e
-  takeover valem para todos. A barra vermelha lista os bots no controle.
+  de 20 s recebe `desktop_busy`. Sessão aprovada (15 min) e limite de ações são **por bot**; Parar
+  vale para todos. A barra vermelha lista os bots no controle.
 - Dois bots na mesma janela/app não têm solução só com a fila: use um bot por monitor.
 
 ## Fluxo de dados
