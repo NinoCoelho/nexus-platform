@@ -230,6 +230,20 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
             folder_trusted: folder_trusted(&core, &desc.cwd),
             unattended: settings.unattended,
         });
+        // Desktop (ver/controlar a tela): aprovação local com prazo, independente da camada estrita.
+        let is_desktop = tools::desktop::is_desktop_tool(&call.tool);
+        if is_desktop && settings.unattended {
+            audit_decision = "refused_desktop_unattended";
+            return Err(ToolError::new(
+                "desktop_requires_presence",
+                "o controle do desktop exige alguém na frente do computador para aprovar; indisponível no modo sem supervisão",
+            ));
+        }
+        let reason = if reason.is_none() && is_desktop && !tools::desktop::session_active() {
+            Some(ConfirmReason::LocalStrict)
+        } else {
+            reason
+        };
         let pending_op = if let Origin::Pending { op_id, .. } = &origin { Some(op_id.clone()) } else { None };
         // Perfil de borda: nenhuma tool remota, nunca (nem leitura).
         if settings.edge {
@@ -343,6 +357,9 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
             }
             if core.auto_approve.load(std::sync::atomic::Ordering::Relaxed) {
                 audit_decision = "approved_by_auto_approve_flag";
+            }
+            if is_desktop && decision != Decision::Deny && !from_pending {
+                tools::desktop::grant_session();
             }
             if decision == Decision::Deny {
                 audit_decision = "denied";

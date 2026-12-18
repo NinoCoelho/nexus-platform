@@ -118,6 +118,27 @@ static HALTED: AtomicBool = AtomicBool::new(false);
 
 pub fn halt() {
     HALTED.store(true, Ordering::SeqCst);
+    end_session();
+}
+
+// ── Sessão de desktop: aprovação LOCAL com prazo ──
+// Ver ou controlar a tela é sempre decidido por quem está na frente do computador, mesmo com a
+// confirmação estrita desligada. Uma aprovação vale por `SESSION_SECS`; depois, ou após `halt`,
+// a próxima chamada pergunta de novo. Sem supervisão não há quem aprove: recusa.
+pub const SESSION_SECS: u64 = 15 * 60;
+static SESSION_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
+
+pub fn is_desktop_tool(tool: &str) -> bool {
+    matches!(tool, "desktop_observe" | "desktop_act")
+}
+pub fn session_active() -> bool {
+    SESSION_UNTIL.lock().unwrap().is_some_and(|t| Instant::now() < t)
+}
+pub fn grant_session() {
+    *SESSION_UNTIL.lock().unwrap() = Some(Instant::now() + Duration::from_secs(SESSION_SECS));
+}
+pub fn end_session() {
+    *SESSION_UNTIL.lock().unwrap() = None;
 }
 pub fn resume() {
     HALTED.store(false, Ordering::SeqCst);
@@ -384,6 +405,8 @@ fn perform(_args: &Value) -> ToolResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Os testes de halt/sessão mexem em estáticos do processo: serializa.
+    static GLOBAL: Mutex<()> = Mutex::new(());
 
     #[test]
     fn fit_keeps_small_images() {
@@ -434,7 +457,20 @@ mod tests {
     }
 
     #[test]
+    fn halt_ends_the_session_and_resume_does_not_restore_it() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+        grant_session();
+        assert!(session_active());
+        halt();
+        assert!(!session_active());
+        resume();
+        assert!(!session_active(), "retomar não reaprova: o usuário precisa confirmar de novo");
+        assert!(is_desktop_tool("desktop_act") && is_desktop_tool("desktop_observe") && !is_desktop_tool("terminal"));
+    }
+
+    #[test]
     fn halt_blocks_until_local_resume() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
         halt();
         assert!(is_halted());
         let e = perform(&json!({"action": "wait", "ms": 1})).unwrap_err();

@@ -23,6 +23,7 @@ gui = [
     "dep:tauri-plugin-autostart",
     "dep:tauri-plugin-deep-link",
     "dep:tauri-plugin-dialog",
+    "dep:tauri-plugin-global-shortcut",
     "dep:tauri-plugin-notification",
     "dep:tauri-plugin-single-instance",
     "custom-protocol",
@@ -72,6 +73,7 @@ tokio-tungstenite = { version = "0.29.0", features = ["rustls-tls-webpki-roots"]
 url = "2.5.9"
 uuid = { version = "1.20.0", features = ["v4"] }
 x509-parser = "0.18.1"
+tauri-plugin-global-shortcut = { version = "2.3.2", optional = true }
 
 [dev-dependencies]
 tempfile = "3.27.0"
@@ -80,3 +82,10 @@ tempfile = "3.27.0"
 enigo = "0.3.0"
 image = { version = "0.25.6", default-features = false, features = ["png", "jpeg"] }
 xcap = "0.10.1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSWindow", "NSResponder"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }

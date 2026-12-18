@@ -67,6 +67,19 @@ pub fn status_label(s: &StatusView, lang: Lang) -> String {
     )
 }
 
+/// Item "Parar/Liberar controle do desktop": só aparece com sessão ativa ou travada.
+fn desktop_items(app: &AppHandle, lang: Lang) -> tauri::Result<Vec<tauri::menu::MenuItem<tauri::Wry>>> {
+    use crate::tools::desktop;
+    let key = if desktop::is_halted() {
+        "tray.desktopResume"
+    } else if desktop::session_active() {
+        "tray.desktopStop"
+    } else {
+        return Ok(vec![]);
+    };
+    Ok(vec![MenuItemBuilder::with_id("desktop_toggle", tr(lang, key)).build(app)?])
+}
+
 fn build_menu(app: &AppHandle, s: &StatusView, lang: Lang) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     let paused = s.state == ConnState::Paused;
     let paired = s.state != ConnState::Unpaired;
@@ -86,6 +99,7 @@ fn build_menu(app: &AppHandle, s: &StatusView, lang: Lang) -> tauri::Result<taur
                 .build(app)?,
         )
         .item(&PredefinedMenuItem::separator(app)?)
+        .items(&desktop_items(app, lang)?.iter().map(|i| i as &dyn tauri::menu::IsMenuItem<tauri::Wry>).collect::<Vec<_>>())
         .item(&MenuItemBuilder::with_id("logs", tr(lang, "tray.logs")).build(app)?)
         .item(&PredefinedMenuItem::separator(app)?)
         .item(&MenuItemBuilder::with_id("quit", tr(lang, "tray.quit")).build(app)?)
@@ -195,6 +209,12 @@ fn resolve_confirm(core: Cx, id: String, decision: String) -> bool {
 #[tauri::command]
 async fn pair_with_code(core: Cx<'_>, server: String, code: String) -> Result<(), String> {
     pairing::pair(&core, &server, &code).await
+}
+
+/// Botão Parar do HUD.
+#[tauri::command]
+fn desktop_stop(app: AppHandle, core: Cx) {
+    crate::hud::stop(&app, core.inner());
 }
 
 #[tauri::command]
@@ -448,6 +468,16 @@ pub fn run() {
                 show_window(app);
             }
         }))
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _sc, ev| {
+                    if ev.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                        let core = app.state::<Arc<Core>>().inner().clone();
+                        crate::hud::stop(app, &core);
+                    }
+                })
+                .build(),
+        )
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
@@ -456,6 +486,7 @@ pub fn run() {
         .manage(PendingLink::default())
         .invoke_handler(tauri::generate_handler![
             get_status,
+            desktop_stop,
             get_confirms,
             get_activity,
             get_settings,
@@ -512,6 +543,13 @@ pub fn run() {
                             let paused = core.settings().paused;
                             set_paused(app.state::<Arc<Core>>(), !paused);
                         }
+                        "desktop_toggle" => {
+                            if crate::tools::desktop::is_halted() {
+                                crate::hud::resume(app, &core);
+                            } else {
+                                crate::hud::stop(app, &core);
+                            }
+                        }
                         "logs" => open_logs(&core),
                         "quit" => {
                             core.cancel_all();
@@ -559,6 +597,16 @@ pub fn run() {
                     }
                 }
             });
+
+            // Parada de emergência do desktop: Ctrl+Alt+Shift+Esc (combinação obscura de propósito).
+            {
+                use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
+                let sc = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT), Code::Escape);
+                if let Err(e) = handle.global_shortcut().register(sc) {
+                    crate::warn!("atalho de parada do desktop indisponível: {e}");
+                }
+            }
+            crate::hud::watch(handle.clone());
 
             tauri::async_runtime::spawn(crate::bridge::run(core.clone()));
             tauri::async_runtime::spawn(crate::receiver::serve(core.clone()));

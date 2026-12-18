@@ -1,0 +1,24 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Nexus</title>
+<style>
+  html,body{margin:0;height:100%;background:#14161a;color:#f2f2f2;font:13px -apple-system,Segoe UI,sans-serif;overflow:hidden;user-select:none}
+  .bar{display:flex;align-items:center;gap:10px;height:100%;padding:0 10px 0 14px;box-sizing:border-box;border-bottom:2px solid #e5484d}
+  .dot{width:9px;height:9px;border-radius:50%;background:#e5484d;animation:p 1.2s infinite}
+  @keyframes p{50%{opacity:.35}}
+  .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  button{background:#e5484d;color:#fff;border:0;border-radius:6px;padding:5px 12px;font:inherit;font-weight:600;cursor:pointer}
+  button:hover{background:#f05e63}
+</style></head>
+<body><div class="bar"><span class="dot"></span><span class="t" id="t"></span><button id="b"></button></div>
+<script>
+  const L = (navigator.language || "en").slice(0, 2);
+  const T = {
+    pt: ["Nexus está controlando seu computador", "Parar"],
+    es: ["Nexus está controlando su equipo", "Detener"],
+    en: ["Nexus is controlling your computer", "Stop"],
+  }[L] || ["Nexus is controlling your computer", "Stop"];
+  document.getElementById("t").textContent = T[0];
+  const b = document.getElementById("b");
+  b.textContent = T[1];
+  b.onclick = () => window.__TAURI_INTERNALS__.invoke("desktop_stop");
+</script></body></html>

@@ -3,7 +3,8 @@
   "identifier": "default",
   "description": "Janela principal",
   "windows": [
-    "main"
+    "main",
+    "hud"
   ],
   "permissions": [
     "core:default"
