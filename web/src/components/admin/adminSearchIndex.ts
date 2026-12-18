@@ -29,6 +29,7 @@ export const ADMIN_SEARCH_INDEX: AdminSearchEntry[] = [
   T("skill-catalog", "org.nav.skillCatalog", P),
   T("workers", "org.nav.workers", P),
   T("voice", "org.nav.voice", P, "voice audio stt tts whisper"),
+  T("branding", "org.nav.branding", P, "marca logo cores fonte brand logo colors font"),
   T("defaults", "org.nav.defaults", P, "agent limits search"),
   T("identity", "org.nav.identity", "org.nav.company", "entra azure sso login"),
   T("sharepoint", "org.nav.sharepoint", "org.nav.company"),
@@ -69,7 +70,7 @@ export const ADMIN_SEARCH_INDEX: AdminSearchEntry[] = [
 
   // Permissões de grupo (abre a aba Grupos; o diálogo é aberto pelo usuário)
   ...(["org.groupDialog.featVoice", "org.groupDialog.featYoloSession", "org.groupDialog.featYoloJobs",
-    "org.groupDialog.featExtension", "org.groupDialog.featIos", "org.groupDialog.featWorkflows", "org.groupDialog.featDesktop"] as I18nKey[]).map((label): AdminSearchEntry => ({
+    "org.groupDialog.featExtension", "org.groupDialog.featIos", "org.groupDialog.featWorkflows", "org.groupDialog.featDesktop", "org.groupDialog.featDashboards"] as I18nKey[]).map((label): AdminSearchEntry => ({
     tab: "groups", label, group: "org.nav.people", parent: "org.nav.groups",
   })),
 ];

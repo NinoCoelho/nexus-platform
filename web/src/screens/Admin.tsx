@@ -15,6 +15,7 @@ import StrategiesSection from "../components/admin/StrategiesSection";
 import RoutingSection from "../components/admin/RoutingSection";
 import UsageSection from "../components/admin/UsageSection";
 import WorkersSection from "../components/admin/WorkersSection";
+import BrandingSection from "../components/admin/BrandingSection";
 import VoiceSection from "../components/admin/VoiceSection";
 import PlatformDefaultsSection from "../components/admin/PlatformDefaultsSection";
 import IdentitySection from "../components/admin/IdentitySection";
@@ -49,6 +50,7 @@ const NAV_GROUPS = [
       { id: "skill-catalog", label: "org.nav.skillCatalog" },
       { id: "workers", label: "org.nav.workers" },
       { id: "voice", label: "org.nav.voice" },
+      { id: "branding", label: "org.nav.branding" },
       { id: "defaults", label: "org.nav.defaults" },
     ],
   },
@@ -179,6 +181,7 @@ export default function Admin() {
       {tab === "usage" && <UsageSection users={users} />}
       {tab === "workers" && <WorkersSection users={users} />}
       {tab === "voice" && <VoiceSection />}
+      {tab === "branding" && <BrandingSection />}
       {tab === "defaults" && <PlatformDefaultsSection />}
       {tab === "identity" && <IdentitySection users={users} onRefreshUsers={() => void refreshUsers()} />}
       {tab === "sharepoint" && <SharepointSection />}
