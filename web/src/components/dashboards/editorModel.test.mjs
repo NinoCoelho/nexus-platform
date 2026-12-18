@@ -136,11 +136,11 @@ test("dashboardUrl: endereço fixo, modo TV", () => {
 });
 
 test("slides/note: draft <-> payload preserva config existente e limpa chaves do outro tipo", () => {
-  const w = { id: "w", type: "slides", source: "a.md", x: 0, y: 0, w: 6, h: 5, config: { title: "T", refresh: "1m", interval: 20, speed: 1.5, max_level: 2, include_intro: false, extra: 1 } };
+  const w = { id: "w", type: "slides", source: "a.md", x: 0, y: 0, w: 6, h: 5, config: { title: "T", refresh: "1m", interval: 20, speed: 1.5, max_level: 2, include_intro: false, grouping: "per_heading", extra: 1 } };
   const d = m.draftFromWidget(w);
-  assert.deepEqual([d.interval, d.speed, d.maxLevel, d.includeIntro], ["20", 1.5, 2, false]);
+  assert.deepEqual([d.interval, d.speed, d.maxLevel, d.includeIntro, d.grouping, d.targetWords], ["20", 1.5, 2, false, "per_heading", 120]);
   const p = m.draftToPayload({ ...d, interval: "manual" }, w.config);
-  assert.deepEqual(p.config, { title: "T", refresh: "1m", interval: "manual", speed: 1.5, max_level: 2, include_intro: false, extra: 1 });
+  assert.deepEqual(p.config, { title: "T", refresh: "1m", interval: "manual", speed: 1.5, max_level: 2, include_intro: false, grouping: "per_heading", extra: 1 });
   const note = m.draftToPayload({ ...d, type: "note", section: "A > B", includeChildren: false }, w.config);
   assert.deepEqual(note.config, { title: "T", refresh: "1m", extra: 1, section: "A > B", include_children: false });
   const whole = m.draftToPayload({ ...d, type: "note", section: "" }, note.config);
@@ -153,4 +153,11 @@ test("validateDraft: slides valida intervalo, velocidade e nível", () => {
   assert.deepEqual(m.validateDraft({ ...ok, interval: "3", speed: 3, maxLevel: 7 }).sort(),
     ["dashboards.editor.err.interval", "dashboards.editor.err.maxLevel", "dashboards.editor.err.speed"]);
   assert.deepEqual(m.newWidgetPayload(ok, []).config.interval, "auto");
+  assert.deepEqual(m.validateDraft({ ...ok, targetWords: 20 }), ["dashboards.editor.err.targetWords"]);
+  assert.deepEqual(m.validateDraft({ ...ok, targetWords: 401 }), ["dashboards.editor.err.targetWords"]);
+  assert.deepEqual(m.validateDraft({ ...ok, grouping: "per_heading", targetWords: 20 }), []);
+  const a = m.draftToPayload({ ...ok, targetWords: 200 }, { target_words: 50 });
+  assert.deepEqual([a.config.grouping, a.config.target_words], ["auto", 200]);
+  const b = m.draftToPayload({ ...ok, grouping: "per_heading" }, { target_words: 50 });
+  assert.deepEqual([b.config.grouping, "target_words" in b.config], ["per_heading", false]);
 });

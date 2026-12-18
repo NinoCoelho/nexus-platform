@@ -200,11 +200,18 @@ export interface WidgetDraft {
   speed: number;
   maxLevel: number;
   includeIntro: boolean;
+  /** slides: "auto" agrupa trechos curtos até `targetWords`; "per_heading" = um slide por título. */
+  grouping: SlidesGrouping;
+  targetWords: number;
 }
 
+export type SlidesGrouping = "auto" | "per_heading";
+export const TARGET_WORDS_MIN = 40;
+export const TARGET_WORDS_MAX = 400;
+export const TARGET_WORDS_DEFAULT = 120;
 export const SPEED_MIN = 0.5;
 export const SPEED_MAX = 2;
-const SLIDES_KEYS = ["max_level", "interval", "speed", "include_intro"] as const;
+const SLIDES_KEYS = ["max_level", "interval", "speed", "include_intro", "grouping", "target_words"] as const;
 const SECTION_KEYS = ["section", "include_children"] as const;
 
 const numOr = (v: unknown, fb: number): number => (typeof v === "number" && Number.isFinite(v) ? v : fb);
@@ -227,11 +234,14 @@ export function draftFromWidget(w: EditorWidget): WidgetDraft {
     speed: numOr(w.config.speed, 1),
     maxLevel: numOr(w.config.max_level, 6),
     includeIntro: w.config.include_intro !== false,
+    grouping: w.config.grouping === "per_heading" ? "per_heading" : "auto",
+    targetWords: numOr(w.config.target_words, TARGET_WORDS_DEFAULT),
   };
 }
 
 export const emptyDraft = (type = "kpi"): WidgetDraft => ({ type, title: "", path: "", tables: [], query: "", text: "", refresh: "inherit",
   section: "", includeChildren: true, interval: "auto", speed: 1, maxLevel: 6, includeIntro: true,
+  grouping: "auto", targetWords: TARGET_WORDS_DEFAULT,
 });
 
 const SELECT_RE = /^\s*(select|with)\b/i;
@@ -251,6 +261,7 @@ export function validateDraft(d: WidgetDraft): string[] {
     if (parseIntervalInput(d.interval) === null) errs.push("dashboards.editor.err.interval");
     if (!(d.speed >= SPEED_MIN && d.speed <= SPEED_MAX)) errs.push("dashboards.editor.err.speed");
     if (!Number.isInteger(d.maxLevel) || d.maxLevel < 1 || d.maxLevel > 6) errs.push("dashboards.editor.err.maxLevel");
+    if (d.grouping === "auto" && (!Number.isInteger(d.targetWords) || d.targetWords < TARGET_WORDS_MIN || d.targetWords > TARGET_WORDS_MAX)) errs.push("dashboards.editor.err.targetWords");
   }
   return errs;
 }
@@ -267,6 +278,8 @@ export function draftToPayload(d: WidgetDraft, merge: Record<string, unknown> = 
     config.interval = parseIntervalInput(d.interval) ?? "auto";
     config.speed = d.speed;
     config.include_intro = d.includeIntro;
+    config.grouping = d.grouping;
+    if (d.grouping === "auto") config.target_words = d.targetWords; else delete config.target_words;
   }
   if (d.type === "note") {
     if (d.section.trim()) { config.section = d.section; config.include_children = d.includeChildren; }

@@ -5,7 +5,7 @@ import { useT } from "../../i18n";
 import { REFRESH_VALUES, effectiveRefresh, refreshKey, type RefreshValue, type WidgetRefresh } from "./refreshModel";
 import SectionPicker from "./SectionPicker";
 import VaultPicker from "./VaultPicker";
-import { SPEED_MAX, SPEED_MIN, WIDGET_TYPES, draftFromWidget, emptyDraft, sourceKind, validateDraft, type EditorWidget, type WidgetDraft } from "./editorModel";
+import { SPEED_MAX, SPEED_MIN, TARGET_WORDS_MAX, TARGET_WORDS_MIN, WIDGET_TYPES, draftFromWidget, emptyDraft, sourceKind, validateDraft, type EditorWidget, type WidgetDraft } from "./editorModel";
 
 const TABLE_EXTS = [".csv", ".tsv"];
 /** Extensões compatíveis por tipo de widget de arquivo. */
@@ -113,6 +113,22 @@ export default function WidgetDialog({ open, initial, dashboardRefresh, onSave, 
                 disabled={d.interval !== "auto"}
                 onChange={(e) => set({ speed: Number(e.target.value) })} />
             </div>
+            <div className="field">
+              <label htmlFor="dw-grouping">{t("dashboards.slides.grouping")}</label>
+              <select id="dw-grouping" className="input" value={d.grouping} onChange={(e) => set({ grouping: e.target.value === "per_heading" ? "per_heading" : "auto" })}>
+                <option value="auto">{t("dashboards.slides.grouping.auto")}</option>
+                <option value="per_heading">{t("dashboards.slides.grouping.perHeading")}</option>
+              </select>
+              <span className="help">{t("dashboards.slides.groupingHelp")}</span>
+            </div>
+            {d.grouping === "auto" && (
+              <div className="field">
+                <label htmlFor="dw-target">{t("dashboards.slides.targetWords")}</label>
+                <input id="dw-target" className="input de-num" type="number" min={TARGET_WORDS_MIN} max={TARGET_WORDS_MAX} step={10} value={d.targetWords}
+                  onChange={(e) => set({ targetWords: Number(e.target.value) })} />
+                <span className="help">{t("dashboards.slides.targetWordsHelp")}</span>
+              </div>
+            )}
             <div className="field">
               <label htmlFor="dw-maxlevel">{t("dashboards.slides.maxLevel")}</label>
               <select id="dw-maxlevel" className="input" value={d.maxLevel} onChange={(e) => set({ maxLevel: Number(e.target.value) })}>

@@ -171,6 +171,7 @@
   .dash-slide { animation: none; }
   .dash-slides-prog i { transition: none; }
 }
+.dash-slide.is-chart .rm-table-wrap { display: none; } /* tabela que alimenta `from: table`: fica no markdown, só não aparece */
 .dash-slide-title { margin: 0 0 8px; font-weight: 700; line-height: 1.2; color: var(--text-primary, inherit); }
 .dash-slide-title small { margin-left: 8px; font-size: var(--text-xs); font-weight: 500; color: var(--text-muted); }
 .dash-slide-title.lvl-1 { font-size: 1.7em; }

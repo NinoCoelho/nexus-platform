@@ -147,7 +147,7 @@ function Slides({ data }: { data: D }) {
       onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
       role="region" aria-roledescription="carousel" aria-label={t("dashboards.slides.label")}>
       <div ref={bodyRef} className="dash-slide-stage" style={{ "--slide-h": `${bodyH}px` } as React.CSSProperties}>
-      <div key={slide.id} className="dash-slide">
+      <div key={slide.id} className={`dash-slide${slide.kind === "chart" ? " is-chart" : ""}`}>
         {title && (
           <h3 className={`dash-slide-title ${titleSizeClass(slide.level)}`}>
             {title}{slide.parts > 1 && <small>{slide.part}/{slide.parts}</small>}

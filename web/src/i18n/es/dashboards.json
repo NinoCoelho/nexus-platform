@@ -221,5 +221,12 @@
   "dashboards.pubmd.mode.section": "Una sección",
   "dashboards.pubmd.mode.section.hint": "Solo el fragmento de un título elegido.",
   "dashboards.pubmd.mode.slides": "Presentación",
-  "dashboards.pubmd.mode.slides.hint": "Cada título se convierte en una diapositiva, con avance automático."
+  "dashboards.pubmd.mode.slides.hint": "Cada título se convierte en una diapositiva, con avance automático.",
+  "dashboards.editor.err.targetWords": "Las palabras por diapositiva deben ser de 40 a 400.",
+  "dashboards.slides.grouping": "Agrupación",
+  "dashboards.slides.grouping.auto": "Automática — agrupa secciones cortas",
+  "dashboards.slides.grouping.perHeading": "Una diapositiva por título",
+  "dashboards.slides.groupingHelp": "Automática junta secciones cortas seguidas en una diapositiva (los demás títulos pasan a subtítulos). Las tablas, gráficos y diagramas siempre tienen su propia diapositiva.",
+  "dashboards.slides.targetWords": "Palabras por diapositiva",
+  "dashboards.slides.targetWordsHelp": "Cantidad objetivo de texto por diapositiva (40 a 400). Las secciones mucho más largas se dividen en partes."
 }

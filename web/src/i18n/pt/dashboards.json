@@ -221,5 +221,12 @@
   "dashboards.pubmd.mode.section": "Uma seção",
   "dashboards.pubmd.mode.section.hint": "Só o trecho de um título escolhido.",
   "dashboards.pubmd.mode.slides": "Slideshow",
-  "dashboards.pubmd.mode.slides.hint": "Cada título vira um slide, com avanço automático."
+  "dashboards.pubmd.mode.slides.hint": "Cada título vira um slide, com avanço automático.",
+  "dashboards.editor.err.targetWords": "Palavras por slide deve ser de 40 a 400.",
+  "dashboards.slides.grouping": "Agrupamento",
+  "dashboards.slides.grouping.auto": "Automático — agrupa trechos curtos",
+  "dashboards.slides.grouping.perHeading": "Um slide por título",
+  "dashboards.slides.groupingHelp": "Automático junta títulos curtos seguidos no mesmo slide (os demais títulos viram subtítulos). Tabelas, gráficos e diagramas sempre têm slide próprio.",
+  "dashboards.slides.targetWords": "Palavras por slide",
+  "dashboards.slides.targetWordsHelp": "Meta de texto por slide (40 a 400). Seções bem maiores são divididas em partes."
 }

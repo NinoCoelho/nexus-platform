@@ -221,5 +221,12 @@
   "dashboards.pubmd.mode.section": "One section",
   "dashboards.pubmd.mode.section.hint": "Only the part under a chosen heading.",
   "dashboards.pubmd.mode.slides": "Slideshow",
-  "dashboards.pubmd.mode.slides.hint": "Each heading becomes a slide, advancing automatically."
+  "dashboards.pubmd.mode.slides.hint": "Each heading becomes a slide, advancing automatically.",
+  "dashboards.editor.err.targetWords": "Words per slide must be 40 to 400.",
+  "dashboards.slides.grouping": "Grouping",
+  "dashboards.slides.grouping.auto": "Automatic — groups short sections",
+  "dashboards.slides.grouping.perHeading": "One slide per heading",
+  "dashboards.slides.groupingHelp": "Automatic packs consecutive short sections into one slide (the other headings become subtitles). Tables, charts and diagrams always get their own slide.",
+  "dashboards.slides.targetWords": "Words per slide",
+  "dashboards.slides.targetWordsHelp": "Target amount of text per slide (40 to 400). Much longer sections are split into parts."
 }
