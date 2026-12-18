@@ -51,7 +51,7 @@ export function Composer(p: Props) {
     const el = ref.current;
     if (!el) return;
     el.style.height = "auto";
-    if (input) el.style.height = Math.min(220, el.scrollHeight) + "px";
+    if (input) el.style.height = Math.min(320, el.scrollHeight) + "px";
   }, [input]);
 
   const canSend = !att.uploading && (input.trim() !== "" || att.ready.length > 0);
@@ -116,6 +116,29 @@ export function Composer(p: Props) {
           ))}
         </div>
       )}
+      <div className="composer-tools">
+        <ContextRing snap={p.ctx} compactedAt={p.compactedAt} />
+        <ModelPicker value={p.chatModel} onChange={p.onModel} />
+        <ReasoningPicker value={p.reasoning} onChange={p.onReasoning} model={p.chatModel} />
+        <div className="mode-switch" role="radiogroup" aria-label={t("chat.mode.label")} title={t("chat.mode.hint")}>
+          {CHAT_MODES.map((m) => (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={p.mode === m}
+              className={p.mode === m ? "on" : ""}
+              onClick={() => p.onMode(m)}
+            >
+              {t(`chat.mode.${m}`)}
+            </button>
+          ))}
+        </div>
+        <MicButton
+          disabled={!bot}
+          onText={(txt) => p.setInput((cur) => (cur.trim() ? `${cur.trimEnd()} ${txt}` : txt))}
+        />
+      </div>
       <div className="composer-box">
         {picker.open && (
           <ul className="picker" role="listbox">
@@ -157,7 +180,7 @@ export function Composer(p: Props) {
           ref={ref}
           placeholder={bot ? t("chat.composer.writeTo", { name: bot.name }) : t("chat.composer.askAnything")}
           value={input}
-          rows={1}
+          rows={3}
           onChange={(e) => { p.setInput(e.target.value); setCaret(e.target.selectionStart); }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onPaste={(e) => {
@@ -169,28 +192,7 @@ export function Composer(p: Props) {
           }}
           onKeyDown={onKeyDown}
         />
-        <div className="composer-tools">
-          <ContextRing snap={p.ctx} compactedAt={p.compactedAt} />
-          <ModelPicker value={p.chatModel} onChange={p.onModel} />
-          <ReasoningPicker value={p.reasoning} onChange={p.onReasoning} model={p.chatModel} />
-          <div className="mode-switch" role="radiogroup" aria-label={t("chat.mode.label")} title={t("chat.mode.hint")}>
-            {CHAT_MODES.map((m) => (
-              <button
-                key={m}
-                type="button"
-                role="radio"
-                aria-checked={p.mode === m}
-                className={p.mode === m ? "on" : ""}
-                onClick={() => p.onMode(m)}
-              >
-                {t(`chat.mode.${m}`)}
-              </button>
-            ))}
-          </div>
-          <MicButton
-            disabled={!bot}
-            onText={(txt) => p.setInput((cur) => (cur.trim() ? `${cur.trimEnd()} ${txt}` : txt))}
-          />
+        <div className="composer-actions">
           {busy && (
             <button
               className="composer-send composer-stop"
