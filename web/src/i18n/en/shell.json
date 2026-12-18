@@ -91,5 +91,6 @@
   "shell.approvals.errWrongPassword": "Wrong password. Try again.",
   "shell.approvals.errExpired": "This request has expired.",
   "shell.approvals.errDecided": "This request was already decided.",
+  "shell.approvals.sessionNote": "Approving allows ordinary actions in the allowed apps for 15 min. Enter, newlines in typed text, shortcuts and send/delete/pay still ask.",
   "shell.approvals.errOffline": "The computer is offline."
 }

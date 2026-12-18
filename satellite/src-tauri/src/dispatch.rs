@@ -359,13 +359,20 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
             // Modo ausente: o mesmo pedido também vai ao gateway para aprovação pelo celular.
             let remote = (is_desktop && tools::desktop::away_active()).then(|| {
                 json!({
-                    "summary": desc.command.chars().take(400).collect::<String>(),
+                    // o aprovador vê o texto COMPLETO da ação (não um prefixo); o gateway aceita até 4200
+                    "summary": desc.command,
                     "bot": {"id": desk_bot.id, "name": desk_bot.name},
                     "app": tools::desktop::focused_app().unwrap_or_default(),
                     "destructive": tools::desktop::is_destructive_act(&call.args),
                 })
             });
-            let decision = core.confirm_with_remote(view, cancel.clone(), remote).await;
+            let remote_too_big = remote.as_ref().is_some_and(|r| r["summary"].as_str().is_some_and(|s| s.chars().count() > 4200));
+            let decision = if remote_too_big {
+                // não dá para mostrar a ação inteira a quem aprova de longe: só o Mac pode decidir
+                core.confirm(view, cancel.clone()).await
+            } else {
+                core.confirm_with_remote(view, cancel.clone(), remote).await
+            };
             if cancel.is_cancelled() {
                 return Err(ToolError::new("cancelled", "cancelado antes da confirmação"));
             }

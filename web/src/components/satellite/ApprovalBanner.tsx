@@ -154,13 +154,13 @@ function PendingCard({ a, now, onDone }: { a: Approval; now: number; onDone: () 
     } catch (e) {
       const code = errorCode(e);
       setError(
-        code === "reauth_required" ? t("shell.approvals.errWrongPassword")
+        (code === "reauth_required" || code === "invalid_credentials") ? t("shell.approvals.errWrongPassword")
         : code === "approval_expired" ? t("shell.approvals.errExpired")
         : code === "already_decided" ? t("shell.approvals.errDecided")
         : code === "device_offline" ? t("shell.approvals.errOffline")
         : errorMessage(e),
       );
-      if (code && code !== "reauth_required") { setAsking(false); void onDone(); }
+      if (code && code !== "reauth_required" && code !== "invalid_credentials") { setAsking(false); void onDone(); }
     } finally {
       setBusy(false);
     }
@@ -174,6 +174,7 @@ function PendingCard({ a, now, onDone }: { a: Approval; now: number; onDone: () 
         <span className="appr-left">{t("shell.approvals.left", { time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` })}</span>
       </div>
       <p className="appr-summary">{a.summary}</p>
+      <p className="appr-meta">{t("shell.approvals.sessionNote")}</p>
       <p className="appr-meta">
         {t("shell.approvals.bot")}: {a.bot.name} · {t("shell.approvals.app")}: {a.app} · {t("shell.approvals.device")}: {a.device_name}
       </p>

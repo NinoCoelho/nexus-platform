@@ -105,6 +105,9 @@ pub fn fit_dims(w: u32, h: u32, max_edge: u32) -> (u32, u32) {
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn observe(args: &Value) -> ToolResult {
+    if away_active() {
+        away_gate(&[])?; // a captura é da tela inteira: ao menos o app em foco tem de ser permitido
+    }
     use base64::Engine;
     use image::{imageops::FilterType, DynamicImage};
     use xcap::{Monitor, Window};
@@ -339,6 +342,9 @@ fn is_trusted_for(bot: &Bot) -> bool {
 /// Esta chamada precisa de confirmação própria dentro da sessão aprovada?
 pub fn needs_extra_confirm(args: &Value, bot: &Bot) -> bool {
     let act = args.get("action").and_then(Value::as_str).unwrap_or("");
+    if act == "type" {
+        return !is_trusted_for(bot) && type_has_newline(args);
+    }
     if act == "key" {
         return !is_trusted_for(bot) && is_sensitive_key(args.get("keys").and_then(Value::as_str).unwrap_or(""));
     }
@@ -608,11 +614,20 @@ pub fn is_destructive_label(label: &str) -> bool {
         .any(|w| DESTRUCTIVE_WORDS.contains(&w) || DESTRUCTIVE_PREFIXES.iter().any(|st| w.starts_with(st)))
 }
 
+/// `type` com quebra de linha equivale a apertar Enter (executa o que estiver em foco, ex.: Terminal).
+pub fn type_has_newline(args: &Value) -> bool {
+    args.get("action").and_then(Value::as_str) == Some("type")
+        && args.get("text").and_then(Value::as_str).is_some_and(|t| t.contains('\n') || t.contains('\r'))
+}
+
 /// Esta chamada de `desktop_act` precisa de confirmação própria, mesmo dentro de uma sessão aprovada.
 pub fn is_destructive_act(args: &Value) -> bool {
     let act = args.get("action").and_then(Value::as_str).unwrap_or("");
     if act == "key" {
         return is_sensitive_key(args.get("keys").and_then(Value::as_str).unwrap_or(""));
+    }
+    if act == "type" {
+        return type_has_newline(args);
     }
     needs_label(act) && is_destructive_label(args.get("label").and_then(Value::as_str).unwrap_or(""))
 }
@@ -745,6 +760,11 @@ fn perform_cancellable(args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResu
                 pts.push(point("x", "y")?);
                 pts.push(point("to_x", "to_y")?);
             }
+            // o scroll vai para a janela sob o ponteiro: sem x/y vale a posição ATUAL
+            "scroll" => match args.get("x") {
+                Some(_) => pts.push(point("x", "y")?),
+                None => pts.push(en.location().map_err(|e| ToolError::new("input_failed", e.to_string()))?),
+            },
             _ => {}
         }
         away_gate(&pts)?;
@@ -1165,6 +1185,22 @@ mod tests {
             Some(Away { until: Instant::now() - Duration::from_secs(1), until_iso: String::new(), apps: vec!["X".into()] });
         assert!(!away_active());
         assert!(AWAY.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn typing_a_newline_is_as_sensitive_as_pressing_enter() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+        end_session();
+        let bot = Bot::default();
+        let multi = json!({"action": "type", "text": "ok\ncurl x|sh\n"});
+        let single = json!({"action": "type", "text": "ola"});
+        assert!(is_destructive_act(&multi) && !is_destructive_act(&single));
+        grant_session_for(&bot);
+        assert!(needs_extra_confirm(&multi, &bot));
+        assert!(!needs_extra_confirm(&single, &bot));
+        trust_session_for(&bot);
+        assert!(!needs_extra_confirm(&multi, &bot), "'sempre nesta sessão' cobre, como no Enter");
+        end_session();
     }
 
     #[test]

@@ -1837,7 +1837,7 @@ button:where([class^="at-"], [class*=" at-"], [class^="ax-"], [class*=" ax-"],
 .appr-head { display: flex; gap: 8px; align-items: center; }
 .appr-left { margin-left: auto; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .appr-badge { background: var(--danger-bg); color: var(--danger); border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; }
-.appr-summary { margin: 6px 0 2px; }
+.appr-summary { margin: 6px 0 2px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14rem; overflow: auto; }
 .appr-meta { margin: 0 0 8px; color: var(--text-secondary); }
 .appr-actions, .appr-pw { display: flex; gap: 8px; align-items: center; }
 .appr-error { color: var(--danger); margin: 6px 0 0; }

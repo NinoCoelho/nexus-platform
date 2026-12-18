@@ -109,7 +109,7 @@ async def test_clipping_and_validation(tmp_path: Path):
         async with _client(port, tok) as c:
             pend = (await c.get("/api/satellite/approvals")).json()["pending"]
         assert [p["id"] for p in pend] == ["ok"]
-        assert len(pend[0]["summary"]) == 400
+        assert len(pend[0]["summary"]) == 900  # a ação inteira, sem cortar o prefixo
         exp = _dt.datetime.fromisoformat(pend[0]["expires_at"])
         assert exp <= _dt.datetime.now(_dt.UTC) + _dt.timedelta(minutes=5, seconds=2)
     finally:

@@ -14,7 +14,7 @@ import re
 from typing import Any
 
 APPROVAL_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-MAX_SUMMARY = 400
+MAX_SUMMARY = 4200  # a ação INTEIRA (type vai até 2000 chars): o aprovador nunca vê só um prefixo
 MAX_TTL_S = 5 * 60  # expires_at do satélite é limitado a 5 min à frente
 RETENTION_DAYS = 7
 OUTCOMES = frozenset(

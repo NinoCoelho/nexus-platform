@@ -77,12 +77,16 @@ satélite, Stop (botão do HUD, Ctrl+Alt+Shift+Esc ou o Stop remoto) ou o fim do
 - **Aprovação remota.** Com o modo ligado, cada confirmação do desktop também vai ao gateway
   (`confirm_remote`) e aparece na web (banner "Pedido de controle do computador"). Aprovar exige a
   **senha da conta a cada vez**; negar não. Vale a primeira resposta (Mac ou web); sem resposta em 2 min
-  o pedido é negado. Aprovar à distância vale só para aquela chamada: nunca vira "Sempre nesta sessão".
-  Enviar/apagar/pagar continuam pedindo aprovação explícita.
+  o pedido é negado. O aprovador vê a **ação inteira** (nunca um prefixo; acima de 4200 caracteres só o
+  Mac decide). Aprovar à distância libera, como no Mac, uma sessão de 15 min para ações comuns nos apps
+  permitidos, mas **nunca** "Sempre nesta sessão"; Enter, atalhos Cmd/Ctrl/Alt, `type` com quebra de linha
+  (equivale a Enter) e cliques de enviar/apagar/pagar continuam pedindo aprovação (com senha) a cada vez.
 - **Só os apps da lista.** Antes de cada ação o satélite confere o app em foco (nome exato) e, para
   mouse, que o ponto cai **dentro da janela em foco**; senão recusa com `app_not_allowed` (também
   recusa se não conseguir identificar a janela). Barra de menus e Dock ficam fora: use atalhos.
-  `desktop_observe` lista só janelas dos apps permitidos, mas a captura continua sendo a tela inteira.
+  O `scroll` também passa pela trava (sem `x/y`, vale a posição atual do ponteiro). `desktop_observe`
+  exige app permitido em foco e lista só janelas permitidas, mas a captura continua sendo a tela inteira
+  (outras janelas visíveis aparecem na imagem).
 - **Stop remoto.** Botão "Parar controle do computador" na web: encerra sessões e desliga o modo.
   Retomar só localmente.
 - **Registro.** Cada decisão remota fica no log do gateway (`desktop_approvals`, 7 dias) e a lista
