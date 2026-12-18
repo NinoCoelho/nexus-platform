@@ -409,3 +409,23 @@ async def test_skills_list_omits_disabled(tmp_path: Path, monkeypatch) -> None:
 
     names = [e["name"] for e in result.data["skills"]]
     assert names == ["alpha"]
+
+
+def test_bot_persona_is_followed_by_platform_precedence_line(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    project = SimpleNamespace(
+        name="Ops", handle="ops", persona="You are Ops, a sysadmin.", description="",
+        instructions="", vault_path="ops",
+    )
+    prompt = prompt_builder.build_system_prompt(_registry(tmp_path), project=project)
+    persona_at = prompt.index("You are Ops, a sysadmin.")
+    rule_at = prompt.index("The persona sets role and style only")
+    assert rule_at > persona_at
+    assert "never ssh/tailscale probing" in prompt
+
+
+def test_bot_builder_skill_is_bundled_and_valid() -> None:
+    skill = Path(__file__).resolve().parents[1] / "skills" / "bot-builder" / "SKILL.md"
+    head = skill.read_text(encoding="utf-8").split("---")[1]
+    assert "name: bot-builder" in head and "description:" in head

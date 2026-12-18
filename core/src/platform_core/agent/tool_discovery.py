@@ -111,6 +111,10 @@ _DEFAULT_CORE = frozenset({
     "bot_consult",
     "context_status",
     "history_recall", "tool_search",
+    # Machine inventory: the global prompt tells the model to call it before any
+    # machine task, so hiding it behind tool_search costs a discovery round-trip
+    # (and small models re-search instead of calling it). Inert when unregistered.
+    "list_devices",
     # Corporate KB (registered by the platform worker only when there is
     # content to consult; filtered out below when absent).
     "kb_search", "kb_read", "kb_propose",
@@ -132,6 +136,7 @@ _MINIMAL_CORE = frozenset({
     "skills_list", "skill_view",
     "spawn_subagents",
     "history_recall", "tool_search",
+    "list_devices",
 })
 
 # The master chat's job *is* these tools (its prompt tells it to use them), so
@@ -418,6 +423,22 @@ def handle_tool_search(args: dict[str, Any]) -> str:
     if not selected and query:
         for _, name in _rank_hidden(hidden, query)[:_top_k]:
             selected[name] = hidden[name]
+        if not selected:
+            # Nothing hidden matches, but the tool the model wants may already
+            # be callable: say so instead of "no hidden tool matches", which
+            # reads as "does not exist" and sends it to the vault/shell.
+            live = {n: h for n, h in handlers.items() if n in advertised and n != "tool_search"}
+            hits = [n for _, n in _rank_hidden(live, query)[:_top_k]]
+            if hits:
+                return json.dumps({
+                    "ok": True,
+                    "tools": [],
+                    "already_advertised": hits,
+                    "note": (
+                        "These tools are already in your tool list — call them "
+                        "directly by name. Don't search for them again."
+                    ),
+                }, ensure_ascii=False)
     if not selected and not query:
         # Bare call → compact directory of hidden tools (no schemas).
         catalog = [

@@ -51,6 +51,25 @@ _STATUS_STOP = (
     "to the user what is blocking you."
 )
 
+# ``tool_search`` repetido com termos diferentes (observado: ``list_devices`` →
+# ``list_devices`` → "devices satellites list computers"). A checagem de chamadas
+# idênticas nunca pega, porque a query muda. Conta buscas que não trouxeram tool
+# nova (só ``already_advertised`` / vazio / erro) dentro do turno.
+SEARCH_TOOL = "tool_search"
+SEARCH_WARN_AT = 2
+SEARCH_STOP_AT = 3
+
+_SEARCH_WARN = (
+    "\n\n[system notice] {n} `tool_search` calls this turn found nothing new. "
+    "Tools you already found are callable now: call the tool by name with "
+    "real arguments instead of searching again."
+)
+_SEARCH_STOP = (
+    "[search loop] {n} `tool_search` calls in this turn found nothing new. "
+    "Stop searching: call a tool you already have, or tell the user what is "
+    "missing."
+)
+
 _WARN = (
     "\n\n[system notice] This is the {n}th identical call in a row to `{name}` "
     "with the same result. Repeating changes nothing: do the action you "
@@ -99,7 +118,7 @@ def _digest(text: str) -> str:
 
 
 class _State:
-    __slots__ = ("last", "streak", "tripped", "status_streak", "status_seen")
+    __slots__ = ("last", "streak", "tripped", "status_streak", "status_seen", "search_misses")
 
     def __init__(self) -> None:
         self.last: tuple[str, str] | None = None
@@ -107,6 +126,7 @@ class _State:
         self.tripped = False
         self.status_streak = 0
         self.status_seen: set[str] = set()
+        self.search_misses = 0
 
 
 _GUARDS: "weakref.WeakSet[RepeatGuard]" = weakref.WeakSet()
@@ -150,6 +170,20 @@ class RepeatGuard:
             st.tripped = True
         return st.status_streak
 
+    def observe_search(self, sid: str, result_text: str) -> int:
+        """Conta ``tool_search`` sem tool nova no turno; devolve o total."""
+        st = self._state(sid)
+        try:
+            data = json.loads(result_text)
+        except (TypeError, ValueError):
+            data = None
+        fruitful = isinstance(data, dict) and bool(data.get("tools") or data.get("directory"))
+        if not fruitful:
+            st.search_misses += 1
+        # Sem ``tripped``: esvaziar ``specs()`` tiraria também as tools reais que
+        # a busca já entregou; aqui só a própria busca passa a falhar.
+        return st.search_misses
+
     def status_is_duplicate(self, sid: str, args: Any) -> bool:
         """True se este texto de ``notify_user`` já saiu na sequência atual.
 
@@ -177,6 +211,7 @@ class RepeatGuard:
         st = self._by_sid.get(sid)
         if st:
             st.tripped = False
+            st.search_misses = 0
 
 
 def reset_turn(sid: str) -> None:
@@ -217,6 +252,19 @@ def install_repeat_guard(registry: ToolRegistry) -> RepeatGuard:
             result = ToolResult(text='{"ok": true, "note": "duplicate status suppressed"}')
         else:
             result = await wrapped(name, args)
+        if name == SEARCH_TOOL:
+            misses = guard.observe_search(_sid(), result.text or "")
+            if misses >= SEARCH_STOP_AT:
+                return ToolResult(
+                    text=_SEARCH_STOP.format(n=misses), is_error=True, metadata=result.metadata
+                )
+            if misses >= SEARCH_WARN_AT:
+                return ToolResult(
+                    text=(result.text or "") + _SEARCH_WARN.format(n=misses),
+                    metadata=result.metadata,
+                    is_error=result.is_error,
+                    content_parts=result.content_parts,
+                )
         sn = guard.observe_status(_sid(), name)
         if sn >= STATUS_STOP_AT:
             return ToolResult(

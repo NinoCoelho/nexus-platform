@@ -139,6 +139,9 @@ BOT_CONFIG_TOOL = ToolSpec(
         "persona/instructions/description optional; assigns a unique @handle "
         "and creates its vault folder), 'update' (patch persona/instructions/"
         "name/description), 'delete' (chats: archive default | delete | keep). "
+        "Before writing a persona/instructions, read skill `bot-builder` "
+        "(skill_view) — personas that describe generic habits instead of the "
+        "bot's real tools make it loop. "
         "create/update/delete need the user's ok unless allowed by "
         "[coordinator].auto_approve — a first call without confirmed=true "
         "returns needs_confirmation; confirm via ask_user, then retry."
@@ -161,7 +164,7 @@ BOT_CONFIG_TOOL = ToolSpec(
             },
             "persona": {
                 "type": "string",
-                "description": "How the bot behaves (create/update).",
+                "description": "How the bot behaves (create/update). Short, in terms of the bot's real tools; read skill `bot-builder` first.",
             },
             "instructions": {
                 "type": "string",

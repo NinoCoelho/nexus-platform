@@ -1023,6 +1023,13 @@ def build_system_prompt(
             p_lines.append("")
             p_lines.append(persona)
             p_lines.append("")
+            p_lines.append(
+                "The persona sets role and style only. The platform tool rules "
+                "above still apply and win on conflict: reach machines only "
+                "through a tool's `target`, never ssh/tailscale probing, and "
+                "don't run shell commands to announce plans."
+            )
+            p_lines.append("")
         elif project.description:
             p_lines.append(project.description)
             p_lines.append("")

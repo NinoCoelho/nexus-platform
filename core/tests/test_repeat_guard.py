@@ -247,3 +247,21 @@ async def test_duplicate_notify_user_still_trips_status_stop():
         for _ in range(STATUS_STOP_AT)
     ]
     assert outs[-1].is_error and "status loop" in outs[-1].text
+
+
+async def test_tool_search_without_new_tools_warns_then_errors():
+    reg = _registry(lambda n, a: ToolResult(text='{"ok": true, "tools": [], "already_advertised": ["list_devices"]}'))
+    install_repeat_guard(reg)
+    qs = ["list_devices", "devices satellites", "computers list"]
+    outs = [await reg.dispatch("tool_search", {"query": q}) for q in qs]
+    assert "system notice" not in outs[0].text
+    assert "found nothing new" in outs[1].text and not outs[1].is_error
+    assert outs[2].is_error and "Stop searching" in outs[2].text
+
+
+async def test_fruitful_tool_search_is_not_counted():
+    reg = _registry(lambda n, a: ToolResult(text='{"ok": true, "tools": [{"name": "x"}]}'))
+    install_repeat_guard(reg)
+    for q in ("a", "b", "c", "d"):
+        out = await reg.dispatch("tool_search", {"query": q})
+        assert "system notice" not in out.text and not out.is_error

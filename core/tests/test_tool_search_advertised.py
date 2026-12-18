@@ -156,3 +156,16 @@ def test_seed_sticky_reads_tool_search_names(reg) -> None:
     CURRENT_SESSION_ID.set("sess-2")
     assert tool_discovery.seed_sticky_from_history("sess-2", [msg]) == ["bot_config"]
     assert "bot_config" in {s.name for s in r.specs()}
+
+
+def test_query_matching_an_advertised_tool_says_so(reg) -> None:
+    # ``vault_list`` is core (advertised); a keyword query used to answer
+    # "no hidden tool matches", which reads as "does not exist".
+    out = _search(query="vault list")
+    assert out["ok"] is True and "vault_list" in out.get("already_advertised", [])
+    assert "directly" in out["note"]
+
+
+def test_list_devices_is_core_in_both_profiles() -> None:
+    assert "list_devices" in tool_discovery._DEFAULT_CORE
+    assert "list_devices" in tool_discovery._MINIMAL_CORE
