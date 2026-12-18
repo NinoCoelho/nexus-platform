@@ -39,6 +39,9 @@ class ChatRequest(BaseModel):
     # Chaves desconhecidas são ignoradas e um nível inválido é descartado em
     # silêncio (nunca 422) — o gateway decide o que fazer por upstream.
     inference: dict[str, Any] | None = None
+    # Modo de chat: "plan" | "execute" (a web só envia quando não é "auto").
+    # Valor desconhecido/ausente => auto (ver agent/chat_mode.py).
+    mode: str | None = None
 
     @field_validator("inference", mode="before")
     @classmethod

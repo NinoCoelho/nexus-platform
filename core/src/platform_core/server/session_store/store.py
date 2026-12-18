@@ -115,6 +115,37 @@ class SessionStore(PubSubMixin, QueryMixin):
         )
         self._loom._db.commit()
 
+    def set_mode(self, session_id: str, mode: str) -> None:
+        """Persist the session's chat mode (auto|plan|execute) of the last turn."""
+        from ...agent.chat_mode import normalize_mode
+
+        self._loom._db.execute(
+            "UPDATE sessions SET mode = ? WHERE id = ?",
+            (normalize_mode(mode), session_id),
+        )
+        self._loom._db.commit()
+
+    def get_mode(self, session_id: str) -> str:
+        """Last persisted chat mode; unknown/missing => ``auto``."""
+        from ...agent.chat_mode import normalize_mode
+
+        row = self._loom._db.execute(
+            "SELECT mode FROM sessions WHERE id = ?", (session_id,)
+        ).fetchone()
+        return normalize_mode(row[0] if row else None)
+
+    def resolve_mode(self, session_id: str, requested: str | None) -> str:
+        """Effective mode for a turn: an explicit request wins and is persisted;
+        otherwise the session's last mode."""
+        from ...agent.chat_mode import normalize_mode
+
+        if requested is None or not str(requested).strip():
+            return self.get_mode(session_id)
+        mode = normalize_mode(requested)
+        if mode != self.get_mode(session_id):
+            self.set_mode(session_id, mode)
+        return mode
+
     def get_team(self, session_id: str) -> dict[str, Any] | None:
         row = self._loom._db.execute(
             "SELECT team FROM sessions WHERE id = ?", (session_id,)

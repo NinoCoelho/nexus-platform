@@ -682,6 +682,20 @@ class RoutingConfig(BaseModel):
     auto: AutoRoutingConfig = Field(default_factory=AutoRoutingConfig)
 
 
+class ModesPlanConfig(BaseModel):
+    """``[modes.plan]``: admin allowlist for MCP tools usable while planning.
+
+    Entries are ``"server:tool"``. The server's own ``readOnlyHint`` is never
+    trusted; with the default (empty) every MCP tool is denied in plan mode.
+    """
+
+    mcp_read_only: list[str] = Field(default_factory=list)
+
+
+class ModesConfig(BaseModel):
+    plan: ModesPlanConfig = Field(default_factory=ModesPlanConfig)
+
+
 class NexusConfig(BaseModel):
     agent: AgentConfig = Field(default_factory=AgentConfig)
     providers: dict[str, ProviderConfig] = Field(default_factory=dict)
@@ -697,6 +711,7 @@ class NexusConfig(BaseModel):
     dream: DreamConfig = Field(default_factory=DreamConfig)
     mcp: McpConfig = Field(default_factory=McpConfig)
     delegate: DelegateConfig = Field(default_factory=DelegateConfig)
+    modes: ModesConfig = Field(default_factory=ModesConfig)
 
     coordinator: CoordinatorConfig = Field(default_factory=CoordinatorConfig)
     browser: BrowserConfig = Field(default_factory=BrowserConfig)

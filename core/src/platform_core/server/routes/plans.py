@@ -1,0 +1,52 @@
+"""Plan routes: user-driven plan approval (no LLM turn involved).
+
+``POST /plans/approve-plan`` is what the web card's "Approve -> Execute" button
+calls: it moves a ``draft`` plan to ``approved`` and logs it. The agent's own
+``plan`` tool can still ``set_status`` in auto/execute mode; this route exists
+so the approval needs no model round-trip (and works while a turn is idle).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import posixpath
+from typing import Any
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+from ... import vault_plans as vp
+
+router = APIRouter(prefix="/plans", tags=["plans"])
+
+
+class ApprovePlanRequest(BaseModel):
+    path: str
+
+
+def _approve(path: str) -> dict[str, Any]:
+    try:
+        ref = vp.resolve_path(path)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if posixpath.normpath(ref) != ref or ref.count("/") != 1:
+        raise HTTPException(status_code=400, detail="path must be plans/<name>.md")
+    try:
+        plan = vp.read_plan(ref)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail=f"plan not found: {ref}") from None
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if plan.status == "draft":
+        vp.set_status(plan, "approved", "approved by user (UI)")
+        vp.write_plan(ref, plan)
+    elif plan.status not in ("approved", "executing"):
+        raise HTTPException(
+            status_code=409, detail=f"plan is {plan.status!r}; only a draft can be approved"
+        )
+    return {"ok": True, "path": ref, "status": plan.status}
+
+
+@router.post("/approve-plan")
+async def approve_plan(body: ApprovePlanRequest) -> dict[str, Any]:
+    return await asyncio.to_thread(_approve, body.path)

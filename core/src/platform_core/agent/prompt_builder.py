@@ -1046,12 +1046,140 @@ def build_system_prompt(
         parts.append("")
         parts.append("\n".join(p_lines))
 
+    mode_block = _mode_block(minimal=minimal)
+    if mode_block:
+        parts.append("")
+        parts.append(mode_block)
+
     mem = _memory_summary()
     if mem:
         parts.append("")
         parts.append(mem)
 
     return "\n".join(parts)
+
+
+# ── chat modes (per-turn) ───────────────────────────────────────────────────
+# build_system_prompt runs on every model call and CURRENT_MODE is set by
+# /chat/stream before the turn, so this block is evaluated per turn. Auto
+# emits nothing: the prompt stays byte-identical for users who ignore modes.
+
+_PLAN_MODE_FULL = """## Mode: PLAN (read-only)
+
+You are PLANNING, not executing. Investigate with read tools, ask the user via \
+`ask_user` when a decision is theirs, then write the plan with `plan` \
+action=create (title, context, phases=[{name, gate, steps, exit_check}]). \
+Mutating tools are blocked; do not attempt them, propose them as plan steps.
+
+Start a new phase when: (1) a step is irreversible or outward-facing (delete, \
+deploy, send, pay, rotate credentials) -> that phase gets gate=user; (2) later \
+steps depend on findings not yet known; (3) a decision belongs to the user (the \
+phase ends there); (4) a phase would exceed ~7 steps; (5) work moves to a \
+different system or area. A plan of 3 steps or fewer with no rule-1 step is one \
+phase. Every phase needs an exit_check. gate=auto continues after the exit check \
+passes; gate=user pauses and asks.
+
+End the turn by summarising the plan and telling the user to approve it. Do not \
+start executing."""
+
+_PLAN_MODE_MIN = (
+    "## Mode: PLAN (read-only)\n\n"
+    "Plan only; mutating tools are blocked. Investigate, `ask_user` for user "
+    "decisions, then `plan` action=create with phases (gate auto|user, steps, "
+    "exit_check). New phase before irreversible steps (gate=user), after unknown "
+    "findings, at user decisions, past ~7 steps, or on a system change. Summarise "
+    "and ask the user to approve; do not execute."
+)
+
+_EXECUTE_RULES = """Work the current phase's steps in order. After EACH step call `plan` \
+action=update_step (step, status done|skipped|failed, one-line note). When all \
+steps are done, verify the exit check, then call action=advance_phase. If the \
+next phase has gate=user, stop and ask via `ask_user` kind=choice (options "Continue" or "Stop"; never kind=confirm, yolo can auto-approve it); \
+only if the user chose Continue call action=approve_phase, then advance_phase \
+(advance_phase is refused for a gate=user phase without that approval, even with force). If a step fails, mark it failed, stop and report; do not improvise. \
+Never edit the plan markdown by hand."""
+
+_EXECUTE_RULES_MIN = (
+    "Do steps in order; after each call `plan` update_step (done|skipped|failed + "
+    "note). When done, check the exit check, then advance_phase; before a gate=user "
+    "phase ask_user kind=choice (Continue/Stop); on Continue call approve_phase, "
+    "then advance_phase. On failure stop and report."
+)
+
+_EXECUTE_NO_PLAN = (
+    "## Mode: EXECUTE\n\n"
+    "There is no active plan to execute. Behave as normal auto mode and say so "
+    "in your first sentence."
+)
+
+_PLAN_STEP_CAP = 12
+_PLAN_TEXT_CAP = 160
+
+
+def _clip(text: str, n: int = _PLAN_TEXT_CAP) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= n else text[: n - 1] + "\u2026"
+
+
+def _execute_block(minimal: bool) -> str:
+    try:
+        from .. import vault_plans as vp
+        from .context import CURRENT_SESSION_ID
+
+        try:
+            sid = CURRENT_SESSION_ID.get() or ""
+        except LookupError:
+            sid = ""
+        found = vp.active_plan(sid)
+    except Exception:  # noqa: BLE001 — prompt building must never fail here
+        log.debug("active plan lookup failed", exc_info=True)
+        found = None
+    if not found:
+        return _EXECUTE_NO_PLAN
+    path, plan = found
+    cur = plan.phase(plan.current_phase)
+    done = [p for p in plan.phases if p.number < plan.current_phase]
+    lines = [
+        "## Mode: EXECUTE",
+        "",
+        f"Plan: {_clip(plan.title, 100)} ({path}), status={plan.status}",
+    ]
+    if done:
+        lines.append("Done phases: " + "; ".join(f"{p.number} {_clip(p.name, 40)}" for p in done))
+    if cur is None:
+        lines.append("All phases complete: verify, then plan action=set_status status=done.")
+    else:
+        total = len(plan.phases)
+        lines.append(
+            f"Current phase {cur.number}/{total}: {_clip(cur.name, 80)} (gate={cur.gate})"
+        )
+        open_steps = [s for s in cur.steps if s.status == "open"]
+        for s in open_steps[:_PLAN_STEP_CAP]:
+            lines.append(f"- [{s.id}] {_clip(s.text)}")
+        if len(open_steps) > _PLAN_STEP_CAP:
+            lines.append(f"- ... +{len(open_steps) - _PLAN_STEP_CAP} more open steps")
+        if not open_steps:
+            lines.append("- (no open steps)")
+        if cur.exit_check:
+            lines.append(f"Exit check: {_clip(cur.exit_check)}")
+        nxt = plan.phase(cur.number + 1)
+        if nxt is not None:
+            lines.append(f"Next phase {nxt.number}: {_clip(nxt.name, 60)} (gate={nxt.gate})")
+    lines.append("")
+    lines.append(_EXECUTE_RULES_MIN if minimal else _EXECUTE_RULES)
+    return "\n".join(lines)
+
+
+def _mode_block(*, minimal: bool = False) -> str:
+    """Per-turn prompt block for the chat mode; empty in auto."""
+    from .chat_mode import current_mode
+
+    mode = current_mode()
+    if mode == "plan":
+        return _PLAN_MODE_MIN if minimal else _PLAN_MODE_FULL
+    if mode == "execute":
+        return _execute_block(minimal)
+    return ""
 
 
 def split_cache_zones(prompt: str) -> tuple[str, str]:

@@ -48,6 +48,11 @@ def set_session_store(store: Any) -> None:
     parts_index.set_parts_store(store)
 
 
+def get_session_store() -> Any:
+    """The wired live SessionStore, or None before server startup."""
+    return _STORE_REF
+
+
 HISTORY_RECALL_TOOL = ToolSpec(
     name="history_recall",
     description=(

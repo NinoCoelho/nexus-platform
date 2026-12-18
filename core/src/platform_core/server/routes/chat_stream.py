@@ -19,6 +19,7 @@ from fastapi.responses import StreamingResponse
 
 # Team auto-router (mode="auto"): local fastembed routing, zero new deps.
 from ...agent.bots import TEAM_MARKER, team_followup_messages
+from ...agent.chat_mode import CURRENT_MODE
 from ...agent.context import CURRENT_SESSION_ID
 from ...agent.loop import Agent
 from ...agent.team_router import RECENT_LINES, route_team_decision
@@ -149,6 +150,8 @@ async def chat_stream_route(
                 "message": "the session context is being cleared; retry in a moment",
             },
         )
+    # Explicit request mode wins and is persisted; absent => the session's last mode.
+    _turn_mode = store.resolve_mode(session.id, req.mode)
     _active_runner = _get_running_turn(session.id)
     if _active_runner is not None:
         if _is_slash_command(req.message) or req.attachments:
@@ -163,7 +166,7 @@ async def chat_stream_route(
                     ),
                 },
             )
-        _qid = _active_runner.enqueue(req.message, origin=_surface)
+        _qid = _active_runner.enqueue(req.message, origin=_surface, mode=_turn_mode)
         if _qid is not None:
             from ..events import SessionEvent as _SessionEvent
             from ..message_display import display_user_text as _display_text
@@ -262,6 +265,7 @@ async def chat_stream_route(
         # (generators carry their own context) so concurrent
         # streams don't stomp on each other.
         token = CURRENT_SESSION_ID.set(session.id)
+        _mode_token = CURRENT_MODE.set(_turn_mode)
         from ...agent.context import ALLOWED_TOOLS, allowed_tools_for_context
         _allowed_token = ALLOWED_TOOLS.set(
             allowed_tools_for_context(getattr(session, "context", None))
@@ -296,6 +300,7 @@ async def chat_stream_route(
                     yield chunk
             finally:
                 CURRENT_SESSION_ID.reset(token)
+                CURRENT_MODE.reset(_mode_token)
                 ALLOWED_TOOLS.reset(_allowed_token)
                 tracker.done(turn_job_id, publish_fn=_publish_job_event)
                 if _inflight_turns.get(session.id) is current:
@@ -561,6 +566,7 @@ async def chat_stream_route(
                 routing_result.as_event_payload() if routing_result else None
             ),
             reasoning=req.reasoning,
+            mode=_turn_mode,
         )
         try:
             runner.start()
@@ -680,6 +686,7 @@ async def chat_stream_route(
         finally:
             try:
                 CURRENT_SESSION_ID.reset(token)
+                CURRENT_MODE.reset(_mode_token)
                 ALLOWED_TOOLS.reset(_allowed_token)
             except ValueError:
                 log.debug("CURRENT_SESSION_ID reset across contexts")

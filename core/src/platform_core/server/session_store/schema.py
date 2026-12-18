@@ -284,6 +284,12 @@ def _ensure_session_archive_columns(db) -> None:
     if "team" not in cols:
         db.execute("ALTER TABLE sessions ADD COLUMN team TEXT")
         db.commit()
+    # Chat mode (auto|plan|execute) of the session's last turn: turns that carry
+    # no ``mode`` of their own (hitl resume, retry-with, queued/background
+    # follow-ups) reuse it so plan mode cannot leak into an auto turn.
+    if "mode" not in cols:
+        db.execute("ALTER TABLE sessions ADD COLUMN mode TEXT")
+        db.commit()
 
 
 def _ensure_bot_columns(db) -> None:

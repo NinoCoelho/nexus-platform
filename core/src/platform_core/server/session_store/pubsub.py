@@ -367,6 +367,34 @@ class PubSubMixin:
             })
         return out
 
+    def recent_user_choice_answers(
+        self, session_id: str, *, within_minutes: int = 30
+    ) -> list[dict[str, Any]]:
+        """User-answered ``ask_user`` kind=choice events of a session, newest first.
+
+        Only ``status='answered'`` (a human answered, live or parked);
+        ``auto_answered`` (yolo) rows never count. Used by the plan tool to
+        make the phase gate deterministic.
+        """
+        rows = self._hitl_db().execute(
+            "SELECT request_id, answer, payload_json, resolved_at FROM hitl_events "
+            " WHERE session_id = ? AND kind = 'choice' AND status = 'answered' "
+            "   AND resolved_at >= datetime('now', ?) "
+            " ORDER BY resolved_at DESC, ROWID DESC",
+            (session_id, f"-{int(within_minutes)} minutes"),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for rid, answer, payload_json, resolved_at in rows:
+            try:
+                choices = (json.loads(payload_json) if payload_json else {}).get("choices")
+            except (TypeError, json.JSONDecodeError):
+                choices = None
+            out.append({
+                "request_id": rid, "answer": answer or "",
+                "choices": choices or [], "resolved_at": resolved_at,
+            })
+        return out
+
     def reap_orphaned_hitl_events(self) -> int:
         """Marca como canceladas as pendências do sino sem dono vivo.
 

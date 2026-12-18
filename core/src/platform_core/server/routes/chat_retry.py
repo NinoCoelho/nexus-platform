@@ -129,6 +129,7 @@ async def retry_with(
         attachments=attachments,
         model=f"strategy:{body.routing}" if body.routing else None,
         inference={"reasoning": reasoning} if reasoning else None,
+        mode=store.get_mode(session_id),  # retry keeps the session's last mode
     )
     response = await chat_stream_route(req, request, a, store, tracker)
 

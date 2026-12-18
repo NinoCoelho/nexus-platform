@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import posixpath
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -213,7 +214,43 @@ def read_file(
     return result
 
 
+def _plan_mode_guard(*rel_paths: str) -> None:
+    """Storage-level backstop for chat plan mode (agent/mode_policy.py, layer 4).
+
+    In plan mode only ``plans/`` may change. A refusal here means a tool was
+    mislabeled READ_ONLY in the policy table, so it is logged for fixing.
+    Outside plan mode (auto/execute/background) this is a no-op.
+    """
+    from .agent.chat_mode import is_plan_mode
+
+    if not is_plan_mode():
+        return
+    for rel in rel_paths:
+        norm = posixpath.normpath(normalize_rel(rel))  # defeats plans/../x
+        if norm == "plans" or norm.startswith("plans/"):
+            continue
+        import logging
+
+        logging.getLogger(__name__).warning(
+            "plan-mode policy violation: vault write to %r refused", norm
+        )
+        from .vault_rules import ReservedPathError
+
+        raise ReservedPathError(
+            f"plan mode: vault writes are limited to plans/ (refused {norm!r}). "
+            "Add this change as a step in the plan instead."
+        )
+
+
+def assert_vault_writable(*rel_paths: str) -> None:
+    """Public plan-mode check for writers that bypass :func:`write_file`
+    (direct ``write_text`` into the vault). Raises ``ReservedPathError`` in
+    plan mode for anything outside ``plans/``; no-op otherwise."""
+    _plan_mode_guard(*rel_paths)
+
+
 def write_file(rel_path: str, content: str) -> None:
+    _plan_mode_guard(rel_path)
     if len(content.encode("utf-8", errors="replace")) > _MAX_SIZE:
         raise ValueError("content exceeds 1 MiB limit")
     root = _vault_root()
@@ -335,6 +372,7 @@ def _post_remove_hooks(rel_paths: list[str]) -> None:
 
 
 def delete(rel_path: str, recursive: bool = False) -> None:
+    _plan_mode_guard(rel_path)
     import shutil
     root = _vault_root()
     full = _safe_resolve(rel_path, root)
@@ -365,6 +403,7 @@ def delete(rel_path: str, recursive: bool = False) -> None:
 
 
 def move(from_path: str, to_path: str) -> None:
+    _plan_mode_guard(from_path, to_path)
     root = _vault_root()
     src = _safe_resolve(from_path, root)
     dst = _safe_resolve(to_path, root)
@@ -415,6 +454,7 @@ def move(from_path: str, to_path: str) -> None:
 
 
 def write_file_bytes(rel_path: str, data: bytes) -> None:
+    _plan_mode_guard(rel_path)
     if len(data) > _MAX_BINARY_SIZE:
         raise ValueError(
             f"content exceeds {_MAX_BINARY_SIZE // (1024 * 1024)} MiB limit"
@@ -447,6 +487,7 @@ def write_file_bytes(rel_path: str, data: bytes) -> None:
 
 
 def create_folder(rel_path: str) -> None:
+    _plan_mode_guard(rel_path)
     root = _vault_root()
     full = _safe_resolve(rel_path, root)
     full.mkdir(parents=True, exist_ok=True)

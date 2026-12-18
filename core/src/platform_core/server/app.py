@@ -575,6 +575,7 @@ def create_app(
     from .routes.costs import router as costs_router
     from .routes.credentials import router as credentials_router
     from .routes.dream import router as dream_router
+    from .routes.plans import router as plans_router
     from .routes.ext import router as ext_router
     from .routes.ext_delegate import router as ext_delegate_router
     from .routes.graph import router as graph_router
@@ -648,6 +649,7 @@ def create_app(
     app.include_router(workflows_router)
     app.include_router(cookies_router)
     app.include_router(dream_router)
+    app.include_router(plans_router)
     app.include_router(mcp_router)
     app.include_router(jobs_router)
     app.include_router(update_router)

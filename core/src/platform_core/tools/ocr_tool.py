@@ -94,6 +94,11 @@ def _read_cached(full: Path) -> str | None:
 
 def _write_cached(full: Path, text: str) -> None:
     sidecar = _sidecar_path(full)
+    from ..agent.chat_mode import is_plan_mode
+
+    if is_plan_mode():  # plan mode is read-only: skip the cache (backstop; the tool is denied anyway)
+        log.info("ocr_image: sidecar not written in plan mode")
+        return
     try:
         sidecar.write_text(text, encoding="utf-8")
         # Make sure the cache mtime is >= the source mtime so the

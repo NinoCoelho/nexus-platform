@@ -37,6 +37,7 @@ from ..schemas import (
 from ._sse import keepalive
 from ._streaming import TurnAccumulator
 from ...skills.types import Skill as _SkillModel
+from ...agent.chat_mode import CURRENT_MODE
 from ...agent.context import CURRENT_SESSION_ID
 from ...agent.llm import LLMTransportError, MalformedOutputError
 from ...agent.loop import Agent
@@ -386,6 +387,7 @@ async def chat(
     # the ContextVar. Reset on exit so follow-up code — and
     # concurrent unrelated requests — don't inherit stale state.
     token = CURRENT_SESSION_ID.set(session.id)
+    mode_token = CURRENT_MODE.set(store.resolve_mode(session.id, req.mode))
     from ...agent.llm.reasoning_ctx import CURRENT_REASONING
 
     reasoning_token = CURRENT_REASONING.set(req.reasoning)
@@ -436,6 +438,7 @@ async def chat(
         routing = routing_meta.summary()
     finally:
         CURRENT_SESSION_ID.reset(token)
+        CURRENT_MODE.reset(mode_token)
         CURRENT_REASONING.reset(reasoning_token)
     store.replace_history(session.id, turn.messages)
     # Fold the turn's usage into the session — see session_store.bump_usage.

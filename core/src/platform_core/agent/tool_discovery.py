@@ -115,6 +115,8 @@ _DEFAULT_CORE = frozenset({
     # machine task, so hiding it behind tool_search costs a discovery round-trip
     # (and small models re-search instead of calling it). Inert when unregistered.
     "list_devices",
+    # Phased plan files (Plan/Execute chat modes); must be callable without discovery.
+    "plan",
     # Corporate KB (registered by the platform worker only when there is
     # content to consult; filtered out below when absent).
     "kb_search", "kb_read", "kb_propose",

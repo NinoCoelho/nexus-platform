@@ -572,6 +572,11 @@ def _read_all(full: Path) -> tuple[list[str], list[list[str]]]:
 
 
 def _write_all(full: Path, header: list[str], rows: list[list[str]]) -> None:
+    try:
+        rel = full.relative_to(vault._vault_root()).as_posix()
+    except ValueError:
+        rel = full.name  # outside the vault root: still refuse outside plans/
+    vault.assert_vault_writable(rel)  # plan-mode backstop; no-op otherwise
     buf = io.StringIO(newline="")
     writer = csv.writer(buf, delimiter=_delim_for(full))
     writer.writerow(header)

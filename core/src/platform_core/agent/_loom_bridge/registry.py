@@ -128,6 +128,7 @@ def build_tool_registry(
     from platform_core.tools.team_package import TEAM_PACKAGE_TOOL, handle_team_package
     from platform_core.tools.kanban_query_tool import KANBAN_QUERY_TOOL, handle_kanban_query_tool
     from platform_core.tools.kanban_tool import KANBAN_MANAGE_TOOL, handle_kanban_tool
+    from platform_core.tools.plan_tool import PLAN_TOOL, handle_plan_tool
     from platform_core.tools.memory_tool import MEMORY_READ_TOOL, MEMORY_WRITE_TOOL, MemoryHandler
     from platform_core.tools.nexus_kb import NEXUS_KB_TOOL, handle_nexus_kb_search
     from platform_core.tools.ocr_tool import OCR_IMAGE_TOOL, handle_ocr_image_tool
@@ -508,6 +509,7 @@ def build_tool_registry(
         (HTTP_CALL_TOOL, _http_call),
         (VAULT_SEMANTIC_SEARCH_TOOL, _vault_semantic_search),
         (KANBAN_MANAGE_TOOL, handle_kanban_tool),
+        (PLAN_TOOL, handle_plan_tool),
         (KANBAN_QUERY_TOOL, handle_kanban_query_tool),
         (CALENDAR_MANAGE_TOOL, handle_calendar_tool),
         (DISPATCH_CARD_TOOL, _dispatch_card),
@@ -550,6 +552,10 @@ def build_tool_registry(
     # redirecionadas ou recusadas pelos wrappers acima.
     from platform_core.agent.loop.repeat_guard import install_repeat_guard
 
+    # Plan mode: hides/rejects non-read-only tools. Pass-through in auto/execute.
+    from platform_core.agent.mode_policy import install_mode_guard
+
+    install_mode_guard(registry)
     install_repeat_guard(registry)
 
     return registry

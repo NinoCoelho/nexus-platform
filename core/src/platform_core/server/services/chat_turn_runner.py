@@ -24,6 +24,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from ...agent.chat_mode import CURRENT_MODE, normalize_mode
 from ...agent.context import CURRENT_SESSION_ID
 from ..events import SessionEvent
 from ..routes._streaming import TurnAccumulator
@@ -50,6 +51,8 @@ class QueuedInput:
     # running turn and the last-mentioned persona wins, so the fan-out
     # silently breaks (and a bot→bot cascade would loop inside one turn).
     chain_only: bool = False
+    # Chat mode this input runs under (auto|plan|execute).
+    mode: str = "auto"
 
 
 @dataclass
@@ -81,6 +84,9 @@ class ChatTurnRunner:
     routing: dict[str, Any] | None = None
     # Nível de raciocínio pedido pelo cliente (já normalizado); None = sem pedido.
     reasoning: str | None = None
+    # Chat mode of the turn now running; None => the session's persisted mode
+    # (turns without a client request: delegate reports, launcher, resume).
+    mode: str | None = None
     acc: TurnAccumulator = field(default_factory=TurnAccumulator)
     task: asyncio.Task[Any] | None = None
     started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
@@ -159,7 +165,9 @@ class ChatTurnRunner:
 
     # ── Queue (messages sent while this turn runs) ──────────────────────
 
-    def enqueue(self, text: str, origin: str = "web", *, chain_only: bool = False) -> str | None:
+    def enqueue(
+        self, text: str, origin: str = "web", *, chain_only: bool = False, mode: str | None = None
+    ) -> str | None:
         """Queue a follow-up message for mid-turn injection or chaining.
 
         Returns the queue id, or ``None`` when the runner already
@@ -172,8 +180,24 @@ class ChatTurnRunner:
         if self._finalized:
             return None
         qid = uuid4().hex[:12]
-        self.queue.append(QueuedInput(qid=qid, text=text, origin=origin, chain_only=chain_only))
+        # No explicit mode => inherit the running turn's. A different mode must
+        # never be injected into the running turn (it would run under the
+        # wrong mode): it chains as its own turn instead.
+        cur = self._effective_mode()
+        eff = normalize_mode(mode) if mode else cur
+        chain_only = chain_only or eff != cur
+        self.queue.append(
+            QueuedInput(qid=qid, text=text, origin=origin, chain_only=chain_only, mode=eff)
+        )
         return qid
+
+    def _effective_mode(self) -> str:
+        if self.mode is None:
+            try:
+                self.mode = self.store.get_mode(self.session_id)
+            except Exception:  # noqa: BLE001 - store without the column
+                self.mode = "auto"
+        return normalize_mode(self.mode)
 
     def remove_queued(self, qid: str) -> bool:
         """Drop a still-queued message (user clicked the chip's × )."""
@@ -250,6 +274,10 @@ class ChatTurnRunner:
         self.acc = TurnAccumulator()
         self.started_at = datetime.now(UTC)
         self.origin = nxt.origin
+        # Each queued turn runs under its own mode (this runs inside ``_run``'s
+        # task, so the ContextVar set is visible to the whole chained turn).
+        self.mode = nxt.mode
+        CURRENT_MODE.set(nxt.mode)
         # Chained turn speaks with the queued message's surface — keep the
         # gate + prompt surface block in sync (same rationale as drain_pending).
         from ...agent.context import TURN_SURFACE
@@ -344,6 +372,7 @@ class ChatTurnRunner:
 
     async def _run(self) -> None:
         token = CURRENT_SESSION_ID.set(self.session_id)
+        mode_token = CURRENT_MODE.set(self._effective_mode())
         from ...agent.llm import routing_meta
         from ...agent.llm.reasoning_ctx import CURRENT_REASONING
         from ...agent.context import TURN_SURFACE
@@ -477,6 +506,7 @@ class ChatTurnRunner:
                 CURRENT_SESSION_ID.reset(token)
                 TURN_SURFACE.reset(surface_token)
                 CURRENT_REASONING.reset(reasoning_token)
+                CURRENT_MODE.reset(mode_token)
             except ValueError:
                 log.debug("CURRENT_SESSION_ID reset across contexts")
 

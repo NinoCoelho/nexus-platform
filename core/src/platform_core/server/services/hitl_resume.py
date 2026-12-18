@@ -58,6 +58,8 @@ class PreparedResume:
     parked_store_len: int | None = None
     # Nível de raciocínio do turno que estacionou (None = padrão do gateway).
     reasoning: str | None = None
+    # Chat mode of the session's last turn (plan must stay plan across the park).
+    mode: str = "auto"
 
 
 async def prepare_parked_resume(
@@ -125,6 +127,7 @@ async def prepare_parked_resume(
         snapshot_len=len(snapshot),
         parked_store_len=row.get("parked_store_len"),
         reasoning=_parked_reasoning(store, request_id, session_id),
+        mode=store.get_mode(session_id),
     )
 
 
@@ -225,6 +228,9 @@ async def drive_parked_resume(
     # Reaplica o nível de raciocínio do turno que estacionou: sem isso o resume
     # saía sem o cabeçalho e o gateway caía no padrão.
     reasoning_token = CURRENT_REASONING.set(prepared.reasoning)
+    from ...agent.chat_mode import CURRENT_MODE
+
+    mode_token = CURRENT_MODE.set(prepared.mode)
     current = asyncio.current_task()
     if task_registry is not None and current is not None:
         task_registry[session_id] = current
@@ -338,6 +344,10 @@ async def drive_parked_resume(
             CURRENT_REASONING.reset(reasoning_token)
         except ValueError:
             log.debug("CURRENT_REASONING reset across contexts (hitl resume)")
+        try:
+            CURRENT_MODE.reset(mode_token)
+        except ValueError:
+            log.debug("CURRENT_MODE reset across contexts (hitl resume)")
         if task_registry is not None and task_registry.get(session_id) is current:
             task_registry.pop(session_id, None)
         # Terminal marker for bus subscribers — the web UI's turn
