@@ -127,6 +127,7 @@ READ_ONLY: dict[str, frozenset[str]] = {
     "ontology_manage": _s("view"),
     "manage_heartbeat": _s("list"),
     "workflow_manage": _s("list", "get", "validate", "status", "runs"),
+    "dashboard_publish_manage": _s("list", "get", "preview"),
     "bot_config": _s("list", "get"),
     "teams": _s("list"),
     "nexus_sessions": _s("projects", "sessions", "read"),
@@ -211,6 +212,10 @@ MUTATING: dict[str, frozenset[str]] = {
     ),
     "site_credentials": _s("save", "fill", "delete"),
     "workflow_manage": _s("save", "delete", "enable", "disable", "run", "resume"),
+    "dashboard_publish_manage": _s(
+        "create", "save", "add_widget", "update_widget", "remove_widget", "set_data",
+        "import_app_widget", "publish", "unpublish", "set_access", "regenerate_slug",
+    ),
     "page": _s(
         "click", "type", "scroll", "navigate", "js", "extract", "save_flow",
         "replay", "flows",
