@@ -51,7 +51,7 @@
 .vault-banner { margin: var(--space-3) var(--space-6) 0; padding: var(--space-2) var(--space-3); display: flex; gap: var(--space-3); align-items: center; font-size: var(--text-sm); }
 .vault-banner .banner-dismiss { margin-left: auto; background: none; border: none; color: inherit; cursor: pointer; }
 .vault-toolbar {
-  display: flex; align-items: center; gap: var(--space-2);
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
   padding: var(--space-3) var(--space-6); border-bottom: 1px solid var(--border);
 }
 .vault-crumb { margin-right: auto; min-width: 0; display: flex; flex-direction: column; }

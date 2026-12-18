@@ -134,3 +134,23 @@ test("dashboardUrl: endereço fixo, modo TV", () => {
   assert.equal(m.dashboardUrl("https://x.io/", "vendas-ab12cd"), "https://x.io/d/vendas-ab12cd");
   assert.equal(m.dashboardUrl("https://x.io", "a", true), "https://x.io/d/a?tv=1");
 });
+
+test("slides/note: draft <-> payload preserva config existente e limpa chaves do outro tipo", () => {
+  const w = { id: "w", type: "slides", source: "a.md", x: 0, y: 0, w: 6, h: 5, config: { title: "T", refresh: "1m", interval: 20, speed: 1.5, max_level: 2, include_intro: false, extra: 1 } };
+  const d = m.draftFromWidget(w);
+  assert.deepEqual([d.interval, d.speed, d.maxLevel, d.includeIntro], ["20", 1.5, 2, false]);
+  const p = m.draftToPayload({ ...d, interval: "manual" }, w.config);
+  assert.deepEqual(p.config, { title: "T", refresh: "1m", interval: "manual", speed: 1.5, max_level: 2, include_intro: false, extra: 1 });
+  const note = m.draftToPayload({ ...d, type: "note", section: "A > B", includeChildren: false }, w.config);
+  assert.deepEqual(note.config, { title: "T", refresh: "1m", extra: 1, section: "A > B", include_children: false });
+  const whole = m.draftToPayload({ ...d, type: "note", section: "" }, note.config);
+  assert.equal("section" in whole.config || "include_children" in whole.config, false);
+});
+
+test("validateDraft: slides valida intervalo, velocidade e nível", () => {
+  const ok = { ...m.emptyDraft("slides"), path: "a.md" };
+  assert.deepEqual(m.validateDraft(ok), []);
+  assert.deepEqual(m.validateDraft({ ...ok, interval: "3", speed: 3, maxLevel: 7 }).sort(),
+    ["dashboards.editor.err.interval", "dashboards.editor.err.maxLevel", "dashboards.editor.err.speed"]);
+  assert.deepEqual(m.newWidgetPayload(ok, []).config.interval, "auto");
+});

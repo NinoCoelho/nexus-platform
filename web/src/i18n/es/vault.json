@@ -136,5 +136,6 @@
   "vault.chart.addWidgets": "Añadir al panel",
   "vault.chart.widgetsAdded": "{n} gráfico(s) añadido(s) al panel de la carpeta",
   "vault.md.mode.visual": "Visual",
-  "vault.md.mode.code": "Código"
+  "vault.md.mode.code": "Código",
+  "vault.toolbar.publishDashboard": "Publicar en dashboard"
 }

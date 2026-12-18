@@ -2,6 +2,7 @@
 import { BASE, appFetch, httpError } from "../apps/http";
 import type { Access, DashboardDoc } from "./editorModel";
 import type { Snapshot } from "./model";
+import { parseOutline, type OutlineSection } from "./slidesModel";
 
 export interface DashboardListItem {
   id: string;
@@ -71,6 +72,8 @@ export const dashboards = {
   removeWidget: (id: string, wid: string) => call<View>("DELETE", `/${enc(id)}/widgets/${enc(wid)}`).then((r) => r.dashboard),
   appWidgets: (folder: string) =>
     call<{ widgets: AppWidget[] }>("GET", `/app-widgets?folder=${enc(folder)}`).then((r) => r.widgets),
+  mdOutline: (path: string): Promise<OutlineSection[]> =>
+    call<{ sections?: unknown }>("GET", `/md-outline?path=${enc(path)}`).then((r) => parseOutline(r.sections)),
   importWidget: (id: string, folder: string, widgetId: string) =>
     call<View>("POST", `/${enc(id)}/import-widget`, { folder, widget_id: widgetId }).then((r) => r.dashboard),
 };

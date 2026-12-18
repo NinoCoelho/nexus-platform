@@ -1,4 +1,5 @@
 /** Lógica pura do editor de dashboards (sem React; testada em editorModel.test.mjs). */
+import { parseIntervalInput } from "./slidesModel.ts";
 import { applyWidgetRefresh, widgetRefreshOf, type WidgetRefresh } from "./refreshModel.ts";
 
 export const COLS = 12;
@@ -172,6 +173,7 @@ export const WIDGET_TYPES: { type: string; source: SourceKind; w: number; h: num
   { type: "donut", source: "query", w: 4, h: 4 },
   { type: "table", source: "query", w: 6, h: 4 },
   { type: "note", source: "path", w: 4, h: 4 },
+  { type: "slides", source: "path", w: 6, h: 5 },
   { type: "kanban", source: "path", w: 8, h: 5 },
   { type: "csv", source: "path", w: 6, h: 4 },
   { type: "datatable", source: "path", w: 6, h: 4 },
@@ -190,7 +192,22 @@ export interface WidgetDraft {
   query: string;
   text: string;
   refresh: WidgetRefresh;
+  /** note: referência do trecho ("" = documento inteiro) e se inclui subseções. */
+  section: string;
+  includeChildren: boolean;
+  /** slides: "auto" | "manual" | segundos (como texto do formulário). */
+  interval: string;
+  speed: number;
+  maxLevel: number;
+  includeIntro: boolean;
 }
+
+export const SPEED_MIN = 0.5;
+export const SPEED_MAX = 2;
+const SLIDES_KEYS = ["max_level", "interval", "speed", "include_intro"] as const;
+const SECTION_KEYS = ["section", "include_children"] as const;
+
+const numOr = (v: unknown, fb: number): number => (typeof v === "number" && Number.isFinite(v) ? v : fb);
 
 export function draftFromWidget(w: EditorWidget): WidgetDraft {
   const src = w.source;
@@ -204,10 +221,18 @@ export function draftFromWidget(w: EditorWidget): WidgetDraft {
     query: typeof o.query === "string" ? o.query : "",
     text: typeof w.config.text === "string" ? w.config.text : "",
     refresh: widgetRefreshOf(w.config),
+    section: typeof w.config.section === "string" ? w.config.section : "",
+    includeChildren: w.config.include_children !== false,
+    interval: w.config.interval === "manual" ? "manual" : typeof w.config.interval === "number" ? String(w.config.interval) : "auto",
+    speed: numOr(w.config.speed, 1),
+    maxLevel: numOr(w.config.max_level, 6),
+    includeIntro: w.config.include_intro !== false,
   };
 }
 
-export const emptyDraft = (type = "kpi"): WidgetDraft => ({ type, title: "", path: "", tables: [], query: "", text: "", refresh: "inherit" });
+export const emptyDraft = (type = "kpi"): WidgetDraft => ({ type, title: "", path: "", tables: [], query: "", text: "", refresh: "inherit",
+  section: "", includeChildren: true, interval: "auto", speed: 1, maxLevel: 6, includeIntro: true,
+});
 
 const SELECT_RE = /^\s*(select|with)\b/i;
 
@@ -222,6 +247,11 @@ export function validateDraft(d: WidgetDraft): string[] {
     if (!d.query.trim()) errs.push("dashboards.editor.err.query");
     else if (!SELECT_RE.test(d.query)) errs.push("dashboards.editor.err.select");
   }
+  if (d.type === "slides") {
+    if (parseIntervalInput(d.interval) === null) errs.push("dashboards.editor.err.interval");
+    if (!(d.speed >= SPEED_MIN && d.speed <= SPEED_MAX)) errs.push("dashboards.editor.err.speed");
+    if (!Number.isInteger(d.maxLevel) || d.maxLevel < 1 || d.maxLevel > 6) errs.push("dashboards.editor.err.maxLevel");
+  }
   return errs;
 }
 
@@ -230,6 +260,18 @@ export function draftToPayload(d: WidgetDraft, merge: Record<string, unknown> = 
   const config: Record<string, unknown> = applyWidgetRefresh(merge, d.refresh ?? "inherit");
   if (d.title.trim()) config.title = d.title.trim(); else delete config.title;
   if (d.type === "text") { if (d.text) config.text = d.text; else delete config.text; }
+  for (const k of d.type === "slides" ? [] : SLIDES_KEYS) delete config[k];
+  for (const k of d.type === "note" ? [] : SECTION_KEYS) delete config[k];
+  if (d.type === "slides") {
+    config.max_level = d.maxLevel;
+    config.interval = parseIntervalInput(d.interval) ?? "auto";
+    config.speed = d.speed;
+    config.include_intro = d.includeIntro;
+  }
+  if (d.type === "note") {
+    if (d.section.trim()) { config.section = d.section; config.include_children = d.includeChildren; }
+    else for (const k of SECTION_KEYS) delete config[k];
+  }
   const kind = sourceKind(d.type);
   const out: { type: string; source?: unknown; config: Record<string, unknown> } = { type: d.type, config };
   if (kind === "path") out.source = d.path.trim();

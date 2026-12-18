@@ -4,18 +4,23 @@ import { Input } from "../Input";
 import { Dialog, toast } from "../ui";
 import { useT } from "../../i18n";
 import { DashboardApiError, dashboards, type DashboardListItem } from "./api";
-import { suggestDashboardTitle } from "./publishModel";
+import { mdBaseName, mdPublishDraft, mdPublishPayload, mdPublishReady, sectionTitleOf, suggestDashboardTitle, type MdPublishMode } from "./publishModel";
+import SectionPicker from "./SectionPicker";
 import "../../styles/dashboards.css";
 
 /** Evento global para abrir um dashboard na tela Dashboards (tratado em App.tsx). */
 export const OPEN_DASHBOARD_EVENT = "nxp:open-dashboard";
 
-/** "Publicar em dashboard": copia um widget de um app para um dashboard existente ou novo (mesmo caminho do "Trazer de um app"). */
-export default function PublishWidgetDialog({ open, folder, widgetId, widgetTitle, onClose }: {
+/**
+ * "Publicar em dashboard": copia um widget de um app (folder/widgetId) ou cria um widget a partir de um .md do vault (md.path:
+ * documento inteiro, uma seção ou slideshow) em um dashboard existente ou novo.
+ */
+export default function PublishWidgetDialog({ open, folder = "", widgetId = "", widgetTitle, md, onClose }: {
   open: boolean;
-  folder: string;
-  widgetId: string;
+  folder?: string;
+  widgetId?: string;
   widgetTitle?: string | null;
+  md?: { path: string };
   onClose: () => void;
 }) {
   const { t } = useT();
@@ -24,18 +29,22 @@ export default function PublishWidgetDialog({ open, folder, widgetId, widgetTitl
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [mode, setMode] = useState<MdPublishMode>("whole");
+  const [section, setSection] = useState("");
+  const [children, setChildren] = useState(true);
 
   useEffect(() => {
     if (!open) return;
     let off = false;
     setItems(null); setErr(""); setBusy(false);
-    setTitle(suggestDashboardTitle(widgetTitle, folder));
+    setMode("whole"); setSection(""); setChildren(true);
+    setTitle(md ? mdBaseName(md.path).slice(0, 80) : suggestDashboardTitle(widgetTitle, folder));
     dashboards.list()
       .then((l) => { if (!off) { setItems(l); setTarget(l[0]?.id ?? "new"); } })
       .catch((e) => { if (!off) { setItems([]); setTarget("new"); setErr(failMsg(e)); } });
     return () => { off = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, folder, widgetId]);
+  }, [open, folder, widgetId, md?.path]);
 
   const failMsg = (e: unknown) => {
     if (e instanceof DashboardApiError && e.status === 403) return t("dashboards.pubw.err.disabled");
@@ -50,7 +59,13 @@ export default function PublishWidgetDialog({ open, folder, widgetId, widgetTitl
     try {
       const id = isNew ? (await dashboards.create(title.trim())).id : target;
       let d;
-      try { d = await dashboards.importWidget(id, folder, widgetId); } catch (e) {
+      try {
+        if (md) {
+          const existing = isNew ? [] : (await dashboards.get(id)).dashboard.widgets;
+          const draft = mdPublishDraft(mode, md.path, section, sectionTitleOf(section), children);
+          d = await dashboards.addWidget(id, mdPublishPayload(draft, existing));
+        } else d = await dashboards.importWidget(id, folder, widgetId);
+      } catch (e) {
         if (isNew) await dashboards.remove(id).catch(() => undefined); // não deixa dashboard vazio órfão
         throw e;
       }
@@ -65,13 +80,35 @@ export default function PublishWidgetDialog({ open, folder, widgetId, widgetTitl
 
   const ready = items !== null;
   return (
-    <Dialog open={open} title={t("dashboards.pubw.title")} onClose={onClose}
+    <Dialog open={open} title={t(md ? "dashboards.pubmd.title" : "dashboards.pubw.title")} onClose={onClose}
       actions={<>
         <Button variant="secondary" onClick={onClose}>{t("common.cancel")}</Button>
-        <Button variant="primary" loading={busy} disabled={!ready || (target === "new" && !title.trim())} onClick={() => void submit()}>{t("dashboards.pubw.submit")}</Button>
+        <Button variant="primary" loading={busy} disabled={!ready || (target === "new" && !title.trim()) || (!!md && !mdPublishReady(mode, section))} onClick={() => void submit()}>{t("dashboards.pubw.submit")}</Button>
       </>}>
       <div className="de-form">
-        <span className="help">{t("dashboards.pubw.help")}</span>
+        <span className="help">{t(md ? "dashboards.pubmd.help" : "dashboards.pubw.help")}</span>
+        {md && (
+          <>
+            <ul className="de-pubmd-modes" role="radiogroup" aria-label={t("dashboards.pubmd.mode")}>
+              {(["whole", "section", "slides"] as const).map((m) => (
+                <li key={m}><label>
+                  <input type="radio" name="pubmd-mode" checked={mode === m} onChange={() => setMode(m)} />
+                  <span><strong>{t(`dashboards.pubmd.mode.${m}` as never)}</strong><small>{t(`dashboards.pubmd.mode.${m}.hint` as never)}</small></span>
+                </label></li>
+              ))}
+            </ul>
+            {mode === "section" && (
+              <div className="field">
+                <label htmlFor="pubmd-section">{t("dashboards.section.label")}</label>
+                <SectionPicker id="pubmd-section" path={md.path} value={section} whole={false} onChange={setSection} />
+                <label className="de-check">
+                  <input type="checkbox" checked={children} onChange={(e) => setChildren(e.target.checked)} />
+                  {t("dashboards.section.children")}
+                </label>
+              </div>
+            )}
+          </>
+        )}
         {!ready && <p className="de-note">{t("dashboards.loading")}</p>}
         {ready && (
           <ul className="de-import-list de-pubw-list" role="radiogroup" aria-label={t("dashboards.pubw.existing")}>

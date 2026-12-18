@@ -10,6 +10,8 @@ import MarkdownEditor from "../components/markdown/MarkdownEditor";
 import LinksPanel from "../components/vault/LinksPanel";
 import HistoryPanel from "../components/vault/HistoryPanel";
 import DispatchDialog from "../components/vault/DispatchDialog";
+import PublishWidgetDialog from "../components/dashboards/PublishWidgetDialog";
+import { useDashboardsAllowed } from "../components/dashboards/useDashboardsAllowed";
 import PublishKbDialog from "../components/vault/PublishKbDialog";
 import VisualizeDialog from "../components/vault/VisualizeDialog";
 import { insertAfterTable, type MdTable } from "../components/markdown/chartSpec";
@@ -148,6 +150,8 @@ export default function Vault({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [dispatchOpen, setDispatchOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
+  const [dashPubOpen, setDashPubOpen] = useState(false);
+  const dashboardsAllowed = useDashboardsAllowed();
   const [kbWritable, setKbWritable] = useState(false);
   const [linksKey, setLinksKey] = useState(0);
 
@@ -595,6 +599,7 @@ export default function Vault({
               {!editing && <Button variant="ghost" size="compact" onClick={() => { setMovePath(selected); setMoving(true); }}>{t("vault.toolbar.move")}</Button>}
               {!editing && isMd && <Button variant="ghost" size="compact" onClick={() => setDispatchOpen(true)}>{t("vault.toolbar.sendToBot")}</Button>}
               {!editing && isMd && kbWritable && <Button variant="ghost" size="compact" onClick={() => setPublishOpen(true)}>{t("vault.toolbar.publishKb")}</Button>}
+              {!editing && isMd && dashboardsAllowed && <Button variant="ghost" size="compact" onClick={() => setDashPubOpen(true)}>{t("vault.toolbar.publishDashboard")}</Button>}
               {!editing && isMd && <Button variant="ghost" size="compact" onClick={() => void exportPdf()}>{t("vault.toolbar.pdf")}</Button>}
               {!editing && isMd && <Button variant="ghost" size="compact" onClick={printNote}>{t("vault.toolbar.print")}</Button>}
               {!editing && <Button variant="ghost" size="compact" onClick={() => setHistoryOpen(true)}>{t("vault.toolbar.history")}</Button>}
@@ -721,6 +726,9 @@ export default function Vault({
           onClose={() => setPublishOpen(false)}
           onPublished={() => undefined}
         />
+      )}
+      {selected && isMd && dashboardsAllowed && (
+        <PublishWidgetDialog open={dashPubOpen} md={{ path: selected }} onClose={() => setDashPubOpen(false)} />
       )}
       {selected && (
         <DispatchDialog

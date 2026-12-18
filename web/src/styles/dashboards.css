@@ -160,3 +160,46 @@
 .de-refresh .input { width: auto; min-width: 190px; padding-block: 3px; }
 .de-refresh .de-note { padding: 0; flex: 1; min-width: 160px; }
 .dash-stamp-auto { margin-left: 6px; opacity: 0.6; vertical-align: -1px; }
+
+/* ── Slides (widget de slideshow de um .md) ───────────────────────────── */
+.dash-slides { position: relative; height: 100%; display: flex; flex-direction: column; outline: none; min-height: 0; }
+.dash-slides:focus-visible { box-shadow: 0 0 0 2px var(--accent, #6b8afd) inset; border-radius: 6px; }
+.dash-slide-stage { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.dash-slide { flex: 1; min-height: 0; display: flex; flex-direction: column; animation: dash-slide-in .35s ease; }
+@keyframes dash-slide-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .dash-slide { animation: none; }
+  .dash-slides-prog i { transition: none; }
+}
+.dash-slide-title { margin: 0 0 8px; font-weight: 700; line-height: 1.2; color: var(--text-primary, inherit); }
+.dash-slide-title small { margin-left: 8px; font-size: var(--text-xs); font-weight: 500; color: var(--text-muted); }
+.dash-slide-title.lvl-1 { font-size: 1.7em; }
+.dash-slide-title.lvl-2 { font-size: 1.45em; }
+.dash-slide-title.lvl-3 { font-size: 1.25em; }
+.dash-slide-title.lvl-4 { font-size: 1.1em; }
+.dash-slide-title.lvl-5, .dash-slide-title.lvl-6 { font-size: 1em; }
+.dash-slide-body { flex: 1; min-height: 0; font-size: var(--text-sm); }
+.dash-slide-body.is-fill { overflow: hidden; display: flex; flex-direction: column; }
+.dash-slide-body.is-fill > * { flex: 1; min-height: 0; margin: 0; }
+.dash-slide-body.is-fill .rm-chart, .dash-slide-body.is-fill .rm-mermaid { max-height: calc(var(--slide-h) - 48px); overflow: auto; }
+.dash-slide-body.is-fill .rm-mermaid svg { width: 100%; max-width: 100%; height: calc(var(--slide-h) - 96px); max-height: none; }
+.dash-slide-body.is-fill table { margin: 0; }
+.dash-slides-bar { display: flex; align-items: center; gap: 6px; padding-top: 6px; color: var(--text-muted); }
+.dash-slides-dots { display: flex; align-items: center; gap: 5px; flex: 1; justify-content: center; }
+.dash-slides-dots button { width: 7px; height: 7px; padding: 0; border-radius: 50%; border: 0; background: var(--border); cursor: pointer; }
+.dash-slides-dots button.is-on { background: var(--accent, currentColor); }
+.dash-slides-count { margin-left: auto; font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--text-muted); opacity: .8; }
+.dash-slides-count.is-tv { position: absolute; right: 4px; bottom: 6px; }
+.dash-slides-prog { height: 2px; margin-top: 4px; background: var(--border); border-radius: 2px; overflow: hidden; }
+.dash-slides-prog i { display: block; height: 100%; width: 100%; background: var(--accent, currentColor); transform-origin: left; transition: transform .12s linear; }
+.dash-slides-prog.is-paused i { opacity: .45; }
+.dash-slides.is-tv .dash-slide-title.lvl-1 { font-size: 2.2em; }
+.dash-slides.is-tv .dash-slide-body { font-size: var(--text-base, 1rem); }
+
+/* Editor: campos do slides/trecho e diálogo de publicar .md */
+.de-check { display: flex; align-items: center; gap: 6px; font-size: var(--text-sm); }
+.de-row { display: flex; gap: 8px; align-items: center; }
+.de-num { width: 90px; }
+.de-pubmd-modes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.de-pubmd-modes label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.de-pubmd-modes small { display: block; color: var(--text-muted); }

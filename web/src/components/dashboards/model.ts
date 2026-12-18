@@ -15,6 +15,15 @@ export interface SnapshotWidget {
   error?: string | null;
 }
 
+/** `data` de um widget `slides` (ver slidesModel.ts): um slide por título, com duração calculada no core. */
+export interface SlidesData {
+  type: "slides";
+  path: string;
+  truncated?: boolean;
+  interval: "auto" | "manual" | number;
+  slides: import("./slidesModel").Slide[];
+}
+
 // Marca única do app (admin → gateway → snapshot): ver web/src/branding.ts.
 export type { Branding } from "../../branding";
 import type { Branding } from "../../branding";

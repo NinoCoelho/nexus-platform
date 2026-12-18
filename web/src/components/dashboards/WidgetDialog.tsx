@@ -3,13 +3,14 @@ import { Button } from "../Button";
 import { Dialog } from "../ui";
 import { useT } from "../../i18n";
 import { REFRESH_VALUES, effectiveRefresh, refreshKey, type RefreshValue, type WidgetRefresh } from "./refreshModel";
+import SectionPicker from "./SectionPicker";
 import VaultPicker from "./VaultPicker";
-import { WIDGET_TYPES, draftFromWidget, emptyDraft, sourceKind, validateDraft, type EditorWidget, type WidgetDraft } from "./editorModel";
+import { SPEED_MAX, SPEED_MIN, WIDGET_TYPES, draftFromWidget, emptyDraft, sourceKind, validateDraft, type EditorWidget, type WidgetDraft } from "./editorModel";
 
 const TABLE_EXTS = [".csv", ".tsv"];
 /** Extensões compatíveis por tipo de widget de arquivo. */
 const PATH_ACCEPT: Record<string, string[] | undefined> = {
-  note: [".md"], kanban: [".md"], calendar: [".md"],
+  note: [".md"], slides: [".md"], kanban: [".md"], calendar: [".md"],
   csv: [".csv", ".tsv"], datatable: [".csv", ".tsv", ".md"],
   image: [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"],
 };
@@ -72,9 +73,58 @@ export default function WidgetDialog({ open, initial, dashboardRefresh, onSave, 
         {(kind === "path" || kind === "opt_path") && (
           <div className="field">
             <label>{t(kind === "path" ? "dashboards.widgetDialog.file" : "dashboards.widgetDialog.fileOpt")}</label>
-            <VaultPicker accept={PATH_ACCEPT[d.type]} label={t("dashboards.widgetDialog.file")} value={d.path ? [d.path] : []} onChange={(v) => set({ path: v[0] ?? "" })} />
+            <VaultPicker accept={PATH_ACCEPT[d.type]} label={t("dashboards.widgetDialog.file")} value={d.path ? [d.path] : []} onChange={(v) => set({ path: v[0] ?? "", section: "" })} />
             <span className="help">{t(`dashboards.hint.${d.type}` as never)}</span>
           </div>
+        )}
+        {d.type === "note" && (
+          <div className="field">
+            <label htmlFor="dw-section">{t("dashboards.section.label")}</label>
+            <SectionPicker id="dw-section" path={d.path} value={d.section} onChange={(section) => set({ section })} />
+            {d.section && (
+              <label className="de-check">
+                <input type="checkbox" checked={d.includeChildren} onChange={(e) => set({ includeChildren: e.target.checked })} />
+                {t("dashboards.section.children")}
+              </label>
+            )}
+          </div>
+        )}
+        {d.type === "slides" && (
+          <>
+            <div className="field">
+              <label htmlFor="dw-interval">{t("dashboards.slides.interval")}</label>
+              <div className="de-row">
+                <select id="dw-interval" className="input" value={d.interval === "auto" || d.interval === "manual" ? d.interval : "secs"}
+                  onChange={(e) => set({ interval: e.target.value === "secs" ? "10" : e.target.value })}>
+                  <option value="auto">{t("dashboards.slides.auto")}</option>
+                  <option value="manual">{t("dashboards.slides.manual")}</option>
+                  <option value="secs">{t("dashboards.slides.fixed")}</option>
+                </select>
+                {d.interval !== "auto" && d.interval !== "manual" && (
+                  <input className="input de-num" type="number" min={5} max={300} step={1} value={d.interval}
+                    aria-label={t("dashboards.slides.seconds")} onChange={(e) => set({ interval: e.target.value })} />
+                )}
+              </div>
+              <span className="help">{t("dashboards.slides.intervalHelp")}</span>
+            </div>
+            <div className="field">
+              <label htmlFor="dw-speed">{t("dashboards.slides.speed", { x: d.speed })}</label>
+              <input id="dw-speed" type="range" min={SPEED_MIN} max={SPEED_MAX} step={0.25} value={d.speed}
+                disabled={d.interval !== "auto"}
+                onChange={(e) => set({ speed: Number(e.target.value) })} />
+            </div>
+            <div className="field">
+              <label htmlFor="dw-maxlevel">{t("dashboards.slides.maxLevel")}</label>
+              <select id="dw-maxlevel" className="input" value={d.maxLevel} onChange={(e) => set({ maxLevel: Number(e.target.value) })}>
+                {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n === 6 ? t("dashboards.slides.allLevels") : `H${n}`}</option>)}
+              </select>
+              <span className="help">{t("dashboards.slides.maxLevelHelp")}</span>
+            </div>
+            <label className="de-check">
+              <input type="checkbox" checked={d.includeIntro} onChange={(e) => set({ includeIntro: e.target.checked })} />
+              {t("dashboards.slides.intro")}
+            </label>
+          </>
         )}
         {kind === "query" && (
           <>
