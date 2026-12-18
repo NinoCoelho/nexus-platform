@@ -448,14 +448,21 @@
 
 /* Modo do chat (Auto · Plan · Execute) */
 .mode-switch {
-  display: inline-flex; height: 30px; padding: 2px; gap: 2px; flex: none;
+  display: inline-flex; align-items: stretch; box-sizing: border-box;
+  height: 30px; padding: 2px; gap: 2px; flex: none;
   border: 1px solid var(--border); border-radius: var(--radius-pill);
+  background: var(--surface);
 }
+/* base.css fixa `button { height: 32px }`: sem o reset abaixo o pill ativo
+   estoura o container (26px úteis). Peso fixo evita o rótulo "pular" ao trocar. */
 .mode-switch button {
+  height: auto; min-width: 52px; padding: 0 12px; display: inline-flex;
+  align-items: center; justify-content: center; line-height: 1;
   border: 0; background: none; color: var(--text-muted); cursor: pointer;
-  padding: 0 10px; border-radius: var(--radius-pill); font: inherit; font-size: var(--text-xs);
+  border-radius: var(--radius-pill); font: inherit; font-size: var(--text-xs); font-weight: 500;
+  transition: background .12s ease, color .12s ease;
 }
 .mode-switch button:hover { color: var(--text); }
-.mode-switch button.on { background: var(--accent-subtle); color: var(--accent); font-weight: 600; }
+.mode-switch button.on { background: var(--accent-subtle); color: var(--accent); }
 .composer--plan .composer-box,
 .composer--execute .composer-box { border-color: var(--accent); }
