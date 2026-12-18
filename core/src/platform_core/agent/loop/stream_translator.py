@@ -86,6 +86,15 @@ class StreamTranslator:
     def materialise_assistant_if_needed(self) -> None:
         if self.materialised_for_iter:
             return
+        # Nothing streamed since the last ``reset_iteration``: this is the
+        # 2nd..Nth call of a tool batch (loom runs them one by one, emitting
+        # start→result per call, and the agent resets after every result).
+        # Appending an empty assistant here splits the batch — the sanitizer
+        # then sees the later results as orphans, drops them and substitutes
+        # "[Tool result unavailable — interrupted before execution]", so the
+        # model re-requests what it already got (observed: 8% of tool messages).
+        if not self.pending_tcs and not self.pending_content_chunks:
+            return
         tcs: list[lt.ToolCall] = []
         for idx in sorted(self.pending_tcs.keys()):
             p = self.pending_tcs[idx]
