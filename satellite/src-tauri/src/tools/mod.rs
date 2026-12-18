@@ -50,6 +50,7 @@ pub const SUPPORTED_TOOLS: &[&str] = &[
     "net_check",
     "sys_check",
     "desktop_observe",
+    "desktop_act",
 ];
 
 /// Streaming de saída (`tool_progress`, §6.4) com spill > 1 MiB.
@@ -149,6 +150,7 @@ pub async fn run(ctx: &Ctx) -> ToolResult {
         "net_check" => net::run(ctx).await,
         "sys_check" => sys::run(ctx).await,
         "desktop_observe" => desktop::run(ctx).await,
+        "desktop_act" => desktop::act(ctx).await,
         other => Err(ToolError::new("unknown_tool", format!("tool '{other}' não existe neste satélite"))),
     }
 }
@@ -183,6 +185,7 @@ pub fn describe(core: &Core, call: &ToolCall) -> Describe {
             command: format!("{} :: {}", s("agent"), s("task")),
             cwd: cwd_of(&s("cwd")),
         },
+        "desktop_act" => Describe { command: format!("desktop {}", crate::tools::desktop::describe_act(a)), cwd: None },
         "browser" => Describe {
             command: format!("browser {} {}", s("action"), if a.get("url").is_some() { s("url") } else { s("selector") }),
             cwd: None,
@@ -193,7 +196,9 @@ pub fn describe(core: &Core, call: &ToolCall) -> Describe {
 
 /// Versão curta e redigida para a lista de atividade/logs.
 pub fn summarize(call: &ToolCall, d: &Describe) -> String {
-    let mut s = if call.tool == "browser" && call.args.get("action").and_then(Value::as_str) == Some("type") {
+    let mut s = if call.tool == "desktop_act" && call.args.get("action").and_then(Value::as_str) == Some("type") {
+        "desktop type (texto oculto)".to_string()
+    } else if call.tool == "browser" && call.args.get("action").and_then(Value::as_str) == Some("type") {
         "browser type (texto oculto)".to_string()
     } else {
         d.command.clone()

@@ -1,5 +1,5 @@
-//! `desktop_observe`: captura a tela (JPEG reduzido) + janela ativa. SOMENTE LEITURA do desktop
-//! (fase 1 do controle de desktop; `desktop_act` vem depois). Implementação própria sobre `xcap`.
+//! `desktop_observe` (captura a tela em JPEG reduzido + janela ativa) e `desktop_act` (mouse e
+//! teclado). Implementação própria sobre `xcap` (captura) e `enigo` (entrada).
 //!
 //! Privacidade: um screenshot pode conter segredos. A tool NÃO está em `is_read_only_call`, então
 //! continua passando pela confirmação/política locais como qualquer tool de risco, e o JPEG nunca
@@ -11,6 +11,9 @@
 
 use super::{Ctx, ToolError, ToolResult};
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// Maior lado da imagem enviada ao modelo.
 const MAX_EDGE: u32 = 1280;
@@ -106,6 +109,278 @@ fn permission_hint(raw: &str) -> ToolError {
     ToolError::new("capture_failed", msg)
 }
 
+
+// ───────────────────────────── desktop_act ─────────────────────────────
+
+/// Parada de emergência. Uma vez ligada, TODA ação é recusada até o usuário retomar LOCALMENTE
+/// (`resume`, chamado pela GUI/atalho do satélite; nenhuma chamada remota alcança isto).
+static HALTED: AtomicBool = AtomicBool::new(false);
+
+pub fn halt() {
+    HALTED.store(true, Ordering::SeqCst);
+}
+pub fn resume() {
+    HALTED.store(false, Ordering::SeqCst);
+    *LAST_POINTER.lock().unwrap() = None;
+}
+pub fn is_halted() -> bool {
+    HALTED.load(Ordering::SeqCst)
+}
+
+/// Onde NÓS deixamos o ponteiro da última vez. Se ele estiver em outro lugar na próxima ação,
+/// um humano mexeu no mouse: pausa tudo (takeover).
+static LAST_POINTER: Mutex<Option<(i32, i32)>> = Mutex::new(None);
+const TAKEOVER_PX: i32 = 8;
+
+const MAX_ACTIONS_PER_MIN: usize = 120;
+const MAX_TYPE_CHARS: usize = 2_000;
+const MAX_WAIT_MS: u64 = 10_000;
+static RECENT: Mutex<Vec<Instant>> = Mutex::new(Vec::new());
+
+fn rate_check(now: Instant, recent: &mut Vec<Instant>) -> bool {
+    recent.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
+    if recent.len() >= MAX_ACTIONS_PER_MIN {
+        return false;
+    }
+    recent.push(now);
+    true
+}
+
+/// Ponto na imagem devolvida por `desktop_observe` → coordenada global da tela.
+pub fn map_point(x: f64, y: f64, img: (u32, u32), screen: (u32, u32), origin: (i32, i32)) -> Option<(i32, i32)> {
+    if x < 0.0 || y < 0.0 || x > img.0 as f64 || y > img.1 as f64 || img.0 == 0 || img.1 == 0 {
+        return None;
+    }
+    let sx = origin.0 as f64 + x * screen.0 as f64 / img.0 as f64;
+    let sy = origin.1 as f64 + y * screen.1 as f64 / img.1 as f64;
+    Some((sx.round() as i32, sy.round() as i32))
+}
+
+#[derive(Debug, PartialEq, Clone)]
+pub enum KeySpec {
+    Named(&'static str),
+    Char(char),
+}
+
+/// "cmd+shift+t" → (modificadores, tecla final). Case-insensitive; uma única tecla final.
+pub fn parse_combo(combo: &str) -> Result<(Vec<&'static str>, KeySpec), String> {
+    let parts: Vec<String> = combo.split('+').map(|p| p.trim().to_lowercase()).filter(|p| !p.is_empty()).collect();
+    let Some((last, mods)) = parts.split_last() else {
+        return Err("combinação vazia".into());
+    };
+    let mut out = Vec::new();
+    for m in mods {
+        out.push(match m.as_str() {
+            "cmd" | "command" | "meta" | "super" | "win" => "meta",
+            "ctrl" | "control" => "ctrl",
+            "alt" | "option" | "opt" => "alt",
+            "shift" => "shift",
+            other => return Err(format!("modificador desconhecido: {other}")),
+        });
+    }
+    const NAMED: &[(&str, &str)] = &[
+        ("enter", "enter"), ("return", "enter"), ("tab", "tab"), ("esc", "escape"), ("escape", "escape"),
+        ("space", "space"), ("backspace", "backspace"), ("delete", "delete"), ("up", "up"), ("down", "down"),
+        ("left", "left"), ("right", "right"), ("home", "home"), ("end", "end"), ("pageup", "pageup"),
+        ("pagedown", "pagedown"),
+        ("f1", "f1"), ("f2", "f2"), ("f3", "f3"), ("f4", "f4"), ("f5", "f5"), ("f6", "f6"),
+        ("f7", "f7"), ("f8", "f8"), ("f9", "f9"), ("f10", "f10"), ("f11", "f11"), ("f12", "f12"),
+    ];
+    if let Some((_, n)) = NAMED.iter().find(|(k, _)| *k == last) {
+        return Ok((out, KeySpec::Named(n)));
+    }
+    let mut it = last.chars();
+    match (it.next(), it.next()) {
+        (Some(c), None) => Ok((out, KeySpec::Char(c))),
+        _ => Err(format!("tecla desconhecida: {last}")),
+    }
+}
+
+/// Texto mostrado na confirmação local: o que será feito, onde (e o texto digitado, que o usuário
+/// precisa ver para aprovar; ele só é ocultado nos logs/atividade).
+pub fn describe_act(a: &Value) -> String {
+    let act = a.get("action").and_then(Value::as_str).unwrap_or("?");
+    let n = |k: &str| a.get(k).and_then(Value::as_f64).map(|v| v.round() as i64);
+    match act {
+        "type" => format!("type {:?}", a.get("text").and_then(Value::as_str).unwrap_or("")),
+        "key" => format!("key {}", a.get("keys").and_then(Value::as_str).unwrap_or("")),
+        "drag" => format!("drag ({:?},{:?}) → ({:?},{:?})", n("x"), n("y"), n("to_x"), n("to_y")),
+        "wait" => format!("wait {}ms", n("ms").unwrap_or(500)),
+        _ => format!("{act} ({:?},{:?})", n("x"), n("y")),
+    }
+}
+
+pub async fn act(ctx: &Ctx) -> ToolResult {
+    let args = ctx.call.args.clone();
+    let mut cancel = ctx.cancel.clone();
+    let work = tokio::task::spawn_blocking(move || perform(&args));
+    tokio::select! {
+        r = work => r.map_err(|e| ToolError::failed(e.to_string()))?,
+        _ = cancel.cancelled() => Err(ToolError::new("cancelled", "cancelado")),
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn perform(args: &Value) -> ToolResult {
+    use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
+    use xcap::Monitor;
+
+    if is_halted() {
+        return Err(ToolError::new(
+            "halted",
+            "controle do desktop interrompido pelo usuário; peça para retomar no app do satélite",
+        ));
+    }
+    if !rate_check(Instant::now(), &mut RECENT.lock().unwrap()) {
+        return Err(ToolError::new("rate_limited", format!("limite de {MAX_ACTIONS_PER_MIN} ações por minuto")));
+    }
+    let action = args.get("action").and_then(Value::as_str).unwrap_or("");
+
+    if action == "wait" {
+        let ms = args.get("ms").and_then(Value::as_u64).unwrap_or(500).min(MAX_WAIT_MS);
+        std::thread::sleep(Duration::from_millis(ms));
+        return Ok(json!({"ok": true, "action": "wait", "ms": ms}));
+    }
+
+    let mut en = Enigo::new(&Settings::default())
+        .map_err(|e| ToolError::new("input_failed", format!("sem acesso à entrada ({e}). No macOS libere em Ajustes do Sistema > Privacidade e Segurança > Acessibilidade")))?;
+    let fail = |e: enigo::InputError| ToolError::new("input_failed", e.to_string());
+
+    // Takeover: o ponteiro não está onde o deixamos → um humano assumiu.
+    if let (Some(last), Ok(now)) = (*LAST_POINTER.lock().unwrap(), en.location()) {
+        if (now.0 - last.0).abs() > TAKEOVER_PX || (now.1 - last.1).abs() > TAKEOVER_PX {
+            halt();
+            return Err(ToolError::new("human_takeover", "o mouse foi movido pelo usuário; automação pausada"));
+        }
+    }
+
+    let monitors = Monitor::all().map_err(|e| permission_hint(&e.to_string()))?;
+    let idx = match args.get("display").and_then(Value::as_u64) {
+        Some(i) if (i as usize) < monitors.len() => i as usize,
+        Some(i) => return Err(ToolError::bad_args(format!("display {i} não existe"))),
+        None => monitors.iter().position(|m| m.is_primary().unwrap_or(false)).unwrap_or(0),
+    };
+    let mon = monitors.get(idx).ok_or_else(|| ToolError::new("no_display", "nenhum monitor encontrado"))?;
+    let (sw, sh) = (mon.width().unwrap_or(0), mon.height().unwrap_or(0));
+    let img = fit_dims(sw, sh, MAX_EDGE);
+    let origin = (mon.x().unwrap_or(0), mon.y().unwrap_or(0));
+    let num = |k: &str| args.get(k).and_then(Value::as_f64);
+    let point = |kx: &str, ky: &str| -> Result<(i32, i32), ToolError> {
+        let (x, y) = (num(kx).ok_or_else(|| ToolError::bad_args(format!("{kx}/{ky} obrigatórios")))?, num(ky).unwrap_or(-1.0));
+        map_point(x, y, img, (sw, sh), origin)
+            .ok_or_else(|| ToolError::bad_args(format!("({kx},{ky}) fora da imagem {}x{}", img.0, img.1)))
+    };
+
+    let mut pointer: Option<(i32, i32)> = None;
+    match action {
+        "move" | "click" | "double_click" | "right_click" => {
+            let (x, y) = point("x", "y")?;
+            en.move_mouse(x, y, Coordinate::Abs).map_err(fail)?;
+            pointer = Some((x, y));
+            std::thread::sleep(Duration::from_millis(60));
+            let (btn, n) = match action {
+                "click" => (Some(Button::Left), 1),
+                "double_click" => (Some(Button::Left), 2),
+                "right_click" => (Some(Button::Right), 1),
+                _ => (None, 0),
+            };
+            if let Some(b) = btn {
+                for _ in 0..n {
+                    en.button(b, Direction::Click).map_err(fail)?;
+                    std::thread::sleep(Duration::from_millis(40));
+                }
+            }
+        }
+        "drag" => {
+            let (x, y) = point("x", "y")?;
+            let (tx, ty) = point("to_x", "to_y")?;
+            en.move_mouse(x, y, Coordinate::Abs).map_err(fail)?;
+            en.button(Button::Left, Direction::Press).map_err(fail)?;
+            std::thread::sleep(Duration::from_millis(80));
+            let r = en.move_mouse(tx, ty, Coordinate::Abs);
+            std::thread::sleep(Duration::from_millis(80));
+            // sempre solta o botão, mesmo se o movimento falhou
+            en.button(Button::Left, Direction::Release).map_err(fail)?;
+            r.map_err(fail)?;
+            pointer = Some((tx, ty));
+        }
+        "scroll" => {
+            let dy = num("dy").unwrap_or(0.0).clamp(-50.0, 50.0) as i32;
+            let dx = num("dx").unwrap_or(0.0).clamp(-50.0, 50.0) as i32;
+            if args.get("x").is_some() {
+                let (x, y) = point("x", "y")?;
+                en.move_mouse(x, y, Coordinate::Abs).map_err(fail)?;
+                pointer = Some((x, y));
+            }
+            if dy != 0 {
+                en.scroll(dy, Axis::Vertical).map_err(fail)?;
+            }
+            if dx != 0 {
+                en.scroll(dx, Axis::Horizontal).map_err(fail)?;
+            }
+        }
+        "type" => {
+            let text = args.get("text").and_then(Value::as_str).unwrap_or("");
+            if text.is_empty() {
+                return Err(ToolError::bad_args("text obrigatório"));
+            }
+            if text.chars().count() > MAX_TYPE_CHARS {
+                return Err(ToolError::bad_args(format!("text acima de {MAX_TYPE_CHARS} caracteres")));
+            }
+            en.text(text).map_err(fail)?;
+        }
+        "key" => {
+            let combo = args.get("keys").and_then(Value::as_str).unwrap_or("");
+            let (mods, key) = parse_combo(combo).map_err(ToolError::bad_args)?;
+            let to_key = |m: &str| match m {
+                "meta" => Key::Meta,
+                "ctrl" => Key::Control,
+                "alt" => Key::Alt,
+                _ => Key::Shift,
+            };
+            let last = match key {
+                KeySpec::Char(c) => Key::Unicode(c),
+                KeySpec::Named(n) => match n {
+                    "enter" => Key::Return, "tab" => Key::Tab, "escape" => Key::Escape, "space" => Key::Space,
+                    "backspace" => Key::Backspace, "delete" => Key::Delete, "up" => Key::UpArrow,
+                    "down" => Key::DownArrow, "left" => Key::LeftArrow, "right" => Key::RightArrow,
+                    "home" => Key::Home, "end" => Key::End, "pageup" => Key::PageUp, "pagedown" => Key::PageDown,
+                    "f1" => Key::F1, "f2" => Key::F2, "f3" => Key::F3, "f4" => Key::F4, "f5" => Key::F5,
+                    "f6" => Key::F6, "f7" => Key::F7, "f8" => Key::F8, "f9" => Key::F9, "f10" => Key::F10,
+                    "f11" => Key::F11, _ => Key::F12,
+                },
+            };
+            let mut down = Vec::new();
+            let mut res = Ok(());
+            for m in &mods {
+                match en.key(to_key(m), Direction::Press) {
+                    Ok(()) => down.push(to_key(m)),
+                    Err(e) => { res = Err(e); break; }
+                }
+            }
+            if res.is_ok() {
+                res = en.key(last, Direction::Click);
+            }
+            // solta os modificadores SEMPRE (evita Cmd/Shift "presos")
+            for k in down.into_iter().rev() {
+                let _ = en.key(k, Direction::Release);
+            }
+            res.map_err(fail)?;
+        }
+        other => return Err(ToolError::bad_args(format!("action '{other}' desconhecida"))),
+    }
+
+    if let Ok(loc) = en.location() {
+        *LAST_POINTER.lock().unwrap() = Some(pointer.unwrap_or(loc));
+    }
+    Ok(json!({"ok": true, "action": action, "pointer": pointer.map(|p| json!({"x": p.0, "y": p.1}))}))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn perform(_args: &Value) -> ToolResult {
+    Err(ToolError::new("unsupported_platform", "desktop_act só existe no macOS e no Windows"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,5 +401,48 @@ mod tests {
     fn fit_never_returns_zero() {
         assert_eq!(fit_dims(0, 0, 1280), (1, 1));
         assert_eq!(fit_dims(10000, 1, 1280), (1280, 1));
+    }
+
+    #[test]
+    fn map_point_scales_to_screen_with_origin() {
+        // imagem 1280x720 sobre tela 2560x1440 com origem (100, 50)
+        assert_eq!(map_point(640.0, 360.0, (1280, 720), (2560, 1440), (100, 50)), Some((1380, 770)));
+        assert_eq!(map_point(0.0, 0.0, (1280, 720), (2560, 1440), (0, 0)), Some((0, 0)));
+        assert_eq!(map_point(1281.0, 10.0, (1280, 720), (2560, 1440), (0, 0)), None);
+        assert_eq!(map_point(-1.0, 10.0, (1280, 720), (2560, 1440), (0, 0)), None);
+    }
+
+    #[test]
+    fn combos_parse() {
+        assert_eq!(parse_combo("Cmd+Shift+T").unwrap(), (vec!["meta", "shift"], KeySpec::Char('t')));
+        assert_eq!(parse_combo("enter").unwrap(), (vec![], KeySpec::Named("enter")));
+        assert_eq!(parse_combo("ctrl+alt+delete").unwrap().1, KeySpec::Named("delete"));
+        assert!(parse_combo("").is_err());
+        assert!(parse_combo("hyper+a").is_err());
+        assert!(parse_combo("cmd+abc").is_err());
+    }
+
+    #[test]
+    fn rate_limit_blocks_after_cap_and_recovers() {
+        let t0 = Instant::now();
+        let mut v = Vec::new();
+        for _ in 0..MAX_ACTIONS_PER_MIN {
+            assert!(rate_check(t0, &mut v));
+        }
+        assert!(!rate_check(t0, &mut v));
+        assert!(rate_check(t0 + Duration::from_secs(61), &mut v));
+    }
+
+    #[test]
+    fn halt_blocks_until_local_resume() {
+        halt();
+        assert!(is_halted());
+        let e = perform(&json!({"action": "wait", "ms": 1})).unwrap_err();
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        assert_eq!(e.code, "halted");
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        assert_eq!(e.code, "unsupported_platform");
+        resume();
+        assert!(!is_halted());
     }
 }
