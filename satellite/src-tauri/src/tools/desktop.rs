@@ -564,7 +564,7 @@ fn perform(args: &Value, bot: &Bot) -> ToolResult {
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn perform_cancellable(args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResult {
-    use enigo::{Axis, Button, Direction, Enigo, Key, Keyboard, Mouse, Settings};
+    use enigo::{Axis, Button, Direction, Enigo, Mouse, Settings};
     use xcap::Monitor;
 
     ensure_dpi_aware();
@@ -675,65 +675,21 @@ fn perform_cancellable(args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResu
             }
         }
         "type" => {
-            let text = args.get("text").and_then(Value::as_str).unwrap_or("");
+            let text = args.get("text").and_then(Value::as_str).unwrap_or("").to_string();
             if text.is_empty() {
                 return Err(ToolError::bad_args("text obrigatório"));
             }
             if text.chars().count() > MAX_TYPE_CHARS {
                 return Err(ToolError::bad_args(format!("text acima de {MAX_TYPE_CHARS} caracteres")));
             }
-            if let Ok(loc) = en.location() {
-                emit("typing", bot, loc, loc, 0);
-            }
-            // em blocos curtos: dá para ver o texto aparecendo
-            let chars: Vec<char> = text.chars().collect();
-            for chunk in chars.chunks(10) {
-                en.text(&chunk.iter().collect::<String>()).map_err(fail)?;
-                if chars.len() > 10 && SMOOTH.load(Ordering::Relaxed) {
-                    std::thread::sleep(Duration::from_millis(25));
-                }
-            }
+            let b = bot.clone();
+            run_keyboard(move |en| type_text(en, &b, &text))?;
         }
         "key" => {
             let combo = args.get("keys").and_then(Value::as_str).unwrap_or("");
             let (mods, key) = parse_combo(combo).map_err(ToolError::bad_args)?;
-            let to_key = |m: &str| match m {
-                "meta" => Key::Meta,
-                "ctrl" => Key::Control,
-                "alt" => Key::Alt,
-                _ => Key::Shift,
-            };
-            let last = match key {
-                KeySpec::Char(c) => Key::Unicode(c),
-                KeySpec::Named(n) => match n {
-                    "enter" => Key::Return, "tab" => Key::Tab, "escape" => Key::Escape, "space" => Key::Space,
-                    "backspace" => Key::Backspace, "delete" => Key::Delete, "up" => Key::UpArrow,
-                    "down" => Key::DownArrow, "left" => Key::LeftArrow, "right" => Key::RightArrow,
-                    "home" => Key::Home, "end" => Key::End, "pageup" => Key::PageUp, "pagedown" => Key::PageDown,
-                    "f1" => Key::F1, "f2" => Key::F2, "f3" => Key::F3, "f4" => Key::F4, "f5" => Key::F5,
-                    "f6" => Key::F6, "f7" => Key::F7, "f8" => Key::F8, "f9" => Key::F9, "f10" => Key::F10,
-                    "f11" => Key::F11, _ => Key::F12,
-                },
-            };
-            if let Ok(loc) = en.location() {
-                emit("typing", bot, loc, loc, 0);
-            }
-            let mut down = Vec::new();
-            let mut res = Ok(());
-            for m in &mods {
-                match en.key(to_key(m), Direction::Press) {
-                    Ok(()) => down.push(to_key(m)),
-                    Err(e) => { res = Err(e); break; }
-                }
-            }
-            if res.is_ok() {
-                res = en.key(last, Direction::Click);
-            }
-            // solta os modificadores SEMPRE (evita Cmd/Shift "presos")
-            for k in down.into_iter().rev() {
-                let _ = en.key(k, Direction::Release);
-            }
-            res.map_err(fail)?;
+            let b = bot.clone();
+            run_keyboard(move |en| press_combo(en, &b, &mods, key))?;
         }
         other => return Err(ToolError::bad_args(format!("action '{other}' desconhecida"))),
     }
@@ -743,6 +699,102 @@ fn perform_cancellable(args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResu
     }
     Ok(json!({"ok": true, "action": action, "pointer": pointer.map(|p| json!({"x": p.0, "y": p.1}))}))
 }
+
+// ── Teclado: SEMPRE na thread principal ──
+// A API de layout de teclado do macOS (TSM/HIToolbox, usada pelo `enigo` para achar o keycode de um
+// caractere) faz `dispatch_assert_queue(main)`: fora da thread principal o processo inteiro aborta
+// (EXC_BREAKPOINT). As ações rodam em threads de trabalho, então o teclado é delegado à GUI.
+type MainRunner = Box<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>;
+static MAIN_RUNNER: OnceLock<MainRunner> = OnceLock::new();
+/// A GUI registra como executar um closure na thread principal (`AppHandle::run_on_main_thread`).
+pub fn set_main_runner(f: impl Fn(Box<dyn FnOnce() + Send>) + Send + Sync + 'static) {
+    let _ = MAIN_RUNNER.set(Box::new(f));
+}
+/// Executa `f` na thread principal e espera o resultado (sem GUI registrada, roda aqui mesmo).
+fn on_main<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> Option<R> {
+    let Some(run) = MAIN_RUNNER.get() else { return Some(f()) };
+    let (tx, rx) = std::sync::mpsc::channel();
+    run(Box::new(move || {
+        let _ = tx.send(f());
+    }));
+    rx.recv_timeout(Duration::from_secs(30)).ok()
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn run_keyboard(f: impl FnOnce(&mut enigo::Enigo) -> Result<(), ToolError> + Send + 'static) -> Result<(), ToolError> {
+    use enigo::{Enigo, Settings};
+    on_main(move || {
+        let mut en = Enigo::new(&Settings { open_prompt_to_get_permissions: false, ..Settings::default() })
+            .map_err(|e| ToolError::new("input_failed", e.to_string()))?;
+        f(&mut en)
+    })
+    .unwrap_or_else(|| Err(ToolError::new("input_failed", "a thread principal não respondeu ao teclado")))
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn type_text(en: &mut enigo::Enigo, bot: &Bot, text: &str) -> Result<(), ToolError> {
+    use enigo::{Keyboard, Mouse};
+    let fail = |e: enigo::InputError| ToolError::new("input_failed", e.to_string());
+    if let Ok(loc) = en.location() {
+        emit("typing", bot, loc, loc, 0);
+    }
+    // em blocos curtos: dá para ver o texto aparecendo
+    let chars: Vec<char> = text.chars().collect();
+    for chunk in chars.chunks(10) {
+        en.text(&chunk.iter().collect::<String>()).map_err(fail)?;
+        if chars.len() > 10 && SMOOTH.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn press_combo(en: &mut enigo::Enigo, bot: &Bot, mods: &[&'static str], key: KeySpec) -> Result<(), ToolError> {
+    use enigo::{Direction, Key, Keyboard, Mouse};
+    let fail = |e: enigo::InputError| ToolError::new("input_failed", e.to_string());
+    let to_key = |m: &str| match m {
+        "meta" => Key::Meta,
+        "ctrl" => Key::Control,
+        "alt" => Key::Alt,
+        _ => Key::Shift,
+    };
+    let last = match key {
+        KeySpec::Char(c) => Key::Unicode(c),
+        KeySpec::Named(n) => match n {
+            "enter" => Key::Return, "tab" => Key::Tab, "escape" => Key::Escape, "space" => Key::Space,
+            "backspace" => Key::Backspace, "delete" => Key::Delete, "up" => Key::UpArrow,
+            "down" => Key::DownArrow, "left" => Key::LeftArrow, "right" => Key::RightArrow,
+            "home" => Key::Home, "end" => Key::End, "pageup" => Key::PageUp, "pagedown" => Key::PageDown,
+            "f1" => Key::F1, "f2" => Key::F2, "f3" => Key::F3, "f4" => Key::F4, "f5" => Key::F5,
+            "f6" => Key::F6, "f7" => Key::F7, "f8" => Key::F8, "f9" => Key::F9, "f10" => Key::F10,
+            "f11" => Key::F11, _ => Key::F12,
+        },
+    };
+    if let Ok(loc) = en.location() {
+        emit("typing", bot, loc, loc, 0);
+    }
+    let mut down = Vec::new();
+    let mut res = Ok(());
+    for m in mods {
+        match en.key(to_key(m), Direction::Press) {
+            Ok(()) => down.push(to_key(m)),
+            Err(e) => {
+                res = Err(e);
+                break;
+            }
+        }
+    }
+    if res.is_ok() {
+        res = en.key(last, Direction::Click);
+    }
+    // solta os modificadores SEMPRE (evita Cmd/Shift "presos")
+    for k in down.into_iter().rev() {
+        let _ = en.key(k, Direction::Release);
+    }
+    res.map_err(fail)
+}
+
 
 /// Leva o ponteiro REAL até `to` por um caminho suave, avisando o cursor fantasma para que os dois
 /// se movam juntos (o clique cai exatamente onde o fantasma está).
@@ -872,6 +924,12 @@ mod tests {
         resume();
         let e = perform(&json!({"action": "click", "x": 1, "y": 1}), &Bot::default()).unwrap_err();
         assert!(e.message.contains("label obrigatório"), "{}", e.message);
+    }
+
+    #[test]
+    fn on_main_runs_inline_without_a_gui_and_delegates_with_one() {
+        // sem GUI registrada (testes/headless): executa aqui mesmo
+        assert_eq!(on_main(|| 7), Some(7));
     }
 
     #[test]

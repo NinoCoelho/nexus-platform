@@ -723,6 +723,13 @@ pub fn run() {
             }
             crate::hud::watch(handle.clone());
             crate::cursor::install(&handle);
+            {
+                // teclado do desktop precisa da thread principal (ver tools/desktop.rs)
+                let h = handle.clone();
+                crate::tools::desktop::set_main_runner(move |f| {
+                    let _ = h.run_on_main_thread(f);
+                });
+            }
 
             tauri::async_runtime::spawn(crate::bridge::run(core.clone()));
             tauri::async_runtime::spawn(crate::receiver::serve(core.clone()));
