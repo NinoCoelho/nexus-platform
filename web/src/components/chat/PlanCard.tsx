@@ -58,16 +58,20 @@ export function PlanCard({ result }: { result: PlanResult }) {
   const { approve } = useContext(PlanActionsContext);
   const openInVault = useOpenInVault();
   const [busy, setBusy] = useState(false);
+  // Fica true depois de um clique bem-sucedido: o cartão só vira "executing"
+  // quando o agente marca o primeiro passo, e até lá o botão não pode voltar.
+  const [approved, setApproved] = useState(false);
   const [err, setErr] = useState("");
   const { plan, path } = result;
   const { done, total } = planProgress(plan);
 
   const onApprove = async () => {
-    if (!approve) return;
+    if (!approve || busy || approved) return;
     setBusy(true);
     setErr("");
     try {
       await approve(path);
+      setApproved(true);
     } catch (e) {
       setErr(errorMessage(e));
     } finally {
@@ -96,7 +100,7 @@ export function PlanCard({ result }: { result: PlanResult }) {
       {(plan.status === "draft" || openInVault) && path && (
         <div className="plan-actions">
           {plan.status === "draft" && approve && (
-            <Button variant="primary" size="compact" loading={busy} onClick={onApprove}>
+            <Button variant="primary" size="compact" loading={busy} disabled={approved} onClick={onApprove}>
               {t("chat.plan.approve")}
             </Button>
           )}
