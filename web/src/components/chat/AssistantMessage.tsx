@@ -9,7 +9,7 @@ import {
 import { api, getToken } from "../../api";
 import { VaultPreview, VaultSessionScope } from "./VaultLink";
 import { RichMarkdown } from "../markdown/RichMarkdown";
-import { ToolTimeline } from "./ToolTimeline";
+import { LatestPlanCard, ToolTimeline } from "./ToolTimeline";
 import { BotDialogPanel } from "./BotDialogPanel";
 import { CONSULT_TOOL } from "./consult";
 import type { BotRef, ToolStep } from "./chatUtils";
@@ -112,7 +112,7 @@ export function AssistantMsg({
       <ThinkingRow text={reasoning} live={reasoningLive} hint={hint} />
       {tools && tools.some((s) => s.name === CONSULT_TOOL) && <BotDialogPanel steps={tools} />}
       {tools && tools.some((s) => s.name !== CONSULT_TOOL) && (
-        <ToolTimeline steps={tools.filter((s) => s.name !== CONSULT_TOOL)} />
+        <ToolTimeline steps={tools.filter((s) => s.name !== CONSULT_TOOL)} planCard={false} />
       )}
       <div ref={bodyRef} className={`msg assistant ${raw ? "raw" : "md"}`}>
         {raw ? (
@@ -124,6 +124,7 @@ export function AssistantMsg({
           </VaultSessionScope>
         )}
       </div>
+      {tools && <LatestPlanCard steps={tools} />}
       <div className="msg-actions">
         <button
           className={`icon-btn${isPinned ? " is-active" : ""}`}

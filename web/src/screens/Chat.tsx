@@ -5,7 +5,7 @@ import { Button } from "../components/Button";
 import { ConfirmDialog, Dialog } from "../components/ui";
 import { loadChatModel, AUTO_CHAT_MODEL } from "../components/ModelPicker";
 import {
-  CHAT_MODE_KEY, MODEL_BY_MODE_KEY, loadMode, loadModelByMode, type ChatMode, type ModelByMode,
+  CHAT_MODE_KEY, MODEL_BY_MODE_KEY, loadMode, loadModelByMode, parseMode, type ChatMode, type ModelByMode,
 } from "../components/chat/modes";
 import { PlanActionsContext } from "../components/chat/PlanCard";
 import { VaultLinkProvider } from "../components/chat/VaultLink";
@@ -124,6 +124,8 @@ export default function Chat({
   }, []);
 
   const chat = useChatStream({
+    // sessão aberta → adota o modo dela; sem sessão → padrão do localStorage
+    onSessionMode: (m) => setModeState(m === null ? loadMode() : parseMode(m)),
     // snippet + session_id frescos na sidebar (a sessão pode ter nascido agora)
     onSettled: async ({ sid, snippet }) => {
       try {
@@ -337,6 +339,8 @@ export default function Chat({
 
   function changeMode(m: ChatMode) {
     setModeState(m);
+    // O modo segue a sessão: grava direto nela (o próximo envio também leva o modo).
+    if (sid) void api("PUT", `/api/sessions/${sid}/mode`, { mode: m }).catch(() => {});
     try {
       localStorage.setItem(CHAT_MODE_KEY, m);
     } catch {
@@ -652,6 +656,7 @@ export default function Chat({
           reasoning={reasoning}
           onReasoning={changeReasoning}
           queued={chat.queued}
+          runningMode={chat.runningMode}
           onRemoveQueued={(qid) => void chat.removeQueued(qid)}
           onSend={onSend}
           onStop={chat.stop}

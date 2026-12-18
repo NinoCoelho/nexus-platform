@@ -1725,6 +1725,7 @@ button:where([class^="at-"], [class*=" at-"], [class^="ax-"], [class*=" ax-"],
   padding: 3px 6px 3px 10px;
 }
 .queue-chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-chip-mode { flex: none; font-size: 11px; opacity: 0.7; white-space: nowrap; }
 
 .picker {
   background: var(--elevated, var(--surface));

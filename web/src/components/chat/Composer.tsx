@@ -31,6 +31,7 @@ type Props = {
   reasoning: ReasoningChoice;
   onReasoning: (r: ReasoningChoice) => void;
   queued: QueuedItem[];
+  runningMode?: string;
   onRemoveQueued: (qid: string) => void;
   onSend: (text: string, attachments: MsgAttachment[]) => void;
   onStop: () => void;
@@ -97,7 +98,7 @@ export function Composer(p: Props) {
 
   return (
     <div className={`composer${p.mode !== "auto" ? ` composer--${p.mode}` : ""}`}>
-      <QueueChips items={p.queued} onRemove={p.onRemoveQueued} />
+      <QueueChips items={p.queued} runningMode={p.runningMode} onRemove={p.onRemoveQueued} />
       {att.pending.length > 0 && (
         <div className="composer-attachments">
           {att.pending.map((a) => (

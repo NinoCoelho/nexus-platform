@@ -125,6 +125,7 @@
   "chat.paused.resume": "Reanudar",
   "chat.queue.label": "Mensajes en cola",
   "chat.queue.remove": "quitar de la cola",
+  "chat.queue.nextMode": "se ejecuta después en {mode}",
   "chat.hitl.needData": "El asistente necesita datos",
   "chat.hitl.asks": "El asistente pregunta",
   "chat.hitl.minimize": "Minimizar",

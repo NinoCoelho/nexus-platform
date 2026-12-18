@@ -52,16 +52,26 @@ function LiveOutput({ progress }: { progress: NonNullable<ToolStep["progress"]> 
   );
 }
 
-/** Linha do tempo compacta das ferramentas usadas na resposta. */
-export function ToolTimeline({ steps: all }: { steps: ToolStep[] }) {
-  // `plan` vira um cartão (último resultado = estado atual); só cai na linha
-  // do tempo se o resultado não puder ser lido (ou ainda estiver rodando).
+/** Cartão do plano (último resultado da tool `plan` = estado atual), ou nada. */
+export function LatestPlanCard({ steps }: { steps: ToolStep[] }) {
+  const plan = latestPlan(steps);
+  return plan ? <PlanCard result={plan} /> : null;
+}
+
+/**
+ * Linha do tempo compacta das ferramentas usadas na resposta. `plan` vira um
+ * cartão; só cai na linha do tempo se o resultado não puder ser lido (ou ainda
+ * estiver rodando). Com `planCard={false}` o cartão não é desenhado aqui: quem
+ * chama o coloca abaixo do texto da resposta (`LatestPlanCard`), onde o usuário
+ * o vê e pode aprovar.
+ */
+export function ToolTimeline({ steps: all, planCard = true }: { steps: ToolStep[]; planCard?: boolean }) {
   const plan = latestPlan(all);
   const steps = plan ? all.filter((s) => s.name !== "plan" || latestPlan([s]) === null) : all;
   return (
     <>
-      {plan && <PlanCard result={plan} />}
       {steps.length > 0 && <ToolList steps={steps} />}
+      {planCard && plan && <PlanCard result={plan} />}
     </>
   );
 }

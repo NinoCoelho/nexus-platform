@@ -125,6 +125,7 @@
   "chat.paused.resume": "Resume",
   "chat.queue.label": "Queued messages",
   "chat.queue.remove": "remove from queue",
+  "chat.queue.nextMode": "runs next in {mode}",
   "chat.hitl.needData": "The assistant needs some information",
   "chat.hitl.asks": "The assistant is asking",
   "chat.hitl.minimize": "Minimize",

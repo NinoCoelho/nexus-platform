@@ -2,6 +2,7 @@ import { errorMessage, frameErrorMessage, t as tr } from "../../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, sseStream, ApiError } from "../../api";
 import { subscribeSse } from "../apps/http";
+import { buildChatBody } from "./chatBody";
 import { describeSendModelError } from "../../apiModels";
 import { parseRouting, retryErrorMessage, type RetryOptions } from "../../apiRouting";
 import { toast } from "../ui";
@@ -31,6 +32,8 @@ type Turn = {
   text: string;
   sid: string | null;
   explicitModel?: string;
+  /** Modo com que o turno começou (ausente em reanexo/retomada). */
+  mode?: string;
   /** Reanexado a um turno já em curso (não há bolhas otimistas). */
   attached?: boolean;
   cancelRequested: boolean;
@@ -63,6 +66,8 @@ const API = "/api/chat";
  */
 export function useChatStream(opts: {
   onSettled: (info: { sid: string | null; snippet: string }) => void;
+  /** Modo guardado da sessão aberta (`null` = sessão nova/sem modo: usar o padrão). */
+  onSessionMode?: (mode: string | null) => void;
 }) {
   const [sid, setSidState] = useState<string | null>(null);
   // Sessão cujo canal /events pode abrir: só depois do histórico aplicado, para
@@ -95,12 +100,16 @@ export function useChatStream(opts: {
   messagesRef.current = messages;
   const stopRef = useRef<(() => Promise<void>) | null>(null);
   const cancelRetryRef = useRef<(() => Promise<void>) | null>(null);
+  const sessionModeRef = useRef(opts.onSessionMode);
+  sessionModeRef.current = opts.onSessionMode;
+  /** Modo do turno em curso (para rotular mensagens da fila que rodam em outro modo). */
+  const [runningMode, setRunningMode] = useState<string | undefined>(undefined);
   const settledRef = useRef(opts.onSettled);
   settledRef.current = opts.onSettled;
   const restoreRef = useRef<((t: string) => void) | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Mensagens digitadas antes do `session` do 1º turno chegar (sem sid p/ enfileirar). */
-  const pendingEnqRef = useRef<{ text: string; botId: string }[]>([]);
+  const pendingEnqRef = useRef<{ text: string; botId: string; mode?: string }[]>([]);
   const flushEnqRef = useRef<() => void>(() => {});
   /** qids de `user_injected` já aplicados (replay do canal não duplica a bolha). */
   const injectedRef = useRef(new Set<string>());
@@ -274,6 +283,7 @@ export function useChatStream(opts: {
     const mine = ++runRef.current;
     const current = () => runRef.current === mine;
 
+    setRunningMode(t.mode);
     setBusy(true);
     setQuotaHit(null);
     setError("");
@@ -367,20 +377,20 @@ export function useChatStream(opts: {
   }
 
   /** Envia ao turno em curso: vira chip na fila (injeção na próxima fronteira de tool). */
-  const enqueue = useCallback(async (text: string, botId: string) => {
+  const enqueue = useCallback(async (text: string, botId: string, mode?: string) => {
     const s = sidRef.current;
     if (!s) {
       // 1º turno ainda esperando o frame `session`: guarda e envia quando chegar.
-      pendingEnqRef.current.push({ text, botId });
+      pendingEnqRef.current.push({ text, botId, mode });
       return;
     }
     try {
-      for await (const f of sseStream("POST", `${API}/stream`, {
-        message: text, surface: "web", project_id: botId, session_id: s,
-      })) {
+      for await (const f of sseStream("POST", `${API}/stream`, buildChatBody({
+        text, botId, sessionId: s, mode,
+      }))) {
         if (f.event !== "queued") continue;
         const { qid } = JSON.parse(f.data) as { qid?: string };
-        if (qid) setQueued((q) => (q.some((x) => x.qid === qid) ? q : [...q, { qid, text }]));
+        if (qid) setQueued((q) => (q.some((x) => x.qid === qid) ? q : [...q, { qid, text, mode: mode ?? "auto" }]));
       }
     } catch (e) {
       setError(e instanceof ApiError && e.status === 409
@@ -392,7 +402,7 @@ export function useChatStream(opts: {
   flushEnqRef.current = () => {
     const items = pendingEnqRef.current;
     pendingEnqRef.current = [];
-    for (const it of items) void enqueue(it.text, it.botId);
+    for (const it of items) void enqueue(it.text, it.botId, it.mode);
   };
 
   const send = useCallback(async (a: SendArgs) => {
@@ -401,7 +411,7 @@ export function useChatStream(opts: {
         setError(tr("chat.err.attachBusy"));
         return;
       }
-      await enqueue(a.text, a.botId);
+      await enqueue(a.text, a.botId, a.mode);
       return;
     }
     restoreRef.current = a.restoreInput;
@@ -410,16 +420,12 @@ export function useChatStream(opts: {
       { role: "user", content: a.text, attachments: a.attachments.length ? a.attachments : undefined },
       { role: "assistant", content: "" },
     ]);
-    const payload: Record<string, unknown> = { message: a.text, surface: "web", project_id: a.botId };
-    if (sidRef.current) payload.session_id = sidRef.current;
-    if (a.model) payload.model = a.model;
-    payload.mode = a.mode ?? "auto";
-    if (a.reasoning && a.reasoning !== "auto") payload.inference = { reasoning: a.reasoning };
-    if (a.attachments.length) {
-      payload.attachments = a.attachments.map((x) => ({ vault_path: x.vaultPath, mime_type: x.mime }));
-    }
+    const payload = buildChatBody({
+      text: a.text, botId: a.botId, sessionId: sidRef.current, model: a.model,
+      mode: a.mode, reasoning: a.reasoning, attachments: a.attachments,
+    });
     await runTurn((signal) => sseStream("POST", `${API}/stream`, payload, signal), {
-      text: a.text, sid: sidRef.current, explicitModel: a.model,
+      text: a.text, sid: sidRef.current, explicitModel: a.model, mode: payload.mode as string,
       cancelRequested: false, stopRequested: false,
     });
   }, [enqueue, runTurn]);
@@ -546,6 +552,7 @@ export function useChatStream(opts: {
     stopRef.current = null;
     cancelRetryRef.current = null;
     setSid(null);
+    sessionModeRef.current?.(null);
     setMessages([]);
     setMarks([]);
     setCtx(null);
@@ -563,9 +570,10 @@ export function useChatStream(opts: {
       // sid já (o HITL recupera pendências), mas o canal /events só abre após o histórico
       sidRef.current = target;
       setSidState(target);
-      const detail = await api<{ messages?: HistoryRow[] }>("GET", `/api/sessions/${target}?${HISTORY_QS}`);
+      const detail = await api<{ messages?: HistoryRow[]; mode?: string }>("GET", `/api/sessions/${target}?${HISTORY_QS}`);
       const { messages: history, dropped } = historyToThread(detail.messages ?? []);
       if (run !== loadRef.current) return;
+      if (typeof detail.mode === "string") sessionModeRef.current?.(detail.mode);
       setMessages(history);
       // Perguntas que a compactação deixou sem resposta saem da tela; um divisor avisa.
       setMarks(dropped ? [{ at: 0, kind: "compacted", text: tr("chat.mark.compacted", { n: dropped }) }] : []);
@@ -683,11 +691,12 @@ export function useChatStream(opts: {
   const resetThread = useCallback(() => {
     loadRef.current++;
     setSid(null);
+    sessionModeRef.current?.(null);
     setMessages([]);
   }, [setSid]);
 
   return {
-    sid, messages, marks, ctx, compactedAt, busy, thinking, retrying, stopping, queued, paused, clearing,
+    sid, messages, marks, ctx, compactedAt, busy, thinking, retrying, stopping, queued, runningMode, paused, clearing,
     error, quotaHit, notice, hitl,
     setError, flash, setMessages,
     load, reload, resetThread, send, retryWith, stop, cancelRetry, removeQueued, resumePaused,

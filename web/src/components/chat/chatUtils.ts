@@ -61,7 +61,7 @@ export type Msg = {
 };
 
 /** Mensagem enfileirada enquanto um turno roda (chip removível). */
-export type QueuedItem = { qid: string; text: string };
+export type QueuedItem = { qid: string; text: string; mode?: string };
 
 /** Marco no fio da conversa (não é fala): compactação, contexto limpo.
  * `at` = quantas mensagens existiam quando aconteceu — o divisor entra
