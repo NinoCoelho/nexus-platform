@@ -32,6 +32,7 @@ import Vault from "./screens/Vault";
 import Kanban from "./screens/Kanban";
 import Workflows from "./screens/Workflows";
 import { ApprovalBanner } from "./components/satellite/ApprovalBanner";
+import { OPEN_DASHBOARD_EVENT } from "./components/dashboards/PublishWidgetDialog";
 import { featureAllowed, type EngineConfig } from "./components/settings/common";
 import Calendar from "./screens/Calendar";
 // Apps (painel, gráficos, tabelas) é pesado: só baixa quando o usuário abre a tela.
@@ -111,6 +112,13 @@ function Shell() {
   const [view, setView] = useState<View>("loading");
   const [workflowsAllowed, setWorkflowsAllowed] = useState(false);
   const [dashboardsAllowed, setDashboardsAllowed] = useState(false);
+  const [pendingDashboard, setPendingDashboard] = useState<string | null>(null);
+  // "Abrir dashboard" do toast de Publicar em dashboard (widget de app).
+  useEffect(() => {
+    const h = (e: Event) => { setPendingDashboard(String((e as CustomEvent).detail)); setView("dashboards"); };
+    window.addEventListener(OPEN_DASHBOARD_EVENT, h);
+    return () => window.removeEventListener(OPEN_DASHBOARD_EVENT, h);
+  }, []);
   const [satelliteAllowed, setSatelliteAllowed] = useState(false);
   const signedIn = view !== "loading" && view !== "auth";
   // Permissão do grupo (can_workflows): esconde o item de menu quando não liberado.
@@ -362,7 +370,7 @@ function Shell() {
         {view === "workflows" && <Workflows />}
         {view === "dashboards" && (
           <Suspense fallback={<p className="ax-note ax-loading">{t("common.loading")}</p>}>
-            <Dashboards />
+            <Dashboards openId={pendingDashboard} onOpenConsumed={() => setPendingDashboard(null)} />
           </Suspense>
         )}
         {view === "calendar" && <Calendar />}

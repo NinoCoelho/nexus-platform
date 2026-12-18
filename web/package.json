@@ -14,7 +14,7 @@
     "test:chat": "node --test src/components/chat/consult.test.mjs",
     "test:branding": "node --test src/branding.test.mjs",
     "test:canvas": "node --test src/components/workflows/canvasModel.test.mjs",
-    "test:dashboards": "node --test src/components/dashboards/model.test.mjs src/components/dashboards/editorModel.test.mjs src/components/dashboards/vizAdapter.test.mjs",
+    "test:dashboards": "node --test src/components/dashboards/model.test.mjs src/components/dashboards/editorModel.test.mjs src/components/dashboards/vizAdapter.test.mjs src/components/dashboards/approval.test.mjs src/components/dashboards/directoryModel.test.mjs src/components/dashboards/publishModel.test.mjs src/components/dashboards/liveModel.test.mjs",
     "test:editor": "node --test src/components/workflows/editor/editor.test.mjs",
     "test:e2e": "bash e2e/run.sh"
   },

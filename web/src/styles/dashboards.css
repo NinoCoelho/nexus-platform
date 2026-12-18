@@ -43,6 +43,10 @@
 /* Modo TV: tela cheia, sem controles; cursor some após inatividade */
 .dash-screen.is-tv .dash-grid { --dash-unit: calc((100vh - 80px) / 12); }
 .dash-screen.is-idle, .dash-screen.is-idle * { cursor: none; }
+/* Tooltip de gráfico: nunca captura o mouse e some no quiosque (senão fica preso na tela sem cursor) */
+.dash-screen .recharts-tooltip-wrapper { pointer-events: none; }
+.dash-screen.is-tv .recharts-tooltip-wrapper, .dash-screen.is-idle .recharts-tooltip-wrapper { visibility: hidden !important; }
+.dash-screen.is-tv .recharts-tooltip-cursor, .dash-screen.is-idle .recharts-tooltip-cursor { display: none; }
 
 /* Visão compacta: coluna única, na ordem y,x (a ordem do DOM já é y,x) */
 @media (max-width: 720px) {
@@ -130,3 +134,24 @@
 .de-import-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .de-import-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
 .de-import-list small { color: var(--text-muted); margin-left: 6px; }
+
+/* Título editável, aprovação pendente e selo na lista */
+.de-title-wrap { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+.de-title-wrap .de-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
+.de-title-form { display: inline-flex; flex-direction: column; gap: 2px; }
+.de-title-input { min-width: 260px; font-family: var(--font-reading); font-size: var(--text-lg); }
+.de-title-err { color: var(--danger); font-size: var(--text-xs); }
+.de-approval { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin: 0 var(--space-4) var(--space-2); padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--warning, #b7791f) 55%, transparent); background: color-mix(in srgb, var(--warning, #b7791f) 12%, transparent); border-radius: var(--radius-control, 8px); font-size: var(--text-sm); }
+.de-approval-text { flex: 1; min-width: 220px; }
+.de-approval-list { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+.de-badge.is-pending { background: color-mix(in srgb, var(--warning, #b7791f) 18%, transparent); color: var(--warning, #b7791f); }
+.de-approve-body { display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-sm); }
+.de-approve-body p { margin: 0; }
+
+.de-dir { display: flex; flex-direction: column; gap: 6px; }
+.de-combo { position: relative; }
+.de-combo-list { position: absolute; left: 0; right: 0; top: calc(100% + 2px); z-index: 20; background: var(--surface, var(--bg)); box-shadow: var(--shadow-md, 0 4px 14px rgba(0,0,0,.15)); }
+.de-combo-list small { color: var(--text-muted); margin-left: 4px; }
+.de-picker-list button.is-folder small { opacity: .65; margin-left: 6px; }
+.de-pubw-list { max-height: 220px; overflow: auto; }
+.de-pubw-list label { display: flex; gap: 8px; align-items: center; flex: 1; cursor: pointer; }

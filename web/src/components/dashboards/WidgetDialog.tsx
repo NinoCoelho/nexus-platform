@@ -5,6 +5,14 @@ import { useT } from "../../i18n";
 import VaultPicker from "./VaultPicker";
 import { WIDGET_TYPES, draftFromWidget, emptyDraft, sourceKind, validateDraft, type EditorWidget, type WidgetDraft } from "./editorModel";
 
+const TABLE_EXTS = [".csv", ".tsv"];
+/** Extensões compatíveis por tipo de widget de arquivo. */
+const PATH_ACCEPT: Record<string, string[] | undefined> = {
+  note: [".md"], kanban: [".md"], calendar: [".md"],
+  csv: [".csv", ".tsv"], datatable: [".csv", ".tsv", ".md"],
+  image: [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"],
+};
+
 /** Adicionar (initial = null) ou editar um widget: título, tipo, fonte no vault e config básica. */
 export default function WidgetDialog({ open, initial, onSave, onClose }: {
   open: boolean;
@@ -62,7 +70,7 @@ export default function WidgetDialog({ open, initial, onSave, onClose }: {
         {(kind === "path" || kind === "opt_path") && (
           <div className="field">
             <label>{t(kind === "path" ? "dashboards.widgetDialog.file" : "dashboards.widgetDialog.fileOpt")}</label>
-            <VaultPicker label={t("dashboards.widgetDialog.file")} value={d.path ? [d.path] : []} onChange={(v) => set({ path: v[0] ?? "" })} />
+            <VaultPicker accept={PATH_ACCEPT[d.type]} label={t("dashboards.widgetDialog.file")} value={d.path ? [d.path] : []} onChange={(v) => set({ path: v[0] ?? "" })} />
             <span className="help">{t(`dashboards.hint.${d.type}` as never)}</span>
           </div>
         )}
@@ -70,7 +78,7 @@ export default function WidgetDialog({ open, initial, onSave, onClose }: {
           <>
             <div className="field">
               <label>{t("dashboards.widgetDialog.tables")}</label>
-              <VaultPicker multiple label={t("dashboards.widgetDialog.tables")} value={d.tables} onChange={(v) => set({ tables: v })} />
+              <VaultPicker multiple withFolders accept={TABLE_EXTS} label={t("dashboards.widgetDialog.tables")} value={d.tables} onChange={(v) => set({ tables: v })} />
             </div>
             <div className="field">
               <label htmlFor="dw-query">{t("dashboards.widgetDialog.query")}</label>

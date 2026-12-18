@@ -7,7 +7,9 @@ import { Button } from "../Button";
 import { ConfirmDialog, toast } from "../ui";
 import { useT } from "../../i18n";
 import { brandingToCssVars } from "../../branding";
-import { dashboards, type PublishStatus } from "./api";
+import { DashboardApiError, dashboards, type PublishStatus } from "./api";
+import ApprovalBanner from "./ApprovalBanner";
+import { applyRenamed, derivePendingApproval, validateTitle } from "./approval";
 import { DashboardGrid, WidgetContent } from "./DashboardGrid";
 import EditorChat from "./EditorChat";
 import ImportWidgetDialog from "./ImportWidgetDialog";
@@ -38,6 +40,50 @@ function useElementWidth(el: HTMLElement | null): number {
     return () => ro.disconnect();
   }, [el]);
   return w;
+}
+
+function EditableTitle({ title, onSave }: { title: string; onSave: (t: string) => Promise<void> }) {
+  const { t } = useT();
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(title);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const done = useRef(false); // evita salvar de novo no blur que o Enter/Esc provoca
+
+  const start = () => { done.current = false; setValue(title); setErr(""); setEditing(true); };
+  const cancel = () => { done.current = true; setEditing(false); setErr(""); };
+  const commit = async () => {
+    if (done.current || busy) return;
+    const c = validateTitle(value);
+    if (!c.ok) { setErr(t(`dashboards.rename.err.${c.error}` as never, { max: 80 })); return; }
+    if (c.title === title) { cancel(); return; }
+    done.current = true;
+    setBusy(true);
+    try { await onSave(c.title); setEditing(false); setErr(""); }
+    catch (e) { done.current = false; setErr((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  if (!editing) {
+    return (
+      <span className="de-title-wrap">
+        <h2 className="de-title" title={title}>{title}</h2>
+        <button type="button" className="de-icon-btn" aria-label={t("dashboards.rename.action")} title={t("dashboards.rename.help")} onClick={start}><Pencil size={12} /></button>
+      </span>
+    );
+  }
+  return (
+    <form className="de-title-form" onSubmit={(e) => { e.preventDefault(); void commit(); }}>
+      <input
+        className="input de-title-input" value={value} maxLength={80} autoFocus disabled={busy}
+        aria-label={t("dashboards.rename.field")} aria-invalid={!!err} aria-describedby="de-title-help"
+        onChange={(e) => { setValue(e.target.value); setErr(""); }}
+        onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); cancel(); } }}
+        onBlur={() => { if (!err) void commit(); }}
+      />
+      <small id="de-title-help" className={err ? "de-title-err" : "de-note"} role={err ? "alert" : undefined} style={{ padding: 0 }}>{err || t("dashboards.rename.help")}</small>
+    </form>
+  );
 }
 
 export default function DashboardEditor({ id, onBack }: { id: string; onBack: () => void }) {
@@ -72,6 +118,13 @@ export default function DashboardEditor({ id, onBack }: { id: string; onBack: ()
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [id]);
 
+  // O publisher envia ao gateway logo após a mutação (debounce curto): reconfere o status "publicado".
+  const refreshStatus = useCallback(() => {
+    for (const ms of [700, 2500]) {
+      window.setTimeout(() => { void dashboards.get(id).then((d) => setStatus(d.publish_status)).catch(() => undefined); }, ms);
+    }
+  }, [id]);
+
   const reload = useCallback(async () => {
     const n = ++seq.current;
     try {
@@ -85,10 +138,11 @@ export default function DashboardEditor({ id, onBack }: { id: string; onBack: ()
       setSnap(s.snapshot);
       setPos(p);
       setError("");
+      refreshStatus();
     } catch (e) {
       if (n === seq.current) setError((e as Error).message);
     }
-  }, [id, saver]);
+  }, [id, saver, refreshStatus]);
   reloadRef.current = reload;
   useEffect(() => { void reload(); return () => { void saver.flush(); }; }, [reload, saver]);
 
@@ -118,6 +172,17 @@ export default function DashboardEditor({ id, onBack }: { id: string; onBack: ()
     try { await saver.flush(); await dashboards.removeWidget(id, wid); await reload(); } catch (e) { toast((e as Error).message, "error"); }
   };
 
+  const rename = async (title: string) => {
+    try {
+      const updated = await dashboards.rename(id, title);
+      setDoc((d) => (d ? applyRenamed(d, updated ?? { title }) : d));
+    } catch (e) {
+      // Core sem a rota PATCH: erro claro em vez de falha muda.
+      if (e instanceof DashboardApiError && (e.status === 404 || e.status === 405)) throw new Error(t("dashboards.rename.unsupported"));
+      throw e;
+    }
+  };
+
   const switchMode = async (m: "edit" | "preview") => {
     if (m === "preview") await reload();
     setMode(m);
@@ -138,11 +203,12 @@ export default function DashboardEditor({ id, onBack }: { id: string; onBack: ()
   }
 
   const widgets = applyPositions(doc.widgets, pos);
+  const pending = derivePendingApproval(status);
   return (
     <div className="de">
       <header className="de-head">
         <Button variant="ghost" size="compact" onClick={() => { void saver.flush().then(onBack); }}><ArrowLeft size={14} /> {t("dashboards.back")}</Button>
-        <h2 className="de-title">{doc.title}</h2>
+        <EditableTitle title={doc.title} onSave={rename} />
         <span className={`de-badge is-${doc.access.mode}`}>{t(`dashboards.access.${doc.access.mode}` as never)}</span>
         <div className="de-actions">
           <div className="de-seg" role="group" aria-label={t("dashboards.editor.mode")}>
@@ -157,6 +223,7 @@ export default function DashboardEditor({ id, onBack }: { id: string; onBack: ()
           <button type="button" className={`de-icon-btn${chatOpen ? " is-on" : ""}`} aria-pressed={chatOpen} aria-label={t("dashboards.chat.toggle")} title={t("dashboards.chat.toggle")} onClick={() => setChatOpen((v) => !v)}><MessageSquare size={14} /></button>
         </div>
       </header>
+      {pending && <ApprovalBanner id={id} pending={pending} onApproved={() => void reload()} />}
       {error && <p className="de-err de-banner" role="alert">{error}</p>}
       {mode === "edit" && <p className="de-hint">{t("dashboards.editor.hint")}</p>}
       <div className="de-body">

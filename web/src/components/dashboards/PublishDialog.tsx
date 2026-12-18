@@ -1,52 +1,14 @@
 import { useEffect, useState } from "react";
+import DirectoryPicker from "./DirectoryPicker";
 import { Copy, ExternalLink, Tv } from "lucide-react";
 import { Button } from "../Button";
 import { ConfirmDialog, Dialog, toast } from "../ui";
 import { useT } from "../../i18n";
-import { DashboardApiError, dashboards, loadAclOptions, type AclOption, type PublishStatus } from "./api";
+import { DashboardApiError, dashboards, type PublishStatus } from "./api";
 import {
   ACCESS_MODES, accessBody, dashboardPath, dashboardUrl, publishErrorKey, validateAccess,
   type Access, type AccessMode, type DashboardDoc,
 } from "./editorModel";
-
-function IdPicker({ label, options, value, onChange, manual }: {
-  label: string; options: AclOption[]; value: string[]; onChange: (v: string[]) => void; manual: boolean;
-}) {
-  const { t } = useT();
-  const [raw, setRaw] = useState("");
-  const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
-  const labelOf = (id: string) => options.find((o) => o.id === id)?.label ?? id;
-  return (
-    <fieldset className="de-fieldset">
-      <legend>{label}</legend>
-      {options.length > 0 && (
-        <ul className="de-checks">
-          {options.map((o) => (
-            <li key={o.id}>
-              <label><input type="checkbox" checked={value.includes(o.id)} onChange={() => toggle(o.id)} /> {o.label}</label>
-            </li>
-          ))}
-        </ul>
-      )}
-      {manual && (
-        <div className="de-manual">
-          <ul className="de-chips">
-            {value.map((id) => (
-              <li key={id} className="de-chip"><code>{labelOf(id)}</code>
-                <button type="button" onClick={() => toggle(id)} aria-label={t("dashboards.picker.remove", { path: id })}>×</button>
-              </li>
-            ))}
-          </ul>
-          <input
-            className="input" value={raw} placeholder={t("dashboards.publish.manualId")} aria-label={label}
-            onChange={(e) => setRaw(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); const v = raw.trim(); if (v && !value.includes(v)) onChange([...value, v]); setRaw(""); } }}
-          />
-        </div>
-      )}
-    </fieldset>
-  );
-}
 
 export default function PublishDialog({ open, doc, status, onChanged, onClose }: {
   open: boolean;
@@ -57,9 +19,6 @@ export default function PublishDialog({ open, doc, status, onChanged, onClose }:
 }) {
   const { t } = useT();
   const [access, setAccess] = useState<Access>(doc.access);
-  const [groups, setGroups] = useState<AclOption[]>([]);
-  const [users, setUsers] = useState<AclOption[]>([]);
-  const [aclOk, setAclOk] = useState(true);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [confirmSlug, setConfirmSlug] = useState(false);
@@ -68,9 +27,6 @@ export default function PublishDialog({ open, doc, status, onChanged, onClose }:
     if (!open) return;
     setAccess(doc.access);
     setErr("");
-    let off = false;
-    void loadAclOptions().then((r) => { if (!off) { setGroups(r.groups); setUsers(r.users); setAclOk(r.available); } });
-    return () => { off = true; };
     // reinicia só ao abrir (doc muda depois de salvar)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -130,9 +86,8 @@ export default function PublishDialog({ open, doc, status, onChanged, onClose }:
         </fieldset>
         {access.mode === "restricted" && (
           <>
-            {!aclOk && <p className="de-note">{t("dashboards.publish.aclUnavailable")}</p>}
-            <IdPicker label={t("dashboards.publish.groups")} options={groups} manual={!aclOk} value={access.groups} onChange={(v) => setAccess({ ...access, groups: v })} />
-            <IdPicker label={t("dashboards.publish.users")} options={users} manual={!aclOk} value={access.users} onChange={(v) => setAccess({ ...access, users: v })} />
+            <DirectoryPicker kind="groups" label={t("dashboards.publish.groups")} value={access.groups} onChange={(v) => setAccess({ ...access, groups: v })} />
+            <DirectoryPicker kind="users" label={t("dashboards.publish.users")} value={access.users} onChange={(v) => setAccess({ ...access, users: v })} />
           </>
         )}
         <div className="field">

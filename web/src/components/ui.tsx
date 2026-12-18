@@ -144,8 +144,9 @@ export function ConfirmDialog({
 
 /* ---- Toast ---------------------------------------------------------- */
 
-type ToastItem = { id: number; message: string; tone?: "success" | "error" };
-type ToastFn = (message: string, tone?: "success" | "error") => void;
+export type ToastAction = { label: string; onClick: () => void };
+type ToastItem = { id: number; message: string; tone?: "success" | "error"; action?: ToastAction };
+type ToastFn = (message: string, tone?: "success" | "error", action?: ToastAction) => void;
 
 let pushToast: ToastFn | null = null;
 
@@ -153,10 +154,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
 
   useEffect(() => {
-    pushToast = (message, tone) => {
+    pushToast = (message, tone, action) => {
       const id = Date.now() + Math.random();
-      setItems((prev) => [...prev, { id, message, tone }]);
-      setTimeout(() => setItems((prev) => prev.filter((t) => t.id !== id)), 4000);
+      setItems((prev) => [...prev, { id, message, tone, action }]);
+      setTimeout(() => setItems((prev) => prev.filter((t) => t.id !== id)), action ? 8000 : 4000);
     };
     return () => {
       pushToast = null;
@@ -171,6 +172,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           {items.map((t) => (
             <div key={t.id} className={`toast ${t.tone ?? ""}`} role="status">
               {t.message}
+              {t.action && (
+                <button
+                  type="button"
+                  className="toast-action"
+                  onClick={() => { t.action?.onClick(); setItems((prev) => prev.filter((x) => x.id !== t.id)); }}
+                >
+                  {t.action.label}
+                </button>
+              )}
             </div>
           ))}
         </div>,
@@ -180,6 +190,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
-export function toast(message: string, tone?: "success" | "error") {
-  pushToast?.(message, tone);
+export function toast(message: string, tone?: "success" | "error", action?: ToastAction) {
+  pushToast?.(message, tone, action);
 }

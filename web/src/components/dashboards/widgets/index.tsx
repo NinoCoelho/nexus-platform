@@ -26,10 +26,11 @@ function useBodyHeight() {
   return [ref, h] as const;
 }
 
-function Chart({ type, data }: { type: VizType; data: D }) {
+function Chart({ type, data, title }: { type: VizType; data: D; title?: string }) {
   const [ref, h] = useBodyHeight();
   const Viz = getVizComponent(type);
   const { columns, rows, config } = normalizeViz(data, type);
+  if (type === "kpi" && title) config.widget_title = title;
   return (
     <div ref={ref} className="dash-fill">
       <Suspense fallback={null}>
@@ -96,7 +97,7 @@ export function WidgetBody({ widget }: { widget: SnapshotWidget }) {
   const d = widget.data;
   if (!d) return <EmptyViz height={80} label={t("dashboards.widget.noData")} />;
   const type = widget.type;
-  if (CHARTS.has(type)) return <Chart type={type as VizType} data={d} />;
+  if (CHARTS.has(type)) return <Chart type={type as VizType} data={d} title={widget.title} />;
   switch (type) {
     case "csv":
       return <Grid columns={arr<string>(d.columns)} rows={arr(d.rows)} />;

@@ -1,7 +1,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   BarChart3, LineChart, AreaChart, PieChart, Donut, Table2, Hash, Box,
-  RefreshCw, Plus, Sparkles, Settings2, Pencil, X, Loader2,
+  RefreshCw, Plus, LayoutDashboard, Sparkles, Settings2, Pencil, X, Loader2,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -28,6 +28,8 @@ interface Props {
   onDesign?: (widget: DashboardWidget) => void;
   onSqlEdit?: (widget: DashboardWidget) => void;
   onAIFix?: (widget: DashboardWidget, error: string) => void;
+  /** Só passado quando o usuário tem can_dashboards. */
+  onPublish?: (widget: DashboardWidget) => void;
 }
 
 const VIZ_DEFAULT_SIZE: Record<string, WidgetSize> = {
@@ -83,7 +85,7 @@ function parseWidgetContent(raw: string): WidgetQueryResult | null {
   return null;
 }
 
-export default function WidgetGrid({ folder, widgets, onAddWizard, onEdit, onRemove, onResize, onDesign, onSqlEdit, onAIFix }: Props) {
+export default function WidgetGrid({ folder, widgets, onAddWizard, onEdit, onRemove, onResize, onDesign, onSqlEdit, onAIFix, onPublish }: Props) {
   const { t } = useT();
   const [states, setStates] = useState<Record<string, WidgetState>>({});
   const queueTail = useRef<Promise<void>>(Promise.resolve());
@@ -256,6 +258,11 @@ export default function WidgetGrid({ folder, widgets, onAddWizard, onEdit, onRem
                     {onSqlEdit && (
                       <button type="button" className="aw-icon-btn" onClick={() => onSqlEdit(w)} title={t("apps.widget.editSql")} aria-label={t("apps.widget.editSql")}>
                         <Settings2 size={14} />
+                      </button>
+                    )}
+                    {onPublish && (
+                      <button type="button" className="aw-icon-btn" onClick={() => onPublish(w)} title={t("dashboards.pubw.action")} aria-label={t("dashboards.pubw.action")}>
+                        <LayoutDashboard size={14} />
                       </button>
                     )}
                     <button type="button" className="aw-icon-btn" onClick={() => onEdit(w)} title={t("apps.widget.edit")} aria-label={t("apps.widget.edit")}>

@@ -4,18 +4,20 @@ import { Button } from "../components/Button";
 import { ConfirmDialog, Dialog, toast } from "../components/ui";
 import DashboardEditor from "../components/dashboards/DashboardEditor";
 import { DashboardApiError, dashboards, type DashboardListItem } from "../components/dashboards/api";
+import { listItemPending } from "../components/dashboards/approval";
 import { dashboardUrl } from "../components/dashboards/editorModel";
 import { formatStamp } from "../components/dashboards/model";
 import { useT } from "../i18n";
 import "../styles/dashboards.css";
 
-export default function Dashboards() {
+export default function Dashboards({ openId, onOpenConsumed }: { openId?: string | null; onOpenConsumed?: () => void } = {}) {
   const { t } = useT();
   const [items, setItems] = useState<DashboardListItem[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [denied, setDenied] = useState(false);
   const [error, setError] = useState("");
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(openId ?? null);
+  useEffect(() => { if (openId) { setOpen(openId); onOpenConsumed?.(); } }, [openId]); // eslint-disable-line react-hooks/exhaustive-deps
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
@@ -72,6 +74,7 @@ export default function Dashboards() {
               <span className={`de-badge is-${d.access ?? "private"}`}>
                 {d.valid === false ? t("dashboards.invalid") : t(`dashboards.access.${d.access ?? "private"}` as never)}
               </span>
+              {listItemPending(d) && <span className="de-badge is-pending">{t("dashboards.approval.badge")}</span>}
               <span className="dl-meta">
                 {t("dashboards.widgetsCount", { n: d.widgets ?? 0 })}
                 {d.updated_at ? ` · ${t("dashboards.updatedAt", { when: formatStamp(d.updated_at) })}` : ""}

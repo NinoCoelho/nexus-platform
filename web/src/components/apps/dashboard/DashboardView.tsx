@@ -20,6 +20,8 @@ import {
 import FormRenderer from "../form/FormRenderer";
 import { deriveLabelInfo, suggestNextPk, resolveRefPath } from "../fields/refOptions";
 import WidgetGrid from "../widgets/WidgetGrid";
+import PublishWidgetDialog from "../../dashboards/PublishWidgetDialog";
+import { useDashboardsAllowed } from "../../dashboards/useDashboardsAllowed";
 import WidgetSqlEditor from "../widgets/WidgetSqlEditor";
 import { useDashboardWidgets } from "../widgets/useDashboardWidgets";
 import { Button } from "../../Button";
@@ -85,6 +87,8 @@ export default function DashboardView({ folder, onOpenTable, onShowSchema, onDel
   useEffect(() => { void reload(); }, [reload]);
 
   const widgets = useDashboardWidgets({ folder, setDashboard, reload });
+  const dashboardsAllowed = useDashboardsAllowed();
+  const [publishWidget, setPublishWidget] = useState<{ id: string; title?: string } | null>(null);
 
   const handleQuickAdd = useCallback(async (tablePath: string) => {
     try {
@@ -264,6 +268,14 @@ export default function DashboardView({ folder, onOpenTable, onShowSchema, onDel
           onDesign={widgets.handleDesignWidget}
           onSqlEdit={(w) => widgets.setSqlEditWidget(w)}
           onAIFix={(w, err) => widgets.setAiFixContext({ widget: w, error: err })}
+          onPublish={dashboardsAllowed ? (w) => setPublishWidget(w) : undefined}
+        />
+        <PublishWidgetDialog
+          open={!!publishWidget}
+          folder={folder}
+          widgetId={publishWidget?.id ?? ""}
+          widgetTitle={publishWidget?.title}
+          onClose={() => setPublishWidget(null)}
         />
       </section>
 

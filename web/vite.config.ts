@@ -13,6 +13,7 @@ export default defineConfig({
       "/dashboards-pub": gateway,
       "/auth": gateway,
       "/admin": gateway,
+      "/directory": gateway,
       "/quota": gateway,
       "/healthz": gateway,
     },

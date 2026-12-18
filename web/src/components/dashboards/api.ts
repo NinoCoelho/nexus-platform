@@ -1,6 +1,5 @@
 // Cliente das rotas /dashboards do worker (via gateway, sempre autenticado).
 import { BASE, appFetch, httpError } from "../apps/http";
-import { api } from "../../api";
 import type { Access, DashboardDoc } from "./editorModel";
 import type { Snapshot } from "./model";
 
@@ -12,12 +11,16 @@ export interface DashboardListItem {
   access?: string;
   updated_at?: string;
   valid?: boolean;
+  pending_approval?: PublishStatus["pending_approval"];
+  publish_status?: PublishStatus | null;
 }
 export interface PublishStatus {
   status: "ok" | "error" | null;
   last_error?: string | null;
   last_error_code?: string | null;
   published_at?: string | null;
+  /** Alteração feita fora da tela (agente/arquivo) que só vai ao ar após um humano aprovar. Ausente em core antigo. */
+  pending_approval?: { reason?: string; requested_mode?: string | null; changed_widgets?: string[]; changed_files?: string[] } | null;
 }
 export interface AppWidget { id: string; title?: string | null; viz_type?: string | null; size?: string | null; query_tables?: string[] | null }
 
@@ -51,6 +54,8 @@ export const dashboards = {
   list: () => call<{ dashboards: DashboardListItem[] }>("GET", "").then((r) => r.dashboards),
   create: (title: string) => call<View>("POST", "", { title }).then((r) => r.dashboard),
   get: (id: string) => call<View & { publish_status: PublishStatus }>("GET", `/${enc(id)}`),
+  rename: (id: string, title: string) => call<View>("PATCH", `/${enc(id)}`, { title }).then((r) => r.dashboard),
+  approve: (id: string) => call<{ ok: boolean }>("POST", `/${enc(id)}/approve`),
   remove: (id: string) => call<{ ok: boolean }>("DELETE", `/${enc(id)}`),
   snapshot: (id: string) => call<{ snapshot: Snapshot; publish_status: PublishStatus }>("GET", `/${enc(id)}/snapshot`),
   setAccess: (id: string, access: Pick<Access, "mode" | "groups" | "users">) =>
@@ -68,15 +73,19 @@ export const dashboards = {
     call<View>("POST", `/${enc(id)}/import-widget`, { folder, widget_id: widgetId }).then((r) => r.dashboard),
 };
 
-export interface AclOption { id: string; label: string }
-
-/** Grupos e usuários do gateway (rotas de admin). Sem permissão: listas vazias e `available=false`. */
-export async function loadAclOptions(): Promise<{ groups: AclOption[]; users: AclOption[]; available: boolean }> {
-  const [g, u] = await Promise.allSettled([
-    api<{ id: string; name: string }[]>("GET", "/admin/groups"),
-    api<{ id: string; email: string }[]>("GET", "/admin/users"),
-  ]);
-  const groups = g.status === "fulfilled" ? g.value.map((x) => ({ id: x.id, label: x.name })) : [];
-  const users = u.status === "fulfilled" ? u.value.map((x) => ({ id: x.id, label: x.email })) : [];
-  return { groups, users, available: g.status === "fulfilled" || u.status === "fulfilled" };
+/** Diretório do gateway (fora de /api): qualquer usuário com `can_dashboards`. 403/429/422 viram DashboardApiError com o status. */
+async function directory<T>(kind: "groups" | "users", q: string, limit: number, signal?: AbortSignal): Promise<T> {
+  const res = await appFetch(`/directory/${kind}?q=${enc(q)}&limit=${limit}`, { signal });
+  if (!res.ok) {
+    const raw = (await res.clone().json().catch(() => null)) as { detail?: unknown } | null;
+    throw new DashboardApiError(res.status, raw?.detail, (await httpError(res)).message);
+  }
+  return (await res.json()) as T;
 }
+
+export const directoryApi = {
+  groups: (q: string, signal?: AbortSignal) =>
+    directory<{ groups: { id: string; name: string }[] }>("groups", q, 200, signal).then((r) => r.groups),
+  users: (q: string, signal?: AbortSignal) =>
+    directory<{ users: { id: string; display_name?: string | null; email?: string | null }[] }>("users", q, 50, signal).then((r) => r.users),
+};

@@ -7,6 +7,7 @@ import { useThemeEffect } from "../../styles/theme";
 import { useT } from "../../i18n";
 import { brandingToCssVars } from "../../branding";
 import { DashboardGrid } from "./DashboardGrid";
+import { backoffMs, createSseParser, isNewer } from "./liveModel";
 import { formatStamp, isStale, safeFontUrl, versionChanged, type Snapshot } from "./model";
 import "../../styles/dashboards.css";
 
@@ -63,6 +64,43 @@ export default function DashboardViewer({ slug }: { slug: string }) {
       } catch { /* mantém o último snapshot */ }
     }, POLL_MS);
     return () => window.clearInterval(id);
+  }, [state.kind, base, load]);
+
+  // Push (SSE via fetch-stream, para enviar o Bearer): atualiza em ~1s; o polling acima é o fallback.
+  useEffect(() => {
+    if (state.kind !== "ok") return;
+    let stop = false;
+    let ctl: AbortController | null = null;
+    let timer = 0;
+    let attempt = 0;
+    const run = async () => {
+      ctl = new AbortController();
+      try {
+        const token = getToken();
+        const res = await fetch(`${base}/events`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          cache: "no-store",
+          signal: ctl.signal,
+        });
+        if (res.status === 404 || res.status === 403) { setState({ kind: "missing" }); stop = true; return; }
+        if (res.status === 401) { setToken(null); setState({ kind: "auth" }); stop = true; return; }
+        if (!res.ok || !res.body) throw new Error(String(res.status));
+        attempt = 0;
+        const parse = createSseParser();
+        const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          for (const ev of parse(value)) {
+            if (ev.type === "unpublished") { setState({ kind: "missing" }); stop = true; return; }
+            if (isNewer(version.current, ev.version)) void load();
+          }
+        }
+      } catch { /* cai no backoff; o polling cobre o intervalo */ }
+      if (!stop) timer = window.setTimeout(() => void run(), backoffMs(attempt++));
+    };
+    void run();
+    return () => { stop = true; window.clearTimeout(timer); ctl?.abort(); };
   }, [state.kind, base, load]);
 
   // Tecla F alterna tela cheia; cursor some após inatividade.

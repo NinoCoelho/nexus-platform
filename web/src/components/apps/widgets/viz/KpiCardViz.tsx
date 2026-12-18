@@ -1,6 +1,7 @@
 import type { VizProps } from "./types";
 import { formatNumber, formatValue } from "./palette";
 import EmptyViz from "./EmptyViz";
+import { shouldShowKpiLabel } from "./kpiLabel";
 import { useT } from "../../../../i18n";
 
 export default function KpiCardViz({ rows, config }: VizProps) {
@@ -23,6 +24,9 @@ export default function KpiCardViz({ rows, config }: VizProps) {
   const displayValue = Number.isNaN(numValue) ? String(mainValue ?? "—") : formatValue(numValue, numFormat);
   const label = String(firstRow[labelField] ?? config.title ?? valueKey);
 
+  // Dentro de um dashboard o título do widget já está no cabeçalho: não repete o rótulo.
+  const showLabel = shouldShowKpiLabel(label, typeof config.widget_title === "string" ? config.widget_title : null);
+
   let trend: "up" | "down" | null = null;
   let trendDelta = 0;
   if (trendField && rows.length >= 2) {
@@ -35,7 +39,7 @@ export default function KpiCardViz({ rows, config }: VizProps) {
 
   return (
     <div className="aw-kpi">
-      <div className="aw-kpi-label">{label}</div>
+      {showLabel && <div className="aw-kpi-label">{label}</div>}
       <div className="aw-kpi-value">{displayValue}</div>
       {trend && (
         <div className={`aw-kpi-trend aw-kpi-trend--${trend}`}>
