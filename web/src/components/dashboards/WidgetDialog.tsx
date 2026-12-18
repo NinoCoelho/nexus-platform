@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Button } from "../Button";
 import { Dialog } from "../ui";
 import { useT } from "../../i18n";
+import { REFRESH_VALUES, effectiveRefresh, refreshKey, type RefreshValue, type WidgetRefresh } from "./refreshModel";
 import VaultPicker from "./VaultPicker";
 import { WIDGET_TYPES, draftFromWidget, emptyDraft, sourceKind, validateDraft, type EditorWidget, type WidgetDraft } from "./editorModel";
 
@@ -14,9 +15,10 @@ const PATH_ACCEPT: Record<string, string[] | undefined> = {
 };
 
 /** Adicionar (initial = null) ou editar um widget: título, tipo, fonte no vault e config básica. */
-export default function WidgetDialog({ open, initial, onSave, onClose }: {
+export default function WidgetDialog({ open, initial, dashboardRefresh, onSave, onClose }: {
   open: boolean;
   initial: EditorWidget | null;
+  dashboardRefresh: RefreshValue;
   onSave: (d: WidgetDraft) => Promise<void>;
   onClose: () => void;
 }) {
@@ -93,6 +95,15 @@ export default function WidgetDialog({ open, initial, onSave, onClose }: {
             <textarea id="dw-text" className="input" rows={4} value={d.text} onChange={(e) => set({ text: e.target.value })} />
           </div>
         )}
+        <div className="field">
+          <label htmlFor="dw-refresh">{t("dashboards.refresh.widget")}</label>
+          <select id="dw-refresh" className="input" value={d.refresh} onChange={(e) => set({ refresh: e.target.value as WidgetRefresh })}>
+            <option value="inherit">{t("dashboards.refresh.inherit")}</option>
+            <option value="off">{t("dashboards.refresh.never")}</option>
+            {REFRESH_VALUES.filter((v) => v !== "off").map((v) => <option key={v} value={v}>{t(refreshKey(v) as never)}</option>)}
+          </select>
+          <span className="help">{t("dashboards.refresh.effective", { x: t(refreshKey(effectiveRefresh(d.refresh, dashboardRefresh)) as never) })}</span>
+        </div>
         {errs.length > 0 && <ul className="de-err" role="alert">{errs.map((k) => <li key={k}>{t(k as never)}</li>)}</ul>}
         {serverErr && <p className="de-err" role="alert">{serverErr}</p>}
       </form>

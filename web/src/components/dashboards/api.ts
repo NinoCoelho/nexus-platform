@@ -55,6 +55,8 @@ export const dashboards = {
   create: (title: string) => call<View>("POST", "", { title }).then((r) => r.dashboard),
   get: (id: string) => call<View & { publish_status: PublishStatus }>("GET", `/${enc(id)}`),
   rename: (id: string, title: string) => call<View>("PATCH", `/${enc(id)}`, { title }).then((r) => r.dashboard),
+  setRefresh: (id: string, refresh: string) => call<View>("PATCH", `/${enc(id)}`, { refresh }).then((r) => r.dashboard),
+  refreshNow: (id: string) => call<unknown>("POST", `/${enc(id)}/refresh`),
   approve: (id: string) => call<{ ok: boolean }>("POST", `/${enc(id)}/approve`),
   remove: (id: string) => call<{ ok: boolean }>("DELETE", `/${enc(id)}`),
   snapshot: (id: string) => call<{ snapshot: Snapshot; publish_status: PublishStatus }>("GET", `/${enc(id)}/snapshot`),

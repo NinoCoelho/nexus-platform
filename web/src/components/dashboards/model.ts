@@ -24,6 +24,7 @@ export interface Snapshot {
   slug: string;
   title: string;
   updated_at: string;
+  refresh?: string;
   branding?: Branding | null;
   access?: { mode?: string };
   widgets: SnapshotWidget[];

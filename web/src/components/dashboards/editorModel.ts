@@ -1,4 +1,5 @@
 /** Lógica pura do editor de dashboards (sem React; testada em editorModel.test.mjs). */
+import { applyWidgetRefresh, widgetRefreshOf, type WidgetRefresh } from "./refreshModel.ts";
 
 export const COLS = 12;
 export const MAX_COORD = 1000;
@@ -23,6 +24,8 @@ export interface DashboardDoc {
   widgets: EditorWidget[];
   access: Access;
   updated_at: string;
+  /** Atualização automática por tempo; ausente em core antigo (= "off"). */
+  refresh?: string;
 }
 
 export interface LayoutEntry extends Pos { i: string; minW: number; minH: number }
@@ -186,6 +189,7 @@ export interface WidgetDraft {
   tables: string[];
   query: string;
   text: string;
+  refresh: WidgetRefresh;
 }
 
 export function draftFromWidget(w: EditorWidget): WidgetDraft {
@@ -199,10 +203,11 @@ export function draftFromWidget(w: EditorWidget): WidgetDraft {
     tables: Array.isArray(o.tables) ? o.tables.map(String) : [],
     query: typeof o.query === "string" ? o.query : "",
     text: typeof w.config.text === "string" ? w.config.text : "",
+    refresh: widgetRefreshOf(w.config),
   };
 }
 
-export const emptyDraft = (type = "kpi"): WidgetDraft => ({ type, title: "", path: "", tables: [], query: "", text: "" });
+export const emptyDraft = (type = "kpi"): WidgetDraft => ({ type, title: "", path: "", tables: [], query: "", text: "", refresh: "inherit" });
 
 const SELECT_RE = /^\s*(select|with)\b/i;
 
@@ -222,7 +227,7 @@ export function validateDraft(d: WidgetDraft): string[] {
 
 /** Corpo para POST/PATCH do widget. `merge` preserva chaves de config que o formulário não edita. */
 export function draftToPayload(d: WidgetDraft, merge: Record<string, unknown> = {}): { type: string; source?: unknown; config: Record<string, unknown> } {
-  const config: Record<string, unknown> = { ...merge };
+  const config: Record<string, unknown> = applyWidgetRefresh(merge, d.refresh ?? "inherit");
   if (d.title.trim()) config.title = d.title.trim(); else delete config.title;
   if (d.type === "text") { if (d.text) config.text = d.text; else delete config.text; }
   const kind = sourceKind(d.type);

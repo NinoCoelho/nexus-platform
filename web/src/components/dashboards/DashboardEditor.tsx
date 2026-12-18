@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactGridLayout, { verticalCompactor, type Layout } from "react-grid-layout";
-import { ArrowLeft, Download, Eye, GripVertical, MessageSquare, Pencil, Plus, Share2, Trash2 } from "lucide-react";
+import { ArrowLeft, Download, Eye, GripVertical, MessageSquare, Pencil, Plus, RefreshCw, Share2, Trash2 } from "lucide-react";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 import { Button } from "../Button";
@@ -15,6 +15,7 @@ import EditorChat from "./EditorChat";
 import ImportWidgetDialog from "./ImportWidgetDialog";
 import PublishDialog from "./PublishDialog";
 import WidgetDialog from "./WidgetDialog";
+import { REFRESH_VALUES, normDashboardRefresh, refreshKey } from "./refreshModel";
 import {
   COLS, applyPositions, createLayoutSaver, draftToPayload, newWidgetPayload, nudge, toPositions, widgetsToLayout,
   type DashboardDoc, type EditorWidget, type Pos, type WidgetDraft,
@@ -98,6 +99,7 @@ export default function DashboardEditor({ id, onBack }: { id: string; onBack: ()
   const [widgetDlg, setWidgetDlg] = useState<{ widget: EditorWidget | null } | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
+  const [refreshBusy, setRefreshBusy] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
   const [canvas, setCanvas] = useState<HTMLDivElement | null>(null);
   const width = useElementWidth(canvas);
@@ -183,6 +185,24 @@ export default function DashboardEditor({ id, onBack }: { id: string; onBack: ()
     }
   };
 
+  const setRefresh = async (v: string) => {
+    const prev = doc?.refresh;
+    setDoc((d) => (d ? { ...d, refresh: v } : d));
+    try { await dashboards.setRefresh(id, v); }
+    catch (e) {
+      setDoc((d) => (d ? { ...d, refresh: prev } : d));
+      toast(t("dashboards.refresh.saveErr", { msg: (e as Error).message }), "error");
+    }
+  };
+
+  // 429 (repetido em < 5 s) chega com a mensagem em PT-BR no detail: mostra como veio.
+  const refreshNow = async () => {
+    setRefreshBusy(true);
+    try { await saver.flush(); await dashboards.refreshNow(id); toast(t("dashboards.refresh.done")); await reload(); }
+    catch (e) { toast(t("dashboards.refresh.err", { msg: (e as Error).message }), "error"); }
+    finally { setRefreshBusy(false); }
+  };
+
   const switchMode = async (m: "edit" | "preview") => {
     if (m === "preview") await reload();
     setMode(m);
@@ -225,6 +245,14 @@ export default function DashboardEditor({ id, onBack }: { id: string; onBack: ()
       </header>
       {pending && <ApprovalBanner id={id} pending={pending} onApproved={() => void reload()} />}
       {error && <p className="de-err de-banner" role="alert">{error}</p>}
+      <div className="de-refresh">
+        <label htmlFor="de-refresh-sel">{t("dashboards.refresh.label")}</label>
+        <select id="de-refresh-sel" className="input" value={normDashboardRefresh(doc.refresh)} aria-describedby="de-refresh-hint" onChange={(e) => void setRefresh(e.target.value)}>
+          {REFRESH_VALUES.map((v) => <option key={v} value={v}>{t(refreshKey(v) as never)}</option>)}
+        </select>
+        <small id="de-refresh-hint" className="de-note">{t("dashboards.refresh.hint")}</small>
+        <Button size="compact" loading={refreshBusy} title={t("dashboards.refresh.nowTitle")} onClick={() => void refreshNow()}><RefreshCw size={13} /> {t("dashboards.refresh.now")}</Button>
+      </div>
       {mode === "edit" && <p className="de-hint">{t("dashboards.editor.hint")}</p>}
       <div className="de-body">
         <div className="de-canvas" ref={setCanvas}>
@@ -273,7 +301,7 @@ export default function DashboardEditor({ id, onBack }: { id: string; onBack: ()
         {chatOpen && <EditorChat doc={doc} onChanged={() => void reload()} />}
       </div>
 
-      <WidgetDialog open={!!widgetDlg} initial={widgetDlg?.widget ?? null} onSave={saveWidget} onClose={() => setWidgetDlg(null)} />
+      <WidgetDialog open={!!widgetDlg} initial={widgetDlg?.widget ?? null} dashboardRefresh={normDashboardRefresh(doc.refresh)} onSave={saveWidget} onClose={() => setWidgetDlg(null)} />
       <ImportWidgetDialog open={importOpen} dashboardId={id} onClose={() => setImportOpen(false)} onImported={() => { setImportOpen(false); void reload(); }} />
       <PublishDialog open={publishOpen} doc={doc} status={status} onChanged={() => void reload()} onClose={() => setPublishOpen(false)} />
       <ConfirmDialog

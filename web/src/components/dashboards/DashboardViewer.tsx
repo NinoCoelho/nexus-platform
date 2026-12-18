@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Maximize2, TriangleAlert } from "lucide-react";
+import { Maximize2, RefreshCw, TriangleAlert } from "lucide-react";
+import { isRefreshValue, refreshKey } from "./refreshModel";
 import { getToken, setToken } from "../../api";
 import type { Me } from "../../types";
 import { AuthScreen } from "../../screens/Auth";
@@ -170,6 +171,11 @@ export default function DashboardViewer({ slug }: { slug: string }) {
           <span className={`dash-stamp${stale ? " is-stale" : ""}`} title={stale ? t("dashboards.stale") : undefined}>
             {stale && <TriangleAlert size={12} aria-hidden />}
             {t("dashboards.updatedAt", { when: stamp })}
+            {!kiosk && isRefreshValue(snap.refresh) && snap.refresh !== "off" && (
+              <RefreshCw size={11} className="dash-stamp-auto" aria-label={t("dashboards.refresh.every", { x: t(refreshKey(snap.refresh) as never) })}>
+                <title>{t("dashboards.refresh.every", { x: t(refreshKey(snap.refresh) as never) })}</title>
+              </RefreshCw>
+            )}
           </span>
           {!tv && (
             <button className="dash-icon" onClick={toggleFs} title={t("dashboards.fullscreen")} aria-label={t("dashboards.fullscreen")}>
