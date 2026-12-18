@@ -399,7 +399,7 @@ def test_list_has_pending_approval_and_publish_status(tmp_path, monkeypatch):
 async def test_md_edit_republishes_slides_and_section(ctx):
     svc, pub, sink, did, v = ctx
     (v / "deck.md").write_text("# A\num\n## B\ndois\n", encoding="utf-8")
-    svc.add_widget(did, {"id": "sl", "type": "slides", "source": "deck.md"})
+    svc.add_widget(did, {"id": "sl", "type": "slides", "source": "deck.md", "config": {"grouping": "per_heading"}})
     svc.add_widget(did, {"id": "se", "type": "note", "source": "deck.md", "config": {"section": "A > B"}})
     svc.set_access(did, {"mode": "public"}, "ui")
     await pub.drain()

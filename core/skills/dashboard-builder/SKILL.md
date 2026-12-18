@@ -59,7 +59,7 @@ size (default 4x3).
 | `pie`, `donut` | share of a whole (few slices) | same query source |
 | `table` | query result as a grid | same query source |
 | `note` | markdown text from a vault note; `config.section` ("Title" or "A > B", "Title#2" for duplicates) + `include_children` (default true) publishes only that part | path to `.md` |
-| `slides` | slideshow of a `.md`: one slide per heading (content up to the NEXT heading of any level; a parent does not include its children); each table / ```chart / ```mermaid is its own slide; auto-advance proportional to size. Config: `max_level` 1-6, `interval` auto\|manual\|5-300 s, `speed` 0.5-2, `include_intro` | path to `.md` |
+| `slides` | slideshow of a `.md`; auto-advance proportional to size. Each table / ```chart / ```mermaid is its own slide (a `from: table` chart slide also carries the table above it, hidden). `grouping: auto` (default) packs consecutive short text sections into one slide up to `target_words` (40-400, default 120): order never changes, never across table/chart/diagram, a level-1 `#` always opens a new slide, never joins a heading shallower than the group's first; the slide takes the first title and the others become `### Title` in the body; text above max(2*target, 200) words is split at paragraph/list/fence limits. `grouping: per_heading` = strict one slide per heading (up to the NEXT heading of any level; a parent does not include its children). Config: `grouping`, `target_words`, `max_level` 1-6 (applied before grouping), `interval` auto\|manual\|5-300 s, `speed` 0.5-2, `include_intro` | path to `.md` |
 | `kanban` | board status | path to the kanban file |
 | `csv` | raw CSV rows (`limit`, `sort`) | path to `.csv` |
 | `datatable` | a vault data-table | path |

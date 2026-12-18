@@ -220,6 +220,74 @@ def _slide_id(sec: Section, part: int) -> str:
     return "s" + hashlib.sha1(f"{sec.path_str}|{sec.ordinal}|{part}".encode()).hexdigest()[:10]
 
 
+_FROM_TABLE = re.compile(r"""^\s*["']?(?:from|source)["']?\s*:\s*["']?table["']?\s*,?\s*$""", re.I | re.M)
+_LIST_ITEM = re.compile(r"^ {0,3}(?:[-*+]|\d{1,9}[.)])\s")
+GROUPINGS = ("auto", "per_heading")
+DEFAULT_TARGET_WORDS = 120
+
+
+def _words(s: str) -> int:
+    return len(s.split())
+
+
+def _chunks(md: str) -> list[str]:
+    """Atomic pieces for splitting: paragraphs, whole lists (also loose ones), whole fences."""
+    out: list[list[str]] = []
+    cur: list[str] = []
+    fence: str | None = None
+    for ln in md.split("\n"):
+        if fence is not None:
+            cur.append(ln)
+            if _fence_close(ln, fence):
+                fence = None
+            continue
+        if (m := _FENCE_OPEN.match(ln)) is not None:
+            fence = m.group(1)
+        elif not ln.strip():
+            if cur:
+                out.append(cur)
+                cur = []
+            continue
+        cur.append(ln)
+    if cur:
+        out.append(cur)
+    merged: list[str] = []
+    for c in out:
+        txt = "\n".join(c)
+        if merged and _LIST_ITEM.match(merged[-1]) and (_LIST_ITEM.match(c[0]) or c[0][:1] in (" ", "\t")):
+            merged[-1] += "\n\n" + txt
+        else:
+            merged.append(txt)
+    return merged
+
+
+def _split_text(md: str, target: int) -> list[str]:
+    """Pack atomic chunks into balanced parts of about ``target`` words (a huge chunk stays whole)."""
+    chunks = _chunks(md)
+    total = sum(_words(c) for c in chunks)
+    n = max(1, -(-total // target))
+    limit = -(-total // n)
+    parts: list[str] = []
+    cur: list[str] = []
+    cw = 0
+    for c in chunks:
+        w = _words(c)
+        if cur and cw + w > limit:
+            parts.append("\n\n".join(cur))
+            cur, cw = [], 0
+        cur.append(c)
+        cw += w
+    if cur:
+        parts.append("\n\n".join(cur))
+    return parts
+
+
+@dataclass
+class _Piece:
+    sec: Section
+    block: Block
+
+
 def build_slides(
     text: str,
     *,
@@ -229,8 +297,18 @@ def build_slides(
     speed: float = 1.0,
     fallback_title: str = "",
     skip_empty: bool = True,
+    grouping: str = "auto",
+    target_words: int = DEFAULT_TARGET_WORDS,
 ) -> tuple[list[dict[str, Any]], bool]:
-    """``(slides, truncated)``; caps: ``MAX_SLIDES`` slides and ``MAX_TOTAL_CHARS`` of markdown."""
+    """``(slides, truncated)``; caps: ``MAX_SLIDES`` slides and ``MAX_TOTAL_CHARS`` of markdown.
+
+    ``grouping="per_heading"``: one slide per heading body (strict). ``"auto"``: consecutive
+    TEXT slides are packed together while the sum stays <= ``target_words`` (never across a
+    table/chart/diagram, a level-1 heading or a heading shallower than the group's first one);
+    the group takes the first title and the others become ``### Title`` in the body; a text
+    section above ``max(2*target_words, 200)`` words is split at paragraph/list/fence limits.
+    A ``from: table`` chart slide carries a copy of the table right above it.
+    """
     raw = parse_sections(text)
     has_headings = any(s.level for s in raw)
     kept: list[Section] = []
@@ -241,30 +319,79 @@ def build_slides(
             kept.append(Section(0, "", (), 1, "", [s.heading, *s.body]))
         else:
             kept.append(s)
-    slides: list[dict[str, Any]] = []
-    total = 0
-    truncated = False
+    auto = grouping == "auto"
+    max_words = max(2 * target_words, 200)
+    pieces: list[_Piece] = []
     for sec in kept:
         if not sec.level and not include_intro and has_headings:
             continue
         blocks = split_blocks(sec.body_text)
         if not blocks:
-            if skip_empty:
+            if skip_empty and not auto:
                 continue
             blocks = [Block("text", "")]
-        for n, b in enumerate(blocks, 1):
-            md, room = b.text, MAX_TOTAL_CHARS - total
-            if len(slides) >= MAX_SLIDES or (len(md) > room and slides):
-                truncated = True
-                break
-            if len(md) > room:
-                md, truncated = md[:room], True
-            slides.append({
-                "id": _slide_id(sec, n), "title": sec.title or fallback_title, "level": sec.level,
-                "part": n, "parts": len(blocks), "kind": b.kind, "markdown": md,
-                "duration": _duration(b, interval, speed),
-            })
-            total += len(md)
-        if truncated:
+        for k, b in enumerate(blocks):
+            prev = blocks[k - 1] if k else None
+            if b.kind == "chart" and prev is not None and prev.kind == "table" and _FROM_TABLE.search(b.text):
+                b = Block("chart", prev.text + "\n\n" + b.text)  # the table feeding `from: table`
+            pieces.append(_Piece(sec, b))
+    raws: list[tuple[Section, Block]] = []
+    group: list[_Piece] = []
+
+    def flush() -> None:
+        if not group:
+            return
+        first = group[0].sec
+        md = "\n\n".join(
+            p.block.text if i == 0 else f"### {p.sec.title}" + (f"\n\n{p.block.text}" if p.block.text else "")
+            for i, p in enumerate(group) if i or p.block.text
+        )
+        group.clear()
+        if md or not skip_empty:
+            raws.append((first, Block("text", md)))
+
+    for pc in pieces:
+        b = pc.block
+        if not auto or b.kind != "text":
+            flush()
+            raws.append((pc.sec, b))
+            continue
+        if _words(b.text) > max_words:
+            flush()
+            raws += [(pc.sec, Block("text", t)) for t in _split_text(b.text, target_words)]
+            continue
+        if group:
+            first = group[0].sec
+            size = sum(_words(p.block.text) + _words(p.sec.title) for p in group)
+            if (
+                pc.sec.level >= 2 and pc.sec.level >= first.level
+                and size + _words(b.text) + _words(pc.sec.title) <= target_words
+            ):
+                group.append(pc)
+                continue
+            flush()
+        group.append(pc)
+    flush()
+
+    owned: dict[int, int] = {}
+    for sec, _ in raws:
+        owned[id(sec)] = owned.get(id(sec), 0) + 1
+    seen: dict[int, int] = {}
+    slides: list[dict[str, Any]] = []
+    total = 0
+    truncated = False
+    for sec, b in raws:
+        n = seen[id(sec)] = seen.get(id(sec), 0) + 1
+        md, room = b.text, MAX_TOTAL_CHARS - total
+        if len(slides) >= MAX_SLIDES or (len(md) > room and slides):
+            truncated = True
             break
+        if len(md) > room:
+            md, truncated = md[:room], True
+        slides.append({
+            "id": _slide_id(sec, n), "title": sec.title or fallback_title, "level": sec.level,
+            "part": n, "parts": owned[id(sec)], "kind": b.kind, "markdown": md,
+            "duration": _duration(b, interval, speed),
+        })
+        total += len(md)
     return slides, truncated

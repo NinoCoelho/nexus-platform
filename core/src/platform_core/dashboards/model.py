@@ -152,6 +152,12 @@ def config_errors(typ: Any, config: dict[str, Any]) -> list[str]:
         sp = config.get("speed")
         if sp is not None and (not _num(sp) or not 0.5 <= sp <= 2):
             errs.append("config.speed deve ser número entre 0.5 e 2")
+        gp = config.get("grouping")
+        if gp is not None and gp not in ("auto", "per_heading"):
+            errs.append("config.grouping deve ser auto ou per_heading")
+        tw = config.get("target_words")
+        if tw is not None and (isinstance(tw, bool) or not isinstance(tw, int) or not 40 <= tw <= 400):
+            errs.append("config.target_words deve ser inteiro entre 40 e 400")
         if "include_intro" in config and not isinstance(config["include_intro"], bool):
             errs.append("config.include_intro deve ser true ou false")
     return errs

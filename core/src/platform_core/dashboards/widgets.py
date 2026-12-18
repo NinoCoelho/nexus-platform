@@ -195,6 +195,8 @@ def _slides(source: str | None, config: dict[str, Any]) -> dict[str, Any]:
         include_intro=config.get("include_intro") is not False,
         interval=interval,
         speed=float(config.get("speed") or 1),
+        grouping=config.get("grouping") or "auto",
+        target_words=int(config.get("target_words") or 120),
         fallback_title=Path(rel).stem,
     )
     return {"type": "slides", "path": rel, "truncated": truncated, "interval": interval, "slides": slides}
