@@ -156,7 +156,7 @@ export function ModelPicker({
         }}
       >
         {matrix
-          ? `${t("shell.model.planCol")}: ${valueLabel(matrix.plan)} → ${t("shell.model.execCol")}: ${valueLabel(matrix.execute)}`
+          ? `${valueLabel(matrix.plan)} → ${valueLabel(matrix.execute)}`
           : valueLabel(value)}
       </button>
 
