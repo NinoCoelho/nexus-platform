@@ -70,6 +70,17 @@ _REASONING_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Pedido de controlar/ver a tela do computador do usuário (en/pt/es). Específico de propósito:
+# "screen" solto aparece em conversa de código. Só vale com `can_desktop` (ver ``classify_turn``).
+_DESKTOP_RE = re.compile(
+    r"\b(my (screen|desktop)|on (my|the) (mac|computer|pc|desktop|screen)|screenshot|take control|"
+    r"click (on|the)\b|control (my|the) (computer|mouse|desktop)|"
+    r"(minha|na|a) tela|meu (desktop|computador|mac)|na minha m[aá]quina|\u00e1rea de trabalho|"
+    r"(clique|clicar|controle|controlar) (no|na|o|a|meu|minha)\b|"
+    r"(mi|la) pantalla|mi (escritorio|ordenador|computadora)|haz clic)\b",
+    re.IGNORECASE,
+)
+
 _QUICK_RE = re.compile(
     r"^(hi|hey|hello|yo|thanks|thank you|thx|ok|okay|yes|no|yep|nope|"
     r"great|cool|nice|perfect|go ahead|sounds good)\b[!.? ]*$",
@@ -90,6 +101,8 @@ def classify_turn(
     attachment_types: list[str] | None = None,
     history_length: int = 0,
     long_input_tokens: int = 8000,
+    desktop_enabled: bool = False,
+    desktop_session: bool = False,
 ) -> AutoSignal:
     """Classify the turn into a routing signal.
 
@@ -98,6 +111,10 @@ def classify_turn(
     """
     types = attachment_types or []
     if has_attachments and "image" in types:
+        return "vision"
+    # Controle do desktop precisa de vision: com `can_desktop`, um pedido de tela (ou uma sessão
+    # que já usou o desktop, para "agora clique em salvar") roteia como turno de vision.
+    if desktop_enabled and (desktop_session or _DESKTOP_RE.search(message)):
         return "vision"
 
     tokens = estimate_input_tokens(message, history_length)

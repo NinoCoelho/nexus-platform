@@ -42,3 +42,66 @@ def test_only_the_latest_screenshots_are_kept(vault, monkeypatch) -> None:
     for _ in range(6):
         local_tools._store_desktop_image(_raw(b"x"))
     assert len(list((vault / ".desktop").glob("*.jpg"))) == 3
+
+
+class _Registry:
+    def __init__(self):
+        self.handlers = {}
+
+    def has(self, name):
+        return name in self.handlers
+
+    def register(self, handler):
+        self.handlers[handler.tool.name] = handler
+
+
+@pytest.fixture()
+def stubs(monkeypatch, vault):
+    import nexus_platform_worker.bridge as bridge
+
+    calls: list[str] = []
+
+    def fake_proxy(gateway_url, token, tool, approve=None):
+        async def run(args):
+            calls.append(tool)
+            return _raw(b"jpg") if tool == "desktop_observe" else json.dumps({"ok": True})
+
+        return run
+
+    monkeypatch.setattr(bridge, "make_bridge_proxy", fake_proxy)
+    reg = _Registry()
+    assert sorted(local_tools.register_desktop_tools(reg, gateway_url="http://gw", instance_token="t")) == [
+        "desktop_act",
+        "desktop_observe",
+    ]
+    return reg, calls
+
+
+async def _invoke(reg, name):
+    res = await reg.handlers[name]._fn({"action": "click", "x": 1, "y": 1} if name == "desktop_act" else {})
+    return json.loads(res)
+
+
+@pytest.mark.asyncio
+async def test_non_vision_model_is_refused_without_touching_the_satellite(stubs, monkeypatch) -> None:
+    from platform_core import desktop_gate
+
+    reg, calls = stubs
+    monkeypatch.setattr(desktop_gate, "turn_has_vision", lambda: False)
+    monkeypatch.setattr(desktop_gate, "vision_model_ids", lambda: ["glm-5.3-flash"])
+    for name in ("desktop_observe", "desktop_act"):
+        out = await _invoke(reg, name)
+        assert out["ok"] is False and out["error"]["code"] == "vision_model_required"
+        assert "glm-5.3-flash" in out["error"]["message"]
+    assert calls == []  # nada foi capturado nem enviado ao satélite
+
+
+@pytest.mark.asyncio
+async def test_vision_model_reaches_the_satellite(stubs, monkeypatch) -> None:
+    from platform_core import desktop_gate
+
+    reg, calls = stubs
+    monkeypatch.setattr(desktop_gate, "turn_has_vision", lambda: True)
+    assert (await _invoke(reg, "desktop_observe"))["ok"] is True
+    assert (await _invoke(reg, "desktop_act"))["ok"] is True
+    assert calls == ["desktop_observe", "desktop_act"]

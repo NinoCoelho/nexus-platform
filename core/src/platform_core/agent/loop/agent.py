@@ -33,7 +33,10 @@ from .helpers import (
     _build_user_message,
     _from_loom_message,
     _to_loom_message,
+    drop_stale_tool_images,
+    tool_image_message,
     tool_result_fields,
+    tool_result_image,
 )
 from .overflow import (
     _DEFAULT_FALLBACK_WINDOW,
@@ -309,6 +312,8 @@ class _StreamTurnState:
     _tool_call_counts: dict[str, int] = field(default_factory=dict)
     _call_limits: dict[str, int] = field(default_factory=dict)
     _saw_loom_error: bool = False
+    # imagens de tools (screenshots) aguardando o fim do lote para entrarem como mensagem `user`
+    pending_tool_images: list[tuple[str, str, str, int, int]] = field(default_factory=list)
     restart: bool = False
     finished: bool = False
     _fallback_attempted: bool = False
@@ -1346,6 +1351,28 @@ class Agent:
                 name=tc_name,
             )
         )
+
+        # Imagem devolvida por tool (screenshot do desktop): guarda e, no fim do lote, injeta
+        # como mensagem `user` com a imagem. O encoder baixa para texto se o modelo não tem vision.
+        _img = tool_result_image(result_text)
+        if _img:
+            st.pending_tool_images.append((tc_name, *_img))
+        if st.pending_tool_images and self._tool_batch_complete(st.tr.working_messages):
+            wm = drop_stale_tool_images(st.tr.working_messages)
+            # só a imagem mais recente do lote fica visível
+            name, path, mime, w, h = st.pending_tool_images[-1]
+            st.pending_tool_images.clear()
+            wm.append(tool_image_message(name, path, mime, w, h))
+            st.tr.working_messages = wm
+            yield {
+                "type": "tool_exec_result",
+                "name": tool_name,
+                **tool_result_fields(result_text),
+            }
+            log.info("tool image injected (%s), restarting loom stream", path)
+            self._restart_loom_stream(st)
+            st.restart = True
+            return
 
         # Queue-then-inject: drain queued user messages at the first safe
         # boundary (whole tool batch answered) and restart the loom stream

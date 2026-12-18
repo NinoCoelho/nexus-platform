@@ -13,6 +13,15 @@ Implementação própria (inspirada na ideia do DeskDive, sem código copiado).
 3. **Catálogo do dispositivo**: `desktop_observe`/`desktop_act` precisam estar em `workers.bridge_tools`
    do servidor e na política local (`tools`) quando o dispositivo usa política de comandos.
 
+## Só com modelo vision
+O agente precisa VER a tela. `desktop_observe`/`desktop_act` só rodam se o modelo do turno tem a tag
+`vision` (catálogo, `tags` do usuário ou probe); senão o worker responde `vision_model_required` sem
+tocar o satélite (nada é capturado nem pedido ao usuário) e lista os modelos vision configurados.
+No roteamento **auto**, com `can_desktop` o pedido de tela ("na minha tela", "click on…",
+"screenshot") e as mensagens seguintes da mesma sessão viram turno `vision`. Em modo manual o
+modelo escolhido pelo usuário é respeitado: o agente avisa para trocar. Código: `core/.../desktop_gate.py`,
+`routing/auto.py` (`_DESKTOP_RE`), `worker/.../local_tools.py` (`_gate`).
+
 ## Segurança
 - Barra vermelha (HUD) sempre visível durante a sessão, com botão Parar, **excluída das capturas**.
 - Parar: botão do HUD, item da bandeja ou `Ctrl+Alt+Shift+Esc`. Trava toda ação e encerra a sessão.

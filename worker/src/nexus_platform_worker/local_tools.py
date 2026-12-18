@@ -629,9 +629,22 @@ def register_desktop_tools(registry: Any, *, gateway_url: str, instance_token: s
     if not gateway_url:
         return []
     observe_proxy = make_bridge_proxy(gateway_url, instance_token, "desktop_observe")
+    act_proxy = make_bridge_proxy(gateway_url, instance_token, "desktop_act")
+
+    def _gate(tool: str) -> str | None:
+        """Recusa (sem tocar o satélite) se o modelo do turno não vê imagens."""
+        from platform_core import desktop_gate
+
+        from .bridge import _session_id
+
+        desktop_gate.mark_session(_session_id())  # o roteador mantém os próximos turnos em vision
+        return None if desktop_gate.turn_has_vision() else desktop_gate.refusal(tool)
 
     async def observe(args: dict[str, Any]) -> str:
-        return _store_desktop_image(await observe_proxy(args))
+        return _gate("desktop_observe") or _store_desktop_image(await observe_proxy(args))
+
+    async def act(args: dict[str, Any]) -> str:
+        return _gate("desktop_act") or await act_proxy(args)
 
     specs = [
         (
@@ -670,7 +683,7 @@ def register_desktop_tools(registry: Any, *, gateway_url: str, instance_token: s
                     "required": ["action"],
                 },
             ),
-            make_bridge_proxy(gateway_url, instance_token, "desktop_act"),
+            act,
         ),
     ]
     done: list[str] = []

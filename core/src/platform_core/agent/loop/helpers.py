@@ -8,6 +8,8 @@ and ``_annotate_short_reply`` directly continue to work via the package
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import json
+import re
 from typing import TYPE_CHECKING, Any
 
 from ..llm import ChatMessage, ContentPart, Role, ToolSpec
@@ -188,3 +190,65 @@ def _to_loom_message(msg: ChatMessage) -> lt.ChatMessage:
 def _from_loom_message(msg: lt.ChatMessage) -> ChatMessage:
     from .._loom_bridge.message import _loom_to_nexus_message
     return _loom_to_nexus_message(msg)
+
+
+# ── Imagens devolvidas por tools (ex.: screenshot do `desktop_observe`) ──────────────────────
+# Um resultado de tool é texto; para o modelo VER a imagem ela entra como uma mensagem `user`
+# logo depois do lote de tools (limite de pareamento assistant(tool_calls) → tool). O encoder do
+# provider decide por capacidade: modelo com `vision` recebe a imagem; sem `vision` recebe o
+# breadcrumb de texto (ver ``multimodal.materialize_message``).
+TOOL_IMAGE_MARKER = "[tool screenshot"
+_TOOL_IMAGE_PATH = re.compile(r"^\.desktop/[0-9A-Za-z_.-]+\.jpe?g$")
+STALE_TOOL_IMAGE_TEXT = "[earlier screenshot omitted — call the tool again for a fresh one]"
+
+
+def tool_result_image(result_text: str | None) -> tuple[str, str, int, int] | None:
+    """``(vault_path, mime, width, height)`` se o resultado traz uma imagem de tool permitida.
+
+    Só aceita ``.desktop/*.jpg`` dentro do vault: o conteúdo do resultado nunca escolhe um
+    arquivo arbitrário para ser enviado ao modelo."""
+    if not result_text or '"vault_path"' not in result_text:
+        return None
+    try:
+        data = json.loads(result_text)
+    except (ValueError, TypeError):
+        return None
+    result = data.get("result") if isinstance(data, dict) else None
+    image = result.get("image") if isinstance(result, dict) else None
+    if not isinstance(image, dict):
+        return None
+    path = image.get("vault_path")
+    if not isinstance(path, str) or not _TOOL_IMAGE_PATH.match(path):
+        return None
+    mime = image.get("mime") if isinstance(image.get("mime"), str) else "image/jpeg"
+    w, h = image.get("width"), image.get("height")
+    return path, mime, int(w) if isinstance(w, int) else 0, int(h) if isinstance(h, int) else 0
+
+
+def tool_image_message(tool_name: str, path: str, mime: str, width: int, height: int) -> Any:
+    """Mensagem `user` (só do working set) com a imagem de uma tool."""
+    import loom.types as lt
+
+    caption = f"{TOOL_IMAGE_MARKER} from {tool_name}: {path}, {width}x{height}px; image coordinates are x,y in this picture]"
+    return lt.ChatMessage(
+        role=lt.Role.USER,
+        content=[lt.TextPart(text=caption), lt.ImagePart(source=path, media_type=mime)],
+    )
+
+
+def drop_stale_tool_images(working: list[Any]) -> list[Any]:
+    """Troca screenshots antigos por texto: só o mais recente fica no contexto."""
+    out = []
+    for m in working:
+        c = getattr(m, "content", None)
+        if (
+            getattr(getattr(m, "role", None), "value", None) == "user"
+            and isinstance(c, list)
+            and c
+            and getattr(c[0], "type", None) == "text"
+            and (getattr(c[0], "text", "") or "").startswith(TOOL_IMAGE_MARKER)
+        ):
+            out.append(m.model_copy(update={"content": STALE_TOOL_IMAGE_TEXT}))
+        else:
+            out.append(m)
+    return out

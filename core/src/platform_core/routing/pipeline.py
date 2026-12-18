@@ -192,7 +192,18 @@ def _select(
         entries = [m for m in entries if m.id in available]
     candidates = candidates_from_models(entries)
 
+    desktop_enabled = False
+    desktop_session = False
+    try:
+        from .. import desktop_gate, host_policy
+
+        desktop_enabled = host_policy.features().get("can_desktop") is True
+        desktop_session = desktop_gate.session_uses_desktop(session_id)
+    except Exception:  # noqa: BLE001 — roteamento nunca falha por causa disto
+        pass
     signal = classify_turn(
+        desktop_enabled=desktop_enabled,
+        desktop_session=desktop_session,
         message=message,
         has_attachments=bool(attachment_parts),
         attachment_types=attachment_types,
