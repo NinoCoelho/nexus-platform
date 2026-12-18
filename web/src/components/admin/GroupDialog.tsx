@@ -36,6 +36,7 @@ const FEATURE_KEYS = [
   { key: "can_extension", label: "org.groupDialog.featExtension", def: true },
   { key: "can_ios", label: "org.groupDialog.featIos", def: true },
   { key: "can_workflows", label: "org.groupDialog.featWorkflows", def: false },
+  { key: "can_desktop", label: "org.groupDialog.featDesktop", def: false },
 ] as const satisfies readonly { key: string; label: I18nKey; def: boolean }[];
 
 const featureDefaults = (): Record<string, boolean> =>

@@ -45,6 +45,7 @@ def main() -> int:
 
     # --- invariante nº 1: ausência física das tools locais -------------
     from nexus_platform_worker.local_tools import (
+        register_desktop_tools,
         register_filesystem_tool,
         register_list_devices_tool,
         register_net_check_tool,
@@ -104,7 +105,15 @@ def main() -> int:
                 registry, gateway_url=gateway_url, instance_token=instance_token
             ):
                 bridged.append("sys_check")
-            if bridge_tools & {"terminal", "filesystem", "browser", "net_check", "sys_check"} and register_list_devices_tool(
+            if bridge_tools & {"desktop_observe", "desktop_act"}:
+                bridged.extend(
+                    register_desktop_tools(
+                        registry,
+                        gateway_url=gateway_url,
+                        instance_token=instance_token,
+                    )
+                )
+            if bridge_tools & {"terminal", "filesystem", "browser", "net_check", "sys_check", "desktop_observe", "desktop_act"} and register_list_devices_tool(
                 registry, gateway_url=gateway_url, instance_token=instance_token
             ):
                 bridged.append("list_devices")

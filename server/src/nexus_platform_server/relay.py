@@ -23,7 +23,7 @@ from typing import Any
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
-from .capabilities import flag_allowed
+from .capabilities import DESKTOP_TOOLS, flag_allowed
 from .routes_satellite_app import app_version_too_old, min_app_version
 from .security import PAIRED_CLIENT_KINDS, sha256_hex
 
@@ -48,6 +48,9 @@ TOOL_MUTABILITY: dict[str, bool] = {
     "net_check": False,
     # sensores do sistema (uptime/CPU/memória/disco/top): só leem
     "sys_check": False,
+    # tela do computador: um screenshot pode conter segredos, então conta como mutável
+    "desktop_observe": True,
+    "desktop_act": True,
 }
 
 
@@ -998,6 +1001,8 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
             flags = json.loads(str(plan["flags_json"]))
     if flags.get("can_satellite") is False:
         return _err(403, "satellite_not_enabled", "satellite capability not enabled for this plan")
+    if tool in DESKTOP_TOOLS and not flag_allowed(plan, "can_desktop"):
+        return _err(403, "desktop_not_enabled", "desktop control is not enabled for this group (can_desktop)")
     try:
         result = await hub.dispatch(
             handle.user_id, str(tool), args, timeout_ms, device_id=device_id

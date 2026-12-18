@@ -141,3 +141,21 @@ async def test_worker_filesystem_stub_dispatches_to_gateway(tmp_path: Path, monk
     assert seen[0]["body"]["tool"] == "filesystem"
     assert seen[0]["body"]["args"] == {"action": "list", "path": "~/proj"}
     assert "entries" in getattr(res, "text", str(res))
+
+
+def test_desktop_tools_are_opt_in_per_group() -> None:
+    tools = [*TOOLS, "desktop_observe", "desktop_act"]
+    # default: off (nem o stub é exposto ao agente)
+    assert bridge_tools_for_plan(tools, _plan({}), sandbox_jobs=False) == TOOLS
+    assert bridge_tools_for_plan(tools, None, sandbox_jobs=False) == TOOLS
+    assert bridge_tools_for_plan(tools, _plan({"can_desktop": False}), sandbox_jobs=False) == TOOLS
+    # liberado pelo admin
+    assert bridge_tools_for_plan(tools, _plan({"can_desktop": True}), sandbox_jobs=False) == tools
+    # sem satélite no plano, desktop some mesmo com can_desktop
+    off = bridge_tools_for_plan(tools, _plan({"can_desktop": True, "can_satellite": False}), sandbox_jobs=False)
+    assert "desktop_act" not in off and "desktop_observe" not in off
+
+
+def test_desktop_tools_count_as_mutable() -> None:
+    assert tool_mutable("desktop_observe", {}) is True
+    assert tool_mutable("desktop_act", {"action": "click"}) is True

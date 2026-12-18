@@ -402,6 +402,10 @@ retry a refused write there (`read_only_device`); one with `unattended` runs \
 changes without asking its owner, so be deliberate. `net_check` (ping / tcp \
 port / http GET / dns, TLS expiry) answers "is X reachable FROM that machine" — prefer it over \
 `terminal` for health checks. \
+`desktop_observe` / `desktop_act` (only when listed) see and drive the screen of a \
+macOS/Windows computer: a last resort for apps with no API, CLI or browser route. \
+Observe after EVERY action, never type secrets you were not given, and on `halted`, \
+`human_takeover` or a user refusal stop and tell the user — never retry or work around it. \
 The sandbox cannot see the vault, and `vault_*` / `http_call save_to` always \
 act on the server's vault, never on the sandbox. To move a file between them \
 (e.g. a pptx/xlsx/pdf you built) use `workspace_transfer`; never improvise \

@@ -166,6 +166,8 @@ MUTATING: dict[str, frozenset[str]] = {
     "filesystem": _s("read", "write", "list", "stat"),  # worker-registered; device access
     "net_check": _ANY,  # worker-registered active probes
     "sys_check": _ANY,  # worker-registered device command
+    "desktop_observe": _ANY,  # worker-registered; screenshots may hold secrets
+    "desktop_act": _ANY,  # worker-registered; mouse/keyboard on the user's computer
     "plan": _s("update_step", "advance_phase", "approve_phase", "set_status"),
     # outward-facing / notification
     "notify_user": _ANY,

@@ -37,7 +37,11 @@ CAPABILITY_STATE_FILE = "capability-state.json"
 
 # Tools que só o satélite executa (o servidor não tem equivalente). `terminal_job`
 # também roda no sandbox do servidor (plano com jobs) — ver bridge_tools_for_plan.
-SATELLITE_ONLY_TOOLS = frozenset({"filesystem", "net_check", "sys_check"})
+SATELLITE_ONLY_TOOLS = frozenset(
+    {"filesystem", "net_check", "sys_check", "desktop_observe", "desktop_act"}
+)
+# Ver/controlar a tela do computador do usuário: opt-in por grupo (`can_desktop`), além de `can_satellite`.
+DESKTOP_TOOLS = frozenset({"desktop_observe", "desktop_act"})
 SATELLITE_TOOLS_HINT = "terminal, terminal_job, filesystem, browser, net_check, sys_check"
 
 
@@ -55,7 +59,9 @@ def bridge_tools_for_plan(
     chamada; aqui o agente nem vê a tool (e o catálogo diz por quê).
     """
     if plan_flags(plan).get("can_satellite") is not False:
-        return list(tools)
+        if flag_allowed(plan, "can_desktop"):
+            return list(tools)
+        return [t for t in tools if t not in DESKTOP_TOOLS]
     return [
         t for t in tools
         if t not in SATELLITE_ONLY_TOOLS and (t != "terminal_job" or sandbox_jobs)
@@ -85,6 +91,8 @@ FEATURE_DEFAULTS: dict[str, bool] = {
     "can_yolo_jobs": False,
     # Workflows são opt-in por grupo (executam tools sem supervisão).
     "can_workflows": False,
+    # Controle do desktop (screenshot + mouse/teclado no satélite): opt-in por grupo.
+    "can_desktop": False,
 }
 
 

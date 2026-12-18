@@ -594,6 +594,7 @@
   "org.identity.wizard.hint.redirect_http": "http:// só é aceito em localhost — use https://.",
   "org.identity.wizard.hint.redirect_differs": "Diferente do endereço que você está usando agora; confirme que é o registrado no Entra.",
   "org.groupDialog.featWorkflows": "Workflows (executar automações em várias etapas, inclusive sem supervisão)",
+  "org.groupDialog.featDesktop": "Controle do desktop (ver a tela e usar mouse/teclado no computador do usuário, com aprovação local)",
   "org.userDialog.resetPassword": "Gerar link de redefinição de senha",
   "org.userDialog.resetLinkTitle": "Link de redefinição de senha",
   "org.userDialog.resetLinkHelp": "Envie este link para {email}. Vale uma única vez e expira em 1 hora; as outras sessões do usuário são encerradas quando for usado.",

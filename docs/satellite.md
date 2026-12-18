@@ -294,3 +294,5 @@ O gateway assina cada `tool_call` (ao vivo, parado na fila e entregue no `pendin
   (exige sempre; sem pin recusa tudo), `--allow-unsigned` (desliga, com aviso). Recusa = erro `signature_invalid`, auditoria `refused_signature` (sem `start`).
 - **Não prova** que o usuário quis aquele comando (continua sendo confirmação/perfil/política locais) e **não** protege de um gateway que tenha a chave.
   Protege de: adulteração no caminho (proxy/TLS terminado fora), banco de ops paradas alterado, replay, comando destinado a outra máquina.
+
+Controle do desktop (screenshot, mouse e teclado): ver [satellite-desktop.md](satellite-desktop.md).

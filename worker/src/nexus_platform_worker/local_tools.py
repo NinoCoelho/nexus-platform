@@ -561,3 +561,125 @@ def register_sys_check_tool(registry: Any, *, gateway_url: str, instance_token: 
         log.exception("bridge: falha ao registrar o stub de sys_check")
         return False
     return True
+
+
+DESKTOP_OBSERVE_DESCRIPTION = (
+    "Screenshot of one of the user's computers (satellite, macOS/Windows) plus the active window. "
+    "Only for apps that have no API, CLI or browser route: prefer `terminal`, `filesystem` and "
+    "`browser` first. The first call asks the person at the computer for approval (valid ~15 min) "
+    "and a red bar shows while you control it. The image is saved in the vault (`image.vault_path`; "
+    "`image.width`x`image.height` px) and is NOT inlined in this result. `scale` maps image px to "
+    "screen px. Call it again after every `desktop_act`, and stop and ask if the screen is not "
+    "what you expect. Optional `display` (0-based). Pass `target` to pick the machine."
+)
+
+DESKTOP_ACT_DESCRIPTION = (
+    "Mouse/keyboard on one of the user's computers (satellite). Coordinates x,y are in the pixels "
+    "of the last `desktop_observe` image. action=click|double_click|right_click|move (x,y), "
+    "drag (x,y -> to_x,to_y), scroll (dy/dx lines, optional x,y), type (text, <=2000 chars), "
+    "key (keys like `enter`, `cmd+c`, `ctrl+shift+t`), wait (ms<=10000). One action per call; "
+    "observe again afterwards. The user can stop you at any time (Stop button or Ctrl+Alt+Shift+Esc): "
+    "on `halted` or `human_takeover` stop and tell the user, do not retry. Never type secrets "
+    "you were not given for this task. Pass `target` to pick the machine."
+)
+
+_DESKTOP_KEEP = 20
+
+
+def _store_desktop_image(raw: str) -> str:
+    """Troca o JPEG base64 do resultado por um arquivo no vault (não estoura o contexto)."""
+    import base64
+    import json
+    import time
+
+    try:
+        payload = json.loads(raw)
+    except Exception:
+        return raw
+    result = payload.get("result") if isinstance(payload, dict) else None
+    image = result.get("image") if isinstance(result, dict) else None
+    data = image.pop("data_b64", None) if isinstance(image, dict) else None
+    if not data:
+        return raw
+    try:
+        from platform_core.vault import resolve_path
+
+        rel = f".desktop/{time.time_ns()}.jpg"
+        full = resolve_path(rel)
+        full.parent.mkdir(parents=True, exist_ok=True)
+        full.write_bytes(base64.b64decode(data))
+        for old in sorted(full.parent.glob("*.jpg"))[:-_DESKTOP_KEEP]:
+            old.unlink(missing_ok=True)
+        image["vault_path"] = rel
+    except Exception:
+        log.exception("bridge: falha ao salvar o screenshot do desktop no vault")
+        return json.dumps({"ok": False, "error": {"code": "screenshot_store_failed", "message": "could not save the screenshot"}})
+    return json.dumps(payload)
+
+
+def register_desktop_tools(registry: Any, *, gateway_url: str, instance_token: str) -> list[str]:
+    """Registra ``desktop_observe`` e ``desktop_act`` (execução SEMPRE num satélite, via gateway).
+
+    Devolve os nomes registrados. O servidor só expõe estas tools a grupos com ``can_desktop``."""
+    from platform_core.agent._loom_bridge.registry import _SimpleToolHandler
+    from platform_core.agent.llm import ToolSpec
+
+    from .bridge import make_bridge_proxy
+
+    if not gateway_url:
+        return []
+    observe_proxy = make_bridge_proxy(gateway_url, instance_token, "desktop_observe")
+
+    async def observe(args: dict[str, Any]) -> str:
+        return _store_desktop_image(await observe_proxy(args))
+
+    specs = [
+        (
+            ToolSpec(
+                name="desktop_observe",
+                description=DESKTOP_OBSERVE_DESCRIPTION,
+                parameters={
+                    "type": "object",
+                    "properties": {"display": {"type": "integer", "description": "Monitor index (default: primary)."}},
+                },
+            ),
+            observe,
+        ),
+        (
+            ToolSpec(
+                name="desktop_act",
+                description=DESKTOP_ACT_DESCRIPTION,
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "action": {
+                            "type": "string",
+                            "enum": ["click", "double_click", "right_click", "move", "drag", "scroll", "type", "key", "wait"],
+                        },
+                        "x": {"type": "number"},
+                        "y": {"type": "number"},
+                        "to_x": {"type": "number"},
+                        "to_y": {"type": "number"},
+                        "dx": {"type": "number"},
+                        "dy": {"type": "number"},
+                        "text": {"type": "string"},
+                        "keys": {"type": "string"},
+                        "ms": {"type": "integer"},
+                        "display": {"type": "integer"},
+                    },
+                    "required": ["action"],
+                },
+            ),
+            make_bridge_proxy(gateway_url, instance_token, "desktop_act"),
+        ),
+    ]
+    done: list[str] = []
+    for spec, handler in specs:
+        if registry.has(spec.name):
+            continue
+        try:
+            registry.register(_SimpleToolHandler(with_target(spec), handler))
+            done.append(spec.name)
+        except Exception:
+            log.exception("bridge: falha ao registrar o stub de %s", spec.name)
+    return done

@@ -594,6 +594,7 @@
   "org.identity.wizard.hint.redirect_http": "http:// solo se acepta en localhost — use https://.",
   "org.identity.wizard.hint.redirect_differs": "Distinta de la dirección que usa ahora; confirme que es la registrada en Entra.",
   "org.groupDialog.featWorkflows": "Workflows (ejecutar automatizaciones de varios pasos, incluso sin supervisión)",
+  "org.groupDialog.featDesktop": "Control del escritorio (ver la pantalla y usar ratón/teclado en el equipo del usuario, con aprobación local)",
   "org.userDialog.resetPassword": "Generar enlace de restablecimiento de contraseña",
   "org.userDialog.resetLinkTitle": "Enlace de restablecimiento de contraseña",
   "org.userDialog.resetLinkHelp": "Envía este enlace a {email}. Funciona una sola vez y expira en 1 hora; las demás sesiones del usuario se cierran al usarlo.",
