@@ -6,8 +6,8 @@
   .g{position:absolute;left:0;top:0;will-change:transform;transition:opacity .4s}
   .g.idle{opacity:.35}
   .arrow{width:22px;height:22px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}
-  .tag{position:absolute;left:16px;top:18px;padding:2px 8px;border-radius:10px;color:#fff;white-space:nowrap;
-    box-shadow:0 1px 4px rgba(0,0,0,.35)}
+  .tag{position:absolute;left:16px;top:18px;padding:2px 8px;border-radius:10px;white-space:nowrap;font-size:12px;
+    box-shadow:0 1px 4px rgba(0,0,0,.35),0 0 0 1.5px rgba(255,255,255,.9)}
   .typing::after{content:" ⌨ …"}
   .ring{position:absolute;left:0;top:0;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;
     border:2px solid;animation:r .5s ease-out forwards}
@@ -21,6 +21,13 @@
   const css = (p) => [(p[0] - OX) * K, (p[1] - OY) * K];
   const inside = (p) => p[0] >= -40 && p[1] >= -40 && p[0] <= innerWidth + 40 && p[1] <= innerHeight + 40;
 
+  // texto preto sobre cor clara, branco sobre escura (luminância relativa WCAG)
+  function ink(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex || ""); if (!m) return "#fff";
+    const c = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255)
+      .map((v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.4 ? "#111" : "#fff";
+  }
   function ghost(bot, at) {
     let g = ghosts.get(bot.id);
     if (g) { g.tag.textContent = bot.name; return g; }
@@ -28,7 +35,7 @@
     el.className = "g";
     el.innerHTML =
       `<svg class="arrow" viewBox="0 0 24 24"><path d="M3 2l17 8.5-7.2 2.2L10 20z" fill="${bot.color}" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>` +
-      `<div class="tag" style="background:${bot.color}"></div>`;
+      `<div class="tag" style="background:${bot.color};color:${ink(bot.color)}"></div>`;
     const tag = el.querySelector(".tag");
     tag.textContent = bot.name;
     document.body.appendChild(el);
