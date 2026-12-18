@@ -251,6 +251,67 @@ async fn pair_with_code(core: Cx<'_>, server: String, code: String) -> Result<()
     pairing::pair(&core, &server, &code).await
 }
 
+/// Permissões do macOS de que o controle do desktop depende (no Windows não há nada a conceder).
+#[derive(serde::Serialize)]
+struct DesktopPerms {
+    platform: &'static str,
+    screen: bool,
+    input: bool,
+}
+
+#[cfg(target_os = "macos")]
+mod mac_perms {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        pub fn CGPreflightScreenCaptureAccess() -> bool;
+        pub fn CGRequestScreenCaptureAccess() -> bool;
+    }
+    #[link(name = "ApplicationServices", kind = "framework")]
+    extern "C" {
+        pub fn AXIsProcessTrusted() -> bool;
+    }
+}
+
+#[tauri::command]
+fn desktop_permissions() -> DesktopPerms {
+    #[cfg(target_os = "macos")]
+    {
+        // SAFETY: funções C sem argumentos que só consultam o estado de permissão do processo.
+        let (screen, input) = unsafe { (mac_perms::CGPreflightScreenCaptureAccess(), mac_perms::AXIsProcessTrusted()) };
+        DesktopPerms { platform: "macos", screen, input }
+    }
+    #[cfg(not(target_os = "macos"))]
+    DesktopPerms { platform: if cfg!(target_os = "windows") { "windows" } else { "other" }, screen: true, input: true }
+}
+
+/// Pede a permissão (`screen`: mostra o diálogo do sistema uma vez) e abre o painel certo em
+/// Ajustes do Sistema. `kind` é "screen" ou "input".
+#[tauri::command]
+fn desktop_permission_action(kind: String) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let pane = match kind.as_str() {
+            "screen" => {
+                // SAFETY: ver `desktop_permissions`.
+                unsafe { mac_perms::CGRequestScreenCaptureAccess() };
+                "Privacy_ScreenCapture"
+            }
+            "input" => "Privacy_Accessibility",
+            _ => return Err("permissão desconhecida".into()),
+        };
+        std::process::Command::new("open")
+            .arg(format!("x-apple.systempreferences:com.apple.preference.security?{pane}"))
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = kind;
+        Ok(())
+    }
+}
+
 /// Retrato dos cursores fantasma (a janela recém-criada ainda não viu os eventos).
 #[tauri::command]
 fn cursor_snapshot() -> Vec<crate::tools::desktop::CursorEvt> {
@@ -539,6 +600,8 @@ pub fn run() {
             get_status,
             desktop_stop,
             cursor_snapshot,
+            desktop_permissions,
+            desktop_permission_action,
             desktop_bots,
             get_confirms,
             get_activity,

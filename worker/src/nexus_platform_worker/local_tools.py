@@ -569,7 +569,8 @@ DESKTOP_OBSERVE_DESCRIPTION = (
     "`browser` first. The first call asks the person at the computer for approval (valid ~15 min) "
     "and a red bar shows while you control it. The image is saved in the vault (`image.vault_path`; "
     "`image.width`x`image.height` px) and is NOT inlined in this result. `scale` maps image px to "
-    "screen px. Call it again after every `desktop_act`, and stop and ask if the screen is not "
+    "screen px. `windows` lists visible windows (app, title, `display` index, bounds): use it to pick "
+    "the right `display` instead of capturing every monitor. Call it again after every `desktop_act`, and stop and ask if the screen is not "
     "what you expect. Optional `display` (0-based). Pass `target` to pick the machine."
 )
 
@@ -578,12 +579,31 @@ DESKTOP_ACT_DESCRIPTION = (
     "of the last `desktop_observe` image. action=click|double_click|right_click|move (x,y), "
     "drag (x,y -> to_x,to_y), scroll (dy/dx lines, optional x,y), type (text, <=2000 chars), "
     "key (keys like `enter`, `cmd+c`, `ctrl+shift+t`), wait (ms<=10000). One action per call; "
-    "observe again afterwards. The user can stop you at any time (Stop button or Ctrl+Alt+Shift+Esc): "
+    "observe again afterwards. Every click/double_click/right_click/drag REQUIRES `label`: say what "
+    "you are clicking (e.g. \"button 7\", \"Send\"); risky ones (send, delete, pay...) ask the user again. "
+    "The user can stop you at any time (Stop button or Ctrl+Alt+Shift+Esc): "
     "on `halted` or `human_takeover` stop and tell the user, do not retry. Never type secrets "
     "you were not given for this task. Pass `target` to pick the machine."
 )
 
-_DESKTOP_KEEP = 20
+_DESKTOP_KEEP = 5
+_DESKTOP_MAX_AGE_S = 30 * 60
+
+
+def _prune_desktop_images(folder: Any, *, now: float | None = None) -> None:
+    """Mantém só os últimos `_DESKTOP_KEEP` screenshots e apaga os de mais de 30 min (podem ter segredos)."""
+    import time
+
+    cutoff = (now if now is not None else time.time()) - _DESKTOP_MAX_AGE_S
+    files = sorted(folder.glob("*.jpg"))
+    for old in files[:-_DESKTOP_KEEP]:
+        old.unlink(missing_ok=True)
+    for f in files[-_DESKTOP_KEEP:]:
+        try:
+            if f.stat().st_mtime < cutoff:
+                f.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def _store_desktop_image(raw: str) -> str:
@@ -608,8 +628,7 @@ def _store_desktop_image(raw: str) -> str:
         full = resolve_path(rel)
         full.parent.mkdir(parents=True, exist_ok=True)
         full.write_bytes(base64.b64decode(data))
-        for old in sorted(full.parent.glob("*.jpg"))[:-_DESKTOP_KEEP]:
-            old.unlink(missing_ok=True)
+        _prune_desktop_images(full.parent)
         image["vault_path"] = rel
     except Exception:
         log.exception("bridge: falha ao salvar o screenshot do desktop no vault")
@@ -679,6 +698,10 @@ def register_desktop_tools(registry: Any, *, gateway_url: str, instance_token: s
                         "keys": {"type": "string"},
                         "ms": {"type": "integer"},
                         "display": {"type": "integer"},
+                        "label": {
+                            "type": "string",
+                            "description": "Required for click/double_click/right_click/drag: what you are clicking.",
+                        },
                     },
                     "required": ["action"],
                 },

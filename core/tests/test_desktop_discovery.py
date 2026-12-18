@@ -41,3 +41,24 @@ def test_tools_registered_after_install_are_still_advertised(monkeypatch):
     advertised = {s.name for s in reg.specs()}
     assert {"list_devices", "desktop_observe", "desktop_act"} <= advertised
     assert "sys_check" not in advertised and "net_check" not in advertised  # continuam sob demanda
+
+
+def test_sweep_removes_old_desktop_screenshots(tmp_path, monkeypatch) -> None:
+    import os
+    import time
+
+    from platform_core import context_artifacts as ca
+
+    cache = tmp_path / ".tool-cache"
+    cache.mkdir()
+    shots = tmp_path / ".desktop"
+    shots.mkdir()
+    old, fresh = shots / "1.jpg", shots / "2.jpg"
+    old.write_bytes(b"a")
+    fresh.write_bytes(b"b")
+    stale = time.time() - 2 * 3600
+    os.utime(old, (stale, stale))
+    monkeypatch.setattr(ca, "vault_tool_cache", lambda: cache)
+    monkeypatch.setattr(ca, "vault_session_memory", lambda: tmp_path / ".session-memory")
+    ca.sweep_context_artifacts()
+    assert not old.exists() and fresh.exists()

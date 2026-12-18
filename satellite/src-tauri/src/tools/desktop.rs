@@ -87,9 +87,39 @@ fn observe(args: &Value) -> ToolResult {
             })
         });
 
+    // Janelas visíveis e em qual monitor estão: evita capturar todos os monitores só para achar um app.
+    let mut wins: Vec<(u64, Value)> = Window::all()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|w| !w.is_minimized().unwrap_or(false))
+        .filter(|w| w.height().unwrap_or(0) >= 100 && w.width().unwrap_or(0) >= 100)
+        .filter(|w| !w.app_name().unwrap_or_default().to_lowercase().contains("nexus-satellite"))
+        .map(|w| {
+            let (x, y) = (w.x().unwrap_or(0), w.y().unwrap_or(0));
+            let (ww, wh) = (w.width().unwrap_or(0), w.height().unwrap_or(0));
+            let (cx, cy) = (x + ww as i32 / 2, y + wh as i32 / 2);
+            let display = monitors.iter().position(|m| {
+                let (mx, my) = (m.x().unwrap_or(0), m.y().unwrap_or(0));
+                cx >= mx && cy >= my && cx < mx + m.width().unwrap_or(0) as i32 && cy < my + m.height().unwrap_or(0) as i32
+            });
+            (
+                ww as u64 * wh as u64,
+                json!({
+                    "app": w.app_name().unwrap_or_default(),
+                    "title": crate::redact::redact(&w.title().unwrap_or_default()),
+                    "display": display, "x": x, "y": y, "width": ww, "height": wh,
+                    "focused": w.is_focused().unwrap_or(false),
+                }),
+            )
+        })
+        .collect();
+    wins.sort_by_key(|(area, _)| std::cmp::Reverse(*area));
+    let windows: Vec<Value> = wins.into_iter().take(20).map(|(_, v)| v).collect();
+
     Ok(json!({
         "display": idx,
         "displays": monitors.len(),
+        "windows": windows,
         "image": {
             "mime": "image/jpeg",
             "width": iw, "height": ih,
@@ -387,10 +417,47 @@ pub fn parse_combo(combo: &str) -> Result<(Vec<&'static str>, KeySpec), String> 
 
 /// Texto mostrado na confirmação local: o que será feito, onde (e o texto digitado, que o usuário
 /// precisa ver para aprovar; ele só é ocultado nos logs/atividade).
+/// Ações que apontam para um elemento da tela e por isso exigem `label` (o que está sendo clicado).
+pub fn needs_label(action: &str) -> bool {
+    matches!(action, "click" | "double_click" | "right_click" | "drag")
+}
+
+/// Radicais (EN/PT/ES) de rótulos cujo clique é difícil de desfazer: enviar, apagar, pagar,
+/// comprar, confirmar... Comparação por prefixo de palavra, sem depender de acento.
+const DESTRUCTIVE_STEMS: &[&str] = &[
+    "send", "envi", "enviar", "delet", "apag", "elimin", "borr", "remov", "quit", "excl", "erase", "discard", "descart",
+    "pay", "pag", "buy", "compr", "purchas", "order", "pedi", "checkout", "subscri", "assin", "submit", "confirm",
+    "transfer", "publish", "publi", "post", "sign", "format", "reset", "restaur", "empty", "esvaz", "vaci", "uninstall",
+    "desinstal", "logout", "sair", "cancel", "unsubscri", "grant", "autoriz", "permit", "accept", "aceit", "acept", "agree",
+    "concord", "finaliz", "finish", "place", "emit", "wire", "donate", "doar",
+];
+
+/// O `label` descreve uma ação difícil de desfazer? (Reduz o risco; não é garantia: o rótulo vem
+/// do modelo. Sessão aprovada, HUD, Parar e auditoria continuam sendo os controles principais.)
+pub fn is_destructive_label(label: &str) -> bool {
+    label
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .any(|w| DESTRUCTIVE_STEMS.iter().any(|st| w.starts_with(st)))
+}
+
+/// Esta chamada de `desktop_act` precisa de confirmação própria, mesmo dentro de uma sessão aprovada.
+pub fn is_destructive_act(args: &Value) -> bool {
+    let act = args.get("action").and_then(Value::as_str).unwrap_or("");
+    needs_label(act) && is_destructive_label(args.get("label").and_then(Value::as_str).unwrap_or(""))
+}
+
 pub fn describe_act(a: &Value) -> String {
     let act = a.get("action").and_then(Value::as_str).unwrap_or("?");
     let n = |k: &str| a.get(k).and_then(Value::as_f64).map(|v| v.round() as i64);
     match act {
+        "click" | "double_click" | "right_click" if a.get("label").and_then(Value::as_str).is_some() => format!(
+            "{act} \"{}\" ({:?},{:?})",
+            a.get("label").and_then(Value::as_str).unwrap_or("").chars().take(60).collect::<String>(),
+            n("x"),
+            n("y")
+        ),
         "type" => format!("type {:?}", a.get("text").and_then(Value::as_str).unwrap_or("")),
         "key" => format!("key {}", a.get("keys").and_then(Value::as_str).unwrap_or("")),
         "drag" => format!("drag ({:?},{:?}) → ({:?},{:?})", n("x"), n("y"), n("to_x"), n("to_y")),
@@ -428,6 +495,11 @@ fn perform(args: &Value, bot: &Bot) -> ToolResult {
         return Err(ToolError::new("rate_limited", format!("limite de {MAX_ACTIONS_PER_MIN} ações por minuto")));
     }
     let action = args.get("action").and_then(Value::as_str).unwrap_or("");
+    if needs_label(action) && args.get("label").and_then(Value::as_str).map_or(true, |l| l.trim().is_empty()) {
+        return Err(ToolError::bad_args(
+            "label obrigatório: diga o que está sendo clicado (ex.: \"botão Enviar\") para o usuário poder avaliar",
+        ));
+    }
 
     if action == "wait" {
         let ms = args.get("ms").and_then(Value::as_u64).unwrap_or(500).min(MAX_WAIT_MS);
@@ -688,6 +760,29 @@ mod tests {
         assert_eq!(e.code, "unsupported_platform");
         resume();
         assert!(!is_halted());
+    }
+
+    #[test]
+    fn destructive_labels_cover_en_pt_es() {
+        for l in ["Send", "botão Enviar", "Delete file", "Apagar tudo", "Pagar agora", "Comprar", "Confirm purchase",
+                  "Eliminar cuenta", "Submit", "Transferir R$ 500", "Sign out", "Aceitar e continuar", "Empty trash"] {
+            assert!(is_destructive_label(l), "{l}");
+        }
+        for l in ["7", "Calculator button 7", "campo de busca", "Open", "File menu", "Próximo", "Scroll bar"] {
+            assert!(!is_destructive_label(l), "{l}");
+        }
+        assert!(is_destructive_act(&json!({"action": "click", "label": "Send"})));
+        assert!(!is_destructive_act(&json!({"action": "type", "label": "Send"})), "só ações de apontar");
+        assert!(!is_destructive_act(&json!({"action": "click"})));
+    }
+
+    #[test]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    fn click_without_label_is_refused() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+        resume();
+        let e = perform(&json!({"action": "click", "x": 1, "y": 1}), &Bot::default()).unwrap_err();
+        assert!(e.message.contains("label obrigatório"), "{}", e.message);
     }
 
     #[test]

@@ -240,7 +240,11 @@ pub async fn handle(core: Arc<Core>, call: ToolCall, origin: Origin) {
             ));
         }
         let desk_bot = tools::desktop::bot_from_args(&call.args);
-        let reason = if reason.is_none() && is_desktop && !tools::desktop::session_active_for(&desk_bot) {
+        // Sessão aprovada não cobre cliques difíceis de desfazer (enviar, apagar, pagar...): cada um
+        // pergunta de novo, e `unattended` já foi recusado acima.
+        let needs_desktop_confirm = is_desktop
+            && (!tools::desktop::session_active_for(&desk_bot) || tools::desktop::is_destructive_act(&call.args));
+        let reason = if reason.is_none() && needs_desktop_confirm {
             Some(ConfirmReason::LocalStrict)
         } else {
             reason

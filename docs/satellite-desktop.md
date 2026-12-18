@@ -29,17 +29,33 @@ modelo escolhido pelo usuário é respeitado: o agente avisa para trocar. Códig
 - Pausa por takeover: ponteiro fora de onde a automação o deixou (>8 px) → `human_takeover` + trava.
 - Limites: 120 ações/min, `type` ≤ 2000 caracteres, `wait` ≤ 10 s.
 - Texto digitado aparece na confirmação, mas é ocultado em logs/atividade; screenshots nunca vão a log.
-- Ainda **não** há detecção de botões destrutivos (enviar/apagar/pagar): a proteção é a sessão
-  aprovada, o Parar e o takeover.
+- Todo clique/arrasto leva um `label` obrigatório ("botão Enviar"). Rótulos destrutivos (enviar,
+  apagar, pagar, comprar, confirmar... em PT/EN/ES) pedem **confirmação local própria**, mesmo
+  dentro da sessão aprovada. O rótulo vem do modelo: reduz o risco, não é garantia.
+- Takeover só detecta o **mouse**; teclado digitado pelo usuário durante uma ação não é detectado.
+- O `terminal` pode fazer o mesmo por fora (osascript/System Events, `screencapture`, `cliclick`):
+  o prompt proíbe, mas quem quer garantia deve negar esses comandos na `policy.json` do dispositivo.
+
+## Vários bots e cursor visível
+- Cada bot aparece com **cursor próprio** (cor + nome) em janelas transparentes, fora das capturas e
+  sem receber cliques; o ponteiro real desliza por uma curva suave e o fantasma o acompanha.
+- A identidade (`{id,name,color}`) vai no corpo do dispatch (worker → gateway, que a sanitiza e a grava
+  em `args._bot`, coberta pela assinatura). O modelo não a define.
+- Há um só mouse e um só teclado: ações de bots diferentes **entram uma por vez**; quem espera mais
+  de 20 s recebe `desktop_busy`. Sessão aprovada (15 min) e limite de ações são **por bot**; Parar e
+  takeover valem para todos. A barra vermelha lista os bots no controle.
+- Dois bots na mesma janela/app não têm solução só com a fila: use um bot por monitor.
 
 ## Fluxo de dados
 `desktop_observe` devolve JPEG (≤1280 px) em base64 ao worker, que o grava em
-`vault/.desktop/<ns>.jpg` (últimos 20) e entrega ao agente só o `vault_path` + metadados
-(`scale`, `screen`, `active_window`). `desktop_act` usa coordenadas da imagem; o satélite converte
+`vault/.desktop/<ns>.jpg` (últimos 5, e nada com mais de 30 min; a varredura apaga `.desktop` após 1 h) e entrega ao agente só o `vault_path` + metadados
+(`scale`, `screen`, `active_window`, `windows`: janelas visíveis com o monitor de cada uma). `desktop_act` usa coordenadas da imagem; o satélite converte
 para a tela (Retina/DPI) com `scale`.
 
 ## Permissões do SO
-- macOS: Gravação de Tela (observe) e Acessibilidade (act).
+- macOS: Gravação de Tela (observe) e Acessibilidade (act). O app mostra o estado de cada uma em
+  Configurações > Controle do computador, com botão que abre o painel certo. A permissão só vale
+  depois de reabrir o Satélite.
 - Windows: sem prompt; janelas elevadas (UIPI) não aceitam entrada.
 
 ## Código

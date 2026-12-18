@@ -26,6 +26,7 @@ Na dúvida: LOCAL. Reduzir o poder do worker é sempre a direção segura.
 | `site_credential_fill` | login em site no browser local | segredo só via ticket single-use (bridge §8) |
 | `agent_delegate` / `delegate_status` | CLIs de código (claude/codex/opencode) | watchdog/cancel pelo bridge |
 | `acp_call` | subprocesso local (ACP bridge) | idem |
+| `desktop_observe` / `desktop_act` | tela, mouse e teclado do computador | só macOS/Windows; mutáveis; exigem `can_desktop` + `can_satellite` e modelo vision (`docs/satellite-desktop.md`) |
 
 ### SERVER — executam no worker
 

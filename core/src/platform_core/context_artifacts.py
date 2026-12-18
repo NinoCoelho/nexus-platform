@@ -31,6 +31,8 @@ from pathlib import Path
 
 from .home import vault_session_memory, vault_tool_cache
 
+DESKTOP_SHOT_MAX_AGE_SECONDS = 3600
+
 log = logging.getLogger(__name__)
 
 # Tool-cache entries older than this are removed. They exist so a compacted
@@ -186,6 +188,18 @@ def sweep_context_artifacts(
         stats["bytes_removed"] += parts_bytes
     except Exception:  # noqa: BLE001
         log.debug("sweep_context_artifacts: parts sweep failed", exc_info=True)
+
+    # Screenshots do desktop (.desktop): podem conter segredos da tela; vivem 1 h no máximo.
+    try:
+        shot_files, shot_bytes = _sweep_dir(
+            vault_tool_cache().parent / ".desktop",
+            max_age_seconds=DESKTOP_SHOT_MAX_AGE_SECONDS,
+            max_total_bytes=None,
+        )
+        stats["files_removed"] += shot_files
+        stats["bytes_removed"] += shot_bytes
+    except Exception:  # noqa: BLE001
+        log.debug("sweep_context_artifacts: desktop screenshots sweep failed", exc_info=True)
 
     if stats["files_removed"]:
         log.info(

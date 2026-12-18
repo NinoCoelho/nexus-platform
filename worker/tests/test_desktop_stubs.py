@@ -111,3 +111,17 @@ def test_bot_identity_none_without_session() -> None:
     from nexus_platform_worker import bridge
 
     assert bridge._bot_identity() is None
+
+
+def test_old_screenshots_are_dropped_even_within_the_keep_window(vault) -> None:
+    import os
+    import time
+
+    local_tools._store_desktop_image(_raw(b"x"))
+    folder = vault / ".desktop"
+    old = next(folder.glob("*.jpg"))
+    stale = time.time() - 31 * 60
+    os.utime(old, (stale, stale))
+    local_tools._store_desktop_image(_raw(b"y"))
+    assert not old.exists()
+    assert len(list(folder.glob("*.jpg"))) == 1

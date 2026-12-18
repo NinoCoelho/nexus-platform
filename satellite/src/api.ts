@@ -45,6 +45,9 @@ export interface Activity {
 /** Identidade/credencial do dispositivo (`get_identity`): nada secreto. */
 export type Identity = { alias: string | null; profile: "interactive" | "autonomous" | "observer"; credential: "rotating" | "permanent" | "none"; signed: "enforced" | "off" };
 
+/** Permissões do controle do desktop (`desktop_permissions`); só o macOS tem o que conceder. */
+export type DesktopPerms = { platform: "macos" | "windows" | "other"; screen: boolean; input: boolean };
+
 /** Política local de comandos do perfil autônomo (`get_policy_status`). */
 export type PolicyStatus = { state: "absent" | "loaded" | "broken"; rules: number; detail: string };
 

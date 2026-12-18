@@ -4,7 +4,7 @@ import "@fontsource-variable/ibm-plex-sans";
 import "@fontsource/ibm-plex-mono/400.css";
 import "./styles.css";
 import { LANG_LABELS, LOCALES, getLang, matchLang, rich, setLanguage, t, type Key } from "./i18n";
-import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type Identity, type PolicyStatus, type ScriptsData, type Settings, type Status } from "./api";
+import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type DesktopPerms, type Identity, type PolicyStatus, type ScriptsData, type Settings, type Status } from "./api";
 
 type View = "status" | "confirm" | "activity" | "settings";
 
@@ -16,6 +16,7 @@ const state = {
   settings: null as Settings | null,
   policy: null as PolicyStatus | null,
   identity: null as Identity | null,
+  perms: null as DesktopPerms | null,
   scripts: null as ScriptsData | null,
   /** pré-visualização aberta: chave `${path}|${sha256}` → texto (ou erro) */
   preview: {} as Record<string, string>,
@@ -140,6 +141,7 @@ function settingsView(st: Settings): string {
     ${tog("confirm_live", st.confirm_live_mutable, t("settings.confirmLive"), t("settings.confirmLiveHint"))}
     ${tog("unattended", st.unattended, t("settings.unattended"), t("settings.unattendedHint"))}
     ${st.unattended ? policyRow() + scriptsBlock() : ""}
+    ${permsBlock()}
     ${tog("read_only", st.read_only, t("settings.readOnly"), t("settings.readOnlyHint"))}
     ${st.trusted_dirs.length ? `<p class="hint" style="margin-top:14px">${esc(t("settings.trusted"))}</p>${dirs(st.trusted_dirs, "rm-trusted", "")}` : ""}
     <h2>${esc(t("settings.device"))}</h2>
@@ -151,6 +153,19 @@ function settingsView(st: Settings): string {
     <div class="row"><div class="k">${esc(t("settings.logs"))}</div><div class="v"><button class="link" data-act="logs">${esc(t("settings.openLogs"))}</button></div></div>
     <div class="row"><div class="k">${esc(t("settings.versionLabel"))}</div><div class="v muted">${esc(state.info?.version ?? "")} <span class="mono selectable">${esc(state.info?.data_dir ?? "")}</span></div></div>
   </main>`;
+}
+
+/** Permissões do macOS para o controle do desktop (Gravação de Tela + Acessibilidade). */
+function permsBlock(): string {
+  const p = state.perms;
+  if (!p || p.platform !== "macos") return "";
+  const row = (kind: "screen" | "input", label: string, ok: boolean) =>
+    `<div class="row"><div class="v"><div>${esc(label)}</div></div>${ok
+      ? `<span class="pill">${esc(t("settings.permOk"))}</span>`
+      : `<button class="btn" data-act="perm" data-kind="${kind}">${esc(t("settings.permGrant"))}</button>`}</div>`;
+  return `<h3>${esc(t("settings.desktop"))}</h3><p class="hint">${esc(t("settings.desktopHelp"))}</p>
+    ${row("screen", t("settings.permScreen"), p.screen)}${row("input", t("settings.permInput"), p.input)}
+    ${p.screen && p.input ? "" : `<p class="hint">${esc(t("settings.permRestart"))}</p>`}`;
 }
 
 /** "Português" quando vem da conta; "Português (automático)" quando segue o dispositivo. */
@@ -278,10 +293,11 @@ function scriptsBlock(): string {
 }
 
 async function refresh(): Promise<void> {
-  [state.status, state.confirms, state.activity, state.settings, state.link, state.policy, state.scripts, state.identity] = await Promise.all([
+  [state.status, state.confirms, state.activity, state.settings, state.link, state.policy, state.scripts, state.identity, state.perms] = await Promise.all([
     call<Status>("get_status"), call<Confirm[]>("get_confirms"), call<Activity[]>("get_activity"),
     call<Settings>("get_settings"), call<string | null>("pending_link"), call<PolicyStatus>("get_policy_status"),
     call<ScriptsData>("list_scripts"), call<Identity>("get_identity"),
+    call<DesktopPerms>("desktop_permissions").catch(() => null),
   ]);
   setLanguage(state.settings?.account_lang);
   render();
@@ -303,6 +319,7 @@ async function act(name: string, el: HTMLElement): Promise<void> {
     case "wiz-skip": case "wiz-finish": await call("set_onboarded", { done: true }); state.wiz.step = 0; state.view = "status"; break;
     case "redo": await call("set_onboarded", { done: false }); state.wiz.step = 0; break;
     case "logs": await call("open_logs_dir"); return;
+    case "perm": await call("desktop_permission_action", { kind: el.dataset.kind }).catch((e) => { alert(String(e)); }); await refresh(); return;
     case "policy-dir": await call("open_data_dir"); return;
     case "script-view": {
       const { path = "", sha = "" } = el.dataset;

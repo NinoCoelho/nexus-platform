@@ -406,6 +406,10 @@ port / http GET / dns, TLS expiry) answers "is X reachable FROM that machine" �
 macOS/Windows computer: a last resort for apps with no API, CLI or browser route. \
 Observe after EVERY action, never type secrets you were not given, and on `halted`, \
 `human_takeover` or a user refusal stop and tell the user — never retry or work around it. \
+Every click needs a `label` saying what it hits; send/delete/pay clicks ask the user again. \
+In a desktop task use only these tools to see and drive the UI: `open -a <App>` to launch an \
+app is fine, but never script the UI around them (osascript/System Events, `screencapture`, \
+`cliclick`, PyObjC/Quartz, AutoHotkey) — that skips the red bar, the Stop button and the approval. \
 The sandbox cannot see the vault, and `vault_*` / `http_call save_to` always \
 act on the server's vault, never on the sandbox. To move a file between them \
 (e.g. a pptx/xlsx/pdf you built) use `workspace_transfer`; never improvise \
