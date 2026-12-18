@@ -221,7 +221,31 @@ final class NexusClient {
         return try await get("sessions", query: query)
     }
 
-    func session(_ id: String) async throws -> ChatSession { try await get("sessions/\(id)") }
+    func session(_ id: String) async throws -> ChatSession {
+        // include_tools=1: sem isso o servidor omite as linhas `tool` e o cartão do plano
+        // não existe no histórico. Só o resultado mais recente de cada plano é mantido
+        // (o resto é encanamento do LLM e continua fora da conversa).
+        var s: ChatSession = try await get("sessions/\(id)", query: ["include_tools": "1"])
+        var seenPaths = Set<String>()
+        var keep = [Bool](repeating: true, count: s.messages.count)
+        for (i, m) in s.messages.enumerated().reversed() where m.role == "tool" {
+            if let plan = PlanResult.parse(m.content.displayText), seenPaths.insert(plan.path).inserted { continue }
+            keep[i] = false
+        }
+        var msgs = s.messages.enumerated().filter { keep[$0.offset] }.map(\.element)
+        // O cartão vai para o fim do turno (abaixo da resposta), não onde a ferramenta rodou.
+        var i = 0
+        while i < msgs.count {
+            guard msgs[i].role == "tool" else { i += 1; continue }
+            let card = msgs.remove(at: i)
+            var j = i
+            while j < msgs.count, msgs[j].role != "user" { j += 1 }
+            msgs.insert(card, at: j)
+            i = max(i, 0) + (j == i ? 1 : 0)
+        }
+        s.messages = msgs
+        return s
+    }
 
     /// GET /sessions/{id}/usage — ocupação do contexto (anel do chat). nil se o servidor não informar.
     func contextSnapshot(sessionId: String) async -> ContextSnapshot? {

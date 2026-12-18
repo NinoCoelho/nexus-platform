@@ -556,12 +556,6 @@ struct ChatView: View {
                                         .padding(.top, 10)
                                         .id("thinking")
                                 }
-                                if let livePlan {
-                                    PlanCard(plan: livePlan, interactive: false,
-                                             onApprove: { _ in }, onCancel: { _ in })
-                                        .padding(.top, 10)
-                                        .id("livePlan")
-                                }
                                 if isStreaming {
                                     VStack(alignment: .leading, spacing: 6) {
                                         if let streamingBot {
@@ -581,6 +575,12 @@ struct ChatView: View {
                                     .padding(.top, 10)
                                     .id("streaming")
                                 }
+                                if let livePlan {
+                                    PlanCard(plan: livePlan, interactive: false,
+                                             onApprove: { _ in }, onCancel: { _ in })
+                                        .padding(.top, 10)
+                                        .id("livePlan")
+                                }
                                 if let toolActivity {
                                     MessageBubble.toolChip(toolActivity)
                                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -592,10 +592,12 @@ struct ChatView: View {
                                         .padding(.top, 12)
                                         .id("undo")
                                 }
+                                Color.clear.frame(height: 1).id("chatEnd")
                             }
                             .padding(12)
                             .background(bottomSentinel)
                         }
+                        .modifier(ScrollDistanceObserver { distance in updateAtBottom(distance <= 64) })
                         .overlay(alignment: .bottom) {
                             jumpToBottom(proxy: proxy)
                         }
@@ -613,12 +615,9 @@ struct ChatView: View {
                         // the viewport bottom — small (≤64pt) means the user
                         // is at the end. Streaming only keeps the view pinned
                         // while this holds; scrolling up releases it.
+                        if #available(iOS 18, *) { return }   // iOS 18+: onScrollGeometryChange (abaixo)
                         let distance = bottomY - viewport.size.height
-                        let atBottom = distance <= 64
-                        if atBottom != isAtBottom {
-                            isAtBottom = atBottom
-                            autoScroll = atBottom
-                        }
+                        updateAtBottom(distance <= 64)
                     }
                     // The keyboard shrinks the scroll view without moving
                     // the offset — re-land on the bottom if we were there.
@@ -664,6 +663,13 @@ struct ChatView: View {
         }
     }
 
+    private func updateAtBottom(_ atBottom: Bool) {
+        if atBottom != isAtBottom {
+            isAtBottom = atBottom
+            autoScroll = atBottom
+        }
+    }
+
     /// Reports the content's bottom edge position in the scroll coordinate
     /// space (consumed by onPreferenceChange above).
     private var bottomSentinel: some View {
@@ -682,16 +688,15 @@ struct ChatView: View {
             if !isAtBottom {
                 Button {
                     withAnimation(.easeOut(duration: 0.25)) {
-                        proxy.scrollTo(messages.last?.seq, anchor: .bottom)
+                        proxy.scrollTo("chatEnd", anchor: .bottom)
                     }
                 } label: {
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.accent)
-                        .padding(10)
-                        .background(Theme.panel, in: Circle())
-                        .overlay(Circle().stroke(Theme.accent.opacity(0.25), lineWidth: 1))
-                        .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(Theme.onPrimary)
+                        .frame(width: 40, height: 40)
+                        .background(Theme.accent, in: Circle())
+                        .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
                 }
                 .accessibilityLabel("Ir para a mensagem mais recente")
                 .padding(.bottom, 10)
@@ -1142,6 +1147,7 @@ struct ChatView: View {
             let session = try await client.session(sid)
             messages = session.messages
             livePlan = nil
+            if autoScroll { initialScrollToken += 1 }   // recarregar troca as linhas: reancora no fim
             title = session.title
             error = nil
             Task { contextSnap = await client.contextSnapshot(sessionId: sid) }
@@ -2284,5 +2290,23 @@ private extension View {
             .background(active ? Theme.accent.opacity(0.12) : Theme.panel, in: Capsule())
             .overlay(Capsule().stroke(active ? Theme.accent.opacity(0.6) : Theme.borderStrong, lineWidth: 1))
             .contentShape(Capsule())
+    }
+}
+
+
+/// Distância (pt) entre o fim do conteúdo e a borda inferior visível, medida pelo
+/// próprio ScrollView (iOS 18+) — mais confiável que a sentinela por preference.
+private struct ScrollDistanceObserver: ViewModifier {
+    let onChange: (CGFloat) -> Void
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollGeometryChange(for: CGFloat.self) { g in
+                g.contentSize.height - g.contentOffset.y - g.containerSize.height + g.contentInsets.bottom
+            } action: { _, distance in
+                onChange(distance)
+            }
+        } else {
+            content
+        }
     }
 }
