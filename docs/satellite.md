@@ -3,6 +3,7 @@
 Implementa o lado satélite do contrato [`bridge-protocol.md`](bridge-protocol.md) (v1), as pendências de
 [`pending-ops.md`](pending-ops.md) e as tools LOCAL de [`tools-classification.md`](tools-classification.md).
 Código: `satellite/` (Rust em `src-tauri/`, frontend TypeScript/Vite sem framework em `src/`). Build/uso: `satellite/README.md`.
+Instalar e operar em servidores Linux (headless, systemd, perfis, atualização): [`satellite-servers.md`](satellite-servers.md).
 
 ## 1. Arquitetura
 
