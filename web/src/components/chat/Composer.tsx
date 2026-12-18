@@ -134,10 +134,6 @@ export function Composer(p: Props) {
             </button>
           ))}
         </div>
-        <MicButton
-          disabled={!bot}
-          onText={(txt) => p.setInput((cur) => (cur.trim() ? `${cur.trimEnd()} ${txt}` : txt))}
-        />
       </div>
       <div className="composer-box">
         {picker.open && (
@@ -193,6 +189,10 @@ export function Composer(p: Props) {
           onKeyDown={onKeyDown}
         />
         <div className="composer-actions">
+          <MicButton
+            disabled={!bot}
+            onText={(txt) => p.setInput((cur) => (cur.trim() ? `${cur.trimEnd()} ${txt}` : txt))}
+          />
           {busy && (
             <button
               className="composer-send composer-stop"

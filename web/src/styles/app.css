@@ -1357,7 +1357,7 @@
   padding: 0;
 }
 .composer-icon:hover:not(:disabled) { background: var(--hover); color: var(--text); }
-.composer-tools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); margin: 0 0 var(--space-2); }
+.composer-tools { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-1); margin: 0 0 var(--space-2); }
 .composer-actions { display: flex; align-items: center; gap: var(--space-1); flex: none; }
 .composer-tools .model-picker-btn { height: 30px; border-radius: var(--radius-pill); border-color: var(--border); font-size: var(--text-xs); }
 .composer-send {
@@ -1469,7 +1469,7 @@
   .bot-header, .messages, .composer { padding-left: var(--space-3); padding-right: var(--space-3); }
   .msg.user, .msg-user-wrap .msg.user { max-width: 92%; }
   .bot-switch-pop { width: calc(100vw - 24px); }
-  .composer-tools { flex-wrap: nowrap; overflow-x: auto; }
+  .composer-tools { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; }
   .composer-tools .model-picker-btn { max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
 }
 
