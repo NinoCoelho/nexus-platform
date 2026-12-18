@@ -21,6 +21,7 @@ from .store import (
     list_plan_paths,
     read_plan,
     resolve_path,
+    revise_plan,
     set_status,
     update_step,
     write_plan,
@@ -31,5 +32,5 @@ __all__ = [
     "Phase", "Plan", "Step", "parse", "serialize", "active_plan", "advance_phase",
     "approve_phase",
     "append_log", "build_plan", "create_plan", "list_plan_paths", "read_plan",
-    "resolve_path", "set_status", "update_step", "write_plan",
+    "resolve_path", "revise_plan", "set_status", "update_step", "write_plan",
 ]

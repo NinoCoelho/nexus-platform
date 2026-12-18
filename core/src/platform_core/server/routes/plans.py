@@ -4,6 +4,7 @@
 calls: it moves a ``draft`` plan to ``approved`` and logs it. The agent's own
 ``plan`` tool can still ``set_status`` in auto/execute mode; this route exists
 so the approval needs no model round-trip (and works while a turn is idle).
+``POST /plans/cancel-plan`` abandons a draft/approved plan (card "Cancel").
 """
 
 from __future__ import annotations
@@ -24,19 +25,28 @@ class ApprovePlanRequest(BaseModel):
     path: str
 
 
-def _approve(path: str) -> dict[str, Any]:
+def _plan_ref(path: str) -> str:
     try:
         ref = vp.resolve_path(path)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if posixpath.normpath(ref) != ref or ref.count("/") != 1:
         raise HTTPException(status_code=400, detail="path must be plans/<name>.md")
+    return ref
+
+
+def _read(ref: str) -> vp.Plan:
     try:
-        plan = vp.read_plan(ref)
+        return vp.read_plan(ref)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail=f"plan not found: {ref}") from None
     except (OSError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _approve(path: str) -> dict[str, Any]:
+    ref = _plan_ref(path)
+    plan = _read(ref)
     if plan.status == "draft":
         vp.set_status(plan, "approved", "approved by user (UI)")
         vp.write_plan(ref, plan)
@@ -47,6 +57,28 @@ def _approve(path: str) -> dict[str, Any]:
     return {"ok": True, "path": ref, "status": plan.status}
 
 
+class CancelPlanRequest(BaseModel):
+    path: str
+
+
+def _cancel(path: str) -> dict[str, Any]:
+    ref = _plan_ref(path)
+    plan = _read(ref)
+    if plan.status not in ("draft", "approved"):
+        raise HTTPException(
+            status_code=409,
+            detail=f"plan is {plan.status!r}; only a draft or approved plan can be cancelled",
+        )
+    vp.set_status(plan, "abandoned", "cancelled by user (UI)")
+    vp.write_plan(ref, plan)
+    return {"ok": True, "path": ref, "status": plan.status}
+
+
 @router.post("/approve-plan")
 async def approve_plan(body: ApprovePlanRequest) -> dict[str, Any]:
     return await asyncio.to_thread(_approve, body.path)
+
+
+@router.post("/cancel-plan")
+async def cancel_plan(body: CancelPlanRequest) -> dict[str, Any]:
+    return await asyncio.to_thread(_cancel, body.path)

@@ -402,12 +402,14 @@ async def set_session_mode(
     store: SessionStore = Depends(get_sessions),
     locale: str = Depends(get_locale),
 ) -> dict:
-    """Persist the session's chat mode. Body: ``{"mode": "auto|plan|execute"}``."""
-    from ...agent.chat_mode import MODES
+    """Persist the session's chat mode. Body: ``{"mode": "auto|plan"}`` (``execute`` is per-turn only: 422)."""
+    from ...agent.chat_mode import PERSISTED_MODES
 
     mode = body.get("mode")
-    if not isinstance(mode, str) or mode.strip().lower() not in MODES:
-        raise HTTPException(status_code=422, detail=f"mode must be one of {list(MODES)}")
+    if not isinstance(mode, str) or mode.strip().lower() not in PERSISTED_MODES:
+        raise HTTPException(
+            status_code=422, detail=f"mode must be one of {list(PERSISTED_MODES)}"
+        )
     if await asyncio.to_thread(store.get, session_id) is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

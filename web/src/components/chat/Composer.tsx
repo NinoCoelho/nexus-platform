@@ -6,7 +6,7 @@ import { ReasoningPicker } from "./ReasoningPicker";
 import type { ReasoningChoice } from "../../apiRouting";
 import { MicButton } from "./voice/MicButton";
 import { QueueChips } from "./QueueChips";
-import { CHAT_MODES, nextMode, type ChatMode } from "./modes";
+import { nextMode, type ChatMode } from "./modes";
 import { usePicker } from "./usePicker";
 import { humanSize, type MsgAttachment, type QueuedItem } from "./chatUtils";
 import type { Attachments } from "./useAttachments";
@@ -97,7 +97,7 @@ export function Composer(p: Props) {
   }
 
   return (
-    <div className={`composer${p.mode !== "auto" ? ` composer--${p.mode}` : ""}`}>
+    <div className={`composer${p.mode === "plan" ? " composer--plan" : ""}`}>
       <QueueChips items={p.queued} runningMode={p.runningMode} onRemove={p.onRemoveQueued} />
       {att.pending.length > 0 && (
         <div className="composer-attachments">
@@ -120,20 +120,15 @@ export function Composer(p: Props) {
         <ContextRing snap={p.ctx} compactedAt={p.compactedAt} />
         <ModelPicker value={p.chatModel} onChange={p.onModel} />
         <ReasoningPicker value={p.reasoning} onChange={p.onReasoning} model={p.chatModel} />
-        <div className="mode-switch" role="radiogroup" aria-label={t("chat.mode.label")} title={t("chat.mode.hint")}>
-          {CHAT_MODES.map((m) => (
-            <button
-              key={m}
-              type="button"
-              role="radio"
-              aria-checked={p.mode === m}
-              className={p.mode === m ? "on" : ""}
-              onClick={() => p.onMode(m)}
-            >
-              {t(`chat.mode.${m}`)}
-            </button>
-          ))}
-        </div>
+        <button
+          type="button"
+          className={`plan-toggle${p.mode === "plan" ? " on" : ""}`}
+          aria-pressed={p.mode === "plan"}
+          title={t(p.mode === "plan" ? "chat.mode.tipOn" : "chat.mode.tipOff")}
+          onClick={() => p.onMode(nextMode(p.mode))}
+        >
+          {t("chat.mode.plan")}
+        </button>
       </div>
       <div className="composer-box">
         {picker.open && (

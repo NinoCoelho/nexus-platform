@@ -46,8 +46,30 @@ def make(**kw):
 
 def test_schema_actions():
     enum = PLAN_TOOL.parameters["properties"]["action"]["enum"]
-    assert enum == ["create", "update_step", "advance_phase", "approve_phase", "set_status", "get_active", "get"]
+    assert enum == ["create", "revise", "update_step", "advance_phase", "approve_phase", "set_status", "get_active", "get"]
     assert PLAN_TOOL.name == "plan"
+
+
+def test_revise_rewrites_same_draft_file():
+    path = make()
+    out = call(action="revise", title="Rotate Keys v2", phases=[{"name": "Only", "gate": "auto", "steps": ["x"]}])
+    assert out["ok"] and out["path"] == path  # defaults to the active plan, same path
+    plan = vp.read_plan(path)
+    assert plan.title == "Rotate Keys v2" and plan.status == "draft"
+    assert [p.name for p in plan.phases] == ["Only"] and plan.context == "why"
+    assert plan.log[-1].endswith("plan revised") and "plan created" in plan.log[0]
+    assert vp.list_plan_paths() == [path]  # no new file
+    assert call(action="revise", path=path, context="new ctx")["ok"]
+    assert vp.read_plan(path).context == "new ctx"
+    assert not call(action="revise", path=path)["ok"]  # nothing to revise
+
+
+def test_revise_refuses_non_draft():
+    path = make()
+    assert call(action="set_status", status="approved")["ok"]
+    out = call(action="revise", path=path, title="nope")
+    assert not out["ok"] and "only a draft can be revised" in out["error"]
+    assert vp.read_plan(path).title == "Rotate Keys"
 
 
 def test_create_writes_file():

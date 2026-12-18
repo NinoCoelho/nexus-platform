@@ -47,6 +47,23 @@ def test_resolve_mode_explicit_wins_and_persists(store):
     assert store.get_mode("missing") == "auto"
 
 
+def test_execute_is_per_turn_and_never_persisted(store):
+    s = store.get_or_create(None)
+    assert store.resolve_mode(s.id, "plan") == "plan"
+    assert store.resolve_mode(s.id, "execute") == "execute"  # applies to this turn
+    assert store.get_mode(s.id) == "plan"  # stored mode unchanged
+    store.set_mode(s.id, "execute")  # even a direct write is clamped
+    assert store.get_mode(s.id) == "auto"
+
+
+def test_legacy_stored_execute_reads_as_auto(store):
+    s = store.get_or_create(None)
+    store._loom._db.execute("UPDATE sessions SET mode = 'execute' WHERE id = ?", (s.id,))
+    store._loom._db.commit()
+    assert store.get_mode(s.id) == "auto"
+    assert store.resolve_mode(s.id, None) == "auto"
+
+
 def _park(store, sid, rid="r1"):
     store.persist_hitl_pending(
         session_id=sid, request_id=rid, tool_call_id="t", kind="choice", prompt="Q?",
@@ -380,6 +397,33 @@ def test_approve_plan_route(vault):
     assert c.post("/plans/approve-plan", json={"path": path}).status_code == 409
 
 
+def test_cancel_plan_route(vault):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from platform_core.server.routes.plans import router
+
+    app = FastAPI()
+    app.include_router(router)
+    c = TestClient(app)
+    p_draft, _ = vp.create_plan("Draft", "c", PHASES, "sess")
+    r = c.post("/plans/cancel-plan", json={"path": p_draft})
+    assert r.status_code == 200 and r.json() == {"ok": True, "path": p_draft, "status": "abandoned"}
+    assert "cancelled by user" in vp.read_plan(p_draft).log[-1]
+    assert c.post("/plans/cancel-plan", json={"path": p_draft}).status_code == 409  # already abandoned
+    p_appr, plan = vp.create_plan("Appr", "c", PHASES, "sess")
+    vp.set_status(plan, "approved")
+    vp.write_plan(p_appr, plan)
+    assert c.post("/plans/cancel-plan", json={"path": p_appr}).status_code == 200
+    p_exec, plan = vp.create_plan("Exec", "c", PHASES, "sess")
+    vp.set_status(plan, "executing")
+    vp.write_plan(p_exec, plan)
+    assert c.post("/plans/cancel-plan", json={"path": p_exec}).status_code == 409
+    assert vp.read_plan(p_exec).status == "executing"
+    assert c.post("/plans/cancel-plan", json={"path": "plans/none.md"}).status_code == 404
+    assert c.post("/plans/cancel-plan", json={"path": "plans/../x.md"}).status_code == 400
+
+
 # ---------------------------------------------------------------- 4. session mode route
 
 
@@ -399,13 +443,13 @@ def test_session_mode_get_put_roundtrip(store):
     c = _mode_client(store)
     s = store.get_or_create(None)
     assert c.get(f"/sessions/{s.id}").json()["mode"] == "auto"
-    r = c.put(f"/sessions/{s.id}/mode", json={"mode": "execute"})
-    assert r.status_code == 200 and r.json() == {"session_id": s.id, "mode": "execute"}
-    assert c.get(f"/sessions/{s.id}").json()["mode"] == "execute"
-    assert store.get_mode(s.id) == "execute"
-    for bad in ({"mode": "bogus"}, {}, {"mode": 3}):
+    r = c.put(f"/sessions/{s.id}/mode", json={"mode": "plan"})
+    assert r.status_code == 200 and r.json() == {"session_id": s.id, "mode": "plan"}
+    assert c.get(f"/sessions/{s.id}").json()["mode"] == "plan"
+    assert store.get_mode(s.id) == "plan"
+    for bad in ({"mode": "bogus"}, {}, {"mode": 3}, {"mode": "execute"}):
         assert c.put(f"/sessions/{s.id}/mode", json=bad).status_code == 422
-    assert store.get_mode(s.id) == "execute"  # invalid never normalizes to auto
+    assert store.get_mode(s.id) == "plan"  # invalid never normalizes to auto
     assert c.put("/sessions/nope/mode", json={"mode": "plan"}).status_code == 404
 
 
@@ -414,7 +458,7 @@ async def test_resume_picks_up_mode_put_after_park(store):
     s = store.get_or_create(None)
     store.set_mode(s.id, "plan")
     _park(store, s.id)
-    assert c.put(f"/sessions/{s.id}/mode", json={"mode": "execute"}).status_code == 200
+    assert c.put(f"/sessions/{s.id}/mode", json={"mode": "auto"}).status_code == 200
     seen: list[str] = []
 
     class FakeAgent:
@@ -424,6 +468,6 @@ async def test_resume_picks_up_mode_put_after_park(store):
                    "skills_touched": [], "iterations": 1, "usage": {}, "messages": None}
 
     prepared = await prepare_parked_resume(store, session_id=s.id, request_id="r1", raw_answer="Continue")
-    assert prepared is not None and prepared.mode == "execute"
+    assert prepared is not None and prepared.mode == "auto"
     [e async for e in drive_parked_resume(FakeAgent(), store, prepared)]
-    assert seen == ["execute"]
+    assert seen == ["auto"]

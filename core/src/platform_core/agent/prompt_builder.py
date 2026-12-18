@@ -1084,9 +1084,23 @@ phase. Every phase needs an exit_check. gate=auto continues after the exit check
 passes; gate=user pauses and asks.
 
 After creating the plan, end the turn: summarise it and tell the user to press \
-"Approve and execute" on the plan card or switch to Execute (Shift+Tab). Do not \
-start executing. Typing "approve" or "go" in chat does NOT change the mode. Never \
-retry a blocked tool, and never offer or ask (ask_user) to "turn off plan mode"."""
+"Execute" on the plan card, the only way to start it. Do not start executing. \
+Typing "approve" or "go" in chat does NOT change the mode. Never retry a blocked \
+tool, and never offer or ask (ask_user) to "turn off plan mode"."""
+
+_PLAN_REVISE_FULL = """
+
+An active DRAFT plan exists ({path}). The user's message is a REVISION of it: \
+call `plan` action=revise (title/context/phases as in create; it rewrites the same \
+file). Do NOT create a new plan and never execute. The plan card is the only way \
+to start execution. If the plan was cancelled or is done, a new message creates a \
+new plan."""
+
+_PLAN_REVISE_MIN = (
+    "\nActive DRAFT plan ({path}): the user's message is a REVISION. Call `plan` "
+    "action=revise (same file); do not create a new plan, never execute; the plan "
+    "card is the only way to run it."
+)
 
 _PLAN_MODE_MIN = (
     "## Mode: PLAN (read-only)\n\n"
@@ -1094,8 +1108,8 @@ _PLAN_MODE_MIN = (
     "decisions, then `plan` action=create with phases (gate auto|user, steps, "
     "exit_check). New phase before irreversible steps (gate=user), after unknown "
     "findings, at user decisions, past ~7 steps, or on a system change. After "
-    "creating the plan end the turn: tell the user to press Approve and execute on "
-    "the card or switch to Execute (Shift+Tab); do not execute. Typing "
+    "creating the plan end the turn: tell the user to press Execute on the card "
+    "(the only way to start it); do not execute. Typing "
     "\"approve\"/\"go\" does NOT change the mode. Never retry blocked tools or "
     "offer to turn off plan mode."
 )
@@ -1179,13 +1193,37 @@ def _execute_block(minimal: bool) -> str:
     return "\n".join(lines)
 
 
+def _active_draft_path() -> str:
+    try:
+        from .. import vault_plans as vp
+        from .context import CURRENT_SESSION_ID
+
+        try:
+            sid = CURRENT_SESSION_ID.get() or ""
+        except LookupError:
+            sid = ""
+        found = vp.active_plan(sid)
+    except Exception:  # noqa: BLE001 — prompt building must never fail here
+        log.debug("active plan lookup failed", exc_info=True)
+        return ""
+    return found[0] if found and found[1].status == "draft" else ""
+
+
+def _plan_block(minimal: bool) -> str:
+    base = _PLAN_MODE_MIN if minimal else _PLAN_MODE_FULL
+    path = _active_draft_path()
+    if not path:
+        return base
+    return base + (_PLAN_REVISE_MIN if minimal else _PLAN_REVISE_FULL).format(path=path)
+
+
 def _mode_block(*, minimal: bool = False) -> str:
     """Per-turn prompt block for the chat mode; empty in auto."""
     from .chat_mode import current_mode
 
     mode = current_mode()
     if mode == "plan":
-        return _PLAN_MODE_MIN if minimal else _PLAN_MODE_FULL
+        return _plan_block(minimal)
     if mode == "execute":
         return _execute_block(minimal)
     return ""

@@ -16,7 +16,7 @@ export function QueueChips({ items, onRemove, runningMode }: {
           <Clock size={12} />
           <span className="queue-chip-text">{q.text}</span>
           {runningMode && q.mode && q.mode !== runningMode && (
-            <span className="queue-chip-mode">{t("chat.queue.nextMode", { mode: t(`chat.mode.${parseMode(q.mode)}`) })}</span>
+            <span className="queue-chip-mode">{t("chat.queue.nextMode", { mode: q.mode === "execute" ? t("chat.queue.modeExecute") : t(`chat.mode.${parseMode(q.mode)}`) })}</span>
           )}
           <button className="att-remove" aria-label={t("chat.queue.remove")} onClick={() => onRemove(q.qid)}>
             <X size={12} />

@@ -38,7 +38,7 @@ DENY_MESSAGE = (
 
 PLAN_READY_MESSAGE = (
     "Plan mode is read-only and the plan is ready. Tell the user to press "
-    "'Approve and execute' on the plan card or switch to Execute (Shift+Tab). "
+    "'Execute' on the plan card (the only way to start it). "
     "Do not retry this tool."
 )
 STOP_MESSAGE = (
@@ -90,9 +90,9 @@ ALWAYS_ALLOWED = frozenset({"ask_user"})
 # (tool -> allowed actions). Anything not listed here is denied in plan mode.
 READ_ONLY: dict[str, frozenset[str]] = {
     # planning / HITL
-    # create/read only (writes only plans/; the vault storage guard enforces it).
+    # create/revise/read only (writes only plans/; the vault storage guard enforces it).
     # Progress/approval actions belong to execute mode.
-    "plan": _s("create", "get", "get_active"),
+    "plan": _s("create", "revise", "get", "get_active"),
     "ask_user": _ANY,
     # discovery / introspection
     "tool_search": _ANY,

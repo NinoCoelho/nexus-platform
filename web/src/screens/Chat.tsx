@@ -5,8 +5,9 @@ import { Button } from "../components/Button";
 import { ConfirmDialog, Dialog } from "../components/ui";
 import { loadChatModel, AUTO_CHAT_MODEL } from "../components/ModelPicker";
 import {
-  CHAT_MODE_KEY, MODEL_BY_MODE_KEY, loadMode, loadModelByMode, parseMode, type ChatMode, type ModelByMode,
+  CHAT_MODE_KEY, MODEL_BY_MODE_KEY, loadMode, loadModelByMode, parseMode, sendMode, type ChatMode, type ModelByMode,
 } from "../components/chat/modes";
+import { latestPlan } from "../components/chat/planModel";
 import { PlanActionsContext } from "../components/chat/PlanCard";
 import { VaultLinkProvider } from "../components/chat/VaultLink";
 import { BotFormDialog, type BotForm } from "../components/chat/BotFormDialog";
@@ -46,7 +47,7 @@ export default function Chat({
   const [input, setInput] = useState("");
   // Modelo do composer: "auto" delega ao roteador do gateway; nome explícito
   // vai no payload do envio (e o erro do proxy volta como banner do chat).
-  // Modo (auto/plan/execute) e um modelo por modo; sem a chave nova, os três
+  // Modo (auto/plan) e um modelo por modo; sem a chave nova, os dois
   // nascem do valor antigo de `nxp-chat-model`.
   const [mode, setModeState] = useState<ChatMode>(loadMode);
   const [modelByMode, setModelByMode] = useState<ModelByMode>(() => {
@@ -356,7 +357,7 @@ export default function Chat({
   const sendArgs = (extra: { attachments: import("../components/chat/chatUtils").MsgAttachment[] }) => ({
     botId: selected?.id ?? "",
     model: chatModel !== AUTO_CHAT_MODEL ? chatModel : "",
-    mode,
+    mode: sendMode(mode, planStatus(), busy),
     reasoning,
     restoreInput: setInput,
     ...extra,
@@ -370,12 +371,24 @@ export default function Chat({
     void chat.send({ ...sendArgs({ attachments }), text });
   }
 
-  // Aprova o plano no servidor, vira para Execute e dispara a execução (o modo
-  // vai explícito: o state de `mode` só atualiza no próximo render).
+  // Status do plano mais recente da conversa (null se não há plano).
+  function planStatus(): string | null {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const p = latestPlan(messages[i].tools ?? []);
+      if (p) return p.plan.status;
+    }
+    return null;
+  }
+
+  // Aprova o plano e dispara UM turno com mode=execute (flag por turno, não
+  // persistida; o toggle do usuário não muda).
   async function approvePlan(path: string) {
     await api("POST", "/api/plans/approve-plan", { path });
-    changeMode("execute");
     void chat.send({ ...sendArgs({ attachments: [] }), mode: "execute", text: tr("chat.plan.executeMsg") });
+  }
+
+  async function cancelPlan(path: string) {
+    await api("POST", "/api/plans/cancel-plan", { path });
   }
 
   function resend() {
@@ -534,7 +547,7 @@ export default function Chat({
 
   return (
     <VaultLinkProvider value={{ sessionId: sid, onOpenInVault }}>
-    <PlanActionsContext.Provider value={{ approve: approvePlan }}>
+    <PlanActionsContext.Provider value={{ approve: approvePlan, cancel: cancelPlan }}>
     <div className="chat-wrap">
       <div className="chat-main">
         {satJustConnected && (

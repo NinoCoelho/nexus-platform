@@ -40,3 +40,8 @@ test("planProgress conta done e skipped", () => {
   ]));
   assert.deepEqual(planProgress(r.plan), { done: 2, total: 4 });
 });
+
+test("latestPlan expõe abandoned (cartão sem ações)", () => {
+  const r = latestPlan([{ name: "plan", result: mk("abandoned", [{ id: "1.1", text: "a", status: "open" }]) }]);
+  assert.equal(r.plan.status, "abandoned");
+});

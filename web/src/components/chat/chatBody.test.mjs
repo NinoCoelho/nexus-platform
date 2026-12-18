@@ -25,3 +25,8 @@ test("campos opcionais só quando presentes", () => {
   assert.deepEqual(full.inference, { reasoning: "high" });
   assert.deepEqual(full.attachments, [{ vault_path: "p", mime_type: "text/plain" }]);
 });
+
+test("turno pós-approve manda mode=execute; toggle manda auto|plan", () => {
+  assert.equal(buildChatBody({ text: "Execute the plan.", botId: "b", mode: "execute" }).mode, "execute");
+  assert.equal(buildChatBody({ text: "a", botId: "b", mode: "plan" }).mode, "plan");
+});

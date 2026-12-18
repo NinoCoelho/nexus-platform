@@ -20,10 +20,12 @@ PLAN_TOOL = ToolSpec(
     description=(
         "Create and track a phased plan stored as a markdown checklist in the vault "
         "(plans/<date>-<slug>.md). Never edit plan files by hand; use this tool.\n"
-        "Actions: create, update_step, advance_phase, approve_phase, set_status, get_active, get.\n"
+        "Actions: create, revise, update_step, advance_phase, approve_phase, set_status, get_active, get.\n"
         "- create: title, context, phases=[{name, gate: auto|user, steps:[str], exit_check}]. "
         "Start a new phase before any irreversible/outward-facing step (gate=user), when later "
         "steps depend on findings, at user decisions, beyond ~7 steps, or when switching system.\n"
+        "- revise: rewrites the SAME draft plan (keeps its path) with new title/context/phases (any subset; "
+        "phases replaces all phases, same shape as create). Only while status=draft. `path` defaults to the active plan.\n"
         "- update_step: step ('1.1'), status (done|skipped|failed|open), note.\n"
         "- advance_phase: moves to the next phase; refused while the current phase has open "
         "steps unless force=true. Finishing the last phase marks the plan done.\n"
@@ -41,18 +43,18 @@ PLAN_TOOL = ToolSpec(
         "properties": {
             "action": {
                 "type": "string",
-                "enum": ["create", "update_step", "advance_phase", "approve_phase", "set_status", "get_active", "get"],
+                "enum": ["create", "revise", "update_step", "advance_phase", "approve_phase", "set_status", "get_active", "get"],
                 "description": "Action to perform.",
             },
             "path": {
                 "type": "string",
                 "description": "Plan path ('plans/2026-12-17-x.md') or plan id. Defaults to the active plan.",
             },
-            "title": {"type": "string", "description": "Plan title (create)."},
-            "context": {"type": "string", "description": "Why and expected outcome (create)."},
+            "title": {"type": "string", "description": "Plan title (create/revise)."},
+            "context": {"type": "string", "description": "Why and expected outcome (create/revise)."},
             "phases": {
                 "type": "array",
-                "description": "Phases for create, in order.",
+                "description": "Phases for create/revise, in order.",
                 "items": {
                     "type": "object",
                     "properties": {
@@ -151,6 +153,12 @@ def handle_plan_tool(args: dict[str, Any]) -> str:
             if not (args.get("path") or "").strip():
                 raise ValueError("`path` is required for get")
             return _out(*_target(args))
+
+        if action == "revise":
+            path, plan = _target(args)
+            vp.revise_plan(plan, args.get("title"), args.get("context"), args.get("phases"))
+            vp.write_plan(path, plan)
+            return _out(path, plan)
 
         if action not in ("update_step", "advance_phase", "approve_phase", "set_status"):
             return json.dumps({"ok": False, "error": f"unknown action: {action!r}"})

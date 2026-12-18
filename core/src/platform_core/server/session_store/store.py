@@ -116,32 +116,35 @@ class SessionStore(PubSubMixin, QueryMixin):
         self._loom._db.commit()
 
     def set_mode(self, session_id: str, mode: str) -> None:
-        """Persist the session's chat mode (auto|plan|execute) of the last turn."""
-        from ...agent.chat_mode import normalize_mode
+        """Persist the session's chat mode (auto|plan) of the last turn."""
+        from ...agent.chat_mode import persisted_mode
 
         self._loom._db.execute(
             "UPDATE sessions SET mode = ? WHERE id = ?",
-            (normalize_mode(mode), session_id),
+            (persisted_mode(mode), session_id),
         )
         self._loom._db.commit()
 
     def get_mode(self, session_id: str) -> str:
         """Last persisted chat mode; unknown/missing => ``auto``."""
-        from ...agent.chat_mode import normalize_mode
+        from ...agent.chat_mode import persisted_mode
 
         row = self._loom._db.execute(
             "SELECT mode FROM sessions WHERE id = ?", (session_id,)
         ).fetchone()
-        return normalize_mode(row[0] if row else None)
+        return persisted_mode(row[0] if row else None)
 
     def resolve_mode(self, session_id: str, requested: str | None) -> str:
         """Effective mode for a turn: an explicit request wins and is persisted;
-        otherwise the session's last mode."""
+        otherwise the session's last mode. ``execute`` is a per-turn flag: it is
+        returned for this turn but never written (the stored mode is unchanged)."""
         from ...agent.chat_mode import normalize_mode
 
         if requested is None or not str(requested).strip():
             return self.get_mode(session_id)
         mode = normalize_mode(requested)
+        if mode == "execute":
+            return mode
         if mode != self.get_mode(session_id):
             self.set_mode(session_id, mode)
         return mode

@@ -65,10 +65,22 @@ def test_plan_block():
 @pytest.mark.parametrize("profile", ["full", "minimal"])
 def test_plan_block_dead_end_guidance(profile):
     p = _prompt("plan", profile)
-    assert "Shift+Tab" in p
+    assert "Shift+Tab" not in p
+    assert "Execute" in p
     assert "does NOT change the mode" in p
     assert "Never retry" in p
     assert "turn off plan mode" in p
+
+
+@pytest.mark.parametrize("profile", ["full", "minimal"])
+def test_plan_block_revision_with_active_draft(profile):
+    assert "REVISION" not in _prompt("plan", profile)  # no plan yet
+    path, plan = vp.create_plan("Rev me", "c", [{"name": "P", "steps": ["a"]}], "sess-m")
+    p = _prompt("plan", profile)
+    assert "REVISION" in p and path in p and "action=revise" in p
+    vp.set_status(plan, "abandoned")
+    vp.write_plan(path, plan)
+    assert "REVISION" not in _prompt("plan", profile)  # cancelled => new plan next
 
 
 def test_execute_with_plan():

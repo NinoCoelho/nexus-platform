@@ -109,6 +109,13 @@ def test_every_registered_tool_action_is_classified(real_registry):
     assert not problems, "\n".join(problems)
 
 
+def test_plan_revise_allowed_in_plan_mode_progress_denied():
+    assert mp.allows("plan", {"action": "revise"})
+    for a in ("update_step", "advance_phase", "approve_phase", "set_status"):
+        assert not mp.allows("plan", {"action": a})
+    assert not mp.allows("plan", {})
+
+
 def test_tables_are_consistent():
     for name in set(mp.READ_ONLY) & set(mp.MUTATING):
         ro, mu = mp.READ_ONLY[name], mp.MUTATING[name]
@@ -508,7 +515,7 @@ def test_rejection_with_active_plan_says_approve_then_stop(env):
     with _in_mode("plan"):
         first = run(reg.dispatch("terminal", {}))
         assert first.is_error and first.text == mp.PLAN_READY_MESSAGE
-        assert "Approve and execute" in first.text and "Shift+Tab" in first.text
+        assert "Execute" in first.text and "plan card" in first.text
         assert run(reg.dispatch("terminal", {})).text == mp.STOP_MESSAGE
 
 

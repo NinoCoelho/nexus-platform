@@ -114,6 +114,33 @@ def create_plan(
     return path, plan
 
 
+def revise_plan(
+    plan: Plan,
+    title: str | None = None,
+    context: str | None = None,
+    phases: list[dict[str, Any]] | None = None,
+) -> None:
+    """Rewrite a draft plan's title/context/phases in place (same id/path/log)."""
+    if plan.status != "draft":
+        raise ValueError(
+            f"plan is {plan.status!r}; only a draft can be revised (create a new plan instead)"
+        )
+    if title is None and context is None and phases is None:
+        raise ValueError("nothing to revise: pass title, context and/or phases")
+    if title is not None:
+        if not title.strip():
+            raise ValueError("`title` cannot be empty")
+        plan.title = title.strip()
+    if context is not None:
+        plan.context = context.strip()
+    if phases is not None:
+        plan.phases = build_plan(plan.title, "", phases).phases
+        plan.current_phase = 1
+        plan.approved_phase = 0
+        plan.approved_by = ""
+    append_log(plan, "plan revised")
+
+
 def update_step(plan: Plan, step_id: str, status: str, note: str = "") -> Step:
     if status not in STEP_STATUSES:
         raise ValueError(f"step status must be one of {list(STEP_STATUSES)}")

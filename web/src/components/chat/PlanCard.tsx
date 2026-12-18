@@ -5,8 +5,12 @@ import { useOpenInVault } from "./VaultLink";
 import { planProgress, type PlanPhase, type PlanResult, type PlanStepStatus } from "./planModel";
 import { errorMessage, useT } from "../../i18n";
 
-/** Ações do cartão providas pela tela do chat (aprovar = POST + modo Execute + enviar). */
-export const PlanActionsContext = createContext<{ approve?: (path: string) => Promise<void> }>({});
+/** Ações do cartão providas pela tela do chat (executar = approve + um turno
+ * `mode=execute`; cancelar = abandona o plano). */
+export const PlanActionsContext = createContext<{
+  approve?: (path: string) => Promise<void>;
+  cancel?: (path: string) => Promise<void>;
+}>({});
 
 const STATUS_KEYS = ["draft", "approved", "executing", "done", "abandoned"];
 
@@ -55,35 +59,40 @@ function Phase({ phase, index, current, defaultOpen }: {
 /** Cartão do plano: estado vivo a partir do último resultado da tool `plan`. */
 export function PlanCard({ result }: { result: PlanResult }) {
   const { t } = useT();
-  const { approve } = useContext(PlanActionsContext);
+  const { approve, cancel } = useContext(PlanActionsContext);
   const openInVault = useOpenInVault();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"" | "approve" | "cancel">("");
   // Fica true depois de um clique bem-sucedido: o cartão só vira "executing"
   // quando o agente marca o primeiro passo, e até lá o botão não pode voltar.
   const [approved, setApproved] = useState(false);
+  // Cancelado com sucesso: o cartão mostra "abandoned" sem esperar o agente.
+  const [cancelled, setCancelled] = useState(false);
   const [err, setErr] = useState("");
   const { plan, path } = result;
   const { done, total } = planProgress(plan);
 
-  const onApprove = async () => {
-    if (!approve || busy || approved) return;
-    setBusy(true);
+  const run = async (kind: "approve" | "cancel", fn: ((p: string) => Promise<void>) | undefined, ok: () => void) => {
+    if (!fn || busy) return;
+    setBusy(kind);
     setErr("");
     try {
-      await approve(path);
-      setApproved(true);
+      await fn(path);
+      ok();
     } catch (e) {
       setErr(errorMessage(e));
     } finally {
-      setBusy(false);
+      setBusy("");
     }
   };
+  const onApprove = () => run("approve", approve, () => setApproved(true));
+  const onCancel = () => run("cancel", cancel, () => setCancelled(true));
+  const status = cancelled ? "abandoned" : plan.status;
 
   return (
     <div className="plan-card">
       <div className="plan-head">
         <span className="plan-title">{plan.title}</span>
-        <span className={`plan-status ${plan.status}`}>{STATUS_KEYS.includes(plan.status) ? t(`chat.plan.status.${plan.status as "draft"}`) : plan.status}</span>
+        <span className={`plan-status ${status}`}>{STATUS_KEYS.includes(status) ? t(`chat.plan.status.${status as "draft"}`) : status}</span>
       </div>
       <div className="plan-progress">{t("chat.plan.progress", { done, total })}</div>
       <ol className="plan-phases">
@@ -100,8 +109,15 @@ export function PlanCard({ result }: { result: PlanResult }) {
       {(plan.status === "draft" || openInVault) && path && (
         <div className="plan-actions">
           {plan.status === "draft" && approve && (
-            <Button variant="primary" size="compact" loading={busy} disabled={approved} onClick={onApprove}>
+            <Button variant="primary" size="compact" loading={busy === "approve"}
+              disabled={approved || cancelled || busy === "cancel"} onClick={onApprove}>
               {t("chat.plan.approve")}
+            </Button>
+          )}
+          {plan.status === "draft" && cancel && (
+            <Button variant="ghost" size="compact" loading={busy === "cancel"}
+              disabled={cancelled || approved || busy === "approve"} onClick={onCancel}>
+              {t("chat.plan.cancel")}
             </Button>
           )}
           {openInVault && (
