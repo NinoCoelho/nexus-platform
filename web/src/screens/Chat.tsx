@@ -399,6 +399,20 @@ export default function Chat({
     void chat.send({ ...turnArgs("execute", { attachments: [] }), text: tr("chat.plan.executeMsg") });
   }
 
+  // Retoma um plano que parou no meio (approved/executing) com um novo turno execute.
+  async function resumePlan(path: string) {
+    await api("POST", "/api/plans/approve-plan", { path });
+    void chat.send({ ...turnArgs("execute", { attachments: [] }), text: tr("chat.plan.resumeMsg") });
+  }
+
+  function latestPlanKey(): string | null {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const p = latestPlan(messages[i].tools ?? []);
+      if (p) return JSON.stringify(p.plan);
+    }
+    return null;
+  }
+
   async function cancelPlan(path: string) {
     await api("POST", "/api/plans/cancel-plan", { path });
   }
@@ -559,7 +573,7 @@ export default function Chat({
 
   return (
     <VaultLinkProvider value={{ sessionId: sid, onOpenInVault }}>
-    <PlanActionsContext.Provider value={{ approve: approvePlan, cancel: cancelPlan }}>
+    <PlanActionsContext.Provider value={{ approve: approvePlan, cancel: cancelPlan, resume: resumePlan, busy, latestPlanKey: latestPlanKey() }}>
     <div className="chat-wrap">
       <div className="chat-main">
         {satJustConnected && (

@@ -1825,6 +1825,11 @@ button:where([class^="at-"], [class*=" at-"], [class^="ax-"], [class*=" ax-"],
 .plan-step.failed .plan-step-mark { color: var(--danger); }
 .plan-step.done .plan-step-text, .plan-step.skipped .plan-step-text { color: var(--text-muted); }
 .plan-step.skipped .plan-step-text { text-decoration: line-through; }
+.plan-step-ring { width: 11px; height: 11px; box-sizing: border-box; border-radius: 50%;
+  border: 2px solid var(--border); border-top-color: var(--accent, var(--success)); animation: plan-ring-spin .8s linear infinite; }
+.plan-step.active .plan-step-text { font-weight: 500; }
+@keyframes plan-ring-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .plan-step-ring { animation-duration: 2.4s; } }
 .plan-step-note { color: var(--text-muted); font-size: 12px; }
 .plan-exit { margin: var(--space-1) 0 0; color: var(--text-secondary); font-size: 12px; }
 .plan-actions { display: flex; gap: var(--space-2); margin-top: var(--space-2); }

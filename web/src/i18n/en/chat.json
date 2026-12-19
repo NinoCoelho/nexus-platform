@@ -331,6 +331,9 @@
   "chat.plan.progress": "{done}/{total} steps",
   "chat.plan.approve": "Execute",
   "chat.plan.cancel": "Cancel",
+  "chat.plan.resume": "Resume",
+  "chat.plan.resumeMsg": "Resume the plan from where it stopped.",
+  "chat.plan.step.running": "Running",
   "chat.plan.openVault": "Open in vault",
   "chat.plan.executeMsg": "Execute the plan."
 }
