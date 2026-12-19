@@ -23,9 +23,16 @@
 - **piper-tts (GPL-3.0) mitigated** (PR #12, 2026-12-19): now an optional extra (`uv sync --extra tts`), not a default dependency. A default install contains no GPL code (verified in a clean environment; core 1033 and server 931 tests pass without it). TTS degrades cleanly when absent. The owner's server keeps it through `scripts/server-update.sh`. **Residual risk:** when installed, Piper still runs in-process with Nexus (see the open item under Licensing).
 - **Business-plan PDF** removed from the tree (PR #7); still in history.
 - **Legacy `nexus` repo**: `.mailmap` added and pushed (one author identity in `git shortlog`); BSL 1.1 status documented above.
+- **Secrets** (PR #14, #15): full-history gitleaks scan of `nexus-platform`, the legacy `nexus` repo and the site repo found **no real credentials**; 11 reviewed false positives are in `.gitleaksignore`. The one hard-coded key in a signing test was verified to be a public key (no rotation needed). History was not rewritten.
+- **Contacts** (PR #16): commercial and security reports both go to contact@nexus-platform.app (`COMMERCIAL.md`, `SECURITY.md`). A dedicated security address or GitHub private vulnerability reporting can be added later.
 - **Site**: licensing page and source-available wording merged in the private site repo; URL allowlist fixed. (Site details are tracked in that repo, not here.)
 
-**Still open and blocking:** everything unchecked below, plus iOS build and tests (Swift edits from the English translation are unbuilt) and a manual test of the Master bot with a live model in Portuguese and English.
+**Still open and blocking** (everything unchecked below, grouped):
+- *Counsel / owner decisions:* attorney review of the LICENSE, commercial model and CLA (26 `TODO(LEGAL)`); employer IP check; legacy `nexus` repo follow-ups (tag the last BSL commit, communication plan); trademark searches and branding; patent / pre-publication review; U.S. Copyright Office registration.
+- *Dependencies:* resolve the remaining REVIEW / HIGH RISK / UNKNOWN items (PyAV's GPL FFmpeg codecs, pymupdf, skill packages); decide the Piper residual risk before shipping the `tts` extra.
+- *Reviews not yet done:* external-code and source-ownership review (skills, files reported as uncertain); hard-coded local paths and hostnames; internal docs, `tasks/` and `CLAUDE.md` files for sensitive content.
+- *Engineering checks not yet run:* iOS build and tests, Master bot manual test, real voice reply with the `tts` extra.
+- *Final gate:* "APPROVED FOR PUBLIC RELEASE", owner only.
 
 ## Ownership
 - [x] Copyright owner confirmed: Idemir Dias Coelho (owner confirmation 2026-12-18; the `NinoCoelho`, `Nino Coelho` and corporate-email identities in history are the owner)
@@ -97,6 +104,8 @@ Public disclosure may affect patent rights (deadlines vary by country). Before p
 - [x] .gitignore reviewed
 - [ ] Internal docs reviewed for material not meant to be public (`docs/`, `tasks/`, `CLAUDE.md`, `core/CLAUDE.md`, private plan paths)
 - [x] `tasks/lessons.md` / agent memory rule "never suggest the code is available" updated to match the decision
+- [ ] iOS app builds and its tests pass (the English-translation edits to Swift files were made without Xcode)
+- [ ] Master bot manual test with a live model: new account, chat in Portuguese and in English; replies follow the user's language and tools still work (PR #10)
 
 ## Release
 **DO NOT MAKE THE REPOSITORY PUBLIC UNTIL THIS BOX IS MANUALLY APPROVED BY THE OWNER.**
