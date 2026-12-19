@@ -106,9 +106,20 @@ const NAV_KEYS = {
 const SIDEBAR_KEY = "nxp-sidebar-w";
 const COLLAPSED_KEY = "nxp-sidebar-collapsed";
 
+// Public video showcase (#/videos): full screen, no shell/session, so no NAV entry.
+const Videos = lazy(() => import("./screens/Videos"));
+const isVideosHash = () => window.location.hash.startsWith("#/videos");
+
 export default function App() {
   const slug = dashboardSlug(window.location.pathname);
+  const [videos, setVideos] = useState(isVideosHash);
+  useEffect(() => {
+    const h = () => setVideos(isVideosHash());
+    window.addEventListener("hashchange", h);
+    return () => window.removeEventListener("hashchange", h);
+  }, []);
   if (slug) return <Suspense fallback={null}><DashboardViewer slug={slug} /></Suspense>;
+  if (videos) return <Suspense fallback={null}><Videos /></Suspense>;
   return <Shell />;
 }
 

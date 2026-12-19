@@ -1,0 +1,15 @@
+{
+  "videos.title": "Videos",
+  "videos.eyebrow": "Serie de videos",
+  "videos.hero.title": "Conoce Nexus en video",
+  "videos.hero.subtitle": "Una serie corta sobre soberanía de datos, agentes en acción, automatización y gobernanza — todo corriendo en tus propias máquinas.",
+  "videos.hero.count_one": "{n} video",
+  "videos.hero.count_other": "{n} videos",
+  "videos.episode": "Episodio {n}",
+  "videos.overview": "Visión general",
+  "videos.soon": "próximamente en YouTube",
+  "videos.play": "Ver: {title}",
+  "videos.player.close": "Cerrar reproductor",
+  "videos.player.iframeTitle": "{title} — video de YouTube",
+  "videos.back": "Volver a Nexus"
+}

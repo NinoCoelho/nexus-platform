@@ -26,6 +26,7 @@ import ptApi from "./pt/api.json";
 import ptSettings from "./pt/settings.json";
 import ptErr from "./pt/err.json";
 import ptNotifications from "./pt/notifications.json";
+import ptVideos from "./pt/videos.json";
 import enCommon from "./en/common.json";
 import enShell from "./en/shell.json";
 import enAuth from "./en/auth.json";
@@ -46,6 +47,7 @@ import enApi from "./en/api.json";
 import enSettings from "./en/settings.json";
 import enErr from "./en/err.json";
 import enNotifications from "./en/notifications.json";
+import enVideos from "./en/videos.json";
 import esCommon from "./es/common.json";
 import esShell from "./es/shell.json";
 import esAuth from "./es/auth.json";
@@ -66,14 +68,15 @@ import esApi from "./es/api.json";
 import esSettings from "./es/settings.json";
 import esErr from "./es/err.json";
 import esNotifications from "./es/notifications.json";
+import esVideos from "./es/videos.json";
 import type { Lang } from "./config";
 
 export type Entry = string | string[];
 export type Dict = Record<string, Entry>;
 
-const pt = { ...ptCommon, ...ptShell, ...ptAuth, ...ptChat, ...ptSessions, ...ptVault, ...ptCalendar, ...ptKanban, ...ptWorkflows, ...ptDashboards, ...ptKb, ...ptMind, ...ptSkills, ...ptApps, ...ptAdmin, ...ptOrg, ...ptApi, ...ptSettings, ...ptErr, ...ptNotifications };
-const en: Dict = { ...enCommon, ...enShell, ...enAuth, ...enChat, ...enSessions, ...enVault, ...enCalendar, ...enKanban, ...enWorkflows, ...enDashboards, ...enKb, ...enMind, ...enSkills, ...enApps, ...enAdmin, ...enOrg, ...enApi, ...enSettings, ...enErr, ...enNotifications };
-const es: Dict = { ...esCommon, ...esShell, ...esAuth, ...esChat, ...esSessions, ...esVault, ...esCalendar, ...esKanban, ...esWorkflows, ...esDashboards, ...esKb, ...esMind, ...esSkills, ...esApps, ...esAdmin, ...esOrg, ...esApi, ...esSettings, ...esErr, ...esNotifications };
+const pt = { ...ptCommon, ...ptShell, ...ptAuth, ...ptChat, ...ptSessions, ...ptVault, ...ptCalendar, ...ptKanban, ...ptWorkflows, ...ptDashboards, ...ptKb, ...ptMind, ...ptSkills, ...ptApps, ...ptAdmin, ...ptOrg, ...ptApi, ...ptSettings, ...ptErr, ...ptNotifications, ...ptVideos };
+const en: Dict = { ...enCommon, ...enShell, ...enAuth, ...enChat, ...enSessions, ...enVault, ...enCalendar, ...enKanban, ...enWorkflows, ...enDashboards, ...enKb, ...enMind, ...enSkills, ...enApps, ...enAdmin, ...enOrg, ...enApi, ...enSettings, ...enErr, ...enNotifications, ...enVideos };
+const es: Dict = { ...esCommon, ...esShell, ...esAuth, ...esChat, ...esSessions, ...esVault, ...esCalendar, ...esKanban, ...esWorkflows, ...esDashboards, ...esKb, ...esMind, ...esSkills, ...esApps, ...esAdmin, ...esOrg, ...esApi, ...esSettings, ...esErr, ...esNotifications, ...esVideos };
 
 export const DICTS: Record<Lang, Dict> = { pt, en, es };
 

@@ -1,0 +1,194 @@
+{
+  "videos": [
+    {
+      "id": "nexus-platform-demo",
+      "number": 0,
+      "title": "Nexus Platform — demonstração completa",
+      "description": "Demonstração completa da plataforma Nexus: agente, vault, automação e governança em um único passe.",
+      "category": "Visão geral",
+      "duration_seconds": 81,
+      "youtube_id": null,
+      "file": "nexus-platform-demo.mp4"
+    },
+    {
+      "id": "nexus-demo-1-soberania-arquitetura",
+      "number": 1,
+      "title": "Soberania e arquitetura",
+      "description": "Por que o Nexus roda nas SUAS máquinas: arquitetura gateway/satellite/worker e soberania total dos seus dados.",
+      "category": "Arquitetura & Soberania",
+      "duration_seconds": 132,
+      "youtube_id": null,
+      "file": "nexus-demo-1-soberania-arquitetura.mp4"
+    },
+    {
+      "id": "nexus-demo-2-zero-lock-in",
+      "number": 2,
+      "title": "Zero lock-in",
+      "description": "Sem lock-in: dados em markdown no seu vault, modelos intercambiáveis e tudo portável para onde você quiser.",
+      "category": "Arquitetura & Soberania",
+      "duration_seconds": 96,
+      "youtube_id": null,
+      "file": "nexus-demo-2-zero-lock-in.mp4"
+    },
+    {
+      "id": "nexus-demo-3-um-dia-com-o-agente",
+      "number": 3,
+      "title": "Um dia com o agente",
+      "description": "Um dia de trabalho com o agente Nexus: da conversa à execução real nas suas máquinas.",
+      "category": "Agente em ação",
+      "duration_seconds": 57,
+      "youtube_id": null,
+      "file": "nexus-demo-3-um-dia-com-o-agente.mp4"
+    },
+    {
+      "id": "nexus-demo-4-brain-sugestoes",
+      "number": 4,
+      "title": "Brain e sugestões",
+      "description": "O Brain aprende com você e sugere ações contextuais antes mesmo de você pedir.",
+      "category": "Agente em ação",
+      "duration_seconds": 72,
+      "youtube_id": null,
+      "file": "nexus-demo-4-brain-sugestoes.mp4"
+    },
+    {
+      "id": "nexus-demo-5-skills",
+      "number": 5,
+      "title": "Skills",
+      "description": "Skills: a memória procedimental do agente — como o Nexus aprende a fazer coisas novas e repete o procedimento.",
+      "category": "Agente em ação",
+      "duration_seconds": 71,
+      "youtube_id": null,
+      "file": "nexus-demo-5-skills.mp4"
+    },
+    {
+      "id": "nexus-demo-6-governanca-admin",
+      "number": 6,
+      "title": "Governança e admin",
+      "description": "Governança e administração: usuários, grupos, credenciais da organização, usage e auditoria.",
+      "category": "Admin & Segurança",
+      "duration_seconds": 84,
+      "youtube_id": null,
+      "file": "nexus-demo-6-governanca-admin.mp4"
+    },
+    {
+      "id": "nexus-demo-7-automacao",
+      "number": 7,
+      "title": "Automação",
+      "description": "Automação no dia a dia: heartbeats, tarefas agendadas e gatilhos rodando sozinhos em segundo plano.",
+      "category": "Automação & Apps",
+      "duration_seconds": 74,
+      "youtube_id": null,
+      "file": "nexus-demo-7-automacao.mp4"
+    },
+    {
+      "id": "nexus-demo-8-fora-do-navegador",
+      "number": 8,
+      "title": "Fora do navegador",
+      "description": "O Nexus além do navegador: satélites nas suas máquinas executando trabalho de verdade.",
+      "category": "Em todo lugar",
+      "duration_seconds": 89,
+      "youtube_id": null,
+      "file": "nexus-demo-8-fora-do-navegador.mp4"
+    },
+    {
+      "id": "nexus-demo-9-implantacao",
+      "number": 9,
+      "title": "Implantação",
+      "description": "Implantação do zero: do VPS ao tailnet, stack completa do Nexus em minutos.",
+      "category": "Arquitetura & Soberania",
+      "duration_seconds": 90,
+      "youtube_id": null,
+      "file": "nexus-demo-9-implantacao.mp4"
+    },
+    {
+      "id": "nexus-demo-10-execucao-segura",
+      "number": 10,
+      "title": "Execução segura",
+      "description": "Execução segura: aprovações, modos de agente e o que o agente pode — e não pode — fazer.",
+      "category": "Admin & Segurança",
+      "duration_seconds": 107,
+      "youtube_id": null,
+      "file": "nexus-demo-10-execucao-segura.mp4"
+    },
+    {
+      "id": "nexus-demo-11-satelites-zero-trust",
+      "number": 11,
+      "title": "Satélites zero-trust",
+      "description": "Satélites zero-trust: máquinas conectadas sem expor portas, via Tailscale.",
+      "category": "Arquitetura & Soberania",
+      "duration_seconds": 162,
+      "youtube_id": null,
+      "file": "nexus-demo-11-satelites-zero-trust.mp4"
+    },
+    {
+      "id": "nexus-demo-12-app-iphone",
+      "number": 12,
+      "title": "App de iPhone",
+      "description": "O app de iPhone: seu bolso como terminal do agente Nexus.",
+      "category": "Em todo lugar",
+      "duration_seconds": 131,
+      "youtube_id": null,
+      "file": "nexus-demo-12-app-iphone.mp4"
+    },
+    {
+      "id": "nexus-demo-13-extensao-chrome",
+      "number": 13,
+      "title": "Extensão de Chrome",
+      "description": "A extensão de Chrome: o agente dentro da página, junto com você navegando.",
+      "category": "Em todo lugar",
+      "duration_seconds": 109,
+      "youtube_id": null,
+      "file": "nexus-demo-13-extensao-chrome.mp4"
+    },
+    {
+      "id": "nexus-demo-14-workflows",
+      "number": 14,
+      "title": "Workflows",
+      "description": "Workflows: DAGs visuais de ferramentas, agentes e aprovações humanas.",
+      "category": "Automação & Apps",
+      "duration_seconds": 133,
+      "youtube_id": null,
+      "file": "nexus-demo-14-workflows.mp4"
+    },
+    {
+      "id": "nexus-demo-15-plan-mode",
+      "number": 15,
+      "title": "Plan mode",
+      "description": "Plan mode: o agente planeja antes de agir, e você aprova cada fase do plano.",
+      "category": "Agente em ação",
+      "duration_seconds": 152,
+      "youtube_id": null,
+      "file": "nexus-demo-15-plan-mode.mp4"
+    },
+    {
+      "id": "nexus-demo-16-dashboards",
+      "number": 16,
+      "title": "Dashboards",
+      "description": "Dashboards vivos: KPIs, gráficos e widgets ligados aos seus dados em tempo real.",
+      "category": "Automação & Apps",
+      "duration_seconds": 139,
+      "youtube_id": null,
+      "file": "nexus-demo-16-dashboards.mp4"
+    },
+    {
+      "id": "nexus-demo-17-satelite-segundo-plano",
+      "number": 17,
+      "title": "Satélite em segundo plano",
+      "description": "Satélite em segundo plano: jobs longos rodando enquanto você faz outra coisa.",
+      "category": "Em todo lugar",
+      "duration_seconds": 137,
+      "youtube_id": null,
+      "file": "nexus-demo-17-satelite-segundo-plano.mp4"
+    },
+    {
+      "id": "nexus-demo-18-slides-dashboards",
+      "number": 18,
+      "title": "Slides e dashboards",
+      "description": "De dados a slides: apresentações e decks gerados direto dos seus dashboards.",
+      "category": "Automação & Apps",
+      "duration_seconds": 126,
+      "youtube_id": null,
+      "file": "nexus-demo-18-slides-dashboards.mp4"
+    }
+  ]
+}
