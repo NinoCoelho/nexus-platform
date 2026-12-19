@@ -78,9 +78,10 @@ Public disclosure may affect patent rights (deadlines vary by country). Before p
 - [ ] Decision made regarding any filings
 
 ## Security
-- [ ] Secrets scan completed (done so far: manual regex pass found no live credentials, only test fixtures; gitleaks runs in CI on every pull request and passes. **Still to do:** run gitleaks/trufflehog on the full history locally before release)
-- [ ] Exposed credentials rotated (none found; re-verify after the full-history scan)
-- [ ] Git history reviewed (no `.env`/key files ever added; history NOT rewritten)
+- [x] Secrets scan completed — **full-history gitleaks 8.30.1 scan run on 2026-12-19** (all branches and commits, findings redacted): `nexus-platform` 432 commits, 12 findings; legacy `nexus` 660 commits, 3 findings; site repo 30 commits, 0 findings. **No real credentials found.** All findings triaged: obviously fake test strings in redaction tests (placeholder passwords and example AWS/GitHub-style tokens), regex comments, a minified JS bundle, a type annotation for a private-key field in a dataclass, and a Chrome extension *public* key. 11 are in `.gitleaksignore`. **One to confirm (open item below):** a cross-language signing test vector.
+- [ ] Owner confirms the hard-coded key in the test `verify_gateway_signed_vector` (`satellite/src-tauri/src/signing.rs`, commit `9368bd8`) is a throwaway fixed-seed value and never a real gateway signing key. If it ever was real, rotate the gateway signing key.
+- [x] Exposed credentials rotated: none found, so nothing to rotate (see the open item above for the one test key to confirm)
+- [x] Git history reviewed: no `.env`/key files ever added, full-history secret scan clean (above); history NOT rewritten. The business-plan PDF and the corporate-email commits remain in history (see their items)
 - [ ] Hard-coded local paths, internal hostnames and demo hostnames reviewed
 - [ ] Security contact configured
 
