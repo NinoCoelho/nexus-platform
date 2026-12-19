@@ -32,6 +32,9 @@ RRF_K = 60.0
 # search is instant, so never make the caller wait long for the vector leg.
 VECTOR_TIMEOUT_S = 8.0
 _SNIPPET_CHARS = 300
+# Chunks asked of the vector index. Ranks past the first few dozen add almost
+# nothing to the fusion, and a UI request with limit=100 must not fetch 200.
+_VECTOR_POOL_MAX = 60
 
 
 def rrf_merge(
@@ -162,7 +165,7 @@ async def hybrid_search(query: str, limit: int = 10, *, engine: Any | None = Non
             "note": "semantic index unavailable (GraphRAG off or not ready); keyword results only",
         }
 
-    vec_task = asyncio.wait_for(eng.retrieve(query, top_k=pool), timeout=VECTOR_TIMEOUT_S)
+    vec_task = asyncio.wait_for(eng.retrieve(query, top_k=min(pool, _VECTOR_POOL_MAX)), timeout=VECTOR_TIMEOUT_S)
     fts_res, vec_res = await asyncio.gather(fts_task, vec_task, return_exceptions=True)
     for r in (fts_res, vec_res):
         if isinstance(r, asyncio.CancelledError):

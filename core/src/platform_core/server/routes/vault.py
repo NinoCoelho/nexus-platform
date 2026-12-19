@@ -349,7 +349,7 @@ async def vault_mention_endpoint(q: str = "", limit: int = 8) -> dict:
 
 @router.get("/vault/search")
 async def vault_search_endpoint(q: str = "", limit: int = 50, mode: str = "keyword") -> dict:
-    """FTS5 search (default; cheap enough for search-as-you-type).
+    """FTS5 search by default (API-stable); the web Vault screen asks for ``mode=hybrid``.
 
     ``mode=hybrid`` also fuses semantic hits from the GraphRAG vector index and
     costs one query embedding per call; it falls back to keyword results with a

@@ -173,3 +173,9 @@ def test_route_modes(idx, monkeypatch):
     assert hy["mode"] == "hybrid" and {r["path"] for r in hy["results"]} == {"budget.md", "misc.md"}
     with pytest.raises(HTTPException):
         run(vault_search_endpoint(q="x", mode="bogus"))
+
+
+def test_vector_pool_is_capped_for_large_limits(idx):
+    eng = FakeEngine([_chunk("misc.md")])
+    run(vh.hybrid_search("budget", limit=100, engine=eng))
+    assert eng.calls == [("budget", vh._VECTOR_POOL_MAX)]

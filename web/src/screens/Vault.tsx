@@ -292,7 +292,7 @@ export default function Vault({
     try {
       let list: SearchResult[];
       if (term) {
-        const data = await api<{ results: SearchResult[] }>("GET", `/api/vault/search?q=${encodeURIComponent(term)}&limit=100`);
+        const data = await api<{ results: SearchResult[] }>("GET", `/api/vault/search?q=${encodeURIComponent(term)}&limit=100&mode=hybrid`);
         list = Array.isArray(data.results) ? data.results : [];
       } else if (fTag) {
         list = [];
