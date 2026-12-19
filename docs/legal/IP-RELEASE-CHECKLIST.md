@@ -32,7 +32,7 @@
 - [ ] Commercial licensing model reviewed
 - [ ] CLA reviewed
 - [ ] Dependency licenses audited (`DEPENDENCY-LICENSE-AUDIT.md`; every REVIEW / HIGH RISK / UNKNOWN item resolved)
-- [ ] Commercial and security contacts configured (`[COMMERCIAL CONTACT TO BE ADDED]`, `[SECURITY CONTACT TO BE ADDED]`)
+- [ ] Commercial and security contacts configured (commercial: contact@nexus-platform.app, done; `[SECURITY CONTACT TO BE ADDED]` still open)
 
 ## Copyright
 - [ ] Copyright notices installed (headers on original source)
@@ -78,9 +78,9 @@ Public disclosure may affect patent rights (deadlines vary by country). Before p
 - [ ] THIRD_PARTY.md installed
 - [ ] SECURITY.md installed
 - [ ] .gitignore reviewed
-- [ ] Website (`nexus-site`) updated to match (source-available wording; its public-audit rules revised)
+- [x] Website (`nexus-site`) updated to match (source-available wording; its public-audit rules revised)
 - [ ] Internal docs reviewed for material not meant to be public (`docs/`, `tasks/`, `CLAUDE.md`, `core/CLAUDE.md`, private plan paths)
-- [ ] `tasks/lessons.md` / agent memory rule "never suggest the code is available" updated to match the decision
+- [x] `tasks/lessons.md` / agent memory rule "never suggest the code is available" updated to match the decision
 
 ## Release
 **DO NOT MAKE THE REPOSITORY PUBLIC UNTIL THIS BOX IS MANUALLY APPROVED BY THE OWNER.**

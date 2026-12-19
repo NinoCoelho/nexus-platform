@@ -30,10 +30,10 @@
 - Fix: `_maybe_split_retry` (`[agent].length_retry_max`) descarta a call parcial e pede para refazer em partes; prompt orienta `create` enxuto + `patch`.
 - Ao ver `turn ended truncated` no log, olhe `auto_continue=` e `reply_len=` primeiro. `DEFAULT_MAX_OUTPUT_TOKENS` (8192) fica de propósito: subir arrisca 400 em APIs estritas.
 
-## Licenciamento: "nexus" é open source, a nexus-platform NÃO (2026-12-16)
-- O projeto **nexus** (motor legado) é open source. A **nexus-platform** é proprietária e não será open source.
-- Em material público (vídeos, YouTube, README de marketing, site) nunca dizer "open source", nem linkar GitHub/repo, nem sugerir que o código está disponível. "Self-hosted" ≠ open source.
-- Antes de publicar qualquer texto sobre a plataforma, rode grep por `open.?source|github|license` e confirme que nada insinua código aberto.
+## Licenciamento: nexus-platform é source-available, NÃO open source (atualizado 2026-12-18)
+- A **nexus-platform** é source-available (Nexus Community License; gratuita para uso pessoal, educacional, pesquisa e avaliação; uso comercial exige Licença Comercial). Repo público: github.com/NinoCoelho/nexus-platform. O repo legado **nexus** está sob BSL 1.1, também não é OSI open source.
+- Em material público nunca dizer "open source" (só como negação explícita). Linkar o repo da platform é permitido; resumir os termos e remeter ao `LICENSE`, sem prazos/números (o LICENSE ainda é rascunho em revisão jurídica). "Self-hosted" ≠ open source.
+- Antes de publicar texto sobre a plataforma, rode grep por `open.?source|github|license`.
 
 ## Workflows: definição vive no vault (2026-12-17)
 - Correção do usuário: o YAML de workflow fica no **vault**, como kanban/calendário/skills. SQLite guarda só estado de execução (`workflow_runs`, `workflow_stage_events`) e índices derivados reconstruíveis.
