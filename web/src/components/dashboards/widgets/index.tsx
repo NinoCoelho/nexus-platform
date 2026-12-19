@@ -141,7 +141,7 @@ function Slides({ data }: { data: D }) {
 
   if (!slide) return <EmptyViz height={80} label={t("dashboards.slides.empty")} />;
   const fill = slide.kind !== "text";
-  const title = slide.level > 0 ? slide.title : "";
+  const title = slide.level > 0 && !slide.blocks ? slide.title : "";
   return (
     <div className={`dash-slides${tv ? " is-tv" : ""}`} tabIndex={tv ? undefined : 0} onKeyDown={onKey}
       onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
@@ -154,7 +154,18 @@ function Slides({ data }: { data: D }) {
           </h3>
         )}
         <div className={`dash-slide-body ${fill ? "is-fill" : "dash-scroll"}`}>
-          <RichMarkdown text={slide.markdown} />
+          {slide.blocks ? (
+            <div className="dash-slide-blocks">
+              {slide.blocks.map((b, i) => (
+                <section key={i} className="dash-slide-block" style={{ flexGrow: b.paragraphs }}>
+                  {b.title && <h4>{b.title}</h4>}
+                  <RichMarkdown text={b.markdown} />
+                </section>
+              ))}
+            </div>
+          ) : (
+            <RichMarkdown text={slide.markdown} />
+          )}
         </div>
       </div>
       </div>

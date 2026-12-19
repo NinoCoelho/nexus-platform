@@ -185,6 +185,10 @@
 .dash-slide-body.is-fill .rm-chart, .dash-slide-body.is-fill .rm-mermaid { max-height: calc(var(--slide-h) - 48px); overflow: auto; }
 .dash-slide-body.is-fill .rm-mermaid svg { width: 100%; max-width: 100%; height: calc(var(--slide-h) - 96px); max-height: none; }
 .dash-slide-body.is-fill table { margin: 0; }
+/* Slide de texto unido: um card por seção; largura proporcional aos parágrafos. */
+.dash-slide-blocks { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; }
+.dash-slide-block { flex: 1 1 200px; min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-control, 8px); background: var(--surface, transparent); }
+.dash-slide-block h4 { margin: 0 0 6px; font-size: 1.05em; font-weight: 700; line-height: 1.2; }
 .dash-slides-bar { display: flex; align-items: center; gap: 6px; padding-top: 6px; color: var(--text-muted); }
 .dash-slides-dots { display: flex; align-items: center; gap: 5px; flex: 1; justify-content: center; }
 .dash-slides-dots button { width: 7px; height: 7px; padding: 0; border-radius: 50%; border: 0; background: var(--border); cursor: pointer; }

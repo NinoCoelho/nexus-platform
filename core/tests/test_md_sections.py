@@ -45,7 +45,7 @@ def test_heading_only_section_skipped():
 
 def test_table_chart_mermaid_are_own_slides_with_text_around():
     t = "# S\nantes\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n\ndepois\n```chart\n{}\n```\n```mermaid\ngraph TD\n```\n```py\nx=1\n```\n"
-    slides, _ = m.build_slides(t)
+    slides, _ = m.build_slides(t, grouping="per_heading")
     assert [s["kind"] for s in slides] == ["text", "table", "text", "chart", "diagram", "text"]
     assert [(s["part"], s["parts"]) for s in slides] == [(i, 6) for i in range(1, 7)]
     assert slides[1]["markdown"].count("\n") == 3 and "x=1" in slides[5]["markdown"]
@@ -76,8 +76,8 @@ def test_no_headings_is_single_intro_with_file_name_and_include_intro():
 
 
 def test_stable_ids_and_duplicates():
-    a = m.build_slides("# A\none\n# B\ntwo\n# B\nthree\n")[0]
-    b = m.build_slides("# A\nONE EDITED\n# B\ntwo\n# B\nthree changed\n")[0]
+    a = m.build_slides("# A\none\n# B\ntwo\n# B\nthree\n", grouping="per_heading")[0]
+    b = m.build_slides("# A\nONE EDITED\n# B\ntwo\n# B\nthree changed\n", grouping="per_heading")[0]
     assert [s["id"] for s in a] == [s["id"] for s in b]
     assert len({s["id"] for s in a}) == 3
 
@@ -98,10 +98,10 @@ def test_durations():
 
 
 def test_caps_60_slides_and_60k_chars():
-    slides, trunc = m.build_slides("".join(f"# T{i}\nx\n" for i in range(100)))
+    slides, trunc = m.build_slides("".join(f"# T{i}\nx\n" for i in range(100)), grouping="per_heading")
     assert len(slides) == 60 and trunc
     big = "".join(f"# T{i}\n" + "a" * 20_000 + "\n" for i in range(5))
-    slides, trunc = m.build_slides(big)
+    slides, trunc = m.build_slides(big, grouping="per_heading")
     assert trunc and sum(len(s["markdown"]) for s in slides) <= 60_000 and len(slides) == 3
     slides, trunc = m.build_slides("# T\n" + "a" * 70_000)
     assert trunc and len(slides[0]["markdown"]) == 60_000
@@ -143,11 +143,11 @@ def test_chart_from_table_carries_table_copy_without_extra_slide():
 
 def test_chart_from_table_needs_adjacent_table_and_inline_unchanged():
     far = f"# S\n{TABLE}\n\ntexto\n\n{CHART}\n"
-    assert m.build_slides(far)[0][-1]["markdown"] == CHART
+    assert m.build_slides(far, grouping="per_heading")[0][-1]["markdown"] == CHART
     other = f"# S\n{TABLE}\n## T\n{CHART}\n"
-    assert m.build_slides(other)[0][-1]["markdown"] == CHART
+    assert m.build_slides(other, grouping="per_heading")[0][-1]["markdown"] == CHART
     inline = f"# S\n{TABLE}\n```chart\ntype: bar\ndata: [1]\n```\n"
-    assert m.build_slides(inline)[0][-1]["markdown"].count("|") == 0
+    assert m.build_slides(inline, grouping="per_heading")[0][-1]["markdown"].count("|") == 0
 
 
 def _words(n, w="p"):
@@ -169,10 +169,10 @@ def test_auto_heading_only_groups_with_child_and_alone_is_skipped():
     assert [s["title"] for s in slides] == ["Outro"]
 
 
-def test_auto_never_joins_level1_or_shallower_or_across_blocks():
-    t = f"# A\nx\n# B\ny\n### C\nz\n## D\nw\n{TABLE}\n## E\nv\n"
+def test_auto_never_joins_level1_or_shallower_text_groups():
+    t = "# A\nx\n# B\ny\n### C\nz\n## D\nw\n"  # 2 text groups only: below the 3-slide merge
     slides, _ = m.build_slides(t)
-    assert [(s["title"], s["kind"]) for s in slides] == [("A", "text"), ("B", "text"), ("D", "table"), ("E", "text")]
+    assert [(s["title"], s["kind"]) for s in slides] == [("A", "text"), ("B", "text")]
     assert "### C" in slides[1]["markdown"] and "### D" in slides[1]["markdown"]
     slides, _ = m.build_slides("### C\nz\n## D\nw\n")  # shallower than the group's first heading
     assert [s["title"] for s in slides] == ["C", "D"]
@@ -208,3 +208,29 @@ def test_auto_giant_paragraph_stays_whole_and_per_heading_never_splits():
     assert len(m.build_slides(t)[0]) == 1
     big = "\n\n".join(_words(100, f"z{i}") for i in range(6))
     assert len(m.build_slides(f"# A\n{big}\n", grouping="per_heading")[0]) == 1
+
+
+def test_three_slides_in_a_row_merge_into_slides_of_blocks():
+    t = "# A\num\n\ndois\n# B\ntres\n# C\nquatro\n\ncinco\n\nseis\n"
+    slides, _ = m.build_slides(t)
+    assert len(slides) == 1 and slides[0]["title"] == "A"
+    assert [(b["title"], b["paragraphs"]) for b in slides[0]["blocks"]] == [("A", 2), ("B", 1), ("C", 3)]
+    assert slides[0]["markdown"].startswith("um\n\ndois\n\n### B")
+    two, _ = m.build_slides("# A\num\n# B\ndois\n")  # only two: stay separate, no blocks
+    assert len(two) == 2 and all("blocks" not in s for s in two)
+    assert len(m.build_slides(t, grouping="per_heading")[0]) == 3
+
+
+def test_merge_mixes_kinds_and_chunks_up_to_three_blocks():
+    t = f"# A\na\n{TABLE}\n## B\nb\n"
+    slides, _ = m.build_slides(t)
+    assert len(slides) == 1 and [b["kind"] for b in slides[0]["blocks"]] == ["text", "table", "text"]
+    assert slides[0]["kind"] == "text" and slides[0]["duration"] >= 8
+    many, _ = m.build_slides("".join(f"# T{i}\nx\n" for i in range(7)))
+    assert [len(s["blocks"]) for s in many] == [3, 2, 2]
+
+
+def test_text_parts_of_one_big_section_are_not_merged():
+    paras = "\n\n".join(_words(60, f"q{i}x") for i in range(8))
+    slides, _ = m.build_slides(f"# A\n{paras}\n", target_words=100)
+    assert len(slides) > 2 and all("blocks" not in s for s in slides)

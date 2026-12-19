@@ -3,6 +3,9 @@
 export type SlideKind = "text" | "table" | "chart" | "diagram";
 export type SlidesInterval = "auto" | "manual" | number;
 
+/** Slide de texto unido (3+ seções seguidas): um bloco por seção, `paragraphs` é o peso. */
+export interface SlideBlock { title: string; markdown: string; paragraphs: number; kind?: SlideKind }
+
 export interface Slide {
   id: string;
   title: string;
@@ -14,6 +17,7 @@ export interface Slide {
   markdown: string;
   /** Segundos; 0 quando o intervalo é manual. */
   duration: number;
+  blocks?: SlideBlock[];
 }
 
 const KINDS: SlideKind[] = ["text", "table", "chart", "diagram"];
@@ -21,6 +25,22 @@ const num = (v: unknown, fb: number): number => {
   const n = Number(v);
   return Number.isFinite(n) ? n : fb;
 };
+
+function parseBlocks(raw: unknown): SlideBlock[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out = raw.flatMap((r): SlideBlock[] => {
+    if (!r || typeof r !== "object") return [];
+    const b = r as Record<string, unknown>;
+    if (typeof b.markdown !== "string") return [];
+    return [{
+      title: typeof b.title === "string" ? b.title : "",
+      markdown: b.markdown,
+      paragraphs: Math.max(1, Math.floor(num(b.paragraphs, 1))),
+      ...(KINDS.includes(b.kind as SlideKind) ? { kind: b.kind as SlideKind } : {}),
+    }];
+  });
+  return out.length > 1 ? out : undefined;
+}
 
 /** Saneia `data.slides` do snapshot (ignora entradas sem id). */
 export function parseSlides(raw: unknown): Slide[] {
@@ -39,6 +59,7 @@ export function parseSlides(raw: unknown): Slide[] {
       kind: KINDS.includes(s.kind as SlideKind) ? (s.kind as SlideKind) : "text",
       markdown: typeof s.markdown === "string" ? s.markdown : "",
       duration: Math.max(0, num(s.duration, 0)),
+      blocks: parseBlocks(s.blocks),
     });
   }
   return out;

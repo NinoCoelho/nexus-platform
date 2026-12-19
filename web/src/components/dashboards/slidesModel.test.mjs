@@ -71,3 +71,10 @@ test("parseOutline: saneia e descarta sem ref", () => {
   const out = m.parseOutline([{ level: 2, title: "B", ref: "A > B", ordinal: 1, words: 12 }, { title: "x" }]);
   assert.deepEqual(out, [{ level: 2, title: "B", ref: "A > B", ordinal: 1, words: 12 }]);
 });
+
+test("parseSlides: blocos de slide unido (peso = parágrafos; <2 blocos é ignorado)", () => {
+  const b = [{ title: "A", markdown: "x", paragraphs: 2 }, { title: "B", markdown: "y", paragraphs: 0 }, { markdown: 3 }];
+  const [s] = m.parseSlides([{ id: "a", blocks: b }]);
+  assert.deepEqual(s.blocks, [{ title: "A", markdown: "x", paragraphs: 2 }, { title: "B", markdown: "y", paragraphs: 1 }]);
+  assert.equal(m.parseSlides([{ id: "a", blocks: [b[0]] }])[0].blocks, undefined);
+});

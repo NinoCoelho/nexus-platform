@@ -143,6 +143,8 @@ class Block:
     kind: str  # text | table | chart | diagram
     text: str
     rows: int = 0  # table data rows
+    blocks: list[dict[str, Any]] | None = None  # merged slide: [{title, kind, markdown, paragraphs}]
+    base: float = 0.0  # merged slide: sum of its blocks' durations
 
 
 def _cells(line: str) -> int:
@@ -199,6 +201,8 @@ def _clamp(v: float, lo: float, hi: float) -> float:
 
 
 def base_duration(block: Block) -> float:
+    if block.base:
+        return _clamp(block.base, 8, 60)
     if block.kind == "text":
         return _clamp(3 + len(block.text.split()) / 5, 5, 40)
     if block.kind == "table":
@@ -224,6 +228,8 @@ _FROM_TABLE = re.compile(r"""^\s*["']?(?:from|source)["']?\s*:\s*["']?table["']?
 _LIST_ITEM = re.compile(r"^ {0,3}(?:[-*+]|\d{1,9}[.)])\s")
 GROUPINGS = ("auto", "per_heading")
 DEFAULT_TARGET_WORDS = 120
+MERGE_MIN_RUN = 3  # consecutive slides (auto) that become slides of blocks
+MERGE_MAX_BLOCKS = 3  # blocks per merged slide; longer runs are split evenly
 
 
 def _words(s: str) -> int:
@@ -286,6 +292,46 @@ def _split_text(md: str, target: int) -> list[str]:
 class _Piece:
     sec: Section
     block: Block
+
+
+def _merge_runs(raws: list[tuple[Section, Block]], fallback_title: str) -> list[tuple[Section, Block]]:
+    """3+ consecutive slides of ANY kind (text, table, chart, diagram) become slides of up to
+    ``MERGE_MAX_BLOCKS`` blocks (a run of 4 gives 2+2). Each block keeps its section title and
+    kind; its weight is the paragraph count, so the web sizes it by how much it says. Text
+    parts of ONE big section stay apart (they only exist because it was too long)."""
+    out: list[tuple[Section, Block]] = []
+    i = 0
+    while i < len(raws):
+        j = i + 1
+        while j < len(raws) and raws[j][1].text and not (
+            raws[j][0] is raws[j - 1][0] and raws[j][1].kind == raws[j - 1][1].kind == "text"
+        ):
+            j += 1
+        n = j - i
+        if n < MERGE_MIN_RUN or not raws[i][1].text:
+            out.append(raws[i])
+            i += 1
+            continue
+        k = -(-n // MERGE_MAX_BLOCKS)
+        sizes = [n // k + (1 if x < n % k else 0) for x in range(k)]
+        pos = i
+        for size in sizes:
+            chunk = raws[pos:pos + size]
+            pos += size
+            blocks = [
+                {
+                    "title": sec.title or fallback_title, "kind": b.kind, "markdown": b.text,
+                    "paragraphs": max(1, len(_chunks(b.text))),
+                }
+                for sec, b in chunk
+            ]
+            md = "\n\n".join(
+                b.text if x == 0 else f"### {sec.title or fallback_title}\n\n{b.text}"
+                for x, (sec, b) in enumerate(chunk)
+            )
+            out.append((chunk[0][0], Block("text", md, blocks=blocks, base=sum(base_duration(b) for _, b in chunk))))
+        i = j
+    return out
 
 
 def build_slides(
@@ -372,6 +418,8 @@ def build_slides(
             flush()
         group.append(pc)
     flush()
+    if auto:
+        raws = _merge_runs(raws, fallback_title)
 
     owned: dict[int, int] = {}
     for sec, _ in raws:
@@ -392,6 +440,7 @@ def build_slides(
             "id": _slide_id(sec, n), "title": sec.title or fallback_title, "level": sec.level,
             "part": n, "parts": owned[id(sec)], "kind": b.kind, "markdown": md,
             "duration": _duration(b, interval, speed),
+            **({"blocks": b.blocks} if b.blocks else {}),
         })
         total += len(md)
     return slides, truncated
