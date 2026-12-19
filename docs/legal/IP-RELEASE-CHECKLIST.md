@@ -48,7 +48,7 @@
 - [ ] Piper residual risk decided: before distributing any build, image or installer that **includes the `tts` extra**, either isolate Piper in a separate process, replace it with a non-GPL engine, or get counsel's written sign-off. Until then, ship without the extra. (Owner chose the optional-extra mitigation on 2026-12-19; isolation and replacement were deferred.)
 - [ ] Voice reply tested with the extra installed on a dev machine (not run when the mitigation merged)
 - [ ] Dependency licenses audited (`DEPENDENCY-LICENSE-AUDIT.md`; every REVIEW / HIGH RISK / UNKNOWN item resolved). **Inventory done** (1,641 items: 1,599 LOW, 34 REVIEW, 5 HIGH RISK, 3 UNKNOWN); **resolution pending** (piper-tts is now optional; PyAV's GPL FFmpeg build, pymupdf and the other REVIEW/HIGH RISK items remain).
-- [ ] Commercial and security contacts configured (commercial: contact@nexus-platform.app, done; `[SECURITY CONTACT TO BE ADDED]` still open)
+- [x] Commercial and security contacts configured: both use contact@nexus-platform.app (the owner chose a shared address on 2026-12-19). A dedicated security address or GitHub private vulnerability reporting can be added later.
 
 ## Copyright
 - [x] Copyright notices installed (headers on original source; see the progress log for exclusions)
@@ -83,7 +83,7 @@ Public disclosure may affect patent rights (deadlines vary by country). Before p
 - [x] Exposed credentials rotated: none found, so nothing to rotate (the one test key flagged by the scan is a public key; see above)
 - [x] Git history reviewed: no `.env`/key files ever added, full-history secret scan clean (above); history NOT rewritten. The business-plan PDF and the corporate-email commits remain in history (see their items)
 - [ ] Hard-coded local paths, internal hostnames and demo hostnames reviewed
-- [ ] Security contact configured
+- [x] Security contact configured (`SECURITY.md`: contact@nexus-platform.app)
 
 ## Repository
 - [x] README updated
@@ -93,7 +93,7 @@ Public disclosure may affect patent rights (deadlines vary by country). Before p
 - [x] CONTRIBUTING.md installed
 - [x] CLA.md installed (draft, legal review pending)
 - [x] THIRD_PARTY.md installed
-- [x] SECURITY.md installed (security contact is still a placeholder)
+- [x] SECURITY.md installed (contact: contact@nexus-platform.app)
 - [x] .gitignore reviewed
 - [ ] Internal docs reviewed for material not meant to be public (`docs/`, `tasks/`, `CLAUDE.md`, `core/CLAUDE.md`, private plan paths)
 - [x] `tasks/lessons.md` / agent memory rule "never suggest the code is available" updated to match the decision
