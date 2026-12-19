@@ -44,7 +44,7 @@ test("plural keys come in pairs (_one/_other) in all languages", () => {
 });
 
 test("every key used in code (t(\"…\") and data-i18n*) exists in the dictionary", () => {
-  const files = ["panel.js", "panel.html", "bots-ui.js", "lib/client.js", "lib/config.js", "lib/policy.js"];
+  const files = ["panel.js", "panel.html", "bots-ui.js", "lib/client.js", "lib/config.js", "lib/policy.js", "plan-ui.js"];
   const used = new Set();
   let literals = "";
   for (const f of files) {

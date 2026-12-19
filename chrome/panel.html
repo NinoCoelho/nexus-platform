@@ -58,9 +58,17 @@
   <div id="queueBar" hidden></div>
   <div id="mentionPop" hidden></div>
   <div id="modelPop" hidden></div>
+  <div id="reasonPop" class="pop" hidden></div>
+  <div id="composerTools">
+    <span id="ctxRing" class="ctx-ring zone-ok" role="img" hidden>
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle class="ctx-track" cx="12" cy="12" r="9"/><circle class="ctx-fill" id="ctxFill" cx="12" cy="12" r="9" transform="rotate(-90 12 12)"/></svg>
+    </span>
+    <button id="modelChip" hidden data-i18n-title="composer.model.title" title="Modelo desta conversa"></button>
+    <button id="reasonChip" hidden></button>
+    <button id="planToggle" aria-pressed="false" data-i18n="mode.plan">Plan</button>
+  </div>
   <div id="inputWrap">
     <textarea id="input" rows="3" data-i18n-placeholder="composer.placeholder" placeholder="Ask about this page… (@ to call a bot)"></textarea>
-    <button id="modelChip" hidden data-i18n-title="composer.model.title" title="Modelo desta conversa"></button>
   </div>
   <div id="composerBtns">
     <button id="btnForward" data-i18n-title="composer.forward.title" title="Encaminhar esta conversa a um bot">→</button>

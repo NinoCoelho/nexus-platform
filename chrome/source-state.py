@@ -20,7 +20,7 @@ import sys
 
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 INCLUDE = ["manifest.json", "panel.html", "panel.js", "panel.css", "tokens.css", "editorial.css",
-           "service-worker.js", "probes.js", "bots-ui.js", "lib", "_locales", "fonts", "icons", "vendor"]
+           "service-worker.js", "probes.js", "bots-ui.js", "plan-ui.js", "lib", "_locales", "fonts", "icons", "vendor"]
 STATE = ".build-state.json"
 
 

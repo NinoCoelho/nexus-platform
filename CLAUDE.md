@@ -21,6 +21,15 @@ The worker and the server import **only** `platform_core` (`platform_core.agent`
   `core/src/platform_core/…` and the state to `~/.nexus-platform/`.
 - Bundled skills (`core/skills/`) are shared; those do apply to the platform.
 
+## Keep the agent's knowledge base in sync
+
+`core/skills/nexus/knowledge.md` is what the agent searches (`nexus_kb_search`) to answer "how does the
+platform work / why does X fail". When you add or change a user-facing tool, `can_*` flag, `config.toml` /
+`platform.toml` key, env var, error code, limit, satellite/desktop behavior or operational procedure, update
+the matching `## ` section there (English, ends with a `Keywords:` line in EN + PT). Installed homes receive
+the new file automatically unless the user edited it (`_sync_builtins`). `core/tests/test_nexus_kb_coverage.py`
+fails when a registered tool, flag or config section is missing from the KB.
+
 ## Workflows
 
 - Engine: `core/src/platform_core/workflows/` (model, executor, service, store, triggers, expr, mcp_tools); agent tool `tools/workflow_tool.py`; skill `core/skills/workflow-builder/`; routes `core/src/platform_core/server/routes/workflows.py`.

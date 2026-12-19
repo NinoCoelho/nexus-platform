@@ -30,6 +30,18 @@ Clicking the icon **opens and closes** the tab's panel. The panel itself decides
 
 The panel follows the **account language** (`GET /auth/me` → `language`; `null` = follow the device) › the browser language (first among pt/en/es) › English. The result is kept in `chrome.storage.local.nxLang` so the next panel opens already in the right language. Panel texts: `chrome/lib/i18n-{pt,en,es}.js` (`t(key, vars)` + `data-i18n*` attributes in `panel.html`; same forms as `web/src/i18n/glossary.md`). Manifest name/description, context menus, the toolbar badge and the text seeded into the composer: `chrome/_locales/{pt_BR,en,es}/messages.json` (the service worker reads the file for the resolved language). The `<context>` preamble sent to the model and the errors returned to the agent are not translated. `node chrome/tests/run.mjs` checks key and `{placeholders}` parity across languages.
 
+## Chat parity with the web (v1.1.0)
+
+The panel's composer follows the web chat:
+
+- **Plan mode**: a `Plan` toggle (or Shift+Tab in the box) makes every message a plan (`mode: "plan"`). The `plan` tool result renders as a **plan card** (phases, steps, gates, progress) live and from history (`GET /sessions/{id}?include_tools=1`). *Execute* approves the plan (`POST /api/plans/approve-plan`) and fires one `mode: "execute"` turn; *Resume* does the same for a stalled plan; *Cancel* abandons a draft (`/api/plans/cancel-plan`).
+- **Model per slot** (auto / plan / execute) with strategies (Economy, Balanced, Performance, Local only) and the catalog from `GET /api/models`; in Plan mode the popover shows Plan × Execute columns. Gateway role defaults (`default_plan` / `default_execute`) apply until the user picks. Falls back to `/routing` on older gateways. Stored in `chrome.storage.local` (`nexusModelBy`, `nexusMode`, `nexusReasoning`; the old `nexusModel` seeds the Auto slot).
+- **Reasoning level** (Auto · Off · Low · Medium · High · Max) sent as `inference.reasoning`; hidden for models whose catalog entry has no reasoning levels.
+- **Context ring** from the `context` / `compacted` SSE events.
+- `mode` and `inference` also ride on messages queued mid-turn.
+
+Logic lives in `chrome/lib/chat-modes.js` and `chrome/lib/plan.js` (ports of the web `modes.ts` / `planModel.ts` — keep them in step), the card in `chrome/plan-ui.js`. Not yet ported: attachments, voice input, tool timeline detail.
+
 ## Icon states (toolbar badge)
 
 | badge | state |

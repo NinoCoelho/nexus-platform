@@ -8,6 +8,9 @@ import { createConfigStore, normalizeOrigin, originPattern, KEYS } from "./lib/c
 import { AuthEventSource, readSse as readSseRaw, eventData } from "./lib/sse.js";
 import { startCommandLoop } from "./lib/commands.js";
 import { decide, unsupportedReason, describeAction, isMutable } from "./lib/policy.js";
+import { parseMode, nextMode, sendMode, modelForTurn, slotValue, roleDefaults, reasoningUnsupported, buildChatBody, ctxSnapshot, ctxZone, parseModelBy, parseReasoning, STRATEGIES, REASONING_LEVELS } from "./lib/chat-modes.js";
+import { parsePlanResult } from "./lib/plan.js";
+import { renderPlanCard } from "./plan-ui.js";
 import { t, initLang, applyAccountLanguage, applyDom, onLangChange } from "./lib/i18n.js";
 
 // ── Gateway connection ────────────────────────────────────────────────
@@ -54,6 +57,11 @@ const els = {
   btnForward: document.getElementById("btnForward"),
   modelChip: document.getElementById("modelChip"),
   modelPop: document.getElementById("modelPop"),
+  reasonChip: document.getElementById("reasonChip"),
+  reasonPop: document.getElementById("reasonPop"),
+  planToggle: document.getElementById("planToggle"),
+  ctxRing: document.getElementById("ctxRing"),
+  ctxFill: document.getElementById("ctxFill"),
   mentionPop: document.getElementById("mentionPop"),
   msgs: document.getElementById("msgs"),
   input: document.getElementById("input"),
@@ -91,8 +99,15 @@ const state = {
   // Model ids exposed by the server (GET /routing) and the chosen one —
   // "" means Auto (the server's configured default). "" is also the
   // fallback when a stored choice no longer exists server-side.
-  models: [],
-  modelId: "",
+  catalog: { strategies: [], models: [], unconfigured: [] },
+  roleDefaults: {},
+  // Model per slot ("" = Auto); plan/execute stay null until the user picks,
+  // so they inherit the gateway's role defaults.
+  modelBy: { auto: "", plan: null, execute: null },
+  mode: "auto",
+  reasoning: "auto",
+  ctx: null,
+  compactedAt: null,
   url: "",
   title: "",
   closed: false,
@@ -230,51 +245,139 @@ function handleFor(botId) {
   return b ? b.handle : botId;
 }
 
-// ── Model selector ───────────────────────────────────────────────────────
-// Every turn sends `model` (null server-side = configured default). The
-// list comes from GET /routing — the same source the web UI uses — and the
-// choice persists in chrome.storage.local so every panel/tab shares it.
-// The chip stays hidden while the server exposes one model or fewer.
+// ── Mode, model & reasoning (composer toolbar) ───────────────────────────
+// Port of the web composer: Auto/Plan toggle, a model per slot (auto, plan,
+// execute — "" means Auto), strategies + catalog from GET /api/models, a
+// reasoning level and the context ring. Everything persists in
+// chrome.storage.local so every panel/tab shares it. Pure logic lives in
+// lib/chat-modes.js (tested).
+
+const STRATEGY_LABEL = {
+  automatic: () => t("strategy.automatic"),
+  economy: () => t("strategy.economy"),
+  balanced: () => t("strategy.balanced"),
+  performance: () => t("strategy.performance"),
+  local: () => t("strategy.local"),
+};
+const REASONING_LABEL = {
+  auto: () => t("reasoning.auto"),
+  off: () => t("reasoning.off"),
+  low: () => t("reasoning.low"),
+  medium: () => t("reasoning.medium"),
+  high: () => t("reasoning.high"),
+  max: () => t("reasoning.max"),
+};
 
 function modelShortName(id) {
-  // `provider/model` or `provider:model` ids render as the bare model
-  // name; the full id stays in the title tooltip.
-  const parts = String(id || "").split(/[/:]/);
-  return parts[parts.length - 1] || id || "";
+  // `strategy:<id>` shows the strategy label; `provider/model` ids render as
+  // the bare model name (the full id stays in the tooltip).
+  const v = String(id || "");
+  if (v.startsWith("strategy:")) {
+    const s = v.slice(9);
+    return STRATEGY_LABEL[s] ? STRATEGY_LABEL[s]() : s;
+  }
+  const parts = v.split(/[/:]/);
+  return parts[parts.length - 1] || v;
 }
 
-function resolveModel() {
-  return state.modelId || null;
+function activeSlot() {
+  return state.mode === "plan" ? "plan" : "auto";
+}
+
+/** Value the chip shows / the model sent for this slot ("" = Auto). */
+function slotModel(slot) {
+  return slotValue(slot, state.modelBy, state.roleDefaults);
+}
+
+/** Model for a turn in `mode` (auto | plan | execute); null = server default. */
+function resolveModel(mode) {
+  return modelForTurn(mode || state.mode, state.modelBy, state.roleDefaults, state.modelBy.auto) || null;
+}
+
+function saveModelBy() {
+  chrome.storage.local.set({
+    nexusModelBy: { auto: state.modelBy.auto, plan: state.modelBy.plan, execute: state.modelBy.execute },
+    nexusModel: state.modelBy.auto,
+  });
+}
+
+function setSlotModel(slot, value) {
+  state.modelBy[slot] = value;
+  saveModelBy();
+  updateModelChip();
+  updateReasoningChip();
 }
 
 function updateModelChip() {
-  const has = state.models.length > 1;
-  els.modelChip.hidden = !has;
-  if (!has) {
+  const known = state.catalog.models.length > 0 || state.catalog.strategies.length > 0;
+  els.modelChip.hidden = !known;
+  if (!known) {
     closeModelPop();
     return;
   }
+  const cur = slotModel(activeSlot());
   els.modelChip.innerHTML = "";
-  els.modelChip.appendChild(el("span", "model-chip-label", state.modelId ? modelShortName(state.modelId) : t("common.auto")));
+  els.modelChip.appendChild(el("span", "model-chip-label", cur ? modelShortName(cur) : t("common.auto")));
   els.modelChip.appendChild(el("span", "chip-caret", "▾"));
-  els.modelChip.title = state.modelId || t("composer.model.autoTitle");
+  let title = cur || t("composer.model.autoTitle");
+  if (state.mode === "plan") {
+    const ex = slotModel("execute");
+    title = `${t("model.planCol")}: ${cur || t("common.auto")} · ${t("model.execCol")}: ${ex || t("common.auto")}`;
+  }
+  els.modelChip.title = title;
 }
 
 async function refreshRouting() {
+  let catalog = { strategies: [], models: [], unconfigured: [] };
   try {
-    const res = await apiFetch(`/routing`);
-    if (!res.ok) {
-      els.modelChip.hidden = true;
-      return;
+    const res = await apiFetch(`/models`);
+    if (res.ok) {
+      const d = await res.json();
+      catalog = {
+        strategies: Array.isArray(d.strategies) ? d.strategies.filter((s) => typeof s === "string") : [],
+        unconfigured: Array.isArray(d.unconfigured) ? d.unconfigured.filter((s) => typeof s === "string") : [],
+        models: (Array.isArray(d.models) ? d.models : [])
+          .filter((m) => m && typeof m.name === "string" && m.name)
+          .map((m) => ({
+            name: m.name,
+            default: !!m.default,
+            default_plan: !!m.default_plan,
+            default_execute: !!m.default_execute,
+            reasoning_levels: Array.isArray(m.reasoning_levels) ? m.reasoning_levels : undefined,
+          })),
+      };
+    } else if (res.status === 404) {
+      // Older gateway without /models: fall back to the plain model list.
+      const r = await apiFetch(`/routing`);
+      if (r.ok) {
+        const j = await r.json();
+        catalog.models = (Array.isArray(j.available_models) ? j.available_models : []).map((name) => ({ name }));
+      }
     }
-    const r = await res.json();
-    state.models = Array.isArray(r.available_models) ? r.available_models : [];
-    // A choice that no longer exists on this server falls back to Auto.
-    if (state.modelId && !state.models.includes(state.modelId)) state.modelId = "";
-    updateModelChip();
   } catch (_) {
-    els.modelChip.hidden = true;
+    /* keep the empty catalog: the chip stays hidden */
   }
+  state.catalog = catalog;
+  state.roleDefaults = roleDefaults(catalog.models);
+  // A saved choice that no longer exists (model removed, strategy unknown or
+  // not configured) falls back to Auto, as in the web picker. Only decided
+  // after a successful fetch — an empty catalog must not wipe the choices.
+  if (catalog.models.length || catalog.strategies.length) {
+    let changed = false;
+    for (const slot of ["auto", "plan", "execute"]) {
+      const v = state.modelBy[slot];
+      if (!v) continue;
+      const knownStrategy = v.startsWith("strategy:") && catalog.strategies.includes(v.slice(9));
+      const broken = knownStrategy && catalog.unconfigured.includes(v.slice(9));
+      if ((!knownStrategy && !catalog.models.some((m) => m.name === v)) || broken) {
+        state.modelBy[slot] = "";
+        changed = true;
+      }
+    }
+    if (changed) saveModelBy();
+  }
+  updateModelChip();
+  updateReasoningChip();
 }
 
 function onDocClickModel(e) {
@@ -298,32 +401,172 @@ function closeModelPop() {
 
 function openModelPop() {
   if (els.modelChip.hidden || !els.modelPop.hidden) return;
+  closeReasonPop();
   els.modelPop.innerHTML = "";
+  const plan = state.mode === "plan";
+  const strategies = (state.catalog.strategies.length ? STRATEGIES.filter((s) => state.catalog.strategies.includes(s)) : STRATEGIES);
+  // Auto = "" (server default / router); the other strategies are `strategy:<id>`.
   const rows = [
-    { id: "", label: t("common.auto"), desc: t("composer.model.default") },
-    ...state.models.map((m) => ({ id: m, label: modelShortName(m), desc: m })),
+    { id: "", label: t("common.auto"), sub: t("composer.model.default") },
+    ...strategies.filter((s) => s !== "automatic").map((s) => ({
+      id: `strategy:${s}`,
+      label: STRATEGY_LABEL[s] ? STRATEGY_LABEL[s]() : s,
+      bad: state.catalog.unconfigured.includes(s),
+      sub: state.catalog.unconfigured.includes(s) ? t("model.unconfigured") : "",
+    })),
   ];
-  for (const r of rows) {
-    const row = el("div", "mention-row" + (state.modelId === r.id ? " active" : ""));
-    row.appendChild(el("span", "model-check", state.modelId === r.id ? "✔" : ""));
-    row.appendChild(el("span", "mention-handle", r.label));
-    row.appendChild(el("span", "mention-name", r.desc));
-    row.title = r.id || t("composer.model.autoTitle");
-    row.addEventListener("click", () => {
-      state.modelId = r.id;
-      chrome.storage.local.set({ nexusModel: r.id });
-      updateModelChip();
-      closeModelPop();
-    });
-    els.modelPop.appendChild(row);
+  const models = state.catalog.models.map((m) => ({
+    id: m.name,
+    label: modelShortName(m.name),
+    sub: m.name === modelShortName(m.name) ? "" : m.name,
+  }));
+  const pop = els.modelPop;
+  const head = el("div", "model-head");
+  head.appendChild(el("span", "model-name", t("model.menu")));
+  if (plan) {
+    head.appendChild(el("span", "model-cell", t("model.planCol")));
+    head.appendChild(el("span", "model-cell", t("model.execCol")));
   }
-  els.modelPop.hidden = false;
+  pop.appendChild(head);
+  const scroll = el("div", "model-scroll");
+  const addRows = (list) => {
+    for (const r of list) {
+      const row = el("div", "model-row" + (r.bad ? " bad" : ""));
+      const name = el("span", "model-name", r.label);
+      if (r.sub) name.appendChild(el("span", "model-sub", r.sub));
+      name.title = r.id || t("composer.model.autoTitle");
+      const cells = plan ? ["plan", "execute"] : ["auto"];
+      if (!plan) {
+        const cur = slotModel("auto") === r.id;
+        name.prepend(el("span", "model-check", cur ? "✔" : ""));
+        name.addEventListener("click", () => { setSlotModel("auto", r.id); closeModelPop(); });
+        row.appendChild(name);
+      } else {
+        row.appendChild(name);
+        for (const slot of cells) {
+          const cell = el("span", "model-cell", slotModel(slot) === r.id ? "✔" : "·");
+          cell.addEventListener("click", () => {
+            setSlotModel(slot, r.id);
+            // refresh the checks without closing: two cells are picked in a row
+            closeModelPop();
+            openModelPop();
+          });
+          row.appendChild(cell);
+        }
+        name.addEventListener("click", () => { setSlotModel("plan", r.id); closeModelPop(); });
+      }
+      scroll.appendChild(row);
+    }
+  };
+  addRows(rows);
+  if (models.length) {
+    scroll.appendChild(el("div", "model-head", t("model.models")));
+    addRows(models);
+  }
+  pop.appendChild(scroll);
+  pop.hidden = false;
   // Capture-phase outside-click + Escape close (same pattern as the
   // activity popover), deferred so the opening click can't close it.
   setTimeout(() => {
     document.addEventListener("click", onDocClickModel, true);
     document.addEventListener("keydown", onModelKey, true);
   }, 0);
+}
+
+// Reasoning level: icon-only while "Auto"; hidden for a model known not to
+// support reasoning.
+function updateReasoningChip() {
+  const known = state.catalog.models.length > 0 || state.catalog.strategies.length > 0;
+  const unsupported = reasoningUnsupported(slotModel(activeSlot()), state.catalog.models);
+  els.reasonChip.hidden = !known || unsupported;
+  if (els.reasonChip.hidden) {
+    closeReasonPop();
+    return;
+  }
+  const label = REASONING_LABEL[state.reasoning]();
+  els.reasonChip.textContent = state.reasoning === "auto" ? "🧠" : `🧠 ${label}`;
+  els.reasonChip.classList.toggle("set", state.reasoning !== "auto");
+  els.reasonChip.title = t("rp.title", { label });
+  els.reasonChip.setAttribute("aria-label", t("rp.aria", { label }));
+}
+
+function onDocClickReason(e) {
+  if (!e.target.closest("#reasonPop") && !e.target.closest("#reasonChip")) closeReasonPop();
+}
+
+function onReasonKey(e) {
+  if (e.key === "Escape") {
+    e.stopPropagation();
+    closeReasonPop();
+  }
+}
+
+function closeReasonPop() {
+  if (els.reasonPop.hidden) return;
+  els.reasonPop.hidden = true;
+  els.reasonPop.innerHTML = "";
+  document.removeEventListener("click", onDocClickReason, true);
+  document.removeEventListener("keydown", onReasonKey, true);
+}
+
+function openReasonPop() {
+  if (els.reasonChip.hidden || !els.reasonPop.hidden) return;
+  closeModelPop();
+  els.reasonPop.innerHTML = "";
+  els.reasonPop.appendChild(el("div", "model-head", t("rp.menu")));
+  for (const id of REASONING_LEVELS) {
+    const row = el("div", "model-row");
+    const name = el("span", "model-name", REASONING_LABEL[id]());
+    name.prepend(el("span", "model-check", state.reasoning === id ? "✔" : ""));
+    if (id === "auto") name.appendChild(el("span", "model-sub", t("model.default")));
+    name.addEventListener("click", () => {
+      state.reasoning = id;
+      chrome.storage.local.set({ nexusReasoning: id });
+      updateReasoningChip();
+      closeReasonPop();
+    });
+    row.appendChild(name);
+    els.reasonPop.appendChild(row);
+  }
+  els.reasonPop.hidden = false;
+  setTimeout(() => {
+    document.addEventListener("click", onDocClickReason, true);
+    document.addEventListener("keydown", onReasonKey, true);
+  }, 0);
+}
+
+// Plan mode: every message becomes a plan (read-only); executing is a card
+// action and only exists per turn (`mode=execute`).
+function setMode(mode, { persist = true } = {}) {
+  state.mode = parseMode(mode);
+  els.planToggle.setAttribute("aria-pressed", String(state.mode === "plan"));
+  els.planToggle.title = t(state.mode === "plan" ? "mode.tipOn" : "mode.tipOff");
+  document.getElementById("composer").classList.toggle("plan", state.mode === "plan");
+  if (persist) chrome.storage.local.set({ nexusMode: state.mode });
+  closeModelPop();
+  updateModelChip();
+  updateReasoningChip();
+}
+
+function updateCtxRing() {
+  const snap = state.ctx;
+  els.ctxRing.hidden = false;
+  if (!snap) {
+    els.ctxRing.title = t("ctx.ariaEmpty");
+    els.ctxFill.style.strokeDashoffset = "";
+    els.ctxRing.className = "ctx-ring zone-ok";
+    return;
+  }
+  const C = 2 * Math.PI * 9;
+  els.ctxFill.style.strokeDashoffset = String(C * (1 - snap.pct / 100));
+  els.ctxRing.className = `ctx-ring zone-${ctxZone(snap)}`;
+  const fmt = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(n >= 1e4 ? 0 : 1)}k` : String(n));
+  let title = `${t("ctx.title", { pct: Math.round(snap.pct) })} — ${t("ctx.tokens", { used: fmt(snap.used), window: fmt(snap.window) })}`;
+  if (state.compactedAt) {
+    title += `\n${t("ctx.compactedAt", { time: state.compactedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })}`;
+  }
+  els.ctxRing.title = title;
+  els.ctxRing.setAttribute("aria-label", t("ctx.aria", { pct: Math.round(snap.pct), used: fmt(snap.used), window: fmt(snap.window) }));
 }
 
 function isHexColor(v) {
@@ -1057,6 +1300,46 @@ function originBadge(origin) {
   return el("span", "origin-badge", ORIGIN_LABELS[origin] || origin);
 }
 
+// Plan card actions. Execute = approve the plan + ONE `mode=execute` turn
+// (per-turn flag, the toggle does not change); Resume = same for a plan that
+// stopped midway; Cancel abandons a draft.
+async function planPost(route, path) {
+  const res = await apiFetch(route, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path }),
+  });
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try {
+      const j = await res.json();
+      detail = (j.detail && j.detail.message) || (typeof j.detail === "string" && j.detail) || detail;
+    } catch (_) {}
+    throw new Error(detail);
+  }
+}
+
+const planActions = {
+  approve: async (path) => {
+    await planPost("/plans/approve-plan", path);
+    send({ text: t("plan.executeMsg"), mode: "execute" });
+  },
+  resume: async (path) => {
+    await planPost("/plans/approve-plan", path);
+    send({ text: t("plan.resumeMsg"), mode: "execute" });
+  },
+  cancel: (path) => planPost("/plans/cancel-plan", path),
+};
+
+function buildPlanCard(item) {
+  const latest = latestPlanResult();
+  return renderPlanCard(item.plan, {
+    ...planActions,
+    busy: chat.streaming,
+    isLatest: !latest || JSON.stringify(latest.plan) === JSON.stringify(item.plan.plan),
+  });
+}
+
 function renderMessage(item) {
   if (item.role === "user") {
     const wrap = el("div", "user-msg");
@@ -1094,7 +1377,7 @@ function renderMessage(item) {
   const ob = originBadge(item.origin);
   if (ob) header.appendChild(ob);
   wrap.appendChild(header);
-  const refs = { tools: null, thinkText: null, body: null, nameEl, avatarEl: avatar, botKey: identity.key };
+  const refs = { tools: null, thinkText: null, body: null, planEl: null, planVer: 0, nameEl, avatarEl: avatar, botKey: identity.key };
   if (item.thinking) {
     const d = el("details", "think");
     d.appendChild(el("summary", null, t("turn.reasoning")));
@@ -1109,6 +1392,12 @@ function renderMessage(item) {
   }
   const card = el("div", "asst-card");
   refs.card = card;
+  if (item.plan) {
+    refs.planEl = buildPlanCard(item);
+    refs.planVer = item.planVer;
+    wrap.appendChild(refs.planEl);
+  }
+  if (!item.text && item.plan && !item.streaming) card.hidden = true;
   refs.body = el("div", "asst-body");
   refs.body.appendChild(renderMarkdownSafe(item.text));
   card.appendChild(refs.body);
@@ -1283,6 +1572,13 @@ function liveUpdate(item) {
   if (chat.refs.tools) {
     chat.refs.tools.innerHTML = "";
     for (const t of item.tools) chat.refs.tools.appendChild(el("span", "chip", t));
+  }
+  if (item.plan && chat.refs.planVer !== item.planVer) {
+    const next = buildPlanCard(item);
+    if (chat.refs.planEl) chat.refs.planEl.replaceWith(next);
+    else chat.refs.card.parentNode.insertBefore(next, chat.refs.card);
+    chat.refs.planEl = next;
+    chat.refs.planVer = item.planVer;
   }
   // The turn_bot event relabels the bubble mid-stream (arrives before the
   // first delta by design).
@@ -1763,20 +2059,33 @@ function extractContext(tabId) {
   }).catch(() => ({ page: { url: state.url, title: state.title, text: null }, group: [] }));
 }
 
-function send() {
+// Latest `plan` tool result among the messages (what Shift+Tab/execute key off).
+function latestPlanResult() {
+  for (let i = chat.messages.length - 1; i >= 0; i--) {
+    if (chat.messages[i].plan) return chat.messages[i].plan;
+  }
+  return null;
+}
+
+// `override` = {text, mode} starts a turn that did not come from the composer
+// (plan card: Execute / Resume → mode "execute").
+function send(override) {
   if (state.closed) return;
-  const text = els.input.value.trim();
+  const fromComposer = !override || override instanceof Event;
+  const text = fromComposer ? els.input.value.trim() : override.text;
   if (!text) return;
+  const lp = latestPlanResult();
   if (chat.streaming) {
     sendQueued(text);
     return;
   }
+  const turnMode = fromComposer ? state.mode : override.mode;
   // No thread resolved means the server never answered — nothing to send to.
   if (!state.sessionId) {
     onServerUnreachable();
     return;
   }
-  els.input.value = "";
+  if (fromComposer) els.input.value = "";
   status("");
   resetActivity();
   ensureEvents();
@@ -1806,15 +2115,16 @@ function send() {
     return apiFetch(`/chat/stream`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      // project_id binds a fresh session to the selected bot — no-op on
-      // sessions that already exist.
-      body: JSON.stringify({
-        message: full,
-        session_id: state.sessionId,
-        model: resolveModel(),
-        project_id: state.projectId,
-        surface: "chrome-extension",
-      }),
+      // project_id binds a fresh session to the selected bot; mode/inference
+      // carry Plan mode and the reasoning level (same body as the web chat).
+      body: JSON.stringify(buildChatBody({
+        text: full,
+        sessionId: state.sessionId,
+        projectId: state.projectId,
+        model: resolveModel(turnMode),
+        mode: sendMode(turnMode, lp && lp.plan.status, false),
+        reasoning: state.reasoning,
+      })),
       signal: chat.ctrl.signal,
     }).then(async (res) => {
       if (!res.ok) {
@@ -1854,12 +2164,15 @@ function sendQueued(text) {
   apiFetch(`/chat/stream`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      message: text,
-      session_id: state.sessionId,
+    // `mode` must ride on the queued path too: mid-turn messages in Plan
+    // mode (or during an execution) must not fall back to auto.
+    body: JSON.stringify(buildChatBody({
+      text,
+      sessionId: state.sessionId,
       model: resolveModel(),
-      surface: "chrome-extension",
-    }),
+      mode: sendMode(state.mode, (latestPlanResult() || { plan: {} }).plan.status, true),
+      reasoning: state.reasoning,
+    })),
   }).then(async (res) => {
     if (!res.ok) {
       let detail = `HTTP ${res.status}`;
@@ -2084,7 +2397,25 @@ function handleEvent(sink, ev, data) {
     }
   } else if (ev === "tool") {
     if (data.name && !asst.tools.includes(data.name)) asst.tools.push(data.name);
+    // The `plan` tool's result becomes a live plan card.
+    const res = data.result !== undefined ? data.result : data.result_preview;
+    if (data.name === "plan" && res !== undefined) {
+      const pr = parsePlanResult(res);
+      if (pr) {
+        asst.plan = pr;
+        asst.planVer = (asst.planVer || 0) + 1;
+      }
+    }
     liveUpdate(asst);
+  } else if (ev === "context") {
+    const snap = ctxSnapshot(data);
+    if (snap) {
+      state.ctx = snap;
+      updateCtxRing();
+    }
+  } else if (ev === "compacted") {
+    state.compactedAt = new Date();
+    updateCtxRing();
   } else if (ev === "limit_reached") {
     asst.note = t("turn.limitReached", { n: data.iterations });
   } else if (ev === "reconnecting" || ev === "paused_for_cooldown") {
@@ -2111,10 +2442,64 @@ function handleEvent(sink, ev, data) {
   }
 }
 
+// Server rows → on-screen messages. With include_tools the rows carry
+// `tool` results and assistant `tool_calls`: tool rows are never bubbles, and
+// the turn's latest `plan` result becomes a plan card on one bubble of the turn.
+function historyToMessages(rows) {
+  const resultOf = new Map();
+  for (const m of rows) {
+    if (m.role === "tool" && m.tool_call_id) resultOf.set(m.tool_call_id, m.content);
+  }
+  const out = [];
+  let planMsg = null; // bubble of the current turn that carries the plan card
+  for (const m of rows) {
+    const content = typeof m.content === "string" ? m.content : "";
+    if (m.role === "user") {
+      planMsg = null;
+      if (content.startsWith(TEAM_MARKER)) {
+        out.push({ role: "pass", text: content.slice(TEAM_MARKER.length).trim() });
+      } else {
+        out.push({ role: "user", text: content.replace(CONTEXT_RE, ""), origin: m.origin || null });
+      }
+      continue;
+    }
+    if (m.role !== "assistant") continue;
+    let plan = null;
+    const tools = [];
+    for (const tc of m.tool_calls || []) {
+      if (!tc || !tc.name) continue;
+      if (!tools.includes(tc.name)) tools.push(tc.name);
+      if (tc.name === "plan" && tc.id && resultOf.has(tc.id)) {
+        plan = parsePlanResult(resultOf.get(tc.id)) || plan;
+      }
+    }
+    if (plan && planMsg) {
+      planMsg.plan = plan;
+      planMsg.planVer = (planMsg.planVer || 0) + 1;
+    }
+    if (!content && !(plan && !planMsg)) continue;
+    const msg = {
+      role: "assistant",
+      text: content.replace(CONTEXT_RE, ""),
+      bot: m.bot || null,
+      origin: m.origin || null,
+      thinking: "",
+      tools,
+    };
+    if (plan && !planMsg) {
+      msg.plan = plan;
+      msg.planVer = 1;
+      planMsg = msg;
+    }
+    out.push(msg);
+  }
+  return out;
+}
+
 async function loadHistory() {
   let res;
   try {
-    res = await apiFetch(`/sessions/${state.sessionId}`);
+    res = await apiFetch(`/sessions/${state.sessionId}?include_tools=1`);
   } catch (_) {
     onServerUnreachable();
     return;
@@ -2134,26 +2519,7 @@ async function loadHistory() {
   state.team = sess.team || null;
   updateBotChip();
   updateTeamStrip();
-  chat.messages = (sess.messages || [])
-    .map((m) => {
-      const content = typeof m.content === "string" ? m.content : "";
-      if (m.role === "user") {
-        if (content.startsWith(TEAM_MARKER)) {
-          return { role: "pass", text: content.slice(TEAM_MARKER.length).trim() };
-        }
-        return { role: "user", text: content.replace(CONTEXT_RE, ""), origin: m.origin || null };
-      }
-      if (!content) return null;
-      return {
-        role: "assistant",
-        text: content.replace(CONTEXT_RE, ""),
-        bot: m.bot || null,
-        origin: m.origin || null,
-        thinking: "",
-        tools: [],
-      };
-    })
-    .filter(Boolean);
+  chat.messages = historyToMessages(sess.messages || []);
   // A HITL prompt that was pending when the panel closed is still pending
   // now — surface it through the same card/respond path the live
   // user_request event uses. Keyed by request_id so a live replay of the
@@ -2251,6 +2617,9 @@ function resetChatState() {
   chat.snapshotUrl = "";
   chat.queue = [];
   chat.settled = false;
+  state.ctx = null;
+  state.compactedAt = null;
+  updateCtxRing();
   resetActivity();
   closeMention();
   renderAll();
@@ -2486,7 +2855,8 @@ async function runForward({ bot, text }) {
       body: JSON.stringify({
         message: preamble,
         session_id: targetSid,
-        model: resolveModel(),
+        model: resolveModel("auto"),
+        mode: "auto",
         project_id: state.projectId,
         surface: "chrome-extension",
       }),
@@ -2973,6 +3343,18 @@ function bindUi() {
     if (els.modelPop.hidden) openModelPop();
     else closeModelPop();
   });
+  els.reasonChip.addEventListener("click", () => {
+    if (els.reasonPop.hidden) openReasonPop();
+    else closeReasonPop();
+  });
+  els.planToggle.addEventListener("click", () => setMode(nextMode(state.mode)));
+  // Shift+Tab in the composer flips Plan, like the web chat.
+  els.input.addEventListener("keydown", (e) => {
+    if (e.key === "Tab" && e.shiftKey && els.mentionPop.hidden) {
+      e.preventDefault();
+      setMode(nextMode(state.mode));
+    }
+  });
   // vault:// links (and .vp-backlink buttons inside the preview) open the
   // in-panel preview popup instead of navigating. Code-block copy buttons
   // (injected post-sanitize by wrapCodeBlocks) copy the block's text.
@@ -3021,12 +3403,14 @@ function bindUi() {
 
   chrome.storage.onChanged.addListener((changes, area) => {
     // Keep panels in sync when the choice is made from another panel.
-    if (area === "local" && changes.nexusModel) {
-      const next = typeof changes.nexusModel.newValue === "string" ? changes.nexusModel.newValue : "";
-      if (next !== state.modelId) {
-        state.modelId = next;
-        updateModelChip();
+    if (area === "local" && (changes.nexusModelBy || changes.nexusMode || changes.nexusReasoning)) {
+      if (changes.nexusModelBy) {
+        state.modelBy = parseModelBy(changes.nexusModelBy.newValue, state.modelBy.auto);
       }
+      if (changes.nexusReasoning) state.reasoning = parseReasoning(changes.nexusReasoning.newValue);
+      if (changes.nexusMode) setMode(changes.nexusMode.newValue, { persist: false });
+      else updateModelChip();
+      updateReasoningChip();
     }
     if (area === "local" && changes.nxTheme) applyTheme(changes.nxTheme.newValue);
     if (area === "local" && changes.nxLang) initLang(chrome.storage.local);
@@ -3124,8 +3508,12 @@ async function init() {
   state.windowId = win.id;
   bindUi();
   try {
-    const data = await chrome.storage.local.get(["nexusModel", "nxTheme"]);
-    state.modelId = typeof data.nexusModel === "string" ? data.nexusModel : "";
+    const data = await chrome.storage.local.get(["nexusModel", "nexusModelBy", "nexusMode", "nexusReasoning", "nxTheme"]);
+    // nexusModel (pre-modes) seeds the Auto slot when no per-slot choice exists.
+    state.modelBy = parseModelBy(data.nexusModelBy, typeof data.nexusModel === "string" ? data.nexusModel : "");
+    state.reasoning = parseReasoning(data.nexusReasoning);
+    setMode(data.nexusMode, { persist: false });
+    updateCtxRing();
     applyTheme(data.nxTheme);
   } catch (_) {}
   const saved = await configStore.load();

@@ -1190,8 +1190,14 @@ details.think[open] summary::before { transform: rotate(90deg); }
 
 /* ── Model selector ────────────────────────────────────────────────────── */
 
-/* The chip floats over the textarea's bottom-right corner — tiny tag, not
-   a full button row. */
+/* Toolbar row above the textarea: context ring · model · reasoning · Plan. */
+#composerTools {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
 #inputWrap {
   flex: 1;
   position: relative;
@@ -1199,20 +1205,21 @@ details.think[open] summary::before { transform: rotate(90deg); }
   min-width: 0;
 }
 #inputWrap #input { flex: 1; width: 100%; }
+#composer.plan #input { border-color: var(--accent); }
 
-#modelChip {
-  position: absolute;
-  right: 7px;
-  bottom: 7px;
-  max-width: 110px;
-  padding: 1px 8px;
+#modelChip, #reasonChip, #planToggle {
+  padding: 1px 9px;
   font-family: var(--font-mono);
   font-size: 10px;
-  line-height: 1.5;
+  line-height: 1.6;
   border-radius: 999px;
   background: var(--bg-panel);
 }
-#modelChip:hover { border-color: var(--accent-lo); color: var(--fg); }
+#modelChip { max-width: 150px; }
+#modelChip:hover, #reasonChip:hover, #planToggle:hover { border-color: var(--accent-lo); color: var(--fg); }
+#reasonChip.set { color: var(--accent); border-color: var(--accent-lo); }
+#planToggle { margin-left: auto; }
+#planToggle[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg-panel); }
 .model-chip-label {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1220,8 +1227,17 @@ details.think[open] summary::before { transform: rotate(90deg); }
 }
 #modelChip .chip-caret { font-size: 8px; }
 
+.ctx-ring { display: inline-flex; flex-shrink: 0; }
+.ctx-ring .ctx-track { fill: none; stroke: var(--border); stroke-width: 3; }
+.ctx-ring .ctx-fill {
+  fill: none; stroke: var(--ok); stroke-width: 3; stroke-linecap: round;
+  stroke-dasharray: 56.55; stroke-dashoffset: 56.55; transition: stroke-dashoffset .3s;
+}
+.ctx-ring.zone-warn .ctx-fill { stroke: var(--warn); }
+.ctx-ring.zone-hot .ctx-fill { stroke: var(--bad); }
+
 /* Popover uses the same slot above the composer as the mention list. */
-#modelPop {
+#modelPop, #reasonPop {
   position: absolute;
   bottom: 100%;
   left: 12px;
@@ -1506,3 +1522,56 @@ details.think[open] summary::before { transform: rotate(90deg); }
 .nx-link-btn:disabled { color: var(--fg-faint); cursor: default; }
 
 .nx-dlg-err { color: var(--bad); font-size: 12px; }
+
+/* Model popover: strategies + catalog; in Plan mode two columns (Plan / Execute). */
+.model-head, .model-row { display: flex; align-items: center; gap: 8px; padding: 5px 10px; font-size: 12px; }
+.model-head { color: var(--fg-faint); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid var(--border-soft); }
+.model-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.model-row:hover { background: var(--accent-bg); }
+.model-row.bad .model-name { color: var(--fg-faint); }
+.model-cell { width: 44px; text-align: center; cursor: pointer; color: var(--accent); }
+.model-cell:hover { background: var(--bg-hover); border-radius: 4px; }
+.model-sub { color: var(--fg-faint); font-size: 10px; margin-left: 4px; }
+#modelPop .model-scroll { max-height: 260px; overflow-y: auto; }
+
+/* Plan card (port of the web PlanCard). */
+.plan-card {
+  margin: 8px 0; padding: 10px 12px; border: 1px solid var(--border);
+  border-radius: var(--radius); background: var(--bg-panel); font-size: 13px;
+}
+.plan-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.plan-title { font-weight: 600; }
+.plan-status, .plan-gate {
+  font-size: 10px; padding: 1px 7px; border-radius: 999px;
+  background: var(--bg-inset); color: var(--fg-dim); white-space: nowrap;
+}
+.plan-status.approved, .plan-status.executing { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); }
+.plan-status.done { background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
+.plan-progress { color: var(--fg-faint); font-size: 11px; margin: 2px 0 6px; }
+.plan-phases { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.plan-phase-head {
+  display: flex; align-items: center; gap: 6px; width: 100%; padding: 3px 0;
+  background: none; border: 0; color: var(--fg); font: inherit; cursor: pointer; text-align: left;
+}
+.plan-phase.current .plan-phase-name { color: var(--accent); }
+.plan-phase-name { flex: 1; min-width: 0; font-weight: 500; }
+.plan-caret { display: inline-block; font-size: 10px; transition: transform .15s; }
+.plan-caret.rot { transform: rotate(90deg); }
+.plan-phase-count { color: var(--fg-faint); font-size: 11px; }
+.plan-phase-body { padding: 2px 0 4px 16px; }
+.plan-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.plan-step { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.plan-step-mark { width: 14px; flex-shrink: 0; text-align: center; color: var(--fg-faint); }
+.plan-step.done .plan-step-mark { color: var(--ok); }
+.plan-step.failed .plan-step-mark { color: var(--bad); }
+.plan-step.active .plan-step-mark { color: var(--accent); }
+.plan-step.done .plan-step-text, .plan-step.skipped .plan-step-text { color: var(--fg-faint); }
+.plan-step.skipped .plan-step-text { text-decoration: line-through; }
+.plan-step-note { width: 100%; padding-left: 20px; color: var(--fg-faint); font-size: 11px; }
+.plan-exit { margin: 4px 0 0; font-size: 11px; color: var(--fg-dim); }
+.plan-exit-label { text-transform: uppercase; letter-spacing: .04em; font-size: 10px; color: var(--fg-faint); }
+.plan-actions { display: flex; gap: 6px; margin-top: 8px; }
+.plan-btn { padding: 3px 12px; font-size: 12px; border-radius: 6px; }
+.plan-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg-panel); }
+.plan-btn:disabled { opacity: .55; cursor: default; }
+.plan-error { margin: 6px 0 0; color: var(--bad); font-size: 11px; }

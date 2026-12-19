@@ -84,7 +84,7 @@ a. **Duration**: **90 consecutive days** per organization, starting on the
    request, for example while a Commercial License is being negotiated.
    A new evaluation period may start only for a new major version of
    Nexus, and only after the previous period has ended.
-   TODO(LEGAL): PROPOSED terms (owner asked for a draft, 2026-12-19): the
+   TODO(LEGAL): Owner-approved terms (2026-12-19): the
    90-day figure, the affiliate rule and the per-major-version restart
    need legal and business review, including how "first use" is proven.
 b. **Purpose**: evaluation and proof-of-concept only: assessing fit,
@@ -222,8 +222,8 @@ INCIDENTAL OR CONSEQUENTIAL. TODO(LEGAL): Review caps and exclusions.
 - **Governing law and venue**: the laws of the United States and of the
   State of **Delaware**, with the state and federal courts located in
   Delaware as the exclusive venue (owner chose United States law on
-  2026-12-18; Delaware is PROPOSED here as the usual choice for software
-  licenses, New York being the alternative). TODO(LEGAL): Counsel to
+  2026-12-18; Delaware approved by the owner on 2026-12-19 as the usual choice for
+  software licenses, New York being the alternative). TODO(LEGAL): Counsel to
   confirm the state and to review this choice, given that the Licensor is an individual resident in Brazil, and
   mandatory consumer or local law that may apply regardless.
 - **Entire agreement and severability**: TODO(LEGAL).
@@ -239,7 +239,7 @@ INCIDENTAL OR CONSEQUENTIAL. TODO(LEGAL): Review caps and exclusions.
   `nexus` repository were published under Business Source License 1.1 and
   keep that license, which converts to Apache-2.0 on 2040-05-04 for those
   releases only.)
-  TODO(LEGAL): PROPOSED position. Counsel to weigh whether a future
+  TODO(LEGAL): Owner-approved position (2026-12-19). Counsel to weigh whether a future
   version should add a change date (for example, a version converting to
   a permissive license several years after its release) to build trust
   with the community, against the cost to commercial licensing.
