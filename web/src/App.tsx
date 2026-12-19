@@ -14,6 +14,7 @@ import {
   LayoutDashboard,
   Brain,
   Lightbulb,
+  ArchiveRestore,
   MessageSquare,
   Monitor,
   Moon,
@@ -43,6 +44,7 @@ import Calendar from "./screens/Calendar";
 // Apps (panel, charts, tables) is heavy: only downloaded when the user opens the screen.
 const Apps = lazy(() => import("./screens/Apps"));
 const Dashboards = lazy(() => import("./screens/Dashboards"));
+const Handover = lazy(() => import("./screens/Handover"));
 import Admin from "./screens/Admin";
 import Sessions from "./screens/Sessions";
 import Knowledge from "./screens/Knowledge";
@@ -72,6 +74,7 @@ type View =
   | "apps"
   | "mente"
   | "suggestions"
+  | "handover"
   | "admin";
 
 const NAV: { id: View; icon: React.ReactNode }[] = [
@@ -86,6 +89,7 @@ const NAV: { id: View; icon: React.ReactNode }[] = [
   { id: "apps", icon: <Database size={16} /> },
   { id: "mente", icon: <Brain size={16} /> },
   { id: "suggestions", icon: <Lightbulb size={16} /> },
+  { id: "handover", icon: <ArchiveRestore size={16} /> },
 ];
 
 const NAV_KEYS = {
@@ -100,6 +104,7 @@ const NAV_KEYS = {
   apps: "shell.nav.apps",
   mente: "shell.nav.mente",
   suggestions: "shell.nav.suggestions",
+  handover: "shell.nav.handover",
   admin: "shell.nav.admin",
 } as const;
 
@@ -136,6 +141,8 @@ function Shell() {
     return () => window.removeEventListener(OPEN_DASHBOARD_EVENT, h);
   }, []);
   const [satelliteAllowed, setSatelliteAllowed] = useState(false);
+  // Handover menu item: only while the user holds at least one active handover grant.
+  const [handoverCount, setHandoverCount] = useState(0);
   const signedIn = view !== "loading" && view !== "auth";
   // Group permission (can_workflows): hides the menu item when not granted.
   useEffect(() => {
@@ -147,6 +154,9 @@ function Shell() {
         setSatelliteAllowed(featureAllowed(c, "can_satellite"));
       })
       .catch(() => { setWorkflowsAllowed(false); setDashboardsAllowed(false); setSatelliteAllowed(false); });
+    api<{ grants: unknown[] }>("GET", "/api/handover/grants")
+      .then((r) => setHandoverCount(r.grants.length))
+      .catch(() => setHandoverCount(0));
   }, [signedIn]);
   const [me, setMe] = useState<Me | null>(null);
   // Account language (null = follow the browser) applies as soon as the profile arrives.
@@ -303,7 +313,7 @@ function Shell() {
           <span className="brand-word">nexus</span>
         </div>
         <nav>
-          {NAV.filter((item) => (item.id !== "workflows" || workflowsAllowed) && (item.id !== "dashboards" || dashboardsAllowed)).map((item) => (
+          {NAV.filter((item) => (item.id !== "workflows" || workflowsAllowed) && (item.id !== "dashboards" || dashboardsAllowed) && (item.id !== "handover" || handoverCount > 0)).map((item) => (
             <button
               key={item.id}
               className={`nav-item ${view === item.id ? "active" : ""}`}
@@ -387,6 +397,15 @@ function Shell() {
         {view === "dashboards" && (
           <Suspense fallback={<p className="ax-note ax-loading">{t("common.loading")}</p>}>
             <Dashboards openId={pendingDashboard} onOpenConsumed={() => setPendingDashboard(null)} />
+          </Suspense>
+        )}
+        {view === "handover" && (
+          <Suspense fallback={<p className="ax-note ax-loading">{t("common.loading")}</p>}>
+            <Handover
+              onOpenInVault={(path) => { setPendingVaultPath(path); setView("vault"); }}
+              onGoToVault={() => setView("vault")}
+              onGrantsChanged={setHandoverCount}
+            />
           </Suspense>
         )}
         {view === "calendar" && <Calendar />}

@@ -24,6 +24,7 @@ import BrandingSection from "../components/admin/BrandingSection";
 import VoiceSection from "../components/admin/VoiceSection";
 import PlatformDefaultsSection from "../components/admin/PlatformDefaultsSection";
 import IdentitySection from "../components/admin/IdentitySection";
+import OffboardingSection from "../components/admin/OffboardingSection";
 import SharepointSection from "../components/admin/SharepointSection";
 import AdminSearch, { revealSetting } from "../components/admin/AdminSearch";
 import type { AdminSearchEntry } from "../components/admin/adminSearchIndex";
@@ -66,6 +67,7 @@ const NAV_GROUPS = [
     tabs: [
       { id: "identity", label: "org.nav.identity" },
       { id: "sharepoint", label: "org.nav.sharepoint" },
+      { id: "offboarding", label: "org.nav.offboarding" },
     ],
   },
   {
@@ -193,6 +195,7 @@ export default function Admin() {
       {tab === "defaults" && <PlatformDefaultsSection />}
       {tab === "identity" && <IdentitySection users={users} onRefreshUsers={() => void refreshUsers()} />}
       {tab === "sharepoint" && <SharepointSection />}
+      {tab === "offboarding" && <OffboardingSection users={users} onRefreshUsers={() => void refreshUsers()} />}
       {tab === "agents" && <AgentsSection />}
       {tab === "heartbeat" && <HeartbeatPanel />}
       {tab === "dreams" && <DreamPanel />}

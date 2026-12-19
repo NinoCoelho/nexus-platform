@@ -801,13 +801,18 @@ def create_lifespan(state: dict[str, Any]):
         _startup_hitl_sweep(sessions)
         await _startup_graphrag(graphrag_cfg, nexus_cfg)
         _notice_orphan_workflows()
-        from .workflow_wiring import start_workflows
-        start_workflows(app, agent, sessions)
-        from .dashboard_wiring import start_dashboards
-        await start_dashboards(app, agent)
-        _startup_heartbeat_calendar(
-            app, agent, sessions, job_tracker, publish_job_event,
-        )
+        # The gateway sets this for offboarded accounts (read-only handover worker): nothing
+        # may fire on its own (workflow triggers, heartbeats/calendar, dashboard republish).
+        if os.environ.get("NEXUS_PLATFORM_NO_SCHEDULERS"):
+            log.info("[startup] schedulers disabled (NEXUS_PLATFORM_NO_SCHEDULERS)")
+        else:
+            from .workflow_wiring import start_workflows
+            start_workflows(app, agent, sessions)
+            from .dashboard_wiring import start_dashboards
+            await start_dashboards(app, agent)
+            _startup_heartbeat_calendar(
+                app, agent, sessions, job_tracker, publish_job_event,
+            )
         mcp_manager = await _startup_mcp_manager(nexus_cfg, agent, app)
         _startup_mcp_server_mode(nexus_cfg, agent, sessions, job_tracker, main_loop)
         _discovery_task = _startup_context_window_discovery(nexus_cfg)

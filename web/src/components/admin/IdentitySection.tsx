@@ -13,7 +13,9 @@ import { errorMessage, useT } from "../../i18n";
 import type { UserRow } from "../../types";
 import { Button } from "../Button";
 import EntraSetupWizard from "./EntraSetupWizard";
-import { Skeleton, toast } from "../ui";
+import { Badge, Skeleton, toast } from "../ui";
+import OffboardDialog from "./OffboardDialog";
+import { canOffboard, canToggleStatus } from "../handover/adminModel";
 
 type Oidc = {
   enabled: boolean;
@@ -130,6 +132,8 @@ export default function IdentitySection({ users, onRefreshUsers }: { users: User
       toast(errorMessage(e), "error");
     }
   }
+
+  const [offboarding, setOffboarding] = useState<UserRow | null>(null);
 
   async function setStatus(u: UserRow, status: "active" | "disabled") {
     try {
@@ -248,19 +252,26 @@ export default function IdentitySection({ users, onRefreshUsers }: { users: User
                     </select>
                   )}
                 </td>
-                <td>{u.status === "active" ? t("org.common.active") : <strong>{u.status}</strong>}</td>
+                <td>{u.status === "active" ? t("org.common.active") : u.status === "offboarded" ? <Badge tone="warning">{t("org.users.statusOffboarded")}</Badge> : <strong>{u.status}</strong>}</td>
                 <td>
-                  {u.role !== "master" && (
+                  {canToggleStatus(u) && (
                     <Button size="compact" variant="ghost" onClick={() => void setStatus(u, u.status === "active" ? "disabled" : "active")}>
                       {u.status === "active" ? t("org.identity.disable") : t("org.identity.reenable")}
                     </Button>
                   )}
+                  {canOffboard(u) && (
+                    <Button size="compact" variant="ghost" onClick={() => setOffboarding(u)}>
+                      {t("org.identity.offboard")}
+                    </Button>
+                  )}
+                  {u.status === "offboarded" && <span className="muted">{t("org.identity.offboardedNote")}</span>}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       </section>
+      <OffboardDialog user={offboarding} onClose={() => setOffboarding(null)} onDone={onRefreshUsers} />
     </>
   );
 }

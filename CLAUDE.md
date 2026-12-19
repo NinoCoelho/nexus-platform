@@ -54,6 +54,15 @@ fails when a registered tool, flag or config section is missing from the KB.
 - Web: `web/src/components/admin/ConnectionsSection.tsx`; Settings > MCP shows managed servers read-only.
 - Tests: `core/tests/test_connections_*.py`, `server/tests/test_connections.py`.
 
+## Offboarding and handover
+
+- Gateway: `server/src/nexus_platform_server/offboarding.py` (state machine, path policy, read-only `SourceWorker`, import), `routes_offboarding.py` (`/admin/offboarding/*` master only; `/api/handover/*` for recipients, registered before the `/api` catch-all proxy in `app.py`), tables `handover_grants` and `offboard_audit` (append-only triggers) in `db.py`, `allow_offboarded` in `supervisor.py`, status checks in `auth.py`, `llm_proxy.py`, `routes_identity.py`, `spawn_env.py` (`NEXUS_PLATFORM_NO_SCHEDULERS`).
+- Web: `web/src/screens/Handover.tsx`, `web/src/components/handover/`, `web/src/components/admin/{OffboardingSection,OffboardDialog}.tsx`, `web/src/styles/handover.css`.
+- States `active -> disabled -> offboarded -> deleted`; offboard needs a disabled non-master account plus a reason and is one-way; delete needs the typed e-mail. Delete audit: `user_delete_started` before, `user_delete` only after home and DB rows are gone, `user_delete_failed` on error (account kept, re-deletable). `_system/` and `Calendars/` are hidden from handover like credentials. Details, API and limits: `docs/offboarding.md`.
+- Rules: the source is read ONLY through its own worker via the GET allowlist (`READ_ROUTES`), never from disk; `ensure(..., allow_offboarded=True)` is used ONLY by `offboarding.py`; recipients get a uniform 404 without an active grant; imports go through the recipient's worker into `handover/<name>-<date>/`, never overwrite, and credentials/hidden/symlinks are never listed; chat history only with `include_history`, redacted. No cross-user agent read tool.
+- Traps: do not call it tamper-proof or encrypted (the audit and files are plain on the host); redaction covers known secrets, not personal data; `/api/handover/*` placed after the proxy would be shadowed; new code that wakes workers (hooks, schedulers, keep-alive) must treat `offboarded` as not active.
+- Tests: `cd server && uv run pytest tests/test_offboarding.py tests/test_offboarding_handover.py -q`; web: `npm run test:handover`.
+
 ## Satellite release (mandatory for every version)
 
 1. Bump `satellite/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json}`, commit, tag `satellite-vX.Y.Z`, push (the `satellite-linux` CI publishes the release with the Linux binaries).

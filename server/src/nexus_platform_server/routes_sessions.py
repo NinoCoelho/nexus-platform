@@ -69,6 +69,11 @@ def _is_master(principal: Principal) -> bool:
     return principal.role == "master"
 
 
+def _is_offboarded(store: Any, user_id: str) -> bool:
+    user = store.get_user(user_id)
+    return bool(user and user.get("status") == "offboarded")
+
+
 def _iso_ts(value: Any) -> str:
     """Unix-seconds (int/float from the core) → ISO UTC; already-ISO passes through; garbage → ''."""
     if isinstance(value, bool) or value is None:
@@ -168,7 +173,7 @@ async def sessions_overview(request: Request, limit: int = _LIMIT_DEFAULT) -> di
     if _is_master(principal):
         for row in supervisor.status():
             uid = str(row.get("user_id") or "")
-            if uid and uid not in targets:
+            if uid and uid not in targets and not _is_offboarded(store, uid):
                 targets.append(uid)
 
     usage = store.session_usage(user_id=None if _is_master(principal) else principal.user_id)

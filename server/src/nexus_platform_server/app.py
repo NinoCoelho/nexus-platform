@@ -72,7 +72,9 @@ from .ext_hub import ExtensionHub
 from .routes_extension import install_cors as install_ext_cors
 from .routes_extension import router as extension_router
 from .routes_mobile import router as mobile_router
-from .supervisor import WorkerSupervisor
+from .routes_offboarding import admin_router as offboarding_admin_router
+from .routes_offboarding import user_router as handover_router
+from .supervisor import OffboardedUserError, WorkerSupervisor
 
 
 def create_app(config: PlatformConfig | None = None) -> FastAPI:
@@ -115,7 +117,10 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
 
     async def _forward_hook(user_id: str, body: dict[str, Any]) -> int:
         """satellite hook_event → owner's worker (trusted channel over a Unix socket)."""
-        handle = await supervisor.ensure(user_id)
+        try:
+            handle = await supervisor.ensure(user_id)
+        except OffboardedUserError:
+            return 403  # offboarded account: hooks must never wake a worker
         resp = await handle.client.post("/workflows/events/hook", json=body, timeout=15.0)
         return int(resp.status_code)
 
@@ -218,6 +223,8 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(satellite_public_router)  # POST /satellite/pair (code → token)
     app.include_router(mobile_router)  # /mobile/* (iOS app pairing via QR)
     app.include_router(directory_router)  # /directory/groups|users — before the catch-all
+    app.include_router(offboarding_admin_router)  # /admin/offboarding/*
+    app.include_router(handover_router)  # /api/handover/* — before the catch-all /api
     app.include_router(dashboards_pub_router)  # /dashboards-pub/*, /d/{slug} — before the SPA fallback
     install_ext_cors(app)
     # catch-all /api LAST — everything left over goes to the user's worker

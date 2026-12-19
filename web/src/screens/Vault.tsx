@@ -405,7 +405,14 @@ export default function Vault({
 
   useEffect(() => {
     if (!openPath) return;
-    void openFile(openPath);
+    if (openPath.endsWith("/")) {
+      // A trailing slash means "reveal this folder" (e.g. handover/<name>-<date>/).
+      const dir = openPath.replace(/\/+$/, "");
+      setFolderSel(dir);
+      setExpanded((prev) => new Set([...prev, ...ancestors(`${dir}/x`)]));
+    } else {
+      void openFile(openPath);
+    }
     onConsumedOpenPath?.();
     // openFile is stable enough: it only depends on setters
     // eslint-disable-next-line react-hooks/exhaustive-deps

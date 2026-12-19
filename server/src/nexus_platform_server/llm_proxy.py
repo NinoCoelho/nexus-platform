@@ -206,6 +206,11 @@ def _instance_handle(request: Request):
     handle = supervisor.get_by_token(token) if token else None
     if handle is None:
         return None, _err(401, "invalid or missing worker instance token", "unauthorized")
+    # A disabled/offboarded account must not spend quota or reach providers even if its
+    # worker is still alive (e.g. the read-only handover worker of an offboarded user).
+    user = request.app.state.platform.store.get_user(handle.user_id)
+    if user is None or user["status"] != "active":
+        return None, _err(403, "account is not active", "account_inactive")
     return handle, None
 
 

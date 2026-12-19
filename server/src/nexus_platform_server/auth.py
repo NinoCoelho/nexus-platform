@@ -107,6 +107,8 @@ class AuthService:
         user = self._store.get_user_by_email(email)
         if not user or not verify_password(str(user["password_hash"]), password):
             raise ApiProblem(401, "invalid credentials", code="invalid_credentials")
+        if user["status"] != "active":  # disabled/offboarded: no session at all (only after the password checks out)
+            raise ApiProblem(403, "account is not active", code="account_inactive")
         return self._issue_session(user, user_agent)
 
     def reauthenticate(self, user_id: str, password: str) -> None:

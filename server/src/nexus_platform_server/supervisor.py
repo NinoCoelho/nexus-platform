@@ -67,6 +67,16 @@ __all__ = [
 ]
 
 
+class OffboardedUserError(RuntimeError):
+    """Raised when a worker is requested for an ``offboarded`` account outside the
+    handover service (the only caller allowed to pass ``allow_offboarded=True``)."""
+
+
+# An offboarded account's worker exists only to serve handover reads: it is evicted
+# after this much idle time instead of the regular ``worker_idle_secs``.
+_OFFBOARDED_IDLE_SECS = 300.0
+
+
 class WorkerSupervisor:
     def __init__(
         self,
@@ -160,7 +170,16 @@ class WorkerSupervisor:
                 await self._reconcile_connections(handle)
 
     # --- spawn / ensure ------------------------------------------------------
-    async def ensure(self, user_id: str) -> WorkerHandle:
+    def _is_offboarded(self, user_id: str) -> bool:
+        user = self._store.get_user(user_id)
+        return bool(user and user.get("status") == "offboarded")
+
+    async def ensure(self, user_id: str, *, allow_offboarded: bool = False) -> WorkerHandle:
+        """``allow_offboarded`` is INTERNAL: only ``offboarding.py`` (read-only handover)
+        passes it. Every user-facing path (proxy, hooks, sessions, skills) leaves it
+        False, so an offboarded account never gets a worker through normal use."""
+        if not allow_offboarded and self._is_offboarded(user_id):
+            raise OffboardedUserError(f"account {user_id!r} is offboarded")
         handle = self._workers.get(user_id)
         if handle and handle.ready and handle.proc.poll() is None:
             await self._reconcile_credentials(handle)
@@ -308,7 +327,10 @@ class WorkerSupervisor:
         keep: set[str] | None = None  # owners of a published dashboard (lazy, 1 query/sweep)
         for user_id, handle in list(self._workers.items()):
             idle = now - handle.last_active
-            if idle < self._config.worker_idle_secs or handle.active_streams > 0:
+            limit = self._config.worker_idle_secs
+            if self._is_offboarded(user_id):
+                limit = min(limit, _OFFBOARDED_IDLE_SECS)  # handover-only worker
+            if idle < limit or handle.active_streams > 0:
                 continue
             if self._config.keep_alive_published_dashboards:
                 if keep is None:
@@ -344,7 +366,11 @@ class WorkerSupervisor:
 
     def _published_owners(self) -> set[str]:
         try:
-            return self._store.published_dashboard_owners()
+            # never keep an offboarded owner's worker alive for a dashboard
+            return {
+                uid for uid in self._store.published_dashboard_owners()
+                if not self._is_offboarded(uid)
+            }
         except Exception:
             log.exception("keep-alive: failed to query published dashboards")
             return set()

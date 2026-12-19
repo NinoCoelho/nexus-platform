@@ -279,6 +279,9 @@ def put_user_status(user_id: str, payload: StatusPayload, request: Request) -> d
     user = platform.store.get_user(user_id)
     if user is None:
         raise ApiProblem(404, "user not found", code="user_not_found")
+    if user["status"] == "offboarded":
+        # one-way: leaving `offboarded` is not offered (only deletion is) — see offboarding.py
+        raise ApiProblem(409, "account is offboarded", code="account_offboarded")
     if user_id == principal.user_id and payload.status != "active":
         raise ApiProblem(409, "cannot deactivate yourself", code="cannot_deactivate_self")
     platform.enterprise.estore.set_user_status(user_id, payload.status)

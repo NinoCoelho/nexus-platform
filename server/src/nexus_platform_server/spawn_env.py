@@ -48,6 +48,12 @@ def build_worker_env(
     env = os.environ.copy()
     _apply_base(env, config, user_id, user, uds_path=uds_path, token=token)
     _apply_seams(env, config)
+    # An offboarded account's worker exists only for read-only handover: no heartbeat/calendar/
+    # workflow triggers or dashboard republish may fire (the core skips them on this flag).
+    if user.get("status") == "offboarded":
+        env["NEXUS_PLATFORM_NO_SCHEDULERS"] = "1"
+    else:
+        env.pop("NEXUS_PLATFORM_NO_SCHEDULERS", None)
     # Phase 5: read-only tools kb_search/kb_read (they query the gateway, which
     # applies per-user grants/ACL — the worker never touches KB files).
     from .enterprise_store import kb_tools_wanted

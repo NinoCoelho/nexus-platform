@@ -156,7 +156,11 @@ export default function UsersSection({
                 onClick={() => setDialogUser(u)}
                 onKeyDown={(e) => e.key === "Enter" && setDialogUser(u)}
               >
-                <td>{u.email}</td>
+                <td>
+                  {u.email}
+                  {u.status === "disabled" && <>{" "}<Badge tone="warning">{t("org.users.statusDisabled")}</Badge></>}
+                  {u.status === "offboarded" && <>{" "}<Badge tone="danger">{t("org.users.statusOffboarded")}</Badge></>}
+                </td>
                 <td>{u.group_name ?? <span className="muted">{t("org.users.noGroup")}</span>}</td>
                 <td>{u.role === "admin" ? <Badge tone="accent">{u.role}</Badge> : <span className="muted">{u.role}</span>}</td>
                 <td className="muted">{fmtListDate(u.created_at)}</td>
