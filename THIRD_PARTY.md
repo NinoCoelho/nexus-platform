@@ -61,7 +61,7 @@ Other Piper voices selectable by users carry their own licences (some non-commer
 ### 2.3 Components with copyleft or special terms (notice required)
 | Component | License | Notes |
 |---|---|---|
-| piper-tts 1.9.1 | GPL-3.0-or-later (© The Home Assistant Authors; bundles espeak-ng GPL-3.0 and g2pW Apache-2.0) | https://github.com/OHF-voice/piper1-gpl — see audit; source available from upstream. |
+| piper-tts 1.9.1 | GPL-3.0-or-later (© The Home Assistant Authors; bundles espeak-ng GPL-3.0 and g2pW Apache-2.0) | https://github.com/OHF-voice/piper1-gpl — see audit; source available from upstream. **Optional extra (`tts`), not installed by default.** |
 | PyAV `av` 18.1.1 wheels | BSD-3-Clause; bundle FFmpeg (LGPL-2.1+/GPL-2+ with x264/x265), libvpx, dav1d, opus, SVT-AV1, libvmaf, libwebp | https://github.com/PyAV-Org/PyAV · https://ffmpeg.org — source for bundled FFmpeg/x264/x265 available from the respective projects. |
 | fpdf2 | LGPL-3.0-only | https://github.com/py-pdf/fpdf2 |
 | num2words | LGPL-2.1-or-later | https://github.com/savoirfairelinux/num2words |
@@ -100,7 +100,7 @@ Versions per `uv.lock`. Licenses are the package-declared ones; all copyright no
 | qrcode | 8.2 | BSD License; Other/Proprietary License | Lincoln Loop | https://pypi.org/project/qrcode/ |
 | rank-bm25 | 0.2.2 | Apache2.0 | package authors | https://pypi.org/project/rank-bm25/ |
 | pypdf | 7.3.1 | BSD-3-Clause | Mathieu Fenniak and pypdf contributors | https://pypi.org/project/pypdf/ |
-| piper-tts | 1.9.1 | GPL-3.0-or-later | The Home Assistant Authors (OHF-Voice/piper1-gpl) | https://pypi.org/project/piper-tts/ |
+| piper-tts | 1.9.1 | GPL-3.0-or-later | The Home Assistant Authors (OHF-Voice/piper1-gpl) | https://pypi.org/project/piper-tts/ (optional extra) |
 | num2words | 0.5.14 | GNU Library or Lesser General Public License (LGPL) | num2words contributors (Taro Ogawa, Savoir-faire Linux, others) | https://pypi.org/project/num2words/ |
 | Markdown | 3.11.4 | BSD-3-Clause | The Python Markdown Project | https://pypi.org/project/Markdown/ |
 | fpdf2 | 2.9.0 | LGPL-3.0-only | fpdf2 contributors (Olivier Plathey, Mariano Reingart, others) | https://pypi.org/project/fpdf2/ |

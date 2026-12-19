@@ -18,6 +18,7 @@ Voices catalog: https://huggingface.co/rhasspy/piper-voices/raw/main/voices.json
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import io
 import json
 import logging
@@ -32,6 +33,17 @@ from ..config_file import TTSConfig
 from .base import SynthResult, TTSError, Voice
 
 log = logging.getLogger(__name__)
+
+INSTALL_HINT = (
+    "piper-tts is not installed. It is an optional dependency (GPL-3.0-or-later): "
+    "install it with `uv sync --extra tts` (or `pip install 'nexus[tts]'`) if you accept its license."
+)
+
+
+def is_installed() -> bool:
+    """True when the optional Piper engine (piper-tts, GPL-3.0) can be imported."""
+    return importlib.util.find_spec("piper") is not None
+
 
 VOICES_INDEX_URL = "https://huggingface.co/rhasspy/piper-voices/raw/main/voices.json"
 VOICE_BASE_URL = "https://huggingface.co/rhasspy/piper-voices/resolve/main"
@@ -127,7 +139,7 @@ def _load_voice_cached(model_path: Path, config_path: Path) -> object:
     try:
         from piper import PiperVoice  # type: ignore
     except ImportError as exc:
-        raise TTSError("piper-tts not installed") from exc
+        raise TTSError(INSTALL_HINT) from exc
     key = (str(model_path), str(config_path))
     cached = _VOICE_CACHE.get(key)
     if cached is not None:
@@ -182,6 +194,9 @@ def _synthesize_blocking(model_path: Path, config_path: Path, text: str, speed: 
 
 
 async def synthesize(text: str, voice: str, speed: float, cfg: TTSConfig) -> SynthResult:
+    if not is_installed():
+        # Fail before downloading a ~63 MB voice that could not be used.
+        raise TTSError(INSTALL_HINT)
     model_path, config_path = await ensure_voice(cfg, voice)
     audio = await asyncio.to_thread(
         _synthesize_blocking, model_path, config_path, text, speed,

@@ -81,7 +81,10 @@ health_wait() {
 deploy_ref() {
   local ref="$1"
   git checkout -f "$ref"
-  ( cd "$REPO" && "$UV" sync --frozen )
+  # TTS (piper-tts, GPL-3.0) is an optional extra; keep it on this server by default.
+  # Opt out with NEXUS_SYNC_EXTRAS="" (empty) or choose other extras via the variable.
+  # shellcheck disable=SC2086
+  ( cd "$REPO" && "$UV" sync --frozen ${NEXUS_SYNC_EXTRAS---extra tts} )
   systemctl --user restart "$UNIT"
 }
 
