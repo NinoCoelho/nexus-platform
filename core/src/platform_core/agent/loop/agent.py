@@ -11,6 +11,7 @@ import asyncio
 import json
 import logging
 import sys
+import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from datetime import UTC
@@ -299,6 +300,14 @@ def _log_loom_event(etype: str | None, ev: dict[str, Any]) -> None:
         )
 
 
+# Loom events that prove the model answered (or the turn moved on): the
+# first-token deadline is disarmed on any of them.
+_TTFT_DISARM_EVENTS = frozenset({
+    "content_delta", "tool_call_delta", "tool_exec_start", "tool_exec_result",
+    "done", "error", "context_overflow", "limit_reached",
+})
+
+
 @dataclass
 class _StreamTurnState:
     session_id: str | None
@@ -323,6 +332,8 @@ class _StreamTurnState:
     finished: bool = False
     # models already switched to this turn (bounded by the chain length)
     _fallback_tried: list[str] = field(default_factory=list)
+    # monotonic deadline for the first token of the current model call (None = off / already answered)
+    ttft_deadline: float | None = None
     # one last "answer now, no tools" pass after the rescue ladder is spent
     _finish_pass_used: bool = False
     thinking_q: asyncio.Queue[str] = field(default_factory=asyncio.Queue)
@@ -608,6 +619,109 @@ class Agent:
         ]
         return any(indicator in msg for indicator in unavailable_indicators)
 
+    async def _apply_model_fallback(
+        self,
+        st: _StreamTurnState,
+        fallback_model: str,
+        *,
+        error_reason: str,
+        error_msg: str,
+        notice: str | None = None,
+    ) -> AsyncIterator[dict[str, Any]]:
+        """Switch the turn to ``fallback_model`` and restart the stream on it.
+
+        Shared by the error path (model unavailable) and the TTFT-miss path.
+        Sets ``st.restart``; the caller must ``return``/``continue`` after
+        draining it.
+        """
+        failed_model = (
+            st.model_id
+            or getattr(getattr(self._nexus_cfg, "agent", None), "default_model", None)
+            or ""
+        )
+        st._fallback_tried.append(fallback_model)
+        if st.session_id:
+            from ...routing import session_state
+
+            session_state.drop_if(st.session_id, failed_model)
+            session_state.bind(st.session_id, fallback_model)
+        log.warning(
+            "Model unavailable (%s), falling back from %s to %s",
+            error_reason, st.model_id, fallback_model,
+        )
+        # Record the ORIGINAL failure before switching — the fallback
+        # must not silence it; llm_errors is the audit trail.
+        self._log_llm_error(
+            session_id=st.session_id,
+            error_type=error_reason or "model_not_found",
+            message=(error_msg or "")[:2000],
+            retryable=False,
+            model_id=failed_model,
+            ctx_window=st.ctx_window,
+        )
+        st.model_id = fallback_model
+        # Update context window for new model
+        st.ctx_window = self._context_window_for(fallback_model) or st.ctx_window
+        st.retry_mgr.reset_all()
+        st.retry_mgr.delta_emitted = False
+        self._restart_loom_stream(st)
+        st.restart = True
+        yield {
+            "type": "reconnecting",
+            "attempt": 1,
+            "max_attempts": 1,
+            "delay_seconds": 0,
+            "reason": f"model_fallback:{fallback_model}",
+            "failed_model": failed_model,
+            "fallback_model": fallback_model,
+            # Human-readable non-blocking notice; the UI shows it on
+            # the reconnecting status line instead of blocking with
+            # a HITL prompt.
+            "notice": notice or f"⚠️ model {failed_model} unavailable — using {fallback_model}",
+        }
+
+    def _ttft_seconds(self, model_id: str | None) -> float:
+        """Per-model first-token deadline (``[[models]] ttft_timeout_s``); 0 = off."""
+        cfg = self._nexus_cfg
+        mid = model_id or getattr(getattr(cfg, "agent", None), "default_model", None)
+        for m in getattr(cfg, "models", None) or []:
+            if m.id == mid:
+                return max(0.0, float(getattr(m, "ttft_timeout_s", 0.0) or 0.0))
+        return 0.0
+
+    def _arm_ttft(self, st: _StreamTurnState) -> None:
+        secs = self._ttft_seconds(st.model_id)
+        st.ttft_deadline = time.monotonic() + secs if secs > 0 else None
+
+    async def _handle_ttft_miss(self, st: _StreamTurnState) -> AsyncIterator[dict[str, Any]]:
+        """The model produced no token before its deadline: a ``timeout``
+        failure (Bifrost's FailureClassTimeout). Neither retried nor rotated —
+        the next fallback runs. With no fallback left the deadline is spent
+        and the call is left to finish: a slow answer beats none."""
+        secs = self._ttft_seconds(st.model_id)
+        st.ttft_deadline = None  # one miss per armed call
+        max_hops = max(1, len(self._fallback_chain()))
+        fallback_model = None
+        if len(st._fallback_tried) < max_hops and self._provider_registry:
+            fallback_model = self._select_fallback_model(
+                st.model_id, "", st._fallback_tried
+            )
+        if not fallback_model or fallback_model == st.model_id:
+            log.warning(
+                "TTFT %.1fs exceeded on %s with no fallback left; waiting for the call",
+                secs, st.model_id,
+            )
+            return
+        failed = st.model_id or getattr(getattr(self._nexus_cfg, "agent", None), "default_model", "") or ""
+        async for sse_ev in self._apply_model_fallback(
+            st,
+            fallback_model,
+            error_reason="timeout",
+            error_msg=f"no first token within {secs:g}s",
+            notice=f"⚠️ model {failed} too slow (no response in {secs:g}s) — using {fallback_model}",
+        ):
+            yield sse_ev
+
     def _log_llm_error(
         self,
         *,
@@ -748,15 +862,30 @@ class Agent:
             # Notices from pre-turn compaction (and, in the loop, loom's mid-turn).
             for _n in drain_turn_notices():
                 yield _n
+            self._arm_ttft(st)
             while st.loom_task is not None:
                 done, _pending = await asyncio.wait(
-                    {st.loom_task, st.q_task}, return_when=asyncio.FIRST_COMPLETED
+                    {st.loom_task, st.q_task},
+                    timeout=(
+                        max(0.0, st.ttft_deadline - time.monotonic())
+                        if st.ttft_deadline is not None
+                        else None
+                    ),
+                    return_when=asyncio.FIRST_COMPLETED,
                 )
                 for _n in drain_turn_notices():
                     yield _n
+                if not done:
+                    # First-token deadline passed with nothing from the model.
+                    async for sse_ev in self._handle_ttft_miss(st):
+                        yield sse_ev
+                    if st.restart:
+                        st.restart = False
+                    continue
                 if st.q_task in done:
                     text = st.q_task.result()
                     if text:
+                        st.ttft_deadline = None  # reasoning tokens count as the first token
                         yield {"type": "thinking", "text": text}
                     st.q_task = asyncio.ensure_future(st.thinking_q.get())
                 if st.loom_task not in done:
@@ -771,6 +900,8 @@ class Agent:
                 etype = raw.get("type") if isinstance(raw, dict) else getattr(raw, "type", None)
                 ev = raw if isinstance(raw, dict) else raw.model_dump()
                 _log_loom_event(etype, ev)
+                if etype in _TTFT_DISARM_EVENTS:
+                    st.ttft_deadline = None
 
                 if etype == "content_delta":
                     for sse_ev in st.tr.translate(ev, etype):
@@ -1263,6 +1394,7 @@ class Agent:
             st.tr.working_messages, model_id=st.model_id
         ).__aiter__()
         st.loom_task = asyncio.ensure_future(st.loom_iter.__anext__())
+        self._arm_ttft(st)
 
     def _auto_extend_unattended(self, st: _StreamTurnState, iterations: int) -> bool:
         """Unattended runs have no one to ask: keep going in ``max_iterations``
@@ -1862,51 +1994,10 @@ class Agent:
                 st.model_id, error_msg, st._fallback_tried
             )
             if fallback_model and fallback_model != st.model_id:
-                failed_model = (
-                    st.model_id
-                    or getattr(getattr(self._nexus_cfg, "agent", None), "default_model", None)
-                    or ""
-                )
-                st._fallback_tried.append(fallback_model)
-                if st.session_id:
-                    from ...routing import session_state
-
-                    session_state.drop_if(st.session_id, failed_model)
-                    session_state.bind(st.session_id, fallback_model)
-                log.warning(
-                    "Model unavailable (%s), falling back from %s to %s",
-                    error_reason, st.model_id, fallback_model,
-                )
-                # Record the ORIGINAL failure before switching — the fallback
-                # must not silence it; llm_errors is the audit trail.
-                self._log_llm_error(
-                    session_id=st.session_id,
-                    error_type=error_reason or "model_not_found",
-                    message=(error_msg or "")[:2000],
-                    retryable=False,
-                    model_id=failed_model,
-                    ctx_window=st.ctx_window,
-                )
-                st.model_id = fallback_model
-                # Update context window for new model
-                st.ctx_window = self._context_window_for(fallback_model) or st.ctx_window
-                st.retry_mgr.reset_all()
-                st.retry_mgr.delta_emitted = False
-                self._restart_loom_stream(st)
-                st.restart = True
-                yield {
-                    "type": "reconnecting",
-                    "attempt": 1,
-                    "max_attempts": 1,
-                    "delay_seconds": 0,
-                    "reason": f"model_fallback:{fallback_model}",
-                    "failed_model": failed_model,
-                    "fallback_model": fallback_model,
-                    # Human-readable non-blocking notice; the UI shows it on
-                    # the reconnecting status line instead of blocking with
-                    # a HITL prompt.
-                    "notice": f"⚠️ model {failed_model} unavailable — using {fallback_model}",
-                }
+                async for sse_ev in self._apply_model_fallback(
+                    st, fallback_model, error_reason=error_reason, error_msg=error_msg,
+                ):
+                    yield sse_ev
                 return
 
         st._saw_loom_error = True

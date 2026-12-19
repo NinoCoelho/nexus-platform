@@ -39,6 +39,10 @@ class ModelEntry(BaseModel):
     # Per-model output cap forwarded as ``max_tokens`` on the LLM request.
     # 0 = fall through to ``AgentConfig.default_max_output_tokens``.
     max_output_tokens: int = 0
+    # First-token deadline in seconds for this model/route: if the model
+    # produces no token (content, tool call or reasoning) in time, the turn
+    # switches to the next fallback (see [routing.fallback]). 0 = off.
+    ttft_timeout_s: float = 0.0
     # User-asserted: this model serves embeddings (e.g. all-MiniLM, bge).
     # Gates which models the UI offers for the embedding role; chat-only
     # models (gpt-4o, glm-4.7, etc.) should leave this false.

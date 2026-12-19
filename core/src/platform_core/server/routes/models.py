@@ -63,7 +63,7 @@ async def patch_model(
         if m.id == model_id:
             # id and provider are immutable after creation — avoid cascading
             # breakage (role assignments, last_used_model references).
-            updates = {k: v for k, v in body.items() if k in {"model_name", "tags", "tier", "notes", "is_embedding_capable", "context_window", "max_output_tokens"}}
+            updates = {k: v for k, v in body.items() if k in {"model_name", "tags", "tier", "notes", "is_embedding_capable", "context_window", "max_output_tokens", "ttft_timeout_s"}}
             if "model_name" in updates and updates["model_name"] != m.model_name:
                 # The upstream model string is what capability resolution is
                 # keyed on — a changed name invalidates the probe cache
@@ -88,6 +88,14 @@ async def patch_model(
                 if mt < 0:
                     raise HTTPException(400, "max_output_tokens must be >= 0 (0 = use global default)")
                 updates["max_output_tokens"] = mt
+            if "ttft_timeout_s" in updates:
+                try:
+                    tt = float(updates["ttft_timeout_s"])
+                except (TypeError, ValueError):
+                    raise HTTPException(400, "ttft_timeout_s must be a number")
+                if not (0 <= tt <= 300):
+                    raise HTTPException(400, "ttft_timeout_s must be between 0 and 300 (0 = off)")
+                updates["ttft_timeout_s"] = tt
             cfg.models[i] = m.model_copy(update=updates)
             save_cfg(cfg)
             _rebuild_registry(cfg, app_state, a)
