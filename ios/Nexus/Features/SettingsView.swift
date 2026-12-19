@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Environment(ServerStore.self) private var servers
     @State private var pushEnabled = false
     @State private var confirmSignOut = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
@@ -23,6 +24,11 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .background(Theme.background)
             .navigationTitle("Ajustes")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Fechar") { dismiss() }
+                }
+            }
             .confirmationDialog("Sair desta conta?", isPresented: $confirmSignOut, titleVisibility: .visible) {
                 Button("Sair", role: .destructive) { Task { await servers.signOut() } }
                 Button("Cancelar", role: .cancel) {}

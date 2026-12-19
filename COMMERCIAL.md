@@ -41,7 +41,7 @@ page and the LICENSE disagree, the LICENSE controls.
 Ask before you deploy. Commercial terms (scope, support, pricing, OEM and
 partner arrangements) are agreed individually. No prices are published here.
 
-**Contact:** [COMMERCIAL CONTACT TO BE ADDED]
+**Contact:** [contact@nexus-platform.app](mailto:contact@nexus-platform.app)
 
 ## Notes
 

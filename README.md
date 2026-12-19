@@ -1,6 +1,77 @@
-# Nexus Platform
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="Nexus Platform — enterprise AI agents, self-hosted, source available" width="100%">
+</p>
 
-![Source Available](https://img.shields.io/badge/license-Source%20Available-blue) ![Free for Personal Use](https://img.shields.io/badge/Free%20for-Personal%20Use-green) ![Commercial License Available](https://img.shields.io/badge/Commercial%20License-Available-orange)
+<p align="center">
+  <img alt="Source Available" src="https://img.shields.io/badge/license-Source%20Available-0f5c57?style=for-the-badge">
+  <img alt="Free for Personal Use" src="https://img.shields.io/badge/Free%20for-Personal%20Use-2e7d32?style=for-the-badge">
+  <img alt="Free for Education and Research" src="https://img.shields.io/badge/Free%20for-Education%20%26%20Research-2e7d32?style=for-the-badge">
+  <img alt="Commercial License Available" src="https://img.shields.io/badge/Commercial%20License-Available-b45309?style=for-the-badge">
+</p>
+
+<p align="center">
+  <a href="#what-is-nexus-platform">Overview</a> ·
+  <a href="#architecture-at-a-glance">Architecture</a> ·
+  <a href="#licensing">Licensing</a> ·
+  <a href="COMMERCIAL.md">Commercial use</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a> ·
+  <a href="SECURITY.md">Security</a>
+</p>
+
+> **Source available, not open source.** Free for personal, educational, research and evaluation use. Production business use requires a commercial license — see [Licensing](#licensing). *The license documents are drafts pending legal review.*
+
+## What is Nexus Platform?
+
+A multi-user, self-hosted server for AI agents: **one server instance, N users**, each with their own vault, skills, sessions and credentials, sharing infrastructure (models, keys, quota). Built for a single organization, with isolation by permission and namespace.
+
+| | |
+|---|---|
+| 🗄️ **Vault** | Per-user knowledge and content store: notes, kanban, calendar, skills, workflows and dashboards live in the vault as editable files. |
+| 🧠 **Agent runtime** | `platform_core` — the agent loop, tools, memory and skills, run in an isolated worker process per user. |
+| 🔀 **Workflows & dashboards** | YAML-defined workflows with triggers and publishable dashboards, enabled per group. |
+| 🔑 **Gateway & control plane** | Auth, plans and quota, worker supervision, and an LLM proxy that injects provider keys and meters usage — keys never reach users. |
+| 🖥️ **Satellite** | A small Tauri app that hosts local tools (terminal, files, browser) and connects **outbound only** — no inbound port on workstations. |
+| 📱 **Clients** | Web chat, admin backoffice, iOS app and Chrome extension. |
+
+## Architecture at a glance
+
+```mermaid
+flowchart LR
+    subgraph Clients
+        W[Web chat]
+        A[Admin backoffice]
+        I[iOS app]
+        C[Chrome extension]
+    end
+    subgraph Server["Your server"]
+        G["Gateway / control plane<br/>auth · plans &amp; quota · relay hub"]
+        P["LLM proxy<br/>key injection · metering"]
+        subgraph Workers["One worker per user"]
+            U1["Worker A<br/>vault · skills · sessions"]
+            U2["Worker B<br/>vault · skills · sessions"]
+        end
+    end
+    S["Satellite (Tauri)<br/>terminal · files · browser"]
+    L[(LLM providers)]
+
+    W & A & I & C -->|HTTPS / WSS| G
+    G --> U1 & U2
+    U1 & U2 --> P --> L
+    S -.->|outbound WSS only| G
+```
+
+| Directory | Role |
+|---|---|
+| [`server/`](server) | Gateway / control plane (FastAPI) |
+| [`worker/`](worker), [`core/`](core) | Per-user worker and the agent engine (`platform_core`) |
+| [`web/`](web), [`admin/`](admin) | Chat UI and admin backoffice |
+| [`satellite/`](satellite) | Local tool host (Tauri 2) |
+| [`ios/`](ios), [`chrome/`](chrome) | iOS app and browser extension |
+| [`docs/`](docs) | Normative contracts — read before changing code |
+
+---
+
+## Developer documentation (Português)
 
 Produto corporativo multi-usuário sobre o motor `nexus`: **uma instância de servidor, N usuários**, cada um com seu vault, skills, sessões e credenciais — compartilhando infraestrutura (modelos/chaves, tools de servidor, skills globais). O loop agêntico roda no **servidor** (worker por usuário); tools que tocam a máquina do usuário **só existem no satélite local** (segurança por ausência física).
 

@@ -10,6 +10,7 @@ struct BotsView: View {
     @Environment(ServerStore.self) private var servers
     @Binding var openSessionId: String?
     @State private var deepLinkSession: String?
+    @State private var showSettings = false
 
     @State private var bots: [Bot] = []
     @State private var sessions: [SessionSummary] = []
@@ -37,10 +38,6 @@ struct BotsView: View {
                             }
                         }
                     }
-                } footer: {
-                    if let status = servers.activeStatus {
-                        Text("Conectado a \(servers.profile?.name ?? L10n.tr("servidor"))")
-                    }
                 }
             }
             .listStyle(.plain)
@@ -51,7 +48,9 @@ struct BotsView: View {
                     ProgressView().controlSize(.large)
                 }
             }
-            .navigationTitle("Conversas")
+            .safeAreaInset(edge: .top, spacing: 0) { header }
+            .toolbar(.hidden, for: .navigationBar)
+            .sheet(isPresented: $showSettings) { SettingsView() }
             .refreshable { await load() }
             .navigationDestination(for: BotChatLaunch.self) { launch in
                 ChatView(bot: launch.bot, sessionId: threadId(for: launch.bot))
@@ -73,6 +72,29 @@ struct BotsView: View {
             }
             .task { await load() }
         }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Conectado a \(servers.profile?.name ?? L10n.tr("servidor"))")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.subtleText)
+                    .lineLimit(1)
+                Spacer()
+                Button { showSettings = true } label: {
+                    Image(systemName: "gearshape").font(.title3)
+                }
+                .tint(Theme.accent)
+                .accessibilityLabel(Text("Ajustes"))
+            }
+            Text("Conversas").font(.largeTitle.bold())
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.background)
     }
 
     private func bot(for session: SessionSummary) -> Bot? {

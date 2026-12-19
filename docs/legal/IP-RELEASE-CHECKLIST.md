@@ -5,19 +5,34 @@
 > LEGAL REVIEW REQUIRED — This checklist supports, and does not replace, review by qualified software/IP counsel.
 > Nothing in this repository has been declared legally safe to publish.
 
+> **Status note (2026-12-18):** the GitHub repository `NinoCoelho/nexus-platform` was set to **public by the owner** before this checklist was completed. Everything on the default branch is therefore already visible. Treat the open items below as urgent, not as pre-release gates, and consider reverting to private until the HIGH items are resolved.
+>
+> **Urgent while public:**
+> - `docs/nexus-platform-plano-negocio-icp-gtm-precificacao.pdf` (business plan: ICP, GTM, pricing) is tracked. Decide whether it should be public; removing it from the branch does not remove it from git history.
+> - `piper-tts` (GPL-3.0) is imported in-process; resolve per `DEPENDENCY-LICENSE-AUDIT.md` before distributing builds.
+> - Internal references (private plan paths, `docs/` briefs, `tasks/`, agent `CLAUDE.md` files) are public. Review for sensitive content.
+> - No LICENSE was on the default branch until `public-release-ip` is merged: until then the code is visible with no license granted (all rights reserved by default).
+
 ## Ownership
 - [ ] Copyright owner confirmed (Idemir Dias Coelho). Git history shows one author (404 + 5 commits, two display names, same email). Confirm both identities are the owner.
-- [ ] Contributors identified (none external found in git history)
+- [x] Contributors identified: none external (git history and owner confirmation, 2026-12-18)
 - [ ] Contractor / employer IP assignments verified (any code written while employed or for a client, including at OPEX?)
 - [ ] External code ownership verified: `core/skills/*` bundled from other projects (e.g. `heygen-skills`, MIT, HeyGen) — see audit
-- [ ] **Legacy `core/src/nexus/`**: the older "nexus" engine is, per `tasks/lessons.md`, open source. Confirm which license it was published under, whether third parties contributed, and whether it should be in this repo at all. Relicensing is only possible for code the owner holds exclusively.
+- [ ] **Legacy `/nexus` repo** (github.com/NinoCoelho/nexus) belongs to the owner, who confirmed this code will replace it in that repo. Findings (read-only check):
+  - It is **not OSI open source**: it is under **Business Source License 1.1** (licensor "Nino Coelho", change date **2040-05-04**, change license **Apache-2.0**, additional use grant allows production use except competing hosted/multi-tenant services). The older note in `tasks/lessons.md` calling it "open source" is inaccurate.
+  - Already-published versions (23 tags, v0.8.0–v0.9.1 among them) stay under BSL 1.1 for everyone who received them, and convert to Apache-2.0 on the change date. The new Community License can only apply to new releases; it cannot retroactively revoke those rights. Counsel to confirm and to decide whether to keep the old tags public.
+  - The new terms are **stricter** than the BSL grant (production use by a business now needs a commercial license). Existing users of the BSL versions may object; consider a communication plan.
+  - **Employer risk:** 35 commits (2026-10-08 → 2026-12-03) were authored with a corporate email (`s405910@corp.aepsc.com`). Verify that no employer holds IP rights in that work (employment contract, IP assignment) before relicensing.
+  - Same person under three more identities (`NinoCoelho`, `Nino Coelho`, a `bella-notes` host): confirm all are the owner. No external contributors found.
+  - The repo `LICENSE` file will be replaced by this branch's draft; archive the BSL text (tag the last BSL commit) before overwriting.
+  - `loom-framework` (a dependency) is also BSL 1.1 with the same licensor: confirm its terms permit Nexus users.
 
 ## Licensing
 - [ ] Community License reviewed by attorney (all `TODO(LEGAL)` resolved)
 - [ ] Commercial licensing model reviewed
 - [ ] CLA reviewed
 - [ ] Dependency licenses audited (`DEPENDENCY-LICENSE-AUDIT.md`; every REVIEW / HIGH RISK / UNKNOWN item resolved)
-- [ ] Commercial and security contacts configured (`[COMMERCIAL CONTACT TO BE ADDED]`, `[SECURITY CONTACT TO BE ADDED]`)
+- [ ] Commercial and security contacts configured (commercial: contact@nexus-platform.app, done; `[SECURITY CONTACT TO BE ADDED]` still open)
 
 ## Copyright
 - [ ] Copyright notices installed (headers on original source)
@@ -63,9 +78,9 @@ Public disclosure may affect patent rights (deadlines vary by country). Before p
 - [ ] THIRD_PARTY.md installed
 - [ ] SECURITY.md installed
 - [ ] .gitignore reviewed
-- [ ] Website (`nexus-site`) updated to match (source-available wording; its public-audit rules revised)
+- [x] Website (`nexus-site`) updated to match (source-available wording; its public-audit rules revised)
 - [ ] Internal docs reviewed for material not meant to be public (`docs/`, `tasks/`, `CLAUDE.md`, `core/CLAUDE.md`, private plan paths)
-- [ ] `tasks/lessons.md` / agent memory rule "never suggest the code is available" updated to match the decision
+- [x] `tasks/lessons.md` / agent memory rule "never suggest the code is available" updated to match the decision
 
 ## Release
 **DO NOT MAKE THE REPOSITORY PUBLIC UNTIL THIS BOX IS MANUALLY APPROVED BY THE OWNER.**
