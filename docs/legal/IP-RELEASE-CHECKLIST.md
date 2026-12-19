@@ -20,6 +20,7 @@
 - **CI guard** (`ip-guard` workflow, `scripts/check-ip.sh`): required legal files present, no "open source" branding for Nexus, no `®`, secret patterns, gitleaks on pull requests. Passing on `main`.
 - **Owner decisions recorded** (2026-12-18/19), written into the LICENSE/CLA drafts and still pending counsel's wording: non-profit and government use needs a Commercial License; free non-commercial redistribution; 30-day cure for a first curable breach; 90-day evaluation per organization (affiliates count once); CLA as broad license plus assignment fallback; no change date in 1.0; Delaware governing law.
 - **Repository language** is English (PR #8) except pt-BR/es locales, agent prompts and classifier fixtures (kept on purpose); Master bot prompt translated (PR #10).
+- **piper-tts (GPL-3.0) mitigated** (PR #12, 2026-12-19): now an optional extra (`uv sync --extra tts`), not a default dependency. A default install contains no GPL code (verified in a clean environment; core 1033 and server 931 tests pass without it). TTS degrades cleanly when absent. The owner's server keeps it through `scripts/server-update.sh`. **Residual risk:** when installed, Piper still runs in-process with Nexus (see the open item under Licensing).
 - **Business-plan PDF** removed from the tree (PR #7); still in history.
 - **Legacy `nexus` repo**: `.mailmap` added and pushed (one author identity in `git shortlog`); BSL 1.1 status documented above.
 - **Site**: licensing page and source-available wording merged in the private site repo; URL allowlist fixed. (Site details are tracked in that repo, not here.)
@@ -44,6 +45,8 @@
 - [ ] Community License reviewed by attorney (all `TODO(LEGAL)` resolved)
 - [ ] Commercial licensing model reviewed
 - [ ] CLA reviewed
+- [ ] Piper residual risk decided: before distributing any build, image or installer that **includes the `tts` extra**, either isolate Piper in a separate process, replace it with a non-GPL engine, or get counsel's written sign-off. Until then, ship without the extra. (Owner chose the optional-extra mitigation on 2026-12-19; isolation and replacement were deferred.)
+- [ ] Voice reply tested with the extra installed on a dev machine (not run when the mitigation merged)
 - [ ] Dependency licenses audited (`DEPENDENCY-LICENSE-AUDIT.md`; every REVIEW / HIGH RISK / UNKNOWN item resolved). **Inventory done** (1,641 items: 1,599 LOW, 34 REVIEW, 5 HIGH RISK, 3 UNKNOWN); **resolution pending** (piper-tts is now optional; PyAV's GPL FFmpeg build, pymupdf and the other REVIEW/HIGH RISK items remain).
 - [ ] Commercial and security contacts configured (commercial: contact@nexus-platform.app, done; `[SECURITY CONTACT TO BE ADDED]` still open)
 
