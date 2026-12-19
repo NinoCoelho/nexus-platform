@@ -10,7 +10,7 @@
 - [ ] Contributors identified (none external found in git history)
 - [ ] Contractor / employer IP assignments verified (any code written while employed or for a client, including at OPEX?)
 - [ ] External code ownership verified: `core/skills/*` bundled from other projects (e.g. `heygen-skills`, MIT, HeyGen) — see audit
-- [x] **Legacy `/nexus` repo** (github.com/NinoCoelho/nexus) belongs to the owner, who confirmed this code will replace it in that repo. Findings (read-only check):
+- [ ] **Legacy `/nexus` repo** (github.com/NinoCoelho/nexus) belongs to the owner, who confirmed this code will replace it in that repo. Findings (read-only check):
   - It is **not OSI open source**: it is under **Business Source License 1.1** (licensor "Nino Coelho", change date **2040-05-04**, change license **Apache-2.0**, additional use grant allows production use except competing hosted/multi-tenant services). The older note in `tasks/lessons.md` calling it "open source" is inaccurate.
   - Already-published versions (23 tags, v0.8.0–v0.9.1 among them) stay under BSL 1.1 for everyone who received them, and convert to Apache-2.0 on the change date. The new Community License can only apply to new releases; it cannot retroactively revoke those rights. Counsel to confirm and to decide whether to keep the old tags public.
   - The new terms are **stricter** than the BSL grant (production use by a business now needs a commercial license). Existing users of the BSL versions may object; consider a communication plan.

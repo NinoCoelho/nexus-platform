@@ -9,7 +9,7 @@ struct RootView: View {
     @State private var vaultNote: VaultNoteRef?
 
     enum Tab: Hashable {
-        case bots, browser, apps, dashboards, vault, brain, settings
+        case bots, browser, apps, dashboards, vault, brain
     }
 
     private var showsBrowser: Bool {
@@ -40,9 +40,6 @@ struct RootView: View {
                     BrainView()
                         .tabItem { Label("Cérebro", systemImage: "brain") }
                         .tag(Tab.brain)
-                    SettingsView()
-                        .tabItem { Label("Ajustes", systemImage: "gearshape") }
-                        .tag(Tab.settings)
                 }
                 .tint(Theme.accent)
                 .sheet(item: $vaultNote) { note in
@@ -79,7 +76,6 @@ struct RootView: View {
             case "vault": selectedTab = .vault
             case "apps": selectedTab = .apps
             case "brain": selectedTab = .brain
-            case "settings": selectedTab = .settings
             default: break
             }
             if let note = env["NEXUS_DEBUG_VAULT_NOTE"] {
