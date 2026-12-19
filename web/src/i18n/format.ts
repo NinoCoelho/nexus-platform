@@ -3,8 +3,8 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-/** Datas, números e tamanhos no idioma corrente. Substitui os `toLocale*`/`Intl.*`
- * presos a pt-BR espalhados pela interface. */
+/** Dates, numbers and sizes in the current language. Replaces the `toLocale*`/`Intl.*`
+ * calls hard-wired to pt-BR scattered across the interface. */
 import { LOCALES } from "./config";
 import { getLang } from "./t";
 
@@ -34,7 +34,7 @@ export function fmtBytes(n: number): string {
   return `${fmtNumber(v, { maximumFractionDigits: i === 0 ? 0 : 1 })} ${units[i]}`;
 }
 
-/** "há 5 min" / "5 min ago" / "hace 5 min" (e "ontem"/"yesterday"/"ayer" com numeric:auto). */
+/** "há 5 min" / "5 min ago" / "hace 5 min" (and "ontem"/"yesterday"/"ayer" with numeric:auto). */
 export function fmtRelative(d: Date | number | string, now = Date.now()): string {
   const diff = new Date(d).getTime() - now;
   const abs = Math.abs(diff);

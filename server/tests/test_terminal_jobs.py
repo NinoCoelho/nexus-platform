@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Terminal — etapa 3: jobs de longa duração no sandbox (`terminal_job`)."""
+"""Terminal — stage 3: long-running jobs in the sandbox (`terminal_job`)."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def _jobs_policy(**kw) -> TerminalPolicy:
     return TerminalPolicy(max_jobs=2, **kw)
 
 
-# --- política ------------------------------------------------------------------
+# --- policy ------------------------------------------------------------------
 def test_policy_jobs_are_opt_in_and_clamped():
     base = {"can_server_terminal": True}
     assert terminal_policy({"flags_json": json.dumps(base)}).max_jobs == 0
@@ -78,13 +78,13 @@ async def test_job_lifecycle_and_log_cursor(tmp_path: Path):
     assert job["state"] == "running" and len(jid) == 12
     started = next(c for c in fake.calls if c[0] == "exec" and "-d" in c)
     assert "NEXUS_JOB_CMD=npm run dev" in started and f"NEXUS_OP=job-{jid}" in started
-    assert "$NEXUS_JOB_CMD" in started[-1]  # o comando vai por env, nunca interpolado no wrapper
+    assert "$NEXUS_JOB_CMD" in started[-1]  # the command goes via env, never interpolated in the wrapper
 
     first = await sb.job_logs("u1", jid)
     assert first["output"] == "tick 0\ntick 1\n" and first["next_since"] == 14 and first["state"] == "running"
     fake.log += b"tick 2\n"
     again = await sb.job_logs("u1", jid, since=first["next_since"])
-    assert again["output"] == "tick 2\n" and again["next_since"] == 21  # reanexa pelo cursor
+    assert again["output"] == "tick 2\n" and again["next_since"] == 21  # reattaches by cursor
 
     fake.exit_text = b"0\n"
     done = await sb.job_logs("u1", jid, since=21)
@@ -96,7 +96,7 @@ async def test_job_ownership_and_id_validation(tmp_path: Path):
     sb = TerminalSandbox(docker=JobDocker())
     job = await sb.start_job(user_id="u1", command="x", cwd=None, workspace=tmp_path, policy=_jobs_policy())
     with pytest.raises(KeyError):
-        await sb.job_logs("u2", job["job_id"])  # outro usuário não enxerga o job
+        await sb.job_logs("u2", job["job_id"])  # another user does not see the job
     for bad in ("../../etc/passwd", "", "ZZZZZZZZZZZZ", "abc"):
         with pytest.raises(KeyError):
             await sb.job_logs("u1", bad)
@@ -129,7 +129,7 @@ async def test_sweep_keeps_container_with_a_live_job(tmp_path: Path):
     fake = JobDocker()
     sb = TerminalSandbox(docker=fake, idle_secs=0)
     job = await sb.start_job(user_id="u1", command="a", cwd=None, workspace=tmp_path, policy=_jobs_policy())
-    assert await sb.sweep() == []  # job vivo: não remove o contêiner
+    assert await sb.sweep() == []  # live job: does not remove the container
     await sb.stop_job("u1", job["job_id"])
     assert await sb.sweep() == ["u1"]
 
@@ -179,7 +179,7 @@ async def test_gateway_job_flow(tmp_path: Path):
         assert fake.execs[0]["cwd"] == "/workspace/app" and out["result"]["executed_on"]["kind"] == "server"
 
         r = await _dispatch(port, {"tool": "terminal_job", "args": {"action": "list"}})
-        assert r.json()["result"]["jobs"][0]["job_id"] == "abc123abc123"  # sem confirmação
+        assert r.json()["result"]["jobs"][0]["job_id"] == "abc123abc123"  # no confirmation
         r = await _dispatch(port, {"tool": "terminal_job", "args": {"action": "logs", "job_id": "abc123abc123", "since": 10}})
         assert r.json()["result"]["output"] == "tick" and r.json()["result"]["next_since"] == 14
         r = await _dispatch(port, {"tool": "terminal_job", "args": {"action": "logs", "job_id": "nope"}})
@@ -218,7 +218,7 @@ def test_stub_registration_declares_the_tool():
     spec = registered[0].tool
     assert spec.name == "terminal_job" and spec.parameters["properties"]["action"]["enum"] == ["start", "list", "logs", "stop"]
     assert "reattach" in TERMINAL_JOB_DESCRIPTION
-    # idempotente / sem gateway
+    # idempotent / no gateway
     assert register_terminal_job_tool(SimpleNamespace(has=lambda n: True), gateway_url="http://gw", instance_token="t") is False
     assert register_terminal_job_tool(reg, gateway_url="", instance_token="t") is False
 
@@ -239,7 +239,7 @@ async def test_worker_proxy_confirms_job_start_and_never_for_logs(tmp_path: Path
         assert out["ok"] and out["result"]["job_id"] == "abc123abc123" and len(asked) == 1
         assert asked[0]["options"] == ["server", "cancel"]
         out = json.loads(await proxy({"action": "logs", "job_id": "abc123abc123"}))
-        assert out["result"]["output"] == "tick" and len(asked) == 1  # logs não pergunta
+        assert out["result"]["output"] == "tick" and len(asked) == 1  # logs does not ask
     finally:
         await _stop(server)
 

@@ -6,21 +6,21 @@
 import Foundation
 import Observation
 
-/// Quem detém o token de sessão e sabe renová-lo. O `NexusClient` pergunta
-/// a cada requisição (o token muda depois de uma renovação) e, ao receber
-/// 401, pede uma renovação antes de desistir.
+/// Whoever holds the session token and knows how to renew it. `NexusClient` asks
+/// on every request (the token changes after a renewal) and, on receiving a
+/// 401, asks for a renewal before giving up.
 protocol SessionAuthority: AnyObject {
     var currentToken: String? { get }
-    /// Tenta obter um token novo (relogin silencioso, se o usuário optou por
-    /// guardar a senha). `rejected` é o token que acabou de levar 401 —
-    /// se já mudou, outra chamada renovou e basta repetir.
+    /// Tries to obtain a new token (silent re-login, if the user opted to
+    /// store the password). `rejected` is the token that just got a 401 —
+    /// if it has already changed, another call renewed it and retrying is enough.
     func renewSession(rejected: String?) async -> Bool
-    /// A sessão não pôde ser renovada: pedir login de novo.
+    /// The session could not be renewed: ask for login again.
     func sessionRejected()
 }
 
-/// Estado global do app: a conta conectada (endereço + e-mail em
-/// UserDefaults, token e senha opcional no Keychain) e o cliente HTTP.
+/// Global app state: the connected account (address + email in
+/// UserDefaults, token and optional password in the Keychain) and the HTTP client.
 @Observable
 final class ServerStore: SessionAuthority {
     static let shared = ServerStore()
@@ -29,36 +29,36 @@ final class ServerStore: SessionAuthority {
     private static let rememberKey = "nexus.platform.rememberPassword.v1"
     private static let tokenAccount = "session-token"
     private static let passwordAccount = "session-password"
-    /// Único segredo persistente do app pareado por QR (revogável no servidor).
+    /// The app's only persistent secret when paired by QR (revocable on the server).
     private static let deviceAccount = "device-token"
 
     private(set) var profile: ServerProfile?
-    /// Handshake `/api/status` do servidor ativo.
+    /// `/api/status` handshake of the active server.
     var activeStatus: StatusInfo?
     var lastError: String?
-    /// A sessão caiu (401 sem renovação possível): a tela de login aparece
-    /// com o aviso e o endereço/e-mail já preenchidos.
+    /// The session dropped (401 with no renewal possible): the login screen appears
+    /// with the notice and the address/email already filled in.
     private(set) var sessionExpired = false
     private(set) var rememberPassword: Bool
-    /// Muda a cada troca de token: faz a UI reavaliar `client` (o token em si fica fora da observação).
+    /// Changes on every token change: makes the UI re-evaluate `client` (the token itself stays out of observation).
     private(set) var sessionVersion = 0
 
-    /// Token do APNs recebido do sistema (registrado no servidor após o login).
+    /// APNs token received from the system (registered on the server after login).
     @ObservationIgnored var apnsToken: String?
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let auth: AuthClient
-    /// Idioma resolvido (conta › aparelho › inglês); atualizado por `refreshLanguage()`.
+    /// Resolved language (account › device › English); updated by `refreshLanguage()`.
     @ObservationIgnored let languages: LanguageStore
     @ObservationIgnored private let lock = NSLock()
     @ObservationIgnored private var tokenCache: String?
     @ObservationIgnored private var cachedClient: NexusClient?
     @ObservationIgnored private var renewTask: Task<Bool, Never>?
     @ObservationIgnored private let urlProtocols: [AnyClass]?
-    /// O servidor disse que este aparelho foi revogado (401 na renovação).
+    /// The server said this device was revoked (401 on renewal).
     @ObservationIgnored private var deviceRevoked = false
 
-    /// Compat: as telas leem `servers.active`.
+    /// Compat: screens read `servers.active`.
     var active: ServerProfile? { profile }
     var isSignedIn: Bool { profile != nil && currentToken != nil }
 
@@ -72,10 +72,10 @@ final class ServerStore: SessionAuthority {
            let stored = try? JSONDecoder().decode(ServerProfile.self, from: data) {
             profile = stored
             tokenCache = Keychain.getString(account: Self.tokenAccount)
-            // Perfil sem token (Keychain limpo): só o login resolve.
+            // Profile without a token (Keychain cleared): only login resolves it.
             if tokenCache == nil {
                 if Keychain.getString(account: Self.deviceAccount) != nil {
-                    // Pareado por QR: o JWT se refaz sozinho a partir do token de dispositivo.
+                    // Paired by QR: the JWT regenerates itself from the device token.
                     Task { _ = await self.renewSession(rejected: nil) }
                 } else {
                     sessionExpired = true
@@ -84,7 +84,7 @@ final class ServerStore: SessionAuthority {
         }
     }
 
-    /// Aparelho pareado por QR (tem token de dispositivo).
+    /// Device paired by QR (has a device token).
     var isPaired: Bool { Keychain.getString(account: Self.deviceAccount) != nil }
 
     private static var appVersion: String {
@@ -125,7 +125,7 @@ final class ServerStore: SessionAuthority {
                 self.deviceRevoked = true
                 return false
             } catch {
-                return false  // sem rede etc.: o token de dispositivo continua valendo
+                return false  // no network etc.: the device token remains valid
             }
         }
         renewTask = task
@@ -136,8 +136,8 @@ final class ServerStore: SessionAuthority {
 
     func sessionRejected() {
         guard profile != nil, !sessionExpired else { return }
-        // Pareado e só não deu para renovar agora (sem rede...): não derruba a sessão.
-        // Só a revogação pelo servidor manda ler outro QR.
+        // Paired and just couldn't renew right now (no network...): doesn't drop the session.
+        // Only revocation by the server sends the user to read another QR.
         if isPaired {
             guard deviceRevoked else { return }
             Keychain.delete(account: Self.deviceAccount)
@@ -154,7 +154,7 @@ final class ServerStore: SessionAuthority {
     // MARK: Cliente
 
     var client: NexusClient? {
-        _ = sessionVersion  // registra a dependência para a observação
+        _ = sessionVersion  // registers the dependency for observation
         guard let profile, currentToken != nil else { return nil }
         if let cachedClient, cachedClient.profile == profile { return cachedClient }
         let c = NexusClient(profile: profile, authority: self, protocolClasses: urlProtocols)
@@ -164,7 +164,7 @@ final class ServerStore: SessionAuthority {
 
     // MARK: Login / logout
 
-    /// Valida o endereço, autentica em `/auth/login` e guarda a sessão.
+    /// Validates the address, authenticates at `/auth/login` and stores the session.
     @MainActor
     func signIn(server input: String, email: String, password: String, remember: Bool) async throws {
         let url = try ServerURL.normalize(input)
@@ -173,8 +173,8 @@ final class ServerStore: SessionAuthority {
         let previous = profile
         var next = ServerProfile(serverURL: url, email: result.email)
         if let previous, previous.serverURL == url, previous.email == next.email { next.id = previous.id }
-        // Token ANTES do perfil: a mudança de `profile` é o que re-renderiza a UI,
-        // e `client` só existe com token.
+        // Token BEFORE the profile: the `profile` change is what re-renders the UI,
+        // and `client` only exists with a token.
         setToken(result.token)
         cachedClient = nil
         profile = next
@@ -188,7 +188,7 @@ final class ServerStore: SessionAuthority {
         await registerPushIfPossible()
     }
 
-    /// Lê o QR de pareamento (já com endereço + código), troca por token de dispositivo e entra.
+    /// Reads the pairing QR (already with address + code), exchanges it for a device token and signs in.
     @MainActor
     func pair(scanned text: String, deviceName: String) async throws {
         let link = try PairingLink.parse(text)
@@ -211,7 +211,7 @@ final class ServerStore: SessionAuthority {
         await registerPushIfPossible()
     }
 
-    /// Revoga a sessão no servidor (melhor esforço) e apaga tudo que é segredo.
+    /// Revokes the session on the server (best effort) and erases everything secret.
     @MainActor
     func signOut() async {
         if let apns = apnsToken, let client { await client.unregisterApns(token: apns) }
@@ -251,12 +251,12 @@ final class ServerStore: SessionAuthority {
         }
     }
 
-    /// Lê o idioma da conta em `/auth/me` e o aplica. Falha de rede mantém o
-    /// último idioma conhecido (guardado no aparelho).
+    /// Reads the account language from `/auth/me` and applies it. A network failure keeps the
+    /// last known language (stored on the device).
     func refreshLanguage() async {
         guard let profile, let token = currentToken else { return }
-        // `do/catch` (e não `try?`): "sem idioma na conta" (nil) é resposta válida
-        // e significa seguir o aparelho; só a falha mantém o idioma atual.
+        // `do/catch` (and not `try?`): "no language on the account" (nil) is a valid response
+        // and means follow the device; only a failure keeps the current language.
         do {
             let language = try await auth.accountLanguage(server: profile.serverURL, token: token)
             await MainActor.run { languages.setAccount(language) }

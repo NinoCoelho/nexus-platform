@@ -20,7 +20,7 @@ export default function KpiCardViz({ rows, config }: VizProps) {
   if (!firstRow) return <EmptyViz height={100} label={t("apps.viz.noDataShort")} />;
 
   // Sem `y_field` configurado (o agente e o SQL simples costumam omitir),
-  // o KPI usa a primeira coluna numérica em vez de mostrar "—".
+  // the KPI uses the first numeric column instead of showing "—".
   const valueKey = yField && yField in firstRow
     ? yField
     : (Object.keys(firstRow).find((k) => typeof firstRow[k] === "number" || (firstRow[k] !== "" && firstRow[k] != null && !Number.isNaN(Number(firstRow[k])))) ?? yField);
@@ -29,7 +29,7 @@ export default function KpiCardViz({ rows, config }: VizProps) {
   const displayValue = Number.isNaN(numValue) ? String(mainValue ?? "—") : formatValue(numValue, numFormat);
   const label = String(firstRow[labelField] ?? config.title ?? valueKey);
 
-  // Dentro de um dashboard o título do widget já está no cabeçalho: não repete o rótulo.
+  // Inside a dashboard the widget title is already in the header: do not repeat the label.
   const showLabel = shouldShowKpiLabel(label, typeof config.widget_title === "string" ? config.widget_title : null);
 
   let trend: "up" | "down" | null = null;

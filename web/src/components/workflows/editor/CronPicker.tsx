@@ -20,7 +20,7 @@ const DEFAULTS: Record<ScheduleSpec["mode"], ScheduleSpec> = {
 
 interface Props { value: string; onChange: (schedule: string) => void }
 
-/** Agenda por presets (a cada N min, diário, dias úteis…) com avançado (cron), texto legível e próximas execuções. */
+/** Preset schedule (every N min, daily, weekdays…) with advanced (cron), readable text and upcoming runs. */
 export function CronPicker({ value, onChange }: Props) {
   const { t, lang } = useT();
   const { spec, tz } = useMemo(() => parseSchedule(value || buildSchedule(DEFAULTS.daily)), [value]);

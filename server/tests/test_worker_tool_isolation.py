@@ -3,21 +3,21 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Conformance — invariante nº 1: o worker do servidor não executa nada de máquina.
+"""Conformance — invariant #1: the server worker executes nothing machine-level.
 
-O registry do worker é o do ``platform_core`` (mesmo build do app) passado por
-``strip_machine_tools`` antes de servir turnos: toda tool de ``LOCAL_TOOLS``
-(chrome/CDP, terminal, delegate…) sai. Com ``bridge_tools`` ligado, a tool
-pedida volta como **proxy stub** — spec original, execução no satélite.
+The worker registry is the ``platform_core`` one (same build as the app) passed through
+``strip_machine_tools`` before serving turns: every ``LOCAL_TOOLS`` tool
+(chrome/CDP, terminal, delegate…) is removed. With ``bridge_tools`` on, the requested
+tool comes back as a **proxy stub** — original spec, execution on the satellite.
 
-O E2E que spawna o worker de verdade (``test_smoke_two_users``) já afirma o
-caminho "bridge desligado"; aqui a mesma invariante é fixada sem rede, nos
-dois caminhos, junto do contrato do stub (nunca executa local).
+The E2E that really spawns the worker (``test_smoke_two_users``) already asserts the
+"bridge off" path; here the same invariant is pinned without a network, on
+both paths, along with the stub contract (never executes locally).
 
-A enumeração usa ``list_handlers()``, **não** ``specs()``: a descoberta
-progressiva filtra ``specs()`` para o core do turno, e foi exatamente por isso
-que as tools escondidas (``browser``/``page``/``site_credentials``) escapavam
-do strip original.
+The enumeration uses ``list_handlers()``, **not** ``specs()``: progressive
+discovery filters ``specs()`` down to the turn's core, and that is exactly why
+the hidden tools (``browser``/``page``/``site_credentials``) escaped
+the original strip.
 """
 
 from __future__ import annotations
@@ -32,12 +32,12 @@ from nexus_platform_worker.local_tools import LOCAL_TOOLS, strip_machine_tools
 from platform_core.agent._loom_bridge.registry import AgentHandlers, build_tool_registry
 from platform_core.skills.registry import SkillRegistry
 
-# Só entram no build quando algo está configurado (delegate agents / ACP
-# gateway). As demais são incondicionais e servem de prova de que a lista não
-# é fictícia.
+# Only enter the build when something is configured (delegate agents / ACP
+# gateway). The others are unconditional and serve as proof that the list is not
+# fictitious.
 _CONDITIONAL = {"agent_delegate", "delegate_status", "acp_call"}
 
-# Tools de servidor que o strip NUNCA toca.
+# Server tools that the strip NEVER touches.
 _SERVER_TOOLS = {"ask_user", "history_recall", "vault_read", "http_call", "skills_list"}
 
 
@@ -49,7 +49,7 @@ def _registry(tmp_path: Path):
 
 
 def _names(registry) -> set[str]:
-    """Handlers registrados — inclui os escondidos pela descoberta."""
+    """Registered handlers — includes the ones hidden by discovery."""
     return set(registry.list_handlers())
 
 
@@ -58,14 +58,14 @@ def _spec(registry, name: str):
 
 
 def test_local_tools_are_real_registered_tools(tmp_path: Path) -> None:
-    """A lista de 'tools de máquina' aponta para tools que o build registra."""
+    """The 'machine tools' list points to tools that the build registers."""
     names = _names(_registry(tmp_path))
     unconditional = LOCAL_TOOLS - _CONDITIONAL
-    assert unconditional <= names, f"lista desatualizada: {unconditional - names}"
+    assert unconditional <= names, f"outdated list: {unconditional - names}"
 
 
 def test_all_machine_tools_are_registered_here(tmp_path: Path) -> None:
-    """No build padrão, 4 das 7 são incondicionais — o strip tem o que provar."""
+    """In the default build, 4 of the 7 are unconditional — the strip has something to prove."""
     names = _names(_registry(tmp_path))
     assert {"terminal", "browser", "page", "site_credentials"} <= names
 
@@ -78,17 +78,17 @@ def test_bridge_off_leaves_no_machine_tool(tmp_path: Path) -> None:
     )
 
     after = _names(registry)
-    assert not (LOCAL_TOOLS & after), f"tool de máquina sobreviveu ao strip: {LOCAL_TOOLS & after}"
+    assert not (LOCAL_TOOLS & after), f"machine tool survived the strip: {LOCAL_TOOLS & after}"
     assert bridged == []
     assert set(removed) == LOCAL_TOOLS & before
-    # Tools de servidor continuam: o strip não é um registry vazio.
+    # Server tools remain: the strip is not an empty registry.
     assert _SERVER_TOOLS <= after
 
 
 def test_hidden_tools_are_stripped_too(tmp_path: Path) -> None:
-    """`specs()` é filtrado pela descoberta; o strip não pode depender dele."""
+    """`specs()` is filtered by discovery; the strip must not depend on it."""
     registry = _registry(tmp_path)
-    # browser/page/site_credentials existem como handler mas NÃO no schema.
+    # browser/page/site_credentials exist as handlers but NOT in the schema.
     assert {"browser", "page", "site_credentials"} <= _names(registry)
     assert not ({"browser", "page", "site_credentials"} & {s.name for s in registry.specs()})
 
@@ -113,11 +113,11 @@ def test_partial_bridge_keeps_only_the_requested_stub(tmp_path: Path) -> None:
     assert bridged == ["terminal"]
     assert "terminal" in names
     assert "terminal" in removed
-    # Não pedida ⇒ nem stub: nada de execução local, nada de tool fantasma.
+    # Not requested ⇒ not even a stub: no local execution, no phantom tool.
     assert "browser" not in names
-    # O LLM vê a tool normal — a spec é a original, não uma inventada.
+    # The LLM sees the normal tool — the spec is the original, not an invented one.
     stubbed = _spec(registry, "terminal")
-    # só ganha o parâmetro opcional `target` (multi-satélite); o resto é a spec original
+    # only gains the optional `target` parameter (multi-satellite); the rest is the original spec
     extra = dict(stubbed.parameters["properties"])
     assert extra.pop("target")["type"] == "string"
     assert {**stubbed.parameters, "properties": extra} == original.parameters
@@ -133,7 +133,7 @@ def test_bridge_without_gateway_url_never_registers_a_stub(tmp_path: Path) -> No
 
 
 async def test_bridge_stub_never_executes_locally(tmp_path: Path, monkeypatch) -> None:
-    """O stub despacha ao gateway; nada roda no processo do worker."""
+    """The stub dispatches to the gateway; nothing runs in the worker process."""
     calls: list[dict] = []
 
     class _FakeResponse:
@@ -209,7 +209,7 @@ async def test_bridge_failure_is_a_tool_result_not_a_crash(tmp_path: Path, monke
 
 
 def test_strip_is_fail_closed_when_removal_fails(tmp_path: Path) -> None:
-    """Se o registry não deixar remover, o worker NÃO pode subir servindo turnos."""
+    """If the registry doesn't allow removal, the worker MUST NOT come up serving turns."""
 
     class _StubbornRegistry:
         def __init__(self, inner) -> None:

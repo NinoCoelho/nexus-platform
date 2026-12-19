@@ -31,7 +31,7 @@ export type ApprovalsState = { away: AwayDevice[]; pending: Approval[]; recent: 
 
 export const fetchApprovals = () => api<ApprovalsState>("GET", "/api/satellite/approvals");
 
-/** Aprovar exige a senha da conta a cada vez; negar não envia nenhuma. */
+/** Approving requires the account password every time; denying sends none. */
 export const decideApproval = (id: string, decision: "approve" | "deny", password = "") =>
   api<DecidedApproval>("POST", `/api/satellite/approvals/${encodeURIComponent(id)}/decide`, { decision, password });
 

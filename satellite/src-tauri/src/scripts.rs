@@ -3,30 +3,30 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! Scripts **pinados por hash** do perfil autônomo.
+//! Scripts **pinned by hash** of the autonomous profile.
 //!
-//! Problema: num servidor sem humano o agente precisa poder rodar um script que ELE mesmo (ou um skill)
-//! criou, mas a allowlist de comandos não pode virar "execute qualquer arquivo que eu escrevi".
+//! Problem: on a server with no human the agent must be able to run a script that IT (or a skill)
+//! created, but the command allowlist cannot become "execute any file I wrote".
 //!
-//! Solução: o dono aprova UMA vez o conteúdo exato; depois disso executar esse conteúdo é automático e
-//! qualquer alteração invalida a aprovação.
+//! Solution: the owner approves the exact content ONCE; after that, executing that content is automatic and
+//! any change invalidates the approval.
 //!
-//! - **Aprovar = copiar.** Ao aprovar, o conteúdo revisado é gravado em `<data-dir>/approved/<sha256>`
-//!   (0500, dentro de uma pasta 0700). A execução usa ESSA cópia — nunca o arquivo original — então não
-//!   há janela entre "conferi o hash" e "executei" para o agente trocar o arquivo (TOCTOU).
-//! - **Aprovação presa ao caminho E ao hash.** O mesmo conteúdo em outro lugar não é aprovado.
-//!   Caminhos são canonicalizados (symlink não engana: vale o conteúdo do destino, a cada chamada).
-//! - **Fluxo.** O agente escreve o script, tenta rodar → recusa (`script_not_approved`) e o pedido fica
-//!   em `pending` para o dono (app ou CLI). Editou depois de aprovado → `script_changed` + novo pedido.
-//! - **O dono vê o que aprova.** CLI: `--approve-script P` mostra o conteúdo e o hash e sai; só
-//!   `--approve-script P --sha256 H` aprova, e só se o arquivo ainda tiver aquele hash. No app o
-//!   conteúdo é exibido antes do botão.
-//! - Só o dono aprova (app/CLI na máquina). O servidor central não tem caminho para isto.
+//! - **Approve = copy.** On approval, the reviewed content is written to `<data-dir>/approved/<sha256>`
+//!   (0500, inside a 0700 folder). Execution uses THAT copy — never the original file — so there is no
+//!   window between "I checked the hash" and "I executed" for the agent to swap the file (TOCTOU).
+//! - **Approval bound to the path AND the hash.** The same content elsewhere is not approved.
+//!   Paths are canonicalized (a symlink does not fool it: the target's content counts, on every call).
+//! - **Flow.** The agent writes the script, tries to run it → refusal (`script_not_approved`) and the request stays
+//!   in `pending` for the owner (app or CLI). Edited after approval → `script_changed` + new request.
+//! - **The owner sees what they approve.** CLI: `--approve-script P` shows the content and the hash and exits; only
+//!   `--approve-script P --sha256 H` approves, and only if the file still has that hash. In the app the
+//!   content is shown before the button.
+//! - Only the owner approves (app/CLI on the machine). The central server has no path to this.
 //!
-//! Limites honestos: (1) o script aprovado roda SEM a allowlist (o dono o revisou) — revise-o como código;
-//! (2) quem consegue escrever em `<data-dir>` forja aprovações: as ferramentas de arquivo bloqueiam essa
-//! pasta, mas um comando permitido que escreva em disco com o mesmo usuário ainda poderia — rode o satélite
-//! com um usuário dedicado e mantenha a pasta de dados 0700.
+//! Honest limits: (1) the approved script runs WITHOUT the allowlist (the owner reviewed it) — review it as code;
+//! (2) whoever can write to `<data-dir>` forges approvals: the file tools block that
+//! folder, but an allowed command that writes to disk as the same user still could — run the satellite
+//! as a dedicated user and keep the data folder 0700.
 
 use crate::audit::Audit;
 use crate::policy::PathPolicy;
@@ -48,7 +48,7 @@ pub fn sha256_hex(data: &[u8]) -> String {
 pub struct Approved {
     pub path: String,
     pub sha256: String,
-    /// Argumentos aceitos (mesma sintaxe das regras: `*`, `**`, prefixo). Padrão `**`; `""` = nenhum.
+    /// Accepted arguments (same syntax as the rules: `*`, `**`, prefix). Default `**`; `""` = none.
     pub args: String,
     pub approved_at: String,
 }
@@ -72,13 +72,13 @@ pub struct Data {
 
 #[derive(Debug, PartialEq)]
 pub enum Auth {
-    /// Aprovado e idêntico: executar `copy` (imutável) em vez do arquivo original.
+    /// Approved and identical: execute `copy` (immutable) instead of the original file.
     Run { copy: PathBuf, sha256: String, path: String, args: String },
     NotApproved { sha256: String, path: String },
     Changed { sha256: String, path: String, approved_sha256: String },
-    /// A cópia imutável sumiu ou foi adulterada: nada roda até o dono aprovar de novo.
+    /// The immutable copy vanished or was tampered with: nothing runs until the owner approves again.
     CopyBroken { path: String },
-    /// Não existe, não é arquivo regular ou passa do limite.
+    /// Does not exist, is not a regular file or exceeds the limit.
     Missing(String),
 }
 
@@ -92,21 +92,21 @@ fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
-/// Lê um script com os limites de segurança. Devolve o caminho canônico e o conteúdo.
+/// Reads a script with the safety limits. Returns the canonical path and the content.
 fn read_script(path: &str) -> Result<(PathBuf, Vec<u8>), String> {
     let canon = std::fs::canonicalize(path).map_err(|e| format!("{path}: {e}"))?;
     let meta = std::fs::metadata(&canon).map_err(|e| format!("{}: {e}", canon.display()))?;
     if !meta.is_file() {
-        return Err(format!("{} não é um arquivo regular", canon.display()));
+        return Err(format!("{} is not a regular file", canon.display()));
     }
     if meta.len() > MAX_SCRIPT_BYTES {
-        return Err(format!("{} passa de {} bytes", canon.display(), MAX_SCRIPT_BYTES));
+        return Err(format!("{} exceeds {} bytes", canon.display(), MAX_SCRIPT_BYTES));
     }
     let bytes = std::fs::read(&canon).map_err(|e| format!("{}: {e}", canon.display()))?;
     Ok((canon, bytes))
 }
 
-/// Aspas simples POSIX: `a'b` → `'a'\''b'`. O texto vira UMA palavra literal para o shell.
+/// POSIX single quotes: `a'b` → `'a'\''b'`. The text becomes ONE literal word for the shell.
 pub fn sh_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
@@ -154,7 +154,7 @@ impl Scripts {
         self.load()
     }
 
-    /// Grava a cópia imutável do conteúdo aprovado (idempotente; confere se a existente está íntegra).
+    /// Writes the immutable copy of the approved content (idempotent; checks that an existing one is intact).
     fn store_copy(&self, sha: &str, bytes: &[u8]) -> Result<(), String> {
         use std::io::Write;
         let dir = self.copies_dir();
@@ -175,7 +175,7 @@ impl Scripts {
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o700); // precisa ser gravável só durante a escrita
+            opts.mode(0o700); // must be writable only during the write
         }
         let mut f = opts.open(&tmp).map_err(|e| e.to_string())?;
         f.write_all(bytes).map_err(|e| e.to_string())?;
@@ -189,7 +189,7 @@ impl Scripts {
         std::fs::rename(&tmp, &target).map_err(|e| e.to_string())
     }
 
-    /// Remove cópias que nenhuma aprovação referencia mais.
+    /// Removes copies that no approval references anymore.
     fn gc_copies(&self, d: &Data) {
         let Ok(rd) = std::fs::read_dir(self.copies_dir()) else { return };
         for e in rd.flatten() {
@@ -200,7 +200,7 @@ impl Scripts {
         }
     }
 
-    /// Decide se `raw` (caminho absoluto pedido pelo agente) pode rodar. Registra o pedido se não puder.
+    /// Decides whether `raw` (absolute path requested by the agent) may run. Records the request if not.
     pub fn authorize(&self, raw: &str, paths: &PathPolicy) -> Auth {
         let (canon, bytes) = match read_script(raw) {
             Ok(v) => v,
@@ -218,7 +218,7 @@ impl Scripts {
                 return if intact { Auth::Run { copy, sha256: sha, path, args: a.args.clone() } } else { Auth::CopyBroken { path } };
             }
         }
-        // Só vira pedido para o dono o que está nas pastas liberadas (o agente não "enumera" o disco).
+        // Only what is in the allowed folders becomes a request for the owner (the agent does not "enumerate" the disk).
         if paths.resolve(&path, None).is_ok() {
             let t = now();
             if let Some(p) = data.pending.iter_mut().find(|p| p.path == path) {
@@ -237,13 +237,13 @@ impl Scripts {
         }
     }
 
-    /// Aprovação do DONO. Com `expected_sha`, só aprova se o conteúdo atual for exatamente esse.
+    /// OWNER's approval. With `expected_sha`, only approves if the current content is exactly that.
     pub fn approve(&self, path: &str, expected_sha: Option<&str>, args: Option<&str>, via: &str) -> Result<Approved, String> {
         let (canon, bytes) = read_script(path)?;
         let sha = sha256_hex(&bytes);
         if let Some(e) = expected_sha {
             if !e.trim().eq_ignore_ascii_case(&sha) {
-                return Err(format!("o arquivo mudou desde a revisão: sha256 atual {sha}, esperado {}. Revise de novo.", e.trim()));
+                return Err(format!("the file changed since the review: current sha256 {sha}, expected {}. Review again.", e.trim()));
             }
         }
         let _g = self.lock.lock();
@@ -261,7 +261,7 @@ impl Scripts {
         Ok(item)
     }
 
-    /// Revoga por caminho ou por sha256 (prefixo ≥ 8). Devolve quantas aprovações removeu.
+    /// Revokes by path or by sha256 (prefix ≥ 8). Returns how many approvals it removed.
     pub fn revoke(&self, selector: &str, via: &str) -> Result<usize, String> {
         let _g = self.lock.lock();
         let mut data = self.load();
@@ -277,7 +277,7 @@ impl Scripts {
         Ok(gone.len())
     }
 
-    /// "Recusar" um pedido pendente (ele volta se o agente tentar de novo).
+    /// "Refuse" a pending request (it comes back if the agent tries again).
     pub fn dismiss_pending(&self, path: &str) -> bool {
         let _g = self.lock.lock();
         let mut data = self.load();
@@ -290,14 +290,14 @@ impl Scripts {
         changed
     }
 
-    /// Texto que o dono revisa. Para pendentes lê o arquivo atual e exige o hash do pedido.
+    /// Text the owner reviews. For pending ones it reads the current file and requires the request's hash.
     pub fn preview(&self, path: &str, sha: &str) -> Result<String, String> {
         let bytes = match std::fs::read(self.copy_path(sha)) {
             Ok(b) if sha256_hex(&b) == sha => b,
             _ => {
                 let (_, b) = read_script(path)?;
                 if sha256_hex(&b) != sha {
-                    return Err("o arquivo mudou desde o pedido: atualize a lista".into());
+                    return Err("the file changed since the request: refresh the list".into());
                 }
                 b
             }
@@ -305,19 +305,19 @@ impl Scripts {
         let cut = bytes.len() > PREVIEW_BYTES;
         let mut text = String::from_utf8_lossy(&bytes[..bytes.len().min(PREVIEW_BYTES)]).into_owned();
         if cut {
-            text.push_str("\n… (cortado: revise o arquivo inteiro antes de aprovar)");
+            text.push_str("\n… (truncated: review the whole file before approving)");
         }
         Ok(text)
     }
 }
 
-// --- CLI do dono (`nexus-satellite --list-scripts | --approve-script | --revoke-script`) ---------
+// --- Owner CLI (`nexus-satellite --list-scripts | --approve-script | --revoke-script`) ---------
 
 fn arg_value(args: &[String], name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
 }
 
-/// `Some(exit_code)` se os argumentos eram um comando de scripts (o app/daemon não deve subir).
+/// `Some(exit_code)` if the arguments were a scripts command (the app/daemon must not start).
 pub fn cli(args: &[String]) -> Option<i32> {
     let has = |f: &str| args.iter().any(|a| a == f);
     if !(has("--list-scripts") || has("--approve-script") || has("--revoke-script")) {
@@ -337,12 +337,12 @@ pub fn cli(args: &[String]) -> Option<i32> {
     }
     if let Some(path) = arg_value(args, "--approve-script") {
         let Some(sha) = arg_value(args, "--sha256") else {
-            // 1º passo: mostrar exatamente o que seria aprovado
+            // 1st step: show exactly what would be approved
             return Some(match read_script(&path) {
                 Ok((canon, bytes)) => {
                     let h = sha256_hex(&bytes);
                     println!("{}", String::from_utf8_lossy(&bytes[..bytes.len().min(PREVIEW_BYTES)]));
-                    eprintln!("\n--- {} ({} bytes)\nsha256 {h}\nRevise o conteúdo acima. Para aprovar EXATAMENTE isto:\n  nexus-satellite --approve-script '{}' --sha256 {h}", canon.display(), bytes.len(), canon.display());
+                    eprintln!("\n--- {} ({} bytes)\nsha256 {h}\nReview the content above. To approve EXACTLY this:\n  nexus-satellite --approve-script '{}' --sha256 {h}", canon.display(), bytes.len(), canon.display());
                     3
                 }
                 Err(e) => {
@@ -369,7 +369,7 @@ pub fn cli(args: &[String]) -> Option<i32> {
             0
         }
         Ok(_) => {
-            eprintln!("nenhuma aprovação encontrada para '{sel}'");
+            eprintln!("no approval found for '{sel}'");
             1
         }
         Err(e) => {
@@ -418,7 +418,7 @@ mod tests {
         assert_eq!(d.pending.len(), 1);
         assert_eq!((d.pending[0].path.as_str(), d.pending[0].count), (path.as_str(), 1));
         e.s.authorize(&p, &e.paths);
-        assert_eq!(e.s.list().pending[0].count, 2, "mesmo pedido só incrementa");
+        assert_eq!(e.s.list().pending[0].count, 2, "the same request only increments");
     }
 
     #[test]
@@ -426,14 +426,14 @@ mod tests {
         let e = env();
         let p = write(&e, "job.sh", "#!/bin/sh\necho v1\n");
         let good = sha256_hex(b"#!/bin/sh\necho v1\n");
-        assert!(e.s.approve(&p, Some(&"0".repeat(64)), None, "test").is_err(), "hash errado não aprova");
+        assert!(e.s.approve(&p, Some(&"0".repeat(64)), None, "test").is_err(), "wrong hash does not approve");
         let a = e.s.approve(&p, Some(&good), None, "test").unwrap();
         assert_eq!((a.args.as_str(), a.sha256.as_str()), ("**", good.as_str()));
         let Auth::Run { copy, sha256, .. } = e.s.authorize(&p, &e.paths) else { panic!() };
         assert_eq!(sha256, good);
         assert_eq!(copy, e.data.join("approved").join(&good));
         assert_eq!(std::fs::read(&copy).unwrap(), b"#!/bin/sh\necho v1\n");
-        assert!(e.s.list().pending.is_empty(), "aprovar limpa o pedido");
+        assert!(e.s.list().pending.is_empty(), "approving clears the request");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -451,9 +451,9 @@ mod tests {
         let Auth::Changed { sha256, approved_sha256, .. } = e.s.authorize(&p, &e.paths) else { panic!() };
         assert_eq!(approved_sha256, v1);
         assert_ne!(sha256, v1);
-        assert_eq!(e.s.list().pending[0].sha256, sha256, "o novo conteúdo vira pedido");
-        assert_eq!(std::fs::read(e.s.copy_path(&v1)).unwrap(), b"echo v1\n", "a cópia aprovada segue intacta");
-        // voltar ao conteúdo aprovado volta a valer
+        assert_eq!(e.s.list().pending[0].sha256, sha256, "the new content becomes a request");
+        assert_eq!(std::fs::read(e.s.copy_path(&v1)).unwrap(), b"echo v1\n", "the approved copy stays intact");
+        // going back to the approved content is valid again
         std::fs::write(&p, "echo v1\n").unwrap();
         assert!(matches!(e.s.authorize(&p, &e.paths), Auth::Run { .. }));
     }
@@ -464,12 +464,12 @@ mod tests {
         let p = write(&e, "job.sh", "echo ok\n");
         e.s.approve(&p, None, None, "test").unwrap();
         let other = write(&e, "copy.sh", "echo ok\n");
-        assert!(matches!(e.s.authorize(&other, &e.paths), Auth::NotApproved { .. }), "mesmo conteúdo, outro caminho");
+        assert!(matches!(e.s.authorize(&other, &e.paths), Auth::NotApproved { .. }), "same content, other path");
         #[cfg(unix)]
         {
             let link = e.work.join("link.sh");
             std::os::unix::fs::symlink(&p, &link).unwrap();
-            // o symlink resolve para o arquivo aprovado: vale o destino
+            // the symlink resolves to the approved file: the target counts
             assert!(matches!(e.s.authorize(link.to_str().unwrap(), &e.paths), Auth::Run { .. }));
             let evil = write(&e, "evil.sh", "echo evil\n");
             let link2 = e.work.join("link2.sh");
@@ -501,9 +501,9 @@ mod tests {
         let outside = e.data.join("x.sh");
         std::fs::write(&outside, "echo x\n").unwrap();
         assert!(matches!(e.s.authorize(outside.to_str().unwrap(), &e.paths), Auth::NotApproved { .. }));
-        assert!(e.s.list().pending.is_empty(), "fora das pastas liberadas não vira pedido");
+        assert!(e.s.list().pending.is_empty(), "outside the allowed folders does not become a request");
         assert!(matches!(e.s.authorize("/nao/existe.sh", &e.paths), Auth::Missing(_)));
-        assert!(matches!(e.s.authorize(e.work.to_str().unwrap(), &e.paths), Auth::Missing(_)), "diretório");
+        assert!(matches!(e.s.authorize(e.work.to_str().unwrap(), &e.paths), Auth::Missing(_)), "directory");
         let big = e.work.join("big.sh");
         std::fs::write(&big, vec![b'a'; (MAX_SCRIPT_BYTES + 1) as usize]).unwrap();
         assert!(matches!(e.s.authorize(big.to_str().unwrap(), &e.paths), Auth::Missing(_)));
@@ -516,7 +516,7 @@ mod tests {
         let a = e.s.approve(&p, None, Some("--dry-run"), "ui").unwrap();
         assert_eq!(e.s.revoke("nada", "cli").unwrap(), 0);
         assert_eq!(e.s.revoke(&a.sha256[..12], "cli").unwrap(), 1);
-        assert!(e.s.list().approved.is_empty() && !e.s.copy_path(&a.sha256).exists(), "cópia removida");
+        assert!(e.s.list().approved.is_empty() && !e.s.copy_path(&a.sha256).exists(), "copy removed");
         assert!(matches!(e.s.authorize(&p, &e.paths), Auth::NotApproved { .. }));
         e.s.approve(&p, None, None, "cli").unwrap();
         assert_eq!(e.s.revoke(&p, "cli").unwrap(), 1);
@@ -533,9 +533,9 @@ mod tests {
         e.s.approve(&p, None, Some("--mode *"), "test").unwrap();
         std::fs::write(&p, "echo v2\n").unwrap();
         let a = e.s.approve(&p, None, None, "test").unwrap();
-        assert_eq!(a.args, "--mode *", "sem novo padrão, mantém o anterior");
+        assert_eq!(a.args, "--mode *", "without a new pattern, keeps the previous one");
         assert_eq!(e.s.list().approved.len(), 1);
-        assert!(!e.s.copy_path(&sha256_hex(b"echo v1\n")).exists(), "cópia antiga removida");
+        assert!(!e.s.copy_path(&sha256_hex(b"echo v1\n")).exists(), "old copy removed");
     }
 
     #[test]
@@ -562,7 +562,7 @@ mod tests {
         let d = e.data.to_string_lossy().into_owned();
         let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(cli(&args(&["--headless"])), None);
-        assert_eq!(cli(&args(&["--approve-script", &p, "--data-dir", &d])), Some(3), "sem --sha256 só mostra");
+        assert_eq!(cli(&args(&["--approve-script", &p, "--data-dir", &d])), Some(3), "without --sha256 it only shows");
         assert!(e.s.list().approved.is_empty());
         assert_eq!(cli(&args(&["--approve-script", &p, "--sha256", &"f".repeat(64), "--data-dir", &d])), Some(2));
         let sha = sha256_hex(b"echo ok\n");

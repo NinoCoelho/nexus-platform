@@ -4,48 +4,48 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-# Nexus Platform — self-update do servidor (roda NO host Oracle a1, user opc,
-# disparado pelo timer systemd --user nexus-updater.timer a cada 15 min).
+# Nexus Platform — server self-update (runs ON the Oracle a1 host, user opc,
+# triggered by the systemd --user timer nexus-updater.timer every 15 min).
 #
-# Fluxo:
+# Flow:
 #   git fetch origin --tags --prune
-#   → tag v* mais nova (git tag --list 'v*' --sort=-v:refname | head -1)
-#   → igual à versão em .deployed-version? sai 0 EM SILÊNCIO (no-op do timer)
-#   → nova: checkout -f da tag → uv sync --frozen → systemctl --user restart
+#   → newest v* tag (git tag --list 'v*' --sort=-v:refname | head -1)
+#   → same as the version in .deployed-version? exit 0 SILENTLY (timer no-op)
+#   → new: checkout -f of the tag → uv sync --frozen → systemctl --user restart
 #     nexus-platform → health check (~90 s, curl /health)
-#   → saudável: grava .deployed-version e loga sucesso
-#   → não saudável: ROLLBACK automático (checkout/sync/restart do estado
-#     anterior + health check) e sai non-zero
+#   → healthy: writes .deployed-version and logs success
+#   → unhealthy: automatic ROLLBACK (checkout/sync/restart of the previous
+#     state + health check) and exits non-zero
 #
-# Contratos:
-#   - Não-interativo (systemd timer, sem tty).
-#   - NUNCA toca em ~/.nexus-platform (dados do platform) — só o checkout em
-#     ~/nexus-platform. O gateway sabe onde estão os dados pelo platform.toml;
-#     trocar código não mexe neles.
-#   - Restart falho NÃO é rollback: rollback só por health check falho (se o
-#     restart retorna erro o script sai non-zero com o código NOVO no disco).
-#   - O servidor tem deploy key read-only: git fetch funciona, download de
-#     asset de release via API não — por isso a release é uma TAG (ver
-#     .github/workflows/release.yml), nunca um asset.
+# Contracts:
+#   - Non-interactive (systemd timer, no tty).
+#   - NEVER touches ~/.nexus-platform (platform data) — only the checkout in
+#     ~/nexus-platform. The gateway finds the data via platform.toml;
+#     swapping code does not affect it.
+#   - A failed restart is NOT a rollback trigger: rollback only on a failed health check (if the
+#     restart returns an error the script exits non-zero with the NEW code on disk).
+#   - The server has a read-only deploy key: git fetch works, downloading a
+#     release asset via the API does not — hence the release is a TAG (see
+#     .github/workflows/release.yml), never an asset.
 #
-# Log com timestamp: ~/nexus-platform/.update.log (e stdout → journald).
-# Overrides por variável de ambiente: NEXUS_REPO, NEXUS_HEALTH_URL, NEXUS_UNIT,
+# Timestamped log: ~/nexus-platform/.update.log (and stdout → journald).
+# Overrides via environment variables: NEXUS_REPO, NEXUS_HEALTH_URL, NEXUS_UNIT,
 # NEXUS_HEALTH_WAIT, XDG_RUNTIME_DIR.
 
 set -eu
 
-REPO="${NEXUS_REPO:-$HOME/nexus-platform}"            # checkout do platform no servidor
-VERSION_FILE="$REPO/.deployed-version"                # versão em produção
+REPO="${NEXUS_REPO:-$HOME/nexus-platform}"            # platform checkout on the server
+VERSION_FILE="$REPO/.deployed-version"                # version in production
 LOG_FILE="$REPO/.update.log"
 HEALTH_URL="${NEXUS_HEALTH_URL:-http://127.0.0.1:18900/health}"
 UNIT="${NEXUS_UNIT:-nexus-platform}"
-WAIT_SECS="${NEXUS_HEALTH_WAIT:-90}"                  # janela total do health check
-# systemctl --user sem sessão loginctl aberta precisa do runtime do uid (opc = 1000 → /run/user/1000)
+WAIT_SECS="${NEXUS_HEALTH_WAIT:-90}"                  # total health-check window
+# systemctl --user without an open loginctl session needs the uid runtime dir (opc = 1000 → /run/user/1000)
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 
-# ── utilidades ───────────────────────────────────────────────────────────────
+# ── utilities ───────────────────────────────────────────────────────────────
 
-# Log: timestamp no arquivo (.update.log) e no stdout (o journald captura p/ o service)
+# Log: timestamp in the file (.update.log) and on stdout (journald captures it for the service)
 log() {
   local linha
   linha="$(date '+%Y-%m-%d %H:%M:%S') $*"
@@ -53,7 +53,7 @@ log() {
   printf '%s\n' "$linha" >>"$LOG_FILE" 2>/dev/null || true
 }
 
-# uv: PATH → ~/.local/bin/uv → ~/.uv-venv/bin/uv (nessa ordem)
+# uv: PATH → ~/.local/bin/uv → ~/.uv-venv/bin/uv (in that order)
 find_uv() {
   if command -v uv >/dev/null 2>&1; then
     command -v uv
@@ -66,7 +66,7 @@ find_uv() {
   return 1
 }
 
-# Saudável até $1 segundos: curl no /health, tentativa a cada 3 s (última tentativa no fim)
+# Healthy within $1 seconds: curl /health, retrying every 3 s (last attempt at the end)
 health_wait() {
   local deadline=$(( $(date +%s) + $1 ))
   while [ "$(date +%s)" -lt "$deadline" ]; do
@@ -76,8 +76,8 @@ health_wait() {
   curl -fsS -m 5 "$HEALTH_URL" >/dev/null 2>&1
 }
 
-# Deploy de um ref (tag v* ou sha): checkout -f + uv sync --frozen + restart
-# do unit. NÃO faz health check nem rollback — quem decide é o chamador.
+# Deploy a ref (v* tag or sha): checkout -f + uv sync --frozen + restart
+# of the unit. Does NOT do a health check or rollback — the caller decides.
 deploy_ref() {
   local ref="$1"
   git checkout -f "$ref"
@@ -85,52 +85,52 @@ deploy_ref() {
   systemctl --user restart "$UNIT"
 }
 
-# ── fluxo ────────────────────────────────────────────────────────────────────
+# ── flow ────────────────────────────────────────────────────────────────────
 
-UV="$(find_uv)" || { log "ERRO: uv não encontrado (PATH, ~/.local/bin/uv, ~/.uv-venv/bin/uv)"; exit 1; }
-[ -d "$REPO/.git" ] || { log "ERRO: $REPO não é um checkout git"; exit 1; }
+UV="$(find_uv)" || { log "ERROR: uv not found (PATH, ~/.local/bin/uv, ~/.uv-venv/bin/uv)"; exit 1; }
+[ -d "$REPO/.git" ] || { log "ERROR: $REPO is not a git checkout"; exit 1; }
 cd "$REPO"
 
 git fetch origin --tags --prune
 
 tag="$(git tag --list 'v*' --sort=-v:refname | head -1)"
-[ -n "$tag" ] || { log "ERRO: nenhuma tag v* no origin — rode o workflow release (.github/workflows/release.yml) primeiro"; exit 1; }
+[ -n "$tag" ] || { log "ERROR: no v* tag on origin — run the release workflow (.github/workflows/release.yml) first"; exit 1; }
 
 atual="$(cat "$VERSION_FILE" 2>/dev/null || true)"
 nova="${tag#v}"
 
 if [ "$atual" = "$nova" ]; then
-  # no-op do timer (roda 15 em 15 min): silencioso de propósito
+  # timer no-op (runs every 15 min): silent on purpose
   exit 0
 fi
 
-# Ref anterior p/ rollback: a versão registrada (tag v<atual>); sem registro
-# (primeiro deploy), volta para o HEAD atual do checkout.
+# Previous ref for rollback: the recorded version (tag v<current>); with no record
+# (first deploy), goes back to the current checkout HEAD.
 if [ -n "$atual" ]; then
   ref_anterior="v$atual"
 else
   ref_anterior="$(git rev-parse HEAD)"
 fi
 
-log "implantando $tag (versão registrada: ${atual:-<nenhuma>}; rollback p/ $ref_anterior se a saúde falhar)"
+log "deploying $tag (recorded version: ${atual:-<none>}; rollback to $ref_anterior if health fails)"
 
 if ! deploy_ref "$tag"; then
-  # restart falho ≠ rollback (contrato): sai com o código novo no disco
-  log "ERRO: checkout/uv sync/restart de $tag falhou — sem rollback (restart falho não é gatilho); ver journalctl --user -u $UNIT"
+  # failed restart ≠ rollback (contract): exits with the new code on disk
+  log "ERROR: checkout/uv sync/restart of $tag failed — no rollback (a failed restart is not a trigger); see journalctl --user -u $UNIT"
   exit 1
 fi
 
 if health_wait "$WAIT_SECS"; then
   printf '%s\n' "$nova" > "$VERSION_FILE"
-  log "v$nova no ar e saudável ($HEALTH_URL) — .deployed-version atualizado"
+  log "v$nova is up and healthy ($HEALTH_URL) — .deployed-version updated"
   exit 0
 fi
 
-log "SAÚDE FALHOU em $HEALTH_URL após implantar $tag — revertendo para $ref_anterior"
+log "HEALTH CHECK FAILED at $HEALTH_URL after deploying $tag — reverting to $ref_anterior"
 if deploy_ref "$ref_anterior" && health_wait "$WAIT_SECS"; then
-  # .deployed-version continua com a versão anterior: é exatamente o estado do checkout agora
-  log "rollback ok: $ref_anterior no ar e saudável — .deployed-version segue em ${atual:-<nenhuma>}"
+  # .deployed-version stays at the previous version: it is exactly the checkout state now
+  log "rollback ok: $ref_anterior is up and healthy — .deployed-version stays at ${atual:-<none>}"
   exit 1
 fi
-log "CRÍTICO: rollback para $ref_anterior também não ficou saudável — intervenção manual (journalctl --user -u $UNIT)"
+log "CRITICAL: rollback to $ref_anterior did not become healthy either — manual intervention needed (journalctl --user -u $UNIT)"
 exit 1

@@ -3,16 +3,16 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Portão de conformidade do core — MODO RATCHET (invariantes 13/14).
+"""Core conformance gate — RATCHET MODE (invariants 13/14).
 
-O `platform_core` carrega o MOTOR LEGADO transitório (árvore herdada do
-nexus, raiz já reescrita para `.nexus-platform`). Violações herdadas estão
-congeladas em `conformance_baseline.json` — o teste falha se:
-  (a) qualquer arquivo NOVO violar,
-  (b) qualquer arquivo exceder a própria contagem congelada.
-O burn-down (extração/refactor por subsistema) SÓ PODE ENCOLHER a baseline;
-entrada removida é progresso permanente. Código novo (fora da baseline) tem
-tolerância ZERO.
+`platform_core` carries the transitional LEGACY ENGINE (tree inherited from
+nexus, root already rewritten to `.nexus-platform`). Inherited violations are
+frozen in `conformance_baseline.json` — the test fails if:
+  (a) any NEW file violates,
+  (b) any file exceeds its own frozen count.
+The burn-down (extraction/refactor per subsystem) MAY ONLY SHRINK the baseline;
+a removed entry is permanent progress. New code (outside the baseline) has
+ZERO tolerance.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ PATTERNS = [
 
 
 def _scan() -> dict[str, dict[str, int]]:
-    """Varre o CÓDIGO (docstrings removidos via AST — documentação documenta)."""
+    """Scan the CODE (docstrings removed via AST — documentation documents)."""
     import ast
 
     current: dict[str, dict[str, int]] = {}
@@ -77,7 +77,7 @@ def test_conformance_ratchet() -> None:
     for f, counts in current.items():
         base = baseline.get(f)
         if base is None:
-            problems.append(f"ARQUIVO NOVO com violações (adicione só se herdado): {f} → {counts}")
+            problems.append(f"NEW FILE with violations (add only if inherited): {f} → {counts}")
             continue
         for key, n in counts.items():
             allowed = base.get(key, 0)
@@ -87,14 +87,14 @@ def test_conformance_ratchet() -> None:
     for f in baseline:
         if f not in current:
             problems.append(
-                f"PROGRESSO não registrado: {f} saiu da baseline — remova a entrada do JSON ✅"
+                f"PROGRESS not recorded: {f} left the baseline — remove the entry from the JSON ✅"
             )
 
     assert not problems, "ratchet de conformidade:\n" + "\n".join(problems)
 
 
 def test_new_modules_are_clean() -> None:
-    """Módulos NOVOS do core (fora da herança) têm tolerância zero."""
+    """NEW core modules (outside the inheritance) have zero tolerance."""
     clean_roots = ["sessions/", "events.py", "llm_types.py", "form_schema.py", "paths.py", "message_display.py"]
     import ast
 
@@ -122,4 +122,4 @@ def test_new_modules_are_clean() -> None:
             pass
         text = "".join(line for i, line in enumerate(lines, 1) if i not in drop)
         for pattern, key in PATTERNS:
-            assert not pattern.search(text), f"{rel} viola {key} — módulo novo tem tolerância zero"
+            assert not pattern.search(text), f"{rel} violates {key} — new module has zero tolerance"

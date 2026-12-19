@@ -3,8 +3,8 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""SpawnRouterClassifier: unitários (sessão falsa + spm minúsculo treinado na hora)
-e integração real (pulada sem o modelo em <home>/models/spawn-router)."""
+"""SpawnRouterClassifier: unit tests (fake session + tiny spm trained on the fly)
+and real integration (skipped without the model in <home>/models/spawn-router)."""
 
 from __future__ import annotations
 
@@ -99,7 +99,7 @@ def test_truncates_to_256_with_cls_sep(spm_file, tmp_path):
 
 
 def test_temperature_divides_logits(spm_file, tmp_path):
-    # T=0.5 duplica os logits: o score esperado fica mais extremo que com T=1
+    # T=0.5 doubles the logits: the expected score gets more extreme than with T=1
     a = _make(spm_file, tmp_path, FakeSession((0, 1, 0)))
     assert a._infer("x")[0] == 1
     assert a._temperature == 0.5
@@ -161,7 +161,7 @@ def test_runtime_selection_and_config(tmp_path):
     st = rt.status()
     assert st["implementation"] == "spawn_router"
     assert st["download"]["state"] == "idle"
-    res = rt.classify([{"role": "user", "content": "ola"}])  # modelo ausente/não pronto
+    res = rt.classify([{"role": "user", "content": "ola"}])  # model missing/not ready
     assert res.source != "onnx"
 
 
@@ -169,7 +169,7 @@ def test_runtime_selection_and_config(tmp_path):
 def test_real_model_end_to_end():
     d = default_models_dir()
     if not all((d / n).is_file() for n in (MODEL_FILE, SPM_FILE, TEMPERATURE_FILE)):
-        pytest.skip(f"modelo real ausente em {d}")
+        pytest.skip(f"real model missing in {d}")
     c = SpawnRouterClassifier(
         str(d / MODEL_FILE), str(d / SPM_FILE), str(d / TEMPERATURE_FILE), 5000, cache_ttl=0
     )
@@ -181,7 +181,7 @@ def test_real_model_end_to_end():
         "hello there",
         "Refactor the auth module, add tests and write a migration plan with rollback",
     ]
-    c.classify("warm-up", context=CTX)  # 1ª carga fora da medição
+    c.classify("warm-up", context=CTX)  # 1st load outside the measurement
     tiers = []
     for p in phrases:
         t0 = time.perf_counter()
@@ -192,6 +192,6 @@ def test_real_model_end_to_end():
         assert res.score is not None and 0.0 <= res.score <= 1.0
         tiers.append(res.tier)
     assert c.failures == 0
-    # sanidade do modelo real: o pedido mais pesado não é classificado abaixo do "olá"
+    # sanity check of the real model: the heaviest request is not classified below "olá"
     order = ["simple", "medium", "complex"]
     assert order.index(tiers[3]) >= order.index(tiers[0])

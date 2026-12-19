@@ -1,7 +1,12 @@
-//! Integração: gateway REAL (porta livre, dados temporários) + binário do
-//! satélite em `--headless`. Despacha `terminal` e `terminal_job` por
-//! `/internal/bridge/dispatch`. Pula (sem falhar) se `uv`/servidor não existirem
-//! ou com NEXUS_SATELLITE_SKIP_INTEGRATION=1.
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
+//! Integration: REAL gateway (free port, temporary data) + the
+//! satellite binary in `--headless`. Dispatches `terminal` and `terminal_job` via
+//! `/internal/bridge/dispatch`. Skipped (without failing) if `uv`/the server do not exist
+//! or with NEXUS_SATELLITE_SKIP_INTEGRATION=1.
 
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
@@ -35,7 +40,7 @@ fn start_gateway(min_version: Option<&str>) -> Option<Gateway> {
         return None;
     }
     if !repo_server().join("pyproject.toml").exists() || Command::new("uv").arg("--version").output().is_err() {
-        eprintln!("SKIP: uv ou o diretório server/ não estão disponíveis");
+        eprintln!("SKIP: uv or the server/ directory is not available");
         return None;
     }
     let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/support/serve_test_gateway.py");
@@ -90,12 +95,12 @@ fn start_satellite(gw: &Gateway, data: &std::path::Path, allow: &std::path::Path
         .arg("--auto-approve")
         .env("NEXUS_SATELLITE_AUTH_RECHECK_SECS", "2")
         .env("NEXUS_SATELLITE_CHROME_HEADLESS", "1")
-        // o código vai por env, nunca em argv
+        // the code goes via env, never in argv
         .env("NEXUS_SATELLITE_CODE", &gw.device_token)
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
-        .expect("spawn satélite");
+        .expect("spawn satellite");
     let out = child.stdout.take().unwrap();
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
@@ -138,9 +143,9 @@ async fn pairs_headless_and_runs_terminal_and_terminal_job() {
     std::fs::create_dir_all(&work).unwrap();
     let work_s = work.canonicalize().unwrap().to_string_lossy().into_owned();
     let sat = start_satellite(&gw, &dir.path().join("data"), &work);
-    assert!(wait_state(&sat, "connected", 60), "satélite não conectou");
+    assert!(wait_state(&sat, "connected", 60), "satellite did not connect");
 
-    // terminal: ok + saída + cwd
+    // terminal: ok + output + cwd
     let (st, v) = dispatch(&gw, "terminal", json!({"command": "echo olá-nexus; pwd", "cwd": work_s}), 20000).await;
     assert_eq!(st, 200, "{v}");
     assert_eq!(v["ok"], true, "{v}");
@@ -149,20 +154,20 @@ async fn pairs_headless_and_runs_terminal_and_terminal_job() {
     assert!(out.contains("olá-nexus") && out.contains(&work_s), "{out}");
     assert_eq!(v["result"]["executed_on"]["kind"], "satellite");
 
-    // exit code != 0 é resultado, não erro de protocolo
+    // exit code != 0 is a result, not a protocol error
     let (_, v) = dispatch(&gw, "terminal", json!({"command": "echo err >&2; exit 3", "cwd": work_s}), 20000).await;
     assert_eq!(v["ok"], true);
     assert_eq!(v["result"]["exit_code"], 3);
     assert!(v["result"]["stderr"].as_str().unwrap().contains("err"));
 
-    // cwd fora da pasta liberada é recusado
+    // cwd outside the allowed folder is refused
     let (_, v) = dispatch(&gw, "terminal", json!({"command": "ls", "cwd": "/etc"}), 20000).await;
     assert_eq!(v["ok"], false, "{v}");
     assert_eq!(v["error"]["code"], "execution_failed");
 
-    // timeout: o gateway (504) e/ou o satélite (code=timeout) encerram, e a ÁRVORE de processos morre
+    // timeout: the gateway (504) and/or the satellite (code=timeout) end it, and the process TREE dies
     let t0 = Instant::now();
-    let n = 90000 + std::process::id() % 9000; // marcador único: não casa com outros processos
+    let n = 90000 + std::process::id() % 9000; // unique marker: does not match other processes
     let cmd = format!("sh -c 'sleep {n}' & sleep {n}");
     let (st, v) = dispatch(&gw, "terminal", json!({"command": cmd, "cwd": work_s}), 800).await;
     assert!(st == 504 || v["error"]["code"] == "timeout", "{st} {v}");
@@ -203,7 +208,7 @@ async fn pairs_headless_and_runs_terminal_and_terminal_job() {
     assert_eq!(v["ok"], false);
     assert_eq!(v["error"]["code"], "job_not_found");
 
-    // filesystem: escreve/lê dentro, nega fora
+    // filesystem: writes/reads inside, denies outside
     let f = format!("{work_s}/nota.txt");
     let (_, v) = dispatch(&gw, "filesystem", json!({"action": "write", "path": f, "content": "oi"}), 20000).await;
     assert_eq!(v["ok"], true, "{v}");
@@ -226,11 +231,11 @@ async fn remote_revocation_returns_to_unpaired() {
     let Some(mut gw) = start_gateway(None) else { return };
     let dir = tempfile::tempdir().unwrap();
     let sat = start_satellite(&gw, &dir.path().join("data"), dir.path());
-    assert!(wait_state(&sat, "connected", 60), "satélite não conectou");
+    assert!(wait_state(&sat, "connected", 60), "satellite did not connect");
     writeln!(gw.child.stdin.as_mut().unwrap(), "revoke").unwrap();
     gw.child.stdin.as_mut().unwrap().flush().unwrap();
-    // reconexão falha com 401/403 e o app volta a "não pareado" (via re-checagem do token)
-    assert!(wait_state(&sat, "unpaired", 90), "esperava unpaired após revogação");
+    // reconnection fails with 401/403 and the app goes back to "unpaired" (via token re-check)
+    assert!(wait_state(&sat, "unpaired", 90), "expected unpaired after revocation");
 }
 
 const LOGIN_PAGE: &str = "<!doctype html><title>login</title><form onsubmit='return false'>\
@@ -258,14 +263,14 @@ fn serve_login_page() -> u16 {
 #[tokio::test(flavor = "multi_thread")]
 async fn credential_fill_uses_single_use_ticket_and_never_leaks_the_secret() {
     if nexus_satellite_lib::tools::browser::find_chrome("").is_none() {
-        eprintln!("SKIP: Chrome não encontrado");
+        eprintln!("SKIP: Chrome not found");
         return;
     }
     let Some(gw) = start_gateway(None) else { return };
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
     let sat = start_satellite(&gw, &data, dir.path());
-    assert!(wait_state(&sat, "connected", 60), "satélite não conectou");
+    assert!(wait_state(&sat, "connected", 60), "satellite did not connect");
     let page_port = serve_login_page();
     let site = format!("http://127.0.0.1:{page_port}/login");
 
@@ -275,17 +280,17 @@ async fn credential_fill_uses_single_use_ticket_and_never_leaks_the_secret() {
     assert_eq!(v["ok"], true, "{v}");
     assert_eq!(v["result"]["filled"], json!(["username", "password"]));
     let raw = v.to_string();
-    assert!(!raw.contains("S3nha-Integr@cao"), "o resultado não pode conter a senha");
-    // a página recebeu a senha (16 caracteres) sem que ela saia do satélite
+    assert!(!raw.contains("S3nha-Integr@cao"), "the result must not contain the password");
+    // the page received the password (16 characters) without it leaving the satellite
     let (_, v) = dispatch(&gw, "browser", json!({"action": "read"}), 60000).await;
     assert_eq!(v["result"]["title"], "len:16", "{v}");
 
-    // domínio errado: o ticket é do domínio da chamada e a página atual precisa coincidir
+    // wrong domain: the ticket belongs to the call's domain and the current page must match
     let (_, v) = dispatch(&gw, "site_credentials", json!({"action": "fill", "site": "https://outro.exemplo.com"}), 60000).await;
     assert_eq!(v["ok"], false, "{v}");
 
     // nada de segredo em disco/log
     let log = std::fs::read_to_string(data.join("logs/satellite.log")).unwrap_or_default();
-    assert!(!log.contains("S3nha-Integr@cao"), "senha vazou para o log");
+    assert!(!log.contains("S3nha-Integr@cao"), "password leaked into the log");
     let _ = dispatch(&gw, "browser", json!({"action": "close"}), 20000).await;
 }

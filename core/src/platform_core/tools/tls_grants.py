@@ -3,14 +3,14 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Autorizações permanentes de `insecure_tls`, por bot e por host.
+"""Permanent `insecure_tls` grants, per bot and per host.
 
-O usuário pode responder "sempre neste bot" na confirmação do `http_call`.
-Guardamos (bot, host) — não o bot inteiro — para que desligar o TLS num site
-com certificado vencido não valha para qualquer outro destino. O bot é o
-projeto da sessão (`project_id`); chats sem projeto usam a chave ``main``.
-Arquivo: ``insecure_tls_grants.json`` na home do usuário; para revogar, apague
-a entrada (ou o arquivo).
+The user can answer "always on this bot" in the `http_call` confirmation.
+We store (bot, host) — not the whole bot — so that turning off TLS on a site
+with an expired certificate does not apply to any other destination. The bot is the
+session's project (`project_id`); chats without a project use the ``main`` key.
+File: ``insecure_tls_grants.json`` in the user's home; to revoke, delete
+the entry (or the file).
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ def _load() -> dict[str, list[str]]:
 
 
 def bot_key() -> str:
-    """Chave do bot da sessão atual (`project_id`, ou ``main``)."""
+    """Key of the current session's bot (`project_id`, or ``main``)."""
     from . import context_tool
 
     sid, store = CURRENT_SESSION_ID.get(), context_tool._STORE_REF
@@ -49,7 +49,7 @@ def bot_key() -> str:
             pid = getattr(session, "project_id", None)
             if pid:
                 return str(pid)
-        except Exception:  # noqa: BLE001 — sem store/sessão: cai no main
+        except Exception:  # noqa: BLE001 — no store/session: falls back to main
             log.debug("tls_grants: bot_key fallback to main", exc_info=True)
     return "main"
 

@@ -24,7 +24,7 @@ import { t, errorMessage } from "../../../i18n";
 import { cmp, coerceCSVValue, stripFormulas } from "./utils";
 
 
-/** Pedido de diálogo (confirmação ou prompt de texto) renderizado pelo DataTableView. */
+/** Dialog request (confirmation or text prompt) rendered by DataTableView. */
 export interface DialogSpec {
   kind: "confirm" | "prompt";
   title: string;

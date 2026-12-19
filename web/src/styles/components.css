@@ -205,7 +205,7 @@ textarea.input { height: auto; padding: var(--space-2) var(--space-3); }
   padding: var(--space-6);
   min-width: 360px;
   max-width: 560px;
-  /* Nunca passa da viewport: conteúdo longo rola dentro do diálogo. */
+  /* Never exceeds the viewport: long content scrolls inside the dialog. */
   max-height: calc(100dvh - 48px);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -221,7 +221,7 @@ textarea.input { height: auto; padding: var(--space-2) var(--space-3); }
   gap: var(--space-2);
   margin-top: var(--space-6);
 }
-/* ---- Progresso de operação longa em diálogo (ex.: limpar contexto) ---- */
+/* ---- Long-running operation progress in a dialog (e.g. clear context) ---- */
 .clearing-progress { display: flex; gap: var(--space-3); align-items: flex-start; }
 .clearing-progress p { margin: var(--space-1) 0; color: var(--text-muted, inherit); }
 .clearing-spinner {
@@ -395,8 +395,8 @@ textarea.input { height: auto; padding: var(--space-2) var(--space-3); }
 .persona-preview code { font-family: var(--font-mono); font-size: 12px; background: var(--hover); padding: 1px 4px; border-radius: 4px; }
 
 /* ==========================================================================
-   Primitivos — editorial (redesign 2026-12-14). Sobrescreve o bloco acima:
-   filetes em vez de caixas, tinta nas ações primárias, títulos em serifa.
+      Primitives — editorial (redesign 2026-12-14). Overrides the block above:
+      rules instead of boxes, ink on primary actions, serif headings.
    ========================================================================== */
 .btn {
   border-radius: var(--radius-control);
@@ -510,7 +510,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
 .toast.success { border-left: none; }
 .toast.error { border-left: none; background: var(--danger); color: #fff; }
 
-/* tabelas: filetes horizontais, cabeçalho discreto, linha clicável com marca */
+/* tables: horizontal rules, discreet header, clickable row with marker */
 .table { font-size: var(--text-sm); }
 .table th {
   font-size: 11px;

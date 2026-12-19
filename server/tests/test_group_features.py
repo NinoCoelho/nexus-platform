@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Permissões de grupo "Recursos" (voz, YOLO, extensão, iOS) + voz global do admin."""
+"""Group permissions "Features" (voice, YOLO, extension, iOS) + admin global voice."""
 
 from __future__ import annotations
 

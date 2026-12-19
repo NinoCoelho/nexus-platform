@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""/directory/groups|users: diretório mínimo para o diálogo Publicar."""
+"""/directory/groups|users: minimal directory for the Publish dialog."""
 
 from __future__ import annotations
 

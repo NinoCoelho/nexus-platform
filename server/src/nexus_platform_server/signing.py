@@ -3,18 +3,18 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Assinatura dos comandos que o gateway manda ao satélite (Tier C).
+"""Signing of the commands the gateway sends to the satellite (Tier C).
 
-O que prova (e o que NÃO prova):
-- prova que o `tool_call` saiu de quem tem a chave do gateway, que ninguém mexeu em tool/args/timeout
-  no caminho (proxy, banco de ops paradas), que é para ESTE dispositivo e ESTA chamada, e que não é
-  reapresentado (nonce) nem velho (exp);
-- NÃO prova que o usuário quis aquele comando — quem decide isso continua sendo o dono, no próprio
-  dispositivo (confirmação, perfil, política). Um gateway comprometido tem a chave: C não o substitui.
+What it proves (and what it does NOT prove):
+- proves the `tool_call` came from whoever holds the gateway key, that nobody touched tool/args/timeout
+  on the way (proxy, parked-ops DB), that it is for THIS device and THIS call, and that it is not
+  replayed (nonce) nor old (exp);
+- does NOT prove the user wanted that command — whoever decides that is still the owner, on their own
+  device (confirmation, profile, policy). A compromised gateway has the key: C does not replace it.
 
-Formato (``sig`` dentro do frame; Ed25519 sobre o texto de ``signing_input``). ``args`` vai como a
-string canônica que foi assinada: o satélite confere a assinatura sobre esses bytes e depois que
-``parse(args) == frame.args`` — assim não depende de dois canonicalizadores JSON concordarem.
+Format (``sig`` inside the frame; Ed25519 over the text of ``signing_input``). ``args`` goes as the
+canonical string that was signed: the satellite checks the signature over those bytes and then that
+``parse(args) == frame.args`` — so it does not depend on two JSON canonicalizers agreeing.
 """
 
 from __future__ import annotations
@@ -60,7 +60,7 @@ class CommandSigner:
         else:
             seed = secrets.token_bytes(32)
             path.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # nunca legível por outros
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # never readable by others
             with os.fdopen(fd, "wb") as f:
                 f.write(seed)
         self._key = Ed25519PrivateKey.from_private_bytes(seed)

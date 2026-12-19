@@ -3,7 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Editor de skill: formulário (frontmatter + corpo) ou SKILL.md cru.
+// Skill editor: form (frontmatter + body) or raw SKILL.md.
 
 import { useState } from "react";
 import { X } from "lucide-react";

@@ -3,8 +3,8 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Dispositivos pareados (satellites/extensões) — padrão do admin: busca,
-// linha clicável abre o detalhe, revogação como ícone + ConfirmDialog.
+// Paired devices (satellites/extensions) — admin pattern: search,
+// clickable row opens the detail, revocation as icon + ConfirmDialog.
 
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api";

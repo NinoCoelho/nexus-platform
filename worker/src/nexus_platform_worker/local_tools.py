@@ -3,23 +3,23 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Ferramentas cujo recurso vive na máquina do usuário — AUSÊNCIA FÍSICA no
-worker do servidor (invariante nº 1 / docs/tools-classification.md).
+"""Tools whose resource lives on the user's machine — PHYSICAL ABSENCE from the
+server worker (invariant no. 1 / docs/tools-classification.md).
 
-O worker chama :func:`strip_machine_tools` no registry construído, ANTES de
-qualquer turno: cada tool desta lista é removida. Segurança por ausência
-física — não por permissão em runtime. `ask_user` fica (HITL de servidor via
+The worker calls :func:`strip_machine_tools` on the built registry, BEFORE
+any turn: each tool in this list is removed. Security by physical
+absence — not by runtime permission. `ask_user` stays (server HITL via
 gateway).
 
-Quando o deployment liga ``bridge_tools``, a tool removida volta como **proxy
-stub**: o spec é o original (o LLM vê a tool normal), a execução é despachada
-ao satélite pelo gateway. Nada deste processo executa a tool.
+When the deployment turns on ``bridge_tools``, the removed tool comes back as a **proxy
+stub**: the spec is the original (the LLM sees the normal tool), execution is dispatched
+to the satellite by the gateway. Nothing in this process executes the tool.
 
-Nota de contrato: ``registry.specs()`` é **filtrado** pela descoberta
-progressiva de tools (só o core vai no schema do turno). A enumeração tem de
-usar os handlers registrados — iterar ``specs()`` deixaria ``browser``,
+Contract note: ``registry.specs()`` is **filtered** by progressive tool
+discovery (only the core goes into the turn schema). Enumeration must
+use the registered handlers — iterating ``specs()`` would leave ``browser``,
 ``page``, ``site_credentials`` e ``agent_delegate`` (todas escondidas)
-**executáveis** no servidor, que é exatamente o que a invariante proíbe.
+**executable** on the server, which is exactly what the invariant forbids.
 """
 
 from __future__ import annotations
@@ -51,9 +51,9 @@ TARGET_DESCRIPTION = (
 
 
 def with_target(spec: Any) -> Any:
-    """Cópia da spec com o parâmetro opcional ``target`` (multi-satélite).
+    """Copy of the spec with the optional ``target`` parameter (multi-satellite).
 
-    Só o schema muda: o gateway tira ``target`` dos args antes de falar com o satélite."""
+    Only the schema changes: the gateway strips ``target`` from the args before talking to the satellite."""
     import copy
     import dataclasses
 
@@ -69,7 +69,7 @@ def with_target(spec: Any) -> Any:
 
 
 def _registered_specs(registry: Any) -> dict[str, Any]:
-    """Todo handler registrado, inclusive os escondidos pela descoberta."""
+    """Every registered handler, including those hidden by discovery."""
     handlers = getattr(registry, "_handlers", None)
     if isinstance(handlers, dict) and handlers:
         return {name: handler.tool for name, handler in handlers.items()}
@@ -120,13 +120,13 @@ def strip_machine_tools(
                     )
                 )
                 bridged.append(name)
-            except Exception:  # bridge é best-effort — ausente é seguro
-                log.exception("bridge: falha ao registrar proxy stub de %s", name)
+            except Exception:  # bridge is best-effort — absent is safe
+                log.exception("bridge: failed to register proxy stub of %s", name)
     return removed, bridged
 
 
-# Rótulos do card de destino, no idioma do usuário (catálogo ``terminal.*`` do
-# core). As constantes abaixo são o texto pt-BR, mantido por compatibilidade.
+# Labels of the destination card, in the user's language (``terminal.*`` catalog of the
+# core). The constants below are the pt-BR text, kept for compatibility.
 CHOICE_SERVER = "Rodar no servidor (sandbox)"
 CHOICE_SERVER_ALWAYS = "Rodar no servidor e não perguntar de novo nesta conversa"
 CHOICE_WAIT = "Esperar meu computador voltar"
@@ -143,14 +143,14 @@ def _labels(lang: str) -> dict[str, str]:
 
 
 def make_chat_approver(registry: Any) -> Any:
-    """Escolha do destino no chat para o terminal SEM satélite conectado.
+    """Destination choice in the chat for the terminal WITHOUT a connected satellite.
 
-    Reusa o ``ask_user`` (HITL do worker: card no chat, park, YOLO) em modo
-    ``choice``. O prompt nomeia o destino. Retorna ``None`` = rodar no
-    servidor, ``APPROVE_WAIT`` = esperar o computador (fila de pendências),
-    ou o texto final da tool (cancelado/expirado, ou o sentinel de "parked",
-    que o loop sabe tratar). "Não perguntar de novo" vale só para a conversa
-    (e para o tempo de vida deste worker) — nunca vira padrão do usuário.
+    Reuses ``ask_user`` (worker HITL: card in the chat, park, YOLO) in ``choice``
+    mode. The prompt names the destination. Returns ``None`` = run on the
+    server, ``APPROVE_WAIT`` = wait for the computer (pending queue),
+    or the final text of the tool (cancelled/expired, or the "parked" sentinel,
+    which the loop knows how to handle). "Do not ask again" only holds for the conversation
+    (and for the lifetime of this worker) — it never becomes a user default.
     """
     import json as _json
 
@@ -164,7 +164,7 @@ def make_chat_approver(registry: Any) -> Any:
         return _json.dumps({"ok": False, "error": {"code": code, "message": message}})
 
     def _notice(info: dict[str, Any], lang: str) -> str:
-        """Aviso de destino no idioma do usuário; sem código (gateway antigo), o texto do gateway."""
+        """Destination notice in the user's language; without a code (old gateway), the gateway text."""
         code = info.get("notice_code")
         if code not in ("server_sandbox", "server_offline", "server_job"):
             return str(info.get("notice", ""))
@@ -230,10 +230,10 @@ SOCKET_TOOL_DESCRIPTION = (
 
 
 def register_socket_tool(registry: Any, *, gateway_url: str, instance_token: str) -> bool:
-    """Registra o stub proxy ``socket`` (execução SEMPRE no gateway).
+    """Registers the ``socket`` proxy stub (execution ALWAYS on the gateway).
 
-    Chamado só quando o spawn trouxe ``NEXUS_PLATFORM_SOCKET=1`` (grupo liberado).
-    Best-effort: falhar deixa a tool ausente, o que é seguro.
+    Called only when spawn brought ``NEXUS_PLATFORM_SOCKET=1`` (group enabled).
+    Best-effort: failing leaves the tool absent, which is safe.
     """
     from platform_core.agent._loom_bridge.registry import _SimpleToolHandler
     from platform_core.agent.llm import ToolSpec
@@ -306,7 +306,7 @@ def register_socket_tool(registry: Any, *, gateway_url: str, instance_token: str
             _SimpleToolHandler(spec, make_bridge_proxy(gateway_url, instance_token, "socket"))
         )
     except Exception:
-        log.exception("bridge: falha ao registrar o stub de socket")
+        log.exception("bridge: failed to register the socket stub")
         return False
     return True
 
@@ -323,11 +323,11 @@ TERMINAL_JOB_DESCRIPTION = (
 
 
 def register_terminal_job_tool(registry: Any, *, gateway_url: str, instance_token: str) -> bool:
-    """Registra o stub ``terminal_job`` (execução SEMPRE no sandbox do gateway).
+    """Registers the ``terminal_job`` stub (execution ALWAYS in the gateway sandbox).
 
-    Chamado só quando o spawn trouxe ``NEXUS_PLATFORM_TERMINAL_JOBS=1`` (grupo com
-    ``terminal_max_jobs`` > 0). O ``start`` usa a mesma confirmação no chat do
-    ``terminal``. Best-effort: falhar deixa a tool ausente, o que é seguro.
+    Called only when spawn brought ``NEXUS_PLATFORM_TERMINAL_JOBS=1`` (group with
+    ``terminal_max_jobs`` > 0). ``start`` uses the same chat confirmation as
+    ``terminal``. Best-effort: failing leaves the tool absent, which is safe.
     """
     from platform_core.agent._loom_bridge.registry import _SimpleToolHandler
     from platform_core.agent.llm import ToolSpec
@@ -362,7 +362,7 @@ def register_terminal_job_tool(registry: Any, *, gateway_url: str, instance_toke
             )
         )
     except Exception:
-        log.exception("bridge: falha ao registrar o stub de terminal_job")
+        log.exception("bridge: failed to register the terminal_job stub")
         return False
     return True
 
@@ -377,11 +377,11 @@ FILESYSTEM_DESCRIPTION = (
 
 
 def register_filesystem_tool(registry: Any, *, gateway_url: str, instance_token: str) -> bool:
-    """Registra o stub ``filesystem`` (execução SEMPRE no satélite, via gateway).
+    """Registers the ``filesystem`` stub (execution ALWAYS on the satellite, via gateway).
 
-    O core não tem essa tool: o spec nasce aqui. Não há aprovação no worker — a
-    confirmação de ``write`` é do satélite (política de pastas + `mutable`).
-    Best-effort: falhar deixa a tool ausente, o que é seguro.
+    The core does not have this tool: the spec is born here. There is no approval in the worker — the
+    ``write`` confirmation belongs to the satellite (folder policy + `mutable`).
+    Best-effort: failing leaves the tool absent, which is safe.
     """
     from platform_core.agent._loom_bridge.registry import _SimpleToolHandler
     from platform_core.agent.llm import ToolSpec
@@ -414,7 +414,7 @@ def register_filesystem_tool(registry: Any, *, gateway_url: str, instance_token:
             )
         )
     except Exception:
-        log.exception("bridge: falha ao registrar o stub de filesystem")
+        log.exception("bridge: failed to register the filesystem stub")
         return False
     return True
 
@@ -449,7 +449,7 @@ def register_list_devices_tool(registry: Any, *, gateway_url: str, instance_toke
             if resp.status_code == 200:
                 return resp.text
             return json.dumps({"ok": False, "error": {"code": f"http_{resp.status_code}"}})
-        except Exception as exc:  # gateway fora — erro claro pro loop
+        except Exception as exc:  # gateway down — clear error for the loop
             return json.dumps({"ok": False, "error": {"code": "bridge_unreachable", "message": str(exc)}})
 
     spec = ToolSpec(
@@ -460,7 +460,7 @@ def register_list_devices_tool(registry: Any, *, gateway_url: str, instance_toke
     try:
         registry.register(_SimpleToolHandler(spec, _list))
     except Exception:
-        log.exception("bridge: falha ao registrar list_devices")
+        log.exception("bridge: failed to register list_devices")
         return False
     return True
 
@@ -479,7 +479,7 @@ NET_CHECK_DESCRIPTION = (
 
 
 def register_net_check_tool(registry: Any, *, gateway_url: str, instance_token: str) -> bool:
-    """Registra o stub ``net_check`` (execução SEMPRE num satélite, via gateway)."""
+    """Registers the ``net_check`` stub (execution ALWAYS on a satellite, via gateway)."""
     from platform_core.agent._loom_bridge.registry import _SimpleToolHandler
     from platform_core.agent.llm import ToolSpec
 
@@ -517,7 +517,7 @@ def register_net_check_tool(registry: Any, *, gateway_url: str, instance_token: 
             )
         )
     except Exception:
-        log.exception("bridge: falha ao registrar o stub de net_check")
+        log.exception("bridge: failed to register the net_check stub")
         return False
     return True
 
@@ -534,7 +534,7 @@ SYS_CHECK_DESCRIPTION = (
 
 
 def register_sys_check_tool(registry: Any, *, gateway_url: str, instance_token: str) -> bool:
-    """Registra o stub ``sys_check`` (execução SEMPRE num satélite, via gateway)."""
+    """Registers the ``sys_check`` stub (execution ALWAYS on a satellite, via gateway)."""
     from platform_core.agent._loom_bridge.registry import _SimpleToolHandler
     from platform_core.agent.llm import ToolSpec
 
@@ -563,7 +563,7 @@ def register_sys_check_tool(registry: Any, *, gateway_url: str, instance_token: 
             )
         )
     except Exception:
-        log.exception("bridge: falha ao registrar o stub de sys_check")
+        log.exception("bridge: failed to register the sys_check stub")
         return False
     return True
 
@@ -600,7 +600,7 @@ _DESKTOP_MAX_AGE_S = 30 * 60
 
 
 def _prune_desktop_images(folder: Any, *, now: float | None = None) -> None:
-    """Mantém só os últimos `_DESKTOP_KEEP` screenshots e apaga os de mais de 30 min (podem ter segredos)."""
+    """Keeps only the last `_DESKTOP_KEEP` screenshots and deletes those older than 30 min (they may contain secrets)."""
     import time
 
     cutoff = (now if now is not None else time.time()) - _DESKTOP_MAX_AGE_S
@@ -616,7 +616,7 @@ def _prune_desktop_images(folder: Any, *, now: float | None = None) -> None:
 
 
 def _store_desktop_image(raw: str) -> str:
-    """Troca o JPEG base64 do resultado por um arquivo no vault (não estoura o contexto)."""
+    """Swaps the result's base64 JPEG for a file in the vault (does not blow up the context)."""
     import base64
     import json
     import time
@@ -640,15 +640,15 @@ def _store_desktop_image(raw: str) -> str:
         _prune_desktop_images(full.parent)
         image["vault_path"] = rel
     except Exception:
-        log.exception("bridge: falha ao salvar o screenshot do desktop no vault")
+        log.exception("bridge: failed to save the desktop screenshot to the vault")
         return json.dumps({"ok": False, "error": {"code": "screenshot_store_failed", "message": "could not save the screenshot"}})
     return json.dumps(payload)
 
 
 def register_desktop_tools(registry: Any, *, gateway_url: str, instance_token: str) -> list[str]:
-    """Registra ``desktop_observe`` e ``desktop_act`` (execução SEMPRE num satélite, via gateway).
+    """Registers ``desktop_observe`` and ``desktop_act`` (execution ALWAYS on a satellite, via gateway).
 
-    Devolve os nomes registrados. O servidor só expõe estas tools a grupos com ``can_desktop``."""
+    Returns the registered names. The server only exposes these tools to groups with ``can_desktop``."""
     from platform_core.agent._loom_bridge.registry import _SimpleToolHandler
     from platform_core.agent.llm import ToolSpec
 
@@ -660,12 +660,12 @@ def register_desktop_tools(registry: Any, *, gateway_url: str, instance_token: s
     act_proxy = make_bridge_proxy(gateway_url, instance_token, "desktop_act")
 
     def _gate(tool: str) -> str | None:
-        """Recusa (sem tocar o satélite) se o modelo do turno não vê imagens."""
+        """Refuses (without touching the satellite) if the turn's model does not see images."""
         from platform_core import desktop_gate
 
         from .bridge import _session_id
 
-        desktop_gate.mark_session(_session_id())  # o roteador mantém os próximos turnos em vision
+        desktop_gate.mark_session(_session_id())  # the router keeps the next turns on vision
         return None if desktop_gate.turn_has_vision() else desktop_gate.refusal(tool)
 
     async def observe(args: dict[str, Any]) -> str:
@@ -730,5 +730,5 @@ def register_desktop_tools(registry: Any, *, gateway_url: str, instance_token: s
             registry.register(_SimpleToolHandler(with_target(spec), handler))
             done.append(spec.name)
         except Exception:
-            log.exception("bridge: falha ao registrar o stub de %s", spec.name)
+            log.exception("bridge: failed to register the stub of %s", spec.name)
     return done

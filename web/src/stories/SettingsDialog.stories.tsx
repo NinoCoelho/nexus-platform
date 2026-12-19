@@ -11,7 +11,7 @@ import { SettingsDialog } from "../components/SettingsDialog";
 type Cred = { id: string; name: string; kind: string; origin: string };
 type Skill = { name: string; enabled: boolean };
 
-/** Credenciais/skills fixas que o diálogo busca ao abrir. */
+/** Fixed credentials/skills that the dialog fetches on open. */
 type ApiFixture = { creds: Cred[]; skills: Skill[] };
 
 const EMPTY_API: ApiFixture = { creds: [], skills: [] };
@@ -39,7 +39,7 @@ function installApiMock({ creds, skills }: ApiFixture): void {
         ? creds
         : undefined;
     if (payload === undefined) {
-      // Mutações (POST/PUT/DELETE): ok genérico — o diálogo atualiza no estado local.
+      // Mutations (POST/PUT/DELETE): generic ok — the dialog updates local state.
       return new Response("{}", { status: 200 });
     }
     return new Response(JSON.stringify(payload), {
@@ -50,9 +50,9 @@ function installApiMock({ creds, skills }: ApiFixture): void {
 }
 
 /**
- * Mocka global.fetch para o diálogo buscar dados sem backend. Instala na
- * renderização (não em useEffect): efeitos de filho rodam antes dos do pai,
- * então o fetch do diálogo dispararia antes de um mock instalado em efeito.
+ * Mocks global.fetch so the dialog fetches data without a backend. Installed in
+ * render (not in useEffect): child effects run before the parent's,
+ * so the dialog fetch would fire before a mock installed in an effect.
  */
 const withApi: Decorator = (Story, { parameters }) => {
   const { api = EMPTY_API } = parameters as { api?: ApiFixture };

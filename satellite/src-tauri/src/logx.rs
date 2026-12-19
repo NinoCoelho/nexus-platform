@@ -3,7 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! Log em arquivo (`<data_dir>/logs/satellite.log`), sempre redigido.
+//! File log (`<data_dir>/logs/satellite.log`), always redacted.
 
 use std::io::Write;
 use std::path::Path;

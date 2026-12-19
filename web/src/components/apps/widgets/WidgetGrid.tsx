@@ -33,7 +33,7 @@ interface Props {
   onDesign?: (widget: DashboardWidget) => void;
   onSqlEdit?: (widget: DashboardWidget) => void;
   onAIFix?: (widget: DashboardWidget, error: string) => void;
-  /** Só passado quando o usuário tem can_dashboards. */
+  /** Only passed when the user has can_dashboards. */
   onPublish?: (widget: DashboardWidget) => void;
 }
 

@@ -34,7 +34,7 @@
       "dmg"
     ],
     "category": "DeveloperTool",
-    "shortDescription": "Tool host local do Nexus Platform",
+    "shortDescription": "Local tool host for Nexus Platform",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

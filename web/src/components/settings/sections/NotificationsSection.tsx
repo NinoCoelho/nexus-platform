@@ -3,7 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Preferências de notificação deste navegador + permissão do sistema.
+// Notification preferences for this browser + system permission.
 
 import { useState } from "react";
 

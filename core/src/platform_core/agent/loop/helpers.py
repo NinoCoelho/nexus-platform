@@ -197,21 +197,21 @@ def _from_loom_message(msg: lt.ChatMessage) -> ChatMessage:
     return _loom_to_nexus_message(msg)
 
 
-# ── Imagens devolvidas por tools (ex.: screenshot do `desktop_observe`) ──────────────────────
-# Um resultado de tool é texto; para o modelo VER a imagem ela entra como uma mensagem `user`
-# logo depois do lote de tools (limite de pareamento assistant(tool_calls) → tool). O encoder do
-# provider decide por capacidade: modelo com `vision` recebe a imagem; sem `vision` recebe o
-# breadcrumb de texto (ver ``multimodal.materialize_message``).
+# ── Images returned by tools (e.g. `desktop_observe` screenshot) ──────────────────────
+# A tool result is text; for the model to SEE the image it enters as a `user` message
+# right after the tool batch (tool-pairing limit assistant(tool_calls) → tool). The
+# provider decides by capability: a `vision` model gets the image; without `vision` it gets the
+# text breadcrumb (see ``multimodal.materialize_message``).
 TOOL_IMAGE_MARKER = "[tool screenshot"
 _TOOL_IMAGE_PATH = re.compile(r"^\.desktop/[0-9A-Za-z_.-]+\.jpe?g$")
 STALE_TOOL_IMAGE_TEXT = "[earlier screenshot omitted — call the tool again for a fresh one]"
 
 
 def tool_result_image(result_text: str | None) -> tuple[str, str, int, int] | None:
-    """``(vault_path, mime, width, height)`` se o resultado traz uma imagem de tool permitida.
+    """``(vault_path, mime, width, height)`` if the result carries an allowed tool image.
 
-    Só aceita ``.desktop/*.jpg`` dentro do vault: o conteúdo do resultado nunca escolhe um
-    arquivo arbitrário para ser enviado ao modelo."""
+    Only accepts ``.desktop/*.jpg`` inside the vault: the result's content never picks an
+    arbitrary file to be sent to the model."""
     if not result_text or '"vault_path"' not in result_text:
         return None
     try:
@@ -231,7 +231,7 @@ def tool_result_image(result_text: str | None) -> tuple[str, str, int, int] | No
 
 
 def tool_image_message(tool_name: str, path: str, mime: str, width: int, height: int) -> Any:
-    """Mensagem `user` (só do working set) com a imagem de uma tool."""
+    """`user` message (working set only) with a tool's image."""
     import loom.types as lt
 
     caption = f"{TOOL_IMAGE_MARKER} from {tool_name}: {path}, {width}x{height}px; image coordinates are x,y in this picture]"
@@ -242,7 +242,7 @@ def tool_image_message(tool_name: str, path: str, mime: str, width: int, height:
 
 
 def drop_stale_tool_images(working: list[Any]) -> list[Any]:
-    """Troca screenshots antigos por texto: só o mais recente fica no contexto."""
+    """Replace old screenshots with text: only the most recent stays in context."""
     out = []
     for m in working:
         c = getattr(m, "content", None)

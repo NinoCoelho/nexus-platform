@@ -8,7 +8,7 @@ import type { VizType, VizProps } from "./types";
 import TableViz from "./TableViz";
 import KpiCardViz from "./KpiCardViz";
 
-// Os gráficos (recharts) são carregados sob demanda para ficarem em chunk próprio.
+// The charts (recharts) are loaded on demand so they stay in their own chunk.
 // Quem renderiza precisa de um <Suspense> ao redor.
 export const BarChartViz = lazy(() => import("./BarChartViz"));
 export const LineChartViz = lazy(() => import("./LineChartViz"));

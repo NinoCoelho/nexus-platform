@@ -5,9 +5,9 @@
 
 import SwiftUI
 
-/// Cérebro: janela da memória do agente — o que ele aprendeu, lembra e sabe.
-/// iPhone: abas Hoje / Memórias / Conhecimento em pilha. iPad: o Conhecimento
-/// vira mestre-detalhe (lista | grafo + detalhes) e o resto usa colunas largas.
+/// Brain: window into the agent's memory — what it learned, remembers and knows.
+/// iPhone: Today / Memories / Knowledge tabs in a stack. iPad: Knowledge
+/// becomes master-detail (list | graph + details) and the rest uses wide columns.
 struct BrainView: View {
     enum Section: String, CaseIterable, Identifiable {
         case today, memories, knowledge
@@ -25,7 +25,7 @@ struct BrainView: View {
 
     init() {
         #if DEBUG
-        // Só Debug: NEXUS_DEBUG_BRAIN_SECTION=today|memories|knowledge
+        // Debug only: NEXUS_DEBUG_BRAIN_SECTION=today|memories|knowledge
         if let raw = ProcessInfo.processInfo.environment["NEXUS_DEBUG_BRAIN_SECTION"], let v = Section(rawValue: raw) {
             _section = State(initialValue: v)
         }
@@ -56,7 +56,7 @@ struct BrainView: View {
     }
 }
 
-/// Abre uma nota do cofre (leitor em sheet, o mesmo dos links `vault://`).
+/// Opens a vault note (reader in a sheet, the same as `vault://` links).
 func openInVault(_ path: String) {
     NotificationCenter.default.post(name: .openVaultNote, object: nil, userInfo: ["path": path])
 }
@@ -77,7 +77,7 @@ struct BrainTodayView: View {
                 hero
                 if !recent.isEmpty {
                     Text("Aprendido recentemente").font(.headline)
-                    // Colunas adaptativas: 1 no iPhone, 2–3 no iPad.
+                    // Adaptive columns: 1 on iPhone, 2–3 on iPad.
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 12, alignment: .top)], spacing: 12) {
                         ForEach(recent) { MemoryCard(note: $0) }
                     }
@@ -162,7 +162,7 @@ struct MemoryCard: View {
     }
 }
 
-// MARK: - Memórias
+// MARK: - Memories
 
 struct BrainMemoriesView: View {
     @Environment(ServerStore.self) private var servers

@@ -32,7 +32,7 @@ export default function PublishDialog({ open, doc, status, onChanged, onClose }:
     if (!open) return;
     setAccess(doc.access);
     setErr("");
-    // reinicia só ao abrir (doc muda depois de salvar)
+    // resets only on open (doc changes after saving)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 

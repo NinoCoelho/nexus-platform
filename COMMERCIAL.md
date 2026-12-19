@@ -1,7 +1,8 @@
 # Commercial Licensing
 
 > LEGAL REVIEW REQUIRED — This document is a draft and must be reviewed by
-> qualified software/IP counsel before public release.
+> qualified software/IP counsel. The repository is already public; the terms here
+> are unvalidated until that review is done.
 
 Nexus is **source-available**. It is free for personal, educational,
 research and evaluation use under the Nexus Community License (see
@@ -35,6 +36,11 @@ page and the LICENSE disagree, the LICENSE controls.
 | OEM / embedding | You ship Nexus inside another commercial application or appliance. |
 | Redistribution / resale | You sell, bundle, or distribute Nexus (or a modified version) for a fee or as part of something sold. |
 | Other commercial exploitation | Any use not covered by the free categories above. |
+
+**Non-profits, charities and government bodies** are not covered by the
+free categories (beyond the evaluation period) when using Nexus for their own
+operations; they can ask for a Commercial License, and terms can reflect
+their status.
 
 ## Not sure?
 

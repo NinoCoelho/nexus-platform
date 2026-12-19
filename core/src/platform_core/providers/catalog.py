@@ -258,8 +258,8 @@ def _user_config_capabilities(model_name: str) -> set[str]:
     which is better than us silently dropping the bytes.
     """
     out: set[str] = set()
-    # Overlay NEXUS_LLM_*: o modelo do gateway ("auto") não está no TOML; as
-    # tags vêm de NEXUS_LLM_TAGS e valem para o model_name do overlay.
+    # NEXUS_LLM_* overlay: the gateway's model ("auto") is not in the TOML; the
+    # tags come from NEXUS_LLM_TAGS and apply to the overlay's model_name.
     try:
         from ..config_file import env_llm_tags
 

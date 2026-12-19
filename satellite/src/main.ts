@@ -25,7 +25,7 @@ const state = {
   away: null as AwayStatus | null,
   awayError: "",
   scripts: null as ScriptsData | null,
-  /** pré-visualização aberta: chave `${path}|${sha256}` → texto (ou erro) */
+  /** open preview: key `${path}|${sha256}` → text (or error) */
   preview: {} as Record<string, string>,
   info: null as AppInfo | null,
   link: null as string | null,
@@ -49,7 +49,7 @@ const stateTitle = (st: Status["state"]) => t(`state.${st}.title` as Key);
 const stateLede = (st: Status["state"]) => (STATES_WITH_LEDE.has(st) ? t(`state.${st}.lede` as Key) : "");
 const TOOL_KEYS = new Set(["terminal", "terminal_job", "filesystem", "browser", "agent_delegate", "site_credentials", "site_credential_fill"]);
 const OUTCOMES = new Set(["ok", "erro", "negado", "cancelado", "tempo_esgotado"]);
-// Nome de ferramenta desconhecido volta como veio (não se traduz o que não é nosso).
+// An unknown tool name comes back as it came (we don't translate what isn't ours).
 const toolLabel = (tool: string) => (TOOL_KEYS.has(tool) ? t(`tool.${tool}` as Key) : tool);
 const outcomeLabel = (o: string) => (OUTCOMES.has(o) ? t(`outcome.${o}` as Key) : o);
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString(LOCALES[getLang()], { hour: "2-digit", minute: "2-digit" });
@@ -128,7 +128,7 @@ function activityView(): string {
       <span class="tag ${esc(a.outcome)}">${esc(outcomeLabel(a.outcome))} · ${esc(dur(a.duration_ms))}</span></div>`).join("")}</div></main>`;
 }
 
-/** Lista de pastas; na de pastas liberadas a primeira é a padrão (onde os comandos rodam sem `cwd`). */
+/** Folder list; in the allowed-folders list the first is the default (where commands run without `cwd`). */
 function dirList(list: string[], act: string, empty: string, withDefault: boolean): string {
   if (!list.length) return empty ? `<p class="hint">${esc(empty)}</p>` : "";
   return `<ul class="list">${list.map((d, i) => `<li><span class="mono selectable" title="${esc(d)}">${esc(d)}</span>
@@ -163,7 +163,7 @@ function settingsView(st: Settings): string {
   </main>`;
 }
 
-/** Permissões do macOS para o controle do desktop (Gravação de Tela + Acessibilidade). */
+/** macOS permissions for desktop control (Screen Recording + Accessibility). */
 function permsBlock(): string {
   const p = state.perms;
   if (!p || p.platform !== "macos") return "";
@@ -176,7 +176,7 @@ function permsBlock(): string {
     ${p.screen && p.input ? "" : `<p class="hint">${esc(t("settings.permRestart"))}</p>`}`;
 }
 
-/** Modo ausente: sair de casa e aprovar pelo celular, só nos apps escolhidos. */
+/** Away mode: leave home and approve from the phone, only in the chosen apps. */
 function awayBlock(): string {
   if (!state.perms || state.perms.platform === "other") return "";
   const a = state.away;
@@ -193,7 +193,7 @@ function awayBlock(): string {
     <div class="row"><div class="v"></div><button class="btn primary" data-act="away-start">${esc(t("settings.awayStart"))}</button></div>`;
 }
 
-/** "Português" quando vem da conta; "Português (automático)" quando segue o dispositivo. */
+/** "Português" when it comes from the account; "Português (automático)" when it follows the device. */
 function langValue(st: Settings): string {
   const name = LANG_LABELS[getLang()];
   return matchLang(st.account_lang) ? name : t("settings.languageValue", { lang: name });
@@ -261,7 +261,7 @@ function render(): void {
   else if (state.view === "activity") body = activityView();
   else if (state.view === "settings") body = settingsView(state.settings);
   else body = statusView(s);
-  // evita reanimar a entrada a cada evento: só anima quando a tela muda
+  // avoids re-animating the entrance on every event: only animates when the screen changes
   const key = `${unpaired}-${wizard ? `w${state.wiz.step}` : state.view}-${state.link ? 1 : 0}`;
   const same = (app.dataset.key === key);
   app.dataset.key = key;
@@ -273,8 +273,8 @@ function render(): void {
   }
 }
 
-// ---- ações ---------------------------------------------------------------------------------------
-/** Como o agente enxerga este computador: alias (editável só na web), perfil efetivo e credencial. */
+// ---- actions ---------------------------------------------------------------------------------------
+/** How the agent sees this computer: alias (editable only on the web), effective profile and credential. */
 function identityRows(): string {
   const i = state.identity;
   if (!i) return "";
@@ -297,7 +297,7 @@ function policyRow(): string {
 
 const shortHash = (h: string) => h.slice(0, 12);
 
-/** Scripts do agente: o dono VÊ o conteúdo antes de aprovar; aprovar vale só para aquele hash. */
+/** Agent scripts: the owner SEES the content before approving; approval is valid only for that hash. */
 function scriptsBlock(): string {
   const d = state.scripts;
   if (!d || (!d.pending.length && !d.approved.length)) return `<p class="hint">${esc(t("settings.scriptsNone"))}</p>`;
@@ -362,7 +362,7 @@ async function act(name: string, el: HTMLElement): Promise<void> {
     }
     case "script-approve": {
       const { path = "", sha = "" } = el.dataset;
-      // aprova EXATAMENTE o hash do pedido; se o arquivo mudou, o backend recusa
+      // approves EXACTLY the request's hash; if the file changed, the backend refuses
       await call("approve_script", { path, sha256: sha }).catch((e) => { alert(String(e)); });
       state.preview = {}; await refresh(); return;
     }
@@ -378,12 +378,12 @@ async function act(name: string, el: HTMLElement): Promise<void> {
   await refresh();
 }
 
-// Aprovar/negar sem o mouse: o robô está usando o ponteiro, então o teclado resolve o primeiro pedido.
+// Approve/deny without the mouse: the robot is using the pointer, so the keyboard handles the first request.
 window.addEventListener("keydown", (ev) => {
   if (state.view !== "confirm" || !state.confirms.length || ev.repeat) return;
   if (ev.key !== "Enter" && ev.key !== "Escape") return;
   const el = ev.target as HTMLElement | null;
-  if (el && el.closest("button,a,input,textarea,select")) return; // o foco já tem o seu próprio Enter
+  if (el && el.closest("button,a,input,textarea,select")) return; // focus already has its own Enter
   ev.preventDefault();
   void call("resolve_confirm", { id: state.confirms[0].id, decision: ev.key === "Enter" ? "approve" : "deny" }).then(refresh);
 });
@@ -404,7 +404,7 @@ app.addEventListener("click", (ev) => {
     const cmd: Record<string, string> = {
       autostart: "set_autostart", unattended: "set_unattended", read_only: "set_read_only",
     };
-    // autostart/unattended podem ser recusados (sem pasta liberada…): avisa e o refresh desfaz o botão
+    // autostart/unattended may be refused (no allowed folder…): warns and the refresh reverts the button
     const p = call(cmd[t.dataset.toggle] ?? "set_confirm_live", { enabled: on }).catch((e) => { alert(String(e)); });
     void p.then(refresh);
   }
@@ -434,7 +434,7 @@ on<Confirm[]>("confirms", (c) => { state.confirms = c; if (c.length) state.view 
 on<Activity>("activity", (a) => { state.activity = [a, ...state.activity].slice(0, 100); if (state.view === "activity") render(); });
 on<{ server: string }>("pair_link", (p) => { state.link = p.server; render(); });
 
-setLanguage(null); // até as configurações chegarem: idioma do dispositivo
+setLanguage(null); // until settings arrive: device language
 void (async () => {
   state.info = await call<AppInfo>("app_info");
   await refresh();

@@ -3,13 +3,13 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Skills de organização — materialização no home do usuário (§7).
+"""Organization skills — materialization in the user's home (§7).
 
-O control plane é o dono do catálogo org: uma skill visível ao usuário (grant
-individual ∪ acesso por grupo/todos) aparece no home dele, uma revogada
-desaparece no sync seguinte. O sync só toca diretórios que ELE criou
-(marcador `.org-managed`): skill do próprio usuário nunca é sobrescrita nem
-apagada, mesmo com nome igual ao de uma skill org.
+The control plane owns the org catalog: a skill visible to the user (individual
+grant ∪ group/everyone access) shows up in their home, a revoked one
+disappears on the next sync. The sync only touches directories that IT created
+(`.org-managed` marker): the user's own skill is never overwritten nor
+deleted, even with the same name as an org skill.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ ORG_MARKER = ".org-managed"
 
 
 def sync_org_skills(config: Any, store: Any, user_id: str, home_path: str) -> None:
-    """Materializa skills org visíveis ao usuário no home dele (§7)."""
+    """Materializes org skills visible to the user in their home (§7)."""
     org_dir = config.data_dir / "org-skills"
     if not org_dir.exists():
         return
@@ -40,7 +40,7 @@ def sync_org_skills(config: Any, store: Any, user_id: str, home_path: str) -> No
         managed = (dst / ORG_MARKER).exists()
         if skill_dir.name in visible:
             if dst.exists() and not managed:
-                # home materializado antes do marcador: idêntico ao org = nosso
+                # home materialized before the marker: identical to org = ours
                 try:
                     same = (dst / "SKILL.md").read_text(encoding="utf-8") == (
                         skill_dir / "SKILL.md"
@@ -50,7 +50,7 @@ def sync_org_skills(config: Any, store: Any, user_id: str, home_path: str) -> No
                 if same:
                     (dst / ORG_MARKER).write_text("", encoding="utf-8")
                     continue
-                log.warning("org-skill %s: skill do usuário homônima preservada", skill_dir.name)
+                log.warning("org-skill %s: user's same-named skill preserved", skill_dir.name)
                 continue
             src_md = skill_dir / "SKILL.md"
             dst_md = dst / "SKILL.md"

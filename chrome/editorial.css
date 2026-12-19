@@ -5,15 +5,15 @@
  * Commercial use requires a separate license.
  */
 
-/* Editorial / papel — camada visual sobre o panel.css.
-   Poucos cartões, poucas bordas, coluna de leitura em serifa (Newsreader),
-   interface em IBM Plex Sans, acento tinta. */
+/* Editorial / paper — visual layer over panel.css.
+   Few cards, few borders, serif reading column (Newsreader),
+   interface in IBM Plex Sans, ink accent. */
 
 html, body { font-size: 14px; font-feature-settings: "ss01", "tnum"; }
 ::selection { background: color-mix(in srgb, var(--accent) 24%, transparent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* ── botões ─────────────────────────────────────────────────────────── */
+/* ── buttons ─────────────────────────────────────────────────────────── */
 button { font-family: var(--font-ui); }
 #hdr button, #composer button, .hitl button, #connect button, #account button {
   border: 1px solid var(--border);
@@ -38,7 +38,7 @@ button.primary:hover, #btnSend:hover { opacity: .88; }
 button:disabled { opacity: .45; cursor: default; }
 .hitl button.ghost { border-color: transparent; text-decoration: underline; text-underline-offset: 3px; }
 
-/* ── cabeçalho ──────────────────────────────────────────────────────── */
+/* ── header ──────────────────────────────────────────────────────── */
 #hdr { padding: 12px 18px 10px; gap: 8px; background: var(--bg); border-bottom: 1px solid var(--border); position: relative; }
 #botChip { border: 0 !important; padding: 2px 4px !important; font-family: var(--font-reading); font-size: 17px !important; font-weight: 600; color: var(--fg) !important; letter-spacing: -.01em; }
 #botName { font-family: var(--font-reading); }
@@ -66,12 +66,12 @@ button:disabled { opacity: .45; cursor: default; }
 #account .acct-link { border: 0; text-align: left; padding: 6px !important; }
 #account .acct-link.danger { color: var(--bad); }
 
-/* ── estado/aviso ───────────────────────────────────────────────────── */
+/* ── status/notice ───────────────────────────────────────────────────── */
 #statusBar { padding: 8px 18px; font-size: 12.5px; color: var(--fg-dim); background: var(--bg-inset); border-bottom: 1px solid var(--border-soft); }
 #statusBar.is-error { color: var(--bad); }
 #statusBar button { margin-left: 8px; }
 
-/* ── conversa: coluna de leitura ────────────────────────────────────── */
+/* ── conversation: reading column ────────────────────────────────────── */
 #msgs { padding: 22px 0 12px; gap: 26px; }
 #msgs > * { padding: 0 20px; }
 .user-msg { align-items: stretch; }
@@ -103,7 +103,7 @@ button:disabled { opacity: .45; cursor: default; }
 .info.bad { color: var(--bad); }
 .chip { border-radius: 6px; background: transparent; border: 1px solid var(--border-soft); color: var(--fg-faint); }
 
-/* ── cartões de confirmação (HITL / ação na página) ─────────────────── */
+/* ── confirmation cards (HITL / page action) ─────────────────── */
 #msgs > .hitl { margin: 0 20px; width: auto; padding: 14px 16px; }
 #botAvatar { background: var(--accent); box-shadow: none; }
 .hitl {
@@ -116,7 +116,7 @@ button:disabled { opacity: .45; cursor: default; }
 .hitl .hhost { font-size: 12px; color: var(--fg-faint); margin-bottom: 10px; }
 .hitl .hrow { gap: 8px; margin-top: 10px; }
 
-/* ── compositor ─────────────────────────────────────────────────────── */
+/* ── composer ─────────────────────────────────────────────────────── */
 #composer { background: var(--bg); border-top: 1px solid var(--border); padding: 12px 18px 14px; gap: 8px; }
 #inputWrap { background: var(--bg-panel); border: 1px solid var(--border); border-radius: 12px; }
 #inputWrap:focus-within { border-color: var(--accent); }
@@ -124,11 +124,11 @@ button:disabled { opacity: .45; cursor: default; }
 #input::placeholder { color: var(--fg-faint); }
 #btnSend { padding: 6px 16px !important; }
 
-/* ── popovers / barra de atividade ──────────────────────────────────── */
+/* ── popovers / activity bar ──────────────────────────────────── */
 #modelPop, #mentionPop, #activityPop { background: var(--bg-panel); border: 0; box-shadow: var(--shadow); border-radius: 12px; }
 #activityBar { font-size: 12px; color: var(--fg-dim); background: var(--bg-inset); border-top: 1px solid var(--border-soft); }
 
-/* ── tela de conexão ────────────────────────────────────────────────── */
+/* ── connection screen ────────────────────────────────────────────────── */
 #connect {
   position: fixed; inset: 0; z-index: 100; background: var(--bg);
   display: flex; align-items: center; justify-content: center; padding: 28px 26px; overflow-y: auto;

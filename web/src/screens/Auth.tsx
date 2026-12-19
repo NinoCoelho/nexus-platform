@@ -106,7 +106,7 @@ const OIDC_ERRORS: Record<string, I18nKey> = {
   idp_unreachable: "auth.oidc.idp_unreachable",
 };
 
-/** Lê (e limpa da URL) o erro devolvido pelo callback do login Microsoft. */
+/** Reads (and clears from the URL) the error returned by the Microsoft login callback. */
 function takeOidcError(): string {
   const url = new URL(window.location.href);
   const code = url.searchParams.get("oidc_error");
@@ -121,7 +121,7 @@ function Login({ onAuthed }: { onAuthed: (token: string) => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState(takeOidcError);
-  // O botão só existe quando o administrador liga o OIDC (augmenta a senha).
+  // The button only exists when the administrator enables OIDC (augments the password).
   const [sso, setSso] = useState<{ enabled: boolean; label: string } | null>(null);
   useEffect(() => {
     api<{ enabled: boolean; label: string }>("GET", "/auth/oidc/status")

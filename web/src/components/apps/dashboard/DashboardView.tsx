@@ -4,8 +4,8 @@
 // Commercial use requires a separate license.
 
 /**
- * Dashboard de um banco de dados (pasta com `_data.md`): tabelas, ações
- * rápidas, widgets, links para quadros/calendários, assistente de IA e chat.
+ * Dashboard of a database (folder with `_data.md`): tables, quick
+ * actions, widgets, links to boards/calendars, AI assistant and chat.
  */
 import { useCallback, useEffect, useState } from "react";
 import { Calendar, Check, ClipboardList } from "lucide-react";
@@ -111,7 +111,7 @@ export default function DashboardView({ folder, onOpenTable, onShowSchema, onDel
       setFormCreatedRow(null);
       setFormChildTables([]);
       if (!tables) return;
-      // Tabelas filhas: as que têm uma ref (1:N) apontando para esta.
+      // Child tables: those with a ref (1:N) pointing to this one.
       const children: { path: string; table: DataTable; fkField: string }[] = [];
       for (const sibling of tables) {
         if (sibling.path === tablePath) continue;
@@ -123,7 +123,7 @@ export default function DashboardView({ folder, onOpenTable, onShowSchema, onDel
               break;
             }
           }
-        } catch { /* ignora tabela ilegível */ }
+        } catch { /* ignore unreadable table */ }
       }
       setFormChildTables(children);
     } catch (e) {

@@ -3,13 +3,13 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Env do spawn do worker — tudo que o processo do usuário enxerga ao nascer.
+"""Worker spawn env — everything the user's process sees at birth.
 
-Um lugar só para o contrato de env (o supervisor só o consome): base do nexus
-headless, seam de plataforma (bridge/skills), §14.1 capabilities (+ estado
-vivo) e §7.1 credenciais de serviço. Valores de credencial existem apenas
-neste dict em memória e no processo do worker — nunca em API de cliente,
-prompt ou transcrição (invariante nº 15); revogação vale no próximo spawn.
+A single place for the env contract (the supervisor only consumes it): headless
+nexus base, platform seam (bridge/skills), §14.1 capabilities (+ live
+state) and §7.1 service credentials. Credential values exist only
+in this in-memory dict and in the worker process — never in a client API,
+prompt or transcript (invariant no. 15); revocation takes effect on the next spawn.
 """
 
 from __future__ import annotations
@@ -48,8 +48,8 @@ def build_worker_env(
     env = os.environ.copy()
     _apply_base(env, config, user_id, user, uds_path=uds_path, token=token)
     _apply_seams(env, config)
-    # Fase 5: tools somente-leitura kb_search/kb_read (consultam o gateway, que
-    # aplica grants/ACL por usuário — o worker nunca toca arquivos da KB).
+    # Phase 5: read-only tools kb_search/kb_read (they query the gateway, which
+    # applies per-user grants/ACL — the worker never touches KB files).
     from .enterprise_store import kb_tools_wanted
 
     if kb_tools_wanted(config, store):
@@ -80,24 +80,24 @@ def _apply_base(
             "NEXUS_GATEWAY_IPC": uds_path,
             "NEXUS_LLM_BASE_URL": f"{config.gateway_base_url}/internal/llm/v1",
             "NEXUS_LLM_API_KEY": token,
-            # O worker NUNCA fixa o model: envia "auto" e o gateway resolve
-            # (DB de modelos → router heurístico → default). Fixar aqui o
-            # default do toml burlava o roteador — toda chamada do worker
-            # nascia com model explícito e era cobrada sem roteamento.
+            # The worker NEVER pins the model: it sends "auto" and the gateway resolves
+            # (models DB → heuristic router → default). Pinning the toml
+            # default here bypassed the router — every worker call
+            # was born with an explicit model and was billed without routing.
             "NEXUS_LLM_MODEL": "auto",
             "NEXUS_DISABLE_VAULT_WATCH": "1",
             "NEXUS_DISABLE_OCR": "1",
             "NEXUS_SKILLS_SKIP_VENV": "1",
             "NEXUS_HEADLESS_BOOT": "1",
-            # Modelos (HF/fastembed/spaCy) são recursos de HOST — cache
-            # compartilhado, não re-download por usuário (invariante nº 2
-            # em espírito: infra no control plane, não no home do usuário)
+            # Models (HF/fastembed/spaCy) are HOST resources — shared
+            # cache, not re-downloaded per user (invariant no. 2
+            # in spirit: infra in the control plane, not in the user's home)
             "HF_HOME": str(config.cache_dir / "huggingface"),
             "XDG_CACHE_HOME": str(config.cache_dir / "xdg"),
             "NEXUS_PLATFORM_IPC_DIR": str(config.ipc_dir),
             "NEXUS_PLATFORM_GATEWAY_URL": config.gateway_base_url,
-            # Seam de plataforma: usuário = master do próprio worker
-            # (libera bot_config/teams/session_dispatch — coordinator_tools)
+            # Platform seam: user = master of their own worker
+            # (unlocks bot_config/teams/session_dispatch — coordinator_tools)
             "NEXUS_PLATFORM_MASTER": "1",
         }
     )
@@ -105,19 +105,19 @@ def _apply_base(
 
 def _apply_seams(env: dict[str, str], config: Any) -> None:
     if config.seed_skills:
-        # Semeia só as builtin listadas — deployment enxuto (revisão do
-        # owner); unset semeia todas (padrão do nexus local).
+        # Seed only the listed builtins — lean deployment (owner's
+        # review); unset seeds all (local nexus default).
         env["NEXUS_SKILLS_SEED_ONLY"] = config.seed_skills
     if config.bridge_tools:
-        # Tools locais que o worker expõe como PROXY STUBS (dispatch pelo
-        # bridge até o satélite). Vazio = desligado (invariante nº 1).
+        # Local tools the worker exposes as PROXY STUBS (dispatched via the
+        # bridge to the satellite). Empty = off (invariant no. 1).
         env["NEXUS_PLATFORM_BRIDGE_TOOLS"] = ",".join(config.bridge_tools)
-    # Catálogo de skills com um dono só: o diretório que o platform_core lê
-    # (SKILLS_DIR, sob o HOME do usuário) e a fonte bundled resolvida PELO
-    # GATEWAY — BUG A (2026-12-13) mostrou o worker nascendo com 0 skills
-    # quando o default do core não achava o bundle. Explicito > implícito.
-    # Regra inviolável: diretório de estado é sempre .nexus-platform — o
-    # caminho legado está proibido (teste-guarda core/test_home_dir_rule).
+    # Skills catalog with a single owner: the directory platform_core reads
+    # (SKILLS_DIR, under the user's HOME) and the bundled source resolved BY THE
+    # GATEWAY — BUG A (2026-12-13) showed the worker being born with 0 skills
+    # when the core's default did not find the bundle. Explicit > implicit.
+    # Inviolable rule: the state directory is always .nexus-platform — the
+    # legacy path is forbidden (guard test core/test_home_dir_rule).
     user_home = env.get("NEXUS_USER_HOME", "")
     if user_home:
         env["NEXUS_SKILLS_DIR"] = str(platform_skills_dir(user_home))
@@ -133,10 +133,10 @@ def capability_snapshot(
     user: dict[str, Any],
     satellite_status: Callable[[str], bool] | None,
 ) -> tuple[dict[str, str], list[str]]:
-    """§14.1 + overrides: o env de capabilities e as skills desligadas do usuário.
+    """§14.1 + overrides: the capabilities env and the user's disabled skills.
 
-    Uma função só para os dois consumidores (spawn e refresh ao vivo) —
-    nunca divergem sobre o que o worker deve ver.
+    A single function for both consumers (spawn and live refresh) —
+    they never diverge on what the worker should see.
     """
     plan = store.get_plan(str(user.get("plan_id") or ""))
     connected = bool(satellite_status and satellite_status(user_id))
@@ -150,7 +150,7 @@ def capability_snapshot(
 
 
 def host_state(store: Any, user: dict[str, Any]) -> dict[str, Any]:
-    """Seções `features` + `global` do estado vivo (política do host)."""
+    """`features` + `global` sections of the live state (host policy)."""
     from .capabilities import feature_snapshot
 
     plan = store.get_plan(str(user.get("plan_id") or ""))
@@ -175,20 +175,20 @@ def _apply_capabilities(
     user: dict[str, Any],
     satellite_status: Callable[[str], bool] | None,
 ) -> None:
-    """§14.1 — capability tags: o catálogo do worker marca `requires:
-    satellite` como indisponível quando o plano não permite, o bridge está
-    desligado ou nenhum satélite do usuário está conectado (o agente responde
-    com graça em vez de tomar "tool not found")."""
+    """§14.1 — capability tags: the worker's catalog marks `requires:
+    satellite` as unavailable when the plan does not allow it, the bridge is
+    off or none of the user's satellites is connected (the agent responds
+    gracefully instead of hitting "tool not found")."""
     cap_env, disabled = capability_snapshot(config, store, user_id, user, satellite_status)
     env.update(cap_env)
-    # Tool `socket`: o worker só registra o stub se o grupo a libera (visibilidade;
-    # a autorização real é do gateway a cada chamada — docs/server-socket.md).
+    # `socket` tool: the worker only registers the stub if the group grants it (visibility;
+    # the real authorization is the gateway's on every call — docs/server-socket.md).
     from .socket_policy import socket_policy
 
     if socket_policy(store.get_plan(str(user.get("plan_id") or ""))) is not None:
         env["NEXUS_PLATFORM_SOCKET"] = "1"
-    # `terminal_job`: o stub só existe se o grupo libera jobs (a autorização real
-    # é do gateway a cada chamada — docs/server-terminal.md).
+    # `terminal_job`: the stub only exists if the group grants jobs (the real authorization
+    # is the gateway's on every call — docs/server-terminal.md).
     from .terminal_sandbox import terminal_policy
 
     job_policy = terminal_policy(store.get_plan(str(user.get("plan_id") or "")))
@@ -197,7 +197,7 @@ def _apply_capabilities(
         env["NEXUS_PLATFORM_TERMINAL_JOBS"] = "1"
     else:
         env.pop("NEXUS_PLATFORM_TERMINAL_JOBS", None)
-    # Stubs do satélite (`filesystem`, `terminal_job`) só para quem o plano permite.
+    # Satellite stubs (`filesystem`, `terminal_job`) only for those the plan allows.
     if config.bridge_tools:
         allowed = bridge_tools_for_plan(
             config.bridge_tools,
@@ -213,47 +213,47 @@ def _apply_capabilities(
         write_capability_state(
             state_path, env, disabled_skills=disabled, extra=host_state(store, user)
         )
-    except Exception:  # estado vivo é otimização — o env do spawn basta
-        log.exception("capabilities: falha ao gravar o estado vivo (user %s)", user_id)
+    except Exception:  # live state is an optimization — the spawn env suffices
+        log.exception("capabilities: failed to write the live state (user %s)", user_id)
     env["NEXUS_PLATFORM_CAPABILITY_STATE"] = str(state_path)
 
 
 def entitled_credential_values(config: Any, store: Any, user_id: str) -> dict[str, str]:
-    """§7.1 — SET ENTITULADO do usuário (privadas ∪ org concedidas a ele/plano ∪
-    org concedidas a skills) já decifrado, indexado pelo nome do env
-    (``NEXUS_PLATFORM_CRED_<NOME>``). Fonte única do spawn e do push ao vivo."""
+    """§7.1 — the user's ENTITLED SET (private ∪ org granted to them/plan ∪
+    org granted to skills) already decrypted, indexed by env name
+    (``NEXUS_PLATFORM_CRED_<NAME>``). Single source for spawn and live push."""
     user_row = store.get_user(user_id)
     if user_row is None:
         return {}
-    # mesmo segredo do auth (jwt_secret no data_dir) — a chave Fernet de
-    # credenciais deriva dele, igual no gateway.
+    # same secret as auth (jwt_secret in data_dir) — the Fernet key of
+    # credentials derives from it, same on the gateway.
     from .security import fernet_for
 
     secret = (Path(config.data_dir) / "jwt_secret").read_text(encoding="utf-8").strip()
     f = fernet_for(secret)
     out: dict[str, str] = {}
     for cred in store.resolve_credentials_for_user(user_row):
-        # nome → env var é contrato único no core (`env_key`), o mesmo que
-        # o `$NAME` das skills resolve no worker. Ordem do store: a PRÓPRIA do
-        # usuário vem por último e vence a corporativa de mesmo nome.
+        # name → env var is a single contract in the core (`env_key`), the same one
+        # the skills' `$NAME` resolves to in the worker. Store order: the user's OWN
+        # comes last and wins over the corporate one with the same name.
         env_name = platform_env_name(str(cred["name"]))
         out[env_name] = f.decrypt(cred["value_enc"].encode("utf-8")).decode("utf-8")
     return out
 
 
 def _apply_credentials(env: dict[str, str], config: Any, store: Any, user_id: str) -> None:
-    """Injeta no env do spawn, memory-only, por NOME."""
+    """Inject into the spawn env, memory-only, by NAME."""
     try:
         env.update(entitled_credential_values(config, store, user_id))
     except Exception:
-        log.exception("credenciais: falha na injeção do spawn (user %s)", user_id)
+        log.exception("credentials: spawn injection failed (user %s)", user_id)
 
 
 def effective_context_window(entry: Any) -> int:
-    """Janela que o worker deve usar para um modelo do gateway: a cadastrada
-    no Admin ou, vazia, a conhecida pelo core para o modelo upstream (ex.:
-    glm-5.x → 200K). Sem isso o worker caía no fallback de 32K, porque pede
-    "auto"/"strategy:*", nomes que a tabela do core não reconhece. 0 = desconhecida."""
+    """Window the worker should use for a gateway model: the one registered
+    in Admin or, if empty, the one the core knows for the upstream model (e.g.
+    glm-5.x → 200K). Without this the worker fell back to 32K, because it asks for
+    "auto"/"strategy:*", names the core's table does not recognize. 0 = unknown."""
     if getattr(entry, "context_window", 0) > 0:
         return int(entry.context_window)
     from platform_core.agent.loop.overflow import known_context_window
@@ -262,15 +262,15 @@ def effective_context_window(entry: Any) -> int:
 
 
 def _apply_model_caps(env: dict[str, str], config: Any, store: Any, user: dict[str, Any]) -> None:
-    """Capacidades dos modelos que o grupo do usuário pode usar, calculadas no
-    spawn: NEXUS_LLM_CONTEXT_WINDOW = MENOR janela conhecida (o roteador pode
-    cair em qualquer um; NULL ignorado — sem nenhuma conhecida não define, o
-    core assume 32K) e NEXUS_LLM_TAGS=vision se algum modelo tem visão."""
+    """Capabilities of the models the user's group may use, computed at
+    spawn: NEXUS_LLM_CONTEXT_WINDOW = SMALLEST known window (the router may
+    land on any; NULL ignored — with none known it is not set, the
+    core assumes 32K) and NEXUS_LLM_TAGS=vision if any model has vision."""
     from types import SimpleNamespace
 
     from .llm_proxy import _entry_from_row, model_allowed
 
-    # Herdado do ambiente do gateway não pode vazar para o worker.
+    # Inherited from the gateway env must not leak to the worker.
     env.pop("NEXUS_LLM_CONTEXT_WINDOW", None)
     env.pop("NEXUS_LLM_TAGS", None)
     env.pop("NEXUS_LLM_VISION_MODELS", None)
@@ -294,7 +294,7 @@ def _apply_model_caps(env: dict[str, str], config: Any, store: Any, user: dict[s
             env["NEXUS_LLM_CONTEXT_WINDOW"] = str(min(windows))
         if vision:
             env["NEXUS_LLM_TAGS"] = "vision"
-        # Quais modelos (por nome no gateway) veem imagens: o controle do desktop só roda neles.
+        # Which models (by gateway name) see images: desktop control only runs on them.
         env["NEXUS_LLM_VISION_MODELS"] = json.dumps(vision_names)
     except Exception:
-        log.exception("capacidades de modelo: falha no spawn")
+        log.exception("model capabilities: spawn failure")

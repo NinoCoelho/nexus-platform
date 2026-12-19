@@ -4,10 +4,10 @@
 // Commercial use requires a separate license.
 
 /**
- * Formulário para definir uma nova ação do dashboard.
- * "chat" dispara uma sessão oculta do agente com um prompt; "form" abre um
- * formulário de nova linha pré-preenchido. No tipo form o usuário preenche o
- * próprio formulário da tabela alvo em vez de escrever JSON.
+ * Form to define a new dashboard action.
+ * "chat" triggers a hidden agent session with a prompt; "form" opens a
+ * pre-filled new-row form. In the form type the user fills in the
+ * target table's own form instead of writing JSON.
  */
 import { useEffect, useMemo, useState } from "react";
 import type { DashboardOperation, OperationKind } from "../../api/dashboard";
@@ -30,7 +30,7 @@ function slug(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
 }
 
-/** Só persiste campos que o usuário de fato preencheu. */
+/** Only persists fields the user actually filled in. */
 function compact(values: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(values)) {
@@ -58,8 +58,8 @@ export default function AddOperationModal({ tables, onSubmit, onCancel }: Props)
   const id = useMemo(() => slug(label || "op"), [label]);
   const canSubmit = label.trim().length > 0 && (kind === "chat" || (kind === "form" && !!table));
 
-  // O schema só é buscado quando o destino é um form; zera o pré-preenchimento
-  // para valores de uma tabela não vazarem para outra.
+  // The schema is only fetched when the target is a form; resets the prefill
+  // so values from one table do not leak into another.
   useEffect(() => {
     setPrefill({});
     if (kind !== "form" || !table) {
@@ -77,7 +77,7 @@ export default function AddOperationModal({ tables, onSubmit, onCancel }: Props)
     return () => { cancelled = true; };
   }, [kind, table]);
 
-  // Cópia sem `required`: campo em branco significa "perguntar ao executar".
+  // Copy without `required`: a blank field means "ask on run".
   const prefillFields: FieldSchema[] = useMemo(() => {
     if (!tableSchema) return [];
     return tableSchema.schema.fields

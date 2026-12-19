@@ -3,24 +3,24 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Proxy de saída com lista de domínios para o sandbox do terminal.
+"""Egress proxy with a domain allowlist for the terminal sandbox.
 
-Roda DENTRO de um contêiner "sidecar" (a mesma imagem do sandbox, que tem
-Python) ligado a duas redes: a rede interna do sandbox (sem rota para fora) e
-a bridge normal. O sandbox só alcança este proxy; tudo o que sai passa pela
-lista de domínios do grupo do usuário. Stdlib pura — o arquivo é montado
-somente leitura no sidecar e não importa nada do gateway.
+Runs INSIDE a "sidecar" container (the same image as the sandbox, which has
+Python) attached to two networks: the sandbox's internal network (no route out) and
+the normal bridge. The sandbox only reaches this proxy; everything that goes out passes through the
+domain list of the user's group. Pure stdlib — the file is mounted
+read-only in the sidecar and imports nothing from the gateway.
 
-* Autenticação: ``Proxy-Authorization: Basic`` com um token por contêiner de
-  sandbox (o gateway grava ``rules.json`` com ``{"tokens": {token: {user, allow}}}``
-  e o proxy recarrega quando o arquivo muda).
-* Lista: ``example.com`` (exato), ``*.example.com`` (subdomínios, não o apex),
-  com ``:porta`` ou ``:*`` opcionais. Sem porta ⇒ só 80 e 443.
-* Anti-SSRF: o host é resolvido AQUI e a conexão vai para o IP já validado (sem
-  segunda resolução ⇒ sem DNS rebinding). Qualquer IP não-global (loopback,
-  RFC1918, link-local/metadata, CGNAT) é recusado SEMPRE — o sidecar está na
-  mesma rede que o gateway e seus serviços internos.
-* Cada decisão vira uma linha JSON no stdout (``docker logs``) = trilha de auditoria.
+* Authentication: ``Proxy-Authorization: Basic`` with one token per sandbox
+  container (the gateway writes ``rules.json`` with ``{"tokens": {token: {user, allow}}}``
+  and the proxy reloads when the file changes).
+* List: ``example.com`` (exact), ``*.example.com`` (subdomains, not the apex),
+  with optional ``:port`` or ``:*``. No port ⇒ only 80 and 443.
+* Anti-SSRF: the host is resolved HERE and the connection goes to the already-validated IP (no
+  second resolution ⇒ no DNS rebinding). Any non-global IP (loopback,
+  RFC1918, link-local/metadata, CGNAT) is ALWAYS refused — the sidecar is on the
+  same network as the gateway and its internal services.
+* Each decision becomes a JSON line on stdout (``docker logs``) = audit trail.
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ MAX_CONN_PER_TOKEN = 64
 
 
 def parse_pattern(raw: str) -> tuple[str, bool, set[int] | None] | None:
-    """``"*.pypi.org:443"`` → (sufixo/host, é_curinga, portas|None=qualquer)."""
+    """``"*.pypi.org:443"`` → (suffix/host, is_wildcard, ports|None=any)."""
     text = raw.strip().lower()
     if not text or " " in text or "/" in text:
         return None
@@ -80,7 +80,7 @@ def is_public(ip: str) -> bool:
 
 
 class Rules:
-    """``rules.json`` recarregado por mtime; arquivo ausente/inválido ⇒ nega tudo."""
+    """``rules.json`` reloaded by mtime; missing/invalid file ⇒ deny everything."""
 
     def __init__(self, path: Path) -> None:
         self._path, self._mtime, self._tokens = path, 0.0, {}
@@ -104,10 +104,10 @@ def _log(**fields: Any) -> None:
 class EgressProxy:
     def __init__(self, rules: Rules, *, allow_private: bool = False) -> None:
         self.rules = rules
-        self.allow_private = allow_private  # só para testes locais
+        self.allow_private = allow_private  # for local tests only
         self._conns: dict[str, int] = {}
 
-    # --- respostas -------------------------------------------------------
+    # --- responses -------------------------------------------------------
     @staticmethod
     async def _reply(writer: asyncio.StreamWriter, status: str, body: str = "", extra: str = "") -> None:
         payload = body.encode()
@@ -120,7 +120,7 @@ class EgressProxy:
         except ConnectionError:
             pass
 
-    # --- núcleo ----------------------------------------------------------
+    # --- core ------------------------------------------------------------
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         user = "?"
         token = None
@@ -165,7 +165,7 @@ class EgressProxy:
             self._conns[token] = self._conns.get(token, 0) + 1
             up_reader = up_writer = None
             ip = ips[0]
-            for ip in ips:  # só IPs JÁ validados; tenta o próximo se um falhar (ex.: IPv6 quebrado)
+            for ip in ips:  # only ALREADY-validated IPs; try the next one if one fails (e.g. broken IPv6)
                 try:
                     up_reader, up_writer = await asyncio.wait_for(asyncio.open_connection(ip, port), timeout=10)
                     break
@@ -174,7 +174,7 @@ class EgressProxy:
             if up_writer is None or up_reader is None:
                 self._conns[token] -= 1
                 _log(decision="deny", reason="connect-failed", user=user, host=host, port=port)
-                return await self._reply(writer, "502 Bad Gateway", "nexus-egress: falha ao conectar")
+                return await self._reply(writer, "502 Bad Gateway", "nexus-egress: connection failed")
             _log(decision="allow", user=user, host=host, port=port, ip=ip, method=method.upper())
             try:
                 if method.upper() == "CONNECT":
@@ -189,7 +189,7 @@ class EgressProxy:
                 up_writer.close()
         except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError, ConnectionError):
             pass
-        except Exception as exc:  # nunca derruba o servidor por um cliente ruim
+        except Exception as exc:  # never takes the server down because of a bad client
             _log(decision="error", user=user, error=type(exc).__name__)
         finally:
             writer.close()
@@ -207,9 +207,9 @@ class EgressProxy:
     async def _authorize(
         self, host: str, port: int, allow: list[str]
     ) -> tuple[list[str], str]:
-        """``([ips_validados], "")`` se permitido; ``([], motivo)`` se recusado."""
+        """``([validated_ips], "")`` if allowed; ``([], reason)`` if refused."""
         if not host_allowed(host, port, allow):
-            return [], "destino fora da lista permitida"
+            return [], "destination not in the allowed list"
         try:
             infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=1)
         except OSError:

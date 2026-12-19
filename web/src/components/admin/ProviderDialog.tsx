@@ -3,16 +3,16 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Diálogo wide de criação/edição de um provedor (base URL + chave de API +
-// flag local/privado + fallback legado de env var).
+// Wide dialog to create/edit a provider (base URL + API key +
+// local/private flag + legacy env var fallback).
 //
-// A chave nunca volta do servidor: o GET só traz has_key e aqui não há
-// pré-população — "chave configurada ✓" + "Substituir" revelam o campo
-// secret. Na escrita, api_key ausente/null não altera a chave existente e
-// "" remove (explicado no help do campo). O valor fica criptografado
-// (Fernet) no servidor e só sai dele para chamar o provedor por dentro.
-// Excluir provedor com modelos ligados falha 409 provider_in_use — o
-// motivo aparece no banner local do diálogo.
+// The key never comes back from the server: GET only returns has_key and there is
+// no pre-population here — "key configured ✓" + "Replace" reveal the
+// secret field. On write, absent/null api_key leaves the existing key unchanged and
+// "" removes it (explained in the field help). The value is stored encrypted
+// (Fernet) on the server and only leaves it to call the provider from inside.
+// Deleting a provider with linked models fails 409 provider_in_use — the
+// reason shows in the dialog local banner.
 
 import { useEffect, useState } from "react";
 import { useT } from "../../i18n";
@@ -30,7 +30,7 @@ import {
   type ProviderWrite,
 } from "../../apiModels";
 
-// Texto traduzido com um trecho em <strong>: a chave leva o marcador no lugar do trecho.
+// Translated text with a <strong> span: the key carries the marker in place of the span.
 const SPLIT = "\u0001";
 function withStrong(text: string, strong: string) {
   const [a, b] = text.split(SPLIT);
@@ -43,8 +43,8 @@ function withStrong(text: string, strong: string) {
   );
 }
 
-// Mesmos patterns aceitos pelo servidor — validamos local para feedback
-// imediato, mas o motivo definitivo de qualquer erro vem do backend.
+// Same patterns the server accepts — validated locally for immediate
+// feedback, but the final reason for any error comes from the backend.
 const NAME_MAX = 100;
 const ENV_RE = /^[A-Z][A-Z0-9_]*$/;
 const URL_RE = /^https?:\/\/\S+/;
@@ -67,14 +67,14 @@ function formFrom(row: ProviderRow | null): FormState {
   };
 }
 
-/** Intenção sobre a chave armazenada: manter, substituir (campo digitado)
- * ou remover — remover é ação EXPLÍCITA, nunca "campo vazio + salvar". */
+/** Intent on the stored key: keep, replace (typed field)
+ * or remove — remove is an EXPLICIT action, never "empty field + save". */
 type KeyMode = "keep" | "replace" | "remove";
 
-/** Monta o corpo da escrita com a semântica da chave do servidor (ausente =
- * não altera, "" = remove, valor = cifra e grava): só envia api_key quando
- * algo foi digitado, ou "" quando o admin escolheu "Remover chave". O valor
- * digitado vai exato (sem trim). */
+/** Builds the write body with the server key semantics (absent =
+ * unchanged, "" = remove, value = encrypt and store): only sends api_key when
+ * something was typed, or "" when the admin chose "Remove key". The typed
+ * value goes exactly as is (no trim). */
 function payloadOf(form: FormState, apiKey: string, keyMode: KeyMode): ProviderWrite {
   const body: ProviderWrite = {
     name: form.name.trim(),
@@ -95,7 +95,7 @@ export function ProviderDialog({
   onSaved,
 }: {
   open: boolean;
-  /** Row selecionada — null = criação. */
+  /** Selected row — null = create. */
   provider: ProviderRow | null;
   onClose: () => void;
   onSaved: () => void;
@@ -103,18 +103,18 @@ export function ProviderDialog({
   const { t } = useT();
   const editing = provider !== null;
   const [form, setForm] = useState<FormState>(() => formFrom(provider));
-  // Estado do campo secret — nunca pré-populado: o servidor não devolve a
-  // chave (só has_key) e não há como nem motivo reconstruí-la aqui.
+  // Secret field state — never pre-populated: the server does not return the
+  // key (only has_key) and there is no way or reason to rebuild it here.
   const [apiKey, setApiKey] = useState("");
   const [keyMode, setKeyMode] = useState<KeyMode>("keep");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  // "Testar conexão": probe server-side com a chave JÁ SALVA do provedor.
+  // "Test connection": server-side probe with the provider ALREADY SAVED key.
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
 
-  // Re-sincroniza quando o diálogo abre para outro provedor (ou p/ criação).
+  // Re-syncs when the dialog opens for another provider (or for creation).
   useEffect(() => {
     if (open) {
       setForm(formFrom(provider));
@@ -130,8 +130,8 @@ export function ProviderDialog({
 
   const nameOk = form.name.trim().length > 0 && form.name.trim().length <= NAME_MAX;
   const urlOk = URL_RE.test(form.base_url.trim());
-  // Env var virou fallback legado — vazio vale (a chave configurada ou a
-  // ausência de auth de provedores locais cobre o resto).
+  // Env var became a legacy fallback — empty is valid (the configured key or the
+  // absence of auth on local providers covers the rest).
   const envOk = form.api_key_env.trim() === "" || ENV_RE.test(form.api_key_env.trim());
   const canSave = nameOk && urlOk && envOk && !saving;
 
@@ -184,7 +184,7 @@ export function ProviderDialog({
       onSaved();
       onClose();
     } catch (e) {
-      // 409 típico: provider_in_use — modelos ainda ligados a ele.
+      // Typical 409: provider_in_use — models still linked to it.
       setError(describeModelError(e));
     }
   }
@@ -249,8 +249,8 @@ export function ProviderDialog({
               <p className="model-field-hint">{t("admin.providerDialog.nameLocked")}</p>
             )}
           </label>
-          {/* div, não label: com botões dentro, clicar no rótulo acionaria
-              o primeiro botão (button é "labelable"). */}
+          {/* div, not label: with buttons inside, clicking the label would trigger
+              the first button (button is "labelable"). */}
           <div className="model-field">
             <span>{t("admin.providerDialog.apiKey")}</span>
             {hasKey && keyMode === "keep" ? (

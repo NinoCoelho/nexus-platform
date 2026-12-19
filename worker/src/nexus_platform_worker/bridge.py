@@ -3,12 +3,12 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Proxy stub de tool local — o spec é do nexus, a EXECUÇÃO é no satélite.
+"""Local-tool proxy stub — the spec is nexus's, EXECUTION happens on the satellite.
 
-O handler POSTa no gateway (/internal/bridge/dispatch, auth por token
-efêmero de instância); o relay hub roteia ao satélite conectado. Sem
-satélite ⇒ device_offline volta como resultado de tool (o loop do nexus
-decide o que fazer) — nunca exceção crua pro LLM.
+The handler POSTs to the gateway (/internal/bridge/dispatch, auth by ephemeral
+instance token); the relay hub routes to the connected satellite. Without a
+satellite ⇒ device_offline comes back as a tool result (the nexus loop
+decides what to do) — never a raw exception to the LLM.
 """
 
 from __future__ import annotations
@@ -22,15 +22,15 @@ import httpx
 _DEFAULT_TIMEOUT_MS = 600_000
 
 
-# Decide a confirmação do usuário: None = rodar no servidor; APPROVE_WAIT =
-# esperar o computador (park, como sempre); outro texto = resultado final da
-# tool (negado, expirado ou "parked" — o loop trata o sentinel do ask_user).
+# Decides the user's confirmation: None = run on the server; APPROVE_WAIT =
+# wait for the computer (park, as always); any other text = the tool's final
+# result (denied, expired or "parked" — the loop handles the ask_user sentinel).
 APPROVE_WAIT = "__wait_for_device__"
 Approver = Callable[[dict[str, Any]], Awaitable[str | None]]
 
 
 def _session_id() -> str:
-    """Sessão do turno em curso (contextvar do core); "" fora de um turno."""
+    """Session of the turn in progress (core contextvar); "" outside a turn."""
     try:
         from platform_core.agent.context import CURRENT_SESSION_ID
 
@@ -40,10 +40,10 @@ def _session_id() -> str:
 
 
 def _bot_identity() -> dict[str, str] | None:
-    """Bot dono da sessão em curso: ``{id, name, color}``, para o cursor do desktop.
+    """Bot that owns the session in progress: ``{id, name, color}``, for the desktop cursor.
 
-    Sessão sem projeto = chat do coordenador (master). Best-effort: sem store/sessão ⇒ None
-    (o satélite usa um cursor neutro). Vai no CORPO do dispatch, nunca em ``args`` (modelo).
+    A session without a project = the coordinator's (master) chat. Best-effort: no store/session ⇒ None
+    (the satellite uses a neutral cursor). Goes in the dispatch BODY, never in ``args`` (model).
     """
     sid = _session_id()
     if not sid:
@@ -61,7 +61,7 @@ def _bot_identity() -> dict[str, str] | None:
 
 
 def _wants_stream() -> bool:
-    """Streaming parcial só quando há para onde mandar (app do core ligou o sink)."""
+    """Partial streaming only when there is somewhere to send it (the core app turned on the sink)."""
     try:
         from platform_core.agent import tool_progress
 
@@ -73,11 +73,11 @@ def _wants_stream() -> bool:
 async def _post_streaming(
     client: httpx.AsyncClient, url: str, headers: dict[str, str], body: dict[str, Any]
 ) -> httpx.Response:
-    """POST com `stream: true`: repassa `tool_progress` ao vivo e devolve o
-    resultado final como uma Response comum (o resto do proxy não muda).
+    """POST with `stream: true`: relays `tool_progress` live and returns the
+    final result as an ordinary Response (the rest of the proxy does not change).
 
-    Respostas que não são NDJSON (409 de confirmação, 413 de cota, erros) vêm
-    como JSON normal e são devolvidas intactas.
+    Responses that are not NDJSON (409 confirmation, 413 quota, errors) come
+    as normal JSON and are returned intact.
     """
     import base64
 
@@ -109,7 +109,7 @@ async def _post_streaming(
                 )
             elif kind == "tool_result":
                 final = frame
-    if final is None:  # gateway caiu no meio do stream
+    if final is None:  # gateway died mid-stream
         return httpx.Response(
             502,
             json={"error": {"code": "stream_interrupted",
@@ -119,9 +119,9 @@ async def _post_streaming(
 
 
 def _annotate_destination(text: str, last: dict[str, str], sid: str) -> str:
-    """Destino é parte da operação: marca de onde veio o resultado e, se mudou
-    em relação ao comando anterior da conversa, avisa o modelo — nada de
-    `cd`/env/processo de fundo "sumindo" sem explicação."""
+    """Destination is part of the operation: marks where the result came from and, if it changed
+    relative to the previous command of the conversation, warns the model — no
+    `cd`/env/background process "vanishing" without explanation."""
     try:
         data = json.loads(text)
     except ValueError:
@@ -135,7 +135,7 @@ def _annotate_destination(text: str, last: dict[str, str], sid: str) -> str:
     kind = executed.get("kind") if isinstance(executed, dict) else "device"
     if not isinstance(executed, dict):
         result["executed_on"] = {"kind": "device"}
-    # multi-satélite: trocar de computador também é mudança de destino
+    # multi-satellite: switching computers is also a destination change
     alias = executed.get("alias") if isinstance(executed, dict) else None
     place = f"{kind}:{alias}" if alias else kind
     prev = last.get(sid)
@@ -162,12 +162,12 @@ def make_bridge_proxy(
     tool: str,
     approve: Approver | None = None,
 ) -> Any:
-    """Retorna um handler async compatível com _SimpleToolHandler.
+    """Returns an async handler compatible with _SimpleToolHandler.
 
-    ``approve`` só é usado quando o gateway responde 409
-    ``confirmation_required`` (terminal no servidor, sem satélite): o worker
-    pergunta ao usuário no chat e reenvia com ``confirmed=true`` no CORPO do
-    dispatch — nunca em ``args``, que o modelo controla.
+    ``approve`` is only used when the gateway answers 409
+    ``confirmation_required`` (terminal on the server, no satellite): the worker
+    asks the user in the chat and resends with ``confirmed=true`` in the BODY of the
+    dispatch — never in ``args``, which the model controls.
     """
     last_destination: dict[str, str] = {}
 
@@ -191,8 +191,8 @@ def make_bridge_proxy(
         if tool == "terminal" and _wants_stream():
             body["stream"] = True
         if tool == "terminal":
-            # skill ativa da sessão (`runs_on`): o gateway só a usa para decidir
-            # o destino sem perguntar; nunca vem de `args` (modelo).
+            # active skill of the session (`runs_on`): the gateway only uses it to decide
+            # the destination without asking; it never comes from `args` (model).
             try:
                 from platform_core.skills import active as active_skill
 
@@ -209,7 +209,7 @@ def make_bridge_proxy(
 
     async def _bridge_call(args: dict[str, Any]) -> str:
         timeout_ms = int(args.get("timeout_ms") or _DEFAULT_TIMEOUT_MS)
-        # `confirmed` só o worker define (corpo do dispatch), nunca o modelo
+        # `confirmed` is set only by the worker (dispatch body), never by the model
         args = {k: v for k, v in args.items() if k != "confirmed"}
         try:
             async with httpx.AsyncClient(timeout=timeout_ms / 1000.0 + 10.0) as client:
@@ -224,13 +224,13 @@ def make_bridge_proxy(
                             return verdict
                         else:
                             resp = await _post(client, args, timeout_ms, confirmed=True)
-        except Exception as exc:  # rede/gateway fora — erro claro pro loop
+        except Exception as exc:  # network/gateway down — clear error for the loop
             return json.dumps({"ok": False, "error": {"code": "bridge_unreachable", "message": str(exc)}})
         if resp.status_code == 200:
             if tool == "terminal":
                 return _annotate_destination(resp.text, last_destination, _session_id())
             return resp.text
-        # device_offline / timeout / protocol_mismatch etc. — texto do erro
+        # device_offline / timeout / protocol_mismatch etc. — error text
         return json.dumps({"ok": False, "error": _error_of(resp)})
 
     return _bridge_call

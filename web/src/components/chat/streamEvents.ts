@@ -3,8 +3,8 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-/** Reducers puros sobre a lista de mensagens, usados pelo laço do stream.
- * Todos operam na ÚLTIMA mensagem do assistente (a bolha do turno em curso). */
+/** Pure reducers over the message list, used by the stream loop.
+ * All operate on the LAST assistant message (the bubble of the turn in progress). */
 import type { Msg, ToolStep } from "./chatUtils";
 import { t } from "../../i18n";
 
@@ -24,8 +24,8 @@ export function patchLastAssistant(prev: Msg[], fn: (m: Msg) => Msg): Msg[] {
 
 export const appendDelta = (prev: Msg[], text: string) =>
   patchLastAssistant(prev, (m) => {
-    // Texto que retoma depois de uma ferramenta não pode colar no anterior
-    // ("…referências).Núcleo lido"): abre um parágrafo novo.
+    // Text that resumes after a tool must not stick to the previous one
+    // ("…references).Core read"): open a new paragraph.
     const glue = m.gapBeforeText && m.content && !/\s$/.test(m.content) && !/^\s/.test(text) ? "\n\n" : "";
     return { ...m, content: m.content + glue + text, gapBeforeText: false };
   });
@@ -39,7 +39,7 @@ export const appendReasoning = (prev: Msg[], text: string) =>
 export const setBot = (prev: Msg[], bot: Msg["bot"]) =>
   patchLastAssistant(prev, (m) => ({ ...m, bot }));
 
-/** Bolha assistente vazia (sem texto nem ferramentas) é ruído — remove. */
+/** An empty assistant bubble (no text or tools) is noise — remove it. */
 export function dropEmptyAssistant(prev: Msg[]): Msg[] {
   const last = prev[prev.length - 1];
   return last && last.role === "assistant" && !last.content && !last.tools?.length
@@ -52,7 +52,7 @@ function asText(v: unknown): string | undefined {
   return typeof v === "string" ? v : JSON.stringify(v);
 }
 
-/** Heurística: o motor devolve erro de ferramenta como texto/JSON. */
+/** Heuristic: the engine returns tool errors as text/JSON. */
 function looksLikeError(result: string | undefined): boolean {
   if (!result) return false;
   const head = result.trimStart();
@@ -61,12 +61,12 @@ function looksLikeError(result: string | undefined): boolean {
     try {
       const o = JSON.parse(head) as { ok?: unknown; error?: unknown };
       return o.ok === false || (typeof o.error === "string" && o.error !== "");
-    } catch { /* preview truncado — não é erro comprovado */ }
+    } catch { /* truncated preview — not a confirmed error */ }
   }
   return false;
 }
 
-/** Evento `tool`: sem resultado = início; com resultado = fim da chamada. */
+/** `tool` event: no result = start; with a result = end of the call. */
 export function applyToolEvent(prev: Msg[], e: ToolEvent, now = Date.now()): Msg[] {
   const name = e.name || t("chat.tools.fallbackName");
   const result = asText(e.result ?? e.result_preview);
@@ -94,7 +94,7 @@ export function applyToolEvent(prev: Msg[], e: ToolEvent, now = Date.now()): Msg
       result,
       status: looksLikeError(result) ? "error" : "done",
       durationMs: now - s.startedAt,
-      progress: undefined, // o resultado final substitui a saída parcial
+      progress: undefined, // the final result replaces the partial output
     });
     if (idx >= 0) tools[idx] = done(tools[idx]);
     else tools.push(done({ id: `t${tools.length}`, callId: e.call_id, name, args: e.args, status: "running", startedAt: now }));
@@ -102,7 +102,7 @@ export function applyToolEvent(prev: Msg[], e: ToolEvent, now = Date.now()): Msg
   });
 }
 
-/** Fim do turno: nada fica "rodando" para sempre. */
+/** End of turn: nothing stays "running" forever. */
 export function settleTools(prev: Msg[], now = Date.now()): Msg[] {
   return prev.map((m) =>
     m.tools?.some((s) => s.status === "running")

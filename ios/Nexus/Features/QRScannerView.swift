@@ -7,11 +7,11 @@ import AVFoundation
 import SwiftUI
 import VisionKit
 
-/// Leitor de QR em tela cheia (VisionKit). Entrega o texto do primeiro QR lido.
+/// Full-screen QR scanner (VisionKit). Delivers the text of the first QR read.
 struct QRScannerView: UIViewControllerRepresentable {
     var onCode: (String) -> Void
 
-    /// O aparelho tem câmera/chip capaz de ler QR (falso no simulador).
+    /// The device has a camera/chip able to read QR codes (false on the simulator).
     static var isSupported: Bool { DataScannerViewController.isSupported }
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
@@ -57,7 +57,7 @@ struct QRScannerView: UIViewControllerRepresentable {
     }
 }
 
-/// Estado da permissão da câmera para a tela inicial.
+/// Camera permission state for the start screen.
 enum CameraAccess {
     case granted, denied, unsupported
 

@@ -4,9 +4,9 @@
 // Commercial use requires a separate license.
 
 /**
- * ImportModal — assistente de importação para o Vault (zip ou arquivos/pastas
- * soltos): seleção → formato de exportação → CSV → processamento → confirmação
- * → progresso (SSE) → revisão de CSV→app → concluído.
+ * ImportModal — import wizard for the Vault (zip or loose files/folders):
+ * selection → export format → CSV → processing → confirmation
+ * → progress (SSE) → CSV→app review → done.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check } from "lucide-react";
@@ -165,7 +165,7 @@ export default function ImportModal({ source, initialTree, stats, exportFormat, 
     }
   };
 
-  // Terminou o stream de importação: segue para a revisão de CSV→app ou conclui.
+  // Import stream finished: proceeds to the CSV→app review or completes.
   useEffect(() => {
     if (step === "importing" && importStats) {
       if (csvAppPaths.length > 0 && csvApps.length > 0) {
@@ -212,7 +212,7 @@ export default function ImportModal({ source, initialTree, stats, exportFormat, 
   const cancel = () => {
     abortRef.current?.abort();
     if (source.type === "zip" && step === "importing") void cancelZipImport(source.importId);
-    // Importação parcial já gravou arquivos: avisa o pai para recarregar a árvore.
+    // Partial import already wrote files: tells the parent to reload the tree.
     if (step === "importing" || step === "csv_migrating") onComplete();
     onClose();
   };
@@ -273,7 +273,7 @@ export default function ImportModal({ source, initialTree, stats, exportFormat, 
       open
       wide
       title={t("apps.import.title")}
-      // Durante a importação só o botão Cancelar encerra (Esc/clique fora não).
+      // During import only the Cancel button closes (Esc/click outside do not).
       onClose={() => { if (!busy) cancel(); }}
       actions={
         <>

@@ -3,21 +3,21 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Seletor compacto de modelo para o composer do chat — menu de DOIS níveis.
+// Compact model picker for the chat composer — TWO-level menu.
 //
-// 1º nível: as estratégias (Auto · Econômico · Balanceado · Desempenho ·
-// Somente local) + "Mais modelos…"; 2º nível: flyout com os modelos
-// concretos do catálogo (GET /api/models), marcando "· padrão" no default.
-// A interface continua `<ModelPicker value onChange />` — o menu de dois
-// níveis é interno; o valor segue o contrato do payload do chat:
-// "auto" | "strategy:<id>" | nome real. O Chat persiste em localStorage
-// ("nxp-chat-model") e só inclui `model` no payload quando ≠ "auto".
+// 1st level: the strategies (Auto · Economy · Balanced · Performance ·
+// Local only) + "More models…"; 2nd level: flyout with the concrete
+// catalog models (GET /api/models), marking "· default" on the default.
+// The interface stays `<ModelPicker value onChange />` — the two-level
+// menu is internal; the value follows the chat payload contract:
+// "auto" | "strategy:<id>" | real name. Chat persists it in localStorage
+// ("nxp-chat-model") and only includes `model` in the payload when ≠ "auto".
 //
-// Degradação: se o valor salvo deixou de existir no catálogo (modelo
-// removido/restrito ao grupo, ou estratégia que o gateway não conhece
-// ainda), volta para "auto". Sem catálogo (rota falhou) o menu abre mesmo
-// assim com as cinco estratégias fixas — escolher uma que o gateway não
-// conhece produz erro claro no send, não quebra o composer.
+// Degradation: if the saved value no longer exists in the catalog (model
+// removed/restricted to the group, or a strategy the gateway does not know
+// yet), it falls back to "auto". Without a catalog (route failed) the menu still opens
+// with the five fixed strategies — picking one the gateway does not
+// know yields a clear error on send, it does not break the composer.
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
@@ -35,8 +35,8 @@ import "../styles/models.css";
 export const CHAT_MODEL_KEY = "nxp-chat-model";
 export const AUTO_CHAT_MODEL = "auto";
 
-/** Valor persistido do seletor — default "auto" (Storage indisponível não
- * quebra nada: o picker volta ao "auto" em memória). */
+/** Persisted picker value — default "auto" (unavailable Storage does not
+ * break anything: the picker falls back to "auto" in memory). */
 export function loadChatModel(): string {
   try {
     return localStorage.getItem(CHAT_MODEL_KEY) ?? AUTO_CHAT_MODEL;
@@ -45,15 +45,15 @@ export function loadChatModel(): string {
   }
 }
 
-/** Rótulo do valor atual no gatilho compacto. */
+/** Label of the current value on the compact trigger. */
 function valueLabel(v: string): string {
   if (v === AUTO_CHAT_MODEL) return strategyLabel("automatic");
   if (v.startsWith("strategy:")) return strategyLabel(v.slice("strategy:".length));
   return v;
 }
 
-/** No modo plano o seletor vira uma matriz: cada opção tem uma célula de Plano e uma de Execução
- * (quem planeja e quem executa o plano aprovado). Auto também é escolhível nas duas. */
+/** In plan mode the picker becomes a matrix: each option has a Plan cell and an Execution cell
+ * (who plans and who executes the approved plan). Auto is also selectable in both. */
 export type ModelMatrix = {
   plan: string;
   execute: string;
@@ -70,7 +70,7 @@ export function ModelPicker({
   value: string;
   onChange: (model: string) => void;
   matrix?: ModelMatrix;
-  /** Avisa os padrões por papel do gateway quando o catálogo chega. */
+  /** Reports the gateway per-role defaults when the catalog arrives. */
   onDefaults?: (d: RoleDefaults) => void;
 }) {
   const { t } = useT();
@@ -89,9 +89,9 @@ export function ModelPicker({
           plan: data.models.find((m) => m.default_plan)?.name,
           execute: data.models.find((m) => m.default_execute)?.name,
         });
-        // Valor que saiu do catálogo volta para "auto" — nome explícito ou
-        // estratégia desconhecida falharia no gateway. Só decide DEPOIS do
-        // fetch (um catálogo vazio em carregamento não derruba a escolha).
+        // Value that left the catalog falls back to "auto" — an explicit name or
+        // unknown strategy would fail at the gateway. Only decides AFTER the
+        // fetch (an empty catalog while loading does not drop the choice).
         if (value === AUTO_CHAT_MODEL) return;
         const knownStrategy =
           value.startsWith("strategy:") && data.strategies.includes(value.slice("strategy:".length));
@@ -101,16 +101,16 @@ export function ModelPicker({
         if ((!knownStrategy && !knownModel) || brokenStrategy) onChange(AUTO_CHAT_MODEL);
       })
       .catch(() => {
-        /* sem catálogo visível: o menu segue com as estratégias fixas */
+        /* no visible catalog: the menu keeps the fixed strategies */
       });
     return () => {
       alive = false;
     };
-    // one-shot: valida o valor persistido contra o catálogo do primeiro mount
+    // one-shot: validates the persisted value against the catalog on first mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Fecha ao clicar fora ou com Escape (o flyout fecha junto com a raiz).
+  // Closes on outside click or Escape (the flyout closes with the root).
   useEffect(() => {
     if (!open) return;
     const close = () => {
@@ -140,8 +140,8 @@ export function ModelPicker({
     close();
   };
 
-  // Estratégias do menu: o que o gateway anuncia (lista fixa no contrato);
-  // sem anúncio (gateway velho / rota falhou), as cinco fixas.
+  // Menu strategies: what the gateway announces (fixed list in the contract);
+  // with no announcement (old gateway / route failed), the five fixed ones.
   const strategies = catalog.strategies.length
     ? ALL_STRATEGIES.filter((id) => catalog.strategies.includes(id))
     : ALL_STRATEGIES;

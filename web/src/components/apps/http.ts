@@ -4,25 +4,25 @@
 // Commercial use requires a separate license.
 
 /**
- * Ponte entre os clientes de API portados do nexus original e o gateway.
+ * Bridge between the API clients ported from the original nexus and the gateway.
  *
- * Os módulos em `./api/*` foram copiados do nexus original quase sem
- * mudanças: lá eles chamavam `fetch(`${BASE}/…`)` direto no engine, sem
- * autenticação. Aqui o mesmo engine fica atrás do gateway (`/api/{path}` →
- * worker do usuário) e toda chamada precisa do Bearer do login. Por isso cada
- * módulo importa `appFetch as fetch` daqui: o código portado não muda e todas
- * as chamadas saem autenticadas.
+ * The modules in `./api/*` were copied from the original nexus almost
+ * unchanged: there they called `fetch(`${BASE}/…`)` straight on the engine, with no
+ * authentication. Here the same engine sits behind the gateway (`/api/{path}` →
+ * user worker) and every call needs the login Bearer. So each
+ * module imports `appFetch as fetch` from here: the ported code does not change and all
+ * calls go out authenticated.
  *
- * `EventSource` não manda o header Authorization, então os canais SSE usam
- * `subscribeSse`, que lê o stream via fetch (`sseStream` de `../../api`).
+ * `EventSource` does not send the Authorization header, so SSE channels use
+ * `subscribeSse`, which reads the stream via fetch (`sseStream` from `../../api`).
  */
 import { ApiError, getToken, sseStream } from "../../api";
 import { errorMessage } from "../../i18n";
 
-/** Prefixo das rotas do engine no gateway. Nunca termina com barra. */
+/** Prefix of the engine routes on the gateway. Never ends with a slash. */
 export const BASE = "/api";
 
-/** `fetch` com o Bearer do usuário logado. Mesma assinatura do global. */
+/** `fetch` with the logged-in user's Bearer. Same signature as the global. */
 export function appFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const token = getToken();
   const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
@@ -30,8 +30,8 @@ export function appFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
   return fetch(input, { ...(init ?? {}), headers });
 }
 
-/** Erro legível de uma resposta HTTP não-ok: `code` do gateway → `err.<code>` traduzido;
- * sem `code`/`detail` usa `fallback` (se dado) ou o genérico de `errorMessage`. */
+/** Readable error from a non-ok HTTP response: gateway `code` → translated `err.<code>`;
+ * without `code`/`detail` uses `fallback` (if given) or the generic `errorMessage`. */
 export async function httpError(res: Response, fallback?: string): Promise<Error> {
   const body: unknown = await res.json().catch(() => ({}));
   const b = (body && typeof body === "object" ? body : {}) as { code?: unknown; detail?: unknown };
@@ -42,15 +42,15 @@ export async function httpError(res: Response, fallback?: string): Promise<Error
 export type SseHandler = (kind: string, data: Record<string, unknown>) => void;
 
 /**
- * Assina um canal SSE GET autenticado. Reconecta com backoff (1s → 15s) se a
- * conexão cair (o backoff volta a 1s quando a conexão ficou aberta >5s, mesmo
- * sem frames); para de vez ao chamar a função devolvida. `onReconnect` roda a
- * cada nova tentativa depois de uma queda, para o chamador recuperar o que
- * possa ter perdido no intervalo. `onOpen` roda uma vez a cada conexão
- * estabelecida (inclusive a 1ª): o canal não tem replay, então quem assina
- * recupera aqui o que foi publicado antes da assinatura existir.
+ * Subscribes to an authenticated GET SSE channel. Reconnects with backoff (1s → 15s) if the
+ * connection drops (backoff resets to 1s when the connection stayed open >5s, even
+ * without frames); stops for good when the returned function is called. `onReconnect` runs on
+ * each new attempt after a drop, so the caller can recover whatever
+ * it may have missed in the meantime. `onOpen` runs once per established
+ * connection (including the 1st): the channel has no replay, so the subscriber
+ * recovers here what was published before the subscription existed.
  *
- * `kind` vem do `event:` do frame ou, na falta dele, de `data.kind`/`data.type`.
+ * `kind` comes from the frame's `event:` or, failing that, from `data.kind`/`data.type`.
  */
 export function subscribeSse(
   path: string,
@@ -67,7 +67,7 @@ export function subscribeSse(
     while (!stopped) {
       ctrl = new AbortController();
       if (reconnecting) {
-        try { onReconnect?.(); } catch { /* callback com erro não derruba o canal */ }
+        try { onReconnect?.(); } catch { /* a throwing callback does not bring down the channel */ }
       }
       const openedAt = Date.now();
       try {
@@ -83,11 +83,11 @@ export function subscribeSse(
           try {
             onEvent(kind, data);
           } catch {
-            /* um listener com erro não derruba o canal */
+            /* a throwing listener does not bring down the channel */
           }
         }
       } catch {
-        /* conexão caiu ou foi abortada */
+        /* connection dropped or was aborted */
       }
       if (stopped) break;
       if (Date.now() - openedAt > 5000) delay = 1000;

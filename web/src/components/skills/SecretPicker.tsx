@@ -3,8 +3,8 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Seletor de segredos: lista as credenciais do usuário para declarar
-// `requires_keys` sem digitar o nome à mão (ou aceita um nome novo).
+// Secrets picker: lists the user's credentials to declare
+// `requires_keys` without typing the name by hand (or accepts a new name).
 
 import { useEffect, useRef, useState } from "react";
 import { KeyRound, Plus } from "lucide-react";
@@ -36,7 +36,7 @@ export function SecretPicker({ taken, onPick }: { taken: string[]; onPick: (name
   const free = creds.filter((c) => !taken.includes(c.name) && c.name.toLowerCase().includes(term.toLowerCase()));
   const canNew = term && !taken.includes(term) && !creds.some((c) => c.name === term);
 
-  // o nome vai em <span>: separa a frase no ponto do placeholder (tradução pode reordenar)
+  // the name goes in a <span>: splits the sentence at the placeholder point (translation may reorder)
   const useNew = t("skills.picker.useNew", { name: "\u0000" }).split("\u0000");
 
   function pick(name: string) {

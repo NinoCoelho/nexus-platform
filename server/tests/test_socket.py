@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Tool `socket` no servidor: política do grupo, anti-SSRF e despacho."""
+"""Tool `socket` on the server: group policy, anti-SSRF and dispatch."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ def test_allowlist_matching():
     assert allowed_entry(p, "a.com", 25) and not allowed_entry(p, "a.com", 26)
     assert allowed_entry(p, "x.corp.io", 1234) and not allowed_entry(p, "corp.io", 1)
     assert not allowed_entry(p, "evil-a.com", 25)
-    assert not allowed_entry(SocketPolicy(), "a.com", 25)  # vazia nega tudo
+    assert not allowed_entry(SocketPolicy(), "a.com", 25)  # empty denies everything
 
 
 @pytest.mark.parametrize("entry", ["*", "*:*"])
@@ -44,7 +44,7 @@ def test_allow_all_matches_any_destination(entry):
     p = SocketPolicy(allow=(entry,))
     assert allowed_entry(p, "a.dns.br", 53) and allowed_entry(p, "x.org", 25)
     assert ip_permitted("8.8.8.8", entry)
-    assert not ip_permitted("127.0.0.1", entry)  # allow-all não abre rede interna
+    assert not ip_permitted("127.0.0.1", entry)  # allow-all does not open the internal network
     assert not ip_permitted("169.254.169.254", entry)
 
 
@@ -177,7 +177,7 @@ async def test_send_base64_tolerates_whitespace_and_missing_padding():
     srv = await asyncio.start_server(handle, "127.0.0.1", 0)
     port = srv.sockets[0].getsockname()[1]
     async with srv:
-        # "abc" = YWJj ; com espaço no meio; "ab" = YWI= sem padding
+        # "abc" = YWJj ; with space in the middle; "ab" = YWI= without padding
         code, _, _ = await _call(SocketPolicy(allow=(f"127.0.0.1:{port}",)),
                                  {"host": "127.0.0.1", "port": port, "send_base64": "YW Jj"})
         code2, body2, _ = await _call(SocketPolicy(allow=("a.com:1",)),
@@ -199,7 +199,7 @@ def _mx_reply(query: bytes, *, tc: bool = False) -> bytes:
     flags = 0x8180 | (0x0200 if tc else 0)
     if tc:
         return qid + struct.pack(">HHHHH", flags, 1, 0, 0, 0) + question
-    exch = b"\x04mail\xc0\x0c"  # "mail" + ponteiro p/ o nome da pergunta
+    exch = b"\x04mail\xc0\x0c"  # "mail" + pointer to the question name
     rr = b"\xc0\x0c" + struct.pack(">HHIH", 15, 1, 300, 2 + len(exch)) + struct.pack(">H", 10) + exch
     return qid + struct.pack(">HHHHH", flags, 1, 1, 0, 0) + question + rr
 
@@ -228,7 +228,7 @@ async def test_dns_mode_over_udp_and_tcp_fallback_on_truncation():
 
         def datagram_received(self, data, addr):
             state["udp"] += 1
-            self.t.sendto(_mx_reply(data, tc=True), addr)  # força TC → TCP
+            self.t.sendto(_mx_reply(data, tc=True), addr)  # forces TC → TCP
 
     transport, _ = await loop.create_datagram_endpoint(Dns, local_addr=("127.0.0.1", 0))
     port = transport.get_extra_info("sockname")[1]
@@ -257,7 +257,7 @@ async def test_dns_mode_over_udp_and_tcp_fallback_on_truncation():
 
 async def test_dns_mode_respects_allowlist():
     code, body, _ = await _call(SocketPolicy(allow=("1.1.1.1:53",)), {"dns": {"name": "a.com"}})
-    assert code == 403 and body["error"]["code"] == "destination_not_allowed"  # 8.8.8.8 não liberado
+    assert code == 403 and body["error"]["code"] == "destination_not_allowed"  # 8.8.8.8 not allowed
 
 
 async def test_dns_invalid_args():
@@ -266,7 +266,7 @@ async def test_dns_invalid_args():
 
 
 async def test_connect_only_returns_fast_without_reading():
-    async def silent(reader, writer):  # aceita e nunca responde; fecha quando o cliente sai
+    async def silent(reader, writer):  # accepts and never replies; closes when the client leaves
         await reader.read()
         writer.close()
 
@@ -286,11 +286,11 @@ from nexus_platform_server.socket_policy import allowed_host_entry  # noqa: E402
 
 def test_icmp_checksum_and_reply_parsing():
     pkt = icmp_ping.build_echo(0x1234, 7, b"abcd")
-    assert icmp_ping._checksum(pkt) == 0  # checksum válido soma a zero
+    assert icmp_ping._checksum(pkt) == 0  # a valid checksum sums to zero
     reply = b"\x00\x00\x00\x00\x12\x34\x00\x07abcd"
     assert icmp_ping.parse_reply(reply) == (7, 0)
-    assert icmp_ping.parse_reply(b"\x45" + b"\x00" * 19 + reply) == (7, 0)  # com cabeçalho IP (macOS)
-    assert icmp_ping.parse_reply(b"\x08\x00\x00\x00\x12\x34\x00\x07") is None  # é um request
+    assert icmp_ping.parse_reply(b"\x45" + b"\x00" * 19 + reply) == (7, 0)  # with IP header (macOS)
+    assert icmp_ping.parse_reply(b"\x08\x00\x00\x00\x12\x34\x00\x07") is None  # it's a request
 
 
 def test_ping_allowlist_ignores_port():
@@ -308,7 +308,7 @@ async def test_ping_flow_with_fake_icmp_and_audit():
                 "min_ms": 1.0, "avg_ms": 1.5, "max_ms": 2.0, "replies": []}
 
     async def resolver(host, port):
-        return ["2001:db8::1", "93.184.216.34"]  # v6 ignorado, v4 público usado
+        return ["2001:db8::1", "93.184.216.34"]  # v6 ignored, public v4 used
 
     store = Store()
     r = await server_socket(store=store, user={"id": "u1"}, policy=SocketPolicy(allow=("example.com:80",)),
@@ -332,7 +332,7 @@ async def test_ping_denied_and_private_blocked():
 
 async def test_ping_reports_icmp_unavailable():
     async def nope(ip, **kw):
-        raise icmp_ping.IcmpUnavailable("sem permissão")
+        raise icmp_ping.IcmpUnavailable("no permission")
 
     r = await server_socket(store=Store(), user={"id": "u1"}, policy=SocketPolicy(allow=("*",)),
                             args={"host": "8.8.8.8", "ping": {}}, ping_fn=nope)
@@ -344,11 +344,11 @@ async def test_real_icmp_to_loopback_when_permitted():
         res = await icmp_ping.ping("127.0.0.1", count=2, per_reply_timeout=1.0,
                                    deadline=__import__("time").monotonic() + 5)
     except icmp_ping.IcmpUnavailable:
-        pytest.skip("ICMP sem privilégio indisponível neste host")
+        pytest.skip("unprivileged ICMP unavailable on this host")
     assert res["sent"] == 2 and res["received"] == 2 and res["loss_pct"] == 0.0
 
 
-# --- diálogo multi-passo (SMTP) ---------------------------------------------
+# --- multi-step dialogue (SMTP) ---------------------------------------------
 from nexus_platform_server.socket_dispatch import _parse_steps  # noqa: E402
 
 
@@ -402,7 +402,7 @@ async def test_dialog_smtp_ehlo_mail_rcpt_single_connection():
     got = [s["received"] for s in body["result"]["dialog"]["steps"]]
     assert got[0].startswith("220") and "250 SIZE 100" in got[1] and got[1].count("\r\n") == 3
     assert got[3].startswith("250") and got[4].startswith("550")
-    assert [l.split()[0] for l in log] == ["EHLO", "MAIL", "RCPT", "RCPT", "QUIT"]  # UMA conexão
+    assert [l.split()[0] for l in log] == ["EHLO", "MAIL", "RCPT", "RCPT", "QUIT"]  # ONE connection
     assert store.rows[0]["status"] == "ok" and store.rows[0]["bytes_out"] > 50
 
 
@@ -426,10 +426,10 @@ async def test_dialog_idle_without_marker_and_peer_close():
 def test_dialog_blocks_smtp_data_and_validates():
     assert _parse_steps([{"send": "EHLO x\r\n"}, {"send": "DATA\r\n"}], 25) == "smtp_data_blocked"
     assert _parse_steps([{"send": "MAIL FROM:<a@b>\r\nbdat 10\r\n"}], 587) == "smtp_data_blocked"
-    assert isinstance(_parse_steps([{"send": "DATA\r\n"}], 9999), list)  # só portas SMTP
+    assert isinstance(_parse_steps([{"send": "DATA\r\n"}], 9999), list)  # SMTP ports only
     assert isinstance(_parse_steps([], 25), str)
     assert isinstance(_parse_steps([{}] * 21, 25), str)
-    assert isinstance(_parse_steps([{"until_regex": "("}], 25), str)  # regex inválida → 400
+    assert isinstance(_parse_steps([{"until_regex": "("}], 25), str)  # invalid regex → 400
 
 
 async def test_dialog_requires_tcp_and_allowlist():

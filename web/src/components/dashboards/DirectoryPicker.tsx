@@ -14,7 +14,7 @@ import {
 
 type Kind = "groups" | "users";
 
-/** Combobox com busca no diretório do gateway (grupos: lista carregada ao abrir; usuários: busca com debounce). */
+/** Combobox with search in the gateway directory (groups: list loaded on open; users: debounced search). */
 export default function DirectoryPicker({ kind, label, value, onChange }: {
   kind: Kind; label: string; value: string[]; onChange: (v: string[]) => void;
 }) {
@@ -54,7 +54,7 @@ export default function DirectoryPicker({ kind, label, value, onChange }: {
     []);
   useEffect(() => () => { debounced.cancel(); seq.current++; }, [debounced]);
 
-  // IDs de grupos já salvos: carrega a lista ao montar para mostrar os nomes nos chips
+  // Already-saved group IDs: loads the list on mount to show the names in the chips
   useEffect(() => { if (!isUsers && value.length > 0) load(""); },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []);
@@ -98,7 +98,7 @@ export default function DirectoryPicker({ kind, label, value, onChange }: {
       if (open && options[active]) pick(options[active]);
     } else if (e.key === "Escape" && open) {
       e.preventDefault();
-      e.stopPropagation(); // não fecha o diálogo junto
+      e.stopPropagation(); // does not close the dialog too
       setOpen(false);
     }
   };

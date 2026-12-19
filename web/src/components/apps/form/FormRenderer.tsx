@@ -4,10 +4,10 @@
 // Commercial use requires a separate license.
 
 /**
- * FormRenderer — formulário dinâmico a partir de um array de FieldSchema.
- * Usado pelo diálogo de aprovação (kind='form') e pelo DataTableView
- * (adicionar/editar linha). Coleta os valores localmente, valida os campos
- * obrigatórios no envio e chama onSubmit com o dicionário final.
+ * FormRenderer — dynamic form built from an array of FieldSchema.
+ * Used by the approval dialog (kind='form') and by DataTableView
+ * (add/edit row). Collects values locally, validates required
+ * fields on submit and calls onSubmit with the final dictionary.
  */
 
 import { FormEvent, useState } from "react";
@@ -64,8 +64,8 @@ export default function FormRenderer({
   function set(name: string, value: unknown) {
     setValues((v) => {
       const next = { ...v, [name]: value };
-      // Dispara onChange com o snapshot mais novo para quem precisa dos
-      // valores ao vivo não ficar uma tecla atrasado.
+      // Fires onChange with the latest snapshot so that whoever needs the
+      // live values is not a keystroke behind.
       onChange?.(next);
       return next;
     });

@@ -4,9 +4,9 @@
 // Commercial use requires a separate license.
 
 /**
- * useImportFlow — ponto de entrada da importação para a tela do Vault.
- * `pickFiles` abre o seletor (zip, arquivos ou pasta); `handleDrop` trata um
- * drop na árvore. `modal` deve ser renderizado pelo chamador.
+ * useImportFlow — import entry point for the Vault screen.
+ * `pickFiles` opens the picker (zip, files or folder); `handleDrop` handles a
+ * drop on the tree. `modal` must be rendered by the caller.
  */
 import { useCallback, useState, type DragEvent, type ReactNode } from "react";
 import { toast } from "../../ui";

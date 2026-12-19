@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Primitivas de segurança — argon2, JWT curto, hashes de token."""
+"""Security primitives — argon2, short-lived JWT, token hashes."""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ def gen_token(nbytes: int = 32) -> str:
 def mint_jwt(
     secret: str, user_id: str, session_id: str, ttl_minutes: int
 ) -> tuple[str, str]:
-    """Minta um JWT curto (invariante nº 10: 15–30 min, revogável via sessions)."""
+    """Mints a short-lived JWT (invariant no. 10: 15–30 min, revocable via sessions)."""
     now = _dt.datetime.now(_dt.UTC)
     exp = now + _dt.timedelta(minutes=ttl_minutes)
     token = pyjwt.encode(
@@ -59,7 +59,7 @@ def verify_jwt(secret: str, token: str) -> dict | None:
 
 
 def fernet_for(secret: str):
-    """Fernet derivado do secret do gateway — segredos de site cifrados em repouso."""
+    """Fernet derived from the gateway secret — site secrets encrypted at rest."""
     import base64
 
     from cryptography.fernet import Fernet
@@ -69,21 +69,21 @@ def fernet_for(secret: str):
 
 
 def encrypt_secret(secret: str, value: str) -> str:
-    """Cifra um segredo com o Fernet do gateway — MESMO mecanismo das
-    credenciais de site (routes_credentials). O plaintext só existe no
-    request; o que toca o DB é o ciphertext. Helper exposto aqui porque
-    routes_providers (store da key) e llm_proxy (resolução da auth)
-    precisam do par cifra/decifra sem importar um ao outro (ciclo)."""
+    """Encrypts a secret with the gateway's Fernet — SAME mechanism as the
+    site credentials (routes_credentials). The plaintext only exists in the
+    request; what touches the DB is the ciphertext. Helper exposed here because
+    routes_providers (key store) and llm_proxy (auth resolution)
+    need the encrypt/decrypt pair without importing each other (cycle)."""
     return fernet_for(secret).encrypt(value.encode("utf-8")).decode("utf-8")
 
 
 def decrypt_secret(secret: str, enc: str) -> str:
-    """Decifra um segredo do gateway. Levanta exceção do Fernet quando o
-    ciphertext é ilegível (ex.: secret rotacionado) — o chamador decide a
-    graça (o proxy segue sem Authorization e o upstream devolve 401)."""
+    """Decrypts a gateway secret. Raises the Fernet exception when the
+    ciphertext is unreadable (e.g. rotated secret) — the caller decides the
+    grace (the proxy proceeds without Authorization and the upstream returns 401)."""
     return fernet_for(secret).decrypt(enc.encode("utf-8")).decode("utf-8")
 
 
-# Dispositivos pareados por código (extensão Chrome, app iOS): o token deles NÃO é
-# credencial da API geral — só troca por um JWT curto na rota de renovação do cliente.
+# Devices paired by code (Chrome extension, iOS app): their token is NOT a
+# credential for the general API — it only exchanges for a short-lived JWT on the client's renewal route.
 PAIRED_CLIENT_KINDS = ("chrome", "ios")

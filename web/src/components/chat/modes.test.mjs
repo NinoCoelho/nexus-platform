@@ -21,7 +21,7 @@ test("parseMode: execute legado e lixo viram auto", () => {
   assert.equal(parseMode(null), "auto");
 });
 
-test("sendMode: execute só com turno em andamento e plano approved/executing", () => {
+test("sendMode: execute only with a turn in progress and plan approved/executing", () => {
   assert.equal(sendMode("plan", "executing", true), "execute");
   assert.equal(sendMode("plan", "approved", true), "execute");
   assert.equal(sendMode("plan", "executing", false), "plan");
@@ -30,12 +30,12 @@ test("sendMode: execute só com turno em andamento e plano approved/executing", 
   assert.equal(sendMode("auto", null, true), "auto");
 });
 
-test("loadModelByMode semeia os dois slots com o modelo legado", () => {
+test("loadModelByMode seeds both slots with the legacy model", () => {
   assert.deepEqual(loadModelByMode(store(null), "gpt-x"), { auto: "gpt-x", plan: "gpt-x", execute: "gpt-x" });
   assert.deepEqual(loadModelByMode(null, "auto"), { auto: "auto", plan: "auto", execute: "auto" });
 });
 
-test("loadModelByMode respeita o salvo (inclusive execute) e completa o que falta", () => {
+test("loadModelByMode respects the saved value (including execute) and fills in what's missing", () => {
   const s = store(JSON.stringify({ plan: "opus", execute: "x" }));
   assert.deepEqual(loadModelByMode(s, "auto"), { auto: "auto", plan: "opus", execute: "x" });
   assert.deepEqual(loadModelByMode(store("{bad"), "m"), { auto: "m", plan: "m", execute: "m" });
@@ -43,15 +43,15 @@ test("loadModelByMode respeita o salvo (inclusive execute) e completa o que falt
 
 import { applyRoleDefaults, saveModelChoice } from "./modes.ts";
 
-test("applyRoleDefaults só preenche modos sem escolha salva", () => {
+test("applyRoleDefaults only fills modes without a saved choice", () => {
   const cur = { auto: "auto", plan: "auto", execute: "auto" };
   assert.deepEqual(applyRoleDefaults(store(null), cur, { plan: "opus", execute: "glm" }), { auto: "auto", plan: "opus", execute: "glm" });
   const s = store(JSON.stringify({ plan: "mine" }));
   assert.deepEqual(applyRoleDefaults(s, { ...cur, plan: "mine" }, { plan: "opus", execute: "glm" }), { auto: "auto", plan: "mine", execute: "glm" });
-  assert.deepEqual(applyRoleDefaults(store(null), cur, {}), cur, "sem padrão no gateway nada muda");
+  assert.deepEqual(applyRoleDefaults(store(null), cur, {}), cur, "no gateway default, nothing changes");
 });
 
-test("saveModelChoice grava só o modo escolhido, preservando o resto", () => {
+test("saveModelChoice writes only the chosen mode, preserving the rest", () => {
   const mem = {};
   const st = { getItem: (k) => mem[k] ?? null, setItem: (k, v) => { mem[k] = v; } };
   saveModelChoice(st, "plan", "opus");

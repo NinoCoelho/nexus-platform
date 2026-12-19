@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""http_call insecure_tls: só com confirmação do usuário, sem credenciais."""
+"""http_call insecure_tls: only with user confirmation, without credentials."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from platform_core.tools.http_call import HttpCallHandler
 
 @pytest.fixture(autouse=True)
 def _lang_pt(monkeypatch):
-    # os rótulos do card seguem o idioma do usuário; estes testes usam pt-BR
+    # card labels follow the user language; these tests use pt-BR
     from platform_core import i18n
 
     monkeypatch.setattr(i18n, "_account_language", "pt-BR")
@@ -132,7 +132,7 @@ async def test_always_saves_grant_and_skips_next_prompt(expired_https, grants_ho
     ask2 = _Ask("no")
     res2 = await HttpCallHandler().invoke(
         {"method": "GET", "url": expired_https, "insecure_tls": True}, ask_user=ask2)
-    assert res2.ok and ask2.calls == []  # não perguntou de novo
+    assert res2.ok and ask2.calls == []  # did not ask again
 
 
 async def test_grant_is_per_host_and_per_bot(expired_https, grants_home):
@@ -142,7 +142,7 @@ async def test_grant_is_per_host_and_per_bot(expired_https, grants_home):
     ask = _Ask("no")
     res = await HttpCallHandler().invoke(
         {"method": "GET", "url": expired_https, "insecure_tls": True}, ask_user=ask)
-    assert not res.ok and len(ask.calls) == 1  # outro host / outro bot não valem
+    assert not res.ok and len(ask.calls) == 1  # another host / another bot do not count
 
 
 async def test_grant_never_bypasses_credential_refusal(expired_https, grants_home):
@@ -214,7 +214,7 @@ async def test_download_stall_reports_timeout_not_empty_error(monkeypatch, tmp_p
     monkeypatch.setattr(hc, "_DOWNLOAD_TIMEOUT", 0.4)
 
     async def stall(reader, writer):
-        await asyncio.sleep(5)  # aceita a conexão e nunca responde
+        await asyncio.sleep(5)  # accepts the connection and never replies
 
     srv = await asyncio.start_server(stall, "127.0.0.1", 0)
     port = srv.sockets[0].getsockname()[1]
@@ -258,7 +258,7 @@ async def test_save_to_keeps_error_body_on_non_2xx(monkeypatch, tmp_path):
 
 @pytest.mark.asyncio
 async def test_unresolved_placeholder_fails_before_sending(monkeypatch):
-    """`$NOME` sem credencial não vai literal pra API (daria 401 enganoso)."""
+    """`$NAME` without a credential is not sent literally to the API (would give a misleading 401)."""
     monkeypatch.delenv("NOPE_TOKEN", raising=False)
     monkeypatch.setattr("platform_core.secrets.get", lambda name: None)
     r = await HttpCallHandler().invoke(

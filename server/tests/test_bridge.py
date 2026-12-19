@@ -3,12 +3,12 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Fase 2a — bridge: handshake, dispatch worker→satélite, device tokens.
+"""Phase 2a — bridge: handshake, worker→satellite dispatch, device tokens.
 
-Gateway REAL servido por uvicorn in-process; satélite fake = cliente
-`websockets` conectando em /relay/ws. Sem worker nexus real aqui (o proxy
-stub do worker é exercitado pelo diagnóstico do smoke da fase 1; o E2E
-com satélite Tauri é o slice 2c).
+REAL gateway served by in-process uvicorn; fake satellite = client
+`websockets` connecting to /relay/ws. No real nexus worker here (the worker's
+proxy stub is exercised by the phase 1 smoke diagnostics; the E2E
+with the Tauri satellite is slice 2c).
 """
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ def _setup_user_and_device(app, device_token: str = DEV_TOKEN) -> tuple[str, str
     app.state.platform.store.create_device(
         "dev-1", uid, "notebook", "satellite", sha256_hex(device_token)
     )
-    # instance token fake no supervisor (sem worker nexus real neste teste)
+    # fake instance token in the supervisor (no real nexus worker in this test)
     sup = app.state.platform.supervisor
     sup._workers[uid] = SimpleNamespace(
         token="inst-tok", user_id=uid, proc=SimpleNamespace(poll=lambda: None)
@@ -69,14 +69,14 @@ async def test_device_offline_and_instance_auth(tmp_path: Path):
         _setup_user_and_device(app)
         base = f"http://127.0.0.1:{port}"
         async with httpx.AsyncClient(base_url=base, timeout=30) as client:
-            # sem instance token ⇒ 401 (nunca confia em X-User-Id)
+            # without an instance token ⇒ 401 (never trusts X-User-Id)
             r = await client.post(
                 "/internal/bridge/dispatch",
                 json={"tool": "terminal", "args": {}},
                 headers={"X-User-Id": "someone"},
             )
             assert r.status_code == 401
-            # satélite offline ⇒ device_offline (409), nunca 429
+            # satellite offline ⇒ device_offline (409), never 429
             r = await client.post(
                 "/internal/bridge/dispatch",
                 headers={"Authorization": "Bearer inst-tok"},
@@ -114,7 +114,7 @@ async def test_handshake_dispatch_and_revoke(tmp_path: Path):
             cat = json.loads(await asyncio.wait_for(ws.recv(), 5))
             assert cat["type"] == "catalog" and cat["tools"] == []
 
-            # dispatch → tool_call no satélite → tool_result de volta
+            # dispatch → tool_call on the satellite → tool_result back
             post_task = asyncio.create_task(
                 client.post(
                     "/internal/bridge/dispatch",
@@ -144,7 +144,7 @@ async def test_handshake_dispatch_and_revoke(tmp_path: Path):
             body = resp.json()
             assert body["ok"] is True and body["result"]["stdout"] == "file.txt"
 
-            # major errado ⇒ protocol_mismatch, falha alta
+            # wrong major ⇒ protocol_mismatch, loud failure
             await ws.send(
                 json.dumps({"protocol_version": 99, "type": "ping", "msg_id": "m2", "ts": "t"})
             )
@@ -153,7 +153,7 @@ async def test_handshake_dispatch_and_revoke(tmp_path: Path):
 
             await ws.close()
 
-            # device revogado ⇒ nova conexão recusada
+            # revoked device ⇒ new connection refused
             app.state.platform.store.revoke_device("dev-1")
             with pytest.raises(Exception):
                 ws2 = await asyncio.wait_for(
@@ -180,7 +180,7 @@ async def test_admin_mint_token_connects(tmp_path: Path):
             assert mint.status_code == 200
             token = mint.json()["token"]
             assert mint.json()["device_id"].startswith("dev-")
-            # token mintado conecta de fato
+            # minted token actually connects
             ws = await websockets.connect(f"ws://127.0.0.1:{port}/relay/ws?token={token}")
             await ws.send(
                 json.dumps({"protocol_version": 1, "type": "ping", "msg_id": "m", "ts": "t"})
@@ -188,7 +188,7 @@ async def test_admin_mint_token_connects(tmp_path: Path):
             pong = json.loads(await asyncio.wait_for(ws.recv(), 5))
             assert pong["type"] == "pong"
             await ws.close()
-            # token inválido ⇒ handshake recusado
+            # invalid token ⇒ handshake refused
             with pytest.raises(Exception):
                 ws_bad = await asyncio.wait_for(
                     websockets.connect(f"ws://127.0.0.1:{port}/relay/ws?token=lixo"), 5

@@ -5,9 +5,9 @@
  * Commercial use requires a separate license.
  */
 
-/* Tela de Sessões (#/sessions) — namespace próprio .sessions-*.
-   Só toca em classes com esse prefixo (admin.css/app.css são de outros agentes).
-   Claro/escuro herdam tokens (var(--*)) — nada de cor literal aqui. */
+/* Sessions screen (#/sessions) — own namespace .sessions-*.
+   Only touches classes with that prefix (admin.css/app.css belong to other agents).
+   Light/dark inherit tokens (var(--*)) — no literal colors here. */
 
 .sessions {
   max-width: 1080px;
@@ -48,7 +48,7 @@
   white-space: nowrap;
 }
 
-/* ---- barra de ações em massa (contextual, só com seleção) ------------- */
+/* ---- bulk action bar (contextual, only with a selection) -------------- */
 .sessions-bulkbar {
   position: sticky;
   top: 0;
@@ -97,7 +97,7 @@
   padding: 0 var(--space-1);
 }
 
-/* ---- log agrupado por dia ---------------------------------------------- */
+/* ---- log grouped by day ------------------------------------------------ */
 .sessions-tablewrap { flex: 1; min-height: 0; }
 .sessions-table { font-size: var(--text-sm); }
 .sessions-table thead th { z-index: 2; background: var(--bg); }
@@ -196,7 +196,7 @@
   .sessions-table .running-dot, .sessions-bulkbar, .sessions-loading .skeleton-row { animation: none; }
 }
 
-/* ---- skeleton de carregamento ------------------------------------------ */
+/* ---- loading skeleton -------------------------------------------------- */
 .sessions-loading {
   display: flex;
   flex-direction: column;
@@ -215,7 +215,7 @@
   50% { opacity: 0.85; }
 }
 
-/* ---- diálogo de sessão (wide) ------------------------------------------ */
+/* ---- session dialog (wide) --------------------------------------------- */
 .session-dialog-body {
   display: flex;
   flex-direction: column;
@@ -270,7 +270,7 @@
   margin-top: var(--space-2);
 }
 
-/* ---- responsivo: ≤620px vira 1 coluna por construção -------------------- */
+/* ---- responsive: ≤620px becomes 1 column by construction ---------------- */
 @media (max-width: 620px) {
   .sessions { padding: var(--space-3); }
   .sessions-toolbar { flex-direction: column; align-items: stretch; }
@@ -278,7 +278,7 @@
   .sessions-count { margin-left: 0; }
   .sessions-dialog-grid-1col,
   .session-dialog-grid { grid-template-columns: 1fr; }
-  /* colunas que somem no estreito — o essencial continua legível */
+  /* columns that disappear when narrow — the essentials stay readable */
   .sessions-table th.num,
   .sessions-table td.num,
   .sessions-table .col-user,

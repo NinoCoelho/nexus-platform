@@ -5,13 +5,13 @@
 
 import Foundation
 
-/// Rotas de vault "ricas" (kanban, calendário, data-table, dashboard). Mesmo
-/// contrato do web (`web/src/components/*/api.ts`).
+/// "Rich" vault routes (kanban, calendar, data-table, dashboard). Same
+/// contract as the web (`web/src/components/*/api.ts`).
 extension NexusClient {
     private struct Ignored: Decodable { init(from decoder: Decoder) throws {} }
     private struct Empty: Encodable {}
 
-    /// Chamadas cuja resposta não interessa (204 vazio ou JSON qualquer).
+    /// Calls whose response doesn't matter (empty 204 or any JSON).
     private func fire(_ path: String, method: String, body: Encodable? = nil, query: [String: String] = [:]) async throws {
         _ = try await run(request(path, method: method, body: body, query: query))
     }
@@ -24,7 +24,7 @@ extension NexusClient {
 
     // MARK: Notas
 
-    /// PUT /vault/file — cria ou sobrescreve uma nota (mesmo contrato do web).
+    /// PUT /vault/file — creates or overwrites a note (same contract as the web).
     func vaultWriteFile(path: String, content: String) async throws {
         try await fire("vault/file", method: "PUT", body: ["path": path, "content": content])
     }
@@ -49,7 +49,7 @@ extension NexusClient {
         try await fire("vault/kanban/cards/\(id)", method: "PATCH", body: patch, query: ["path": path])
     }
 
-    /// Retry manual de um card falhado: mode = "continue" (mesma sessão) | "restart" (do zero).
+    /// Manual retry of a failed card: mode = "continue" (same session) | "restart" (from scratch).
     func kanbanRetryCard(path: String, id: String, mode: String) async throws {
         try await fire("vault/kanban/cards/\(id)/retry", method: "POST", query: ["path": path, "mode": mode])
     }

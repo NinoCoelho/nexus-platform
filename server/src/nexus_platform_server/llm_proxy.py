@@ -3,74 +3,75 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""/internal/llm — proxy LLM do gateway (invariantes nº 2 e nº 11).
+"""/internal/llm — the gateway's LLM proxy (invariants #2 and #11).
 
-Workers NUNCA veem chaves: chamam este proxy com o token efêmero de
-instância; o gateway injeta a chave do upstream (v2.1 §7.5: api_key_enc do
-provedor decifrada em memória > env name legado > sem Authorization para
-provedor local sem key), envia o upstream_model do cadastro e mede e
-reconcilia a quota. Estouro = 402 quota_exceeded — NUNCA 429.
+Workers NEVER see keys: they call this proxy with the ephemeral instance
+token; the gateway injects the upstream key (v2.1 §7.5: the provider's
+api_key_enc decrypted in memory > legacy env name > no Authorization for a
+local provider without a key), sends the registered upstream_model, and
+measures and reconciles the quota. Overrun = 402 quota_exceeded — NEVER 429.
 
-Resolução de modelo (política DB × platform.toml — decisiva, única):
-- Tabela `models` VAZIA ⇒ espelha [[models]] do platform.toml (comportamento
-  pré-DB; cobre bancos criados antes do catálogo no DB).
-- DB POPULADO ⇒ o DB é a fonte da verdade; o toml é IGNORADO — inclusive um
-  nome que só existe no toml resolve como unknown_model (404). O seed do
-  boot (routes_models.seed_models_from_config) materializa o toml na tabela,
-  então em produção o DB nasce populado.
+Model resolution (DB × platform.toml policy — decisive, single):
+- EMPTY `models` table ⇒ mirrors [[models]] from platform.toml (pre-DB
+  behavior; covers databases created before the DB catalog).
+- POPULATED DB ⇒ the DB is the source of truth; the toml is IGNORED — even a
+  name that only exists in the toml resolves as unknown_model (404). The boot
+  seed (routes_models.seed_models_from_config) materializes the toml into the
+  table, so in production the DB is born populated.
 
-Roteador por complexidade: com router_config.complex_enabled, pedidos SEM
-model explícito (ou com "auto") passam por heurística local determinística
-sobre as mensagens (route_is_complex — sem chamada LLM) e vão para
-complex_model ou default_model. Model explícito real nunca é re-roteado.
+Complexity router: with router_config.complex_enabled, requests WITHOUT an
+explicit model (or with "auto") go through a deterministic local heuristic
+over the messages (route_is_complex — no LLM call) and go to
+complex_model or default_model. A real explicit model is never re-routed.
 
-Estratégias (fase 5, plano §7.2) — o model do pedido pode ser "strategy:<id>":
-- automatic: a heurística de complexidade de sempre (router_config); também
-  cobre "auto" e model ausente. Rótulo no usage: "automatic". Sem roteador
-  complex ligado (e com catálogo no DB), o turno é classificado
-  (classifier.py — heurístico por padrão, ONNX opcional; fallback sempre
-  policies.classify_turn) e o tier escolhe a policy: simple→economy,
-  medium→balanced, complex/advanced→performance; sem elegível, cai no legado.
-- economy/balanced/performance: modelo (+ fallback) fixos da linha em
-  model_strategies — escolha do admin, SEM heurística. SEM modelo fixado (NAIE
-  fase 2) a policy ranqueia o catálogo (policies.rank): o vencedor é o modelo e
-  o próximo elegível, o fallback; nenhum elegível ⇒ 503 strategy_unconfigured.
-  "strategy:local_only" é alias de "strategy:local".
-- local: modelo e fallback têm que pertencer a provedor com local=1 (sem
-  linha, o ranking só considera modelos locais); sem
-  config válida ⇒ 503 strategy_unconfigured — NUNCA re-roteia para cloud
-  (restrição de privacidade, não preferência). O fallback do fluxo normal
-  (router_config) não se aplica: o dela também é local, ou não há retry.
-- nome real explícito: verdade estrita de sempre (404 desconhecido);
-  rótulo de estratégia vazio.
-Config quebrada (modelo da estratégia apagado/desabilitado, provedor
-deixou de ser local) ⇒ 503 strategy_unconfigured — visível de propósito,
-nunca degrada silenciosamente para o default. "strategy:<desconhecido>" é
-404 unknown_model. O gate de grupo (flags_json.models) vale para modelo e
-fallback resolvidos por QUALQUER caminho.
+Strategies (phase 5, plan §7.2) — the request's model may be "strategy:<id>":
+- automatic: the usual complexity heuristic (router_config); also covers
+  "auto" and a missing model. Label in usage: "automatic". Without the
+  complex router on (and with a DB catalog), the turn is classified
+  (classifier.py — heuristic by default, optional ONNX; always falls back to
+  policies.classify_turn) and the tier picks the policy: simple→economy,
+  medium→balanced, complex/advanced→performance; with no eligible model, it
+  falls back to legacy.
+- economy/balanced/performance: model (+ fallback) fixed by the
+  model_strategies row — admin's choice, NO heuristic. WITHOUT a pinned model
+  (NAIE phase 2) the policy ranks the catalog (policies.rank): the winner is
+  the model and the next eligible one is the fallback; no eligible ⇒ 503
+  strategy_unconfigured. "strategy:local_only" is an alias of "strategy:local".
+- local: model and fallback must belong to a provider with local=1 (without
+  a row, the ranking only considers local models); without a
+  valid config ⇒ 503 strategy_unconfigured — NEVER re-routes to cloud
+  (privacy constraint, not a preference). The normal flow's fallback
+  (router_config) does not apply: its fallback is also local, or there is no retry.
+- explicit real name: the usual strict truth (404 if unknown);
+  empty strategy label.
+Broken config (strategy model deleted/disabled, provider no longer
+local) ⇒ 503 strategy_unconfigured — visible on purpose,
+never silently degrades to the default. "strategy:<unknown>" is
+404 unknown_model. The group gate (flags_json.models) applies to the model and
+fallback resolved by ANY path.
 
-Escada de tentativas (NAIE 3.2, escalation.plan_attempts): primário → UM retry
-no mesmo modelo → fallback → escalation (só na escolha automática: melhor candidato
-`performance` ainda não tentado, um nível de raciocínio acima). Só avança em falha de transporte,
-5xx ou 429 — outro 4xx volta ao cliente. Teto em [routing] max_total_attempts
-(padrão 4); na estratégia local toda tentativa é local (fail-closed). A MESMA
-reserva de quota serve a todas — o reconcile usa os preços de quem atendeu.
-Streaming: só há nova tentativa enquanto nada chegou ao cliente (send inicial /
-status); depois do primeiro chunk não há retry — erro no meio do stream libera
-a reserva como antes. Resposta: X-Nexus-Attempts e X-Nexus-Route-Source.
+Attempt ladder (NAIE 3.2, escalation.plan_attempts): primary → ONE retry
+on the same model → fallback → escalation (only on automatic choice: best
+`performance` candidate not yet tried, one reasoning level up). Only advances on transport failure,
+5xx or 429 — any other 4xx goes back to the client. Cap in [routing] max_total_attempts
+(default 4); under the local strategy every attempt is local (fail-closed). The SAME
+quota reservation serves all of them — the reconcile uses the prices of whoever served.
+Streaming: a new attempt only happens while nothing has reached the client (initial send /
+status); after the first chunk there is no retry — an error mid-stream releases
+the reservation as before. Response: X-Nexus-Attempts and X-Nexus-Route-Source.
 
-Audit (NAIE 4): uma linha em routing_decisions por pedido que chegou à escada
-(gravada no FIM — desfecho, tentativas, latência e custo real do settle; em
-streaming, depois do stream; client_abort se o cliente desistiu). Só metadados
-de roteamento. Falha ao gravar vira warning. Respostas de sucesso trazem
-X-Nexus-Model e X-Nexus-Upstream-Model. [routing] shadow = true: onde as
-policies preenchem lacunas (auto sem router_config; estratégia sem modelo
-fixado, exceto local) serve a seleção LEGADA e só registra o que a policy
-escolheria (shadow_model/shadow_policy); sem legado utilizável, vale a policy.
+Audit (NAIE 4): one row in routing_decisions per request that reached the ladder
+(written at the END — outcome, attempts, latency and real cost from settle; in
+streaming, after the stream; client_abort if the client gave up). Routing
+metadata only. A failure to write becomes a warning. Success responses carry
+X-Nexus-Model and X-Nexus-Upstream-Model. [routing] shadow = true: where the
+policies fill gaps (auto without router_config; strategy without a pinned
+model, except local) it serves the LEGACY selection and only records what the policy
+would have chosen (shadow_model/shadow_policy); with no usable legacy, the policy wins.
 
-Afinidade de sessão (NAIE 3.1): com X-Nexus-Session-Id, a escolha AUTOMÁTICA
-(auto/ausente/policy sem modelo fixado) é guardada em session_routing_state e
-reaproveitada (loop de ferramentas sempre; mensagem nova só sobe de tier).
+Session affinity (NAIE 3.1): with X-Nexus-Session-Id, the AUTOMATIC choice
+(auto/missing/policy without a pinned model) is stored in session_routing_state and
+reused (tool loop always; a new message only moves up a tier).
 """
 
 from __future__ import annotations
@@ -133,40 +134,40 @@ router = APIRouter(prefix="/internal/llm")
 
 _DROP_REQ_HEADERS = {"authorization", "host", "content-length", "connection", "cookie"}
 
-# Modelo cujo nome significa "deixa o gateway escolher" — reservado ao
-# roteador; o CRUD de /admin/models o rejeita.
+# Model whose name means "let the gateway choose" — reserved for the
+# router; the /admin/models CRUD rejects it.
 AUTO_MODEL = "auto"
 
-# Resposta: nível de raciocínio EFETIVO da tentativa vencedora (NAIE)
+# Response: EFFECTIVE reasoning level of the winning attempt (NAIE)
 REASONING_HEADER = "X-Nexus-Reasoning-Effective"
-# Resposta: custo estimado (USD, 6 casas) do modelo que atendeu — informativo
+# Response: estimated cost (USD, 6 decimals) of the model that served — informational
 COST_HEADER = "X-Nexus-Cost-Estimate"
-# Resposta: origem da escolha do modelo — affinity|classified|pinned|explicit
+# Response: origin of the model choice — affinity|classified|pinned|explicit
 ROUTE_SOURCE_HEADER = "X-Nexus-Route-Source"
-# Resposta: quantas tentativas upstream o pedido consumiu (escada 3.2)
+# Response: how many upstream attempts the request consumed (ladder 3.2)
 ATTEMPTS_HEADER = "X-Nexus-Attempts"
-# Respostas: modelo LÓGICO que atendeu e o id real no provedor (audit NAIE 4)
+# Responses: LOGICAL model that served and the real id at the provider (NAIE 4 audit)
 MODEL_HEADER = "X-Nexus-Model"
 UPSTREAM_MODEL_HEADER = "X-Nexus-Upstream-Model"
-# Classificação do turno (amigável na UI; nunca expõe o modelo).
+# Turn classification (UI-friendly; never exposes the model).
 TIER_HEADER = "X-Nexus-Tier"
 DOMAIN_HEADER = "X-Nexus-Domain"
-# Audit trail: tetos do candidates_json (só metadados, tamanho limitado)
+# Audit trail: caps on candidates_json (metadata only, bounded size)
 _CAND_TOP = 5
 _CAND_DROPPED = 10
 _CAND_MAX_CHARS = 4000
-# Afinidade de sessão: falhas consecutivas do modelo guardado que o descartam
+# Session affinity: consecutive failures of the stored model that discard it
 AFFINITY_FAIL_RESET = 2
 
-# Estratégias (fase 5): o model viaja como "strategy:<id>" e o gateway
-# resolve. "automatic" é o roteador de sempre (router_config); as explícitas
-# têm linha própria em model_strategies.
+# Strategies (phase 5): the model travels as "strategy:<id>" and the gateway
+# resolves it. "automatic" is the usual router (router_config); the explicit ones
+# have their own row in model_strategies.
 STRATEGY_PREFIX = "strategy:"
 AUTOMATIC_STRATEGY = "automatic"
 EXPLICIT_STRATEGIES = ("economy", "balanced", "performance", "local")
 
-# Heurística do roteador: os sinais (código, análise, prompt longo) moram em
-# policies.py e são compartilhados com o classificador de tier.
+# Router heuristic: the signals (code, analysis, long prompt) live in
+# policies.py and are shared with the tier classifier.
 _COMPLEX_HINTS = COMPLEX_HINTS
 _CODE_DECL_RE = CODE_DECL_RE
 _CODE_PATH_RE = CODE_PATH_RE
@@ -181,9 +182,9 @@ def _err(status: int, message: str, code: str, **extra: Any) -> JSONResponse:
 
 
 def _instance_handle(request: Request):
-    """Autentica o token efêmero de instância. Header X-User-Id sozinho NÃO
-    autentica nada — o metering não pode ser atribuído ao usuário errado.
-    Retorna (handle, erro) — erro é JSONResponse pronta ou None."""
+    """Authenticates the ephemeral instance token. The X-User-Id header alone does NOT
+    authenticate anything — metering must not be attributable to the wrong user.
+    Returns (handle, error) — error is a ready JSONResponse or None."""
     auth = request.headers.get("authorization", "")
     token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
     supervisor = request.app.state.platform.supervisor
@@ -193,14 +194,14 @@ def _instance_handle(request: Request):
     return handle, None
 
 
-# --- catálogo: resolução DB → toml ------------------------------------------
+# --- catalog: DB → toml resolution ------------------------------------------
 
 
 def _entry_from_row(platform: Any, row: dict[str, Any]) -> ModelEntry | None:
-    """Linha do DB → ModelEntry. Com provider_id, base_url/api_key_env vêm
-    do provedor (vencem os próprios da linha, que ficam como fallback de
-    configuração legada); provedor ausente ou desabilitado ⇒ None — o modelo
-    não resolve (404 no proxy), nunca sai com configuração incompleta."""
+    """DB row → ModelEntry. With provider_id, base_url/api_key_env come
+    from the provider (they win over the row's own, which stay as a fallback for
+    legacy config); missing or disabled provider ⇒ None — the model
+    does not resolve (404 on the proxy), never goes out with incomplete config."""
     base_url = row["base_url"]
     api_key_env = row["api_key_env"]
     provider_id = row.get("provider_id")
@@ -235,7 +236,7 @@ def _entry_from_row(platform: Any, row: dict[str, Any]) -> ModelEntry | None:
 
 
 def _toml_catalog(config: Any) -> list[dict[str, Any]]:
-    """Espelho row-like do [[models]] do toml (DB vazio)."""
+    """Row-like mirror of the toml [[models]] (empty DB)."""
     return [
         {
             "name": e.name,
@@ -258,9 +259,9 @@ def _toml_catalog(config: Any) -> list[dict[str, Any]]:
 
 
 def model_catalog(platform: Any) -> list[dict[str, Any]]:
-    """Mesma política de resolve_model, em forma de lista: DB populado ⇒
-    linhas do DB; vazio ⇒ espelho do toml. Consumida pelo seletor do usuário
-    (/api/models) para nunca divergir do que o proxy de fato resolve."""
+    """Same policy as resolve_model, in list form: populated DB ⇒
+    DB rows; empty ⇒ toml mirror. Consumed by the user selector
+    (/api/models) so it never diverges from what the proxy actually resolves."""
     rows = platform.store.list_models()
     if rows:
         return rows
@@ -268,14 +269,14 @@ def model_catalog(platform: Any) -> list[dict[str, Any]]:
 
 
 def resolve_model(platform: Any, name: Any) -> ModelEntry | None:
-    """Nome → ModelEntry. None/""/AUTO resolve para o default habilitado.
-    DB populado é a verdade (toml ignorado) e STRICT: nome desconhecido ou
-    desabilitado → None (404 no proxy) — nunca re-roteia silenciosamente um
-    pedido explícito para o default (o worker percebe o rename). Já o
-    espelho toml preserva a SEMÂNTICA LEGADA de config.model (unknown →
-    default), então deployments não-semeados não mudam de comportamento."""
+    """Name → ModelEntry. None/""/AUTO resolves to the enabled default.
+    A populated DB is the truth (toml ignored) and STRICT: unknown or
+    disabled name → None (404 on the proxy) — never silently re-routes an
+    explicit request to the default (the worker notices the rename). The
+    toml mirror, however, preserves the LEGACY SEMANTICS of config.model (unknown →
+    default), so non-seeded deployments do not change behavior."""
     rows = platform.store.list_models()
-    if not rows:  # DB vazio ⇒ espelha o toml (config.model já trata default)
+    if not rows:  # empty DB ⇒ mirror the toml (config.model already handles default)
         return platform.config.model(name if isinstance(name, str) else None)
     enabled = [r for r in rows if r["enabled"]]
     if not isinstance(name, str) or not name or name == AUTO_MODEL:
@@ -290,29 +291,29 @@ def resolve_model(platform: Any, name: Any) -> ModelEntry | None:
 
 
 def model_allowed(plan: dict[str, Any] | None, model_name: str) -> bool:
-    """Gate do grupo: flags_json {"models": [...]} restringe o catálogo —
-    lista ausente/vazia = todos permitidos. Função compartilhada pelo proxy
-    (403 antes da quota) e pelo seletor do usuário (/api/models)."""
+    """Group gate: flags_json {"models": [...]} restricts the catalog —
+    missing/empty list = all allowed. Function shared by the proxy
+    (403 before quota) and by the user selector (/api/models)."""
     allowed = plan_flags(plan).get("models")
     if isinstance(allowed, list) and allowed:
         return model_name in [str(m) for m in allowed]
     return True
 
 
-# --- roteador por complexidade -----------------------------------------------
+# --- complexity router -----------------------------------------------
 
 
 def _message_texts(messages: Any) -> str:
-    # Regras fixas do roteador legado sobre a MESMA janela do classificador
-    # (select_text: fala corrente + contexto curto em continuações). O prompt de
-    # sistema do agente (> 2000 chars, igual em todo turno) e o histórico faziam
-    # TODO turno virar "complexo" e ir ao modelo caro.
+    # Fixed rules of the legacy router over the SAME window as the classifier
+    # (select_text: current speech + short context in continuations). The agent's
+    # system prompt (> 2000 chars, same on every turn) and the history made
+    # EVERY turn become "complex" and go to the expensive model.
     return select_text(without_system(messages), 1_000_000)
 
 
 def route_is_complex(messages: Any) -> bool:
-    """Heurística determinística, sem LLM: código (fence, decl, path),
-    pedido de análise ou prompt longo (> ~2000 chars) ⇒ modelo complexo."""
+    """Deterministic heuristic, no LLM: code (fence, decl, path),
+    analysis request or long prompt (> ~2000 chars) ⇒ complex model."""
     text = _message_texts(messages)
     if not text:
         return False
@@ -325,38 +326,38 @@ def route_is_complex(messages: Any) -> bool:
 
 
 def _route_model_name(platform: Any, requested: Any, messages: Any) -> Any:
-    """Nome alvo antes da resolução: explícito real passa direto; ausente/
-    auto com roteador ligado escolhe complex×default pelo classificador."""
+    """Target name before resolution: a real explicit one passes through; missing/
+    auto with the router on picks complex×default via the classifier."""
     name = requested if isinstance(requested, str) and requested else None
     if name is not None and name != AUTO_MODEL:
         return name
     cfg = platform.store.get_router_config()
     if cfg and cfg["complex_enabled"]:
-        # Quem decide "complexo?" é o classificador configurado ([routing.
-        # classifier]: heurística por padrão, ou o modelo). Os dois modelos
-        # continuam sendo os do admin.
+        # Whoever decides "complex?" is the configured classifier ([routing.
+        # classifier]: heuristic by default, or the model). The two models
+        # are still the admin's.
         complex_turn = _classify(platform, messages).tier in ("complex", "advanced")
         target = cfg["complex_model"] if complex_turn else cfg["default_model"]
         if target:
             return target
-    return name  # None/auto → resolve para o default
+    return name  # None/auto → resolves to the default
 
 
-# --- estratégias (fase 5) ------------------------------------------------------
+# --- strategies (phase 5) ------------------------------------------------------
 
 
 def _strategy_name(requested: Any) -> str | None:
-    """"strategy:x" → "x" (normalizado; local_only é alias de local); None
-    quando o pedido não é estratégia."""
+    """"strategy:x" → "x" (normalized; local_only is an alias of local); None
+    when the request is not a strategy."""
     if isinstance(requested, str) and requested.startswith(STRATEGY_PREFIX):
         return normalize_policy(requested[len(STRATEGY_PREFIX) :])
     return None
 
 
 def _model_is_local(platform: Any, model_name: str) -> bool:
-    """deployment_effective == 'local' com provedor HABILITADO? Sem provedor
-    (linha legada) nunca é local — a restrição é opt-in pelo cadastro.
-    'private' conta como NÃO local (fail-closed)."""
+    """deployment_effective == 'local' with an ENABLED provider? Without a provider
+    (legacy row) it is never local — the restriction is opt-in via registration.
+    'private' counts as NOT local (fail-closed)."""
     for row in platform.store.list_models():
         if row["name"] == model_name:
             provider_id = row.get("provider_id")
@@ -373,8 +374,8 @@ def _model_is_local(platform: Any, model_name: str) -> bool:
 
 
 def _strategy_unconfigured(sname: str, reason: str) -> JSONResponse:
-    """Config quebrada é visível (503), nunca degrada silenciosamente — e na
-    estratégia local isso é restrição de privacidade, não preferência."""
+    """Broken config is visible (503), never silently degrades — and in the
+    local strategy that is a privacy constraint, not a preference."""
     return _err(
         503,
         f"strategy '{sname}' is not usable: {reason}",
@@ -384,20 +385,20 @@ def _strategy_unconfigured(sname: str, reason: str) -> JSONResponse:
 
 
 class _Resolved(NamedTuple):
-    """Resultado da resolução do turno: modelo, fallback elegível, rótulo de
-    estratégia para o usage e erro pronto (exatamente um de entry/erro)."""
+    """Turn resolution result: model, eligible fallback, strategy label
+    for usage and a ready error (exactly one of entry/error)."""
 
     entry: ModelEntry | None
     fallback: ModelEntry | None
     strategy: str
     error: JSONResponse | None
-    # Origem da decisão (header X-Nexus-Route-Source): "classified" = escolha
-    # automática (auto/ausente/policy sem modelo fixado — o único caso com
-    # afinidade de sessão); "pinned" = estratégia com modelo fixado;
-    # "explicit" = nome lógico. "affinity" é aplicado depois, pelo proxy.
+    # Origin of the decision (X-Nexus-Route-Source header): "classified" = automatic
+    # choice (auto/missing/policy without a pinned model — the only case with
+    # session affinity); "pinned" = strategy with a pinned model;
+    # "explicit" = logical name. "affinity" is applied afterwards, by the proxy.
     source: str = "classified"
-    # Audit (NAIE 4): ranking que decidiu (ou, no shadow, que SERIA a decisão),
-    # policy efetiva e o vencedor "sombra" — nunca afetam a execução.
+    # Audit (NAIE 4): ranking that decided (or, in shadow, that WOULD be the decision),
+    # effective policy and the "shadow" winner — never affect execution.
     ranking: list[Any] | None = None
     policy: str = ""
     shadow_model: str = ""
@@ -405,18 +406,18 @@ class _Resolved(NamedTuple):
 
 
 class _TurnReq(NamedTuple):
-    """Dados do pedido que o ranking de policies usa além das mensagens."""
+    """Request data the policies ranking uses beyond the messages."""
 
-    reasoning: str | None = None  # nível pedido (header/inference), já normalizado
+    reasoning: str | None = None  # requested level (header/inference), already normalized
     max_tokens: Any = None
-    # [routing] shadow: as policies que preenchem lacunas só ranqueiam e
-    # registram; quem serve é a seleção legada.
+    # [routing] shadow: the policies that fill gaps only rank and
+    # record; the legacy selection is what serves.
     shadow: bool = False
 
 
 def _row_deployment(store: Any, row: dict[str, Any]) -> str:
-    """Implantação efetiva da linha: sem provedor habilitado nunca é local
-    (mesma regra fail-closed de _model_is_local)."""
+    """Effective deployment of the row: without an enabled provider it is never local
+    (same fail-closed rule as _model_is_local)."""
     provider_id = row.get("provider_id")
     provider = store.get_provider(str(provider_id)) if provider_id else None
     if provider is not None and provider["enabled"]:
@@ -425,8 +426,8 @@ def _row_deployment(store: Any, row: dict[str, Any]) -> str:
 
 
 def _candidates(platform: Any) -> list[Candidate]:
-    """Catálogo do DB habilitado, resolvível (provedor ativo) → candidatos do
-    ranking. DB vazio ⇒ sem candidatos (o espelho toml segue o caminho legado)."""
+    """Enabled DB catalog, resolvable (active provider) → ranking candidates.
+    Empty DB ⇒ no candidates (the toml mirror follows the legacy path)."""
     out: list[Candidate] = []
     for row in platform.store.list_models():
         if not row["enabled"]:
@@ -438,20 +439,20 @@ def _candidates(platform: Any) -> list[Candidate]:
 
 
 def _classify(platform: Any, messages: Any) -> ClassifierResult:
-    """Classifica o turno com o classificador configurado ([routing.classifier]).
-    Nunca levanta: ONNX com falha/timeout já devolve o heurístico."""
+    """Classifies the turn with the configured classifier ([routing.classifier]).
+    Never raises: ONNX failure/timeout already returns the heuristic."""
     return get_runtime(effective_classifier_cfg(platform)).classify(without_system(messages))
 
 
 def _classifier_version(platform: Any) -> str:
-    """Versão do classificador CONFIGURADO (estável entre fallbacks pontuais)."""
+    """Version of the CONFIGURED classifier (stable across one-off fallbacks)."""
     return get_runtime(effective_classifier_cfg(platform)).version
 
 
 def _classifier_audit(platform: Any, res: ClassifierResult, messages: Any) -> dict[str, Any]:
-    """Colunas do audit trail: classificador usado, score/tier desta classificação
-    e, no modo sombra, a opinião do ONNX (resolvida só na hora de gravar, para
-    dar tempo da thread de fundo terminar)."""
+    """Audit trail columns: classifier used, score/tier of this classification
+    and, in shadow mode, the ONNX opinion (resolved only at write time, to
+    give the background thread time to finish)."""
     out: dict[str, Any] = {
         "classifier": res.label,
         "classifier_score": res.score,
@@ -472,7 +473,7 @@ def _policy_ranking(
     signal: TurnSignal | None = None,
     needs_vision: bool | None = None,
 ) -> list[Any]:
-    """Ranking do turno sob a policy, com gate de grupo e filtros duros."""
+    """Ranking of the turn under the policy, with group gate and hard filters."""
     sig = signal or _classify(platform, messages).signal
     est = TurnEstimate(
         estimate_input_tokens(messages),
@@ -491,8 +492,8 @@ def _policy_ranking(
 
 
 def policy_preview(store: Any, sname: str, plan: Any = None) -> list[Any]:
-    """Candidatos elegíveis (em ordem de escolha) da policy para um turno
-    neutro general/medium — alimenta o modo "policy" do admin/seletor."""
+    """Eligible candidates (in choice order) of the policy for a neutral
+    general/medium turn — feeds the admin/selector "policy" mode."""
     est = TurnEstimate(1000, estimate_output_tokens("medium"), 0)
     return survivors(
         rank(
@@ -508,9 +509,9 @@ def policy_preview(store: Any, sname: str, plan: Any = None) -> list[Any]:
 def _resolve_unpinned_strategy(
     platform: Any, plan: Any, sname: str, messages: Any, turn: _TurnReq
 ) -> _Resolved:
-    """economy/balanced/performance/local SEM modelo fixado: ranking pela
-    policy; vence o primeiro e o próximo (allow_fallback) é o fallback. Sem
-    elegível ⇒ 503 strategy_unconfigured — na local, fail-closed (nunca cloud)."""
+    """economy/balanced/performance/local WITHOUT a pinned model: ranking by the
+    policy; the first wins and the next (allow_fallback) is the fallback. No
+    eligible ⇒ 503 strategy_unconfigured — on local, fail-closed (never cloud)."""
     ranking = _policy_ranking(platform, plan, sname, messages, turn)
     ok = survivors(ranking)
     if not ok:
@@ -526,7 +527,7 @@ def _resolve_unpinned_strategy(
         return _Resolved(None, None, "", _strategy_unconfigured(sname, reason))
     fb = next((s.entry for s in ok[1:] if s.entry.allow_fallback), None)
     policy_pick = _Resolved(ok[0].entry, fb, sname, None, "classified", ranking, sname)
-    if turn.shadow and sname != "local":  # local é fail-closed: nunca vira legado
+    if turn.shadow and sname != "local":  # local is fail-closed: never becomes legacy
         legacy = _resolve_legacy(platform, plan, AUTO_MODEL, messages)
         if legacy.error is not None:
             return policy_pick if _no_legacy_model(legacy) else legacy
@@ -546,11 +547,11 @@ def _resolve_explicit_strategy(
     messages: Any = None,
     turn: _TurnReq = _TurnReq(),
 ) -> _Resolved:
-    """economy/balanced/performance/local: modelo (+ fallback) da linha em
-    model_strategies — escolha do admin, sem heurística. Sem modelo fixado na
-    linha, a policy ranqueia o catálogo (_resolve_unpinned_strategy).
-    Fallback elegível nas mesmas falhas do fluxo normal (transporte/5xx
-    pré-primeiro-chunk), gated pelo grupo e, na local, também local."""
+    """economy/balanced/performance/local: model (+ fallback) from the row in
+    model_strategies — admin's choice, no heuristic. Without a pinned model on the
+    row, the policy ranks the catalog (_resolve_unpinned_strategy).
+    Eligible fallback on the same failures as the normal flow (transport/5xx
+    before the first chunk), gated by the group and, on local, also local."""
     store = platform.store
     row = store.get_strategy(sname)
     target = str(row["model"]) if row and row["model"] else None
@@ -558,7 +559,7 @@ def _resolve_explicit_strategy(
         return _resolve_unpinned_strategy(platform, plan, sname, messages, turn)
     entry = resolve_model(platform, target)
     if entry is None:
-        # configurada mas o modelo saiu/desabilitou — 503, não degrada
+        # configured but the model left/was disabled — 503, no degradation
         return _Resolved(
             None,
             None,
@@ -606,7 +607,7 @@ def _resolve_explicit_strategy(
 
 
 _IMAGE_PART_TYPES = IMAGE_PART_TYPES
-_IMAGE_TOKENS = IMAGE_TOKENS  # custo fixo estimado por imagem (não mede o base64)
+_IMAGE_TOKENS = IMAGE_TOKENS  # estimated fixed cost per image (does not measure the base64)
 _is_image_part = is_image_part
 
 
@@ -630,11 +631,11 @@ def _vision_unavailable(detail: str = "") -> JSONResponse:
 
 
 def _pick_vision_model(platform: Any, plan: Any, sname: str) -> ModelEntry | None:
-    """Outro modelo habilitado, permitido ao grupo e com visão: o default do
-    roteador se tiver visão, senão o primeiro por nome. Na estratégia local o
-    substituto também precisa ser local (restrição de privacidade)."""
+    """Another enabled model, allowed for the group and with vision: the router
+    default if it has vision, otherwise the first by name. Under the local strategy the
+    substitute must also be local (privacy constraint)."""
     cands: list[ModelEntry] = []
-    for row in platform.store.list_models():  # já ordenado por nome
+    for row in platform.store.list_models():  # already ordered by name
         if not row["enabled"] or not row.get("vision"):
             continue
         entry = _entry_from_row(platform, row)
@@ -658,15 +659,15 @@ def _resolve_for_turn(
     messages: Any,
     turn: _TurnReq = _TurnReq(),
 ) -> _Resolved:
-    """Resolução + filtro duro de visão: pedido com imagem só roda em modelo
-    (e fallback) com vision=1."""
+    """Resolution + hard vision filter: a request with an image only runs on a model
+    (and fallback) with vision=1."""
     resolved = _resolve_base(platform, plan, requested, messages, turn)
     if resolved.error is not None or not _has_image(messages):
         return resolved
     entry, fb = resolved.entry, resolved.fallback
     assert entry is not None
     if fb is not None and not fb.vision:
-        fb = None  # fallback has no vision support nunca atende pedido com imagem
+        fb = None  # a fallback without vision support never serves an image request
     if not entry.vision:
         explicit = (
             isinstance(requested, str)
@@ -683,15 +684,15 @@ def _resolve_for_turn(
             return _Resolved(None, None, "", _vision_unavailable())
         if fb is not None and fb.name == entry.name:
             fb = None
-        # o ranking não decidiu esta troca de modelo: sai do audit
+        # the ranking did not decide this model swap: drop it from the audit
         return resolved._replace(entry=entry, fallback=fb, ranking=None)
     return resolved._replace(fallback=fb)
 
 
 def _routable_alternative(platform: Any, plan: Any) -> ModelEntry | None:
-    """Substituto da escolha automática quando o alvo tem routing_enabled=0:
-    default do roteador, default do catálogo, depois qualquer habilitado —
-    sempre roteável e permitido ao grupo."""
+    """Substitute for the automatic choice when the target has routing_enabled=0:
+    router default, catalog default, then any enabled model —
+    always routable and allowed for the group."""
     cfg = platform.store.get_router_config() or {}
     names: list[Any] = [cfg.get("default_model"), cfg.get("complex_model")]
     names += [r["name"] for r in platform.store.list_models() if r["is_default"]]
@@ -706,9 +707,9 @@ def _routable_alternative(platform: Any, plan: Any) -> ModelEntry | None:
 
 
 def _legacy_router_active(cfg: Any) -> bool:
-    """O admin configurou o roteador (modelo default e/ou complex×default)?
-    Intenção explícita do admin vence: as policies só preenchem a lacuna de
-    quem NÃO configurou o router_config."""
+    """Did the admin configure the router (default model and/or complex×default)?
+    The admin's explicit intent wins: policies only fill the gap of
+    whoever did NOT configure router_config."""
     return bool(
         cfg
         and (
@@ -721,10 +722,10 @@ def _legacy_router_active(cfg: Any) -> bool:
 def _resolve_auto_by_tier(
     platform: Any, plan: Any, messages: Any, turn: _TurnReq
 ) -> _Resolved | None:
-    """auto/automatic sem roteador legado: classifica o turno, mapeia tier →
-    policy e ranqueia o catálogo. None = nenhum elegível (o chamador segue o
-    caminho legado, fail-open). O fallback do router_config (intenção do admin)
-    vence o segundo colocado do ranking."""
+    """auto/automatic without a legacy router: classifies the turn, maps tier →
+    policy and ranks the catalog. None = no eligible model (the caller follows the
+    legacy path, fail-open). The router_config fallback (admin intent)
+    wins over the runner-up of the ranking."""
     signal = _classify(platform, messages).signal
     ranking = _policy_ranking(
         platform, plan, policy_for_tier(signal.tier), messages, turn, signal
@@ -755,12 +756,12 @@ def _resolve_base(
     messages: Any,
     turn: _TurnReq = _TurnReq(),
 ) -> _Resolved:
-    """Pedido do worker → (modelo, fallback elegível, rótulo de estratégia)
-    ou erro pronto. Ver semântica completa no docstring do módulo."""
+    """Worker request → (model, eligible fallback, strategy label)
+    or a ready error. See the module docstring for the full semantics."""
     sname = _strategy_name(requested)
     if sname is not None:
         if sname == AUTOMATIC_STRATEGY:
-            requested = AUTO_MODEL  # mesma heurística do "auto"
+            requested = AUTO_MODEL  # same heuristic as "auto"
         elif sname in EXPLICIT_STRATEGIES:
             return _resolve_explicit_strategy(platform, plan, sname, messages, turn)
         else:
@@ -772,8 +773,8 @@ def _resolve_base(
             )
     policy_pick: _Resolved | None = None
     if not (isinstance(requested, str) and requested and requested != AUTO_MODEL):
-        # Escolha automática: o roteador complex×default do admin vence; sem
-        # ele (e com catálogo no DB) as policies preenchem a lacuna por tier.
+        # Automatic choice: the admin's complex×default router wins; without
+        # it (and with a DB catalog) the policies fill the gap by tier.
         if not _legacy_router_active(platform.store.get_router_config()):
             policy_pick = _resolve_auto_by_tier(platform, plan, messages, turn)
             if policy_pick is not None and not turn.shadow:
@@ -781,8 +782,8 @@ def _resolve_base(
     legacy = _resolve_legacy(platform, plan, requested, messages)
     if policy_pick is None:
         return legacy
-    # Shadow: o legado serve; a policy só é registrada (shadow_*). Legado sem
-    # modelo nenhum (roteador vazio + sem default) = nada a comparar → policy.
+    # Shadow: legacy serves; the policy is only recorded (shadow_*). Legacy with
+    # no model at all (empty router + no default) = nothing to compare → policy.
     if legacy.error is not None:
         return policy_pick if _no_legacy_model(legacy) else legacy
     return legacy._replace(
@@ -793,7 +794,7 @@ def _resolve_base(
 
 
 def _no_legacy_model(resolved: _Resolved) -> bool:
-    """O legado não tinha modelo nenhum (roteador vazio + sem default)?"""
+    """Did legacy have no model at all (empty router + no default)?"""
     err = resolved.error
     return err is not None and err.status_code in (404, 503)
 
@@ -801,16 +802,16 @@ def _no_legacy_model(resolved: _Resolved) -> bool:
 def _resolve_legacy(
     platform: Any, plan: Any, requested: Any, messages: Any
 ) -> _Resolved:
-    """Seleção anterior às policies: roteador complex×default (router_config)
-    ou default do catálogo; nome explícito passa direto."""
+    """Selection before the policies: complex×default router (router_config)
+    or catalog default; an explicit name passes through."""
     name = _route_model_name(platform, requested, messages)
     entry = resolve_model(platform, name)
     if entry is None:
         return _Resolved(
             None, None, "", _err(404, f"unknown model: {name!r}", "unknown_model")
         )
-    # Escolha AUTOMÁTICA (auto/ausente/strategy:automatic) nunca cai em modelo
-    # com routing_enabled=0 — esse só é alcançável pelo nome lógico explícito.
+    # AUTOMATIC choice (auto/missing/strategy:automatic) never lands on a model
+    # with routing_enabled=0 — that one is only reachable by explicit logical name.
     explicit_name = (
         isinstance(requested, str) and bool(requested) and requested != AUTO_MODEL
     )
@@ -828,9 +829,9 @@ def _resolve_legacy(
                 ),
             )
         entry = alt
-    # Gate de modelo por grupo: flags_json {"models": [...]} restringe o
-    # catálogo — lista ausente/vazia = todos permitidos. Checa ANTES da
-    # quota: um modelo negado nunca reserva nem consome.
+    # Per-group model gate: flags_json {"models": [...]} restricts the
+    # catalog — missing/empty list = all allowed. Checked BEFORE the
+    # quota: a denied model never reserves or consumes.
     if not model_allowed(plan, entry.name):
         return _Resolved(
             None,
@@ -843,10 +844,10 @@ def _resolve_legacy(
                 detail={"model": entry.name},
             ),
         )
-    # Fallback do roteador (caminho automático/direto): candidato resolvido
-    # e permitido para o grupo — um modelo negado nunca executa, nem via
-    # retry. Comparação por NOME (o mesmo modelo resolvido de novo não é um
-    # fallback real). Estratégias explícitas trazem o fallback DA LINHA.
+    # Router fallback (automatic/direct path): candidate resolved
+    # and allowed for the group — a denied model never runs, not even via
+    # retry. Compared by NAME (the same model resolved again is not a
+    # real fallback). Explicit strategies bring the ROW'S fallback.
     fb_entry = None
     cfg = platform.store.get_router_config()
     fb_name = cfg.get("fallback_model") if cfg else None
@@ -858,8 +859,8 @@ def _resolve_legacy(
         and model_allowed(plan, candidate.name)
     ):
         fb_entry = candidate
-    # Rótulo do usage: "automatic" quando o nome veio do roteador (auto/
-    # ausente/strategy:automatic); nome real explícito é escolha direta ("").
+    # Usage label: "automatic" when the name came from the router (auto/
+    # missing/strategy:automatic); an explicit real name is a direct choice ("").
     explicit = isinstance(requested, str) and bool(requested) and requested != AUTO_MODEL
     return _Resolved(
         entry,
@@ -870,24 +871,24 @@ def _resolve_legacy(
     )
 
 
-# --- afinidade de sessão (NAIE 3.1) -------------------------------------------
+# --- session affinity (NAIE 3.1) -------------------------------------------
 
 
 class _AffinityCtx(NamedTuple):
-    """O que gravar em session_routing_state depois do desfecho do turno."""
+    """What to write to session_routing_state after the turn outcome."""
 
     key: str
     tier: str
     domain: str
     policy: str
-    fail_count: int  # contagem ANTERIOR ao turno
-    classifier_version: str = ""  # NAIE 5 / RT-026: quem classificou o tier guardado
-    reason: str = ""  # por que reaproveitou: tool_loop | same_or_lower_tier ("" = reclassificou)
+    fail_count: int  # count BEFORE the turn
+    classifier_version: str = ""  # NAIE 5 / RT-026: who classified the stored tier
+    reason: str = ""  # why it reused: tool_loop | same_or_lower_tier ("" = reclassified)
 
 
 def _requested_key(requested: Any) -> str:
-    """Pedido normalizado = chave da afinidade: "auto" (ausente/auto),
-    "strategy:<x>" ou o nome lógico."""
+    """Normalized request = affinity key: "auto" (missing/auto),
+    "strategy:<x>" or the logical name."""
     sname = _strategy_name(requested)
     if sname is not None:
         return f"{STRATEGY_PREFIX}{sname}"
@@ -917,8 +918,8 @@ def _entry_eligible(
     turn: _TurnReq,
     local_only: bool,
 ) -> bool:
-    """Mesmos filtros duros do ranking, aplicados a um modelo já conhecido
-    (habilitado/resolvível é checado por quem resolveu o nome)."""
+    """Same hard filters as the ranking, applied to an already-known model
+    (enabled/resolvable is checked by whoever resolved the name)."""
     if not entry.routing_enabled or not model_allowed(plan, entry.name):
         return False
     if _has_image(messages) and not entry.vision:
@@ -938,12 +939,12 @@ def _stored_resolved(
     turn: _TurnReq,
     fresh: _Resolved,
 ) -> _Resolved | None:
-    """Modelo (+ fallback) guardados da sessão, se ainda elegíveis; None = o
-    modelo saiu do ar/foi restringido (a afinidade se desfaz)."""
+    """Model (+ fallback) stored for the session, if still eligible; None = the
+    model went offline/was restricted (the affinity is dissolved)."""
     local_only = fresh.strategy == "local"
     name = str(state["selected_model"])
     entry = resolve_model(platform, name)
-    # espelho toml resolve nome desconhecido para o default — não é o mesmo modelo
+    # the toml mirror resolves an unknown name to the default — not the same model
     if entry is None or entry.name != name:
         return None
     if not _entry_eligible(platform, plan, entry, messages, turn, local_only):
@@ -960,7 +961,7 @@ def _stored_resolved(
         ):
             fb = cand
     if fb is None and fresh.fallback is not None and fresh.fallback.name != entry.name:
-        fb = fresh.fallback  # já passou nos filtros da resolução do turno
+        fb = fresh.fallback  # already passed the turn resolution filters
     return _Resolved(entry, fb, fresh.strategy, None, "affinity")
 
 
@@ -974,11 +975,11 @@ def _apply_affinity(
     turn: _TurnReq,
     fresh: _Resolved,
 ) -> tuple[_Resolved, _AffinityCtx]:
-    """Escolha automática dentro de uma sessão: reaproveita o modelo guardado
-    (estabilidade + cache de prompt do provedor). Dentro de um loop de
-    ferramentas (última mensagem não é do usuário) SEMPRE reaproveita; numa
-    mensagem nova só troca se o tier SUBIU (catraca — nunca rebaixa na
-    conversa). Linha descartada: 2 falhas seguidas ou modelo inelegível."""
+    """Automatic choice within a session: reuses the stored model
+    (stability + provider prompt cache). Inside a tool
+    loop (last message is not from the user) it ALWAYS reuses; on a
+    new message it only switches if the tier ROSE (ratchet — never downgrades within the
+    conversation). Discarded row: 2 consecutive failures or ineligible model."""
     store = platform.store
     signal = _classify(platform, messages).signal
     cls_version = _classifier_version(platform)
@@ -986,15 +987,15 @@ def _apply_affinity(
     had_row = state is not None
     stored: _Resolved | None = None
     if state is not None and int(state["fail_count"]) >= AFFINITY_FAIL_RESET:
-        state = None  # falha repetida: reclassifica do zero
-    # RT-026: tier guardado por outro classificador/limiar não vale. Linha
-    # legada ('') veio do heurístico, então equivale a heuristic-1.
+        state = None  # repeated failure: reclassify from scratch
+    # RT-026: a tier stored by another classifier/threshold does not count. A legacy
+    # row ('') came from the heuristic, so it equals heuristic-1.
     if state is not None and (state.get("classifier_version") or HEURISTIC_VERSION) != cls_version:
         state = None
     if state is not None:
         stored = _stored_resolved(platform, plan, state, messages, turn, fresh)
         if stored is None:
-            state = None  # modelo guardado não é mais elegível
+            state = None  # stored model is no longer eligible
     if state is None:
         if had_row:
             store.clear_session_routing(user_id, session_id, key)
@@ -1002,10 +1003,10 @@ def _apply_affinity(
         assert stored is not None
         in_tool_loop = _last_role(messages) not in (None, "user")
         if in_tool_loop or _tier_index(signal.tier) <= _tier_index(str(state["tier"])):
-            # Modelo e tier ficam (catraca), mas o DOMÍNIO é o do pedido atual: a dica
-            # ("código", "texto"…) e a auditoria descrevem esta mensagem, não a primeira
-            # da conversa. Em loop de ferramentas o último item é resultado de tool,
-            # então vale o domínio guardado.
+            # Model and tier stay (ratchet), but the DOMAIN is that of the current request: the hint
+            # ("code", "text"…) and the audit describe this message, not the first
+            # of the conversation. In a tool loop the last item is a tool result,
+            # so the stored domain applies.
             ctx = _AffinityCtx(
                 key,
                 str(state["tier"]),
@@ -1031,9 +1032,9 @@ def _record_affinity(
     effective_reasoning: str,
     outcome: str,
 ) -> None:
-    """Grava o estado após o turno. outcome: "clean" (o primário atendeu de
-    primeira → zera), "degraded" (atendeu outra tentativa, ou todas falharam
-    → +1) ou "neutral" (erro 4xx do cliente — não diz nada do modelo)."""
+    """Writes the state after the turn. outcome: "clean" (the primary served on the
+    first try → reset), "degraded" (another attempt served, or all failed
+    → +1) or "neutral" (client 4xx error — says nothing about the model)."""
     entry = resolved.entry
     assert entry is not None
     fail = {"clean": 0, "degraded": ctx.fail_count + 1}.get(outcome, ctx.fail_count)
@@ -1055,9 +1056,9 @@ def _record_affinity(
 def _escalation_pool(
     platform: Any, plan: Any, messages: Any, turn: _TurnReq, local_only: bool
 ) -> list[ModelEntry]:
-    """Candidatos da escalation: ranking `performance` (na estratégia local,
-    o ranking `local` — só modelos locais). Falha ao ranquear = sem escalation
-    (nunca derruba o pedido; na local isso também é fail-closed)."""
+    """Escalation candidates: `performance` ranking (under the local strategy,
+    the `local` ranking — local models only). Ranking failure = no escalation
+    (never takes the request down; on local that is also fail-closed)."""
     try:
         ranking = _policy_ranking(
             platform, plan, "local" if local_only else "performance", messages, turn
@@ -1090,23 +1091,23 @@ def _actual_cost(entry: ModelEntry, input_tokens: int, output_tokens: int) -> fl
 
 
 def _upstream_headers(entry: ModelEntry, auth: str | None) -> dict[str, str]:
-    # auth = chave resolvida (upstream_auth_token): decifrada do provedor,
-    # do env legado, ou None — provedor local sem key NÃO envia Authorization.
+    # auth = resolved key (upstream_auth_token): decrypted from the provider,
+    # from the legacy env, or None — a local provider without a key does NOT send Authorization.
     return {"Authorization": f"Bearer {auth}"} if auth else {}
 
 
 def _provider_auth(platform: Any, provider: dict[str, Any]) -> str | None:
-    """Auth de um provedor avulso (v2.1): api_key_enc decifrada > api_key_env
-    (env var legada) > None. O plaintext existe só na memória do request —
-    nunca em disco, log ou erro. Ciphertext ilegível (secret rotacionado) ⇒
-    None: o upstream responde 401 visível em vez de erro criptográfico."""
+    """Auth of a standalone provider (v2.1): decrypted api_key_enc > api_key_env
+    (legacy env var) > None. The plaintext exists only in request memory —
+    never on disk, log or error. Unreadable ciphertext (rotated secret) ⇒
+    None: the upstream answers a visible 401 instead of a cryptographic error."""
     enc = str(provider.get("api_key_enc") or "")
     if enc:
         try:
             return decrypt_secret(platform.auth._secret, enc)
         except Exception:
-            # Só o id vai ao log — nunca chave/ciphertext. Sem isso, secret
-            # rotacionado aparece apenas como "chave inválida" (401 upstream).
+            # Only the id goes to the log — never key/ciphertext. Without this, a rotated
+            # secret shows up merely as "invalid key" (upstream 401).
             _log.warning(
                 "provider %s: stored api key could not be decrypted"
                 " (gateway secret rotated?) — sending no Authorization",
@@ -1118,18 +1119,18 @@ def _provider_auth(platform: Any, provider: dict[str, Any]) -> str | None:
 
 
 def upstream_auth_token(platform: Any, entry: ModelEntry) -> str | None:
-    """Chave do upstream para o modelo resolvido, na ordem v2.1 (§7.5):
-    api_key_enc do provedor (decifrada) > api_key_env (env var, legado S1)
-    > None (sem Authorization — provedor local sem key). Linha com provedor
-    usa APENAS a auth do provedor (ele vence na resolução, como base_url);
-    linha legada sem provedor usa o próprio api_key_env — como sempre. O
-    plaintext existe só na memória do request — nunca em disco/log/erro."""
-    if entry.provider_id:  # carimbado por _entry_from_row na resolução
+    """Upstream key for the resolved model, in v2.1 order (§7.5):
+    provider api_key_enc (decrypted) > api_key_env (env var, legacy S1)
+    > None (no Authorization — local provider without a key). A row with a provider
+    uses ONLY the provider's auth (it wins at resolution, like base_url);
+    a legacy row without a provider uses its own api_key_env — as always. The
+    plaintext exists only in request memory — never on disk/log/error."""
+    if entry.provider_id:  # stamped by _entry_from_row at resolution
         provider = platform.store.get_provider(entry.provider_id)
         if provider is not None:
             return _provider_auth(platform, provider)
-        # provedor apagado entre a resolução e o envio — cai no env do entry
-    # linha legada sem provedor ou espelho toml: env do próprio entry
+        # provider deleted between resolution and send — falls back to the entry's env
+    # legacy row without a provider or toml mirror: the entry's own env
     env_name = entry.api_key_env
     return os.environ.get(env_name) if env_name else None
 
@@ -1149,8 +1150,8 @@ async def chat_completions(request: Request) -> Response:
 
     if not isinstance(body, dict):
         return _err(400, "invalid JSON body", "invalid_request_error")
-    # NAIE: nível de raciocínio pedido — header vence o corpo. `inference` é
-    # SEMPRE removido do corpo (nunca vaza ao upstream), mesmo ignorado.
+    # NAIE: requested reasoning level — header wins over the body. `inference` is
+    # ALWAYS removed from the body (never leaks upstream), even if ignored.
     body = dict(body)
     inference = body.pop("inference", None)
     reasoning_req = parse_reasoning(request.headers.get("x-nexus-reasoning"))
@@ -1170,13 +1171,13 @@ async def chat_completions(request: Request) -> Response:
     if resolved.error is not None:
         return resolved.error
     entry = resolved.entry
-    # Sessão de chat que originou o pedido (header setado pelo cliente LLM
-    # do core) — limitado em tamanho; ausente ⇒ "" ⇒ usage sem sessão.
+    # Chat session that originated the request (header set by the core
+    # LLM client) — size-limited; missing ⇒ "" ⇒ usage without a session.
     session_id = (request.headers.get("x-nexus-session-id") or "").strip()[:128]
-    # Afinidade de sessão (3.1): só na escolha automática e com sessão conhecida.
+    # Session affinity (3.1): only on automatic choice and with a known session.
     affinity: _AffinityCtx | None = None
-    # Audit (NAIE 4): o que decidiu/seria decidido, ANTES da afinidade trocar o
-    # _Resolved (a afinidade reaproveita o modelo e não roda ranking).
+    # Audit (NAIE 4): what decided/would have decided, BEFORE affinity swaps the
+    # _Resolved (affinity reuses the model and runs no ranking).
     ranking, policy_label = resolved.ranking, resolved.policy
     shadow_model, shadow_policy = resolved.shadow_model, resolved.shadow_policy
     if session_id and resolved.source == "classified":
@@ -1211,18 +1212,18 @@ async def chat_completions(request: Request) -> Response:
 
     fb_entry = resolved.fallback
 
-    # Custo real do settle (o MESMO que o usage_event recebe) — o audit o lê
+    # Real cost from settle (the SAME one the usage_event receives) — the audit reads it
     settled: dict[str, float] = {}
 
     def _reconcile(used: ModelEntry, input_tokens: int, output_tokens: int) -> None:
-        # A reserva é a est do pedido ORIGINAL (mesma reserva, sem double-
-        # booking); o custo real usa os preços de quem atendeu. O rótulo de
-        # estratégia é o do pedido (o fallback não muda a estratégia) — vai
-        # via USAGE_STRATEGY porque o QuotaEngine não sabe de estratégias.
+        # The reservation is the est of the ORIGINAL request (same reservation, no double-
+        # booking); the real cost uses the prices of whoever served. The strategy
+        # label is the request's (the fallback does not change the strategy) — it goes
+        # via USAGE_STRATEGY because the QuotaEngine knows nothing about strategies.
         token = USAGE_STRATEGY.set(strategy)
         # Quem atendeu DE FATO (fallback incluso): upstream_model + provedor.
-        # O `model` continua o nome lógico (tracking estável); isto é o
-        # rastro "pedido × efetivo" que semeia o audit do NAIE (§0.1).
+        # The `model` stays the logical name (stable tracking); this is the
+        # "requested × effective" trail that seeds the NAIE audit (§0.1).
         up_token = USAGE_UPSTREAM.set((used.upstream_model, used.provider_id))
         sess_token = USAGE_SESSION.set(session_id)
         settled["cost"] = _actual_cost(used, input_tokens, output_tokens)
@@ -1249,8 +1250,8 @@ async def chat_completions(request: Request) -> Response:
     tier = signal.tier
 
     def _est_cost(used: ModelEntry, res: Resolution) -> float:
-        # Estimativa informativa do modelo que atendeu (fallback incluso). Sem
-        # enforcement aqui — ver cost_estimator.
+        # Informational estimate for the model that served (fallback included). No
+        # enforcement here — see cost_estimator.
         return (
             estimate_cost(
                 used,
@@ -1268,18 +1269,18 @@ async def chat_completions(request: Request) -> Response:
             UPSTREAM_MODEL_HEADER: used.upstream_model,
         }
 
-    # Escada de tentativas (3.2): primário → retry no mesmo modelo → fallback →
-    # escalation. A escalation só existe na escolha AUTOMÁTICA: modelo por nome
-    # e estratégia com modelo fixado são escolhas explícitas — trocar de modelo
-    # por conta própria quebraria o pin (retry e fallback configurado seguem).
-    # O pool só é ranqueado se houver orçamento.
+    # Attempt ladder (3.2): primary → retry on the same model → fallback →
+    # escalation. Escalation only exists on the AUTOMATIC choice: a model by name
+    # and a strategy with a pinned model are explicit choices — switching models
+    # on our own would break the pin (retry and configured fallback remain).
+    # The pool is only ranked if there is budget.
     local_only = strategy == "local"
     max_total = int(getattr(platform.config, "max_total_attempts", DEFAULT_MAX_TOTAL))
     attempts = plan_attempts(
         entry,
         fb_entry,
         _escalation_pool(platform, plan, messages, turn, local_only)
-        # shadow: o legado serve — escalation (derivada das policies) fica de fora
+        # shadow: legacy serves — escalation (derived from the policies) is left out
         if max_total >= 3 and route_source in ("classified", "affinity") and not shadow_policy
         else [],
         reasoning_req,
@@ -1287,12 +1288,12 @@ async def chat_completions(request: Request) -> Response:
         local_only=local_only,
         is_local=lambda e: _model_is_local(platform, e.name),
     )
-    if not attempts:  # só ocorre com primário não-local na estratégia local
+    if not attempts:  # only happens with a non-local primary under the local strategy
         _release()
         return _strategy_unconfigured(strategy, "no local model is available")
 
     def _outcome(att: Attempt, kind: str, status: int | None) -> str:
-        # para a afinidade: ver _record_affinity
+        # for affinity: see _record_affinity
         if kind == "ok":
             return "clean" if att.kind == PRIMARY else "degraded"
         return "degraded" if retriable_failure(status) else "neutral"
@@ -1310,8 +1311,8 @@ async def chat_completions(request: Request) -> Response:
     def _record(
         status: str, http_status: int | None, used: ModelEntry, res: Resolution, n: int
     ) -> None:
-        # Audit trail (NAIE 4): só metadados de roteamento — nunca conteúdo.
-        # Nunca derruba nem atrasa o pedido: falha vira warning.
+        # Audit trail (NAIE 4): routing metadata only — never content.
+        # Never takes down or delays the request: a failure becomes a warning.
         try:
             platform.store.insert_routing_decision(
                 user_id=user_id,
@@ -1352,11 +1353,11 @@ async def chat_completions(request: Request) -> Response:
                 _record_affinity(
                     platform.store, user_id, session_id, affinity, resolved, effective, outcome
                 )
-            except Exception:  # afinidade é otimização — nunca derruba o pedido
+            except Exception:  # affinity is an optimization — never takes down the request
                 _log.warning("session affinity write failed", exc_info=True)
 
-    # Raciocínio resolvido POR TENTATIVA (cada modelo declara níveis próprios;
-    # a escalation sobe um nível); `res` guarda a do vencedor para o header.
+    # Reasoning resolved PER ATTEMPT (each model declares its own levels;
+    # escalation goes up one level); `res` keeps the winner's for the header.
     def _res_for(att: Attempt) -> Resolution:
         return _attempt_reasoning(
             platform, body, att.entry, att.reasoning_override or reasoning_req
@@ -1405,9 +1406,9 @@ async def chat_completions(request: Request) -> Response:
         )
 
     # --- streaming -----------------------------------------------------
-    # O retry só vale enquanto a falha é detectada antes do primeiro chunk
-    # chegar ao cliente (send inicial ou status não-200). Depois do 200 o
-    # stream segue — erro no meio libera a reserva, sem duplicar chunks.
+    # A retry only applies while the failure is detected before the first chunk
+    # reaches the client (initial send or non-200 status). After the 200 the
+    # stream continues — an error mid-stream releases the reservation, without duplicating chunks.
     for att in attempts:
         attempted += 1
         entry = att.entry
@@ -1417,7 +1418,7 @@ async def chat_completions(request: Request) -> Response:
         if kind == "ok" or not retriable_failure(status) or att is attempts[-1]:
             break
         if kind == "http":
-            await _drain(payload)  # devolve a conexão ao pool antes de retentar
+            await _drain(payload)  # returns the connection to the pool before retrying
     _remember(_outcome(att, kind, status), res.effective)
     if kind == "transport":
         _release()
@@ -1446,11 +1447,11 @@ async def chat_completions(request: Request) -> Response:
             async for chunk in upstream.aiter_bytes():
                 buf += chunk
                 if len(buf) > 1_000_000:
-                    buf = buf[-262_144:]  # só a cauda interessa (usage vem no fim)
+                    buf = buf[-262_144:]  # only the tail matters (usage comes at the end)
                 yield chunk
             completed = True
         except httpx.HTTPError:
-            upstream_failed = True  # erro do upstream no meio do stream ≠ abort do cliente
+            upstream_failed = True  # upstream error mid-stream ≠ client abort
             raise
         finally:
             await upstream.aclose()
@@ -1490,9 +1491,9 @@ async def chat_completions(request: Request) -> Response:
 
 
 def _candidates_json(ranking: list[Any]) -> str | None:
-    """Audit do ranking: top-N com score/componentes + descartados com motivo,
-    com tamanho limitado (corta componentes e depois descartados). Só
-    metadados do catálogo — nada do conteúdo da conversa."""
+    """Ranking audit: top-N with score/components + discarded with reason,
+    with bounded size (trims components, then discarded). Catalog
+    metadata only — nothing from the conversation content."""
     ranked = [
         {
             "model": sc.entry.name,
@@ -1520,7 +1521,7 @@ def _candidates_json(ranking: list[Any]) -> str | None:
 def _attempt_reasoning(
     platform: Any, body: dict[str, Any], entry: ModelEntry, requested: str | None
 ) -> Resolution:
-    """Resolve o raciocínio para UM modelo (provedor local ⇒ enable_thinking)."""
+    """Resolves reasoning for ONE model (local provider ⇒ enable_thinking)."""
     return resolve_reasoning(
         requested, entry, local=_model_is_local(platform, entry.name), body=body
     )
@@ -1533,10 +1534,10 @@ async def _post_once(
     entry: ModelEntry,
     res: Resolution | None = None,
 ) -> tuple[str, Any]:
-    """Uma tentativa não-streaming: ("ok", data) | ("http", Response) |
-    ("transport", None). A auth é resolvida POR TENTATIVA — o fallback pode
-    pertencer a outro provedor, com outra chave. `res` = raciocínio resolvido
-    para ESTA tentativa (patch aplicado ao corpo)."""
+    """One non-streaming attempt: ("ok", data) | ("http", Response) |
+    ("transport", None). Auth is resolved PER ATTEMPT — the fallback may
+    belong to another provider, with another key. `res` = reasoning resolved
+    for THIS attempt (patch applied to the body)."""
     payload = {**body, **(res.payload_patch if res else {}), "model": entry.upstream_model}
     headers = _upstream_headers(entry, upstream_auth_token(platform, entry))
     try:
@@ -1557,8 +1558,8 @@ async def _open_once(
     entry: ModelEntry,
     res: Resolution | None = None,
 ) -> tuple[str, Any]:
-    """Abre o stream upstream: ("ok", Response aberto) | ("http", Response) |
-    ("transport", None). Auth por tentativa, como em _post_once."""
+    """Opens the upstream stream: ("ok", open Response) | ("http", Response) |
+    ("transport", None). Auth per attempt, as in _post_once."""
     req = client.build_request(
         "POST",
         f"{entry.base_url}/chat/completions",
@@ -1580,8 +1581,8 @@ async def _open_once(
 
 
 async def _drain(resp: httpx.Response) -> None:
-    """Consome e fecha uma resposta de erro antes de retentar — devolve a
-    conexão ao pool em vez de vazar o stream aberto."""
+    """Consumes and closes an error response before retrying — returns the
+    connection to the pool instead of leaking the open stream."""
     try:
         await resp.aread()
     except Exception:

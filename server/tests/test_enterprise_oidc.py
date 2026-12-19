@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Fase 5 — login OIDC (Entra ID) com IdP/Graph falsos (MockTransport)."""
+"""Phase 5 — OIDC login (Entra ID) with fake IdP/Graph (MockTransport)."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ async def test_oidc_status_flag_and_authorize_redirect(tmp_path: Path) -> None:
     app = make_app(tmp_path, oidc={"enabled": False})
     async with client(app) as c:
         assert (await c.get("/auth/oidc/status")).json()["enabled"] is False
-        # desligado: o login volta ao SPA com erro, nunca para o IdP
+        # disabled: login goes back to the SPA with an error, never to the IdP
         r = await c.get("/auth/oidc/login")
         assert "oidc_error=not_enabled" in r.headers["location"]
     app2, idp, _, _ = await _setup(tmp_path / "b")
@@ -55,7 +55,7 @@ async def test_oidc_happy_path_jit_provisioning_and_single_use_handoff(tmp_path:
     app, idp, _, _ = await _setup(tmp_path)
     cb = await sso(app, idp)
     assert "oidc_code=" in cb.headers["location"], cb.headers["location"]
-    # o JWT do platform nunca aparece na URL
+    # the platform JWT never appears in the URL
     assert "token" not in cb.headers["location"]
     ex = await exchange(app, cb)
     assert ex.status_code == 200
@@ -63,13 +63,13 @@ async def test_oidc_happy_path_jit_provisioning_and_single_use_handoff(tmp_path:
     assert body["user"]["email"] == "ana@corp.com" and body["user"]["role"] == "user"
     async with client(app, body["token"]) as u:
         assert (await u.get("/auth/me")).json()["email"] == "ana@corp.com"
-    # handoff é de uso único
+    # handoff is single-use
     ex2 = await exchange(app, cb)
     assert ex2.status_code == 401
-    # o secret foi enviado ao IdP mas jamais aparece em respostas
+    # the secret was sent to the IdP but never appears in responses
     assert SECRET not in cb.text and SECRET not in ex.text
     assert any(p.get("client_secret") == SECRET for p in idp.token_posts)
-    # sessão revogável (invariante nº 10)
+    # revocable session (invariant no. 10)
     async with client(app, body["token"]) as u:
         await u.post("/auth/logout")
         assert (await u.get("/auth/me")).status_code == 401
@@ -80,7 +80,7 @@ async def test_oidc_state_is_single_use_and_unknown_state_rejected(tmp_path: Pat
     async with client(app) as c:
         r = await c.get("/auth/oidc/callback", params={"code": "x", "state": "nope"})
         assert "oidc_error=state" in r.headers["location"]
-        # replay do mesmo state
+        # replay of the same state
         r = await c.get("/auth/oidc/login")
         q = {k: v[0] for k, v in parse_qs(urlparse(r.headers["location"]).query).items()}
         idp.codes["c1"] = {"challenge": q["code_challenge"], "id_token": idp.id_token(q["nonce"])}
@@ -108,7 +108,7 @@ async def test_oidc_rejects_invalid_id_token(tmp_path: Path, kwargs: dict, error
     app, idp, _, master = await _setup(tmp_path)
     cb = await sso(app, idp, **kwargs)
     assert f"oidc_error={error}" in cb.headers["location"], cb.headers["location"]
-    async with client(app, master) as m:  # nenhuma conta foi criada
+    async with client(app, master) as m:  # no account was created
         emails = {u["email"] for u in (await m.get("/admin/users")).json()}
     assert emails == {"root@corp.com"}
 
@@ -136,13 +136,13 @@ async def test_oidc_no_auto_provision_blocks_unknown_user(tmp_path: Path) -> Non
 
 async def test_oidc_links_existing_password_account_but_never_master(tmp_path: Path) -> None:
     app, idp, _, master = await _setup(tmp_path)
-    await make_user(app, master, "ana@corp.com")  # conta com senha (augmenta, não substitui)
+    await make_user(app, master, "ana@corp.com")  # account with a password (augments, does not replace)
     ex = await exchange(app, await sso(app, idp))
     assert ex.status_code == 200
     async with client(app) as c:  # a senha continua valendo
         r = await c.post("/auth/login", json={"email": "ana@corp.com", "password": "pw-user-123"})
         assert r.status_code == 200
-    # master: não liga por e-mail (padrão)
+    # master: does not link by email (default)
     cb = await sso(app, idp, oid="oid-root", preferred_username="root@corp.com", email="root@corp.com")
     assert "oidc_error=master_link" in cb.headers["location"]
 
@@ -162,7 +162,7 @@ async def test_oidc_group_mapping_sets_plan_and_kb_editor_and_demotes(tmp_path: 
     async with client(app, master) as m:
         users = {u["id"]: u for u in (await m.get("/admin/users")).json()}
     assert users[uid]["group_id"] == plan["id"]
-    # sai do grupo de editores no Entra → próximo login rebaixa (só o que o OIDC concedeu)
+    # leaves the editors group in Entra → next login demotes (only what OIDC granted)
     await exchange(app, await sso(app, idp, groups=[g_plan]))
     async with client(app, master) as m:
         users = {u["id"]: u for u in (await m.get("/admin/users")).json()}
@@ -175,7 +175,7 @@ async def test_oidc_manual_kb_editor_role_is_not_demoted_by_group_sync(tmp_path:
     uid = ex.json()["user"]["id"]
     async with client(app, master) as m:
         assert (await m.put(f"/admin/users/{uid}/role", json={"role": "kb-editor"})).status_code == 200
-        # master não é alterável por essa rota
+        # master cannot be changed through this route
         root = next(u for u in (await m.get("/admin/users")).json() if u["email"] == "root@corp.com")
         assert (await m.put(f"/admin/users/{root['id']}/role", json={"role": "user"})).status_code == 409
     await exchange(app, await sso(app, idp))
@@ -190,21 +190,21 @@ async def test_oidc_directory_sync_disables_removed_user_and_revokes_sessions(tm
     ex = (await exchange(app, await sso(app, idp))).json()
     token, uid = ex["token"], ex["user"]["id"]
     async with client(app, master) as m:
-        # erro transitório NUNCA desativa
+        # transient error NEVER deactivates
         directory.fail_oids.add("oid-user-1")
         stats = (await m.post("/admin/identity/directory-sync")).json()
         assert stats["errors"] == 1 and stats["disabled"] == 0
         directory.fail_oids.clear()
-        # removido do diretório → conta desligada + sessões revogadas
+        # removed from the directory → account disabled + sessions revoked
         del directory.users["oid-user-1"]
         stats = (await m.post("/admin/identity/directory-sync")).json()
         assert stats["disabled"] == 1
         assert next(u for u in (await m.get("/admin/users")).json() if u["id"] == uid)["status"] == "disabled"
     async with client(app, token) as u:
         assert (await u.get("/auth/me")).status_code == 401
-    cb = await sso(app, idp)  # e não consegue voltar pelo SSO
+    cb = await sso(app, idp)  # and cannot come back via SSO
     assert "oidc_error=disabled" in cb.headers["location"]
-    # volta ao diretório → o job reativa o que ele mesmo desligou
+    # back in the directory → the job reactivates what it itself disabled
     directory.users["oid-user-1"] = {"enabled": True, "groups": []}
     async with client(app, master) as m:
         stats = (await m.post("/admin/identity/directory-sync")).json()
@@ -235,7 +235,7 @@ async def test_oidc_admin_config_secret_is_write_only(tmp_path: Path) -> None:
         for url in ("/admin/identity", "/admin/credentials/service"):
             assert SECRET not in (await m.get(url)).text
         assert SECRET not in str(view)
-    # só master configura
+    # only master configures
     user = await make_user(app, master, "joe@corp.com")
     async with client(app, user) as u:
         assert (await u.put("/admin/identity/oidc", json={"enabled": False})).status_code == 403
@@ -250,7 +250,7 @@ async def test_oidc_without_secret_configured_fails_closed(tmp_path: Path) -> No
     assert "oidc_error=config" in cb.headers["location"]
 
 
-# --- /admin/identity/oidc/check (assistente de onboarding) -------------------------
+# --- /admin/identity/oidc/check (onboarding assistant) -------------------------
 
 
 def _graph_list(status: int = 200):
@@ -281,7 +281,7 @@ async def test_oidc_check_all_ok_and_never_leaks_secret(tmp_path: Path) -> None:
     c = _by_id(r.json())
     assert {k: v["status"] for k, v in c.items()} == {
         "config": "warn", "tenant": "ok", "secret": "ok", "graph": "ok", "redirect": "ok",
-    }  # client_id do fake não é GUID → warn
+    }  # the fake's client_id is not a GUID → warn
     assert r.json()["can_enable"] is True
 
 

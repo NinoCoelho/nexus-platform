@@ -11,8 +11,8 @@ import { errorMessage, useT } from "../../i18n";
 import { kanban, type Board, type Lane } from "./api";
 import { LANE_COLORS, colorLabel, type LaneMeta } from "./meta";
 
-/** Prompt do board: contexto comum a todas as execuções de agente dos cards, mais renomear o board. */
-/** Nome de arquivo seguro derivado do título (mesma pasta); null se não der para derivar. */
+/** Board prompt: context common to all card agent runs, plus renaming the board. */
+/** Safe file name derived from the title (same folder); null if it can't be derived. */
 function renamedPath(path: string, title: string): string | null {
   const slug = title.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-");
   if (!slug) return null;
@@ -24,7 +24,7 @@ export function BoardDialog({ board, onClose, onSaved, onMoved }: {
   board: Board;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
-  /** Chamado quando o arquivo foi renomeado junto com o título. */
+  /** Called when the file was renamed along with the title. */
   onMoved: (newPath: string) => void;
 }) {
   const { t } = useT();
@@ -44,12 +44,12 @@ export function BoardDialog({ board, onClose, onSaved, onMoved }: {
         card_max_retries: retries.trim() === "" ? null : Math.max(0, Math.min(10, Number(retries) || 0)),
         card_max_iterations: iters.trim() === "" ? null : Math.max(1, Math.min(1000, Number(iters) || 1)),
       });
-      // Título mudou: renomeia o arquivo também, se o destino estiver livre.
+      // Title changed: rename the file too, if the target is free.
       const target = newTitle !== board.title ? renamedPath(board.path, newTitle) : null;
       if (target && target.toLowerCase() !== board.path.toLowerCase()) {
         const taken = (await kanban.listBoards()).some((b) => b.path.toLowerCase() === target.toLowerCase());
         if (!taken) {
-          try { await kanban.moveBoard(board.path, target); onMoved(target); onClose(); return; } catch { /* mantém o arquivo */ }
+          try { await kanban.moveBoard(board.path, target); onMoved(target); onClose(); return; } catch { /* keep the file */ }
         }
       }
       await onSaved();
@@ -92,7 +92,7 @@ export function BoardDialog({ board, onClose, onSaved, onMoved }: {
   );
 }
 
-/** Ajustes da coluna: nome, automação (prompt + modelo), limite WIP, cor e webhook. */
+/** Column settings: name, automation (prompt + model), WIP limit, color and webhook. */
 export function LaneDialog({ boardPath, lane, meta, onClose, onSaved }: {
   boardPath: string;
   lane: Lane;

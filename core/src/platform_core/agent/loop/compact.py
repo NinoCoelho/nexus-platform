@@ -626,9 +626,9 @@ async def compact_and_summarize(
     it — that's the "make it fit" path the UI button and the final compaction
     attempt both want.
 
-    ``event_kind`` ("soft" | "hard" | "tool_budget" | "message_cap"): quando o
-    histórico realmente muda, empilha um aviso ``compacted`` para o SSE do
-    turno (ver ``context.push_compaction_notice``).
+    ``event_kind`` ("soft" | "hard" | "tool_budget" | "message_cap"): when the
+    history actually changes, pushes a ``compacted`` notice to the SSE of the
+    turn (see ``context.push_compaction_notice``).
     """
     from .zones import classify_zone
     from .summarize import summarize_older_turns
@@ -775,11 +775,11 @@ async def compact_and_summarize(
 
         push_compaction_notice(
             session_id,
-            # hard_trim real (descarte determinístico) vira "hard".
+            # real hard_trim (deterministic discard) becomes "hard".
             "hard" if (report.hard_trimmed and event_kind == "soft") else event_kind,
             report.messages_before,
             report.messages_after,
-            # arquivado = removido e journalado em .parts (resumo ou hard_trim)
+            # archived = removed and journaled in .parts (summary or hard_trim)
             archived=bool(session_id) and bool(report.summarized or report.hard_trimmed),
             tokens_after=report.tokens_after,
         )

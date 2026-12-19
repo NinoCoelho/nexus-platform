@@ -45,7 +45,7 @@
 .nt-item, .nt-job-main {
   display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left;
   padding: var(--space-3); background: none; border: 0; color: var(--text); cursor: pointer;
-  /* button global tem height:32px; aqui o cartão cresce com o conteúdo (várias linhas) */
+  /* global button has height:32px; here the card grows with its content (several lines) */
   height: auto;
 }
 .nt-item:hover:not(:disabled), .nt-job-main:hover:not(:disabled) { background: var(--hover); }
@@ -99,7 +99,7 @@
 .nt-sub-prompt { font-size: var(--text-xs); margin-bottom: var(--space-2); }
 .nt-sub-prompt summary { cursor: pointer; color: var(--text-secondary); }
 
-/* Cartão de tarefa em execução */
+/* Running task card */
 .nt-job { display: flex; flex-direction: column; gap: 6px; padding: var(--space-3); }
 .nt-job-top, .nt-job-bottom { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .nt-job-badge {

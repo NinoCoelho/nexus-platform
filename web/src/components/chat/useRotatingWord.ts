@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-/** Palavra que troca a cada `ms` (começa em ponto aleatório; para quando `active` cai). */
+/** Word that changes every `ms` (starts at a random point; stops when `active` drops). */
 export function useRotatingWord(words: string[], active: boolean, ms = 2600): string {
   const key = words.join("|");
   const start = useRef(Math.floor(Math.random() * 1000));

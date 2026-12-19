@@ -3,8 +3,8 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Ponte com o backend Rust (comandos Tauri) + dados de exemplo fora do Tauri,
-// usados só para desenvolver/inspecionar a UI num navegador comum (?mock=...).
+// Bridge to the Rust backend (Tauri commands) + sample data outside Tauri,
+// used only to develop/inspect the UI in a regular browser (?mock=...).
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 
@@ -47,19 +47,19 @@ export interface Activity {
   duration_ms: number;
 }
 
-/** Identidade/credencial do dispositivo (`get_identity`): nada secreto. */
+/** Device identity/credential (`get_identity`): nothing secret. */
 export type Identity = { alias: string | null; profile: "interactive" | "autonomous" | "observer"; credential: "rotating" | "permanent" | "none"; signed: "enforced" | "off" };
 
-/** Permissões do controle do desktop (`desktop_permissions`); só o macOS tem o que conceder. */
+/** Desktop control permissions (`desktop_permissions`); only macOS has anything to grant. */
 export type DesktopPerms = { platform: "macos" | "windows" | "other"; screen: boolean; input: boolean };
 
-/** Modo ausente (`away_status`): aprovações remotas + só os apps da lista, por prazo. */
+/** Away mode (`away_status`): remote approvals + only the listed apps, for a limited time. */
 export type AwayStatus = { active: boolean; until: string | null; apps: string[] };
 
-/** Política local de comandos do perfil autônomo (`get_policy_status`). */
+/** Local command policy of the autonomous profile (`get_policy_status`). */
 export type PolicyStatus = { state: "absent" | "loaded" | "broken"; rules: number; detail: string };
 
-/** Scripts pinados por hash (`list_scripts`). */
+/** Scripts pinned by hash (`list_scripts`). */
 export type ScriptsData = {
   approved: { path: string; sha256: string; args: string; approved_at: string }[];
   pending: { path: string; sha256: string; size: number; first_seen: string; last_seen: string; count: number }[];
@@ -71,17 +71,17 @@ export interface Settings {
   allowed_dirs: string[];
   trusted_dirs: string[];
   confirm_live_mutable: boolean;
-  /** Modo sem supervisão: comandos ao vivo rodam sem confirmar; fila offline é recusada. */
+  /** Unattended mode: live commands run without confirmation; the offline queue is refused. */
   unattended: boolean;
-  /** Modo só leitura: só consultas; recusa terminal, escrita e navegador. */
+  /** Read-only mode: queries only; refuses terminal, writes and browser. */
   read_only: boolean;
   autostart: boolean;
   paused: boolean;
-  /** legado (não usado) */
+  /** legacy (unused) */
   lang: string;
-  /** Idioma da conta cacheado pelo Rust (`pt`|`en`|`es`); null = seguir o dispositivo. */
+  /** Account language cached by Rust (`pt`|`en`|`es`); null = follow the device. */
   account_lang: string | null;
-  /** Passo a passo inicial concluído (ou dispensado). */
+  /** Initial walkthrough completed (or dismissed). */
   onboarded: boolean;
 }
 
@@ -100,7 +100,7 @@ const mockStatus = (): Status => ({
   state: mockMode === "unpaired" ? "unpaired" : mockMode === "paused" ? "paused" : "connected",
   server: mockMode === "unpaired" ? null : "https://nexus.adimax.com.br",
   device_id: mockMode === "unpaired" ? null : "dev-3f9c1a07b2",
-  device_name: "MacBook Pro de Ana",
+  device_name: "Ana's MacBook Pro",
   latency_ms: 38,
   app_version: "0.1.0",
   protocol_version: 1,
@@ -118,12 +118,12 @@ const mockConfirms = (): Confirm[] =>
         {
           id: "c1", call_id: "9f1c", tool: "terminal",
           command: "cd packages/api && pnpm install --frozen-lockfile && pnpm test -- --run \"auth\"",
-          destination: "Este computador (MacBook Pro de Ana)", cwd: "/Users/ana/Projetos/nexus-api",
+          destination: "Este computador (Ana's MacBook Pro)", cwd: "/Users/ana/Projetos/nexus-api",
           reason: "parked", can_trust: false, created_at: new Date().toISOString(), queued_offline: true,
         },
         {
           id: "c2", call_id: "a210", tool: "filesystem", command: "write src/config.ts (412 bytes)",
-          destination: "Este computador (MacBook Pro de Ana)", cwd: "/Users/ana/Projetos/nexus-api/src",
+          destination: "Este computador (Ana's MacBook Pro)", cwd: "/Users/ana/Projetos/nexus-api/src",
           reason: "local_strict", can_trust: true, created_at: new Date().toISOString(), queued_offline: false,
         },
       ];
@@ -140,7 +140,7 @@ const mockActivity = (): Activity[] => {
 };
 
 const mockSettings = (): Settings => ({
-  server: "https://nexus.adimax.com.br", device_name: "MacBook Pro de Ana",
+  server: "https://nexus.adimax.com.br", device_name: "Ana's MacBook Pro",
   allowed_dirs: ["/Users/ana/Projetos", "/Users/ana/Documentos/contratos"],
   trusted_dirs: ["/Users/ana/Projetos/nexus-api"],
   confirm_live_mutable: true, unattended: false, read_only: false, autostart: true, paused: false, lang: "pt-BR",

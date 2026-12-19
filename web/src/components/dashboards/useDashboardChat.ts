@@ -4,11 +4,11 @@
 // Commercial use requires a separate license.
 
 /**
- * Chat embutido do editor de dashboards: uma sessão por dashboard (id guardado em
- * localStorage). O id é gerado no cliente — `/api/chat/stream` cria a sessão se não
- * existir — e a 1ª mensagem leva o contexto do dashboard (id, slug, tool a usar).
- * Mesmo transporte dos Apps (`runChatTurn`); o editor recarrega ao fim de cada turno
- * e (com throttle) a cada resultado de tool.
+ * Chat embedded in the dashboard editor: one session per dashboard (id kept in
+ * localStorage). The id is generated on the client — `/api/chat/stream` creates the session if it does
+ * not exist — and the 1st message carries the dashboard context (id, slug, tool to use).
+ * Same transport as Apps (`runChatTurn`); the editor reloads at the end of each turn
+ * and (throttled) on each tool result.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api";
@@ -59,7 +59,7 @@ export function useDashboardChat(doc: Pick<DashboardDoc, "id" | "slug" | "title"
             .map((m) => ({ role: m.role as "user" | "assistant", content: m.content.replace(/^\[Contexto: [^\]]*\]\s*/, "") })),
         );
       })
-      .catch(() => { /* sessão expirada: recomeça na próxima mensagem */ });
+      .catch(() => { /* expired session: starts over on the next message */ });
     return () => { cancelled = true; abortRef.current?.abort(); };
   }, [id]);
 
@@ -111,7 +111,7 @@ export function useDashboardChat(doc: Pick<DashboardDoc, "id" | "slug" | "title"
       });
       setThinking(false);
       abortRef.current = null;
-      try { changedRef.current(); } catch { /* listener não derruba o chat */ }
+      try { changedRef.current(); } catch { /* a listener does not take down the chat */ }
     }
   }, []);
 

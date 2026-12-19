@@ -20,15 +20,15 @@ interface Props {
   catalog: Connector[];
   triggerCatalog: Record<string, TriggerDef>;
   dirty: boolean;
-  /** Id da etapa selecionada em "Testar esta etapa": só ela executa (upstream vem dos pins). */
+  /** Id of the step selected in "Test this step": only it runs (upstream comes from the pins). */
   stage?: string | null;
-  /** "Executar gatilho": só coleta o exemplo do gatilho; nenhuma etapa roda. */
+  /** "Run trigger": only collects the trigger sample; no step runs. */
   triggerOnly?: boolean;
   onRun: (s: TestSample) => void;
   onClose: () => void;
 }
 
-/** Testar: escolhe o gatilho a simular, edita o payload de exemplo e avisa o que será executado de verdade. */
+/** Test: picks the trigger to simulate, edits the sample payload and warns what will actually run. */
 export function TestDialog({ open, doc, catalog, triggerCatalog, dirty, stage, triggerOnly, onRun, onClose }: Props) {
   const { t } = useT();
   const payloads = useMemo(() => payloadsFor(doc, triggerCatalog), [doc, triggerCatalog]);

@@ -8,7 +8,7 @@ import { useT } from "../../i18n";
 import { WidgetBody } from "./widgets";
 import { gridPlacement, sortWidgets, type SnapshotWidget } from "./model";
 
-/** Corpo de um widget (dados ou erro): compartilhado entre o viewer e o preview/edição do editor. */
+/** Body of a widget (data or error): shared between the viewer and the editor's preview/edit. */
 export function WidgetContent({ widget }: { widget: SnapshotWidget }) {
   const { t } = useT();
   if (widget.error)
@@ -16,7 +16,7 @@ export function WidgetContent({ widget }: { widget: SnapshotWidget }) {
   return <WidgetBody widget={widget} />;
 }
 
-/** Grade somente-leitura de 12 colunas (o viewer público e o preview do editor). */
+/** Read-only 12-column grid (the public viewer and the editor preview). */
 export function DashboardGrid({ widgets }: { widgets: SnapshotWidget[] }) {
   return (
     <main className="dash-grid">

@@ -5,7 +5,7 @@
  * Commercial use requires a separate license.
  */
 
-/* Apps — grade de bases de dados e faixas de navegação (prefixo ax-). */
+/* Apps — database grid and navigation strips (ax- prefix). */
 .ax-wrap { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg); }
 .ax-head { padding: var(--space-6) var(--space-8) var(--space-4); border-bottom: 1px solid var(--border); }
 .ax-title { margin: 0; font-family: var(--font-reading); font-weight: 450; font-size: var(--text-xl, 26px); letter-spacing: -0.015em; line-height: var(--leading-tight); }

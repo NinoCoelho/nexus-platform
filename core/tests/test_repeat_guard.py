@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Detector de chamadas idênticas repetidas (loop de modelo pequeno)."""
+"""Detector of repeated identical calls (small-model loop)."""
 
 import pytest
 from loom.tools import ToolRegistry, ToolResult
@@ -106,14 +106,14 @@ async def test_stop_removes_tools_for_rest_of_turn_and_new_turn_restores():
     try:
         for _ in range(STOP_AT - 1):
             await reg.dispatch("a", {})
-        assert len(reg.specs()) == 1  # ainda não travou
+        assert len(reg.specs()) == 1  # not blocked yet
         await reg.dispatch("a", {})
-        assert reg.specs() == []  # hard-stop: sem tools -> só resposta em texto
-        # outra sessão não é afetada
+        assert reg.specs() == []  # hard-stop: no tools -> text-only answer
+        # another session is not affected
         CURRENT_SESSION_ID.set("s2")
         assert len(reg.specs()) == 1
         CURRENT_SESSION_ID.set("s1")
-        reset_turn("s1")  # novo turno do usuário
+        reset_turn("s1")  # new user turn
         assert len(reg.specs()) == 1
         await reg.dispatch("a", {})  # mesma chamada, mesmo resultado: trava de novo
         assert reg.specs() == []
@@ -186,7 +186,7 @@ async def test_tripped_guard_refuses_calls_without_executing():
             await reg.dispatch("notify_user", {"message": f"m{i}"})
         before = len(ran)
         r = await reg.dispatch("notify_user", {"message": "again"})
-        assert r.is_error and len(ran) == before  # recusada, não executada
+        assert r.is_error and len(ran) == before  # refused, not executed
         r2 = await reg.dispatch("http_call", {})
         assert r2.is_error and len(ran) == before
         reset_turn("s-trip")  # novo turno devolve as tools
@@ -197,7 +197,7 @@ async def test_tripped_guard_refuses_calls_without_executing():
 
 
 async def test_volatile_result_fields_do_not_defeat_the_guard():
-    """terminal devolve call_id/duration_ms novos a cada chamada (Corsário: 32x ls)."""
+    """terminal returns fresh call_id/duration_ms on every call (Corsário: 32x ls)."""
     import json
 
     from platform_core.agent.context import CURRENT_SESSION_ID
@@ -238,8 +238,8 @@ async def test_duplicate_notify_user_is_not_executed_again():
         out = await reg.dispatch("notify_user", {"message": "Consultando…"})
         assert not out.is_error
     await reg.dispatch("notify_user", {"message": " consultando… "})
-    assert calls == ["Consultando…"]  # repetidas não chegam ao usuário
-    await reg.dispatch("vault_read", {"path": "x"})  # outra tool zera a sequência
+    assert calls == ["Consultando…"]  # repeats do not reach the user
+    await reg.dispatch("vault_read", {"path": "x"})  # another tool resets the sequence
     await reg.dispatch("notify_user", {"message": "Consultando…"})
     assert calls == ["Consultando…", "Consultando…"]
 

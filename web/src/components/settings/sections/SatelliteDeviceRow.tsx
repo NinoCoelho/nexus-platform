@@ -3,8 +3,8 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Linha de um satélite em Configurações → Dispositivos: identidade (alias/tags/padrão)
-// editável. O rascunho vive aqui, não na lista, para o polling de 5 s não apagar a edição.
+// A satellite row in Settings → Devices: editable identity (alias/tags/default).
+// The draft lives here, not in the list, so the 5 s polling doesn't wipe the edit.
 
 import { useState } from "react";
 

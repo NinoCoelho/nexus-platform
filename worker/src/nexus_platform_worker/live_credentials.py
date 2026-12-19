@@ -3,12 +3,12 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Credenciais ao vivo: o gateway empurra o set entitulado por UDS.
+"""Live credentials: the gateway pushes the entitled set over UDS.
 
-O worker é de vida longa e o env do spawn não muda sozinho. O gateway chama
-``PUT /internal/credentials`` quando o entitulado do usuário muda; aqui só
-mexemos em ``os.environ`` (memory-only — nada vai a disco). ``secrets.resolve``
-lê o env a cada chamada, então ``$NOME`` passa a resolver no próximo uso.
+The worker is long-lived and the spawn env does not change by itself. The gateway calls
+``PUT /internal/credentials`` when the user's entitled set changes; here we only
+touch ``os.environ`` (memory-only — nothing goes to disk). ``secrets.resolve``
+reads the env on each call, so ``$NAME`` resolves on the next use.
 """
 
 from __future__ import annotations
@@ -20,10 +20,10 @@ from platform_core.secrets import PLATFORM_CRED_PREFIX
 
 
 def apply_credentials(values: dict[str, str]) -> dict[str, int]:
-    """Substitui o conjunto ``NEXUS_PLATFORM_CRED_*`` por ``values``.
+    """Replaces the ``NEXUS_PLATFORM_CRED_*`` set with ``values``.
 
-    Só toca chaves com o prefixo: define/atualiza as recebidas e remove as que
-    não vieram (revogação ao vivo). Qualquer outra variável fica intacta.
+    Only touches keys with the prefix: sets/updates the received ones and removes those that
+    did not arrive (live revocation). Any other variable is left intact.
     """
     wanted = {k: v for k, v in values.items() if k.startswith(PLATFORM_CRED_PREFIX) and isinstance(v, str)}
     removed = 0
@@ -36,7 +36,7 @@ def apply_credentials(values: dict[str, str]) -> dict[str, int]:
 
 
 def register(app: Any) -> None:
-    """Registra ``PUT /internal/credentials`` no app do worker (socket UDS)."""
+    """Registers ``PUT /internal/credentials`` on the worker app (UDS socket)."""
     from fastapi import Body
 
     async def put_credentials(payload: dict[str, Any] = Body(...)) -> dict[str, int]:

@@ -1,0 +1,2 @@
+# Reviewed false positive: fake hash fixture in a test (not a credential).
+b81de23ce8441db2c53310c3fa4ec9debb063cfc:core/tests/test_builtin_managed_files.py:generic-api-key:78

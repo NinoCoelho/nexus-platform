@@ -15,7 +15,7 @@ import { RichMarkdown } from "../markdown/RichMarkdown";
 
 type Row = { role: string; content: string };
 
-// Lista de bots compartilhada entre painéis (uma busca por carga da página).
+// Bot list shared across panels (one fetch per page load).
 let botsCache: Promise<BotItem[]> | null = null;
 function useBotList(): BotItem[] {
   const [bots, setBots] = useState<BotItem[]>([]);
@@ -37,7 +37,7 @@ function useBotList(): BotItem[] {
 
 const norm = (h?: string) => (h ?? "").replace(/^@/, "").toLowerCase();
 
-/** Avatar do bot (ícone + cor configurados), no mesmo estilo do seletor de bots. */
+/** Bot avatar (configured icon + color), in the same style as the bot picker. */
 function BotAvatar({ bot }: { bot?: Pick<BotItem, "icon" | "color"> }) {
   const color = bot?.color || "var(--accent)";
   return (
@@ -47,7 +47,7 @@ function BotAvatar({ bot }: { bot?: Pick<BotItem, "icon" | "color"> }) {
   );
 }
 
-/** Transcrição completa da sessão filha (o bot consultado, com o que ele fez). */
+/** Full transcript of the child session (the consulted bot, with what it did). */
 function TranscriptDialog({ entry, onClose }: { entry: ConsultEntry; onClose: () => void }) {
   const { t } = useT();
   const [rows, setRows] = useState<Row[] | null>(null);
@@ -79,7 +79,7 @@ function TranscriptDialog({ entry, onClose }: { entry: ConsultEntry; onClose: ()
   );
 }
 
-/** Diálogo entre o dono do chat e os bots que ele consultou neste turno. */
+/** Dialog between the chat owner and the bots it consulted in this turn. */
 export function BotDialogPanel({ steps, owner }: { steps: ToolStep[]; owner?: BotRef | null }) {
   const { t } = useT();
   const bots = useBotList();

@@ -4,11 +4,11 @@
 // Commercial use requires a separate license.
 
 /**
- * Assistente de IA para criar widgets e ações do dashboard: o usuário
- * descreve o objetivo, o agente conversa (máx. 2 perguntas) e devolve uma
- * proposta em JSON num bloco cercado (`nexus-widget-proposal` /
- * `nexus-operation-proposal`). Widgets têm prévia ao vivo com autocorreção de
- * SQL; aprovar grava no `_data.md`.
+ * AI assistant to create dashboard widgets and actions: the user
+ * describes the goal, the agent converses (max. 2 questions) and returns a
+ * proposal as JSON in a fenced block (`nexus-widget-proposal` /
+ * `nexus-operation-proposal`). Widgets have a live preview with SQL
+ * autocorrection; approving writes to `_data.md`.
  */
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -316,7 +316,7 @@ export default function Wizard({
     if (proposal?.kind === "widget") lastWidgetProposalRef.current = proposal.widget;
   }, [proposal]);
 
-  // Prévia ao vivo; se o SQL falhar, pede correção ao agente (até MAX_RETRIES).
+  // Live preview; if the SQL fails, asks the agent for a fix (up to MAX_RETRIES).
   useEffect(() => {
     if (proposal?.kind !== "widget") return;
     const w = proposal.widget;

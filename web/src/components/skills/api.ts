@@ -19,7 +19,7 @@ export type Trust = "builtin" | "user" | "agent";
 export type SkillItem = {
   name: string;
   enabled: boolean;
-  /** false: skill do próprio usuário — o agente sempre a vê, sem toggle. */
+  /** false: the user's own skill — the agent always sees it, no toggle. */
   togglable?: boolean;
   description?: string;
   trust?: Trust;
@@ -57,7 +57,7 @@ export type Candidate = {
 
 const enc = encodeURIComponent;
 
-/** Mensagem legível de um erro do proxy (código traduzido, `detail` ou texto). */
+/** Readable message for a proxy error (translated code, `detail` or text). */
 export const errText = errorMessage;
 
 export const skillsApi = {
@@ -109,13 +109,13 @@ function download(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** Baixa o ZIP com todas as skills (o motor exporta o conjunto inteiro). */
+/** Downloads the ZIP with all skills (the engine exports the whole set). */
 export async function exportSkillsArchive(): Promise<void> {
   const resp = await authedFetch("/api/skills/export/archive");
   download(await resp.blob(), "nexus-skills.zip");
 }
 
-/** Baixa só esta skill como SKILL.md. */
+/** Downloads only this skill as SKILL.md. */
 export function exportSkillFile(name: string, raw: string): void {
   download(new Blob([raw], { type: "text/markdown" }), `${name}-SKILL.md`);
 }
@@ -132,7 +132,7 @@ export async function importSkillsArchive(file: File): Promise<ImportResult> {
 
 export type BuildOutcome = { kind: "success"; skillName: string } | { kind: "failure"; reason: string };
 
-/** Acompanha a sessão de build do wizard até o desfecho (ou abort). */
+/** Follows the wizard build session to its outcome (or abort). */
 export async function watchBuild(
   sessionId: string,
   onStage: (stage: string) => void,

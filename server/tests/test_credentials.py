@@ -3,9 +3,9 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""§7.1 — service credentials: escopos org/user, grants (usuário/plano/skill),
-valores write-only (nunca retornados por API, nem ao master), resolução do
-set entitulado (privadas ∪ org por usuário ∪ org por plano ∪ org por skill).
+"""§7.1 — service credentials: org/user scopes, grants (user/plan/skill),
+write-only values (never returned by the API, not even to the master), resolution of the
+entitled set (private ∪ org per user ∪ org per plan ∪ org per skill).
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ async def test_service_credentials(tmp_path: Path) -> None:
     try:
         master = await _master_token(gw)
 
-        # usuário alvo do grant direto: plano + convite + accept ANTES do lookup
+        # target user of the direct grant: plan + invite + accept BEFORE the lookup
         async with gw.client(master) as m:
             plan = (
                 await m.post("/admin/plans", json={"name": "corp", "quota_monthly_usd": 5.0})
@@ -40,7 +40,7 @@ async def test_service_credentials(tmp_path: Path) -> None:
             )
         dev = acc.json()["token"]
 
-        # master cria credencial org + grants (usuário direto + skill)
+        # master creates an org credential + grants (direct user + skill)
         async with gw.client(master) as m:
             r = await m.put(
                 "/admin/credentials/service",
@@ -61,7 +61,7 @@ async def test_service_credentials(tmp_path: Path) -> None:
                 },
             )
 
-            # credencial org por PLANO
+            # org credential per PLAN
             r = await m.put(
                 "/admin/credentials/service",
                 json={"name": "smtp-relay", "value": "smtp-secret", "kind": "secret"},
@@ -72,19 +72,19 @@ async def test_service_credentials(tmp_path: Path) -> None:
                 json={"grants": [{"subject_type": "plan", "subject_id": plan["id"]}]},
             )
 
-        # usuário vê: org por grant direto + org por plano
+        # the user sees: org via direct grant + org via plan
         async with gw.client(dev) as m:
             listed = (await m.get("/api/credentials")).json()
             names = {c["name"] for c in listed}
             assert "jira-token" in names, f"grant direto faltou: {names}"
-            assert "smtp-relay" in names, "grant por plano faltou"
+            assert "smtp-relay" in names, "plan grant missing"
             origins = {c["name"]: c["origin"] for c in listed}
             assert origins["jira-token"] == "org"
-            # write-only: NENHUM campo carrega o valor
+            # write-only: NO field carries the value
             dumped = str(listed)
             assert "sekret-jira-123" not in dumped and "smtp-secret" not in dumped
 
-            # credencial PRIVADA do usuário
+            # the user's PRIVATE credential
             r = await m.post(
                 "/api/credentials",
                 json={"name": "minha-openai", "value": "sk-user-private", "kind": "api-key"},
@@ -95,14 +95,14 @@ async def test_service_credentials(tmp_path: Path) -> None:
             mine = next(c for c in listed if c["name"] == "minha-openai")
             assert mine["origin"] == "user" and "sk-user-private" not in str(listed)
 
-            # editar substitui (nunca lê de volta)
+            # editing replaces (never reads back)
             r = await m.patch(
                 f"/api/credentials/{mine_id}",
                 json={"name": "minha-openai", "value": "sk-rotated", "kind": "api-key"},
             )
             assert r.status_code == 200
 
-        # master NÃO lê valores (write-only p/ todos) e vê os grants
+        # master does NOT read values (write-only for everyone) and sees the grants
         async with gw.client(master) as m:
             org = (await m.get("/admin/credentials/service")).json()
             jira = next(c for c in org if c["name"] == "jira-token")
@@ -110,11 +110,11 @@ async def test_service_credentials(tmp_path: Path) -> None:
             subjects = {(g["subject_type"], g["subject_id"]) for g in jira["grants"]}
             assert ("user", dev_uid) in subjects and ("skill", "pesquisa-web") in subjects
 
-        # isolamento: outro usuário sem grant NÃO vê jira-token
+        # isolation: another user without a grant does NOT see jira-token
         plan2 = None
         async with gw.client(master) as m:
             plan2 = (
-                await m.post("/admin/plans", json={"name": "outro", "quota_monthly_usd": 5.0})
+                await m.post("/admin/plans", json={"name": "other", "quota_monthly_usd": 5.0})
             ).json()
             inv2 = (
                 await m.post(
@@ -128,9 +128,9 @@ async def test_service_credentials(tmp_path: Path) -> None:
         async with gw.client(acc2.json()["token"]) as m:
             names = {c["name"] for c in (await m.get("/api/credentials")).json()}
             assert "jira-token" not in names
-            assert "smtp-relay" not in names  # plano diferente
+            assert "smtp-relay" not in names  # different plan
 
-        # ---- store: roundtrip Fernet + resolve p/ injeção no spawn ----------
+        # ---- store: Fernet roundtrip + resolve for injection at spawn ----------
         store = None
         conn = __import__("sqlite3").connect(str(gw.data_dir / "platform.db"))
         try:
@@ -149,7 +149,7 @@ async def test_service_credentials(tmp_path: Path) -> None:
         finally:
             conn.close()
 
-        # env names derivados dos nomes (supervisor §7.1)
+        # env names derived from the names (supervisor §7.1)
         def env_name(name: str) -> str:
             return "NEXUS_PLATFORM_CRED_" + "".join(
                 ch if ch.isalnum() else "_" for ch in name
@@ -162,12 +162,12 @@ async def test_service_credentials(tmp_path: Path) -> None:
 
 
 def test_worker_recebe_credencial_criada_depois_do_spawn(tmp_path):
-    """Credencial criada/revogada depois do spawn chega ao worker vivo sem reiniciar."""
+    """A credential created/revoked after spawn reaches the live worker without a restart."""
     import asyncio
     from types import SimpleNamespace
 
     from nexus_platform_server.supervisor import WorkerSupervisor
-    from nexus_platform_server.spawn_env import entitled_credential_values  # noqa: F401 — contrato
+    from nexus_platform_server.spawn_env import entitled_credential_values  # noqa: F401 — contract
 
     state = {"rows": [], "puts": []}
 
@@ -187,7 +187,7 @@ def test_worker_recebe_credencial_criada_depois_do_spawn(tmp_path):
     sup._store = _Store()
     sup._config = SimpleNamespace()
     handle = SimpleNamespace(user_id="u1", client=_Client(), cred_fingerprint=None)
-    sup._cred_fingerprint(  # primeira impressão = spawn sem credenciais
+    sup._cred_fingerprint(  # first fingerprint = spawn without credentials
         "u1"
     )
     handle.cred_fingerprint = sup._cred_fingerprint("u1")
@@ -198,17 +198,17 @@ def test_worker_recebe_credencial_criada_depois_do_spawn(tmp_path):
     orig = sv.entitled_credential_values
     sv.entitled_credential_values = lambda *_a, **_k: dict(sv_values)
     try:
-        # nada mudou → sem push
+        # nothing changed → no push
         asyncio.run(sup._reconcile_credentials(handle))
         assert state["puts"] == []
-        # credencial criada depois do spawn → push
+        # credential created after spawn → push
         state["rows"].append({"id": "c1", "updated_at": "t1"})
         asyncio.run(sup._reconcile_credentials(handle))
         assert state["puts"] == [("/internal/credentials", {"values": sv_values})]
-        # idempotente
+        # idempotent
         asyncio.run(sup._reconcile_credentials(handle))
         assert len(state["puts"]) == 1
-        # revogada → novo push (com o set vazio)
+        # revoked → new push (with the empty set)
         state["rows"].clear()
         sv_values.clear()
         asyncio.run(sup._reconcile_credentials(handle))

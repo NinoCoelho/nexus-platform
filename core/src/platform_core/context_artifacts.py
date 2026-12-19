@@ -194,7 +194,7 @@ def sweep_context_artifacts(
     except Exception:  # noqa: BLE001
         log.debug("sweep_context_artifacts: parts sweep failed", exc_info=True)
 
-    # Screenshots do desktop (.desktop): podem conter segredos da tela; vivem 1 h no máximo.
+    # Desktop screenshots (.desktop): may contain screen secrets; live 1 h at most.
     try:
         shot_files, shot_bytes = _sweep_dir(
             vault_tool_cache().parent / ".desktop",

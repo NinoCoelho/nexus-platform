@@ -3,10 +3,10 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! Provider de TLS do processo (rustls/ring). Compartilhado por GUI e headless;
-//! definido fora de `gui` para o binário CLI (--no-default-features) usar também.
+//! Process-wide TLS provider (rustls/ring). Shared by GUI and headless;
+//! defined outside `gui` so the CLI binary (--no-default-features) can use it too.
 
-/// Um único provider de TLS no processo (reqwest e tokio-tungstenite usam rustls).
+/// A single TLS provider in the process (reqwest and tokio-tungstenite use rustls).
 pub fn install_crypto_provider() {
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();

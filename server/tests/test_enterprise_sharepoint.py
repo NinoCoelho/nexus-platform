@@ -3,8 +3,8 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Fase 5 — SharePoint como RAG: extração, indexação, PERMISSION TRIMMING na
-consulta, delta incremental, relitura de ACL e falha fechada (Graph falso)."""
+"""Phase 5 — SharePoint as RAG: extraction, indexing, PERMISSION TRIMMING at
+query time, incremental delta, ACL re-read and fail closed (fake Graph)."""
 
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ def _populate(sps: FakeSharePoint) -> None:
     sps.add("i-folha", "Folha.xlsx", SALARIOS, [perm_user("oid-ana", "ana@corp.com", "owner")], folder="Diretoria")
     sps.add("i-estrategia", "Estrategia.pptx", ESTRATEGIA, [perm_group(G_TI, "write")], folder="Diretoria")
     sps.add("i-feriados", "Feriados.pdf", PUBLICO, [perm_group(G_RH), perm_group(G_TI)])
-    # sem ACL utilizável: link para a organização inteira + grupo legado do site
+    # no usable ACL: link to the whole organization + legacy site group
     sps.add("i-link", "Aberto.docx", make_docx([("", "documento zebracorno com link aberto")]),
             [{"roles": ["read"], "link": {"scope": "organization"}, "grantedToV2": {"siteGroup": {"id": "3"}}}])
     sps.add("i-ignorado", "foto.png", b"\x89PNG", [perm_group(G_RH)])
@@ -102,23 +102,23 @@ async def test_sharepoint_sync_indexes_and_trims_by_user_and_group(tmp_path: Pat
         assert r.status_code == 200, r.text
         stats = r.json()["stats"]
     assert stats["indexed"] == 5 and stats["skipped"] == 1  # foto.png ignorada
-    assert stats["acl_unresolved"] == 1  # o link aberto/siteGroup não concede nada
+    assert stats["acl_unresolved"] == 1  # the open link/siteGroup grants nothing
 
     wide = "ferias feriados diretor zebracorno estrategico trinta"
-    # cada identidade enxerga EXATAMENTE o que a ACL lhe concede (usuário nomeado ou grupo)
+    # each identity sees EXACTLY what the ACL grants it (named user or group)
     assert _titles(await _search(app, bob, wide)) == {"Manual de Ferias", "Feriados"}
     assert _titles(await _search(app, ana, wide)) == {"Manual de Ferias", "Folha"}
     assert _titles(await _search(app, tom, wide)) == {"Estrategia", "Feriados"}
-    # zed (nenhum grupo/ACL) e master (sem identidade Entra) não veem NADA
+    # zed (no group/ACL) and master (no Entra identity) see NOTHING
     for tok in (zed, master):
         assert await _search(app, tok, "ferias") == set()
         assert await _search(app, tok, "zebracorno") == set()
         assert await _search(app, tok, "diretor") == set()
-    # nem o documento do link aberto aparece para ninguém
+    # not even the open-link document shows up for anyone
     for tok in (ana, bob, tom, zed, master):
         assert "Aberto" not in " ".join(await _search(app, tok, "zebracorno link aberto"))
 
-    # leitura direta: a mesma regra; 404 idêntico para negado e inexistente
+    # direct read: the same rule; identical 404 for denied and nonexistent
     uri = f"kb://sp/{SLUG}/Diretoria/Folha.xlsx"
     async with client(app, ana) as c:
         doc = await c.get("/kb/doc", params={"uri": uri})
@@ -128,16 +128,16 @@ async def test_sharepoint_sync_indexes_and_trims_by_user_and_group(tmp_path: Pat
         async with client(app, tok) as c:
             denied = await c.get("/kb/doc", params={"uri": uri})
             assert denied.status_code == 404 and "99000" not in denied.text
-    # árvore/contagem: cada um só conta o que pode ver
+    # tree/count: each one only counts what they can see
     async with client(app, zed) as c:
         assert (await c.get("/kb/tree")).json()["sharepoint_docs"] == 0
     async with client(app, bob) as c:
-        assert (await c.get("/kb/tree")).json()["sharepoint_docs"] == 2  # férias + feriados
+        assert (await c.get("/kb/tree")).json()["sharepoint_docs"] == 2  # ferias + feriados
 
 
 async def test_sharepoint_user_without_entra_identity_never_matches_acl_by_email(tmp_path: Path) -> None:
-    """Conta local (senha) com e-mail igual ao da ACL NÃO herda acesso: a
-    identidade só vale quando veio do Entra (login OIDC)."""
+    """A local (password) account with the same email as the ACL does NOT inherit access: the
+    identity only counts when it came from Entra (OIDC login)."""
     from enterprise_fakes import make_user
 
     app, idp, sps, master = await _world(tmp_path)
@@ -156,11 +156,11 @@ async def test_sharepoint_delta_incremental_modify_delete_and_unchanged(tmp_path
         await m.post("/admin/sharepoint/sync", params={"wait": "true"})
         first_downloads = len(sps.downloads)
         assert first_downloads == 5 and sps.delta_requests[0].endswith("/root/delta")
-        # 2ª execução sem mudanças: usa o deltaLink salvo, nada é baixado
+        # 2nd run without changes: uses the saved deltaLink, nothing is downloaded
         r = (await m.post("/admin/sharepoint/sync", params={"wait": "true"})).json()["stats"]
         assert "token=T1" in sps.delta_requests[1] and len(sps.downloads) == first_downloads
         assert r["indexed"] == 0
-        # mudança: férias editado, feriados apagado, novo doc
+        # change: ferias edited, feriados deleted, new doc
         sps.modify("i-ferias", make_docx([("Heading1", "Manual de Ferias"), ("", "agora quarenta dias")]),
                    "2026-02-01T00:00:00Z")
         sps.remove("i-feriados")
@@ -169,7 +169,7 @@ async def test_sharepoint_delta_incremental_modify_delete_and_unchanged(tmp_path
         r = (await m.post("/admin/sharepoint/sync", params={"wait": "true"})).json()["stats"]
         assert "token=T2" in sps.delta_requests[2]
         assert r["indexed"] == 2 and r["removed"] == 1
-    assert await _search(app, bob, "trinta") == set()  # versão antiga saiu do índice
+    assert await _search(app, bob, "trinta") == set()  # old version left the index
     assert any("Ferias" in t for t in await _search(app, bob, "quarenta"))
     assert await _search(app, bob, "feriados nacionais") == set()  # apagado no SharePoint
     assert any("Beneficios" in t for t in await _search(app, bob, "refeicao"))
@@ -184,11 +184,11 @@ async def test_sharepoint_delta_410_resync_restarts_from_scratch(tmp_path: Path)
         sps.pending = ["i-ferias"]
         r = await m.post("/admin/sharepoint/sync", params={"wait": "true"})
         assert r.status_code == 200 and not sps.gone_once
-    assert sps.delta_requests[-1].endswith("/root/delta")  # recomeçou sem token
+    assert sps.delta_requests[-1].endswith("/root/delta")  # restarted without a token
 
 
 async def test_sharepoint_acl_revocation_without_content_change_is_picked_up(tmp_path: Path) -> None:
-    """O delta não avisa mudança só de permissão: a relitura periódica cobre."""
+    """The delta does not report permission-only changes: the periodic re-read covers it."""
     app, idp, sps, master = await _world(tmp_path, acl_refresh_minutes=1)
     bob = await _login(app, idp, "oid-bob", "bob@corp.com", [G_RH])
     _populate(sps)
@@ -196,13 +196,13 @@ async def test_sharepoint_acl_revocation_without_content_change_is_picked_up(tmp
     async with client(app, master) as m:
         await m.post("/admin/sharepoint/sync", params={"wait": "true"})
         assert await _search(app, bob, "trinta")
-        sps.items["i-ferias"]["perms"] = [perm_user("oid-ana", "ana@corp.com")]  # RH perdeu acesso
-        # dentro da janela de refresh: ainda vale a ACL em cache
+        sps.items["i-ferias"]["perms"] = [perm_user("oid-ana", "ana@corp.com")]  # RH lost access
+        # within the refresh window: the cached ACL still applies
         await m.post("/admin/sharepoint/sync", params={"wait": "true"})
         assert await _search(app, bob, "trinta")
         old = (dt.datetime.now(dt.UTC) - dt.timedelta(minutes=5)).isoformat()
         for d in ent.index.docs_for_ns("sp", SLUG):
-            ent.index.set_acl(d["id"], ["grp:" + G_RH.lower()], old)  # envelhece sem mudar a ACL
+            ent.index.set_acl(d["id"], ["grp:" + G_RH.lower()], old)  # ages without changing the ACL
         stats = (await m.post("/admin/sharepoint/sync", params={"wait": "true"})).json()["stats"]
         assert stats["acl_refreshed"] >= 1
     assert await _search(app, bob, "trinta") == set()
@@ -213,18 +213,18 @@ async def test_sharepoint_fails_closed_when_acl_cannot_be_resolved(tmp_path: Pat
     bob = await _login(app, idp, "oid-bob", "bob@corp.com", [G_RH])
     sps.add("i-novo", "Novo.docx", make_docx([("Heading1", "Novo"), ("", "conteudo sensivel zebracorno")]),
             [perm_group(G_RH)])
-    sps.perm_fail.add("i-novo")  # Graph 500 em /permissions
+    sps.perm_fail.add("i-novo")  # Graph 500 on /permissions
     ent = app.state.platform.enterprise
     async with client(app, master) as m:
         stats = (await m.post("/admin/sharepoint/sync", params={"wait": "true"})).json()["stats"]
         assert stats["acl_unresolved"] == 1
-        assert await _search(app, bob, "zebracorno") == set()  # indexado, porém invisível
+        assert await _search(app, bob, "zebracorno") == set()  # indexed, but invisible
         assert ent.index.count("sp") == 1
-        # a falha some: a próxima execução (sem novo delta) resolve a ACL e libera
+        # the failure goes away: the next run (without a new delta) resolves the ACL and releases it
         sps.perm_fail.clear()
         await m.post("/admin/sharepoint/sync", params={"wait": "true"})
     assert any("Novo" in t for t in await _search(app, bob, "zebracorno"))
-    # ACL que deixa de ser resolvível volta a ficar invisível (não mantém a velha)
+    # an ACL that stops being resolvable becomes invisible again (does not keep the old one)
     old = (dt.datetime.now(dt.UTC) - dt.timedelta(minutes=5)).isoformat()
     for d in ent.index.docs_for_ns("sp", SLUG):
         ent.index.set_acl(d["id"], ["grp:" + G_RH.lower()], old)
@@ -246,7 +246,7 @@ async def test_sharepoint_stale_acl_expires_when_sync_is_dead(tmp_path: Path) ->
     for d in ent.index.docs_for_ns("sp", SLUG):
         row = ent.index.find("sp", SLUG, d["path"])
         ent.index.set_acl(row["id"], ["grp:" + G_RH.lower()], ancient)
-    assert await _search(app, bob, "ferias") == set()  # sync parado ⇒ some, não vaza
+    assert await _search(app, bob, "ferias") == set()  # stalled sync ⇒ disappears, does not leak
 
 
 async def test_sharepoint_membership_change_via_directory_sync_applies_on_next_query(tmp_path: Path) -> None:
@@ -258,7 +258,7 @@ async def test_sharepoint_membership_change_via_directory_sync_applies_on_next_q
     async with client(app, master) as m:
         await m.post("/admin/sharepoint/sync", params={"wait": "true"})
         assert await _search(app, bob, "ferias")
-        directory.users["oid-bob"] = {"enabled": True, "groups": []}  # saiu do grupo RH
+        directory.users["oid-bob"] = {"enabled": True, "groups": []}  # left the RH group
         await m.post("/admin/identity/directory-sync")
     assert await _search(app, bob, "ferias") == set()
 
@@ -286,7 +286,7 @@ async def test_sharepoint_admin_status_authorization_and_not_configured(tmp_path
     async with client(app, user) as u:
         assert (await u.post("/admin/sharepoint/sync")).status_code == 403
         assert (await u.get("/admin/sharepoint/status")).status_code == 403
-    # sem segredo: erro explícito + status "error", nada indexado
+    # no secret: explicit error + "error" status, nothing indexed
     app2 = make_app(tmp_path / "b", sharepoint={"libraries": ["Documents"]})
     install_transport(app2, FakeIdp().handle, FakeSharePoint().handle)
     m2 = await bootstrap_master(app2)

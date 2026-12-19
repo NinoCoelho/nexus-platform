@@ -1,83 +1,83 @@
-# Arquitetura de implementação — gateway, workers, transporte, quota
+# Implementation architecture — gateway, workers, transport, quota
 
-Contrato de implementação (fase 1, com regras de SO e quota embutidas). Fonte arquitetural: plano §2; este doc é a versão operacional. **DEVE / NÃO DEVE / PODE** seguem RFC 2119.
+Implementation contract (phase 1, with OS and quota rules built in). Architectural source: plan §2; this doc is the operational version. **MUST / MUST NOT / MAY** follow RFC 2119.
 
-## Componentes
+## Components
 
-- **gateway (control plane)** — FastAPI: auth (login/JWT), convites, planos/quota, registry de models/keys (**único dono de chaves** — invariante nº 2), skills globais, credenciais (escopos user/org), tools de servidor, API do backoffice, relay hub (wss), supervisor de workers, proxy LLM.
-- **worker (por usuário)** — subprocesso do supervisor: importa o loop do nexus com `HOME=USER_HOME`; registry conforme `tools-classification.md`; chama LLM via proxy do gateway.
-- **stub de presença** — estado permanente por usuário no gateway: fila de pendências, agenda, HITL pendente. Sobrevive à evicção do worker (invariante nº 6).
-- **web/ e admin/** — sites separados (subdomínios), mesmo repo, protocolo versionado junto.
+- **gateway (control plane)** — FastAPI: auth (login/JWT), invites, plans/quota, model/key registry (**sole owner of keys** — invariant #2), global skills, credentials (user/org scopes), server tools, backoffice API, relay hub (wss), worker supervisor, LLM proxy.
+- **worker (per user)** — subprocess of the supervisor: imports the nexus loop with `HOME=USER_HOME`; registry per `tools-classification.md`; calls the LLM via the gateway proxy.
+- **presence stub** — permanent per-user state in the gateway: pending queue, schedule, pending HITL. Survives worker eviction (invariant #6).
+- **web/ and admin/** — separate sites (subdomains), same repo, protocol versioned together.
 
-## Modelo de dados (SQLite, fase 1)
+## Data model (SQLite, phase 1)
 
-| tabela | conteúdo |
+| table | contents |
 |---|---|
 | `users` | role `master\|user`, status, plan |
-| `invites` | token one-time, expiração |
-| `plans` | quota + flags (`can_create_skills`, tiers de modelo, terminal/delegate) |
-| `usage_events` | ledger de metering (por chamada LLM/tool: tokens, modelo, user, custo) |
-| `auth_sessions` | sessões de login **revogáveis** — cada request valida o JWT contra ela (`revoked_at`/`expires_at`) |
-| `devices` | satélites/extensões: `device_id`, `last_seen`, escopo, revogável |
+| `invites` | one-time token, expiry |
+| `plans` | quota + flags (`can_create_skills`, model tiers, terminal/delegate) |
+| `usage_events` | metering ledger (per LLM/tool call: tokens, model, user, cost) |
+| `auth_sessions` | **revocable** login sessions — each request validates the JWT against it (`revoked_at`/`expires_at`) |
+| `devices` | satellites/extensions: `device_id`, `last_seen`, scope, revocable |
 
-Bootstrap: **primeira conta = master**. Convites por link copiável (SMTP depois; `[mail]` no config global).
+Bootstrap: **first account = master**. Invites by copyable link (SMTP later; `[mail]` in the global config).
 
-**Auth:** senha argon2; **JWT de 15–30 min**; revogação = invalidar a linha em `auth_sessions`/`devices` — desligamento ou perda de notebook desliga o acesso na hora (invariante nº 10).
+**Auth:** argon2 password; **15–30 min JWT**; revocation = invalidate the row in `auth_sessions`/`devices` — an offboarding or a lost laptop cuts access immediately (invariant #10).
 
-**SQLite sob concorrência:** WAL + `busy_timeout` + **um único writer serializado** (usage_events e scheduler gravam via fila do gateway). SQL portável — migração a Postgres quando a escala pedir, sem reescrita dolorosa.
+**SQLite under concurrency:** WAL + `busy_timeout` + **a single serialized writer** (usage_events and the scheduler write via the gateway queue). Portable SQL — migrate to Postgres when scale demands it, without a painful rewrite.
 
 ## Worker lifecycle
 
-- **On-demand:** primeira requisição do usuário (ou trigger de agenda, ou dequeue de pendência) acorda o worker; **evicção por idle ~30 min**.
-- **Single-flight lock por `user_id`:** requests simultâneos não sobem dois workers sobre o mesmo HOME.
-- **UIDs Unix distintos** (gateway ≠ worker): chaves LLM e SQLite do control plane `0600` ficam inacessíveis ao UID dos workers (invariante nº 9). Todo path de usuário valida com **`realpath` estrito** dentro do `USER_HOME` — path traversal via skill/attachment/extrator não lê home de outro usuário.
-- **IPC gateway↔worker: UDS por usuário** `/run/nexus-platform/workers/<uid>.sock` — **nunca porta TCP dinâmica**. Como os UIDs diferem, socket `0600` daria `EACCES`: usar **`0660` com grupo dedicado (`nexus-ipc`)** e diretório `0750` — **ou** socketpair/FD herdado no spawn. O gateway **NUNCA roda como root**.
-- **Token efêmero de instância** entregue no spawn, escopado ao `user_id`, revogado na evicção. O gateway **NUNCA** confia em `X-User-Id` de header — o metering não pode ser atribuído ao usuário errado.
-- **Graceful drain:** evicção **NUNCA** derruba worker com turno ativo, SSE aberto ou `hitl_resume` em voo. Drain timeout ⇒ re-agenda a evicção.
-- **Teto global de workers + evicção LRU** (orçamento ~150–300 MB por worker).
-- **HOME redirect:** `HOME=USER_HOME` faz todo o estado do nexus (vault, skills, sessions DB, config) nascer dentro do home do usuário. Os paths do nexus continuam os mesmos — a seam é o **ambiente**, não o código (invariantes nº 6 e nº 7).
+- **On-demand:** the user's first request (or a schedule trigger, or a pending-item dequeue) wakes the worker; **idle eviction ~30 min**.
+- **Single-flight lock per `user_id`:** simultaneous requests don't start two workers on the same HOME.
+- **Distinct Unix UIDs** (gateway ≠ worker): LLM keys and the control plane's SQLite at `0600` stay inaccessible to the workers' UID (invariant #9). Every user path is validated with a **strict `realpath`** inside `USER_HOME` — path traversal via skill/attachment/extractor cannot read another user's home.
+- **Gateway↔worker IPC: per-user UDS** `/run/nexus-platform/workers/<uid>.sock` — **never a dynamic TCP port**. Since the UIDs differ, a `0600` socket would give `EACCES`: use **`0660` with a dedicated group (`nexus-ipc`)** and a `0750` directory — **or** a socketpair/FD inherited at spawn. The gateway **NEVER runs as root**.
+- **Ephemeral instance token** delivered at spawn, scoped to `user_id`, revoked on eviction. The gateway **NEVER** trusts `X-User-Id` from a header — metering must not be attributed to the wrong user.
+- **Graceful drain:** eviction **NEVER** kills a worker with an active turn, an open SSE, or an in-flight `hitl_resume`. Drain timeout ⇒ reschedule the eviction.
+- **Global worker cap + LRU eviction** (budget ~150–300 MB per worker).
+- **HOME redirect:** `HOME=USER_HOME` makes all of nexus's state (vault, skills, sessions DB, config) live inside the user's home. nexus's paths stay the same — the seam is the **environment**, not the code (invariants #6 and #7).
 
-## Proxy LLM + quota (invariantes nº 2 e nº 11)
+## LLM proxy + quota (invariants #2 and #11)
 
-- Workers **NUNCA** veem chaves: chamam o proxy do gateway, que injeta a chave do provider e mede.
-- Metering por chamada ⇒ `usage_events`.
-- **Modelo de quota**: allowance **mensal** por usuário (do plano), dividida em **gates semanais** (`gate_weekly_pct`% da allowance ao iniciar a semana) e **resets** (até N/mês; libera `reset_release_pct`% da quota mensal e recalcula as gates das semanas restantes; fonte `pool` — re-tempo dentro do total — ou `extra` — overage autorizado). **Reservar ANTES da chamada** e **reconciliar no fim** — streaming só fecha tokens no fim do turno; duas sessões simultâneas não furam a quota.
-- Estouro ⇒ **`402` com `code: "quota_exceeded"`** — **nunca `429`** (clientes LLM retentam 429 automaticamente). O turno termina com mensagem limpa de quota no meio do loop.
+- Workers **NEVER** see keys: they call the gateway proxy, which injects the provider key and meters.
+- Metering per call ⇒ `usage_events`.
+- **Quota model**: per-user **monthly** allowance (from the plan), split into **weekly gates** (`gate_weekly_pct`% of the allowance at the start of the week) and **resets** (up to N/month; releases `reset_release_pct`% of the monthly quota and recalculates the remaining weeks' gates; source `pool` — re-timing within the total — or `extra` — authorized overage). **Reserve BEFORE the call** and **reconcile at the end** — streaming only closes tokens at the end of the turn; two simultaneous sessions can't punch through the quota.
+- Overrun ⇒ **`402` with `code: "quota_exceeded"`** — **never `429`** (LLM clients retry 429 automatically). The turn ends with a clean quota message in the middle of the loop.
 
-## Modo single-user preservado
+## Single-user mode preserved
 
-Gateway com 1 usuário implícito (sem login) = app atual do nexus. O produto local-first continua intacto (invariante nº 7); nada de `if corporativo` espalhado no nexus — seams entram como features próprias do repo nexus.
+Gateway with 1 implicit user (no login) = the current nexus app. The local-first product stays intact (invariant #7); no scattered `if corporate` in nexus — seams land as features of their own in the nexus repo.
 
-## Sandbox por worker
+## Per-worker sandbox
 
-Quando o host for Linux, worker sob sandbox (bubblewrap/systemd). No macOS de desenvolvimento, o isolamento é UID + HOME + realpath.
+When the host is Linux, the worker runs under a sandbox (bubblewrap/systemd). On macOS dev, isolation is UID + HOME + realpath.
 
-## Os 12 invariantes (do plano §10 — não regredir)
+## The 12 invariants (from plan §10 — do not regress)
 
-1. **Terminal/filesystem/CDP/delegate nunca existem no worker do servidor** — só no satélite/host conectado. Segurança por ausência física, não por check de permissão.
-2. **Chaves LLM e credenciais org nunca saem do control plane.** Workers chamam via proxy LLM do gateway.
-3. **Answer-chokepoint:** `/respond` (e o futuro endpoint de resposta de pendência) aceita a resposta e dirige o resume server-side; nenhum cliente implementa máquina de estados de park.
-4. **Skill do usuário = markdown; só chama o que está no registry do turno.** Skills globais = tier builtin/org, editáveis só pelo master.
-5. **Plano = quota + grupo de permissões** (skills, tiers de modelo, flags `can_create_skills`/terminal/delegate).
-6. **Worker per user, on-demand, HOME redirect; stub de presença permanente** (fila/agenda/pendências sobrevivem ao worker evitado).
-7. **Repo nexus segue local-first** — mudanças de seam entram como features que beneficiam o produto solo; nada de `if corporativo` espalhado.
-8. Sem reintroduzir workflows/broker/tunnel (regras vigentes do nexus continuam valendo no worker).
-9. **Gateway e workers: UIDs Unix distintos** — chaves/DB do control plane `0600`; todo path de usuário validado com `realpath` dentro do `USER_HOME`.
-10. **Toda sessão/device é revogável em 1 clique**: JWT curto (15–30 min) + tabelas `auth_sessions`/`devices` revogáveis.
-11. **Quota excedida = `402 quota_exceeded` (não-retentável), nunca `429`**; orçamento checado antes da chamada e reconciliado no ledger ao final.
-12. **Bridge versionado** (`protocol_version` em toda mensagem); pendências mutáveis pós-park longo exigem confirmação local no satélite; credencial de site só via ticket single-use amarrado a `tool_call_id` + domínio exato.
+1. **Terminal/filesystem/CDP/delegate never exist in the server's worker** — only on the connected satellite/host. Security by physical absence, not by a permission check.
+2. **LLM keys and org credentials never leave the control plane.** Workers call via the gateway's LLM proxy.
+3. **Answer-chokepoint:** `/respond` (and the future pending-item answer endpoint) accepts the answer and drives the resume server-side; no client implements a park state machine.
+4. **A user skill = markdown; it only calls what is in the turn's registry.** Global skills = builtin/org tier, editable only by the master.
+5. **Plan = quota + permission group** (skills, model tiers, `can_create_skills`/terminal/delegate flags).
+6. **Worker per user, on-demand, HOME redirect; permanent presence stub** (queue/schedule/pending items survive the evicted worker).
+7. **The nexus repo stays local-first** — seam changes land as features that benefit the solo product; no scattered `if corporate`.
+8. Do not reintroduce workflows/broker/tunnel (nexus's current rules still hold in the worker).
+9. **Gateway and workers: distinct Unix UIDs** — control plane keys/DB at `0600`; every user path validated with `realpath` inside `USER_HOME`.
+10. **Every session/device is revocable in 1 click**: short JWT (15–30 min) + revocable `auth_sessions`/`devices` tables.
+11. **Quota exceeded = `402 quota_exceeded` (non-retryable), never `429`**; budget checked before the call and reconciled in the ledger at the end.
+12. **Versioned bridge** (`protocol_version` in every message); mutable pending items after a long park require local confirmation on the satellite; site credentials only via a single-use ticket bound to `tool_call_id` + exact domain.
 
-## Estado de implementação × contrato (verificado no código em 2026-12-17)
+## Implementation state × contract (verified in code on 2026-12-17)
 
-Este documento é o **contrato**. Os desvios abaixo foram encontrados ao documentar o produto; cada um deve ser fechado no código ou o contrato deve ser revisado.
+This document is the **contract**. The deviations below were found while documenting the product; each must be closed in code or the contract must be revised.
 
-| Contrato | Código hoje | Onde |
+| Contract | Code today | Where |
 |---|---|---|
-| JWT de 15–30 min (invariante nº 10) | `jwt_ttl_minutes` padrão **5.256.000** (~10 anos, commit `c07619b`, "sessão dura até logout"). A revogação funciona porque todo request confere `auth_sessions`; revogar só o *device* (iOS/Chrome) bloqueia renovação, mas o JWT já emitido segue válido até revogar a sessão | `server/.../config.py`, `auth.py` |
-| UIDs Unix distintos gateway ≠ worker (invariante nº 9) | `Popen` sem `user=`: o worker roda com o **mesmo UID** do gateway | `server/.../supervisor.py` |
-| UDS `0660`, grupo `nexus-ipc`, diretório `0750` | UDS por usuário em `<data>/ipc/<user_id>.sock`, sem `chmod 0660` explícito | `supervisor.py` |
-| Workers nunca veem chaves (invariante nº 2) | O ambiente do worker parte de `os.environ.copy()` do gateway: chaves exportadas como variável de ambiente (`api_key_env`) chegam ao worker; credenciais concedidas são decifradas no env do worker | `spawn_env.py` |
-| Sem workflows/broker/tunnel (invariante nº 8) | Existe engine de workflows no `platform_core`, decisão do dono registrada em `tasks/lessons.md` (YAML no vault, triggers cron/webhook/kanban/vault/flow/satellite/hook) | `core/src/platform_core`, `core/skills/workflow-builder` |
-| — | Uma única chave Fernet (SHA-256 do `jwt_secret`) cifra todos os segredos em repouso | `server/.../` (`jwt_secret`) |
-| — | `scripts/server-update.sh` checa `/health` por padrão; o gateway expõe `/healthz` (defina `NEXUS_HEALTH_URL`) | `scripts/server-update.sh` |
-| — | `DELETE /admin/devices/{id}` não derruba a conexão viva do satélite (o endpoint do usuário `DELETE /api/satellite/devices/{id}` derruba) | `routes_admin.py` |
+| 15–30 min JWT (invariant #10) | `jwt_ttl_minutes` default **5,256,000** (~10 years, commit `c07619b`, "session lasts until logout"). Revocation works because every request checks `auth_sessions`; revoking only the *device* (iOS/Chrome) blocks renewal, but the already-issued JWT stays valid until the session is revoked | `server/.../config.py`, `auth.py` |
+| Distinct Unix UIDs gateway ≠ worker (invariant #9) | `Popen` without `user=`: the worker runs under the gateway's **same UID** | `server/.../supervisor.py` |
+| UDS `0660`, group `nexus-ipc`, directory `0750` | Per-user UDS at `<data>/ipc/<user_id>.sock`, no explicit `chmod 0660` | `supervisor.py` |
+| Workers never see keys (invariant #2) | The worker's environment starts from the gateway's `os.environ.copy()`: keys exported as an environment variable (`api_key_env`) reach the worker; granted credentials are decrypted into the worker's env | `spawn_env.py` |
+| No workflows/broker/tunnel (invariant #8) | A workflows engine exists in `platform_core`, an owner decision recorded in `tasks/lessons.md` (YAML in the vault, cron/webhook/kanban/vault/flow/satellite/hook triggers) | `core/src/platform_core`, `core/skills/workflow-builder` |
+| — | A single Fernet key (SHA-256 of `jwt_secret`) encrypts all secrets at rest | `server/.../` (`jwt_secret`) |
+| — | `scripts/server-update.sh` checks `/health` by default; the gateway exposes `/healthz` (set `NEXUS_HEALTH_URL`) | `scripts/server-update.sh` |
+| — | `DELETE /admin/devices/{id}` does not drop the satellite's live connection (the user endpoint `DELETE /api/satellite/devices/{id}` does) | `routes_admin.py` |

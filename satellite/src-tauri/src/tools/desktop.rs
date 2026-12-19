@@ -4,15 +4,15 @@
 // Commercial use requires a separate license.
 
 //! `desktop_observe` (captura a tela em JPEG reduzido + janela ativa) e `desktop_act` (mouse e
-//! teclado). Implementação própria sobre `xcap` (captura) e `enigo` (entrada).
+//! keyboard). Own implementation on top of `xcap` (capture) and `enigo` (input).
 //!
-//! Privacidade: um screenshot pode conter segredos. A tool NÃO está em `is_read_only_call`, então
-//! continua passando pela confirmação/política locais como qualquer tool de risco, e o JPEG nunca
-//! é gravado em disco nem em log (só devolvido no resultado).
+//! Privacy: a screenshot may contain secrets. The tool is NOT in `is_read_only_call`, so it
+//! still goes through the local confirmation/policy like any risky tool, and the JPEG is never
+//! written to disk or to a log (only returned in the result).
 //!
-//! Coordenadas: a imagem devolvida tem `image.width x image.height`; a tela tem
-//! `screen.width x screen.height` (pixels lógicos/pontos). `scale` = screen / image, para a fase de
-//! ação mapear (x, y) da imagem para a tela.
+//! Coordinates: the returned image is `image.width x image.height`; the screen is
+//! `screen.width x screen.height` (logical pixels/points). `scale` = screen / image, so the
+//! action phase can map (x, y) from the image to the screen.
 
 use super::{Ctx, ToolError, ToolResult};
 use serde_json::{json, Value};
@@ -35,7 +35,7 @@ pub async fn run(ctx: &Ctx) -> ToolResult {
     }
 }
 
-/// Permissões do macOS (consulta sem diálogo). Fora do macOS tudo é "concedido".
+/// macOS permissions (queried without a dialog). Outside macOS everything is "granted".
 #[cfg(target_os = "macos")]
 mod mac_perm {
     #[link(name = "CoreGraphics", kind = "framework")]
@@ -47,7 +47,7 @@ mod mac_perm {
     extern "C" {
         fn AXIsProcessTrusted() -> bool;
     }
-    // SAFETY (as três): funções C sem argumentos que só consultam/pedem a permissão do processo.
+    // SAFETY (all three): C functions without arguments that only query/request the process permission.
     pub fn accessibility() -> bool {
         unsafe { AXIsProcessTrusted() }
     }
@@ -68,7 +68,7 @@ pub fn screen_access_allowed() -> bool {
 pub fn request_screen_access() -> bool {
     true
 }
-/// Acessibilidade (necessária para mouse/teclado).
+/// Accessibility (required for mouse/keyboard).
 pub fn input_access_allowed() -> bool {
     #[cfg(target_os = "macos")]
     {
@@ -78,19 +78,19 @@ pub fn input_access_allowed() -> bool {
     true
 }
 
-/// Mensagem quando o macOS recusa mouse/teclado. O caso típico é o toggle ligado em Ajustes mas
-/// inútil: a permissão vale para a ASSINATURA do binário, e um app reinstalado/recompilado sem
-/// assinatura estável é, para o macOS, outro programa.
-pub const INPUT_DENIED_HINT: &str = "sem permissão de Acessibilidade para este app. Em Ajustes do Sistema > Privacidade e Segurança > Acessibilidade, remova 'Nexus Satélite' com o botão − e adicione de novo (ou rode: tccutil reset Accessibility br.com.opex.nexus-platform.satellite), ligue e reabra o Satélite";
+/// Message when macOS denies mouse/keyboard. The typical case is the toggle being on in Settings but
+/// useless: the permission applies to the binary's SIGNATURE, and an app reinstalled/recompiled
+/// without a stable signature is, to macOS, a different program.
+pub const INPUT_DENIED_HINT: &str = "no Accessibility permission for this app. In System Settings > Privacy & Security > Accessibility, remove 'Nexus Satélite' with the − button and add it again (or run: tccutil reset Accessibility br.com.opex.nexus-platform.satellite), turn it on and reopen the Satellite";
 
-/// Windows: sem consciência de DPI por monitor, `xcap` (pixels físicos) e `enigo` (coordenadas
-/// virtualizadas) discordam em telas com escala ≠ 100% e o clique cai fora. Pede PER_MONITOR_V2
-/// uma única vez; se o processo já tem uma (o Tauri costuma definir), a chamada só falha, sem efeito.
+/// Windows: without per-monitor DPI awareness, `xcap` (physical pixels) and `enigo` (virtualized
+/// coordinates) disagree on screens with scale ≠ 100% and the click lands outside. Requests PER_MONITOR_V2
+/// only once; if the process already has one (Tauri usually sets it), the call just fails, with no effect.
 #[cfg(target_os = "windows")]
 fn ensure_dpi_aware() {
     use windows_sys::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
     static ONCE: std::sync::Once = std::sync::Once::new();
-    // SAFETY: chamada Win32 sem ponteiros do chamador; a constante é um handle pseudo-contexto.
+    // SAFETY: Win32 call without caller pointers; the constant is a pseudo-context handle.
     ONCE.call_once(|| unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     });
@@ -98,7 +98,7 @@ fn ensure_dpi_aware() {
 #[cfg(not(target_os = "windows"))]
 fn ensure_dpi_aware() {}
 
-/// Dimensões de saída preservando a proporção, com o maior lado limitado a `max_edge`.
+/// Output dimensions preserving the aspect ratio, with the longest side capped at `max_edge`.
 pub fn fit_dims(w: u32, h: u32, max_edge: u32) -> (u32, u32) {
     let long = w.max(h);
     if long <= max_edge || long == 0 {
@@ -114,10 +114,10 @@ fn observe(args: &Value) -> ToolResult {
         #[cfg(target_os = "macos")]
         return super::bg_act::observe(app);
         #[cfg(not(target_os = "macos"))]
-        return Err(ToolError::new("unsupported", format!("`app` (segundo plano, \"{app}\") só existe no macOS")));
+        return Err(ToolError::new("unsupported", format!("`app` (background, \"{app}\") only exists on macOS")));
     }
     if away_active() {
-        away_gate(&[])?; // a captura é da tela inteira: ao menos o app em foco tem de ser permitido
+        away_gate(&[])?; // the capture is of the whole screen: at least the focused app must be allowed
     }
     use base64::Engine;
     use image::{imageops::FilterType, DynamicImage};
@@ -131,7 +131,7 @@ fn observe(args: &Value) -> ToolResult {
     let want = args.get("display").and_then(Value::as_u64);
     let idx = match want {
         Some(i) if (i as usize) < monitors.len() => i as usize,
-        Some(i) => return Err(ToolError::bad_args(format!("display {i} não existe (0..{})", monitors.len() - 1))),
+        Some(i) => return Err(ToolError::bad_args(format!("display {i} does not exist (0..{})", monitors.len() - 1))),
         None => monitors.iter().position(|m| m.is_primary().unwrap_or(false)).unwrap_or(0),
     };
     let mon = &monitors[idx];
@@ -149,8 +149,8 @@ fn observe(args: &Value) -> ToolResult {
     let active = Window::all()
         .ok()
         .and_then(|ws| {
-            // Faixas finas (barra de título/menu) também aparecem como "focadas": ignora < 100 px
-            // e fica com a maior janela focada.
+            // Thin strips (title/menu bar) also show up as "focused": ignore < 100 px
+            // and keep the largest focused window.
             ws.into_iter()
                 .filter(|w| w.is_focused().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
                 .filter(|w| w.height().unwrap_or(0) >= 100 && w.width().unwrap_or(0) >= 100)
@@ -165,7 +165,7 @@ fn observe(args: &Value) -> ToolResult {
             })
         });
 
-    // Janelas visíveis e em qual monitor estão: evita capturar todos os monitores só para achar um app.
+    // Visible windows and which monitor they are on: avoids capturing every monitor just to find an app.
     let mut wins: Vec<(u64, Value)> = Window::all()
         .unwrap_or_default()
         .into_iter()
@@ -217,14 +217,14 @@ fn observe(args: &Value) -> ToolResult {
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn observe(_args: &Value) -> ToolResult {
-    Err(ToolError::new("unsupported_platform", "desktop_observe só existe no macOS e no Windows"))
+    Err(ToolError::new("unsupported_platform", "desktop_observe only exists on macOS and Windows"))
 }
 
-/// No macOS, sem permissão de Gravação de Tela a captura falha (ou sai vazia). Diz o que fazer.
+/// On macOS, without the Screen Recording permission the capture fails (or comes out empty). Says what to do.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn permission_hint(raw: &str) -> ToolError {
     let msg = if cfg!(target_os = "macos") {
-        format!("falha ao capturar a tela ({raw}). Libere o Nexus Satélite em Ajustes do Sistema > Privacidade e Segurança > Gravação de Tela")
+        format!("failed to capture the screen ({raw}). Allow Nexus Satélite in System Settings > Privacy & Security > Screen Recording")
     } else {
         format!("falha ao capturar a tela ({raw})")
     };
@@ -234,8 +234,8 @@ fn permission_hint(raw: &str) -> ToolError {
 
 // ───────────────────────────── desktop_act ─────────────────────────────
 
-/// Parada de emergência. Uma vez ligada, TODA ação é recusada até o usuário retomar LOCALMENTE
-/// (`resume`, chamado pela GUI/atalho do satélite; nenhuma chamada remota alcança isto).
+/// Emergency stop. Once on, EVERY action is refused until the user resumes LOCALLY
+/// (`resume`, called by the satellite GUI/shortcut; no remote call reaches this).
 static HALTED: AtomicBool = AtomicBool::new(false);
 
 pub fn halt() {
@@ -245,9 +245,9 @@ pub fn halt() {
 }
 
 // ── Modo ausente ──
-// Ligado SÓ localmente (GUI) e por prazo: enquanto está ativo, as confirmações do desktop também
-// vão ao gateway para aprovação remota (com a senha do dono) e as ações só valem nos apps da lista.
-// Fica em memória: reiniciar o satélite desliga (nunca sobrevive a um reboot sem o dono).
+// Turned on ONLY locally (GUI) and for a limited time: while active, desktop confirmations also
+// go to the gateway for remote approval (with the owner's password) and actions only apply to the listed apps.
+// Kept in memory: restarting the satellite turns it off (never survives a reboot without the owner).
 pub const AWAY_MAX_HOURS: f64 = 8.0;
 struct Away {
     until: Instant,
@@ -268,7 +268,7 @@ pub fn away_start(hours: f64, apps: &[String]) -> Result<AwayInfo, String> {
         return Err("escolha ao menos um app permitido".into());
     }
     if !(hours > 0.0 && hours <= AWAY_MAX_HOURS) {
-        return Err(format!("duração deve estar entre 0 e {AWAY_MAX_HOURS} horas"));
+        return Err(format!("duration must be between 0 and {AWAY_MAX_HOURS} hours"));
     }
     let secs = (hours * 3600.0) as u64;
     let until_iso = (chrono::Utc::now() + chrono::Duration::seconds(secs as i64))
@@ -291,7 +291,7 @@ pub fn away_info() -> Option<AwayInfo> {
 pub fn away_active() -> bool {
     away_info().is_some()
 }
-/// O app está na lista do modo ausente? (nome exato, sem diferenciar maiúsculas; sem modo ausente = sim)
+/// Is the app on the away-mode list? (exact name, case-insensitive; no away mode = yes)
 pub fn app_allowed(app: &str) -> bool {
     match away_info() {
         None => true,
@@ -302,25 +302,25 @@ pub fn app_allowed(app: &str) -> bool {
     }
 }
 
-/// Responder a um popup de confirmação exige mexer no mouse real; isso não conta como "o usuário
-/// mexeu". Chamado logo após cada confirmação de desktop: a próxima ação toma a posição atual como
-/// referência.
+/// Answering a confirmation popup requires moving the real mouse; that does not count as "the user
+/// moved it". Called right after each desktop confirmation: the next action takes the current position as
+/// the reference.
 pub fn rebase_pointer() {
     *LAST_POINTER.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
-// ── Sessão de desktop: aprovação LOCAL com prazo ──
-// Ver ou controlar a tela é sempre decidido por quem está na frente do computador, mesmo com a
-// confirmação estrita desligada. Uma aprovação vale por `SESSION_SECS`; depois, ou após `halt`,
-// a próxima chamada pergunta de novo. Sem supervisão não há quem aprove: recusa.
+// ── Desktop session: LOCAL approval with a time limit ──
+// Viewing or controlling the screen is always decided by whoever is in front of the computer, even with
+// strict confirmation turned off. An approval lasts `SESSION_SECS`; after that, or after `halt`,
+// the next call asks again. Without supervision there is nobody to approve: refuse.
 pub const SESSION_SECS: u64 = 15 * 60;
-/// Aprovações por bot: cada bot pede a sua; Parar/halt encerra todas.
+/// Approvals per bot: each bot asks for its own; Stop/halt ends all of them.
 static SESSIONS: Mutex<Vec<(Bot, Instant)>> = Mutex::new(Vec::new());
 
 pub fn is_desktop_tool(tool: &str) -> bool {
     matches!(tool, "desktop_observe" | "desktop_act")
 }
-/// Há alguma sessão de bot válida (HUD/bandeja).
+/// Is there any valid bot session (HUD/tray).
 pub fn session_active() -> bool {
     let now = Instant::now();
     SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|(_, t)| now < *t)
@@ -337,9 +337,9 @@ pub fn grant_session_for(bot: &Bot) {
         None => v.push((bot.clone(), until)),
     }
 }
-/// Bots a quem o usuário disse "sempre nesta sessão": teclas sensíveis (Enter, Cmd+tecla) deixam de
-/// perguntar. Cliques destrutivos (enviar/apagar/pagar...) continuam perguntando. Acaba com a
-/// sessão, no Stop ou ao expirar.
+/// Bots the user told "always in this session": sensitive keys (Enter, Cmd+key) stop
+/// asking. Destructive clicks (send/delete/pay...) keep asking. Ends with the
+/// session, on Stop or on expiry.
 static TRUSTED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 pub fn trust_session_for(bot: &Bot) {
     let mut v = TRUSTED.lock().unwrap_or_else(|e| e.into_inner());
@@ -350,14 +350,14 @@ pub fn trust_session_for(bot: &Bot) {
 fn is_trusted_for(bot: &Bot) -> bool {
     session_active_for(bot) && TRUSTED.lock().unwrap_or_else(|e| e.into_inner()).contains(&bot.id)
 }
-/// Esta chamada precisa de confirmação própria dentro da sessão aprovada?
+/// Does this call need its own confirmation inside the approved session?
 pub fn needs_extra_confirm(args: &Value, bot: &Bot) -> bool {
     let act = args.get("action").and_then(Value::as_str).unwrap_or("");
     if act == "type" {
         return !is_trusted_for(bot) && type_has_newline(args);
     }
     if act == "set_text" {
-        return !is_trusted_for(bot); // apaga o conteúdo do campo
+        return !is_trusted_for(bot); // clears the field content
     }
     if act == "key" {
         return !is_trusted_for(bot) && is_sensitive_key(args.get("keys").and_then(Value::as_str).unwrap_or(""));
@@ -369,7 +369,7 @@ pub fn end_session() {
     SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     clear_ghosts();
 }
-/// Bots com sessão válida (a barra de aviso lista quem está no controle).
+/// Bots with a valid session (the warning bar lists who is in control).
 pub fn active_bots() -> Vec<Bot> {
     let now = Instant::now();
     SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|(_, t)| now < *t).map(|(b, _)| b.clone()).collect()
@@ -383,7 +383,7 @@ pub fn is_halted() -> bool {
 }
 
 // ── Identidade do bot e cursor fantasma ──
-/// Quem está agindo. Vem assinado em `args._bot` (o gateway o sanitiza; o modelo não o define).
+/// Who is acting. Comes signed in `args._bot` (the gateway sanitizes it; the model does not set it).
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Bot {
     pub id: String,
@@ -417,7 +417,7 @@ fn id_hash(s: &str) -> u64 {
     s.bytes().fold(1469598103934665603u64, |h, b| (h ^ b as u64).wrapping_mul(1099511628211))
 }
 
-/// Evento para o cursor fantasma (janelas transparentes desenhadas pela GUI).
+/// Event for the ghost cursor (transparent windows drawn by the GUI).
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct CursorEvt {
     /// "move" | "click" | "typing" | "snapshot"
@@ -432,7 +432,7 @@ static SINK: OnceLock<Sink> = OnceLock::new();
 pub fn set_cursor_sink(f: impl Fn(&CursorEvt) + Send + Sync + 'static) {
     let _ = SINK.set(Box::new(f));
 }
-/// Última posição conhecida de cada cursor fantasma (janela recém-criada pede um retrato).
+/// Last known position of each ghost cursor (a newly created window asks for a snapshot).
 static GHOSTS: Mutex<Vec<(Bot, (i32, i32))>> = Mutex::new(Vec::new());
 fn clear_ghosts() {
     GHOSTS.lock().unwrap_or_else(|e| e.into_inner()).clear();
@@ -445,7 +445,7 @@ pub fn ghost_snapshot() -> Vec<CursorEvt> {
         .map(|(b, p)| CursorEvt { kind: "snapshot", bot: b.clone(), from: *p, to: *p, dur_ms: 0 })
         .collect()
 }
-/// Cursor fantasma de uma ação em segundo plano (não mexe no ponteiro real).
+/// Ghost cursor for a background action (does not move the real pointer).
 #[cfg(target_os = "macos")]
 pub(crate) fn ghost_to(bot: &Bot, to: (i32, i32)) {
     let from = GHOSTS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(b, _)| b.id == bot.id).map(|(_, p)| *p).unwrap_or(to);
@@ -470,12 +470,12 @@ fn emit(kind: &'static str, bot: &Bot, from: (i32, i32), to: (i32, i32), dur_ms:
 }
 
 // ── Movimento "humano" ──
-/// Duração do deslize: 150 ms + distância/2,5 px/ms, no máximo 700 ms.
+/// Glide duration: 150 ms + distance/2.5 px/ms, at most 700 ms.
 pub fn move_duration_ms(dist: f64) -> u64 {
     (150.0 + dist / 2.5).min(700.0) as u64
 }
-/// Caminho de `from` até `to`: curva de Bézier quadrática levemente arqueada com aceleração
-/// suave (ease in-out). O último ponto é EXATAMENTE `to`.
+/// Path from `from` to `to`: slightly arched quadratic Bézier curve with smooth
+/// acceleration (ease in-out). The last point is EXACTLY `to`.
 pub fn path_points(from: (i32, i32), to: (i32, i32), seed: u64) -> Vec<(i32, i32)> {
     let (dx, dy) = ((to.0 - from.0) as f64, (to.1 - from.1) as f64);
     let dist = dx.hypot(dy);
@@ -498,13 +498,13 @@ pub fn path_points(from: (i32, i32), to: (i32, i32), seed: u64) -> Vec<(i32, i32
     pts.push(to);
     pts
 }
-/// Movimento suave ligado? (desligável nas configurações / "reduzir movimento").
+/// Smooth motion on? (can be turned off in settings / "reduce motion").
 static SMOOTH: AtomicBool = AtomicBool::new(true);
 pub fn set_smooth(on: bool) {
     SMOOTH.store(on, Ordering::Relaxed);
 }
 
-// ── Entrada exclusiva: um mouse e um teclado para todos os bots ──
+// ── Exclusive input: one mouse and one keyboard for all bots ──
 static INPUT_LOCK: Mutex<()> = Mutex::new(());
 static HOLDER: Mutex<String> = Mutex::new(String::new());
 const INPUT_WAIT: Duration = Duration::from_secs(20);
@@ -524,13 +524,13 @@ fn acquire_input(bot: &Bot, wait: Duration, cancel: &AtomicBool) -> Result<Mutex
             Err(TryLockError::Poisoned(p)) => return Ok(p.into_inner()),
             Err(TryLockError::WouldBlock) => {
                 if is_halted() {
-                    return Err(ToolError::new("halted", "controle do desktop interrompido pelo usuário"));
+                    return Err(ToolError::new("halted", "desktop control stopped by the user"));
                 }
                 if Instant::now() >= deadline {
                     let who = HOLDER.lock().unwrap_or_else(|e| e.into_inner()).clone();
                     return Err(ToolError::new(
                         "desktop_busy",
-                        format!("o mouse/teclado está em uso por '{who}'; tente de novo em instantes"),
+                        format!("the mouse/keyboard is in use by '{who}'; try again shortly"),
                     ));
                 }
                 std::thread::sleep(Duration::from_millis(10));
@@ -539,8 +539,8 @@ fn acquire_input(bot: &Bot, wait: Duration, cancel: &AtomicBool) -> Result<Mutex
     }
 }
 
-/// Onde NÓS deixamos o ponteiro da última vez. Se ele estiver em outro lugar na próxima ação,
-/// um humano mexeu no mouse: só avisa (`user_moved`), não pausa.
+/// Where WE left the pointer last time. If it is somewhere else on the next action,
+/// a human moved the mouse: only warns (`user_moved`), does not pause.
 static LAST_POINTER: Mutex<Option<(i32, i32)>> = Mutex::new(None);
 const TAKEOVER_PX: i32 = 8;
 
@@ -574,11 +574,11 @@ pub enum KeySpec {
     Char(char),
 }
 
-/// "cmd+shift+t" → (modificadores, tecla final). Case-insensitive; uma única tecla final.
+/// "cmd+shift+t" → (modifiers, final key). Case-insensitive; a single final key.
 pub fn parse_combo(combo: &str) -> Result<(Vec<&'static str>, KeySpec), String> {
     let parts: Vec<String> = combo.split('+').map(|p| p.trim().to_lowercase()).filter(|p| !p.is_empty()).collect();
     let Some((last, mods)) = parts.split_last() else {
-        return Err("combinação vazia".into());
+        return Err("empty combination".into());
     };
     let mut out = Vec::new();
     for m in mods {
@@ -608,20 +608,20 @@ pub fn parse_combo(combo: &str) -> Result<(Vec<&'static str>, KeySpec), String> 
     }
 }
 
-/// Texto mostrado na confirmação local: o que será feito, onde (e o texto digitado, que o usuário
-/// precisa ver para aprovar; ele só é ocultado nos logs/atividade).
-/// Ações que apontam para um elemento da tela e por isso exigem `label` (o que está sendo clicado).
+/// Text shown in the local confirmation: what will be done, where (and the typed text, which the user
+/// needs to see to approve; it is only hidden in logs/activity).
+/// Actions that point at a screen element and therefore require `label` (what is being clicked).
 pub fn needs_label(action: &str) -> bool {
     matches!(action, "click" | "double_click" | "right_click" | "drag")
 }
 
-/// Radicais sem ambiguidade (EN/PT/ES): qualquer palavra que COMECE com eles conta.
+/// Unambiguous stems (EN/PT/ES): any word that STARTS with them counts.
 const DESTRUCTIVE_PREFIXES: &[&str] = &[
     "delet", "apag", "elimin", "remov", "exclu", "excluir", "erase", "discard", "descart", "purchas", "checkout",
     "subscri", "assin", "submit", "confirm", "transfer", "publish", "publica", "restaur", "uninstall", "desinstal",
     "unsubscri", "autoriz", "finaliz", "donate", "envia", "envio", "envie",
 ];
-/// Palavras curtas que só contam inteiras (como prefixo pegariam "page", "signal", "wireless",
+/// Short words that only count whole (as a prefix they would catch "page", "signal", "wireless",
 /// "placeholder", "postal", "formatting"...).
 const DESTRUCTIVE_WORDS: &[&str] = &[
     "send", "pay", "pago", "pagar", "pagamento", "buy", "compra", "comprar", "order", "pedido", "pedir", "post",
@@ -629,8 +629,8 @@ const DESTRUCTIVE_WORDS: &[&str] = &[
     "agree", "concordo", "grant", "permitir", "allow", "emitir", "finish", "wire", "doar", "formatar",
 ];
 
-/// O `label` descreve uma ação difícil de desfazer? (Reduz o risco; não é garantia: o rótulo vem
-/// do modelo. Sessão aprovada, HUD, Parar e auditoria continuam sendo os controles principais.)
+/// Does the `label` describe an action that is hard to undo? (Reduces risk; not a guarantee: the label comes
+/// from the model. Approved session, HUD, Stop and audit remain the main controls.)
 pub fn is_destructive_label(label: &str) -> bool {
     label
         .to_lowercase()
@@ -639,13 +639,13 @@ pub fn is_destructive_label(label: &str) -> bool {
         .any(|w| DESTRUCTIVE_WORDS.contains(&w) || DESTRUCTIVE_PREFIXES.iter().any(|st| w.starts_with(st)))
 }
 
-/// `type` com quebra de linha equivale a apertar Enter (executa o que estiver em foco, ex.: Terminal).
+/// `type` with a line break is equivalent to pressing Enter (runs whatever is focused, e.g. Terminal).
 pub fn type_has_newline(args: &Value) -> bool {
     args.get("action").and_then(Value::as_str) == Some("type")
         && args.get("text").and_then(Value::as_str).is_some_and(|t| t.contains('\n') || t.contains('\r'))
 }
 
-/// Esta chamada de `desktop_act` precisa de confirmação própria, mesmo dentro de uma sessão aprovada.
+/// This `desktop_act` call needs its own confirmation, even inside an approved session.
 pub fn is_destructive_act(args: &Value) -> bool {
     let act = args.get("action").and_then(Value::as_str).unwrap_or("");
     if act == "key" {
@@ -657,10 +657,10 @@ pub fn is_destructive_act(args: &Value) -> bool {
     needs_label(act) && is_destructive_label(args.get("label").and_then(Value::as_str).unwrap_or(""))
 }
 
-/// Teclas que confirmam/executam algo (Enter) ou abrem/atalham o sistema (Cmd/Ctrl/Alt + algo): não
-/// dá para saber o alvo pelo texto, então pedem confirmação mesmo dentro da sessão aprovada. Atalhos de
-/// edição inofensivos (copiar, colar, selecionar tudo, desfazer) passam. Combinação inválida também
-/// pergunta (o erro de parse sai depois, sem efeito).
+/// Keys that confirm/execute something (Enter) or open/shortcut the system (Cmd/Ctrl/Alt + something): the
+/// target cannot be known from the text, so they ask for confirmation even inside the approved session. Harmless
+/// editing shortcuts (copy, paste, select all, undo) pass. An invalid combination also
+/// asks (the parse error comes later, with no effect).
 pub fn is_sensitive_key(combo: &str) -> bool {
     let Ok((mods, key)) = parse_combo(combo) else { return true };
     match key {
@@ -731,16 +731,16 @@ fn perform_cancellable(args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResu
     if is_halted() {
         return Err(ToolError::new(
             "halted",
-            "controle do desktop interrompido pelo usuário; peça para retomar no app do satélite",
+            "desktop control stopped by the user; ask them to resume it in the satellite app",
         ));
     }
     if !rate_check(Instant::now(), RECENT.lock().unwrap().entry(bot.id.clone()).or_default()) {
-        return Err(ToolError::new("rate_limited", format!("limite de {MAX_ACTIONS_PER_MIN} ações por minuto")));
+        return Err(ToolError::new("rate_limited", format!("limit of {MAX_ACTIONS_PER_MIN} actions per minute")));
     }
     let action = args.get("action").and_then(Value::as_str).unwrap_or("");
     if needs_label(action) && args.get("label").and_then(Value::as_str).map_or(true, |l| l.trim().is_empty()) {
         return Err(ToolError::bad_args(
-            "label obrigatório: diga o que está sendo clicado (ex.: \"botão Enviar\") para o usuário poder avaliar",
+            "label required: say what is being clicked (e.g. \"Send button\") so the user can evaluate it",
         ));
     }
 
@@ -748,7 +748,7 @@ fn perform_cancellable(args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResu
         #[cfg(target_os = "macos")]
         return super::bg_act::act(app, args, bot, cancel);
         #[cfg(not(target_os = "macos"))]
-        return Err(ToolError::new("unsupported", format!("`app` (segundo plano, \"{app}\") só existe no macOS")));
+        return Err(ToolError::new("unsupported", format!("`app` (background, \"{app}\") only exists on macOS")));
     }
 
     if action == "wait" {
@@ -757,19 +757,19 @@ fn perform_cancellable(args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResu
         return Ok(json!({"ok": true, "action": "wait", "ms": ms}));
     }
 
-    // Um mouse, um teclado: ações de bots diferentes entram uma por vez.
+    // One mouse, one keyboard: actions from different bots go in one at a time.
     let _input = acquire_input(bot, INPUT_WAIT, cancel)?;
-    // Sem isto o `enigo` abriria o diálogo do macOS a CADA ação enquanto não houver permissão.
+    // Without this `enigo` would open the macOS dialog on EVERY action while there is no permission.
     if !input_access_allowed() {
         return Err(ToolError::new("input_failed", INPUT_DENIED_HINT));
     }
     let mut en = Enigo::new(&Settings { open_prompt_to_get_permissions: false, ..Settings::default() })
-        .map_err(|e| ToolError::new("input_failed", format!("sem acesso à entrada ({e}). No macOS libere em Ajustes do Sistema > Privacidade e Segurança > Acessibilidade")))?;
+        .map_err(|e| ToolError::new("input_failed", format!("no access to input ({e}). On macOS allow it in System Settings > Privacy & Security > Accessibility")))?;
     let fail = |e: enigo::InputError| ToolError::new("input_failed", e.to_string());
 
-    // O usuário pode mexer no mouse/teclado a qualquer momento e a automação CONTINUA (só o Stop
-    // explícito, botão ou atalho, para). Se o ponteiro não está onde o deixamos, avisamos o modelo no
-    // resultado (`user_moved`) para ele olhar a tela de novo antes de confiar no foco.
+    // The user may move the mouse/keyboard at any time and the automation CONTINUES (only an explicit
+    // Stop, button or shortcut, stops it). If the pointer is not where we left it, we warn the model in the
+    // result (`user_moved`) so it looks at the screen again before trusting the focus.
     let user_moved = match (*LAST_POINTER.lock().unwrap(), en.location()) {
         (Some(last), Ok(now)) => (now.0 - last.0).abs() > TAKEOVER_PX || (now.1 - last.1).abs() > TAKEOVER_PX,
         _ => false,
@@ -778,7 +778,7 @@ fn perform_cancellable(args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResu
     let monitors = Monitor::all().map_err(|e| permission_hint(&e.to_string()))?;
     let idx = match args.get("display").and_then(Value::as_u64) {
         Some(i) if (i as usize) < monitors.len() => i as usize,
-        Some(i) => return Err(ToolError::bad_args(format!("display {i} não existe"))),
+        Some(i) => return Err(ToolError::bad_args(format!("display {i} does not exist"))),
         None => monitors.iter().position(|m| m.is_primary().unwrap_or(false)).unwrap_or(0),
     };
     let mon = monitors.get(idx).ok_or_else(|| ToolError::new("no_display", "nenhum monitor encontrado"))?;
@@ -787,7 +787,7 @@ fn perform_cancellable(args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResu
     let origin = (mon.x().unwrap_or(0), mon.y().unwrap_or(0));
     let num = |k: &str| args.get(k).and_then(Value::as_f64);
     let point = |kx: &str, ky: &str| -> Result<(i32, i32), ToolError> {
-        let (x, y) = (num(kx).ok_or_else(|| ToolError::bad_args(format!("{kx}/{ky} obrigatórios")))?, num(ky).unwrap_or(-1.0));
+        let (x, y) = (num(kx).ok_or_else(|| ToolError::bad_args(format!("{kx}/{ky} required")))?, num(ky).unwrap_or(-1.0));
         map_point(x, y, img, (sw, sh), origin)
             .ok_or_else(|| ToolError::bad_args(format!("({kx},{ky}) fora da imagem {}x{}", img.0, img.1)))
     };
@@ -800,7 +800,7 @@ fn perform_cancellable(args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResu
                 pts.push(point("x", "y")?);
                 pts.push(point("to_x", "to_y")?);
             }
-            // o scroll vai para a janela sob o ponteiro: sem x/y vale a posição ATUAL
+            // scroll goes to the window under the pointer: without x/y the CURRENT position is used
             "scroll" => match args.get("x") {
                 Some(_) => pts.push(point("x", "y")?),
                 None => pts.push(en.location().map_err(|e| ToolError::new("input_failed", e.to_string()))?),
@@ -839,7 +839,7 @@ fn perform_cancellable(args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResu
             std::thread::sleep(Duration::from_millis(80));
             let r = glide(&mut en, bot, (tx, ty));
             std::thread::sleep(Duration::from_millis(80));
-            // sempre solta o botão, mesmo se o movimento falhou
+            // always releases the button, even if the movement failed
             en.button(Button::Left, Direction::Release).map_err(fail)?;
             r.map_err(fail)?;
             pointer = Some((tx, ty));
@@ -862,7 +862,7 @@ fn perform_cancellable(args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResu
         "type" => {
             let text = args.get("text").and_then(Value::as_str).unwrap_or("").to_string();
             if text.is_empty() {
-                return Err(ToolError::bad_args("text obrigatório"));
+                return Err(ToolError::bad_args("text required"));
             }
             if text.chars().count() > MAX_TYPE_CHARS {
                 return Err(ToolError::bad_args(format!("text acima de {MAX_TYPE_CHARS} caracteres")));
@@ -885,15 +885,15 @@ fn perform_cancellable(args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResu
     let mut out = json!({"ok": true, "action": action, "pointer": pointer.map(|p| json!({"x": p.0, "y": p.1}))});
     if user_moved {
         out["user_moved"] = json!(true);
-        out["note"] = json!("o usuário mexeu no mouse antes desta ação: observe a tela de novo para conferir a janela em foco");
+        out["note"] = json!("the user moved the mouse before this action: observe the screen again to check the focused window");
     }
     Ok(out)
 }
 
 // ── Teclado: SEMPRE na thread principal ──
-// A API de layout de teclado do macOS (TSM/HIToolbox, usada pelo `enigo` para achar o keycode de um
-// caractere) faz `dispatch_assert_queue(main)`: fora da thread principal o processo inteiro aborta
-// (EXC_BREAKPOINT). As ações rodam em threads de trabalho, então o teclado é delegado à GUI.
+// The macOS keyboard layout API (TSM/HIToolbox, used by `enigo` to find the keycode of a
+// character) does `dispatch_assert_queue(main)`: off the main thread the whole process aborts
+// (EXC_BREAKPOINT). Actions run on worker threads, so the keyboard is delegated to the GUI.
 type MainRunner = Box<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>;
 static MAIN_RUNNER: OnceLock<MainRunner> = OnceLock::new();
 /// A GUI registra como executar um closure na thread principal (`AppHandle::run_on_main_thread`).
@@ -918,7 +918,7 @@ fn run_keyboard(f: impl FnOnce(&mut enigo::Enigo) -> Result<(), ToolError> + Sen
             .map_err(|e| ToolError::new("input_failed", e.to_string()))?;
         f(&mut en)
     })
-    .unwrap_or_else(|| Err(ToolError::new("input_failed", "a thread principal não respondeu ao teclado")))
+    .unwrap_or_else(|| Err(ToolError::new("input_failed", "the main thread did not respond to the keyboard")))
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -928,7 +928,7 @@ fn type_text(en: &mut enigo::Enigo, bot: &Bot, text: &str) -> Result<(), ToolErr
     if let Ok(loc) = en.location() {
         emit("typing", bot, loc, loc, 0);
     }
-    // em blocos curtos: dá para ver o texto aparecendo
+    // in short chunks: the text can be seen appearing
     let chars: Vec<char> = text.chars().collect();
     for chunk in chars.chunks(10) {
         en.text(&chunk.iter().collect::<String>()).map_err(fail)?;
@@ -986,7 +986,7 @@ fn press_combo(en: &mut enigo::Enigo, bot: &Bot, mods: &[&'static str], key: Key
 }
 
 
-/// Janela em foco (a maior, ignorando faixas finas): app + retângulo.
+/// Focused window (the largest, ignoring thin strips): app + rectangle.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn focused_window() -> Option<(String, i32, i32, i32, i32)> {
     xcap::Window::all()
@@ -1006,7 +1006,7 @@ fn focused_window() -> Option<(String, i32, i32, i32, i32)> {
         })
 }
 
-/// Nome do app em foco (para mostrar no pedido remoto).
+/// Name of the focused app (to show in the remote request).
 pub fn focused_app() -> Option<String> {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
@@ -1018,34 +1018,34 @@ pub fn focused_app() -> Option<String> {
     }
 }
 
-/// Modo ausente: a ação só vale se o app em foco está na lista E todo ponto do mouse cai DENTRO da
-/// janela em foco (a janela em foco é a mais à frente: nada de outro app fica por cima dela, então o
-/// clique não escapa para outro app; barra de menus e Dock ficam de fora — use atalhos de teclado).
-/// Sem conseguir identificar a janela em foco: recusa.
+/// Away mode: the action only applies if the focused app is on the list AND every mouse point falls INSIDE the
+/// focused window (the focused window is frontmost: no other app sits on top of it, so the
+/// click does not leak to another app; menu bar and Dock are excluded — use keyboard shortcuts).
+/// If the focused window cannot be identified: refuse.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn away_gate(points: &[(i32, i32)]) -> Result<(), ToolError> {
     let Some((app, x, y, w, h)) = focused_window() else {
-        return Err(ToolError::new("app_not_allowed", "modo ausente: não consegui identificar o app em foco"));
+        return Err(ToolError::new("app_not_allowed", "away mode: could not identify the focused app"));
     };
     if !app_allowed(&app) {
         return Err(ToolError::new(
             "app_not_allowed",
-            format!("modo ausente: o app em foco ({app}) não está na lista permitida"),
+            format!("away mode: the focused app ({app}) is not on the allowed list"),
         ));
     }
     for (px, py) in points {
         if *px < x || *py < y || *px >= x + w || *py >= y + h {
             return Err(ToolError::new(
                 "app_not_allowed",
-                "modo ausente: o ponto está fora da janela do app permitido",
+                "away mode: the point is outside the allowed app's window",
             ));
         }
     }
     Ok(())
 }
 
-/// Leva o ponteiro REAL até `to` por um caminho suave, avisando o cursor fantasma para que os dois
-/// se movam juntos (o clique cai exatamente onde o fantasma está).
+/// Takes the REAL pointer to `to` along a smooth path, notifying the ghost cursor so both
+/// move together (the click lands exactly where the ghost is).
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn glide(en: &mut enigo::Enigo, bot: &Bot, to: (i32, i32)) -> Result<(), enigo::InputError> {
     use enigo::{Coordinate, Mouse};
@@ -1066,7 +1066,7 @@ fn glide(en: &mut enigo::Enigo, bot: &Bot, to: (i32, i32)) -> Result<(), enigo::
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn perform_cancellable(_args: &Value, _bot: &Bot, _cancel: &AtomicBool) -> ToolResult {
-    Err(ToolError::new("unsupported_platform", "desktop_act só existe no macOS e no Windows"))
+    Err(ToolError::new("unsupported_platform", "desktop_act only exists on macOS and Windows"))
 }
 
 #[cfg(test)]
@@ -1081,7 +1081,7 @@ mod tests {
         assert!(!describe_act(&json!({"action": "wait"})).contains("segundo plano"));
     }
     use super::*;
-    /// Os testes de halt/sessão mexem em estáticos do processo: serializa.
+    /// The halt/session tests touch process statics: serialize.
     static GLOBAL: Mutex<()> = Mutex::new(());
 
     #[test]
@@ -1104,7 +1104,7 @@ mod tests {
 
     #[test]
     fn map_point_scales_to_screen_with_origin() {
-        // imagem 1280x720 sobre tela 2560x1440 com origem (100, 50)
+        // 1280x720 image over a 2560x1440 screen with origin (100, 50)
         assert_eq!(map_point(640.0, 360.0, (1280, 720), (2560, 1440), (100, 50)), Some((1380, 770)));
         assert_eq!(map_point(0.0, 0.0, (1280, 720), (2560, 1440), (0, 0)), Some((0, 0)));
         assert_eq!(map_point(1281.0, 10.0, (1280, 720), (2560, 1440), (0, 0)), None);
@@ -1140,7 +1140,7 @@ mod tests {
         halt();
         assert!(!session_active());
         resume();
-        assert!(!session_active(), "retomar não reaprova: o usuário precisa confirmar de novo");
+        assert!(!session_active(), "resuming does not re-approve: the user must confirm again");
         assert!(is_desktop_tool("desktop_act") && is_desktop_tool("desktop_observe") && !is_desktop_tool("terminal"));
     }
 
@@ -1152,8 +1152,8 @@ mod tests {
         grant_session_for(&bot);
         *LAST_POINTER.lock().unwrap() = Some((10, 10));
         rebase_pointer();
-        assert!(LAST_POINTER.lock().unwrap().is_none(), "responder ao popup não vira takeover");
-        assert!(session_active_for(&bot), "mexer no mouse não revoga a aprovação");
+        assert!(LAST_POINTER.lock().unwrap().is_none(), "answering the popup does not become a takeover");
+        assert!(session_active_for(&bot), "moving the mouse does not revoke the approval");
         halt();
         assert!(!session_active_for(&bot), "Parar/halt continua revogando");
         resume();
@@ -1185,7 +1185,7 @@ mod tests {
             assert!(!is_destructive_label(l), "{l}");
         }
         assert!(is_destructive_act(&json!({"action": "click", "label": "Send"})));
-        assert!(!is_destructive_act(&json!({"action": "type", "label": "Send"})), "só ações de apontar");
+        assert!(!is_destructive_act(&json!({"action": "type", "label": "Send"})), "only pointing actions");
         assert!(!is_destructive_act(&json!({"action": "click"})));
     }
 
@@ -1200,10 +1200,10 @@ mod tests {
         grant_session_for(&bot);
         assert!(needs_extra_confirm(&enter, &bot));
         trust_session_for(&bot);
-        assert!(!needs_extra_confirm(&enter, &bot), "Enter passa com 'sempre'");
+        assert!(!needs_extra_confirm(&enter, &bot), "Enter passes with 'always'");
         assert!(needs_extra_confirm(&send, &bot), "enviar continua perguntando");
         end_session();
-        assert!(needs_extra_confirm(&enter, &bot), "o 'sempre' acaba com a sessão");
+        assert!(needs_extra_confirm(&enter, &bot), "'always' ends with the session");
     }
 
     #[test]
@@ -1215,12 +1215,12 @@ mod tests {
         assert!(away_start(1.0, &[]).is_err(), "precisa de ao menos um app");
         assert!(away_start(1.0, &["  ".to_string()]).is_err());
         assert!(away_start(0.0, &["BBEdit".to_string()]).is_err());
-        assert!(away_start(9.0, &["BBEdit".to_string()]).is_err(), "máximo 8 h");
+        assert!(away_start(9.0, &["BBEdit".to_string()]).is_err(), "maximum 8 h");
         let info = away_start(2.0, &["BBEdit".to_string(), " Terminal ".to_string()]).unwrap();
         assert_eq!(info.apps, vec!["BBEdit", "Terminal"]);
         assert!(away_active());
         assert!(app_allowed("bbedit") && app_allowed("Terminal"));
-        assert!(!app_allowed("Safari") && !app_allowed(""), "fora da lista ou desconhecido = não");
+        assert!(!app_allowed("Safari") && !app_allowed(""), "off the list or unknown = no");
         halt();
         assert!(!away_active(), "Stop encerra o modo ausente");
         resume();
@@ -1248,7 +1248,7 @@ mod tests {
         assert!(needs_extra_confirm(&multi, &bot));
         assert!(!needs_extra_confirm(&single, &bot));
         trust_session_for(&bot);
-        assert!(!needs_extra_confirm(&multi, &bot), "'sempre nesta sessão' cobre, como no Enter");
+        assert!(!needs_extra_confirm(&multi, &bot), "'always in this session' covers it, as with Enter");
         end_session();
     }
 
@@ -1271,7 +1271,7 @@ mod tests {
         let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
         resume();
         let e = perform(&json!({"action": "click", "x": 1, "y": 1}), &Bot::default()).unwrap_err();
-        assert!(e.message.contains("label obrigatório"), "{}", e.message);
+        assert!(e.message.contains("label required"), "{}", e.message);
     }
 
     #[test]
@@ -1289,7 +1289,7 @@ mod tests {
             assert!(pts.len() >= 4 && pts.len() <= 45);
             let dist = 800f64.hypot(400.0);
             for p in &pts {
-                // distância do ponto à reta a-b
+                // distance from the point to the line a-b
                 let d = ((b.1 - a.1) as f64 * (p.0 - a.0) as f64 - (b.0 - a.0) as f64 * (p.1 - a.1) as f64).abs() / dist;
                 assert!(d <= dist * 0.12, "curva demais: {d}");
             }
@@ -1305,7 +1305,7 @@ mod tests {
         assert_eq!((b.id.as_str(), b.name.as_str(), b.color.as_str()), ("b1", "Max", "#12ab3f"));
         let b = bot_from_args(&json!({"_bot": {"id": "b1", "name": "", "color": "javascript:x"}}));
         assert_eq!(b.name, "Bot");
-        assert!(b.color.starts_with('#') && b.color.len() == 7, "cor inválida cai na paleta");
+        assert!(b.color.starts_with('#') && b.color.len() == 7, "invalid color falls back to the palette");
         // mesma id, mesma cor
         assert_eq!(b.color, bot_from_args(&json!({"_bot": {"id": "b1"}})).color);
     }
@@ -1332,7 +1332,7 @@ mod tests {
             assert!(rate_check(t0, m.entry("a".into()).or_default()));
         }
         assert!(!rate_check(t0, m.entry("a".into()).or_default()));
-        assert!(rate_check(t0, m.entry("b".into()).or_default()), "outro bot não é afetado");
+        assert!(rate_check(t0, m.entry("b".into()).or_default()), "another bot is not affected");
     }
 
     #[test]
@@ -1347,7 +1347,7 @@ mod tests {
         assert!(e.message.contains("Alfa"));
         drop(held);
         assert!(acquire_input(&b, Duration::from_millis(50), &AtomicBool::new(false)).is_ok());
-        // cancelado enquanto espera: não pega a vez nem age depois
+        // cancelled while waiting: does not take the turn nor act afterwards
         let held = acquire_input(&a, Duration::from_millis(50), &AtomicBool::new(false)).unwrap();
         let e = acquire_input(&b, Duration::from_secs(5), &AtomicBool::new(true)).unwrap_err();
         assert_eq!(e.code, "cancelled");
@@ -1359,7 +1359,7 @@ mod tests {
     #[ignore]
     fn live_observe_saves_a_screenshot() {
         use base64::Engine;
-        let r = observe(&json!({})).expect("captura (permissão de Gravação de Tela?)");
+        let r = observe(&json!({})).expect("capture (Screen Recording permission?)");
         let img = &r["image"];
         let bytes = base64::engine::general_purpose::STANDARD.decode(img["data_b64"].as_str().unwrap()).unwrap();
         let out = std::env::var("DESKTOP_SMOKE_OUT").unwrap_or_else(|_| "/tmp/desktop_smoke.jpg".into());

@@ -11,7 +11,7 @@ import ChartBlock from "../markdown/ChartBlock";
 import { buildChartFence, type ChartProposal, type ChartSpec, type MdTable } from "../markdown/chartSpec";
 import { errorMessage, useT } from "../../i18n";
 
-/** Propõe gráficos (1 chamada LLM) para uma tabela do .md; o usuário marca os que quer. */
+/** Proposes charts (1 LLM call) for a table in the .md; the user ticks the ones they want. */
 export default function VisualizeDialog({
   table, onClose, onAdd,
 }: { table: MdTable | null; onClose: () => void; onAdd: (fences: string[]) => Promise<void> | void }) {

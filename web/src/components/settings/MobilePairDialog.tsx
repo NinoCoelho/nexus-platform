@@ -3,8 +3,8 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// "Conectar iPhone": confirma a senha e mostra um QR com endereço + código embutidos.
-// A pessoa nunca vê nem digita URL ou código — só aponta a câmera do app.
+// "Connect iPhone": confirms the password and shows a QR with address + code embedded.
+// The person never sees or types a URL or code — just points the app camera.
 
 import { useEffect, useState } from "react";
 
@@ -17,7 +17,7 @@ import { fmtLeft, usePairing } from "./usePairing";
 
 type Qr = { qr: string; expires_at: string };
 
-/** Desenha o QR como SVG (biblioteca carregada só quando o diálogo é aberto). */
+/** Draws the QR as SVG (library loaded only when the dialog opens). */
 function QrImage({ value, alt }: { value: string; alt: string }) {
   const [svg, setSvg] = useState("");
   useEffect(() => {

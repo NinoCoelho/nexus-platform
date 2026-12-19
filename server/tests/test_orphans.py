@@ -3,13 +3,13 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Reaper de órfãos — SIGTERM sozinho não bastava ao vivo (2026-12-13).
+"""Orphan reaper — SIGTERM alone was not enough live (2026-12-13).
 
-Worker com SSE preso encerra graciosamente e ESPERA: após `launchctl kickstart
--k` do gateway, um worker sobreviveu com PPID 1. O reaper agora escala
-SIGTERM → SIGKILL após carência curta; o worker limita o próprio shutdown
-(``timeout_graceful_shutdown=10``). Adotar órfão é intencionalmente NÃO feito:
-token efêmero já morreu, e um worker adotado seria irrevoável.
+A worker with a stuck SSE shuts down gracefully and WAITS: after `launchctl kickstart
+-k` of the gateway, a worker survived with PPID 1. The reaper now escalates
+SIGTERM → SIGKILL after a short grace period; the worker caps its own shutdown
+(``timeout_graceful_shutdown=10``). Adopting an orphan is intentionally NOT done:
+the ephemeral token already died, and an adopted worker would be irrevocable.
 """
 
 from __future__ import annotations
@@ -26,10 +26,10 @@ from nexus_platform_server.orphans import reap_orphans, reap_stray_pid_files
 
 
 def _spawn_worker_stub(tmp_path: Path, name: str, *, ignores_term: bool) -> tuple[Path, subprocess.Popen]:
-    """Processo real: filho bem-comportado morre no SIGTERM; teimoso ignora.
+    """Real process: a well-behaved child dies on SIGTERM; a stubborn one ignores it.
 
-    Retorna o Popen: 'morto' tem de ser checado por poll() — um filho morto
-    ainda não-reaparecido (zombie) responde a kill(0).
+    Returns the Popen: 'dead' must be checked via poll() — a dead child
+    not yet reaped (zombie) responds to kill(0).
     """
     pid_file = tmp_path / f"{name}.pid"
     if ignores_term:
@@ -59,12 +59,12 @@ def _wait_gone(proc: subprocess.Popen, timeout: float = 8.0) -> bool:
 
 
 def test_reap_orphans_kills_stubborn_survivor(tmp_path: Path) -> None:
-    """O cenário ao vivo: pid file remanescente + processo que ignora SIGTERM."""
+    """The live scenario: leftover pid file + a process that ignores SIGTERM."""
     pid_file, proc = _spawn_worker_stub(tmp_path, "u-stubborn", ignores_term=True)
 
     reap_orphans(tmp_path)
 
-    assert _wait_gone(proc), "órfão sobreviveu ao reaper (SIGTERM ignorado)"
+    assert _wait_gone(proc), "orphan survived the reaper (SIGTERM ignored)"
     assert not pid_file.exists()
 
 
@@ -90,9 +90,9 @@ def test_stray_reaper_skips_in_flight_and_live_pids(tmp_path: Path) -> None:
 
     reap_stray_pid_files(tmp_path, live_pids={live.pid}, in_flight={"flying"})
 
-    # Em voo e registrados sobrevivem; o órfão periódico morre.
+    # In-flight and registered ones survive; the periodic orphan dies.
     assert flying.poll() is None and live.poll() is None, (
-        "spawn em voo / handle vivo não pode ser morto"
+        "in-flight spawn / live handle must not be killed"
     )
     assert _wait_gone(stray)
     assert not stray_file.exists()
@@ -105,5 +105,5 @@ def test_stray_reaper_skips_in_flight_and_live_pids(tmp_path: Path) -> None:
 
 
 def test_no_pid_files_is_a_noop(tmp_path: Path) -> None:
-    reap_orphans(tmp_path)  # dir sem pid files — não pode lançar
+    reap_orphans(tmp_path)  # dir without pid files — must not raise
     reap_stray_pid_files(tmp_path, live_pids=set(), in_flight=set())

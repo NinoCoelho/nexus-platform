@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Stubs `net_check` / `sys_check`: schema esperado e registro idempotente (execução é sempre no satélite)."""
+"""`net_check` / `sys_check` stubs: expected schema and idempotent registration (execution is always on the satellite)."""
 
 from __future__ import annotations
 

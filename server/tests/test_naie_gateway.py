@@ -3,11 +3,11 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""NAIE fase 1 (gateway): colunas novas de modelos, API admin, flags de
-roteamento e resolvedor de raciocínio (unit + integração com o proxy).
+"""NAIE phase 1 (gateway): new model columns, admin API, routing
+flags and reasoning resolver (unit + integration with the proxy).
 
-Hermético: mesmo padrão de test_models_ctx_vision (store real em tmp_path,
-upstream MockTransport que grava o corpo recebido)."""
+Hermetic: same pattern as test_models_ctx_vision (real store in tmp_path,
+MockTransport upstream that records the received body)."""
 
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ def _entry(levels: tuple[str, ...] = ("low", "medium", "high", "max")) -> ModelE
                       reasoning_levels=levels)
 
 
-# ── migração ────────────────────────────────────────────────────────────────
+# ── migration ────────────────────────────────────────────────────────────────
 
 
 def test_migration_adds_naie_columns_idempotent(tmp_path: Path) -> None:
@@ -97,17 +97,17 @@ def test_create_patch_round_trip_every_field(tmp_path: Path) -> None:
         reasoning_levels=["max", "low", "low"], quality={"coding": 0.9, "writing": 0.5},
         deployment="private", routing_enabled=False, allow_fallback=False,
         cached_input_price=0.25), request)
-    assert m["reasoning_levels"] == ["low", "max"]  # dedupe + ordem canônica
+    assert m["reasoning_levels"] == ["low", "max"]  # dedupe + canonical order
     assert m["quality"] == {"coding": 0.9, "writing": 0.5}
     assert m["deployment"] == "private" and m["deployment_effective"] == "private"
     assert m["routing_enabled"] is False and m["allow_fallback"] is False
     assert m["cached_input_price"] == 0.25
-    # PATCH não relacionado preserva TODOS os campos
+    # unrelated PATCH preserves ALL fields
     p = routes_models.patch_model("m", ModelPatch(input_price=3.0), request)
     for key in ("reasoning_levels", "quality", "deployment", "routing_enabled",
                 "allow_fallback", "cached_input_price", "context_window", "vision"):
         assert p[key] == m[key], key
-    # PATCH de cada campo isolado
+    # PATCH of each field in isolation
     p = routes_models.patch_model("m", ModelPatch(reasoning_levels=["medium"]), request)
     assert p["reasoning_levels"] == ["medium"] and p["quality"] == m["quality"]
     p = routes_models.patch_model("m", ModelPatch(quality={"general": 1}), request)
@@ -117,13 +117,13 @@ def test_create_patch_round_trip_every_field(tmp_path: Path) -> None:
     p = routes_models.patch_model("m", ModelPatch(routing_enabled=True, allow_fallback=True), request)
     assert p["routing_enabled"] is True and p["allow_fallback"] is True
     p = routes_models.patch_model("m", ModelPatch(cached_input_price=0.0), request)
-    assert p["cached_input_price"] == 0.0  # zero legítimo != desconhecido
-    # null explícito limpa; ausente preserva
+    assert p["cached_input_price"] == 0.0  # legitimate zero != unknown
+    # explicit null clears; absent preserves
     p = routes_models.patch_model("m", ModelPatch(cached_input_price=None), request)
     assert p["cached_input_price"] is None
     p = routes_models.patch_model("m", ModelPatch(deployment=""), request)
     assert p["deployment"] == "" and p["reasoning_levels"] == ["medium"]
-    # limpar lista/quality com vazios explícitos
+    # clear list/quality with explicit empties
     p = routes_models.patch_model("m", ModelPatch(reasoning_levels=[], quality={}), request)
     assert p["reasoning_levels"] == [] and p["quality"] == {}
     listed = routes_models.list_models(request)[0]
@@ -161,7 +161,7 @@ def test_deployment_effective_derivation(tmp_path: Path) -> None:
     assert m["deployment_effective"] == "private"
     m = routes_models.patch_model("m", ModelPatch(deployment="cloud"), request)
     assert m["deployment_effective"] == "cloud"
-    # private conta como NÃO local para a estratégia local
+    # private counts as NOT local for the local strategy
     with pytest.raises(HTTPException) as exc:
         routes_models.put_strategy("local", routes_models.StrategyPayload(model="m"), request)
     assert exc.value.status_code == 409
@@ -217,13 +217,13 @@ def test_levels_and_clamping() -> None:
     assert r.effective == "high" and r.payload_patch == {"reasoning_effort": "high"}
     r = resolve_reasoning("medium", e, local=False)
     assert r.effective == "medium" and r.payload_patch == {"reasoning_effort": "medium"}
-    # max declarado: vai como 'high' no fio, effective continua max
+    # declared max: goes as 'high' on the wire, effective stays max
     r = resolve_reasoning("max", _entry(), local=False)
     assert r.effective == "max" and r.payload_patch == {"reasoning_effort": "high"}
-    # abaixo de tudo o que há: o menor declarado
+    # below everything available: the lowest declared
     r = resolve_reasoning("low", _entry(("high", "max")), local=False)
     assert r.effective == "high" and r.payload_patch == {"reasoning_effort": "high"}
-    # buraco: medium pedido, só low/high → empate favorece o menor
+    # hole: medium requested, only low/high → tie favors the lowest
     assert resolve_reasoning("medium", _entry(("low", "high")), local=False).effective == "low"
 
 
@@ -241,11 +241,11 @@ def test_client_explicit_wins() -> None:
     assert r.payload_patch == {} and r.reason == "client_explicit"
 
 
-# ── proxy: integração ───────────────────────────────────────────────────────
+# ── proxy: integration ───────────────────────────────────────────────
 
 
 class _Recorder:
-    """Upstream que grava o corpo bruto; roteiro de status por chamada."""
+    """Upstream that records the raw body; per-call status script."""
 
     def __init__(self, statuses: list[int] | None = None) -> None:
         self.bodies: list[dict[str, Any]] = []
@@ -303,7 +303,7 @@ async def test_header_reaches_reasoning_model_only(tmp_path: Path) -> None:
     assert "reasoning_effort" not in rec.bodies[-1]
     assert "chat_template_kwargs" not in rec.bodies[-1]
     assert resp.headers["x-nexus-reasoning-effective"] == "unsupported"
-    # sem pedido: nada é enviado
+    # no request: nothing is sent
     await _call(p, dict(_BODY))
     assert "reasoning_effort" not in rec.bodies[-1]
 
@@ -315,14 +315,14 @@ async def test_inference_never_leaks_and_body_alternative(tmp_path: Path) -> Non
     body = {**_BODY, "inference": {"reasoning": "low"}}
     resp = await _call(p, body)
     assert "inference" not in rec.bodies[-1] and rec.bodies[-1]["reasoning_effort"] == "low"
-    assert "inference" in body  # corpo do chamador não é mutado
+    assert "inference" in body  # the caller's body is not mutated
     # header vence o corpo
     await _call(p, {**_BODY, "inference": {"reasoning": "low"}}, "high")
     assert rec.bodies[-1]["reasoning_effort"] == "high"
-    # modelo sem suporte: inference some do mesmo jeito
+    # model without support: inference disappears all the same
     await _call(p, {**_BODY, "model": "plain", "inference": {"reasoning": "high"}})
     assert "inference" not in rec.bodies[-1] and "reasoning_effort" not in rec.bodies[-1]
-    # lixo em inference é descartado sem erro
+    # garbage in inference is discarded without error
     resp = await _call(p, {**_BODY, "inference": "lixo"}, "bogus")
     assert resp.status_code == 200 and "inference" not in rec.bodies[-1]
 
@@ -338,7 +338,7 @@ async def test_local_provider_uses_enable_thinking(tmp_path: Path) -> None:
     rec = _Recorder()
     p = _plat(tmp_path, rec, [{"name": "rm", "default": True, "reasoning_levels": ["low", "high"],
                                "deployment": "local"}])
-    # linha sem provedor nunca é local: marca provedor local de verdade
+    # a row without a provider is never local: mark a truly local provider
     pid = _provider_with_key(p.store)
     p.store._conn.execute("UPDATE providers SET local = 1 WHERE id = ?", (pid,))
     p.store._conn.execute("UPDATE models SET provider_id = ?", (pid,))
@@ -360,7 +360,7 @@ async def test_streaming_header_and_payload(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("stream", [False, True])
 async def test_fallback_attempt_has_own_resolution(tmp_path: Path, stream: bool) -> None:
-    rec = _Recorder(statuses=[500, 500, 200])  # primário, retry no mesmo modelo, fallback
+    rec = _Recorder(statuses=[500, 500, 200])  # primary, retry on the same model, fallback
     p = _plat(tmp_path, rec, [
         {"name": "rm", "default": True, "reasoning_levels": ["low", "high"]},
         {"name": "fb"}],
@@ -370,12 +370,12 @@ async def test_fallback_attempt_has_own_resolution(tmp_path: Path, stream: bool)
         async for _ in resp.body_iterator:
             pass
     assert rec.bodies[0]["reasoning_effort"] == "high"
-    assert rec.bodies[1]["reasoning_effort"] == "high"  # retry no mesmo modelo
-    assert "reasoning_effort" not in rec.bodies[2]  # fb não declara suporte
+    assert rec.bodies[1]["reasoning_effort"] == "high"  # retry on the same model
+    assert "reasoning_effort" not in rec.bodies[2]  # fb does not declare support
     assert resp.headers["x-nexus-reasoning-effective"] == "unsupported"
 
 
-# ── flags de roteamento ─────────────────────────────────────────────────────
+# ── routing flags ─────────────────────────────────────────────────────
 
 
 async def test_routing_disabled_excluded_from_auto_but_explicit_works(tmp_path: Path) -> None:
@@ -387,7 +387,7 @@ async def test_routing_disabled_excluded_from_auto_but_explicit_works(tmp_path: 
     assert rec.bodies[-1]["model"] == "open"
     await _call(p, {**_BODY, "model": "strategy:automatic"})
     assert rec.bodies[-1]["model"] == "open"
-    await _call(p, {**_BODY, "model": "hidden"})  # nome explícito segue valendo
+    await _call(p, {**_BODY, "model": "hidden"})  # explicit name still applies
     assert rec.bodies[-1]["model"] == "hidden"
 
 
@@ -404,9 +404,9 @@ async def test_allow_fallback_false_is_never_fallback(tmp_path: Path) -> None:
         {"name": "a", "default": True}, {"name": "b", "allow_fallback": False}],
         router=RouterPayload(default_model="a", fallback_model="b"))
     resp = await _call(p, {**_BODY, "model": "a"})
-    assert resp.status_code == 500 and len(rec.bodies) == 2  # só o retry no mesmo modelo
+    assert resp.status_code == 500 and len(rec.bodies) == 2  # only the retry on the same model
     assert {b["model"] for b in rec.bodies} == {"a"}
-    # mas continua selecionável por nome
+    # but it is still selectable by name
     rec.statuses = [200]
     resp = await _call(p, {**_BODY, "model": "b"})
     assert resp.status_code == 200

@@ -50,10 +50,10 @@ def _is_proxied(request: Request) -> bool:
 
 
 class AccountLanguageMiddleware:
-    """Pure-ASGI: guarda o ``X-Nexus-Lang`` (idioma da conta, vindo do gateway).
+    """Pure-ASGI: keeps ``X-Nexus-Lang`` (account language, coming from the gateway).
 
-    O worker é por usuário, então o último valor válido serve aos turnos sem
-    request (heartbeat, tarefas agendadas). Pure ASGI para não bufferizar SSE.
+    The worker is per-user, so the last valid value serves turns without a
+    request (heartbeat, scheduled tasks). Pure ASGI to avoid buffering SSE.
     """
 
     def __init__(self, app):
@@ -449,8 +449,8 @@ def create_app(
 
     _set_history_store(sessions)
 
-    # Saída parcial de tools de longa duração (terminal no servidor): o proxy do
-    # bridge entrega chunks e eles viram eventos `tool_progress` na sessão.
+    # Partial output from long-running tools (terminal on the server): the bridge
+    # proxy delivers chunks and they become `tool_progress` events on the session.
     from ..agent import tool_progress as _tool_progress
 
     _tool_progress.set_sink(

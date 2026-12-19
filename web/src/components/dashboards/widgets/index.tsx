@@ -19,7 +19,7 @@ const CHARTS = new Set(["kpi", "bar", "line", "area", "pie", "donut", "table"]);
 const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 const str = (v: unknown): string => (v == null ? "" : String(v));
 
-/** Altura útil do corpo do cartão (os gráficos recebem `height` fixa em px). */
+/** Usable height of the card body (charts get a fixed `height` in px). */
 function useBodyHeight() {
   const ref = useRef<HTMLDivElement>(null);
   const [h, setH] = useState(240);
@@ -94,7 +94,7 @@ function CalendarList({ data }: { data: D }) {
 
 function Image({ data }: { data: D }) {
   const uri = str(data.data_uri);
-  // Só data URI de imagem: nunca URL externa vinda do snapshot.
+  // Image data URIs only: never an external URL coming from the snapshot.
   if (!/^data:image\/(png|jpe?g|gif|webp|avif);base64,/i.test(uri)) return null;
   return <img className="dash-img" src={uri} alt={str(data.alt)} />;
 }
@@ -103,8 +103,8 @@ const TICK_MS = 100;
 const isTvMode = () => new URLSearchParams(window.location.search).get("tv") === "1";
 
 /**
- * Slideshow de um .md: um slide por título (o core já fatiou e calculou `duration`).
- * Avanço automático pelo tempo do slide; pausa com o mouse/espaço; mantém o slide ao chegar snapshot novo.
+ * Slideshow of a .md: one slide per heading (the core already sliced it and computed `duration`).
+ * Auto-advances by slide time; pauses on mouse/space; keeps the slide when a new snapshot arrives.
  */
 function Slides({ data }: { data: D }) {
   const { t } = useT();
@@ -118,7 +118,7 @@ function Slides({ data }: { data: D }) {
   const [hover, setHover] = useState(false);
   const [bodyRef, bodyH] = useBodyHeight();
 
-  // Snapshot novo: continua no mesmo slide (id estável); se sumiu, vai ao mais próximo.
+  // New snapshot: stay on the same slide (stable id); if it vanished, go to the nearest.
   if (prev !== slides) {
     const ni = preserveIndex(prev, st.idx, slides);
     setPrev(slides);

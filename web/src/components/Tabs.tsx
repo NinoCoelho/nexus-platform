@@ -11,11 +11,11 @@ interface TabsProps {
   tabs: TabDef[];
   active: string;
   onChange: (id: string) => void;
-  children: ReactNode; // conteúdo do painel ativo
+  children: ReactNode; // content of the active panel
   label?: string;
 }
 
-/** Abas acessíveis (WAI-ARIA tabs): setas/Home/End movem o foco e ativam. */
+/** Accessible tabs (WAI-ARIA tabs): arrows/Home/End move focus and activate. */
 export function Tabs({ tabs, active, onChange, children, label }: TabsProps) {
   const base = useId();
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});

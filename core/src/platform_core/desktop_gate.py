@@ -3,13 +3,13 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Controle do desktop exige um modelo com vision.
+"""Desktop control requires a model with vision.
 
-Sem ver a tela o agente clicaria às cegas, então `desktop_observe`/`desktop_act` só rodam quando o
-modelo DO TURNO é `vision`. Aqui ficam: a decisão (``turn_has_vision``), a mensagem de recusa
-(``refusal``, com os modelos vision configurados para o usuário trocar) e a memória de "esta sessão
-usa desktop" (``mark_session``/``session_uses_desktop``), que o roteador automático usa para manter
-os turnos seguintes ("agora clique em salvar") num modelo com vision.
+Without seeing the screen the agent would click blindly, so `desktop_observe`/`desktop_act` only run when the
+TURN's model is `vision`. This module holds: the decision (``turn_has_vision``), the refusal message
+(``refusal``, listing the configured vision models so the user can switch) and the memory of "this session
+uses desktop" (``mark_session``/``session_uses_desktop``), which the auto router uses to keep
+follow-up turns ("now click save") on a vision model.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ log = logging.getLogger(__name__)
 DESKTOP_TOOLS = frozenset({"desktop_observe", "desktop_act"})
 
 _lock = threading.Lock()
-_sessions: dict[str, None] = {}  # LRU simples (dict preserva ordem de inserção)
+_sessions: dict[str, None] = {}  # simple LRU (dict preserves insertion order)
 _MAX_SESSIONS = 512
 
 
@@ -48,7 +48,7 @@ def _config():
         from .config_file import load
 
         return load()
-    except Exception:  # noqa: BLE001 — sem config: segue só com o catálogo
+    except Exception:  # noqa: BLE001 — no config: fall back to the catalog only
         return None
 
 
@@ -80,10 +80,10 @@ _ROUTED = {"", "auto", "_env/default"}
 
 
 def gateway_vision_models() -> list[str] | None:
-    """Modelos com vision declarados pelo gateway (``NEXUS_LLM_VISION_MODELS``, JSON).
+    """Vision models declared by the gateway (``NEXUS_LLM_VISION_MODELS``, JSON).
 
-    Na plataforma o gateway é a autoridade: o flag `vision` da tabela de modelos, não o catálogo do
-    core (que só conhece nomes de provedor). ``None`` = sem gateway (standalone)."""
+    On the platform the gateway is the authority: the model table's `vision` flag, not the core
+    catalog (which only knows provider names). ``None`` = no gateway (standalone)."""
     raw = os.environ.get("NEXUS_LLM_VISION_MODELS")
     if raw is None:
         return None
@@ -99,7 +99,7 @@ def _gateway_decision(models: list[str]) -> bool:
 
     chosen = (current_chosen_model(fallback=None) or "").strip()
     if chosen.lower() in _ROUTED or chosen.lower().startswith("auto"):
-        # o gateway escolhe o modelo: um turno com imagem vai para um modelo com vision (se houver)
+        # the gateway picks the model: a turn with an image goes to a vision model (if any)
         return bool(models)
     return chosen.lower() in {m.lower() for m in models}
 
@@ -112,7 +112,7 @@ def turn_has_vision() -> bool:
             return _gateway_decision(gw)
         return has_vision(turn_model_name())
     except Exception:  # noqa: BLE001
-        log.exception("desktop_gate: não consegui resolver o modelo do turno")
+        log.exception("desktop_gate: could not resolve the turn model")
         return False
 
 
@@ -131,7 +131,7 @@ def vision_model_ids() -> list[str]:
 
 
 def refusal(tool: str) -> str:
-    """JSON de erro devolvido ao agente (nada é capturado nem enviado ao satélite)."""
+    """Error JSON returned to the agent (nothing is captured or sent to the satellite)."""
     options = vision_model_ids()
     hint = f" Configured vision models: {', '.join(options)}." if options else " No vision model is configured."
     return json.dumps(

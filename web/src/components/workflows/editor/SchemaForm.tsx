@@ -23,7 +23,7 @@ interface Props {
   widgets?: Widgets;
 }
 
-/** Formulário gerado de JSON Schema. O que não cabe num formulário (oneOf, objetos livres) vira um campo JSON. */
+/** Form generated from JSON Schema. What does not fit a form (oneOf, free objects) becomes a JSON field. */
 export function SchemaForm({ schema, value, onChange, variables, widgets }: Props) {
   const v = value ?? {};
   const set = (key: string, next: unknown) => onChange(prune({ ...v, [key]: next }, schema) as Record<string, unknown>);

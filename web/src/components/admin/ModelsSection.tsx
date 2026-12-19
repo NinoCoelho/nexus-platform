@@ -3,12 +3,12 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Modelos do deployment — toolbar (busca + novo), tabela clicável e diálogo
-// de criação/edição. Nenhuma edição inline: a linha inteira abre o diálogo.
+// Deployment models — toolbar (search + new), clickable table and create/edit
+// dialog. No inline editing: the whole row opens the dialog.
 //
-// O nome na tabela é o NOME LÓGICO; o upstream real aparece junto, muted
-// ("GLM-Flash · GLM5.3-Flash"). Erros de carregamento/ação viram banner
-// LOCAL da seção (nada de toast global) e o vazio oferece "Novo modelo".
+// The name in the table is the LOGICAL NAME; the real upstream appears next to it, muted
+// ("GLM-Flash · GLM5.3-Flash"). Load/action errors become a LOCAL section
+// banner (no global toast) and the empty state offers "New model".
 
 import { useEffect, useMemo, useState } from "react";
 import { Badge, EmptyState } from "../ui";
@@ -24,7 +24,7 @@ import {
 } from "../../apiModels";
 import "../../styles/models.css";
 
-/** US$/Mtok sem zeros à direita (0 → "$0", 3 → "$3", 2.5 → "$2.5"). */
+/** US$/Mtok without trailing zeros (0 → "$0", 3 → "$3", 2.5 → "$2.5"). */
 /** Janela de contexto compacta: 128000 → "128k", 1000000 → "1M". */
 export function fmtCtx(n: number | null): string {
   if (n == null) return "—";
@@ -46,7 +46,7 @@ export default function ModelsSection() {
   const [search, setSearch] = useState("");
   const [providerFilter, setProviderFilter] = useState("");
   const [stateFilter, setStateFilter] = useState<"" | "enabled" | "disabled">("");
-  // null = fechado; "new" = criação; ModelRow = edição.
+  // null = closed; "new" = create; ModelRow = edit.
   const [capFilter, setCapFilter] = useState<"" | "vision" | "text">("");
   const [dialog, setDialog] = useState<ModelRow | "new" | null>(null);
 
@@ -55,7 +55,7 @@ export default function ModelsSection() {
       try {
         const [rows, provs] = await Promise.all([
           listAdminModels(),
-          // Falha na lista de provedores só tira o badge/filtro — não o catálogo.
+          // A failure in the provider list only drops the badge/filter — not the catalog.
           listAdminProviders().catch(() => null),
         ]);
         setModels(rows);
@@ -86,7 +86,7 @@ export default function ModelsSection() {
       if (stateFilter === "disabled" && m.enabled) return false;
       if (capFilter === "vision" && !m.vision) return false;
       if (capFilter === "text" && m.vision) return false;
-      // Busca pelo nome lógico e pelo upstream real.
+      // Search by logical name and real upstream.
       return (
         !q || m.name.toLowerCase().includes(q) || m.upstream_model.toLowerCase().includes(q)
       );

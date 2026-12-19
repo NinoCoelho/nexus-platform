@@ -3,11 +3,11 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Terminal — etapa 3: rede filtrada por proxy de saída com lista de domínios.
+"""Terminal — step 3: network filtered by an egress proxy with a domain allowlist.
 
-* o proxy (CONNECT e HTTP simples) em processo, contra servidores locais;
-* a política (`terminal_egress_allow`) e a montagem do contêiner/sidecar.
-O teste com Docker real está em test_terminal_sandbox_integration.py.
+* the proxy (CONNECT and plain HTTP) in-process, against local servers;
+* the policy (`terminal_egress_allow`) and the container/sidecar assembly.
+The test with real Docker is in test_terminal_sandbox_integration.py.
 """
 
 from __future__ import annotations
@@ -40,22 +40,22 @@ from test_terminal_sandbox import FakeDocker
 TOKEN = "tok123"
 
 
-# --- lista de domínios --------------------------------------------------------------
+# --- domain list -------------------------------------------------------------
 @pytest.mark.parametrize(
     "host,port,patterns,ok",
     [
         ("pypi.org", 443, ["pypi.org"], True),
         ("pypi.org", 80, ["pypi.org"], True),
-        ("pypi.org", 8080, ["pypi.org"], False),  # sem porta ⇒ só 80/443
+        ("pypi.org", 8080, ["pypi.org"], False),  # no port ⇒ only 80/443
         ("pypi.org", 8080, ["pypi.org:8080"], True),
         ("pypi.org", 1, ["pypi.org:*"], True),
         ("files.pythonhosted.org", 443, ["*.pythonhosted.org"], True),
-        ("pythonhosted.org", 443, ["*.pythonhosted.org"], False),  # curinga não casa o apex
+        ("pythonhosted.org", 443, ["*.pythonhosted.org"], False),  # wildcard does not match the apex
         ("evilpypi.org", 443, ["pypi.org"], False),
-        ("x.pypi.org", 443, ["pypi.org"], False),  # exato não inclui subdomínio
-        ("PyPI.org.", 443, ["pypi.org"], True),  # caixa e ponto final
+        ("x.pypi.org", 443, ["pypi.org"], False),  # exact does not include a subdomain
+        ("PyPI.org.", 443, ["pypi.org"], True),  # case and trailing dot
         ("a.com", 443, [], False),
-        ("a.com", 443, ["", "  ", "a b", "a/b"], False),  # entradas inválidas são ignoradas
+        ("a.com", 443, ["", "  ", "a b", "a/b"], False),  # invalid entries are ignored
     ],
 )
 def test_host_allowed(host, port, patterns, ok):
@@ -70,7 +70,7 @@ def test_parse_pattern_rejects_garbage():
 @pytest.mark.parametrize("ip,pub", [("93.184.216.34", True), ("127.0.0.1", False), ("10.0.0.5", False),
                                     ("172.17.0.1", False), ("192.168.1.1", False),
                                     ("169.254.169.254", False), ("100.64.0.1", False), ("::1", False),
-                                    ("fd00::1", False), ("lixo", False)])
+                                    ("fd00::1", False), ("junk", False)])
 def test_is_public(ip, pub):
     assert is_public(ip) is pub
 
@@ -84,7 +84,7 @@ def test_policy_egress_allow_is_validated():
     assert len(pol([f"h{i}.com" for i in range(80)]).egress_allow) == 50
 
 
-# --- proxy em processo -----------------------------------------------------------------
+# --- in-process proxy ----------------------------------------------------------------
 async def _upstream_echo():
     async def handle(r, w):
         data = await r.read(100)
@@ -152,11 +152,11 @@ async def test_connect_allowed_tunnels_data(tmp_path: Path):
 @pytest.mark.parametrize(
     "request_,status",
     [
-        ("CONNECT localhost:{p} HTTP/1.1\r\nHost: x\r\n\r\n", b"407"),  # sem credencial
-        ("CONNECT localhost:{p} HTTP/1.1\r\nHost: x\r\n" + _auth("errado") + "\r\n", b"407"),  # token errado
-        ("CONNECT outro.com:443 HTTP/1.1\r\nHost: x\r\n" + _auth() + "\r\n", b"403"),  # fora da lista
-        ("CONNECT localhost:9 HTTP/1.1\r\nHost: x\r\n" + _auth() + "\r\n", b"403"),  # porta fora da lista
-        ("GET / HTTP/1.1\r\nHost: x\r\n" + _auth() + "\r\n", b"400"),  # não é pedido de proxy
+        ("CONNECT localhost:{p} HTTP/1.1\r\nHost: x\r\n\r\n", b"407"),  # no credential
+        ("CONNECT localhost:{p} HTTP/1.1\r\nHost: x\r\n" + _auth("wrong") + "\r\n", b"407"),  # wrong token
+        ("CONNECT other.com:443 HTTP/1.1\r\nHost: x\r\n" + _auth() + "\r\n", b"403"),  # outside the list
+        ("CONNECT localhost:9 HTTP/1.1\r\nHost: x\r\n" + _auth() + "\r\n", b"403"),  # port outside the list
+        ("GET / HTTP/1.1\r\nHost: x\r\n" + _auth() + "\r\n", b"400"),  # not a proxy request
     ],
 )
 async def test_proxy_denials(tmp_path: Path, request_, status):
@@ -170,8 +170,8 @@ async def test_proxy_denials(tmp_path: Path, request_, status):
 
 
 async def test_ssrf_blocked_even_when_listed(tmp_path: Path):
-    """O admin listou 127.0.0.1/10.x/metadata por engano ou o DNS aponta para dentro:
-    o proxy recusa qualquer IP não-global (o sidecar está na rede do gateway)."""
+    """The admin listed 127.0.0.1/10.x/metadata by mistake or the DNS points inward:
+    the proxy refuses any non-global IP (the sidecar is on the gateway's network)."""
     up, up_port = await _upstream_echo()
     srv, port, _ = await _proxy(tmp_path, [f"127.0.0.1:{up_port}", "localhost:*", "169.254.169.254:*"],
                                 allow_private=False)
@@ -191,7 +191,7 @@ async def test_plain_http_forward_rewrites_and_strips_credentials(tmp_path: Path
         assert out.startswith(b"HTTP/1.1 200")
         body = json.loads(out.split(b"\r\n\r\n", 1)[1])
         assert body["first"] == "GET /a/b?x=1 HTTP/1.1" and body["proxy_auth_leaked"] is False
-        denied = await _talk(port, f"GET http://outro.com/ HTTP/1.1\r\nHost: outro.com\r\n{_auth()}\r\n".encode())
+        denied = await _talk(port, f"GET http://other.com/ HTTP/1.1\r\nHost: other.com\r\n{_auth()}\r\n".encode())
         assert denied.split(b" ")[1] == b"403"
     finally:
         srv.close(), up.close()
@@ -206,15 +206,15 @@ async def test_rules_reload_without_restart(tmp_path: Path):
         rules = tmp_path / "rules.json"
         rules.write_text(json.dumps({"tokens": {TOKEN: {"user": "u1", "allow": [f"localhost:{up_port}"]}}}))
         import os, time
-        os.utime(rules, (time.time() + 5, time.time() + 5))  # mtime novo (granularidade do FS)
+        os.utime(rules, (time.time() + 5, time.time() + 5))  # new mtime (FS granularity)
         assert (await _talk(port, req)).startswith(b"HTTP/1.1 200")
-        rules.unlink()  # arquivo some ⇒ nega tudo
+        rules.unlink()  # file vanishes ⇒ denies everything
         assert (await _talk(port, req)).split(b" ")[1] == b"407"
     finally:
         srv.close(), up.close()
 
 
-# --- montagem do contêiner e do sidecar ---------------------------------------------------
+# --- container and sidecar assembly --------------------------------------------------
 FILTERED = TerminalPolicy(egress_allow=("pypi.org", "*.pythonhosted.org"))
 
 
@@ -225,11 +225,11 @@ def test_run_args_filtered_uses_internal_network_and_proxy_env(tmp_path: Path):
     assert f"--network {EGRESS_NET}" in text and "--network bridge" not in text and "--network none" not in text
     assert f"HTTPS_PROXY=http://u1:abc@{EGRESS_NAME}:3128" in text and "NO_PROXY=" in flat
     with pytest.raises(ValueError):
-        sb.run_args("u1", tmp_path, FILTERED)  # sem token não há como autenticar
-    # sem lista, os dois modos antigos continuam iguais
+        sb.run_args("u1", tmp_path, FILTERED)  # without a token there is no way to authenticate
+    # without a list, the two old modes stay the same
     assert "--network none" in " ".join(sb.run_args("u1", tmp_path, TerminalPolicy()))
     assert "--network bridge" in " ".join(sb.run_args("u1", tmp_path, TerminalPolicy(network=True)))
-    # a lista de domínios vence "rede total": o mais restritivo prevalece
+    # the domain list beats "full network": the most restrictive prevails
     both = TerminalPolicy(network=True, egress_allow=("a.com",))
     assert f"--network {EGRESS_NET}" in " ".join(sb.run_args("u1", tmp_path, both, "t"))
 
@@ -239,13 +239,13 @@ async def test_filtered_container_provisions_sidecar_and_rules(tmp_path: Path):
     eg = tmp_path / "eg"
     sb = TerminalSandbox(docker=fake, egress_dir=eg)
 
-    async def _fake(*args, timeout=None):  # rede ainda não existe; sidecar "responde" no probe
+    async def _fake(*args, timeout=None):  # network doesn't exist yet; sidecar "responds" on the probe
         fake.calls.append(args)
         if args[:2] == ("network", "inspect"):
             return 1, b"", b""
         if args[0] == "exec" and EGRESS_NAME in args:
             return 0, b"", b""
-        if args[0] == "inspect":  # o contêiner do usuário passa a existir depois do `run`
+        if args[0] == "inspect":  # the user's container comes into existence after `run`
             ran = any(c[0] == "run" and EGRESS_NAME not in c for c in fake.calls)
             return 0, (b"true" if ran else b"false"), b""
         return 0, b"", b""
@@ -268,7 +268,7 @@ async def test_filtered_container_provisions_sidecar_and_rules(tmp_path: Path):
     user_run = next(c for c in fake.calls if c[0] == "run" and c is not sidecar)
     assert f"HTTPS_PROXY=http://u1:{token}@{EGRESS_NAME}:3128" in " ".join(user_run)
 
-    # mudar a lista vale já no próximo comando; remover o usuário revoga o token
+    # changing the list applies from the next command; removing the user revokes the token
     await sb.exec(user_id="u1", op_id="o2", command="x", cwd=None, timeout_s=5, workspace=tmp_path / "ws",
                   policy=TerminalPolicy(egress_allow=("npmjs.org",)))
     assert json.loads((eg / "rules.json").read_text())["tokens"][token]["allow"] == ["npmjs.org"]
@@ -277,7 +277,7 @@ async def test_filtered_container_provisions_sidecar_and_rules(tmp_path: Path):
 
 
 async def test_filtered_without_egress_dir_fails_closed(tmp_path: Path):
-    sb = TerminalSandbox(docker=FakeDocker())  # sem egress_dir
+    sb = TerminalSandbox(docker=FakeDocker())  # without egress_dir
     with pytest.raises(SandboxUnavailable):
         await sb.exec(user_id="u1", op_id="o", command="x", cwd=None, timeout_s=5,
                       workspace=tmp_path, policy=FILTERED)

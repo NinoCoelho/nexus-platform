@@ -53,9 +53,9 @@ CAPABILITIES_ENV = "NEXUS_PLATFORM_CAPABILITIES"
 CAPABILITY_REASONS_ENV = "NEXUS_PLATFORM_CAPABILITY_REASONS"
 CAPABILITY_STATE_ENV = "NEXUS_PLATFORM_CAPABILITY_STATE"
 BRIDGE_TOOLS_ENV = "NEXUS_PLATFORM_BRIDGE_TOOLS"
-# §14.1 — overrides POR USUÁRIO: skills que o usuário desligou. Injetada no
-# spawn e espelhada no estado vivo (mesmo arquivo das capabilities); uma skill
-# desligada some do catálogo (≠ [unavailable], que fica listada com motivo).
+# §14.1 — PER-USER overrides: skills the user turned off. Injected at
+# spawn and mirrored in the live state (same file as the capabilities); a skill
+# turned off vanishes from the catalog (≠ [unavailable], which stays listed with a reason).
 DISABLED_SKILLS_ENV = "NEXUS_SKILLS_DISABLE"
 
 # Capability slugs are lowercase kebab (``satellite``, ``local-tools``…).

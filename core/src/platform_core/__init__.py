@@ -3,12 +3,12 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""platform_core — core próprio do Nexus Platform (pivot §5.6).
+"""platform_core — Nexus Platform's own core (pivot §5.6).
 
-Contém: (a) o MOTOR LEGADO transitório (árvore copiada do nexus, raiz
-.nexus-platform, sob ratchet de conformidade) e (b) os módulos NOVOS
-conformes (paths, sessions curado, events, llm_types, form_schema).
-Invariante nº 13: raiz de estado `.nexus-platform`, sempre.
+Contains: (a) the transitional LEGACY ENGINE (tree copied from nexus, root
+.nexus-platform, under a conformance ratchet) and (b) the NEW modules
+conformant (paths, curated sessions, events, llm_types, form_schema).
+Invariant no. 13: state root `.nexus-platform`, always.
 """
 
 from platform_core.paths import STATE_DIR_NAME, session_db_path, state_dir

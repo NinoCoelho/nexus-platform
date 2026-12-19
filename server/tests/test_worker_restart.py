@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Reinício de worker pelo admin: encerra e limpa o handle; respeita turno ativo."""
+"""Worker restart by the admin: terminates and clears the handle; respects an active turn."""
 
 from __future__ import annotations
 

@@ -3,12 +3,12 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! Cliente do bridge: WebSocket SAÍDA-apenas para `<servidor>/relay/ws`.
+//! Bridge client: OUTBOUND-only WebSocket to `<server>/relay/ws`.
 //!
-//! Reconexão com backoff exponencial + jitter (1 s → 30 s), heartbeat
-//! (`ping` a cada 20 s, `pong` em 10 s, 3 falhas = conexão morta), `hello` com
-//! jobs vivos (§14), `min_app_version`/`supported_protocol_versions` e
-//! revogação remota (token inválido ⇒ volta a "não pareado").
+//! Reconnection with exponential backoff + jitter (1 s → 30 s), heartbeat
+//! (`ping` every 20 s, `pong` within 10 s, 3 failures = dead connection), `hello` with
+//! live jobs (§14), `min_app_version`/`supported_protocol_versions` and
+//! remote revocation (invalid token ⇒ back to "not paired").
 
 use crate::auth::{self, AuthError};
 use crate::core::{ConnState, Core};
@@ -32,7 +32,7 @@ const PONG_WITHIN: Duration = Duration::from_secs(10);
 const MAX_PING_FAILS: u32 = 3;
 const AUTH_RECHECK_DEFAULT_SECS: u64 = 60;
 
-/// Intervalo da re-checagem do token (revogação remota). Env só para testes.
+/// Interval of the token re-check (remote revocation). Env only for tests.
 fn auth_recheck() -> Duration {
     let secs = std::env::var("NEXUS_SATELLITE_AUTH_RECHECK_SECS")
         .ok()
@@ -42,7 +42,7 @@ fn auth_recheck() -> Duration {
     Duration::from_secs(secs)
 }
 
-/// Próximo atraso: dobra até o teto, com jitter de ±25 %.
+/// Next delay: doubles up to the cap, with ±25 % jitter.
 pub fn next_backoff(current: Duration) -> Duration {
     current.saturating_mul(2).min(BACKOFF_MAX)
 }
@@ -53,13 +53,13 @@ pub fn with_jitter(d: Duration) -> Duration {
 }
 
 enum End {
-    /// Fim normal/erro de rede: reconectar com backoff.
+    /// Normal end/network error: reconnect with backoff.
     Retry(String),
     Revoked,
     UpdateRequired(String),
-    /// Pausa/desparear/trocou o servidor: reavaliar o estado.
+    /// Pause/unpair/server changed: re-evaluate the state.
     Stop,
-    /// Outra instância assumiu o device: espera mais antes de tentar.
+    /// Another instance took over the device: wait longer before trying.
     Replaced,
 }
 
@@ -75,7 +75,7 @@ async fn idle(core: &Core, d: Duration) {
     }
 }
 
-/// Laço supervisor: roda para sempre (cancelado ao encerrar o processo).
+/// Supervisor loop: runs forever (cancelled when the process exits).
 pub async fn run(core: Arc<Core>) {
     core.jobs.load(&core);
     let mut backoff = BACKOFF_MIN;
@@ -94,18 +94,18 @@ pub async fn run(core: Arc<Core>) {
         let token = match auth::access_token(&core, &server, false).await {
             Ok(t) => t,
             Err(AuthError::Missing) => {
-                crate::warn!("device token ausente do armazenamento seguro: voltando a 'não pareado'");
+                crate::warn!("device token missing from secure storage: going back to 'not paired'");
                 pairing::unpair(&core, Some("token ausente do Keychain".into()));
                 continue;
             }
             Err(AuthError::Dead) => {
-                crate::warn!("refresh recusado pelo servidor: dispositivo revogado ou credencial expirada");
+                crate::warn!("refresh refused by the server: device revoked or credential expired");
                 pairing::unpair(&core, Some("a credencial deste dispositivo foi revogada ou expirou: pareie de novo".into()));
                 continue;
             }
             Err(AuthError::Transient(why)) => {
-                // servidor inalcançável não despareia: espera e tenta de novo
-                crate::warn!("renovação do token adiada: {why}");
+                // unreachable server does not unpair: wait and retry
+                crate::warn!("token renewal deferred: {why}");
                 core.set_state(ConnState::Disconnected, Some(why));
                 let wait = with_jitter(backoff);
                 backoff = next_backoff(backoff);
@@ -114,11 +114,11 @@ pub async fn run(core: Arc<Core>) {
             }
         };
         core.set_state(ConnState::Connecting, None);
-        pairing::ensure_server_key(&core, &server, &token).await; // Tier C: antes de aceitar comandos
+        pairing::ensure_server_key(&core, &server, &token).await; // Tier C: before accepting commands
         let started = Instant::now();
         match session(&core, &server, &token).await {
             End::Revoked => {
-                crate::warn!("device revogado pelo servidor");
+                crate::warn!("device revoked by the server");
                 pairing::unpair(&core, Some("este dispositivo foi revogado no servidor".into()));
                 backoff = BACKOFF_MIN;
             }
@@ -134,7 +134,7 @@ pub async fn run(core: Arc<Core>) {
                 idle(&core, Duration::from_secs(30)).await;
             }
             End::Retry(why) => {
-                crate::warn!("conexão encerrada: {why}");
+                crate::warn!("connection closed: {why}");
                 core.set_state(ConnState::Disconnected, Some(why));
                 if started.elapsed() > Duration::from_secs(10) {
                     backoff = BACKOFF_MIN;
@@ -163,7 +163,7 @@ async fn session(core: &Arc<Core>, server: &str, token: &str) -> End {
     let ws = match tokio::time::timeout(Duration::from_secs(15), tokio_tungstenite::connect_async(req)).await {
         Ok(Ok((ws, _))) => ws,
         Ok(Err(e)) => {
-            // 401/403 no handshake = token inválido/revogado (o gateway fecha antes do accept).
+            // 401/403 on the handshake = invalid/revoked token (the gateway closes before the accept).
             if pairing::verify(core, server).await == pairing::TokenStatus::Invalid {
                 return End::Revoked;
             }
@@ -171,7 +171,7 @@ async fn session(core: &Arc<Core>, server: &str, token: &str) -> End {
         }
         Err(_) => return End::Retry(tr(core.lang(), "conn.timeout")),
     };
-    // Já conectado: confere se o idioma da conta mudou (best-effort, não bloqueia o bridge).
+    // Already connected: check whether the account language changed (best-effort, does not block the bridge).
     tokio::spawn(pairing::refresh_account_lang(core.clone(), server.to_string(), token.to_string()));
     let (mut sink, mut stream) = ws.split();
     let (tx, mut rx) = mpsc::unbounded_channel::<String>();
@@ -235,17 +235,17 @@ async fn session(core: &Arc<Core>, server: &str, token: &str) -> End {
                     None => break End::Retry(tr(core.lang(), "conn.closed")),
                 };
                 if text.len() > protocol::MAX_FRAME_BYTES {
-                    let _ = tx.send(protocol::error_frame("output_too_large", "frame acima de 8 MiB", ""));
+                    let _ = tx.send(protocol::error_frame("output_too_large", "frame above 8 MiB", ""));
                     continue;
                 }
                 let inc = match protocol::parse_incoming(&text) {
                     Ok(i) => i,
                     Err(protocol::ProtoError::Mismatch(v)) => {
-                        let _ = tx.send(protocol::error_frame("protocol_mismatch", &format!("protocol_version {v} não suportada"), ""));
-                        crate::warn!("frame com protocol_version {v} descartado");
+                        let _ = tx.send(protocol::error_frame("protocol_mismatch", &format!("protocol_version {v} not supported"), ""));
+                        crate::warn!("frame with protocol_version {v} discarded");
                         continue;
                     }
-                    Err(e) => { crate::warn!("frame inválido descartado: {e}"); continue; }
+                    Err(e) => { crate::warn!("invalid frame discarded: {e}"); continue; }
                 };
                 if let Some(end) = on_frame(core, &tx, inc, &mut ProtoState {
                     awaiting: &mut awaiting, fails: &mut fails, held_ops: &mut held_ops,
@@ -269,7 +269,7 @@ async fn session(core: &Arc<Core>, server: &str, token: &str) -> End {
                     crate::hooks::pump(core, &tx);
                 }
                 if !held_ops.is_empty() && hello_at.elapsed() > Duration::from_secs(5) {
-                    // catálogo não chegou: as ops falham fechadas (unknown_tool) em vez de ficarem presas
+                    // catalog did not arrive: ops fail closed (unknown_tool) instead of getting stuck
                     spawn_ops(core, std::mem::take(&mut held_ops));
                 }
                 if last_auth.elapsed() >= recheck {
@@ -336,7 +336,7 @@ fn on_frame(core: &Arc<Core>, tx: &mpsc::UnboundedSender<String>, inc: Incoming,
                 return Some(End::UpdateRequired(trv(core.lang(), "conn.minVersion", &[("v", APP_VERSION), ("min", &m)])));
             }
             core.set_state(ConnState::Connected, None);
-            // Resultados que não chegaram antes da queda: reentrega (nunca reexecuta, §6.2).
+            // Results that did not arrive before the drop: redeliver (never re-execute, §6.2).
             let pending = core.calls.lock().map(|c| c.undelivered()).unwrap_or_default();
             for (id, frame) in pending {
                 if tx.send(frame).is_ok() {
@@ -372,7 +372,7 @@ fn on_frame(core: &Arc<Core>, tx: &mpsc::UnboundedSender<String>, inc: Incoming,
                 tokio::spawn(dispatch::handle(core, call, Origin::Live));
             }
             None => {
-                let _ = tx.send(protocol::error_frame("protocol_mismatch", "tool_call malformado", &inc.msg_id));
+                let _ = tx.send(protocol::error_frame("protocol_mismatch", "malformed tool_call", &inc.msg_id));
             }
         },
         "credential_ticket" => {
@@ -386,7 +386,7 @@ fn on_frame(core: &Arc<Core>, tx: &mpsc::UnboundedSender<String>, inc: Incoming,
         }
         "cancel" => {
             if let Some(id) = b.get("call_id").and_then(Value::as_str) {
-                crate::info!("cancel recebido para {id}");
+                crate::info!("cancel received for {id}");
                 core.cancel(id);
             }
         }
@@ -402,7 +402,7 @@ fn on_frame(core: &Arc<Core>, tx: &mpsc::UnboundedSender<String>, inc: Incoming,
         "error" => {
             let code = b.get("code").and_then(Value::as_str).unwrap_or("");
             let msg = b.get("message").and_then(Value::as_str).unwrap_or("");
-            crate::warn!("erro do gateway: {code} — {msg}");
+            crate::warn!("gateway error: {code} — {msg}");
             match code {
                 "upgrade_required" | "protocol_mismatch" => return Some(End::UpdateRequired(msg.to_string())),
                 "device_replaced" => return Some(End::Replaced),
@@ -413,16 +413,16 @@ fn on_frame(core: &Arc<Core>, tx: &mpsc::UnboundedSender<String>, inc: Incoming,
             let id = b.get("id").and_then(Value::as_str).unwrap_or("");
             let approve = b.get("decision").and_then(Value::as_str) == Some("approve");
             let by = b.get("decided_by").and_then(Value::as_str).unwrap_or("?");
-            crate::info!("decisão remota para {id}: {} (por {by})", if approve { "aprovar" } else { "negar" });
+            crate::info!("remote decision for {id}: {} (by {by})", if approve { "approve" } else { "deny" });
             core.resolve_remote(id, approve);
         }
         "desktop_halt" => {
-            crate::warn!("parada remota do controle do computador");
+            crate::warn!("remote stop of computer control");
             crate::tools::desktop::halt();
             core.sync_away(false);
         }
         "hook_ack" => crate::hooks::on_ack(core, b),
-        other => crate::warn!("frame desconhecido ignorado: type={other:?} protocol_version={:?}", b.get("protocol_version")),
+        other => crate::warn!("unknown frame ignored: type={other:?} protocol_version={:?}", b.get("protocol_version")),
     }
     None
 }

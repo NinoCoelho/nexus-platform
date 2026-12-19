@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Nexus Platform — worker wrapper (fino): roda o loop do nexus com HOME redirecionado."""
+"""Nexus Platform — worker wrapper (thin): runs the nexus loop with a redirected HOME."""
 
 from nexus_platform_worker.main import main
 

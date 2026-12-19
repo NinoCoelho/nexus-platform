@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Branding global: validação (cores, logo, SVG, font.url), permissão e leitura viva."""
+"""Global branding: validation (colors, logo, SVG, font.url), permission and live reading."""
 
 from __future__ import annotations
 

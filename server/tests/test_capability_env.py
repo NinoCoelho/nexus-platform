@@ -3,11 +3,11 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""§14.1 — o env de capabilities que o supervisor injeta no worker.
+"""§14.1 — the capabilities env that the supervisor injects into the worker.
 
-O core nunca sonda o satélite: o gateway declara a disponibilidade (e o motivo
-que o agente deve repassar) no spawn. Estes testes fixam os três caminhos do
-§14.1 no lado do control plane.
+The core never probes the satellite: the gateway declares availability (and the reason
+the agent should relay) at spawn. These tests pin down the three paths of
+§14.1 on the control-plane side.
 """
 
 from __future__ import annotations
@@ -67,7 +67,7 @@ def test_bridge_disabled_means_no_local_execution() -> None:
 
 
 def test_capabilities_env_is_always_present(tmp_path: Path) -> None:
-    """Ausente nunca acontece no worker: vazio significa 'nenhuma', não 'não digo'."""
+    """Absent never happens in the worker: empty means 'none', not 'I'm not saying'."""
     for connected in (True, False):
         env = capability_env(_plan({}), satellite_connected=connected, bridge_enabled=False)
         assert "NEXUS_PLATFORM_CAPABILITIES" in env
@@ -117,14 +117,14 @@ def test_supervisor_without_relay_never_offers_it(tmp_path: Path) -> None:
     assert env["NEXUS_PLATFORM_CAPABILITIES"] == ""
 
 
-# ── estado vivo (§14.1b) — o satélite conecta com o worker rodando ──────────
+# ── live state (§14.1b) — the satellite connects with the worker running ──────────
 
 from nexus_platform_server.relay import RelayHub
 from nexus_platform_server.supervisor import capability_state_path, write_capability_state
 
 
 class _FakeStore:
-    """Só o que refresh_capability_state usa — hermético, sem SQLite."""
+    """Only what refresh_capability_state uses — hermetic, no SQLite."""
 
     def __init__(self, users: dict, plans: dict | None = None) -> None:
         self._users = users
@@ -140,7 +140,7 @@ class _FakeStore:
         return []  # §14.1 overrides — nenhum toggle nestes testes
 
     def get_global_setting(self, key: str):
-        return None  # config global do admin — nenhuma nestes testes
+        return None  # global admin config — none in these tests
 
 
 def _supervisor(tmp_path: Path, store, online: dict):
@@ -195,8 +195,8 @@ def test_refresh_flips_live_state_without_respawn(tmp_path: Path) -> None:
     sup.refresh_capability_state("u1")
     assert json.loads(state_file.read_text(encoding="utf-8"))["capabilities"] == []
 
-    # O satélite conecta (mesma lambda que o relay alimenta) — o supervisor
-    # reescreve o estado e o worker vê na PRÓXIMA leitura, sem respawn.
+    # The satellite connects (same lambda the relay feeds) — the supervisor
+    # rewrites the state and the worker sees it on the NEXT read, without respawn.
     online["u1"] = True
     sup.refresh_capability_state("u1")
     assert json.loads(state_file.read_text(encoding="utf-8"))["capabilities"] == [
@@ -205,11 +205,11 @@ def test_refresh_flips_live_state_without_respawn(tmp_path: Path) -> None:
 
 
 def test_refresh_skips_a_worker_that_never_ran(tmp_path: Path) -> None:
-    home = tmp_path / "home"  # sem .nexus-platform ⇒ worker nunca subiu
+    home = tmp_path / "home"  # no .nexus-platform ⇒ worker never came up
     store = _FakeStore({"u1": {"id": "u1", "home_path": str(home)}})
     sup = _supervisor(tmp_path, store, {"u1": True})
 
-    sup.refresh_capability_state("u1")  # não pode nem criar o dir nem lançar
+    sup.refresh_capability_state("u1")  # must neither create the dir nor raise
 
     assert not (home / ".nexus-platform" / "capability-state.json").exists()
 
@@ -220,7 +220,7 @@ def test_refresh_never_raises_on_bad_store(tmp_path: Path) -> None:
             raise RuntimeError("db travado")
 
     sup = _supervisor(tmp_path, _Broken(), {"u1": True})
-    sup.refresh_capability_state("u1")  # best-effort: exceção é engolida
+    sup.refresh_capability_state("u1")  # best-effort: the exception is swallowed
 
 
 def test_relay_connection_listener_fires_on_connect_and_disconnect(tmp_path: Path) -> None:

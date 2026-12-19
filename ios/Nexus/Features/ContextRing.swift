@@ -5,8 +5,8 @@
 
 import SwiftUI
 
-/// Anel de ocupação do contexto da conversa (espelha web ContextRing):
-/// enche com a fração usada e muda de cor por zona — sálvia, ocre, vermelhão.
+/// Conversation context usage ring (mirrors web ContextRing):
+/// fills with the used fraction and changes color by zone — sage, ochre, vermilion.
 struct ContextRing: View {
     let snapshot: ContextSnapshot?
     var size: CGFloat = 22
@@ -38,7 +38,7 @@ struct ContextRing: View {
     }
 }
 
-/// Cartão explicativo (toque no anel).
+/// Explanatory card (tap on the ring).
 struct ContextCard: View {
     let snapshot: ContextSnapshot?
 

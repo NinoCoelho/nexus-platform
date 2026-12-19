@@ -3,9 +3,9 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Limite WIP e cor da coluna vivem no engine (lane.wip_limit / lane.color).
-// Migração única: valores antigos do localStorage (`kanban:lanemeta:<board>`) são
-// enviados ao engine quando a coluna ainda não tem valor no servidor.
+// Lane WIP limit and color live in the engine (lane.wip_limit / lane.color).
+// One-time migration: old localStorage values (`kanban:lanemeta:<board>`) are
+// sent to the engine when the lane has no value on the server yet.
 import { useEffect, useMemo } from "react";
 import { t } from "../../i18n";
 import { kanban, type Lane } from "./api";
@@ -51,7 +51,7 @@ export function useLaneMeta(path: string, lanes: Lane[] | undefined, reload: () 
         await reload();
       }
     })();
-    // só na primeira carga do board
+    // only on the board's first load
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, loaded]);
 

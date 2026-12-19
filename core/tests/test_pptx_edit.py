@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""rich-pptx-design/deck_edit: editar, re-marcar, trocar imagem, diff e fix determinístico."""
+"""rich-pptx-design/deck_edit: edit, re-brand, swap image, diff and deterministic fix."""
 import importlib.util
 import json
 import subprocess
@@ -124,7 +124,7 @@ def test_swap_image_keeps_box_name_and_alt(tmp_path):
     assert r.returncode == 0, r.stderr
     new = Presentation(out).slides[0].shapes[0]
     assert new.name == "image" and new._element.xpath(".//p:cNvPr")[0].get("descr") == "Imagem vermelha"
-    assert abs(new.width / new.height - 1.0) < 0.02                      # nova proporção respeitada
+    assert abs(new.width / new.height - 1.0) < 0.02                      # new aspect ratio respected
     assert new.left >= Inches(1) and new.left + new.width <= Inches(5)   # dentro da caixa antiga
     nopic = run("swap-image", f, "-o", out, "--slide", 1, "--shape", "image", "--image", tmp_path / "nao.png")
     assert nopic.returncode != 0
@@ -152,7 +152,7 @@ def test_rebrand_changes_colors_and_fonts(tmp_path):
     out = tmp_path / "o.pptx"
     r = run("rebrand", sample(tmp_path), "-o", out, "--from-brand", "a", "--to-brand", "b")
     assert r.returncode == 0, r.stderr
-    assert "deck_lint" in r.stdout                                   # lembra de re-medir após trocar a fonte
+    assert "deck_lint" in r.stdout                                   # reminds to re-measure after changing the font
     colors = json.loads(run("colors", out).stdout)
     assert "7A1F3D" in colors and "0A2540" not in colors
     fonts = {r_.font.name for sh in Presentation(out).slides[0].shapes if sh.has_text_frame for p_ in sh.text_frame.paragraphs for r_ in p_.runs}
@@ -168,7 +168,7 @@ def test_rebrand_swaps_logo_when_target_has_one_and_warns_when_not(tmp_path):
     _brand("init", "c")
     _brand("set-logo", "--brand", "c", tmp_path / "logo-b.png")
     deck = _deck_with_logo(tmp_path, tmp_path / "logo-a.png")
-    # destino SEM logo: o logo antigo fica e o aviso é explícito (nunca silencioso)
+    # destination WITHOUT logo: the old logo stays and the warning is explicit (never silent)
     r = run("rebrand", deck, "-o", tmp_path / "b.pptx", "--from-brand", "a", "--to-brand", "b")
     assert r.returncode == 0 and "ATENÇÃO" in r.stdout and "logo da marca 'a'" in r.stdout
     # destino COM logo: trocado, sem aviso
@@ -206,7 +206,7 @@ def test_fix_grows_box_when_room_shrinks_font_otherwise_and_reports_residual(tmp
     res = DL.lint(str(out), None)
     rules = {x["rule"] for sl in res["slides"] for x in sl["findings"] if x["severity"] == "error"}
     assert "off_slide" not in rules and "text_overflow" not in rules, rules
-    # texto impossível de caber: sobra resíduo, exit 2, nunca declarado resolvido
+    # text that cannot fit: residue remains, exit 2, never declared resolved
     p2 = new_deck()
     s3 = p2.slides.add_slide(p2.slide_layouts[6])
     add_text(s3, 0.6, 0.4, 7.8, 0.9, "Título de conclusão claro aqui", 28, "0A2540", "title")

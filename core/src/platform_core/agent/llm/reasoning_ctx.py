@@ -3,10 +3,10 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Nível de raciocínio pedido pelo cliente para o turno corrente.
+"""Reasoning level requested by the client for the current turn.
 
-O core apenas repassa a intenção (header ``X-Nexus-Reasoning``); quem traduz
-o nível para cada upstream é o gateway.
+The core only forwards the intent (``X-Nexus-Reasoning`` header); the gateway is
+what translates the level for each upstream.
 """
 
 from __future__ import annotations
@@ -21,17 +21,17 @@ CURRENT_REASONING: ContextVar[str | None] = ContextVar("CURRENT_REASONING", defa
 
 
 def normalize_reasoning(value: Any) -> str | None:
-    """Minúsculas e só níveis conhecidos; qualquer outra coisa vira None."""
+    """Lowercase and known levels only; anything else becomes None."""
     if not isinstance(value, str):
         return None
     level = value.strip().lower()
     return level if level in REASONING_LEVELS else None
 
 
-# Último nível pedido por sessão: turnos sem cliente (segundo plano) herdam o
-# que o usuário pediu por último naquela conversa. Em memória e limitado;
-# perder o estado só faz o gateway usar o padrão (lado seguro). O estado do
-# HITL parked é durável (coluna ``hitl_pending.reasoning``).
+# Last level requested per session: client-less turns (background) inherit what
+# the user last asked for in that conversation. In-memory and bounded;
+# losing the state only makes the gateway use the default (safe side). The
+# parked HITL state is durable (``hitl_pending.reasoning`` column).
 _MAX_SESSIONS = 512
 _last_by_session: OrderedDict[str, str] = OrderedDict()
 

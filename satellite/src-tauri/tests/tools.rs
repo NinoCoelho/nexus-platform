@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 //! Testes do despacho/tools sem rede: um `Core` real, frames capturados num canal.
 
 use base64::Engine;
@@ -50,7 +55,7 @@ async fn next_frame(rx: &mut mpsc::UnboundedReceiver<String>, kind: &str) -> Val
             }
         }
     }
-    panic!("frame '{kind}' não chegou");
+    panic!("frame '{kind}' never arrived");
 }
 
 fn drain(rx: &mut mpsc::UnboundedReceiver<String>) -> Vec<Value> {
@@ -76,7 +81,7 @@ async fn cancel_kills_the_whole_process_tree() {
     assert_eq!(res["error"]["code"], "cancelled");
     tokio::time::sleep(Duration::from_millis(500)).await;
     let ps = std::process::Command::new("ps").args(["-axo", "command"]).output().unwrap();
-    assert!(!String::from_utf8_lossy(&ps.stdout).contains(&format!("sleep {n}")), "árvore sobreviveu ao cancel");
+    assert!(!String::from_utf8_lossy(&ps.stdout).contains(&format!("sleep {n}")), "process tree survived the cancel");
 }
 
 #[tokio::test]
@@ -94,11 +99,11 @@ async fn large_output_streams_in_chunks_and_spills_over_1mib() {
         let raw = base64::engine::general_purpose::STANDARD.decode(ch["chunk_b64"].as_str().unwrap()).unwrap();
         assert!(raw.len() <= 256 * 1024, "chunk acima de 256 KiB");
         let seq = ch["seq"].as_i64().unwrap();
-        assert!(seq > last_seq, "seq precisa ser monotônico");
+        assert!(seq > last_seq, "seq must be monotonic");
         last_seq = seq;
         total += raw.len();
     }
-    // >= : o profile de login do usuário pode acrescentar ruído em stderr
+    // >= : the user's login profile may add noise to stderr
     assert!(total >= 3_000_000);
     let spill = progress.iter().find(|f| f.get("output_ref").is_some()).expect("output_ref (spill)");
     assert!(spill["total_bytes"].as_u64().unwrap() >= 3_000_000);
@@ -118,7 +123,7 @@ async fn same_call_id_never_executes_twice_and_replays_cached_result() {
     let first = next_frame(&mut r.rx, "tool_result").await;
     dispatch::handle(r.core.clone(), c, Origin::Live).await;
     let second = next_frame(&mut r.rx, "tool_result").await;
-    assert_eq!(first, second, "o resultado cacheado deve ser reenviado idêntico");
+    assert_eq!(first, second, "the cached result must be resent identically");
     assert_eq!(std::fs::read_to_string(marker).unwrap().lines().count(), 1, "executou duas vezes");
 }
 
@@ -152,7 +157,7 @@ async fn local_confirmation_shows_literal_command_deny_and_always() {
     assert_eq!(res["error"]["code"], "rejected_by_device");
     assert!(!r.work.join("nada").exists());
 
-    // "Sempre nesta pasta": aprova e a próxima chamada na pasta não pergunta mais
+    // "Always in this folder": approves, and the next call in the folder no longer asks
     let c2 = call("c-conf2", "terminal", json!({"command": "echo ok1", "cwd": r.work}));
     let h2 = tokio::spawn(dispatch::handle(r.core.clone(), c2, Origin::Live));
     let end = Instant::now() + Duration::from_secs(10);
@@ -182,7 +187,7 @@ async fn parked_mutable_op_always_asks_even_in_trusted_folder_and_rejection_uses
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     let p = r.core.list_confirms();
-    assert_eq!(p.len(), 1, "op parkada mutável DEVE pedir confirmação");
+    assert_eq!(p.len(), 1, "a parked mutating op MUST ask for confirmation");
     assert!(!p[0].can_trust && p[0].queued_offline);
     r.core.resolve_confirm(&p[0].id, Decision::Deny);
     h.await.unwrap();
@@ -214,7 +219,7 @@ async fn tools_outside_catalog_or_unimplemented_fail_with_unknown_tool() {
         dispatch::handle(r.core.clone(), call(&format!("c-{t}"), t, json!({})), Origin::Live).await;
         assert_eq!(next_frame(&mut r.rx, "tool_result").await["error"]["code"], "unknown_tool", "{t}");
     }
-    // implementada, mas fora do catálogo deste device
+    // implemented, but outside this device's catalog
     r.core.set_server_info(None, Some(vec!["terminal".into()]));
     dispatch::handle(r.core.clone(), call("c-fs", "filesystem", json!({"action":"list","path": r.work})), Origin::Live).await;
     assert_eq!(next_frame(&mut r.rx, "tool_result").await["error"]["code"], "unknown_tool");
@@ -252,11 +257,11 @@ async fn detached_job_survives_cancel_and_is_listed_in_hello() {
     dispatch::handle(r.core.clone(), c, Origin::Live).await;
     let res = next_frame(&mut r.rx, "tool_result").await;
     let job_id = res["result"]["job_id"].as_str().unwrap().to_string();
-    // cancelar a chamada (ou repetir o start com o mesmo call_id) não afeta o job
+    // cancelling the call (or repeating the start with the same call_id) does not affect the job
     r.core.cancel("job-start");
     assert_eq!(r.core.jobs.hello_jobs().len(), 1);
     assert_eq!(r.core.jobs.hello_jobs()[0]["job_id"], job_id.as_str());
-    // idempotência: mesmo call_id => mesmo job_id, sem novo processo
+    // idempotency: same call_id => same job_id, no new process
     let again = r.core.jobs.start(
         &r.core,
         nexus_satellite_lib::tools::jobs::JobSpec {

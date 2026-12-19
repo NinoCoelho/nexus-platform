@@ -11,13 +11,13 @@ import { useT } from "../i18n";
 import BrainToday from "../components/brain/BrainToday";
 import NoteList from "../components/brain/NoteList";
 
-// O grafo só baixa quando a vista é aberta.
+// The graph is only downloaded when the view is opened.
 const KnowledgeGraph = lazy(() => import("../components/graph/KnowledgeGraph"));
 
 type View = "today" | "memories" | "knowledge";
 
-/** Cérebro = janela da memória do agente: o que ele aprendeu, lembra e sabe.
- *  Sugestões (skills do dream etc.) NÃO moram aqui. */
+/** Brain = window into the agent's memory: what it learned, remembers and knows.
+ *  Suggestions (dream skills etc.) do NOT live here. */
 export default function Mente({ onOpenInVault }: { onOpenInVault?: (path: string) => void }) {
   const { t } = useT();
   const [view, setView] = useState<View>("today");

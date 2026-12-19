@@ -71,82 +71,81 @@ flowchart LR
 
 ---
 
-## Developer documentation (Português)
+## Developer documentation
 
-Produto corporativo multi-usuário sobre o motor `nexus`: **uma instância de servidor, N usuários**, cada um com seu vault, skills, sessões e credenciais — compartilhando infraestrutura (modelos/chaves, tools de servidor, skills globais). O loop agêntico roda no **servidor** (worker por usuário); tools que tocam a máquina do usuário **só existem no satélite local** (segurança por ausência física).
+Multi-user enterprise product built on the `nexus` engine: **one server instance, N users**, each with their own vault, skills, sessions and credentials — sharing infrastructure (models/keys, server tools, global skills). The agentic loop runs on the **server** (one worker per user); tools that touch the user's machine **exist only in the local satellite** (security by physical absence).
 
-Cenário corporativo (não multi-tenant): isolamento por permissão/namespace, sem criptografia por usuário. Plano completo: `~/.opencode/plan/nexus-multiuser-platform-plan.md`.
+Enterprise scenario (not multi-tenant): isolation by permission/namespace, no per-user encryption. Full plan: `~/.opencode/plan/nexus-multiuser-platform-plan.md`.
 
 ## Layout
 
 ```
 nexus-platform/
-  server/    gateway/control plane (FastAPI, uv): auth, planos/quota, supervisor de
-             workers, relay hub (wss), proxy LLM com injeção de chave + metering
-  worker/    wrapper fino: importa o loop do nexus com HOME=<home do usuário>
-  web/       site do chat (app.empresa.com)
-  admin/     backoffice (admin.empresa.com): contas, planos, skills org, uso, revogação
-  satellite/ app Tauri 2 — tool host local stateless (terminal, files, CDP, delegate)
-  docs/      contratos normativos (ler ANTES de codar qualquer fase)
+  server/    gateway/control plane (FastAPI, uv): auth, plans/quota, worker
+             supervisor, relay hub (wss), LLM proxy with key injection + metering
+  worker/    thin wrapper: imports the nexus loop with HOME=<user's home>
+  web/       chat site (app.company.com)
+  admin/     backoffice (admin.company.com): accounts, plans, org skills, usage, revocation
+  satellite/ Tauri 2 app — stateless local tool host (terminal, files, CDP, delegate)
+  docs/      normative contracts (read BEFORE coding any phase)
 ```
 
-O `nexus` entra como dependência via checkout sibling (padrão loom→nexus). **Sem branch, sem fork** do nexus: seams entram no repo nexus como features que também beneficiam o produto local (invariante nº 7).
+`nexus` comes in as a dependency via a sibling checkout (loom→nexus pattern). **No branch, no fork** of nexus: seams land in the nexus repo as features that also benefit the local product (invariant #7).
 
-## Setup de desenvolvimento
+## Development setup
 
 ```
 /Volumes/Projetos/
-  loom/             (dependência do nexus — opcional; default vem do GitHub)
-  nexus/            (necessário — source sibling do platform)
-  nexus-platform/   ← este repo
+  loom/             (nexus dependency — optional; default comes from GitHub)
+  nexus/            (required — sibling source of the platform)
+  nexus-platform/   ← this repo
 ```
 
 ```bash
-uv sync                       # raiz: workspace único (server + worker num .venv)
+uv sync                       # root: single workspace (server + worker in one .venv)
 uv run uvicorn nexus_platform_server.app:create_app --factory --port 18900
 uv run python -m nexus_platform_worker
-cd web && npm install && npm run dev   # UI em http://localhost:1900 (proxy p/ gateway :18900)
+cd web && npm install && npm run dev   # UI at http://localhost:1900 (proxy to gateway :18900)
 ```
 
-Subir/parar tudo (gateway **e** workers) com um comando — `scripts/nexus.sh`:
+Start/stop everything (gateway **and** workers) with one command — `scripts/nexus.sh`:
 
 ```bash
-scripts/nexus.sh start      # gateway em segundo plano (log em ~/.nexus-platform/logs/gateway.log)
-scripts/nexus.sh stop       # para o gateway e TODOS os workers, sem deixar órfão
+scripts/nexus.sh start      # gateway in the background (log in ~/.nexus-platform/logs/gateway.log)
+scripts/nexus.sh stop       # stops the gateway and ALL workers, leaving no orphans
 scripts/nexus.sh restart    # stop + start
-scripts/nexus.sh status     # gateway, workers e saúde
-scripts/nexus.sh logs       # acompanha o log
-# opções: --port N (padrão 18900) · --home DIR (padrão ~/.nexus-platform) · --wait SEGUNDOS
+scripts/nexus.sh status     # gateway, workers and health
+scripts/nexus.sh logs       # follow the log
+# options: --port N (default 18900) · --home DIR (default ~/.nexus-platform) · --wait SECONDS
 ```
 
-O `stop` só encerra processos cuja linha de comando contenha `nexus_platform_server` / `nexus_platform_worker`; se a porta pertencer a outro programa, recusa. Não mexe em contêineres Docker do terminal no servidor (`docker ps --filter label=nexus.terminal=1`).
+`stop` only terminates processes whose command line contains `nexus_platform_server` / `nexus_platform_worker`; if the port belongs to another program, it refuses. It does not touch the terminal's Docker containers on the server (`docker ps --filter label=nexus.terminal=1`).
 
-O **código do nexus é propriedade do platform** (`core/src/nexus` — pivot §5.6 do plano): `core/` é membro do workspace distribuindo `nexus` (motor legado transitório) + `platform_core` (core novo, conformante). **O repo `nexus` externo é blueprint somente-leitura** — nada do platform depende dele. Para desenvolver contra um loom local, troque o source de `loom-framework` nos membros por `{ path = "../../loom" }`.
+The **nexus code belongs to the platform** (`core/src/nexus` — pivot §5.6 of the plan): `core/` is a workspace member shipping `nexus` (transitional legacy engine) + `platform_core` (new, conformant core). **The external `nexus` repo is a read-only blueprint** — nothing in the platform depends on it. To develop against a local loom, switch the `loom-framework` source in the members to `{ path = "../../loom" }`.
 
 ## Status
 
-| Fase | Escopo | Status |
+| Phase | Scope | Status |
 |---|---|---|
-| 0 | Fix HITL park/resume (repo nexus) | ✅ `ccb51c2` (branch `fix/hitl-respond-chokepoint`) |
-| 1 | Skeleton + auth/planos/supervisor/proxy LLM | 🚧 este skeleton |
-| 2 | Bridge de tools + satélite Tauri | contrato em [`docs/bridge-protocol.md`](docs/bridge-protocol.md) (antes de código) |
-| 3 | Skills + credenciais | contrato em [`docs/skills-lifecycle.md`](docs/skills-lifecycle.md) |
-| 4 | Extensão remote + push + hosts de infra | — |
-| 5 | KB global + Entra ID + SharePoint | — |
+| 0 | HITL park/resume fix (nexus repo) | ✅ `ccb51c2` (branch `fix/hitl-respond-chokepoint`) |
+| 1 | Skeleton + auth/plans/supervisor/LLM proxy | 🚧 this skeleton |
+| 2 | Tools bridge + Tauri satellite | contract in [`docs/bridge-protocol.md`](docs/bridge-protocol.md) (before code) |
+| 3 | Skills + credentials | contract in [`docs/skills-lifecycle.md`](docs/skills-lifecycle.md) |
+| 4 | Remote extension + push + infra hosts | — |
+| 5 | Global KB + Entra ID + SharePoint | — |
 
-## Documentação
+## Documentation
 
-- **Contratos** (normativos, para quem altera o código): `docs/`.
-- **Site e documentação do produto**: repositório privado `nexus-landpage`. Publica, no Vercel (EN/PT), só o material de venda (landing, casos de uso, topologias de implantação). A documentação completa (manual, administração, arquitetura, segurança, API, FAQ cético) fica no mesmo repo e **não é publicada**: sai só pelo build interno (`npm run build:full`), para ser servida dentro do nexus.
-- [`docs/architecture.md`](docs/architecture.md) termina com a tabela *Estado de implementação × contrato*: onde o código ainda desvia do desenho.
+- **Contracts** (normative, for anyone changing the code): `docs/`.
+- [`docs/architecture.md`](docs/architecture.md) ends with the *Implementation state × contract* table: where the code still deviates from the design.
 
-## Contratos normativos (`docs/`)
+## Normative contracts (`docs/`)
 
-1. [`docs/bridge-protocol.md`](docs/bridge-protocol.md) — protocolo worker↔satélite; **`protocol_version` em toda mensagem**
-2. [`docs/tools-classification.md`](docs/tools-classification.md) — server-side vs satélite-only, por localidade de recurso
-3. [`docs/pending-ops.md`](docs/pending-ops.md) — pendências de satélite (park/dequeue/confirmação mutável/roteamento por device)
-4. [`docs/skills-lifecycle.md`](docs/skills-lifecycle.md) — private → org → permissionada
-5. [`docs/architecture.md`](docs/architecture.md) — gateway/workers/UDS/quota + **os 12 invariantes** (não regredir)
+1. [`docs/bridge-protocol.md`](docs/bridge-protocol.md) — worker↔satellite protocol; **`protocol_version` in every message**
+2. [`docs/tools-classification.md`](docs/tools-classification.md) — server-side vs satellite-only, by resource locality
+3. [`docs/pending-ops.md`](docs/pending-ops.md) — satellite pending items (park/dequeue/mutable confirmation/per-device routing)
+4. [`docs/skills-lifecycle.md`](docs/skills-lifecycle.md) — private → org → permissioned
+5. [`docs/architecture.md`](docs/architecture.md) — gateway/workers/UDS/quota + **the 12 invariants** (do not regress)
 
 ## Licensing
 
@@ -160,6 +159,6 @@ This includes production business use, paid consulting implementations, managed 
 
 See [LICENSE](LICENSE), [COMMERCIAL.md](COMMERCIAL.md), [NOTICE](NOTICE) and [THIRD_PARTY.md](THIRD_PARTY.md) for details. Contributions: [CONTRIBUTING.md](CONTRIBUTING.md) and [CLA.md](CLA.md). Security: [SECURITY.md](SECURITY.md).
 
-**LEGAL REVIEW REQUIRED before public release.** The license documents are drafts (see [docs/legal/IP-RELEASE-CHECKLIST.md](docs/legal/IP-RELEASE-CHECKLIST.md)).
+**Legal review pending.** The license documents are drafts and have not been reviewed by counsel (see [docs/legal/IP-RELEASE-CHECKLIST.md](docs/legal/IP-RELEASE-CHECKLIST.md)).
 
 Copyright © 2026 Idemir Dias Coelho. All rights reserved.

@@ -3,13 +3,13 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-/** Regra do rótulo do KPI (sem React; testada em dashboards/approval.test.mjs). */
+/** KPI label rule (no React; tested in dashboards/approval.test.mjs). */
 
 const norm = (s: string): string =>
   s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[_\-\s]+/g, " ").trim().toLowerCase();
 
-/** O rótulo só aparece se acrescentar algo: igual ao título do widget (ou ao nome de coluna
- *  humanizado, `total_vendas` = "Total Vendas") repete o cabeçalho do cartão. */
+/** The label only shows if it adds something: equal to the widget title (or to the humanized
+ *  column name, `total_vendas` = "Total Vendas") it repeats the card header. */
 export function shouldShowKpiLabel(label: string, widgetTitle?: string | null): boolean {
   const l = norm(label);
   if (!l) return false;

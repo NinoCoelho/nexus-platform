@@ -18,5 +18,6 @@
   "common.chart.empty": "sin datos para el gráfico",
   "common.chart.error": "error en el gráfico: {error}",
   "common.chart.value": "valor",
+  "common.chart.needsTable": "`from: table` necesita una tabla justo encima del gráfico",
   "common.diagram.rendering": "Renderizando diagrama…"
 }

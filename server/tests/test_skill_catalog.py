@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Catálogo de skills: gate, clone sem credenciais, acesso por grupo, sync seguro."""
+"""Skill catalog: gate, clone without credentials, group access, safe sync."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from nexus_platform_server.org_skills import sync_org_skills
 
 GOOD = """---
 name: {n}
-description: Faz algo útil
+description: Does something useful
 requires_keys:
   - MY_API_KEY
 ---
@@ -76,7 +76,7 @@ def test_publish_versions_and_unchanged(tmp_path):
     assert e.value.code == "skill_unchanged"
     (d / "SKILL.md").write_text(GOOD.format(n="ok") + "\nmais\n", encoding="utf-8")
     assert sc.publish(cfg, store, u["u1"], "ok")["version"] == 2
-    # outro usuário não toma o nome
+    # another user doesn't take the name
     _mk(u["u2"], "ok")
     with pytest.raises(ApiProblem) as e:
         sc.publish(cfg, store, u["u2"], "ok")
@@ -93,7 +93,7 @@ def test_clone_has_no_credentials_and_tracks_updates(tmp_path):
     assert (dst / "SKILL.md").exists() and not (dst / ".env").exists()
     assert not (dst / "creds" / ".env.local").exists()
     with pytest.raises(ApiProblem):
-        sc.clone(cfg, store, u["u2"], "ok")  # já existe
+        sc.clone(cfg, store, u["u2"], "ok")  # already exists
     assert store.clone_updates("u2") == []
     (d / "SKILL.md").write_text(GOOD.format(n="ok") + "\nv2\n", encoding="utf-8")
     sc.publish(cfg, store, u["u1"], "ok")
@@ -109,7 +109,7 @@ def test_group_access_and_credential_resolution(tmp_path):
     assert "ok" not in store.effective_org_skills(u["u2"])
     store.set_org_skill_access("ok", ["*"])
     assert "ok" in store.effective_org_skills(u["u2"])
-    # credencial org concedida à skill chega a quem vê a skill, só
+    # org credential granted to the skill reaches whoever sees the skill, only
     store.set_org_skill_access("ok", ["g1"])
     cid = store.upsert_credential("c1", "org", "__org__", "MY_API_KEY", "enc", "api-key")
     store.set_credential_grants(cid, [{"subject_type": "skill", "subject_id": "ok"}])
@@ -124,8 +124,8 @@ def test_sync_preserves_user_skill_with_same_name(tmp_path):
     (org / "SKILL.md").write_text(GOOD.format(n="ok"), encoding="utf-8")
     mine = _mk(u["u2"], "ok", body=GOOD.format(n="ok") + "\nminha\n")
     store.set_org_skill_access("ok", ["g1"])
-    sync_org_skills(cfg, store, "u2", u["u2"]["home_path"])  # u2 não tem acesso
-    assert "minha" in (mine / "SKILL.md").read_text(encoding="utf-8")  # não apagou
+    sync_org_skills(cfg, store, "u2", u["u2"]["home_path"])  # u2 has no access
+    assert "minha" in (mine / "SKILL.md").read_text(encoding="utf-8")  # didn't delete
     sync_org_skills(cfg, store, "u1", u["u1"]["home_path"])
     dst = sc.platform_skills_dir(u["u1"]["home_path"]) / "ok"
     assert (dst / ".org-managed").exists()
@@ -154,7 +154,7 @@ def test_promote_with_publisher_credential_and_demote(tmp_path):
     store.upsert_credential("pc", "user", "u1", "MY_API_KEY", f.encrypt(b"v4lue").decode(), "api-key")
     req = _req(store, cfg)
 
-    # publicador sem a chave → recusa e nada muda
+    # publisher without the key → refusal and nothing changes
     with pytest.raises(ApiProblem):
         rc.promote_skill(
             "ok",
@@ -173,7 +173,7 @@ def test_promote_with_publisher_credential_and_demote(tmp_path):
     got = store.get_credential(org[0]["id"])
     assert f.decrypt(got["value_enc"].encode()) == b"v4lue"
     resolved = store.resolve_credentials_for_user(u["u1"])
-    assert [c["scope"] for c in resolved] == ["org", "user"]  # a própria vence (vem por último)
+    assert [c["scope"] for c in resolved] == ["org", "user"]  # the user's own wins (comes last)
     assert store.resolve_credentials_for_user(u["u2"]) == []
 
     res = rc.demote_skill("ok", req, remove_credentials=True)

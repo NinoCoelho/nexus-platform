@@ -1,9 +1,9 @@
-// Política de ações do page tool no navegador do usuário.
+// Policy for page tool actions in the user's browser.
 //
-// Regra: toda ação que altera a página exige confirmação do usuário no painel.
-// A política vale AQUI (cliente) — o rótulo `mutable` do servidor só soma:
-// nunca reduz. O usuário pode, por escolha explícita, lembrar "sempre neste
-// site" para uma ação (revogável); isso conta como confirmação dele.
+// Rule: every action that changes the page requires user confirmation in the panel.
+// The policy holds HERE (client) — the server `mutable` label only adds:
+// it never reduces. The user may, by explicit choice, remember "always on this
+// site" for an action (revocable); that counts as their confirmation.
 
 import { t } from "./i18n.js";
 
@@ -12,29 +12,29 @@ export const READ_ONLY = new Set([
   "read", "transcript", "find_element", "inspect_element", "viewport_info",
   "page_signature", "interactive_map", "screenshot", "scroll",
 ]);
-// Fora do escopo da extensão: JS arbitrário (sem eval), login com senha
-// guardada e ações que dependem de estado do núcleo local.
+// Outside the extension scope: arbitrary JS (no eval), login with a saved
+// password and actions that depend on local core state.
 export const UNSUPPORTED = new Set(["js", "fill_login", "extract", "save_flow", "replay", "flows"]);
 
 const UNSUPPORTED_MSG = {
-  js: "a extensão não executa JavaScript arbitrário na página; use read/click/type",
-  fill_login: "a extensão nunca preenche senhas; peça ao usuário para entrar na conta",
+  js: "the extension does not run arbitrary JavaScript on the page; use read/click/type",
+  fill_login: "the extension never fills in passwords; ask the user to sign in to the account",
 };
 
 export function unsupportedReason(action) {
   if (!UNSUPPORTED.has(action)) return null;
-  return UNSUPPORTED_MSG[action] || `a ação '${action}' não está disponível na extensão`;
+  return UNSUPPORTED_MSG[action] || `action '${action}' is not available in the extension`;
 }
 
-/** Ação desconhecida é tratada como mutável (falha segura). */
+/** Unknown action is treated as mutable (fail safe). */
 export function isMutable(action, serverFlag = false) {
   if (serverFlag === true) return true;
   return !READ_ONLY.has(action);
 }
 
 /**
- * Decide o que fazer: "deny" (não suportada), "run" (somente leitura ou
- * origem já confiável para a ação) ou "confirm" (perguntar ao usuário).
+ * Decides what to do: "deny" (unsupported), "run" (read-only or
+ * origin already trusted for the action) or "confirm" (ask the user).
  * `trusted` = { [origin]: [actions] }.
  */
 export function decide({ action, serverMutable = false, origin = "", trusted = {} }) {
@@ -44,7 +44,7 @@ export function decide({ action, serverMutable = false, origin = "", trusted = {
   return "confirm";
 }
 
-/** Campos que o agente jamais deve preencher/ler (senhas, cartões, OTP). */
+/** Fields the agent must never fill/read (passwords, cards, OTP). */
 export function isSensitiveField({ type = "", autocomplete = "", name = "" } = {}) {
   const t = String(type).toLowerCase();
   const ac = String(autocomplete).toLowerCase();
@@ -53,7 +53,7 @@ export function isSensitiveField({ type = "", autocomplete = "", name = "" } = {
   return /pass(word|wd)?$|senha|cvv|cvc/i.test(String(name));
 }
 
-/** Resumo legível da ação, para o cartão de confirmação (sem valores digitados). */
+/** Human-readable action summary, for the confirmation card (without typed values). */
 export function describeAction(action, params = {}) {
   const alvo = params.selector || params.text || t("policy.element");
   switch (action) {

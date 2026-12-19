@@ -5,7 +5,7 @@
  * Commercial use requires a separate license.
  */
 
-/* Vault — extensões (preview, editor, conexões, histórico, árvore com arrastar). Só tokens. */
+/* Vault — extensions (preview, editor, connections, history, drag-and-drop tree). Tokens only. */
 .vault-preview { max-width: none; margin: 0; padding: var(--space-8) var(--space-6); display: flex; flex-direction: column; gap: var(--space-3); align-items: flex-start; }
 .vault-preview-image img, .vault-preview-video video { max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); }
 .vault-preview-pdf { max-width: none; height: 100%; align-items: stretch; }
@@ -42,7 +42,7 @@
 .vault-field { display: flex; flex-direction: column; gap: var(--space-1); margin-bottom: var(--space-3); font-size: var(--text-sm); color: var(--text-secondary); }
 .vault-field select { font: inherit; padding: var(--space-2); background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-control); }
 
-/* filtros de busca e ações de pasta */
+/* search filters and folder actions */
 .vault-filters { display: flex; gap: var(--space-2); }
 .vault-filters select { flex: 1; min-width: 0; font: inherit; font-size: var(--text-xs); padding: 3px var(--space-1); background: var(--surface); color: var(--text-secondary); border: 1px solid var(--border); border-radius: var(--radius-control); }
 .vault-folder-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: 0 var(--space-2) var(--space-1); }

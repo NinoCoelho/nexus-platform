@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Catálogo de modelos (OpenRouter) para /admin/models/suggest — sem rede real."""
+"""Model catalog (OpenRouter) for /admin/models/suggest — no real network."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ from nexus_platform_server.config import PlatformConfig
 def _isolated(monkeypatch: pytest.MonkeyPatch) -> None:
     mc.reset_memory()
 
-    def boom() -> None:  # qualquer teste que esqueça de injetar a rede falha
+    def boom() -> None:  # any test that forgets to inject the network fails
         raise AssertionError("rede real")
 
     monkeypatch.setattr(mc, "_transport_factory", boom)
@@ -86,7 +86,7 @@ def test_price_null_vs_zero() -> None:
     assert p("0") == 0 and p("0") is not None
     assert p(None) is None and p("-1") is None and p("abc") is None
     assert p("nan") is None and p("inf") is None and p(True) is None and p([]) is None
-    assert p("0.00000123456789") == 1.234568  # 6 casas
+    assert p("0.00000123456789") == 1.234568  # 6 decimal places
 
 
 def test_parse_defaults_and_hints() -> None:
@@ -99,14 +99,14 @@ def test_parse_defaults_and_hints() -> None:
 
 
 def test_malformed_entries_skipped() -> None:
-    out = mc.parse_catalog({"data": [None, 3, {"name": "sem id"}, {"id": ""}, {"id": 7}, _raw("ok/m")]})
+    out = mc.parse_catalog({"data": [None, 3, {"name": "no id"}, {"id": ""}, {"id": 7}, _raw("ok/m")]})
     assert [e["id"] for e in out] == ["ok/m"]
     for bad in ([], {"data": "x"}, {}, None):
         with pytest.raises(mc.CatalogError):
             mc.parse_catalog(bad)
 
 
-# --- normalização e matching ------------------------------------------------------
+# --- normalization and matching ---------------------------------------------------
 
 
 def test_tokens_normalisation() -> None:
@@ -131,10 +131,10 @@ def test_match_cases() -> None:
 
 def test_match_ordering_and_threshold() -> None:
     res = mc.match(mc.parse_catalog(CATALOG), "gpt-4o", 5)
-    assert [m["id"] for m in res] == ["openai/gpt-4o", "openai/gpt-4o-mini"]  # exato > prefixo
+    assert [m["id"] for m in res] == ["openai/gpt-4o", "openai/gpt-4o-mini"]  # exact > prefix
     assert res[0]["score"] > res[1]["score"] >= mc.MIN_SCORE
     assert _ids("totally unrelated words") == []
-    assert _ids("gpt claude") == []  # Jaccard 1/3 < 0.35 contra "gpt 4o": cai fora
+    assert _ids("gpt claude") == []  # Jaccard 1/3 < 0.35 against "gpt 4o": drops out
     assert all(m["source"] == "openrouter" for m in res)
 
 
@@ -228,10 +228,10 @@ async def test_cache_ttl_and_refetch(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert r1["fetched_at"] == clock.t.isoformat() and r1["matches"]
     clock.t += dt.timedelta(hours=5, minutes=59)
     await mc.suggest(tmp_path, "glm")
-    assert len(n) == 1  # dentro do TTL: sem rede
+    assert len(n) == 1  # within the TTL: no network
     clock.t += dt.timedelta(minutes=2)
     await mc.suggest(tmp_path, "glm")
-    assert len(n) == 2  # TTL vencido
+    assert len(n) == 2  # TTL expired
 
 
 async def test_disk_copy_survives_restart_and_serves_stale(
@@ -243,7 +243,7 @@ async def test_disk_copy_survives_restart_and_serves_stale(
     await mc.suggest(tmp_path, "gpt")
     mc.reset_memory()  # "restart"
     n = _counting_fetch(monkeypatch, mc.CatalogError("offline"))
-    fresh = await mc.suggest(tmp_path, "gpt-4o")  # disco dentro do TTL
+    fresh = await mc.suggest(tmp_path, "gpt-4o")  # disk within the TTL
     assert (fresh["error"], fresh["stale"], len(n)) == (None, False, 0)
     clock.t += dt.timedelta(hours=7)
     mc.reset_memory()
@@ -282,7 +282,7 @@ async def test_disk_permissions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     d = tmp_path / "catalog"
     assert stat.S_IMODE(d.stat().st_mode) == 0o700
     assert stat.S_IMODE((d / "openrouter.json").stat().st_mode) == 0o600
-    assert [p.name for p in d.iterdir()] == ["openrouter.json"]  # sem tmp sobrando
+    assert [p.name for p in d.iterdir()] == ["openrouter.json"]  # no leftover tmp
 
 
 # --- config -------------------------------------------------------------------------
@@ -344,12 +344,12 @@ async def test_route_ok_limit_and_disabled(tmp_path: Path, monkeypatch: pytest.M
 
 def test_route_declared_before_name_routes_and_via_http(tmp_path: Path) -> None:
     app = create_app(make_config(tmp_path / "p"))
-    # o FastAPI novo não achata os routers incluídos: checa a ordem no router
+    # the new FastAPI doesn't flatten included routers: checks the order in the router
     paths = [getattr(r, "path", "") for r in routes_models.admin_router.routes]
     suggest = paths.index("/admin/models/suggest")
     assert all(i > suggest for i, p in enumerate(paths) if p == "/admin/models/{name}")
     from fastapi.testclient import TestClient
 
-    c = TestClient(app)  # sem lifespan
+    c = TestClient(app)  # no lifespan
     assert c.get("/admin/models/suggest", params={"q": "x"}).status_code == 401
     assert c.get("/admin/models/suggest").status_code == 422

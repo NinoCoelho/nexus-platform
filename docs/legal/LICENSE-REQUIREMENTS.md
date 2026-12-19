@@ -1,7 +1,7 @@
 # Licensing requirements (input for counsel)
 
 > LEGAL REVIEW REQUIRED — This document is a draft and must be reviewed by
-> qualified software/IP counsel before public release. It records business
+> qualified software/IP counsel (the repository is already public). It records business
 > intent, not legal advice. The LICENSE draft implements these requirements.
 
 **Owner (today):** Idemir Dias Coelho. Notice: `Copyright © 2026 Idemir Dias Coelho. All rights reserved.` No legal entity is referenced; copyright may later be assigned to a company.
@@ -23,10 +23,10 @@ Use: *Source Available*, *Free for Personal Use*, *Free for Education and Resear
 ## Open questions for counsel (collected from TODO(LEGAL) in LICENSE / CLA)
 
 1. Is the 90-day evaluation period enforceable and well defined (per organization, affiliates, restart)?
-2. Non-profit and government use: community or commercial?
-3. Redistribution: allowed free of charge at all? How is a downstream recipient bound?
+2. ~~Non-profit and government use~~ — owner decision 2026-12-18: **commercial** (not free beyond evaluation). Counsel to confirm wording.
+3. Redistribution — owner decision 2026-12-18: **free, non-commercial redistribution allowed**. Counsel: how is a downstream recipient bound, and how do public forks fit?
 4. Scope of "derivative works" vs user-authored vault content, skills and workflows.
-5. Cure period, termination survival, governing law and venue (Brazil / US).
+5. Owner decisions 2026-12-18: **30-day cure** for a first curable breach (none for repeated/willful); governing law **United States, State of Delaware or New York (to be chosen)**. Counsel: confirm mechanics and the choice of state.
 6. CLA: license vs assignment; moral rights (Lei 9.610/98); defensive patent termination.
 7. Is a "change date" conversion to another license wanted? (Not currently intended.)
 8. Legacy `core/src/nexus/` provenance and license (see IP-RELEASE-CHECKLIST, Ownership).
@@ -44,3 +44,15 @@ Commercial use requires a separate license.
 ```
 
 Never on: third-party or vendored code, generated files, lockfiles, build output, minified files, external assets, files where a header breaks parsing, or files of uncertain authorship.
+
+## Owner-approved positions (2026-12-19)
+
+The owner reviewed and **approved** the first four rows below on 2026-12-19. They are written into the LICENSE/CLA drafts and still marked `TODO(LEGAL)`: approval is a business decision, and counsel must confirm the legal wording. The last row (Master bot prompt) is **not** decided.
+
+| Item | Proposed position | Why | Alternative |
+|---|---|---|---|
+| Evaluation period (approved) | 90 days per organization (affiliates under common control count once), starting at first use; written extension allowed; new period only for a new major version | Long enough for a real proof of concept; the affiliate rule stops "reset by reinstalling" | 30 or 60 days; or one period per product, ever |
+| CLA structure (approved) | Broad non-exclusive license + conditional assignment fallback + moral-rights waiver | Moral rights are inalienable in Brazil; a license covers relicensing and dual-licensing without scaring contributors | Mandatory full assignment (strongest for the Owner, hardest to get contributors to sign) |
+| Change date (approved) | None in 1.0 | Keeps commercial licensing valuable; legacy BSL releases keep their own 2040 conversion | Add a rolling change date (e.g. each version converts to a permissive license N years after release) |
+| Governing law (approved) | State of Delaware, USA | Standard, predictable contract law for software licenses | New York; or Brazil (if the Owner prefers a home forum) |
+| Master bot prompt (`web/src/components/chat/bots.tsx`) — **undecided** | Not changed in this PR. Proposal: translate it to English and replace "answer in Portuguese" with "reply in the user's language", then test it in Portuguese | It is product behavior, so it needs an actual test, not a text swap | Leave it in Portuguese |

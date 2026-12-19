@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Pareamento do app iOS por QR: senha confirmada na web → QR (URL+código) → token de dispositivo."""
+"""iOS app pairing by QR: password confirmed on the web → QR (URL+code) → device token."""
 
 from __future__ import annotations
 
@@ -69,7 +69,7 @@ def _parts(qr: str) -> tuple[str, str]:
 async def _pair(c, app, email="a@x.com") -> dict:
     tok = _login(app, email)
     _, code = _parts((await _qr(c, tok))["qr"])
-    r = await c.post("/mobile/pair", json={"code": code, "name": "iPhone do Nino", "client_version": "1.0"})
+    r = await c.post("/mobile/pair", json={"code": code, "name": "Nino's iPhone", "client_version": "1.0"})
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -81,7 +81,7 @@ async def test_pair_code_needs_password_confirmation(app):
         assert r.status_code == 403 and r.json()["code"] == "reauth_required"
         r = await c.post("/mobile/pair-code", json={"ticket": "inventado"}, headers=_h(tok))
         assert r.status_code == 403
-        # sem login nenhum
+        # no login at all
         assert (await c.post("/mobile/pair-code", json={"ticket": "x"})).status_code == 401
 
 
@@ -90,7 +90,7 @@ async def test_qr_embeds_public_url_and_code(app):
     async with _client(app) as c:
         out = await _qr(c, _login(app, "a@x.com"))
     server, code = _parts(out["qr"])
-    assert server == "https://nino-max.bonito-halosaur.ts.net"  # sem barra final
+    assert server == "https://nino-max.bonito-halosaur.ts.net"  # no trailing slash
     assert len(code.replace("-", "")) == 8 and code == out["code"]
 
 
@@ -104,11 +104,11 @@ async def test_pair_issues_device_and_short_jwt(app):
     async with _client(app) as c:
         out = await _pair(c, app)
         assert out["device_token"] and out["token"] and out["user"]["email"] == "a@x.com"
-        # o JWT funciona na API; o token de dispositivo NÃO é credencial da API
+        # the JWT works on the API; the device token is NOT an API credential
         assert (await c.get("/auth/me", headers=_h(out["token"]))).status_code == 200
         assert (await c.get("/auth/me", headers=_h(out["device_token"]))).status_code == 401
         devs = (await c.get("/mobile/devices", headers=_h(out["token"]))).json()
-        assert [(d["name"], d["kind"], d["client_version"]) for d in devs] == [("iPhone do Nino", "ios", "1.0")]
+        assert [(d["name"], d["kind"], d["client_version"]) for d in devs] == [("Nino's iPhone", "ios", "1.0")]
 
 
 async def test_code_is_single_use_and_errors_are_uniform(app):
@@ -152,14 +152,14 @@ async def test_user_b_cannot_revoke_a_device(app):
 
 
 async def test_kinds_do_not_cross(app):
-    """Token do iPhone não renova a extensão e vice-versa; chrome e ios têm códigos separados."""
+    """The iPhone token does not renew the extension and vice versa; chrome and ios have separate codes."""
     async with _client(app) as c:
         ios = await _pair(c, app)
         r = await c.post("/ext/device-token", json={"device_token": ios["device_token"]})
         assert r.status_code == 401
         tok = _login(app, "a@x.com")
         chrome_code = (await c.post("/ext/pair-code", json={"ticket": await _ticket(c, tok)}, headers=_h(tok))).json()["code"]
-        r = await c.post("/mobile/pair", json={"code": chrome_code})  # código do Chrome no endpoint iOS
+        r = await c.post("/mobile/pair", json={"code": chrome_code})  # Chrome code on the iOS endpoint
         assert r.status_code == 400
         r = await c.post("/mobile/device-token", json={"device_token": "nada"})
         assert r.status_code == 401

@@ -8,13 +8,13 @@ import assert from "node:assert/strict";
 import * as r from "./refreshModel.ts";
 import { draftFromWidget, draftToPayload, emptyDraft } from "./editorModel.ts";
 
-test("normDashboardRefresh: ausente ou inválido vira off", () => {
+test("normDashboardRefresh: missing or invalid becomes off", () => {
   assert.equal(r.normDashboardRefresh(undefined), "off");
   assert.equal(r.normDashboardRefresh("2m"), "off");
   assert.equal(r.normDashboardRefresh("5m"), "5m");
 });
 
-test("widgetRefreshOf/effectiveRefresh: herança", () => {
+test("widgetRefreshOf/effectiveRefresh: inheritance", () => {
   assert.equal(r.widgetRefreshOf({}), "inherit");
   assert.equal(r.widgetRefreshOf({ refresh: "inherit" }), "inherit");
   assert.equal(r.widgetRefreshOf({ refresh: "xx" }), "inherit");

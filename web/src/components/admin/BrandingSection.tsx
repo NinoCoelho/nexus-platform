@@ -3,8 +3,8 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Marca da organização (nome, logo, 5 cores, fonte) com pré-visualização ao vivo.
-// Só master. O gateway valida tudo (cores, logo, SVG ativo, https) e devolve 422.
+// Organization branding (name, logo, 5 colors, font) with live preview.
+// Master only. The gateway validates everything (colors, logo, active SVG, https) and returns 422.
 
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api";
@@ -47,7 +47,7 @@ export default function BrandingSection() {
       .finally(() => setLoading(false));
   }, [load]);
 
-  // Carrega a fonte escolhida só para a pré-visualização (https, validado no servidor ao salvar).
+  // Loads the chosen font only for the preview (https, validated on the server on save).
   useEffect(() => {
     if (!/^https:\/\//.test(f.fontUrl)) return;
     const link = document.createElement("link");

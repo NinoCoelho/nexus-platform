@@ -3,11 +3,11 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! Redação de segredos para logs e eventos de UI.
+//! Secret redaction for logs and UI events.
 //!
-//! Dois mecanismos: padrões genéricos (Bearer, password=, tokens `sk-…`) e uma
-//! lista de segredos EXATOS registrados em memória (ex.: a senha resgatada via
-//! ticket) que é mascarada onde quer que apareça. Nada disto vai para disco.
+//! Two mechanisms: generic patterns (Bearer, password=, `sk-…` tokens) and a
+//! list of EXACT secrets registered in memory (e.g. the password redeemed via
+//! ticket) that is masked wherever it appears. None of this goes to disk.
 
 use regex::Regex;
 use std::sync::{OnceLock, RwLock};
@@ -25,7 +25,7 @@ fn patterns() -> &'static Vec<Regex> {
             r"()\b(?:ghp|gho|ghs|xox[abp])[_\-][A-Za-z0-9_\-]{12,}",
         ]
         .iter()
-        .map(|p| Regex::new(p).expect("regex de redação"))
+        .map(|p| Regex::new(p).expect("redaction regex"))
         .collect()
     })
 }
@@ -35,7 +35,7 @@ fn secrets() -> &'static RwLock<Vec<String>> {
     S.get_or_init(|| RwLock::new(Vec::new()))
 }
 
-/// Registra um segredo exato a ser mascarado (mín. 4 chars, para não destruir texto).
+/// Registers an exact secret to be masked (min. 4 chars, so as not to destroy text).
 pub fn register_secret(s: &str) {
     if s.chars().count() >= 4 {
         if let Ok(mut g) = secrets().write() {

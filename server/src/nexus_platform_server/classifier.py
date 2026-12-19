@@ -3,30 +3,30 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Classificador de complexidade plugável (NAIE fase 5, spec §5 e RT-026).
+"""Pluggable complexity classifier (NAIE phase 5, spec §5 and RT-026).
 
 - `TurnClassifier` (Protocol): texto selecionado + contexto → `ClassifierResult`.
-- `HeuristicClassifier`: embrulha `policies.classify_turn`, julgando a MESMA
-  janela que o ONNX vê (`select_text`), versão "heuristic-3". É o PADRÃO e o
-  fallback de toda falha.
-- `OnnxClassifier`: upgrade OPCIONAL, genérico e configurado — nenhum modelo é
-  baixado nem embarcado; artefato, tokenizer, nomes de I/O, labels e limiares
-  são do operador. O ONNX só decide a COMPLEXIDADE (tier); o domínio sempre
-  vem do heurístico. Qualquer exceção/timeout/arquivo ausente devolve o
-  resultado do heurístico para aquele pedido; 5 falhas seguidas abrem um
-  circuito de 60 s (só heurístico). Nunca levanta no caminho do pedido.
-- `ContextAnalyzer.select_text`: o único texto que chega ao classificador
-  (nunca saída de ferramenta nem system prompt).
-- `ClassifierRuntime`/`get_runtime`: registry no nível do módulo, construído da
-  config e reaproveitado; roda o modo sombra (ONNX fora do caminho do pedido).
+- `HeuristicClassifier`: wraps `policies.classify_turn`, judging the SAME
+  window the ONNX sees (`select_text`), version "heuristic-3". It is the DEFAULT and the
+  fallback for every failure.
+- `OnnxClassifier`: OPTIONAL, generic and configured upgrade — no model is
+  downloaded or shipped; artifact, tokenizer, I/O names, labels and thresholds
+  belong to the operator. The ONNX only decides COMPLEXITY (tier); the domain always
+  comes from the heuristic. Any exception/timeout/missing file returns the
+  heuristic result for that request; 5 consecutive failures open a
+  60 s circuit (heuristic only). Never raises on the request path.
+- `ContextAnalyzer.select_text`: the only text that reaches the classifier
+  (never tool output or system prompt).
+- `ClassifierRuntime`/`get_runtime`: module-level registry, built from the
+  config and reused; runs shadow mode (ONNX off the request path).
 
-Entrada do ONNX: com `tokenizer_path` (tokenizer.json, lib `tokenizers`) os ids
-vêm do tokenizer; sem ele, vêm dos bytes UTF-8 do texto (genérico e
-determinístico). `input_names[0]` recebe os ids, `[1]` a máscara de atenção e
-`[2]` os type ids (zeros); tensores int64 [1, L].
+ONNX input: with `tokenizer_path` (tokenizer.json, `tokenizers` lib) the ids
+come from the tokenizer; without it, they come from the UTF-8 bytes of the text (generic and
+deterministic). `input_names[0]` receives the ids, `[1]` the attention mask and
+`[2]` the type ids (zeros); int64 tensors [1, L].
 
-Seam de teste: `OnnxClassifier(session_factory=...)` — callable(model_path) →
-objeto com `.run(None, feeds) -> list[array]` (default: onnxruntime CPU)."""
+Test seam: `OnnxClassifier(session_factory=...)` — callable(model_path) →
+object with `.run(None, feeds) -> list[array]` (default: onnxruntime CPU)."""
 
 from __future__ import annotations
 
@@ -46,24 +46,24 @@ from .policies import TIERS, TurnSignal, classify_turn, message_texts
 
 _log = logging.getLogger(__name__)
 
-HEURISTIC_VERSION = "heuristic-3"  # 3: termos de programação (script/python/sql…) vencem "escreva/write"; 2: julga a janela do select_text
-FAILURE_THRESHOLD = 5  # falhas seguidas que abrem o circuito
+HEURISTIC_VERSION = "heuristic-3"  # 3: programming terms (script/python/sql…) beat "escreva/write"; 2: judges the select_text window
+FAILURE_THRESHOLD = 5  # consecutive failures that open the circuit
 CIRCUIT_OPEN_SECS = 60.0
 _CACHE_TTL_SECS = 30.0
 _CACHE_MAX = 64
-_MAX_INFLIGHT = 4  # inferências abandonadas por timeout não se acumulam sem teto
+_MAX_INFLIGHT = 4  # inferences abandoned by timeout don't pile up without a cap
 _SHADOW_QUEUE_MAX = 32
 _SHADOW_RESULTS_MAX = 256
 
 SOURCE_HEURISTIC = "heuristic"
 SOURCE_ONNX = "onnx"
-SOURCE_FALLBACK = "heuristic_fallback"  # o ONNX falhou/estava em circuito aberto/não pronto
+SOURCE_FALLBACK = "heuristic_fallback"  # the ONNX failed/was in an open circuit/not ready
 
 
 @dataclass(frozen=True)
 class ClassifierContext:
-    """O que o classificador pode usar além do texto selecionado. `messages`
-    é a conversa (sem system) e serve de reserva quando não há fala de usuário."""
+    """What the classifier may use besides the selected text. `messages`
+    is the conversation (without system) and serves as a fallback when there is no user turn."""
 
     messages: Any = None
 
@@ -82,7 +82,7 @@ class ClassifierResult(NamedTuple):
 
     @property
     def label(self) -> str:
-        """`name:version` — o que o audit trail grava."""
+        """`name:version` — what the audit trail records."""
         return f"{self.name}:{self.version}"
 
     @property
@@ -100,7 +100,7 @@ class TurnClassifier(Protocol):
 
 # --- ContextAnalyzer ----------------------------------------------------------
 
-_SHORT_CHARS = 12  # só mensagens MUITO curtas herdam contexto sem um gatilho de continuação
+_SHORT_CHARS = 12  # only VERY short messages inherit context without a continuation trigger
 _PREV_USER_MAX = 600
 _TRACE_MAX = 160
 _FOLLOW_UP_RE = re.compile(
@@ -116,8 +116,8 @@ _FOLLOW_UP_RE = re.compile(
     r"entonces\b|tambi[eé]n\b|eso\b|esto\b|ese\b|esa\b|pero\b|ahora\b)",
     re.IGNORECASE,
 )
-# Cumprimentos são pedidos completos, não continuação: "olá" depois de uma
-# conversa pesada não herda a dificuldade dela.
+# Greetings are complete requests, not continuations: "olá" after a
+# heavy conversation does not inherit its difficulty.
 _GREETING_RE = re.compile(
     r"^\W*(?:ol[aá]|oi|opa|hello|hi|hey|hola|buenas|bom dia|boa tarde|boa noite|"
     r"good (?:morning|afternoon|evening)|buenos d[ií]as)\b",
@@ -126,14 +126,14 @@ _GREETING_RE = re.compile(
 
 
 def _text_of(msg: Any) -> str:
-    """Texto de uma mensagem user/assistant; ferramenta e system nunca entram."""
+    """Text of a user/assistant message; tool and system messages never get in."""
     if not isinstance(msg, dict) or msg.get("role") not in ("user", "assistant"):
         return ""
     return message_texts([msg]).strip()
 
 
 class ContextAnalyzer:
-    """Decide QUAL trecho da conversa o classificador enxerga."""
+    """Decides WHICH part of the conversation the classifier sees."""
 
     @staticmethod
     def looks_like_follow_up(text: str) -> bool:
@@ -143,11 +143,11 @@ class ContextAnalyzer:
 
     @staticmethod
     def select_text(messages: Any, max_chars: int = 2000) -> str:
-        """Última fala do usuário; se curta (< 200 chars) ou de continuação
-        ("e se…", "continue", "isso"…), antecedida da fala anterior do usuário
-        e de uma linha-resumo da resposta anterior do assistente. Sem
-        mensagens de ferramenta nem system prompt. Tamanho ≤ max_chars (o
-        pedido atual tem prioridade sobre o contexto)."""
+        """Last user turn; if short (< 200 chars) or a continuation
+        ("and if…", "continue", "that"…), preceded by the previous user turn
+        and a summary line of the previous assistant reply. No
+        tool messages or system prompt. Size ≤ max_chars (the
+        current request takes priority over context)."""
         if not isinstance(messages, list):
             return ""
         last_idx = next(
@@ -177,7 +177,7 @@ class ContextAnalyzer:
                 break
         parts = [p for p in (prev_user, f"[assistant: {trace}]" if trace else "") if p]
         prefix = "\n".join(parts)
-        prefix = prefix[: max(0, max_chars // 3)]  # contexto nunca engole o pedido
+        prefix = prefix[: max(0, max_chars // 3)]  # context never swallows the request
         text = f"{prefix}\n{last}" if prefix else last
         return text[:max_chars]
 
@@ -189,17 +189,17 @@ def select_text(messages: Any, max_chars: int = 2000) -> str:
     return ContextAnalyzer.select_text(messages, max_chars)
 
 
-# --- heurístico ---------------------------------------------------------------
+# --- heuristic ----------------------------------------------------------------
 
 
-_HEURISTIC_MAX_CHARS = 20_000  # o tamanho do pedido é sinal (> 2000 chars): não cortar em 2000
+_HEURISTIC_MAX_CHARS = 20_000  # request size is a signal (> 2000 chars): don't cut at 2000
 
 
 def _window(text: str, context: ClassifierContext) -> Any:
-    """O que a heurística julga: a MESMA janela que o ONNX vê (`select_text`: a
-    fala corrente + contexto curto só em continuações), nunca a conversa
-    inteira, mas sem o corte de 2000 chars do ONNX (o comprimento do pedido é um
-    dos sinais). Sem fala de usuário, cai no texto/mensagens."""
+    """What the heuristic judges: the SAME window the ONNX sees (`select_text`: the
+    current turn + short context only on continuations), never the whole
+    conversation, but without the ONNX's 2000-char cut (request length is one
+    of the signals). With no user turn, falls back to text/messages."""
     if isinstance(context.messages, list):
         wide = select_text(context.messages, _HEURISTIC_MAX_CHARS)
         if wide:
@@ -210,8 +210,8 @@ def _window(text: str, context: ClassifierContext) -> Any:
 
 
 class HeuristicClassifier:
-    """`policies.classify_turn` por trás da interface plugável. Julga a janela
-    de `select_text` (a mesma que o ONNX vê), não a conversa inteira."""
+    """`policies.classify_turn` behind the pluggable interface. Judges the
+    `select_text` window (the same one the ONNX sees), not the whole conversation."""
 
     name = "heuristic"
     version = HEURISTIC_VERSION
@@ -250,15 +250,15 @@ def _clamp01(x: float) -> float:
 def _default_session_factory(model_path: str) -> Any:
     try:
         import onnxruntime as ort
-    except ImportError as exc:  # erro claro: dependência opcional ausente
+    except ImportError as exc:  # clear error: optional dependency missing
         raise RuntimeError("onnxruntime is not installed (required by the ONNX classifier)") from exc
     opts = ort.SessionOptions()
-    opts.intra_op_num_threads = 1  # classificador leve: não disputa CPU com o gateway
+    opts.intra_op_num_threads = 1  # lightweight classifier: doesn't compete for CPU with the gateway
     return ort.InferenceSession(model_path, opts, providers=["CPUExecutionProvider"])
 
 
 class OnnxClassifier:
-    """Adaptador ONNX genérico (ver docstring do módulo). Thread-safe."""
+    """Generic ONNX adapter (see module docstring). Thread-safe."""
 
     name = "onnx"
 
@@ -306,7 +306,7 @@ class OnnxClassifier:
         self._cache: OrderedDict[str, tuple[float, ClassifierResult]] = OrderedDict()
         self._version = self._compute_version()
 
-    # -- versão (RT-026) --------------------------------------------------------
+    # -- version (RT-026) -------------------------------------------------------
 
     def _compute_version(self) -> str:
         try:
@@ -372,7 +372,7 @@ class OnnxClassifier:
             self._open_until = 0.0
             self._latencies.append(latency_ms)
 
-    # -- inferência -------------------------------------------------------------
+    # -- inference --------------------------------------------------------------
 
     def _load(self) -> None:
         with self._load_lock:
@@ -392,7 +392,7 @@ class OnnxClassifier:
                 tokenizer.enable_truncation(max_length=self.max_tokens)
             self._session = self._factory(self.model_path)
             self._tokenizer = tokenizer
-            self._version = self._compute_version()  # artefato carregado = versão real
+            self._version = self._compute_version()  # loaded artifact = real version
 
     def _encode(self, text: str) -> tuple[list[int], list[int], list[int]]:
         if self._tokenizer is not None:
@@ -402,7 +402,7 @@ class OnnxClassifier:
         return ids, [1] * len(ids), [0] * len(ids)
 
     def _infer(self, text: str) -> float:
-        """Texto → score 0..1. Levanta em qualquer problema."""
+        """Text → score 0..1. Raises on any problem."""
         import numpy as np
 
         self._load()
@@ -429,7 +429,7 @@ class OnnxClassifier:
         return _clamp01(expected / (len(TIERS) - 1))
 
     def _infer_with_timeout(self, text: str) -> float:
-        """Roda `_infer` numa thread daemon e abandona o resultado no timeout."""
+        """Runs `_infer` in a daemon thread and abandons the result on timeout."""
         if not self._inflight.acquire(blocking=False):
             raise RuntimeError("too many inferences in flight (previous ones timed out)")
         box: dict[str, Any] = {}
@@ -438,7 +438,7 @@ class OnnxClassifier:
         def _work() -> None:
             try:
                 box["score"] = self._infer(text)
-            except BaseException as exc:  # noqa: BLE001 — devolvida ao chamador
+            except BaseException as exc:  # noqa: BLE001 — returned to the caller
                 box["error"] = exc
             finally:
                 self._inflight.release()
@@ -452,11 +452,11 @@ class OnnxClassifier:
         return box["score"]
 
     def _ready(self) -> bool:
-        """Gancho: False = o artefato ainda não pode servir (nada é falha)."""
+        """Hook: False = the artifact cannot serve yet (not a failure)."""
         return True
 
     def _decode(self, raw: Any) -> tuple[str, float]:
-        """Saída de `_infer` -> (tier, score)."""
+        """Output of `_infer` -> (tier, score)."""
         return score_to_tier(float(raw), self.thresholds), float(raw)  # type: ignore[arg-type]
 
     def _fallback(self, text: str, context: ClassifierContext, t0: float) -> ClassifierResult:
@@ -486,14 +486,14 @@ class OnnxClassifier:
                 self._cache.popitem(last=False)
 
     def classify(self, text: str, *, context: ClassifierContext) -> ClassifierResult:
-        """Nunca levanta. O mesmo texto repetido dentro do TTL reaproveita o
-        resultado (o proxy classifica o mesmo turno em várias etapas)."""
+        """Never raises. The same text repeated within the TTL reuses the
+        result (the proxy classifies the same turn in several stages)."""
         t0 = time.perf_counter()
         try:
             if not text.strip():
-                return self._fallback(text, context, t0)  # nada a classificar (não é falha)
+                return self._fallback(text, context, t0)  # nothing to classify (not a failure)
             if not self._ready():
-                return self._fallback(text, context, t0)  # baixando/ausente: sem falha, sem cache
+                return self._fallback(text, context, t0)  # downloading/missing: no failure, no cache
             cached = self._cache_get(text)
             if cached is not None:
                 return cached
@@ -502,7 +502,7 @@ class OnnxClassifier:
             try:
                 raw = self._infer_with_timeout(text)
                 tier, score = self._decode(raw)
-            except Exception as exc:  # qualquer falha cai no heurístico
+            except Exception as exc:  # any failure falls back to the heuristic
                 self._record_failure(exc)
                 res = self._fallback(text, context, t0)
             else:
@@ -519,7 +519,7 @@ class OnnxClassifier:
                 )
             self._cache_put(text, res)
             return res
-        except Exception:  # defesa final: o caminho do pedido nunca quebra
+        except Exception:  # last line of defense: the request path never breaks
             _log.warning("classifier crashed, using heuristic", exc_info=True)
             return self._fallback(text, context, t0)
 
@@ -534,14 +534,14 @@ _SR_DEFAULT_TEMPERATURE = 1.0
 
 
 class SpawnRouterClassifier(OnnxClassifier):
-    """Adaptador do modelo spawn-router (DeBERTa-v3-small int8, Apache-2.0).
+    """Adapter for the spawn-router model (DeBERTa-v3-small int8, Apache-2.0).
 
-    Só a COMPLEXIDADE vem do modelo (easy/medium/hard -> simple/medium/complex;
-    `advanced` só pelo heurístico) e o domínio continua do heurístico. As
-    sub-regressões (reasoning_depth etc.) e as demais cabeças são ignoradas.
-    Entrada sem histórico: `"Current: " + texto`, SentencePiece, [CLS]/[SEP],
-    ação/resultado/recência/interação constantes. Enquanto o `fetcher` não
-    estiver `ready` (baixando/erro), serve o heurístico sem contar falha."""
+    Only COMPLEXITY comes from the model (easy/medium/hard -> simple/medium/complex;
+    `advanced` only via the heuristic) and the domain still comes from the heuristic. The
+    sub-regressions (reasoning_depth etc.) and the other heads are ignored.
+    History-less input: `"Current: " + text`, SentencePiece, [CLS]/[SEP],
+    constant action/result/recency/interaction. While the `fetcher` is not
+    `ready` (downloading/error), serves the heuristic without counting a failure."""
 
     def __init__(
         self,
@@ -629,7 +629,7 @@ class SpawnRouterClassifier(OnnxClassifier):
         return [_SR_CLS, *pieces, _SR_SEP]
 
     def _infer(self, text: str) -> Any:
-        """Texto -> (índice da classe, score esperado 0..1). Levanta em qualquer problema."""
+        """Text -> (class index, expected score 0..1). Raises on any problem."""
         import numpy as np
 
         self._load()
@@ -676,7 +676,7 @@ def _build_spawn_router(cfg: ClassifierConfig) -> SpawnRouterClassifier:
     from .model_fetch import MODEL_FILE, SPM_FILE, TEMPERATURE_FILE, default_models_dir, get_fetcher
 
     d = Path(cfg.models_dir) if cfg.models_dir else default_models_dir()
-    # model_path explícito = artefato do operador (sem download/hash fixado)
+    # explicit model_path = operator's artifact (no download/pinned hash)
     fetcher = None if cfg.model_path else get_fetcher(d, cfg.download_base)
     return SpawnRouterClassifier(
         cfg.model_path or str(d / MODEL_FILE),
@@ -688,10 +688,10 @@ def _build_spawn_router(cfg: ClassifierConfig) -> SpawnRouterClassifier:
 
 
 class ClassifierRuntime:
-    """O classificador servido + (opcional) o ONNX em modo sombra.
+    """The served classifier + (optional) the ONNX in shadow mode.
 
-    `version` é a do classificador CONFIGURADO (estável mesmo se o ONNX cair no
-    heurístico num turno): é ela que invalida a afinidade de sessão."""
+    `version` is the CONFIGURED classifier's (stable even if the ONNX falls back to the
+    heuristic on a turn): it is what invalidates session affinity."""
 
     def __init__(self, cfg: ClassifierConfig) -> None:
         self.cfg = cfg
@@ -725,16 +725,16 @@ class ClassifierRuntime:
         return self.served.version
 
     def prepare(self) -> None:
-        """Gateway: verifica/baixa o modelo em segundo plano (spawn_router)."""
+        """Gateway: checks/downloads the model in the background (spawn_router)."""
         f = getattr(self.served, "fetcher", None)
         if f is not None:
             f.start(download=self.cfg.auto_download)
 
-    # -- classificação ----------------------------------------------------------
+    # -- classification ---------------------------------------------------------
 
     def classify(self, messages: Any) -> ClassifierResult:
-        """Classifica o turno. Nunca levanta; em modo sombra também enfileira o
-        ONNX fora do caminho do pedido (a decisão servida não muda)."""
+        """Classifies the turn. Never raises; in shadow mode it also enqueues the
+        ONNX off the request path (the served decision does not change)."""
         text = ""
         try:
             text = select_text(messages)
@@ -750,8 +750,8 @@ class ClassifierRuntime:
         return result
 
     def _record_baseline(self, text: str, messages: Any) -> None:
-        """Servido ≠ heurística: guarda a opinião da heurística (instantânea,
-        sem thread) para o audit comparar os dois no mesmo turno."""
+        """Served ≠ heuristic: stores the heuristic's opinion (instant,
+        without a thread) so the audit can compare both on the same turn."""
         try:
             res = self._heuristic.classify(text, context=ClassifierContext(messages))
         except Exception:
@@ -791,12 +791,12 @@ class ClassifierRuntime:
             try:
                 text, messages = self._shadow_q.get(timeout=30)
             except queue.Empty:
-                return  # a thread é recriada sob demanda
+                return  # the thread is recreated on demand
             key = self._key(text)
             try:
                 res = self.shadow.classify(text, context=ClassifierContext(messages))
                 with self._shadow_lock:
-                    if res.source == SOURCE_ONNX:  # fallback não é opinião do ONNX
+                    if res.source == SOURCE_ONNX:  # a fallback is not the ONNX's opinion
                         self._shadow_results[key] = (res.tier, res.score)
                         while len(self._shadow_results) > _SHADOW_RESULTS_MAX:
                             self._shadow_results.popitem(last=False)
@@ -807,9 +807,9 @@ class ClassifierRuntime:
                     self._shadow_pending.discard(key)
 
     def shadow_result(self, messages: Any) -> tuple[str, float | None] | None:
-        """(tier, score) da OUTRA opinião já calculada para este turno: o ONNX em
-        modo sombra, ou a heurística quando o servido é o modelo. None se não há
-        comparação (ainda na fila, descartada ou o ONNX falhou)."""
+        """(tier, score) of the OTHER opinion already computed for this turn: the ONNX in
+        shadow mode, or the heuristic when the served one is the model. None if there is no
+        comparison (still queued, dropped or the ONNX failed)."""
         try:
             key = self._key(select_text(messages))
         except Exception:
@@ -842,8 +842,8 @@ class ClassifierRuntime:
             out["last_error"] = "onnx classifier not usable (missing model_path or invalid config)"
         if self.shadow is not None:
             out["shadow"] = {**self.shadow.status(), "dropped": self.shadow_dropped}
-        # O heurístico é sempre o fallback determinístico: aqui só se informa
-        # quando ele está servindo no lugar do classificador configurado.
+        # The heuristic is always the deterministic fallback: here we only report
+        # when it is serving in place of the configured classifier.
         want = self.cfg.implementation
         dl = out.get("download") or {}
         fallback = want != "heuristic" and (
@@ -866,8 +866,8 @@ _RUNTIMES_LOCK = threading.Lock()
 
 
 def get_runtime(cfg: ClassifierConfig | None = None) -> ClassifierRuntime:
-    """Registry do módulo: um runtime por config (construído sob demanda;
-    o ONNX só carrega o modelo na primeira inferência). Testes podem plantar um
+    """Module registry: one runtime per config (built on demand;
+    the ONNX only loads the model on the first inference). Tests can plant a
     runtime com `monkeypatch.setitem(classifier._RUNTIMES, cfg, runtime)`."""
     cfg = cfg if isinstance(cfg, ClassifierConfig) else ClassifierConfig()
     with _RUNTIMES_LOCK:
@@ -882,10 +882,10 @@ def reset_registry() -> None:
         _RUNTIMES.clear()
 
 
-# --- override pelo painel Admin --------------------------------------------------
-# Precedência: painel (global_settings) > [routing.classifier] do TOML > heurístico.
-# O override mora no DB (e não em platform.config) para valer em TODOS os processos
-# do gateway sem restart: cada um relê com um TTL curto.
+# --- override from the Admin panel -----------------------------------------------
+# Precedence: panel (global_settings) > TOML [routing.classifier] > heuristic.
+# The override lives in the DB (not in platform.config) so it applies to ALL gateway
+# processes without a restart: each one re-reads it with a short TTL.
 
 OVERRIDE_KEY = "routing_classifier"
 OVERRIDE_IMPLS = ("heuristic", "spawn_router", "onnx")
@@ -897,10 +897,10 @@ _OVERRIDE_TTL_SECS = 5.0
 
 
 def sanitize_override(raw: object) -> dict[str, Any]:
-    """Valida o pedido do painel e devolve só as chaves aceitas, normalizadas.
-    Levanta ValueError com mensagem para o operador. Reaproveita
-    `ClassifierConfig.from_raw` (tolerante) só depois de checar o que ele
-    engoliria em silêncio (implementação desconhecida, caminho inexistente)."""
+    """Validates the panel request and returns only the accepted keys, normalized.
+    Raises ValueError with a message for the operator. Reuses
+    `ClassifierConfig.from_raw` (tolerant) only after checking what it
+    would silently swallow (unknown implementation, nonexistent path)."""
     if not isinstance(raw, dict):
         raise ValueError("body must be an object")
     impl = str(raw.get("implementation", "")).strip().lower()
@@ -959,7 +959,7 @@ def sanitize_override(raw: object) -> dict[str, Any]:
 
 
 def apply_override(base: ClassifierConfig, override: dict[str, Any] | None) -> ClassifierConfig:
-    """`base` (TOML) com as chaves do override por cima. Sem override = base."""
+    """`base` (TOML) with the override keys on top. No override = base."""
     if not override:
         return base
     parsed = ClassifierConfig.from_raw(override)
@@ -970,7 +970,7 @@ def apply_override(base: ClassifierConfig, override: dict[str, Any] | None) -> C
 
 
 def read_override(platform: Any, *, fresh: bool = False) -> dict[str, Any] | None:
-    """Override salvo (cache de ~5 s por store; `fresh` ou PUT/DELETE invalidam)."""
+    """Saved override (~5 s cache per store; `fresh` or PUT/DELETE invalidate)."""
     store = getattr(platform, "store", None)
     if store is None or not hasattr(store, "get_global_setting"):
         return None
@@ -997,7 +997,7 @@ def invalidate_override_cache(platform: Any) -> None:
 
 
 def effective_classifier_cfg(platform: Any) -> ClassifierConfig:
-    """Config servida: override do painel sobre o TOML (ver precedência acima)."""
+    """Config served: the panel override on top of the TOML (see precedence above)."""
     base = getattr(getattr(platform, "config", None), "classifier", None)
     base = base if isinstance(base, ClassifierConfig) else ClassifierConfig()
     return apply_override(base, read_override(platform))

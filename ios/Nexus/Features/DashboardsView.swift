@@ -6,7 +6,7 @@
 import SwiftUI
 import WebKit
 
-/// Item de `GET /dashboards` (o mesmo da tela web de Dashboards).
+/// Item of `GET /dashboards` (the same as the web Dashboards screen).
 struct DashboardItem: Decodable, Identifiable, Equatable {
     var id: String
     var title: String?
@@ -27,12 +27,12 @@ struct DashboardItem: Decodable, Identifiable, Equatable {
         case publishStatus = "publish_status"
     }
 
-    /// Só dashboards publicados têm visualizador em `/d/<slug>`.
+    /// Only published dashboards have a viewer at `/d/<slug>`.
     var isPublished: Bool { publishStatus?.publishedAt != nil && (slug?.isEmpty == false) }
     var displayTitle: String { (title?.isEmpty == false ? title : nil) ?? id }
 }
 
-/// Aba "Dashboards": lista os dashboards do usuário e abre o visualizador publicado.
+/// "Dashboards" tab: lists the user's dashboards and opens the published viewer.
 struct DashboardsView: View {
     @Environment(ServerStore.self) private var servers
     @State private var items: [DashboardItem] = []
@@ -85,7 +85,7 @@ struct DashboardsView: View {
         }
     }
 
-    /// O servidor responde `{"detail": "..."}`; sem isso o banner mostrava o JSON cru.
+    /// The server responds `{"detail": "..."}`; without this the banner showed the raw JSON.
     private static func friendly(_ error: Error) -> String {
         let raw = error.localizedDescription
         if raw.contains("feature_disabled") || raw.contains("can_dashboards") {
@@ -99,9 +99,9 @@ struct DashboardsView: View {
     }
 }
 
-/// Visualizador `/d/<slug>` do gateway (a mesma SPA da web). O navegador embutido não tem a
-/// sessão, então o token entra em `localStorage` antes da página carregar; sem isso a SPA
-/// redirecionaria ao login.
+/// Gateway `/d/<slug>` viewer (the same SPA as the web). The embedded browser doesn't have the
+/// session, so the token goes into `localStorage` before the page loads; without it the SPA
+/// would redirect to login.
 struct DashboardWebView: View {
     @Environment(ServerStore.self) private var servers
     let slug: String

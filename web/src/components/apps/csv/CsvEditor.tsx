@@ -34,8 +34,8 @@ export default function CsvEditor({ path }: { path: string }) {
   const [schemaOpen, setSchemaOpen] = useState(false);
   const [vizOpen, setVizOpen] = useState(false);
 
-  // Só a resposta mais recente vale: cliques rápidos em ordenar/paginar não
-  // deixam uma resposta antiga sobrescrever a nova.
+  // Only the latest response counts: rapid clicks on sort/paginate do not
+  // let an old response overwrite the new one.
   const reqId = useRef(0);
   const load = useCallback(async () => {
     const id = ++reqId.current;
@@ -43,7 +43,7 @@ export default function CsvEditor({ path }: { path: string }) {
     try {
       const next = await getVaultCsv(path, { offset, limit: PAGE_SIZE, sort: sort ?? undefined, sort_dir: sortDir });
       if (id !== reqId.current) return;
-      // Excluiu a última linha da última página: volta uma página.
+      // Deleted the last row of the last page: go back one page.
       if (next.rows.length === 0 && offset > 0) { setOffset(Math.max(0, offset - PAGE_SIZE)); return; }
       setPage(next);
     } catch (e) {
@@ -53,8 +53,8 @@ export default function CsvEditor({ path }: { path: string }) {
 
   useEffect(() => { void load(); }, [load]);
 
-  // Outro escritor (agente, outra aba) alterou o arquivo: recarrega. Ignora
-  // enquanto há mutação local — ela já recarrega ao terminar.
+  // Another writer (agent, other tab) changed the file: reload. Ignored
+  // while a local mutation is in flight — it already reloads when done.
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useVaultEvents((ev) => {
     if (ev.path !== path || ev.type !== "vault.indexed" || busy) return;

@@ -3,10 +3,10 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Autorização OAuth de um servidor MCP hospedado, via popup do navegador.
+// OAuth authorization of a hosted MCP server, via browser popup.
 //
-// O popup precisa ser aberto DENTRO do clique (senão o bloqueador de popups barra);
-// por isso quem chama abre `openOauthPopup()` primeiro e só depois chama `runOauth`.
+// The popup must be opened INSIDE the click (otherwise the popup blocker stops it);
+// so the caller opens `openOauthPopup()` first and only then calls `runOauth`.
 
 import { api } from "../../../api";
 
@@ -14,7 +14,7 @@ export function openOauthPopup(): Window | null {
   return window.open("about:blank", "mcp-oauth", "width=520,height=720");
 }
 
-/** true = autorizado; false = popup fechado sem concluir. Lança em erro do servidor. */
+/** true = authorized; false = popup closed without finishing. Throws on server error. */
 export async function runOauth(name: string, popup: Window | null): Promise<boolean> {
   let res: { authorization_url?: string; authorized?: boolean };
   try {
@@ -44,8 +44,8 @@ export async function runOauth(name: string, popup: Window | null): Promise<bool
       else done(() => reject(new Error(String(ev.data.error || "authorization failed"))));
     };
     window.addEventListener("message", onMsg);
-    // Popup fechado à mão (ou a página de retorno se fechou): fecha o ciclo e deixa a
-    // lista recarregar — o estado real vem de /api/mcp/servers.
+    // Popup closed by hand (or the return page closed itself): closes the cycle and lets the
+    // list reload — the real state comes from /api/mcp/servers.
     const timer = window.setInterval(() => {
       if (popup && popup.closed) done(() => resolve(false));
     }, 500);

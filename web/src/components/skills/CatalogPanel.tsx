@@ -3,7 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Catálogo de skills (usuário): buscar, clonar (sem credenciais) e atualizar clones.
+// Skill catalog (user): search, clone (without credentials) and update clones.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Copy, RefreshCw } from "lucide-react";

@@ -3,17 +3,17 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Índice da busca do Admin: abas + campos de configuração. `label` e `kw` são
-// chaves i18n (a busca funciona no idioma da UI); `extra` = sinônimos fixos.
-// `anchor` casa com `data-setting-id` (settingsKit) para rolar/destacar o campo.
+// Admin search index: tabs + configuration fields. `label` and `kw` are
+// i18n keys (search works in the UI language); `extra` = fixed synonyms.
+// `anchor` matches `data-setting-id` (settingsKit) to scroll/highlight the field.
 import type { I18nKey } from "../../i18n";
 
 export interface AdminSearchEntry {
   tab: string;
   label: I18nKey;
-  /** Grupo da nav (para mostrar o caminho "Plataforma › Voz"). */
+  /** Nav group (to show the path "Platform › Voice"). */
   group: I18nKey;
-  /** Aba pai quando a entrada é um campo; ausente = a própria aba. */
+  /** Parent tab when the entry is a field; absent = the tab itself. */
   parent?: I18nKey;
   anchor?: string;
   kw?: I18nKey;
@@ -44,7 +44,7 @@ export const ADMIN_SEARCH_INDEX: AdminSearchEntry[] = [
   T("alerts", "org.nav.alerts", "org.nav.system", "push notifications"),
   T("usage", "org.nav.usage", "org.nav.consumption", "quota cost custo tokens"),
 
-  // Padrões do agente
+  // Agent defaults
   ...([
     ["defaults.max_iterations", "org.platform.maxIterations", "org.platform.maxIterations.hint"],
     ["defaults.max_iterations_scheduled", "org.platform.maxIterationsScheduled", "org.platform.maxIterationsScheduled.hint"],
@@ -73,12 +73,12 @@ export const ADMIN_SEARCH_INDEX: AdminSearchEntry[] = [
     tab: "voice", anchor, label, group: P, parent: "org.nav.voice",
   })),
 
-  // Permissões de grupo (abre a aba Grupos; o diálogo é aberto pelo usuário)
+  // Group permissions (opens the Groups tab; the dialog is opened by the user)
   ...(["org.groupDialog.featVoice", "org.groupDialog.featYoloSession", "org.groupDialog.featYoloJobs",
     "org.groupDialog.featExtension", "org.groupDialog.featIos", "org.groupDialog.featWorkflows", "org.groupDialog.featDesktop", "org.groupDialog.featDashboards"] as I18nKey[]).map((label): AdminSearchEntry => ({
     tab: "groups", label, group: "org.nav.people", parent: "org.nav.groups",
   })),
 ];
 
-/** minúsculas + sem acentos, para casar "configuracao" com "configuração". */
+/** lowercase + accent-stripped, to match "configuracao" with "configuração". */
 export const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();

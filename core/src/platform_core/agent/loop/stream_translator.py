@@ -30,8 +30,8 @@ from .reasoning import ReasoningTracker
 log = logging.getLogger(__name__)
 
 
-# Resposta fixa do loom quando 3 lotes idênticos de tool calls falham em
-# sequência (``loom/loop/_loop.py``): descarta o turno sem dizer o que falhou.
+# Fixed loom reply when 3 identical batches of tool calls fail in a
+# row (``loom/loop/_loop.py``): it discards the turn without saying what failed.
 _LOOM_STUCK_PREFIX = "[stopped: model repeated the same failing tool call"
 
 
@@ -329,7 +329,7 @@ class StreamTranslator:
         return out
 
     def _explain_loom_stop(self, text: str) -> str:
-        """Troca a mensagem genérica do loom por uma que diz o que falhou."""
+        """Replace loom's generic message with one that says what failed."""
         if not isinstance(text, str) or not text.startswith(_LOOM_STUCK_PREFIX):
             return text
         detail = " ".join(self.last_result_text.split())[:400]

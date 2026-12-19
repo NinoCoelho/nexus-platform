@@ -23,7 +23,7 @@ function Row({ n, depth, root, active, onPick }: { n: TaxNode; depth: number; ro
   );
 }
 
-/** Árvore de tipos (IS_A) + sugestões de tipos novos vindos do que a extração realmente produziu. */
+/** Type tree (IS_A) + suggestions of new types coming from what the extraction actually produced. */
 export default function TaxonomyPanel({
   activeType, onPickType, onChanged,
 }: { activeType: string | null; onPickType: (t: string | null) => void; onChanged: () => void }) {

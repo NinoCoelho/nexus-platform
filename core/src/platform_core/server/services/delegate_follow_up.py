@@ -97,7 +97,7 @@ def wire_delegate_follow_up(
         # 2) Follow-up report turn.
         prompt = _report_prompt(event)
         if is_clearing(sid):
-            # Sessão sendo rotacionada: o relatório não tem onde pousar.
+            # Session being rotated: the report has nowhere to land.
             log.info("[delegate] report skipped: session %s is being cleared", sid)
             return
         runner = get_running_turn(sid)

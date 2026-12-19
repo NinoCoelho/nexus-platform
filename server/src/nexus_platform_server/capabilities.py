@@ -3,18 +3,18 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""§14.1 — capability tags: a decisão de que capabilities um worker pode oferecer.
+"""§14.1 — capability tags: the decision of which capabilities a worker may offer.
 
-O satélite é uma permissão de plano (``can_satellite``) executada por bridge
-(``bridge_tools``) e condicionada à presença real do dispositivo (relay). Só o
-gateway sabe esses três fatos — o core nunca sonda o satélite; ele lê o que
-este módulo decide no spawn e reescreve quando o relay avisa.
+The satellite is a plan permission (``can_satellite``) executed by a bridge
+(``bridge_tools``) and conditioned on the real presence of the device (relay). Only the
+gateway knows these three facts — the core never probes the satellite; it reads what
+this module decides at spawn and rewrites when the relay reports.
 
-Estado vivo: um env de spawn nunca muda em processo rodando, então a decisão
-também é persistida em ``capability-state.json`` no home do worker
-(:func:`write_capability_state`). O supervisor reescreve o arquivo quando um
-satélite conecta/desconecta (hook do RelayHub) e o worker re-espelha lazy a
-cada leitura do catálogo — disponibilidade nova vale no próximo turno, sem
+Live state: a spawn env never changes in a running process, so the decision
+is also persisted in ``capability-state.json`` in the worker home
+(:func:`write_capability_state`). The supervisor rewrites the file when a
+satellite connects/disconnects (RelayHub hook) and the worker re-mirrors lazily on
+every catalog read — new availability applies on the next turn, without a
 respawn.
 """
 
@@ -40,12 +40,12 @@ SATELLITE_CAPABILITY = "satellite"
 CAPABILITY_STATE_FILE = "capability-state.json"
 
 
-# Tools que só o satélite executa (o servidor não tem equivalente). `terminal_job`
-# também roda no sandbox do servidor (plano com jobs) — ver bridge_tools_for_plan.
+# Tools that only the satellite executes (the server has no equivalent). `terminal_job`
+# also runs in the server sandbox (plan with jobs) — see bridge_tools_for_plan.
 SATELLITE_ONLY_TOOLS = frozenset(
     {"filesystem", "net_check", "sys_check", "desktop_observe", "desktop_act"}
 )
-# Ver/controlar a tela do computador do usuário: opt-in por grupo (`can_desktop`), além de `can_satellite`.
+# See/control the user's computer screen: opt-in per group (`can_desktop`), in addition to `can_satellite`.
 DESKTOP_TOOLS = frozenset({"desktop_observe", "desktop_act"})
 SATELLITE_TOOLS_HINT = "terminal, terminal_job, filesystem, browser, net_check, sys_check"
 
@@ -53,10 +53,10 @@ _BOT_COLOR_RE = __import__("re").compile(r"^#[0-9a-fA-F]{6}$")
 
 
 def sanitize_bot(raw: object) -> dict[str, str] | None:
-    """Identidade do bot (``{id, name, color}``) vinda do worker, limitada e sem controles.
+    """Bot identity (``{id, name, color}``) coming from the worker, bounded and control-free.
 
-    Vira o cursor do desktop no satélite: nome curto, cor só ``#rrggbb``; qualquer outra coisa é
-    descartada para nada do que o modelo/worker mande virar markup ou texto longo na tela.
+    Becomes the desktop cursor on the satellite: short name, color only ``#rrggbb``; anything else is
+    discarded so that nothing the model/worker sends becomes markup or long text on screen.
     """
     if not isinstance(raw, dict):
         return None
@@ -82,12 +82,12 @@ def bridge_tools_for_plan(
     *,
     sandbox_jobs: bool,
 ) -> list[str]:
-    """`bridge_tools` que o worker deste usuário pode expor (stubs).
+    """`bridge_tools` that this user's worker may expose (stubs).
 
-    Plano com ``can_satellite: false`` perde as tools exclusivas do satélite
-    (`filesystem`) e `terminal_job` — esta só sobrevive se o sandbox do servidor
-    a oferece (``sandbox_jobs``). O gateway recusa de qualquer modo a cada
-    chamada; aqui o agente nem vê a tool (e o catálogo diz por quê).
+    A plan with ``can_satellite: false`` loses the satellite-exclusive tools
+    (`filesystem`) and `terminal_job` — the latter only survives if the server sandbox
+    offers it (``sandbox_jobs``). The gateway refuses anyway on every
+    call; here the agent does not even see the tool (and the catalog says why).
     """
     if plan_flags(plan).get("can_satellite") is not False:
         if flag_allowed(plan, "can_desktop"):
@@ -111,20 +111,20 @@ def plan_flags(plan: dict[str, Any] | None) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-# Permissões de grupo "Recursos": default quando a flag está ausente no grupo.
-# Voz/extensão/iOS seguem liberados (não quebra grupos existentes); YOLO é
-# opt-in do admin por ser o recurso mais arriscado.
+# Group "Features" permissions: default when the flag is absent from the group.
+# Voice/extension/iOS stay enabled (does not break existing groups); YOLO is
+# an admin opt-in because it is the riskiest feature.
 FEATURE_DEFAULTS: dict[str, bool] = {
     "can_voice": True,
     "can_extension": True,
     "can_ios": True,
     "can_yolo_session": False,
     "can_yolo_jobs": False,
-    # Workflows são opt-in por grupo (executam tools sem supervisão).
+    # Workflows are opt-in per group (they run tools unsupervised).
     "can_workflows": False,
-    # Controle do desktop (screenshot + mouse/teclado no satélite): opt-in por grupo.
+    # Desktop control (screenshot + mouse/keyboard on the satellite): opt-in per group.
     "can_desktop": False,
-    # Dashboards publicáveis (snapshot no gateway, link público/restrito): opt-in por grupo.
+    # Publishable dashboards (snapshot on the gateway, public/restricted link): opt-in per group.
     "can_dashboards": False,
 }
 
@@ -215,8 +215,8 @@ def write_capability_state(
         "disabled_skills": sorted(disabled_skills),
     }
     if extra:
-        # `features` (permissões do grupo) e `global` (config do admin) — lidos
-        # pelo core em platform_core.host_policy.
+        # `features` (group permissions) and `global` (admin config) — read
+        # by the core in platform_core.host_policy.
         payload.update(extra)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")

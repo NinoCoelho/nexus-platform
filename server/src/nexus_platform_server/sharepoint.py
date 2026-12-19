@@ -3,19 +3,19 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Conector SharePoint (Microsoft Graph app-only) → índice local com ACL.
+"""SharePoint connector (Microsoft Graph app-only) → local index with ACL.
 
-Fluxo: sites configurados → document libraries → delta (`/root/delta`, token
-persistido) → download → extração para markdown → ACL do item → índice.
+Flow: configured sites → document libraries → delta (`/root/delta`, persisted
+token) → download → extraction to markdown → item ACL → index.
 
-PERMISSION TRIMMING (falha fechada):
-  * a ACL é resolvida por item (`/permissions`, já inclui o herdado) e gravada
-    junto do documento; a consulta filtra por ela (knowledge.py), nunca depois;
-  * ACL não resolvida/vazia ⇒ documento NÃO é indexado (ou é removido) ⇒
-    ninguém vê. Links `anonymous`/`organization` NÃO concedem acesso;
-  * o delta do Graph não notifica mudança só de permissão ⇒ cada execução
-    relê as ACLs vencidas (`acl_refresh_minutes`) e a consulta ignora ACL mais
-    velha que `acl_max_age_hours` (sync parado ⇒ conteúdo some, não vaza).
+PERMISSION TRIMMING (fail closed):
+  * the ACL is resolved per item (`/permissions`, already includes inherited) and stored
+    alongside the document; the query filters by it (knowledge.py), never afterwards;
+  * unresolved/empty ACL ⇒ the document is NOT indexed (or is removed) ⇒
+    nobody sees it. `anonymous`/`organization` links do NOT grant access;
+  * the Graph delta does not notify permission-only changes ⇒ each run
+    re-reads the expired ACLs (`acl_refresh_minutes`) and the query ignores ACLs older
+    than `acl_max_age_hours` (stalled sync ⇒ content disappears, does not leak).
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ def _role_grants_read(roles: list[Any]) -> bool:
 
 
 def identity_keys(ident: dict[str, Any] | None) -> set[str]:
-    """Uma identidade do Graph (grantedToV2 & afins) → chaves de ACL."""
+    """A Graph identity (grantedToV2 & similar) → ACL keys."""
     out: set[str] = set()
     if not isinstance(ident, dict):
         return out
@@ -76,7 +76,7 @@ def identity_keys(ident: dict[str, Any] | None) -> set[str]:
     group = ident.get("group")
     if isinstance(group, dict) and group.get("id"):
         out.add(f"grp:{str(group['id']).lower()}")
-    # siteGroup (grupo legado do SharePoint) NÃO é expansível via Graph → ignorado
+    # siteGroup (legacy SharePoint group) is NOT expandable via Graph → ignored
     return out
 
 
@@ -104,7 +104,7 @@ def _slug(text: str) -> str:
 
 
 def _doc_path(item: dict[str, Any], site_prefix: str) -> str:
-    """Caminho legível e estável: do webUrl (o delta não traz parentReference.path)."""
+    """Readable, stable path: from the webUrl (delta does not bring parentReference.path)."""
     name = str(item.get("name") or item.get("id"))
     web = str(item.get("webUrl") or "")
     if web:
@@ -123,7 +123,7 @@ class SharepointSync:
         self._ent = ent
 
     async def resolve_acl(self, graph: GraphClient, drive_id: str, item_id: str) -> list[str] | None:
-        """None = não deu para provar quem pode ler (⇒ falha fechada)."""
+        """None = could not prove who may read (⇒ fail closed)."""
         perms: list[dict[str, Any]] = []
         try:
             async for page in graph.pages(f"/drives/{drive_id}/items/{item_id}/permissions"):
@@ -155,7 +155,7 @@ class SharepointSync:
         except GraphError as exc:
             ent.estore.sync_end(self.SOURCE, "error", str(exc), stats)
             raise
-        except Exception as exc:  # nunca deixa running=1 preso
+        except Exception as exc:  # never leaves running=1 stuck
             ent.estore.sync_end(self.SOURCE, "error", type(exc).__name__, stats)
             raise
         return stats
@@ -199,7 +199,7 @@ class SharepointSync:
                     await self._apply_item(graph, cfg, drive_id, slug, item, site_prefix, stats)
                 delta_link = str(page.get("@odata.deltaLink") or delta_link)
         except GraphError as exc:
-            if exc.status == 410 and drive["delta_link"]:  # resyncRequired: recomeça do zero
+            if exc.status == 410 and drive["delta_link"]:  # resyncRequired: restart from scratch
                 ent.estore.clear_drive_delta(drive_id)
                 drive = {**drive, "delta_link": ""}
                 return await self._sync_drive(graph, cfg, drive, site_prefix, stats)
@@ -220,7 +220,7 @@ class SharepointSync:
             stats["removed"] += ent.index.delete_by_ext_id(slug, item_id)
             return
         if "file" not in item:
-            return  # pasta/raiz: o herdado vem na ACL de cada arquivo
+            return  # folder/root: inherited comes in each file's ACL
         name = str(item.get("name") or "")
         if not name.lower().endswith(SUPPORTED):
             stats["skipped"] += 1
@@ -250,8 +250,8 @@ class SharepointSync:
             ent.index.delete_doc_id(int(existing["id"]))  # renomeado/movido
         acl = await self.resolve_acl(graph, drive_id, item_id)
         if not acl:
-            # sem ACL provada ⇒ indexa INVISÍVEL (acl vazia = ninguém vê) e deixa a
-            # releitura da próxima execução tentar de novo — o delta não repete o item
+            # without a proven ACL ⇒ index INVISIBLE (empty acl = nobody sees) and let the
+            # next run's re-read try again — delta does not repeat the item
             pass
         ent.index.upsert_doc(
             "sp", slug, path, title_of(path, body) if body.lstrip().startswith("#") else name,
@@ -270,7 +270,7 @@ class SharepointSync:
                 continue
             acl = await self.resolve_acl(graph, drive_id, str(doc["ext_id"]))
             if not acl:
-                # falha fechada: ACL vazia = invisível; checked_at '' = retenta na próxima
+                # fail closed: empty ACL = invisible; checked_at '' = retry on the next run
                 ent.index.set_acl(int(doc["id"]), [], "")
                 continue
             ent.index.set_acl(int(doc["id"]), acl, _now().isoformat())

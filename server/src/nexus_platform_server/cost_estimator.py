@@ -3,22 +3,22 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Estimador de custo pré-execução (NAIE fase 2) — funções puras.
+"""Pre-execution cost estimator (NAIE phase 2) — pure functions.
 
-Entrada estimada por chars/4 (imagem = custo fixo, o base64 não entra na
-medição), saída estimada pelo tier do turno limitado por max_tokens, e uma
-folga de tokens de raciocínio por nível. O custo é em USD e usa os preços por
-milhão de tokens do cadastro; preço 0 significa gratuito (modelo local), o
-preço de input em cache é ignorado de propósito (o estimador é conservador:
-trata todo input como não-cacheado).
+Input is estimated as chars/4 (image = fixed cost, base64 is not part of the
+measurement), output is estimated by the turn's tier capped by max_tokens, and a
+reasoning-token headroom per level. Cost is in USD and uses the registered
+prices per million tokens; price 0 means free (local model), the
+cached-input price is ignored on purpose (the estimator is conservative:
+it treats all input as uncached).
 
-Usos: ranking de policies (custo normalizado entre candidatos) e o header
-informativo X-Nexus-Cost-Estimate da resposta.
+Uses: policy ranking (cost normalized across candidates) and the
+informational X-Nexus-Cost-Estimate response header.
 
-Fora de escopo nesta fase: guard/orçamento por request. A aplicação de
-limites (budget guard) depende da tabela de auditoria e entra nas fases 3/4;
-aqui o valor é só informativo e para ranking — a reserva de quota do proxy
-segue calculada como sempre (max_tokens ou 4096)."""
+Out of scope in this phase: per-request guard/budget. Enforcement of
+limits (budget guard) depends on the audit table and lands in phases 3/4;
+here the value is informational and for ranking only — the proxy's quota reservation
+is still computed as always (max_tokens or 4096)."""
 
 from __future__ import annotations
 
@@ -27,18 +27,18 @@ import math
 from typing import Any, NamedTuple
 
 IMAGE_PART_TYPES = ("image_url", "input_image")
-IMAGE_TOKENS = 1000  # custo fixo estimado por imagem (não mede o base64)
+IMAGE_TOKENS = 1000  # estimated fixed cost per image (does not measure the base64)
 
-# Saída típica por tier (tokens); max_tokens do pedido limita por cima.
+# Typical output per tier (tokens); the request's max_tokens caps it from above.
 _OUTPUT_BY_TIER = {"simple": 256, "medium": 1024, "complex": 2048, "advanced": 4096}
 
-# Folga de raciocínio por nível pedido/efetivo; off/auto/desconhecido = 0
-# (auto deixa o padrão do modelo, que não conseguimos prever).
+# Reasoning headroom per requested/effective level; off/auto/unknown = 0
+# (auto leaves the model default, which we cannot predict).
 _REASONING_ALLOWANCE = {"low": 512, "medium": 2048, "high": 8192, "max": 16384}
 
 
 class TurnEstimate(NamedTuple):
-    """Tokens estimados do turno (reasoning é cobrado como saída)."""
+    """Estimated tokens for the turn (reasoning is billed as output)."""
 
     input_tokens: int
     output_tokens: int
@@ -50,8 +50,8 @@ def is_image_part(piece: Any) -> bool:
 
 
 def estimate_input_tokens(messages: Any) -> int:
-    """chars/4 do JSON das mensagens (sem as imagens) + custo fixo por imagem.
-    Mínimo 1."""
+    """chars/4 of the messages JSON (without the images) + fixed cost per image.
+    Minimum 1."""
     images = 0
     if isinstance(messages, list):
         stripped = []
@@ -67,7 +67,7 @@ def estimate_input_tokens(messages: Any) -> int:
 
 
 def estimate_output_tokens(tier: str, max_tokens: Any = None) -> int:
-    """Saída esperada do tier, limitada por max_tokens quando válido (>0)."""
+    """Expected output for the tier, capped by max_tokens when valid (>0)."""
     base = _OUTPUT_BY_TIER.get(tier, _OUTPUT_BY_TIER["medium"])
     if isinstance(max_tokens, int) and not isinstance(max_tokens, bool) and max_tokens > 0:
         return min(base, max_tokens)
@@ -75,15 +75,15 @@ def estimate_output_tokens(tier: str, max_tokens: Any = None) -> int:
 
 
 def reasoning_allowance(level: str | None) -> int:
-    """Tokens de raciocínio presumidos para o nível (off/auto/None/desconhecido = 0)."""
+    """Presumed reasoning tokens for the level (off/auto/None/unknown = 0)."""
     return _REASONING_ALLOWANCE.get(level or "", 0)
 
 
 def estimate_cost(
     entry: Any, in_tokens: int, out_tokens: int, reasoning_tokens: int = 0
 ) -> float | None:
-    """USD estimado. Preço 0 = gratuito; None só se o cadastro não expõe preço
-    (objeto sem os atributos) — nunca para modelo normal."""
+    """Estimated USD. Price 0 = free; None only if the registry does not expose a price
+    (object without the attributes) — never for a normal model."""
     in_price = getattr(entry, "input_price_per_mtok", None)
     out_price = getattr(entry, "output_price_per_mtok", None)
     if in_price is None or out_price is None:

@@ -55,7 +55,7 @@ export default function KnowledgeGraph({ onOpenInVault }: { onOpenInVault?: (pat
         .then((r) => {
           const sorted = [...r.entities].sort((a, b) => b.degree - a.degree);
           setList(sorted);
-          // Primeira carga: abre a entidade mais conectada para o grafo nascer preenchido.
+          // First load: opens the most connected entity so the graph starts populated.
           setSelected((cur) => cur ?? sorted[0]?.id ?? null);
         })
         .catch((e) => setError(errMsg(e)));

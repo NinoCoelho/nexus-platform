@@ -3,8 +3,8 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-/** Realce de sintaxe mínimo (sem dependência): comentários, strings, números e
- * palavras-chave. Devolve segmentos { text, cls } para renderizar como spans. */
+/** Minimal syntax highlighting (no dependency): comments, strings, numbers and
+ * keywords. Returns { text, cls } segments to render as spans. */
 export type Seg = { text: string; cls?: "c" | "s" | "n" | "k" };
 
 const KW = new Set((

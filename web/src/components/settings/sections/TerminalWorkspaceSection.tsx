@@ -3,10 +3,10 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Seção "Terminal no servidor": uso/cota do /workspace e botão "Limpar workspace".
+// "Terminal on the server" section: /workspace usage/quota and the "Clear workspace" button.
 //
-// Auto-contida (mesmo padrão das outras seções): busca ao montar. Se o plano do
-// usuário não libera o terminal no servidor (`enabled: false`), só informa.
+// Self-contained (same pattern as the other sections): fetches on mount. If the user
+// plan does not allow the terminal on the server (`enabled: false`), it only informs.
 
 import { useCallback, useEffect, useState } from "react";
 

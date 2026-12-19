@@ -3,15 +3,15 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Resolvedor de raciocínio (NAIE fase 1): nível pedido × capacidade declarada
-do modelo → parâmetros enviados ao upstream.
+"""Reasoning resolver (NAIE phase 1): requested level × declared capability
+of the model → parameters sent to the upstream.
 
 Regras:
-- modelo sem reasoning_levels declarados NUNCA recebe parâmetro de raciocínio;
-- nível pedido é ajustado (clamp) ao mais próximo que o modelo declara;
-- o que o cliente já setou explicitamente no corpo vence (client_explicit);
-- provedor local usa chat_template_kwargs.enable_thinking (llama.cpp/vLLM),
-  cloud usa reasoning_effort (OpenAI-compat; 'max' vai como 'high' no fio)."""
+- a model without declared reasoning_levels NEVER receives a reasoning parameter;
+- the requested level is clamped to the nearest one the model declares;
+- what the client already set explicitly in the body wins (client_explicit);
+- a local provider uses chat_template_kwargs.enable_thinking (llama.cpp/vLLM),
+  cloud uses reasoning_effort (OpenAI-compat; 'max' goes as 'high' on the wire)."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ class Resolution(NamedTuple):
 
 
 def parse_reasoning(value: Any) -> str | None:
-    """Normaliza o nível pedido; inválido/ausente → None."""
+    """Normalizes the requested level; invalid/absent → None."""
     if not isinstance(value, str):
         return None
     v = value.strip().lower()
@@ -39,7 +39,7 @@ def parse_reasoning(value: Any) -> str | None:
 
 
 def _clamp(requested: str, declared: list[str]) -> str:
-    """Nível declarado mais próximo; empate favorece o menor (menos custo)."""
+    """Nearest declared level; a tie favors the lower one (less cost)."""
     idx = REASONING_LEVELS.index(requested)
     return min(declared, key=lambda lv: (abs(REASONING_LEVELS.index(lv) - idx),
                                          REASONING_LEVELS.index(lv)))
@@ -71,7 +71,7 @@ def resolve_reasoning(
         else:
             patch = {"reasoning_effort": "high" if effective == "max" else effective}
 
-    # cliente explícito vence: não sobrescreve o que ele já mandou
+    # explicit client wins: does not overwrite what it already sent
     if body is not None and any(k in body for k in patch):
         patch = {k: v for k, v in patch.items() if k not in body}
         reason = "client_explicit"

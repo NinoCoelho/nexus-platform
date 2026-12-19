@@ -3,9 +3,9 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Avaliação 1–5 estrelas (radiogroup acessível). O valor externo é a nota
-// 0..1 guardada (n estrelas = n/5); null = não avaliado. Clicar na estrela
-// ativa de novo (ou "limpar") volta a "não avaliado".
+// 1–5 star rating (accessible radiogroup). The external value is the stored
+// 0..1 score (n stars = n/5); null = not rated. Clicking the active star
+// again (or "clear") goes back to "not rated".
 
 import { useRef, useState } from "react";
 import { useT } from "../../i18n";
@@ -17,7 +17,7 @@ export function StarRating({
   onChange,
 }: {
   label: string;
-  /** Nota guardada 0..1; null = não avaliado. */
+  /** Stored 0..1 score; null = not rated. */
   value: number | null;
   onChange: (next: number | null) => void;
 }) {
@@ -29,8 +29,8 @@ export function StarRating({
   const shown = hover ?? focused ?? stars;
 
   function pick(n: number) {
-    // Reclicar a estrela já ativa limpa; o valor original (float) só é
-    // trocado quando o admin realmente mexe.
+    // Re-clicking the active star clears it; the original (float) value is only
+    // replaced when the admin actually changes it.
     onChange(n === stars ? null : valueFromStars(n));
   }
 

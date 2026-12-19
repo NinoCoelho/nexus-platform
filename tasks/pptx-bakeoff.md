@@ -1,81 +1,81 @@
-# Bake-off PPTX (fase 0)
+# PPTX bake-off (phase 0)
 
-Escopo: 3 briefings em pt-BR (executivo, dados, técnico), marca fictícia "acme".
-Candidatos: **A** = skill atual (pptxgenjs à mão, só deck executivo), **B** = siril9/presentation-skill padrão,
-**C** = siril9 com preset da marca acme, **D** = hands-on-deck (lint) sobre A, B e C.
-SHAs: siril9 `efd899c`, hands-on-deck `a24b996`. Tudo rodou em scratchpad; nada mudou no repo.
-Arquivos: `/private/tmp/claude-501/s/291734895852/scratchpad/bakeoff/work/{A,B,C}/`.
+Scope: 3 briefings in pt-BR (executive, data, technical), fictional brand "acme".
+Candidates: **A** = current skill (hand-written pptxgenjs, executive deck only), **B** = siril9/presentation-skill default,
+**C** = siril9 with the acme brand preset, **D** = hands-on-deck (lint) over A, B and C.
+SHAs: siril9 `efd899c`, hands-on-deck `a24b996`. Everything ran in the scratchpad; nothing changed in the repo.
+Files: `/private/tmp/claude-501/s/291734895852/scratchpad/bakeoff/work/{A,B,C}/`.
 
-## Resultado objetivo (deck executivo, 7 slides)
-| Métrica | A (à mão) | B (siril9) | C (siril9+marca) |
+## Objective results (executive deck, 7 slides)
+| Metric | A (by hand) | B (siril9) | C (siril9+brand) |
 |---|---|---|---|
-| Gráfico / tabela nativos | 1 / 1 | 1 / 1 | 1 / 1 |
-| Caixas de texto de enchimento ("Key readout", "TABLE INDEX", "Detail 1:") | **0** | 8 | 8 |
-| Achados do hands-on-deck | 3 | 31 | 29 |
-| Fonte mínima / mediana | 9 / 15 pt | 9 / 16 pt | 9 / 16 pt |
-| Rebuild idêntico (hash do XML) | sim | não testado | não testado |
-| Logo da marca no deck | não | não | **não** |
-| Cores e fonte da marca | sim | não | sim |
+| Native chart / table | 1 / 1 | 1 / 1 | 1 / 1 |
+| Filler text boxes ("Key readout", "TABLE INDEX", "Detail 1:") | **0** | 8 | 8 |
+| hands-on-deck findings | 3 | 31 | 29 |
+| Minimum / median font | 9 / 15 pt | 9 / 16 pt | 9 / 16 pt |
+| Identical rebuild (XML hash) | yes | not tested | not tested |
+| Brand logo in the deck | no | no | **no** |
+| Brand colors and font | yes | no | yes |
 
-Data e tech: só B e C (A não foi feito). Data: 2 gráficos + 1 tabela; tech: 0 gráficos + 1 tabela; 8 e 8 achados de lint.
+Data and tech: only B and C (A was not built). Data: 2 charts + 1 table; tech: 0 charts + 1 table; 8 and 8 lint findings.
 
-## O que vimos
-1. **O motor não é o diferencial; o gosto e o QA são.** O deck A, escrito com cuidado em ~100 linhas de pptxgenjs,
-   ficou visualmente melhor que B e C: sem texto inventado, cartões e tabela limpos.
-   Ressalva honesta: eu o escrevi com atenção total e com a marca nas mãos. O que o SKILL atual produz hoje, sem
-   ferramentas de QA e com instruções como "bold aesthetic", é outra coisa. Isso é o que precisa ser consertado.
-2. **siril9**: bom sistema de tokens e papéis de slide, mas (a) injeta texto de enchimento em todo slide de
-   gráfico/tabela/decisão e o próprio QA dele não pega; (b) rejeita números em pt-BR ("R$ 14,1 mi", "1,7%") no pré-voo;
-   (c) trocar a marca exige editar 3 registros (`design_tokens`, `preflight`, presets JS) e não há logo;
-   (d) renderer monolítico de 462 KB, repo de 95 MB. Copiar **conceitos**, não código.
-3. **hands-on-deck**: a geometria é confiável (achou o que existe) e o `fix`/`diff`/`inspect` valem a pena, mas
-   faz ruído: 21 dos 31 achados do B são o trilho decorativo que sangra de propósito para fora do slide.
-   Não tem nenhuma checagem semântica.
-4. **Nenhuma ferramenta pegou** o que se vê a olho: texto de enchimento, "R$ 14,1 mi" quebrando linha no cartão
-   do A, e ~45% do slide vazio. O nosso lint precisa dessas três regras.
+## What we saw
+1. **The engine is not the differentiator; taste and QA are.** Deck A, written with care in ~100 lines of pptxgenjs,
+   looked better than B and C: no invented text, clean cards and table.
+   Honest caveat: I wrote it with full attention and with the brand at hand. What the current SKILL produces today, without
+   QA tools and with instructions like "bold aesthetic", is a different story. That is what needs fixing.
+2. **siril9**: a good token system and slide roles, but (a) it injects filler text into every
+   chart/table/decision slide and its own QA does not catch it; (b) it rejects pt-BR numbers ("R$ 14,1 mi", "1,7%") in preflight;
+   (c) switching brands requires editing 3 records (`design_tokens`, `preflight`, JS presets) and there is no logo;
+   (d) a monolithic 462 KB renderer, a 95 MB repo. Copy the **concepts**, not the code.
+3. **hands-on-deck**: the geometry is reliable (it found what is really there) and `fix`/`diff`/`inspect` are worth it, but
+   it is noisy: 21 of B's 31 findings are the decorative rail that bleeds off the slide on purpose.
+   It has no semantic checks at all.
+4. **No tool caught** what is visible to the naked eye: filler text, "R$ 14,1 mi" wrapping onto a second line in A's card,
+   and ~45% of the slide empty. Our lint needs those three rules.
 
-## Decisão: o que levar
-| Fonte | Levar |
+## Decision: what to take
+| Source | Take |
 |---|---|
-| Deck A (abordagem) | Layouts próprios em pptxgenjs, lendo tokens do `brand-kit`; logo no master. É a base visual. |
-| siril9 | Outline declarativo (JSON) com **papéis** de slide; tokens/escala tipográfica; limites 24/13/11/7.5 pt; "corrija a fonte e rebuild". |
-| hands-on-deck | Lint de geometria + quase-alinhamento; `fix` com piso de legibilidade; `diff`; erros que ensinam. **Com exceção** para formas decorativas (prefixo de nome). |
-| codex-ppt / ppt-master | 12 arquétipos, título = conclusão, orçamento de texto, narrativa antes do layout. |
-| Nosso, novo | Lint semântico: texto de enchimento/placeholder, número que quebra linha, área vazia > 40%, logo ausente quando a marca tem. Suporte a números pt-BR. |
+| Deck A (approach) | Own layouts in pptxgenjs, reading tokens from the `brand-kit`; logo on the master. This is the visual foundation. |
+| siril9 | Declarative outline (JSON) with slide **roles**; tokens/type scale; 24/13/11/7.5 pt limits; "fix the source and rebuild". |
+| hands-on-deck | Geometry lint + near-alignment; `fix` with a legibility floor; `diff`; errors that teach. **With an exception** for decorative shapes (name prefix). |
+| codex-ppt / ppt-master | 12 archetypes, title = conclusion, text budget, narrative before layout. |
+| Ours, new | Semantic lint: filler/placeholder text, numbers that wrap, empty area > 40%, missing logo when the brand has one. pt-BR number support. |
 
-## Mudanças no plano
-- Fase 1 passa a partir do deck A: transformar aquele script em `build_deck.mjs` + layouts parametrizados pelo outline.
-- Fase 1 ganha as regras semânticas acima (não estavam no plano).
-- Não instalar nem vendorizar siril9 nem hands-on-deck (confirmado).
+## Plan changes
+- Phase 1 now starts from deck A: turn that script into `build_deck.mjs` + layouts parameterized by the outline.
+- Phase 1 gains the semantic rules above (they were not in the plan).
+- Do not install or vendor siril9 or hands-on-deck (confirmed).
 
-## Não verificado
-- Deck A só no briefing executivo; rebuild de B/C; renderização no PowerPoint real (só LibreOffice).
+## Not verified
+- Deck A only on the executive briefing; rebuild of B/C; rendering in real PowerPoint (LibreOffice only).
 
-## Fase 1 — entregue (aprovada em 2026-12-15)
-`core/skills/rich-pptx-design/`: `build_deck.mjs` (outline + marca → pptx, mestres com logo/rodapé/nº, 9 layouts,
-validação com erros que ensinam, build determinístico), `deck_lint.py` (geometria + semântica, mede com a fonte da marca),
-`deck_render.py` (render + zoom), `schema/outline.schema.json`, `references/example-outline.json`, SKILL.md novo (~1,6k tokens),
-`THIRD_PARTY_NOTICES.md`. Testes: `core/tests/test_pptx_lint.py` (14), `test_pptx_builder.py` (6).
+## Phase 1 — delivered (approved on 2026-12-15)
+`core/skills/rich-pptx-design/`: `build_deck.mjs` (outline + brand → pptx, masters with logo/footer/number, 9 layouts,
+validation with errors that teach, deterministic build), `deck_lint.py` (geometry + semantics, measures with the brand font),
+`deck_render.py` (render + zoom), `schema/outline.schema.json`, `references/example-outline.json`, new SKILL.md (~1.6k tokens),
+`THIRD_PARTY_NOTICES.md`. Tests: `core/tests/test_pptx_lint.py` (14), `test_pptx_builder.py` (6).
 
-Os 3 briefings do bake-off reconstruídos com o builder novo (marca acme): exec, data e tech, todos com 0 erros e 0 avisos
-no lint, sem texto de enchimento, logo no mestre, diagrama do `diagram-maker` encaixado com alt.
-Defeitos que o lint ou a revisão visual acharam no próprio builder e foram corrigidos: título de cartão quebrando em
-2 linhas, tabela com margem em unidade errada, diagrama deformado, KPIs com tamanhos diferentes, rótulos sobrepostos em gráfico de linha.
+The 3 bake-off briefings rebuilt with the new builder (acme brand): exec, data and tech, all with 0 errors and 0 warnings
+in the lint, no filler text, logo on the master, `diagram-maker` diagram embedded with alt text.
+Defects that the lint or visual review found in the builder itself and that were fixed: card title wrapping onto
+2 lines, table with a margin in the wrong unit, distorted diagram, KPIs with different sizes, overlapping labels in a line chart.
 
-Limites conhecidos: texto médio por heurística no builder (o lint confere de fato); marcas sem Georgia/Calibri instaladas
-caem em medida aproximada (avisado no lint); só PNG/JPEG; fase 2 (mais arquétipos, taste.md/narrative.md) e 3 (editar/rebrandar) pendentes.
+Known limits: average text width is a heuristic in the builder (the lint checks for real); brands without Georgia/Calibri installed
+fall back to approximate measurement (flagged in the lint); PNG/JPEG only; phase 2 (more archetypes, taste.md/narrative.md) and 3 (edit/rebrand) pending.
 
-## Fase 2 — entregue
-15 layouts (novos: agenda, big_stat, process, quote, split, closing), `references/{layouts,narrative,taste}.md`,
-`example-outline-pitch.json` + imagem de exemplo, schema atualizado. O lint achou 4 defeitos meus nos layouts novos
-(imagem `cover` com dimensões invertidas, fonte do título do split, rodapé coberto, aspas sobrepostas), todos corrigidos.
+## Phase 2 — delivered
+15 layouts (new: agenda, big_stat, process, quote, split, closing), `references/{layouts,narrative,taste}.md`,
+`example-outline-pitch.json` + example image, updated schema. The lint found 4 defects of mine in the new layouts
+(`cover` image with swapped dimensions, split title font, covered footer, overlapping quotes), all fixed.
 
-## Fase 3 — entregue
-`scripts/deck_edit.py`: inspect, colors, set-text, swap-image, replace-color, rebrand (cores, fontes, logo; avisa se o logo antigo
-fica), apply (tudo ou nada), diff, fix (cresce a caixa, senão reduz a fonte até o piso; re-mede; RESÍDUO e exit 2 para o que não dá).
-Testes: `core/tests/test_pptx_edit.py` (9). Verificado visualmente: rebrand acme -> cliente2 (cores, fontes e gráfico trocados).
+## Phase 3 — delivered
+`scripts/deck_edit.py`: inspect, colors, set-text, swap-image, replace-color, rebrand (colors, fonts, logo; warns if the old logo
+remains), apply (all or nothing), diff, fix (grows the box, otherwise shrinks the font down to the floor; re-measures; RESIDUE and exit 2 for what cannot be fixed).
+Tests: `core/tests/test_pptx_edit.py` (9). Verified visually: rebrand acme -> cliente2 (colors, fonts and chart swapped).
 
-## Fase 4 — integração
-Dependências de sistema já estavam no manifesto (node, pptxgenjs, soffice, pdftoppm); `python-pptx` vem do requirements.txt da skill.
-Prerequisitos do SKILL.md usam `soffice --version` (executa o binário, pega o shim quebrado). diagram-maker aponta para o fluxo novo.
-Suíte relacionada: 99 testes passando (com python-pptx, Pillow, python-docx, openpyxl).
+## Phase 4 — integration
+System dependencies were already in the manifest (node, pptxgenjs, soffice, pdftoppm); `python-pptx` comes from the skill's requirements.txt.
+The SKILL.md prerequisites use `soffice --version` (it runs the binary, catching the broken shim). diagram-maker points to the new flow.
+Related suite: 99 tests passing (with python-pptx, Pillow, python-docx, openpyxl).

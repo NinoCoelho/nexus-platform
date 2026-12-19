@@ -4,14 +4,14 @@
 // Commercial use requires a separate license.
 
 /**
- * Links `vault://…` nas respostas do assistente: em vez de navegar, abrem um
- * popup com a nota (markdown em serifa, imagem, PDF ou download). Porta
- * enxuta de `nexus/ui/src/components/vaultLink.tsx`.
+ * `vault://…` links in assistant answers: instead of navigating, they open a
+ * popup with the note (markdown in serif, image, PDF or download). Lean
+ * port of `nexus/ui/src/components/vaultLink.tsx`.
  *
- * O caminho vem do modelo e às vezes é a forma curta de uma nota gravada no
- * escopo da conversa (`research/x.md` → `sessions/{sid}/research/x.md`); por
- * isso o popup manda o `session_id` e mostra o caminho efetivo que o servidor
- * devolve.
+ * The path comes from the model and is sometimes the short form of a note saved in the
+ * conversation scope (`research/x.md` → `sessions/{sid}/research/x.md`);
+ * that is why the popup sends the `session_id` and shows the effective path the server
+ * returns.
  */
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
@@ -26,7 +26,7 @@ import { errorMessage, useT } from "../../i18n";
 import "../../styles/vault.css";
 import "../../styles/vault-link.css";
 
-/** Caminho do vault normalizado, ou null se o href não aponta para o vault. */
+/** Normalized vault path, or null if the href does not point to the vault. */
 export function asVaultPath(href: string | undefined): string | null {
   if (!href) return null;
   const decode = (s: string) => {
@@ -39,7 +39,7 @@ export function asVaultPath(href: string | undefined): string | null {
   return null;
 }
 
-/** urlTransform do ReactMarkdown: preserva `vault:` e `kb:` (citações da KB), bloqueia esquemas perigosos. */
+/** ReactMarkdown urlTransform: preserves `vault:` and `kb:` (KB citations), blocks dangerous schemes. */
 export function vaultUrlTransform(url: string): string {
   if (/^(?:vault|kb):/i.test(url)) return url;
   if (/^\s*(?:javascript|data|vbscript):/i.test(url)) return "";
@@ -49,7 +49,7 @@ export function vaultUrlTransform(url: string): string {
 type Ctx = { sessionId: string | null; onOpenInVault?: (path: string) => void };
 const VaultLinkContext = createContext<Ctx>({ sessionId: null });
 
-/** Navega para um arquivo no vault (undefined fora do chat completo). */
+/** Navigates to a file in the vault (undefined outside the full chat). */
 export function useOpenInVault(): ((path: string) => void) | undefined {
   return useContext(VaultLinkContext).onOpenInVault;
 }
@@ -68,7 +68,7 @@ export function VaultSessionScope({ sessionId, children }: { sessionId?: string 
   );
 }
 
-/** Componente `a` do ReactMarkdown: vault → botão com popup; resto → nova aba. */
+/** ReactMarkdown `a` component: vault → button with popup; rest → new tab. */
 export function MarkdownLink({ href, children }: { href?: string; children?: ReactNode }) {
   const { t } = useT();
   const path = asVaultPath(href);

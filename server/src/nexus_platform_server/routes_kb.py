@@ -3,13 +3,13 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""/kb — Base de Conhecimento global (usuário) e /internal/kb (worker).
+"""/kb — global Knowledge Base (user) and /internal/kb (worker).
 
-Leitura: por grant de grupo no espaço (ou ACL Entra no SharePoint); escrita:
-master/kb-editor. Toda leitura passa por `Access` calculado AQUI, por
-requisição, e é aplicada na consulta — 404 idêntico para inexistente e
-proibido (não vaza existência). O worker nunca lê arquivos da KB: consulta o
-gateway com o token de instância, que resolve o usuário dono do worker.
+Read: by group grant on the space (or Entra ACL on SharePoint); write:
+master/kb-editor. Every read goes through an `Access` computed HERE, per
+request, and is applied in the query — identical 404 for nonexistent and
+forbidden (existence doesn't leak). The worker never reads KB files: it queries the
+gateway with the instance token, which resolves the user who owns the worker.
 """
 
 from __future__ import annotations
@@ -109,7 +109,7 @@ def _err(exc: KbError) -> ApiProblem:
     return ApiProblem(exc.status, str(exc), code=exc.code, params=exc.params)
 
 
-# --- usuário ---------------------------------------------------------------
+# --- user ------------------------------------------------------------------
 
 
 @router.get("/kb/tree")
@@ -191,7 +191,7 @@ def kb_delete_space(space: str, request: Request) -> dict[str, Any]:
 
 @router.get("/kb/grants")
 def kb_grants(request: Request) -> dict[str, Any]:
-    """Grants por espaço (subject = id do grupo ou "*") — só master."""
+    """Grants per space (subject = group id or "*") — master only."""
     _master(request)
     ent = _enabled(request)
     grants = ent.estore.kb_grants()
@@ -218,7 +218,7 @@ def kb_set_grants(space: str, payload: GrantsPayload, request: Request) -> dict[
     return {"space": name, "subjects": sorted(set(payload.subjects))}
 
 
-# --- propostas do agente: revisão humana (master / kb-editor) -----------------
+# --- agent proposals: human review (master / kb-editor) -----------------------
 
 
 @router.get("/kb/proposals")
@@ -252,7 +252,7 @@ def kb_proposal_approve(pid: str, payload: DecidePayload, request: Request) -> d
     try:
         if ent.kb.doc_exists(space, path) and not payload.overwrite:
             raise KbError("document already exists", 409, code="kb_doc_exists")
-        # reserva a decisão ANTES de gravar: duplo clique não publica duas vezes
+        # reserve the decision BEFORE writing: a double click does not publish twice
         if not ent.estore.kb_proposal_decide(pid, "approved", principal.user_id, payload.note):
             raise ApiProblem(404, "proposal not found or already decided", code="kb_proposal_not_found")
         try:
@@ -274,7 +274,7 @@ def kb_proposal_reject(pid: str, payload: DecidePayload, request: Request) -> di
     return {"rejected": pid}
 
 
-# --- worker (token efêmero de instância) -----------------------------------
+# --- worker (ephemeral instance token) -----------------------------------
 
 
 def _worker_user(request: Request) -> tuple[Any, dict[str, Any]] | JSONResponse:
@@ -286,7 +286,7 @@ def _worker_user(request: Request) -> tuple[Any, dict[str, Any]] | JSONResponse:
     platform = _platform(request)
     user = platform.store.get_user(handle.user_id)
     if not user or user["status"] != "active" or not platform.enterprise.config.enterprise.kb.enabled:
-        return JSONResponse({"ok": False, "error": "kb indisponível"}, status_code=403)
+        return JSONResponse({"ok": False, "error": "kb unavailable"}, status_code=403)
     return platform.enterprise, user
 
 
@@ -315,10 +315,10 @@ def internal_read(payload: ReadPayload, request: Request) -> JSONResponse:
 
 @router.post("/internal/kb/propose")
 def internal_propose(payload: ProposePayload, request: Request) -> JSONResponse:
-    """O agente NÃO publica: cria uma proposta pendente que master/kb-editor revisa.
+    """The agent does NOT publish: it creates a pending proposal that master/kb-editor reviews.
 
-    O destino é só uma sugestão (o revisor pode trocar); o conteúdo é dado não
-    confiável e só entra na KB depois de aprovado por um humano.
+    The destination is only a suggestion (the reviewer may change it); the content is untrusted
+    data and only enters the KB after being approved by a human.
     """
     from .knowledge import clean_doc_path, clean_space
 
@@ -337,7 +337,7 @@ def internal_propose(payload: ProposePayload, request: Request) -> JSONResponse:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=exc.status)
     if ent.estore.kb_proposals_pending_count(user["id"]) >= MAX_PENDING_PER_USER:
         return JSONResponse(
-            {"ok": False, "error": f"limite de {MAX_PENDING_PER_USER} propostas pendentes; aguarde a revisão"},
+            {"ok": False, "error": f"limit of {MAX_PENDING_PER_USER} pending proposals; wait for the review"},
             status_code=429,
         )
     prop = ent.estore.kb_proposal_add(

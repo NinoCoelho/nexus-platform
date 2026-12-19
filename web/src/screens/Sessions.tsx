@@ -3,16 +3,16 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Tela de Sessões (#/sessions) — overview de todas as conversas com ações.
+// Sessions screen (#/sessions) — overview of all conversations with actions.
 //
-// Consome GET /api/sessions/overview (contrato pinado em apiSessions.ts) e as
-// rotas de sessão já existentes no worker (archive / archive-bulk /
-// clear-context). O endpoint de overview pode ainda não existir (404) — a
-// tela trata como estado local, nunca quebra.
+// Consumes GET /api/sessions/overview (contract pinned in apiSessions.ts) and the
+// session routes that already exist in the worker (archive / archive-bulk /
+// clear-context). The overview endpoint may not exist yet (404) — the
+// screen treats it as local state and never breaks.
 //
-// Padrões de UX: linha inteira clicável abre diálogo (zero edição inline),
-// diálogo wide com seções h3 uppercase + ajuda muted + rodapé "Fechar",
-// ações em massa via checkbox, busca/filtros client-side.
+// UX patterns: whole row is clickable and opens a dialog (zero inline editing),
+// wide dialog with uppercase h3 sections + muted help + "Close" footer,
+// bulk actions via checkbox, client-side search/filters.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -44,7 +44,7 @@ export default function Sessions({ onOpenInChat }: { onOpenInChat: (sessionId: s
   const [botFilter, setBotFilter] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [dialogFor, setDialogFor] = useState<SessionOverview | null>(null);
-  // alvos do clear-context (1 via diálogo, N via massa) — sempre passa pelo ConfirmDialog
+  // clear-context targets (1 via dialog, N via bulk) — always goes through ConfirmDialog
   const [confirmClear, setConfirmClear] = useState<SessionOverview[] | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -65,7 +65,7 @@ export default function Sessions({ onOpenInChat }: { onOpenInChat: (sessionId: s
     void load();
   }, [load]);
 
-  /** Recarrega e mantém o diálogo sincronizado com o dado atualizado. */
+  /** Reloads and keeps the dialog in sync with the updated data. */
   const refresh = useCallback(async () => {
     try {
       const fresh = await fetchSessionsOverview(200);
@@ -120,7 +120,7 @@ export default function Sessions({ onOpenInChat }: { onOpenInChat: (sessionId: s
   const allSelected = filteredIds.length > 0 && filteredIds.every((id) => selected.has(id));
   const someSelected = filteredIds.some((id) => selected.has(id));
 
-  // ---- seleção -----------------------------------------------------------
+  // ---- selection ---------------------------------------------------------
 
   const toggleOne = (id: string) => {
     setSelected((prev) => {
@@ -145,7 +145,7 @@ export default function Sessions({ onOpenInChat }: { onOpenInChat: (sessionId: s
     });
   };
 
-  // ---- ações em massa ----------------------------------------------------
+  // ---- bulk actions ------------------------------------------------------
 
   const selectedTargets = useMemo(
     () => (sessions ?? []).filter((s) => selected.has(s.session_id)),
@@ -218,7 +218,7 @@ export default function Sessions({ onOpenInChat }: { onOpenInChat: (sessionId: s
     }
   };
 
-  // ---- ações do diálogo --------------------------------------------------
+  // ---- dialog actions ----------------------------------------------------
 
   const toggleArchiveSingle = async (s: SessionOverview) => {
     setBusy(true);
@@ -341,7 +341,7 @@ export default function Sessions({ onOpenInChat }: { onOpenInChat: (sessionId: s
             ))}
           </div>
         ) : sessions === null ? (
-          // falha de carga (404 do overview, rede…) — o banner acima explica o porquê
+          // load failure (overview 404, network...) — the banner above explains why
           <EmptyState message={t("sessions.empty.loadFailed")} action={{ label: t("sessions.empty.retry"), onClick: () => void load() }} />
         ) : sessions.length === 0 && !loadError ? (
           <EmptyState message={t("sessions.empty.none")} action={{ label: t("sessions.refresh"), onClick: () => void load() }} />
@@ -451,7 +451,7 @@ export default function Sessions({ onOpenInChat }: { onOpenInChat: (sessionId: s
   );
 }
 
-/* ---- diálogo de detalhes (wide — metadados, nunca transcript) ---------- */
+/* ---- details dialog (wide — metadata, never transcript) ---------------- */
 
 function SessionDialog({
   session,
@@ -564,7 +564,7 @@ function SessionDialog({
 
 /* ---- helpers locais ----------------------------------------------------- */
 
-/** Datas relativas: "há 5 min", "ontem", absoluto > 7 dias. */
+/** Relative dates: "5 min ago", "yesterday", absolute > 7 days. */
 function fmtRelative(iso: string): string {
   const then = new Date(iso).getTime();
   if (!Number.isFinite(then)) return "—";

@@ -5,8 +5,8 @@
 
 import SwiftUI
 
-/// Quadro kanban: colunas roláveis com snap, cartões com prioridade/etiquetas/prazo,
-/// mover por arrastar ou menu, editar e criar cartões.
+/// Kanban board: scrollable columns with snap, cards with priority/labels/due date,
+/// move by drag or menu, edit and create cards.
 struct KanbanView: View {
     let path: String
     @Environment(ServerStore.self) private var servers
@@ -181,7 +181,7 @@ private struct CardRow: View {
             }
         case "done": Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.zoneOk)
         case "failed":
-            // Falhou depois dos retries automáticos: o ícone abre o retry manual.
+            // Failed after the automatic retries: the icon opens the manual retry.
             Menu {
                 if let why = Self.errorText(card.error) { Text(why) }
                 if card.session_id != nil {
@@ -331,7 +331,7 @@ private struct NewCardSheet: View {
     }
 }
 
-/// Datas "YYYY-MM-DD" / ISO do vault.
+/// "YYYY-MM-DD" / ISO dates from the vault.
 enum DateParsing {
     private static let dayFmt: DateFormatter = {
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX"); return f

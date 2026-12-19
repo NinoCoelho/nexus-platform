@@ -21,7 +21,7 @@ test("config vazio: bar infere x e y_fields", () => {
   assert.deepEqual(n.columns.map((c) => c.name), ["mes", "total"]);
 });
 
-test("config explícito é preservado", () => {
+test("explicit config is preserved", () => {
   const n = normalizeViz({ ...real, config: { x_field: "total", y_field: "total" } }, "line");
   assert.equal(n.config.x_field, "total");
   assert.equal(n.config.y_fields, undefined);
@@ -39,7 +39,7 @@ test("linhas vazias permanecem vazias", () => {
   assert.equal(n.rows.length, 0);
 });
 
-test("números como string viram number", () => {
+test("numbers as strings become number", () => {
   const n = normalizeViz({ columns: real.columns, rows: [{ mes: "A", total: "1200" }, { mes: "B", total: "5" }] }, "bar");
   assert.equal(n.rows[0].total, 1200);
   assert.deepEqual(n.config.y_fields, ["total"]);

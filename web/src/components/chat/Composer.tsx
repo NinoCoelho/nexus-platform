@@ -31,7 +31,7 @@ type Props = {
   compactedAt: Date | null;
   chatModel: string;
   onModel: (m: string) => void;
-  /** Modelo do modo execução + setter: no modo plano o seletor vira matriz Plano × Execução. */
+  /** Execution-mode model + setter: in plan mode the picker becomes a Plan × Execution matrix. */
   executeModel: string;
   onExecuteModel: (m: string) => void;
   onModelDefaults: (d: RoleDefaults) => void;
@@ -46,7 +46,7 @@ type Props = {
   onStop: () => void;
 };
 
-/** Caixa de composição: anexos, @menções, comandos "/", fila e envio/parada. */
+/** Composer box: attachments, @mentions, "/" commands, queue and send/stop. */
 export function Composer(p: Props) {
   const { t } = useT();
   const { bot, input, att, busy } = p;
@@ -55,7 +55,7 @@ export function Composer(p: Props) {
   const [caret, setCaret] = useState(0);
   const picker = usePicker(input, caret, p.bots);
 
-  // cresce com o conteúdo (inclusive quando o texto volta por rewind/cancelar)
+  // grows with the content (including when the text returns via rewind/cancel)
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;

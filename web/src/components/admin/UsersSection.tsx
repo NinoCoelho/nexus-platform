@@ -3,10 +3,10 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Usuários + Convites — um padrão: toolbar (busca + "Novo convite"),
-// tabela clicável (linha abre o UserDialog — revogar sessões e resetar quota
-// vivem lá, não na linha). Skills e quota NUNCA se configuram por usuário:
-// tudo vive no grupo (UserDialog/GroupDialog).
+// Users + Invites — one pattern: toolbar (search + "New invite"),
+// clickable table (row opens the UserDialog — revoking sessions and resetting quota
+// live there, not in the row). Skills and quota are NEVER configured per user:
+// everything lives on the group (UserDialog/GroupDialog).
 
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api";
@@ -64,7 +64,7 @@ export default function UsersSection({
     void refreshInvites();
   }, [refreshInvites]);
 
-  // Grupos para o select do UserDialog (o diálogo em si busca o resto).
+  // Groups for the UserDialog select (the dialog itself fetches the rest).
   useEffect(() => {
     let cancelled = false;
     api<GroupRow[]>("GET", "/admin/groups").then(
@@ -72,7 +72,7 @@ export default function UsersSection({
         if (!cancelled) setGroups(gs);
       },
       () => {
-        /* select fica vazio; erro aparece no uso das outras seções */
+        /* select stays empty; error shows up when using the other sections */
       },
     );
     return () => {
@@ -213,7 +213,7 @@ export default function UsersSection({
         />
       )}
 
-      {/* Convite: criação em diálogo (nunca inline), link mostrado uma vez. */}
+      {/* Invite: creation in a dialog (never inline), link shown once. */}
       <Dialog
         open={inviteOpen}
         title={t("org.users.newInvite")}
@@ -240,7 +240,7 @@ export default function UsersSection({
           <span>{t("org.users.inviteeEmail")}</span>
           <input
             value={inviteEmail}
-            placeholder="nome@empresa.com"
+            placeholder="name@company.com"
             onChange={(e) => setInviteEmail(e.target.value)}
           />
         </label>
@@ -261,7 +261,7 @@ export default function UsersSection({
         )}
       </Dialog>
 
-      {/* Detalhe do convite (linha clicável): token + status + expiração. */}
+      {/* Invite detail (clickable row): token + status + expiry. */}
       <Dialog
         open={inviteDetail !== null}
         title={t("org.users.inviteDialog", { email: inviteDetail?.email ?? "" })}

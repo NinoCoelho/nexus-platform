@@ -3,30 +3,30 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Reaper de processos órfãos — pid files sem dono vivo.
+"""Orphan process reaper — pid files without a live owner.
 
-Workers órfãos são o pior estado do sistema: consomem CPU/RAM do host e
-servem token que o gateway já esqueceu (invariante nº 9 em espírito — nada
-acumula entre reinícios). Dois gatilhos, uma regra: pid file sem handle
-registrado morre.
+Orphan workers are the worst state of the system: they consume host CPU/RAM and
+serve a token the gateway has already forgotten (invariant no. 9 in spirit — nothing
+accumulates across restarts). Two triggers, one rule: a pid file without a registered
+handle dies.
 
-* boot do gateway (:func:`reap_orphans`) — tudo que sobrou do restart;
-* sweep periódico (:func:`reap_stray_pid_files`) — spawns que morreram no
-  meio, cujo pid file ficou para trás.
+* gateway boot (:func:`reap_orphans`) — everything left over from the restart;
+* periodic sweep (:func:`reap_stray_pid_files`) — spawns that died in the
+  middle, whose pid file was left behind.
 
-**Adotar não é opção, é intencional** (decisão de design): o estado de um
-worker é efêmero — o token da instância morreu com o gateway antigo, as
-sessões vivem no SQLite do usuário e o gateway re-spawna on demand. Um
-worker órfão "adotado" seria um processo servindo token que ninguém consegue
-revogar.
+**Adopting is not an option, it is intentional** (design decision): a
+worker's state is ephemeral — the instance token died with the old gateway, the
+sessions live in the user's SQLite and the gateway re-spawns on demand. An
+"adopted" orphan worker would be a process serving a token nobody can
+revoke.
 
-Defeito observado ao vivo (2026-12-13): após ``launchctl kickstart -k`` do
-gateway, um worker ficou vivo com PPID 1. O SIGTERM sozinho não bastou — o
-uvicorn do worker encerra graciosamente e ESPERA conexões abertas (SSE preso
-sem timeout segura o shutdown para sempre). Agora o reaper escala
-SIGTERM → SIGKILL após uma carência curta (o mesmo contrato do
-``_terminate`` do supervisor), e o worker limita o shutdown gracioso a 10s
-(``timeout_graceful_shutdown``) — as duas metades do mesmo conserto.
+Defect observed live (2026-12-13): after ``launchctl kickstart -k`` of the
+gateway, a worker stayed alive with PPID 1. SIGTERM alone was not enough — the
+worker's uvicorn shuts down gracefully and WAITS for open connections (an SSE stuck
+without a timeout holds the shutdown forever). Now the reaper escalates
+SIGTERM → SIGKILL after a short grace period (the same contract as the supervisor's
+``_terminate``), and the worker caps graceful shutdown at 10s
+(``timeout_graceful_shutdown``) — the two halves of the same fix.
 """
 
 from __future__ import annotations
@@ -40,13 +40,13 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-# SIGTERM → carência → SIGKILL. Orfão não tem valor em drain elegante: melhor
-# 3s de graça do que um processo preso para sempre.
+# SIGTERM → grace period → SIGKILL. An orphan has no value in an elegant drain: better
+# 3s of grace than a process stuck forever.
 _GRACE_SECS = 3.0
 
 
 def reap_orphans(ipc_dir: Path) -> None:
-    """Gateway reiniciou ⇒ workers antigos ficaram órfãos (tokens perdidos)."""
+    """Gateway restarted ⇒ old workers became orphans (tokens lost)."""
     if not ipc_dir.exists():
         return
     pairs: list[tuple[Path, int]] = []
@@ -64,10 +64,10 @@ def reap_stray_pid_files(
     live_pids: set[int],
     in_flight: set[str],
 ) -> None:
-    """Mata workers cujo pid file não corresponde a handle nem a spawn em voo.
+    """Kills workers whose pid file matches neither a handle nor an in-flight spawn.
 
-    ``in_flight`` carrega os user_ids com spawn em andamento — matar esse
-    processo seria matar o filho que o supervisor acabou de nascer esperando.
+    ``in_flight`` carries the user_ids with a spawn in progress — killing that
+    process would mean killing the child the supervisor just spawned and is waiting for.
     """
     if not ipc_dir.exists():
         return
@@ -75,7 +75,7 @@ def reap_stray_pid_files(
     for pid_file in ipc_dir.glob("*.pid"):
         uid = pid_file.stem
         if uid in in_flight:
-            continue  # spawn em voo — não matar
+            continue  # spawn in flight — do not kill
         with contextlib.suppress(Exception):
             pid = int(pid_file.read_text(encoding="utf-8").strip())
             if pid not in live_pids:
@@ -84,7 +84,7 @@ def reap_stray_pid_files(
 
 
 def _terminate_stale(pairs: list[tuple[Path, int]]) -> None:
-    """SIGTERM em todos, carência única, SIGKILL nos sobreviventes."""
+    """SIGTERM to all, a single grace period, SIGKILL on the survivors."""
     if not pairs:
         return
     for _path, pid in pairs:
@@ -105,4 +105,4 @@ def _alive(pid: int) -> bool:
     with contextlib.suppress(ProcessLookupError):
         os.kill(pid, 0)
         return True
-    return False  # EPERM significa vivo, mas pid files só saem do próprio host
+    return False  # EPERM means alive, but pid files only leave from the host itself

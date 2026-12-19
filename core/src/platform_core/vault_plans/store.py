@@ -19,8 +19,8 @@ from .parser import _slug, parse, serialize
 
 
 def step_text(raw: Any) -> str:
-    """Texto do passo. O modelo às vezes manda ``{"id","text"}`` (ou o repr
-    Python disso) em vez de string; extrai só o ``text``."""
+    """Step text. The model sometimes sends ``{"id","text"}`` (or the Python
+    repr of it) instead of a string; extracts only the ``text``."""
     if isinstance(raw, dict):
         return str(raw.get("text") or raw.get("step") or "").strip()
     s = str(raw).strip()

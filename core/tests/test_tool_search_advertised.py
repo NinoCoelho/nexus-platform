@@ -105,7 +105,7 @@ def _hist(*names):
 
 
 def test_history_tools_are_readvertised_after_restart(reg) -> None:
-    # worker "reiniciou": nada descoberto, mas o histórico já usou tools ocultas
+    # worker "restarted": nothing discovered, but the history already used hidden tools
     assert "kanban_manage" not in tool_discovery.advertised_spec_names()
     added = tool_discovery.seed_sticky_from_history(
         "sess-1", _hist("vault_read", "kanban_manage", "ocr_image", "inexistente", "kanban_manage"))
@@ -119,7 +119,7 @@ def test_seed_is_idempotent_and_respects_cap(reg, monkeypatch) -> None:
     assert tool_discovery.seed_sticky_from_history("sess-1", _hist("kanban_manage")) == []
     monkeypatch.setattr(tool_discovery, "_STICKY_MAX", len(tool_discovery._CORE) + 1)
     got = tool_discovery.seed_sticky_from_history("sess-1", _hist("ocr_image", "datatable_manage"))
-    assert got == []  # só 1 vaga e já ocupada por kanban_manage
+    assert got == []  # only 1 slot and already taken by kanban_manage
 
 
 MASTER = ("nexus_sessions", "session_dispatch", "bot_config", "teams")

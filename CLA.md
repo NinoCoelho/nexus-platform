@@ -32,8 +32,21 @@ dual-license** Your Contribution and derivative works of it, **under any
 license terms**, including the Nexus Community License, a commercial
 license, or a proprietary license.
 
-TODO(LEGAL): Consider whether the grant should be exclusive, or a full
-assignment, to support relicensing and enforcement.
+**Fallback assignment.** If, in some jurisdiction, the license above is
+not effective or does not let the Owner relicense, You instead assign to
+the Owner, to the extent the law allows, all rights in the Contribution
+that are needed for that purpose, and You keep a non-exclusive, perpetual
+license back to use Your own Contribution for any purpose.
+
+TODO(LEGAL): Owner-approved structure (2026-12-19): a
+broad non-exclusive license plus a conditional assignment fallback,
+instead of a mandatory full assignment. Reason: moral rights (for example
+under Brazilian Lei 9.610/98) cannot be assigned, a license plus waiver
+covers relicensing and dual-licensing, and contributors are less
+reluctant. Counsel to decide whether a mandatory assignment, an
+exclusive license, or this structure is best, and to review enforcement
+(only the Owner, or a successor, can sue for infringement under a
+non-exclusive license).
 
 ## 3. Patent license
 
@@ -78,6 +91,6 @@ There is **no automated CLA system**. Agreement is recorded manually by the
 maintainer (a written confirmation in the pull request, or a signed copy).
 TODO(LEGAL): Define the exact confirmation wording and record-keeping.
 
-Governing law and venue: TODO(LEGAL).
+Governing law and venue: the laws of the United States and of the State of Delaware, with the courts located there (owner-approved 2026-12-19; same as the LICENSE). TODO(LEGAL): Counsel to confirm.
 
 LEGAL REVIEW REQUIRED — This CLA is a draft and must be reviewed by qualified software/IP counsel before accepting external contributions.

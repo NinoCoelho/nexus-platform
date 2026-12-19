@@ -13,7 +13,7 @@ const mk = (status, steps) => JSON.stringify({
     phases: [{ name: "P1", gate: "auto", exit_check: "ok", steps }] },
 });
 
-test("parsePlanResult lê o plano e normaliza campos", () => {
+test("parsePlanResult reads the plan and normalizes fields", () => {
   const r = parsePlanResult(mk("draft", [{ id: "1.1", text: "a", status: "weird" }]));
   assert.equal(r.path, "plans/a.md");
   assert.equal(r.plan.phases[0].steps[0].status, "open");
@@ -27,7 +27,7 @@ test("parsePlanResult rejeita erro, null e lixo", () => {
   assert.equal(parsePlanResult(undefined), null);
 });
 
-test("latestPlan pega o último resultado válido de plan", () => {
+test("latestPlan picks the last valid plan result", () => {
   const steps = [
     { name: "plan", result: mk("draft", [{ id: "1.1", text: "a", status: "open" }]) },
     { name: "bash", result: "x" },
@@ -46,7 +46,7 @@ test("planProgress conta done e skipped", () => {
   assert.deepEqual(planProgress(r.plan), { done: 2, total: 4 });
 });
 
-test("latestPlan expõe abandoned (cartão sem ações)", () => {
+test("latestPlan exposes abandoned (card without actions)", () => {
   const r = latestPlan([{ name: "plan", result: mk("abandoned", [{ id: "1.1", text: "a", status: "open" }]) }]);
   assert.equal(r.plan.status, "abandoned");
 });

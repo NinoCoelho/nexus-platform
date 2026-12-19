@@ -3,10 +3,10 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""/admin/routing — observabilidade do roteamento NAIE (fase 4).
+"""/admin/routing — observability of NAIE routing (phase 4).
 
-Somente master. Lê o audit trail `routing_decisions` (metadados de roteamento,
-nunca conteúdo de mensagem): estado do gateway, decisões paginadas e resumo.
+Master only. Reads the `routing_decisions` audit trail (routing metadata,
+never message content): gateway state, paginated decisions and summary.
 """
 
 from __future__ import annotations
@@ -34,8 +34,8 @@ admin_router = APIRouter(prefix="/admin/routing")
 
 
 def _view(row: dict[str, Any]) -> dict[str, Any]:
-    """Linha do DB → item da API: candidates parseado (None se ausente ou
-    ilegível), sem o JSON cru."""
+    """DB row → API item: candidates parsed (None if absent or
+    unreadable), without the raw JSON."""
     out = dict(row)
     raw = out.pop("candidates_json", None)
     try:
@@ -59,7 +59,7 @@ def _status(request: Request) -> dict[str, Any]:
         "shadow": bool(getattr(config, "shadow", False)),
         "max_total_attempts": int(config.max_total_attempts),
         "retention_days": ROUTING_RETENTION_DAYS,
-        # NAIE 5: classificador de complexidade servido (+ sombra, se houver)
+        # NAIE 5: served complexity classifier (+ shadow, if any)
         "classifier": {
             **get_runtime(effective_classifier_cfg(platform)).status(),
             "source": "panel" if override else "toml",
@@ -70,9 +70,9 @@ def _status(request: Request) -> dict[str, Any]:
 
 @admin_router.put("/classifier")
 def set_classifier(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
-    """Escolhe o classificador pelo painel (heuristic | spawn_router | onnx).
-    Vale em todos os processos em poucos segundos, sem restart. O heurístico
-    continua sendo o fallback determinístico de qualquer implementação."""
+    """Chooses the classifier from the panel (heuristic | spawn_router | onnx).
+    Takes effect in all processes within a few seconds, without a restart. The heuristic
+    remains the deterministic fallback of any implementation."""
     _master(request)
     platform = request.app.state.platform
     try:
@@ -88,15 +88,15 @@ def set_classifier(request: Request, body: dict[str, Any] = Body(...)) -> dict[s
     invalidate_override_cache(platform)
     if cfg.implementation == "spawn_router":
         try:
-            get_runtime(cfg).prepare()  # download em segundo plano
+            get_runtime(cfg).prepare()  # background download
         except Exception:
-            pass  # o heurístico serve enquanto isso; o status mostra o motivo
+            pass  # the heuristic serves meanwhile; the status shows the reason
     return _status(request)
 
 
 @admin_router.delete("/classifier")
 def reset_classifier(request: Request) -> dict[str, Any]:
-    """Remove o override do painel: volta ao [routing.classifier] do TOML."""
+    """Removes the panel override: goes back to the TOML's [routing.classifier]."""
     _master(request)
     platform = request.app.state.platform
     platform.store.delete_global_setting(OVERRIDE_KEY)

@@ -6,8 +6,8 @@
  */
 
 /* Visualizador de dashboards (/d/<slug>) — prefixo dash- */
-/* O wrapper define --brand-* (branding.ts, com fallback no tema); aqui eles viram os tokens do tema.
-   Só no escopo do wrapper: fora dele --brand-* não existe e o mapeamento anularia --bg. */
+/* The wrapper defines --brand-* (branding.ts, with theme fallback); here they become the theme tokens.
+   Only within the wrapper scope: outside it --brand-* does not exist and the mapping would nullify --bg. */
 .dash-brand-scope .dash-screen { --bg: var(--brand-background); --surface: var(--brand-surface); --text: var(--brand-text); --accent: var(--brand-primary); --accent-hover: var(--brand-primary); --font-ui: var(--brand-font); }
 .dash-brand-scope .dash-screen.is-branded { --aw-c1: var(--brand-primary); --aw-c2: var(--brand-accent); }
 .dash-screen { min-height: 100vh; background: var(--bg); color: var(--text); font-family: var(--font-ui); display: flex; flex-direction: column; }
@@ -47,15 +47,15 @@
 .dash-cal time { color: var(--text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .dash-cal li.is-done span { text-decoration: line-through; opacity: .6; }
 
-/* Modo TV: tela cheia, sem controles; cursor some após inatividade */
+/* TV mode: full screen, no controls; cursor hides after inactivity */
 .dash-screen.is-tv .dash-grid { --dash-unit: calc((100vh - 80px) / 12); }
 .dash-screen.is-idle, .dash-screen.is-idle * { cursor: none; }
-/* Tooltip de gráfico: nunca captura o mouse e some no quiosque (senão fica preso na tela sem cursor) */
+/* Chart tooltip: never captures the mouse and hides in kiosk mode (otherwise it gets stuck on screen with no cursor) */
 .dash-screen .recharts-tooltip-wrapper { pointer-events: none; }
 .dash-screen.is-tv .recharts-tooltip-wrapper, .dash-screen.is-idle .recharts-tooltip-wrapper { visibility: hidden !important; }
 .dash-screen.is-tv .recharts-tooltip-cursor, .dash-screen.is-idle .recharts-tooltip-cursor { display: none; }
 
-/* Visão compacta: coluna única, na ordem y,x (a ordem do DOM já é y,x) */
+/* Compact view: single column, in y,x order (DOM order is already y,x) */
 @media (max-width: 720px) {
   .dash-grid { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; padding: 8px 12px 16px; }
   .dash-screen .dash-widget { grid-column: 1 / -1; grid-row: auto; min-height: calc(var(--dash-h, 4) * 40px); }
@@ -142,7 +142,7 @@
 .de-import-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
 .de-import-list small { color: var(--text-muted); margin-left: 6px; }
 
-/* Título editável, aprovação pendente e selo na lista */
+/* Editable title, pending approval and badge in the list */
 .de-title-wrap { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
 .de-title-wrap .de-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
 .de-title-form { display: inline-flex; flex-direction: column; gap: 2px; }
@@ -178,7 +178,7 @@
   .dash-slide { animation: none; }
   .dash-slides-prog i { transition: none; }
 }
-.dash-slide.is-chart .rm-table-wrap { display: none; } /* tabela que alimenta `from: table`: fica no markdown, só não aparece */
+.dash-slide.is-chart .rm-table-wrap { display: none; } /* table that feeds `from: table`: stays in the markdown, just not shown */
 .dash-slide-title { margin: 0 0 8px; font-weight: 700; line-height: 1.2; color: var(--text-primary, inherit); }
 .dash-slide-title small { margin-left: 8px; font-size: var(--text-xs); font-weight: 500; color: var(--text-muted); }
 .dash-slide-title.lvl-1 { font-size: 1.7em; }
@@ -192,7 +192,7 @@
 .dash-slide-body.is-fill .rm-chart, .dash-slide-body.is-fill .rm-mermaid { max-height: calc(var(--slide-h) - 48px); overflow: auto; }
 .dash-slide-body.is-fill .rm-mermaid svg { width: 100%; max-width: 100%; height: calc(var(--slide-h) - 96px); max-height: none; }
 .dash-slide-body.is-fill table { margin: 0; }
-/* Slide de texto unido: um card por seção; largura proporcional aos parágrafos. */
+/* Merged text slide: one card per section; width proportional to the paragraphs. */
 .dash-slide-blocks { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; }
 .dash-slide-block { flex: 1 1 200px; min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-control, 8px); background: var(--surface, transparent); }
 .dash-slide-block h4 { margin: 0 0 6px; font-size: 1.05em; font-weight: 700; line-height: 1.2; }
@@ -208,12 +208,12 @@
 .dash-slides.is-tv .dash-slide-title.lvl-1 { font-size: 2.2em; }
 .dash-slides.is-tv .dash-slide-body { font-size: var(--text-base, 1rem); }
 
-/* Editor: campos do slides/trecho e diálogo de publicar .md */
+/* Editor: slides/excerpt fields and publish .md dialog */
 .de-check { display: flex; align-items: center; gap: 6px; font-size: var(--text-sm); }
 .de-row { display: flex; gap: 8px; align-items: center; }
 .de-num { width: 90px; }
 .de-pubmd-modes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .de-pubmd-modes label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
 .de-pubmd-modes small { display: block; color: var(--text-muted); }
-/* No editor o corpo do widget ignora o mouse (o arrasto é pelo cabeçalho); os controles do slideshow precisam clicar. */
+/* In the editor the widget body ignores the mouse (dragging is via the header); the slideshow controls need to be clickable. */
 .de-item .dash-slides-bar, .de-item .dash-slides-bar * { pointer-events: auto; }

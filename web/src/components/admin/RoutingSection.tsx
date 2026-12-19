@@ -3,10 +3,10 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Roteamento (NAIE fase 4): status, resumo dos últimos dias, quebras por
-// modelo/origem/política, comparação do modo sombra e trilha de decisões
-// (filtros + "carregar mais"; a linha expande os candidatos). Leitura pura;
-// rota ausente (gateway velho) vira aviso — nunca quebra o resto do Admin.
+// Routing (NAIE phase 4): status, summary of the last days, breakdowns by
+// model/origin/policy, shadow-mode comparison and decision trail
+// (filters + "load more"; the row expands the candidates). Read-only;
+// missing route (old gateway) becomes a notice — never breaks the rest of Admin.
 
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { ApiError } from "../../api";
@@ -21,7 +21,7 @@ import { EmptyState, Skeleton } from "../ui";
 import "../../styles/models.css";
 
 const SOURCES = ["affinity", "classified", "pinned", "explicit"];
-// Texto traduzido com um trecho em <strong>: a chave leva o marcador no lugar do trecho.
+// Translated text with a part in <strong>: the key carries the marker in place of that part.
 const SPLIT = "\u0001";
 function withStrong(text: string, strong: string) {
   const [a, b] = text.split(SPLIT);
@@ -79,8 +79,8 @@ function Breakdown({ title, data, label }: { title: string; data: Record<string,
 const IMPLS: ClassifierOverride["implementation"][] = ["heuristic", "spawn_router", "onnx"];
 
 // Seletor do classificador de complexidade (PUT/DELETE /admin/routing/classifier).
-// O heurístico é sempre o fallback determinístico; o servidor valida e rejeita
-// config inutilizável (422) — o detail dele aparece aqui.
+// The heuristic is always the deterministic fallback; the server validates and rejects
+// unusable config (422) — its detail shows up here.
 function ClassifierPicker({ status, onChanged }: { status: RoutingStatus; onChanged: (notice: string) => void }) {
   const { t } = useT();
   const ov = status.classifier_override;
@@ -100,7 +100,7 @@ function ClassifierPicker({ status, onChanged }: { status: RoutingStatus; onChan
     setErrorText("");
     try {
       await fn();
-      onChanged(okText); // o pai guarda o aviso: este formulário remonta com o novo estado
+      onChanged(okText); // the parent keeps the notice: this form remounts with the new state
     } catch (e) {
       setErrorText(errorMessage(e));
     } finally {
@@ -247,7 +247,7 @@ export default function RoutingSection() {
       )}
 
       {status && (
-        // key: o formulário reinicia com o que o servidor devolveu depois de salvar/resetar
+        // key: the form restarts with what the server returned after save/reset
         <ClassifierPicker
           key={`${status.classifier_source}:${JSON.stringify(status.classifier_override)}`}
           status={status}
@@ -354,7 +354,7 @@ export default function RoutingSection() {
   );
 }
 
-/* ---- trilha de decisões ----------------------------------------------------- */
+/* ---- decision trail ----------------------------------------------------- */
 
 function Decisions({ models }: { models: string[] }) {
   const { t } = useT();

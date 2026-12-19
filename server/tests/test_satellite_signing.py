@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Tier C: comandos assinados — chave no pareamento, endpoint autenticado, frames do hub."""
+"""Tier C: signed commands — key at pairing, authenticated endpoint, hub frames."""
 
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ def test_signer_key_file_is_private_stable_and_signatures_bind_every_field(tmp_p
     s = CommandSigner(tmp_path)
     mode = stat.S_IMODE((tmp_path / KEY_FILE).stat().st_mode)
     assert mode == 0o600
-    assert CommandSigner(tmp_path).public_key == s.public_key  # a chave sobrevive ao reinício
+    assert CommandSigner(tmp_path).public_key == s.public_key  # the key survives a restart
     args = {"command": "ls", "n": 1.5}
     sig = s.sign(device_id="d1", call_id="c1", tool="terminal", args=args, timeout_ms=1000, mutable=True, ttl_s=60)
     frame = {"call_id": "c1", "tool": "terminal", "timeout_ms": 1000, "mutable": True, "args": args, "sig": sig}
@@ -70,7 +70,7 @@ async def test_pair_returns_pin_and_endpoint_requires_device_token(tmp_path: Pat
             body = r.json()
             key = body["server_key"]
             assert key["alg"] == "ed25519" and len(key["kid"]) == 16
-            signer = CommandSigner(gw.data_dir)  # mesma chave que o gateway gravou
+            signer = CommandSigner(gw.data_dir)  # same key the gateway wrote
             assert key["public_key"] == signer.public_key
 
             async with gw.client() as anon:
@@ -97,7 +97,7 @@ async def test_hub_signs_live_and_parked_frames_for_the_target_device(tmp_path: 
         hub = app.state.platform.relay_hub
         pub = hub.signer.public_key
 
-        # offline: a op parada guarda o frame JÁ assinado (o banco de ops não ganha poder de forjar)
+        # offline: the stalled op keeps the ALREADY-signed frame (the ops database gains no power to forge)
         _pair(app, uid, "dev-off", "Srv", online=False)
         with pytest.raises(BridgeOffline) as exc:
             await hub.dispatch(uid, "terminal", {"command": "df -h"}, 5000, device_id="dev-off")
@@ -105,13 +105,13 @@ async def test_hub_signs_live_and_parked_frames_for_the_target_device(tmp_path: 
         frame = json.loads(stored[0]["call"])
         assert frame["call_id"] == exc.value.op_id
         _verify(pub, frame, "dev-off")
-        assert frame["sig"]["exp"] - frame["sig"]["iat"] > 23 * 3600  # cobre as 24 h de fila
+        assert frame["sig"]["exp"] - frame["sig"]["iat"] > 23 * 3600  # covers the 24 h of queue
 
-        # entrega: o frame assinado segue intacto no pending_dequeue
+        # delivery: the signed frame stays intact in pending_dequeue
         ops = hub.dequeue_for_user("dev-off", uid)
         _verify(pub, ops[0]["call"], "dev-off")
 
-        # ao vivo: assinado para o device que recebeu
+        # live: signed for the device that received it
         _pair(app, uid, "dev-on", "Laptop", online=True)
         sent: list = []
 
@@ -128,7 +128,7 @@ async def test_hub_signs_live_and_parked_frames_for_the_target_device(tmp_path: 
         await hub.dispatch(uid, "terminal", {"command": "uptime"}, 5000, device_id="dev-on")
         live = next(f for f in sent if f["type"] == "tool_call")
         _verify(pub, live, "dev-on")
-        with pytest.raises(Exception):  # noqa: B017 — assinatura de outro device não serve
+        with pytest.raises(Exception):  # noqa: B017 — another device's signature is not valid
             _verify(pub, live, "dev-off")
     finally:
         server.should_exit = True

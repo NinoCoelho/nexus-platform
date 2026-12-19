@@ -5,7 +5,7 @@
  * Commercial use requires a separate license.
  */
 
-/* Assistente de importação — dentro do Dialog editorial. */
+/* Import wizard — inside the editorial Dialog. */
 .ax-imp-body { margin-top: var(--space-3); max-height: 60vh; overflow: auto; font-size: var(--text-sm); }
 .ax-imp-stack { display: flex; flex-direction: column; gap: var(--space-3); }
 .ax-imp-center { align-items: center; text-align: center; padding: var(--space-6) 0; }
@@ -67,7 +67,7 @@
 @keyframes ax-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .ax-imp-spinner { animation-duration: 3s; } }
 
-/* Vault: realce ao arrastar arquivos sobre a barra lateral + ações do rótulo */
+/* Vault: highlight when dragging files over the sidebar + label actions */
 .vault-sidebar.vault-drop-over { outline: 2px dashed var(--accent); outline-offset: -4px; background: var(--accent-subtle); }
 .vault-label-actions { display: inline-flex; gap: var(--space-3); }
 .vault-csv { flex: 1; min-height: 0; }

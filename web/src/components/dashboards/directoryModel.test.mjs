@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as m from "./directoryModel.ts";
 
-test("canSearch: mínimo de 2 caracteres, ignora espaços", () => {
+test("canSearch: minimum of 2 characters, ignores spaces", () => {
   assert.equal(m.canSearch(""), false);
   assert.equal(m.canSearch("a"), false);
   assert.equal(m.canSearch(" a "), false);
@@ -15,7 +15,7 @@ test("canSearch: mínimo de 2 caracteres, ignora espaços", () => {
   assert.equal(m.canSearch("a", 0), true);
 });
 
-test("mapUsers: nome+email, só email, só id", () => {
+test("mapUsers: name+email, email only, id only", () => {
   const r = m.mapUsers([{ id: "1", display_name: "Ana", email: "a@x.io" }, { id: "2", display_name: "", email: "b@x.io" }, { id: "3" }]);
   assert.deepEqual(r[0], { id: "1", label: "Ana", sub: "a@x.io" });
   assert.deepEqual(r[1], { id: "2", label: "b@x.io", sub: undefined });
@@ -26,7 +26,7 @@ test("mapUsers: nome+email, só email, só id", () => {
 
 test("mapGroups", () => assert.deepEqual(m.mapGroups([{ id: "g", name: "Externos" }]), [{ id: "g", label: "Externos" }]));
 
-test("mergeLabels/resolveItem: rótulo persiste e ID desconhecido vira o próprio ID", () => {
+test("mergeLabels/resolveItem: label persists and unknown ID becomes the ID itself", () => {
   let k = m.mergeLabels({}, [{ id: "g1", label: "Externos" }]);
   k = m.mergeLabels(k, [{ id: "g2", label: "RH" }]);
   assert.equal(m.resolveItem(k, "g1").label, "Externos");
@@ -48,7 +48,7 @@ test("moveActive: circular", () => {
   assert.equal(m.moveActive(0, 0, "ArrowDown"), -1);
 });
 
-test("debounce: só a última chamada dispara; cancel impede", async () => {
+test("debounce: only the last call fires; cancel prevents it", async () => {
   const calls = [];
   const d = m.debounce((x) => calls.push(x), 20);
   d(1); d(2); d(3);

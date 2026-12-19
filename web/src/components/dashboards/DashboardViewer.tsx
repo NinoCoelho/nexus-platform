@@ -22,7 +22,7 @@ const IDLE_MS = 3_000;
 
 type State = { kind: "loading" } | { kind: "ok"; snap: Snapshot } | { kind: "auth" } | { kind: "missing" } | { kind: "error" };
 
-// Rotas do gateway sem o prefixo /api (leitura pública ou com Bearer, se logado).
+// Gateway routes without the /api prefix (public read, or with Bearer if signed in).
 async function get(path: string): Promise<Response> {
   const token = getToken();
   return fetch(path, { headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: "no-store" });
@@ -55,7 +55,7 @@ export default function DashboardViewer({ slug }: { slug: string }) {
 
   useEffect(() => { void load(); }, [load]);
 
-  // Polling leve: só baixa o snapshot completo quando a versão mudou.
+  // Light polling: only downloads the full snapshot when the version changed.
   useEffect(() => {
     if (state.kind !== "ok") return;
     const id = window.setInterval(async () => {
@@ -67,12 +67,12 @@ export default function DashboardViewer({ slug }: { slug: string }) {
         if (!res.ok) return;
         const v = (await res.json()) as { version?: unknown; updated_at?: unknown };
         if (versionChanged(version.current, v.version ?? v.updated_at)) await load();
-      } catch { /* mantém o último snapshot */ }
+      } catch { /* keep the last snapshot */ }
     }, POLL_MS);
     return () => window.clearInterval(id);
   }, [state.kind, base, load]);
 
-  // Push (SSE via fetch-stream, para enviar o Bearer): atualiza em ~1s; o polling acima é o fallback.
+  // Push (SSE via fetch-stream, to send the Bearer): updates in ~1s; the polling above is the fallback.
   useEffect(() => {
     if (state.kind !== "ok") return;
     let stop = false;
@@ -102,14 +102,14 @@ export default function DashboardViewer({ slug }: { slug: string }) {
             if (isNewer(version.current, ev.version)) void load();
           }
         }
-      } catch { /* cai no backoff; o polling cobre o intervalo */ }
+      } catch { /* falls into backoff; polling covers the gap */ }
       if (!stop) timer = window.setTimeout(() => void run(), backoffMs(attempt++));
     };
     void run();
     return () => { stop = true; window.clearTimeout(timer); ctl?.abort(); };
   }, [state.kind, base, load]);
 
-  // Tecla F alterna tela cheia; cursor some após inatividade.
+  // F key toggles fullscreen; cursor hides after inactivity.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.key === "f" || e.key === "F") && !e.metaKey && !e.ctrlKey && !e.altKey) toggleFs();
@@ -164,7 +164,7 @@ export default function DashboardViewer({ slug }: { slug: string }) {
   const stamp = formatStamp(snap.updated_at);
   const kiosk = tv || fs;
   return (
-    // `--brand-*` (branding.ts) ficam no wrapper; `.dash-screen` os mapeia para os tokens do tema.
+    // `--brand-*` (branding.ts) live on the wrapper; `.dash-screen` maps them to the theme tokens.
     <div className="dash-brand-scope" style={brandingToCssVars(brand) as React.CSSProperties}>
     <div className={`dash-screen${brand?.colors?.primary ? " is-branded" : ""}${kiosk ? " is-tv" : ""}${kiosk && idle ? " is-idle" : ""}`}>
       <header className="dash-bar">

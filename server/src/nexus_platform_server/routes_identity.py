@@ -3,10 +3,10 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""/admin/identity — Entra ID (OIDC), mapa de grupos, SharePoint, roles.
+"""/admin/identity — Entra ID (OIDC), group map, SharePoint, roles.
 
-Só master. O segredo do app (OIDC e SharePoint) é write-only: entra por PUT,
-é gravado como credencial ORG cifrada e NUNCA volta em resposta (§7.1).
+Master only. The app secret (OIDC and SharePoint) is write-only: enters via PUT,
+is stored as an encrypted ORG credential and NEVER comes back in a response (§7.1).
 """
 
 from __future__ import annotations
@@ -100,8 +100,8 @@ def _save_secret(request: Request, name: str, value: str) -> None:
 
 
 def _suggested_redirect(request: Request) -> str:
-    """Redirect URI com o host que o admin realmente usa (Origin/Referer),
-    não o que o gateway enxerga atrás de proxy ou do dev server."""
+    """Redirect URI with the host the admin actually uses (Origin/Referer),
+    not the one the gateway sees behind a proxy or the dev server."""
     origin = request.headers.get("origin", "")
     if not origin:
         ref = request.headers.get("referer", "")
@@ -240,7 +240,7 @@ async def run_sharepoint_sync(request: Request, wait: bool = False) -> dict[str,
     async def _bg() -> None:
         try:
             await ent.sharepoint.run()
-        except Exception:  # o status (error) já foi gravado por run()
+        except Exception:  # the status (error) was already recorded by run()
             pass
 
     asyncio.create_task(_bg())
@@ -268,7 +268,7 @@ def put_user_role(user_id: str, payload: RolePayload, request: Request) -> dict[
     if user["role"] == "master":
         raise ApiProblem(409, "the master role cannot be changed here", code="master_role_locked")
     ent.estore.set_user_role(user_id, payload.role)
-    ent.estore.set_role_managed(user_id, False)  # decisão manual vence o mapa de grupos
+    ent.estore.set_role_managed(user_id, False)  # a manual decision beats the group map
     return {"id": user_id, "role": payload.role}
 
 
@@ -286,15 +286,15 @@ def put_user_status(user_id: str, payload: StatusPayload, request: Request) -> d
     return {"id": user_id, "status": payload.status, "revoked": revoked}
 
 
-# --- checkpoints do assistente ---------------------------------------------------
+# --- wizard checkpoints ---------------------------------------------------
 
 _GUID = re.compile(r"^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
 _DOMAIN = re.compile(r"^([a-z0-9-]+\.)+[a-z]{2,}$", re.IGNORECASE)
-# Só o código AADSTS sai do corpo do IdP (o texto pode ecoar detalhes).
+# Only the AADSTS code leaves the IdP body (the text may echo details).
 _AADSTS = {
-    "7000215": "bad_secret",  # segredo inválido (copiou o Secret ID em vez do Value?)
+    "7000215": "bad_secret",  # invalid secret (copied the Secret ID instead of the Value?)
     "7000222": "expired_secret",
-    "700016": "unknown_client",  # client_id inexistente neste tenant
+    "700016": "unknown_client",  # client_id does not exist in this tenant
     "90002": "unknown_tenant",
 }
 
@@ -352,8 +352,8 @@ async def _check_graph(ent: Any, http: Any) -> dict[str, str]:
 
 @router.post("/identity/oidc/check")
 async def check_oidc(request: Request) -> dict[str, Any]:
-    """Verificações do assistente de onboarding. Cada uma é isolada; nenhuma
-    devolve segredo, token ou corpo do IdP (só códigos e dicas)."""
+    """Onboarding wizard checks. Each one is isolated; none
+    returns a secret, token or IdP body (only codes and hints)."""
     _master(request)
     ent = _ent(request)
     cfg = ent.oidc_config()

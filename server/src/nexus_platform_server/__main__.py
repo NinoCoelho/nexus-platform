@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""python -m nexus_platform_server — gateway na 18900 (loopback)."""
+"""python -m nexus_platform_server — gateway on 18900 (loopback)."""
 
 import uvicorn
 
@@ -13,7 +13,7 @@ if __name__ == "__main__":
         factory=True,
         host="127.0.0.1",
         port=18900,
-        # SSE aberto (eventos globais, chat) segura "Waiting for connections to
-        # close" para sempre; o worker já limita isso (orphans.py) — o gateway também.
+        # An open SSE (global events, chat) holds "Waiting for connections to
+        # close" forever; the worker already limits this (orphans.py) — the gateway does too.
         timeout_graceful_shutdown=5,
     )

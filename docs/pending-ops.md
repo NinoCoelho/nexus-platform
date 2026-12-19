@@ -1,42 +1,42 @@
-# Contrato de pendências de satélite (`pending_local_op`)
+# Satellite pending-item contract (`pending_local_op`)
 
-Reusa a maquinaria HITL-park da fase 0 do nexus: park aos 30s, snapshot durável, resume como turno desanexado, **answer-chokepoint** (invariante nº 3 — nenhum cliente implementa máquina de estados de park). A diferença: quem retoma é o **satélite**, e a fila vive no **stub de presença** do gateway, sobrevivendo à evicção do worker (invariantes nº 6).
+Reuses nexus's phase 0 HITL-park machinery: park at 30s, durable snapshot, resume as a detached turn, **answer-chokepoint** (invariant #3 — no client implements a park state machine). The difference: it is the **satellite** that resumes, and the queue lives in the gateway's **presence stub**, surviving worker eviction (invariant #6).
 
-**DEVE / NÃO DEVE / PODE** seguem RFC 2119.
+**MUST / MUST NOT / MAY** follow RFC 2119.
 
-## Ciclo de vida
+## Lifecycle
 
-1. Worker dispatcha `tool_call` local; device offline (ou não responde em `device_wait_ms`) ⇒ gateway devolve `device_offline` ao worker e **park** a op: row `{op_id, user_id, device_id, call, parked_at, origin_session_id, status: "queued"}`.
-2. O turno do worker segue (a tool parkou como HITL — a LLM não espera nada).
-3. Satélite conecta ⇒ `hello` ⇒ `hello_ack { pending_count }` ⇒ `pending_dequeue { ops }`:
-   - **Read-only** (`mutable: false`): auto-executa.
-   - **Mutável** (`mutable: true`): confirmação local obrigatória se `enfileirada_offline OR parked_seconds > 120` (bridge §7 — regra objetiva, sem exceção e sem zona cinzenta cliente/servidor).
-4. Execução segue o ciclo normal de `tool_call` (bridge §6); o resultado entra no turno de origem via resume.
-5. `pending_ack { decision }` registra a decisão (executando / rejeitada / adiada). "Adiada" volta pra fila.
+1. The worker dispatches a local `tool_call`; device offline (or not responding within `device_wait_ms`) ⇒ the gateway returns `device_offline` to the worker and **parks** the op: row `{op_id, user_id, device_id, call, parked_at, origin_session_id, status: "queued"}`.
+2. The worker's turn continues (the tool parked as HITL — the LLM waits for nothing).
+3. The satellite connects ⇒ `hello` ⇒ `hello_ack { pending_count }` ⇒ `pending_dequeue { ops }`:
+   - **Read-only** (`mutable: false`): auto-executes.
+   - **Mutable** (`mutable: true`): local confirmation required if `queued_offline OR parked_seconds > 120` (bridge §7 — an objective rule, no exception and no client/server gray zone).
+4. Execution follows the normal `tool_call` lifecycle (bridge §6); the result enters the originating turn via resume.
+5. `pending_ack { decision }` records the decision (executing / rejected / deferred). "Deferred" goes back to the queue.
 
-## Roteamento por device
+## Per-device routing
 
-- A op carrega o `device_id` de **origem** (desktop, notebook…). Dequeue **só no device certo** (implementado: `pending_ops.device_id` = destino resolvido; vazio = sem alvo/legado, entregue a qualquer device — ver `satellite.md` §10).
-- Exceção explícita: o usuário **PODE** escolher executar em outro device dele no UI do satélite (`claim_by_other_device`) — sempre com decisão humana e auditada.
+- The op carries the **originating** `device_id` (desktop, laptop…). Dequeue **only on the right device** (implemented: `pending_ops.device_id` = resolved target; empty = no target/legacy, delivered to any device — see `satellite.md` §10).
+- Explicit exception: the user **MAY** choose to execute on another of their devices in the satellite UI (`claim_by_other_device`) — always with a human decision and audited.
 
-## Expiração
+## Expiry
 
-- TTL default **24h**. Expirou ⇒ status `expired`, `tool_result { code: "timeout" }` entregue ao turno (resume limpo) e notificação ao usuário (push / HITL card).
-- **NUNCA** executar silenciosamente uma op expirada.
+- Default TTL **24h**. Expired ⇒ status `expired`, `tool_result { code: "timeout" }` delivered to the turn (clean resume) and a notification to the user (push / HITL card).
+- **NEVER** silently execute an expired op.
 
-## Tarefas agendadas com parte local
+## Scheduled tasks with a local part
 
-Trigger dispara com satélite offline ⇒ roda a parte de servidor e **adia** a parte local para a fila (mesmas regras de mutabilidade). A agenda não falha porque o notebook está fechado.
+A trigger fires with the satellite offline ⇒ runs the server part and **defers** the local part to the queue (same mutability rules). The schedule doesn't fail because the laptop is closed.
 
-## Campos do registro (normativos)
+## Record fields (normative)
 
-| campo | conteúdo |
+| field | contents |
 |---|---|
-| `op_id` | uuid — idempotência |
-| `user_id` / `device_id` | roteamento + revogação |
-| `call` | frame `tool_call` completo (com `protocol_version`) |
+| `op_id` | uuid — idempotency |
+| `user_id` / `device_id` | routing + revocation |
+| `call` | full `tool_call` frame (with `protocol_version`) |
 | `parked_at` / `status` | `queued` / `delivered` / `executed` / `rejected` / `expired` / `cancelled` |
-| `origin_session_id` | sessão do turno a retomar |
-| `requires_confirmation` | derivado da regra do bridge §7 **no momento do dequeue** |
+| `origin_session_id` | session of the turn to resume |
+| `requires_confirmation` | derived from the bridge §7 rule **at dequeue time** |
 
-Comandos longos (10+ min) seguem o bridge §6: streaming parcial, heartbeat da operação e cancel ponta a ponta (Stop na web mata o processo no satélite).
+Long commands (10+ min) follow bridge §6: partial streaming, operation heartbeat and end-to-end cancel (Stop on the web kills the process on the satellite).

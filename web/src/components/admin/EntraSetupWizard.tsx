@@ -3,9 +3,9 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Assistente de onboarding do login Microsoft (Entra ID): 5 passos, cada um com
-// instruções e um checkpoint real (POST /admin/identity/oidc/check). O segredo
-// do app continua WRITE-ONLY: salvar substitui, o valor nunca volta.
+// Onboarding wizard for Microsoft login (Entra ID): 5 steps, each with
+// instructions and a real checkpoint (POST /admin/identity/oidc/check). The app
+// secret stays WRITE-ONLY: saving replaces it, the value never comes back.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api";
@@ -92,7 +92,7 @@ export default function EntraSetupWizard<F extends OidcForm>(props: {
     }
   }, []);
 
-  // Já configurado antes? Roda os checkpoints e abre no primeiro passo pendente.
+  // Already configured before? Run the checkpoints and open on the first pending step.
   useEffect(() => {
     if (autoRan.current || !form.client_id) return;
     autoRan.current = true;

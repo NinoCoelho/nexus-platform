@@ -19,7 +19,7 @@ test("enqueue: corpo equivalente ao antigo mais mode", () => {
   );
 });
 
-test("campos opcionais só quando presentes", () => {
+test("optional fields only when present", () => {
   const bare = buildChatBody({ text: "a", botId: "b", reasoning: "auto", attachments: [] });
   assert.deepEqual(Object.keys(bare).sort(), ["message", "mode", "project_id", "surface"]);
   const full = buildChatBody({
@@ -31,7 +31,7 @@ test("campos opcionais só quando presentes", () => {
   assert.deepEqual(full.attachments, [{ vault_path: "p", mime_type: "text/plain" }]);
 });
 
-test("turno pós-approve manda mode=execute; toggle manda auto|plan", () => {
+test("post-approve turn sends mode=execute; toggle sends auto|plan", () => {
   assert.equal(buildChatBody({ text: "Execute the plan.", botId: "b", mode: "execute" }).mode, "execute");
   assert.equal(buildChatBody({ text: "a", botId: "b", mode: "plan" }).mode, "plan");
 });

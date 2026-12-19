@@ -5,9 +5,9 @@
 
 import SwiftUI
 
-/// Tokens "Editorial / papel" — espelham web/src/styles/tokens.css:
-/// papel quente, tinta, verde-petróleo como único acento, vermelhão para
-/// atenção. Claro e escuro resolvidos dinamicamente.
+/// "Editorial / paper" tokens — mirror web/src/styles/tokens.css:
+/// warm paper, ink, teal as the only accent, vermilion for
+/// attention. Light and dark resolved dynamically.
 enum Theme {
     private static func dynamic(light: UInt32, dark: UInt32) -> Color {
         Color(uiColor: UIColor { trait in
@@ -19,7 +19,7 @@ enum Theme {
         })
     }
 
-    // Superfícies
+    // Surfaces
     static let background = dynamic(light: 0xF5F2EC, dark: 0x15140F)
     static let panel = dynamic(light: 0xFBF9F5, dark: 0x1E1C17)
     static let elevated = dynamic(light: 0xFFFDF9, dark: 0x25221C)
@@ -33,24 +33,24 @@ enum Theme {
     static let subtleText = dynamic(light: 0x6F675A, dark: 0x958C7C)
     static let onPrimary = dynamic(light: 0xF8F5EF, dark: 0x15140F)
 
-    // Cor com significado
+    // Color with meaning
     static let accent = dynamic(light: 0x0F5C57, dark: 0x5FB3A8)
     static let attention = dynamic(light: 0xC2410C, dark: 0xE8743B)
     static let danger = dynamic(light: 0xB42318, dark: 0xF0877B)
     static let dangerBackground = dynamic(light: 0xFBE9E6, dark: 0x33201D)
     static let attentionBackground = dynamic(light: 0xFBEEE6, dark: 0x33200F)
 
-    // Anel de contexto: sálvia -> ocre -> vermelhão
+    // Context ring: sage -> ochre -> vermilion
     static let zoneOk = dynamic(light: 0x6B8F71, dark: 0x8FB394)
     static let zoneWarn = dynamic(light: 0xC08A2B, dark: 0xD9A441)
     static let zoneHot = dynamic(light: 0xC2410C, dark: 0xE8743B)
     static let zoneTrack = dynamic(light: 0xE2DBCF, dark: 0x2F2B23)
 
-    // Balões: o usuário ganha um papel levemente tingido; o bot fica na página, sem caixa.
+    // Bubbles: the user gets a slightly tinted paper; the bot stays on the page, no box.
     static let bubbleUser = dynamic(light: 0xE9E3D6, dark: 0x2A2720)
     static let bubbleBot = Color.clear
 
-    // Tipografia: serifa de leitura para o conteúdo; SF (sistema) na interface.
+    // Typography: reading serif for content; SF (system) in the interface.
     static func reading(_ size: CGFloat = 17.5, weight: Font.Weight = .regular, italic: Bool = false) -> Font {
         let name: String
         let bold = weight == .semibold || weight == .bold || weight == .heavy || weight == .black

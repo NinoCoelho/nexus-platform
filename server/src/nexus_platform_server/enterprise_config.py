@@ -3,12 +3,12 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Configuração enterprise (Fase 5): [auth.oidc], [sharepoint], [kb].
+"""Enterprise configuration (Phase 5): [auth.oidc], [sharepoint], [kb].
 
-Duas camadas, como o resto do platform: o `platform.toml` é a base (bootstrap
-por deploy) e o Admin pode sobrescrever campos NÃO secretos pela UI (tabela
-`enterprise_settings`). Segredos nunca moram aqui — só o NOME da credencial
-org que os guarda (§7.1, write-only).
+Two layers, like the rest of the platform: `platform.toml` is the base (bootstrap
+per deploy) and the Admin can override NON-secret fields via the UI (table
+`enterprise_settings`). Secrets never live here — only the NAME of the org
+credential that holds them (§7.1, write-only).
 """
 
 from __future__ import annotations
@@ -39,21 +39,21 @@ def _int(value: Any, default: int, lo: int, hi: int) -> int:
 
 @dataclass(frozen=True)
 class OidcConfig:
-    """[auth.oidc] — login "Entrar com Microsoft" (augmenta a senha)."""
+    """[auth.oidc] — "Entrar com Microsoft" login (augments the password)."""
 
     enabled: bool = False
-    tenant: str = ""  # GUID ou domínio do diretório (nunca "common")
+    tenant: str = ""  # GUID or directory domain (never "common")
     client_id: str = ""
-    client_secret_credential: str = "entra-client-secret"  # NOME da credencial org
-    redirect_uri: str = ""  # vazio = <base do gateway>/auth/oidc/callback
-    allowed_domains: tuple[str, ...] = ()  # vazio = ninguém (falha fechada)
+    client_secret_credential: str = "entra-client-secret"  # NAME of the org credential
+    redirect_uri: str = ""  # empty = <gateway base>/auth/oidc/callback
+    allowed_domains: tuple[str, ...] = ()  # empty = nobody (fails closed)
     auto_provision: bool = False  # JIT: cria a conta no 1º login
-    link_existing: bool = True  # liga a conta local de mesmo e-mail
-    link_master: bool = False  # liga contas master? (padrão: não)
+    link_existing: bool = True  # links the local account with the same email
+    link_master: bool = False  # link master accounts? (default: no)
     label: str = "Entrar com Microsoft"
     authority: str = ""  # override (nuvens soberanas/testes)
     graph_base: str = GRAPH_BASE
-    sync_minutes: int = 0  # job de diretório (0 = desligado)
+    sync_minutes: int = 0  # directory job (0 = disabled)
 
     @property
     def authority_url(self) -> str:
@@ -89,17 +89,17 @@ class OidcConfig:
 
 @dataclass(frozen=True)
 class SharepointConfig:
-    """[sharepoint] — conector Microsoft Graph app-only (RAG com ACL)."""
+    """[sharepoint] — app-only Microsoft Graph connector (RAG with ACL)."""
 
     enabled: bool = False
     tenant: str = ""
     client_id: str = ""
     client_secret_credential: str = "sharepoint-client-secret"
     sites: tuple[str, ...] = ()  # "contoso.sharepoint.com:/sites/rh"
-    libraries: tuple[str, ...] = ()  # nomes; vazio = todas as bibliotecas do site
-    sync_minutes: int = 60  # 0 = só manual
-    acl_refresh_minutes: int = 60  # releitura das ACLs (delta não cobre permissão)
-    acl_max_age_hours: int = 48  # ACL mais velha que isso = invisível (0 = sem expiração)
+    libraries: tuple[str, ...] = ()  # names; empty = all libraries of the site
+    sync_minutes: int = 60  # 0 = manual only
+    acl_refresh_minutes: int = 60  # re-read of the ACLs (delta does not cover permissions)
+    acl_max_age_hours: int = 48  # ACL older than this = invisible (0 = no expiry)
     max_file_mb: int = 25
     login_host: str = LOGIN_HOST
     graph_base: str = GRAPH_BASE
@@ -133,7 +133,7 @@ class SharepointConfig:
 
 @dataclass(frozen=True)
 class KbConfig:
-    """[kb] — Base de Conhecimento global."""
+    """[kb] — global Knowledge Base."""
 
     enabled: bool = True
     max_doc_kb: int = 512
@@ -165,9 +165,9 @@ class EnterpriseConfig:
 
 
 def apply_overrides(base: Any, overrides: dict[str, Any] | None) -> Any:
-    """Config efetiva = base do toml + overrides do Admin (campos conhecidos).
+    """Effective config = toml base + Admin overrides (known fields).
 
-    Reconstrói pelo `from_raw` para herdar a mesma normalização/tolerância.
+    Rebuilds via `from_raw` to inherit the same normalization/tolerance.
     """
     if not overrides:
         return base

@@ -10,14 +10,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: LICENSE/NOTICE presentes, branding e segredos óbvios
+      - name: LICENSE/NOTICE present, branding and obvious secrets
         run: scripts/check-ip.sh
   secrets-history:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - name: gitleaks (histórico completo)
+      - name: gitleaks (full history)
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -61,7 +61,7 @@ class PreparedResume:
     # Session-history length the parking turn persisted (from the row).
     # ``None`` on rows parked by older builds → replace behaviour.
     parked_store_len: int | None = None
-    # Nível de raciocínio do turno que estacionou (None = padrão do gateway).
+    # Reasoning level of the turn that parked (None = gateway default).
     reasoning: str | None = None
     # Chat mode of the session's last turn (plan must stay plan across the park).
     mode: str = "auto"
@@ -137,7 +137,7 @@ async def prepare_parked_resume(
 
 
 def _parked_reasoning(store: SessionStore, request_id: str, session_id: str) -> str | None:
-    """Nível guardado no estado pendente; sem ele, o último pedido na sessão."""
+    """Level stored in the pending state; without it, the last one requested in the session."""
     from ...agent.llm.reasoning_ctx import normalize_reasoning, recall_reasoning
 
     try:
@@ -230,8 +230,8 @@ async def drive_parked_resume(
 
     session_id = prepared.session_id
     token = CURRENT_SESSION_ID.set(session_id)
-    # Reaplica o nível de raciocínio do turno que estacionou: sem isso o resume
-    # saía sem o cabeçalho e o gateway caía no padrão.
+    # Re-applies the reasoning level of the turn that parked: without this the resume
+    # went out without the header and the gateway fell back to the default.
     reasoning_token = CURRENT_REASONING.set(prepared.reasoning)
     from ...agent.chat_mode import CURRENT_MODE
 

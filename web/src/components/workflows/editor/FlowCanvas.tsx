@@ -156,7 +156,7 @@ interface Props {
   triggerCatalog: Record<string, TriggerDef>;
   selection: Selection;
   run: RunStatus | null;
-  /** Mensagens do validador; as que começam com "stage <id>:" marcam o nó. */
+  /** Validator messages; those starting with "stage <id>:" mark the node. */
   problems: string[];
   onSelect: (s: Selection) => void;
   onChange: (doc: WfDoc) => void;

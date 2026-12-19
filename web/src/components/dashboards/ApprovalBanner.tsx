@@ -11,7 +11,7 @@ import { useT } from "../../i18n";
 import { dashboards } from "./api";
 import type { PendingApproval } from "./approval";
 
-/** Aviso de alteração aguardando aprovação humana + diálogo que explica o que será exposto. */
+/** Notice of a change awaiting human approval + dialog explaining what will be exposed. */
 export default function ApprovalBanner({ id, pending, onApproved }: { id: string; pending: PendingApproval; onApproved: () => void }) {
   const { t } = useT();
   const [open, setOpen] = useState(false);

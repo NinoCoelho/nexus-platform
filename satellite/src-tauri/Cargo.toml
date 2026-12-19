@@ -1,7 +1,7 @@
 [package]
 name = "nexus-satellite"
 version = "0.5.0"
-description = "Satélite do Nexus Platform: tool host local (bridge outbound-only)"
+description = "Nexus Platform satellite: local tool host (outbound-only bridge)"
 edition = "2021"
 license-file = "../../LICENSE"
 rust-version = "1.82"
@@ -18,7 +18,7 @@ path = "src/main.rs"
 [features]
 default = ["gui"]
 # GUI completa (janela/bandeja/plugins). Inclui o frontend embutido (custom-protocol):
-# `cargo build --release` segue servindo dist/ em vez do devUrl.
+# `cargo build --release` keeps serving dist/ instead of the devUrl.
 gui = [
     "dep:tauri",
     "dep:tauri-plugin-autostart",
@@ -30,8 +30,8 @@ gui = [
     "custom-protocol",
 ]
 custom-protocol = ["tauri/custom-protocol"]
-# Sem `gui`: binário CLI puro (mesmo --headless, sem Tauri/wry/WebKit na linkagem).
-# Feito para servidores (EL9 etc.) onde webkit2gtk-4.1 não existe:
+# Without `gui`: pure CLI binary (same --headless, no Tauri/wry/WebKit linked).
+# Built for servers (EL9 etc.) where webkit2gtk-4.1 does not exist:
 #   cargo build --release --no-default-features
 
 

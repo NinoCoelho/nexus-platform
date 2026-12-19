@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Download verificado do spawn-router (servidor HTTP local falso, sem rede)."""
+"""Verified download of the spawn-router (fake local HTTP server, no network)."""
 
 from __future__ import annotations
 
@@ -98,7 +98,7 @@ def test_existing_valid_files_are_reused(tmp_path, srv):
 
 def test_wrong_hash_is_discarded(tmp_path, srv):
     srv.serve_all()
-    srv.routes["/m/a.bin"] = b"x" * len(FILES["a.bin"])  # mesmo tamanho, outro conteúdo
+    srv.routes["/m/a.bin"] = b"x" * len(FILES["a.bin"])  # same size, different content
     f = _fetcher(tmp_path, srv, attempts=2)
     assert f.ensure() is False
     st = f.status()
@@ -156,7 +156,7 @@ def test_oversize_body_is_refused_and_leaves_no_files(tmp_path, srv):
     srv.routes["/m/a.bin"] = FILES["a.bin"] + b"EXTRA"
     f = _fetcher(tmp_path, srv, attempts=1)
     assert f.ensure() is False
-    assert "excede" in f.status()["reason"]
+    assert "exceeds" in f.status()["reason"]
     assert not (f.dir / "a.bin").exists() and not list(f.dir.glob("*.part"))
 
 
@@ -169,7 +169,7 @@ def test_truncated_body_is_refused(tmp_path, srv):
 
 
 def test_atomic_write_keeps_previous_file_on_failure(tmp_path, srv):
-    """O destino só aparece completo: falha no meio não deixa `a.bin` parcial."""
+    """The destination only appears complete: a mid-way failure does not leave a partial `a.bin`."""
     srv.serve_all()
     srv.routes["/m/a.bin"] = 500
     f = _fetcher(tmp_path, srv, attempts=1)
@@ -182,8 +182,8 @@ def test_redirect_to_external_host_is_refused(tmp_path, srv):
     srv.routes["/m/a.bin"] = ("redirect", "http://evil.example.com/a.bin")
     f = _fetcher(tmp_path, srv, attempts=3)
     assert f.ensure() is False
-    assert "redirecionamento recusado" in f.status()["reason"]
-    assert srv.hits.count("/m/a.bin") == 1  # política: sem retry
+    assert "redirect refused" in f.status()["reason"]
+    assert srv.hits.count("/m/a.bin") == 1  # policy: no retry
 
 
 def test_redirect_within_mirror_host_is_followed(tmp_path, srv):
@@ -198,7 +198,7 @@ def test_default_origin_only_https_huggingface(tmp_path):
     assert f.base.startswith("https://huggingface.co/afterbuild/spawn-router/resolve/" + mf.REVISION)
     assert f._host_allowed("https://cdn-lfs.huggingface.co/x")
     assert f._host_allowed("https://cas-bridge.xethub.hf.co/x")
-    assert not f._host_allowed("http://huggingface.co/x")  # sem TLS
+    assert not f._host_allowed("http://huggingface.co/x")  # no TLS
     assert not f._host_allowed("https://huggingface.co.evil.com/x")
     assert not f._host_allowed("https://evil.com/huggingface.co")
 
@@ -220,8 +220,8 @@ def test_start_runs_in_background_thread(tmp_path, srv):
 
 def test_cli_exit_codes(tmp_path, srv, monkeypatch, capsys):
     srv.serve_all()
-    monkeypatch.setattr(mf, "PINNED_FILES", PINS)  # o CLI usa os pins do módulo
-    # ModelFetcher pega PINNED_FILES no __init__ via default: reler o global
+    monkeypatch.setattr(mf, "PINNED_FILES", PINS)  # the CLI uses the module's pins
+    # ModelFetcher takes PINNED_FILES in __init__ via default: re-read the global
     assert mf.main(["--dir", str(tmp_path / "ok"), "--base", srv.base]) == 0
     assert "OK" in capsys.readouterr().out
     srv.routes["/m/a.bin"] = 404

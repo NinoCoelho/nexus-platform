@@ -15,13 +15,13 @@ import { RoutingCaption } from "./RoutingCaption";
 import type { RetryOptions } from "../../apiRouting";
 import { EMPTY_RESPONSE_STAMP, partialStamp, type Msg, type ThreadMark } from "./chatUtils";
 
-/** Leitura do pedido: a dica ao vivo, ou tier/domínio do resumo final do turno. */
+/** Reading of the request: the live hint, or tier/domain from the turn's final summary. */
 const msgHint = (m: Msg) =>
   m.hint ?? (m.routing?.tier || m.routing?.domain ? { tier: m.routing.tier, domain: m.routing.domain } : undefined);
 import { useT } from "../../i18n";
 
-/** Divisor no fio: compactação ou contexto novo — marca o que mudou sem
- * parecer fala de ninguém. */
+/** Divider in the thread: compaction or fresh context — marks what changed without
+ * looking like anyone's speech. */
 function ThreadDivider({ mark }: { mark: ThreadMark }) {
   const { t } = useT();
   return (
@@ -49,15 +49,15 @@ type Props = {
   onRewind: (seq: number | undefined, content: string) => void;
   onResend: () => void;
   onUndo: () => void;
-  /** Refaz o último turno (retry-with); ausente = sem menu "tentar de novo". */
+  /** Redoes the last turn (retry-with); absent = no "try again" menu. */
   onRetryWith?: (o: RetryOptions) => void;
   onForward: (content: string) => void;
-  /** Arquivos soltos na área da conversa. */
+  /** Files dropped on the conversation area. */
   onDropFiles: (files: File[]) => void;
-  /** Mostra o atalho "ir ao final" (o usuário rolou para cima). */
+  /** Shows the "jump to bottom" shortcut (the user scrolled up). */
   showJump?: boolean;
   onJump?: () => void;
-  /** Rolagem do contêiner (para detectar leitura de mensagens anteriores). */
+  /** Container scroll (to detect reading of earlier messages). */
   onScroll?: () => void;
 };
 
@@ -124,7 +124,7 @@ export const Thread = forwardRef<HTMLDivElement, Props>(function Thread(p, ref) 
       onUndo: isLast && !busy ? p.onUndo : undefined,
     };
 
-    // Carimbo de turno parcial: aviso, não fala do assistente.
+    // Partial-turn stamp: a notice, not assistant speech.
     const stamp = partialStamp(m.content);
     if (stamp) {
       return (
@@ -157,7 +157,7 @@ export const Thread = forwardRef<HTMLDivElement, Props>(function Thread(p, ref) 
         </div>
       );
     }
-    // Sem texto ainda: só raciocínio/ferramentas, ou os três pontinhos.
+    // No text yet: only reasoning/tools, or the three dots.
     if (m.tools?.length || m.reasoning || m.hint) {
       return (
         <div key={i} className="msg-group">

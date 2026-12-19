@@ -1,4 +1,9 @@
-//! Segredos nunca chegam ao arquivo de log (processo separado: `logx` é global).
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
+//! Secrets never reach the log file (separate process: `logx` is global).
 
 #[test]
 fn log_file_never_contains_secrets() {
@@ -12,5 +17,5 @@ fn log_file_never_contains_secrets() {
     for s in ["hunter2hunter2", "S3nh4-Super-Secreta", "abcdef0123456789xyz", "outra-senha-123"] {
         assert!(!log.contains(s), "vazou {s}: {log}");
     }
-    assert!(log.contains("ana"), "texto não sensível deve permanecer");
+    assert!(log.contains("ana"), "non-sensitive text must remain");
 }

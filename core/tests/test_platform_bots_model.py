@@ -42,7 +42,7 @@ def test_model_roundtrip(db: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         bots_routes.update_bot(created["id"], bots_routes.BotPatchPayload(model="gpt-x"))
     )
     assert patched["model"] == "gpt-x"
-    # sem model no patch não apaga o valor
+    # without model in the patch the value is not erased
     kept = asyncio.run(
         bots_routes.update_bot(created["id"], bots_routes.BotPatchPayload(name="Pesq2"))
     )

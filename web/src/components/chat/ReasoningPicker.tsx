@@ -3,10 +3,10 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Controle compacto de raciocínio do composer: Auto · Desligado · Baixo ·
-// Médio · Alto · Máximo. Fica quieto (só o ícone) em "Auto" e some quando o
-// modelo escolhido é conhecido por não suportar raciocínio (catálogo anuncia
-// reasoning_levels vazio). Sem essa informação, aparece sempre.
+// Compact reasoning control in the composer: Auto · Off · Low ·
+// Medium · High · Max. Stays quiet (icon only) on "Auto" and disappears when the
+// chosen model is known not to support reasoning (catalog advertises
+// empty reasoning_levels). Without that information, it always shows.
 
 import { useEffect, useRef, useState } from "react";
 import { Brain } from "lucide-react";

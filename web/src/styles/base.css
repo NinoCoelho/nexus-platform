@@ -5,7 +5,7 @@
  * Commercial use requires a separate license.
  */
 
-/* Base — reset leve, tipografia, foco visível, scrollbars */
+/* Base — light reset, typography, visible focus, scrollbars */
 
 *,
 *::before,
@@ -42,7 +42,7 @@ h1, h2, h3, h4 {
   line-height: var(--leading-tight);
 }
 
-/* títulos de página em serifa: o "cabeçalho de caderno" */
+/* page titles in serif: the "notebook header" */
 h1 {
   font-family: var(--font-reading);
   font-weight: 500;
@@ -62,8 +62,8 @@ button {
   cursor: pointer;
 }
 
-/* fallback tokenizado para elementos crus — nada de default do browser
-   (branco-sobre-branco em dark); componentes refinados por cima disto */
+/* tokenized fallback for raw elements — no browser default
+      (white-on-white in dark); refined components layer on top of this */
 button {
   background: var(--surface);
   border: 1px solid var(--border-strong);
@@ -103,7 +103,7 @@ textarea {
   background: var(--selected);
 }
 
-/* números tabulares em métricas */
+/* tabular numbers in metrics */
 .num,
 td.num,
 .metric {
@@ -127,7 +127,7 @@ td.num,
   background: transparent;
 }
 
-/* utilidades tipográficas */
+/* typographic utilities */
 .t-caption { font-size: 12px; line-height: 16px; }
 .t-compact { font-size: 13px; line-height: 18px; }
 .t-body { font-size: 14px; line-height: 20px; }

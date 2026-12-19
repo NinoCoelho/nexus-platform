@@ -3,11 +3,11 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Contrato de contexto do core: overlay do gateway, eventos SSE `context` e
-`compacted`, journal do truncate, clear-context (corrida, redação, recall).
+"""Core context contract: gateway overlay, SSE `context` and
+`compacted` events, truncate journal, clear-context (race, redaction, recall).
 
-Roda sobre `platform_core` (o core novo); os testes herdados de `tests_nexus`
-cobrem o motor legado e não são tocados.
+Runs on `platform_core` (the new core); the inherited tests in `tests_nexus`
+cover the legacy engine and are not touched.
 """
 
 from __future__ import annotations
@@ -72,7 +72,7 @@ def test_env_overlay_window_and_tags(cfg_home, monkeypatch) -> None:
     entry = _env_entry(config_file.apply_env_overlay(config_file.default_config()))
     assert entry.context_window == 200000
     assert "vision" in entry.tags and "env" in entry.tags
-    # a resolução de capacidades enxerga as tags do overlay para o modelo "auto"
+    # capability resolution sees the overlay tags for the "auto" model
     assert "vision" in capabilities_for_model_name("auto")
 
 
@@ -96,7 +96,7 @@ _NOTE = "## Session Memory\n\n- **Topics:** quarterly planning"
 
 
 class _Provider(LLMProvider):
-    """Summarizer stub; ``gate`` (se houver) segura a chamada até ser liberada."""
+    """Summarizer stub; ``gate`` (if any) holds the call until released."""
 
     def __init__(self, text: str = _NOTE, gate: asyncio.Event | None = None) -> None:
         self.text = text
@@ -118,7 +118,7 @@ async def env(cfg_home: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[
     sessions = SessionStore(db_path=cfg_home / "sessions.sqlite")
     settings = SettingsStore(path=cfg_home / "settings.json")
     registry = SkillRegistry(cfg_home / "skills")
-    # recall / índice de partes apontam para ESTE store
+    # recall / parts index point to THIS store
     monkeypatch.setattr(history_recall_tool, "_STORE_REF", sessions)
     monkeypatch.setattr(parts_index, "_STORE_REF", sessions)
     monkeypatch.setattr(parts_index, "_backfill_done", False)
@@ -149,7 +149,7 @@ async def test_context_event_matches_usage(env) -> None:
 
     ac, sessions = env["ac"], env["sessions"]
     s = sessions.create()
-    sessions.replace_history(s.id, _msgs("olá " * 400, "resposta " * 300, "mais " * 200))
+    sessions.replace_history(s.id, _msgs("hello " * 400, "reply " * 300, "more " * 200))
     sessions.bump_usage(s.id, model="auto", input_tokens=10, output_tokens=5, tool_calls=0)
 
     usage = (await ac.get(f"/sessions/{s.id}/usage")).json()
@@ -205,12 +205,12 @@ async def test_runner_publishes_compacted_then_context_and_end_of_turn(env) -> N
     assert set(comp) == {"type", "session_id", "kind", "messages_before",
                          "messages_after", "archived", "at"}  # sem o detalhe interno
     ctxs = [d for k, d in published if k == "context"]
-    assert ctxs[0]["estimated_context_tokens"] == 777  # pós-compactação, antes de persistir
-    assert len(ctxs) == 2  # após a compactação + fim de turno
+    assert ctxs[0]["estimated_context_tokens"] == 777  # post-compaction, before persisting
+    assert len(ctxs) == 2  # after compaction + end of turn
     assert kinds.index("done") < len(kinds) - 1 - kinds[::-1].index("context") < kinds.index("turn_settled")
 
 
-# ── 3. `compacted` na compactação forçada ────────────────────────────────────
+# ── 3. `compacted` on forced compaction ────────────────────────────────────
 
 
 async def test_forced_compaction_emits_compacted_notice(env) -> None:
@@ -242,7 +242,7 @@ async def test_no_notice_outside_a_turn_or_without_kind(env) -> None:
     assert drain_turn_notices() == []  # sem event_kind: sem aviso
 
 
-# ── 4. truncate journala o que remove ────────────────────────────────────────
+# ── 4. truncate journals what it removes ────────────────────────────────────────
 
 
 async def test_truncate_journals_removed_messages(env) -> None:
@@ -278,7 +278,7 @@ async def test_clear_context_marks_session_and_refuses_turns(env) -> None:
             await asyncio.sleep(0.01)
         assert is_clearing(s.id)
 
-        # um segundo clear e um turno novo são recusados com 409/session_clearing
+        # a second clear and a new turn are refused with 409/session_clearing
         again = await ac.post(f"/sessions/{s.id}/clear-context")
         assert again.status_code == 409
         assert again.json()["detail"]["reason"] == "session_clearing"
@@ -293,7 +293,7 @@ async def test_clear_context_marks_session_and_refuses_turns(env) -> None:
 
 
 async def test_clear_context_accepts_multipart_content(env) -> None:
-    """Mensagem com content em lista (texto + imagem) não pode dar 500."""
+    """Message with list content (text + image) must not return 500."""
     sessions = env["sessions"]
     s = sessions.create()
     from platform_core.agent.llm.types import ContentPart
@@ -330,14 +330,14 @@ async def test_clearing_mark_released_on_failure(env) -> None:
     assert not is_clearing(s.id)
 
 
-# ── 5b. redação ──────────────────────────────────────────────────────────────
+# ── 5b. redaction ──────────────────────────────────────────────────────────────
 
 
 def test_redact_secrets_masks_credentials_and_keys(monkeypatch) -> None:
     from platform_core.agent.loop.summarize import redact_secrets
 
     monkeypatch.setenv("NEXUS_PLATFORM_CRED_GITHUB", "hunter2-supersecret")
-    monkeypatch.setenv("NEXUS_PLATFORM_CRED_SHORT", "abc")  # < 6: não mascara
+    monkeypatch.setenv("NEXUS_PLATFORM_CRED_SHORT", "abc")  # < 6: not masked
     text = (
         "token hunter2-supersecret e chave sk-abcdefghijklmnop1234 "
         "Authorization header: Bearer abcdef1234567890xyz "
@@ -355,7 +355,7 @@ async def test_clear_context_redacts_transcript_and_summary(env, monkeypatch) ->
     sessions = env["sessions"]
     s = sessions.create()
     sessions.replace_history(s.id, _msgs(
-        "minha chave é sk-abcdefghijklmnop1234 e cred-value-123456", "anotado", "outro assunto"))
+        "my key is sk-abcdefghijklmnop1234 e cred-value-123456", "anotado", "outro assunto"))
     provider = _Provider("nota com vazamento sk-zzzzzzzzzzzzzzzzzzzz e cred-value-123456")
     async with env["build"](provider) as ac:
         res = await ac.post(f"/sessions/{s.id}/clear-context")
@@ -368,7 +368,7 @@ async def test_clear_context_redacts_transcript_and_summary(env, monkeypatch) ->
     assert "sk-zzzzzzzzzzzzzzzzzzzz" not in note and "cred-value-123456" not in note
 
 
-# ── 5c. resumo achável pelo history_recall ───────────────────────────────────
+# ── 5c. summary findable via history_recall ───────────────────────────────────
 
 
 async def test_clear_context_summary_is_searchable(env) -> None:
@@ -387,8 +387,8 @@ async def test_clear_context_summary_is_searchable(env) -> None:
 
 
 def test_env_overlay_is_never_persisted_and_replaces_stale_copies(cfg_home, monkeypatch) -> None:
-    """O overlay `_env` é efêmero: salvar não o grava, e cópias antigas (de um
-    build que gravava) não sombreiam o modelo vivo do ambiente."""
+    """The `_env` overlay is ephemeral: saving does not write it, and old copies (from a
+    build that did write it) do not shadow the live model from the environment."""
     from platform_core.config_schema import ModelEntry
 
     _gateway_env(monkeypatch)

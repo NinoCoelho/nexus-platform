@@ -3,10 +3,10 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Keep-alive de workers cujo dono tem dashboard publicado.
+"""Keep-alive of workers whose owner has a published dashboard.
 
-O worker do dono reconstrói o snapshot das TVs; derrubá-lo por inatividade
-congela os dados. Proc/handle falsos, banco real (sem subprocesso).
+The owner's worker rebuilds the TV snapshots; dropping it for inactivity
+freezes the data. Fake proc/handle, real DB (no subprocess).
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ def _config(tmp_path: Path, *, keep: bool = True, cap: int = 16) -> PlatformConf
         data_dir=tmp_path,
         gateway_base_url="http://127.0.0.1:18999",
         jwt_ttl_minutes=30,
-        worker_idle_secs=0,  # tudo ocioso na primeira varredura
+        worker_idle_secs=0,  # everything idle on the first sweep
         worker_cap=cap,
         spawn_timeout_secs=10,
         sweep_secs=30,
@@ -116,12 +116,12 @@ async def test_unpublish_returns_worker_to_normal_rule(tmp_path, monkeypatch):
 
 async def test_cap_still_applies_and_logs(tmp_path, monkeypatch, caplog):
     sup, store, ipc = _make(tmp_path, monkeypatch, cap=1)
-    sup._config.worker_idle_secs = 10**9  # nada ocioso: só o teto age
+    sup._config.worker_idle_secs = 10**9  # nothing idle: only the cap acts
     _publish(store, "tv", "owner")
-    _add(sup, "owner", 1, ipc, last=1.0)  # mais antigo → LRU
+    _add(sup, "owner", 1, ipc, last=1.0)  # oldest → LRU
     _add(sup, "other", 2, ipc, last=2.0)
     with caplog.at_level(logging.WARNING, logger=sup_mod.log.name):
         await sup._sweep_once()
     assert "owner" not in sup._workers
     assert "other" in sup._workers
-    assert any("teto de workers" in r.message for r in caplog.records)
+    assert any(r.levelno == logging.WARNING and "owner" in r.message for r in caplog.records)

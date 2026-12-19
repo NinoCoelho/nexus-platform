@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import SwiftUI
 import UserNotifications
 import UIKit
@@ -79,7 +84,7 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Notificações
+    // MARK: - Notifications
 
     private var pushSection: some View {
         Section {

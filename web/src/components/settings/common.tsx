@@ -3,7 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Peças compartilhadas pelas seções de configuração.
+// Pieces shared by the settings sections.
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
@@ -27,20 +27,20 @@ export interface EngineConfig {
   };
   tts: { enabled: boolean; ack_enabled: boolean; ack_mode: "voice" | "always"; ack_model: string };
   ui: { language: string };
-  /** Política do gateway: permissões do grupo + chaves que o admin controla. */
+  /** Gateway policy: group permissions + keys the admin controls. */
   host?: {
     features: Record<string, boolean>;
     locked: { transcription?: string[]; tts?: string[]; search?: string[]; agent?: string[] };
   };
 }
 
-/** O grupo permite `key`? Sem declaração do host = permitido (core avulso). */
+/** Does the group allow `key`? No host declaration = allowed (standalone core). */
 export function featureAllowed(cfg: EngineConfig | null, key: string): boolean {
   const v = cfg?.host?.features?.[key];
   return v === undefined ? true : v;
 }
 
-/** GET/PATCH /api/config do worker do usuário. */
+/** GET/PATCH /api/config of the user's worker. */
 export function useEngineConfig() {
   const [cfg, setCfg] = useState<EngineConfig | null>(null);
   const [error, setError] = useState("");

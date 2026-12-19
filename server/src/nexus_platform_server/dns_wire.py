@@ -3,10 +3,10 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Montagem e leitura de mensagens DNS (RFC 1035) para a tool ``socket``.
+"""Building and reading DNS messages (RFC 1035) for the ``socket`` tool.
 
-Evita que o agente monte pacotes na mão (base64 de bytes é frágil para LLM).
-Só o necessário: uma pergunta, resposta com A/AAAA/MX/TXT/NS/CNAME/PTR/SOA.
+Keeps the agent from hand-assembling packets (base64 of bytes is brittle for an LLM).
+Only what is needed: one question, answer with A/AAAA/MX/TXT/NS/CNAME/PTR/SOA.
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ def _read_name(data: bytes, pos: int) -> tuple[str, int]:
         if pos >= len(data):
             raise DnsError("truncated response")
         length = data[pos]
-        if length & 0xC0 == 0xC0:  # ponteiro de compressão
+        if length & 0xC0 == 0xC0:  # compression pointer
             if pos + 1 >= len(data):
                 raise DnsError("ponteiro truncado")
             if end < 0:

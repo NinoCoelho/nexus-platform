@@ -16,7 +16,7 @@ const short = (v: unknown) => {
   return s.length > 160 ? `${s.slice(0, 160)}…` : s;
 };
 
-/** Janela somente-leitura para a execução do agente ligada ao card. Enquanto o card está "executando", atualiza sozinha. */
+/** Read-only window for the agent run tied to the card. While the card is "running", it refreshes itself. */
 export function ActivityDialog({ boardPath, card, onClose }: { boardPath: string; card: Card; onClose: () => void }) {
   const { t } = useT();
   const [msgs, setMsgs] = useState<SessionMsg[]>([]);

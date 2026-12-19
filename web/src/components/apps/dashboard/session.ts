@@ -4,9 +4,9 @@
 // Commercial use requires a separate license.
 
 /**
- * Acesso a sessões de chat usado pelo dashboard (operações, assistente,
- * bolha de chat). Fala com o gateway via `api()` autenticado; o canal de
- * eventos usa SSE por fetch (EventSource não envia Authorization).
+ * Chat session access used by the dashboard (operations, assistant,
+ * chat bubble). Talks to the gateway via authenticated `api()`; the events
+ * channel uses SSE over fetch (EventSource does not send Authorization).
  */
 import { api, sseStream } from "../../../api";
 import { subscribeSse } from "../http";
@@ -26,19 +26,19 @@ export async function deleteSession(id: string): Promise<void> {
   await api("DELETE", `/api/sessions/${encodeURIComponent(id)}`);
 }
 
-/** Marcador que o servidor põe em mensagens-semente que não viram balão. */
+/** Marker the server puts on seed messages that do not become a bubble. */
 export const HIDDEN_SEED_MARKER = "<!-- nx:hidden-seed -->";
 
 export type SessionEventHandler = (kind: string, data: Record<string, unknown>) => void;
 
-/** Canal de eventos de uma sessão. Devolve a função que encerra a assinatura. */
+/** A session's event channel. Returns the function that ends the subscription. */
 export function subscribeSession(sessionId: string, onEvent: SessionEventHandler): () => void {
   return subscribeSse(`/api/chat/${encodeURIComponent(sessionId)}/events`, onEvent);
 }
 
 /**
- * Executa um turno de chat (POST /api/chat/stream) e entrega os frames já
- * decodificados. Resolve quando o turno termina (`done`/`turn_settled`).
+ * Runs a chat turn (POST /api/chat/stream) and delivers the already-decoded frames.
+ * Resolves when the turn ends (`done`/`turn_settled`).
  */
 export async function runChatTurn(
   sessionId: string,

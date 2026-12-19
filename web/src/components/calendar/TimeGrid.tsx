@@ -48,7 +48,7 @@ function layout(items: { ev: CalendarEvent; startMin: number; endMin: number }[]
   return out;
 }
 
-/** Minutos desde 00:00 a partir da posição vertical do ponteiro na coluna. */
+/** Minutes since 00:00 from the pointer's vertical position in the column. */
 function minutesAt(e: { clientY: number }, el: HTMLElement): number {
   const y = e.clientY - el.getBoundingClientRect().top;
   const m = Math.floor(((y / HOUR_PX) * 60) / SNAP_MIN) * SNAP_MIN;

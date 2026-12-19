@@ -3,16 +3,16 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! Verificação dos comandos assinados pelo gateway (Tier C).
+//! Verification of commands signed by the gateway (Tier C).
 //!
-//! O satélite fixa (pin) a chave pública do gateway no pareamento e passa a aceitar só `tool_call`
-//! cuja assinatura Ed25519 confere. A assinatura cobre: versão, kid, ESTE `device_id`, `call_id`,
-//! tool, `timeout_ms`, `mutable`, `iat`, `exp`, nonce e o SHA-256 dos args. Prova origem,
-//! integridade, destino, frescor e não-reapresentação; **não** prova a intenção do usuário (isso
-//! continua sendo a confirmação/perfil/política locais) e não protege de um gateway que tenha a chave.
+//! The satellite pins the gateway's public key at pairing and from then on accepts only `tool_call`s
+//! whose Ed25519 signature checks out. The signature covers: version, kid, THIS `device_id`, `call_id`,
+//! tool, `timeout_ms`, `mutable`, `iat`, `exp`, nonce and the SHA-256 of the args. It proves origin,
+//! integrity, destination, freshness and non-replay; it does **not** prove the user's intent (that
+//! remains the local confirmation/profile/policy) and does not protect against a gateway that holds the key.
 //!
-//! `args` viaja como a string canônica assinada; conferimos a assinatura sobre esses bytes e depois
-//! que `parse(string) == frame.args` — não dependemos de dois serializadores JSON concordarem.
+//! `args` travels as the signed canonical string; we check the signature over those bytes and then
+//! that `parse(string) == frame.args` — we do not depend on two JSON serializers agreeing.
 
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -24,26 +24,26 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 const VERSION: &str = "nexus-sig-v1";
-/// Tolerância de relógio entre gateway e dispositivo.
+/// Clock tolerance between gateway and device.
 const SKEW_S: i64 = 120;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServerKey {
     pub kid: String,
-    /// Ed25519 público, 32 bytes em base64url sem padding.
+    /// Ed25519 public key, 32 bytes in base64url without padding.
     pub key: String,
 }
 
-/// Política local (decisão do dono, nunca do servidor).
+/// Local policy (the owner's decision, never the server's).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum SignedMode {
-    /// Exige assinatura assim que houver chave fixada; sem chave (servidor antigo), aceita.
+    /// Requires a signature as soon as a key is pinned; with no key (old server), accepts.
     #[default]
     Auto,
-    /// Exige sempre: sem chave fixada, recusa tudo (falha fechada).
+    /// Always requires: without a pinned key, refuses everything (fail closed).
     Required,
-    /// Nunca verifica (`--allow-unsigned`): decisão explícita e auditada de quem opera a máquina.
+    /// Never verifies (`--allow-unsigned`): explicit, audited decision of whoever operates the machine.
     Off,
 }
 
@@ -63,20 +63,20 @@ pub enum SigError {
 impl SigError {
     pub fn describe(&self) -> String {
         match self {
-            SigError::Missing => "comando sem assinatura do gateway".into(),
-            SigError::NoPin => "chave do gateway ainda não fixada neste dispositivo".into(),
-            SigError::Malformed(w) => format!("assinatura malformada ({w})"),
-            SigError::UnknownKey => "assinado por uma chave diferente da fixada: pareie de novo se o gateway trocou de chave".into(),
-            SigError::BadSignature => "assinatura inválida".into(),
-            SigError::ArgsMismatch => "argumentos diferentes dos assinados".into(),
-            SigError::NotYetValid => "assinatura com data no futuro (relógio?)".into(),
-            SigError::Expired => "assinatura expirada".into(),
-            SigError::Replay => "comando já apresentado (replay)".into(),
+            SigError::Missing => "command without a gateway signature".into(),
+            SigError::NoPin => "gateway key not yet pinned on this device".into(),
+            SigError::Malformed(w) => format!("malformed signature ({w})"),
+            SigError::UnknownKey => "signed by a key different from the pinned one: pair again if the gateway changed keys".into(),
+            SigError::BadSignature => "invalid signature".into(),
+            SigError::ArgsMismatch => "arguments differ from the signed ones".into(),
+            SigError::NotYetValid => "signature dated in the future (clock?)".into(),
+            SigError::Expired => "signature expired".into(),
+            SigError::Replay => "command already presented (replay)".into(),
         }
     }
 }
 
-/// Dados do frame que a assinatura cobre (como o gateway enviou, antes de qualquer ajuste local).
+/// Frame data that the signature covers (as the gateway sent it, before any local adjustment).
 pub struct Signed<'a> {
     pub call_id: &'a str,
     pub tool: &'a str,
@@ -105,13 +105,13 @@ pub fn signing_input(kid: &str, device_id: &str, call_id: &str, tool: &str, time
         .into_bytes()
 }
 
-/// Confere tudo MENOS o nonce (que é estado): ver `verify`.
+/// Checks everything EXCEPT the nonce (which is state): see `verify`.
 fn check(c: &Signed, pin: &ServerKey, device_id: &str, now: i64) -> Result<(String, i64), SigError> {
     let sig = c.sig.ok_or(SigError::Missing)?;
     let s = |k: &str| sig.get(k).and_then(Value::as_str);
     let n = |k: &str| sig.get(k).and_then(Value::as_i64);
     if n("v") != Some(1) {
-        return Err(SigError::Malformed("versão"));
+        return Err(SigError::Malformed("version"));
     }
     let (kid, nonce, args_c, sig_b64) = (
         s("kid").ok_or(SigError::Malformed("kid"))?,
@@ -123,11 +123,11 @@ fn check(c: &Signed, pin: &ServerKey, device_id: &str, now: i64) -> Result<(Stri
     if kid != pin.kid {
         return Err(SigError::UnknownKey);
     }
-    let pubkey = unb64(&pin.key).filter(|k| k.len() == 32).ok_or(SigError::Malformed("chave fixada"))?;
+    let pubkey = unb64(&pin.key).filter(|k| k.len() == 32).ok_or(SigError::Malformed("pinned key"))?;
     let raw = unb64(sig_b64).ok_or(SigError::Malformed("sig"))?;
     let msg = signing_input(kid, device_id, c.call_id, c.tool, c.timeout_ms, c.mutable, iat, exp, nonce, args_c);
     ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, &pubkey).verify(&msg, &raw).map_err(|_| SigError::BadSignature)?;
-    // só depois da assinatura: o que está assinado é confiável para comparar
+    // only after the signature: what is signed is trustworthy to compare
     let signed_args: Value = serde_json::from_str(args_c).map_err(|_| SigError::Malformed("args json"))?;
     if &signed_args != c.args {
         return Err(SigError::ArgsMismatch);
@@ -149,7 +149,7 @@ pub fn verify(c: &Signed, pin: &ServerKey, device_id: &str, now: i64, nonces: &N
     Ok(())
 }
 
-/// Nonces já vistos, até o `exp` de cada um, persistidos (um replay não pode vencer um reinício).
+/// Nonces already seen, until each one's `exp`, persisted (a replay cannot beat a restart).
 pub struct Nonces {
     path: PathBuf,
     map: Mutex<BTreeMap<String, i64>>,
@@ -174,9 +174,9 @@ impl Nonces {
         Nonces { path, map: Mutex::new(map) }
     }
 
-    /// `true` = já tinha sido visto (replay). Senão registra (em memória e em disco).
+    /// `true` = it had already been seen (replay). Otherwise records it (in memory and on disk).
     pub fn seen_or_insert(&self, nonce: &str, exp: i64, now: i64) -> bool {
-        let Ok(mut m) = self.map.lock() else { return true }; // lock envenenado: falha fechada
+        let Ok(mut m) = self.map.lock() else { return true }; // poisoned lock: fail closed
         m.retain(|_, e| *e + SKEW_S >= now);
         if m.contains_key(nonce) {
             return true;
@@ -240,7 +240,7 @@ mod tests {
         let c = signed(&args, Some(&sig), "c1", "terminal");
         assert_eq!(verify(&c, &r.pin, "dev-a", NOW, &n), Ok(()));
         assert_eq!(verify(&c, &r.pin, "dev-a", NOW + 1, &n), Err(SigError::Replay));
-        // o replay também falha depois de reiniciar o processo
+        // the replay also fails after restarting the process
         let n2 = Nonces::new(d.path());
         assert_eq!(verify(&c, &r.pin, "dev-a", NOW + 2, &n2), Err(SigError::Replay));
     }
@@ -254,12 +254,12 @@ mod tests {
         let sig = sign(&r, "dev-a", "c1", "terminal", &args, NOW, NOW + 100, "nonce-aaaaaaaa");
         let ok = |a: &Value, call: &str, tool: &str, dev: &str, now: i64| verify(&signed(a, Some(&sig), call, tool), &r.pin, dev, now, &n);
         assert_eq!(ok(&json!({"command": "rm -rf /"}), "c1", "terminal", "dev-a", NOW), Err(SigError::ArgsMismatch));
-        assert_eq!(ok(&args, "c2", "terminal", "dev-a", NOW), Err(SigError::BadSignature)); // outra chamada
-        assert_eq!(ok(&args, "c1", "filesystem", "dev-a", NOW), Err(SigError::BadSignature)); // outra tool
-        assert_eq!(ok(&args, "c1", "terminal", "dev-b", NOW), Err(SigError::BadSignature)); // outro dispositivo
+        assert_eq!(ok(&args, "c2", "terminal", "dev-a", NOW), Err(SigError::BadSignature)); // another call
+        assert_eq!(ok(&args, "c1", "filesystem", "dev-a", NOW), Err(SigError::BadSignature)); // another tool
+        assert_eq!(ok(&args, "c1", "terminal", "dev-b", NOW), Err(SigError::BadSignature)); // another device
         assert_eq!(ok(&args, "c1", "terminal", "dev-a", NOW + 100 + SKEW_S + 1), Err(SigError::Expired));
         assert_eq!(ok(&args, "c1", "terminal", "dev-a", NOW - SKEW_S - 1), Err(SigError::NotYetValid));
-        // nenhuma das recusas gastou o nonce: o comando legítimo ainda passa
+        // none of the refusals spent the nonce: the legitimate command still passes
         assert_eq!(ok(&args, "c1", "terminal", "dev-a", NOW), Ok(()));
     }
 
@@ -271,7 +271,7 @@ mod tests {
         let n = Nonces::new(d.path());
         let args = json!({});
         assert_eq!(verify(&signed(&args, None, "c", "terminal"), &r.pin, "d", NOW, &n), Err(SigError::Missing));
-        let forged = sign(&other, "d", "c", "terminal", &args, NOW, NOW + 50, "nonce-bbbbbbbb"); // mesmo kid, outra chave
+        let forged = sign(&other, "d", "c", "terminal", &args, NOW, NOW + 50, "nonce-bbbbbbbb"); // same kid, another key
         assert_eq!(verify(&signed(&args, Some(&forged), "c", "terminal"), &r.pin, "d", NOW, &n), Err(SigError::BadSignature));
         let mut wrong_kid = sign(&r, "d", "c", "terminal", &args, NOW, NOW + 50, "nonce-cccccccc");
         wrong_kid["kid"] = json!("kid-other");
@@ -280,8 +280,8 @@ mod tests {
         short["nonce"] = json!("x");
         assert_eq!(verify(&signed(&args, Some(&short), "c", "terminal"), &r.pin, "d", NOW, &n), Err(SigError::Malformed("nonce")));
     }
-    /// Vetor gerado pelo `CommandSigner` do gateway (Python, `server/.../signing.py`) com semente
-    /// fixa: garante que os dois lados concordam byte a byte (acentos, escapes, float, aninhamento).
+    /// Vector generated by the gateway's `CommandSigner` (Python, `server/.../signing.py`) with a
+    /// fixed seed: guarantees both sides agree byte for byte (accents, escapes, float, nesting).
     #[test]
     fn verifies_a_signature_produced_by_the_python_gateway() {
         let pin = ServerKey { kid: "fe812c12f3ab4ce6".into(), key: "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw".into() };

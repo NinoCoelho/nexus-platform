@@ -3,10 +3,10 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! Configurações locais (sem segredos) e armazenamento do device token.
+//! Local settings (no secrets) and device token storage.
 //!
-//! O device token NUNCA vai para `settings.json`: fica no Keychain do macOS
-//! (crate `keyring`). No modo `--headless` o padrão é guardar só em memória.
+//! The device token NEVER goes to `settings.json`: it lives in the macOS Keychain
+//! (`keyring` crate). In `--headless` mode the default is to keep it in memory only.
 
 use crate::i18n::{trv, Lang};
 use serde::{Deserialize, Serialize};
@@ -23,41 +23,41 @@ pub struct Settings {
     pub device_id: Option<String>,
     pub device_name: String,
     pub allowed_dirs: Vec<String>,
-    /// Pastas marcadas "Sempre nesta pasta" (só dispensam a confirmação local estrita).
+    /// Folders marked "Always in this folder" (they only dismiss the strict local confirmation).
     pub trusted_dirs: Vec<String>,
     pub confirm_live_mutable: bool,
-    /// Modo sem supervisão (servidores sem tela): chamadas AO VIVO que alteram algo rodam sem
-    /// confirmar (sempre dentro de `allowed_dirs`); operações da fila offline são recusadas
-    /// automaticamente (nunca executadas). Só pode ser ligado com ao menos uma pasta liberada.
+    /// Unattended mode (screenless servers): LIVE calls that change something run without
+    /// confirming (always inside `allowed_dirs`); offline-queue operations are refused
+    /// automatically (never executed). Can only be turned on with at least one allowed folder.
     pub unattended: bool,
-    /// Modo só leitura: recusa QUALQUER chamada que não seja comprovadamente de leitura
-    /// (classificação local, não a do servidor): sem `terminal`, sem escrita, sem navegador.
-    /// Leitura de arquivos, `net_check` e consulta de jobs seguem. Combina com `unattended`.
+    /// Read-only mode: refuses ANY call that is not provably a read
+    /// (local classification, not the server's): no `terminal`, no writes, no browser.
+    /// File reads, `net_check` and job queries still work. Combines with `unattended`.
     pub read_only: bool,
-    /// Perfil de borda: máquina exposta à internet que SÓ recebe hooks. Recusa TODA tool remota e
-    /// anuncia zero capacidades (não é um shell remoto). Tem precedência sobre os demais perfis.
+    /// Edge profile: machine exposed to the internet that ONLY receives hooks. Refuses EVERY remote tool and
+    /// advertises zero capabilities (it is not a remote shell). Takes precedence over the other profiles.
     pub edge: bool,
-    /// Arquivo da política de comandos do perfil autônomo. Vazio = `<data-dir>/policy.json` (ausente
-    /// = sem política). Preenchido (`--policy FILE`) = EXIGIDO: se faltar ou estiver inválido, recusa tudo.
+    /// Autonomous-profile command policy file. Empty = `<data-dir>/policy.json` (absent
+    /// = no policy). Set (`--policy FILE`) = REQUIRED: if missing or invalid, refuses everything.
     pub policy_path: String,
-    /// Nome que o agente usa em `target` (editável SÓ na web; o app o mostra, lido do servidor).
+    /// Name the agent uses in `target` (editable ONLY on the web; the app shows it, read from the server).
     pub device_alias: Option<String>,
-    /// Chave pública do gateway fixada no pareamento (Tier C). Pública: pode ficar no settings.json.
+    /// Gateway public key pinned at pairing (Tier C). Public: may live in settings.json.
     pub server_key: Option<crate::signing::ServerKey>,
-    /// Exigência de comandos assinados (decisão local do dono).
+    /// Signed-command requirement (the owner's local decision).
     pub signed: crate::signing::SignedMode,
     pub autostart: bool,
     pub paused: bool,
-    /// Legado (não usado): o idioma efetivo vem de `account_lang` › SO › en.
+    /// Legacy (unused): the effective language comes from `account_lang` › OS › en.
     pub lang: String,
-    /// Idioma da conta (`pt`|`en`|`es`) lido de `/relay/whoami` após conectar; None = seguir o SO.
+    /// Account language (`pt`|`en`|`es`) read from `/relay/whoami` after connecting; None = follow the OS.
     pub account_lang: Option<String>,
-    /// Executável do Chrome (vazio = autodetecção).
+    /// Chrome executable (empty = autodetect).
     pub chrome_path: String,
-    /// CLIs de código para `agent_delegate`: nome -> comando com `{task}` e `{model}`.
+    /// Code CLIs for `agent_delegate`: name -> command with `{task}` and `{model}`.
     pub delegate_agents: BTreeMap<String, String>,
     pub max_concurrent_calls: usize,
-    /// Passo a passo inicial concluído (ou dispensado). Falso = mostra o assistente após parear.
+    /// Initial walkthrough completed (or dismissed). False = shows the wizard after pairing.
     pub onboarded: bool,
 }
 
@@ -93,17 +93,17 @@ impl Default for Settings {
     }
 }
 
-/// Perfil do dispositivo, definido localmente pelo dono (nunca pelo servidor).
+/// Device profile, defined locally by the owner (never by the server).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Profile {
-    /// Máquina de uma pessoa: o dono confirma o que altera algo.
+    /// A person's machine: the owner confirms whatever changes something.
     Interactive,
-    /// Servidor sem ninguém na frente: roda sem confirmar, dentro das pastas e da política de comandos.
+    /// Server with nobody in front: runs without confirming, within the folders and the command policy.
     Autonomous,
-    /// Só consultas.
+    /// Queries only.
     Observer,
-    /// Só recebe hooks: nenhuma tool remota.
+    /// Only receives hooks: no remote tool.
     Edge,
 }
 
@@ -154,7 +154,7 @@ pub fn logs_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("logs")
 }
 
-/// Normaliza a URL do servidor: sem barra final, esquema http(s)/ws(s) obrigatório.
+/// Normalizes the server URL: no trailing slash, http(s)/ws(s) scheme required.
 pub fn normalize_server(input: &str, lang: Lang) -> Result<String, String> {
     let t = input.trim().trim_end_matches('/');
     let with_scheme = if t.contains("://") { t.to_string() } else { format!("https://{t}") };
@@ -174,8 +174,8 @@ pub fn normalize_server(input: &str, lang: Lang) -> Result<String, String> {
     Ok(format!("{scheme}://{host_fmt}{port}{}", u.path().trim_end_matches('/')))
 }
 
-/// Máquinas da tailnet (`*.ts.net` ou IP 100.64.0.0/10): a rede já é cifrada ponta a ponta
-/// pelo WireGuard, então HTTP puro é aceitável (mesma regra do app iOS).
+/// Tailnet machines (`*.ts.net` or IP 100.64.0.0/10): the network is already end-to-end encrypted
+/// by WireGuard, so plain HTTP is acceptable (same rule as the iOS app).
 pub fn is_tailnet_host(host: &str) -> bool {
     let h = host.trim_end_matches('.').to_ascii_lowercase();
     if h == "ts.net" || h.ends_with(".ts.net") {
@@ -203,7 +203,7 @@ pub fn ws_url(server: &str) -> String {
     format!("{ws}/relay/ws")
 }
 
-// --- armazenamento do device token --------------------------------------
+// --- device token storage --------------------------------------
 
 pub trait TokenStore: Send + Sync {
     fn get(&self, server: &str) -> Option<String>;
@@ -233,7 +233,7 @@ impl TokenStore for KeychainStore {
     }
 }
 
-/// Só memória (modo headless / testes): o processo é o único dono do token.
+/// Memory only (headless mode / tests): the process is the sole owner of the token.
 #[derive(Default)]
 pub struct MemoryStore(Mutex<BTreeMap<String, String>>);
 
@@ -252,8 +252,8 @@ impl TokenStore for MemoryStore {
     }
 }
 
-/// Token em arquivo (`device-token.json`, 0600 no Unix) para servidores sem Keychain que
-/// precisam reconectar sozinhos após reiniciar (`--persist-token`).
+/// Token in a file (`device-token.json`, 0600 on Unix) for servers without Keychain that
+/// need to reconnect on their own after a restart (`--persist-token`).
 pub struct FileStore {
     path: PathBuf,
     lock: Mutex<()>,
@@ -279,7 +279,7 @@ impl FileStore {
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600); // o token nunca fica legível por outros usuários
+            opts.mode(0o600); // the token is never readable by other users
         }
         let mut f = opts.open(&tmp).map_err(|e| e.to_string())?;
         f.write_all(&serde_json::to_vec(map).unwrap_or_default()).map_err(|e| e.to_string())?;
@@ -328,7 +328,7 @@ mod tests {
         assert_eq!(st.get("https://a"), None);
         st.set("https://a", "tok-a").unwrap();
         st.set("https://b", "tok-b").unwrap();
-        // outra instância (reinício do processo) enxerga o token
+        // another instance (process restart) sees the token
         assert_eq!(FileStore::new(dir.path()).get("https://a").as_deref(), Some("tok-a"));
         st.delete("https://a");
         assert_eq!(st.get("https://a"), None);
@@ -349,7 +349,7 @@ mod tests {
         assert!(normalize_server("http://nexus.exemplo.com", Lang::Pt).is_err());
         assert!(normalize_server("http://nexus.exemplo.com", Lang::Es).unwrap_err().contains("TLS es obligatorio"));
         assert!(normalize_server("ftp://x", Lang::En).is_err());
-        // tailnet: HTTP puro permitido (WireGuard já cifra); fora dela, não
+        // tailnet: plain HTTP allowed (WireGuard already encrypts); outside it, not
         assert_eq!(
             normalize_server("http://nino-max.bonito-halosaur.ts.net:18900", Lang::Pt).unwrap(),
             "http://nino-max.bonito-halosaur.ts.net:18900"

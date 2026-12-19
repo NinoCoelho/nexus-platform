@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Rotas de skill do motor: criar (POST), detalhe com SKILL.md cru, tags e chaves."""
+"""Engine skill routes: create (POST), detail with raw SKILL.md, tags and keys."""
 
 from __future__ import annotations
 

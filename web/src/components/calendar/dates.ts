@@ -3,10 +3,10 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-/** Utilitários de data do calendário. O primeiro dia da semana e os nomes dos dias vêm do `Intl`. */
+/** Calendar date utilities. The first day of the week and the day names come from `Intl`. */
 import { LOCALES, fmtDate, fmtTime as fmtLocaleTime, getLang } from "../../i18n";
 
-/** Primeiro dia da semana no idioma corrente, no formato de `Date.getDay()` (0 = domingo). */
+/** First day of the week in the current language, in `Date.getDay()` format (0 = Sunday). */
 export function weekStartDay(): number {
   const loc = new Intl.Locale(LOCALES[getLang()]) as Intl.Locale & {
     getWeekInfo?: () => { firstDay: number };
@@ -17,12 +17,12 @@ export function weekStartDay(): number {
   return loc.region === "US" ? 0 : 1;
 }
 
-/** Nome curto do dia da semana de `d` ("seg", "Mon", "lun"). */
+/** Short weekday name of `d` ("seg", "Mon", "lun"). */
 export const dowShort = (d: Date): string => fmtDate(d, { weekday: "short" }).replace(/\.$/, "");
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-/** "2026-04-27T13:00:00Z" ou "2026-04-27" (meia-noite local). */
+/** "2026-04-27T13:00:00Z" or "2026-04-27" (local midnight). */
 export function parseEventDate(value: string): Date {
   if (!value) return new Date(NaN);
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -63,7 +63,7 @@ export function startOfWeek(d: Date): Date {
   return addDays(startOfDay(d), -((d.getDay() - weekStartDay() + 7) % 7));
 }
 
-/** Os 7 dias da semana de `ref`, na ordem do idioma corrente. */
+/** The 7 days of the week of `ref`, in the current language's order. */
 export function weekDays(ref: Date = new Date()): Date[] {
   const s = startOfWeek(ref);
   return Array.from({ length: 7 }, (_, i) => addDays(s, i));
@@ -75,7 +75,7 @@ export function isSameDay(a: Date, b: Date): boolean {
 
 export type ViewMode = "month" | "week" | "day";
 
-/** Janela [from, to) visível para a visão e a data de referência. */
+/** Window [from, to) visible for the view and the reference date. */
 export function viewWindow(mode: ViewMode, ref: Date): { from: Date; to: Date } {
   if (mode === "month") {
     const from = startOfWeek(new Date(ref.getFullYear(), ref.getMonth(), 1));
@@ -109,7 +109,7 @@ export function fmtTime(d: Date): string {
   return fmtLocaleTime(d);
 }
 
-/** Início efetivo da ocorrência exibida. */
+/** Effective start of the displayed occurrence. */
 export function occurrenceDate(ev: { start: string; occurrence_start?: string }): Date {
   return parseEventDate(ev.occurrence_start ?? ev.start);
 }

@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import XCTest
 @testable import Nexus
 
@@ -6,14 +11,14 @@ final class VaultViewsTests: XCTestCase {
         XCTAssertEqual(VaultKind.detect(path: "a.csv", text: nil), .csv)
         XCTAssertEqual(VaultKind.detect(path: "a.PNG", text: nil), .image)
         XCTAssertEqual(VaultKind.detect(path: "a.pdf", text: nil), .pdf)
-        // SVG não decodifica via UIImage: vai ao QuickLook (.other).
+        // SVG doesn't decode via UIImage: goes to QuickLook (.other).
         XCTAssertEqual(VaultKind.detect(path: "logo.svg", text: nil), .other)
         XCTAssertEqual(VaultKind.detect(path: "n.md", text: "# só texto"), .markdown)
         XCTAssertEqual(VaultKind.detect(path: "b.md", text: "---\nkanban-plugin: basic\n---\n# x"), .kanban)
         XCTAssertEqual(VaultKind.detect(path: "t.md", text: "---\ndata-table-plugin: basic\n---\n"), .datatable)
         XCTAssertEqual(VaultKind.detect(path: "c.md", text: "---\ncalendar-plugin: basic\n---\n"), .calendar)
         XCTAssertEqual(VaultKind.detect(path: "d.md", text: "---\ndata-dashboard: true\n---\n"), .dashboard)
-        // A chave só vale dentro do frontmatter, não no corpo.
+        // The key only counts inside the frontmatter, not in the body.
         XCTAssertEqual(VaultKind.detect(path: "e.md", text: "---\ntitle: x\n---\nkanban-plugin: basic"), .markdown)
     }
 
@@ -49,9 +54,9 @@ final class VaultViewsTests: XCTestCase {
 
     func testMarkdownTableParsing() {
         let blocks = MarkdownText(markdown: "antes\n\n| A | B |\n|---|:-:|\n| 1 | 2 |\n| 3 |\n\ndepois").parse("antes\n\n| A | B |\n|---|:-:|\n| 1 | 2 |\n| 3 |\n\ndepois")
-        guard blocks.count == 3, case .table(let h, let r) = blocks[1] else { return XCTFail("esperava parágrafo, tabela, parágrafo: \(blocks)") }
+        guard blocks.count == 3, case .table(let h, let r) = blocks[1] else { return XCTFail("expected paragraph, table, paragraph: \(blocks)") }
         XCTAssertEqual(h, ["A", "B"]); XCTAssertEqual(r, [["1", "2"], ["3"]])
-        if case .paragraph = MarkdownText(markdown: "").parse("| só | pipes |")[0] {} else { XCTFail("sem separador vira parágrafo") }
+        if case .paragraph = MarkdownText(markdown: "").parse("| só | pipes |")[0] {} else { XCTFail("without a separator it becomes a paragraph") }
     }
 
     func testDateParsingDayAndISO() {

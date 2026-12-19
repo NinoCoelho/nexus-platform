@@ -8,7 +8,7 @@ import { fetchVaultBlob } from "../../api";
 import { useT } from "../../i18n";
 import { highlight, type PreviewKind } from "./highlight";
 
-/** Pré-visualização por tipo. Mídia vem do /vault/raw (exige Bearer) via blob URL. */
+/** Per-type preview. Media comes from /vault/raw (requires Bearer) via blob URL. */
 export default function FilePreview({
   path, kind, content,
 }: { path: string; kind: PreviewKind; content: string }) {

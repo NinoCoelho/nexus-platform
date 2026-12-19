@@ -3,8 +3,8 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! Estado compartilhado do satélite (independente de Tauri: o modo `--headless`
-//! usa exatamente o mesmo `Core`).
+//! Shared state of the satellite (independent of Tauri: `--headless` mode
+//! uses exactly the same `Core`).
 
 use crate::calls::CallTable;
 use crate::config::{Settings, TokenStore};
@@ -49,7 +49,7 @@ pub struct ConfirmView {
     pub id: String,
     pub call_id: String,
     pub tool: String,
-    /// Comando/ação EXATOS, sem resumo nem truncamento.
+    /// EXACT command/action, no summary or truncation.
     pub command: String,
     pub destination: String,
     pub cwd: Option<String>,
@@ -82,7 +82,7 @@ pub enum UiEvent {
 pub enum Decision {
     Approve,
     Deny,
-    /// Aprova e marca a pasta como confiável (só vale para a camada local estrita).
+    /// Approves and marks the folder as trusted (only applies to the strict local layer).
     Always,
 }
 
@@ -91,7 +91,7 @@ struct PendingConfirm {
     tx: oneshot::Sender<Decision>,
 }
 
-/// Receptor de cancelamento por chamada.
+/// Per-call cancellation receiver.
 #[derive(Clone)]
 pub struct CancelRx(watch::Receiver<bool>);
 
@@ -111,7 +111,7 @@ impl CancelRx {
     }
 }
 
-/// Quanto o gateway espera uma decisão remota antes de negar.
+/// How long the gateway waits for a remote decision before denying.
 pub const REMOTE_CONFIRM_SECS: u64 = 120;
 
 pub struct Core {
@@ -119,22 +119,22 @@ pub struct Core {
     pub settings: RwLock<Settings>,
     pub tokens: Box<dyn TokenStore>,
     pub headless: bool,
-    /// Só testes/headless: aprova confirmações automaticamente.
+    /// Tests/headless only: approves confirmations automatically.
     pub auto_approve: AtomicBool,
-    /// Registro local de tudo que foi decidido/executado (`<data-dir>/audit.log`).
+    /// Local record of everything decided/executed (`<data-dir>/audit.log`).
     pub audit: crate::audit::Audit,
-    /// Scripts pinados por hash (aprovações do dono, pedidos pendentes, cópias imutáveis).
+    /// Scripts pinned by hash (owner approvals, pending requests, immutable copies).
     pub scripts: crate::scripts::Scripts,
-    /// Nonces de comandos assinados já vistos (anti-replay, persistido).
+    /// Nonces of signed commands already seen (anti-replay, persisted).
     pub nonces: crate::signing::Nonces,
     pub events: broadcast::Sender<UiEvent>,
     pub wake: Notify,
     pub calls: Mutex<CallTable>,
     status: Mutex<StatusInner>,
     confirms: Mutex<Vec<PendingConfirm>>,
-    /// Confirmações enviadas ao gateway (Modo ausente) e ainda sem resposta.
+    /// Confirmations sent to the gateway (Away mode) and still unanswered.
     remote_pending: Mutex<HashSet<String>>,
-    /// Último estado de Modo ausente informado ao gateway (para só reenviar quando muda).
+    /// Last Away-mode state reported to the gateway (to only resend when it changes).
     away_sent: Mutex<Option<Option<crate::tools::desktop::AwayInfo>>>,
     activity: Mutex<VecDeque<Activity>>,
     out: Mutex<Option<mpsc::UnboundedSender<String>>>,
@@ -199,7 +199,7 @@ impl Core {
         self.settings.read().map(|s| s.clone()).unwrap_or_default()
     }
 
-    /// Idioma efetivo dos textos nativos: conta › SO › inglês.
+    /// Effective language of native texts: account › OS › English.
     pub fn lang(&self) -> crate::i18n::Lang {
         crate::i18n::resolve_for_account(self.settings().account_lang.as_deref())
     }
@@ -211,14 +211,14 @@ impl Core {
             g.clone()
         };
         if let Err(e) = snapshot.save(&self.data_dir) {
-            crate::error!("não foi possível salvar settings.json: {e}");
+            crate::error!("could not save settings.json: {e}");
         }
         self.emit(UiEvent::Status);
         snapshot
     }
 
     pub fn paths(&self) -> PathPolicy {
-        // a pasta de dados do satélite (aprovações, auditoria, política) nunca é acessível às tools
+        // the satellite's data folder (approvals, audit, policy) is never accessible to tools
         PathPolicy::new(&self.settings().allowed_dirs).with_deny(&[self.data_dir.clone()])
     }
 
@@ -292,15 +292,15 @@ impl Core {
         }
     }
 
-    // --- saída (socket atual) ----------------------------------------------
+    // --- output (current socket) ----------------------------------------------
     pub fn set_out(&self, tx: Option<mpsc::UnboundedSender<String>>) {
         if let Ok(mut o) = self.out.lock() {
             *o = tx;
         }
     }
 
-    /// Enfileira um frame na conexão atual. `false` = sem conexão (o chamador
-    /// guarda o resultado em cache para reenviar no reconnect).
+    /// Queues a frame on the current connection. `false` = no connection (the caller
+    /// caches the result to resend on reconnect).
     pub fn send(&self, frame: String) -> bool {
         match self.out.lock() {
             Ok(o) => o.as_ref().is_some_and(|tx| tx.send(frame).is_ok()),
@@ -339,7 +339,7 @@ impl Core {
         }
     }
 
-    /// Estado atual da política de comandos (relida do disco a cada chamada).
+    /// Current state of the command policy (re-read from disk on every call).
     pub fn command_policy(&self) -> crate::cmdpolicy::State {
         let s = self.settings();
         let required = !s.policy_path.is_empty();
@@ -347,19 +347,19 @@ impl Core {
         crate::cmdpolicy::load(&path, required)
     }
 
-    // --- confirmações -----------------------------------------------------------
+    // --- confirmations -----------------------------------------------------------
     pub fn list_confirms(&self) -> Vec<ConfirmView> {
         self.confirms.lock().map(|c| c.iter().map(|p| p.view.clone()).collect()).unwrap_or_default()
     }
 
-    /// Pede confirmação local e espera a decisão (ou o cancelamento da chamada).
+    /// Asks for local confirmation and waits for the decision (or the call's cancellation).
     pub async fn confirm(&self, view: ConfirmView, cancel: CancelRx) -> Decision {
         self.confirm_with_remote(view, cancel, None).await
     }
 
-    /// Como `confirm`, mas com `remote` (corpo de `confirm_remote`) o pedido também vai ao gateway
-    /// para aprovação à distância: vale a PRIMEIRA resposta (Mac ou celular) e, sem resposta em
-    /// `REMOTE_CONFIRM_SECS`, nega (quem está fora não vê o popup local).
+    /// Like `confirm`, but with `remote` (body of `confirm_remote`) the request also goes to the gateway
+    /// for remote approval: the FIRST answer counts (Mac or phone) and, with no answer within
+    /// `REMOTE_CONFIRM_SECS`, it denies (someone away does not see the local popup).
     pub async fn confirm_with_remote(
         &self,
         view: ConfirmView,
@@ -367,7 +367,7 @@ impl Core {
         remote: Option<serde_json::Value>,
     ) -> Decision {
         if self.auto_approve.load(Ordering::Relaxed) {
-            crate::warn!("auto-approve ativo: aprovando '{}' sem perguntar", view.tool);
+            crate::warn!("auto-approve active: approving '{}' without asking", view.tool);
             return Decision::Approve;
         }
         let (tx, rx) = oneshot::channel();
@@ -387,7 +387,7 @@ impl Core {
             self.send(crate::protocol::frame("confirm_remote", body));
             std::time::Duration::from_secs(REMOTE_CONFIRM_SECS)
         } else {
-            // Sem resposta por 24 h = recusa (nunca executa por omissão).
+            // No answer for 24 h = refusal (never executes by default).
             std::time::Duration::from_secs(24 * 3600)
         };
         self.emit(UiEvent::ConfirmRequested(view));
@@ -402,7 +402,7 @@ impl Core {
         if let Ok(mut c) = self.confirms.lock() {
             c.retain(|p| p.view.id != id);
         }
-        // Ainda marcado como remoto = ninguém respondeu pelo gateway: fecha o pedido lá.
+        // Still marked as remote = nobody answered via the gateway: close the request there.
         let still_remote = self.remote_pending.lock().map(|mut r| r.remove(&id)).unwrap_or(false);
         if still_remote {
             let outcome = if timed_out {
@@ -421,8 +421,8 @@ impl Core {
         decision
     }
 
-    /// Decisão vinda do gateway (celular). Só vale para pedidos que NÓS enviamos; aprova ou nega
-    /// apenas aquela chamada (nunca "sempre") e fecha o pedido lá.
+    /// Decision coming from the gateway (phone). Only applies to requests that WE sent; approves or denies
+    /// only that call (never "always") and closes the request there.
     pub fn resolve_remote(&self, id: &str, approve: bool) -> bool {
         let was_remote = self.remote_pending.lock().map(|mut r| r.remove(id)).unwrap_or(false);
         if !was_remote {
@@ -434,7 +434,7 @@ impl Core {
         ok
     }
 
-    /// Informa ao gateway o estado do Modo ausente quando ele muda (ou `force` após reconectar).
+    /// Tells the gateway the Away-mode state when it changes (or `force` after reconnecting).
     pub fn sync_away(&self, force: bool) {
         let now = crate::tools::desktop::away_info();
         let mut last = match self.away_sent.lock() {

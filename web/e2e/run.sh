@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 # Sobe o worker de teste (18999) e o vite (5199) — portas próprias, nunca o gateway real — roda o e2e e derruba só o que subiu.
 set -u
 cd "$(dirname "$0")/.."

@@ -3,12 +3,12 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Diálogo "Adicionar/Editar servidor MCP": remoto (URL + OAuth/token), local (comando)
-// ou colar JSON (formato mcpServers do Claude Desktop/Cursor/VS Code).
+// "Add/Edit MCP server" dialog: remote (URL + OAuth/token), local (command)
+// or paste JSON (mcpServers format from Claude Desktop/Cursor/VS Code).
 //
-// Valores sensíveis (headers/env) viajam em texto puro só na digitação; o servidor os
-// move para o cofre de segredos e devolve máscaras — ao editar, a máscara significa
-// "manter o valor guardado".
+// Sensitive values (headers/env) travel as plain text only while typing; the server
+// moves them to the secrets vault and returns masks — when editing, the mask means
+// "keep the stored value".
 
 import { useEffect, useState } from "react";
 import { Plus, X } from "lucide-react";
@@ -31,7 +31,7 @@ export type McpEntry = {
   auth: "none" | "oauth";
 };
 
-/** Pré-preenchimento (item recomendado) ou entrada existente (edição). */
+/** Prefill (recommended item) or existing entry (edit). */
 export type McpDraft = Partial<McpEntry> & { name?: string };
 
 type Row = { k: string; v: string };
@@ -74,7 +74,7 @@ function RowsEditor({ rows, onChange, kLabel, vLabel, addLabel }: {
 export function AddMcpDialog({ open, draft, editing, onClose, onSaved }: {
   open: boolean;
   draft?: McpDraft;
-  /** nome do servidor em edição (o nome não muda). */
+  /** name of the server being edited (the name does not change). */
   editing?: string;
   onClose: () => void;
   onSaved: () => void;

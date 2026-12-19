@@ -3,25 +3,25 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Terminal no servidor — sandbox por usuário gerido pelo gateway.
+"""Terminal on the server — per-user sandbox managed by the gateway.
 
-O ``terminal`` NUNCA roda no processo do worker (invariante nº 1, emendada):
-workers compartilham o UID do gateway e leriam o banco/chaves do control
-plane. Quando o usuário não tem satélite conectado e o plano libera
-``can_server_terminal``, o gateway executa o comando num contêiner de longa
-duração por usuário, com um único bind mount (``<home>/terminal-workspace``).
+The ``terminal`` NEVER runs in the worker process (invariant no. 1, amended):
+workers share the gateway UID and would read the control plane
+database/keys. When the user has no connected satellite and the plan allows
+``can_server_terminal``, the gateway runs the command in a long-lived
+per-user container, with a single bind mount (``<home>/terminal-workspace``).
 
-Contrato de segurança do contêiner (todos os flags abaixo são obrigatórios):
+Container security contract (all flags below are mandatory):
 
-* usuário não root, ``--cap-drop ALL``, ``no-new-privileges``;
-* rootfs somente leitura + ``tmpfs`` em ``/tmp``;
-* limites de CPU, memória e processos vindos do plano;
-* rede desligada por padrão (``--network none``);
-* nenhum socket do Docker, nenhum segredo, nenhuma chave de provedor.
+* non-root user, ``--cap-drop ALL``, ``no-new-privileges``;
+* read-only rootfs + ``tmpfs`` on ``/tmp``;
+* CPU, memory and process limits coming from the plan;
+* network disabled by default (``--network none``);
+* no Docker socket, no secrets, no provider keys.
 
-Toda a interação com o Docker passa por uma função injetável (``docker``),
-então os testes cobrem o desenho sem daemon. O teste de isolamento com
-Docker real fica em ``tests/test_terminal_sandbox_integration.py``.
+All Docker interaction goes through an injectable function (``docker``),
+so tests cover the design without a daemon. The isolation test with
+real Docker lives in ``tests/test_terminal_sandbox_integration.py``.
 """
 
 from __future__ import annotations
@@ -50,29 +50,29 @@ log = logging.getLogger(__name__)
 CONTAINER_PREFIX = "nexus-term-"
 WORKSPACE = "/workspace"
 DEFAULT_IMAGE = "nexus-terminal:latest"
-EGRESS_NET = "nexus-term-internal"  # rede --internal: sem rota para fora
-EGRESS_NAME = "nexus-term-egress"  # sidecar do proxy (Docker DNS na rede interna)
+EGRESS_NET = "nexus-term-internal"  # --internal network: no route to the outside
+EGRESS_NAME = "nexus-term-egress"  # proxy sidecar (Docker DNS on the internal network)
 EGRESS_PORT = 3128
 
-# Saída inline por stream; acima disso o gateway grava o texto completo no
-# tool-cache do vault do usuário e devolve só o ponteiro (bridge §6.4).
+# Inline output per stream; above this the gateway writes the full text to the
+# tool-cache of the user's vault and returns only the pointer (bridge §6.4).
 INLINE_LIMIT = 16_000
-SPILL_LIMIT = 8_000_000  # corte duro do que cabe em memória/disco por stream
+SPILL_LIMIT = 8_000_000  # hard cutoff for what fits in memory/disk per stream
 
 _USER_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _JOB_ID_RE = re.compile(r"^[0-9a-f]{12}$")
 JOBS_DIR = f"{WORKSPACE}/.nexus-jobs"
-JOB_LOG_MAX = 64_000  # bytes devolvidos por chamada de logs
+JOB_LOG_MAX = 64_000  # bytes returned per logs call
 
 DockerFn = Callable[..., Awaitable[tuple[int, bytes, bytes]]]
-# on_chunk("stdout"|"stderr", bytes) — chamado a cada pedaço lido (<= CHUNK_MAX)
+# on_chunk("stdout"|"stderr", bytes) — called for each chunk read (<= CHUNK_MAX)
 ChunkFn = Callable[[str, bytes], None]
-CHUNK_MAX = 256 * 1024  # bridge-protocol §6.4: tool_progress <= 256 KiB por chunk
+CHUNK_MAX = 256 * 1024  # bridge-protocol §6.4: tool_progress <= 256 KiB per chunk
 
 
 @dataclass(frozen=True)
 class TerminalPolicy:
-    """Limites efetivos de um usuário (vindos do plano, com defaults sãos)."""
+    """Effective limits of a user (coming from the plan, with sane defaults)."""
 
     cpu: float = 1.0
     mem_mb: int = 512
@@ -80,14 +80,14 @@ class TerminalPolicy:
     network: bool = False
     max_concurrent: int = 2
     pids: int = 256
-    max_jobs: int = 0  # 0 = jobs de longa duração desligados (opt-in por plano)
-    egress_allow: tuple[str, ...] = ()  # não vazio ⇒ rede FILTRADA por este proxy
+    max_jobs: int = 0  # 0 = long-running jobs disabled (opt-in per plan)
+    egress_allow: tuple[str, ...] = ()  # non-empty ⇒ network FILTERED by this proxy
     job_timeout_s: int = 3600
-    disk_mb: int = 1024  # cota do /workspace; 0 = sem cota
+    disk_mb: int = 1024  # /workspace quota; 0 = no quota
 
 
 def terminal_policy(plan: dict[str, Any] | None) -> TerminalPolicy | None:
-    """``None`` quando o plano NÃO libera o terminal no servidor (default)."""
+    """``None`` when the plan does NOT allow the terminal on the server (default)."""
     flags = plan_flags(plan)
     if flags.get("can_server_terminal") is not True:
         return None
@@ -121,10 +121,10 @@ def terminal_policy(plan: dict[str, Any] | None) -> TerminalPolicy | None:
 
 
 def dir_size_bytes(root: Path, *, stop_after: int | None = None) -> int:
-    """Bytes ocupados sob ``root`` (symlinks não seguidos; hardlinks contados 1x).
+    """Bytes used under ``root`` (symlinks not followed; hardlinks counted once).
 
-    ``stop_after`` interrompe a varredura quando o total passa do limite — para
-    verificar cota não precisamos do tamanho exato de um workspace gigante.
+    ``stop_after`` stops the scan once the total exceeds the limit — to
+    check a quota we do not need the exact size of a giant workspace.
     """
     total = 0
     seen: set[tuple[int, int]] = set()
@@ -172,11 +172,11 @@ class ExecResult:
 
 
 class SandboxUnavailable(RuntimeError):
-    """Docker ausente/inoperante — o terminal no servidor não está disponível."""
+    """Docker missing/not working — the terminal on the server is unavailable."""
 
 
 class SandboxBusy(RuntimeError):
-    """Limite de comandos concorrentes do usuário atingido."""
+    """The user's concurrent-command limit was reached."""
 
 
 async def _real_docker(
@@ -203,10 +203,10 @@ async def _real_docker(
 async def _real_docker_stream(
     docker_bin: str, *args: str, timeout: float | None = None, on_chunk: ChunkFn | None = None
 ) -> tuple[int, bytes, bytes]:
-    """Como ``_real_docker``, mas entrega a saída em pedaços à medida que chega.
+    """Like ``_real_docker``, but delivers the output in chunks as it arrives.
 
-    Acumula (até SPILL_LIMIT por stream, o resto é descartado mas drenado) para
-    o resultado final continuar idêntico ao do caminho sem streaming.
+    Accumulates (up to SPILL_LIMIT per stream, the rest is discarded but drained) so
+    the final result stays identical to that of the non-streaming path.
     """
     proc = await asyncio.create_subprocess_exec(
         docker_bin,
@@ -226,7 +226,7 @@ async def _real_docker_stream(
             if room > 0:
                 bufs[name] += data[:room]
             if on_chunk is not None:
-                with contextlib.suppress(Exception):  # sink ruim nunca derruba o comando
+                with contextlib.suppress(Exception):  # a bad sink never takes the command down
                     on_chunk(name, data)
 
     assert proc.stdout is not None and proc.stderr is not None
@@ -256,7 +256,7 @@ class _Job:
     command: str
     cwd: str
     started: float
-    deadline: float  # o `timeout` do wrapper garante que acabou depois disto
+    deadline: float  # the wrapper `timeout` guarantees it is over after this
     finished: bool = False
     stopped: bool = False
     exit_code: int | None = None
@@ -266,7 +266,7 @@ class _Job:
 
 
 class TerminalSandbox:
-    """Ciclo de vida dos contêineres + execução de comandos."""
+    """Container lifecycle + command execution."""
 
     def __init__(
         self,
@@ -288,8 +288,8 @@ class TerminalSandbox:
         self._docker: DockerFn = docker or (
             lambda *a, **k: _real_docker(docker_bin, *a, **k)  # type: ignore[misc]
         )
-        # Streaming: com `docker` injetado (testes) e sem `docker_stream`, a saída
-        # é entregue em chunks ao fim do comando (mesma interface, não incremental).
+        # Streaming: with `docker` injected (tests) and no `docker_stream`, the output
+        # is delivered in chunks at the end of the command (same interface, not incremental).
         if docker_stream is not None:
             self._docker_stream: DockerFn = docker_stream
         elif docker is None:
@@ -320,7 +320,7 @@ class TerminalSandbox:
 
     # --- disponibilidade ------------------------------------------------
     async def available(self) -> bool:
-        """Docker responde e a imagem existe (resultado em cache por 30 s)."""
+        """Docker responds and the image exists (result cached for 30 s)."""
         now = time.monotonic()
         if self._available is not None and now - self._avail_at < 30:
             return self._available
@@ -333,7 +333,7 @@ class TerminalSandbox:
         self._available, self._avail_at = ok, now
         return ok
 
-    # --- contêiner ------------------------------------------------------
+    # --- container ------------------------------------------------------
     @staticmethod
     def container_name(user_id: str) -> str:
         if not _USER_ID_RE.match(user_id):
@@ -347,9 +347,9 @@ class TerminalSandbox:
         policy: TerminalPolicy,
         egress_token: str | None = None,
     ) -> list[str]:
-        """Argumentos do ``docker run`` — a fonte única da postura de segurança."""
-        # Linux: o dono do bind mount é o UID do gateway; Docker Desktop (macOS)
-        # traduz ownership sozinho e rejeita uid arbitrário em alguns casos.
+        """Arguments of ``docker run`` — the single source of the security posture."""
+        # Linux: the bind mount owner is the gateway UID; Docker Desktop (macOS)
+        # translates ownership on its own and rejects an arbitrary uid in some cases.
         uid_gid = _container_uid_gid()
         filtered = bool(policy.egress_allow)
         if filtered and not egress_token:
@@ -399,7 +399,7 @@ class TerminalSandbox:
                 if rc == 0 and out.strip() == b"true":
                     return
                 self._ready.discard(user_id)
-            # contêiner parado/antigo: recria com a política ATUAL do plano
+            # stopped/old container: recreate with the CURRENT plan policy
             await self._docker("rm", "-f", name, timeout=30)
             workspace.mkdir(parents=True, exist_ok=True)
             token = None
@@ -414,10 +414,10 @@ class TerminalSandbox:
                 )
             self._ready.add(user_id)
 
-    # --- rede filtrada (proxy de saída com lista de domínios) ------------------
-    # Rede `--internal` (sem rota para fora) + sidecar do proxy ligado a ela e à
-    # bridge. O sandbox só alcança o proxy (`HTTP(S)_PROXY`, token por contêiner);
-    # a lista de domínios do grupo vive em `rules.json` (recarregado pelo proxy).
+    # --- filtered network (egress proxy with domain list) ------------------
+    # `--internal` network (no route to the outside) + proxy sidecar attached to it and to the
+    # bridge. The sandbox only reaches the proxy (`HTTP(S)_PROXY`, per-container token);
+    # the group's domain list lives in `rules.json` (reloaded by the proxy).
     def _sync_rules(self, user_id: str, policy: TerminalPolicy) -> None:
         if user_id in self._egress_tokens:
             self._allow_of[user_id] = policy.egress_allow
@@ -457,7 +457,7 @@ class TerminalSandbox:
         if rc != 0:
             rc, _, err = await self._docker("network", "create", "--internal", EGRESS_NET, timeout=20)
             if rc != 0:
-                raise SandboxUnavailable("falha ao criar a rede interna: " + err.decode()[:200])
+                raise SandboxUnavailable("failed to create the internal network: " + err.decode()[:200])
         await self._docker("rm", "-f", EGRESS_NAME, timeout=30)
         rc, _, err = await self._docker(
             "run", "-d", "--init", "--name", EGRESS_NAME, "--network", EGRESS_NET,
@@ -474,7 +474,7 @@ class TerminalSandbox:
             raise SandboxUnavailable("failed to start the egress proxy: " + err.decode()[:200])
         rc, _, err = await self._docker("network", "connect", "bridge", EGRESS_NAME, timeout=20)
         if rc != 0:
-            raise SandboxUnavailable("falha ao ligar o proxy à rede externa: " + err.decode()[:200])
+            raise SandboxUnavailable("failed to attach the proxy to the external network: " + err.decode()[:200])
         for _ in range(40):  # espera o proxy escutar
             rc, _, _ = await self._docker(
                 "exec", EGRESS_NAME, "python", "-c",
@@ -486,7 +486,7 @@ class TerminalSandbox:
             await asyncio.sleep(0.25)
         raise SandboxUnavailable("the egress proxy did not become ready")
 
-    # --- execução -------------------------------------------------------
+    # --- execution -------------------------------------------------------
     async def exec(
         self,
         *,
@@ -505,15 +505,15 @@ class TerminalSandbox:
             raise SandboxBusy("too many commands running — wait for one to finish")
         async with sem:
             await self._ensure_container(user_id, workspace, policy)
-            self._sync_rules(user_id, policy)  # mudança na lista vale já no próximo comando
+            self._sync_rules(user_id, policy)  # a change in the list applies on the very next command
             self._last_used[user_id] = time.monotonic()
             self._inflight[op_id] = user_id
             name = self.container_name(user_id)
             timeout_s = max(1, min(int(timeout_s), policy.timeout_s))
             workdir = cwd or WORKSPACE
-            # `timeout` do coreutils mata a árvore DENTRO do contêiner (matar o
-            # cliente `docker exec` não mataria o processo). O op_id no env
-            # permite o cancelamento por varredura de /proc.
+            # coreutils `timeout` kills the tree INSIDE the container (killing the
+            # `docker exec` client would not kill the process). The op_id in the env
+            # allows cancellation by scanning /proc.
             argv = [
                 "exec", "-i", "-w", workdir,
                 "-e", f"NEXUS_OP={op_id}",
@@ -559,8 +559,8 @@ class TerminalSandbox:
         timeout_s: int,
     ) -> ExecResult:
         timed_out = rc in (124, 137)  # `timeout` → 124; -k kill → 137
-        # erro do próprio docker exec (cwd inexistente etc.) sai com 126/127/1 e
-        # uma mensagem do daemon no stderr — repassada, sem ecoar nada interno.
+        # an error from docker exec itself (nonexistent cwd etc.) exits with 126/127/1 and
+        # a daemon message on stderr — passed through, without echoing anything internal.
         result = ExecResult(
             ok=(rc == 0 and not timed_out),
             exit_code=None if timed_out else rc,
@@ -588,11 +588,11 @@ class TerminalSandbox:
             (spill_dir / f"terminal-{name}.txt").write_text(text, encoding="utf-8")
             return f"vault://.tool-cache/terminal-{name}.txt"
         except OSError:
-            log.exception("terminal: falha ao gravar o spill de %s", name)
+            log.exception("terminal: failed to write the spill of %s", name)
             return None
 
     async def cancel(self, op_id: str) -> None:
-        """Mata o processo do comando por varredura de /proc (env NEXUS_OP)."""
+        """Kills the command process by scanning /proc (env NEXUS_OP)."""
         user_id = self._inflight.get(op_id)
         if user_id is None:
             return
@@ -609,13 +609,13 @@ class TerminalSandbox:
                 "exec", self.container_name(user_id), "sh", "-c", script, timeout=10
             )
 
-    # --- jobs de longa duração (dev server, watcher) -------------------------
-    # Destacados do cliente `docker exec` (`exec -d`): continuam rodando enquanto
-    # o gateway/worker/turno vão e vêm, e podem ser reanexados por `job_id`.
-    # Estado em memória do gateway: jobs morrem com o contêiner (evicção por
-    # inatividade é adiada enquanto há job vivo; reiniciar o gateway os encerra).
-    # O log é lido DENTRO do contêiner (`docker exec tail`), nunca pelo host:
-    # o sandbox poderia trocar o arquivo por um symlink para um arquivo do host.
+    # --- long-running jobs (dev server, watcher) -------------------------
+    # Detached from the `docker exec` client (`exec -d`): they keep running while
+    # the gateway/worker/turn come and go, and can be reattached by `job_id`.
+    # In-memory gateway state: jobs die with the container (eviction by
+    # inactivity is deferred while a job is alive; restarting the gateway ends them).
+    # The log is read INSIDE the container (`docker exec tail`), never by the host:
+    # the sandbox could swap the file for a symlink to a host file.
     def _own_job(self, user_id: str, job_id: str) -> _Job:
         job = self._jobs.get(job_id) if _JOB_ID_RE.match(job_id or "") else None
         if job is None or job.user_id != user_id:
@@ -633,7 +633,7 @@ class TerminalSandbox:
         if rc == 0 and text.lstrip("-").isdigit():
             job.finished, job.exit_code = True, int(text)
         elif time.monotonic() >= job.deadline + 5:
-            job.finished = True  # o timeout do wrapper já o encerrou
+            job.finished = True  # the wrapper timeout already ended it
 
     @staticmethod
     def _job_view(job: _Job) -> dict[str, Any]:
@@ -715,9 +715,9 @@ class TerminalSandbox:
             await self._kill(user_id, f"job-{job.id}")
         return self._job_view(job)
 
-    # --- manutenção -----------------------------------------------------
+    # --- maintenance -----------------------------------------------------
     async def sweep(self) -> list[str]:
-        """Remove contêineres ociosos (o workspace persiste no disco)."""
+        """Removes idle containers (the workspace persists on disk)."""
         now = time.monotonic()
         gone: list[str] = []
         for user_id, last in list(self._last_used.items()):
@@ -742,7 +742,7 @@ class TerminalSandbox:
             self._rewrite_rules()
 
     async def reap_orphans(self) -> int:
-        """No boot do gateway: remove contêineres de uma execução anterior."""
+        """At gateway boot: removes containers from a previous run."""
         try:
             rc, out, _ = await self._docker(
                 "ps", "-aq", "--filter", "label=nexus.terminal=1", timeout=15

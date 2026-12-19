@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import XCTest
 @testable import Nexus
 
@@ -38,7 +43,7 @@ final class ClientTests: XCTestCase {
         let req = try XCTUnwrap(StubProtocol.requests.first)
         XCTAssertEqual(req.httpMethod, "PUT")
         XCTAssertEqual(req.url?.absoluteString, "https://nexus.test/api/vault/file")
-        // URLProtocol entrega o corpo como stream.
+        // URLProtocol delivers the body as a stream.
         let stream = try XCTUnwrap(req.httpBodyStream); stream.open(); defer { stream.close() }
         var data = Data(); var buf = [UInt8](repeating: 0, count: 1024)
         while stream.hasBytesAvailable { let n = stream.read(&buf, maxLength: buf.count); if n <= 0 { break }; data.append(buf, count: n) }

@@ -3,7 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-/** Lógica pura do push (SSE) do viewer: parser de frames e backoff de reconexão. */
+/** Pure viewer push (SSE) logic: frame parser and reconnect backoff. */
 
 export type LiveEvent =
   | { type: "hello"; version: unknown }
@@ -23,7 +23,7 @@ export function createSseParser(): (chunk: string) => LiveEvent[] {
       let name = "message";
       let data = "";
       for (const line of frame.split("\n")) {
-        if (line.startsWith(":")) continue; // heartbeat/comentário
+        if (line.startsWith(":")) continue; // heartbeat/comment
         if (line.startsWith("event:")) name = line.slice(6).trim();
         else if (line.startsWith("data:")) data += line.slice(5).trim();
       }
@@ -38,12 +38,12 @@ export function createSseParser(): (chunk: string) => LiveEvent[] {
   };
 }
 
-/** Atraso de reconexão: 1s, 2s, 4s… até 30s. */
+/** Reconnect delay: 1s, 2s, 4s… up to 30s. */
 export function backoffMs(attempt: number): number {
   return Math.min(30_000, 1_000 * 2 ** Math.max(0, attempt));
 }
 
-/** Versão do evento é mais nova que a exibida? (numérico quando possível). */
+/** Is the event version newer than the displayed one? (numeric when possible). */
 export function isNewer(current: unknown, next: unknown): boolean {
   if (next == null) return false;
   if (current == null) return true;

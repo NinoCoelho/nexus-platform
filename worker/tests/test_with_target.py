@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""`with_target`: o schema das tools de máquina ganha `target` sem mutar a spec original."""
+"""`with_target`: the schema of the machine tools gains `target` without mutating the original spec."""
 
 from __future__ import annotations
 

@@ -3,24 +3,24 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Regra inviolável (Nino): o nexus-platform NUNCA usa a pasta `.nexus`.
+"""Inviolable rule (Nino): nexus-platform NEVER uses the `.nexus` folder.
 
-Nem ``~/.nexus``, nem ``<home>/.nexus``, nem ``Path.home() / ".nexus"`` — só
-``.nexus-platform``. Este guarda varre o CÓDIGO RUNTIME dos pacotes
+Not ``~/.nexus``, not ``<home>/.nexus``, not ``Path.home() / ".nexus"`` — only
+``.nexus-platform``. This guard scans the RUNTIME CODE of the packages
 (``core/src``, ``server/src``, ``worker/src``, ``web/src``, ``admin/src``,
-``core/skills``, ``scripts``, ``chrome``) e FALHA se qualquer referência de
-caminho ``.nexus`` que não seja ``.nexus-platform`` aparecer.
+``core/skills``, ``scripts``, ``chrome``) and FAILS if any ``.nexus`` path
+reference other than ``.nexus-platform`` shows up.
 
-Regras da varredura:
-- ``.nexus`` seguido de ``-platform`` passa (é o caminho certo).
-- ``.nexus`` seguido de [_a-zA-Z0-9-] passa — são identificadores, não
-  caminhos: módulo ``nexus_kb``, chave de storage ``nexusPort``, prefixo de
-  temp ``.nexus_tmp_`` (arquivo pontual, não o diretório).
-- Allowlist explícita, com justificativa, só para texto que NÃO executa.
+Scan rules:
+- ``.nexus`` followed by ``-platform`` passes (it is the right path).
+- ``.nexus`` followed by [_a-zA-Z0-9-] passes — those are identifiers, not
+  paths: module ``nexus_kb``, storage key ``nexusPort``, temp prefix
+  ``.nexus_tmp_`` (a single file, not the directory).
+- Explicit allowlist, with justification, only for text that does NOT execute.
 
-Lançado depois do commit 592e040, cujo módulo de seed lia/migrava
-``<home>/.nexus/skills`` — a migração foi removida inteira e o seed passou a
-vir exclusivamente de ``core/skills`` para ``.nexus-platform``.
+Added after commit 592e040, whose seed module read/migrated
+``<home>/.nexus/skills`` — the migration was removed entirely and the seed now
+comes exclusively from ``core/skills`` into ``.nexus-platform``.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from pathlib import Path
 
 _REPO = Path(__file__).resolve().parents[2]
 
-# Pacotes runtime + artefatos que rodam na máquina do usuário.
+# Runtime packages + artifacts that run on the user machine.
 _SCAN_DIRS = (
     "core/src",
     "server/src",
@@ -44,18 +44,18 @@ _SCAN_DIRS = (
 )
 _SCAN_SUFFIXES = {".py", ".md", ".ts", ".tsx", ".js", ".mjs", ".rs", ".sh", ".toml", ".json"}
 
-# `.nexus` NÃO seguido de continuação de identificador e NÃO seguido de
-# "-platform" = caminho de filesystem legado.
+# `.nexus` NOT followed by an identifier continuation and NOT followed by
+# "-platform" = legacy filesystem path.
 _VIOLATION = re.compile(r"\.nexus(?![a-zA-Z0-9_-])")
 
-# Texto que não executa, justificado caso a caso (a regra é caminhos de
-# filesystem; documentação copiada do blueprint nexus não é runtime).
+# Text that does not execute, justified case by case (the rule is about
+# filesystem paths; documentation copied from the nexus blueprint is not runtime).
 _ALLOWLIST = {
-    # README copiado do blueprint nexus descrevendo o produto original.
+    # README copied from the nexus blueprint describing the original product.
     "core/src/platform_core/routing/README.md",
-    # Docstring que DECLARA a própria regra (precisa citar o proibido).
+    # Docstring that DECLARES the rule itself (must cite the forbidden path).
     "server/src/nexus_platform_server/seed_skills.py",
-    # Teste-guarda: cita o proibido para proibi-lo.
+    # Guard test: cites the forbidden path in order to forbid it.
     "core/tests/test_home_dir_rule.py",
 }
 
@@ -84,13 +84,13 @@ def test_no_legacy_nexus_dir_in_runtime_code() -> None:
                 if _VIOLATION.search(line):
                     offenders.append(f"{rel}:{lineno}: {line.strip()[:120]}")
     assert not offenders, (
-        "REGRA VIOLADA: código runtime referencia a pasta '.nexus' "
-        "(só '.nexus-platform' é permitido):\n" + "\n".join(offenders[:40])
+        "RULE VIOLATED: runtime code references the '.nexus' folder "
+        "(only '.nexus-platform' is allowed):\n" + "\n".join(offenders[:40])
     )
 
 
 def test_platform_core_default_is_nexus_platform() -> None:
-    """O SKILLS_DIR do platform_core nasce apontando para .nexus-platform."""
+    """platform_core SKILLS_DIR starts out pointing at .nexus-platform."""
     import inspect
 
     from platform_core import config as core_config

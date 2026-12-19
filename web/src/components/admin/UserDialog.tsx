@@ -3,12 +3,12 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Diálogo do usuário (wide) — Conta · Skills visíveis · Uso · Ações.
+// User dialog (wide) — Account · Visible skills · Usage · Actions.
 //
-// A associação usuário→grupo mora AQUI (contrato de UX: associação mora no
-// diálogo da entidade); skills e quota são SEMPRE do grupo — o admin não
-// configura nenhum knob individual, só enxerga. Salvar grupo = PUT
-// /admin/users/{id} direto no select.
+// The user→group association lives HERE (UX contract: the association lives in the
+// entity dialog); skills and quota ALWAYS belong to the group — the admin does not
+// configure any individual knob, only sees them. Saving the group = PUT
+// /admin/users/{id} straight from the select.
 
 import { useEffect, useMemo, useState } from "react";
 import { errorMessage, fmtCurrency, fmtNumber, useT } from "../../i18n";
@@ -19,7 +19,7 @@ import { ConfirmDialog, Dialog, toast } from "../ui";
 
 type SkillView = { name: string; enabled: boolean };
 
-/** Janela do mês corrente (ISO) — recorte do /admin/usage no diálogo. */
+/** Current month window (ISO) — slice of /admin/usage in the dialog. */
 function monthWindow(): { start: string; end: string } {
   const now = new Date();
   const start = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -36,7 +36,7 @@ export default function UserDialog({
   user: UserRow;
   groups: GroupRow[];
   onClose: () => void;
-  /** Usuário mudou (grupo/sessões) — o pai revalida as listas. */
+  /** User changed (group/sessions) — the parent revalidates the lists. */
   onChanged: () => void;
 }) {
   const { t } = useT();
@@ -59,7 +59,7 @@ export default function UserDialog({
     }
   }
 
-  // Dados do diálogo (skills visíveis, uso do mês, quota restante).
+  // Dialog data (visible skills, month usage, remaining quota).
   useEffect(() => {
     let cancelled = false;
     const { start, end } = monthWindow();
@@ -166,7 +166,7 @@ export default function UserDialog({
         </div>
       </section>
 
-      {/* ── Skills visíveis (herdadas do grupo; read-only) ───────────── */}
+      {/* ── Visible skills (inherited from the group; read-only) ───────────── */}
       <section className="settings-section admin-dsec">
         <h3>{t("org.userDialog.skills")}</h3>
         <p className="settings-help">
@@ -183,7 +183,7 @@ export default function UserDialog({
         </div>
       </section>
 
-      {/* ── Uso (mês corrente) ───────────────────────────────────────── */}
+      {/* ── Usage (current month) ───────────────────────────────────────── */}
       <section className="settings-section admin-dsec">
         <h3>{t("org.userDialog.usage")}</h3>
         <p className="settings-help">
@@ -219,7 +219,7 @@ export default function UserDialog({
         </div>
       </section>
 
-      {/* ── Ações ────────────────────────────────────────────────────── */}
+      {/* ── Actions ────────────────────────────────────────────────────── */}
       <section className="settings-section admin-dsec">
         <h3>{t("org.userDialog.actions")}</h3>
         <p className="settings-help">

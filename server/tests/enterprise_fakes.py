@@ -3,8 +3,8 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""IdP (Entra) e Graph FALSOS para os testes da Fase 5 — tudo via
-httpx.MockTransport; nenhum tráfego de rede, nenhuma credencial real."""
+"""FAKE IdP (Entra) and Graph for the Phase 5 tests — everything via
+httpx.MockTransport; no network traffic, no real credentials."""
 
 from __future__ import annotations
 
@@ -100,7 +100,7 @@ class FakeIdp:
 
 
 class FakeDirectory:
-    """Graph de diretório: oid → {enabled, groups}; ausente = 404."""
+    """Directory Graph: oid → {enabled, groups}; missing = 404."""
 
     def __init__(self) -> None:
         self.users: dict[str, dict] = {}
@@ -149,15 +149,15 @@ def make_app(tmp_path: Path, *, oidc: dict[str, Any] | None = None,
 
 
 def install_transport(app: FastAPI, *handlers: Any) -> None:
-    """Todas as chamadas externas do gateway passam por `handlers` (cada um
-    devolve Response ou None); o resto é 599 — nada escapa para a rede."""
+    """All of the gateway's external calls go through `handlers` (each one
+    returns a Response or None); the rest is 599 — nothing escapes to the network."""
 
     def _dispatch(request: httpx.Request) -> httpx.Response:
         for h in handlers:
             resp = h(request)
             if resp is not None:
                 return resp
-        return httpx.Response(599, json={"error": f"sem mock para {request.url}"})
+        return httpx.Response(599, json={"error": f"no mock for {request.url}"})
 
     app.state.platform.enterprise.http_factory = lambda: httpx.AsyncClient(
         transport=httpx.MockTransport(_dispatch)
@@ -179,7 +179,7 @@ async def bootstrap_master(app: FastAPI) -> str:
 
 
 async def make_user(app: FastAPI, master: str, email: str, plan_id: str | None = None) -> str:
-    """Convida + aceita → token do usuário."""
+    """Invite + accept → the user's token."""
     async with client(app, master) as m:
         inv = (await m.post("/admin/invites", json={"email": email, "plan_id": plan_id})).json()
     async with client(app) as a:
@@ -187,7 +187,7 @@ async def make_user(app: FastAPI, master: str, email: str, plan_id: str | None =
 
 
 async def sso(app: FastAPI, idp: FakeIdp, **claims: Any) -> httpx.Response:
-    """Navegador completo: /login → IdP (simulado) → /callback. Devolve o callback."""
+    """Full browser: /login → IdP (simulated) → /callback. Returns the callback."""
     opts = {k: claims.pop(k) for k in ("bad_sig", "alg", "tamper_nonce") if k in claims}
     async with client(app) as c:
         r = await c.get("/auth/oidc/login")
@@ -210,7 +210,7 @@ async def exchange(app: FastAPI, callback: httpx.Response) -> httpx.Response:
         return await c.post("/auth/oidc/exchange", json={"code": code})
 
 
-# --- arquivos Office/PDF mínimos ------------------------------------------------
+# --- minimal Office/PDF files ------------------------------------------------
 
 
 def make_docx(paragraphs: list[tuple[str, str]], table: list[list[str]] | None = None) -> bytes:
@@ -314,11 +314,11 @@ def perm_group(gid: str, role: str = "read") -> dict[str, Any]:
 
 
 class FakeSharePoint:
-    """Um site, uma biblioteca; itens mutáveis; delta com token; falhas injetáveis."""
+    """One site, one library; mutable items; delta with token; injectable failures."""
 
     def __init__(self) -> None:
         self.items: dict[str, dict[str, Any]] = {}
-        self.pending: list[str] = []  # ids a reportar no próximo delta
+        self.pending: list[str] = []  # ids to report in the next delta
         self.deleted_pending: list[str] = []
         self.perm_fail: set[str] = set()
         self.downloads: list[str] = []

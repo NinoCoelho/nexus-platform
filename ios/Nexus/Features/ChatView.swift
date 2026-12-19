@@ -29,7 +29,7 @@ struct ChatView: View {
     @State private var streamingText = ""
     @State private var thinkingText = ""
     @State private var toolActivity: String?
-    /// Plano mais recente vindo do stream (cartão ao vivo); o histórico o substitui ao fim do turno.
+    /// Most recent plan coming from the stream (live card); the history replaces it at the end of the turn.
     @State private var livePlan: PlanResult?
     @State private var streamingBot: String?
     @State private var isStreaming = false
@@ -39,13 +39,13 @@ struct ChatView: View {
     // selectedModel = nil → server default; the "model" key is then omitted
     // from the chat body entirely (never "auto").
     @State private var models: [String] = []
-    /// Estratégias do catálogo (economy/balanced/…); "automatic" = selectedModel nil.
+    /// Catalog strategies (economy/balanced/…); "automatic" = selectedModel nil.
     @State private var strategies: [String] = []
-    /// Modelos cujo catálogo anuncia reasoning_levels vazio (sem raciocínio).
+    /// Models whose catalog advertises empty reasoning_levels (no reasoning).
     @State private var noReasoning: Set<String> = []
-    /// Modo do chat ("auto" | "plan") e raciocínio ("auto"|off|low|medium|high|max).
+    /// Chat mode ("auto" | "plan") and reasoning ("auto"|off|low|medium|high|max).
     @State private var chatMode: String = "auto"
-    /// Modelos por papel no modo Plano (nil = Auto); `selectedModel` vale no modo Auto.
+    /// Models per role in Plan mode (nil = Auto); `selectedModel` applies in Auto mode.
     @State private var planModel: String?
     @State private var executeModel: String?
     @State private var showMatrix = false
@@ -236,7 +236,7 @@ struct ChatView: View {
 
     // MARK: - Model picker
 
-    // MARK: - Composer options (modelo · raciocínio · plano)
+    // MARK: - Composer options (model · reasoning · plan)
 
     private static let strategyLabels: [String: String] = [
         "economy": "Econômico", "balanced": "Balanceado",
@@ -258,7 +258,7 @@ struct ChatView: View {
         return m
     }
 
-    /// Mesmas opções do chat web: seletor de modelo, raciocínio e Plano.
+    /// Same options as the web chat: model picker, reasoning and Plan.
     @ViewBuilder
     private var composerOptions: some View {
         HStack(spacing: 8) {
@@ -288,7 +288,7 @@ struct ChatView: View {
         return v
     }
 
-    /// Opções na ordem do seletor web: Auto, estratégias, modelos.
+    /// Options in the web picker's order: Auto, strategies, models.
     private var allOptions: [(value: String?, label: String)] {
         var out: [(String?, String)] = [(nil, L10n.tr("Auto"))]
         out += strategies.filter { $0 != "automatic" }.map { ("strategy:\($0)", label(for: "strategy:\($0)")) }
@@ -296,7 +296,7 @@ struct ChatView: View {
         return out
     }
 
-    /// Modo Plano: painel com uma linha por modelo e duas colunas (Plano · Execução).
+    /// Plan mode: panel with one row per model and two columns (Plan · Execution).
     private var matrixButton: some View {
         Button { showMatrix = true } label: {
             HStack(spacing: 4) {
@@ -407,8 +407,8 @@ struct ChatView: View {
         .accessibilityLabel("Raciocínio")
     }
 
-    /// Interruptor de verdade (arrastar ou tocar): o formato de switch deixa
-    /// evidente que é liga/desliga, ao contrário de um botão-pílula.
+    /// A real toggle (drag or tap): the switch shape makes it
+    /// obviously an on/off toggle, unlike a pill button.
     private var planToggle: some View {
         Toggle(isOn: Binding(
             get: { chatMode == "plan" },
@@ -423,12 +423,12 @@ struct ChatView: View {
         .accessibilityHint(L10n.tr("Liga ou desliga o modo plano"))
     }
 
-    /// Seq da mensagem de `plan` mais recente (só ela tem Executar/Cancelar).
+    /// Seq of the most recent `plan` message (only it has Execute/Cancel).
     private var latestPlanSeq: Int? {
         messages.last { $0.role == "tool" && PlanResult.parse($0.content.displayText) != nil }?.seq
     }
 
-    /// Aprova o plano e dispara UM turno com mode=execute (flag por turno).
+    /// Approves the plan and fires ONE turn with mode=execute (per-turn flag).
     private func approvePlan(_ path: String, resume: Bool = false) async throws {
         guard let client = servers.client else { return }
         try await client.planAction("approve", path: path)
@@ -482,7 +482,7 @@ struct ChatView: View {
     }
     private func storeModel(_ value: String?) { store("", value) }
 
-    /// Modelo do turno: Plano/Execução têm slot próprio; Auto usa `selectedModel`.
+    /// Turn model: Plan/Execution have their own slot; Auto uses `selectedModel`.
     private func modelForTurn(_ mode: String) -> String? {
         mode == "plan" ? planModel : mode == "execute" ? executeModel : selectedModel
     }
@@ -497,13 +497,13 @@ struct ChatView: View {
         let broken = Set(cat.unconfigured ?? [])
         strategies = (cat.strategies ?? []).filter { !broken.contains($0) }
         noReasoning = Set(items.filter { $0.reasoningLevels?.isEmpty == true }.map(\.name))
-        // Restaura a escolha salva só se este servidor ainda a oferece.
+        // Restores the saved choice only if this server still offers it.
         func offered(_ v: String) -> Bool {
             models.contains(v)
                 || (v.hasPrefix("strategy:") && strategies.contains(String(v.dropFirst("strategy:".count))))
         }
         if let v = storedModel, offered(v) { selectedModel = v }
-        // Plano/Execução sem escolha salva herdam o padrão do gateway (só em memória).
+        // Plan/Execution without a saved choice inherit the gateway default (in memory only).
         planModel = stored("plan").flatMap { offered($0) ? $0 : nil } ?? items.first { $0.defaultPlan == true }?.name
         executeModel = stored("execute").flatMap { offered($0) ? $0 : nil } ?? items.first { $0.defaultExecute == true }?.name
     }
@@ -526,9 +526,9 @@ struct ChatView: View {
                                 ForEach(Array(displayMessages.enumerated()), id: \.element.seq) { index, message in
                                     let previous = index > 0 ? displayMessages[index - 1] : nil
                                     if !message.hasVisibleContent {
-                                        // Turno do assistente só com chamadas de ferramenta: sem texto,
-                                        // sem balão (antes saía um rodapé de ações vazio). Mantém o id
-                                        // para o autoscroll continuar achando a última mensagem.
+                                        // Assistant turn with only tool calls: no text,
+                                        // no bubble (an empty actions footer used to appear). Keeps the id
+                                        // so autoscroll keeps finding the last message.
                                         Color.clear.frame(height: 0).id(message.seq)
                                     } else {
                                     if let label = daySeparatorLabel(for: message, after: previous) {
@@ -680,20 +680,20 @@ struct ChatView: View {
         }
     }
 
-    /// Folga (pt) até o fim em que ainda contamos como "no fim" (botão some, auto-scroll segue).
+    /// Slack (pt) to the end that still counts as "at the bottom" (button disappears, auto-scroll follows).
     private static let atBottomSlack: CGFloat = 120
 
-    /// Medição do ScrollView. Durante a rolagem animada do botão as leituras
-    /// intermediárias (ainda longe do fim) são ignoradas, senão o botão reaparece.
+    /// ScrollView measurement. During the button's animated scroll the
+    /// intermediate readings (still far from the end) are ignored, otherwise the button reappears.
     private func distanceChanged(_ distance: CGFloat, page: CGFloat) {
         lastDistance = distance
         if Date() < jumpingUntil { return }
         if distance <= Self.atBottomSlack { updateAtBottom(true); return }
-        // Tolerância: o botão só aparece depois de ~meia página rolada para cima;
-        // entre a folga do fim e meia página mantém o estado atual (histerese).
+        // Tolerance: the button only appears after ~half a page scrolled up;
+        // between the end slack and half a page it keeps the current state (hysteresis).
         guard distance >= page * 0.5 else { return }
-        // Longe do fim: só vale como "o usuário saiu do fim" se ele está mexendo na rolagem
-        // ou o conteúdo não está crescendo sozinho (streaming/recarga geram saltos momentâneos).
+        // Far from the end: only counts as "the user left the bottom" if they are touching the scroll
+        // or the content isn't growing on its own (streaming/reload cause momentary jumps).
         if userScrolling || !(isStreaming || Date() < settleUntil) { updateAtBottom(false) }
     }
 
@@ -724,13 +724,13 @@ struct ChatView: View {
                     withAnimation(.easeOut(duration: 0.25)) {
                         proxy.scrollTo("chatEnd", anchor: .bottom)
                     }
-                    isAtBottom = true     // some já ao tocar
+                    isAtBottom = true     // disappears right on tap
                     autoScroll = true
                     jumpingUntil = Date().addingTimeInterval(0.8)
                     Task { @MainActor in
                         try? await Task.sleep(for: .seconds(0.85))
                         jumpingUntil = .distantPast
-                        updateAtBottom(lastDistance <= Self.atBottomSlack)   // confirma pelo estado final
+                        updateAtBottom(lastDistance <= Self.atBottomSlack)   // confirm from the final state
                     }
                 } label: {
                     Image(systemName: "chevron.down")
@@ -764,8 +764,8 @@ struct ChatView: View {
             f.dateFormat = "yyyy-MM-dd"
             return f
         }()
-        /// "Hoje", "Ontem", depois a data — no idioma da conta.
-        /// Criado a cada uso: segue o idioma da conta (LanguageStore).
+        /// "Today", "Yesterday", then the date — in the account language.
+        /// Created on each use: follows the account language (LanguageStore).
         static func label() -> DateFormatter {
             let f = DateFormatter()
             f.locale = LanguageStore.shared.locale
@@ -1189,7 +1189,7 @@ struct ChatView: View {
             let session = try await client.session(sid)
             messages = session.messages
             livePlan = nil
-            if autoScroll { initialScrollToken += 1 }   // recarregar troca as linhas: reancora no fim
+            if autoScroll { initialScrollToken += 1 }   // reloading swaps the rows: re-anchor at the end
             title = session.title
             error = nil
             Task { contextSnap = await client.contextSnapshot(sessionId: sid) }
@@ -1599,7 +1599,7 @@ struct ChatView: View {
         toolActivity = nil
         streamingBot = nil
         isStreaming = false
-        settleUntil = Date().addingTimeInterval(1.5)   // a recarga do histórico troca as linhas
+        settleUntil = Date().addingTimeInterval(1.5)   // history reload swaps the rows
         // Pull authoritative history in the background (titles, attribution).
         if let sid = resolvedSessionId ?? sessionId {
             Task {
@@ -1682,7 +1682,7 @@ struct ChatView: View {
         case "user_request_cancelled":
             pendingRequest = nil
         case "user_request_answered":
-            // Respondido em outra superfície (web, extensão): o cartão some aqui também.
+            // Answered on another surface (web, extension): the card disappears here too.
             if let data = ev.data.data(using: .utf8),
                let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let rid = obj["request_id"] as? String {
@@ -2326,7 +2326,7 @@ extension View {
 
 
 private extension View {
-    /// Pílula do composer (modelo · raciocínio · Plano); acentuada quando ativa.
+    /// Composer pill (model · reasoning · Plan); accented when active.
     func chipStyle(active: Bool) -> some View {
         self.padding(.horizontal, 12).frame(minHeight: 34)
             .foregroundStyle(active ? Theme.accent : Theme.ink)
@@ -2337,8 +2337,8 @@ private extension View {
 }
 
 
-/// Distância (pt) entre o fim do conteúdo e a borda inferior visível, medida pelo
-/// próprio ScrollView (iOS 18+) — mais confiável que a sentinela por preference.
+/// Distance (pt) between the end of the content and the visible bottom edge, measured by the
+/// ScrollView itself (iOS 18+) — more reliable than the preference sentinel.
 private struct ScrollDistanceObserver: ViewModifier {
     let onChange: (CGFloat) -> Void
     let onUserScroll: (Bool) -> Void

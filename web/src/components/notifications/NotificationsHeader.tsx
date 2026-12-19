@@ -6,7 +6,7 @@
 import { JobsIndicator } from "./JobsIndicator";
 import { NotificationBell } from "./NotificationBell";
 
-/** Itens do cabeçalho do shell: tarefas em execução + sino. */
+/** Shell header items: running tasks + bell. */
 export function NotificationsHeader() {
   return (
     <div className="nt-header">

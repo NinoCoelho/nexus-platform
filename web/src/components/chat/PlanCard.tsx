@@ -10,16 +10,16 @@ import { useOpenInVault } from "./VaultLink";
 import { planProgress, type PlanPhase, type PlanResult, type PlanStepStatus } from "./planModel";
 import { errorMessage, useT } from "../../i18n";
 
-/** Ações do cartão providas pela tela do chat (executar = approve + um turno
- * `mode=execute`; cancelar = abandona o plano). */
+/** Card actions provided by the chat screen (execute = approve + a
+ * `mode=execute` turn; cancel = abandon the plan). */
 export const PlanActionsContext = createContext<{
   approve?: (path: string) => Promise<void>;
   cancel?: (path: string) => Promise<void>;
-  /** Retoma um plano parado (approved/executing) com um turno mode=execute. */
+  /** Resumes a stalled plan (approved/executing) with a mode=execute turn. */
   resume?: (path: string) => Promise<void>;
-  /** Há um turno do agente em andamento. */
+  /** An agent turn is in progress. */
   busy?: boolean;
-  /** Assinatura (JSON) do plano mais recente da conversa: só ele oferece "Retomar". */
+  /** Signature (JSON) of the conversation's most recent plan: only it offers "Resume". */
   latestPlanKey?: string | null;
 }>({});
 
@@ -70,16 +70,16 @@ function Phase({ phase, index, current, defaultOpen, activeId }: {
   );
 }
 
-/** Cartão do plano: estado vivo a partir do último resultado da tool `plan`. */
+/** Plan card: live state from the latest `plan` tool result. */
 export function PlanCard({ result }: { result: PlanResult }) {
   const { t } = useT();
   const { approve, cancel, resume, busy: chatBusy, latestPlanKey } = useContext(PlanActionsContext);
   const openInVault = useOpenInVault();
   const [busy, setBusy] = useState<"" | "approve" | "cancel">("");
-  // Fica true depois de um clique bem-sucedido: o cartão só vira "executing"
-  // quando o agente marca o primeiro passo, e até lá o botão não pode voltar.
+  // Stays true after a successful click: the card only becomes "executing"
+  // when the agent marks the first step, and until then the button must not come back.
   const [approved, setApproved] = useState(false);
-  // Cancelado com sucesso: o cartão mostra "abandoned" sem esperar o agente.
+  // Cancelled successfully: the card shows "abandoned" without waiting for the agent.
   const [cancelled, setCancelled] = useState(false);
   const [err, setErr] = useState("");
   const { plan, path } = result;
@@ -105,7 +105,7 @@ export function PlanCard({ result }: { result: PlanResult }) {
   const stoppable = plan.status === "approved" || plan.status === "executing";
   const isLatest = latestPlanKey == null || latestPlanKey === JSON.stringify(plan);
   const canResume = stoppable && !chatBusy && !cancelled && isLatest && !!resume;
-  // Passo em execução: o primeiro aberto (da fase atual, senão de qualquer fase)
+  // Step in progress: the first open one (of the current phase, otherwise of any phase)
   // enquanto o agente trabalha neste plano.
   const running = stoppable && !!chatBusy && isLatest && !cancelled;
   const openIn = (ph?: PlanPhase) => ph?.steps.find((x) => x.status === "open")?.id ?? null;

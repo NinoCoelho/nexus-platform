@@ -1,62 +1,62 @@
-# Ciclo de vida de skills (privada → org → permissionada)
+# Skill lifecycle (private → org → permissioned)
 
-**DEVE / NÃO DEVE / PODE** seguem RFC 2119.
+**MUST / MUST NOT / MAY** follow RFC 2119.
 
-## Estados
+## States
 
 ```
-privada ──publicar (gate automático)──► publicada (catálogo) ──clonar──► privada do clonador
+private ──publish (automatic gate)──► published (catalog) ──clone──► cloner's private
                                               │
-                                   admin promove (grupos + credenciais)
+                                   admin promotes (groups + credentials)
                                               ▼
-                                         corporativa ──(demove)──► publicada
+                                         corporate ──(demote)──► published
 ```
 
-- **private** — vive em `<home>/.nexus-platform/skills/<nome>`; visível só pelo dono (e pelo admin, que lê tudo).
-- **publicada** — o dono publica; o gate automático (frontmatter válido, scan do `guard`, segredo embutido bloqueia) cria uma versão **imutável** em `data_dir/skill-catalog/<nome>/v<N>/`. Qualquer usuário pode **clonar**.
-- **clone** — cópia privada e editável, com `.origin.json` (nome + versão). Nova versão publicada ⇒ "atualização disponível"; atualizar sobrescreve edições locais só com confirmação. **O clone nunca recebe credenciais**: o usuário cria as dele com os nomes de `requires_keys`.
-- **org (corporativa)** — o admin promove escolhendo **grupos** (ou todos, `*`); cópia em `data_dir/org-skills/<nome>`, editável só por admin. Acesso = grant individual ∪ `org_skill_access` do grupo do usuário.
-- **Credenciais na promoção** — por chave de `requires_keys` o admin escolhe: (a) **promover** para o store corporativo (copia a credencial do publicador, cifrada, ou usa um valor digitado) com grant à skill; ou (b) **não promover** — quem executa usa a credencial própria. A credencial própria do usuário vence a corporativa de mesmo nome.
-- Tudo (publish, clone, promote, demote, acesso) fica em `skill_catalog_audit`.
+- **private** — lives in `<home>/.nexus-platform/skills/<name>`; visible only to the owner (and to the admin, who reads everything).
+- **published** — the owner publishes; the automatic gate (valid frontmatter, `guard` scan, embedded secret blocks) creates an **immutable** version in `data_dir/skill-catalog/<name>/v<N>/`. Any user can **clone** it.
+- **clone** — private, editable copy, with `.origin.json` (name + version). A new published version ⇒ "update available"; updating overwrites local edits only with confirmation. **The clone never receives credentials**: the user creates their own with the `requires_keys` names.
+- **org (corporate)** — the admin promotes, choosing **groups** (or everyone, `*`); copy in `data_dir/org-skills/<name>`, editable only by the admin. Access = individual grant ∪ the user's group `org_skill_access`.
+- **Credentials at promotion** — for each `requires_keys` key the admin chooses: (a) **promote** to the corporate store (copies the publisher's credential, encrypted, or uses a typed value) with a grant to the skill; or (b) **don't promote** — whoever runs it uses their own credential. The user's own credential wins over a corporate one with the same name.
+- Everything (publish, clone, promote, demote, access) is recorded in `skill_catalog_audit`.
 
-API: usuário `/api/catalog` (publish, list, clone, updates, withdraw); admin `/admin/catalog` (promote, access, demote).
+API: user `/api/catalog` (publish, list, clone, updates, withdraw); admin `/admin/catalog` (promote, access, demote).
 
-## Isolamento
+## Isolation
 
-- Usuário comum **NÃO VÊ** skills privadas de outros: namespaces e paths separados, `realpath` estrito dentro do próprio `USER_HOME` (invariante nº 9).
-- Admin lê todas; o backoffice tem quadro catálogo com estado, grants e uso.
+- A regular user **DOES NOT SEE** other users' private skills: separate namespaces and paths, strict `realpath` inside their own `USER_HOME` (invariant #9).
+- The admin reads all; the backoffice has a catalog board with state, grants and usage.
 
-## Sincronização de skills org
+## Org skill sync
 
-- Materializadas no home do usuário (`skills/<nome>` com marcador `.org-managed`; sync no spawn do worker). O sync só toca pastas com o marcador — skill do usuário homônima nunca é sobrescrita nem apagada.
-- **Revogação = remover o grant ⇒ o sync seguinte some o arquivo.** Sem cache local permanente.
-- Skills de usuário passam sempre pelo `guard.py` (tiers user/agent). Skills org passam por revisão humana no momento do promote.
+- Materialized in the user's home (`skills/<name>` with an `.org-managed` marker; sync at worker spawn). The sync only touches folders with the marker — a user skill with the same name is never overwritten or deleted.
+- **Revocation = removing the grant ⇒ the next sync removes the file.** No permanent local cache.
+- User skills always go through `guard.py` (user/agent tiers). Org skills go through human review at promote time.
 
-## Planos
+## Plans
 
-- Flag do plano `can_create_skills` (invariante nº 5: plano = quota + grupo de permissões).
-- Sem a flag: registry só tem builtin/org-granted e `skill_manage` não é anunciado.
-- Skills org são anunciadas no prompt (nome + blurb) conforme grant; o corpo vem por `skill_view` no turno — progressive disclosure do nexus, sem mudança de mecanismo.
+- Plan flag `can_create_skills` (invariant #5: plan = quota + permission group).
+- Without the flag: the registry only has builtin/org-granted and `skill_manage` is not advertised.
+- Org skills are advertised in the prompt (name + blurb) per grant; the body comes via `skill_view` in the turn — nexus's progressive disclosure, no change of mechanism.
 
-## Resolução no turno
+## Resolution in the turn
 
 ```
-skills do turno = builtin ∪ org-com-grant ∪ privadas-do-usuário
+turn skills = builtin ∪ org-with-grant ∪ user's-private
 ```
 
-Resolução server-side, determinística, auditável: promote/demote/grant ficam no ledger do control plane.
+Server-side, deterministic, auditable resolution: promote/demote/grant are recorded in the control plane's ledger.
 
-## Credenciais (par próximo)
+## Credentials (close companion)
 
-Escopos `user` (área do usuário no servidor) e `org` (atribuída a plano/skill, resolvida server-side, **nunca** em prompt/transcrição). Acesso de satélite a segredo de site: só via ticket single-use (bridge §8).
+`user` scope (the user's area on the server) and `org` scope (assigned to a plan/skill, resolved server-side, **never** in a prompt/transcript). Satellite access to a site secret: only via a single-use ticket (bridge §8).
 
-## Onde a skill roda (`runs_on`)
+## Where the skill runs (`runs_on`)
 
-Frontmatter opcional `runs_on: any | server | device`:
+Optional frontmatter `runs_on: any | server | device`:
 
-- `device` — precisa do computador do usuário (padrão para `requires: satellite` ou skills que usam tools de máquina).
-- `any` — independente da máquina; sem satélite, o `terminal` roda no sandbox do servidor **sem perguntar** (plano com `can_server_terminal`).
-- `server` — igual a `any` no despacho (satélite conectado ainda vence).
-- Sem o campo e sem tools de máquina: `any`. Valor inválido: a skill é ignorada (log), nunca ampliada.
+- `device` — needs the user's computer (default for `requires: satellite` or skills that use machine tools).
+- `any` — independent of the machine; with no satellite, `terminal` runs in the server's sandbox **without asking** (plan with `can_server_terminal`).
+- `server` — same as `any` in dispatch (a connected satellite still wins).
+- Without the field and without machine tools: `any`. Invalid value: the skill is ignored (logged), never widened.
 
-A skill "ativa" é a última aberta com `skill_view` na sessão; o worker informa o valor ao gateway no corpo do dispatch. Recusa no satélite nunca cai no servidor (docs/server-terminal.md).
+The "active" skill is the last one opened with `skill_view` in the session; the worker reports the value to the gateway in the dispatch body. A refusal on the satellite never falls back to the server (docs/server-terminal.md).

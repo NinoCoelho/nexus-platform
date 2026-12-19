@@ -16,7 +16,7 @@ interface PopoverProps {
   label?: string;
 }
 
-/** Caixa flutuante ancorada num elemento (portal + posição fixa: não é cortada por containers com scroll). */
+/** Floating box anchored to an element (portal + fixed position: not clipped by scrolling containers). */
 export function Popover({ open, anchor, onClose, children, width, label }: PopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number; minWidth: number; maxH: number } | null>(null);
@@ -73,13 +73,13 @@ interface ComboboxProps {
   options: ComboOption[];
   onChange: (value: string) => void;
   placeholder?: string;
-  /** Permite digitar um valor que não está na lista (ex.: caminho, id). */
+  /** Allows typing a value that is not in the list (e.g. path, id). */
   allowCustom?: boolean;
   disabled?: boolean;
   "aria-label"?: string;
 }
 
-/** Seleção com busca, agrupamento e teclado (↑↓ Enter Esc). Substitui o <select> nativo. */
+/** Select with search, grouping and keyboard (↑↓ Enter Esc). Replaces the native <select>. */
 export function Combobox({ value, options, onChange, placeholder, allowCustom = false, disabled, ...rest }: ComboboxProps) {
   const { t } = useT();
   const btn = useRef<HTMLButtonElement>(null);

@@ -15,9 +15,9 @@ let activatedTabs = {};
 
 const EXT_VERSION = chrome.runtime.getManifest().version;
 
-// ── Selo da barra de ferramentas ──────────────────────────────────────────
-// O painel informa o estado (BADGE); o selo é global e sobrevive à
-// suspensão do service worker (estado em storage.session).
+// ── Toolbar badge ─────────────────────────────────────────────────────────
+// The panel reports the state (BADGE); the badge is global and survives
+// service worker suspension (state in storage.session).
 const BADGES = {
   connected: { text: "●", color: "#2f6b3a", title: "badgeConnected" },
   disconnected: { text: "!", color: "#8a847a", title: "badgeDisconnected" },
@@ -26,12 +26,12 @@ const BADGES = {
 };
 
 // ── Idioma (menus, selo) ─────────────────────────────────────────────────
-// Mesma regra do painel: idioma da conta (espelho em storage.local.nxLang,
-// gravado pelo painel a partir de /auth/me; ausente = automático) › idioma do
-// navegador › inglês. chrome.i18n só segue o navegador, então o texto vem de
-// _locales/<dir>/messages.json lido com fetch (o service worker não importa o
-// dicionário ES do painel). Mantenha swResolveLang igual a lib/i18n.js
-// (o teste confere).
+// Same rule as the panel: account language (mirrored in storage.local.nxLang,
+// written by the panel from /auth/me; absent = automatic) › browser language
+// › English. chrome.i18n only follows the browser, so the text comes from
+// _locales/<dir>/messages.json read with fetch (the service worker doesn't import the
+// panel's ES dictionary). Keep swResolveLang identical to lib/i18n.js
+// (the test checks it).
 const SW_LOCALE_DIRS = { pt: "pt_BR", en: "en", es: "es" };
 
 function swMatchLang(tag) {
@@ -90,7 +90,7 @@ async function setBadgeState(state) {
   await applyBadge(state);
 }
 
-// Ao subir o navegador/instalar: sem sessão guardada = desconectado.
+// On browser start/install: no stored session = disconnected.
 async function initBadge() {
   const data = await chrome.storage.session.get(["badgeState", "nxToken"]);
   const local = await chrome.storage.local.get(["nxToken", "nxDevice"]);
@@ -103,8 +103,8 @@ chrome.runtime.onInstalled.addListener(initBadge);
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => {});
 
-// Recria os menus no idioma resolvido (instalação, início do navegador e
-// troca de idioma na conta).
+// Recreates the menus in the resolved language (install, browser start and
+// language change on the account).
 async function buildMenus() {
   const items = [
     ["nexus-open", "menuOpenAction", ["action"]],
@@ -159,17 +159,17 @@ async function healAllTabs() {
   } catch (_) {}
 }
 
-// O clique no ícone ACORDA o worker e o listener roda antes do storage responder:
-// sem esperar isto, activatedTabs estava vazio e o clique era tratado como "abrir".
+// The icon click WAKES the worker and the listener runs before storage answers:
+// without waiting for this, activatedTabs was empty and the click was treated as "open".
 let stateLoaded = false;
 let stateReady = getMap(ACTIVATED_KEY).then((m) => {
   activatedTabs = { ...m, ...activatedTabs };
   healAllTabs();
 }).catch(() => {});
 
-// openTabs sobrevive ao sono do service worker (ele dorme ~30 s ocioso e antes
-// esquecia que o painel estava aberto: o 2º clique no ícone então "abria" de novo
-// em vez de fechar). Só zera ao iniciar o navegador.
+// openTabs survives service worker sleep (it sleeps after ~30 s idle and used to
+// forgot the panel was open: the 2nd icon click then "opened" again
+// instead of closing). Only reset on browser start.
 stateReady = Promise.all([
   stateReady,
   getMap(OPEN_KEY).then((m) => {
@@ -183,9 +183,9 @@ chrome.runtime.onStartup.addListener(() => {
   chrome.storage.session.remove(OPEN_KEY).catch(() => {});
 });
 
-/** O painel responde ao PANEL_PING quando está aberto NESTA aba (funciona em qualquer versão do Chrome). */
+/** The panel answers PANEL_PING when it is open in THIS tab (works on any Chrome version). */
 async function panelIsOpen(tab) {
-  // O painel é a fonte da verdade; openTabs pode estar velho (painel fechado pelo "X" do Chrome).
+  // The panel is the source of truth; openTabs may be stale (panel closed via Chrome's "X").
   try {
     const r = await Promise.race([
       chrome.runtime.sendMessage({ type: "PANEL_PING", tabId: tab.id }),
@@ -193,7 +193,7 @@ async function panelIsOpen(tab) {
     ]);
     return Boolean(r && r.open);
   } catch (_) {
-    return false; // ninguém ouviu: painel fechado
+    return false; // nobody heard: panel closed
   }
 }
 
@@ -253,17 +253,17 @@ function tryOpen(tabId) {
   });
 }
 
-// ATENÇÃO: chrome.sidePanel.open() só vale DENTRO do gesto do clique. Qualquer `await` de verdade
-// antes dele (storage, mensagem ao painel) gasta o gesto e o painel simplesmente não abre.
-// Por isso a função é síncrona até o open(); a decisão de FECHAR vem depois, com o que já
-// foi perguntado antes (ping ao painel + estado persistido). Abrir um painel já aberto não faz nada.
+// WARNING: chrome.sidePanel.open() only works INSIDE the click gesture. Any real `await`
+// before it (storage, message to the panel) burns the gesture and the panel simply won't open.
+// That's why the function is synchronous up to open(); the CLOSE decision comes later, using what was
+// asked beforehand (panel ping + persisted state). Opening an already-open panel is a no-op.
 function onActivateGesture(tab, { toggle = true } = {}) {
-  // Worker acordado e sabendo que o painel está aberto: fecha direto, sem abrir nada.
+  // Worker awake and knowing the panel is open: close directly, without opening anything.
   if (toggle && stateLoaded && openTabs[tab.id] != null) {
     closeTab(tab);
     return;
   }
-  // Perguntas disparadas ANTES do open(), para não confundir o painel recém-aberto com o antigo.
+  // Questions fired BEFORE open(), so the freshly opened panel isn't mistaken for the old one.
   const pingP = toggle ? panelIsOpen(tab) : Promise.resolve(false);
   const storedP = toggle && !stateLoaded ? getMap(OPEN_KEY).then((m) => m[tab.id] != null).catch(() => false) : Promise.resolve(false);
   if (activatedTabs[tab.id] == null) {
@@ -556,11 +556,11 @@ function pageType(selector, value, submit) {
     selector || "input:focus, textarea:focus, [contenteditable]:focus"
   );
   if (!el) return { ok: false, error: `element not found: ${selector}` };
-  // Nunca preencher senhas, códigos de uso único nem cartões: o agente não
-  // deve ver nem digitar credenciais (o usuário faz isso).
+  // Never fill passwords, one-time codes or cards: the agent
+  // must not see or type credentials (the user does that).
   const fieldKind = [el.type, el.getAttribute("autocomplete"), el.name, el.id].join(" ");
   if (/password|one-time-code|cc-number|cc-csc|current-password|new-password|senha|cvv|cvc/i.test(fieldKind)) {
-    return { ok: false, error: "campo sensível (senha/código/cartão): peça ao usuário para preenchê-lo" };
+    return { ok: false, error: "sensitive field (password/code/card): ask the user to fill it in" };
   }
   el.focus();
   if (el.isContentEditable) {
@@ -844,8 +844,8 @@ async function handlePageAct(msg) {
     }
   }
   if (msg.action === "js" || msg.action === "fill_login") {
-    // Sem eval e sem senhas: o painel já recusa; defesa em profundidade.
-    return { ok: false, error: "ação não suportada pela extensão" };
+    // No eval and no passwords: the panel already refuses; defense in depth.
+    return { ok: false, error: "action not supported by the extension" };
   }
   if (msg.action === "transcript") {
     try {

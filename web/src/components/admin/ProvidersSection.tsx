@@ -3,13 +3,13 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Provedores do deployment — toolbar (busca + novo), tabela clicável e
-// diálogo de criação/edição. Mesmo padrão das outras listas do admin:
-// nenhuma edição inline, banner LOCAL de erro, vazio com ação.
+// Deployment providers — toolbar (search + new), clickable table and
+// create/edit dialog. Same pattern as the other admin lists:
+// no inline edit, LOCAL error banner, empty state with action.
 //
-// A coluna "Chave" mostra has_key (a chave em si NUNCA volta do servidor —
-// fica criptografada nele). Excluir provedor com modelos ligados falha
-// 409 provider_in_use — explicado no diálogo.
+// The "Key" column shows has_key (the key itself NEVER comes back from the server —
+// it stays encrypted there). Deleting a provider with linked models fails
+// 409 provider_in_use — explained in the dialog.
 
 import { useEffect, useMemo, useState } from "react";
 import { Badge, EmptyState } from "../ui";
@@ -27,7 +27,7 @@ export default function ProvidersSection() {
   const [search, setSearch] = useState("");
   const [stateFilter, setStateFilter] = useState<"" | "enabled" | "disabled">("");
   const [keyFilter, setKeyFilter] = useState<"" | "with" | "without">("");
-  // null = fechado; "new" = criação; ProviderRow = edição.
+  // null = closed; "new" = create; ProviderRow = edit.
   const [dialog, setDialog] = useState<ProviderRow | "new" | null>(null);
 
   const refresh = useMemo(

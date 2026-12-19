@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""suppress_web_prompt: o painel do Chrome só "é dono" do prompt se estiver conectado."""
+"""suppress_web_prompt: the Chrome panel only "owns" the prompt if it is connected."""
 from platform_core.server import hitl_routing
 
 

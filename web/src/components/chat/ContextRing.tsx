@@ -3,13 +3,13 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-/** Anel de ocupação do contexto, ao lado do seletor de modelo.
+/** Context usage ring, next to the model picker.
  *
- * Enche com a fração estimada do contexto da sessão e muda de cor por zona
- * (sálvia → ocre → vermelhão). Quando o backend compacta, `compactedAt`
- * muda: o anel faz a animação de "esvaziar" e o cartão de hover passa a
- * dizer quando foi. Fonte dos números: GET /api/sessions/{id}/usage e o
- * evento SSE `context` (mesmo cálculo no core). */
+ * Fills with the estimated fraction of the session context and changes color by zone
+ * (sage → ochre → vermilion). When the backend compacts, `compactedAt`
+ * changes: the ring plays the "emptying" animation and the hover card starts
+ * saying when it happened. Source of the numbers: GET /api/sessions/{id}/usage and the
+ * `context` SSE event (same calculation in the core). */
 
 import { fmtNumber, fmtTime, useT } from "../../i18n";
 
@@ -17,7 +17,7 @@ export type ContextSnapshot = {
   used: number; // tokens estimados no contexto
   window: number; // janela efetiva do modelo
   pct: number; // 0–100
-  zone?: string; // rótulo do core (green/yellow/orange/red…), opcional
+  zone?: string; // core label (green/yellow/orange/red…), optional
 };
 
 const R = 9;

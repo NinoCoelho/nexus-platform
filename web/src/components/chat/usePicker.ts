@@ -13,14 +13,14 @@ type Command = { name: string; description: string; args_hint?: string };
 
 let commandsCache: Command[] | null = null;
 
-/** Comandos "/" do motor — estáticos por processo, buscados uma vez. */
+/** Engine "/" commands — static per process, fetched once. */
 function useCommands(): Command[] {
   const [cmds, setCmds] = useState<Command[]>(commandsCache ?? []);
   useEffect(() => {
     if (commandsCache) return;
     api<Command[]>("GET", "/api/commands")
       .then((r) => { commandsCache = Array.isArray(r) ? r : []; setCmds(commandsCache); })
-      .catch(() => { /* sem picker de comandos */ });
+      .catch(() => { /* no command picker */ });
   }, []);
   return cmds;
 }
@@ -28,7 +28,7 @@ function useCommands(): Command[] {
 type Cred = { name: string; kind: string };
 let credsCache: Cred[] | null = null;
 
-/** Credenciais "$" do usuário — buscadas só quando o "$" é usado pela primeira vez. */
+/** User "$" credentials — fetched only the first time "$" is used. */
 function useCredentials(enabled: boolean): Cred[] {
   const [creds, setCreds] = useState<Cred[]>(credsCache ?? []);
   useEffect(() => {
@@ -36,7 +36,7 @@ function useCredentials(enabled: boolean): Cred[] {
     let alive = true;
     skillsApi.credentials()
       .then((r) => { credsCache = Array.isArray(r) ? r : []; if (alive) setCreds(credsCache); })
-      .catch(() => { /* sem picker de credenciais */ });
+      .catch(() => { /* no credential picker */ });
     return () => { alive = false; };
   }, [enabled]);
   return creds;
@@ -44,19 +44,19 @@ function useCredentials(enabled: boolean): Cred[] {
 
 type FileHit = { path: string; type: string };
 
-/** Referência `#arquivo` (ou `#"caminho com espaço`) no fim do texto antes do cursor. */
+/** `#file` reference (or `#"path with space`) at the end of the text before the cursor. */
 export function parseHashTrigger(before: string): { query: string; start: number } | null {
   const m = /(^|\s)#("[^"\n]*|[^\s#"]*)$/.exec(before);
   if (!m) return null;
   return { query: m[2].replace(/^"/, ""), start: before.length - m[2].length - 1 };
 }
 
-/** Texto inserido para um arquivo: aspas quando o caminho tem espaço. */
+/** Text inserted for a file: quoted when the path has a space. */
 export function hashInsert(path: string): string {
   return (/\s/.test(path) ? `#"${path}"` : `#${path}`) + " ";
 }
 
-/** Busca incremental de arquivos do vault (qualquer tipo) para o gatilho "#". */
+/** Incremental vault file search (any type) for the "#" trigger. */
 function useVaultFiles(query: string | null): FileHit[] {
   const [hits, setHits] = useState<FileHit[]>([]);
   useEffect(() => {
@@ -73,8 +73,8 @@ function useVaultFiles(query: string | null): FileHit[] {
 }
 
 /**
- * Autocomplete do composer: "@" menciona um bot, "$" uma credencial, "#" um arquivo do vault, "/" no
- * início lista os comandos. `choose` devolve o novo texto e a posição do cursor.
+ * Composer autocomplete: "@" mentions a bot, "$" a credential, "#" a vault file, "/" at the
+ * start lists commands. `choose` returns the new text and the cursor position.
  */
 export function usePicker(input: string, caret: number, bots: BotItem[]) {
   const commands = useCommands();

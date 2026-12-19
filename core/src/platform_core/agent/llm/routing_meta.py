@@ -3,12 +3,12 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Metadados de roteamento do gateway, coletados por turno.
+"""Gateway routing metadata, collected per turn.
 
-O gateway (llm_proxy) responde cada chamada com headers ``X-Nexus-*``. O
-provider OpenAI-compat chama ``record(headers)`` a cada resposta; quem inicia o
-turno chama ``begin_turn()`` e, ao final, anexa ``summary()`` ao evento ``done``.
-Sem ``begin_turn()`` (ou sem headers ``X-Nexus-*``) nada é gravado.
+The gateway (llm_proxy) answers each call with ``X-Nexus-*`` headers. The
+OpenAI-compat provider calls ``record(headers)`` on each response; whoever starts the
+turn calls ``begin_turn()`` and, at the end, attaches ``summary()`` to the ``done`` event.
+Without ``begin_turn()`` (or without ``X-Nexus-*`` headers) nothing is recorded.
 """
 
 from __future__ import annotations
@@ -17,15 +17,15 @@ from contextvars import ContextVar
 from typing import Any, Callable, Mapping
 
 _CALLS: ContextVar[list[dict[str, Any]] | None] = ContextVar("NEXUS_ROUTING_CALLS", default=None)
-# Estado mutável do turno (compartilhado com tasks filhas): notificador + "já avisou".
+# Mutable turn state (shared with child tasks): notifier + "already notified".
 _STATE: ContextVar[dict[str, Any] | None] = ContextVar("NEXUS_ROUTING_STATE", default=None)
 
 
 def begin_turn(notify: Callable[[dict[str, Any]], None] | None = None) -> None:
-    """Abre um coletor novo e isolado para o turno corrente.
+    """Open a new, isolated collector for the current turn.
 
-    ``notify`` (opcional) é chamado UMA vez, na primeira resposta do gateway,
-    com a classificação do turno — antes do primeiro token. Falhas são ignoradas.
+    ``notify`` (optional) is called ONCE, on the gateway's first response,
+    with the turn's classification — before the first token. Failures are ignored.
     """
     _CALLS.set([])
     _STATE.set({"notify": notify, "fired": False})
@@ -39,7 +39,7 @@ def _num(raw: str | None, cast: Any) -> Any:
 
 
 def record(headers: Mapping[str, str]) -> None:
-    """Grava os headers X-Nexus-* de uma resposta; ignora o que não vier deles."""
+    """Record the X-Nexus-* headers of a response; ignore anything that isn't one."""
     calls = _CALLS.get()
     if calls is None:
         return
@@ -55,7 +55,7 @@ def record(headers: Mapping[str, str]) -> None:
             "tier": get("x-nexus-tier"),
             "domain": get("x-nexus-domain"),
         }
-    except Exception:  # noqa: BLE001 — telemetria nunca derruba a chamada
+    except Exception:  # noqa: BLE001 — telemetry never breaks the call
         return
     if any(v is not None for v in call.values()):
         calls.append(call)
@@ -76,12 +76,12 @@ def _notify_once(call: dict[str, Any]) -> None:
             "source": call.get("source"),
             "reasoning": call.get("reasoning"),
         })
-    except Exception:  # noqa: BLE001 — dica de UI nunca derruba o turno
+    except Exception:  # noqa: BLE001 — a UI hint never breaks the turn
         pass
 
 
 def summary() -> dict[str, Any] | None:
-    """Resumo do turno, ou None se nenhuma chamada trouxe headers do gateway."""
+    """Turn summary, or None if no call brought gateway headers."""
     calls = _CALLS.get()
     if not calls:
         return None
@@ -97,7 +97,7 @@ def summary() -> dict[str, Any] | None:
         "reasoning_effective": last["reasoning"],
         "escalated": any((c["attempts"] or 0) > 1 for c in calls),
     }
-    # Classificação do turno: só quando o gateway informou (contrato antigo intacto).
+    # Turn classification: only when the gateway reported it (old contract intact).
     for k in ("tier", "domain"):
         if last.get(k):
             out[k] = last[k]

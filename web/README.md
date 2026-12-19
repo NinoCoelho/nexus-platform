@@ -1,8 +1,8 @@
-# web — site do chat (app.empresa.com)
+# web — chat site (app.company.com)
 
-Login + chat: adaptação da UI atual do nexus (`../nexus/ui/`) contra o gateway do platform (rotas do worker do usuário proxyadas via UDS). Implementado na **fase 1**.
+Login + chat: an adaptation of the current nexus UI (`../nexus/ui/`) against the platform gateway (the user's worker routes proxied via UDS). Implemented in **phase 1**.
 
-Skeleton roda placeholder:
+The skeleton runs a placeholder:
 
 ```bash
 npm install

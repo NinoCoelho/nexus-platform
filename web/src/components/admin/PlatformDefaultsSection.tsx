@@ -3,9 +3,9 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Padrões globais do agente: limites de execução, memória/custo e busca na web.
-// Campo vazio = o usuário decide em Configurações (vale o padrão do sistema);
-// preenchido = travado para todos.
+// Global agent defaults: execution limits, memory/cost and web search.
+// Empty field = the user decides in Settings (the system default applies);
+// filled in = locked for everyone.
 
 import { useEffect, useState } from "react";
 import { api } from "../../api";
@@ -18,7 +18,7 @@ type Limits = Record<string, number | boolean | undefined>;
 interface SearchProvider { type: string; key_env: string; timeout: number }
 interface SearchCfg { enabled?: boolean; strategy?: string; providers?: SearchProvider[] }
 
-// Padrões = core/src/platform_core/config_schema.py.
+// Defaults = core/src/platform_core/config_schema.py.
 const LIMIT_FIELDS = [
   { key: "max_iterations", label: "org.platform.maxIterations", hint: "org.platform.maxIterations.hint", def: 32, min: 1, max: 200 },
   { key: "max_iterations_scheduled", label: "org.platform.maxIterationsScheduled", hint: "org.platform.maxIterationsScheduled.hint", def: 64, min: 0, max: 1000 },

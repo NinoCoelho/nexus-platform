@@ -3,8 +3,8 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""/auth — bootstrap (primeira conta = master), login, aceite de convite,
-logout, me. JWT curto + revogação server-side (invariante nº 10)."""
+"""/auth — bootstrap (first account = master), login, invite acceptance,
+logout, me. Short-lived JWT + server-side revocation (invariant no. 10)."""
 
 from __future__ import annotations
 
@@ -116,7 +116,7 @@ def me(request: Request) -> dict[str, Any]:
         "role": user["role"],
         "plan": plan["name"] if plan else None,
         "quota": quota,
-        # i18n: None = seguir o idioma do navegador
+        # i18n: None = follow the browser language
         "language": user.get("language"),
     }
 
@@ -125,7 +125,7 @@ SUPPORTED_UI_LANGUAGES = ("pt", "en", "es")
 
 
 class MePatch(BaseModel):
-    # None (ou ausente) = seguir o navegador; qualquer outro valor precisa ser suportado.
+    # None (or absent) = follow the browser; any other value must be supported.
     language: str | None = None
 
 

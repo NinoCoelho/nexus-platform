@@ -3,9 +3,9 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// "Sugerir valores": consulta o catálogo público (via gateway) só no clique
-// e lista até 5 modelos parecidos. Escolher um devolve a sugestão ao diálogo,
-// que a aplica como RASCUNHO — este componente nunca salva nada.
+// "Suggest values": queries the public catalog (via gateway) only on click
+// and lists up to 5 similar models. Picking one returns the suggestion to the dialog,
+// which applies it as a DRAFT — this component never saves anything.
 
 import { useRef, useState } from "react";
 import { useT } from "../../i18n";

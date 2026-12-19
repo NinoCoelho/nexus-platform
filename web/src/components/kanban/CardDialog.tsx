@@ -22,9 +22,9 @@ const csv = (s: string) => s.split(",").map((x) => x.trim().replace(/^[#@]/, "")
 interface Props {
   boardPath: string;
   lanes: Lane[];
-  /** Card existente; ausente = criação. */
+  /** Existing card; absent = create. */
   card?: Card;
-  /** Coluna do card (ou a inicial, na criação). */
+  /** Card column (or the initial one, on create). */
   laneId: string;
   onClose: () => void;
   /** Algo mudou no servidor: recarregar o board. */

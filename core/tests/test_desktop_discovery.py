@@ -11,7 +11,7 @@ def test_desktop_tools_are_always_advertised_when_registered():
 
 
 def test_tools_registered_after_install_are_still_advertised(monkeypatch):
-    """O worker registra os stubs depois do install: não podem cair para o tool_search."""
+    """The worker registers the stubs after install: they must not fall into tool_search."""
     from loom.tools.registry import ToolRegistry
 
     from platform_core.agent._loom_bridge.registry import _SimpleToolHandler

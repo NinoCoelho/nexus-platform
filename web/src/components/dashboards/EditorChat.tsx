@@ -10,7 +10,7 @@ import { useT } from "../../i18n";
 import { useDashboardChat } from "./useDashboardChat";
 import type { DashboardDoc } from "./editorModel";
 
-/** Painel de chat com o agente ao lado do editor (sessão própria por dashboard). */
+/** Chat panel with the agent next to the editor (own session per dashboard). */
 export default function EditorChat({ doc, onChanged }: { doc: DashboardDoc | null; onChanged: () => void }) {
   const { t } = useT();
   const chat = useDashboardChat(doc, onChanged);

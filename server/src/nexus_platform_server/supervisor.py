@@ -3,18 +3,18 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""WorkerSupervisor — spawn on-demand, single-flight, token efêmero,
-graceful drain, evicção idle + LRU (invariantes nº 6 e nº 9).
+"""WorkerSupervisor — on-demand spawn, single-flight, ephemeral token,
+graceful drain, idle eviction + LRU (invariants no. 6 and no. 9).
 
-IPC gateway↔worker é UDS por usuário (nunca porta TCP): o worker sobe o app
-nexus completo (HOME redirecionado) escutando em `<data>/ipc/<uid>.sock`;
-o gateway proxya HTTP/SSE por esse socket.
+Gateway↔worker IPC is a per-user UDS (never a TCP port): the worker brings up the full
+nexus app (HOME redirected) listening on `<data>/ipc/<uid>.sock`;
+the gateway proxies HTTP/SSE through that socket.
 
-A montagem do env do spawn, as capabilities do plano (§14.1), as credenciais
-entituladas (§7.1), as skills org (§7) e o handle/readiness do processo vivem
-em módulos irmãos: `spawn_env`, `capabilities`, `org_skills` e
-`worker_handle`. Aqui fica a política de processo: quando nascer, quando
-morrer, o que nunca pode ficar órfão.
+The spawn env assembly, the plan capabilities (§14.1), the entitled credentials
+(§7.1), the org skills (§7) and the handle/readiness of the live process live
+in sibling modules: `spawn_env`, `capabilities`, `org_skills` and
+`worker_handle`. What stays here is the process policy: when to be born, when to
+die, what must never be left orphaned.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from .capabilities import (  # re-export: contrato público do supervisor
+from .capabilities import (  # re-export: public contract of the supervisor
     SATELLITE_CAPABILITY,
     capability_env,
     capability_state_path,
@@ -71,8 +71,8 @@ class WorkerSupervisor:
     ) -> None:
         self._config = config
         self._store = store
-        # Injetado pelo app: ``relay_hub.user_devices_connected`` → bool.
-        # Ausente = nenhum satélite (worker nunca declara a capability).
+        # Injected by the app: ``relay_hub.user_devices_connected`` → bool.
+        # Absent = no satellite (the worker never declares the capability).
         self._satellite_status = satellite_status
         self._locks: dict[str, asyncio.Lock] = {}
         self._workers: dict[str, WorkerHandle] = {}
@@ -92,7 +92,7 @@ class WorkerSupervisor:
             await self._terminate(handle)
 
     def _cred_fingerprint(self, user_id: str) -> str | None:
-        """Impressão barata do set entitulado (id + updated_at), sem decifrar."""
+        """Cheap fingerprint of the entitled set (id + updated_at), without decrypting."""
         user = self._store.get_user(user_id)
         if user is None:
             return None
@@ -101,11 +101,11 @@ class WorkerSupervisor:
         return hashlib.sha256(stamp.encode("utf-8")).hexdigest()
 
     async def _reconcile_credentials(self, handle: WorkerHandle) -> None:
-        """Mantém as credenciais em memória do worker iguais ao entitulado no banco.
+        """Keeps the worker's in-memory credentials equal to what is entitled in the DB.
 
-        O worker é de vida longa; criar/alterar/revogar/conceder credencial depois
-        do spawn chega aqui no próximo request, sem reiniciar nem gravar segredo em
-        disco. Best-effort: falha é logada e o turno segue.
+        The worker is long-lived; creating/changing/revoking/granting a credential after
+        the spawn arrives here on the next request, without restarting or writing a secret to
+        disk. Best-effort: failure is logged and the turn proceeds.
         """
         try:
             fp = self._cred_fingerprint(handle.user_id)
@@ -116,9 +116,9 @@ class WorkerSupervisor:
             if resp.status_code == 200:
                 handle.cred_fingerprint = fp
             else:
-                log.warning("credenciais: push ao worker falhou (user %s): HTTP %s", handle.user_id, resp.status_code)
+                log.warning("credentials: push to worker failed (user %s): HTTP %s", handle.user_id, resp.status_code)
         except Exception:
-            log.exception("credenciais: falha ao sincronizar o worker (user %s)", handle.user_id)
+            log.exception("credentials: failed to sync the worker (user %s)", handle.user_id)
 
     # --- spawn / ensure ------------------------------------------------------
     async def ensure(self, user_id: str) -> WorkerHandle:
@@ -127,15 +127,15 @@ class WorkerSupervisor:
             await self._reconcile_credentials(handle)
             return handle
         lock = self._locks.setdefault(user_id, asyncio.Lock())
-        async with lock:  # single-flight por user_id
+        async with lock:  # single-flight per user_id
             handle = self._workers.get(user_id)
             if handle and handle.proc.poll() is None:
                 return handle
             if handle:
-                # Cleanup de handle morto DENTRO do single-flight: fora dele,
-                # corrida com o sweep (terminate→await→cleanup) apagava o
-                # registro do worker recém-spawnado — o modo 401 do flake do
-                # test_worker_idle_eviction.
+                # Cleanup of a dead handle INSIDE the single-flight: outside it, a
+                # race with the sweep (terminate→await→cleanup) erased the
+                # record of the freshly spawned worker — the 401 mode of the
+                # test_worker_idle_eviction flake.
                 await self._cleanup(handle)
             return await self._spawn(user_id)
 
@@ -162,7 +162,7 @@ class WorkerSupervisor:
                 return
             path = capability_state_path(user["home_path"])
             if not path.parent.is_dir():
-                return  # worker nunca subiu — o próximo spawn grava
+                return  # worker never came up — the next spawn writes it
             env, disabled = capability_snapshot(
                 self._config, self._store, user_id, user, self._satellite_status
             )
@@ -170,7 +170,7 @@ class WorkerSupervisor:
                 path, env, disabled_skills=disabled, extra=host_state(self._store, user)
             )
         except Exception:
-            log.exception("capabilities: falha ao atualizar o estado vivo (user %s)", user_id)
+            log.exception("capabilities: failed to update the live state (user %s)", user_id)
 
     async def _spawn(self, user_id: str) -> WorkerHandle:
         user = self._store.get_user(user_id)
@@ -182,8 +182,8 @@ class WorkerSupervisor:
         log_path = str(self._config.ipc_dir / f"{user_id}.log")
         pid_path = Path(self._config.ipc_dir / f"{user_id}.pid")
         Path(uds_path).unlink(missing_ok=True)
-        token = os.urandom(32).hex()  # efêmero — morre com a evicção
-        # antes do env: se algo mudar durante o spawn, o próximo ensure() reconcilia
+        token = os.urandom(32).hex()  # ephemeral — dies with the eviction
+        # before the env: if something changes during the spawn, the next ensure() reconciles
         cred_fp = self._cred_fingerprint(user_id)
         env = build_worker_env(
             self._config,
@@ -219,9 +219,9 @@ class WorkerSupervisor:
         try:
             await wait_ready(handle, self._config.spawn_timeout_secs)
         except RuntimeError:
-            # Mesmos dois caminhos de antes: saída cedo (já morto → só cleanup)
-            # e timeout (vivo → terminate antes de cleanup). Sem worker servindo
-            # turnos meio pronto, jamais.
+            # Same two paths as before: early exit (already dead → cleanup only)
+            # and timeout (alive → terminate before cleanup). Never a worker serving
+            # half-ready turns.
             if handle.proc.poll() is None:
                 await self._terminate(handle)
             await self._cleanup(handle)
@@ -229,7 +229,7 @@ class WorkerSupervisor:
         handle.ready = True
         return handle
 
-    # --- token efêmero -------------------------------------------------------
+    # --- ephemeral token -------------------------------------------------------
     def get_by_token(self, token: str) -> WorkerHandle | None:
         for handle in self._workers.values():
             if secrets_eq(handle.token, token) and handle.proc.poll() is None:
@@ -240,7 +240,7 @@ class WorkerSupervisor:
     def touch(self, handle: WorkerHandle) -> None:
         handle.last_active = time.monotonic()
 
-    # --- evicção ---------------------------------------------------------------
+    # --- eviction ---------------------------------------------------------------
     async def _sweep_loop(self) -> None:
         while True:
             await asyncio.sleep(self._config.sweep_secs)
@@ -255,15 +255,15 @@ class WorkerSupervisor:
         for user_id, handle in list(self._workers.items()):
             if handle.proc.poll() is not None:
                 await self._cleanup(handle)
-        # reaper periódico: workers órfãos de gateways mortos (pid files sem
-        # handle registrado) — não deixa acumular processos entre reinícios
+        # periodic reaper: orphan workers of dead gateways (pid files with no
+        # registered handle) — keeps processes from piling up across restarts
         reap_stray_pid_files(
             self._config.ipc_dir,
             live_pids={h.proc.pid for h in self._workers.values()},
             in_flight=set(self._locks),
         )
-        # evicção idle com graceful drain
-        keep: set[str] | None = None  # donos de dashboard publicado (lazy, 1 consulta/varredura)
+        # idle eviction with graceful drain
+        keep: set[str] | None = None  # owners of a published dashboard (lazy, 1 query/sweep)
         for user_id, handle in list(self._workers.items()):
             idle = now - handle.last_active
             if idle < self._config.worker_idle_secs or handle.active_streams > 0:
@@ -272,7 +272,7 @@ class WorkerSupervisor:
                 if keep is None:
                     keep = self._published_owners()
                 if user_id in keep:
-                    continue  # o worker do dono reconstrói o snapshot das TVs
+                    continue  # the owner's worker rebuilds the TVs' snapshot
             if await busy_with_turn(handle):
                 continue
             await self._terminate(handle)
@@ -291,8 +291,8 @@ class WorkerSupervisor:
                     self._published_owners()
                 ):
                     log.warning(
-                        "teto de workers (%s) estourado: derrubando worker de %s mesmo com"
-                        " dashboard publicado (snapshot ficará congelado até o próximo uso)",
+                        "worker cap (%s) exceeded: dropping the worker of %s even with"
+                        " a published dashboard (snapshot stays frozen until next use)",
                         self._config.worker_cap, handle.user_id,
                     )
                 if await busy_with_turn(handle):
@@ -304,7 +304,7 @@ class WorkerSupervisor:
         try:
             return self._store.published_dashboard_owners()
         except Exception:
-            log.exception("keep-alive: falha ao consultar dashboards publicados")
+            log.exception("keep-alive: failed to query published dashboards")
             return set()
 
     async def _terminate(self, handle: WorkerHandle) -> None:
@@ -328,17 +328,17 @@ class WorkerSupervisor:
             await handle.client.aclose()
 
     async def _cleanup(self, handle: WorkerHandle) -> None:
-        """Remove o handle morto — idempotente e ciente de identidade.
+        """Removes the dead handle — idempotent and identity-aware.
 
-        O sweep pode levar segundos entre `_terminate` (o drain cede o loop) e
-        o cleanup: nesse meio-tempo um `ensure` pode limpar o mesmo handle e
-        registrar um worker NOVO sob o mesmo uds/pid path. Cleanup de handle
-        velho NUNCA apaga o registro/caminhos do novo (flake
-        test_worker_idle_eviction, modos 401/402). O lock só é descartado
-        quando este handle é o atual e nenhum spawn o segura.
+        The sweep may take seconds between `_terminate` (the drain yields the loop) and
+        the cleanup: in the meantime an `ensure` may clean the same handle and
+        register a NEW worker under the same uds/pid path. Cleanup of an
+        old handle NEVER erases the new one's record/paths (flake
+        test_worker_idle_eviction, modes 401/402). The lock is only discarded
+        when this handle is the current one and no spawn holds it.
         """
         if self._workers.get(handle.user_id) is not handle:
-            return  # outro spawn é o atual — nada deste handle é apagado
+            return  # another spawn is the current one — nothing of this handle is erased
         self._workers.pop(handle.user_id, None)
         Path(handle.uds_path).unlink(missing_ok=True)
         Path(self._config.ipc_dir / f"{handle.user_id}.pid").unlink(missing_ok=True)
@@ -348,10 +348,10 @@ class WorkerSupervisor:
 
     # --- admin -----------------------------------------------------------------
     async def restart(self, user_id: str, *, force: bool = False) -> str:
-        """Encerra o worker do usuário; o próximo uso sobe um novo (env/flags frescos).
+        """Stops the user's worker; the next use brings up a new one (fresh env/flags).
 
-        Retorna ``"restarted"``, ``"not_running"`` ou ``"busy"`` (turno/stream em
-        andamento e ``force`` falso — nada é encerrado).
+        Returns ``"restarted"``, ``"not_running"`` or ``"busy"`` (turn/stream in
+        progress and ``force`` false — nothing is stopped).
         """
         handle = self._workers.get(user_id)
         if handle is None:

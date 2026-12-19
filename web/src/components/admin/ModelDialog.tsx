@@ -3,18 +3,18 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Diálogo wide de criação/edição de um modelo do catálogo — fluxo v2.1:
-// escolhe o PROVEDOR → "Buscar modelos" (proxy server-side com a chave dele;
-// a chave nunca vai ao browser) → escolhe o MODELO NO PROVEDOR (upstream) →
-// o NOME lógico vem pré-preenchido e fica editável (ex.: upstream
-// "GLM5.3-Flash" → lógico "GLM-Flash"). Provedor e upstream são
-// obrigatórios (422 sem); base_url/chave saem do provedor, não daqui.
+// Wide dialog to create/edit a catalog model — v2.1 flow:
+// pick the PROVIDER → "Fetch models" (server-side proxy using its key;
+// the key never reaches the browser) → pick the MODEL AT THE PROVIDER (upstream) →
+// the logical NAME comes pre-filled and stays editable (e.g. upstream
+// "GLM5.3-Flash" → logical "GLM-Flash"). Provider and upstream are
+// required (422 without); base_url/key come from the provider, not from here.
 //
-// Quando o fetch não rodou ou falhou (provedores sem listagem), o campo de
-// upstream vira input de texto livre — ninguém fica travado. Erros do probe
-// viram banner LOCAL no diálogo. "auto" é nome reservado; default é único —
-// promover desmarca o anterior; remover/desabilitar o default ativo falha
-// 409 e o motivo aparece no banner.
+// When the fetch did not run or failed (providers without listing), the
+// upstream field becomes a free-text input — nobody gets stuck. Probe errors
+// become a LOCAL banner in the dialog. "auto" is a reserved name; default is unique —
+// promoting unmarks the previous one; removing/disabling the active default fails
+// 409 and the reason shows in the banner.
 
 import { useEffect, useRef, useState } from "react";
 import { fmtDate, fmtNumber, hasKey, t, useT, type I18nKey } from "../../i18n";
@@ -46,7 +46,7 @@ import { StarRating } from "./StarRating";
 import { SuggestValues } from "./SuggestValues";
 import { draftFromSuggestion, type SuggestedField } from "./modelDraft";
 
-// Texto traduzido com um trecho em <strong>: a chave leva o marcador no lugar do trecho.
+// Translated text with a <strong> span: the key carries the marker in place of the span.
 const SPLIT = "\u0001";
 function withStrong(text: string, strong: string) {
   const [a, b] = text.split(SPLIT);
@@ -61,9 +61,9 @@ function withStrong(text: string, strong: string) {
 
 const COMBO_LIMIT = 100;
 
-/** Combobox pesquisável da lista do provedor (OpenRouter chega a centenas
- * de ids): digitar filtra por substring, ↑/↓/Enter/Esc, no máx. 100 itens
- * renderizados. Só aceita ids da lista — texto livre é o modo "manual". */
+/** Searchable combobox for the provider list (OpenRouter returns hundreds
+ * of ids): typing filters by substring, ↑/↓/Enter/Esc, max 100 items
+ * rendered. Only accepts ids from the list — free text is the "manual" mode. */
 function UpstreamCombobox({
   value,
   options,
@@ -156,13 +156,13 @@ function UpstreamCombobox({
   );
 }
 
-// Mesmos patterns aceitos pelo servidor — validamos local para feedback
-// imediato, mas o motivo definitivo de qualquer 409 vem do backend.
+// Same patterns the server accepts — validated locally for feedback
+// right away, but the final reason for any 409 comes from the backend.
 const NAME_MAX = 100;
 const UPSTREAM_MAX = 200;
 
 type FormState = {
-  /** Nome LÓGICO — identificador único; usage/tracking usam ele. */
+  /** LOGICAL name — unique identifier; usage/tracking use it. */
   name: string;
   provider_id: string;
   /** Nome real do modelo no provedor. */
@@ -177,23 +177,23 @@ type FormState = {
   context_window: string;
   vision: boolean;
   reasoning_levels: ReasoningLevel[];
-  /** Nota 0–1 por eixo (float guardado, intocado até o admin mexer nas
-   * estrelas); null = não avaliado (chave omitida). */
+  /** 0–1 score per axis (float kept, untouched until the admin moves the
+   * stars); null = not rated (key omitted). */
   quality: Record<QualityAxis, number | null>;
   deployment: Deployment;
   routing_enabled: boolean;
   allow_fallback: boolean;
-  /** US$/Mtok; "" = desconhecido (≠ grátis). */
+  /** US$/Mtok; "" = unknown (≠ free). */
   cached_input_price: string;
 };
 
-// Rótulos por valor (os valores são dados e não se traduzem): resolvidos no uso.
+// Labels per value (values are data and are not translated): resolved at use.
 const levelLabel = (l: ReasoningLevel) => t(`admin.level.${l}` as I18nKey);
 const qualityLabel = (ax: QualityAxis) => t(`admin.quality.${ax}` as I18nKey);
 const deploymentLabel = (d: string) =>
   hasKey(`admin.deployment.${d}`) ? t(`admin.deployment.${d}` as I18nKey) : d;
 
-/** Vazio (desconhecido) ou número ≥ 0. */
+/** Empty (unknown) or number ≥ 0. */
 function optPriceOk(v: string): boolean {
   return v.trim() === "" || priceOk(v.replace(",", "."));
 }
@@ -261,7 +261,7 @@ export function ModelDialog({
   onSaved,
 }: {
   open: boolean;
-  /** Row selecionada — null = criação. */
+  /** Selected row — null = create. */
   model: ModelRow | null;
   onClose: () => void;
   onSaved: () => void;
@@ -269,8 +269,8 @@ export function ModelDialog({
   const { t } = useT();
   const editing = model !== null;
   const [form, setForm] = useState<FormState>(() => formFrom(model));
-  // O nome pré-preenchido pelo upstream pode ser sobrescrito livremente;
-  // depois da primeira edição manual o select para de pré-preencher.
+  // The name pre-filled from upstream can be freely overwritten;
+  // after the first manual edit the select stops pre-filling.
   const [nameTouched, setNameTouched] = useState(editing);
   const [providers, setProviders] = useState<ProviderRow[]>([]);
   const [providersError, setProvidersError] = useState("");
@@ -284,11 +284,11 @@ export function ModelDialog({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  // Rascunho vindo do catálogo: campos marcados "sugerido" até o admin editar.
+  // Draft from the catalog: fields marked "suggested" until the admin edits.
   const [suggested, setSuggested] = useState<SuggestedField[]>([]);
   const [suggestNote, setSuggestNote] = useState("");
 
-  // Re-sincroniza quando o diálogo abre para outro modelo (ou p/ criação).
+  // Re-syncs when the dialog opens for another model (or for creation).
   useEffect(() => {
     if (open) {
       setForm(formFrom(model));
@@ -306,8 +306,8 @@ export function ModelDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, model?.name]);
 
-  // Provedores para o select — falha não bloqueia (aviso local; o motivo
-  // completo segue no banner de salvar).
+  // Providers for the select — failure does not block (local warning; the full
+  // reason stays in the save banner).
   useEffect(() => {
     if (!open || providers.length > 0) return;
     listAdminProviders()
@@ -318,8 +318,8 @@ export function ModelDialog({
       .catch(() => setProvidersError(t("admin.modelDialog.providersLoadError")));
   }, [open, providers.length]);
 
-  // Habilitados primeiro; na edição o provedor atual aparece mesmo
-  // desabilitado (senão o select mostraria vazio).
+  // Enabled first; when editing, the current provider shows even
+  // if disabled (otherwise the select would appear empty).
   const providerOptions = providers.filter((p) => p.enabled || p.id === model?.provider_id);
   const selectedProvider = providers.find((p) => p.id === form.provider_id) ?? null;
 
@@ -341,8 +341,8 @@ export function ModelDialog({
     setSuggested((prev) => prev.filter((f) => f !== key));
   }
 
-  /** Aplica a sugestão do catálogo como rascunho (nunca salva, nunca toca
-   * nas estrelas de qualidade). */
+  /** Applies the catalog suggestion as a draft (never saves, never touches
+   * the quality stars). */
   function applySuggestion(m: SuggestMatch, res: SuggestResult) {
     const { values, fields } = draftFromSuggestion(m);
     setForm((prev) => ({ ...prev, ...values }));
@@ -372,8 +372,8 @@ export function ModelDialog({
     }));
   }
 
-  /** Busca a lista server-side (com a chave do provedor, sem passá-la ao
-   * browser). Descarta respostas atrasadas de um provedor anterior. */
+  /** Fetches the list server-side (with the provider key, without passing it to the
+   * browser). Discards late responses from a previous provider. */
   async function runProbe(providerId: string) {
     if (!providerId) return;
     const seq = ++probeSeq.current;
@@ -398,9 +398,9 @@ export function ModelDialog({
 
   function onProviderChange(id: string) {
     setForm((prev) => ({ ...prev, provider_id: id }));
-    // A lista anterior era de outro provedor — volta ao estado inicial
-    // (input livre) e, se um provedor válido ficou selecionado, dispara a
-    // busca dele na hora.
+    // The previous list was from another provider — back to the initial state
+    // (free input) and, if a valid provider remained selected, triggers its
+    // fetch immediately.
     setProbeModels([]);
     setProbeDetails({});
     setProbeState("idle");
@@ -408,14 +408,14 @@ export function ModelDialog({
     if (id) void runProbe(id);
   }
 
-  /** Escolha na lista do provedor: preenche o upstream e pré-preenche o
-   * nome lógico (que continua editável). O placeholder vazio não zera o
-   * nome — só uma escolha real pré-preenche. */
+  /** Pick from the provider list: fills upstream and pre-fills the
+   * logical name (which stays editable). The empty placeholder does not clear the
+   * name — only a real pick pre-fills. */
   function onUpstreamPick(upstream: string) {
-    // Janela de contexto: só pré-preenche quando o campo está vazio (nunca
-    // sobrescreve o que o admin digitou) e o valor do provedor é válido.
+    // Context window: only pre-fills when the field is empty (never
+    // overwrites what the admin typed) and the provider value is valid.
     const probed = probeDetails[upstream]?.context_length;
-    // Preços (US$/Mtok): mesma regra — só preenche campo ainda em 0/vazio.
+    // Prices (US$/Mtok): same rule — only fills a field still at 0/empty.
     const unset = (v: string) => v.trim() === "" || Number(v) === 0;
     const pIn = probeDetails[upstream]?.input_price;
     const pOut = probeDetails[upstream]?.output_price;
@@ -432,8 +432,8 @@ export function ModelDialog({
     }));
   }
 
-  /** Opções do select de upstream — injeta o valor atual da edição quando
-   * não veio na lista (provedor pode ter removido o id desde o cadastro). */
+  /** Upstream select options — injects the current edit value when
+   * it was not in the list (provider may have removed the id since registration). */
   const upstreamOptions = [...probeModels];
   if (form.upstream_model && !upstreamOptions.includes(form.upstream_model)) {
     upstreamOptions.unshift(form.upstream_model);
@@ -458,10 +458,10 @@ export function ModelDialog({
       const cached = cachedStr === "" ? null : Number(cachedStr);
       const quality = qualityToPayload(form.quality);
       if (editing && model) {
-        // null explícito limpa a janela (volta a "desconhecida").
+        // Explicit null clears the window (back to "unknown").
         const patch: ModelPatch = { ...core, context_window: ctx };
-        // Campos de roteamento: só vão quando mudaram (sem mexer = não
-        // sobrescreve o que o servidor tem); null limpa o preço em cache.
+        // Routing fields: only sent when changed (untouched = does not
+        // overwrite what the server has); null clears the cached price.
         if (form.reasoning_levels.join() !== model.reasoning_levels.join()) {
           patch.reasoning_levels = form.reasoning_levels;
         }
@@ -470,12 +470,12 @@ export function ModelDialog({
         if (form.routing_enabled !== model.routing_enabled) patch.routing_enabled = form.routing_enabled;
         if (form.allow_fallback !== model.allow_fallback) patch.allow_fallback = form.allow_fallback;
         if (cached !== model.cached_input_price) patch.cached_input_price = cached;
-        // Papéis do chat: só quando mudaram (reenviar "true" num modelo desabilitado daria 409).
+        // Chat roles: only when changed (resending "true" on a disabled model would give 409).
         if (form.default_plan !== model.default_plan) patch.default_plan = form.default_plan;
         if (form.default_execute !== model.default_execute) patch.default_execute = form.default_execute;
-        // Renome do nome LÓGICO — só vai quando mudou (o nome da URL é o
-        // original; um backend que ainda não aceita renome só 422 com o
-        // motivo no banner).
+        // Rename of the LOGICAL name — only sent when changed (the URL name is the
+        // original; a backend that does not accept rename yet just 422s with the
+        // reason in the banner).
         const newName = form.name.trim();
         if (newName !== model.name) patch.name = newName;
         await patchModel(model.name, patch);
@@ -507,8 +507,8 @@ export function ModelDialog({
     if (!model) return;
     setError("");
     try {
-      // PATCH parcial: só o estado — funciona mesmo com o provedor
-      // desabilitado e não descarta edições em curso no formulário.
+      // Partial PATCH: state only — works even with the provider
+      // disabled and does not discard in-progress form edits.
       const row = await patchModel(model.name, { enabled: !form.enabled });
       setForm((prev) => ({ ...prev, enabled: formFrom(row).enabled }));
       onSaved();
@@ -525,7 +525,7 @@ export function ModelDialog({
       onSaved();
       onClose();
     } catch (e) {
-      // 409 típico: é o default ativo — o motivo vem na mensagem.
+      // Typical 409: it is the active default — the reason comes in the message.
       setError(describeModelError(e));
     }
   }

@@ -3,7 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Cliente da API de CSV/TSV do vault (CRUD simples para o editor).
+// Vault CSV/TSV API client (simple CRUD for the editor).
 import { BASE, appFetch as fetch } from "../http";
 import { t } from "../../../i18n";
 

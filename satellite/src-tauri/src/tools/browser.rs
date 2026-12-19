@@ -3,11 +3,11 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! Browser mínimo via CDP: Chrome com perfil DEDICADO (nunca o perfil pessoal),
-//! porta de debug só em 127.0.0.1 e porta aleatória.
+//! Minimal browser via CDP: Chrome with a DEDICATED profile (never the personal profile),
+//! debug port only on 127.0.0.1 and a random port.
 //!
-//! Ações: status, navigate, read, click, type, close. O resto do conjunto de
-//! ações do browser do nexus devolve erro explícito (nunca no-op silencioso).
+//! Actions: status, navigate, read, click, type, close. The rest of the
+//! nexus browser action set returns an explicit error (never a silent no-op).
 
 use super::{str_arg, Ctx, ToolError, ToolResult};
 use futures_util::{SinkExt, StreamExt};
@@ -53,7 +53,7 @@ impl Cdp {
                     }
                 }
             }
-            // conexão caiu: libera quem esperava
+            // connection dropped: release whoever was waiting
             if let Ok(mut g) = p2.lock() {
                 g.clear();
             }
@@ -82,13 +82,13 @@ impl Cdp {
         Ok(v.get("result").cloned().unwrap_or(Value::Null))
     }
 
-    /// Avalia JS na página e devolve o valor (por valor).
+    /// Evaluates JS in the page and returns the value (by value).
     pub async fn eval(&self, expr: &str) -> Result<Value, String> {
         let r = self
             .call("Runtime.evaluate", json!({"expression": expr, "returnByValue": true, "awaitPromise": true}))
             .await?;
         if let Some(ex) = r.get("exceptionDetails") {
-            return Err(format!("erro na página: {}", ex.get("text").and_then(Value::as_str).unwrap_or("exceção")));
+            return Err(format!("page error: {}", ex.get("text").and_then(Value::as_str).unwrap_or("exception")));
         }
         Ok(r.pointer("/result/value").cloned().unwrap_or(Value::Null))
     }
@@ -137,12 +137,12 @@ async fn page_ws(port: u16) -> Result<String, String> {
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
-    Err("o Chrome não respondeu na porta de debug".into())
+    Err("Chrome did not respond on the debug port".into())
 }
 
 async fn launch(ctx: &Ctx) -> Result<Chrome, ToolError> {
     let bin = find_chrome(&ctx.core.settings().chrome_path)
-        .ok_or_else(|| ToolError::failed("Chrome não encontrado: instale-o ou defina o caminho em Configurações"))?;
+        .ok_or_else(|| ToolError::failed("Chrome not found: install it or set the path in Settings"))?;
     let port = {
         let l = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| ToolError::failed(e.to_string()))?;
         l.local_addr().map_err(|e| ToolError::failed(e.to_string()))?.port()
@@ -229,10 +229,10 @@ pub async fn run(ctx: &Ctx) -> ToolResult {
         match action {
             "status" => Ok(page_info(&cdp).await),
             "navigate" | "open" | "goto" => {
-                let url = str_arg(a, "url").ok_or_else(|| ToolError::bad_args("'url' é obrigatório"))?;
+                let url = str_arg(a, "url").ok_or_else(|| ToolError::bad_args("'url' is required"))?;
                 let parsed = url::Url::parse(url).map_err(|e| ToolError::bad_args(format!("url: {e}")))?;
                 if !matches!(parsed.scheme(), "http" | "https") {
-                    return Err(ToolError::bad_args("só http/https"));
+                    return Err(ToolError::bad_args("only http/https"));
                 }
                 cdp.call("Page.navigate", json!({"url": url})).await.map_err(ToolError::failed)?;
                 for _ in 0..80 {
@@ -263,34 +263,34 @@ pub async fn run(ctx: &Ctx) -> ToolResult {
                 };
                 let ok = cdp.eval(&js).await.map_err(ToolError::failed)?;
                 if ok != Value::Bool(true) {
-                    return Err(ToolError::failed("elemento não encontrado"));
+                    return Err(ToolError::failed("element not found"));
                 }
                 tokio::time::sleep(Duration::from_millis(500)).await;
                 Ok(json!({"clicked": true, "page": page_info(&cdp).await}))
             }
             "type" => {
-                let sel = str_arg(a, "selector").ok_or_else(|| ToolError::bad_args("'selector' é obrigatório"))?;
-                let text = a.get("text").and_then(Value::as_str).ok_or_else(|| ToolError::bad_args("'text' é obrigatório"))?;
+                let sel = str_arg(a, "selector").ok_or_else(|| ToolError::bad_args("'selector' is required"))?;
+                let text = a.get("text").and_then(Value::as_str).ok_or_else(|| ToolError::bad_args("'text' is required"))?;
                 let submit = a.get("submit").and_then(Value::as_bool).unwrap_or(false);
                 let js = set_value_js(&js_str(sel), &js_str(text), submit);
                 let ok = cdp.eval(&js).await.map_err(ToolError::failed)?;
                 if ok != Value::Bool(true) {
-                    return Err(ToolError::failed("campo não encontrado"));
+                    return Err(ToolError::failed("field not found"));
                 }
                 Ok(json!({"typed": true, "chars": text.chars().count()}))
             }
             other => Err(ToolError::failed(format!(
-                "ação '{other}' não suportada neste satélite (suportadas: status, navigate, read, click, type, close)"
+                "action '{other}' not supported on this satellite (supported: status, navigate, read, click, type, close)"
             ))),
         }
     };
     tokio::select! {
         r = work => r,
-        _ = cancel.cancelled() => Err(ToolError::new("cancelled", "cancelado pelo usuário")),
+        _ = cancel.cancelled() => Err(ToolError::new("cancelled", "cancelled by the user")),
     }
 }
 
-/// JS que preenche um campo disparando os eventos que frameworks (React etc.) escutam.
+/// JS that fills a field firing the events frameworks (React etc.) listen for.
 fn set_value_js(sel_json: &str, text_json: &str, submit: bool) -> String {
     format!(
         "(()=>{{const e=document.querySelector({sel_json});if(!e)return false;e.focus();\
@@ -301,8 +301,8 @@ fn set_value_js(sel_json: &str, text_json: &str, submit: bool) -> String {
     )
 }
 
-/// Preenche o formulário de login da página ATUAL (host precisa ser exatamente `domain`).
-/// Os segredos só trafegam no websocket local do CDP; nada é logado nem devolvido.
+/// Fills the login form of the CURRENT page (host must be exactly `domain`).
+/// Secrets only travel over the local CDP websocket; nothing is logged or returned.
 pub async fn fill_login(ctx: &Ctx, domain: &str, username: &str, password: &str) -> Result<Value, ToolError> {
     let cdp = session(ctx).await?;
     let page = page_info(&cdp).await;
@@ -310,7 +310,7 @@ pub async fn fill_login(ctx: &Ctx, domain: &str, username: &str, password: &str)
     if host != host_of(domain) {
         return Err(ToolError::new(
             "credential_denied",
-            format!("a página atual ({host}) não é o domínio autorizado ({}). Navegue até o site primeiro.", host_of(domain)),
+            format!("the current page ({host}) is not the authorized domain ({}). Navigate to the site first.", host_of(domain)),
         ));
     }
     let js = format!(
@@ -329,7 +329,7 @@ pub async fn fill_login(ctx: &Ctx, domain: &str, username: &str, password: &str)
     match r.as_str() {
         Some("both") => Ok(json!({"filled": ["username", "password"]})),
         Some("password_only") => Ok(json!({"filled": ["password"]})),
-        _ => Err(ToolError::failed("nenhum campo de senha visível na página")),
+        _ => Err(ToolError::failed("no visible password field on the page")),
     }
 }
 

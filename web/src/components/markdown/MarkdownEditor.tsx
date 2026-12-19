@@ -4,11 +4,11 @@
 // Commercial use requires a separate license.
 
 /**
- * MarkdownEditor — editor de markdown com dois modos: Visual (WYSIWYG, TipTap)
- * e Código (textarea com toolbar e autocomplete de `[[wiki]]`, o `MdEditor`).
- * A fonte de verdade é sempre a string markdown. No modo visual as tarefas
- * (`- [ ]`) viram checkboxes clicáveis. O frontmatter (`---…---`) nunca passa
- * pelo TipTap: é separado antes e reanexado na saída.
+ * MarkdownEditor — markdown editor with two modes: Visual (WYSIWYG, TipTap)
+ * and Code (textarea with toolbar and `[[wiki]]` autocomplete, the `MdEditor`).
+ * The source of truth is always the markdown string. In visual mode tasks
+ * (`- [ ]`) become clickable checkboxes. The frontmatter (`---…---`) never goes
+ * through TipTap: it is split off beforehand and re-attached on output.
  */
 import { useMemo, useState } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
@@ -46,7 +46,7 @@ const CMDS: Cmd[] = [
 
 function Toolbar({ editor }: { editor: Editor }) {
   const { t } = useT();
-  // re-renderiza ao mover o cursor para refletir o estado ativo de cada botão
+  // re-render on cursor move to reflect the active state of each button
   const active = useEditorState({
     editor,
     selector: ({ editor: e }) => CMDS.map((c) => {
@@ -101,7 +101,7 @@ export default function MarkdownEditor({
   const { t } = useT();
   const [mode, setMode] = useState<Mode>(defaultMode);
   const { frontmatter, body } = useMemo(() => splitFrontmatter(value), [value]);
-  // o VisualEditor lê o corpo só ao montar; edições dele não devem reinicializá-lo
+  // the VisualEditor reads the body only on mount; its edits must not reinitialize it
   const [initialBody, setInitialBody] = useState(body);
   const [epoch, setEpoch] = useState(0);
 

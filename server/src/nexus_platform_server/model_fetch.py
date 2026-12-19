@@ -3,22 +3,22 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Download automático (e verificado) do modelo spawn-router.
+"""Automatic (and verified) download of the spawn-router model.
 
-Só um GET de arquivos públicos de uma REVISÃO FIXADA da Hugging Face; nenhum
-dado do usuário vai no request. Os arquivos baixados são dados NÃO CONFIÁVEIS:
-cada um tem SHA-256 e tamanho fixados aqui; divergiu = descartado. Nunca se
-baixa `model.pt` (pickle) nem o fp32 — só a lista `PINNED_FILES`.
+Only a GET of public files from a PINNED REVISION of Hugging Face; no
+user data goes in the request. The downloaded files are UNTRUSTED data:
+each has a SHA-256 and size pinned here; mismatch = discarded. `model.pt` (pickle)
+and the fp32 are never downloaded — only the `PINNED_FILES` list.
 
-- Escrita atômica (`.part` -> rename), teto de tamanho = tamanho fixado,
-  timeout, retry com backoff, redirecionamento só para hosts permitidos
-  (huggingface.co/hf.co e CDN; com espelho, apenas o host do espelho).
-- Estado `idle|downloading|ready|error` + motivo, em `ModelFetcher.status()`.
-- Pré-carga de build/deploy: `python -m nexus_platform_server.model_fetch`
-  (exit 0 = modelo verificado em disco, 1 = falhou).
+- Atomic write (`.part` -> rename), size cap = pinned size,
+  timeout, retry with backoff, redirects only to allowed hosts
+  (huggingface.co/hf.co and CDN; with a mirror, only the mirror host).
+- State `idle|downloading|ready|error` + reason, in `ModelFetcher.status()`.
+- Build/deploy preload: `python -m nexus_platform_server.model_fetch`
+  (exit 0 = model verified on disk, 1 = failed).
 
-Para atualizar a revisão: troque `REVISION` e os hashes/tamanhos de
-`PINNED_FILES` (ver docs/naie-classifier.md)."""
+To update the revision: change `REVISION` and the hashes/sizes of
+`PINNED_FILES` (see docs/naie-classifier.md)."""
 
 from __future__ import annotations
 
@@ -65,13 +65,13 @@ PINNED_FILES: dict[str, Pin] = {
     ),
 }
 
-_HF_HOSTS = ("huggingface.co", "hf.co")  # + subdomínios (CDN: cdn-lfs.*, cas-bridge.xethub.*)
+_HF_HOSTS = ("huggingface.co", "hf.co")  # + subdomains (CDN: cdn-lfs.*, cas-bridge.xethub.*)
 _MAX_REDIRECTS = 5
 _CHUNK = 1 << 20
 
 
 class FetchError(Exception):
-    """Falha definitiva ou transitória do download (mensagem sem segredos)."""
+    """Definitive or transient download failure (message without secrets)."""
 
 
 def default_models_dir() -> Path:
@@ -88,7 +88,7 @@ def _sha256_of(path: Path) -> str:
 
 
 def file_ok(path: Path, pin: Pin) -> bool:
-    """Arquivo presente, com o tamanho e o SHA-256 fixados."""
+    """File present, with the pinned size and SHA-256."""
     try:
         return path.is_file() and path.stat().st_size == pin.size and _sha256_of(path) == pin.sha256
     except OSError:
@@ -96,7 +96,7 @@ def file_ok(path: Path, pin: Pin) -> bool:
 
 
 class ModelFetcher:
-    """Baixa/verifica `PINNED_FILES` em `models_dir`. Thread-safe."""
+    """Downloads/verifies `PINNED_FILES` in `models_dir`. Thread-safe."""
 
     def __init__(
         self,
@@ -141,7 +141,7 @@ class ModelFetcher:
         with self._lock:
             return {"state": self._state, "reason": self._reason, "dir": str(self.dir)}
 
-    # -- política de rede ---------------------------------------------------------
+    # -- network policy -----------------------------------------------------------
 
     def _host_allowed(self, url: str) -> bool:
         u = urlparse(url)
@@ -156,13 +156,13 @@ class ModelFetcher:
         return any(host == h or host.endswith("." + h) for h in _HF_HOSTS)
 
     def _download(self, name: str, pin: Pin) -> None:
-        """Um GET (com redirecionamentos validados à mão) -> .part -> rename."""
+        """One GET (with hand-validated redirects) -> .part -> rename."""
         self.dir.mkdir(parents=True, exist_ok=True)
         dest = self.dir / name
         part = self.dir / (name + ".part")
         url = f"{self.base}/{name}"
         if not self._host_allowed(url):
-            raise FetchError(f"origem não permitida: {urlparse(url).hostname}")
+            raise FetchError(f"origin not allowed: {urlparse(url).hostname}")
         try:
             with httpx.Client(
                 timeout=httpx.Timeout(self.timeout),
@@ -177,30 +177,30 @@ class ModelFetcher:
                             url = urljoin(url, loc)
                             if not loc or not self._host_allowed(url):
                                 raise FetchError(
-                                    f"redirecionamento recusado para {urlparse(url).hostname}"
+                                    f"redirect refused to {urlparse(url).hostname}"
                                 )
                             continue
                         if resp.status_code != 200:
-                            raise FetchError(f"HTTP {resp.status_code} em {name}")
+                            raise FetchError(f"HTTP {resp.status_code} on {name}")
                         declared = resp.headers.get("content-length")
                         if declared and declared.isdigit() and int(declared) > pin.size:
-                            raise FetchError(f"{name}: tamanho excede o fixado ({declared})")
+                            raise FetchError(f"{name}: size exceeds the pinned one ({declared})")
                         h = hashlib.sha256()
                         total = 0
                         with part.open("wb") as fh:
                             for chunk in resp.iter_bytes(_CHUNK):
                                 total += len(chunk)
                                 if total > pin.size:
-                                    raise FetchError(f"{name}: tamanho excede o fixado")
+                                    raise FetchError(f"{name}: size exceeds the pinned one")
                                 h.update(chunk)
                                 fh.write(chunk)
                         if total != pin.size:
-                            raise FetchError(f"{name}: tamanho {total} != {pin.size}")
+                            raise FetchError(f"{name}: size {total} != {pin.size}")
                         if h.hexdigest() != pin.sha256:
-                            raise FetchError(f"{name}: SHA-256 divergente (arquivo descartado)")
+                            raise FetchError(f"{name}: SHA-256 mismatch (file discarded)")
                         os.replace(part, dest)
                         return
-                raise FetchError("redirecionamentos demais")
+                raise FetchError("too many redirects")
         except httpx.HTTPError as exc:
             raise FetchError(f"{name}: {type(exc).__name__}") from exc
         finally:
@@ -209,8 +209,8 @@ class ModelFetcher:
     # -- API ----------------------------------------------------------------------
 
     def ensure(self, *, download: bool = True) -> bool:
-        """Verifica (e, se `download`, baixa) todos os arquivos. Síncrono; nunca
-        levanta. Devolve True com o estado `ready`."""
+        """Verifies (and, if `download`, downloads) all the files. Synchronous; never
+        raises. Returns True with the state `ready`."""
         self._set("downloading")
         try:
             for name, pin in self.pins.items():
@@ -220,10 +220,10 @@ class ModelFetcher:
                 if path.exists():
                     _log.warning("model file %s diverges from the pin, replacing", name)
                     if not download:
-                        raise FetchError(f"{name}: hash divergente")
+                        raise FetchError(f"{name}: hash mismatch")
                     path.unlink(missing_ok=True)
                 if not download:
-                    raise FetchError(f"{name}: ausente (auto_download desligado)")
+                    raise FetchError(f"{name}: missing (auto_download off)")
                 last: FetchError | None = None
                 for attempt in range(self.attempts):
                     try:
@@ -232,8 +232,8 @@ class ModelFetcher:
                         break
                     except FetchError as exc:
                         last = exc
-                        if "recusad" in str(exc) or "não permitida" in str(exc):
-                            break  # política: repetir não ajuda
+                        if "refused" in str(exc) or "not allowed" in str(exc):
+                            break  # policy: retrying doesn't help
                         if attempt + 1 < self.attempts:
                             time.sleep(self.backoff * (2**attempt))
                 if last is not None:
@@ -242,7 +242,7 @@ class ModelFetcher:
             return True
         except FetchError as exc:
             self._set("error", str(exc)[:300])
-        except Exception as exc:  # noqa: BLE001 — nunca derruba o gateway
+        except Exception as exc:  # noqa: BLE001 — never takes down the gateway
             self._set("error", f"{type(exc).__name__}: {exc}"[:300])
         _log.warning("spawn-router model not available: %s", self.status()["reason"])
         return False
@@ -272,7 +272,7 @@ _FETCHERS_LOCK = threading.Lock()
 
 
 def get_fetcher(models_dir: str | Path, base: str = "") -> ModelFetcher:
-    """Um fetcher por (dir, espelho): o runtime e o gateway compartilham o estado."""
+    """One fetcher per (dir, mirror): the runtime and the gateway share the state."""
     key = (str(models_dir), base)
     with _FETCHERS_LOCK:
         f = _FETCHERS.get(key)
@@ -283,16 +283,16 @@ def get_fetcher(models_dir: str | Path, base: str = "") -> ModelFetcher:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
-        description="Baixa/verifica o modelo spawn-router (revisão e SHA-256 fixados)."
+        description="Downloads/verifies the spawn-router model (pinned revision and SHA-256)."
     )
-    ap.add_argument("--dir", type=Path, default=None, help="destino (padrão: <home>/models/spawn-router)")
-    ap.add_argument("--base", default="", help="espelho opcional (padrão: huggingface.co, revisão fixada)")
+    ap.add_argument("--dir", type=Path, default=None, help="destination (default: <home>/models/spawn-router)")
+    ap.add_argument("--base", default="", help="optional mirror (default: huggingface.co, pinned revision)")
     args = ap.parse_args(argv)
     f = ModelFetcher(args.dir or default_models_dir(), args.base)
     if f.ensure():
-        print(f"OK: spawn-router verificado em {f.dir} (revisão {REVISION[:8]})")
+        print(f"OK: spawn-router verified at {f.dir} (revision {REVISION[:8]})")
         return 0
-    print(f"ERRO: {f.status()['reason']}", file=sys.stderr)
+    print(f"ERROR: {f.status()['reason']}", file=sys.stderr)
     return 1
 
 

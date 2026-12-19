@@ -1,129 +1,129 @@
-# satellite — app Tauri 2 (tool host local, stateless)
+# satellite — Tauri 2 app (local tool host, stateless)
 
-App de bandeja (menu bar do macOS) que deixa o Nexus Platform usar **este computador**: terminal, arquivos,
-browser (CDP), CLIs de código e login em sites — sempre por conexão **de saída** (`wss://<servidor>/relay/ws`),
-com confirmação local e dentro das pastas que o usuário liberou.
+Tray app (macOS menu bar) that lets Nexus Platform use **this computer**: terminal, files,
+browser (CDP), coding CLIs, and site logins — always over an **outbound** connection (`wss://<server>/relay/ws`),
+with local confirmation and inside the folders the user allowed.
 
-Arquitetura, segurança e decisões: [`docs/satellite.md`](../docs/satellite.md). Contrato do bridge:
+Architecture, security, and decisions: [`docs/satellite.md`](../docs/satellite.md). Bridge contract:
 [`docs/bridge-protocol.md`](../docs/bridge-protocol.md).
 
-## Instalar em servidores Linux (x86_64 e aarch64/Ampere) — uma linha
+## Install on Linux servers (x86_64 and aarch64/Ampere) — one line
 
-Em Configurações → Dispositivos → Parear, gere o código e rode **no servidor**:
+In Settings → Devices → Pair, generate the code and run **on the server**:
 
 ```bash
-curl -fsSL https://SEU-GATEWAY/download/satellite/install.sh | sudo sh -s -- \
-  --server https://SEU-GATEWAY --code XXXX-XXXX
+curl -fsSL https://YOUR-GATEWAY/download/satellite/install.sh | sudo sh -s -- \
+  --server https://YOUR-GATEWAY --code XXXX-XXXX
 ```
 
-Baixa o binário do próprio gateway (confere o SHA-256), cria o usuário `nexus-satellite`, pareia e sobe o serviço
-systemd. Padrão seguro: perfil **observer** (só leitura). Variações: `--profile autonomous --policy FILE --allow-dir /srv`,
-`--groups docker`, `--version 0.1.0`; atualizar = rodar de novo (sem código); remover = `--uninstall`.
-Pré-requisito: libs de runtime GTK/WebKit (`libwebkit2gtk-4.1-0 libgtk-3-0`; o script avisa o que falta).
+It downloads the binary from the gateway itself (checks the SHA-256), creates the `nexus-satellite` user, pairs, and starts the
+systemd service. Safe default: **observer** profile (read-only). Variations: `--profile autonomous --policy FILE --allow-dir /srv`,
+`--groups docker`, `--version 0.1.0`; update = run it again (without a code); remove = `--uninstall`.
+Prerequisite: GTK/WebKit runtime libs (`libwebkit2gtk-4.1-0 libgtk-3-0`; the script tells you what is missing).
 
-O gateway só serve o que estiver em `<data_dir>/satellite-dist/`. **A cada release** (depois de empurrar a tag
-`satellite-vX.Y.Z`), rode `satellite/scripts/publish.sh [X.Y.Z]`: espera o CI anexar os `.tar.gz` Linux, compila e anexa o
-DMG do Mac (o CI não roda macOS), confere os SHA-256, copia tudo para `satellite-dist/` (mantém as 2 versões mais novas) e
-confirma em `/relay/version`. Sem isso o one-liner continua instalando a versão antiga. Sem systemd (ex.: NAS): `--no-service`
-instala só o binário.
+The gateway only serves what is in `<data_dir>/satellite-dist/`. **On every release** (after pushing the tag
+`satellite-vX.Y.Z`), run `satellite/scripts/publish.sh [X.Y.Z]`: it waits for CI to attach the Linux `.tar.gz` files, builds and attaches the
+Mac DMG (CI does not run macOS), checks the SHA-256s, copies everything to `satellite-dist/` (keeps the 2 newest versions), and
+confirms at `/relay/version`. Without it the one-liner keeps installing the old version. Without systemd (e.g. NAS): `--no-service`
+installs just the binary.
 
-## Pré-requisitos
+## Prerequisites
 
-- Rust (cargo ≥ 1.82), Node ≥ 20 + npm, macOS 11+ (alvo testado: macOS arm64).
-- Opcional: Tauri CLI v2 (`cargo install tauri-cli --locked --version "^2"`) para `cargo tauri dev/build`.
-  **Não é obrigatório** — veja “Sem o CLI” abaixo.
+- Rust (cargo ≥ 1.82), Node ≥ 20 + npm, macOS 11+ (tested target: macOS arm64).
+- Optional: Tauri CLI v2 (`cargo install tauri-cli --locked --version "^2"`) for `cargo tauri dev/build`.
+  **Not required** — see “Without the CLI” below.
 
-## Desenvolver
+## Develop
 
 ```bash
 cd satellite
 npm install
-npm run dev                         # só o frontend (http://localhost:1420), com dados de exemplo:
+npm run dev                         # frontend only (http://localhost:1420), with sample data:
                                     #   ?mock=unpaired | connected | pending | paused | link  &view=settings  &theme=dark
-cargo tauri dev                     # app completo com hot reload (precisa do Tauri CLI)
+cargo tauri dev                     # full app with hot reload (needs the Tauri CLI)
 ```
 
-Fora do Tauri o frontend usa dados de exemplo (`src/api.ts`); dentro do Tauri fala com o Rust por `invoke`.
+Outside Tauri the frontend uses sample data (`src/api.ts`); inside Tauri it talks to Rust via `invoke`.
 
-## Compilar e rodar
+## Build and run
 
 ```bash
 cd satellite
-npm install && npm run build        # gera dist/ (embutido no binário pela feature custom-protocol)
+npm install && npm run build        # produces dist/ (embedded in the binary by the custom-protocol feature)
 cd src-tauri
-cargo build --release               # binário: target/release/nexus-satellite
-./target/release/nexus-satellite    # janela + ícone na barra de status
+cargo build --release               # binary: target/release/nexus-satellite
+./target/release/nexus-satellite    # window + status bar icon
 
-# Modo sem interface (servidores/testes). O token fica SÓ em memória (sem --keychain):
-NEXUS_SATELLITE_CODE=<código de pareamento XXXX-XXXX> ./target/release/nexus-satellite --headless \
-  --server https://nexus.exemplo.com --data-dir /tmp/nx --allow-dir ~/Projetos [--auto-approve] [--keychain]
+# Headless mode (servers/tests). The token stays in memory ONLY (without --keychain):
+NEXUS_SATELLITE_CODE=<pairing code XXXX-XXXX> ./target/release/nexus-satellite --headless \
+  --server https://nexus.example.com --data-dir /tmp/nx --allow-dir ~/Projects [--auto-approve] [--keychain]
 ```
 
-`--auto-approve` aprova confirmações locais sem perguntar — **só para testes**. O código de pareamento
-vai por env (`NEXUS_SATELLITE_CODE`) para não aparecer em `ps`. Logs: `<dados>/logs/satellite.log`
-(`~/Library/Application Support/br.com.opex.nexus-platform.satellite/`); `NEXUS_SATELLITE_STDERR=1` também escreve no stderr.
+`--auto-approve` approves local confirmations without asking — **for tests only**. The pairing code
+goes through env (`NEXUS_SATELLITE_CODE`) so it does not show up in `ps`. Logs: `<data>/logs/satellite.log`
+(`~/Library/Application Support/br.com.opex.nexus-platform.satellite/`); `NEXUS_SATELLITE_STDERR=1` also writes to stderr.
 
-### Sem o CLI do Tauri
+### Without the Tauri CLI
 
-`cargo build --release` basta: a feature padrão `custom-protocol` embute `dist/`. O CLI só acrescenta o
-empacotamento (.app/.dmg, `Info.plist` com os esquemas `nexus://` e `nexusplatform://`, ícones).
+`cargo build --release` is enough: the default `custom-protocol` feature embeds `dist/`. The CLI only adds
+packaging (.app/.dmg, `Info.plist` with the `nexus://` and `nexusplatform://` schemes, icons).
 
-## Empacotar (.app / .dmg)
+## Package (.app / .dmg)
 
 ```bash
 cd satellite
 cargo tauri build --bundles app          # → src-tauri/target/release/bundle/macos/Nexus Satélite.app
-./scripts/make_dmg.sh                    # → .../bundle/dmg/Nexus-Satelite_<versão>_aarch64.dmg (hdiutil simples)
+./scripts/make_dmg.sh                    # → .../bundle/dmg/Nexus-Satelite_<version>_aarch64.dmg (plain hdiutil)
 ```
 
-`cargo tauri build --bundles dmg` usa AppleScript/Finder para estilizar a janela e **trava em sessão
-sem interface gráfica** (SSH, CI sem WindowServer): use `make_dmg.sh` nesses casos.
+`cargo tauri build --bundles dmg` uses AppleScript/Finder to style the window and **hangs in a session
+with no GUI** (SSH, CI without WindowServer): use `make_dmg.sh` in those cases.
 
-Para publicar o instalador no próprio gateway, copie o `.dmg` para `<data_dir>/satellite-dist/`
-(`GET /api/satellite/download` lista, `GET /download/satellite/<arquivo>` serve).
+To publish the installer on the gateway itself, copy the `.dmg` to `<data_dir>/satellite-dist/`
+(`GET /api/satellite/download` lists, `GET /download/satellite/<file>` serves).
 
-### Assinatura e notarização (necessárias para distribuir)
+### Signing and notarization (required to distribute)
 
-O build local sai com assinatura *ad-hoc* — o Gatekeeper bloqueia em outras máquinas. Para distribuir:
+The local build comes out *ad-hoc* signed — Gatekeeper blocks it on other machines. To distribute:
 
 ```bash
-export APPLE_SIGNING_IDENTITY="Developer ID Application: Empresa (TEAMID)"
-export APPLE_ID=... APPLE_PASSWORD=<senha de app> APPLE_TEAM_ID=TEAMID   # notarização
+export APPLE_SIGNING_IDENTITY="Developer ID Application: Company (TEAMID)"
+export APPLE_ID=... APPLE_PASSWORD=<app password> APPLE_TEAM_ID=TEAMID   # notarization
 cargo tauri build --bundles app && ./scripts/make_dmg.sh
 xcrun stapler staple "src-tauri/target/release/bundle/macos/Nexus Satélite.app"
 ```
 
-**Não foi feito aqui** (sem certificado). Enquanto o app for assinado *ad-hoc*, cada rebuild muda a identidade do binário e o macOS pode pedir permissão de Keychain de novo (“Sempre permitir”). O app não precisa de entitlements especiais além do padrão
-(rede de saída, Keychain, filho de processos); com *Hardened Runtime* não é necessário `disable-library-validation`.
+**Not done here** (no certificate). While the app is *ad-hoc* signed, every rebuild changes the binary's identity and macOS may ask for Keychain permission again (“Always allow”). The app needs no special entitlements beyond the default
+(outbound network, Keychain, child processes); with *Hardened Runtime* `disable-library-validation` is not needed.
 
-## Ícones
+## Icons
 
-O ícone do app (o "n." com ponto vermelho, igual ao do web, admin e extensão Chrome) vem de
-`node scripts/gen-brand-icons.mjs` na raiz do repo (png + `.icns` via `iconutil` no macOS).
-`python3 scripts/gen_icons.py` regenera só as 4 variantes monocromáticas da bandeja (conectado,
-desconectado, pendência, pausado), sem dependências externas.
+The app icon (the "n." with a red dot, same as the web, admin, and Chrome extension) comes from
+`node scripts/gen-brand-icons.mjs` at the repo root (png + `.icns` via `iconutil` on macOS).
+`python3 scripts/gen_icons.py` regenerates only the 4 monochrome tray variants (connected,
+disconnected, pending, paused), with no external dependencies.
 
-## Testes
+## Tests
 
 ```bash
 cd satellite/src-tauri
-cargo test            # unitários + tools + log + integração com gateway real
+cargo test            # unit + tools + log + integration with a real gateway
 cargo clippy --all-targets
 ```
 
-A integração (`tests/integration_gateway.rs`) sobe o gateway Python numa **porta livre com dados
-temporários** (`tests/support/serve_test_gateway.py`, via `uv run` em `server/`), pareia o binário em
-`--headless` e despacha `terminal`, `terminal_job` e `filesystem` por `/internal/bridge/dispatch`. Ela
-**pula** (sem falhar) se `uv` ou `server/` não existirem ou com `NEXUS_SATELLITE_SKIP_INTEGRATION=1`.
-Nunca toca o gateway do dono (porta 18900) nem usa credenciais reais.
+The integration test (`tests/integration_gateway.rs`) starts the Python gateway on a **free port with temporary
+data** (`tests/support/serve_test_gateway.py`, via `uv run` in `server/`), pairs the binary in
+`--headless`, and dispatches `terminal`, `terminal_job`, and `filesystem` through `/internal/bridge/dispatch`. It
+**skips** (without failing) if `uv` or `server/` do not exist or with `NEXUS_SATELLITE_SKIP_INTEGRATION=1`.
+It never touches the owner's gateway (port 18900) nor uses real credentials.
 
-## Pareamento
+## Pairing
 
-1. No site: **Configurações → Dispositivos → Conectar este computador** (ou o card do chat). A web **pede a senha** e gera um
-   convite de uso único (10 min).
-2. **Abrir o app** (link `nexusplatform://pair?server=…&code=…`) → o app mostra “Parear com *servidor*?” e **só pareia
-   após o clique de confirmação**. O app troca o código por um token de dispositivo; o token não passa por URL.
-3. Alternativa: digitar *servidor + código* no app. Depois de parear, um passo a passo pergunta pasta de trabalho,
-   confirmações e nome do computador.
+1. On the site: **Settings → Devices → Connect this computer** (or the chat card). The web **asks for the password** and generates a
+   single-use invite (10 min).
+2. **Open the app** (link `nexusplatform://pair?server=…&code=…`) → the app shows “Pair with *server*?” and **only pairs
+   after the confirmation click**. The app exchanges the code for a device token; the token never goes through a URL.
+3. Alternative: type *server + code* in the app. After pairing, a step-by-step flow asks for working folder,
+   confirmations, and the computer's name.
 
-O token vai para o **Keychain** (serviço `br.com.opex.nexus-platform.satellite`); `settings.json` nunca o contém.
+The token goes to the **Keychain** (service `br.com.opex.nexus-platform.satellite`); `settings.json` never contains it.

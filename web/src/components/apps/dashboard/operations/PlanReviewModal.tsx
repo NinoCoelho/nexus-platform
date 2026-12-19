@@ -4,10 +4,10 @@
 // Commercial use requires a separate license.
 
 /**
- * Revisão do plano do agente antes de executar uma ação com `preview: true`.
- * Espera o turno de planejamento terminar (`op_done`), lê a última resposta do
- * assistente e extrai o bloco `nexus-plan`. O JSON pode ser editado: a
- * execução usa o texto aprovado, não a saída original do agente.
+ * Review of the agent's plan before running an action with `preview: true`.
+ * Waits for the planning turn to finish (`op_done`), reads the assistant's last
+ * reply and extracts the `nexus-plan` block. The JSON can be edited: the
+ * execution uses the approved text, not the agent's original output.
  */
 import { useCallback, useEffect, useState } from "react";
 import type { DashboardOperation } from "../../api/dashboard";
@@ -101,9 +101,9 @@ export default function PlanReviewModal({ operation, sessionId, onApprove, onCan
       }
       void finish();
     });
-    // Sem replay no SSE: se o plano ficou pronto antes da assinatura conectar,
-    // o op_done se perdeu. Confere a sessão algumas vezes; só conclui quando
-    // já existe um plano legível (senão segue esperando o evento).
+    // No replay on SSE: if the plan got ready before the subscription connected,
+    // op_done was lost. Checks the session a few times; only concludes when
+    // a readable plan already exists (otherwise keeps waiting for the event).
     const catchUp = async () => {
       if (done || cancelled) return;
       try {
@@ -114,7 +114,7 @@ export default function PlanReviewModal({ operation, sessionId, onApprove, onCan
           void finish();
         }
       } catch {
-        /* sessão ainda nascendo */
+        /* session still being created */
       }
     };
     const timers = [setTimeout(() => void catchUp(), 2000), setTimeout(() => void catchUp(), 8000)];

@@ -1,6 +1,6 @@
-# Glossário i18n (pt · en · es)
+# i18n glossary (pt · en · es)
 
-Forma fixa de cada termo de produto — todo texto novo usa estas formas.
+Fixed form of each product term — all new text uses these forms.
 
 | pt | en | es |
 |---|---|---|
@@ -40,5 +40,5 @@ Forma fixa de cada termo de produto — todo texto novo usa estas formas.
 | tentar de novo | try again | reintentar |
 | carregando… | loading… | cargando… |
 
-Tom: neutro e direto. EN: americano. ES: neutro latino-americano, tuteo.
-Não traduzir: nomes de produto (Nexus, Corsário…), nomes de ferramenta/arquivo, `vault://`, comandos, código.
+Tone: neutral and direct. EN: American. ES: neutral Latin American, informal "tú".
+Do not translate: product names (Nexus, Corsário…), tool/file names, `vault://`, commands, code.

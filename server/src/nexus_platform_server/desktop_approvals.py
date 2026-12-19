@@ -3,12 +3,12 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Modo ausente — aprovação remota das confirmações do controle de desktop do satélite.
+"""Away mode — remote approval of the satellite's desktop-control confirmations.
 
-O satélite pede (`confirm_remote`), o dono decide pela web/iOS (`/api/satellite/approvals`)
-e o gateway devolve `confirm_decision`. Aqui ficam só a persistência (tabela
-`desktop_approvals`) e a sanitização da entrada do satélite, que NÃO é confiável.
-Nunca se guarda args nem texto digitado: apenas o `summary` truncado.
+The satellite asks (`confirm_remote`), the owner decides via web/iOS (`/api/satellite/approvals`)
+and the gateway returns `confirm_decision`. Only persistence lives here (table
+`desktop_approvals`) and sanitization of the satellite's input, which is NOT trusted.
+Args and typed text are never stored: only the truncated `summary`.
 """
 
 from __future__ import annotations
@@ -19,8 +19,8 @@ import re
 from typing import Any
 
 APPROVAL_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-MAX_SUMMARY = 4200  # a ação INTEIRA (type vai até 2000 chars): o aprovador nunca vê só um prefixo
-MAX_TTL_S = 5 * 60  # expires_at do satélite é limitado a 5 min à frente
+MAX_SUMMARY = 4200  # the WHOLE action (type goes up to 2000 chars): the approver never sees just a prefix
+MAX_TTL_S = 5 * 60  # the satellite's expires_at is capped at 5 min ahead
 RETENTION_DAYS = 7
 OUTCOMES = frozenset(
     {"local_approved", "local_denied", "remote_approved", "remote_denied", "expired", "cancelled"}
@@ -31,12 +31,12 @@ def now() -> _dt.datetime:
 
 
 def iso(dt: _dt.datetime) -> str:
-    """Formato único (segundos, UTC) — comparável como texto no SQL."""
+    """Single format (seconds, UTC) — comparable as text in SQL."""
     return dt.astimezone(_dt.UTC).isoformat(timespec="seconds")
 
 
 def clamp_expiry(raw: Any, at: _dt.datetime) -> str:
-    """expires_at do satélite: inválido ⇒ teto; nunca além de 5 min à frente."""
+    """The satellite's expires_at: invalid ⇒ cap; never beyond 5 min ahead."""
     ceiling = at + _dt.timedelta(seconds=MAX_TTL_S)
     try:
         value = _dt.datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
@@ -48,7 +48,7 @@ def clamp_expiry(raw: Any, at: _dt.datetime) -> str:
 
 
 def sanitize_request(frame: dict[str, Any], at: _dt.datetime) -> dict[str, Any] | None:
-    """Valida/trunca um `confirm_remote`; ``None`` = descartar."""
+    """Validates/truncates a `confirm_remote`; ``None`` = discard."""
     aid = frame.get("id")
     tool = frame.get("tool")
     if not isinstance(aid, str) or not APPROVAL_ID_RE.match(aid):
@@ -69,7 +69,7 @@ def sanitize_request(frame: dict[str, Any], at: _dt.datetime) -> dict[str, Any] 
 
 
 def insert(store: Any, device_id: str, user_id: str, req: dict[str, Any]) -> bool:
-    """Cria a linha pendente; ``False`` se o id já existe (dedupe)."""
+    """Creates the pending row; ``False`` if the id already exists (dedupe)."""
     at = now()
     with store.write_lock:
         store._conn.execute(
@@ -91,7 +91,7 @@ def insert(store: Any, device_id: str, user_id: str, req: dict[str, Any]) -> boo
 
 
 def close(store: Any, device_id: str, user_id: str, approval_id: str, outcome: str) -> bool:
-    """`confirm_remote_done`: fecha a linha se ainda pendente (do próprio device)."""
+    """`confirm_remote_done`: closes the row if still pending (from the device itself)."""
     with store.write_lock:
         cur = store._conn.execute(
             "UPDATE desktop_approvals SET status = ?, decided_at = ?"
@@ -110,7 +110,7 @@ def get(store: Any, user_id: str, approval_id: str) -> dict[str, Any] | None:
 
 
 def expire_stale(store: Any, user_id: str) -> None:
-    """Pendente vencida vira `expired` (preguiçoso, a cada listagem/decisão)."""
+    """An expired pending row becomes `expired` (lazy, at every listing/decision)."""
     with store.write_lock:
         store._conn.execute(
             "UPDATE desktop_approvals SET status = 'expired', decided_at = ?"
@@ -137,7 +137,7 @@ def list_recent(store: Any, user_id: str, limit: int = 20) -> list[dict[str, Any
 
 
 def decide(store: Any, user_id: str, approval_id: str, status: str, decided_by: str) -> bool:
-    """Transição atômica pending → remote_*: só UMA chamada concorrente vence."""
+    """Atomic transition pending → remote_*: only ONE concurrent call wins."""
     stamp = iso(now())
     with store.write_lock:
         cur = store._conn.execute(

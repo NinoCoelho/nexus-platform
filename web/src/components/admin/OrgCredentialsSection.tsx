@@ -3,9 +3,9 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Credenciais de serviço da organização (write-only) — padrão do admin:
-// toolbar com busca + "Nova credencial" (diálogo), linha clicável abre o
-// diálogo de detalhe onde mora a ASSOCIAÇÃO (grants) — nunca edição inline.
+// Organization service credentials (write-only) — admin pattern:
+// toolbar with search + "New credential" (dialog), clickable row opens the
+// detail dialog where the ASSOCIATION (grants) lives — never inline editing.
 
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api";
@@ -62,7 +62,7 @@ export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
     [creds, term],
   );
 
-  /** Mantém o diálogo de detalhe em sync com o estado recarregado. */
+  /** Keeps the detail dialog in sync with the reloaded state. */
   useEffect(() => {
     if (!detail) return;
     const fresh = creds.find((c) => c.id === detail.id);
@@ -187,7 +187,7 @@ export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
         </table>
       )}
 
-      {/* Criação em diálogo — nunca inline na toolbar. */}
+      {/* Creation in a dialog — never inline in the toolbar. */}
       <Dialog
         open={createOpen}
         title={t("org.creds.new")}
@@ -240,7 +240,7 @@ export default function OrgCredentialsSection({ users }: { users: UserRow[] }) {
         </div>
       </Dialog>
 
-      {/* Detalhe + grants (a associação mora AQUI, não na linha). */}
+      {/* Detail + grants (the association lives HERE, not in the row). */}
       <Dialog
         open={detail !== null}
         title={detail ? t("org.creds.dialogTitle", { name: detail.name }) : t("org.creds.dialogTitleBare")}

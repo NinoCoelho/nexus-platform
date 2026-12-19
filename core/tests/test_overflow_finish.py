@@ -3,10 +3,10 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Overflow no meio de um turno com ferramentas não pode acabar em erro sem
-uma última tentativa: com a escada gasta, o turno corta para caber e responde
-sem ferramentas. Também: degrade mede o orçamento no perfil mínimo, e a
-mensagem de esgotado não manda abrir um chat novo."""
+"""Overflow in the middle of a tool turn must not end in an error without
+a last attempt: with the ladder spent, the turn trims to fit and answers
+without tools. Also: degrade measures the budget at the minimum profile, and the
+exhausted message does not tell the user to open a new chat."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def _fake_agent(restart_on: set[str]) -> tuple[Any, list[str]]:
         calls.append(rung)
         if rung in restart_on:
             st.restart = True
-        if False:  # pragma: no cover - torna a função um gerador
+        if False:  # pragma: no cover - makes the function a generator
             yield {}
 
     fake = SimpleNamespace(

@@ -7,8 +7,8 @@ import { ApiError } from "../api";
 import { hasKey, t } from "./t";
 import type { AnyKey, Key } from "./dict";
 
-/** Texto de erro para a tela: `code` do servidor → `err.<code>` traduzido; senão o
- * `detail`/`message` que veio; senão genérico. Nunca casar por texto de mensagem. */
+/** Error text for the screen: server `code` → translated `err.<code>`; otherwise the
+ * `detail`/`message` received; otherwise generic. Never match on message text. */
 export function errorMessage(e: unknown): string {
   if (e instanceof ApiError) {
     const body = (e.body ?? {}) as Record<string, unknown>;
@@ -27,7 +27,7 @@ export function errorMessage(e: unknown): string {
   return t("err.unknown" as Key);
 }
 
-/** Frame `error` do stream do chat: `reason` conhecido vira texto traduzido; senão `detail`. */
+/** Chat stream `error` frame: a known `reason` becomes translated text; otherwise `detail`. */
 export function frameErrorMessage(obj: Record<string, unknown>): string {
   if (obj.reason === "length") return t(obj.tool_cut ? "err.length_tool_cut" : "err.length");
   if (typeof obj.detail === "string" && obj.detail) return obj.detail;

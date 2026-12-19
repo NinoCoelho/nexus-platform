@@ -118,10 +118,10 @@ async def test_tool_widget_title_add_and_update(env):
     svc = env[0]
     r = await call(env, action="create", title="P")
     did = r["id"]
-    w = {"id": "t1", "type": "text", "title": "Meu título", "config": {"text": "oi"}}
+    w = {"id": "t1", "type": "text", "title": "My title", "config": {"text": "oi"}}
     assert (await call(env, action="add_widget", id=did, widget=w))["ok"]
-    assert build_snapshot(svc.get(did))["widgets"][0]["title"] == "Meu título"
-    assert "Meu título" in svc.get_text(did)
+    assert build_snapshot(svc.get(did))["widgets"][0]["title"] == "My title"
+    assert "My title" in svc.get_text(did)
     assert (await call(env, action="update_widget", id=did, widget_id="t1", patch={"title": "Novo"}))["ok"]
     assert build_snapshot(svc.get(did))["widgets"][0]["title"] == "Novo"
     assert "Novo" in svc.get_text(did)

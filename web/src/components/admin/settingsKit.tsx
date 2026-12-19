@@ -3,15 +3,15 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Kit das telas de configuração do Admin: cartão, campo com ajuda/padrão/badge de
-// "travado", formulário com detecção de alterações e barra de salvar. Mantém as
-// telas (Agent defaults, Voz, …) com o mesmo vocabulário visual e de texto.
+// Kit for the Admin settings screens: card, field with help/default/"locked"
+// badge, form with change detection and save bar. Keeps the screens
+// (Agent defaults, Voice, …) on the same visual and text vocabulary.
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useT } from "../../i18n";
 import { Button } from "../Button";
 
-/** Cartão com título, ajuda curta e grade de campos (2 colunas, 1 em telas estreitas). */
+/** Card with title, short help and a field grid (2 columns, 1 on narrow screens). */
 export function SettingsCard({ title, help, children, id }: {
   title: string; help?: string; children: ReactNode; id?: string;
 }) {
@@ -27,9 +27,9 @@ export function SettingsCard({ title, help, children, id }: {
 interface FieldProps {
   label: string;
   hint?: string;
-  /** true = o admin definiu um valor (vale para todos). */
+  /** true = the admin set a value (applies to everyone). */
   locked: boolean;
-  /** Texto do badge quando vazio (padrão: "Usuário decide"). */
+  /** Badge text when empty (default: "User decides"). */
   unsetLabel?: string;
   onClear?: () => void;
   id?: string;
@@ -37,7 +37,7 @@ interface FieldProps {
   children: ReactNode;
 }
 
-/** Rótulo + controle + dica, com badge de estado (travado / livre) e botão limpar. */
+/** Label + control + hint, with state badge (locked / free) and clear button. */
 export function Field({ label, hint, locked, unsetLabel, onClear, id, wide, children }: FieldProps) {
   const { t } = useT();
   return (
@@ -59,7 +59,7 @@ export function Field({ label, hint, locked, unsetLabel, onClear, id, wide, chil
   );
 }
 
-/** Campo numérico: vazio = não definido; o padrão do sistema aparece no placeholder. */
+/** Numeric field: empty = unset; the system default appears in the placeholder. */
 export function NumField({ label, hint, def, min, max, value, onChange, id, unsetLabel }: {
   label: string; hint?: string; def: number; min: number; max: number;
   value: string; onChange: (v: string) => void; id?: string; unsetLabel?: string;
@@ -97,7 +97,7 @@ export function TriField({ label, hint, def, value, onChange, id, unsetLabel }: 
   );
 }
 
-/** Estado de formulário com snapshot: `dirty`, `discard` e `commit` (após salvar). */
+/** Form state with snapshot: `dirty`, `discard` and `commit` (after saving). */
 export function useDirtyForm<T>(empty: T) {
   const [value, setValue] = useState<T>(empty);
   const [base, setBase] = useState<T>(empty);
@@ -105,7 +105,7 @@ export function useDirtyForm<T>(empty: T) {
   const load = useCallback((v: T) => { setValue(v); setBase(v); }, []);
   const discard = useCallback(() => setValue(base), [base]);
   const commit = useCallback(() => setBase(value), [value]);
-  // Aviso nativo ao fechar a aba com alterações pendentes.
+  // Native warning when closing the tab with pending changes.
   useEffect(() => {
     if (!dirty) return;
     const h = (e: BeforeUnloadEvent) => { e.preventDefault(); };
@@ -115,7 +115,7 @@ export function useDirtyForm<T>(empty: T) {
   return { value, setValue, dirty, load, discard, commit };
 }
 
-/** Barra de ações: Salvar (só com alterações), Descartar e feedback. */
+/** Action bar: Save (only with changes), Discard and feedback. */
 export function SaveBar({ dirty, saving, saved, onSave, onDiscard, label, note }: {
   dirty: boolean; saving: boolean; saved: boolean; onSave: () => void; onDiscard: () => void;
   label: string; note?: string;

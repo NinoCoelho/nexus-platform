@@ -3,7 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-/** Lógica pura do editor de dashboards (sem React; testada em editorModel.test.mjs). */
+/** Pure dashboard editor logic (no React; tested in editorModel.test.mjs). */
 import { parseIntervalInput } from "./slidesModel.ts";
 import { applyWidgetRefresh, widgetRefreshOf, type WidgetRefresh } from "./refreshModel.ts";
 
@@ -30,7 +30,7 @@ export interface DashboardDoc {
   widgets: EditorWidget[];
   access: Access;
   updated_at: string;
-  /** Atualização automática por tempo; ausente em core antigo (= "off"). */
+  /** Time-based auto refresh; absent in old core (= "off"). */
   refresh?: string;
 }
 
@@ -42,7 +42,7 @@ const int = (v: unknown, fb: number): number => {
 };
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
-/** Saneia uma posição: x/w dentro das 12 colunas, y>=0, h>=1. */
+/** Sanitizes a position: x/w within the 12 columns, y>=0, h>=1. */
 export function normPos(p: Partial<Pos>): Pos {
   const x = clamp(int(p.x, 0), 0, COLS - 1);
   return {
@@ -69,7 +69,7 @@ export function toPositions(items: readonly (Partial<Pos> & { id?: string; i?: s
 export const samePos = (a: Pos | undefined, b: Pos | undefined): boolean =>
   !!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 
-/** Widgets cuja posição difere do que o servidor já tem (ignora ids que sumiram). */
+/** Widgets whose position differs from what the server already has (ignores ids that vanished). */
 export function diffPositions(committed: Record<string, Pos>, next: Record<string, Pos>): PosPatch[] {
   const out: PosPatch[] = [];
   for (const [id, p] of Object.entries(next)) {
@@ -78,12 +78,12 @@ export function diffPositions(committed: Record<string, Pos>, next: Record<strin
   return out;
 }
 
-/** Mescla posições do layout nos widgets, preservando o resto. */
+/** Merges layout positions into the widgets, preserving the rest. */
 export function applyPositions<T extends Pos & { id: string }>(ws: readonly T[], pos: Record<string, Pos>): T[] {
   return ws.map((w) => (pos[w.id] ? { ...w, ...pos[w.id] } : w));
 }
 
-/** Alternativa de teclado: setas movem 1 célula; com `resize`, mudam w/h. */
+/** Keyboard alternative: arrows move 1 cell; with `resize`, they change w/h. */
 export function nudge(p: Pos, key: string, resize: boolean): Pos {
   const d = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[key];
   if (!d) return p;
@@ -92,7 +92,7 @@ export function nudge(p: Pos, key: string, resize: boolean): Pos {
     : normPos({ ...p, x: clamp(p.x + d[0], 0, COLS - p.w), y: p.y + d[1] });
 }
 
-/** Linha livre logo abaixo do último widget. */
+/** Free row right below the last widget. */
 export function nextY(ws: readonly Pos[]): number {
   return ws.reduce((m, w) => Math.max(m, w.y + w.h), 0);
 }
@@ -111,14 +111,14 @@ const realTimers: Timers = {
 export interface LayoutSaverOpts {
   delay: number;
   save: (patches: PosPatch[]) => Promise<void>;
-  /** Falha: devolve o último estado confirmado pelo servidor para a UI voltar atrás. */
+  /** Failure: returns the last server-confirmed state so the UI can roll back. */
   onRollback: (committed: Record<string, Pos>, err: unknown) => void;
   timers?: Timers;
 }
 
 /**
- * A UI aplica a posição na hora (otimista); `push` agenda um único PATCH em lote
- * após `delay` sem novas mudanças. Se falhar, `onRollback` recebe o último estado confirmado.
+ * The UI applies the position immediately (optimistic); `push` schedules a single batched PATCH
+ * after `delay` with no further changes. On failure, `onRollback` receives the last confirmed state.
  */
 export function createLayoutSaver(initial: Record<string, Pos>, opts: LayoutSaverOpts) {
   const timers = opts.timers ?? realTimers;
@@ -149,12 +149,12 @@ export function createLayoutSaver(initial: Record<string, Pos>, opts: LayoutSave
       if (handle != null) timers.clear(handle);
       handle = timers.set(() => { inflight = inflight.then(run); }, opts.delay);
     },
-    /** Dispara já (ao sair do editor) e espera a gravação terminar. */
+    /** Fires now (when leaving the editor) and waits for the save to finish. */
     async flush() {
       if (handle != null) { timers.clear(handle); handle = null; inflight = inflight.then(run); }
       await inflight;
     },
-    /** Servidor recarregado: nova base confirmada; descarta o que estava agendado. */
+    /** Server reloaded: new confirmed baseline; discards what was scheduled. */
     reset(base: Record<string, Pos>) {
       if (handle != null) timers.clear(handle);
       handle = null;
@@ -165,7 +165,7 @@ export function createLayoutSaver(initial: Record<string, Pos>, opts: LayoutSave
   };
 }
 
-// ── Tipos de widget e validação do formulário ─────────────────────────────
+// ── Widget types and form validation ─────────────────────────────────────
 
 export type SourceKind = "path" | "query" | "opt_path" | "none";
 
@@ -197,15 +197,15 @@ export interface WidgetDraft {
   query: string;
   text: string;
   refresh: WidgetRefresh;
-  /** note: referência do trecho ("" = documento inteiro) e se inclui subseções. */
+  /** note: snippet reference ("" = whole document) and whether it includes subsections. */
   section: string;
   includeChildren: boolean;
-  /** slides: "auto" | "manual" | segundos (como texto do formulário). */
+  /** slides: "auto" | "manual" | seconds (as form text). */
   interval: string;
   speed: number;
   maxLevel: number;
   includeIntro: boolean;
-  /** slides: "auto" agrupa trechos curtos até `targetWords`; "per_heading" = um slide por título. */
+  /** slides: "auto" groups short snippets up to `targetWords`; "per_heading" = one slide per heading. */
   grouping: SlidesGrouping;
   targetWords: number;
 }
@@ -251,7 +251,7 @@ export const emptyDraft = (type = "kpi"): WidgetDraft => ({ type, title: "", pat
 
 const SELECT_RE = /^\s*(select|with)\b/i;
 
-/** Chaves i18n de erro (o servidor revalida tudo; isto só evita o round-trip óbvio). */
+/** i18n error keys (the server revalidates everything; this only avoids the obvious round-trip). */
 export function validateDraft(d: WidgetDraft): string[] {
   const errs: string[] = [];
   const kind = sourceKind(d.type);
@@ -271,7 +271,7 @@ export function validateDraft(d: WidgetDraft): string[] {
   return errs;
 }
 
-/** Corpo para POST/PATCH do widget. `merge` preserva chaves de config que o formulário não edita. */
+/** Body for POST/PATCH of the widget. `merge` preserves config keys the form does not edit. */
 export function draftToPayload(d: WidgetDraft, merge: Record<string, unknown> = {}): { type: string; source?: unknown; config: Record<string, unknown> } {
   const config: Record<string, unknown> = applyWidgetRefresh(merge, d.refresh ?? "inherit");
   if (d.title.trim()) config.title = d.title.trim(); else delete config.title;
@@ -299,7 +299,7 @@ export function draftToPayload(d: WidgetDraft, merge: Record<string, unknown> = 
   return out;
 }
 
-/** Novo widget: tamanho padrão do tipo, na primeira linha livre. */
+/** New widget: type default size, on the first free row. */
 export function newWidgetPayload(d: WidgetDraft, existing: readonly Pos[]) {
   const t = WIDGET_TYPES.find((x) => x.type === d.type);
   const base = draftToPayload(d);
@@ -307,7 +307,7 @@ export function newWidgetPayload(d: WidgetDraft, existing: readonly Pos[]) {
   return { ...base, x: 0, y: nextY(existing), w: t?.w ?? 4, h: t?.h ?? 3 };
 }
 
-// ── Publicação ────────────────────────────────────────────────────────────
+// ── Publishing ───────────────────────────────────────────────────────────
 
 export const ACCESS_MODES: AccessMode[] = ["private", "public", "restricted"];
 
@@ -322,7 +322,7 @@ export const accessBody = (a: Access) => ({
   users: a.mode === "restricted" ? a.users : [],
 });
 
-/** Chave i18n para uma falha de publicar/despublicar; null = usar a mensagem do servidor. */
+/** i18n key for a publish/unpublish failure; null = use the server message. */
 export function publishErrorKey(status: number, detail: unknown): string | null {
   const text = typeof detail === "string" ? detail : "";
   const code = detail && typeof detail === "object" ? String((detail as { code?: unknown }).code ?? "") : "";
@@ -343,7 +343,7 @@ export const dashboardUrl = (origin: string, slug: string, tv = false) => `${ori
 /** Contexto enviado ao agente na 1ª mensagem do chat do editor. */
 export function chatContext(d: Pick<DashboardDoc, "id" | "slug" | "title">): string {
   return [
-    `[Contexto: o usuário está editando o dashboard "${d.title}" (id: ${d.id}, slug: ${d.slug}).`,
-    `Use a tool dashboard_publish_manage com esse id para alterar, publicar ou despublicar; o editor recarrega após o seu turno.]`,
+    `[Context: the user is editing the dashboard "${d.title}" (id: ${d.id}, slug: ${d.slug}).`,
+    `Use the dashboard_publish_manage tool with this id to change, publish or unpublish; the editor reloads after your turn.]`,
   ].join(" ");
 }

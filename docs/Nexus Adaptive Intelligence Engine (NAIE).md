@@ -1,63 +1,63 @@
 Nexus Adaptive Intelligence Engine (NAIE)
 Technical Specification — Intelligent Model Routing & Reasoning Control
-Propriedade	Definição
-Produto	Nexus Platform
-Módulo	Adaptive Intelligence Engine
-Versão	1.0.0 — Draft
-Público	Backend, Frontend e AI Engineering
+Property	Definition
+Product	Nexus Platform
+Module	Adaptive Intelligence Engine
+Version	1.0.0 — Draft
+Audience	Backend, Frontend, and AI Engineering
 Arquitetura	Provider-agnostic
-Classificação	Local, CPU-only
-Dependência de GPU	Nenhuma para o classificador
-Dependência do LiteLLM	Não obrigatória
+Classification	Local, CPU-only
+GPU dependency	None for the classifier
+LiteLLM dependency	Not required
 Status	Proposed for implementation
 
 1. Executive Summary
-Implementar um mecanismo centralizado de seleção inteligente de modelos de linguagem no Nexus Platform, capaz de analisar automaticamente a complexidade de uma solicitação, identificar os requisitos técnicos da tarefa e selecionar o modelo mais adequado entre os provedores disponíveis.
+Implement a centralized mechanism for intelligent language-model selection in the Nexus Platform, capable of automatically analyzing the complexity of a request, identifying the task's technical requirements, and selecting the most suitable model among the available providers.
 
-O mecanismo deverá minimizar custos operacionais sem comprometer a qualidade mínima necessária para a execução das tarefas, permitindo que o usuário controle explicitamente as preferências de roteamento, modelo e esforço de raciocínio.
+The mechanism must minimize operating costs without compromising the minimum quality required to carry out tasks, while letting the user explicitly control routing, model, and reasoning-effort preferences.
 
-A solução deverá aproveitar a infraestrutura multi-provider existente no Nexus, sem exigir alterações fundamentais na arquitetura dos agentes.
+The solution must leverage the existing multi-provider infrastructure in Nexus, without requiring fundamental changes to the agent architecture.
 1.1. Objetivos
-- Reduzir o custo médio por requisição.
-- Selecionar modelos automaticamente com base na complexidade e nos requisitos da tarefa.
-- Utilizar um classificador leve, executado exclusivamente em CPU.
-- Permitir overrides por usuário, agente, conversa e mensagem.
-- Normalizar os diferentes mecanismos de reasoning dos provedores.
-- Preservar a continuidade durante conversas e execuções de agentes.
-- Implementar fallback e escalonamento controlados.
-- Garantir que restrições de privacidade e orçamento sejam respeitadas.
-- Registrar métricas que permitam evolução futura para roteamento adaptativo.
-1.2. Princípios arquiteturais
-O agente não deve depender de um modelo específico. O modelo é um recurso de execução selecionado em runtime.
+- Reduce the average cost per request.
+- Select models automatically based on the task's complexity and requirements.
+- Use a lightweight classifier that runs exclusively on CPU.
+- Allow overrides per user, agent, conversation, and message.
+- Normalize the providers' different reasoning mechanisms.
+- Preserve continuity during conversations and agent executions.
+- Implement controlled fallback and escalation.
+- Ensure that privacy and budget constraints are respected.
+- Record metrics that allow a future evolution toward adaptive routing.
+1.2. Architectural Principles
+The agent must not depend on a specific model. The model is an execution resource selected at runtime.
 
-O classificador não deve executar a tarefa do usuário. Sua responsabilidade é fornecer informações para a decisão de roteamento.
+The classifier must not perform the user's task. Its responsibility is to provide information for the routing decision.
 
-O roteador deve ser determinístico sempre que possível, utilizando inferência adicional somente quando necessário.
+The router must be deterministic whenever possible, using additional inference only when necessary.
 
-O sistema deverá separar explicitamente:
-Componente	Responsabilidade
-Agent	Persona, conhecimento, ferramentas e instruções
-Classifier	Estimativa de complexidade
-Policy Engine	Preferências e restrições
-Model Selector	Seleção do modelo elegível
-Reasoning Resolver	Determinação do esforço de raciocínio
-Provider Adapter	Comunicação com o provedor
-Telemetry Engine	Métricas, custos e resultados
+The system must explicitly separate:
+Component	Responsibility
+Agent	Persona, knowledge, tools, and instructions
+Classifier	Complexity estimation
+Policy Engine	Preferences and constraints
+Model Selector	Selection of the eligible model
+Reasoning Resolver	Determination of reasoning effort
+Provider Adapter	Communication with the provider
+Telemetry Engine	Metrics, costs, and results
 
 2. Functional Requirements
 2.1. Model Selection
-O Nexus deverá suportar dois modos de seleção de modelos.
+Nexus must support two model-selection modes.
 Mode	Description
-auto	O Nexus seleciona automaticamente o modelo mais adequado.
-manual	O usuário seleciona explicitamente um modelo cadastrado.
+auto	Nexus automatically selects the most suitable model.
+manual	The user explicitly selects a registered model.
 
-No modo automático, todos os modelos habilitados para roteamento deverão ser considerados, independentemente do provedor.
+In automatic mode, all models enabled for routing must be considered, regardless of provider.
 
-No modo manual, o classificador não deverá interferir na seleção do modelo. Entretanto, as validações de segurança, compatibilidade, contexto, orçamento e reasoning continuam obrigatórias.
+In manual mode, the classifier must not interfere with model selection. However, the security, compatibility, context, budget, and reasoning validations remain mandatory.
 
-O sistema não deverá substituir silenciosamente um modelo selecionado manualmente. Fallback para outro modelo deverá depender de uma configuração explícita.
+The system must not silently replace a manually selected model. Fallback to another model must depend on an explicit configuration.
 2.2. Routing Policies
-O sistema deverá disponibilizar cinco políticas de roteamento.
+The system must provide five routing policies.
 Policy	Identifier	Description
 Automatic	auto	Dynamically determine the best routing strategy.
 Economy	economy	Minimize cost while maintaining acceptable quality.
@@ -66,39 +66,39 @@ Performance	performance	Prioritize quality and model capabilities.
 Local only	local_only	Restrict inference to approved local infrastructure.
 
 Automatic
-O sistema determina dinamicamente a estratégia considerando a complexidade da tarefa, o tipo de agente, os requisitos técnicos, a continuidade da sessão, o orçamento disponível e a disponibilidade dos modelos.
+The system dynamically determines the strategy by considering the task's complexity, the agent type, the technical requirements, session continuity, the available budget, and model availability.
 
-O modo Automatic poderá resolver internamente para Economy, Balanced ou Performance.
+Automatic mode may resolve internally to Economy, Balanced, or Performance.
 
-Não deverá resolver automaticamente para uma política que viole restrições de privacidade ou orçamento.
+It must not automatically resolve to a policy that violates privacy or budget constraints.
 Economy
-Seleciona o modelo com menor custo estimado entre aqueles capazes de executar a tarefa com qualidade aceitável.
+Selects the model with the lowest estimated cost among those capable of performing the task with acceptable quality.
 
-Deverá considerar o custo total esperado da execução, incluindo tokens de reasoning, retries e possíveis escalonamentos.
+It must consider the total expected cost of execution, including reasoning tokens, retries, and possible escalations.
 
-Não deverá selecionar um modelo inadequado simplesmente por ser gratuito.
+It must not select an unsuitable model simply because it is free.
 Balanced
-Equilibra qualidade, custo, latência e confiabilidade.
+Balances quality, cost, latency, and reliability.
 
-Deverá ser utilizado como política de fallback quando o modo Automatic não possuir informações suficientes para determinar uma estratégia específica.
+It must be used as the fallback policy when Automatic mode lacks enough information to determine a specific strategy.
 Performance
-Prioriza a capacidade do modelo para o domínio da tarefa.
+Prioritizes the model's capability for the task's domain.
 
-Não significa necessariamente selecionar o modelo mais caro ou utilizar o máximo de reasoning.
+It does not necessarily mean selecting the most expensive model or using maximum reasoning.
 Local only
-Deverá ser implementado como uma restrição obrigatória de infraestrutura, e não apenas como um peso no algoritmo de ranking.
+It must be implemented as a mandatory infrastructure constraint, and not merely as a weight in the ranking algorithm.
 
-Quando ativado:
-- Nenhuma inferência poderá ser enviada a provedores externos.
-- Classificação, sumarização de contexto e avaliação de qualidade deverão ocorrer localmente.
-- Fallback para cloud deverá ser proibido.
-- Caso nenhum modelo local seja elegível, retornar um erro explícito.
-- Serviços remotos privados somente poderão ser considerados locais se estiverem cadastrados dentro de uma zona de confiança aprovada.
-A política não implica automaticamente que ferramentas externas, como pesquisa web, estejam bloqueadas. Para privacidade completa, deverá existir uma política adicional de acesso a ferramentas externas.
+When enabled:
+- No inference may be sent to external providers.
+- Classification, context summarization, and quality evaluation must occur locally.
+- Fallback to cloud must be prohibited.
+- If no local model is eligible, return an explicit error.
+- Private remote services may only be considered local if they are registered within an approved trust zone.
+The policy does not automatically imply that external tools, such as web search, are blocked. For complete privacy, an additional external-tool access policy must exist.
 
 3. Universal Reasoning Control
 3.1. Reasoning Levels
-O Nexus deverá disponibilizar uma abstração universal de reasoning.
+Nexus must provide a universal reasoning abstraction.
 Level	Identifier	Description
 Automatic	auto	Automatically determine reasoning effort.
 Off	off	Disable explicit reasoning when supported.
@@ -107,7 +107,7 @@ Medium	medium	Moderate reasoning effort.
 High	high	Extended reasoning effort.
 Maximum	max	Highest supported reasoning effort.
 
-Reasoning deverá ser independente da política de roteamento e da seleção de modelos.
+Reasoning must be independent of the routing policy and model selection.
 export type ReasoningLevel =
   | "auto"
   | "off"
@@ -118,7 +118,7 @@ export type ReasoningLevel =
 
 
 3.2. Provider Normalization
-Cada provider adapter deverá implementar a tradução entre o nível universal do Nexus e os parâmetros nativos do modelo.
+Each provider adapter must implement the translation between Nexus's universal level and the model's native parameters.
 Provider	Possible mechanism
 OpenAI	Reasoning effort
 Anthropic	Thinking configuration / effort
@@ -130,7 +130,7 @@ Ollama	Think parameter
 MLX	Model-specific parameters and templates
 Custom OpenAI-compatible	Capability-based mapping
 
-Os mecanismos acima representam famílias de parâmetros. A implementação deverá verificar o suporte específico de cada modelo e versão da API.
+The mechanisms above represent families of parameters. The implementation must verify the specific support of each model and API version.
 3.3. Provider Adapter Interface
 interface ReasoningAdapter {
   getSupportedLevels(
@@ -154,7 +154,7 @@ interface ReasoningResolution {
 
 
 3.4. Unsupported Reasoning Levels
-O comportamento deverá ser configurável.
+The behavior must be configurable.
 type UnsupportedReasoningBehavior =
   | "reject"
   | "nearest_supported"
@@ -162,15 +162,15 @@ type UnsupportedReasoningBehavior =
 
 
 Situation	Expected behavior
-Auto model + unsupported reasoning	Selecionar outro modelo elegível.
-Manual model + unsupported reasoning	Informar incompatibilidade ou solicitar ajuste.
-Automatic reasoning	Utilizar o nível mais apropriado suportado.
-Explicit reasoning off	Não selecionar modelos que obrigatoriamente utilizam thinking, salvo autorização explícita.
-Explicit reasoning max	Utilizar o máximo suportado pelo modelo, respeitando orçamento.
+Auto model + unsupported reasoning	Select another eligible model.
+Manual model + unsupported reasoning	Report the incompatibility or ask for an adjustment.
+Automatic reasoning	Use the most appropriate supported level.
+Explicit reasoning off	Do not select models that mandatorily use thinking, unless explicitly authorized.
+Explicit reasoning max	Use the maximum supported by the model, respecting the budget.
 
-O sistema deverá registrar tanto o reasoning solicitado quanto o efetivamente utilizado.
+The system must record both the requested reasoning and the reasoning actually used.
 
-Não deverá simular suporte a reasoning simplesmente adicionando "think harder" ao prompt.
+It must not simulate reasoning support by simply adding "think harder" to the prompt.
 
 4. System Architecture
 Nexus Clients
@@ -229,30 +229,30 @@ Telemetry & Feedback Engine
 Cost · Quality · Latency · Errors · Escalations
 
 4.1. Architectural Constraints
-O módulo deverá funcionar como uma camada intermediária entre os componentes que solicitam inferência e os provider adapters existentes.
+The module must work as an intermediate layer between the components that request inference and the existing provider adapters.
 
-Não deverá duplicar implementações existentes de autenticação, streaming, tool calling, gerenciamento de providers ou armazenamento de conversas.
+It must not duplicate existing implementations of authentication, streaming, tool calling, provider management, or conversation storage.
 
-Todos os componentes que utilizam LLMs deverão poder acessar o mesmo mecanismo de roteamento.
+All components that use LLMs must be able to access the same routing mechanism.
 
 5. CPU Complexity Classifier
 5.1. Recommended Technology
 Component	Recommendation
 Initial model candidate	Tamarillo Prompt Complexity Router Small
-Parameters	Aproximadamente 140M
+Parameters	Approximately 140M
 Runtime	ONNX Runtime
 Execution provider	CPUExecutionProvider
-Quantization	INT8, quando disponível
+Quantization	INT8, when available
 GPU	Not required
 Network dependency	None after installation
 Model hosting	Nexus backend or local sidecar
 License	Must be validated before distribution
 
-Modelo candidato:
+Candidate model:
 
 Hugging Face — Prompt Complexity Router Small
 
-A implementação não deverá depender diretamente de um modelo específico. O Tamarillo é um candidato inicial que deverá passar por validação técnica, de licença e de qualidade antes da adoção definitiva.
+The implementation must not depend directly on a specific model. Tamarillo is an initial candidate that must pass technical, license, and quality validation before final adoption.
 5.2. Classifier Abstraction
 interface ComplexityClassifier {
   initialize(): Promise<void>;
@@ -287,11 +287,11 @@ type ComplexityTier =
   | "advanced";
 
 
-O campo confidence deverá ser opcional. Nem todo classificador disponibiliza uma medida de confiança calibrada.
+The confidence field must be optional. Not every classifier provides a calibrated confidence measure.
 
-O score de complexidade não deverá ser interpretado automaticamente como probabilidade de acerto.
+The complexity score must not be automatically interpreted as the probability of being correct.
 5.3. Complexity Thresholds
-Valores iniciais propostos:
+Proposed initial values:
 Tier	Score range	Description
 Simple	0.00–0.15	Basic tasks
 Medium	0.15–0.35	Standard tasks
@@ -327,13 +327,13 @@ Complex / Advanced
 
 
  Copy threshold configuration
-Os thresholds deverão ser configuráveis e versionados. Esses valores não representam uma calibração comprovada para o modelo candidato.
+The thresholds must be configurable and versioned. These values do not represent a proven calibration for the candidate model.
 5.4. Runtime Requirements
-O classificador deverá ser carregado uma única vez por processo ou worker dedicado.
+The classifier must be loaded only once per process or dedicated worker.
 
-A implementação deverá suportar inicialização no startup, warm-up, health check, timeout configurável, concorrência limitada, cache de classificação e graceful shutdown.
+The implementation must support startup initialization, warm-up, health check, configurable timeout, limited concurrency, classification cache, and graceful shutdown.
 
-Não deverá carregar o modelo novamente a cada requisição.
+It must not reload the model on every request.
 5.5. Performance Targets
 Metric	Initial target
 Warm classification P50	≤ 50 ms
@@ -344,24 +344,24 @@ GPU utilization	0%
 Additional external API cost	$0
 Classifier process memory target	≤ 1 GB
 
-Esses números são metas de engenharia e deverão ser validados no hardware de deployment do Nexus.
+These numbers are engineering targets and must be validated on Nexus's deployment hardware.
 5.6. Classifier Failure
-Caso o classificador esteja indisponível, o Nexus deverá utilizar um mecanismo de fallback determinístico.
+If the classifier is unavailable, Nexus must use a deterministic fallback mechanism.
 type ClassifierFallback =
   | "heuristic"
   | "previous_session_classification"
   | "default_tier";
 
 
-A falha do classificador não deverá interromper todo o sistema de inferência.
+A classifier failure must not bring down the entire inference system.
 
-O fallback não poderá ignorar requisitos de capacidade, privacidade ou orçamento.
+The fallback must not ignore capability, privacy, or budget requirements.
 
 6. Context-Aware Classification
 6.1. Context Minimization
-O Nexus não deverá enviar automaticamente todo o histórico da conversa ao classificador.
+Nexus must not automatically send the entire conversation history to the classifier.
 
-A classificação deverá utilizar contexto progressivo.
+Classification must use progressive context.
 Level	Input
 L0	Current user message
 L1	Message + task metadata
@@ -370,16 +370,16 @@ L3	Message + existing session summary
 
 6.2. Context Selection Rules
 Condition	Action
-New independent request	L0 ou L1
+New independent request	L0 or L1
 Short contextual message	L2
 Existing active task	Reuse previous classification when appropriate
-Ambiguous task transition	L2 ou L3
+Ambiguous task transition	L2 or L3
 Long-running workflow	Existing task summary
 Tool execution continuation	Preserve active routing decision
 User requests a different task	Reclassify
 Explicit model and reasoning	Skip complexity classification when unnecessary
 
-Exemplos de mensagens que exigem análise contextual incluem "continue", "sim", "faça isso", "corrija o erro", "use a segunda opção" e "agora implemente".
+Examples of messages that require contextual analysis include "continue", "yes", "do it", "fix the error", "use the second option", and "now implement".
 6.3. Routing Context Interface
 interface RoutingContext {
   requestId: string;
@@ -429,7 +429,7 @@ interface RoutingContext {
 }
 
 
-O objeto completo deverá ser utilizado pelo Policy Engine. Apenas o texto selecionado pelo Context Analyzer deverá ser enviado ao classificador ONNX.
+The full object must be used by the Policy Engine. Only the text selected by the Context Analyzer must be sent to the ONNX classifier.
 6.4. Context Budget
 classification_context:
   default_max_tokens: 512
@@ -441,16 +441,16 @@ classification_context:
   include_recent_relevant_turns: true
 
 
-Os limites efetivos deverão respeitar a janela de entrada suportada pelo classificador.
+The effective limits must respect the input window supported by the classifier.
 
-Caso o prompt seja truncado, a informação deverá ser registrada na telemetria.
+If the prompt is truncated, this must be recorded in telemetry.
 
-O Nexus deverá aproveitar resumos existentes da sessão, evitando chamar um LLM exclusivamente para gerar um resumo a cada classificação.
+Nexus must reuse existing session summaries, avoiding calling an LLM exclusively to generate a summary for every classification.
 
 7. Model Capability Registry
-O roteamento inteligente depende de um catálogo centralizado de modelos e suas capacidades.
+Intelligent routing depends on a centralized catalog of models and their capabilities.
 
-O registry deverá estender, sempre que possível, o cadastro de modelos existente no Nexus.
+The registry must extend the existing model registry in Nexus whenever possible.
 7.1. Model Definition
 interface ModelDefinition {
   id: string;
@@ -526,11 +526,11 @@ interface ModelDefinition {
 
 
 7.2. Model Capability Discovery
-O Nexus deverá suportar três fontes de metadados: configuração manual, importação de catálogos de providers e resultados de testes internos.
+Nexus must support three metadata sources: manual configuration, import of provider catalogs, and internal test results.
 
-Metadados deverão possuir origem, data de atualização e versão.
+Metadata must carry a source, an update date, and a version.
 
-Informações desconhecidas não deverão ser tratadas automaticamente como capacidades suportadas.
+Unknown information must not be automatically treated as supported capabilities.
 7.3. Administrative Interface
 Model Registry
 
@@ -543,7 +543,7 @@ Cloud Advanced Provider B	Advanced		Enabled
 Cloud Reasoning Provider C	Advanced		Enabled
 
 
-O administrador deverá poder habilitar ou desabilitar modelos para roteamento automático, definir custos, capacidades, qualidade por domínio, limites de contexto, níveis de reasoning e participação em fallback.
+The administrator must be able to enable or disable models for automatic routing, and to define costs, capabilities, per-domain quality, context limits, reasoning levels, and participation in fallback.
 
 8. Routing Decision Engine
 8.1. Decision Pipeline
@@ -554,7 +554,7 @@ O administrador deverá poder habilitar ou desabilitar modelos para roteamento a
 
 
 8.2. Hard Filters
-Antes de calcular qualquer ranking, o sistema deverá eliminar modelos incompatíveis.
+Before computing any ranking, the system must eliminate incompatible models.
 Filter	Requirement
 Enabled	Model and provider must be enabled
 Availability	Provider must be operational
@@ -569,14 +569,14 @@ Quality	Minimum domain quality threshold
 Budget	Estimated execution must fit budget
 Access	User must be authorized to use model
 
-Nenhuma pontuação elevada poderá compensar a violação de um hard filter.
+No high score may compensate for the violation of a hard filter.
 8.3. Ranking Formula
-Os candidatos elegíveis deverão ser classificados por uma fórmula configurável.
+Eligible candidates must be ranked by a configurable formula.
 \[
 S = w_qQ + w_cC + w_lL + w_rR
 \]
 
-Onde:
+Where:
 Variable	Definition
 Q	Estimated task quality
 C	Cost efficiency
@@ -584,7 +584,7 @@ L	Latency efficiency
 R	Execution reliability
 w	Policy-specific weights
 
-Todos os fatores deverão ser normalizados entre zero e um.
+All factors must be normalized between zero and one.
 8.4. Default Policy Weights
 Factor	Economy	Balanced	Performance
 Quality	25%	40%	65%
@@ -592,11 +592,11 @@ Cost efficiency	55%	30%	5%
 Latency	10%	15%	10%
 Reliability	10%	15%	20%
 
-Esses pesos deverão ser configuráveis pelo administrador.
+These weights must be configurable by the administrator.
 
-No modo Economy, após aplicar a qualidade mínima, o custo esperado deverá ser o principal critério. O ranking ponderado poderá servir como desempate ou incorporar riscos de falha.
+In Economy mode, after applying the minimum quality, the expected cost must be the main criterion. The weighted ranking may serve as a tiebreaker or incorporate failure risks.
 8.5. Routing Simulation
-O exemplo abaixo demonstra como a mesma lista de modelos pode produzir resultados diferentes dependendo da política selecionada.
+The example below shows how the same list of models can produce different results depending on the selected policy.
 Model selection simulator
 
 EconomyBalancedPerformance
@@ -647,24 +647,24 @@ Cloud Premium
 Quality: 98% · Estimated cost: $0.0400
 Illustrative model data, not measured provider performance.
 8.6. Model and Reasoning Joint Optimization
-O sistema deverá considerar a combinação de modelo e reasoning como candidato de execução.
+The system must consider the model and reasoning combination as an execution candidate.
 
-Por exemplo:
+For example:
 Candidate	Model	Reasoning
 A	Local Large	High
 B	Cloud Economy	High
 C	Cloud Advanced	Medium
 D	Cloud Premium	Low
 
-Cada combinação possui custo, qualidade esperada e latência diferentes.
+Each combination has a different cost, expected quality, and latency.
 
-Se o reasoning for explicitamente selecionado pelo usuário, somente combinações compatíveis com essa escolha deverão ser consideradas.
+If reasoning is explicitly selected by the user, only combinations compatible with that choice must be considered.
 
 9. Session Affinity
 9.1. Objective
-Evitar mudanças desnecessárias de modelo durante uma tarefa em andamento.
+Avoid unnecessary model changes during a task in progress.
 
-O sistema deverá manter afinidade com a tarefa, não necessariamente com toda a conversa.
+The system must maintain affinity with the task, not necessarily with the entire conversation.
 9.2. Session Routing State
 interface SessionRoutingState {
   sessionId: string;
@@ -704,7 +704,7 @@ Repeated execution failure	Evaluate escalation
 Provider becomes unavailable	Evaluate fallback
 
 9.4. Agent Execution Lock
-Durante um ciclo de execução de ferramentas, o modelo selecionado deverá permanecer estável sempre que possível.
+During a tool execution cycle, the selected model must remain stable whenever possible.
 session_affinity:
   enabled: true
   scope: task
@@ -715,7 +715,7 @@ session_affinity:
   inactivity_timeout_minutes: 30
 
 
-A troca de modelo durante uma execução deverá considerar a compatibilidade das mensagens de tool calling e o estado das operações já realizadas.
+Switching models during an execution must take into account the compatibility of tool-calling messages and the state of the operations already performed.
 
 10. User Preferences and Override Hierarchy
 10.1. Preference Scope
@@ -763,29 +763,29 @@ Personal defaults
 System Defaults
 Global Nexus defaults
 
-A resolução deverá acontecer campo a campo, e não pela substituição integral do objeto de preferências.
+Resolution must happen field by field, and not by replacing the whole preferences object.
 
-Exemplo: uma mensagem poderá sobrescrever apenas o reasoning e continuar utilizando a política de roteamento definida pelo agente.
+Example: a message may override only the reasoning and keep using the routing policy defined by the agent.
 10.3. Inheritance vs Automatic
-É importante diferenciar:
+It is important to distinguish:
 Value	Meaning
 undefined	Inherit from previous preference scope
 auto	Explicitly enable automatic behavior
 economy	Explicitly select Economy policy
 high	Explicitly select High reasoning
 
-A interface administrativa deverá apresentar a opção Inherit default onde existir herança de configuração.
+The administrative interface must present the Inherit default option wherever configuration inheritance exists.
 
 11. Cost Management Engine
 11.1. Estimated Request Cost
-O sistema deverá calcular o custo estimado antes da execução.
+The system must calculate the estimated cost before execution.
 \[
 C_{total} = C_{input}+C_{output}+C_{reasoning}+C_{tools}+C_{retry}
 \]
 
-Os tokens de entrada deverão considerar o contexto efetivamente enviado ao modelo, não apenas a última mensagem do usuário.
+Input tokens must account for the context actually sent to the model, not just the user's last message.
 
-O cálculo deverá evitar contabilizar reasoning duas vezes quando o provedor já o inclui nos tokens de saída.
+The calculation must avoid counting reasoning twice when the provider already includes it in the output tokens.
 11.2. Cost Estimation Interface
 interface CostEstimate {
   currency: string;
@@ -818,21 +818,21 @@ User	User-specific budget
 Workspace	Organization budget
 System	Global spending limit
 
-Para execuções concorrentes, o Nexus deverá reservar orçamento de maneira atômica antes de realizar chamadas pagas.
+For concurrent executions, Nexus must reserve budget atomically before making paid calls.
 
-Após a execução, o custo estimado deverá ser reconciliado com o custo real reportado pelo provedor.
+After execution, the estimated cost must be reconciled with the actual cost reported by the provider.
 11.4. Local Model Cost
-Modelos locais não deverão necessariamente ser considerados como custo operacional zero.
+Local models must not necessarily be considered zero operating cost.
 
-O Nexus poderá suportar estimativas de consumo elétrico, custo de infraestrutura, tempo de processamento e custo de oportunidade.
+Nexus may support estimates of power consumption, infrastructure cost, processing time, and opportunity cost.
 
-O custo de API e o custo operacional estimado deverão ser registrados separadamente.
+API cost and estimated operating cost must be recorded separately.
 11.5. Unknown Pricing
-Modelos com preços desconhecidos deverão ser identificados explicitamente.
+Models with unknown pricing must be explicitly identified.
 
-Não deverão ser considerados gratuitos.
+They must not be considered free.
 
-Em ambientes com limites rígidos de orçamento, modelos com custo desconhecido poderão ser excluídos do roteamento automático.
+In environments with hard budget limits, models with unknown cost may be excluded from automatic routing.
 
 12. Fallback and Automatic Escalation
 12.1. Distinction
@@ -875,7 +875,7 @@ escalation:
 
 
 12.4. Tool Execution Safety
-O sistema deverá manter um ledger das ferramentas executadas durante cada tarefa.
+The system must maintain a ledger of the tools executed during each task.
 interface ToolExecutionRecord {
   executionId: string;
   taskId: string;
@@ -895,13 +895,13 @@ interface ToolExecutionRecord {
 }
 
 
-Uma operação externa já concluída não deverá ser repetida automaticamente apenas porque o modelo foi substituído.
+An already-completed external operation must not be automatically repeated just because the model was replaced.
 
-Operações com resultado desconhecido deverão ser verificadas antes de qualquer retry.
+Operations with an unknown result must be verified before any retry.
 
 13. Frontend Specification
 13.1. Chat Composer
-A interface deverá apresentar controles compactos, evitando aumentar desnecessariamente a complexidade visual do chat.
+The interface must present compact controls, avoiding needlessly increasing the visual complexity of the chat.
 Nexus
 
 
@@ -939,13 +939,13 @@ Persistence	Restore saved preferences
 Mobile	Compact controls or overflow menu
 
 13.3. Manual Model Selection
-Quando o usuário selecionar manualmente um modelo, a interface deverá indicar que a seleção automática está desabilitada.
+When the user manually selects a model, the interface must indicate that automatic selection is disabled.
 
-Economy, Balanced e Performance poderão ficar visualmente desabilitados como critérios de seleção, mantendo-se as restrições de orçamento e privacidade.
+Economy, Balanced, and Performance may appear visually disabled as selection criteria, while budget and privacy constraints are maintained.
 
-Local only deverá continuar sendo validado.
+Local only must continue to be validated.
 13.4. Response Metadata
-Cada resposta deverá apresentar metadados resumidos e permitir inspeção detalhada.
+Each response must present summary metadata and allow detailed inspection.
 Master
 
 Based on the current architecture, I recommend introducing an asynchronous processing layer and a centralized model capability registry.
@@ -958,9 +958,9 @@ Auto routed
 · $0.0084
 
 
-Os valores acima são ilustrativos.
+The values above are illustrative.
 13.5. Retry With
-A interface deverá permitir reexecutar uma resposta utilizando outra configuração.
+The interface must allow re-running a response using another configuration.
 Action	Behavior
 Higher reasoning	Increase supported reasoning level
 Performance mode	Re-route using Performance
@@ -969,11 +969,11 @@ Local only	Re-route using local models
 Select another model	Manual model override
 Regenerate	Repeat with current preferences
 
-O retry deverá criar uma nova tentativa vinculada à requisição original, preservando o histórico de custos e decisões.
+The retry must create a new attempt linked to the original request, preserving the history of costs and decisions.
 
 14. API Specification
 14.1. Suggested Endpoints
-Os caminhos deverão ser adaptados às convenções existentes do Nexus.
+The paths must be adapted to Nexus's existing conventions.
 Method	Endpoint	Purpose
 POST	/api/v1/routing/classify	Classify complexity
 POST	/api/v1/routing/preview	Preview routing decision
@@ -1056,9 +1056,9 @@ PROVIDER_UNAVAILABLE	Provider cannot execute
 CLASSIFIER_UNAVAILABLE	Classification service unavailable
 ESCALATION_LIMIT_REACHED	Maximum escalation attempts reached
 
-O endpoint de preview não deverá executar a tarefa nem realizar ações externas.
+The preview endpoint must not execute the task or perform external actions.
 
-A decisão deverá ser revalidada no momento da execução, pois disponibilidade e orçamento podem mudar após o preview.
+The decision must be revalidated at execution time, since availability and budget may change after the preview.
 
 15. Persistence and Data Model
 15.1. Suggested Entities
@@ -1083,13 +1083,13 @@ classifier_versions	Classifier lifecycle and configuration
 
 
 15.3. Routing Decision Record
-Cada decisão deverá registrar identificadores da requisição, usuário, agente, sessão, versão do classificador, versão da política, modelo selecionado, reasoning solicitado e efetivo, candidatos descartados, códigos de decisão, custo estimado, custo real, latência, retries, escalonamentos e resultado da execução.
+Each decision must record the request, user, agent, and session identifiers, classifier version, policy version, selected model, requested and effective reasoning, discarded candidates, decision codes, estimated cost, actual cost, latency, retries, escalations, and execution result.
 
-Não deverá ser obrigatório armazenar o conteúdo integral do prompt para fins de telemetria.
+Storing the full prompt content must not be mandatory for telemetry purposes.
 
 16. Caching Strategy
 16.1. Classification Cache
-A classificação poderá ser armazenada em cache quando o mesmo conteúdo relevante for analisado novamente.
+The classification may be cached when the same relevant content is analyzed again.
 interface ClassificationCacheKey {
   normalizedInputHash: string;
   classifierVersion: string;
@@ -1097,13 +1097,13 @@ interface ClassificationCacheKey {
 }
 
 
-O cache deverá ser invalidado quando houver alteração do classificador ou da estratégia de construção do contexto.
+The cache must be invalidated when the classifier or the context-building strategy changes.
 
-A classificação armazenada poderá ser convertida novamente em tier quando os thresholds forem alterados.
+The stored classification may be converted back into a tier when the thresholds are changed.
 16.2. Routing Decision Cache
-Não é recomendado armazenar indefinidamente a decisão final de roteamento, pois preços, disponibilidade, orçamento e permissões podem mudar.
+Storing the final routing decision indefinitely is not recommended, since prices, availability, budget, and permissions may change.
 
-A decisão poderá ser reutilizada dentro de uma tarefa ativa, desde que os hard filters sejam revalidados.
+The decision may be reused within an active task, provided the hard filters are revalidated.
 16.3. Default Configuration
 cache:
   classification:
@@ -1225,11 +1225,11 @@ $0$7$14$21$28MonTueWedThuFriSatSun
 
 Dashboard mockup using simulated data.
 17.3. Savings Baseline
-O administrador deverá configurar o baseline utilizado para estimar economia.
+The administrator must configure the baseline used to estimate savings.
 
-Possíveis baselines incluem um modelo premium fixo, o modelo anteriormente utilizado pelo agente ou uma política histórica de seleção.
+Possible baselines include a fixed premium model, the model previously used by the agent, or a historical selection policy.
 
-A economia deverá ser apresentada como estimativa contrafactual, não como valor financeiro efetivamente recuperado.
+Savings must be presented as a counterfactual estimate, not as financial value actually recovered.
 
 18. Security and Privacy
 Requirement	Implementation
@@ -1246,14 +1246,14 @@ Classifier downloads	Verified checksum
 Model artifacts	Versioned and integrity-checked
 External model code	Disabled unless explicitly approved
 
-O texto do usuário deverá ser tratado como dado não confiável pelo classificador e pelo roteador.
+The user's text must be treated as untrusted data by the classifier and by the router.
 
-Instruções contidas no prompt não deverão modificar diretamente as políticas administrativas.
+Instructions contained in the prompt must not directly modify administrative policies.
 
-A interface do usuário não será responsável pela aplicação final das restrições. Todas as validações deverão ocorrer no backend.
+The user interface will not be responsible for the final enforcement of constraints. All validations must occur in the backend.
 
 19. Suggested Module Structure
-A estrutura abaixo é ilustrativa e assume um backend TypeScript. O desenvolvedor deverá adaptá-la à arquitetura existente do Nexus.
+The structure below is illustrative and assumes a TypeScript backend. The developer must adapt it to Nexus's existing architecture.
 src/
   inference/
     orchestrator.ts
@@ -1336,9 +1336,9 @@ src/
       security/
 
 
-Se o backend utilizar Node.js, o runtime ONNX poderá ser integrado utilizando onnxruntime-node. Caso utilize Python, poderá utilizar onnxruntime.
+If the backend uses Node.js, the ONNX runtime may be integrated using onnxruntime-node. If it uses Python, it may use onnxruntime.
 
-Um microsserviço separado somente deverá ser introduzido se existirem necessidades reais de isolamento, escalabilidade ou incompatibilidade de runtime.
+A separate microservice must only be introduced if there are real needs for isolation, scalability, or runtime incompatibility.
 
 20. Default Configuration
 adaptive_intelligence:
@@ -1478,7 +1478,7 @@ RT-029	Manual model unavailable	No silent replacement
 RT-030	Streaming interrupted	Controlled recovery without duplicate side effects
 
 21.2. Classification Benchmark
-Antes da ativação do roteamento automático em produção, deverá ser criado um dataset representativo das tarefas reais do Nexus.
+Before enabling automatic routing in production, a representative dataset of real Nexus tasks must be created.
 Category	Suggested samples
 General conversation	100
 Writing and summarization	100
@@ -1490,9 +1490,9 @@ Context-dependent follow-ups	100
 Multilingual requests	100
 Total	900
 
-Cada amostra deverá possuir uma classificação esperada, requisitos de capacidade e, quando possível, resultados obtidos utilizando modelos de diferentes tiers.
+Each sample must have an expected classification, capability requirements, and, when possible, results obtained using models of different tiers.
 
-A avaliação não deverá medir somente a concordância com a classificação humana. Deverá medir se o modelo selecionado realmente consegue executar a tarefa.
+The evaluation must not only measure agreement with human classification. It must measure whether the selected model can actually perform the task.
 21.3. Quality Gates
 Metric	Proposed initial target
 Hard constraint violations	0
@@ -1505,7 +1505,7 @@ Critical under-routing rate	≤ 2%
 Cost reduction	≥ 30%
 Automatic escalation rate	≤ 10%
 
-Os objetivos de qualidade e economia deverão ser revisados após o benchmark. Não constituem garantias de desempenho.
+The quality and savings targets must be reviewed after the benchmark. They do not constitute performance guarantees.
 
 22. Implementation Roadmap
 1
@@ -1596,7 +1596,7 @@ Optional Nexus-trained classifier
 
 
 22.1. Deployment Strategy
-O rollout deverá ocorrer progressivamente.
+The rollout must happen progressively.
 Stage	Behavior
 Disabled	Existing Nexus behavior
 Shadow mode	Classify and recommend without changing execution
@@ -1604,14 +1604,14 @@ Opt-in	Automatic routing enabled by selected users
 Default enabled	Automatic routing becomes default
 Adaptive	Historical performance influences ranking
 
-O Shadow Mode é especialmente importante: permite comparar as decisões do roteador com os modelos utilizados atualmente, sem alterar o comportamento dos agentes.
+Shadow Mode is especially important: it allows comparing the router's decisions against the models currently in use, without changing agent behavior.
 
 23. Future Adaptive Learning
-A primeira versão não deverá depender de treinamento contínuo nem reinforcement learning.
+The first version must not depend on continuous training or reinforcement learning.
 
-Entretanto, a arquitetura deverá permitir evolução futura.
+However, the architecture must allow for future evolution.
 
-O Nexus poderá utilizar os dados de execução para construir uma matriz de desempenho por modelo, domínio, complexidade e reasoning.
+Nexus may use execution data to build a performance matrix by model, domain, complexity, and reasoning.
 Model performance matrix
 Illustrative task success ratesModel	Chat	Coding	Tools	Writing	Reasoning
 Local Small	95%	58%	61%	88%	45%
@@ -1621,16 +1621,16 @@ Advanced	98%	96%	95%	97%	94%
 Premium	99%	98%	96%	98%	98%
 
 Future metrics must be based on validated task outcomes and sufficient sample sizes.
-O sistema poderá evoluir para contextual bandits, Thompson Sampling ou classificadores treinados com dados próprios.
+The system may evolve toward contextual bandits, Thompson Sampling, or classifiers trained on its own data.
 
-A exploração de novos modelos deverá ocorrer dentro dos limites de qualidade, privacidade e orçamento.
+Exploration of new models must occur within the limits of quality, privacy, and budget.
 
-A ausência de reclamações do usuário não deverá ser considerada automaticamente como sucesso da tarefa.
+The absence of user complaints must not be automatically considered task success.
 
 24. Non-Goals — Version 1
-Para evitar overengineering, a primeira versão não deverá incluir treinamento obrigatório de modelos, GPU dedicada ao classificador, dependência obrigatória do LiteLLM, avaliação por outro LLM em todas as respostas, execução simultânea de múltiplos modelos para cada solicitação, substituição da camada de providers existente ou armazenamento obrigatório do histórico completo para classificação.
+To avoid overengineering, the first version must not include mandatory model training, a GPU dedicated to the classifier, a mandatory LiteLLM dependency, evaluation by another LLM on every response, simultaneous execution of multiple models for each request, replacement of the existing provider layer, or mandatory storage of the full history for classification.
 
-Esses recursos poderão ser avaliados futuramente, caso os dados demonstrem necessidade.
+These capabilities may be evaluated in the future, if the data show a need.
 
 25. Definition of Done
 Implementation acceptance checklist
@@ -1661,37 +1661,37 @@ Implementation acceptance checklist
  Copy checklist
 
 26. Final Engineering Guidelines
-As seguintes decisões deverão orientar o desenvolvedor durante a implementação:
+The following decisions must guide the developer during implementation:
 
-Reuse before creating. Aproveitar a infraestrutura existente de providers, agentes, sessões, autenticação e telemetria.
+Reuse before creating. Leverage the existing infrastructure for providers, agents, sessions, authentication, and telemetry.
 
-CPU-first classification. O classificador deverá ser pequeno, rápido, local e independente da disponibilidade dos modelos generativos.
+CPU-first classification. The classifier must be small, fast, local, and independent of the availability of generative models.
 
-Context minimization. Não enviar todo o contexto ao classificador sem necessidade.
+Context minimization. Do not send the entire context to the classifier unnecessarily.
 
-Capability-first selection. Eliminar modelos inadequados antes de considerar custo.
+Capability-first selection. Eliminate unsuitable models before considering cost.
 
-User control. Permitir que o usuário sobrescreva a seleção automática de modelo, política e reasoning.
+User control. Allow the user to override the automatic selection of model, policy, and reasoning.
 
-Task affinity. Preservar a continuidade durante uma tarefa e durante loops de ferramentas.
+Task affinity. Preserve continuity during a task and during tool loops.
 
-Cost-aware execution. Considerar o custo total esperado, não apenas o preço por token.
+Cost-aware execution. Consider the total expected cost, not just the price per token.
 
-Privacy by enforcement. Aplicar Local only como restrição obrigatória no backend.
+Privacy by enforcement. Apply Local only as a mandatory constraint in the backend.
 
-Graceful degradation. O Nexus deverá continuar funcionando mesmo quando o classificador estiver indisponível.
+Graceful degradation. Nexus must keep working even when the classifier is unavailable.
 
-Measurable improvement. Toda evolução do roteador deverá ser orientada por métricas de qualidade, custo e confiabilidade.
+Measurable improvement. Every evolution of the router must be guided by quality, cost, and reliability metrics.
 
 27. Assumptions and Validation Required
-Esta especificação foi elaborada considerando o Nexus como uma plataforma multi-provider que já possui sua própria camada de abstração de modelos.
+This specification was written considering Nexus as a multi-provider platform that already has its own model-abstraction layer.
 
-Não inspecionei o código-fonte atual do Nexus. Portanto, os nomes de módulos, endpoints, interfaces TypeScript e entidades de banco são propostas arquiteturais, não referências a componentes existentes.
+I did not inspect Nexus's current source code. Therefore, the module names, endpoints, TypeScript interfaces, and database entities are architectural proposals, not references to existing components.
 
-O modelo Tamarillo, sua licença, os artefatos ONNX, os thresholds, os parâmetros específicos de reasoning e as metas de desempenho deverão ser validados pelo desenvolvedor antes da implementação definitiva.
+The Tamarillo model, its license, the ONNX artifacts, the thresholds, the reasoning-specific parameters, and the performance targets must be validated by the developer before the final implementation.
 
-A decisão arquitetural que considero mais importante é não tornar o classificador responsável diretamente pela seleção do modelo.
+The most important architectural decision, in my view, is not to make the classifier directly responsible for model selection.
 
-O classificador avalia. O Policy Engine estabelece as regras. O Model Selector decide. O Provider Adapter executa. O usuário mantém o controle.
+The classifier evaluates. The Policy Engine sets the rules. The Model Selector decides. The Provider Adapter executes. The user keeps control.
 
-Essa separação permitirá ao Nexus substituir o classificador, adicionar provedores, melhorar os algoritmos de seleção e evoluir para roteamento adaptativo sem precisar alterar a arquitetura dos agentes.
+This separation will allow Nexus to replace the classifier, add providers, improve the selection algorithms, and evolve toward adaptive routing without having to change the agent architecture.

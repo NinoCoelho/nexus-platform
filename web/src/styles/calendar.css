@@ -5,7 +5,7 @@
  * Commercial use requires a separate license.
  */
 
-/* Calendário — planner de papel */
+/* Calendar — paper planner */
 .cal-wrap { background: var(--bg); }
 .cal-wrap .cal-toolbar {
   gap: var(--space-4);

@@ -4,14 +4,14 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Versão da extensão acompanha o código.
+"""Extension version tracks the code.
 
-O Chrome só atualiza uma extensão quando a versão muda, e Configurações compara a versão instalada
-com a do servidor. Então TODA mudança no que vai para o pacote precisa de versão nova.
+Chrome only updates an extension when the version changes, and Settings compares the installed version
+with the server one. So EVERY change to what goes into the package needs a new version.
 
-  source-state.py bump [explicit]  recalcula; se o código mudou e a versão não foi mexida à mão,
-                                   sobe o patch do manifest e grava .build-state.json
-  source-state.py check            sai com 1 se o código mudou sem versão nova (usado pelo teste)
+  source-state.py bump [explicit]  recomputes; if the code changed and the version was not touched by hand,
+                                   bumps the manifest patch and writes .build-state.json
+  source-state.py check            exits 1 if the code changed without a new version (used by the test)
 """
 import hashlib
 import json
@@ -20,7 +20,7 @@ import sys
 
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 INCLUDE = ["manifest.json", "panel.html", "panel.js", "panel.css", "tokens.css", "editorial.css",
-           "service-worker.js", "probes.js", "bots-ui.js", "lib", "_locales", "fonts", "icons", "vendor"]
+           "service-worker.js", "probes.js", "bots-ui.js", "plan-ui.js", "lib", "_locales", "fonts", "icons", "vendor"]
 STATE = ".build-state.json"
 
 
@@ -35,7 +35,7 @@ def digest() -> str:
     h = hashlib.sha256()
     for f in sorted(files):
         data = open(f, "rb").read()
-        if f == "manifest.json":  # a versão não entra no hash (senão subir a versão mudaria o hash)
+        if f == "manifest.json":  # the version is not part of the hash (otherwise bumping it would change the hash)
             m = json.loads(data)
             m.pop("version", None)
             data = json.dumps(m, sort_keys=True).encode()
@@ -54,7 +54,7 @@ def main() -> int:
     changed = state.get("hash") != now
     if cmd == "check":
         if changed and state.get("version") == manifest["version"]:
-            print("o código da extensão mudou sem versão nova: rode chrome/build.sh", file=sys.stderr)
+            print("the extension code changed without a new version: run chrome/build.sh", file=sys.stderr)
             return 1
         return 0
     explicit = len(sys.argv) > 2 and sys.argv[2] == "explicit"
@@ -62,7 +62,7 @@ def main() -> int:
         parts = [int(x) for x in manifest["version"].split(".")]
         parts[-1] += 1
         new = ".".join(str(x) for x in parts)
-        print(f"código mudou desde {manifest['version']} → nova versão {new}")
+        print(f"code changed since {manifest['version']} → new version {new}")
         manifest["version"] = new
         open("manifest.json", "w", encoding="utf-8").write(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
     with open(STATE, "w") as fh:

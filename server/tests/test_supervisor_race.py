@@ -3,19 +3,19 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Corrida sweep-terminate × ensure-spawn — causa raiz do flake
-``test_worker_idle_eviction_respects_open_streams`` (modos 401/402).
+"""Sweep-terminate × ensure-spawn race — root cause of the flake
+``test_worker_idle_eviction_respects_open_streams`` (modes 401/402).
 
-``_sweep_once`` evicta com ``await self._terminate(handle)`` (o drain cede o
-loop por até ~10s) e SÓ DEPOIS ``await self._cleanup(handle)``. No meio desse
-await, um ``ensure(user_id)`` vê o handle morto, faz cleanup FORA do
-single-flight e spawna um worker NOVO (mesmo uds/pid path). Quando o sweep
-retoma, o cleanup do handle VELHO apaga o registro do NOVO, o lock e os
-caminhos do novo — worker vivo fora do registry: ``get_by_token`` falha
-("invalid instance token", modo 401), listing não o mostra, pid file ausente.
+``_sweep_once`` evicts with ``await self._terminate(handle)`` (the drain yields the
+loop for up to ~10s) and ONLY AFTER that ``await self._cleanup(handle)``. In the middle of that
+await, an ``ensure(user_id)`` sees the dead handle, does cleanup OUTSIDE the
+single-flight and spawns a NEW worker (same uds/pid path). When the sweep
+resumes, the OLD handle's cleanup erases the NEW one's registration, lock and
+paths — a live worker outside the registry: ``get_by_token`` fails
+("invalid instance token", mode 401), listing does not show it, pid file missing.
 
-Determinístico: proc/handle falsos controlam a ordem; o ``_terminate`` fake
-marca a morte e SUSPENDE no meio do drain até o teste rodar o ``ensure``.
+Deterministic: fake proc/handle control the order; the fake ``_terminate``
+marks the death and SUSPENDS in the middle of the drain until the test runs ``ensure``.
 Sem sleeps.
 """
 
@@ -59,7 +59,7 @@ def _config(tmp_path: Path) -> PlatformConfig:
         data_dir=tmp_path,
         gateway_base_url="http://127.0.0.1:18999",
         jwt_ttl_minutes=30,
-        worker_idle_secs=0,  # evicta na primeira varredura (determinístico)
+        worker_idle_secs=0,  # evicts on the first sweep (deterministic)
         worker_cap=16,
         spawn_timeout_secs=10,
         sweep_secs=30,
@@ -77,20 +77,20 @@ def _handle(uid: str, pid: int, ipc_dir: Path, token: str) -> WorkerHandle:
         token=token,
         uds_path=str(ipc_dir / f"{uid}.sock"),
         log_path=str(ipc_dir / f"{uid}.log"),
-        client=object(),  # type: ignore[arg-type] — nunca usado nestes caminhos
+        client=object(),  # type: ignore[arg-type] — never used on these paths
         started_at=0.0,
     )
 
 
 def _write_spawn_files(handle: WorkerHandle, ipc_dir: Path) -> None:
-    """Os efeitos de _spawn que a corrida ameaça: pid file + socket no disco."""
+    """The effects of _spawn that the race threatens: pid file + socket on disk."""
     (ipc_dir / f"{handle.user_id}.pid").write_text(str(handle.proc.pid), encoding="utf-8")
     (ipc_dir / f"{handle.user_id}.sock").write_bytes(b"")
 
 
 async def _race_fixture(sup: WorkerSupervisor, ipc_dir: Path):
-    """Sweep evicta o worker velho; DURANTE o await do terminate, ensure()
-    spawna o novo; o sweep então roda o cleanup do handle velho."""
+    """Sweep evicts the old worker; DURING the terminate await, ensure()
+    spawns the new one; the sweep then runs the old handle's cleanup."""
     old = _handle("u1", 111, ipc_dir, "tok-old")
     sup._workers["u1"] = old
     _write_spawn_files(old, ipc_dir)
@@ -100,21 +100,21 @@ async def _race_fixture(sup: WorkerSupervisor, ipc_dir: Path):
 
     async def fake_terminate(handle: WorkerHandle) -> None:
         handle.proc._rc = -15  # morre durante o drain (SIGTERM)
-        died.set()  # sinaliza o MEIO do terminate
-        await go.wait()  # fica suspenso — o await que abre a corrida
+        died.set()  # signals the MIDDLE of terminate
+        await go.wait()  # stays suspended — the await that opens the race
 
     sup._terminate = fake_terminate  # type: ignore[method-assign]
 
     async def fake_busy(handle: WorkerHandle) -> bool:
-        return False  # sem turno ativo → evicta
+        return False  # no active turn → evicts
 
     import nexus_platform_server.supervisor as sup_mod
 
     sup_mod.busy_with_turn = fake_busy
 
-    # O spawn é fakeado (a corrida está no par terminate/cleanup × ensure) —
-    # registro do novo + pid/uds em disco, exatamente os efeitos que o
-    # cleanup do velho não pode destruir. NUNCA um subprocesso real aqui.
+    # The spawn is faked (the race is in the terminate/cleanup × ensure pair) —
+    # registration of the new one + pid/uds on disk, exactly the effects the
+    # old one's cleanup must not destroy. NEVER a real subprocess here.
     async def fake_spawn(uid: str) -> WorkerHandle:
         handle = _handle(uid, 222, ipc_dir, "tok-new")
         sup._workers[uid] = handle
@@ -134,32 +134,32 @@ async def test_sweep_cleanup_never_kills_the_fresh_spawn(tmp_path: Path) -> None
     old, died, go = await _race_fixture(sup, ipc_dir)
 
     sweep = asyncio.create_task(sup._sweep_once())
-    await died.wait()  # terminate em voo: worker velho morto, cleanup pendente
+    await died.wait()  # terminate in flight: old worker dead, cleanup pending
 
-    # O pedido chega AGORA (dentro do await do terminate do sweep):
+    # The request arrives NOW (inside the sweep's terminate await):
     handle2 = await sup.ensure("u1")
     assert handle2 is not old
     assert sup._workers.get("u1") is handle2
 
-    go.set()  # o sweep retoma e roda o cleanup do handle VELHO
+    go.set()  # the sweep resumes and runs the OLD handle's cleanup
     await asyncio.wait_for(sweep, 5)
 
-    # O cleanup do velho NÃO pode apagar o worker novo (identidade):
+    # The old one's cleanup must NOT erase the new worker (identity):
     assert sup._workers.get("u1") is handle2, (
-        "cleanup do handle velho removeu o registro do worker novo"
+        "old handle cleanup removed the new worker's registration"
     )
     assert sup.get_by_token(handle2.token) is handle2, (
-        "get_by_token não acha o worker novo (modo 401 do flake)"
+        "get_by_token cannot find the new worker (the flake's 401 mode)"
     )
     assert (ipc_dir / "u1.pid").read_text(encoding="utf-8").strip() == str(
         handle2.proc.pid
-    ), "pid file do worker novo foi apagado pelo cleanup do velho"
-    assert (ipc_dir / "u1.sock").exists(), "uds do worker novo foi apagado"
+    ), "new worker's pid file was erased by the old one's cleanup"
+    assert (ipc_dir / "u1.sock").exists(), "new worker's uds was erased"
 
 
 @pytest.mark.timeout(30)
 async def test_stale_cleanup_is_a_noop_after_new_spawn(tmp_path: Path) -> None:
-    """Cleanup duplicado/de handle velho é no-op — mesmo chamado duas vezes."""
+    """Duplicate/old-handle cleanup is a no-op — even when called twice."""
     sup = WorkerSupervisor(_config(tmp_path), _FakeStore(), satellite_status=None)
     ipc_dir = tmp_path / "ipc"
     ipc_dir.mkdir(parents=True)
@@ -172,7 +172,7 @@ async def test_stale_cleanup_is_a_noop_after_new_spawn(tmp_path: Path) -> None:
     sup._workers["u1"] = new  # spawn mais novo registrado
     _write_spawn_files(new, ipc_dir)
 
-    await sup._cleanup(old)  # cleanup do velho — não pode tocar no novo
+    await sup._cleanup(old)  # old one's cleanup — must not touch the new one
     await sup._cleanup(old)  # duplicado — no-op
 
     assert sup._workers.get("u1") is new
@@ -183,8 +183,8 @@ async def test_stale_cleanup_is_a_noop_after_new_spawn(tmp_path: Path) -> None:
 
 @pytest.mark.timeout(30)
 async def test_cleanup_of_current_handle_still_cleans(tmp_path: Path) -> None:
-    """O contrato original se mantém: cleanup do handle ATUAL remove registro,
-    caminhos e o lock (quando não segurado)."""
+    """The original contract still holds: cleanup of the CURRENT handle removes registration,
+    paths and the lock (when not held)."""
     sup = WorkerSupervisor(_config(tmp_path), _FakeStore(), satellite_status=None)
     ipc_dir = tmp_path / "ipc"
     ipc_dir.mkdir(parents=True)
@@ -204,9 +204,9 @@ async def test_cleanup_of_current_handle_still_cleans(tmp_path: Path) -> None:
 
 @pytest.mark.timeout(30)
 async def test_ensure_waits_for_a_spawning_worker(tmp_path: Path) -> None:
-    """Login dispara várias requisições de uma vez: a primeira faz o spawn, as
-    outras NÃO podem receber o handle ainda não pronto (socket inexistente →
-    503 "worker unreachable" na tela, que depois some sozinho)."""
+    """Login fires several requests at once: the first does the spawn, the
+    others MUST NOT receive the not-yet-ready handle (nonexistent socket →
+    503 "worker unreachable" on screen, which then goes away on its own)."""
     sup = WorkerSupervisor(_config(tmp_path), _FakeStore(), satellite_status=None)
     ipc_dir = tmp_path / "ipc"
     ipc_dir.mkdir(parents=True)
@@ -216,7 +216,7 @@ async def test_ensure_waits_for_a_spawning_worker(tmp_path: Path) -> None:
 
     async def slow_spawn(uid: str) -> WorkerHandle:
         handle = _handle(uid, 333, ipc_dir, "tok")
-        sup._workers[uid] = handle  # registrado antes do /health, como o real
+        sup._workers[uid] = handle  # registered before /health, like the real one
         registered.set()
         await release.wait()  # "wait_ready"
         handle.ready = True
@@ -229,7 +229,7 @@ async def test_ensure_waits_for_a_spawning_worker(tmp_path: Path) -> None:
     await registered.wait()
     second = asyncio.create_task(sup.ensure("u1"))
     await asyncio.sleep(0.05)
-    assert not second.done(), "ensure devolveu um worker que ainda não está pronto"
+    assert not second.done(), "ensure returned a worker that is not ready yet"
 
     release.set()
     h1, h2 = await asyncio.wait_for(asyncio.gather(first, second), 5)

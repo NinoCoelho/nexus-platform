@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Responder um HITL em uma superfície avisa todas as outras (``user_request_answered``)."""
+"""Answering a HITL on one surface notifies all the others (``user_request_answered``)."""
 
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ def test_parked_answer_announces_once(store):
     row = store.mark_hitl_pending_answered("p1", "sim")
     assert row is not None
     assert _answered(store) == [{"request_id": "p1"}]
-    # segunda resposta (outra superfície, tarde demais) não anuncia de novo
+    # second answer (another surface, too late) does not announce again
     store.mark_hitl_pending_answered("p1", "nao")
     assert _answered(store) == [{"request_id": "p1"}]
 

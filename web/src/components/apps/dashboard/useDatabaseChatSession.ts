@@ -4,11 +4,11 @@
 // Commercial use requires a separate license.
 
 /**
- * Hook de chat de uma sessão só, para a bolha de chat do banco. O id da
- * sessão fica salvo em `_data.md` (`chat_session_id`), então recarregar a
- * página reata a conversa. A primeira mensagem de um banco novo cria a
- * sessão via /vault/dispatch (modo "chat-hidden") e alimenta o agente com o
- * contexto do banco numa mensagem-semente que não aparece na conversa.
+ * Single-session chat hook for the database chat bubble. The session id
+ * is saved in `_data.md` (`chat_session_id`), so reloading the page
+ * resumes the conversation. The first message of a new database creates the
+ * session via /vault/dispatch (mode "chat-hidden") and feeds the agent the
+ * database context in a seed message that doesn't show in the conversation.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../../api";
@@ -30,7 +30,7 @@ export interface DatabaseChatSession {
   send: (text: string) => Promise<void>;
   stop: () => void;
   error: string | null;
-  /** Verdadeiro enquanto a sessão está sendo criada (primeira mensagem). */
+  /** True while the session is being created (first message). */
   bootstrapping: boolean;
 }
 
@@ -82,7 +82,7 @@ export function useDatabaseChatSession(
               })),
           );
         } catch {
-          /* histórico é opcional; o id da sessão continua válido */
+          /* history is optional; the session id remains valid */
         }
       } catch (e) {
         if (!cancelled) setError(errorMessage(e));
@@ -124,7 +124,7 @@ export function useDatabaseChatSession(
           void putDashboard(folder_, { chat_session_id: sid }).catch(() => {});
           if (dispatch.seed_message) {
             setMessages((prev) => [...prev, { role: "user", content: dispatch.seed_message!, hidden: true }]);
-            // A resposta à semente é só preparação de contexto — descartada.
+            // The reply to the seed is just context preparation — discarded.
             let failure: string | null = null;
             await runChatTurn(sid, dispatch.seed_message, (kind, d) => {
               if (kind === "error") failure = frameErrorMessage(d);
@@ -157,7 +157,7 @@ export function useDatabaseChatSession(
     } catch (e) {
       if ((e as Error).name !== "AbortError") setError(errorMessage(e));
     } finally {
-      // Resposta vazia (aborto/erro sem texto) não deixa balão pendente.
+      // Empty reply (abort/error without text) leaves no pending bubble.
       setMessages((prev) => {
         const last = prev[prev.length - 1];
         return last && last.role === "assistant" && last.pending ? prev.slice(0, -1).concat(last.content ? [{ ...last, pending: false }] : []) : prev;
@@ -167,7 +167,7 @@ export function useDatabaseChatSession(
       try {
         onTurnCompleteRef.current?.();
       } catch {
-        /* erro de listener não pode quebrar o chat */
+        /* a listener error must not break the chat */
       }
     }
   }, []);

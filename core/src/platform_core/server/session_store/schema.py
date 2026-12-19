@@ -226,7 +226,7 @@ def _ensure_hitl_columns(db) -> None:
     if "parked_store_len" not in cols:
         db.execute("ALTER TABLE hitl_pending ADD COLUMN parked_store_len INTEGER")
         db.commit()
-    # Nível de raciocínio pedido pelo turno que estacionou: reaplicado no resume.
+    # Reasoning level requested by the turn that parked: reapplied on resume.
     if "reasoning" not in cols:
         db.execute("ALTER TABLE hitl_pending ADD COLUMN reasoning TEXT")
         db.commit()

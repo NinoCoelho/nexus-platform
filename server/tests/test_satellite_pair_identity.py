@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Fase 4: identidade escolhida no convite (alias/tags/padrão) + perfil do hello na lista."""
+"""Phase 4: identity chosen at invite time (alias/tags/default) + hello profile in the list."""
 
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ async def test_invite_identity_default_rules_and_profile(tmp_path: Path):
         master = await _master_token(gw)
         utok = await _user(gw, master, "ident@corp.com")
         async with gw.client(utok) as user:
-            # alias reservado / vazio de slug: falha cedo, na web
+            # reserved alias / empty slug: fails early, in the web
             assert (await _invite(user, alias="server")).status_code == 400
 
             a = await _pair(user, alias="Servidor Prod", tags=["prod", "linux"])
@@ -62,14 +62,14 @@ async def test_invite_identity_default_rules_and_profile(tmp_path: Path):
             devs = {d["device_id"]: d for d in (await user.get("/api/satellite/devices")).json()}
             da = devs[a["device_id"]]
             assert da["alias"] == "servidor-prod" and da["tags"] == ["linux", "prod"]
-            assert da["default"] is True  # o primeiro vira o padrão
+            assert da["default"] is True  # the first becomes the default
             assert da["profile"] == "autonomous"
-            assert da["refresh_expires_at"]  # a UI avisa quando precisa parear de novo
+            assert da["refresh_expires_at"]  # the UI warns when it needs to pair again
 
-            # alias já em uso: 409 no convite (não no app, minutos depois)
+            # alias already in use: 409 at invite time (not in the app, minutes later)
             assert (await _invite(user, alias="servidor prod")).status_code == 409
 
-            # o segundo não rouba o padrão, a menos que peça
+            # the second does not steal the default, unless it asks
             b = await _pair(user, alias="laptop")
             await _hello(gw, b["device_token"], b["device_id"], {})
             devs = {d["device_id"]: d for d in (await user.get("/api/satellite/devices")).json()}
@@ -82,7 +82,7 @@ async def test_invite_identity_default_rules_and_profile(tmp_path: Path):
             assert [k for k, d in devs.items() if d["default"]] == [c["device_id"]]
             assert devs[c["device_id"]]["profile"] == "observer"
 
-            # whoami devolve o alias para o app mostrar
+            # whoami returns the alias for the app to show
             async with gw.client() as anon:
                 w = await anon.get("/relay/whoami", headers={"authorization": f"Bearer {c['device_token']}"})
             assert w.json()["alias"] == "nas"

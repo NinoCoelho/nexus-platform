@@ -3,7 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! Idempotência por `call_id` (bridge §6.2): nunca executar duas vezes.
+//! Idempotency by `call_id` (bridge §6.2): never execute twice.
 
 use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
@@ -14,7 +14,7 @@ const MAX_DONE: usize = 256;
 pub enum Begin {
     Fresh,
     AlreadyRunning,
-    /// Já executou: reenviar o resultado cacheado (frame JSON pronto).
+    /// Already executed: resend the cached result (ready-made JSON frame).
     Cached(String),
 }
 

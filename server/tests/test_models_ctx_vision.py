@@ -3,12 +3,12 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Capacidades de modelo: context_window + vision, filtro duro de imagem no
-proxy LLM, env de spawn (NEXUS_LLM_CONTEXT_WINDOW/NEXUS_LLM_TAGS), detalhes do
-probe, estimativa com imagem e limite de corpo do passthrough /api.
+"""Model capabilities: context_window + vision, hard image filter in the
+LLM proxy, spawn env (NEXUS_LLM_CONTEXT_WINDOW/NEXUS_LLM_TAGS), probe
+details, estimate with image and body limit of the /api passthrough.
 
-Hermético: mesmo padrão de test_models_router/test_models_v21 (store real em
-tmp_path, upstream MockTransport, zero subprocesso)."""
+Hermetic: same pattern as test_models_router/test_models_v21 (real store in
+tmp_path, MockTransport upstream, zero subprocesses)."""
 
 from __future__ import annotations
 
@@ -87,12 +87,12 @@ def test_admin_create_patch_round_trip(tmp_path: Path) -> None:
         ModelPayload(name="m", provider_id=pid, upstream_model="up",
                      context_window=128000, vision=True), request)
     assert created["context_window"] == 128000 and created["vision"] == 1
-    # PATCH sem os campos preserva
+    # PATCH without the fields preserves
     patched = routes_models.patch_model("m", ModelPatch(input_price=2.0), request)
     assert patched["context_window"] == 128000 and patched["vision"] == 1
     patched = routes_models.patch_model("m", ModelPatch(context_window=64000, vision=False), request)
     assert patched["context_window"] == 64000 and patched["vision"] == 0
-    # null explícito limpa
+    # explicit null clears
     patched = routes_models.patch_model("m", ModelPatch(context_window=None), request)
     assert patched["context_window"] is None
     listed = routes_models.list_models(request)
@@ -178,7 +178,7 @@ def test_spawn_env_min_window_and_vision(tmp_path: Path, monkeypatch) -> None:
         {"name": "a", "default": True}, {"name": "b"}, {"name": "c"}, {"name": "off"}])
     _set(p.store, "a", ctx=200000)
     _set(p.store, "b", ctx=64000, vision=True)
-    _set(p.store, "c", ctx=None)  # desconhecido é ignorado
+    _set(p.store, "c", ctx=None)  # unknown is ignored
     _set(p.store, "off", ctx=2048)
     p.store._conn.execute("UPDATE models SET enabled = 0 WHERE name = 'off'")
     p.store._conn.commit()
@@ -193,7 +193,7 @@ def test_spawn_env_respects_group_gate(tmp_path: Path, monkeypatch) -> None:
         plan_flags={"models": ["a"]},
     )
     _set(p.store, "a", ctx=100000)
-    _set(p.store, "b", ctx=8192, vision=True)  # fora do gate
+    _set(p.store, "b", ctx=8192, vision=True)  # outside the gate
     env = _spawn(p, tmp_path, monkeypatch)
     assert env["NEXUS_LLM_CONTEXT_WINDOW"] == "100000"
     assert "NEXUS_LLM_TAGS" not in env
@@ -201,26 +201,26 @@ def test_spawn_env_respects_group_gate(tmp_path: Path, monkeypatch) -> None:
 
 def test_spawn_env_unset_when_unknown(tmp_path: Path, monkeypatch) -> None:
     p = _llm_platform(tmp_path, models=[{"name": "a", "default": True}])
-    monkeypatch.setenv("NEXUS_LLM_CONTEXT_WINDOW", "999")  # herdado do gateway
+    monkeypatch.setenv("NEXUS_LLM_CONTEXT_WINDOW", "999")  # inherited from the gateway
     env = _spawn(p, tmp_path, monkeypatch)
     assert "NEXUS_LLM_CONTEXT_WINDOW" not in env
     assert "NEXUS_LLM_TAGS" not in env
 
 
 def test_spawn_env_estimates_window_from_upstream(tmp_path: Path, monkeypatch) -> None:
-    """Sem janela no Admin, vale a conhecida pelo core para o modelo upstream
-    (glm-5.x → 200K), em vez do fallback de 32K do worker."""
+    """Without a window in Admin, the one the core knows for the upstream model applies
+    (glm-5.x → 200K), instead of the worker's 32K fallback."""
     p = _llm_platform(tmp_path, models=[{"name": "GLM", "default": True}])
     p.store._conn.execute("UPDATE models SET upstream_model = 'glm-5.3' WHERE name = 'GLM'")
     p.store._conn.commit()
     env = _spawn(p, tmp_path, monkeypatch)
     assert env["NEXUS_LLM_CONTEXT_WINDOW"] == "200000"
-    _set(p.store, "GLM", ctx=64000)  # a cadastrada ganha da estimada
+    _set(p.store, "GLM", ctx=64000)  # the registered one beats the estimated
     env = _spawn(p, tmp_path, monkeypatch)
     assert env["NEXUS_LLM_CONTEXT_WINDOW"] == "64000"
 
 
-# ── filtro de visão ──────────────────────────────────────────────────────────
+# ── vision filter ──────────────────────────────────────────────────────────
 
 
 def _used(p: SimpleNamespace) -> str:
@@ -235,8 +235,8 @@ async def test_auto_swaps_to_vision_model_prefers_router_default(tmp_path: Path)
     _set(p.store, "c", vision=True)
     resp = await _chat(p, {"model": "auto", "messages": IMG})
     assert resp.status_code == 200
-    assert _used(p) == "b"  # default sem visão -> primeiro por nome
-    # default do roteador com visão vence
+    assert _used(p) == "b"  # default without vision -> first by name
+    # router default with vision wins
     _set(p.store, "a", vision=True)
     await _chat(p, {"model": "auto", "messages": IMG})
     assert _used(p) == "a"
@@ -286,9 +286,9 @@ async def test_fallback_without_vision_not_used_for_images(tmp_path: Path) -> No
                       upstream=up)
     _set(p.store, "a", vision=True)
     resp = await _chat(p, {"model": "auto", "messages": IMG})
-    assert resp.status_code == 500  # sem retry no fallback sem visão
-    assert [c["model"] for c in up.calls] == ["a", "a"]  # só o retry no mesmo modelo
-    # com visão, o fallback volta a valer
+    assert resp.status_code == 500  # no retry on the fallback without vision
+    assert [c["model"] for c in up.calls] == ["a", "a"]  # only the retry on the same model
+    # with vision, the fallback applies again
     up.calls.clear()
     _set(p.store, "fb", vision=True)
     resp = await _chat(p, {"model": "auto", "messages": IMG})
@@ -310,7 +310,7 @@ def test_estimate_image_is_fixed_cost() -> None:
     assert 2000 <= est_in < 2200
 
 
-# ── passthrough /api: limite de corpo ────────────────────────────────────────
+# ── /api passthrough: body limit ────────────────────────────────────────
 
 
 class _BigReq:
@@ -334,7 +334,7 @@ async def test_proxy_413_by_content_length() -> None:
 
 async def test_proxy_413_by_streamed_size() -> None:
     chunk = b"x" * (8 * 1024 * 1024)
-    req = _BigReq({}, [chunk] * 5)  # sem Content-Length: 40 MiB
+    req = _BigReq({}, [chunk] * 5)  # no Content-Length: 40 MiB
     resp = await proxy.proxy_to_worker("x", req)
     assert resp.status_code == 413
     assert json.loads(resp.body)["error"]["code"] == "payload_too_large"

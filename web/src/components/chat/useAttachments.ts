@@ -8,7 +8,7 @@ import { uploadToVault, ApiError } from "../../api";
 import { fmtBytes, t } from "../../i18n";
 import { MAX_UPLOAD_BYTES, type MsgAttachment, type PendingAttachment } from "./chatUtils";
 
-/** Anexos do composer: sobem para o vault assim que são escolhidos/colados/soltos. */
+/** Composer attachments: uploaded to the vault as soon as they are picked/pasted/dropped. */
 export function useAttachments() {
   const [pending, setPending] = useState<PendingAttachment[]>([]);
 

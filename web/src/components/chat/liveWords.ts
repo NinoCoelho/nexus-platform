@@ -3,17 +3,17 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-/** Palavras vivas do chat: o que o agente "está fazendo", em tom leve.
+/** Chat live words: what the agent is "doing", in a light tone.
  *
- * Nada aqui mostra modelo, provedor ou custo — só como o pedido foi lido
- * (`routing_hint`) e palavras que variam para o usuário sentir que há trabalho
- * acontecendo. Os textos vivem em `i18n/<idioma>/chat.json` (listas por ferramenta);
- * aqui só fica a regra de qual lista vale para qual ferramenta. */
+ * Nothing here shows model, provider or cost — only how the request was read
+ * (`routing_hint`) and varying words so the user senses work is
+ * happening. The texts live in `i18n/<language>/chat.json` (per-tool lists);
+ * only the rule of which list applies to which tool stays here. */
 import { t, tList, type I18nKey } from "../../i18n";
 
 export type RoutingHint = { tier?: string | null; domain?: string | null };
 
-/** Casa por trecho do nome da ferramenta (minúsculo); a primeira regra vence. */
+/** Matches by a fragment of the tool name (lowercase); the first rule wins. */
 const TOOL_LISTS: [RegExp, string][] = [
   [/terminal|shell|bash/, "terminal"],
   [/http|fetch|web|api/, "http"],
@@ -44,7 +44,7 @@ export const digestingWords = () => tList("chat.live.digesting");
 const DOMAINS = new Set(["coding", "reasoning", "writing", "general"]);
 const TIERS = new Set(["simple", "medium", "complex", "advanced"]);
 
-/** Como o pedido foi lido, em linguagem de gente. Vazio se não houve dica. */
+/** How the request was read, in plain language. Empty if there was no hint. */
 export function hintText(h: RoutingHint | null | undefined): string {
   if (!h) return "";
   const domain = h.domain && DOMAINS.has(h.domain) ? t(`chat.hint.d.${h.domain}` as I18nKey) : "";

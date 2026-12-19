@@ -1,110 +1,110 @@
-# Satélite: controle do desktop
+# Satellite: desktop control
 
-Ferramentas `desktop_observe` (screenshot + janela ativa) e `desktop_act` (mouse e teclado) para
-apps sem API, CLI ou rota de navegador. Só macOS e Windows; Linux responde `unsupported_platform`.
-Implementação própria (inspirada na ideia do DeskDive, sem código copiado).
+The `desktop_observe` (screenshot + active window) and `desktop_act` (mouse and keyboard) tools are for
+apps with no API, CLI, or browser route. macOS and Windows only; Linux answers `unsupported_platform`.
+Own implementation (inspired by the idea behind DeskDive, no copied code).
 
-## Quem libera o quê
-1. **Grupo**: `can_desktop` (default **desligado**, Admin → Grupos → Recursos), além de `can_satellite`.
-   Sem a flag, o worker nem registra as tools e o gateway recusa com `403 desktop_not_enabled`.
-2. **Quem está no computador**: a primeira chamada de uma sessão abre a confirmação local; vale por
-   15 min (`SESSION_SECS`). Independe de `confirm_live_mutable`. Modo sem supervisão recusa
-   (`desktop_requires_presence`). Fila offline (pendências) sempre pede confirmação.
-3. **Catálogo do dispositivo**: `desktop_observe`/`desktop_act` precisam estar em `workers.bridge_tools`
-   do servidor e na política local (`tools`) quando o dispositivo usa política de comandos.
+## Who allows what
+1. **Group**: `can_desktop` (default **off**, Admin → Groups → Features), in addition to `can_satellite`.
+   Without the flag, the worker does not even register the tools and the gateway refuses with `403 desktop_not_enabled`.
+2. **Whoever is at the computer**: the first call of a session opens the local confirmation; it holds for
+   15 min (`SESSION_SECS`). It is independent of `confirm_live_mutable`. Unattended mode refuses
+   (`desktop_requires_presence`). The offline queue (pending items) always asks for confirmation.
+3. **Device catalog**: `desktop_observe`/`desktop_act` must be in the server's `workers.bridge_tools`
+   and in the local policy (`tools`) when the device uses a command policy.
 
-## Só com modelo vision
-O agente precisa VER a tela. `desktop_observe`/`desktop_act` só rodam se o modelo do turno tem a tag
-`vision` (catálogo, `tags` do usuário ou probe); senão o worker responde `vision_model_required` sem
-tocar o satélite (nada é capturado nem pedido ao usuário) e lista os modelos vision configurados.
-No roteamento **auto**, com `can_desktop` o pedido de tela ("na minha tela", "click on…",
-"screenshot") e as mensagens seguintes da mesma sessão viram turno `vision`. Em modo manual o
-modelo escolhido pelo usuário é respeitado: o agente avisa para trocar. Código: `core/.../desktop_gate.py`,
+## Vision models only
+The agent needs to SEE the screen. `desktop_observe`/`desktop_act` only run if the turn's model has the `vision`
+tag (catalog, user `tags`, or probe); otherwise the worker answers `vision_model_required` without
+touching the satellite (nothing is captured or asked of the user) and lists the configured vision models.
+In **auto** routing, with `can_desktop`, a screen request ("on my screen", "click on…",
+"screenshot") and the following messages of the same session become a `vision` turn. In manual mode the
+model chosen by the user is respected: the agent warns them to switch. Code: `core/.../desktop_gate.py`,
 `routing/auto.py` (`_DESKTOP_RE`), `worker/.../local_tools.py` (`_gate`).
 
-## Segurança
-- Barra vermelha (HUD) sempre visível durante a sessão, com botão Parar, **excluída das capturas**.
-- Parar: botão do HUD, item da bandeja ou `Ctrl+Alt+Shift+Esc`. Trava toda ação e encerra a sessão.
-  Retomar só pela bandeja (local) e **não** reaprova a sessão.
-- O usuário pode mexer no mouse ou digitar durante a automação: ela **continua**. Se o ponteiro estava
-  fora de onde foi deixado (>8 px), o resultado traz `user_moved` para o modelo reobservar a tela.
-  Só o Stop explícito (botão do HUD ou Ctrl+Alt+Shift+Esc) pausa.
-- Limites: 120 ações/min, `type` ≤ 2000 caracteres, `wait` ≤ 10 s.
-- Texto digitado aparece na confirmação, mas é ocultado em logs/atividade; screenshots nunca vão a log.
-- Todo clique/arrasto leva um `label` obrigatório ("botão Enviar"). Rótulos destrutivos (enviar,
-  apagar, pagar, comprar, confirmar... em PT/EN/ES) pedem **confirmação local própria**, mesmo
-  dentro da sessão aprovada. O rótulo vem do modelo: reduz o risco, não é garantia.
-- `key` com **Enter** ou com Cmd/Ctrl/Alt + tecla (Cmd+Espaço, Alt+Tab, Cmd+Q...) também pede
-  confirmação própria; só atalhos de edição (Cmd/Ctrl + A/C/V/X/Z/Y) e teclas de navegação passam.
-- Takeover só detecta o **mouse**; teclado digitado pelo usuário durante uma ação não é detectado.
-- O `terminal` pode fazer o mesmo por fora (osascript/System Events, `screencapture`, `cliclick`):
-  o prompt proíbe, mas quem quer garantia deve negar esses comandos na `policy.json` do dispositivo.
+## Security
+- Red bar (HUD) always visible during the session, with a Stop button, **excluded from captures**.
+- Stop: HUD button, tray item, or `Ctrl+Alt+Shift+Esc`. It locks every action and ends the session.
+  Resume only via the tray (local) and it does **not** re-approve the session.
+- The user can move the mouse or type during automation: it **keeps going**. If the pointer was
+  away from where it was left (>8 px), the result carries `user_moved` so the model re-observes the screen.
+  Only an explicit Stop (HUD button or Ctrl+Alt+Shift+Esc) pauses.
+- Limits: 120 actions/min, `type` ≤ 2000 characters, `wait` ≤ 10 s.
+- Typed text appears in the confirmation but is hidden in logs/activity; screenshots never go to logs.
+- Every click/drag carries a mandatory `label` ("Send button"). Destructive labels (send,
+  delete, pay, buy, confirm... in PT/EN/ES) ask for **their own local confirmation**, even
+  inside the approved session. The label comes from the model: it reduces risk, it is not a guarantee.
+- `key` with **Enter** or with Cmd/Ctrl/Alt + key (Cmd+Space, Alt+Tab, Cmd+Q...) also asks for its own
+  confirmation; only editing shortcuts (Cmd/Ctrl + A/C/V/X/Z/Y) and navigation keys pass.
+- Takeover only detects the **mouse**; keyboard typed by the user during an action is not detected.
+- The `terminal` can do the same from the outside (osascript/System Events, `screencapture`, `cliclick`):
+  the prompt forbids it, but anyone who wants a guarantee should deny those commands in the device's `policy.json`.
 
-## Vários bots e cursor visível
-- Cada bot aparece com **cursor próprio** (cor + nome) em janelas transparentes, fora das capturas e
-  sem receber cliques; o ponteiro real desliza por uma curva suave e o fantasma o acompanha.
-- A identidade (`{id,name,color}`) vai no corpo do dispatch (worker → gateway, que a sanitiza e a grava
-  em `args._bot`, coberta pela assinatura). O modelo não a define.
-- Há um só mouse e um só teclado: ações de bots diferentes **entram uma por vez**; quem espera mais
-  de 20 s recebe `desktop_busy`. Sessão aprovada (15 min) e limite de ações são **por bot**; Parar
-  vale para todos. A barra vermelha lista os bots no controle.
-- Dois bots na mesma janela/app não têm solução só com a fila: use um bot por monitor.
+## Multiple bots and visible cursor
+- Each bot appears with its **own cursor** (color + name) in transparent windows, outside captures and
+  without receiving clicks; the real pointer glides along a smooth curve and the ghost follows it.
+- The identity (`{id,name,color}`) goes in the dispatch body (worker → gateway, which sanitizes it and stores it
+  in `args._bot`, covered by the signature). The model does not set it.
+- There is only one mouse and one keyboard: actions from different bots **enter one at a time**; whoever waits more
+  than 20 s gets `desktop_busy`. The approved session (15 min) and the action limit are **per bot**; Stop
+  applies to all. The red bar lists the bots in control.
+- Two bots in the same window/app have no solution with the queue alone: use one bot per monitor.
 
-## Fluxo de dados
-`desktop_observe` devolve JPEG (≤1280 px) em base64 ao worker, que o grava em
-`vault/.desktop/<ns>.jpg` (últimos 5, e nada com mais de 30 min; a varredura apaga `.desktop` após 1 h) e entrega ao agente só o `vault_path` + metadados
-(`scale`, `screen`, `active_window`, `windows`: janelas visíveis com o monitor de cada uma). `desktop_act` usa coordenadas da imagem; o satélite converte
-para a tela (Retina/DPI) com `scale`.
+## Data flow
+`desktop_observe` returns a JPEG (≤1280 px) in base64 to the worker, which writes it to
+`vault/.desktop/<ns>.jpg` (last 5, and nothing older than 30 min; the sweep deletes `.desktop` after 1 h) and hands the agent only the `vault_path` + metadata
+(`scale`, `screen`, `active_window`, `windows`: visible windows with each one's monitor). `desktop_act` uses image coordinates; the satellite converts
+them to the screen (Retina/DPI) using `scale`.
 
-## Permissões do SO
-- macOS: Gravação de Tela (observe) e Acessibilidade (act). O app mostra o estado de cada uma em
-  Configurações > Controle do computador, com botão que abre o painel certo. A permissão só vale
-  depois de reabrir o Satélite.
-- Windows: sem prompt; janelas elevadas (UIPI) não aceitam entrada.
+## OS permissions
+- macOS: Screen Recording (observe) and Accessibility (act). The app shows the state of each in
+  Settings > Computer control, with a button that opens the right panel. The permission only takes effect
+  after reopening the Satellite.
+- Windows: no prompt; elevated windows (UIPI) do not accept input.
 
-## Código
-`satellite/src-tauri/src/tools/desktop.rs`, `hud.rs`, `dispatch.rs` (sessão), `gui.rs` (bandeja/atalho);
+## Code
+`satellite/src-tauri/src/tools/desktop.rs`, `hud.rs`, `dispatch.rs` (session), `gui.rs` (tray/shortcut);
 `server/.../capabilities.py` (`can_desktop`), `relay.py` (enforcement); `worker/.../local_tools.py`
-(`register_desktop_tools`); `core/.../agent/mode_policy.py` (mutável no modo plano).
+(`register_desktop_tools`); `core/.../agent/mode_policy.py` (mutable in plan mode).
 
-## Modo ausente (aprovar pelo celular, de longe)
+## Away mode (approve from your phone, remotely)
 
-Para deixar o agente trabalhando enquanto você está fora. Liga-se **só no computador**
-(Configurações do satélite → "Modo ausente": apps permitidos + duração de 1 a 8 h). Nunca pelo gateway:
-uma sessão web roubada não consegue liberar o controle do computador. Fica em memória: reiniciar o
-satélite, Stop (botão do HUD, Ctrl+Alt+Shift+Esc ou o Stop remoto) ou o fim do prazo desligam.
+To leave the agent working while you are away. It is turned on **only at the computer**
+(Satellite settings → "Away mode": allowed apps + duration of 1 to 8 h). Never through the gateway:
+a stolen web session cannot unlock control of the computer. It lives in memory: restarting the
+satellite, Stop (HUD button, Ctrl+Alt+Shift+Esc, or the remote Stop), or the deadline turns it off.
 
-- **Aprovação remota.** Com o modo ligado, cada confirmação do desktop também vai ao gateway
-  (`confirm_remote`) e aparece na web (banner "Pedido de controle do computador"). Aprovar exige a
-  **senha da conta a cada vez**; negar não. Vale a primeira resposta (Mac ou web); sem resposta em 2 min
-  o pedido é negado. O aprovador vê a **ação inteira** (nunca um prefixo; acima de 4200 caracteres só o
-  Mac decide). Aprovar à distância libera, como no Mac, uma sessão de 15 min para ações comuns nos apps
-  permitidos, mas **nunca** "Sempre nesta sessão"; Enter, atalhos Cmd/Ctrl/Alt, `type` com quebra de linha
-  (equivale a Enter) e cliques de enviar/apagar/pagar continuam pedindo aprovação (com senha) a cada vez.
-- **Só os apps da lista.** Antes de cada ação o satélite confere o app em foco (nome exato) e, para
-  mouse, que o ponto cai **dentro da janela em foco**; senão recusa com `app_not_allowed` (também
-  recusa se não conseguir identificar a janela). Barra de menus e Dock ficam fora: use atalhos.
-  O `scroll` também passa pela trava (sem `x/y`, vale a posição atual do ponteiro). `desktop_observe`
-  exige app permitido em foco e lista só janelas permitidas, mas a captura continua sendo a tela inteira
-  (outras janelas visíveis aparecem na imagem).
-- **Stop remoto.** Botão "Parar controle do computador" na web: encerra sessões e desliga o modo.
-  Retomar só localmente.
-- **Registro.** Cada decisão remota fica no log do gateway (`desktop_approvals`, 7 dias) e a lista
-  "Aprovações recentes" mostra quem decidiu e quando.
+- **Remote approval.** With the mode on, every desktop confirmation also goes to the gateway
+  (`confirm_remote`) and shows up on the web (banner "Computer control request"). Approving requires the
+  **account password every time**; denying does not. The first answer wins (Mac or web); with no answer in 2 min
+  the request is denied. The approver sees the **whole action** (never a prefix; above 4200 characters only the
+  Mac decides). Approving remotely grants, as on the Mac, a 15-min session for ordinary actions in the allowed
+  apps, but **never** "Always in this session"; Enter, Cmd/Ctrl/Alt shortcuts, `type` with a line break
+  (equivalent to Enter), and send/delete/pay clicks still ask for approval (with password) every time.
+- **Only the apps on the list.** Before each action the satellite checks the focused app (exact name) and, for
+  the mouse, that the point falls **inside the focused window**; otherwise it refuses with `app_not_allowed` (it also
+  refuses if it cannot identify the window). Menu bar and Dock are out: use shortcuts.
+  `scroll` also goes through the lock (without `x/y`, the current pointer position applies). `desktop_observe`
+  requires an allowed app in focus and lists only allowed windows, but the capture is still the whole screen
+  (other visible windows appear in the image).
+- **Remote Stop.** "Stop computer control" button on the web: ends sessions and turns the mode off.
+  Resume only locally.
+- **Log.** Every remote decision is kept in the gateway log (`desktop_approvals`, 7 days) and the
+  "Recent approvals" list shows who decided and when.
 
-Frames (satélite→gateway): `away_state`, `confirm_remote`, `confirm_remote_done`; (gateway→satélite):
-`confirm_decision`, `desktop_halt`. Limites: sem push no celular enquanto o APNs não estiver
-configurado (a web precisa estar aberta); a lista vale por app, não por janela ou site (liberar um
-navegador libera tudo dentro dele).
+Frames (satellite→gateway): `away_state`, `confirm_remote`, `confirm_remote_done`; (gateway→satellite):
+`confirm_decision`, `desktop_halt`. Limits: no phone push until APNs is
+configured (the web must be open); the list applies per app, not per window or site (allowing a
+browser allows everything inside it).
 
-## Modo segundo plano (`app`, só macOS)
+## Background mode (`app`, macOS only)
 
-`desktop_observe {app}` e `desktop_act {app, ...}` agem na janela de UM app **sem trazê-lo à frente e
-sem mexer no mouse/teclado reais** (Acessibilidade + eventos por PID). As coordenadas são pixels da imagem
-da janela devolvida pelo `observe`. Funcionam: clique/duplo/direito (AXPress, com evento de mouse como
-reserva), `scroll`, `type`, `key` e `set_text` (substitui o campo em foco e confirma lendo de volta).
+`desktop_observe {app}` and `desktop_act {app, ...}` act on ONE app's window **without bringing it to the front and
+without touching the real mouse/keyboard** (Accessibility + per-PID events). Coordinates are pixels of the window image
+returned by `observe`. These work: click/double/right-click (AXPress, with a mouse event as
+fallback), `scroll`, `type`, `key`, and `set_text` (replaces the focused field and confirms by reading back).
 
-Limites: sem `drag`/`move`; atalhos com **Cmd** e itens de menu não funcionam em app inativo (recusados com
-`unsupported`); `set_text` pede confirmação como o Enter; com o Stage Manager ligado, apps fora do palco só
-têm miniatura e o observe responde `window_is_thumbnail`. No Modo ausente o app alvo precisa estar na
-lista. Não há bloqueio de takeover (o usuário continua usando o computador).
+Limits: no `drag`/`move`; shortcuts with **Cmd** and menu items do not work in an inactive app (refused with
+`unsupported`); `set_text` asks for confirmation like Enter; with Stage Manager on, apps off the stage only
+have a thumbnail and observe answers `window_is_thumbnail`. In Away mode the target app must be on the
+list. There is no takeover lock (the user keeps using the computer).

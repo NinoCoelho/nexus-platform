@@ -3,8 +3,8 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Rotas da extensão Chrome remota: /ext/* (autenticadas, escopo do usuário),
-GET /downloads/chrome e o despacho da tool ``page`` vindo do bridge."""
+"""Remote Chrome extension routes: /ext/* (authenticated, user-scoped),
+GET /downloads/chrome and dispatch of the ``page`` tool coming from the bridge."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ from .ext_hub import (
 router = APIRouter()
 
 MAX_WAIT_S = 30.0
-_MAX_RESULT_CHARS = 8_000_000  # screenshot base64 cabe; o resto é cortado no cliente
+_MAX_RESULT_CHARS = 8_000_000  # base64 screenshot fits; the rest is cut on the client
 
 
 def _principal(request: Request) -> Principal:
@@ -54,7 +54,7 @@ class ResultPayload(BaseModel):
 
 
 def _require_extension(platform: Any, user_id: str) -> None:
-    """Permissão de grupo `can_extension` (default liberado)."""
+    """Group permission `can_extension` (default allowed)."""
     from .capabilities import flag_allowed
 
     user = platform.store.get_user(user_id)
@@ -99,8 +99,8 @@ async def ext_results(payload: ResultPayload, request: Request) -> dict[str, boo
 
 @router.post("/ext/refresh")
 def ext_refresh(request: Request) -> dict[str, Any]:
-    """Sessão deslizante: com um Bearer válido, emite um token novo (o antigo
-    expira sozinho). A extensão renova no meio do TTL enquanto está em uso."""
+    """Sliding session: with a valid Bearer, issues a new token (the old one
+    expires on its own). The extension renews mid-TTL while in use."""
     platform = request.app.state.platform
     principal = _principal(request)
     user = platform.store.get_user(principal.user_id)
@@ -109,15 +109,15 @@ def ext_refresh(request: Request) -> dict[str, Any]:
     return platform.auth._issue_session(user, request.headers.get("user-agent", ""))
 
 
-# ── Pareamento da extensão (código curto → token de dispositivo) ────────────
-# Princípio: dentro da extensão só existe UM segredo persistente, o token de
-# dispositivo (kind="chrome", revogável). Senha, SSO e código só servem para
-# obtê-lo. Ele NÃO autentica a API geral (auth.py o exclui): só troca por um
-# JWT curto em /ext/device-token.
+# ── Extension pairing (short code → device token) ────────────────────────────
+# Principle: inside the extension there is only ONE persistent secret, the
+# device token (kind="chrome", revocable). Password, SSO and code only serve to
+# obtain it. It does NOT authenticate the general API (auth.py excludes it): it only
+# exchanges for a short JWT at /ext/device-token.
 PAIR_KIND = "chrome"
 PAIR_CODE_TTL_MIN = 10
 PAIR_MAX_ACTIVE = 3
-_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # sem 0/O/1/I
+_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # without 0/O/1/I
 _PAIR_WINDOW_S = 60.0
 _PAIR_MAX_PER_WINDOW = 5
 _PAIR_MAX_GLOBAL_PER_WINDOW = 40
@@ -130,7 +130,7 @@ def _normalize_code(raw: str) -> str:
 
 
 def _hit(bucket: deque[float], limit: int, now: float) -> bool:
-    """Registra uma tentativa; True se estourou o limite da janela."""
+    """Records an attempt; True if the window limit was exceeded."""
     while bucket and now - bucket[0] > _PAIR_WINDOW_S:
         bucket.popleft()
     bucket.append(now)
@@ -144,7 +144,7 @@ def _check_pair_rate(request: Request) -> None:
         _global_attempts, _PAIR_MAX_GLOBAL_PER_WINDOW, now
     ):
         raise ApiProblem(429, "too many attempts", code="pair_rate_limited")
-    if len(_attempts) > 4096:  # higiene: não cresce sem limite
+    if len(_attempts) > 4096:  # hygiene: doesn't grow without bound
         for k in [k for k, q in _attempts.items() if not q or now - q[-1] > _PAIR_WINDOW_S]:
             _attempts.pop(k, None)
 
@@ -164,16 +164,16 @@ _VERSION_RE = re.compile(r"^\d+(\.\d+){0,3}$")
 
 
 def _clean_version(raw: str | None) -> str | None:
-    """Versão informada pelo cliente (só números e pontos, no máximo 4 partes)."""
+    """Version reported by the client (only digits and dots, at most 4 parts)."""
     v = (raw or "").strip()
     return v if v and len(v) <= 32 and _VERSION_RE.match(v) else None
 
 
-# Reautenticação para gerar código (step-up): quem tem só uma sessão aberta (ex.:
-# computador destravado) não consegue criar um dispositivo permanente. A senha vira
-# um tíquete curto, preso ao usuário E à sessão atual; vale para gerar outros
-# códigos por REAUTH_TTL_S (o "gerar outro" não pede a senha de novo).
-# Em memória: o gateway é um processo só; reiniciar apenas pede a senha outra vez.
+# Re-authentication to generate a code (step-up): someone with only an open session (e.g.
+# an unlocked computer) cannot create a permanent device. The password becomes
+# a short ticket, bound to the user AND the current session; it is valid for generating other
+# codes for REAUTH_TTL_S (the "generate another" does not ask for the password again).
+# In memory: the gateway is a single process; restarting just asks for the password again.
 REAUTH_TTL_S = 120.0
 _reauth: dict[str, tuple[str, str | None, float]] = {}
 
@@ -188,7 +188,7 @@ class PairCodePayload(BaseModel):
 
 @router.post("/ext/reauth")
 def ext_reauth(payload: ReauthPayload, request: Request) -> dict[str, Any]:
-    """Confere a senha do usuário logado e devolve um tíquete de {REAUTH_TTL_S:.0f}s."""
+    """Checks the logged-in user's password and returns a ticket of {REAUTH_TTL_S:.0f}s."""
     platform = request.app.state.platform
     principal = _principal(request)
     platform.auth.reauthenticate(principal.user_id, payload.password)
@@ -216,7 +216,7 @@ def _require_reauth(principal: Principal, ticket: str) -> None:
 
 @router.post("/ext/pair-code")
 def ext_pair_code(payload: PairCodePayload, request: Request) -> dict[str, Any]:
-    """Gera o código de pareamento (exige reautenticação recente, pela web)."""
+    """Generates the pairing code (requires recent re-authentication, via the web)."""
     platform = request.app.state.platform
     principal = _principal(request)
     _require_extension(platform, principal.user_id)
@@ -235,11 +235,11 @@ def ext_pair_code(payload: PairCodePayload, request: Request) -> dict[str, Any]:
 
 @router.post("/ext/pair")
 def ext_pair(payload: PairPayload, request: Request) -> dict[str, Any]:
-    """Troca o código por um token de dispositivo + um JWT curto. SEM auth."""
+    """Exchanges the code for a device token + a short JWT. NO auth."""
     _check_pair_rate(request)
     platform = request.app.state.platform
     code = _normalize_code(payload.code)
-    # Erro uniforme: inexistente, expirado, usado e malformado são indistinguíveis.
+    # Uniform error: nonexistent, expired, used and malformed are indistinguishable.
     if len(code) != 8:
         raise ApiProblem(400, "invalid pairing code", code="pair_code_invalid")
     row = platform.store.consume_pairing_code(sha256_hex(code), PAIR_KIND)
@@ -264,7 +264,7 @@ def ext_pair(payload: PairPayload, request: Request) -> dict[str, Any]:
     session = platform.auth._issue_session(user, request.headers.get("user-agent", ""))
     return {
         "device_id": device_id,
-        "device_token": device_token,  # uma única vez; o banco guarda só o hash
+        "device_token": device_token,  # only once; the database stores only the hash
         "token": session["token"],
         "expires_at": session["expires_at"],
         "user": session["user"],
@@ -285,9 +285,9 @@ def _device_from_token(request: Request, token: str) -> dict[str, Any]:
 
 @router.post("/ext/device-token")
 def ext_device_token(payload: DeviceTokenPayload, request: Request) -> dict[str, Any]:
-    """Renovação silenciosa: token de dispositivo → JWT de 30 min. SEM auth.
+    """Silent renewal: device token → 30-min JWT. NO auth.
 
-    Revogado/inexistente → 401 ``device_revoked`` (a extensão volta ao pareamento)."""
+    Revoked/nonexistent → 401 ``device_revoked`` (the extension goes back to pairing)."""
     platform = request.app.state.platform
     device = _device_from_token(request, payload.device_token)
     user = platform.store.get_user(str(device["user_id"]))
@@ -300,7 +300,7 @@ def ext_device_token(payload: DeviceTokenPayload, request: Request) -> dict[str,
 
 @router.post("/ext/unpair")
 def ext_unpair(payload: DeviceTokenPayload, request: Request) -> dict[str, bool]:
-    """"Sair" na extensão: revoga o próprio dispositivo (o segredo é a credencial)."""
+    """"Sign out" in the extension: revokes its own device (the secret is the credential)."""
     platform = request.app.state.platform
     device = _device_from_token(request, payload.device_token)
     platform.store.revoke_device(str(device["device_id"]))
@@ -309,7 +309,7 @@ def ext_unpair(payload: DeviceTokenPayload, request: Request) -> dict[str, bool]
 
 @router.get("/ext/devices")
 def ext_devices(request: Request) -> list[dict[str, Any]]:
-    """Extensões pareadas do usuário (Configurações → Dispositivos)."""
+    """User's paired extensions (Settings → Devices)."""
     principal = _principal(request)
     return request.app.state.platform.store.list_devices_of_kind(principal.user_id, PAIR_KIND)
 
@@ -319,7 +319,7 @@ def ext_device_revoke(device_id: str, request: Request) -> dict[str, bool]:
     principal = _principal(request)
     store = request.app.state.platform.store
     mine = {d["device_id"] for d in store.list_devices_of_kind(principal.user_id, PAIR_KIND)}
-    if device_id not in mine:  # de outro usuário = inexistente (sem vazar)
+    if device_id not in mine:  # another user's = nonexistent (without leaking)
         raise ApiProblem(404, "device not found", code="device_not_found")
     store.revoke_device(device_id)
     return {"ok": True}
@@ -334,7 +334,7 @@ def _err(status: int, code: str, message: str) -> JSONResponse:
 async def server_page(
     hub: ExtensionHub, user_id: str, args: dict[str, Any], timeout_ms: int
 ) -> JSONResponse:
-    """Despacho da tool ``page`` (chamado por /internal/bridge/dispatch)."""
+    """Dispatch of the ``page`` tool (called by /internal/bridge/dispatch)."""
     action = str(args.get("action") or "")
     if action in UNSUPPORTED_ACTIONS:
         return _err(
@@ -364,7 +364,7 @@ async def server_page(
     return JSONResponse(payload, status_code=200)
 
 
-# --- download do pacote ------------------------------------------------------
+# --- package download --------------------------------------------------------
 _ZIP_RE = re.compile(r"^nexus-chrome-[\w.\-]+\.zip$")
 
 
@@ -372,7 +372,7 @@ def chrome_dist_dir() -> Path:
     override = os.environ.get("NEXUS_PLATFORM_CHROME_DIST")
     if override:
         return Path(override)
-    # routes_extension.py → nexus_platform_server → src → server → <raiz do repo>
+    # routes_extension.py → nexus_platform_server → src → server → <repo root>
     return Path(__file__).resolve().parents[3] / "chrome" / "dist"
 
 
@@ -400,18 +400,18 @@ def download_chrome() -> FileResponse:
 
 @router.get("/downloads/chrome/info")
 def download_chrome_info() -> dict[str, Any]:
-    """Versão do pacote que o servidor oferece (Configurações mostra e compara com a instalada)."""
+    """Version of the package the server offers (Settings shows it and compares with the installed one)."""
     latest = _latest_chrome_zip()
     version = ".".join(str(n) for n in _version_key(latest))
     return {"version": version, "filename": latest.name, "size": latest.stat().st_size}
 
 
 def install_cors(app: Any) -> None:
-    """CORS opcional para origens ``chrome-extension://<id>`` explícitas.
+    """Optional CORS for explicit ``chrome-extension://<id>`` origins.
 
-    Extensões com host permission da origem não precisam de CORS; isto só
-    existe para quem preferir listar o ID. Nunca ``*``; sem credenciais de
-    cookie (auth é Bearer)."""
+    Extensions with host permission for the origin don't need CORS; this only
+    exists for those who prefer to list the ID. Never ``*``; no cookie
+    credentials (auth is Bearer)."""
     raw = os.environ.get("NEXUS_PLATFORM_EXT_ORIGINS", "")
     origins = [o.strip() for o in raw.split(",") if o.strip() and o.strip() != "*"]
     if not origins:

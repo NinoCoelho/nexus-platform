@@ -3,21 +3,21 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""App satélite (Tauri): versão mínima, identidade do device e download.
+"""Satellite app (Tauri): minimum version, device identity and download.
 
 Endpoints deliberadamente pequenos e SEM segredo:
 
-- ``GET /relay/version`` (público) — ``min_app_version``,
-  ``supported_protocol_versions`` e a versão mais recente publicada. É o que o
-  auto-update do satélite consulta (bridge §3).
-- ``GET /relay/whoami`` (Bearer device token) — devolve ``device_id`` e nome.
-  O app usa no pareamento manual (servidor + código) para validar o token e
-  descobrir o seu ``device_id`` sem consumir a janela de pareamento; 401 quando
-  o device foi revogado ⇒ o app volta ao estado "não pareado".
-- ``GET /api/satellite/download`` (público) — lista os instaladores presentes em
-  ``<data_dir>/satellite-dist/`` (vazio ⇒ ``available=false``; o card mostra
-  "baixe em breve" em vez de um link quebrado).
-- ``GET /download/satellite/{filename}`` — serve um desses arquivos.
+- ``GET /relay/version`` (public) — ``min_app_version``,
+  ``supported_protocol_versions`` and the latest published version. This is what the
+  satellite's auto-update queries (bridge §3).
+- ``GET /relay/whoami`` (Bearer device token) — returns ``device_id`` and name.
+  The app uses it in manual pairing (server + code) to validate the token and
+  discover its ``device_id`` without consuming the pairing window; 401 when
+  the device was revoked ⇒ the app goes back to the "unpaired" state.
+- ``GET /api/satellite/download`` (public) — lists the installers present in
+  ``<data_dir>/satellite-dist/`` (empty ⇒ ``available=false``; the card shows
+  "coming soon" instead of a broken link).
+- ``GET /download/satellite/{filename}`` — serves one of those files.
 """
 
 from __future__ import annotations
@@ -36,10 +36,10 @@ from .security import PAIRED_CLIENT_KINDS, sha256_hex
 
 router = APIRouter()
 
-# Espelha relay.PROTOCOL_VERSION (não importado: relay importa este módulo).
+# Mirrors relay.PROTOCOL_VERSION (not imported: relay imports this module).
 PROTOCOL_VERSION = 1
 
-# Versão mínima aceita do app satélite (override por env, ex.: após um major).
+# Minimum accepted version of the satellite app (env override, e.g. after a major).
 MIN_APP_VERSION = "0.1.0"
 _FILENAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,120}$")
 _EXTS = (".dmg", ".app.tar.gz", ".zip", ".msi", ".exe", ".AppImage", ".deb", ".tar.gz", ".sh")
@@ -50,7 +50,7 @@ def min_app_version() -> str:
 
 
 def version_tuple(value: str) -> tuple[int, ...]:
-    """'0.1.2-beta' -> (0, 1, 2). Partes não numéricas viram 0."""
+    """'0.1.2-beta' -> (0, 1, 2). Non-numeric parts become 0."""
     core = re.split(r"[-+]", str(value).strip().lstrip("v"), maxsplit=1)[0]
     out: list[int] = []
     for part in core.split("."):
@@ -68,9 +68,9 @@ def _dist_dir(request: Request) -> Path:
 
 
 def _repo_install_sh(request: Request) -> Path | None:
-    """install.sh do próprio checkout: o one-liner `curl | sudo sh` funciona
-    sem depender de cópia manual para satellite-dist/ (que continua valendo
-    para binários). Só existe no deploy a partir do repo (produção/checkout)."""
+    """install.sh from the checkout itself: the `curl | sudo sh` one-liner works
+    without depending on a manual copy to satellite-dist/ (which still applies
+    to binaries). Only exists in a deploy from the repo (production/checkout)."""
     root = Path(__file__).resolve().parents[3]
     candidate = root / "satellite" / "scripts" / "install.sh"
     if candidate.is_file():
@@ -120,7 +120,7 @@ def relay_whoami(request: Request) -> JSONResponse:
             {"error": {"code": "unauthorized", "message": "invalid or revoked device token"}},
             status_code=401,
         )
-    # Idioma da conta do dono do dispositivo (pt|en|es; null = seguir o sistema).
+    # Language of the device owner's account (pt|en|es; null = follow the system).
     owner = platform.store.get_user(str(device.get("user_id") or "")) or {}
     language = owner.get("language") if owner.get("language") in ("pt", "en", "es") else None
     return JSONResponse(
@@ -139,9 +139,9 @@ def relay_whoami(request: Request) -> JSONResponse:
 @router.get("/api/satellite/download")
 def satellite_download_list(request: Request) -> dict[str, Any]:
     files = _files(request)
-    # available = há BINÁRIOS instaláveis (card de download); o install.sh do
-    # repo entra na lista sempre (one-liner do pareamento de servidores), mas
-    # sozinho não liga o card.
+    # available = there are installable BINARIES (download card); the repo's
+    # install.sh is always in the list (server pairing one-liner), but
+    # alone it does not turn the card on.
     return {
         "available": any(p.name != "install.sh" for p in files),
         "version": _latest(files),
@@ -168,7 +168,7 @@ def satellite_download(filename: str, request: Request) -> FileResponse:
         raise ApiProblem(404, "file not found", code="file_not_found")
     target = _dist_dir(request) / filename
     if not target.is_file():
-        target = _repo_install_sh(request) or target  # install.sh pode vir do repo
+        target = _repo_install_sh(request) or target  # install.sh may come from the repo
     if not target.is_file() or target.name not in {p.name for p in _files(request)}:
         raise ApiProblem(404, "file not found", code="file_not_found")
     digest = hashlib.sha256(target.read_bytes()).hexdigest()

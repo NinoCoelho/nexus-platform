@@ -363,13 +363,13 @@ _CRED_MIN_LEN = 6
 
 
 def redact_secrets(text: str) -> str:
-    """Mascara segredos antes que o texto vá a um LLM ou para uma nota em disco.
+    """Mask secrets before the text goes to an LLM or to a note on disk.
 
-    1. valores de ``NEXUS_PLATFORM_CRED_*`` do ambiente (>= 6 chars) — o
-       segredo literal, onde quer que apareça;
-    2. padrões comuns (sk-…, ghp_…, AKIA…, ``Bearer …``) — máscara TOTAL
-       (``[REDACTED]``), sem preservar prefixo/sufixo como o redator de logs;
-    3. o redator geral de ``redact.py`` (env assigns, JWT, connstrings…).
+    1. values of ``NEXUS_PLATFORM_CRED_*`` from the environment (>= 6 chars) — the
+       literal secret, wherever it appears;
+    2. common patterns (sk-…, ghp_…, AKIA…, ``Bearer …``) — TOTAL mask
+       (``[REDACTED]``), without keeping prefix/suffix like the log redactor;
+    3. the general redactor from ``redact.py`` (env assigns, JWT, connstrings…).
     """
     if not text:
         return text
@@ -377,7 +377,7 @@ def redact_secrets(text: str) -> str:
 
     from ...redact import _PREFIX_RE, redact_sensitive_text
 
-    # Valores mais longos primeiro: um valor que contém outro não deve sobrar.
+    # Longest values first: a value that contains another must not be left over.
     values = sorted(
         {
             v for k, v in os.environ.items()
@@ -409,8 +409,8 @@ async def summarize_for_archival(
     Returns "" on failure (no content, summarizer unavailable) so the caller
     can degrade to a minimal note instead of blocking the rotation.
     """
-    # Redação ANTES do LLM: o transcript pode carregar credenciais coladas ou
-    # lidas por ferramentas, e o resumo vira nota persistente.
+    # Redaction BEFORE the LLM: the transcript may carry pasted credentials or
+    # read by tools, and the summary becomes a persistent note.
     conversation_text = redact_secrets(_format_for_summarization(messages))
     if not conversation_text.strip():
         return ""

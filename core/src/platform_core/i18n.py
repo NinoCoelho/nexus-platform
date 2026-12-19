@@ -64,25 +64,25 @@ def normalize(lang: str | None) -> str:
     return DEFAULT_LANGUAGE
 
 
-# Idioma da conta (gateway) -> código do core. Cabeçalho ``X-Nexus-Lang``.
+# Account language (gateway) -> core code. Header ``X-Nexus-Lang``.
 ACCOUNT_LANG_HEADER = "x-nexus-lang"
 _ACCOUNT_TO_CORE = {"pt": "pt-BR", "en": "en", "es": "es"}
 
-# O worker é um processo por usuário: o último idioma de conta visto num request
-# vale para turnos sem request (heartbeat, tarefas agendadas, subagentes).
-# Vazio até o primeiro request com o cabeçalho (ou após restart do worker).
+# The worker is one process per user: the last account language seen in a request
+# applies to turns without a request (heartbeat, scheduled tasks, subagents).
+# Empty until the first request with the header (or after a worker restart).
 _account_language: str | None = None
 
 
 def from_account(value: str | None) -> str | None:
-    """Mapeia ``pt|en|es`` (conta) para o código do core; inválido -> None."""
+    """Maps ``pt|en|es`` (account) to the core code; invalid -> None."""
     if not value:
         return None
     return _ACCOUNT_TO_CORE.get(value.strip().lower())
 
 
 def remember_account_language(value: str | None) -> str | None:
-    """Registra o idioma da conta vindo do gateway (ignora valor inválido)."""
+    """Records the account language coming from the gateway (ignores invalid values)."""
     global _account_language
     code = from_account(value)
     if code:
@@ -95,7 +95,7 @@ def account_language() -> str | None:
 
 
 def effective_language(cfg_language: str | None = None, header: str | None = None) -> str:
-    """Cabeçalho válido › último idioma da conta › ``cfg.ui.language`` › ``en``."""
+    """Valid header › last account language › ``cfg.ui.language`` › ``en``."""
     code = from_account(header) or _account_language
     if code:
         return code
@@ -103,13 +103,13 @@ def effective_language(cfg_language: str | None = None, header: str | None = Non
 
 
 def current_language() -> str:
-    """Idioma para textos sem request (worker/tools): conta › cfg.ui › en."""
+    """Language for texts without a request (worker/tools): account › cfg.ui › en."""
     cfg_lang = None
     try:
         from .config_file import load_cached
 
         cfg_lang = getattr(getattr(load_cached(), "ui", None), "language", None)
-    except Exception:  # noqa: BLE001 - config ilegível nunca derruba um prompt
+    except Exception:  # noqa: BLE001 - unreadable config never breaks a prompt
         pass
     return effective_language(cfg_lang)
 

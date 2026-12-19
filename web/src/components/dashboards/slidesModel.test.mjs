@@ -16,25 +16,25 @@ test("parseSlides: saneia campos e descarta entradas sem id", () => {
   assert.deepEqual(m.parseSlides(undefined), []);
 });
 
-test("nextIndex/prevIndex são circulares", () => {
+test("nextIndex/prevIndex are circular", () => {
   assert.equal(m.nextIndex(2, 3), 0);
   assert.equal(m.prevIndex(0, 3), 2);
   assert.equal(m.nextIndex(0, 0), 0);
 });
 
-test("preserveIndex: mesmo id, vizinho mais próximo e clamp", () => {
+test("preserveIndex: same id, nearest neighbor and clamp", () => {
   const prev = [S("a"), S("b"), S("c"), S("d")];
   assert.equal(m.preserveIndex(prev, 2, [S("x"), S("c"), S("a")]), 1);
-  // c sumiu: o seguinte (d) vence o anterior (b) em empate de distância
+  // c vanished: the next one (d) beats the previous (b) on a distance tie
   assert.equal(m.preserveIndex(prev, 2, [S("a"), S("b"), S("d")]), 2);
-  // c e d sumiram: b é o mais próximo
+  // c and d vanished: b is the nearest
   assert.equal(m.preserveIndex(prev, 2, [S("z"), S("b")]), 1);
   // nada em comum: clamp
   assert.equal(m.preserveIndex(prev, 3, [S("p"), S("q")]), 1);
   assert.equal(m.preserveIndex(prev, 1, []), 0);
 });
 
-test("slideDuration: manual sem timer, TV sempre automático", () => {
+test("slideDuration: manual without timer, TV always automatic", () => {
   assert.equal(m.slideDuration(S("a", { duration: 0 }), "manual", false), 0);
   assert.equal(m.slideDuration(S("a", { duration: 20 }), "auto", false), 20);
   const tv = m.slideDuration(S("a", { duration: 0, markdown: "palavra ".repeat(33) }), "manual", true);
@@ -55,7 +55,7 @@ test("remainingSeconds/progressFraction", () => {
   assert.equal(m.progressFraction(10, 99999), 1);
 });
 
-test("tick: acumula, avança ao esgotar, ignora pausa e manual", () => {
+test("tick: accumulates, advances when exhausted, ignores pause and manual", () => {
   assert.deepEqual(m.tick({ idx: 0, elapsed: 0 }, 100, 1, 3, false), { idx: 0, elapsed: 100 });
   assert.deepEqual(m.tick({ idx: 2, elapsed: 900 }, 100, 1, 3, false), { idx: 0, elapsed: 0 });
   assert.deepEqual(m.tick({ idx: 0, elapsed: 50 }, 100, 1, 3, true), { idx: 0, elapsed: 50 });
@@ -77,7 +77,7 @@ test("parseOutline: saneia e descarta sem ref", () => {
   assert.deepEqual(out, [{ level: 2, title: "B", ref: "A > B", ordinal: 1, words: 12 }]);
 });
 
-test("parseSlides: blocos de slide unido (peso = parágrafos; <2 blocos é ignorado)", () => {
+test("parseSlides: merged slide blocks (weight = paragraphs; <2 blocks is ignored)", () => {
   const b = [{ title: "A", markdown: "x", paragraphs: 2 }, { title: "B", markdown: "y", paragraphs: 0 }, { markdown: 3 }];
   const [s] = m.parseSlides([{ id: "a", blocks: b }]);
   assert.deepEqual(s.blocks, [{ title: "A", markdown: "x", paragraphs: 2 }, { title: "B", markdown: "y", paragraphs: 1 }]);

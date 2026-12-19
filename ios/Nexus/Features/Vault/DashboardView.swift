@@ -6,8 +6,8 @@
 import SwiftUI
 import Charts
 
-/// Dashboard de widgets (kpi, barras, linhas, pizza, tabela). Somente leitura:
-/// cada widget executa a consulta no servidor ao abrir.
+/// Widget dashboard (kpi, bars, lines, pie, table). Read-only:
+/// each widget runs its query on the server when opened.
 struct DashboardView: View {
     let folder: String
     @Environment(ServerStore.self) private var servers

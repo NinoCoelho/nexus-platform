@@ -85,7 +85,7 @@ export function StepDrawer({ doc, stageId, catalog, triggerCatalog, run, widgets
     if (v !== stage.id && renameStageClean(doc, stage.id, v)) onRename(stage.id, v);
   };
 
-  // ---- pin: saída simulada usada pelo Testar no lugar da execução real ----
+  // ---- pin: simulated output used by Test in place of the real run ----
   const pin = stage.pin && typeof stage.pin === "object" && !Array.isArray(stage.pin) ? (stage.pin as Record<string, unknown>) : undefined;
   const pinText = pinDraft ?? (pin ? JSON.stringify(pin, null, 2) : "");
   const pinParsed = parsePayload(pinText);

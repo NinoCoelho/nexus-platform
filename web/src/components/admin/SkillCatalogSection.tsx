@@ -3,8 +3,8 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Catálogo de skills (admin): promover a corporativa escolhendo grupos e o
-// destino de cada credencial; editar acesso; rebaixar.
+// Skill catalog (admin): promote to corporate by choosing groups and the
+// destination of each credential; edit access; demote.
 
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api";

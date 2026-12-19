@@ -1,5 +1,10 @@
-// Confere os dicionários: mesmos namespaces e chaves nos 3 idiomas, mesmos
-// placeholders {x}, nada vazio, pares de plural completos. Falha o build.
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
+// Checks the dictionaries: same namespaces and keys in the 3 languages, same
+// {x} placeholders, nothing empty, complete plural pairs. Fails the build.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -23,31 +28,31 @@ const placeholders = (v) => {
 };
 
 const namespaces = new Set(LANGS.flatMap((l) => [...dicts[l].keys()]));
-const seen = new Map(); // chave → namespace (chave única no projeto)
+const seen = new Map(); // key → namespace (key unique across the project)
 for (const ns of [...namespaces].sort()) {
-  for (const l of LANGS) if (!dicts[l].has(ns)) bad(`namespace "${ns}" não existe em ${l}`);
+  for (const l of LANGS) if (!dicts[l].has(ns)) bad(`namespace "${ns}" does not exist in ${l}`);
   const base = dicts.pt.get(ns);
   if (!base) continue;
   for (const [key, val] of Object.entries(base)) {
-    if (seen.has(key) && seen.get(key) !== ns) bad(`chave "${key}" repetida em "${ns}" e "${seen.get(key)}"`);
+    if (seen.has(key) && seen.get(key) !== ns) bad(`key "${key}" repeated in "${ns}" and "${seen.get(key)}"`);
     seen.set(key, ns);
     for (const l of LANGS) {
       const d = dicts[l].get(ns);
       if (!d) continue;
-      if (!(key in d)) { bad(`${l}/${ns}: falta a chave "${key}"`); continue; }
+      if (!(key in d)) { bad(`${l}/${ns}: falta a key "${key}"`); continue; }
       const v = d[key];
       const items = Array.isArray(v) ? v : [v];
-      if (!items.length || items.some((s) => typeof s !== "string" || !s.trim())) bad(`${l}/${ns}: "${key}" vazio ou inválido`);
-      if (Array.isArray(val) !== Array.isArray(v)) bad(`${l}/${ns}: "${key}" é ${Array.isArray(v) ? "lista" : "texto"} mas em pt é ${Array.isArray(val) ? "lista" : "texto"}`);
-      if (placeholders(v) !== placeholders(val)) bad(`${l}/${ns}: "${key}" tem placeholders diferentes de pt ({${placeholders(v)}} × {${placeholders(val)}})`);
+      if (!items.length || items.some((s) => typeof s !== "string" || !s.trim())) bad(`${l}/${ns}: "${key}" empty or invalid`);
+      if (Array.isArray(val) !== Array.isArray(v)) bad(`${l}/${ns}: "${key}" is ${Array.isArray(v) ? "a list" : "text"} but in pt it is ${Array.isArray(val) ? "a list" : "text"}`);
+      if (placeholders(v) !== placeholders(val)) bad(`${l}/${ns}: "${key}" has placeholders different from pt ({${placeholders(v)}} × {${placeholders(val)}})`);
     }
   }
   for (const l of LANGS) {
     const d = dicts[l].get(ns) ?? {};
-    for (const key of Object.keys(d)) if (!(key in base)) bad(`${l}/${ns}: "${key}" não existe em pt (fonte)`);
+    for (const key of Object.keys(d)) if (!(key in base)) bad(`${l}/${ns}: "${key}" does not exist in pt (source)`);
     for (const key of Object.keys(d)) {
       const m = key.match(/^(.*)_(zero|one|two|few|many)$/);
-      if (m && !(`${m[1]}_other` in d)) bad(`${l}/${ns}: "${key}" sem "${m[1]}_other"`);
+      if (m && !(`${m[1]}_other` in d)) bad(`${l}/${ns}: "${key}" missing "${m[1]}_other"`);
     }
   }
 }
@@ -57,4 +62,4 @@ if (problems.length) {
   process.exit(1);
 }
 const total = [...seen.keys()].length;
-console.log(`i18n ok: ${namespaces.size} namespaces, ${total} chaves × ${LANGS.length} idiomas`);
+console.log(`i18n ok: ${namespaces.size} namespaces, ${total} keys × ${LANGS.length} languages`);

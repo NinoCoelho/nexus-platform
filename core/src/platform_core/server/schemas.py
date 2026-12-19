@@ -40,11 +40,11 @@ class ChatRequest(BaseModel):
     # the session context prefix so any channel can show where each
     # message came from. Unknown values fall back to "web".
     surface: str = "web"
-    # Intenção de inferência do cliente: {"reasoning": "auto|off|low|medium|high|max"}.
-    # Chaves desconhecidas são ignoradas e um nível inválido é descartado em
-    # silêncio (nunca 422) — o gateway decide o que fazer por upstream.
+    # Client inference intent: {"reasoning": "auto|off|low|medium|high|max"}.
+    # Unknown keys are ignored and an invalid level is silently dropped
+    # (never 422) — the gateway decides what to do per upstream.
     inference: dict[str, Any] | None = None
-    # Modo de chat: "plan" | "execute" (a web só envia quando não é "auto").
+    # Chat mode: "plan" | "execute" (the web only sends it when it is not "auto").
     # Valor desconhecido/ausente => auto (ver agent/chat_mode.py).
     mode: str | None = None
 

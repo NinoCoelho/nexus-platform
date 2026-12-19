@@ -25,7 +25,7 @@ function FileIcon({ node }: { node: ImportTreeNode }) {
   return <File size={14} />;
 }
 
-// ── 1. Seleção de arquivos ───────────────────────────────────────────────────
+// ── 1. File selection ────────────────────────────────────────────────────────
 
 export function FileSelectStep({ tree, checkedPaths, onCheck, fileCount, totalSize }: {
   tree: ImportTreeNode[];
@@ -108,7 +108,7 @@ function TreeNode({ node, depth, checked, onToggle }: {
   );
 }
 
-// ── 2. Formato de exportação ─────────────────────────────────────────────────
+// ── 2. Export format ─────────────────────────────────────────────────────────
 
 export function ExportFormatStep({ format, count, mode, onChange }: {
   format: string;
@@ -144,7 +144,7 @@ export function ExportFormatStep({ format, count, mode, onChange }: {
   );
 }
 
-// ── 3. Opções de CSV ─────────────────────────────────────────────────────────
+// ── 3. CSV options ───────────────────────────────────────────────────────────
 
 export function CsvOptionsStep({ csvs, modes, onChange }: {
   csvs: ImportCsvInfo[];
@@ -243,7 +243,7 @@ export function ProcessStep(p: {
   );
 }
 
-// ── 5. Confirmação ───────────────────────────────────────────────────────────
+// ── 5. Confirmation ──────────────────────────────────────────────────────────
 
 export function ConfirmStep(p: {
   fileCount: number;

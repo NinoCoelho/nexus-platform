@@ -40,7 +40,7 @@ type PickerState = { from: string | null; to: string | null } | null; // null fr
 interface Props {
   id: string;
   onBack: () => void;
-  /** Novo workflow ainda não gravado: vive só na memória até o primeiro Salvar (o validador recusa zero etapas). */
+  /** New workflow not yet saved: lives only in memory until the first Save (the validator rejects zero steps). */
   draft?: WfDoc;
 }
 
@@ -68,9 +68,9 @@ export default function WorkflowEditor({ id, onBack, draft }: Props) {
   const [viewStage, setViewStage] = useState<string | null>(null);
   const [bots, setBots] = useState<BotLite[]>([]);
   const [testing, setTesting] = useState(false);
-  /** Etapa alvo do "Testar esta etapa" (abre o TestDialog no modo isolado). */
+  /** Target step of "Test this step" (opens the TestDialog in isolated mode). */
   const [stageTest, setStageTest] = useState<string | null>(null);
-  /** ▶ no gatilho: abre o TestDialog só para o exemplo do gatilho. */
+  /** ▶ on the trigger: opens the TestDialog for the trigger sample only. */
   const [trigTest, setTrigTest] = useState(false);
   const [executing, setExecuting] = useState(false);
   const [panel, setPanel] = useState(false);

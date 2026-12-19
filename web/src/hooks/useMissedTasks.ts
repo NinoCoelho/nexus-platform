@@ -4,11 +4,11 @@
 // Commercial use requires a separate license.
 
 /**
- * Tarefas agendadas perdidas (o engine estava fora do ar):
- * `GET /api/vault/calendar/events/missed` (routes/vault_calendar.py), checado
- * ao carregar e quando a aba volta a ficar visível. Os ids dispensados ficam em
- * sessionStorage para não reabrir o modal na mesma sessão.
- * Reexecutar: `POST /api/vault/calendar/events/{id}/fire?path=`.
+ * Missed scheduled tasks (the engine was down):
+ * `GET /api/vault/calendar/events/missed` (routes/vault_calendar.py), checked
+ * on load and when the tab becomes visible again. Dismissed ids are kept in
+ * sessionStorage so the modal does not reopen in the same session.
+ * Rerun: `POST /api/vault/calendar/events/{id}/fire?path=`.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";

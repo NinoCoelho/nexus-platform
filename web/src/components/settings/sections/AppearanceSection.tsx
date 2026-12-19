@@ -3,7 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Aparência: tema, densidade e tamanho da fonte (preferências locais do navegador).
+// Appearance: theme, density and font size (local browser preferences).
 
 import { useState } from "react";
 
@@ -21,7 +21,7 @@ import {
 
 type LangChoice = Lang | "auto";
 
-/** Idioma da interface: grava na conta; "auto" segue o navegador. Só aparece com o i18n ligado. */
+/** Interface language: saved to the account; "auto" follows the browser. Only shows when i18n is on. */
 function LanguagePicker() {
   const { t } = useT();
   const [choice, setChoice] = useState<LangChoice>(() => {

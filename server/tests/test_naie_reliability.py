@@ -3,17 +3,17 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""NAIE fase 3 (gateway): afinidade de sessão (3.1) e escada de escalonamento (3.2).
+"""NAIE phase 3 (gateway): session affinity (3.1) and escalation ladder (3.2).
 
-- planejador puro (escalation.plan_attempts): ordem da escada, limites, sem
-  repetição, local fail-closed, 4xx sem retry, nível de raciocínio da escalation;
-- store (session_routing_state) e config ([routing] max_total_attempts);
-- proxy: afinidade (loop de ferramentas, catraca de tier, reset por 2 falhas,
-  modelo inelegível, sem header, isolamento) e a escada com falhas injetadas.
+- pure planner (escalation.plan_attempts): ladder order, limits, no
+  repetition, local fail-closed, 4xx without retry, escalation reasoning level;
+- store (session_routing_state) and config ([routing] max_total_attempts);
+- proxy: affinity (tool loop, tier ratchet, reset after 2 failures,
+  ineligible model, no header, isolation) and the ladder with injected failures.
 
-Hermético, como test_naie_policies: store real em tmp_path e upstream
-MockTransport (o fake_llm/conftest sobem um uvicorn real e não injetam falha
-por modelo — aqui a falha é por NOME de modelo upstream)."""
+Hermetic, like test_naie_policies: real store in tmp_path and MockTransport
+upstream (fake_llm/conftest bring up a real uvicorn and do not inject failure
+per model — here the failure is by upstream model NAME)."""
 
 from __future__ import annotations
 
@@ -98,7 +98,7 @@ def test_max_total_below_one_still_has_primary() -> None:
 
 
 def test_no_model_repeats_except_single_retry() -> None:
-    # fallback == primário e candidatos repetindo primário/fallback
+    # fallback == primary and candidates repeating primary/fallback
     plan = _plan(_m("p"), _m("p"), [_m("p"), _m("f2"), _m("s")], None)
     assert plan == [("p", PRIMARY), ("p", SAME_MODEL_RETRY), ("f2", ESCALATION)]
     plan = _plan(_m("p"), _m("f"), [_m("p"), _m("f"), _m("s")], None)
@@ -119,15 +119,15 @@ def test_local_only_is_fail_closed() -> None:
         return e.name in local
 
     kw = {"local_only": True, "is_local": is_local}
-    # fallback e candidatos cloud caem; escalation só de candidatos locais
+    # fallback and cloud candidates drop; escalation only from local candidates
     plan = _plan(_m("p"), _m("cloud"), [_m("cloud2"), _m("l2")], None, **kw)
     assert plan == [("p", PRIMARY), ("p", SAME_MODEL_RETRY), ("l2", ESCALATION)]
-    # sem candidato local: nenhuma escalation (nunca cloud)
+    # no local candidate: no escalation (never cloud)
     plan = _plan(_m("p"), _m("cloud"), [_m("cloud2")], None, **kw)
     assert plan == [("p", PRIMARY), ("p", SAME_MODEL_RETRY)]
-    # primário não-local numa estratégia local: nada a executar
+    # non-local primary in a local strategy: nothing to execute
     assert _plan(_m("cloud"), None, [_m("l2")], None, **kw) == []
-    # sem is_local nada conta como local
+    # without is_local nothing counts as local
     assert _plan(_m("p"), None, [], None, local_only=True) == []
 
 
@@ -145,14 +145,14 @@ def test_escalated_reasoning() -> None:
     full = _m("s", ("low", "medium", "high", "max"))
     assert escalated_reasoning("low", full) == "medium"
     assert escalated_reasoning("high", full) == "max"
-    assert escalated_reasoning("max", full) is None  # já no teto
+    assert escalated_reasoning("max", full) is None  # already at the ceiling
     assert escalated_reasoning("off", full) == "low"
     assert escalated_reasoning(None, full) == "high"  # base presumida: medium
     assert escalated_reasoning("auto", full) == "high"
     capped = _m("c", ("low", "medium"))
     assert escalated_reasoning("low", capped) == "medium"
-    assert escalated_reasoning("medium", capped) is None  # nunca acima do máximo dele
-    assert escalated_reasoning("low", _m("plain")) is None  # sem raciocínio
+    assert escalated_reasoning("medium", capped) is None  # never above its maximum
+    assert escalated_reasoning("low", _m("plain")) is None  # no reasoning
 
 
 def test_plan_carries_reasoning_override_only_on_escalation() -> None:
@@ -162,7 +162,7 @@ def test_plan_carries_reasoning_override_only_on_escalation() -> None:
     assert [a.reasoning_override for a in plan] == [None, None, None, "medium"]
 
 
-# ── store / migração / config ────────────────────────────────────────────────
+# ── store / migration / config ────────────────────────────────────────────────
 
 
 def test_session_routing_store_roundtrip(tmp_path: Path) -> None:
@@ -179,24 +179,24 @@ def test_session_routing_store_roundtrip(tmp_path: Path) -> None:
     store.upsert_session_routing("u1", "s1", "auto", selected_model="c", fail_count=1)
     row = store.get_session_routing("u1", "s1", "auto")
     assert row["selected_model"] == "c" and row["fail_count"] == 1 and row["fallback_model"] is None
-    # chaves de pedido distintas são linhas distintas
+    # distinct request keys are distinct rows
     store.upsert_session_routing("u1", "s1", "strategy:economy", selected_model="z")
     store.upsert_session_routing("u2", "s1", "auto", selected_model="y")
     assert store.clear_session_routing("u1", "s1", "auto") == 1
     assert store.get_session_routing("u1", "s1", "strategy:economy") is not None
-    assert store.clear_session_routing("u1", "s1") == 1  # todas as chaves da sessão
-    assert store.get_session_routing("u2", "s1", "auto") is not None  # outro usuário intacto
+    assert store.clear_session_routing("u1", "s1") == 1  # all the keys of the session
+    assert store.get_session_routing("u2", "s1", "auto") is not None  # other user untouched
 
 
 def test_session_routing_migration_idempotent(tmp_path: Path) -> None:
     db = tmp_path / "platform.db"
     PlatformStore(db)
     conn = sqlite3.connect(db)
-    conn.execute("DROP TABLE session_routing_state")  # banco anterior à fase 3
+    conn.execute("DROP TABLE session_routing_state")  # database prior to phase 3
     conn.commit()
     conn.close()
     store = PlatformStore(db)  # recria
-    PlatformStore(db)  # e rodar de novo é no-op
+    PlatformStore(db)  # and running again is a no-op
     store.upsert_session_routing("u", "s", "auto", selected_model="m")
     assert store.get_session_routing("u", "s", "auto")["selected_model"] == "m"
 
@@ -221,13 +221,13 @@ def test_config_max_total_attempts(
     assert PlatformConfig.load().max_total_attempts == expected
 
 
-# ── upstream com falha injetada por modelo ───────────────────────────────────
+# ── upstream with failure injected per model ───────────────────────────────────
 
 
 class _Up:
-    """Upstream MockTransport: `dead` = modelos upstream que SEMPRE falham
-    (status em `dead_status`); `flaky` = modelo → quantas primeiras chamadas
-    falham. Grava o corpo inteiro de cada chamada."""
+    """MockTransport upstream: `dead` = upstream models that ALWAYS fail
+    (status in `dead_status`); `flaky` = model → how many of the first calls
+    fail. Records the whole body of each call."""
 
     def __init__(
         self,
@@ -281,8 +281,8 @@ def _set(store: PlatformStore, name: str, **cols: Any) -> None:
 
 
 def _tiered(tmp_path: Path, up: _Up, **kw: Any) -> SimpleNamespace:
-    """cheap (economy) · mid · smart (performance); sem router_config ⇒ o
-    `auto` classifica o turno e o tier escolhe a policy."""
+    """cheap (economy) · mid · smart (performance); without router_config ⇒ `auto`
+    classifies the turn and the tier picks the policy."""
     p = _llm_platform(
         tmp_path,
         models=[
@@ -339,7 +339,7 @@ def _source(resp: Any) -> str:
     return resp.headers[ROUTE_SOURCE_HEADER]
 
 
-# ── 3.1 afinidade de sessão ──────────────────────────────────────────────────
+# ── 3.1 session affinity ──────────────────────────────────────────────────
 
 
 async def test_tool_loop_reuses_stored_model(tmp_path: Path) -> None:
@@ -347,12 +347,12 @@ async def test_tool_loop_reuses_stored_model(tmp_path: Path) -> None:
     p = _tiered(tmp_path, up)
     r1 = await _call(p, SIMPLE)
     assert up.models == ["cheap"] and _source(r1) == "classified"
-    # o loop de ferramentas carrega conteúdo "complexo", mas o modelo não muda
+    # the tool loop carries "complex" content, but the model does not change
     r2 = await _call(p, TOOL_LOOP)
     assert up.models == ["cheap", "cheap"] and _source(r2) == "affinity"
     row = p.store.get_session_routing("u1", "s1", "auto")
     assert row["selected_model"] == "cheap" and row["tier"] == "simple"
-    # sem a afinidade o mesmo pedido iria ao modelo forte
+    # without affinity the same request would go to the strong model
     r3 = await _call(p, TOOL_LOOP, session="outra")
     assert up.models[-1] == "smart" and _source(r3) == "classified"
 
@@ -361,13 +361,13 @@ async def test_fresh_message_ratchets_up_and_never_down(tmp_path: Path) -> None:
     up = _Up()
     p = _tiered(tmp_path, up)
     assert _source(await _call(p, SIMPLE)) == "classified"  # cheap, tier simple
-    r = await _call(p, COMPLEX)  # tier subiu ⇒ escala e grava
+    r = await _call(p, COMPLEX)  # tier rose ⇒ escalates and records
     assert up.models[-1] == "smart" and _source(r) == "classified"
     row = p.store.get_session_routing("u1", "s1", "auto")
     assert row["selected_model"] == "smart" and row["tier"] == "complex"
-    r = await _call(p, SIMPLE)  # tier menor ⇒ mantém (sem rebaixar)
+    r = await _call(p, SIMPLE)  # lower tier ⇒ keeps (no downgrade)
     assert up.models[-1] == "smart" and _source(r) == "affinity"
-    r = await _call(p, COMPLEX)  # tier igual ⇒ mantém
+    r = await _call(p, COMPLEX)  # same tier ⇒ keeps
     assert up.models[-1] == "smart" and _source(r) == "affinity"
     assert p.store.get_session_routing("u1", "s1", "auto")["tier"] == "complex"
 
@@ -379,15 +379,15 @@ async def test_two_consecutive_failures_reset_the_row(tmp_path: Path) -> None:
     r = await _call(p, SIMPLE)  # cheap, cheap(retry), mid (fallback)
     assert up.models == ["cheap", "cheap", "mid"] and r.status_code == 200
     assert store.get_session_routing("u1", "s1", "auto")["fail_count"] == 1
-    r = await _call(p, SIMPLE)  # ainda afinidade: 1 falha não descarta
+    r = await _call(p, SIMPLE)  # still affinity: 1 failure does not discard
     assert _source(r) == "affinity"
     row = store.get_session_routing("u1", "s1", "auto")
     assert row["selected_model"] == "cheap" and row["fail_count"] == 2
-    up.dead.clear()  # o modelo voltou — mas a linha já era
+    up.dead.clear()  # the model came back — but the row is already gone
     r = await _call(p, SIMPLE)
     assert _source(r) == "classified"
     assert store.get_session_routing("u1", "s1", "auto")["fail_count"] == 0
-    # sucesso limpo do primário zera a contagem em turnos seguintes
+    # a clean success of the primary resets the count on following turns
     assert _source(await _call(p, SIMPLE)) == "affinity"
 
 
@@ -396,7 +396,7 @@ async def test_clean_primary_success_resets_fail_count(tmp_path: Path) -> None:
     p = _tiered(tmp_path, up)
     await _call(p, SIMPLE)
     assert p.store.get_session_routing("u1", "s1", "auto")["fail_count"] == 1
-    await _call(p, SIMPLE)  # cheap saudável de primeira
+    await _call(p, SIMPLE)  # cheap healthy on the first try
     assert p.store.get_session_routing("u1", "s1", "auto")["fail_count"] == 0
 
 
@@ -424,7 +424,7 @@ async def test_group_gate_and_vision_drop_stored_model(tmp_path: Path) -> None:
     ]}]
     r = await _call(p, [*image, {"role": "assistant", "content": "x"},
                         {"role": "tool", "tool_call_id": "c", "content": "ok"}])
-    assert _source(r) == "classified" and up.models[-1] == "mid"  # cheap sem visão
+    assert _source(r) == "classified" and up.models[-1] == "mid"  # cheap without vision
 
     p2 = _tiered(tmp_path / "g", _Up(), plan_flags={"models": ["cheap", "mid", "smart"]})
     await _call(p2, SIMPLE)
@@ -441,7 +441,7 @@ async def test_reasoning_request_drops_model_without_reasoning(tmp_path: Path) -
     _set(p.store, "mid", reasoning_levels=["low", "high"])
     await _call(p, SIMPLE)
     assert up.models == ["cheap"]
-    r = await _call(p, SIMPLE, reasoning="high")  # cheap não raciocina
+    r = await _call(p, SIMPLE, reasoning="high")  # cheap does not reason
     assert _source(r) == "classified" and up.models[-1] == "mid"
 
 
@@ -450,7 +450,7 @@ async def test_no_affinity_without_session_header(tmp_path: Path) -> None:
     p = _tiered(tmp_path, up)
     r1 = await _call(p, SIMPLE, session=None)
     r2 = await _call(p, COMPLEX, session=None)
-    r3 = await _call(p, SIMPLE, session=None)  # sem memória: volta ao modelo barato
+    r3 = await _call(p, SIMPLE, session=None)  # no memory: back to the cheap model
     assert up.models == ["cheap", "smart", "cheap"]
     assert {_source(r) for r in (r1, r2, r3)} == {"classified"}
     assert p.store._conn.execute("SELECT COUNT(*) FROM session_routing_state").fetchone()[0] == 0
@@ -463,11 +463,11 @@ async def test_affinity_isolated_by_user_and_session(tmp_path: Path) -> None:
     p.supervisor._tokens["tok-2"] = SimpleNamespace(user_id="u2")
     await _call(p, COMPLEX)  # u1/s1 → smart
     assert up.models[-1] == "smart"
-    await _call(p, SIMPLE, token="tok-2")  # u2/s1: sem herança
+    await _call(p, SIMPLE, token="tok-2")  # u2/s1: no inheritance
     assert up.models[-1] == "cheap"
-    await _call(p, SIMPLE, session="s2")  # u1/s2: sem herança
+    await _call(p, SIMPLE, session="s2")  # u1/s2: no inheritance
     assert up.models[-1] == "cheap"
-    await _call(p, SIMPLE)  # u1/s1 mantém o seu
+    await _call(p, SIMPLE)  # u1/s1 keeps its own
     assert up.models[-1] == "smart"
     n = p.store._conn.execute("SELECT COUNT(*) FROM session_routing_state").fetchone()[0]
     assert n == 3
@@ -479,14 +479,14 @@ async def test_requested_key_is_a_separate_row_and_pinned_is_not_stored(tmp_path
     p = _tiered(tmp_path, up)
     p.store.set_strategy("balanced", "mid", None)  # fixada
     await _call(p, COMPLEX)  # auto
-    await _call(p, SIMPLE, model="strategy:economy")  # policy sem modelo fixado
+    await _call(p, SIMPLE, model="strategy:economy")  # policy without a pinned model
     keys = {
         r[0] for r in p.store._conn.execute("SELECT requested_key FROM session_routing_state")
     }
     assert keys == {"auto", "strategy:economy"}
-    # a linha "auto" (smart) não vaza para a chave strategy:economy
+    # the "auto" row (smart) does not leak into the strategy:economy key
     assert p.store.get_session_routing("u1", "s1", "strategy:economy")["selected_model"] == "cheap"
-    # fixada e nome explícito: estáveis por construção, nada é gravado
+    # pinned and explicit name: stable by construction, nothing is written
     r = await _call(p, SIMPLE, model="strategy:balanced")
     assert _source(r) == "pinned" and up.models[-1] == "mid"
     r = await _call(p, SIMPLE, model="smart")
@@ -512,7 +512,7 @@ async def test_local_strategy_affinity_never_reuses_cloud_model(tmp_path: Path) 
     _set(p.store, "cheap", provider_id=box["id"])
     await _call(p, SIMPLE, model="strategy:local")
     assert up.models == ["cheap"]
-    # plantada à força: modelo cloud guardado sob a chave da estratégia local
+    # forcibly planted: cloud model stored under the local strategy key
     p.store.upsert_session_routing(
         "u1", "s1", "strategy:local", selected_model="smart", tier="advanced"
     )
@@ -520,12 +520,12 @@ async def test_local_strategy_affinity_never_reuses_cloud_model(tmp_path: Path) 
     assert up.models[-1] == "cheap"
 
 
-# ── 3.2 escada no proxy ──────────────────────────────────────────────────────
+# ── 3.2 ladder in the proxy ──────────────────────────────────────────────────
 
 
 def _ladder(tmp_path: Path, up: _Up, **kw: Any) -> SimpleNamespace:
-    """primary (default, roteador) · backup (fallback do roteador) · strong
-    (melhor qualidade, raciocina). Só primary/backup entram na escolha direta."""
+    """primary (default, router) · backup (router fallback) · strong
+    (best quality, reasons). Only primary/backup enter the direct choice."""
     p = _llm_platform(
         tmp_path,
         models=[
@@ -553,7 +553,7 @@ async def test_primary_fails_once_retry_same_model_succeeds(tmp_path: Path) -> N
 
 
 async def test_transport_failure_retries_same_model(tmp_path: Path) -> None:
-    up = _Up(flaky={"primary": 1}, status=0)  # status 0 = erro de transporte
+    up = _Up(flaky={"primary": 1}, status=0)  # status 0 = transport error
     p = _ladder(tmp_path, up)
     r = await _call(p, SIMPLE, session=None)
     assert r.status_code == 200 and up.models == ["primary", "primary"]
@@ -583,7 +583,7 @@ async def test_both_dead_escalates_with_higher_reasoning(tmp_path: Path) -> None
     assert r.status_code == 200
     assert up.models == ["primary", "primary", "backup", "strong"]
     assert r.headers[ATTEMPTS_HEADER] == "4"
-    # só a escalation sobe o nível: low → medium (primary/backup não raciocinam)
+    # only the escalation raises the level: low → medium (primary/backup do not reason)
     assert [b.get("reasoning_effort") for b in up.bodies] == [None, None, None, "medium"]
     assert r.headers["x-nexus-reasoning-effective"] == "medium"
     assert p.quota.reconciled[0]["model"] == "strong"
@@ -648,7 +648,7 @@ async def test_explicit_model_retries_but_never_escalates(tmp_path: Path) -> Non
     up = _Up(dead=("primary", "backup"))
     p = _ladder(tmp_path, up)
     r = await _call(p, SIMPLE, model="primary", session=None)
-    # retry no mesmo modelo + fallback configurado; "strong" nunca (o pin vale)
+    # retry on the same model + configured fallback; "strong" never (the pin holds)
     assert r.status_code == 500 and up.models == ["primary", "primary", "backup"]
     assert _source(r) == "explicit" and r.headers[ATTEMPTS_HEADER] == "3"
 
@@ -679,11 +679,11 @@ async def test_local_strategy_ladder_is_fail_closed(tmp_path: Path) -> None:
     _set(p.store, "l2", provider_id=box["id"])
     _set(p.store, "cloud", quality={"general": 1.0})
     r = await _call(p, SIMPLE, model="strategy:local", session=None)
-    # primário, retry, fallback local — a escalation só teria locais (já tentados)
+    # primary, retry, local fallback — escalation would only have locals (already tried)
     assert r.status_code == 500 and "cloud" not in up.models
     assert up.models == ["l1", "l1", "l2"]
 
-    # um único modelo local: só o retry; nunca cloud
+    # a single local model: only the retry; never cloud
     up2 = _Up(dead=("l1",))
     p2 = _llm_platform(
         tmp_path / "b",
@@ -733,7 +733,7 @@ async def test_usage_keeps_real_upstream_of_the_serving_attempt(tmp_path: Path) 
     assert up.models[-1] == "backup-upstream-v2"
 
 
-# ── limpar contexto zera a afinidade de roteamento ───────────────────────────
+# ── clearing the context zeroes the routing affinity ───────────────────────────
 @pytest.mark.parametrize(
     "method,path,status,cleared",
     [
@@ -742,7 +742,7 @@ async def test_usage_keeps_real_upstream_of_the_serving_attempt(tmp_path: Path) 
         ("DELETE", "sessions/s1", 200, True),
         ("POST", "sessions/s1/clear-context", 500, False),  # falhou: nada some
         ("GET", "sessions/s1", 200, False),
-        ("POST", "sessions/s1/rollback", 200, False),  # retroceder mantém o modelo
+        ("POST", "sessions/s1/rollback", 200, False),  # rewinding keeps the model
         ("DELETE", "sessions/s1/messages/3", 200, False),
     ],
 )
@@ -757,7 +757,7 @@ def test_clear_context_resets_affinity(method: str, path: str, status: int, clea
     assert calls == ([("u1", "s1")] if cleared else [])
 
 
-# ── classificação do turno vai nos headers (UI amigável, sem expor modelo) ───
+# ── turn classification goes in the headers (friendly UI, without exposing the model) ───
 
 
 async def test_response_carries_tier_and_domain_headers(tmp_path: Path) -> None:
@@ -765,17 +765,17 @@ async def test_response_carries_tier_and_domain_headers(tmp_path: Path) -> None:
     p = _tiered(tmp_path, up)
     r1 = await _call(p, SIMPLE)
     assert r1.headers[TIER_HEADER] == "simple" and r1.headers[DOMAIN_HEADER]
-    # com afinidade o header reflete o tier guardado, não o do conteúdo do loop
+    # with affinity the header reflects the stored tier, not the loop content's
     r2 = await _call(p, TOOL_LOOP)
     assert r2.headers[TIER_HEADER] == "simple"
-    # streaming: os headers saem antes do 1º token
+    # streaming: the headers go out before the 1st token
     r3 = await _call(p, COMPLEX, stream=True, session="s-stream")
     assert r3.headers[TIER_HEADER] in {"complex", "advanced"}
 
 
 async def test_affinity_keeps_model_and_tier_but_reports_the_current_domain(tmp_path: Path) -> None:
-    """A dica/auditoria descrevem a mensagem atual: depois de "oi" (general), um pedido de
-    código curto reaproveita o modelo, mas o domínio visto é `coding` — não o da 1ª fala."""
+    """The hint/audit describe the current message: after "oi" (general), a short
+    code request reuses the model, but the domain seen is `coding` — not the 1st utterance's."""
     up = _Up()
     p = _tiered(tmp_path, up)
     r1 = await _call(p, SIMPLE)

@@ -3,20 +3,20 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! Hooks, modo B: receptor HTTP no próprio satélite (máquina de borda, exposta à internet).
+//! Hooks, mode B: HTTP receiver in the satellite itself (edge machine, exposed to the internet).
 //!
-//! `POST /hook/<nome>` com HMAC-SHA256 por hook. O evento cai no MESMO spool do modo A
-//! (`hooks::enqueue`) e segue pelo relay já aberto: o receptor não fala com o gateway nem roda LLM.
+//! `POST /hook/<name>` with per-hook HMAC-SHA256. The event lands in the SAME spool as mode A
+//! (`hooks::enqueue`) and goes out over the already-open relay: the receiver does not talk to the gateway nor run an LLM.
 //!
-//! Defesas (cada uma com teste): segredo por hook (compare em tempo constante, hook desconhecido
-//! responde igual a assinatura ruim), timestamp ±300s + nonce de uso único (replay), corpo ≤ 256 KiB
-//! com Content-Length obrigatório, timeouts de leitura, limite de taxa e de falhas por IP, allowlist
-//! de IP/CIDR, teto de conexões simultâneas, e TLS OBRIGATÓRIO para qualquer bind fora do loopback.
+//! Defenses (each with a test): per-hook secret (constant-time compare, unknown hook
+//! answers the same as a bad signature), timestamp ±300s + single-use nonce (replay), body ≤ 256 KiB
+//! with mandatory Content-Length, read timeouts, rate limit and per-IP failure limit, IP/CIDR allowlist,
+//! cap on simultaneous connections, and TLS MANDATORY for any bind outside loopback.
 //!
-//! Configuração: `<data>/hooks/receiver.json` (0600). Segredos: `nexus-satellite hook secret <nome>`.
+//! Configuration: `<data>/hooks/receiver.json` (0600). Secrets: `nexus-satellite hook secret <name>`.
 //!
-//! Assinatura: `X-Nexus-Signature: sha256=<hex>` = HMAC(secret, "<ts>.<nonce>.<corpo>"), com
-//! `X-Nexus-Timestamp` (segundos Unix) e `X-Nexus-Nonce` ([A-Za-z0-9_-]{16,64}).
+//! Signature: `X-Nexus-Signature: sha256=<hex>` = HMAC(secret, "<ts>.<nonce>.<body>"), with
+//! `X-Nexus-Timestamp` (Unix seconds) and `X-Nexus-Nonce` ([A-Za-z0-9_-]{16,64}).
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::net::IpAddr;
@@ -52,7 +52,7 @@ pub struct ReceiverConfig {
     pub bind: String,
     pub tls_cert: String,
     pub tls_key: String,
-    /// IPs ou CIDRs aceitos; vazio = qualquer origem (a assinatura continua exigida).
+    /// Accepted IPs or CIDRs; empty = any origin (the signature is still required).
     pub allow_ips: Vec<String>,
     pub hooks: BTreeMap<String, HookSecret>,
 }
@@ -91,19 +91,19 @@ pub fn save_config(data_dir: &Path, cfg: &ReceiverConfig) -> std::io::Result<()>
     std::fs::rename(tmp, config_path(data_dir))
 }
 
-/// Gera (ou rotaciona) o segredo de um hook e devolve-o em hex. Só aparece aqui, uma vez.
+/// Generates (or rotates) a hook's secret and returns it in hex. It only appears here, once.
 pub fn new_secret(data_dir: &Path, hook: &str) -> Result<String, String> {
     if !valid_hook_name(hook) {
-        return Err(format!("nome de hook inválido '{hook}'"));
+        return Err(format!("invalid hook name '{hook}'"));
     }
     if hook.starts_with(crate::sensors::HOOK_PREFIX) {
-        return Err(format!("o prefixo '{}' é reservado aos sensores locais", crate::sensors::HOOK_PREFIX));
+        return Err(format!("the prefix '{}' is reserved for local sensors", crate::sensors::HOOK_PREFIX));
     }
     let mut cfg = load_config(data_dir).unwrap_or_default();
     let bytes: [u8; 32] = rand::random();
     let secret = to_hex(&bytes);
     cfg.hooks.insert(hook.to_string(), HookSecret { secret: secret.clone() });
-    save_config(data_dir, &cfg).map_err(|e| format!("não foi possível gravar a configuração: {e}"))?;
+    save_config(data_dir, &cfg).map_err(|e| format!("could not write the configuration: {e}"))?;
     Ok(secret)
 }
 
@@ -118,14 +118,14 @@ fn from_hex(s: &str) -> Option<Vec<u8>> {
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect()
 }
 
-/// `true` se `ip` casa com `rule` (IP exato ou CIDR).
+/// `true` if `ip` matches `rule` (exact IP or CIDR).
 pub fn ip_matches(rule: &str, ip: IpAddr) -> bool {
     let (net, bits) = match rule.split_once('/') {
         Some((n, b)) => (n, b.parse::<u32>().ok()),
         None => (rule, None),
     };
     let Ok(net) = net.trim().parse::<IpAddr>() else { return false };
-    // IPv4 mapeado em IPv6 (::ffff:a.b.c.d) vale como o IPv4.
+    // IPv4 mapped into IPv6 (::ffff:a.b.c.d) counts as the IPv4.
     let norm = |a: IpAddr| match a {
         IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(IpAddr::V6(v6)),
         v4 => v4,
@@ -166,7 +166,7 @@ fn signing_input(ts: &str, nonce: &str, body: &[u8]) -> Vec<u8> {
     m
 }
 
-/// Assinatura esperada (para o remetente e para os testes).
+/// Expected signature (for the sender and for the tests).
 pub fn sign(secret_hex: &str, ts: i64, nonce: &str, body: &[u8]) -> String {
     let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, secret_hex.as_bytes());
     let tag = ring::hmac::sign(&key, &signing_input(&ts.to_string(), nonce, body));
@@ -177,7 +177,7 @@ fn valid_nonce(n: &str) -> bool {
     (16..=64).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// Estado compartilhado: nonces vistos, taxa e falhas por IP, conexões em curso.
+/// Shared state: nonces seen, per-IP rate and failures, connections in flight.
 #[derive(Default)]
 pub struct Guard {
     nonces: Mutex<HashMap<String, Instant>>,
@@ -201,7 +201,7 @@ fn window_count(map: &Mutex<HashMap<IpAddr, VecDeque<Instant>>>, ip: IpAddr, now
 }
 
 impl Guard {
-    /// Registra o pedido; `false` = IP acima do limite de taxa ou de falhas.
+    /// Records the request; `false` = IP above the rate or failure limit.
     pub fn admit(&self, ip: IpAddr, now: Instant) -> bool {
         if window_count(&self.fails, ip, now, false) >= FAILS_PER_MIN {
             return false;
@@ -213,7 +213,7 @@ impl Guard {
         window_count(&self.fails, ip, now, true);
     }
 
-    /// Consome o nonce; `false` se já foi usado (replay) ou o cache está saturado.
+    /// Consumes the nonce; `false` if it was already used (replay) or the cache is saturated.
     pub fn use_nonce(&self, nonce: &str, now: Instant) -> bool {
         let mut m = self.nonces.lock().unwrap_or_else(|e| e.into_inner());
         m.retain(|_, t| now.duration_since(*t) < NONCE_TTL);
@@ -244,52 +244,52 @@ async fn read_request<S: AsyncRead + Unpin>(s: &mut S) -> Result<Request, ReadEr
             break p;
         }
         if buf.len() > MAX_HEADER_BYTES {
-            return Err(ReadErr::Status(431, "cabeçalhos grandes demais"));
+            return Err(ReadErr::Status(431, "headers too large"));
         }
         let n = match tokio::time::timeout(READ_TIMEOUT, s.read(&mut chunk)).await {
-            Err(_) => return Err(ReadErr::Status(408, "tempo esgotado")),
+            Err(_) => return Err(ReadErr::Status(408, "timed out")),
             Ok(Err(_)) | Ok(Ok(0)) => return Err(ReadErr::Closed),
             Ok(Ok(n)) => n,
         };
         buf.extend_from_slice(&chunk[..n]);
     };
-    let head = std::str::from_utf8(&buf[..end]).map_err(|_| ReadErr::Status(400, "cabeçalhos inválidos"))?;
+    let head = std::str::from_utf8(&buf[..end]).map_err(|_| ReadErr::Status(400, "invalid headers"))?;
     let mut lines = head.split("\r\n");
     let mut rl = lines.next().unwrap_or("").split(' ');
     let (method, path, ver) = (rl.next().unwrap_or(""), rl.next().unwrap_or(""), rl.next().unwrap_or(""));
     if !ver.starts_with("HTTP/1.") {
-        return Err(ReadErr::Status(400, "requisição inválida"));
+        return Err(ReadErr::Status(400, "invalid request"));
     }
     if method != "POST" {
         return Err(ReadErr::Status(405, "use POST"));
     }
     let mut headers = HashMap::new();
     for l in lines {
-        let Some((k, v)) = l.split_once(':') else { return Err(ReadErr::Status(400, "cabeçalho inválido")) };
+        let Some((k, v)) = l.split_once(':') else { return Err(ReadErr::Status(400, "invalid header")) };
         headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
     }
     if headers.contains_key("transfer-encoding") {
-        return Err(ReadErr::Status(400, "Transfer-Encoding não suportado; envie Content-Length"));
+        return Err(ReadErr::Status(400, "Transfer-Encoding not supported; send Content-Length"));
     }
     let Some(len) = headers.get("content-length").and_then(|v| v.parse::<usize>().ok()) else {
-        return Err(ReadErr::Status(411, "Content-Length obrigatório"));
+        return Err(ReadErr::Status(411, "Content-Length required"));
     };
     if len > MAX_PAYLOAD_BYTES {
         return Err(ReadErr::Status(413, "corpo grande demais"));
     }
     let mut body = buf[end + 4..].to_vec();
     if body.len() > len {
-        return Err(ReadErr::Status(400, "corpo maior que Content-Length"));
+        return Err(ReadErr::Status(400, "body larger than Content-Length"));
     }
     while body.len() < len {
         let n = match tokio::time::timeout(READ_TIMEOUT, s.read(&mut chunk)).await {
-            Err(_) => return Err(ReadErr::Status(408, "tempo esgotado")),
+            Err(_) => return Err(ReadErr::Status(408, "timed out")),
             Ok(Err(_)) | Ok(Ok(0)) => return Err(ReadErr::Closed),
             Ok(Ok(n)) => n,
         };
         body.extend_from_slice(&chunk[..n]);
         if body.len() > len {
-            return Err(ReadErr::Status(400, "corpo maior que Content-Length"));
+            return Err(ReadErr::Status(400, "body larger than Content-Length"));
         }
     }
     Ok(Request { path: path.to_string(), headers, body })
@@ -318,7 +318,7 @@ async fn respond<S: AsyncWrite + Unpin>(s: &mut S, code: u16, msg: &str) {
     let _ = s.shutdown().await;
 }
 
-/// Atende UMA requisição. Devolve o código HTTP (para os testes e o audit).
+/// Handles ONE request. Returns the HTTP status code (for the tests and the audit).
 pub async fn handle<S: AsyncRead + AsyncWrite + Unpin>(
     s: &mut S,
     peer: IpAddr,
@@ -330,11 +330,11 @@ pub async fn handle<S: AsyncRead + AsyncWrite + Unpin>(
     let now = Instant::now();
     if !ip_allowed(&cfg.allow_ips, peer) {
         audit(json!({"event": "hook_http_refused", "reason": "ip_not_allowed", "ip": peer.to_string()}));
-        respond(s, 403, "origem não permitida").await;
+        respond(s, 403, "origin not allowed").await;
         return 403;
     }
     if !guard.admit(peer, now) {
-        respond(s, 429, "muitas requisições").await;
+        respond(s, 429, "too many requests").await;
         return 429;
     }
     let req = match read_request(s).await {
@@ -349,7 +349,7 @@ pub async fn handle<S: AsyncRead + AsyncWrite + Unpin>(
     let hook = req.path.strip_prefix("/hook/").unwrap_or("");
     let hdr = |k: &str| req.headers.get(k).map(String::as_str).unwrap_or("");
     let (ts_s, nonce, sig) = (hdr("x-nexus-timestamp"), hdr("x-nexus-nonce"), hdr("x-nexus-signature"));
-    // Hook desconhecido e assinatura ruim respondem IGUAL (não revela quais hooks existem).
+    // Unknown hook and bad signature answer THE SAME (does not reveal which hooks exist).
     let known = (valid_hook_name(hook) && !hook.starts_with(crate::sensors::HOOK_PREFIX)).then(|| cfg.hooks.get(hook)).flatten();
     let secret = known.map(|h| h.secret.as_str()).unwrap_or("0000000000000000");
     let ts = ts_s.parse::<i64>().ok();
@@ -362,13 +362,13 @@ pub async fn handle<S: AsyncRead + AsyncWrite + Unpin>(
     if !(known.is_some() && mac_ok && fresh && valid_nonce(nonce)) {
         guard.note_failure(peer, now);
         audit(json!({"event": "hook_http_refused", "reason": "bad_auth", "hook": hook.chars().take(64).collect::<String>(), "ip": peer.to_string()}));
-        respond(s, 401, "assinatura inválida").await;
+        respond(s, 401, "invalid signature").await;
         return 401;
     }
     if !guard.use_nonce(nonce, now) {
         guard.note_failure(peer, now);
         audit(json!({"event": "hook_http_refused", "reason": "replay", "hook": hook, "ip": peer.to_string()}));
-        respond(s, 401, "assinatura inválida").await;
+        respond(s, 401, "invalid signature").await;
         return 401;
     }
     match enqueue(data_dir, hook, &req.body) {
@@ -384,21 +384,21 @@ pub async fn handle<S: AsyncRead + AsyncWrite + Unpin>(
     }
 }
 
-/// Valida a configuração; devolve o motivo se o receptor NÃO deve subir.
+/// Validates the configuration; returns the reason if the receiver must NOT start.
 pub fn check_config(cfg: &ReceiverConfig) -> Result<std::net::SocketAddr, String> {
     if cfg.hooks.is_empty() {
-        return Err("nenhum hook com segredo (use: nexus-satellite hook secret <nome>)".into());
+        return Err("no hook with a secret (use: nexus-satellite hook secret <name>)".into());
     }
-    let addr: std::net::SocketAddr = cfg.bind.parse().map_err(|_| format!("bind inválido '{}'", cfg.bind))?;
+    let addr: std::net::SocketAddr = cfg.bind.parse().map_err(|_| format!("invalid bind '{}'", cfg.bind))?;
     let tls = !cfg.tls_cert.is_empty() && !cfg.tls_key.is_empty();
     if !addr.ip().is_loopback() && !tls {
-        return Err(format!("bind {addr} fora do loopback exige tls_cert e tls_key (TLS é obrigatório)"));
+        return Err(format!("bind {addr} outside loopback requires tls_cert and tls_key (TLS is mandatory)"));
     }
     if let Some(n) = cfg.hooks.keys().find(|n| n.starts_with(crate::sensors::HOOK_PREFIX)) {
-        return Err(format!("hook '{n}': o prefixo '{}' é reservado aos sensores locais", crate::sensors::HOOK_PREFIX));
+        return Err(format!("hook '{n}': the prefix '{}' is reserved for local sensors", crate::sensors::HOOK_PREFIX));
     }
     if cfg.hooks.values().any(|h| h.secret.len() < 32) {
-        return Err("segredo curto demais (rode hook secret de novo)".into());
+        return Err("secret too short (run hook secret again)".into());
     }
     Ok(addr)
 }
@@ -409,7 +409,7 @@ fn tls_acceptor(cert: &str, key: &str) -> Result<tokio_rustls::TlsAcceptor, Stri
     let mut cr = std::io::BufReader::new(std::fs::File::open(cert).map_err(|e| format!("tls_cert: {e}"))?);
     let chain = certs(&mut cr).collect::<Result<Vec<_>, _>>().map_err(|e| format!("tls_cert: {e}"))?;
     let mut kr = std::io::BufReader::new(std::fs::File::open(key).map_err(|e| format!("tls_key: {e}"))?);
-    let key = private_key(&mut kr).map_err(|e| format!("tls_key: {e}"))?.ok_or("tls_key: nenhuma chave privada")?;
+    let key = private_key(&mut kr).map_err(|e| format!("tls_key: {e}"))?.ok_or("tls_key: no private key")?;
     let cfg = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
         .with_safe_default_protocol_versions()
         .map_err(|e| e.to_string())?
@@ -419,14 +419,14 @@ fn tls_acceptor(cert: &str, key: &str) -> Result<tokio_rustls::TlsAcceptor, Stri
     Ok(tokio_rustls::TlsAcceptor::from(Arc::new(cfg)))
 }
 
-/// Sobe o receptor se houver configuração válida. Não faz nada (e não falha) se não houver.
+/// Starts the receiver if there is a valid configuration. Does nothing (and does not fail) if there is none.
 pub async fn serve(core: Arc<crate::core::Core>) {
     let data_dir = core.data_dir.clone();
     let Some(cfg) = load_config(&data_dir) else { return };
     let addr = match check_config(&cfg) {
         Ok(a) => a,
         Err(e) => {
-            crate::warn!("receptor de hooks desligado: {e}");
+            crate::warn!("hooks receiver turned off: {e}");
             return;
         }
     };
@@ -436,7 +436,7 @@ pub async fn serve(core: Arc<crate::core::Core>) {
         match tls_acceptor(&cfg.tls_cert, &cfg.tls_key) {
             Ok(a) => Some(a),
             Err(e) => {
-                crate::warn!("receptor de hooks desligado: {e}");
+                crate::warn!("hooks receiver turned off: {e}");
                 return;
             }
         }
@@ -444,15 +444,15 @@ pub async fn serve(core: Arc<crate::core::Core>) {
     let listener = match tokio::net::TcpListener::bind(addr).await {
         Ok(l) => l,
         Err(e) => {
-            crate::warn!("receptor de hooks: não foi possível ouvir em {addr}: {e}");
+            crate::warn!("hooks receiver: could not listen on {addr}: {e}");
             return;
         }
     };
-    crate::info!("receptor de hooks em {addr} (tls: {})", acceptor.is_some());
+    crate::info!("hooks receiver on {addr} (tls: {})", acceptor.is_some());
     let (cfg, guard, slots) = (Arc::new(cfg), Arc::new(Guard::default()), Arc::new(tokio::sync::Semaphore::new(MAX_CONNS)));
     loop {
         let Ok((tcp, peer)) = listener.accept().await else { continue };
-        let Ok(permit) = slots.clone().try_acquire_owned() else { continue }; // saturado: derruba
+        let Ok(permit) = slots.clone().try_acquire_owned() else { continue }; // saturated: drop it
         let (cfg, guard, acceptor, core, data_dir) = (cfg.clone(), guard.clone(), acceptor.clone(), core.clone(), data_dir.clone());
         tokio::spawn(async move {
             let _permit = permit;
@@ -535,7 +535,7 @@ mod tests {
         let unknown = run(signed("ghost", "n0nce-n0nce-n0nce-4", "{}"), &cfg(), d.path(), &g, "1.2.3.4").await;
         assert_eq!((replay.0, wrong.0, unknown.0), (401, 401, 401));
         assert_eq!(replay.1, wrong.1);
-        assert_eq!(wrong.1, unknown.1); // hook desconhecido não vaza
+        assert_eq!(wrong.1, unknown.1); // unknown hook does not leak
         assert_eq!(crate::hooks::pending(d.path()).len(), 1);
     }
 
@@ -543,7 +543,7 @@ mod tests {
     async fn sensor_namespace_cannot_be_spoofed_over_http() {
         let d = tempfile::tempdir().unwrap();
         let mut c = cfg();
-        // mesmo que alguém coloque o segredo na config na mão, o prefixo é recusado
+        // even if someone puts the secret in the config by hand, the prefix is refused
         c.hooks.insert("sensor-disk".into(), HookSecret { secret: SECRET.into() });
         assert!(check_config(&c).is_err());
         let (code, _) = run(signed("sensor-disk", "n0nce-n0nce-n0nce-sp", "{}"), &c, d.path(), &Guard::default(), "1.2.3.4").await;
@@ -591,11 +591,11 @@ mod tests {
             let n = format!("bad-nonce-bad-nonce-{i}");
             run(req("/hook/deploy", ts, &n, "sha256=00", "{}"), &c, d.path(), &g, "10.9.9.9").await;
         }
-        // depois de FAILS_PER_MIN falhas o IP é barrado, até com assinatura boa
+        // after FAILS_PER_MIN failures the IP is blocked, even with a good signature
         assert_eq!(run(signed("deploy", "n0nce-n0nce-n0nce-9", "{}"), &c, d.path(), &g, "10.9.9.9").await.0, 429);
     }
 
-    /// Handshake TLS real contra o acceptor de produção, com certificado autoassinado do openssl.
+    /// Real TLS handshake against the production acceptor, with a self-signed openssl certificate.
     #[tokio::test]
     async fn tls_handshake_and_signed_request_end_to_end() {
         let d = tempfile::tempdir().unwrap();
@@ -603,13 +603,13 @@ mod tests {
         let ok = std::process::Command::new("openssl")
             .args(["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost",
                    "-addext", "subjectAltName=DNS:localhost",
-                   // OpenSSL 3.x marca CA:TRUE por padrão em `req -x509`; rustls recusa cert de CA
-                   // como end-entity (CaUsedAsEndEntity). LibreSSL antigo não exigia isto — por isso
-                   // o teste passava no macOS e falhava no CI.
+                   // OpenSSL 3.x marks CA:TRUE by default in `req -x509`; rustls refuses a CA cert
+                   // as end-entity (CaUsedAsEndEntity). Old LibreSSL did not require this — which is why
+                   // the test passed on macOS and failed in CI.
                    "-addext", "basicConstraints=critical,CA:false", "-keyout"])
             .arg(&key).arg("-out").arg(&crt)
             .output();
-        let Ok(out) = ok else { return }; // sem openssl no ambiente: pula
+        let Ok(out) = ok else { return }; // no openssl in the environment: skip
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         let acceptor = tls_acceptor(crt.to_str().unwrap(), key.to_str().unwrap()).unwrap();
 
@@ -678,7 +678,7 @@ mod tests {
         assert_ne!(a, b);
         assert_eq!(load_config(d.path()).unwrap().hooks["deploy"].secret, b);
         assert!(new_secret(d.path(), "Bad Name").is_err());
-        assert!(new_secret(d.path(), "sensor-x").is_err()); // namespace dos sensores
+        assert!(new_secret(d.path(), "sensor-x").is_err()); // sensors namespace
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

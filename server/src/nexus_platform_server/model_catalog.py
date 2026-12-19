@@ -3,24 +3,24 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Catálogo público de modelos (OpenRouter) — sugestão de valores no admin.
+"""Public model catalog (OpenRouter) — value suggestions in the admin.
 
-Serve `GET /admin/models/suggest`: dado um texto livre (ex. "glm-5.4"), devolve
-modelos do catálogo público com contexto, preços e capacidades para o master
-pré-preencher o formulário. É só uma DICA — o operador confere e edita.
+Serves `GET /admin/models/suggest`: given free text (e.g. "glm-5.4"), returns
+public-catalog models with context, prices and capabilities so the master
+can pre-fill the form. It is only a HINT — the operator checks and edits.
 
-Rede: um único GET numa URL fixa (`CATALOG_URL`), sem cabeçalhos de
-credencial e SEM enviar o texto digitado nem nada do usuário/sistema; a busca
-acontece localmente sobre o catálogo baixado. Cache em memória (TTL) + cópia em
-disco (`<data_dir>/catalog/openrouter.json`, 0600 em dir 0700) que serve de
-fallback (stale=true) quando o upstream falha.
+Network: a single GET to a fixed URL (`CATALOG_URL`), with no credential
+headers and WITHOUT sending the typed text or anything about the user/system; the search
+happens locally over the downloaded catalog. In-memory cache (TTL) + a copy on
+disk (`<data_dir>/catalog/openrouter.json`, 0600 in a 0700 dir) that serves as
+a fallback (stale=true) when the upstream fails.
 
-Preços: o catálogo dá USD por TOKEN (string); aqui viram USD por MILHÃO de
-tokens. Preço ausente/negativo/não numérico vira None — desconhecido não é
-grátis; um "0" genuíno continua 0.
+Prices: the catalog gives USD per TOKEN (string); here they become USD per MILLION
+tokens. A missing/negative/non-numeric price becomes None — unknown is not
+free; a genuine "0" stays 0.
 
-Testes injetam a rede por `fetch_catalog` (substituível) ou por
-`_transport_factory` (httpx transport) — nunca tocam a rede real.
+Tests inject the network via `fetch_catalog` (replaceable) or via
+`_transport_factory` (httpx transport) — they never touch the real network.
 """
 
 from __future__ import annotations
@@ -44,15 +44,15 @@ MIN_SCORE = 0.35
 DEFAULT_LIMIT = 5
 MAX_LIMIT = 10
 
-# Seam de teste: devolve um httpx transport (ex. MockTransport) ou None (rede real).
+# Test seam: returns an httpx transport (e.g. MockTransport) or None (real network).
 _transport_factory: Callable[[], httpx.AsyncBaseTransport | None] = lambda: None
 
-# Cache em memória por data_dir: (fetched_at, entradas já parseadas).
+# In-memory cache per data_dir: (fetched_at, already-parsed entries).
 _MEM: dict[str, tuple[dt.datetime, list[dict[str, Any]]]] = {}
 
 
 class CatalogError(Exception):
-    """Falha ao buscar o catálogo; `kind` é o código exposto na API."""
+    """Failure fetching the catalog; `kind` is the code exposed in the API."""
 
     def __init__(self, kind: str) -> None:
         super().__init__(kind)
@@ -67,8 +67,8 @@ def _now() -> dt.datetime:
 
 
 def _price(value: Any) -> float | None:
-    """USD/token (string) → USD/Mtok. Ausente, negativo (o catálogo usa "-1"
-    para preço variável), NaN/inf ou não numérico → None; nunca 0 por falta."""
+    """USD/token (string) → USD/Mtok. Missing, negative (the catalog uses "-1"
+    for variable price), NaN/inf or non-numeric → None; never 0 for lack of data."""
     if isinstance(value, bool) or not isinstance(value, (str, int, float)):
         return None
     try:
@@ -81,8 +81,8 @@ def _price(value: Any) -> float | None:
 
 
 def parse_entry(raw: Any) -> dict[str, Any] | None:
-    """Uma entrada do catálogo → dict da API (sem `source`/`score`); None se
-    malformada (sem id textual)."""
+    """One catalog entry → API dict (without `source`/`score`); None if
+    malformed (no textual id)."""
     if not isinstance(raw, dict):
         return None
     mid = raw.get("id")
@@ -108,7 +108,7 @@ def parse_entry(raw: Any) -> dict[str, Any] | None:
         "output_price": _price(pricing.get("completion")),
         "cached_input_price": _price(pricing.get("input_cache_read")),
         "vision": isinstance(modalities, list) and "image" in modalities,
-        # Só uma dica: o catálogo não diz QUAIS níveis o modelo aceita.
+        # Only a hint: the catalog does not say WHICH levels the model accepts.
         "reasoning_levels": (
             ["low", "medium", "high"]
             if "reasoning" in params or "include_reasoning" in params
@@ -119,22 +119,22 @@ def parse_entry(raw: Any) -> dict[str, Any] | None:
 
 
 def parse_catalog(payload: Any) -> list[dict[str, Any]]:
-    """`{"data": [...]}` → entradas válidas (malformadas são ignoradas)."""
+    """`{"data": [...]}` → valid entries (malformed ones are ignored)."""
     data = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(data, list):
         raise CatalogError("upstream_error")
     return [e for e in (parse_entry(r) for r in data) if e is not None]
 
 
-# --- normalização e matching --------------------------------------------------------
+# --- normalization and matching --------------------------------------------------------
 
 _DATE_SUFFIX = re.compile(r"[-_.]?(?:20\d{6}|\d{4}-\d{2}-\d{2})$")
 _SEPARATORS = re.compile(r"[-_.:\s]+")
 
 
 def tokens(text: str, *, is_name: bool = False) -> list[str]:
-    """Minúsculas, sem prefixo de vendor (`vendor/` no id, `Vendor: ` no nome)
-    nem sufixo de data; "-", "_", ".", ":" e espaço são separadores iguais."""
+    """Lowercase, without vendor prefix (`vendor/` in the id, `Vendor: ` in the name)
+    or date suffix; "-", "_", ".", ":" and space are equal separators."""
     text = text.lower().strip()
     if is_name and ": " in text:
         text = text.split(": ", 1)[1]
@@ -144,7 +144,7 @@ def tokens(text: str, *, is_name: bool = False) -> list[str]:
 
 
 def _contains(hay: list[str], needle: list[str]) -> int:
-    """0 = não contém a subsequência contígua; 1 = prefixo; 2 = contida."""
+    """0 = does not contain the contiguous subsequence; 1 = prefix; 2 = contained."""
     n = len(needle)
     if n > len(hay):
         return 0
@@ -154,8 +154,8 @@ def _contains(hay: list[str], needle: list[str]) -> int:
 
 
 def score_tokens(q: list[str], cand: list[str]) -> float:
-    """1.0 = igual; prefixo/contenção (em tokens) 0.45..0.95 conforme a fração
-    coberta; senão Jaccard dos tokens."""
+    """1.0 = equal; prefix/containment (in tokens) 0.45..0.95 depending on the fraction
+    covered; otherwise Jaccard of the tokens."""
     if not q or not cand:
         return 0.0
     if q == cand:
@@ -170,8 +170,8 @@ def score_tokens(q: list[str], cand: list[str]) -> float:
 
 
 def match(entries: list[dict[str, Any]], q: str, limit: int) -> list[dict[str, Any]]:
-    """Melhores `limit` (1..10) entradas para `q`, score >= MIN_SCORE, por score
-    desc e depois nome."""
+    """Best `limit` (1..10) entries for `q`, score >= MIN_SCORE, by score
+    desc and then name."""
     limit = max(1, min(int(limit), MAX_LIMIT))
     qt = tokens(q)
     scored: list[dict[str, Any]] = []
@@ -190,9 +190,9 @@ def match(entries: list[dict[str, Any]], q: str, limit: int) -> list[dict[str, A
 
 
 async def fetch_catalog() -> list[dict[str, Any]]:
-    """GET simples da URL fixa (sem redirect, 10s, corpo <= 8 MB) → entradas
-    parseadas. Levanta CatalogError("offline") em falha de transporte e
-    ("upstream_error") em status != 200, tipo não-JSON, corpo grande ou lixo."""
+    """Simple GET of the fixed URL (no redirect, 10s, body <= 8 MB) → parsed
+    entries. Raises CatalogError("offline") on transport failure and
+    ("upstream_error") on status != 200, non-JSON type, oversized body or garbage."""
     try:
         async with httpx.AsyncClient(
             timeout=FETCH_TIMEOUT_SECS,
@@ -212,7 +212,7 @@ async def fetch_catalog() -> list[dict[str, Any]]:
                 body = bytearray()
                 async for chunk in resp.aiter_bytes():
                     body += chunk
-                    if len(body) > MAX_BODY_BYTES:  # aborta o stream
+                    if len(body) > MAX_BODY_BYTES:  # abort the stream
                         raise CatalogError("upstream_error")
     except httpx.HTTPError as exc:
         raise CatalogError("offline") from exc
@@ -223,7 +223,7 @@ async def fetch_catalog() -> list[dict[str, Any]]:
     return parse_catalog(payload)
 
 
-# --- cache (memória + disco) ------------------------------------------------------------
+# --- cache (memory + disk) ------------------------------------------------------------
 
 
 def _disk_path(data_dir: Path) -> Path:
@@ -231,13 +231,13 @@ def _disk_path(data_dir: Path) -> Path:
 
 
 def _write_disk(data_dir: Path, fetched_at: dt.datetime, entries: list[dict[str, Any]]) -> None:
-    """Escrita atômica: tmp 0600 no mesmo dir + rename; dir 0700."""
+    """Atomic write: tmp 0600 in the same dir + rename; dir 0700."""
     path = _disk_path(data_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     os.chmod(path.parent, 0o700)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".openrouter.", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:  # mkstemp já cria 0600
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:  # mkstemp already creates 0600
             json.dump({"fetched_at": fetched_at.isoformat(), "data": entries}, fh)
             fh.flush()
             os.fsync(fh.fileno())
@@ -249,8 +249,8 @@ def _write_disk(data_dir: Path, fetched_at: dt.datetime, entries: list[dict[str,
 
 
 def _read_disk(data_dir: Path) -> tuple[dt.datetime, list[dict[str, Any]]] | None:
-    """Cópia em disco → (fetched_at, entradas); None se ausente/ilegível.
-    Reparseia cada entrada: o arquivo é tratado como não confiável."""
+    """Disk copy → (fetched_at, entries); None if missing/unreadable.
+    Re-parses each entry: the file is treated as untrusted."""
     try:
         doc = json.loads(_disk_path(data_dir).read_text(encoding="utf-8"))
         when = dt.datetime.fromisoformat(doc["fetched_at"])
@@ -274,7 +274,7 @@ async def suggest(
     enabled: bool = True,
     ttl_hours: float = DEFAULT_TTL_HOURS,
 ) -> dict[str, Any]:
-    """Resposta completa do endpoint: matches + fetched_at + stale + error."""
+    """Full endpoint response: matches + fetched_at + stale + error."""
 
     def out(
         entries: list[dict[str, Any]], when: dt.datetime | None, stale: bool, error: str | None
@@ -300,13 +300,13 @@ async def suggest(
     try:
         entries = await fetch_catalog()
     except CatalogError as exc:
-        if cached is not None:  # velho, mas melhor que nada
+        if cached is not None:  # old, but better than nothing
             return out(cached[1], cached[0], True, exc.kind)
         return out([], None, False, exc.kind)
     when = _now()
     _MEM[key] = (when, entries)
     try:
         _write_disk(data_dir, when, entries)
-    except OSError:  # disco é só fallback; não derruba a resposta
+    except OSError:  # disk is only a fallback; does not take down the response
         pass
     return out(entries, when, False, None)

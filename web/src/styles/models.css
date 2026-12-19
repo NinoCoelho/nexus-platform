@@ -5,14 +5,14 @@
  * Commercial use requires a separate license.
  */
 
-/* Telas de Modelos/Provedores/Estratégias do admin + seletor de modelo do
-   composer. Importado por ModelsSection/ProvidersSection/StrategiesSection/
-   ModelPicker/UsageSection. Só tokens var(--*) ⇒ claro/escuro valem por
-   construção; ≤620px os grids viram 1 coluna. */
+/* Admin Models/Providers/Strategies screens + composer model picker.
+   Imported by ModelsSection/ProvidersSection/StrategiesSection/
+   ModelPicker/UsageSection. Only var(--*) tokens ⇒ light/dark work by
+   construction; at ≤620px the grids become 1 column. */
 
-/* toolbar e linha clicável: ver admin.css (padrão único do admin). */
+/* toolbar and clickable row: see admin.css (single admin pattern). */
 
-/* ── diálogo wide: grid de campos rotulados ──────────────────────────────── */
+/* ── wide dialog: grid of labeled fields ──────────────────────────────── */
 .model-form {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -61,7 +61,7 @@
   cursor: pointer;
 }
 
-/* provedor (select) + botão "Buscar modelos" na mesma linha (ModelDialog) */
+/* provider (select) + "Fetch models" button on the same row (ModelDialog) */
 .model-prov-row {
   display: flex;
   align-items: center;
@@ -96,7 +96,7 @@
   min-width: 0;
 }
 
-/* ação-em-link dentro do hint (ex.: "digitar outro manualmente") */
+/* link-style action inside the hint (e.g. "type another manually") */
 .model-field-hint .linklike {
   padding: 0;
   font: inherit;
@@ -111,12 +111,12 @@
   color: var(--text);
 }
 
-/* upstream muted junto ao nome lógico na célula da tabela */
+/* muted upstream next to the logical name in the table cell */
 .model-cell-upstream {
   font-size: 12px;
 }
 
-/* rodapé do diálogo: slots à esquerda (testar/excluir), Fechar+Salvar à direita */
+/* dialog footer: slots on the left (test/delete), Close+Save on the right */
 .model-dialog-actions {
   display: flex;
   align-items: center;
@@ -128,7 +128,7 @@
   flex: 1;
 }
 
-/* ── cartão do router ────────────────────────────────────────────────────── */
+/* ── router card ────────────────────────────────────────────────────── */
 .router-card {
   display: block;
   width: 100%;
@@ -165,7 +165,7 @@
   color: var(--text);
 }
 
-/* campos de seleção do diálogo do router */
+/* selection fields of the router dialog */
 .router-selects {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -173,7 +173,7 @@
   margin-top: var(--space-3);
 }
 
-/* ── bloco "por modelo e estratégia" (UsageSection) ──────────────────────── */
+/* ── "per model and strategy" block (UsageSection) ──────────────────────── */
 .usage-by-model {
   margin-top: var(--space-5);
   padding-top: var(--space-4);
@@ -187,7 +187,7 @@
   margin: 0 0 var(--space-2);
 }
 
-/* ── seletor do composer (menu de dois níveis) ───────────────────────────── */
+/* ── composer picker (two-level menu) ───────────────────────────── */
 .composer-top {
   display: flex;
   align-items: center;
@@ -218,7 +218,7 @@
 }
 .model-picker-btn:hover { border-color: var(--accent); }
 
-/* menu abre ACIMA do gatilho (o picker vive no rodapé da tela) */
+/* menu opens ABOVE the trigger (the picker lives at the bottom of the screen) */
 .model-picker-menu {
   bottom: calc(100% + 6px);
   right: 0;
@@ -258,7 +258,7 @@
   color: var(--muted);
 }
 
-/* 2º nível: flyout ao lado do item pai; fecha ao escolher/fora */
+/* 2nd level: flyout beside the parent item; closes on select/outside */
 .model-picker-flyout {
   top: -4px;
   right: calc(100% + 6px);
@@ -278,7 +278,7 @@
   .router-selects {
     grid-template-columns: 1fr;
   }
-  /* estreito: o botão de busca cobra linha própria quando não cabe */
+  /* narrow: the search button gets its own row when it does not fit */
   .model-prov-row {
     flex-wrap: wrap;
   }
@@ -288,8 +288,8 @@
   .model-picker-btn {
     max-width: 130px;
   }
-  /* estreito: o flyout vira grupo aninhado no fluxo do menu (não estoura a
-     lateral); o menu é ancorado por baixo, então cresce para cima */
+  /* narrow: the flyout becomes a nested group in the menu flow (does not overflow
+     the side); the menu is anchored at the bottom, so it grows upward */
   .model-picker-menu { min-width: 180px; }
   .model-picker-flyout {
     position: static;
@@ -304,7 +304,7 @@
   }
 }
 
-/* combobox pesquisável (lista de modelos do provedor) */
+/* searchable combobox (provider model list) */
 .combo { position: relative; }
 .combo-list {
   position: absolute;
@@ -333,7 +333,7 @@
 .combo-option[aria-selected="true"] { color: var(--accent); }
 .combo-empty { padding: 6px var(--space-2); font-size: 12px; color: var(--muted); }
 
-/* ── raciocínio no composer + legenda de roteamento (NAIE fase 4) ─────────── */
+/* ── reasoning in the composer + routing legend (NAIE phase 4) ─────────── */
 .reasoning-picker-btn {
   display: inline-flex;
   align-items: center;
@@ -389,7 +389,7 @@
 .routing-more { margin-top: var(--space-3); }
 @media (max-width: 620px) { .routing-split { grid-template-columns: 1fr; } }
 
-/* ── estrelas de qualidade + sugestão de valores (ModelDialog) ───────────── */
+/* ── quality stars + value suggestion (ModelDialog) ───────────── */
 .star-rating-row { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .star-rating-stars { display: inline-flex; gap: 2px; }
 .star {
@@ -471,8 +471,8 @@
 .routing-classifier-fields label { display: grid; gap: 4px; font-size: 12.5px; }
 
 /* Modo do chat (Auto · Plan · Execute) */
-/* Toggle quadrado "Plan". base.css fixa `button { height: 32px }`: reset de
-   altura como no antigo .mode-switch para alinhar com os pickers (30px). */
+/* Square "Plan" toggle. base.css sets `button { height: 32px }`: reset of
+   height as in the old .mode-switch to align with the pickers (30px). */
 .plan-toggle {
   height: 30px; box-sizing: border-box; flex: none; padding: 0 12px;
   display: inline-flex; align-items: center; justify-content: center; line-height: 1;

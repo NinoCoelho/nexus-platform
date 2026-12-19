@@ -6,10 +6,10 @@
 import Foundation
 import Security
 
-/// Wrapper mínimo de Keychain (generic password). O token de sessão (e,
-/// opcionalmente, a senha para renovação silenciosa) mora aqui — nunca no
-/// UserDefaults. `service` é variável só para os testes usarem um
-/// namespace próprio.
+/// Minimal Keychain wrapper (generic password). The session token (and,
+/// optionally, the password for silent renewal) lives here — never in
+/// UserDefaults. `service` is a variable only so tests can use their own
+/// namespace.
 enum Keychain {
     nonisolated(unsafe) static var service = "br.com.opex.nexus-platform.session"
 

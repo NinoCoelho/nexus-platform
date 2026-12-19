@@ -6,7 +6,7 @@
  */
 
 /* ==========================================================================
-   Shell da aplicação + telas — tudo sobre tokens (Precision Studio).
+   Application shell + screens — all on tokens (Precision Studio).
    ========================================================================== */
 
 .layout {
@@ -73,7 +73,7 @@
   transition: background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
 }
 .nav-item:hover { background: var(--hover); color: var(--text); }
-/* item ativo: marca de tinta à esquerda, não um bloco colorido */
+/* active item: ink mark on the left, not a colored block */
 .nav-item.active { color: var(--text); font-weight: 550; background: var(--surface); box-shadow: var(--shadow-1); }
 .nav-item.active::before {
   content: "";
@@ -105,7 +105,7 @@
   background: var(--accent-subtle);
 }
 
-/* ---- menu do usuário (rodapé) ---- */
+/* ---- user menu (footer) ---- */
 .user-menu { position: relative; padding: var(--space-2); border-top: 1px solid var(--border); }
 .user-box {
   width: 100%;
@@ -218,7 +218,7 @@
   to { opacity: 1; transform: none; }
 }
 
-/* ---- topbar: título de caderno + campo de busca ---- */
+/* ---- topbar: notebook title + search field ---- */
 .topbar {
   display: flex;
   align-items: center;
@@ -283,7 +283,7 @@
 /* ---- views ---- */
 .main-area { overflow: hidden; display: flex; flex-direction: column; background: var(--bg); min-height: 0; }
 
-/* ---- chat: full width, bubbles largos, composer que cresce ---- */
+/* ---- chat: full width, wide bubbles, growing composer ---- */
 .chat-wrap { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .chat-main { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; background: var(--bg); }
 .messages {
@@ -374,7 +374,7 @@
   40% { opacity: 1; }
 }
 
-/* composer full width, cresce com o conteúdo, quebra linha */
+/* composer full width, grows with content, wraps lines */
 .composer {
   padding: 0 var(--space-6) var(--space-3);
   background: var(--bg);
@@ -410,7 +410,7 @@
   overflow-y: auto;
 }
 /* Linha acima da caixa: hint de atalhos + seletor de modelo — pequena e
-   colada no topo da caixa (margem mínima, sem margem default do <p>). */
+   stuck to the top of the box (minimal margin, no default <p> margin). */
 .composer-top {
   display: flex;
   align-items: center;
@@ -714,7 +714,7 @@
 }
 
 
-/* hamburger na brand row — visível também colapsado */
+/* hamburger in the brand row — also visible when collapsed */
 .brand .icon-btn {
   width: 28px;
   height: 28px;
@@ -728,7 +728,7 @@
 .brand .icon-btn:hover { background: var(--hover); color: var(--text); }
 .sidebar.collapsed .brand { justify-content: center; padding: 0; }
 
-/* bot trabalhando: pulso no ícone */
+/* bot working: pulse on the icon */
 @keyframes bot-working {
   0% {
     transform: scale(1);
@@ -877,7 +877,7 @@
 .palette-enter { color: var(--accent); }
 .palette-empty { padding: 18px; text-align: center; color: var(--text-muted); font-size: 13px; }
 
-/* ---- configurações do usuário: credenciais (§7.1) ---------------------- */
+/* ---- user settings: credentials (§7.1) ---------------------- */
 .cred-list { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow: auto; }
 .cred-item {
   display: flex;
@@ -913,7 +913,7 @@
   white-space: nowrap;
 }
 
-/* ── Configurações (credenciais + skills) ───────────────────────────────── */
+/* ── Settings (credentials + skills) ───────────────────────────────── */
 .settings-section { margin-bottom: var(--space-4); }
 .settings-section:last-of-type { margin-bottom: 0; }
 .settings-section h3 {
@@ -959,7 +959,7 @@
   .settings-form > button { grid-column: 1 / -1; }
 }
 
-/* ── settings shell (nav de seções do diálogo de configurações) ─────────── */
+/* ── settings shell (section nav of the settings dialog) ─────────── */
 .settings-body {
   display: flex;
   align-items: flex-start;
@@ -1020,8 +1020,8 @@
 
 /* ---- Chat: rollback de contexto + reenvio -------------------------------- */
 
-/* Bolha do usuário dentro de um wrapper em coluna para caber a ação
-   "Retroceder" (aparece no hover — padrão das ações de mensagem). */
+/* User bubble inside a column wrapper to fit the "Rewind"
+   action (appears on hover — the message-action pattern). */
 .msg-user-wrap {
   align-self: flex-end;
   max-width: 85%;
@@ -1057,7 +1057,7 @@
   color: var(--text-secondary);
 }
 
-/* Link de ação dentro de avisos ("Reenvie a mensagem"). */
+/* Action link inside notices ("Resend the message"). */
 .linkish {
   background: none;
   border: none;
@@ -1075,13 +1075,13 @@
 
 /* ==========================================================================
    Chat — editorial (redesign 2026-12-14)
-   Respostas sem cartão, em serifa, numa coluna de leitura; o usuário fala
-   num bloco discreto com filete de tinta; composer único com anexo, anel
-   de contexto, modelo e enviar. Sobrescreve as regras antigas acima.
+   Answers without a card, in serif, in a reading column; the user speaks
+   in a discreet block with an ink rule; single composer with attachment, context
+   ring, model and send. Overrides the old rules above.
    ========================================================================== */
 .chat-main { background: var(--bg); }
 
-/* cabeçalho: seletor de bot (a antiga coluna de bots) + ações */
+/* header: bot selector (the former bots column) + actions */
 .bot-header {
   display: flex;
   align-items: center;
@@ -1267,7 +1267,7 @@
 .msg-group, .msg-assistant-wrap { align-self: stretch; }
 .msg-actions { justify-content: flex-start; margin-top: var(--space-2); }
 
-/* fala do usuário: bloco discreto à direita com filete de tinta */
+/* user speech: discreet block on the right with an ink rule */
 .msg-user-wrap { align-self: stretch; max-width: none; display: flex; flex-direction: column; align-items: flex-end; }
 .msg.user,
 .msg-user-wrap .msg.user {
@@ -1285,7 +1285,7 @@
 }
 .msg-attachments { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--space-2); }
 
-/* divisores no fio: compactação / contexto novo */
+/* hairline dividers: compaction / new context */
 .thread-divider {
   align-self: stretch;
   display: flex;
@@ -1480,7 +1480,7 @@
   .composer-tools .model-picker-btn { max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
 }
 
-/* banners locais: tom de atenção (vermelhão), nunca alarme */
+/* local banners: attention tone (vermilion), never alarm */
 .banner {
   border-radius: var(--radius-control);
   border: 1px solid color-mix(in srgb, var(--attention) 30%, transparent);
@@ -1488,10 +1488,10 @@
   color: var(--text);
 }
 
-/* Botões dos apps (at-/ax-/ad-/aw-/cbx-) têm tamanho próprio: o fallback global
-   de base.css (height 32px) inflava células, chips e links. Mesma especificidade
-   do "button" global e carregado depois dele — as classes de cada componente
-   (width/height explícitos) continuam valendo. */
+/* App buttons (at-/ax-/ad-/aw-/cbx-) have their own size: the global fallback
+   in base.css (height 32px) inflated cells, chips and links. Same specificity
+   as the global "button" and loaded after it — each component's classes
+   (explicit width/height) still win. */
 button:where([class^="at-"], [class*=" at-"], [class^="ax-"], [class*=" ax-"],
              [class^="ad-"], [class*=" ad-"], [class^="aw-"], [class*=" aw-"],
              [class^="cbx-"], [class*=" cbx-"]) {
@@ -1545,7 +1545,7 @@ button:where([class^="at-"], [class*=" at-"], [class^="ax-"], [class*=" ax-"],
   white-space: pre-wrap;
 }
 
-/* Diálogo dono → bots consultados (bot_consult): um "grupo temporário". */
+/* Owner → consulted bots dialog (bot_consult): a "temporary group". */
 .consult-panel {
   border: 1px solid var(--border);
   border-radius: var(--radius-menu);
@@ -1795,7 +1795,7 @@ button:where([class^="at-"], [class*=" at-"], [class^="ax-"], [class*=" ax-"],
 
 .nav-badge { margin-left: auto; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--bg); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
 
-/* Cartão do plano (tool `plan`) */
+/* Plan card (`plan` tool) */
 .plan-card {
   border: 1px solid var(--border);
   border-radius: var(--radius-menu);
@@ -1842,7 +1842,7 @@ button:where([class^="at-"], [class*=" at-"], [class^="ax-"], [class*=" ax-"],
 .plan-actions { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
 .plan-error { color: var(--danger); margin: var(--space-1) 0 0; }
 
-/* Modo ausente: banner global de aprovações do satélite */
+/* Away mode: global satellite approvals banner */
 .appr { flex-shrink: 0; max-height: 50vh; overflow: auto; display: flex; flex-direction: column; gap: 6px; padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--border); font-size: 13px; }
 .appr-card { border: 1px solid var(--border-strong); border-radius: 8px; padding: 10px 12px; background: var(--elevated); }
 .appr-card.destructive { border-color: var(--danger); }

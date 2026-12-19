@@ -3,8 +3,8 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! Tools locais do satélite. Cada tool devolve `Result<Value, ToolError>`;
-//! o despacho (`dispatch.rs`) cuida de confirmação, idempotência e frames.
+//! Local satellite tools. Each tool returns `Result<Value, ToolError>`;
+//! dispatch (`dispatch.rs`) handles confirmation, idempotency and frames.
 
 pub mod browser;
 pub mod credential;
@@ -40,13 +40,13 @@ impl ToolError {
         Self::new("execution_failed", message)
     }
     pub fn bad_args(message: impl Into<String>) -> Self {
-        Self::new("execution_failed", format!("argumentos inválidos: {}", message.into()))
+        Self::new("execution_failed", format!("invalid arguments: {}", message.into()))
     }
 }
 
 pub type ToolResult = Result<Value, ToolError>;
 
-/// Tools que este satélite implementa (a interseção com o catálogo do gateway decide o que roda).
+/// Tools this satellite implements (the intersection with the gateway catalog decides what runs).
 pub const SUPPORTED_TOOLS: &[&str] = &[
     "terminal",
     "terminal_job",
@@ -62,7 +62,7 @@ pub const SUPPORTED_TOOLS: &[&str] = &[
     "desktop_act",
 ];
 
-/// Streaming de saída (`tool_progress`, §6.4) com spill > 1 MiB.
+/// Output streaming (`tool_progress`, §6.4) with spill > 1 MiB.
 pub struct Progress {
     core: Arc<Core>,
     call_id: String,
@@ -72,7 +72,7 @@ pub struct Progress {
     ticks: AtomicUsize,
 }
 
-/// Teto do que é transmitido por `tool_progress` (acima, só heartbeats).
+/// Cap on what is streamed via `tool_progress` (above it, heartbeats only).
 const STREAM_CAP: usize = 16 * 1024 * 1024;
 
 impl Progress {
@@ -111,7 +111,7 @@ impl Progress {
         ));
     }
 
-    /// Usado em laços de espera sem saída: o heartbeat real sai a cada ~20 s.
+    /// Used in wait loops with no output: the real heartbeat goes out every ~20 s.
     pub fn heartbeat_if_due(&self) {
         let n = self.ticks.fetch_add(1, Ordering::Relaxed) + 1;
         if n % 80 == 0 {
@@ -160,11 +160,11 @@ pub async fn run(ctx: &Ctx) -> ToolResult {
         "sys_check" => sys::run(ctx).await,
         "desktop_observe" => desktop::run(ctx).await,
         "desktop_act" => desktop::act(ctx).await,
-        other => Err(ToolError::new("unknown_tool", format!("tool '{other}' não existe neste satélite"))),
+        other => Err(ToolError::new("unknown_tool", format!("tool '{other}' does not exist on this satellite"))),
     }
 }
 
-/// Texto EXATO mostrado na confirmação + cwd efetivo (para "Sempre nesta pasta").
+/// EXACT text shown in the confirmation + effective cwd (for "Always in this folder").
 pub struct Describe {
     pub command: String,
     pub cwd: Option<String>,
@@ -210,7 +210,7 @@ pub fn describe(core: &Core, call: &ToolCall) -> Describe {
     }
 }
 
-/// Versão curta e redigida para a lista de atividade/logs.
+/// Short, redacted version for the activity list/logs.
 pub fn summarize(call: &ToolCall, d: &Describe) -> String {
     let mut s = if call.tool == "desktop_act" && call.args.get("action").and_then(Value::as_str) == Some("type") {
         "desktop type (texto oculto)".to_string()
@@ -229,7 +229,7 @@ pub fn os_label() -> &'static str {
     std::env::consts::OS
 }
 
-/// Nome da máquina (gethostname). Só informativo: o alias que o agente usa é do usuário.
+/// Machine name (gethostname). Informational only: the alias the agent uses belongs to the user.
 #[cfg(windows)]
 pub fn hostname() -> String {
     std::env::var("COMPUTERNAME").unwrap_or_default().trim().to_string()
@@ -238,7 +238,7 @@ pub fn hostname() -> String {
 #[cfg(not(windows))]
 pub fn hostname() -> String {
     let mut buf = [0u8; 256];
-    // SAFETY: buf tem 256 bytes e gethostname escreve no máximo `len` (com NUL em caso de truncamento).
+    // SAFETY: buf is 256 bytes and gethostname writes at most `len` (with a NUL on truncation).
     let rc = unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) };
     if rc != 0 {
         return String::new();
@@ -278,13 +278,13 @@ pub async fn kill_tree(pgid: i32) {
 #[cfg(not(unix))]
 pub async fn kill_tree(_pgid: i32) {}
 
-/// Shell do usuário (para herdar o PATH do login — apps de GUI não herdam).
+/// User's shell (to inherit the login PATH — GUI apps do not inherit it).
 pub fn login_shell() -> String {
     resolve_shell(std::env::var("SHELL").ok(), |p| std::path::Path::new(p).exists())
 }
 
-/// Ignora `$SHELL` vazio ou de conta sem login (`nologin`/`false`: usuário de serviço do systemd)
-/// e cai para um shell real.
+/// Ignores an empty `$SHELL` or one from a no-login account (`nologin`/`false`: systemd service user)
+/// and falls back to a real shell.
 fn resolve_shell(env: Option<String>, exists: impl Fn(&str) -> bool) -> String {
     if let Some(s) = env.filter(|s| !s.is_empty()) {
         let base = s.rsplit('/').next().unwrap_or("");

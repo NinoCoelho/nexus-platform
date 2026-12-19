@@ -5,9 +5,9 @@
 
 """dashboard_publish_manage agent tool.
 
-Dashboards publicáveis (definição em ``dashboards/<id>.yaml`` no vault, endereço
-fixo ``/d/<slug>``). Distinto de ``dashboard_manage`` (dashboard por pasta de
-database). O serviço e o publisher são resolvidos via getters (nascem no lifespan).
+Publishable dashboards (definition in ``dashboards/<id>.yaml`` in the vault, fixed
+address ``/d/<slug>``). Distinct from ``dashboard_manage`` (per-database-folder
+dashboard). The service and the publisher are resolved via getters (created in the lifespan).
 """
 
 from __future__ import annotations

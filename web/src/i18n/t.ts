@@ -11,10 +11,10 @@ import { matchLang, resolveLang } from "./resolve";
 
 export type Vars = Record<string, string | number> & { n?: number };
 
-/* ---- estado (módulo; React assina via subscribe/getLang) -------------------- */
+/* ---- state (module; React subscribes via subscribe/getLang) ------------------ */
 
 let forced: boolean | null = null;
-/** Só para testes: liga/desliga o i18n sem depender de sessionStorage/URL. */
+/** Tests only: turns i18n on/off without depending on sessionStorage/URL. */
 export function _setEnabledForTests(v: boolean | null): void {
   forced = v;
   recompute();
@@ -59,8 +59,8 @@ export function subscribe(l: () => void): () => void {
   return () => listeners.delete(l);
 }
 
-/** Aplica o idioma vindo da conta (`/auth/me`). `null` = automático: esquece o
- * espelho local e volta a seguir o navegador. */
+/** Applies the language coming from the account (`/auth/me`). `null` = automatic: forgets the
+ * local mirror and goes back to following the browser. */
 export function applyAccountLanguage(lang: string | null | undefined): void {
   account = matchLang(lang);
   try {
@@ -70,15 +70,15 @@ export function applyAccountLanguage(lang: string | null | undefined): void {
   recompute();
 }
 
-/** Escolha local imediata (a gravação na conta é feita por quem chama). */
+/** Immediate local choice (saving to the account is done by the caller). */
 export function setLangPreference(lang: Lang | null): void {
   applyAccountLanguage(lang);
 }
 
-/** O seletor de idioma só aparece com o i18n ligado. */
+/** The language picker only shows when i18n is on. */
 export const i18nEnabled = enabled;
 
-/* ---- tradução ------------------------------------------------------------- */
+/* ---- translation ---------------------------------------------------------- */
 
 const PLURAL_RULES = new Map<Lang, Intl.PluralRules>();
 function pluralCategory(lang: Lang, n: number): string {
@@ -99,7 +99,7 @@ function lookup(key: string, lang: Lang, n: number | undefined): Entry | undefin
 }
 
 function entry(key: string, vars?: Vars): Entry | undefined {
-  // idioma → inglês → português (fonte)
+  // language → English → Portuguese (source)
   for (const lang of [current, FALLBACK_LANG, SOURCE_LANG] as Lang[]) {
     const e = lookup(key, lang, vars?.n);
     if (e !== undefined) return e;
@@ -112,7 +112,7 @@ function fill(s: string, vars?: Vars): string {
   return s.replace(/\{(\w+)\}/g, (m, name: string) => (name in vars ? String(vars[name]) : m));
 }
 
-/** Texto traduzido. Chave ausente devolve a própria chave (nunca tela em branco). */
+/** Translated text. A missing key returns the key itself (never a blank screen). */
 export function t(key: AnyKey, vars?: Vars): string {
   const e = entry(key, vars);
   if (e === undefined) return key;
@@ -126,7 +126,7 @@ export function tList(key: AnyKey, vars?: Vars): string[] {
   return (Array.isArray(e) ? e : [e]).map((s) => fill(s, vars));
 }
 
-/** A chave existe em algum idioma carregado? (mapeamento código→texto de erro) */
+/** Does the key exist in any loaded language? (error code→text mapping) */
 export function hasKey(key: string): boolean {
   return entry(key) !== undefined;
 }

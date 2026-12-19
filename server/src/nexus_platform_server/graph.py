@@ -3,12 +3,12 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Cliente mínimo do Microsoft Graph (app-only) — compartilhado pelo conector
-SharePoint e pelo job de diretório do OIDC.
+"""Minimal Microsoft Graph client (app-only) — shared by the SharePoint
+connector and the OIDC directory job.
 
-O `httpx.AsyncClient` é injetado (testes passam um MockTransport); o token
-fica só em memória do processo e NUNCA é logado. O segredo do app vem da
-credencial org (write-only) resolvida pelo chamador.
+The `httpx.AsyncClient` is injected (tests pass a MockTransport); the token
+stays only in the process memory and is NEVER logged. The app secret comes from the
+org credential (write-only) resolved by the caller.
 """
 
 from __future__ import annotations
@@ -62,22 +62,22 @@ class GraphClient:
         except httpx.HTTPError as exc:
             raise GraphError(f"token endpoint unreachable: {type(exc).__name__}") from exc
         if resp.status_code != 200:
-            # corpo do IdP pode ecoar detalhes; só o status sai daqui
+            # the IdP body may echo details; only the status leaves here
             raise GraphError(f"app-only token rejected (HTTP {resp.status_code})", resp.status_code)
         data = resp.json()
         token = str(data.get("access_token") or "")
         if not token:
-            raise GraphError("resposta de token sem access_token")
+            raise GraphError("token response without access_token")
         self._token = token
         self._expires = time.monotonic() + int(data.get("expires_in") or 3600)
         return token
 
     async def request(self, method: str, url: str, *, json: Any = None) -> httpx.Response:
-        """`url` relativa à base do Graph ou absoluta (nextLink/deltaLink)."""
+        """`url` relative to the Graph base or absolute (nextLink/deltaLink)."""
         token = await self._ensure_token()
         full = url if url.startswith("http") else f"{self.base}{url}"
         if not full.startswith(self.base):
-            raise GraphError("URL fora do Graph configurado")  # nextLink forjado
+            raise GraphError("URL outside the configured Graph")  # forged nextLink
         try:
             resp = await self._http.request(
                 method, full, json=json, headers={"Authorization": f"Bearer {token}"},
@@ -88,9 +88,9 @@ class GraphClient:
         return resp
 
     async def download(self, url: str, max_bytes: int) -> bytes:
-        """Conteúdo de arquivo. O Graph responde 302 para uma URL pré-assinada
-        de outro host: seguimos A MÃO e SEM o header Authorization (o token do
-        app não pode vazar para o CDN)."""
+        """File content. Graph answers 302 to a pre-signed URL
+        of another host: we follow BY HAND and WITHOUT the Authorization header (the app
+        token must not leak to the CDN)."""
         resp = await self.request("GET", url)
         if resp.status_code in (301, 302, 303, 307, 308):
             loc = resp.headers.get("location", "")
@@ -114,7 +114,7 @@ class GraphClient:
         return data if isinstance(data, dict) else {}
 
     async def pages(self, url: str) -> AsyncIterator[dict[str, Any]]:
-        """Itera páginas OData seguindo @odata.nextLink."""
+        """Iterates OData pages following @odata.nextLink."""
         nxt: str | None = url
         guard = 0
         while nxt and guard < 10000:

@@ -1,9 +1,9 @@
 name: satellite-desktop-check
 
-# Compila e testa o satélite COM GUI no macOS e no Windows (o `satellite-linux` só cobre o CLI puro).
-# Existe porque o controle do desktop (xcap/enigo/HUD/cursor, windows-sys, objc2) tem código por SO
-# que nenhum teste local no outro SO alcança: um erro de compilação no Windows só apareceria na hora
-# de publicar. Não publica nada.
+# Builds and tests the satellite WITH GUI on macOS and Windows (`satellite-linux` only covers the pure CLI).
+# It exists because desktop control (xcap/enigo/HUD/cursor, windows-sys, objc2) has per-OS code
+# that no local test on the other OS reaches: a compile error on Windows would only show up at
+# publish time. Publishes nothing.
 on:
   pull_request:
     paths:
@@ -38,7 +38,7 @@ jobs:
           cache: npm
           cache-dependency-path: satellite/package-lock.json
 
-      # O `tauri::generate_context!` embute `../dist`: sem o frontend o build nem começa.
+      # `tauri::generate_context!` embeds `../dist`: without the frontend the build does not even start.
       - name: Frontend
         run: |
           npm ci
@@ -55,11 +55,11 @@ jobs:
         working-directory: satellite/src-tauri
         run: cargo check --locked --all-targets
 
-      - name: cargo test (lib + integração)
+      - name: cargo test (lib + integration)
         working-directory: satellite/src-tauri
-        # tests/tools.rs assume shell Unix (sh, árvore de processos): no Windows só a lib
+        # tests/tools.rs assumes a Unix shell (sh, process tree): on Windows only the lib
         run: cargo test --locked ${{ runner.os == 'Windows' && '--lib' || '' }}
 
-      - name: cargo check (CLI puro)
+      - name: cargo check (pure CLI)
         working-directory: satellite/src-tauri
         run: cargo check --locked --no-default-features

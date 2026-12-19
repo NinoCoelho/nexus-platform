@@ -61,7 +61,7 @@ interface DialogProps {
   children: ReactNode;
   actions?: ReactNode;
   wide?: boolean;
-  /** false: Esc e clique no fundo não fecham (confirmações que bloqueiam o agente). */
+  /** false: Esc and clicking the backdrop do not close (confirmations that block the agent). */
   dismissible?: boolean;
 }
 
@@ -85,8 +85,8 @@ export function Dialog({ open, title, onClose, children, actions, wide = false, 
       document.removeEventListener("keydown", onKey);
       previous?.focus();
     };
-    // deps [open] de propósito: onClose muda a cada render do pai — handler em
-    // ref evita re-executar o efeito (que roubava o foco a cada tecla digitada)
+    // deps [open] on purpose: onClose changes on every parent render — handler in
+    // a ref avoids re-running the effect (which stole focus on every typed key)
   }, [open]);
 
   if (!open) return null;

@@ -3,7 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Resultado da ferramenta `plan`: parsing e progresso (funções puras).
+// Result of the `plan` tool: parsing and progress (pure functions).
 
 export type PlanStepStatus = "open" | "done" | "skipped" | "failed";
 export type PlanStep = { id: string; text: string; status: PlanStepStatus; note?: string };
@@ -24,7 +24,7 @@ export function cleanStepText(raw: string): string {
   try {
     const d = JSON.parse(t);
     if (d && typeof d.text === "string") return d.text;
-  } catch { /* não é JSON: tenta repr Python */ }
+  } catch { /* not JSON: try Python repr */ }
   const m = t.match(/'text':\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")\s*[,}]/);
   const v = m?.[1] ?? m?.[2];
   return v !== undefined ? v.replace(/\\(['"\\])/g, "$1") : raw;
@@ -32,7 +32,7 @@ export function cleanStepText(raw: string): string {
 
 const STEP_STATUSES = ["open", "done", "skipped", "failed"];
 
-/** Interpreta o JSON devolvido pela tool; null se não for um plano válido. */
+/** Parses the JSON returned by the tool; null if it is not a valid plan. */
 export function parsePlanResult(raw: unknown): PlanResult | null {
   let v: unknown = raw;
   if (typeof raw === "string") {
@@ -65,7 +65,7 @@ export function parsePlanResult(raw: unknown): PlanResult | null {
   };
 }
 
-/** Último resultado de `plan` válido entre os passos (ordem cronológica). */
+/** Latest valid `plan` result among the steps (chronological order). */
 export function latestPlan(steps: { name: string; result?: string }[]): PlanResult | null {
   for (let i = steps.length - 1; i >= 0; i--) {
     if (steps[i].name !== "plan" || steps[i].result === undefined) continue;
@@ -75,7 +75,7 @@ export function latestPlan(steps: { name: string; result?: string }[]): PlanResu
   return null;
 }
 
-/** Passos concluídos (done/skipped) sobre o total. */
+/** Completed steps (done/skipped) over the total. */
 export function planProgress(plan: PlanData): { done: number; total: number } {
   const all = plan.phases.flatMap((p) => p.steps);
   return { done: all.filter((s) => s.status === "done" || s.status === "skipped").length, total: all.length };

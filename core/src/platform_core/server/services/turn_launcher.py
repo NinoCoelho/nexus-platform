@@ -367,8 +367,8 @@ async def launch_turn(
         is_clearing,
     )
 
-    # Sessão em rotação (clear-context): mesma semântica de recusa de um
-    # turno em andamento — nada é persistido.
+    # Session being rotated (clear-context): same refusal semantics as a
+    # turn in progress — nothing is persisted.
     if is_clearing(session.id):
         return LaunchOutcome(
             error="session_clearing: the session context is being cleared",
@@ -573,8 +573,8 @@ async def launch_turn(
 
     _effective_message = _auto_prefix + message
 
-    # Turno sem cliente (calendário, kanban, delegate, dispatch): herda o nível
-    # de raciocínio que o usuário pediu por último nesta conversa.
+    # Turn without a client (calendar, kanban, delegate, dispatch): inherits the reasoning
+    # level the user last requested in this conversation.
     if reasoning is None:
         from ...agent.llm.reasoning_ctx import recall_reasoning
 
@@ -603,7 +603,7 @@ async def launch_turn(
     try:
         runner.start()
     except SessionClearingError:
-        # clear-context começou entre a checagem e o start.
+        # clear-context started between the check and the start.
         try:
             tracker.done(turn_job_id, publish_fn=publish_job_event)
         except Exception:  # noqa: BLE001

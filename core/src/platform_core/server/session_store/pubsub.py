@@ -41,8 +41,8 @@ _GLOBAL_HITL_KINDS = frozenset({
     "user_request",
     "user_request_auto",
     "user_request_cancelled",
-    # Pedido respondido em QUALQUER superfície (web, painel do Chrome, iOS, push):
-    # as demais precisam tirar o mesmo cartão da tela.
+    # Request answered on ANY surface (web, Chrome panel, iOS, push):
+    # the others must remove the same card from the screen.
     "user_request_answered",
     "calendar_alert",
     "calendar_alarm",
@@ -401,13 +401,13 @@ class PubSubMixin:
         return out
 
     def reap_orphaned_hitl_events(self) -> int:
-        """Marca como canceladas as pendências do sino sem dono vivo.
+        """Mark as cancelled the bell's pending items that have no live owner.
 
-        O broker de pedidos vive só em memória: após um restart do worker,
-        todo `hitl_events` ainda 'pending' que NÃO esteja estacionado em
-        `hitl_pending` (única forma durável) nunca mais poderá ser respondido
-        — e ficava no sino como "aguardando resposta" para sempre, sem diálogo
-        ao clicar. Chamar no boot, depois de re-publicar os estacionados.
+        The request broker lives only in memory: after a worker restart,
+        every `hitl_events` row still 'pending' that is NOT parked in
+        `hitl_pending` (the only durable form) can never be answered again
+        — and used to sit in the bell as "awaiting reply" forever, with no dialog
+        on click. Call at boot, after re-publishing the parked ones.
         """
         cur = self._hitl_db().execute(
             "UPDATE hitl_events SET status='cancelled', reason='orphaned', "
@@ -485,7 +485,7 @@ class PubSubMixin:
         self._hitl_db().commit()
 
     def set_hitl_pending_reasoning(self, request_id: str, level: str | None) -> None:
-        """Guarda o nível de raciocínio do turno que estacionou (reaplicado no resume)."""
+        """Store the reasoning level of the turn that parked (reapplied on resume)."""
         self._hitl_db().execute(
             "UPDATE hitl_pending SET reasoning = ? WHERE request_id = ?",
             (level, request_id),
@@ -891,7 +891,7 @@ class PubSubMixin:
         return ok
 
     def _announce_answered(self, session_id: str | None, request_id: str) -> None:
-        """Avisa todas as superfícies que o pedido foi respondido (best-effort)."""
+        """Tell all surfaces the request was answered (best-effort)."""
         if not session_id or not request_id:
             return
         try:
@@ -899,7 +899,7 @@ class PubSubMixin:
                 session_id,
                 SessionEvent(kind="user_request_answered", data={"request_id": request_id}),
             )
-        except Exception:  # noqa: BLE001 — anúncio nunca derruba a resposta
+        except Exception:  # noqa: BLE001 — announcement never breaks the reply
             log.exception("user_request_answered publish failed")
 
     def cancel_pending(self, session_id: str, request_id: str) -> bool:

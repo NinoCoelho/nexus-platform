@@ -3,27 +3,27 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Helpers puros do diálogo de modelo: conversão estrelas <-> nota 0..1 e
-// aplicação (como rascunho) de uma sugestão do catálogo ao formulário.
+// Pure helpers for the model dialog: stars <-> 0..1 score conversion and
+// applying (as a draft) a catalog suggestion to the form.
 
 import { fmtNumber, t, type I18nKey } from "../../i18n";
 import { REASONING_LEVELS, type ReasoningLevel, type SuggestMatch } from "../../apiModels";
 
 export const STAR_MAX = 5;
 
-/** Valor guardado (0..1) → estrelas 1..5; null/undefined/NaN = não avaliado. */
+/** Stored value (0..1) → stars 1..5; null/undefined/NaN = not rated. */
 export function starsFromValue(v: number | null | undefined): number | null {
   if (v == null || typeof v !== "number" || !Number.isFinite(v)) return null;
   return Math.min(STAR_MAX, Math.max(1, Math.round(v * STAR_MAX)));
 }
 
-/** Estrelas 1..5 → nota 0..1 (n/5, sem ruído de ponto flutuante). */
+/** Stars 1..5 → score 0..1 (n/5, without floating-point noise). */
 export function valueFromStars(n: number): number {
   const s = Math.min(STAR_MAX, Math.max(1, Math.round(n)));
   return Math.round((s / STAR_MAX) * 100) / 100;
 }
 
-/** Rótulo da nota (1..5 estrelas). */
+/** Score label (1..5 stars). */
 export function starMeaning(n: number): string {
   return t(`admin.stars.meaning.${n}` as I18nKey);
 }
@@ -45,7 +45,7 @@ export type SuggestDraft = {
   reasoning_levels: ReasoningLevel[];
 };
 
-/** Campos do rascunho que a sugestão altera (nunca qualidade). */
+/** Draft fields the suggestion changes (never quality). */
 export function draftFromSuggestion(
   m: SuggestMatch,
 ): { values: Partial<SuggestDraft>; fields: SuggestedField[] } {
@@ -87,7 +87,7 @@ function fmtCtx(n: number): string {
   return `${Math.round(n / 1000)}k`;
 }
 
-/** "US$ 3/15 por M · contexto 200k · visão · raciocínio" */
+/** "US$ 3/15 per M · context 200k · vision · reasoning" */
 export function summarizeMatch(m: SuggestMatch): string {
   const parts: string[] = [];
   if (m.input_price != null || m.output_price != null) {

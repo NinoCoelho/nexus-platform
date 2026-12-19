@@ -1,9 +1,9 @@
-// i18n do painel — dicionário próprio, sem dependências (espelha web/src/i18n).
-// Idioma: conta (GET /auth/me → language) › navegador › inglês.
-// pt é a fonte; en e es são traduções; qualquer outro idioma cai em inglês.
-// O painel não pode usar chrome.i18n (ele só segue o idioma do navegador), por
-// isso o texto vive aqui. Nome/descrição do manifesto e os títulos do service
-// worker ficam em _locales/ (e seguem o mesmo idioma resolvido).
+// Panel i18n — own dictionary, no dependencies (mirrors web/src/i18n).
+// Language: account (GET /auth/me → language) › browser › English.
+// pt is the source; en and es are translations; any other language falls back to English.
+// The panel cannot use chrome.i18n (it only follows the browser language), so
+// the text lives here. Manifest name/description and the service
+// worker titles live in _locales/ (and follow the same resolved language).
 
 import pt from "./i18n-pt.js";
 import en from "./i18n-en.js";
@@ -13,7 +13,7 @@ export const LANGS = ["pt", "en", "es"];
 export const SOURCE_LANG = "pt";
 export const FALLBACK_LANG = "en";
 export const LOCALES = { pt: "pt-BR", en: "en-US", es: "es" };
-/** Chave em chrome.storage.local: espelho do idioma da conta ("" = automático). */
+/** Key in chrome.storage.local: mirror of the account language ("" = automatic). */
 export const LANG_KEY = "nxLang";
 
 export const DICTS = { pt, en, es };
@@ -25,7 +25,7 @@ export function matchLang(tag) {
   return LANGS.includes(primary) ? primary : null;
 }
 
-/** Primeiro idioma suportado da lista do navegador; senão inglês. */
+/** First supported language from the browser list; otherwise English. */
 export function detectBrowserLang(languages) {
   for (const tag of languages || []) {
     const m = matchLang(tag);
@@ -34,8 +34,8 @@ export function detectBrowserLang(languages) {
   return FALLBACK_LANG;
 }
 
-/** conta › espelho guardado (vale antes do login) › navegador › inglês.
- * Conta `null` = automático: segue o navegador. */
+/** account › stored mirror (valid before login) › browser › English.
+ * Account `null` = automatic: follows the browser. */
 export function resolveLang({ account, stored, browser } = {}) {
   return matchLang(account) ?? matchLang(stored) ?? detectBrowserLang(browser);
 }
@@ -74,7 +74,7 @@ export function setLang(lang) {
   return true;
 }
 
-/** Lê o espelho guardado e resolve o idioma. Chamar antes da primeira renderização. */
+/** Reads the stored mirror and resolves the language. Call before the first render. */
 export async function initLang(storage) {
   let stored = null;
   try {
@@ -86,8 +86,8 @@ export async function initLang(storage) {
   return current;
 }
 
-/** Aplica o idioma vindo da conta (`/auth/me`). `null` = automático: apaga o
- * espelho e volta a seguir o navegador. Devolve true se o idioma mudou. */
+/** Applies the language coming from the account (`/auth/me`). `null` = automatic: clears the
+ * mirror and goes back to following the browser. Returns true if the language changed. */
 export async function applyAccountLanguage(storage, lang) {
   const account = matchLang(lang);
   try {
@@ -99,7 +99,7 @@ export async function applyAccountLanguage(storage, lang) {
   return changed;
 }
 
-// ── tradução ─────────────────────────────────────────────────────────────
+// ── translation ─────────────────────────────────────────────────────────
 let pluralRules = null;
 function pluralCategory(lang, n) {
   if (!pluralRules || pluralRules.lang !== lang) {
@@ -118,8 +118,8 @@ function lookup(key, lang, n) {
   return d[key];
 }
 
-/** Texto traduzido; `vars.n` escolhe a forma plural (`chave_one` / `chave_other`).
- * Chave ausente devolve a própria chave. idioma → inglês → português. */
+/** Translated text; `vars.n` picks the plural form (`key_one` / `key_other`).
+ * Missing key returns the key itself. language → English → Portuguese. */
 export function t(key, vars) {
   let s;
   for (const lang of [current, FALLBACK_LANG, SOURCE_LANG]) {
@@ -131,7 +131,7 @@ export function t(key, vars) {
   return s.replace(/\{(\w+)\}/g, (m, name) => (name in vars ? String(vars[name]) : m));
 }
 
-/** Preenche os atributos data-i18n* de um subtree (padrão: o documento). */
+/** Fills the data-i18n* attributes of a subtree (default: the document). */
 export function applyDom(root) {
   const scope = root || (typeof document !== "undefined" ? document : null);
   if (!scope) return;

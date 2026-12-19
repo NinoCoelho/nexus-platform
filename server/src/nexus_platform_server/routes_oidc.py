@@ -3,11 +3,11 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""/auth/oidc — login "Entrar com Microsoft" (Authorization Code + PKCE).
+"""/auth/oidc — "Sign in with Microsoft" login (Authorization Code + PKCE).
 
-Públicas por natureza (o navegador ainda não tem sessão). O JWT do platform
-NUNCA vai em URL: o callback redireciona com um código de uso único (60 s) que
-a SPA troca em POST /auth/oidc/exchange.
+Public by nature (the browser has no session yet). The platform JWT
+NEVER goes in a URL: the callback redirects with a single-use code (60 s) that
+the SPA exchanges at POST /auth/oidc/exchange.
 """
 
 from __future__ import annotations
@@ -66,7 +66,7 @@ async def oidc_callback(
             code, state, request.headers.get("user-agent", "")
         )
     except OidcError as exc:
-        log.info("oidc: login recusado (%s)", exc.code)  # sem claims/segredos no log
+        log.info("oidc: login refused (%s)", exc.code)  # no claims/secrets in the log
         return _back(error=exc.code)
     return _back(code=handoff)
 

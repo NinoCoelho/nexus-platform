@@ -1,66 +1,66 @@
-# Protocolo do Bridge de Tools — Remote Tool Bridge
+# Tool Bridge Protocol — Remote Tool Bridge
 
-**Status:** contrato normativo v1 (`protocol_version = 1`). Definido **antes** de qualquer implementação da fase 2 (plano §12.2). Worker, relay e satélite não podem desviar daqui sem atualizar este documento e o `protocol_version`.
+**Status:** normative contract v1 (`protocol_version = 1`). Defined **before** any phase-2 implementation (plan §12.2). Worker, relay and satellite MUST NOT deviate from this document without updating it and `protocol_version`.
 
-**DEVE / NÃO DEVE / PODE** seguem RFC 2119.
+**MUST / MUST NOT / MAY** follow RFC 2119.
 
-## 1. Propósito e escopo
+## 1. Purpose and scope
 
-O bridge é o mecanismo **único e direção-agnóstico** pelo qual o **worker** (servidor) executa tools cujo recurso vive na **máquina do usuário**: terminal, filesystem, browser/CDP, delegate (ver `tools-classification.md`). O worker nunca registra essas tools localmente — elas entram como *proxy stubs* que dispatcham pelo bridge (invariante nº 1: segurança por ausência física).
+The bridge is the **single, direction-agnostic** mechanism by which the **worker** (server) executes tools whose resource lives on the **user's machine**: terminal, filesystem, browser/CDP, delegate (see `tools-classification.md`). The worker never registers these tools locally — they enter as *proxy stubs* that dispatch over the bridge (invariant #1: security by physical absence).
 
-Partes:
+Parties:
 
-- **worker** — origina `tool_call`.
-- **gateway (relay hub)** — roteia frames entre workers e satélites; **não interpreta** args (transporte cego, exceto campos de roteamento/segurança definidos aqui).
-- **satélite** (Tauri 2; futuramente hosts de infra) — executa a tool e responde.
-- **extensão Chrome** (fase 4) — segundo host local para tools de browser/page; **mesmo protocolo**.
+- **worker** — originates `tool_call`.
+- **gateway (relay hub)** — routes frames between workers and satellites; **does not interpret** args (blind transport, except for the routing/security fields defined here).
+- **satellite** (Tauri 2; infra hosts in the future) — executes the tool and replies.
+- **Chrome extension** (phase 4) — second local host for browser/page tools; **same protocol**.
 
-## 2. Topologia e transporte
+## 2. Topology and transport
 
-- Satélite **só conecta para fora**: `wss://<servidor>/relay/ws` com `Authorization: Bearer <device token>` (tabela `devices`, revogável em 1 clique — invariante nº 10). Nenhuma porta de entrada na máquina do usuário. Em dev loopback, `ws://` é aceito.
-- Reconexão: backoff exponencial com jitter (1s → 30s). Após `hello`, o gateway entrega `pending_dequeue` (ver `pending-ops.md`).
-- Frames são JSON, um por mensagem. **Limite de frame: 8 MiB** (config do gateway); saída maior DEVE ser spillada (§6.4).
-- Heartbeat: `ping` do satélite a cada 20s, `pong` em até 10s, 3 falhas ⇒ conexão morta. Operações longas **DEVEM** emitir `tool_progress` ao menos a cada 30s (é liveness da *operação*, não só do socket).
+- The satellite **only connects outward**: `wss://<server>/relay/ws` with `Authorization: Bearer <device token>` (`devices` table, revocable in 1 click — invariant #10). No inbound port on the user's machine. In dev loopback, `ws://` is accepted.
+- Reconnection: exponential backoff with jitter (1s → 30s). After `hello`, the gateway delivers `pending_dequeue` (see `pending-ops.md`).
+- Frames are JSON, one per message. **Frame limit: 8 MiB** (gateway config); larger output MUST be spilled (§6.4).
+- Heartbeat: `ping` from the satellite every 20s, `pong` within 10s, 3 failures ⇒ connection dead. Long operations **MUST** emit `tool_progress` at least every 30s (it is liveness of the *operation*, not just of the socket).
 
-## 3. Versionamento — `protocol_version`
+## 3. Versioning — `protocol_version`
 
-**TODA mensagem carrega `protocol_version` (inteiro, major-only).** Nada é processado sem ele.
+**EVERY message carries `protocol_version` (integer, major-only).** Nothing is processed without it.
 
-- Corrente: `1`.
-- Dentro de um major: só mudanças **aditivas** (campos opcionais, tipos de mensagem novos). Receptores **DEVEM** ignorar campo desconhecido e tratar tipo de mensagem desconhecido como no-op **com aviso logado** (incluindo o tipo e o `protocol_version` recebido).
-- **Nunca degradação silenciosa:** se um frame exigir semântica que o receptor não conhece dentro do major atual, ele **DEVE** responder `error { code: "protocol_mismatch" }` e **NÃO DEVE** executar a operação afetada. Falhar alto > adivinhar. O satélite tem auto-update e **não pode quebrar silenciosamente** quando o servidor atualiza.
-- Major novo = quebra. O `hello_ack` carrega `supported_protocol_versions: [...]`. Sem interseção ⇒ gateway marca o device `incompatible` no admin e todo `tool_call` falha com `protocol_mismatch` até o satélite atualizar. A regra é: **atualizar, nunca interpretar errado**.
-- O gateway publica `min_app_version` e `supported_protocol_versions` num endpoint HTTP para o auto-update do satélite consultar.
+- Current: `1`.
+- Within a major: only **additive** changes (optional fields, new message types). Receivers **MUST** ignore unknown fields and treat unknown message types as a no-op **with a logged warning** (including the type and the received `protocol_version`).
+- **Never silent degradation:** if a frame requires semantics the receiver does not know within the current major, it **MUST** reply `error { code: "protocol_mismatch" }` and **MUST NOT** execute the affected operation. Failing loudly > guessing. The satellite has auto-update and **must not break silently** when the server updates.
+- New major = breaking change. `hello_ack` carries `supported_protocol_versions: [...]`. With no intersection ⇒ the gateway marks the device `incompatible` in the admin and every `tool_call` fails with `protocol_mismatch` until the satellite updates. The rule is: **update, never misinterpret**.
+- The gateway publishes `min_app_version` and `supported_protocol_versions` on an HTTP endpoint for the satellite's auto-update to query.
 
-## 4. Envelope e frames
+## 4. Envelope and frames
 
-Envelope comum a todo frame:
+Envelope common to every frame:
 
-| campo | tipo | obrigatório |
+| field | type | required |
 |---|---|---|
-| `protocol_version` | int | sim |
-| `type` | string | sim |
-| `msg_id` | uuid | sim (único por remetente) |
-| `ts` | ISO-8601 UTC | sim |
-| `in_reply_to` | uuid | em respostas |
+| `protocol_version` | int | yes |
+| `type` | string | yes |
+| `msg_id` | uuid | yes (unique per sender) |
+| `ts` | ISO-8601 UTC | yes |
+| `in_reply_to` | uuid | in replies |
 
 Frames (`protocol_version = 1`):
 
-| frame | direção | campos próprios |
+| frame | direction | own fields |
 |---|---|---|
-| `hello` | satélite→gateway | `device_id`, `app_version`, `os`, `capabilities: []` |
-| `hello_ack` | gateway→satélite | `supported_protocol_versions`, `min_app_version`, `pending_count`, `server_time` |
-| `catalog` | gateway→satélite | `catalog_version`, `tools: [{name, schema, mutable, timeout_ms_default}]` — tools habilitadas para ESTE device (fonte de verdade: gateway) |
-| `tool_call` | gateway→satélite | `call_id`, `tool`, `args`, `timeout_ms`, `mutable`, `ticket?` (§8) |
-| `tool_progress` | satélite→gateway | `call_id`, `seq`, `chunk_b64?`, `output_ref?` |
-| `tool_result` | satélite→gateway | `call_id`, `ok`, `result?`, `error?: {code, message, detail?}` |
-| `cancel` | gateway→satélite | `call_id`, `reason` |
-| `pending_dequeue` | gateway→satélite | `ops: [{op_id, call: <tool_call>, parked_at, requires_confirmation}]` |
-| `pending_ack` | satélite→gateway | `op_id`, `decision: "executing" \| "rejected" \| "deferred"` |
-| `ping` / `pong` | ambos | — |
-| `error` | ambos | `code`, `message`, `in_reply_to?` — erro de protocolo, não de tool |
+| `hello` | satellite→gateway | `device_id`, `app_version`, `os`, `capabilities: []` |
+| `hello_ack` | gateway→satellite | `supported_protocol_versions`, `min_app_version`, `pending_count`, `server_time` |
+| `catalog` | gateway→satellite | `catalog_version`, `tools: [{name, schema, mutable, timeout_ms_default}]` — tools enabled for THIS device (source of truth: gateway) |
+| `tool_call` | gateway→satellite | `call_id`, `tool`, `args`, `timeout_ms`, `mutable`, `ticket?` (§8) |
+| `tool_progress` | satellite→gateway | `call_id`, `seq`, `chunk_b64?`, `output_ref?` |
+| `tool_result` | satellite→gateway | `call_id`, `ok`, `result?`, `error?: {code, message, detail?}` |
+| `cancel` | gateway→satellite | `call_id`, `reason` |
+| `pending_dequeue` | gateway→satellite | `ops: [{op_id, call: <tool_call>, parked_at, requires_confirmation}]` |
+| `pending_ack` | satellite→gateway | `op_id`, `decision: "executing" \| "rejected" \| "deferred"` |
+| `ping` / `pong` | both | — |
+| `error` | both | `code`, `message`, `in_reply_to?` — protocol error, not a tool error |
 
-Exemplo de troca:
+Example exchange:
 
 ```json
 {"protocol_version": 1, "type": "tool_call", "msg_id": "…", "ts": "…",
@@ -75,164 +75,162 @@ Exemplo de troca:
  "result": {"exit_code": 0, "stdout_ref": "vault://.tool-cache/delegate-….md"}}
 ```
 
-## 5. Catálogo de tools
+## 5. Tool catalog
 
-- O gateway é a **fonte de verdade** do catálogo: nome, schema JSON dos args, classificação de mutabilidade, timeout default — derivado de `tools-classification.md` + permissões do plano/usuário.
-- Enviado no connect (`catalog`) e re-enviado quando `catalog_version` muda (comparado no reconnect).
-- Satélite **NÃO DEVE** executar tool fora do catálogo recebido ⇒ `error { code: "unknown_tool" }`.
+- The gateway is the **source of truth** for the catalog: name, JSON schema of the args, mutability classification, default timeout — derived from `tools-classification.md` + plan/user permissions.
+- Sent on connect (`catalog`) and re-sent when `catalog_version` changes (compared on reconnect).
+- The satellite **MUST NOT** execute a tool outside the received catalog ⇒ `error { code: "unknown_tool" }`.
 
-## 6. Ciclo de vida de um `tool_call`
+## 6. Lifecycle of a `tool_call`
 
-### 6.1 Estados
+### 6.1 States
 
-`dispatched → running → (tool_progress…) → tool_result`, ou terminal por `cancelled` / `timeout` / `device_offline` (⇒ park, ver `pending-ops.md`).
+`dispatched → running → (tool_progress…) → tool_result`, or terminal via `cancelled` / `timeout` / `device_offline` (⇒ park, see `pending-ops.md`).
 
-### 6.2 Idempotência e retry
+### 6.2 Idempotency and retry
 
-- `call_id` é único; o satélite **NÃO DEVE** executar o mesmo `call_id` duas vezes (dedupe por sessão de execução). Em reconnect, o gateway reenvia calls in-flight com o **mesmo** `call_id`.
-- `tool_result` é entregue **uma única vez**. Se o socket caiu antes da entrega, o gateway re-solicita com o mesmo `call_id` e o satélite responde o resultado **cacheado** (ou `execution_failed` se não puder reconstruir) — **nunca re-executa**.
+- `call_id` is unique; the satellite **MUST NOT** execute the same `call_id` twice (dedupe per execution session). On reconnect, the gateway resends in-flight calls with the **same** `call_id`.
+- `tool_result` is delivered **exactly once**. If the socket dropped before delivery, the gateway re-requests with the same `call_id` and the satellite replies with the **cached** result (or `execution_failed` if it cannot reconstruct it) — **never re-executes**.
 
-### 6.3 Timeout e cancelamento ponta a ponta
+### 6.3 End-to-end timeout and cancellation
 
-- `timeout_ms`: default 600000 (10 min), máximo 3600000. Estourou ⇒ satélite mata o processo e responde `tool_result { ok: false, error: { code: "timeout" } }`.
-- **Stop na web UI ⇒ cancel ponta a ponta:** gateway envia `cancel` ⇒ satélite mata a árvore de processos ⇒ `tool_result { ok: false, code: "cancelled" }`. Cancel de op parkada remove da fila. O usuário nunca fica sem como matar uma operação local.
+- `timeout_ms`: default 600000 (10 min), maximum 3600000. On expiry ⇒ the satellite kills the process and replies `tool_result { ok: false, error: { code: "timeout" } }`.
+- **Stop in the web UI ⇒ end-to-end cancel:** gateway sends `cancel` ⇒ satellite kills the process tree ⇒ `tool_result { ok: false, code: "cancelled" }`. Cancelling a parked op removes it from the queue. The user is never left without a way to kill a local operation.
 
-### 6.4 Saída longa (terminal/delegate)
+### 6.4 Long output (terminal/delegate)
 
-- `tool_progress` com `chunk_b64` (≤ 256 KiB por chunk, `seq` monotônico) faz streaming parcial de saída.
-- Saída total > 1 MiB ⇒ **spill**: satélite envia `output_ref`; o gateway grava no tool-cache do usuário e devolve o pointer `vault://…` ao loop (mesmo contrato de pointer do `agent_delegate` do nexus).
-- O payload final do `tool_result` obedece ao mesmo limite de frame.
+- `tool_progress` with `chunk_b64` (≤ 256 KiB per chunk, monotonic `seq`) streams partial output.
+- Total output > 1 MiB ⇒ **spill**: the satellite sends `output_ref`; the gateway writes it to the user's tool-cache and returns the `vault://…` pointer to the loop (same pointer contract as nexus's `agent_delegate`).
+- The final `tool_result` payload obeys the same frame limit.
 
-## 7. Mutabilidade — regra de confirmação local (normativa, sem zona cinzenta)
+## 7. Mutability — local confirmation rule (normative, no gray area)
 
-O catálogo marca cada tool como `mutable: true|false` (leitura/lista/screenshot = `false`; terminal/escrita/delegate = `true`).
+The catalog marks each tool as `mutable: true|false` (read/list/screenshot = `false`; terminal/write/delegate = `true`).
 
 ```
-requires_confirmation = mutable AND (enfileirada_com_satélite_offline OR parked_seconds > 120)
+requires_confirmation = mutable AND (queued_with_satellite_offline OR parked_seconds > 120)
 ```
 
-- Se `requires_confirmation`, o satélite **DEVE** mostrar confirmação local (quem aprova vê o comando exato) antes de executar, respondendo `pending_ack { decision: "executing" }`. Recusa ⇒ `pending_ack { decision: "rejected" }` ⇒ gateway encerra a op com `error { code: "rejected_by_device" }` e notifica o usuário.
-- Justificativa: o estado da máquina pode ter mudado (notebook fechado 8h) — disparar ação mutável automaticamente no reconnect é arriscado. A regra é objetiva e **fixada aqui**; não existe versão "o cliente decide".
-- Read-only: auto-dequeue no connect.
+- If `requires_confirmation`, the satellite **MUST** show a local confirmation (whoever approves sees the exact command) before executing, replying `pending_ack { decision: "executing" }`. Refusal ⇒ `pending_ack { decision: "rejected" }` ⇒ the gateway ends the op with `error { code: "rejected_by_device" }` and notifies the user.
+- Rationale: the machine's state may have changed (laptop closed for 8h) — automatically firing a mutating action on reconnect is risky. The rule is objective and **fixed here**; there is no "the client decides" version.
+- Read-only: auto-dequeue on connect.
 
-## 8. Credenciais de site — ticket single-use
+## 8. Site credentials — single-use ticket
 
-**Não existe endpoint genérico de leitura de credencial para o token do satélite. Nunca.**
+**There is no generic credential-read endpoint for the satellite token. Ever.**
 
-Fluxo:
+Flow:
 
-1. Tool que precisa de login (ex.: `site_credential_fill { site, ticket: "<ref>" }`) chega no `tool_call` com placeholder de ticket.
-2. O gateway emite um `credential_ticket`: amarrado ao **`tool_call_id` e ao domínio exato** da operação, `expires_at = now + 30s`, **single-use**.
-3. O satélite troca o ticket: `POST /relay/credential/redeem` (Bearer device token) ⇒ `{ username, password }`.
-4. Usa na página e **descarta**: nada persiste localmente (sem disco, sem log, sem telemetria).
-5. Redeem repetido, ticket expirado ou domínio divergente ⇒ `403`, auditado.
+1. A tool that needs login (e.g. `site_credential_fill { site, ticket: "<ref>" }`) arrives in the `tool_call` with a ticket placeholder.
+2. The gateway issues a `credential_ticket`: bound to the **`tool_call_id` and the exact domain** of the operation, `expires_at = now + 30s`, **single-use**.
+3. The satellite redeems the ticket: `POST /relay/credential/redeem` (Bearer device token) ⇒ `{ username, password }`.
+4. It uses it on the page and **discards** it: nothing persists locally (no disk, no log, no telemetry).
+5. Repeated redeem, expired ticket or mismatched domain ⇒ `403`, audited.
 
-Segredos chegam **somente** ao satélite executor, via ticket — nunca em prompt, transcrição, clientes web/iOS ou logs. Escopos `user`/`org` são resolvidos server-side; credenciais `org` nunca são expostas por listagem ao cliente (invariantes nº 2 e nº 12).
+Secrets reach **only** the executing satellite, via ticket — never in prompts, transcripts, web/iOS clients or logs. `user`/`org` scopes are resolved server-side; `org` credentials are never exposed to the client by listing (invariants #2 and #12).
 
-## 9. Pendências de satélite
+## 9. Satellite pending ops
 
-Contrato completo em `pending-ops.md`. Resumo: tool local com satélite offline ⇒ park (maquinaria HITL da fase 0) na fila do stub de presença; `pending_dequeue` no connect; roteamento por `device_id`; expira ~24h com notificação.
+Full contract in `pending-ops.md`. Summary: local tool with the satellite offline ⇒ park (phase-0 HITL machinery) in the presence stub's queue; `pending_dequeue` on connect; routing by `device_id`; expires after ~24h with a notification.
 
-## 10. Segurança
+## 10. Security
 
-- Outbound-only (wss), device token revogável, TLS obrigatório fora de loopback.
-- Satélite **stateless**: sem loop próprio, sem agenda, sem fila local — split-brain impossível por construção. Estado vivo no stub de presença do gateway (invariante nº 6).
-- Ops de um device só chegam ao device dono (`device_id`).
-- O relay do gateway não interpreta args de tool (transporte cego).
+- Outbound-only (wss), revocable device token, TLS required outside loopback.
+- **Stateless** satellite: no loop of its own, no schedule, no local queue — split-brain impossible by construction. Live state lives in the gateway's presence stub (invariant #6).
+- A device's ops only reach the owning device (`device_id`).
+- The gateway relay does not interpret tool args (blind transport).
 
-## 11. Códigos de erro
+## 11. Error codes
 
-| code | significado | retentável pelo worker? |
+| code | meaning | retryable by the worker? |
 |---|---|---|
-| `protocol_mismatch` | major não suportado / semântica desconhecida no major atual | não — exige atualização |
-| `upgrade_required` | `app_version` < `min_app_version` | não |
-| `unknown_tool` | tool fora do catálogo do device | não |
-| `device_offline` | device não conectado no dispatch | n/a — vira park (`pending-ops.md`) |
-| `timeout` | `timeout_ms` estourou | decisão do loop |
-| `cancelled` | cancel ponta a ponta | não |
-| `rejected_by_device` | usuário recusou confirmação mutável local | não |
-| `execution_failed` | a tool rodou e falhou | decisão do loop |
-| `output_too_large` | violou limite sem spill possível | não |
-| `credential_denied` | ticket inválido/expirado/domínio divergente | não |
-| `internal` | erro não classificado | decisão do loop |
+| `protocol_mismatch` | unsupported major / unknown semantics in the current major | no — requires an update |
+| `upgrade_required` | `app_version` < `min_app_version` | no |
+| `unknown_tool` | tool outside the device's catalog | no |
+| `device_offline` | device not connected at dispatch | n/a — becomes park (`pending-ops.md`) |
+| `timeout` | `timeout_ms` exceeded | loop's decision |
+| `cancelled` | end-to-end cancel | no |
+| `rejected_by_device` | user refused the local mutating confirmation | no |
+| `execution_failed` | the tool ran and failed | loop's decision |
+| `output_too_large` | violated the limit with no spill possible | no |
+| `credential_denied` | invalid/expired ticket/mismatched domain | no |
+| `internal` | unclassified error | loop's decision |
 
-## 13. Dispositivo servidor (terminal no sandbox)
+## 13. Server device (terminal in the sandbox)
 
-Exceção controlada à regra "terminal só no satélite": para planos com
-`can_server_terminal`, **sem satélite conectado**, o gateway executa `terminal`
-num contêiner por usuário (ver `docs/server-terminal.md`). O worker não muda: continua
-chamando `POST /internal/bridge/dispatch`.
+Controlled exception to the rule "terminal only on the satellite": for plans with
+`can_server_terminal`, **with no satellite connected**, the gateway runs `terminal`
+in a per-user container (see `docs/server-terminal.md`). The worker does not change: it keeps
+calling `POST /internal/bridge/dispatch`.
 
-- Satélite conectado **sempre** vence. Sem a flag do plano, vale o comportamento
-  normal (`device_offline` + fila de pendências).
-- O gateway responde **409 `confirmation_required`** (`destination: "server"`,
-  `command`, `cwd`, `options`, `device_name`). `options` é `["server","wait","cancel"]`
-  se o usuário tem um computador pareado (offline) e `["server","cancel"]` caso
-  contrário. O worker pergunta no chat e: *servidor* ⇒ reenvia com
-  `confirmed: true`; *esperar* ⇒ reenvia com `on_offline: "park"` (comportamento
-  normal: `device_offline` + fila); *cancelar* ⇒ não reenvia. `confirmed` e
-  `on_offline` vão no **corpo** do dispatch (nunca em `args`).
-- **Recusa no satélite nunca cai no servidor:** o roteamento só considera o
-  sandbox quando NÃO há satélite conectado.
-- O worker anota o destino de cada resultado (`executed_on`) e, se mudou em
-  relação ao comando anterior da conversa, acrescenta `destination_changed`.
-- `args.env` é ignorado no servidor (segredos não entram no sandbox); `cwd`
-  fora de `/workspace` → 400 `cwd_outside_sandbox`.
-- Resultado inclui `executed_on {kind: "server", sandbox: true, os, cwd, network}`, com `network` ∈ `"none" | "filtered" | "open"` (rede filtrada = só os domínios da lista do grupo).
-- Erros: 503 `server_terminal_unavailable`, 429 `busy`, 400 `cwd_outside_sandbox`.
+- A connected satellite **always** wins. Without the plan flag, normal behavior applies
+  (`device_offline` + pending queue).
+- The gateway replies **409 `confirmation_required`** (`destination: "server"`,
+  `command`, `cwd`, `options`, `device_name`). `options` is `["server","wait","cancel"]`
+  if the user has a paired (offline) computer and `["server","cancel"]` otherwise. The worker asks in the chat and: *server* ⇒ resends with
+  `confirmed: true`; *wait* ⇒ resends with `on_offline: "park"` (normal behavior:
+  `device_offline` + queue); *cancel* ⇒ does not resend. `confirmed` and
+  `on_offline` go in the dispatch **body** (never in `args`).
+- **A refusal on the satellite never falls back to the server:** routing only considers the
+  sandbox when NO satellite is connected.
+- The worker annotates the destination of each result (`executed_on`) and, if it changed
+  relative to the conversation's previous command, adds `destination_changed`.
+- `args.env` is ignored on the server (secrets do not enter the sandbox); `cwd`
+  outside `/workspace` → 400 `cwd_outside_sandbox`.
+- The result includes `executed_on {kind: "server", sandbox: true, os, cwd, network}`, with `network` ∈ `"none" | "filtered" | "open"` (filtered network = only the domains in the group's list).
+- Errors: 503 `server_terminal_unavailable`, 429 `busy`, 400 `cwd_outside_sandbox`.
 
-## 14. Jobs reanexáveis (contrato — satélite e dispositivo servidor)
+## 14. Reattachable jobs (contract — satellite and server device)
 
-Serviços de longa duração (dev server, watcher) não podem depender do socket do
-turno nem da conexão do satélite. O contrato é o mesmo para o satélite e para o
-sandbox do servidor (que já o implementa como a tool `terminal_job`):
+Long-running services (dev server, watcher) cannot depend on the turn's socket or on
+the satellite's connection. The contract is the same for the satellite and for the
+server sandbox (which already implements it as the `terminal_job` tool):
 
-- **Tool `terminal_job`** (`mutable: true` só no `start`), `args.action` ∈
+- **`terminal_job` tool** (`mutable: true` only on `start`), `args.action` ∈
   `start | list | logs | stop`.
-  - `start {command, cwd?}` ⇒ `{job_id, state: "running", …}`; confirmação como no
-    `terminal` (local no satélite, no chat no servidor).
+  - `start {command, cwd?}` ⇒ `{job_id, state: "running", …}`; confirmation as in
+    `terminal` (local on the satellite, in the chat on the server).
   - `list` ⇒ `{jobs: [{job_id, state, exit_code, command, cwd, running_s}]}`;
     `state` ∈ `running | finished | stopped`.
   - `logs {job_id, since?, max_bytes?}` ⇒ `{output, next_since, state, exit_code}`;
-    `since` é um **cursor em bytes** do log (idempotente: repetir devolve o mesmo
-    trecho); `max_bytes` ≤ 64 KiB.
-  - `stop {job_id}` ⇒ mata a árvore de processos; `state: "stopped"`.
-- **`job_id` é estável** e pertence ao usuário: outro usuário recebe `job_not_found`
-  (404) — nunca "proibido", para não revelar existência.
-- **Destacado do turno:** o job sobrevive a `cancel`, a Stop na UI, a nova conversa
-  e (no satélite) à queda e volta do WebSocket. O `cancel` do bridge (§6.3) cancela
-  a chamada `terminal_job`, **não** o job.
-- **Satélite, `hello`:** o frame `hello` PODE trazer `jobs: [{job_id, state,
-  started_at}]` dos jobs ainda vivos nesse dispositivo; o gateway reconcilia com o
-  que conhece (órfãos viram `list` do usuário) em vez de reexecutar. Um job que
-  o gateway esperava e o `hello` não lista fica `state: "unknown"`.
-- **Idempotência:** `start` repetido com a mesma `op_id` (reentrega da fila de
-  pendências) devolve o `job_id` já criado em vez de iniciar outro.
-- **Limites** (por plano): jobs simultâneos, duração máxima (`timeout` do wrapper),
-  retenção do log. Estourar o limite de jobs ⇒ `busy` (429).
-- **Segurança:** o comando do job vai por variável de ambiente do processo, nunca
-  interpolado no shell do wrapper; o log é lido pelo próprio dispositivo/contêiner,
-  não por quem hospeda o arquivo.
+    `since` is a **byte cursor** into the log (idempotent: repeating returns the same
+    slice); `max_bytes` ≤ 64 KiB.
+  - `stop {job_id}` ⇒ kills the process tree; `state: "stopped"`.
+- **`job_id` is stable** and belongs to the user: another user gets `job_not_found`
+  (404) — never "forbidden", so as not to reveal existence.
+- **Detached from the turn:** the job survives `cancel`, Stop in the UI, a new conversation
+  and (on the satellite) the WebSocket dropping and coming back. The bridge `cancel` (§6.3) cancels
+  the `terminal_job` call, **not** the job.
+- **Satellite, `hello`:** the `hello` frame MAY carry `jobs: [{job_id, state,
+  started_at}]` for the jobs still alive on that device; the gateway reconciles with
+  what it knows (orphans become the user's `list`) instead of re-executing. A job that
+  the gateway expected and `hello` does not list becomes `state: "unknown"`.
+- **Idempotency:** a repeated `start` with the same `op_id` (redelivery from the pending
+  queue) returns the already-created `job_id` instead of starting another.
+- **Limits** (per plan): concurrent jobs, maximum duration (the wrapper's `timeout`),
+  log retention. Exceeding the job limit ⇒ `busy` (429).
+- **Security:** the job's command goes through the process's environment variable, never
+  interpolated into the wrapper's shell; the log is read by the device/container itself,
+  not by whoever hosts the file.
 
-## 12. Evolução
+## 12. Evolution
 
-- Nova tool: só catálogo + schema — sem mudança de protocolo.
-- Campo opcional novo: minor dentro do major 1 (atualizar este doc, bump da versão de doc).
-- Frame novo ou semântica nova em frame existente: minor se aditivo e seguramente ignorável; caso contrário, **major**.
-- Bump de major exige: atualização deste doc + endpoint de versões + release do satélite alinhado (auto-update antes de habilitar no gateway).
+- New tool: catalog + schema only — no protocol change.
+- New optional field: minor within major 1 (update this doc, bump the doc version).
+- New frame or new semantics on an existing frame: minor if additive and safely ignorable; otherwise, **major**.
+- A major bump requires: an update to this doc + the versions endpoint + an aligned satellite release (auto-update before enabling on the gateway).
 
-## 15. Extensões aditivas implementadas pelo satélite Tauri (minor, ainda `protocol_version = 1`)
+## 15. Additive extensions implemented by the Tauri satellite (minor, still `protocol_version = 1`)
 
-Todas ignoráveis por receptores antigos (§3). Detalhes em `docs/satellite.md`.
+All ignorable by older receivers (§3). Details in `docs/satellite.md`.
 
-- `hello` PODE trazer `supported_protocol_versions: [...]` e `capabilities` com os nomes das tools que o app implementa.
-- `hello_ack.min_app_version` é enviado; `app_version` do `hello` menor que ele ⇒ gateway envia `error { code: "upgrade_required" }`
-  e o satélite se recusa a executar (estado "atualização necessária").
-- `tool_progress` PODE trazer `heartbeat: true` (liveness da operação, sem chunk) e, no fechamento de uma saída > 1 MiB,
-  `output_ref`, `total_bytes`, `streamed_bytes`. O gateway PODE ignorar os chunks; o `tool_result` sempre é autossuficiente.
-- `credential_ticket { ticket, tool_call_id, domain, expires_at }` (gateway→satélite) segue o `tool_call` de login em site
-  (§8); o `domain` é o host normalizado. Resgate: `POST /relay/credential/redeem { ticket, call_id, domain }`.
-- Tools do satélite: `terminal`, `terminal_job`, `filesystem {action: read|write|list|stat, path, …}`, `agent_delegate`,
-  `delegate_status`, `site_credentials`/`site_credential_fill`, `browser`. `page` pertence à extensão.
-- HTTP: `GET /relay/version` (público) e `GET /relay/whoami` (Bearer do device; 401 ⇒ revogado) — §3, último item.
-
+- `hello` MAY carry `supported_protocol_versions: [...]` and `capabilities` with the names of the tools the app implements.
+- `hello_ack.min_app_version` is sent; if the `hello`'s `app_version` is lower than it ⇒ the gateway sends `error { code: "upgrade_required" }`
+  and the satellite refuses to execute ("update required" state).
+- `tool_progress` MAY carry `heartbeat: true` (operation liveness, no chunk) and, when closing an output > 1 MiB,
+  `output_ref`, `total_bytes`, `streamed_bytes`. The gateway MAY ignore the chunks; the `tool_result` is always self-sufficient.
+- `credential_ticket { ticket, tool_call_id, domain, expires_at }` (gateway→satellite) follows the site-login `tool_call`
+  (§8); `domain` is the normalized host. Redeem: `POST /relay/credential/redeem { ticket, call_id, domain }`.
+- Satellite tools: `terminal`, `terminal_job`, `filesystem {action: read|write|list|stat, path, …}`, `agent_delegate`,
+  `delegate_status`, `site_credentials`/`site_credential_fill`, `browser`. `page` belongs to the extension.
+- HTTP: `GET /relay/version` (public) and `GET /relay/whoami` (device Bearer; 401 ⇒ revoked) — §3, last item.

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Gera os ícones do satélite (PNG puro, sem dependências).
+"""Generates the satellite icons (pure PNG, no dependencies).
 
-Bandeja (template monocromático, só alfa): connected / disconnected / pending / paused.
-O ícone do APP (png + .icns) não é mais gerado aqui: vem de `scripts/gen-brand-icons.mjs` (raiz do repo),
-que mantém o mesmo "n." de web, admin e extensão. Este script cuida só da bandeja.
-Uso: python3 scripts/gen_icons.py
+Tray (monochrome template, alpha only): connected / disconnected / pending / paused.
+The APP icon (png + .icns) is no longer generated here: it comes from `scripts/gen-brand-icons.mjs` (repo root),
+which keeps the same "n." as web, admin and the extension. This script only handles the tray.
+Usage: python3 scripts/gen_icons.py
 """
 import math, os, struct, subprocess, sys, zlib
 
@@ -23,7 +23,7 @@ def png(path, w, h, px):  # px: bytearray RGBA
 
 
 def render(n, cover, color, bg=None):
-    """cover(x, y) -> 0..1 em coordenadas normalizadas [0,1]; color=(r,g,b)."""
+    """cover(x, y) -> 0..1 in normalized coordinates [0,1]; color=(r,g,b)."""
     px = bytearray(n * n * 4)
     for y in range(n):
         for x in range(n):
@@ -57,7 +57,7 @@ def tray(kind):
         if kind == "connected":
             a = max(a, disc(x, y, .5, .5, .14))
         elif kind == "pending":
-            if math.hypot(x - .8, y - .2) <= .25:  # recorte ao redor da insígnia
+            if math.hypot(x - .8, y - .2) <= .25:  # cutout around the badge
                 a = 0.0
             a = max(a, disc(x, y, .5, .5, .14), disc(x, y, .8, .2, .15))
         elif kind == "paused":
@@ -72,7 +72,7 @@ def tray(kind):
 
 
 def appicon(x, y):
-    # quadrado arredondado (estilo macOS ~ 22%), papel quente + órbita em tinta
+    # rounded square (macOS style ~22%), warm paper + orbit in ink
     r = .22
     px, py = min(x, 1 - x), min(y, 1 - y)
     inside = 1.0

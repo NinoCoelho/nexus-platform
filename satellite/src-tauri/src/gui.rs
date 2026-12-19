@@ -3,7 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! Janela, bandeja (menu bar do macOS), notificações e deep link.
+//! Window, tray (macOS menu bar), notifications and deep link.
 
 use crate::config::{default_data_dir, logs_dir, KeychainStore, Settings};
 use crate::core::{ConfirmView, ConnState, Core, Decision, StatusView, UiEvent};
@@ -21,12 +21,12 @@ use tauri_plugin_notification::NotificationExt;
 
 type Cx<'a> = State<'a, Arc<Core>>;
 
-/// Link `nexus://pair` recebido e AINDA NÃO confirmado pelo usuário.
+/// `nexus://pair` link received and NOT YET confirmed by the user.
 #[derive(Default)]
 struct PendingLink(Mutex<Option<PairLink>>);
 
 
-// --- ícones da bandeja ---------------------------------------------------------
+// --- tray icons ---------------------------------------------------------
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TrayKind {
@@ -55,7 +55,7 @@ fn tray_image(k: TrayKind) -> Image<'static> {
         TrayKind::Pending => include_bytes!("../icons/tray/pending.png"),
         TrayKind::Paused => include_bytes!("../icons/tray/paused.png"),
     };
-    Image::from_bytes(bytes).expect("ícone da bandeja embutido")
+    Image::from_bytes(bytes).expect("embedded tray icon")
 }
 
 pub fn status_label(s: &StatusView, lang: Lang) -> String {
@@ -72,7 +72,7 @@ pub fn status_label(s: &StatusView, lang: Lang) -> String {
     )
 }
 
-/// Item "Parar/Liberar controle do desktop": só aparece com sessão ativa ou travada.
+/// "Stop/Release desktop control" item: only appears with an active or locked session.
 fn desktop_items(app: &AppHandle, lang: Lang) -> tauri::Result<Vec<tauri::menu::MenuItem<tauri::Wry>>> {
     use crate::tools::desktop;
     let key = if desktop::is_halted() {
@@ -114,7 +114,7 @@ fn build_menu(app: &AppHandle, s: &StatusView, lang: Lang) -> tauri::Result<taur
 fn refresh_tray(app: &AppHandle, tray: &TrayIcon, s: &StatusView, lang: Lang) {
     let kind = tray_kind(s);
     let _ = tray.set_icon_templated(Some(tray_image(kind)));
-    // O menu é reconstruído a cada evento de status — inclusive quando o idioma da conta muda.
+    // The menu is rebuilt on every status event — including when the account language changes.
     if let Ok(menu) = build_menu(app, s, lang) {
         let _ = tray.set_menu(Some(menu));
     }
@@ -125,7 +125,7 @@ fn refresh_tray(app: &AppHandle, tray: &TrayIcon, s: &StatusView, lang: Lang) {
     let _ = tray.set_tooltip(Some(tip));
 }
 
-// --- janela ---------------------------------------------------------------------
+// --- window ---------------------------------------------------------------------
 
 fn show_window(app: &AppHandle) {
     #[cfg(target_os = "macos")]
@@ -137,8 +137,8 @@ fn show_window(app: &AppHandle) {
     }
 }
 
-/// Só a janela principal vira bandeja ao fechar. Qualquer outra (a barra do desktop) fecha de
-/// verdade: antes o tratador valia para todas e a barra nunca sumia depois do Parar.
+/// Only the main window becomes a tray icon on close. Any other (the desktop bar) really
+/// closes: before, the handler applied to all of them and the bar never went away after Stop.
 fn keep_alive_on_close(label: &str) -> bool {
     label == "main"
 }
@@ -154,8 +154,8 @@ mod close_tests {
     }
 }
 
-/// Confirmação pendente = pop-up na frente de tudo (a pessoa está noutro app e precisa aprovar sem
-/// procurar o satélite). Ao esvaziar a fila, volta ao estado anterior (escondida / sem sempre-no-topo).
+/// Pending confirmation = pop-up in front of everything (the person is in another app and needs to approve without
+/// looking for the satellite). When the queue empties, it returns to the previous state (hidden / not always-on-top).
 static RAISED_FROM_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn raise_for_confirm(app: &AppHandle, pending: bool) {
@@ -181,7 +181,7 @@ fn hide_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.hide();
     }
-    // Sem janela: vira app só de bandeja (some do Dock).
+    // No window: becomes a tray-only app (disappears from the Dock).
     #[cfg(target_os = "macos")]
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 }
@@ -189,15 +189,15 @@ fn hide_window(app: &AppHandle) {
 fn handle_link(app: &AppHandle, raw: &str) {
     match pairing::parse_deep_link(raw) {
         Ok(link) => {
-            crate::info!("link de pareamento recebido para {}", link.server);
-            // NUNCA pareia sozinho: um link de página web não pode escolher o servidor.
+            crate::info!("pairing link received for {}", link.server);
+            // NEVER pairs on its own: a web page link cannot choose the server.
             if let Ok(mut g) = app.state::<PendingLink>().0.lock() {
                 *g = Some(PairLink { server: link.server.clone(), code: link.code.clone(), device_id: link.device_id.clone() });
             }
             let _ = app.emit("pair_link", serde_json::json!({"server": link.server}));
             show_window(app);
         }
-        Err(e) => crate::warn!("deep link ignorado: {e}"),
+        Err(e) => crate::warn!("deep link ignored: {e}"),
     }
 }
 
@@ -256,7 +256,7 @@ async fn pair_with_code(core: Cx<'_>, server: String, code: String) -> Result<()
     pairing::pair(&core, &server, &code).await
 }
 
-/// Permissões do macOS de que o controle do desktop depende (no Windows não há nada a conceder).
+/// macOS permissions that desktop control depends on (on Windows there is nothing to grant).
 #[derive(serde::Serialize)]
 struct DesktopPerms {
     platform: &'static str,
@@ -287,7 +287,7 @@ struct AwayStatus {
     apps: Vec<String>,
 }
 
-/// Modo ausente: aprovações remotas + só os apps da lista. Sempre ligado AQUI, nunca pelo gateway.
+/// Away mode: remote approvals + only the apps on the list. Always on HERE, never via the gateway.
 #[tauri::command]
 fn away_status() -> AwayStatus {
     match crate::tools::desktop::away_info() {
@@ -313,8 +313,8 @@ fn away_stop(core: Cx) -> AwayStatus {
     away_status()
 }
 
-/// Pede a permissão (`screen`: mostra o diálogo do sistema uma vez) e abre o painel certo em
-/// Ajustes do Sistema. `kind` é "screen" ou "input".
+/// Requests the permission (`screen`: shows the system dialog once) and opens the right pane in
+/// System Settings. `kind` is "screen" or "input".
 #[tauri::command]
 fn desktop_permission_action(kind: String) -> Result<(), String> {
     #[cfg(target_os = "macos")]
@@ -325,7 +325,7 @@ fn desktop_permission_action(kind: String) -> Result<(), String> {
                 "Privacy_ScreenCapture"
             }
             "input" => "Privacy_Accessibility",
-            _ => return Err("permissão desconhecida".into()),
+            _ => return Err("unknown permission".into()),
         };
         std::process::Command::new("open")
             .arg(format!("x-apple.systempreferences:com.apple.preference.security?{pane}"))
@@ -340,7 +340,7 @@ fn desktop_permission_action(kind: String) -> Result<(), String> {
     }
 }
 
-/// Retrato dos cursores fantasma (a janela recém-criada ainda não viu os eventos).
+/// Snapshot of the ghost cursors (the newly created window has not seen the events yet).
 #[tauri::command]
 fn cursor_snapshot() -> Vec<crate::tools::desktop::CursorEvt> {
     crate::tools::desktop::ghost_snapshot()
@@ -351,7 +351,7 @@ fn desktop_bots() -> Vec<crate::tools::desktop::Bot> {
     crate::tools::desktop::active_bots()
 }
 
-/// Botão Parar do HUD.
+/// HUD Stop button.
 #[tauri::command]
 fn desktop_stop(app: AppHandle, core: Cx) {
     crate::hud::stop(&app, core.inner());
@@ -411,7 +411,7 @@ async fn add_allowed_dir(app: AppHandle, core: Cx<'_>) -> Result<Option<String>,
     Ok(Some(s))
 }
 
-/// Pasta padrão = a primeira da lista (é onde os comandos rodam quando o agente não indica `cwd`).
+/// Default folder = the first of the list (it is where commands run when the agent does not give `cwd`).
 #[tauri::command]
 fn make_default_dir(core: Cx, path: String) {
     core.update_settings(|s| {
@@ -433,7 +433,7 @@ fn remove_allowed_dir(core: Cx, path: String) {
         s.allowed_dirs.retain(|p| *p != path);
         s.trusted_dirs.retain(|p| !std::path::Path::new(p).starts_with(&path));
         if s.allowed_dirs.is_empty() {
-            s.unattended = false; // sem pastas liberadas o modo sem supervisão não pode ficar ligado
+            s.unattended = false; // without allowed folders unattended mode cannot stay on
         }
     });
 }
@@ -488,7 +488,7 @@ fn open_logs_dir(core: Cx) {
     open_logs(&core);
 }
 
-/// Abre a pasta de dados (onde ficam `policy.json` e `audit.log`).
+/// Opens the data folder (where `policy.json` and `audit.log` live).
 #[tauri::command]
 fn open_data_dir(core: Cx) {
     let _ = std::fs::create_dir_all(&core.data_dir);
@@ -497,7 +497,7 @@ fn open_data_dir(core: Cx) {
         .spawn();
 }
 
-// --- scripts pinados por hash (só o dono, aqui na máquina, aprova) ---------------------
+// --- scripts pinned by hash (only the owner, here on the machine, approves) ---------------------
 
 #[tauri::command]
 fn list_scripts(core: Cx) -> crate::scripts::Data {
@@ -509,7 +509,7 @@ fn script_preview(core: Cx, path: String, sha256: String) -> Result<String, Stri
     core.scripts.preview(&path, &sha256)
 }
 
-/// Exige o hash que o dono viu (`sha256`): se o arquivo mudou depois do pedido, não aprova.
+/// Requires the hash the owner saw (`sha256`): if the file changed after the request, it does not approve.
 #[tauri::command]
 fn approve_script(core: Cx, path: String, sha256: String, args: Option<String>) -> Result<(), String> {
     core.scripts.approve(&path, Some(&sha256), args.as_deref(), "ui").map(|_| ())?;
@@ -548,14 +548,14 @@ fn get_policy_status(core: Cx) -> PolicyStatus {
     }
 }
 
-/// Identidade e credencial do dispositivo, para a tela de Ajustes (nada secreto).
+/// Device identity and credential, for the Settings screen (nothing secret).
 #[derive(serde::Serialize)]
 struct Identity {
     alias: Option<String>,
     profile: crate::config::Profile,
     /// `rotating` (access curto + refresh) | `permanent` (formato antigo) | `none`.
     credential: &'static str,
-    /// Comandos assinados: `enforced` (chave fixada ou exigido) | `off`.
+    /// Signed commands: `enforced` (key pinned or required) | `off`.
     signed: &'static str,
 }
 
@@ -666,7 +666,7 @@ pub fn run() {
             dismiss_script,
         ])
         .on_window_event(|window, event| {
-            // Fechar a janela NÃO encerra o app: fica na bandeja.
+            // Closing the window does NOT quit the app: it stays in the tray.
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if keep_alive_on_close(window.label()) {
                     api.prevent_close();
@@ -722,7 +722,7 @@ pub fn run() {
                 }
             }
 
-            // Eventos do Core -> UI, bandeja e notificações
+            // Core events -> UI, tray and notifications
             let mut rx = core.events.subscribe();
             let h3 = handle.clone();
             let c3 = core.clone();
@@ -754,18 +754,18 @@ pub fn run() {
                 }
             });
 
-            // Parada de emergência do desktop: Ctrl+Alt+Shift+Esc (combinação obscura de propósito).
+            // Emergency desktop stop: Ctrl+Alt+Shift+Esc (deliberately obscure combination).
             {
                 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
                 let sc = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT), Code::Escape);
                 if let Err(e) = handle.global_shortcut().register(sc) {
-                    crate::warn!("atalho de parada do desktop indisponível: {e}");
+                    crate::warn!("desktop stop shortcut unavailable: {e}");
                 }
             }
             crate::hud::watch(handle.clone());
             crate::cursor::install(&handle);
             {
-                // teclado do desktop precisa da thread principal (ver tools/desktop.rs)
+                // desktop keyboard needs the main thread (see tools/desktop.rs)
                 let h = handle.clone();
                 crate::tools::desktop::set_main_runner(move |f| {
                     let _ = h.run_on_main_thread(f);
@@ -784,10 +784,10 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("erro ao iniciar o Nexus Satélite");
+        .expect("error starting Nexus Satélite");
 
     app.run(|app, event| match event {
-        // Sem janelas visíveis o app continua na bandeja.
+        // Without visible windows the app keeps running in the tray.
         RunEvent::ExitRequested { api, code, .. } if code.is_none() => api.prevent_exit(),
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => show_window(app),

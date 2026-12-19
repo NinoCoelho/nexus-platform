@@ -3,13 +3,13 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""E2E — degradação do satélite (§14.1): não habilitado / habilitado sem
-satélite (park + dequeue) / execução via satélite fake.
+"""E2E — satellite degradation (§14.1): not enabled / enabled without a
+satellite (park + dequeue) / execution via a fake satellite.
 
-Caminhos do §14.1:
-  1. NÃO habilitado (can_satellite=false) ⇒ negação limpa, sem park
-  2. Habilitado, sem satélite ⇒ tool parka (device_offline + op persistida)
-  3. Satélite conecta ⇒ pending_dequeue → pending_ack executing → execução
+Paths of §14.1:
+  1. NOT enabled (can_satellite=false) ⇒ clean denial, no park
+  2. Enabled, without a satellite ⇒ tool parks (device_offline + persisted op)
+  3. Satellite connects ⇒ pending_dequeue → pending_ack executing → execution
      → tool_result ⇒ op executed
 """
 
@@ -103,7 +103,7 @@ async def test_satellite_degradation_paths(tmp_path: Path):
                     json={"email": "restrito@corp.com", "plan_id": plan_no["id"], "ttl_hours": 24},
                 )
             ).json()
-            # plano permitido (sem flag ⇒ default permitido)
+            # plan allowed (no flag ⇒ default allowed)
             plan_yes = (
                 await m.post(
                     "/admin/plans",
@@ -124,7 +124,7 @@ async def test_satellite_degradation_paths(tmp_path: Path):
         uid_full = await _uid(gw, master, "cheio@corp.com")
         assert uid_restricted and uid_full
 
-        # ===== caminho 1: NÃO habilitado ⇒ 403 antes de qualquer park ========
+        # ===== path 1: NOT enabled ⇒ 403 before any park ========
         async with gw.client(tok_restricted) as user:
             frames, _ = await stream_chat(
                 user, "rode ls no terminal", model="platform-test"
@@ -134,11 +134,11 @@ async def test_satellite_degradation_paths(tmp_path: Path):
             assert any(
                 "satellite_not_enabled" in json.dumps(ev, ensure_ascii=False)
                 for ev in tool_events
-            ), f"degradação sem satellite_not_enabled: {reply[:400]}"
+            ), f"degradation without satellite_not_enabled: {reply[:400]}"
             assert not any(
                 f.get("status") in (500, 503) for f in frames if isinstance(f, dict)
             )
-        # nenhuma op parkada para o restrito
+        # no parked op for the restricted one
         conn = sqlite3.connect(str(gw.data_dir / "platform.db"))
         n = conn.execute(
             "SELECT COUNT(*) FROM pending_ops WHERE user_id = ?", (uid_restricted,)
@@ -146,7 +146,7 @@ async def test_satellite_degradation_paths(tmp_path: Path):
         conn.close()
         assert n == 0
 
-        # ===== caminho 2: habilitado, SEM satélite ⇒ park (device_offline) ===
+        # ===== path 2: enabled, WITHOUT a satellite ⇒ park (device_offline) ===
         async with gw.client(tok_full) as user:
             frames, _ = await stream_chat(
                 user, "rode ls no terminal", model="platform-test"
@@ -155,8 +155,8 @@ async def test_satellite_degradation_paths(tmp_path: Path):
             assert any(
                 "device_offline" in json.dumps(ev, ensure_ascii=False)
                 for ev in tool_events
-            ), f"sem device_offline: {json.dumps(frames, ensure_ascii=False)[:400]}"
-        # a op está parkada (queued) no banco
+            ), f"missing device_offline: {json.dumps(frames, ensure_ascii=False)[:400]}"
+        # the op is parked (queued) in the DB
         conn = sqlite3.connect(str(gw.data_dir / "platform.db"))
         conn.row_factory = sqlite3.Row
         row = conn.execute(
@@ -164,10 +164,10 @@ async def test_satellite_degradation_paths(tmp_path: Path):
             (uid_full,),
         ).fetchone()
         conn.close()
-        assert row is not None, "op não foi parkada"
+        assert row is not None, "op was not parked"
         op_id = row["op_id"]
 
-        # ===== caminho 3: satélite conecta ⇒ dequeue → ack → execução ========
+        # ===== path 3: satellite connects ⇒ dequeue → ack → execution ========
         from nexus_platform_server.security import sha256_hex
 
         dev_hash = sha256_hex(SAT_TOKEN)
@@ -201,11 +201,11 @@ async def test_satellite_degradation_paths(tmp_path: Path):
         ack = json.loads(await asyncio.wait_for(ws.recv(), 10))
         assert ack["type"] == "hello_ack"
 
-        # dequeue com a op parkada
+        # dequeue with the parked op
         frame = json.loads(await asyncio.wait_for(ws.recv(), 10))
         assert frame["type"] == "pending_dequeue"
         assert frame["ops"][0]["op_id"] == op_id
-        assert frame["ops"][0]["requires_confirmation"] is True  # mutável parkada
+        assert frame["ops"][0]["requires_confirmation"] is True  # mutable parked
 
         # ack executing → executa → tool_result
         await ws.send(

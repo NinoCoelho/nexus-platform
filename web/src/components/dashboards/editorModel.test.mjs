@@ -17,14 +17,14 @@ test("widgetsToLayout/toPositions: round trip e clamp nas 12 colunas", () => {
   assert.deepEqual(m.toPositions(layout).b, P(10, 3, 2, 2));
 });
 
-test("diffPositions só devolve o que mudou e ignora ids desconhecidos", () => {
+test("diffPositions only returns what changed and ignores unknown ids", () => {
   const base = { a: P(0, 0, 4, 2), b: P(4, 0, 4, 2) };
   const next = { a: P(0, 0, 4, 2), b: P(4, 2, 4, 3), z: P(0, 9, 1, 1) };
   assert.deepEqual(m.diffPositions(base, next), [{ id: "b", ...P(4, 2, 4, 3) }]);
   assert.deepEqual(m.diffPositions(base, base), []);
 });
 
-test("nudge: move com clamp e redimensiona com Shift", () => {
+test("nudge: moves with clamp and resizes with Shift", () => {
   assert.deepEqual(m.nudge(P(0, 0, 4, 2), "ArrowLeft", false), P(0, 0, 4, 2));
   assert.deepEqual(m.nudge(P(8, 0, 4, 2), "ArrowRight", false), P(8, 0, 4, 2));
   assert.deepEqual(m.nudge(P(2, 1, 4, 2), "ArrowDown", false), P(2, 2, 4, 2));
@@ -38,7 +38,7 @@ test("nextY: primeira linha livre", () => {
   assert.equal(m.nextY([P(0, 0, 4, 3), P(4, 1, 4, 5)]), 6);
 });
 
-// Timers falsos para testar o debounce sem esperar.
+// Fake timers to test the debounce without waiting.
 function fakeTimers() {
   const q = new Map();
   let id = 0;
@@ -50,7 +50,7 @@ function fakeTimers() {
   };
 }
 
-test("createLayoutSaver: debounce junta várias mudanças em um único save", async () => {
+test("createLayoutSaver: debounce merges several changes into a single save", async () => {
   const timers = fakeTimers();
   const calls = [];
   const s = m.createLayoutSaver({ a: P(0, 0, 4, 2) }, {
@@ -66,7 +66,7 @@ test("createLayoutSaver: debounce junta várias mudanças em um único save", as
   assert.deepEqual(s.committed().a, P(2, 0, 4, 2));
 });
 
-test("createLayoutSaver: erro faz rollback para o último estado confirmado", async () => {
+test("createLayoutSaver: error rolls back to the last confirmed state", async () => {
   const timers = fakeTimers();
   let rolled = null;
   const s = m.createLayoutSaver({ a: P(0, 0, 4, 2) }, {
@@ -105,7 +105,7 @@ test("validateDraft: caminho, tabelas e SELECT conforme o tipo", () => {
   assert.deepEqual(m.validateDraft({ ...m.emptyDraft("bar"), tables: ["t.csv"], query: " with x as (select 1) select * from x" }), []);
 });
 
-test("draftToPayload e draftFromWidget: round trip e preservação de config", () => {
+test("draftToPayload and draftFromWidget: round trip and config preservation", () => {
   const w = { id: "k", type: "kpi", source: { tables: ["v.csv"], query: "SELECT 1" }, config: { title: "Vendas", color: "red" }, ...P(0, 0, 3, 2) };
   const d = m.draftFromWidget(w);
   assert.deepEqual(d.tables, ["v.csv"]);
@@ -120,7 +120,7 @@ test("draftToPayload e draftFromWidget: round trip e preservação de config", (
   assert.equal("source" in m.newWidgetPayload(m.emptyDraft("text"), []), false);
 });
 
-test("validateAccess: restrito exige grupo ou usuário; accessBody limpa listas fora do restrito", () => {
+test("validateAccess: restricted requires group or user; accessBody clears lists outside restricted", () => {
   assert.deepEqual(m.validateAccess({ mode: "restricted", groups: [], users: [] }), ["dashboards.publish.err.restricted"]);
   assert.deepEqual(m.validateAccess({ mode: "restricted", groups: ["g"], users: [] }), []);
   assert.deepEqual(m.validateAccess({ mode: "public", groups: [], users: [] }), []);
@@ -135,7 +135,7 @@ test("publishErrorKey: 403/502 mapeados; desconhecido usa a mensagem do servidor
   assert.equal(m.publishErrorKey(500, "boom"), null);
 });
 
-test("dashboardUrl: endereço fixo, modo TV", () => {
+test("dashboardUrl: fixed address, TV mode", () => {
   assert.equal(m.dashboardUrl("https://x.io/", "vendas-ab12cd"), "https://x.io/d/vendas-ab12cd");
   assert.equal(m.dashboardUrl("https://x.io", "a", true), "https://x.io/d/a?tv=1");
 });
@@ -152,7 +152,7 @@ test("slides/note: draft <-> payload preserva config existente e limpa chaves do
   assert.equal("section" in whole.config || "include_children" in whole.config, false);
 });
 
-test("validateDraft: slides valida intervalo, velocidade e nível", () => {
+test("validateDraft: slides validates interval, speed and level", () => {
   const ok = { ...m.emptyDraft("slides"), path: "a.md" };
   assert.deepEqual(m.validateDraft(ok), []);
   assert.deepEqual(m.validateDraft({ ...ok, interval: "3", speed: 3, maxLevel: 7 }).sort(),

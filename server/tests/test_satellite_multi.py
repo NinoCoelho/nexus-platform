@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Multi-satélite: identidade (alias/tags/padrão), escolha do alvo e fila por device."""
+"""Multi-satellite: identity (alias/tags/default), target choice and per-device queue."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from nexus_platform_server.security import sha256_hex
 
 
 def _pair(app, uid: str, device_id: str, name: str, *, online: bool) -> None:
-    """Satélite pareado (linha em `devices` + alias) e, se `online`, conectado."""
+    """Paired satellite (row in `devices` + alias) and, if `online`, connected."""
     platform = app.state.platform
     platform.store.create_device(device_id, uid, name, "satellite", sha256_hex(device_id))
     platform.store.touch_device(device_id)
@@ -35,7 +35,7 @@ def _pair(app, uid: str, device_id: str, name: str, *, online: bool) -> None:
 
 
 def _fake_satellites(app) -> list[tuple[str, dict]]:
-    """Troca o `_send` do hub: registra para onde foi cada tool_call e responde ok."""
+    """Replaces the hub's `_send`: records where each tool_call went and replies ok."""
     hub = app.state.platform.relay_hub
     sent: list[tuple[str, dict]] = []
 
@@ -68,10 +68,10 @@ async def test_resolve_target_rules(tmp_path: Path):
         assert "laptop" in exc.value.message and "srv-prod" in exc.value.message
 
         assert hub.resolve_target(uid, "srv-prod") == "dev-b"  # alias
-        assert hub.resolve_target(uid, "DEV-A") == "dev-a"  # device_id, sem caixa
+        assert hub.resolve_target(uid, "DEV-A") == "dev-a"  # device_id, case-insensitive
 
         app.state.platform.store.update_device_profile(uid, "dev-b", is_default=True)
-        assert hub.resolve_target(uid, None) == "dev-b"  # padrão desempata
+        assert hub.resolve_target(uid, None) == "dev-b"  # default breaks the tie
 
         with pytest.raises(TargetNotFound):
             hub.resolve_target(uid, "nope")
@@ -109,7 +109,7 @@ async def test_dispatch_routes_by_target_and_reports_executed_on(tmp_path: Path)
         body = r.json()
         assert r.status_code == 200 and body["ok"] is True, body
         assert [d for d, _ in sent] == ["dev-b"]
-        assert "target" not in sent[0][1]["args"]  # o satélite nunca vê `target`
+        assert "target" not in sent[0][1]["args"]  # the satellite never sees `target`
         assert body["result"]["executed_on"]["alias"] == "srv-prod"
 
         r = await _dispatch(port, {"tool": "terminal", "target": "laptop", "args": {"command": "ls"}})
@@ -145,7 +145,7 @@ async def test_target_server_is_only_for_terminal(tmp_path: Path):
         _pair(app, uid, "dev-a", "Laptop", online=True)
         r = await _dispatch(port, {"tool": "filesystem", "args": {"action": "list", "path": "/", "target": "server"}})
         assert r.status_code == 400 and r.json()["error"]["code"] == "invalid_target"
-        # `server` sem sandbox liberado pelo plano: erro, nunca cai no satélite
+        # `server` without a sandbox enabled by the plan: error, never falls back to the satellite
         r = await _dispatch(port, {"tool": "terminal", "args": {"command": "id", "target": "server"}})
         assert r.status_code == 403
     finally:
@@ -173,7 +173,7 @@ async def test_hello_persists_metadata_but_not_user_fields(tmp_path: Path):
         (d,) = platform.relay_hub.describe_devices(uid)
         assert (d["os"], d["hostname"]) == ("macos", "nino-mbp")
         assert d["tools"] == ["terminal", "filesystem"] and d["allowed_roots"] == ["/Users/nino/work"]
-        assert d["alias"] == "meu-note" and d["tags"] == ["pessoal"]  # hello não sobrescreve
+        assert d["alias"] == "meu-note" and d["tags"] == ["pessoal"]  # hello does not overwrite
     finally:
         server.should_exit = True
 
@@ -199,7 +199,7 @@ async def test_sensors_announced_in_hello_and_updated_by_frame(tmp_path: Path):
         await hub.handle_incoming("dev-a", json.dumps(frame), SimpleNamespace())
         (d,) = hub.describe_devices(uid)
         assert d["sensors"] == [{"name": "disco", "kind": "sys", "metric": "disk_pct"}]
-        # satélite antigo: hello sem "sensors" zera a lista
+        # old satellite: hello without "sensors" clears the list
         await hub.handle_incoming("dev-a", json.dumps({"protocol_version": 1, "type": "hello"}), SimpleNamespace())
         (d,) = hub.describe_devices(uid)
         assert d["sensors"] == []

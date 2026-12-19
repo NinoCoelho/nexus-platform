@@ -7,18 +7,18 @@ import Foundation
 
 // MARK: - Server profile
 
-/// A conexão com um gateway do Nexus Platform: o endereço (raiz, sem /api)
-/// e o e-mail da conta. O token NÃO vive aqui — fica no Keychain e é
-/// entregue ao cliente HTTP pelo `SessionAuthority`.
+/// A connection to a Nexus Platform gateway: the address (root, without /api)
+/// and the account email. The token does NOT live here — it stays in the Keychain and is
+/// handed to the HTTP client by `SessionAuthority`.
 struct ServerProfile: Codable, Identifiable, Equatable, Hashable {
     var id: UUID = UUID()
     var serverURL: URL
     var email: String
 
     var name: String { serverURL.host ?? serverURL.absoluteString }
-    /// `<servidor>/api` — onde o gateway repassa para o worker do usuário.
+    /// `<server>/api` — where the gateway forwards to the user's worker.
     var baseURL: URL { serverURL.appendingPathComponent("api") }
-    /// `<servidor>` — rotas do próprio gateway (`/auth/*`).
+    /// `<server>` — the gateway's own routes (`/auth/*`).
     var rootURL: URL { serverURL }
 }
 
@@ -236,7 +236,7 @@ enum MessageContent: Equatable {
 }
 
 extension ChatMessage {
-    /// Falso para turno do assistente sem texto nem anexos (só tool calls).
+    /// False for an assistant turn with no text or attachments (tool calls only).
     var hasVisibleContent: Bool {
         if role == "user" || role == "tool" { return true }
         switch content {
@@ -712,10 +712,10 @@ enum JSONValue: Codable, Equatable {
 }
 
 
-// MARK: - Contexto da sessão (anel)
+// MARK: - Session context (ring)
 
-/// Ocupação estimada do contexto — GET /api/sessions/{id}/usage e o evento SSE
-/// `context` (mesmos campos que o web usa em ContextRing).
+/// Estimated context usage — GET /api/sessions/{id}/usage and the SSE event
+/// `context` (same fields the web uses in ContextRing).
 struct ContextSnapshot: Equatable {
     var used: Int
     var window: Int
@@ -743,7 +743,7 @@ struct ContextSnapshot: Equatable {
 
     enum Zone { case ok, warn, hot }
 
-    /// Mesma regra do web: o rótulo do core manda; sem ele, 60% / 85%.
+    /// Same rule as the web: the core's label wins; without it, 60% / 85%.
     var level: Zone {
         switch (zone ?? "").lowercased() {
         case "red", "critical", "hot": return .hot

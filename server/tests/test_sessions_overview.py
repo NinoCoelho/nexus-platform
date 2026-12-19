@@ -3,17 +3,17 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""GET /api/sessions/overview — merge worker × usage_events do gateway.
+"""GET /api/sessions/overview — merge of worker × gateway usage_events.
 
-Cobertura: agregação por sessão no PlatformStore.session_usage (GROUP BY
-session_id: tokens in+out, custo, calls, último ts, filtro por usuário);
-endpoint com fetch do worker simulado via httpx.MockTransport (sessões de 2
-usuários, incl. arquivada), merge com usage, ordenação por last_activity,
-isolamento do não-admin, worker falhando não derruba o endpoint, clamp do
-limit. Bot_name vem do GET /bots do worker (best-effort).
+Coverage: per-session aggregation in PlatformStore.session_usage (GROUP BY
+session_id: tokens in+out, cost, calls, last ts, per-user filter);
+endpoint with the worker fetch simulated via httpx.MockTransport (sessions of 2
+users, incl. archived), merge with usage, ordering by last_activity,
+non-admin isolation, a failing worker does not take the endpoint down, clamp of
+limit. Bot_name comes from the worker's GET /bots (best-effort).
 
-Hermético: store real em tmp_path, workers simulados com MockTransport e
-supervisor fake — nada de rede ou subprocesso.
+Hermetic: real store in tmp_path, workers simulated with MockTransport and
+fake supervisor — no network or subprocess.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from nexus_platform_server import routes_sessions
 from nexus_platform_server.auth import Principal
 from nexus_platform_server.db import PlatformStore
 
-# ── fakes (mesmo estilo de test_models_router) ───────────────────────────────
+# ── fakes (same style as test_models_router) ───────────────────────────────
 
 
 class _FakeAuth:
@@ -41,9 +41,9 @@ class _FakeAuth:
 
 
 class _FakeSupervisor:
-    """ensure(uid) devolve o handle pré-registrado (worker já rodando);
-    status() lista quem está vivo — mesma superfície do WorkerSupervisor
-    usada pelo endpoint, sem spawn."""
+    """ensure(uid) returns the pre-registered handle (worker already running);
+    status() lists who is alive — same surface as WorkerSupervisor
+    used by the endpoint, without spawn."""
 
     def __init__(self, handles: dict[str, Any]) -> None:
         self.handles = handles
@@ -74,8 +74,8 @@ class _FakeWorker:
         self._sessions = sessions
         self._bots = bots or []
         self._fail = fail
-        # mesmo contrato do make_client (worker_handle): base_url dummy +
-        # transport que roteia a chamada
+        # same contract as make_client (worker_handle): dummy base_url +
+        # transport that routes the call
         self.client = httpx.AsyncClient(
             base_url="http://worker", transport=httpx.MockTransport(self._handle)
         )
@@ -116,7 +116,7 @@ def _store_with_users(tmp_path: Path) -> PlatformStore:
     return store
 
 
-# ── agregação no db.py ───────────────────────────────────────────────────────
+# ── aggregation in db.py ───────────────────────────────────────────────────────
 
 
 def test_session_usage_groups_by_session(tmp_path: Path) -> None:
@@ -124,31 +124,31 @@ def test_session_usage_groups_by_session(tmp_path: Path) -> None:
     store.insert_usage("u1", "llm", "m", 10, 20, 0.01, session_id="s1", ts="2026-01-01T00:00:00+00:00")
     store.insert_usage("u1", "llm", "m", 5, 7, 0.02, session_id="s1", ts="2026-01-02T00:00:00+00:00")
     store.insert_usage("u1", "llm", "m", 100, 200, 0.5, session_id="s2", ts="2026-01-03T00:00:00+00:00")
-    store.insert_usage("u1", "embedding", "e", 9, 0, 0.0, session_id=None)  # sem sessão: fora
+    store.insert_usage("u1", "embedding", "e", 9, 0, 0.0, session_id=None)  # no session: excluded
     store.insert_usage("u2", "llm", "m", 1, 1, 0.001, session_id="s1", ts="2026-01-04T00:00:00+00:00")
 
     usage = store.session_usage()
     assert set(usage) == {"s1", "s2"}
-    assert usage["s1"]["tokens"] == 10 + 20 + 5 + 7 + 1 + 1  # in+out de ambos os usuários
+    assert usage["s1"]["tokens"] == 10 + 20 + 5 + 7 + 1 + 1  # in+out of both users
     assert usage["s1"]["calls"] == 3
     assert usage["s1"]["last_ts"] == "2026-01-04T00:00:00+00:00"  # MAX(ts)
     assert usage["s1"]["cost_usd"] == pytest.approx(0.01 + 0.02 + 0.001)
     assert usage["s2"]["tokens"] == 300
     assert usage["s2"]["calls"] == 1
 
-    # filtro por usuário isola a sessão
+    # per-user filter isolates the session
     mine = store.session_usage(user_id="u1")
     assert set(mine) == {"s1", "s2"}
     assert mine["s1"]["tokens"] == 42
     assert mine["s1"]["calls"] == 2
 
 
-# ── helpers de cenário ───────────────────────────────────────────────────────
+# ── scenario helpers ───────────────────────────────────────────────────────
 
 
 def _worker_sessions_u2() -> list[dict[str, Any]]:
     return [
-        {  # arquivada — vem só na chamada ?archived=true
+        {  # archived — comes only in the ?archived=true call
             "id": "s-arch",
             "title": "conversa antiga",
             "created_at": 1700000000,
@@ -173,8 +173,8 @@ def _worker_sessions_admin() -> list[dict[str, Any]]:
             "id": "s-1",
             "title": "master",
             "created_at": 1700003000,
-            "updated_at": 1700010000,  # mais recente de todas
-            "project_id": None,  # chat sem bot (unprojected)
+            "updated_at": 1700010000,  # most recent of all
+            "project_id": None,  # chat without a bot (unprojected)
             "archived": 0,
         },
     ]
@@ -214,19 +214,19 @@ async def test_admin_overview_merges_two_users_and_sorts(tmp_path: Path) -> None
     assert master["last_activity"] == "2023-11-15T01:00:00+00:00"
 
     thread = by_sid["s-2"]
-    assert thread["bot_id"] == "bot-2" and thread["bot_name"] == "Redator"  # do /bots do worker
+    assert thread["bot_id"] == "bot-2" and thread["bot_name"] == "Redator"  # from the worker's /bots
     assert thread["tokens"] == 10 + 20 + 1 + 2
     assert thread["cost_usd"] == pytest.approx(0.15)
     assert thread["calls"] == 2
-    assert thread["running"] is False  # sem fonte barata — sempre False
-    assert thread["last_message_preview"] == ""  # core não expõe preview — sempre ""
+    assert thread["running"] is False  # no cheap source — always False
+    assert thread["last_message_preview"] == ""  # core does not expose a preview — always ""
 
     archived = by_sid["s-arch"]
-    assert archived["archived"] is True  # veio da chamada ?archived=true
+    assert archived["archived"] is True  # came from the ?archived=true call
     assert archived["bot_name"] == "Pesquisador"
     assert archived["tokens"] == 7 and archived["calls"] == 1
 
-    # admin coletou os dois workers, e nenhum usuário de terceiro foi spawnado
+    # admin collected both workers, and no third-party user was spawned
     assert sorted(supervisor.ensure_calls) == ["admin-1", "u2"]
 
 
@@ -238,29 +238,29 @@ async def test_non_admin_sees_only_own_sessions(tmp_path: Path) -> None:
 
     assert [s["session_id"] for s in resp["sessions"]] == ["s-2", "s-arch"]
     assert all(s["user_id"] == "u2" for s in resp["sessions"])
-    # ensure só do próprio — o status() do supervisor nem é consultado
+    # ensure only for itself — the supervisor's status() is not even queried
     assert supervisor.ensure_calls == ["u2"]
 
 
 async def test_worker_failure_does_not_break_endpoint(tmp_path: Path) -> None:
     store = _store_with_users(tmp_path)
     w_admin = _FakeWorker(_worker_sessions_admin())
-    w_dead = _FakeWorker([], fail=True)  # worker de u2 off — conecta e estoura
+    w_dead = _FakeWorker([], fail=True)  # u2's worker off — connects and blows up
     supervisor = _FakeSupervisor({"admin-1": w_admin, "u2": w_dead})
     request = _request(store, supervisor)
 
     resp = await routes_sessions.sessions_overview(request)
 
-    assert [s["session_id"] for s in resp["sessions"]] == ["s-1"]  # só o próprio admin
+    assert [s["session_id"] for s in resp["sessions"]] == ["s-1"]  # only the admin themself
     assert resp["sessions"][0]["email"] == "admin@x.com"
 
 
 async def test_worker_missing_user_is_skipped(tmp_path: Path) -> None:
-    # worker reportado vivo no status() mas ensure levanta (usuário apagado
-    # entre status e ensure) — segue com o resto
+    # worker reported alive in status() but ensure raises (user deleted
+    # between status and ensure) — carries on with the rest
     store = _store_with_users(tmp_path)
     w_admin = _FakeWorker(_worker_sessions_admin())
-    supervisor = _FakeSupervisor({"admin-1": w_admin})  # sem handle para "u2"
+    supervisor = _FakeSupervisor({"admin-1": w_admin})  # no handle for "u2"
     request = _request(store, supervisor)
 
     resp = await routes_sessions.sessions_overview(request)
@@ -274,8 +274,8 @@ async def test_limit_clamp_reaches_worker(tmp_path: Path) -> None:
     await routes_sessions.sessions_overview(request, limit=0)
     await routes_sessions.sessions_overview(request, limit=99999)
 
-    # clamp [1, 500] aplicado antes de chegar ao worker (as duas chamadas
-    # /sessions de cada overview, ativas + arquivadas)
+    # clamp [1, 500] applied before reaching the worker (the two calls
+    # /sessions of each overview, active + archived)
     assert w_u2.params_seen == [
         {"limit": "1"}, {"limit": "1", "archived": "true"},
         {"limit": "500"}, {"limit": "500", "archived": "true"},
@@ -294,7 +294,7 @@ async def test_default_limit_is_200(tmp_path: Path) -> None:
 
 
 async def test_limit_cuts_merged_result(tmp_path: Path) -> None:
-    # com limit=1 só a sessão mais recente sobrevive, mesmo vindo de 2 workers
+    # with limit=1 only the most recent session survives, even coming from 2 workers
     _, _, request = _overview_platform(tmp_path)
     resp = await routes_sessions.sessions_overview(request, limit=1)
     assert [s["session_id"] for s in resp["sessions"]] == ["s-1"]

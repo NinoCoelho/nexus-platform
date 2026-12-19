@@ -3,11 +3,11 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Ocupação de contexto de uma sessão — fonte ÚNICA de verdade.
+"""A session's context occupancy — SINGLE source of truth.
 
-Usada por ``GET /sessions/{id}/usage`` (polling da UI) e pelo evento SSE
-``context`` (fim de turno / após compactação). Os dois TÊM de coincidir, por
-isso a conta vive aqui e só aqui.
+Used by ``GET /sessions/{id}/usage`` (UI polling) and by the SSE ``context``
+event (end of turn / after compaction). The two MUST match, which is
+why the computation lives here and only here.
 """
 
 from __future__ import annotations
@@ -22,8 +22,8 @@ from ...agent.loop.overflow import known_context_window as _known_context_window
 log = logging.getLogger(__name__)
 
 # Cache do estimador: session_id -> (updated_at, tokens). Chaveado no
-# ``updated_at`` da linha, então qualquer escrita de histórico invalida.
-# Limitado; a UI só consulta a sessão que o usuário está olhando.
+# ``updated_at`` of the row, so any history write invalidates.
+# Bounded; the UI only queries the session the user is looking at.
 _CTX_ESTIMATE_CACHE: dict[str, tuple[str, int]] = {}
 _CTX_ESTIMATE_CACHE_MAX = 128
 
@@ -34,7 +34,7 @@ async def cached_context_estimate(
     updated_at: str,
     estimate_tokens: Any,
 ) -> int:
-    """Tokens estimados do contexto da sessão, memoizados em ``updated_at``."""
+    """Estimated context tokens of the session, memoized on ``updated_at``."""
     cached = _CTX_ESTIMATE_CACHE.get(session_id)
     if cached is not None and cached[0] == updated_at:
         return cached[1]
@@ -52,8 +52,8 @@ async def cached_context_estimate(
 
 
 def configured_context_window(model: str) -> int:
-    """Janela do modelo: ``[[models]]`` do config → overlay ``NEXUS_LLM_*`` →
-    tabela conhecida. 0 quando ninguém sabe (o chamador aplica o fallback)."""
+    """Model window: config ``[[models]]`` → ``NEXUS_LLM_*`` overlay →
+    known table. 0 when nobody knows (the caller applies the fallback)."""
     from ...config_file import env_llm_context_window
     from ...config_file import load as load_config
 
@@ -66,11 +66,11 @@ def configured_context_window(model: str) -> int:
     if window == 0 and model and model == os.environ.get("NEXUS_LLM_MODEL", ""):
         window = env_llm_context_window()
     if window == 0:
-        # Plataforma: o gateway roteia QUALQUER nome (lógico, "strategy:*" ou
-        # sessão sem modelo fixado) e informa a janela efetiva do grupo no
-        # spawn. Vem ANTES da tabela por nome: "GLM+" casaria com a família
-        # "glm" (128K) mesmo sendo um nome lógico. Sem isto o chat mostrava 32K
-        # para sessões em automático (model vazio).
+        # Platform: the gateway routes ANY name (logical, "strategy:*" or
+        # a session without a pinned model) and reports the group's effective window at
+        # spawn. Comes BEFORE the by-name table: "GLM+" would match the "glm" family
+        # (128K) even though it is a logical name. Without this the chat showed 32K
+        # for automatic sessions (empty model).
         window = env_llm_context_window()
     if window == 0:
         window = _known_context_window(model)
@@ -87,8 +87,8 @@ async def compute_context_usage(
 ) -> dict[str, Any]:
     """Campos de contexto do ``/usage``: janela, estimativa, pct e zona.
 
-    ``estimated_tokens`` substitui a estimativa lida do banco — usado logo após
-    uma compactação pré-turno, quando o histórico novo ainda não foi persistido.
+    ``estimated_tokens`` replaces the estimate read from the database — used right after
+    a pre-turn compaction, when the new history has not been persisted yet.
     """
     context_window_tokens = 0
     estimated_context_tokens = 0
@@ -103,8 +103,8 @@ async def compute_context_usage(
         effective_window = effective_context_window(model, context_window_tokens)
 
         # A UI consulta isto a cada 8s. Recarregar e varrer o transcript
-        # inteiro a cada poll é o mais caro de uma sessão longa ociosa,
-        # então memoiza em ``updated_at``.
+        # Reloading and scanning the whole transcript on every poll is the
+        # costliest part for a long idle session, so memoize on ``updated_at``.
         if estimated_tokens is not None:
             estimated_context_tokens = int(estimated_tokens)
         else:
@@ -129,7 +129,7 @@ async def compute_context_usage(
 async def build_context_event(
     store: Any, session_id: str, *, estimated_tokens: int | None = None
 ) -> dict[str, Any] | None:
-    """Payload do evento SSE ``context``; ``None`` se a sessão não existe."""
+    """Payload of the SSE ``context`` event; ``None`` if the session does not exist."""
     row = await asyncio.to_thread(
         store._loom._db.execute,
         "SELECT model, updated_at FROM sessions WHERE id = ?",

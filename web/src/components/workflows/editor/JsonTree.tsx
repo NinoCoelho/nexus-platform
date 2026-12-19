@@ -6,7 +6,7 @@
 import { useT } from "../../../i18n";
 import "../../../styles/editor.css";
 
-/** Navegador de JSON: objetos e listas recolhíveis (o primeiro nível abre aberto). */
+/** JSON browser: collapsible objects and lists (the first level opens expanded). */
 export function JsonTree({ value, depth = 0, name }: { value: unknown; depth?: number; name?: string }) {
   const { t } = useT();
   const label = name !== undefined ? <span className="jt-key">{name}: </span> : null;

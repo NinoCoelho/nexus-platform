@@ -1,16 +1,16 @@
 name: satellite-linux
 
-# Binários do satélite para Linux (x86_64 e aarch64/Ampere) — sabor CLI puro.
-# Desde o 853adb0 (feature 'gui'): o binário Linux é buildado com
-# --no-default-features (sem Tauri/wry/WebKit — ldd só libc). Motivo: o alvo
-# Linux É servidor headless (install.sh / --headless); EL9 (OL/Alma/Rocky) não
-# tem webkit2gtk-4.1 em repo nenhum e o GUI nesses hosts não abre de qualquer
-# forma. Desktop continua sendo macOS/Windows (builds próprios).
-# - tag `satellite-v<versão>`  → compila, publica em uma GitHub Release
-# - workflow_dispatch          → compila e deixa como artefato do run (para testar)
-# Os .tar.gz também podem ser copiados para <data_dir>/satellite-dist/ do gateway:
-# o install.sh baixa de lá (GET /download/satellite/<arquivo>) — ou direto do
-# repo (o gateway serve satellite/scripts/install.sh em /download/satellite/install.sh).
+# Satellite binaries for Linux (x86_64 and aarch64/Ampere) — pure CLI flavor.
+# Since 853adb0 (feature 'gui'): the Linux binary is built with
+# --no-default-features (no Tauri/wry/WebKit — ldd shows only libc). Reason: the
+# Linux target IS a headless server (install.sh / --headless); EL9 (OL/Alma/Rocky) has
+# no webkit2gtk-4.1 in any repo and the GUI on those hosts would not open
+# anyway. Desktop remains macOS/Windows (separate builds).
+# - tag `satellite-v<version>`  → builds, publishes to a GitHub Release
+# - workflow_dispatch          → builds and leaves it as a run artifact (for testing)
+# The .tar.gz files can also be copied to the gateway <data_dir>/satellite-dist/:
+# install.sh downloads from there (GET /download/satellite/<file>) — or straight from the
+# repo (the gateway serves satellite/scripts/install.sh at /download/satellite/install.sh).
 on:
   push:
     tags: ["satellite-v*"]
@@ -21,7 +21,7 @@ on:
       - "satellite/scripts/install.sh"
 
 permissions:
-  contents: write   # só a release; o job de build não usa
+  contents: write   # release only; the build job does not use it
 
 jobs:
   build:
@@ -31,15 +31,15 @@ jobs:
         include:
           - { arch: x86_64,  runner: ubuntu-22.04 }
           - { arch: aarch64, runner: ubuntu-22.04-arm }
-    # ubuntu-22.04 de propósito: o binário liga glibc/webkit2gtk-4.1 do build;
-    # compilar no mais antigo suportado mantém compatibilidade (glibc ≥ 2.35).
+    # ubuntu-22.04 on purpose: the binary links the build glibc/webkit2gtk-4.1;
+    # building on the oldest supported release keeps compatibility (glibc ≥ 2.35).
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
 
-      # CLI puro (--no-default-features): sem Tauri/wry/GTK/WebKit — sem deps de
-      # sistema além do toolchain. (Se a feature 'gui' voltar ao Linux, os pacotes
-      # apt + build do frontend voltam aqui.)
+      # Pure CLI (--no-default-features): no Tauri/wry/GTK/WebKit — no system deps
+      # beyond the toolchain. (If the 'gui' feature returns to Linux, the apt packages
+      # + frontend build come back here.)
       - name: Toolchain
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential pkg-config
 
@@ -49,15 +49,15 @@ jobs:
         with:
           workspaces: satellite/src-tauri
 
-      - name: Testes do núcleo (sem GUI)
+      - name: Core tests (no GUI)
         working-directory: satellite/src-tauri
         run: cargo test --lib --locked --no-default-features
 
-      - name: "Binário CLI puro (servidores — sem Tauri/wry/WebKit)"
+      - name: "Pure CLI binary (servers — no Tauri/wry/WebKit)"
         working-directory: satellite/src-tauri
         run: cargo build --release --locked --no-default-features
 
-      - name: Empacotar
+      - name: Package
         id: pack
         run: |
           ver=$(jq -r .version satellite/src-tauri/tauri.conf.json)
@@ -70,16 +70,16 @@ jobs:
           (cd dist && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")
           echo "file=dist/${name}.tar.gz" >> "$GITHUB_OUTPUT"
 
-      - name: Smoke test do binário empacotado
+      - name: Smoke test of the packaged binary
         run: |
           tar -xzf "${{ steps.pack.outputs.file }}" -C "$RUNNER_TEMP"
           bin=$(ls "$RUNNER_TEMP"/nexus-satellite-*/nexus-satellite)
           ldd "$bin" | grep -q "not found" && { ldd "$bin"; exit 1; } || true
-          # CLI puro: webkit/gtk NÃO pode aparecer na linkagem (EL9 depende disso)
-          ! ldd "$bin" | grep -qiE "webkit|gtk|soup" || { echo "binário linka GUI (esperado CLI puro)"; ldd "$bin"; exit 1; }
-          # sem servidor/código o headless sobe e espera (despareado): 124 = ficou de pé = ok
+          # Pure CLI: webkit/gtk must NOT appear in the linkage (EL9 depends on it)
+          ! ldd "$bin" | grep -qiE "webkit|gtk|soup" || { echo "binary links GUI (expected pure CLI)"; ldd "$bin"; exit 1; }
+          # without a server/code the headless binary starts and waits (unpaired): 124 = stayed up = ok
           rc=0; timeout 5 "$bin" --headless --data-dir "$RUNNER_TEMP/nx" || rc=$?
-          test "$rc" -eq 124 || test "$rc" -eq 0 || { echo "saiu com $rc"; exit 1; }
+          test "$rc" -eq 124 || test "$rc" -eq 0 || { echo "exited with $rc"; exit 1; }
 
       - uses: actions/upload-artifact@v4
         with:
@@ -99,11 +99,11 @@ jobs:
           pattern: nexus-satellite-linux-*
           merge-multiple: true
           path: dist
-      - name: Publicar release
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "${GITHUB_REF_NAME}" dist/* \
-            --repo "${GITHUB_REPOSITORY}" --title "Satélite ${GITHUB_REF_NAME#satellite-v}" \
-            --notes "Binários Linux do satélite (x86_64 e aarch64). Instalação: docs/satellite.md §Linux." \
+            --repo "${GITHUB_REPOSITORY}" --title "Satellite ${GITHUB_REF_NAME#satellite-v}" \
+            --notes "Linux satellite binaries (x86_64 and aarch64). Installation: docs/satellite.md §Linux." \
             || gh release upload "${GITHUB_REF_NAME}" dist/* --clobber --repo "${GITHUB_REPOSITORY}"

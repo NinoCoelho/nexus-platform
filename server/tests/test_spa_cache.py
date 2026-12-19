@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""index.html nunca fica em cache: um rebuild da UI tem de chegar no próximo reload."""
+"""index.html is never cached: a UI rebuild must reach the next reload."""
 
 from __future__ import annotations
 

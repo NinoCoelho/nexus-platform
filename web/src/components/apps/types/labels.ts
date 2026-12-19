@@ -13,13 +13,13 @@ const KINDS: ReadonlySet<string> = new Set<FieldKind>([
 ]);
 const AGGREGATES: ReadonlySet<string> = new Set<RollupAggregate>(["sum", "count", "avg", "min", "max"]);
 
-/** Rótulo traduzido de um tipo de campo; tipo desconhecido volta como veio. */
+/** Translated label of a field type; an unknown type comes back as-is. */
 export function fieldKindLabel(kind: string | undefined, t: typeof tr = tr): string {
   const k = kind ?? "text";
   return KINDS.has(k) ? t(`apps.fieldKind.${k}` as Key) : k;
 }
 
-/** Rótulo traduzido da agregação de um rollup; desconhecida volta como veio. */
+/** Translated label of a rollup aggregation; an unknown one comes back as-is. */
 export function rollupAggLabel(agg: string, t: typeof tr = tr): string {
   return AGGREGATES.has(agg) ? t(`apps.rollupAgg.${agg}` as Key) : agg;
 }

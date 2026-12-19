@@ -3,13 +3,13 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Skill ativa da sessão — insumo do destino do ``terminal`` (``runs_on``).
+"""Active skill of the session — input for the ``terminal`` destination (``runs_on``).
 
-``skill_view`` registra aqui o ``runs_on`` da skill que o agente acabou de
-abrir; o proxy do bridge (worker) lê e manda ao gateway no CORPO do dispatch
-(nunca em ``args``, que o modelo controla). "Ativa" = a última skill aberta na
-sessão. Em memória, limitado: perder o estado só faz o gateway voltar a
-perguntar (lado seguro).
+``skill_view`` records here the ``runs_on`` of the skill the agent just
+opened; the bridge proxy (worker) reads it and sends it to the gateway in the BODY of the dispatch
+(never in ``args``, which the model controls). "Active" = the last skill opened in the
+session. In memory, bounded: losing the state only makes the gateway ask
+again (safe side).
 """
 
 from __future__ import annotations

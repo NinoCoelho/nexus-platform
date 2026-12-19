@@ -31,7 +31,7 @@ type Del = { k: "card"; card: Card } | { k: "lane"; lane: Lane } | { k: "board" 
 
 const today = () => new Date().toISOString().slice(0, 10);
 
-/** Aplica o movimento no estado local (otimista); `position` é o índice no destino, como no engine. */
+/** Applies the move to local state (optimistic); `position` is the index at the destination, as in the engine. */
 function moveLocal(board: Board, cardId: string, laneId: string, position?: number): Board {
   let moved: Card | undefined;
   const lanes = board.lanes.map((l) => {
@@ -77,7 +77,7 @@ export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onB
   useEffect(() => { void reload(); }, [reload]);
   const { meta } = useLaneMeta(path, board?.lanes, reload);
 
-  // Enquanto há agente rodando em algum card, acompanha o status.
+  // While an agent is running on some card, keep following the status.
   const anyRunning = !!board?.lanes.some((l) => l.cards.some((c) => c.status === "running"));
   useEffect(() => {
     if (!anyRunning) return;
@@ -119,7 +119,7 @@ export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onB
   const total = board.lanes.reduce((n, l) => n + l.cards.length, 0);
   const filtering = isFiltering(filters);
   const dialogCard = dlg?.k === "card" ? dlg : null;
-  // Mantém o card do diálogo sincronizado com o board recarregado (status, edições).
+  // Keeps the dialog card in sync with the reloaded board (status, edits).
   const liveCard = (c?: Card) => (c ? board.lanes.flatMap((l) => l.cards).find((x) => x.id === c.id) ?? c : undefined);
   const laneOf = (id: string) => board.lanes.find((l) => l.cards.some((c) => c.id === id))?.id;
 

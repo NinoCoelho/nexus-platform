@@ -1,63 +1,63 @@
-# Classificação de tools por localidade de recurso
+# Tool classification by resource locality
 
-**Princípio:** a classificação vem do **recurso que a tool toca**, não de permissão em runtime. Tool que toca a máquina do usuário **não existe no worker do servidor** — nem desabilitada, nem escondida: **ausente** (invariante nº 1: segurança por ausência física).
+**Principle:** classification comes from the **resource the tool touches**, not from a runtime permission. A tool that touches the user's machine **does not exist in the server's worker** — neither disabled nor hidden: **absent** (invariant #1: security by physical absence).
 
-**DEVE / NÃO DEVE / PODE** seguem RFC 2119.
+**MUST / MUST NOT / MAY** follow RFC 2119.
 
-## Regra de decisão (toda tool nova passa por aqui)
+## Decision rule (every new tool goes through here)
 
-> A tool abre processo, lê/escreve filesystem local, fala com um browser instalado na máquina, ou usa portas/recursos da máquina do usuário?
+> Does the tool open a process, read/write the local filesystem, talk to a browser installed on the machine, or use ports/resources of the user's machine?
 >
-> **SIM ⇒ LOCAL** (só satélite/host, via bridge). **NÃO ⇒ SERVER** (worker).
+> **YES ⇒ LOCAL** (satellite/host only, via the bridge). **NO ⇒ SERVER** (worker).
 
-Na dúvida: LOCAL. Reduzir o poder do worker é sempre a direção segura.
+When in doubt: LOCAL. Reducing the worker's power is always the safe direction.
 
-## Tabela inicial
+## Initial table
 
-### LOCAL — executam somente no satélite (ou extensão, para tools de page)
+### LOCAL — run only on the satellite (or the extension, for page tools)
 
-| tool | recurso local | notas |
+| tool | local resource | notes |
 |---|---|---|
-| `terminal` | processos da máquina (satélite) **ou sandbox do servidor** (plano `can_server_terminal`, sem satélite — bridge §13) | streaming/cancel ponta a ponta (bridge §6); no servidor: sem streaming parcial ainda |
-| `filesystem` (read/write/list/stat) | arquivos do usuário | paths resolvidos no satélite; stub no worker só com `filesystem` em `bridge_tools` e plano com satélite |
-| `terminal_job` | processos de longa duração (satélite, ou sandbox do servidor sem satélite) | destino decidido pelo gateway (satélite vence) |
-| `browser` (CDP / managed Chrome) | browser dedicado por contexto | perfis dedicados continuam no satélite |
-| `page` | aba real do Chrome do usuário | na fase 4, entregue via extensão remote-aware |
-| `site_credential_fill` | login em site no browser local | segredo só via ticket single-use (bridge §8) |
-| `agent_delegate` / `delegate_status` | CLIs de código (claude/codex/opencode) | watchdog/cancel pelo bridge |
-| `acp_call` | subprocesso local (ACP bridge) | idem |
-| `desktop_observe` / `desktop_act` | tela, mouse e teclado do computador | só macOS/Windows; mutáveis; exigem `can_desktop` + `can_satellite` e modelo vision (`docs/satellite-desktop.md`) |
+| `terminal` | the machine's processes (satellite) **or the server's sandbox** (plan `can_server_terminal`, no satellite — bridge §13) | end-to-end streaming/cancel (bridge §6); on the server: no partial streaming yet |
+| `filesystem` (read/write/list/stat) | the user's files | paths resolved on the satellite; stub in the worker only with `filesystem` in `bridge_tools` and a plan with a satellite |
+| `terminal_job` | long-running processes (satellite, or the server's sandbox without a satellite) | destination decided by the gateway (satellite wins) |
+| `browser` (CDP / managed Chrome) | dedicated browser per context | dedicated profiles stay on the satellite |
+| `page` | the user's real Chrome tab | in phase 4, delivered via a remote-aware extension |
+| `site_credential_fill` | site login in the local browser | secret only via a single-use ticket (bridge §8) |
+| `agent_delegate` / `delegate_status` | coding CLIs (claude/codex/opencode) | watchdog/cancel via the bridge |
+| `acp_call` | local subprocess (ACP bridge) | same |
+| `desktop_observe` / `desktop_act` | the computer's screen, mouse and keyboard | macOS/Windows only; mutable; require `can_desktop` + `can_satellite` and a vision model (`docs/satellite-desktop.md`) |
 
-### SERVER — executam no worker
+### SERVER — run in the worker
 
-| tool | recurso |
+| tool | resource |
 |---|---|
-| `vault_tool`, `history_recall` | vault do usuário no servidor |
-| `kanban_tool` | boards (markdown no vault) |
-| `memory_tool`, `state_tool` | estado do agente |
-| `skill_manage` | skills do usuário (passa pelo `guard.py`) |
-| `http_call` | rede de saída a partir do servidor |
-| `web_search`, `scrape/fetch`, `email` | rede/SMTP do servidor (fase 2) |
-| `ask_user` | HITL via gateway (web/iOS/panel/satélite) |
+| `vault_tool`, `history_recall` | the user's vault on the server |
+| `kanban_tool` | boards (markdown in the vault) |
+| `memory_tool`, `state_tool` | agent state |
+| `skill_manage` | the user's skills (goes through `guard.py`) |
+| `http_call` | outbound network from the server |
+| `web_search`, `scrape/fetch`, `email` | the server's network/SMTP (phase 2) |
+| `ask_user` | HITL via the gateway (web/iOS/panel/satellite) |
 | `notify_user` / push | gateway |
 | `session_dispatch`, `nexus_sessions`, `bot_config`, `teams` | control plane |
-| `calendar` / scheduler, heartbeat drivers | servidor (always-on) |
-| `nexus_kb_search` e futuras KB tools | KB global (fase 5) |
+| `calendar` / scheduler, heartbeat drivers | server (always-on) |
+| `nexus_kb_search` and future KB tools | global KB (phase 5) |
 
-Nuance de entrega: `page`/browser tocam recurso **local** (classe LOCAL), mas o canal de entrega pode ser o satélite **ou** a extensão Chrome — o que não muda é a proibição de existirem no worker.
+Delivery nuance: `page`/browser touch a **local** resource (LOCAL class), but the delivery channel can be the satellite **or** the Chrome extension — what doesn't change is the prohibition on their existing in the worker.
 
-## Montagem do registry do worker
+## Worker registry assembly
 
 ```
-registry_worker = registry do nexus
-                 − tools LOCAL            (ausência física, não flag)
-                 + proxy stubs das tools LOCAL habilitadas para o usuário
-                   (dispatch = bridge; catálogo vem do gateway)
-                 + tools SERVER novas     (fase 2+)
+registry_worker = nexus registry
+                 − LOCAL tools            (physical absence, not a flag)
+                 + proxy stubs of the LOCAL tools enabled for the user
+                   (dispatch = bridge; catalog comes from the gateway)
+                 + new SERVER tools       (phase 2+)
 ```
 
-Regras do nexus que continuam valendo no worker: `MCP_SERVER_FORBIDDEN_TOOLS` nunca é anunciado; HITL segue o answer-chokepoint (invariante nº 3); skill do usuário só chama o que está no registry do turno (invariante nº 4).
+nexus rules that still hold in the worker: `MCP_SERVER_FORBIDDEN_TOOLS` is never advertised; HITL follows the answer-chokepoint (invariant #3); a user skill only calls what is in the turn's registry (invariant #4).
 
-## Mudança de classificação
+## Changing a classification
 
-Reclassificar uma tool (SERVER⇄LOCAL) exige: atualização deste doc + bump de `catalog_version` + teste do registry que prove a ausência/presença correta (o smoke test da fase 1 já cobre o caso inicial).
+Reclassifying a tool (SERVER⇄LOCAL) requires: an update to this doc + a `catalog_version` bump + a registry test proving the correct absence/presence (the phase 1 smoke test already covers the initial case).

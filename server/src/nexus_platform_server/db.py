@@ -3,10 +3,10 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""PlatformStore — SQLite do control plane (WAL + um único writer serializado).
+"""PlatformStore — control-plane SQLite (WAL + a single serialized writer).
 
-SQL portável (migração a Postgres depois sem reescrita — plano §5). Toda
-escrita passa por `write_lock`; leituras aproveitam WAL sem lock.
+Portable SQL (later migration to Postgres without a rewrite — plan §5). Every
+write goes through `write_lock`; reads take advantage of WAL without a lock.
 """
 
 from __future__ import annotations
@@ -237,7 +237,7 @@ CREATE TABLE IF NOT EXISTS model_strategies(
 """
 
 
-# NAIE fase 4: retenção do audit trail de roteamento e colunas graváveis
+# NAIE phase 4: routing audit-trail retention and writable columns
 ROUTING_RETENTION_DAYS = 30
 _ROUTING_PRUNE_EVERY_SECS = 3600
 _ROUTING_COLUMNS = (
@@ -249,7 +249,7 @@ _ROUTING_COLUMNS = (
     "classifier", "classifier_score", "classifier_tier",
     "classifier_shadow_tier", "classifier_shadow_score", "affinity_reason",
 )  # fmt: skip
-# o desfecho (preenchido no fim do pedido) é o único subconjunto atualizável
+# the outcome (filled in at the end of the request) is the only updatable subset
 _ROUTING_OUTCOME_COLUMNS = (
     "attempts", "fallback_used", "reasoning_effective", "model", "upstream_model",
     "provider_id", "cost_estimate_usd", "cost_actual_usd", "latency_ms",
@@ -269,22 +269,22 @@ def _now_iso() -> str:
     return _dt.datetime.now(_dt.UTC).isoformat()
 
 
-# Rótulo de estratégia do turno em curso (fase 5): o QuotaEngine escreve o
-# usage sem saber de estratégias (quota.py fora do escopo deste uplift),
-# então o proxy LLM publica o rótulo AQUI em volta do reconcile e o
-# insert_usage o adota quando o parâmetro não vem. ContextVar é task-local
-# no asyncio — pedidos concorrentes não se cruzam; o parâmetro explícito
-# sempre vence sobre o valor ambiente.
+# Strategy label of the turn in progress (phase 5): the QuotaEngine writes the
+# usage row without knowing about strategies (quota.py is out of scope for this uplift),
+# so the LLM proxy publishes the label HERE around the reconcile and
+# insert_usage adopts it when the parameter is not given. ContextVar is task-local
+# in asyncio — concurrent requests do not cross; the explicit parameter
+# always wins over the ambient value.
 USAGE_STRATEGY: contextvars.ContextVar[str] = contextvars.ContextVar(
     "usage_strategy", default=""
 )
-# Mesmo mecanismo para (upstream_model, provider_id) EFETIVOS — publicado
-# pelo proxy no reconcile; ("", "") fora do proxy (embedding, testes).
+# Same mechanism for the EFFECTIVE (upstream_model, provider_id) — published
+# by the proxy in the reconcile; ("", "") outside the proxy (embedding, tests).
 USAGE_UPSTREAM: contextvars.ContextVar[tuple[str, str]] = contextvars.ContextVar(
     "usage_upstream", default=("", "")
 )
-# Sessão de chat do worker (header X-Nexus-Session-Id) — publicada pelo proxy
-# no reconcile; "" fora do proxy ⇒ session_id NULL (embedding, testes).
+# Worker chat session (X-Nexus-Session-Id header) — published by the proxy
+# in the reconcile; "" outside the proxy ⇒ session_id NULL (embedding, tests).
 USAGE_SESSION: contextvars.ContextVar[str] = contextvars.ContextVar(
     "usage_session", default=""
 )
@@ -295,22 +295,22 @@ class PlatformStore:
         self._db_path = db_path
         db_path.parent.mkdir(parents=True, exist_ok=True)
         self._local = threading.local()
-        # Reentrante (engine chama put sob lock) e por thread: FastAPI roda
-        # handlers sync no threadpool — uma conexão POR THREAD evita o
-        # sqlite3.InterfaceError de conexão compartilhada. WAL + busy_timeout
-        # dão leitores paralelos; o RLock mantém a escrita serializada.
+        # Reentrant (engine calls put under lock) and per thread: FastAPI runs
+        # sync handlers in the threadpool — one connection PER THREAD avoids
+        # sqlite3.InterfaceError from a shared connection. WAL + busy_timeout
+        # give parallel readers; the RLock keeps writes serialized.
         self.write_lock = threading.RLock()
-        self._routing_pruned_at = 0.0  # monotonic da última poda do audit trail
+        self._routing_pruned_at = 0.0  # monotonic time of the last audit-trail prune
         with self.write_lock:
             self._conn.executescript(_SCHEMA)
-            # Migrações idempotentes (PRAGMA table_info antes do ALTER —
-            # rodar o boot duas vezes sobre o mesmo banco é no-op; bancos
-            # criados antes da coluna ganham aqui):
+            # Idempotent migrations (PRAGMA table_info before the ALTER —
+            # running boot twice over the same database is a no-op; databases
+            # created before the column get it here):
             self._ensure_column("devices", "expires_at", "TEXT")  # §14.1
-            self._ensure_column("devices", "client_version", "TEXT")  # versão da extensão pareada
-            # Multi-satélite: identidade legível + metadados do hello.
-            # Tier B: access token curto + refresh rotativo (só devices que pedem; NULL = token
-            # permanente do formato antigo, que continua valendo).
+            self._ensure_column("devices", "client_version", "TEXT")  # paired extension version
+            # Multi-satellite: readable identity + hello metadata.
+            # Tier B: short access token + rotating refresh (only devices that ask; NULL = permanent
+            # token of the old format, which remains valid).
             self._ensure_column("devices", "access_expires_at", "TEXT")
             self._ensure_column("devices", "refresh_hash", "TEXT")
             self._ensure_column("devices", "refresh_expires_at", "TEXT")
@@ -320,7 +320,7 @@ class PlatformStore:
             self._ensure_column("pairing_codes", "alias", "TEXT")  # identidade pedida no convite
             self._ensure_column("pairing_codes", "tags_json", "TEXT")
             self._ensure_column("pairing_codes", "make_default", "INTEGER NOT NULL DEFAULT 0")
-            # status do convite: quem consumiu (p/ a UI fechar no device NOVO, não em qualquer connected)
+            # invite status: who consumed it (so the UI closes on the NEW device, not on any connected one)
             self._ensure_column("pairing_codes", "invite_id", "TEXT")
             self._ensure_column("pairing_codes", "consumed_device", "TEXT")
             self._ensure_column("devices", "alias", "TEXT")
@@ -330,39 +330,39 @@ class PlatformStore:
             self._ensure_column("devices", "hostname", "TEXT")
             self._ensure_column("devices", "capabilities_json", "TEXT NOT NULL DEFAULT '[]'")
             self._ensure_column("devices", "allowed_roots_json", "TEXT NOT NULL DEFAULT '[]'")
-            # sensores locais anunciados pelo satélite (só nome/kind/metric)
+            # local sensors announced by the satellite (name/kind/metric only)
             self._ensure_column("devices", "sensors_json", "TEXT NOT NULL DEFAULT '[]'")
-            # modos declarados pelo satélite (informativos: a recusa é local ao satélite)
+            # modes declared by the satellite (informational: refusal is local to the satellite)
             self._ensure_column("devices", "read_only", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column("devices", "unattended", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column("models", "provider_id", "TEXT")  # fase 5
-            # Capacidades do modelo: janela de contexto (NULL = desconhecida)
-            # e visão — o spawn repassa ao core, o proxy filtra imagens.
+            # Model capabilities: context window (NULL = unknown)
+            # and vision — spawn passes it to the core, the proxy filters images.
             self._ensure_column("models", "context_window", "INTEGER")
             self._ensure_column("models", "vision", "INTEGER NOT NULL DEFAULT 0")
-            # padrões por papel do chat (modo plano / modo execução); no máximo um modelo cada
+            # per-role chat defaults (plan mode / execution mode); at most one model each
             self._ensure_column("models", "default_plan", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column("models", "default_execute", "INTEGER NOT NULL DEFAULT 0")
-            # NAIE fase 1: capacidades de raciocínio/qualidade/implantação/roteamento
+            # NAIE phase 1: reasoning/quality/deployment/routing capabilities
             self._ensure_column("models", "reasoning_levels", "TEXT NOT NULL DEFAULT '[]'")
             self._ensure_column("models", "quality", "TEXT NOT NULL DEFAULT '{}'")
             self._ensure_column("models", "deployment", "TEXT NOT NULL DEFAULT ''")
             self._ensure_column("models", "routing_enabled", "INTEGER NOT NULL DEFAULT 1")
             self._ensure_column("models", "allow_fallback", "INTEGER NOT NULL DEFAULT 1")
             self._ensure_column("models", "cached_input_price", "REAL")
-            # i18n: idioma da interface escolhido pelo usuário (NULL = seguir o navegador)
+            # i18n: UI language chosen by the user (NULL = follow the browser)
             self._ensure_column("users", "language", "TEXT")
             self._ensure_column("usage_events", "strategy", "TEXT NOT NULL DEFAULT ''")
-            # NAIE §0.1: quem atendeu de fato (nome lógico fica em `model`)
+            # NAIE §0.1: who actually served (the logical name stays in `model`)
             self._ensure_column("usage_events", "upstream_model", "TEXT NOT NULL DEFAULT ''")
             self._ensure_column("usage_events", "provider_id", "TEXT NOT NULL DEFAULT ''")
-            # Bancos antigos já têm session_id (CREATE original); o ensure
-            # cobre os criados sem a coluna.
+            # Old databases already have session_id (original CREATE); ensure
+            # covers those created without the column.
             self._ensure_column("usage_events", "session_id", "TEXT")
             self._ensure_column("providers", "api_key_enc", "TEXT")  # v2.1 §7.5
-            # NAIE fase 5: versão do classificador que decidiu a linha de afinidade
-            # ('' = linha legada, anterior ao classificador plugável) e o rastro
-            # do classificador + comparação sombra no audit trail.
+            # NAIE phase 5: version of the classifier that decided the affinity row
+            # ('' = legacy row, predating the pluggable classifier) and the trace
+            # of the classifier + shadow comparison in the audit trail.
             self._ensure_column("session_routing_state", "classifier_version", "TEXT NOT NULL DEFAULT ''")
             self._ensure_column("routing_decisions", "classifier", "TEXT")
             self._ensure_column("routing_decisions", "classifier_score", "REAL")
@@ -426,7 +426,7 @@ class PlatformStore:
         return dict(row) if row else None
 
     def set_user_language(self, user_id: str, language: str | None) -> bool:
-        """Grava o idioma da interface (``pt``/``en``/``es``; None = seguir o navegador)."""
+        """Stores the UI language (``pt``/``en``/``es``; None = follow the browser)."""
         with self.write_lock:
             cur = self._conn.execute(
                 "UPDATE users SET language = ? WHERE id = ?", (language, user_id)
@@ -504,7 +504,7 @@ class PlatformStore:
         reset_source: str | None = None,
         flags_json: str | None = None,
     ) -> dict[str, Any] | None:
-        """PATCH parcial — campos None permanecem como estão. Retorno None
+        """Partial PATCH — None fields stay as they are. Returns None
         = grupo inexistente."""
         with self.write_lock:
             row = self._conn.execute("SELECT * FROM plans WHERE id = ?", (plan_id,)).fetchone()
@@ -570,11 +570,11 @@ class PlatformStore:
         rows = self._conn.execute("SELECT * FROM invites ORDER BY created_at DESC").fetchall()
         return [dict(r) for r in rows]
 
-    # --- reset de senha ----------------------------------------------------
+    # --- password reset ----------------------------------------------------
     def create_password_reset(
         self, token_hash: str, user_id: str, expires_at: str, created_by: str
     ) -> None:
-        """Um reset pendente por usuário: emitir outro invalida os anteriores."""
+        """One pending reset per user: issuing another invalidates the previous ones."""
         with self.write_lock:
             self._conn.execute(
                 "UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL",
@@ -594,7 +594,7 @@ class PlatformStore:
         return dict(row) if row else None
 
     def consume_password_reset(self, token_hash: str) -> bool:
-        """Marca como usado de forma atômica; False se já usado (corrida)."""
+        """Marks as used atomically; False if already used (race)."""
         with self.write_lock:
             cur = self._conn.execute(
                 "UPDATE password_resets SET used_at = ? WHERE token_hash = ? AND used_at IS NULL",
@@ -630,7 +630,7 @@ class PlatformStore:
             self._conn.commit()
 
     def get_active_session(self, session_id: str) -> dict[str, Any] | None:
-        """Sessão revogada/expirada ⇒ None — JWT curto valida contra esta tabela."""
+        """Revoked/expired session ⇒ None — the short JWT validates against this table."""
         row = self._conn.execute(
             "SELECT * FROM auth_sessions WHERE id = ? AND revoked_at IS NULL AND expires_at > ?",
             (session_id, _now_iso()),
@@ -647,7 +647,7 @@ class PlatformStore:
             return cur.rowcount > 0
 
     def revoke_all_sessions(self, user_id: str) -> int:
-        """Revoga TODAS as sessões ativas do usuário (ação de admin) —
+        """Revokes ALL of the user's active sessions (admin action) —
         retorna quantas foram revogadas."""
         with self.write_lock:
             cur = self._conn.execute(
@@ -659,7 +659,7 @@ class PlatformStore:
             return cur.rowcount
 
     def revoke_other_sessions(self, user_id: str, keep_session_id: str | None) -> int:
-        """Revoga as sessões ativas do usuário, exceto ``keep_session_id``."""
+        """Revokes the user's active sessions, except ``keep_session_id``."""
         with self.write_lock:
             cur = self._conn.execute(
                 "UPDATE auth_sessions SET revoked_at = ?"
@@ -708,10 +708,10 @@ class PlatformStore:
         kinds: tuple[str, ...] | None = None,
         exclude_kinds: tuple[str, ...] = (),
     ) -> dict[str, Any] | None:
-        # §14.1 onboarding: token de pareamento tem janela (expires_at) — fora
-        # dela o device não autentica; após o primeiro hello o relo é limpo.
-        # ``kinds`` restringe o tipo aceito; ``exclude_kinds`` recusa tipos que
-        # NÃO são credencial da API geral (o token da extensão só serve em /ext).
+        # §14.1 onboarding: the pairing token has a window (expires_at) — outside
+        # it the device does not authenticate; after the first hello the window is cleared.
+        # ``kinds`` restricts the accepted type; ``exclude_kinds`` rejects kinds that
+        # are NOT general-API credentials (the extension token only works on /ext).
         row = self._conn.execute(
             "SELECT * FROM devices WHERE token_hash = ? AND revoked_at IS NULL "
             "AND (expires_at IS NULL OR expires_at > ?) "
@@ -727,7 +727,7 @@ class PlatformStore:
             return None
         return d
 
-    # --- pairing codes (extensão Chrome) -----------------------------------
+    # --- pairing codes (Chrome extension) -----------------------------------
     def create_pairing_code(
         self,
         code_hash: str,
@@ -752,7 +752,7 @@ class PlatformStore:
             self._conn.commit()
 
     def get_pairing_invite(self, invite_id: str) -> dict[str, Any] | None:
-        """Status do convite p/ a UI (quem gerou): nunca expõe o código em si."""
+        """Invite status for the UI (who generated it): never exposes the code itself."""
         row = self._conn.execute(
             "SELECT invite_id, user_id, kind, created_at, expires_at, used_at,"
             " consumed_device, alias FROM pairing_codes WHERE invite_id = ?",
@@ -761,7 +761,7 @@ class PlatformStore:
         return dict(row) if row else None
 
     def set_pairing_consumed_device(self, code_hash: str, device_id: str) -> None:
-        """Marca QUAL device consumiu o convite (depois da troca código→token)."""
+        """Marks WHICH device consumed the invite (after the code→token exchange)."""
         with self.write_lock:
             self._conn.execute(
                 "UPDATE pairing_codes SET consumed_device = ? WHERE code_hash = ?",
@@ -778,7 +778,7 @@ class PlatformStore:
         return int(row["n"])
 
     def consume_pairing_code(self, code_hash: str, kind: str) -> dict[str, Any] | None:
-        """Uso único e atômico: devolve a linha só se estava livre e dentro do prazo."""
+        """Single-use and atomic: returns the row only if it was free and within its deadline."""
         with self.write_lock:
             cur = self._conn.execute(
                 "UPDATE pairing_codes SET used_at = ? WHERE code_hash = ? AND kind = ? "
@@ -821,7 +821,7 @@ class PlatformStore:
         refresh_hash: str,
         refresh_expires_at: str,
     ) -> None:
-        """Emissão inicial (pareamento) de access curto + refresh rotativo."""
+        """Initial issuance (pairing) of short access + rotating refresh."""
         with self.write_lock:
             self._conn.execute(
                 "UPDATE devices SET token_hash = ?, access_expires_at = ?, refresh_hash = ?, "
@@ -842,13 +842,13 @@ class PlatformStore:
         refresh_expires_at: str,
         grace_s: int,
     ) -> dict[str, Any] | None:
-        """Troca atômica do refresh. Devolve a linha do device se rotacionou, senão ``None``.
+        """Atomic refresh exchange. Returns the device row if rotated, else ``None``.
 
-        - refresh atual válido → rotaciona (o anterior fica em ``prev`` por ``grace_s``);
-        - o ANTERIOR dentro da janela de graça → rotaciona de novo (a resposta anterior se
-          perdeu na rede; sem isso um soluço de rede revogaria um dispositivo honesto);
-        - o anterior FORA da janela = reuso (token roubado ou clone) → revoga o device;
-        - qualquer outro valor/expirado/revogado → ``None`` sem efeito.
+        - current refresh valid → rotates (the previous one stays in ``prev`` for ``grace_s``);
+        - the PREVIOUS one within the grace window → rotates again (the earlier response was
+          lost on the network; without this a network hiccup would revoke an honest device);
+        - the previous one OUTSIDE the window = reuse (stolen token or clone) → revokes the device;
+        - any other value/expired/revoked → ``None`` with no effect.
         """
         import datetime as _dt
         import hmac
@@ -894,9 +894,9 @@ class PlatformStore:
             return d
 
     def mark_device_paired(self, device_id: str) -> None:
-        """Primeiro hello bem-sucedido: consome a janela de pareamento.
+        """First successful hello: consumes the pairing window.
 
-        O token passa a ser o credential de reconexão do satélite (sem prazo).
+        The token becomes the satellite's reconnection credential (no expiry).
         """
         with self.write_lock:
             self._conn.execute(
@@ -906,9 +906,9 @@ class PlatformStore:
             self._conn.commit()
 
     def touch_device(self, device_id: str, client_version: str | None = None) -> None:
-        """Marca a última conexão (conectou/desconectou) do device.
+        """Records the device's last connection (connected/disconnected).
 
-        ``client_version`` (extensão do Chrome) só sobrescreve quando informada."""
+        ``client_version`` (Chrome extension) is only overwritten when provided."""
         with self.write_lock:
             if client_version:
                 self._conn.execute(
@@ -934,7 +934,7 @@ class PlatformStore:
             ).fetchall()
         return [dict(r) for r in rows]
 
-    # --- multi-satélite: perfil do device ----------------------------------
+    # --- multi-satellite: device profile ----------------------------------
     @staticmethod
     def slugify_alias(text: str) -> str:
         import re
@@ -952,9 +952,9 @@ class PlatformStore:
         )
 
     def assign_alias(self, user_id: str, device_id: str, base: str) -> str:
-        """Dá ao device um alias único por usuário (``base``, ``base-2``…).
+        """Gives the device an alias unique per user (``base``, ``base-2``…).
 
-        Idempotente: se o device já tem alias, devolve-o sem mudar."""
+        Idempotent: if the device already has an alias, returns it unchanged."""
         with self.write_lock:
             cur = self._conn.execute(
                 "SELECT alias FROM devices WHERE device_id = ? AND user_id = ?",
@@ -973,7 +973,7 @@ class PlatformStore:
             }
             root = self.slugify_alias(base)
             alias, n = root, 2
-            while alias in taken or alias == "server":  # 'server' = sandbox do gateway
+            while alias in taken or alias == "server":  # 'server' = gateway sandbox
                 alias = f"{root}-{n}"
                 n += 1
             self._conn.execute(
@@ -1001,7 +1001,7 @@ class PlatformStore:
         unattended: bool = False,
         profile: str | None = None,
     ) -> None:
-        """Persiste o que o satélite declara no ``hello`` (não toca alias/tags/default)."""
+        """Persists what the satellite declares in ``hello`` (does not touch alias/tags/default)."""
         with self.write_lock:
             self._conn.execute(
                 "UPDATE devices SET os = ?, hostname = ?, capabilities_json = ?,"
@@ -1020,7 +1020,7 @@ class PlatformStore:
             self._conn.commit()
 
     def update_device_sensors(self, device_id: str, sensors: list[dict[str, str]]) -> None:
-        """Lista de sensores locais que o satélite anuncia (hello ou frame ``sensors``)."""
+        """List of local sensors the satellite announces (hello or ``sensors`` frame)."""
         with self.write_lock:
             self._conn.execute(
                 "UPDATE devices SET sensors_json = ? WHERE device_id = ?",
@@ -1037,7 +1037,7 @@ class PlatformStore:
         tags: list[str] | None = None,
         is_default: bool | None = None,
     ) -> str | None:
-        """Edição do usuário. Devolve None se ok, ou o código do erro
+        """User edit. Returns None if ok, or the error code
         (``not_found`` | ``alias_taken`` | ``alias_reserved``)."""
         with self.write_lock:
             row = self._conn.execute(
@@ -1108,7 +1108,7 @@ class PlatformStore:
         if session_id is None:
             session_id = USAGE_SESSION.get() or None
         if strategy is None:
-            strategy = USAGE_STRATEGY.get()  # rótulo publicado pelo proxy LLM
+            strategy = USAGE_STRATEGY.get()  # label published by the LLM proxy
         ambient_upstream, ambient_provider = USAGE_UPSTREAM.get()
         if upstream_model is None:
             upstream_model = ambient_upstream
@@ -1152,8 +1152,8 @@ class PlatformStore:
         start_iso: str | None = None,
         end_iso: str | None = None,
     ) -> dict[str, Any]:
-        """Agregado por usuário; start/end (ISO) recortam a janela — a UI do
-        admin usa o mês corrente no diálogo do usuário."""
+        """Aggregate per user; start/end (ISO) trim the window — the admin
+        UI uses the current month in the user dialog."""
         where: list[str] = []
         args: list[Any] = []
         if user_id:
@@ -1176,10 +1176,10 @@ class PlatformStore:
         return {"rows": [dict(r) for r in rows][:limit]}
 
     def session_usage(self, user_id: str | None = None) -> dict[str, dict[str, Any]]:
-        """Agregado POR SESSÃO (GROUP BY session_id) — base do merge do
-        overview de sessões: tokens in+out, custo, nº de chamadas e último
-        ts por session_id. Eventos sem session_id (embedding, reconcílio
-        de quota) não criam linha. Filtro opcional por usuário."""
+        """Aggregate PER SESSION (GROUP BY session_id) — basis of the session
+        overview merge: tokens in+out, cost, number of calls and last
+        ts per session_id. Events without session_id (embedding, quota
+        reconcile) create no row. Optional per-user filter."""
         sql = (
             "SELECT session_id,"
             " COALESCE(SUM(input_tokens + output_tokens), 0) AS tokens,"
@@ -1196,10 +1196,10 @@ class PlatformStore:
         return {str(r["session_id"]): dict(r) for r in rows}
 
     def usage_by_model_strategy(self, user_id: str | None = None) -> dict[str, Any]:
-        """Agregado POR MODELO × ESTRATÉGIA (fase 5) — base do relatório
-        /admin/usage/models. strategy '' = escolha direta de modelo;
-        'automatic' = roteador por complexidade; senão a estratégia explícita
-        (economy/balanced/performance/local) que resolveu o pedido."""
+        """Aggregate PER MODEL × STRATEGY (phase 5) — basis of the
+        /admin/usage/models report. strategy '' = direct model choice;
+        'automatic' = complexity router; otherwise the explicit strategy
+        (economy/balanced/performance/local) that resolved the request."""
         sql = (
             "SELECT model, strategy, COUNT(*) AS calls,"
             " COALESCE(SUM(input_tokens), 0) AS input_tokens,"
@@ -1264,7 +1264,7 @@ class PlatformStore:
         ).fetchall()
         return [dict(r) for r in rows]
 
-    # --- pending_local_op (pendências de satélite) -------------------------
+    # --- pending_local_op (satellite pending ops) -------------------------
     def insert_terminal_audit(
         self,
         *,
@@ -1354,7 +1354,7 @@ class PlatformStore:
             self._conn.commit()
 
     def expire_old_pending(self, cutoff_iso: str) -> int:
-        """Park > TTL ⇒ expired (nunca executa silenciosamente — pending-ops.md)."""
+        """Park > TTL ⇒ expired (never executes silently — pending-ops.md)."""
         with self.write_lock:
             cur = self._conn.execute(
                 "UPDATE pending_ops SET status = 'expired', updated_at = ?"
@@ -1381,7 +1381,7 @@ class PlatformStore:
         return [dict(r) for r in rows]
 
     def queued_pending_ops_for_device(self, user_id: str, device_id: str) -> list[dict[str, Any]]:
-        """Ops queued destinadas a este device + as sem alvo (legado, device_id='')."""
+        """Queued ops addressed to this device + those with no target (legacy, device_id='')."""
         rows = self._conn.execute(
             "SELECT * FROM pending_ops WHERE user_id = ? AND status = 'queued'"
             " AND (device_id = ? OR device_id = '') ORDER BY parked_at",
@@ -1413,7 +1413,7 @@ class PlatformStore:
             )
             self._conn.commit()
 
-    # --- credenciais de site (escopo user; segredo cifrado em repouso) ------
+    # --- site credentials (user scope; secret encrypted at rest) ------
     def upsert_site_credential(
         self, cred_id: str, user_id: str, domain: str, username: str, password_enc: str
     ) -> None:
@@ -1468,7 +1468,7 @@ class PlatformStore:
         return str(row["id"])
 
     def list_credentials(self, scope: str, owner_id: str) -> list[dict[str, Any]]:
-        """Metadados only — o valor NUNCA sai do control plane (§7.1)."""
+        """Metadata only — the value NEVER leaves the control plane (§7.1)."""
         with self.write_lock:
             rows = self._conn.execute(
                 "SELECT id, scope, owner_id, name, kind, created_at, updated_at"
@@ -1519,7 +1519,7 @@ class PlatformStore:
         return [dict(r) for r in rows]
 
     def resolve_credentials_for_user(self, user: dict[str, Any]) -> list[dict[str, Any]]:
-        """Set entitulado de um usuário (§7.1): privadas do próprio ∪ org
+        """Entitled set of a user (§7.1): own private ones ∪ org
         concedidas a ele (direto/plano) ∪ org concedidas a skills."""
         uid = str(user["id"])
         plan_id = str(user.get("plan_id") or "")
@@ -1536,8 +1536,8 @@ class PlatformStore:
                 "               SELECT skill FROM skill_grants WHERE user_id=?"
                 "               UNION SELECT skill FROM org_skill_access"
                 "                WHERE group_id='*' OR group_id=?)))))"
-                # org primeiro, user por último: a credencial PRÓPRIA do usuário
-                # vence a corporativa de mesmo nome quando injetadas no env.
+                # org first, user last: the user's OWN credential
+                # wins over the corporate one of the same name when injected into the env.
                 " ORDER BY CASE scope WHEN 'org' THEN 0 ELSE 1 END",
                 (uid, uid, plan_id, uid, plan_id),
             ).fetchall()
@@ -1566,10 +1566,10 @@ class PlatformStore:
         ).fetchall()
         return [str(r["skill"]) for r in rows]
 
-    # --- catálogo de skills (publicar → clonar → promover) -------------------
+    # --- skill catalog (publish → clone → promote) -------------------
 
     def effective_org_skills(self, user: dict[str, Any]) -> set[str]:
-        """Skills org visíveis ao usuário: grant individual ∪ acesso por
+        """Org skills visible to the user: individual grant ∪ access by
         grupo (`org_skill_access`, '*' = todos)."""
         uid = str(user["id"])
         plan_id = str(user.get("plan_id") or "")
@@ -1609,7 +1609,7 @@ class PlatformStore:
         self, name: str, owner_id: str, description: str, sha256: str,
         requires_keys_json: str, scan_report_json: str,
     ) -> int:
-        """Nova versão imutável; cria o item na 1ª publicação. Devolve a versão."""
+        """New immutable version; creates the item on first publication. Returns the version."""
         now = _now_iso()
         with self.write_lock:
             cur = self.catalog_get(name)
@@ -1683,16 +1683,16 @@ class PlatformStore:
             self._conn.commit()
 
     def revoke_skill_everywhere(self, skill: str) -> None:
-        """Demote: tira grants individuais e acesso por grupo."""
+        """Demote: removes individual grants and group access."""
         with self.write_lock:
             self._conn.execute("DELETE FROM skill_grants WHERE skill=?", (skill,))
             self._conn.execute("DELETE FROM org_skill_access WHERE skill=?", (skill,))
             self._conn.commit()
 
-    # --- §14.1 overrides de skills por usuário -------------------------------
+    # --- §14.1 per-user skill overrides -------------------------------
 
     def set_skill_override(self, user_id: str, skill: str, enabled: bool) -> None:
-        """Toggle explícito do usuário (ligado ou desligado persistem)."""
+        """Explicit user toggle (both on and off persist)."""
         self._conn.execute(
             "INSERT INTO skill_overrides(user_id, skill, enabled, updated_at) "
             "VALUES(?, ?, ?, ?) ON CONFLICT(user_id, skill) "
@@ -1702,7 +1702,7 @@ class PlatformStore:
         self._conn.commit()
 
     def skill_overrides(self, user_id: str) -> dict[str, bool]:
-        """Todos os toggles explícitos do usuário (para a UI)."""
+        """All of the user's explicit toggles (for the UI)."""
         rows = self._conn.execute(
             "SELECT skill, enabled FROM skill_overrides WHERE user_id = ?", (user_id,)
         ).fetchall()
@@ -1715,11 +1715,11 @@ class PlatformStore:
         ).fetchall()
         return [str(r["skill"]) for r in rows]
 
-    # --- grupos ("planos") — skills por grupo; quota é EXCLUSIVAMENTE do
-    #     grupo (associação usuário→grupo via set_user_group) ---------------
+    # --- groups ("plans") — skills per group; quota is EXCLUSIVELY the
+    #     group's (user→group association via set_user_group) ---------------
 
     def set_group_skill(self, group_id: str, skill: str, enabled: bool) -> None:
-        """enabled=1 concede (além do seed); enabled=0 nega (remove do seed)."""
+        """enabled=1 grants (in addition to the seed); enabled=0 denies (removes from the seed)."""
         with self.write_lock:
             self._conn.execute(
                 "INSERT INTO group_skills(group_id, skill, enabled, updated_at) "
@@ -1730,14 +1730,14 @@ class PlatformStore:
             self._conn.commit()
 
     def get_group_skills(self, group_id: str) -> dict[str, bool]:
-        """Todos os toggles de skill do grupo (ausência = segue o seed/grants)."""
+        """All of the group's skill toggles (absence = follows the seed/grants)."""
         rows = self._conn.execute(
             "SELECT skill, enabled FROM group_skills WHERE group_id = ?", (group_id,)
         ).fetchall()
         return {str(r["skill"]): bool(r["enabled"]) for r in rows}
 
     def delete_group_skill(self, group_id: str, skill: str) -> bool:
-        """Remove a linha do grupo — volta a valer o universo base (seed ∪ grants)."""
+        """Removes the group row — the base universe applies again (seed ∪ grants)."""
         with self.write_lock:
             cur = self._conn.execute(
                 "DELETE FROM group_skills WHERE group_id = ? AND skill = ?",
@@ -1747,14 +1747,14 @@ class PlatformStore:
             return cur.rowcount > 0
 
     def set_user_group(self, user_id: str, group_id: str) -> bool:
-        """Associa o usuário a um grupo (users.plan_id). False = usuário ou
+        """Associates the user with a group (users.plan_id). False = user or
         grupo inexistente — nada muda (a rota desambigua o 404).
 
-        O teto do grupo NOVO vale imediatamente para baixo: se o estado do
-        período corrente carrega allowance do grupo antigo (maior), ele é
-        clampeado — o consumo acumulado não migra. Folga (grupo mais
-        generoso) só abre no período seguinte: allowance é snapshot do
-        período (mesma semântica de editar o plano)."""
+        The NEW group's ceiling applies immediately downward: if the state of the
+        current period carries allowance from the old (larger) group, it is
+        clamped — accumulated consumption does not migrate. Slack (a more
+        generous group) only opens in the next period: allowance is a snapshot of the
+        period (same semantics as editing the plan)."""
         with self.write_lock:
             if (
                 self._conn.execute(
@@ -1772,9 +1772,9 @@ class PlatformStore:
                 "SELECT quota_monthly_usd FROM plans WHERE id = ?", (group_id,)
             ).fetchone()["quota_monthly_usd"]
             if new_quota is not None:
-                # Clamp só do período corrente (a linha mais recente —
-                # period_key "YYYY-MM" ordena lexicograficamente). Estados
-                # de períodos anteriores estão mortos e não são tocados.
+                # Clamp only the current period (the most recent row —
+                # period_key "YYYY-MM" sorts lexicographically). States
+                # of earlier periods are dead and are not touched.
                 row = self._conn.execute(
                     "SELECT period_key, allowance_usd FROM quota_state"
                     " WHERE user_id = ? ORDER BY period_key DESC LIMIT 1",
@@ -1793,16 +1793,16 @@ class PlatformStore:
             self._conn.commit()
             return True
 
-    # --- modelos + roteador (catálogo LLM no DB) -----------------------------
+    # --- models + router (LLM catalog in the DB) -----------------------------
     #
-    # Política DB × platform.toml (ver llm_proxy.resolve_model): tabela vazia
-    # ⇒ o proxy espelha o toml; populada ⇒ o DB é a fonte da verdade. O seed
-    # do boot (routes_models.seed_models_from_config) preenche a partir do
-    # toml, então em produção o DB nasce populado.
+    # DB × platform.toml policy (see llm_proxy.resolve_model): empty table
+    # ⇒ the proxy mirrors the toml; populated ⇒ the DB is the source of truth. The
+    # boot seed (routes_models.seed_models_from_config) fills it from the
+    # toml, so in production the DB is born populated.
     #
-    # "Default único": upsert com is_default=1 promove e desmarca os demais
-    # (mesma transação, sob write_lock). `auto` é nome reservado do roteador —
-    # a validação fica na camada de rotas.
+    # "Single default": upsert with is_default=1 promotes and unmarks the others
+    # (same transaction, under write_lock). `auto` is a reserved router name —
+    # validation lives in the routes layer.
 
     def upsert_model(
         self,
@@ -1869,11 +1869,11 @@ class PlatformStore:
             self._conn.commit()
 
     def set_model_role_default(self, name: str, role: str, on: bool) -> bool:
-        """Marca/desmarca `name` como modelo padrão do papel `plan` ou `execute`.
+        """Marks/unmarks `name` as the default model of role `plan` or `execute`.
 
-        Único por papel (marcar promove e desmarca o anterior, na mesma transação). Fica FORA de
-        `upsert_model` de propósito: o upsert reescreve a linha inteira e uma edição qualquer
-        zeraria o papel. Devolve False se o modelo não existe."""
+        Unique per role (marking promotes and unmarks the previous one, in the same transaction). Stays OUTSIDE
+        `upsert_model` on purpose: upsert rewrites the whole row and any edit
+        would reset the role. Returns False if the model does not exist."""
         if role not in ("plan", "execute"):
             raise ValueError(f"papel desconhecido: {role}")
         col = f"default_{role}"
@@ -1898,10 +1898,10 @@ class PlatformStore:
         return out
 
     def delete_model(self, name: str) -> bool:
-        """Remove o modelo e limpa referências órfãs na mesma transação —
-        o roteador nunca aponta para modelo inexistente e as estratégias
-        que o usavam como principal deixam de existir (missing); quando ele
-        era só fallback, o campo volta a NULL sem desconfigurar a estratégia."""
+        """Removes the model and clears orphan references in the same transaction —
+        the router never points to a nonexistent model and strategies
+        that used it as primary cease to exist (missing); when it
+        was only a fallback, the field goes back to NULL without misconfiguring the strategy."""
         with self.write_lock:
             cur = self._conn.execute("DELETE FROM models WHERE name = ?", (name,))
             row = self._conn.execute("SELECT * FROM router_config WHERE id = 1").fetchone()
@@ -1926,17 +1926,17 @@ class PlatformStore:
             return cur.rowcount > 0
 
     def rename_model(self, old: str, new: str) -> bool:
-        """Renomeia o modelo (troca de PK) e CASCEATA as referências numa
-        ÚNICA transação: model_strategies (model e fallback), router_config
-        (default/fallback/complex) e os gates {"models": [...]} de TODOS os
-        grupos (flags_json — JSON surgery no mesmo padrão de
-        capabilities.plan_flags/routes_groups: parse tolerante, reescreve só
-        o grupo cujo gate contém o nome antigo, preserva o resto do objeto).
-        usage_events NÃO muda: o histórico é fato passado e fica no nome
-        antigo — o relatório por modelo mostra os dois nomes lado a lado
-        quando houve rename. False = modelo antigo inexistente OU nome novo
-        já ocupado (a rota valida ambos antes — 404/409; aqui é cinto e
-        suspensor: nenhum UPDATE parcial)."""
+        """Renames the model (PK change) and CASCADES the references in a
+        SINGLE transaction: model_strategies (model and fallback), router_config
+        (default/fallback/complex) and the {"models": [...]} gates of ALL
+        groups (flags_json — JSON surgery in the same pattern as
+        capabilities.plan_flags/routes_groups: tolerant parse, rewrites only
+        the group whose gate contains the old name, preserves the rest of the object).
+        usage_events does NOT change: history is a past fact and stays under the
+        old name — the per-model report shows both names side by side
+        when a rename happened. False = old model nonexistent OR new name
+        already taken (the route validates both beforehand — 404/409; here it is belt and
+        suspenders: no partial UPDATE)."""
         with self.write_lock:
             if (
                 self._conn.execute(
@@ -1974,7 +1974,7 @@ class PlatformStore:
                 try:
                     flags = json.loads(str(plan["flags_json"] or "{}"))
                 except (json.JSONDecodeError, TypeError, ValueError):
-                    continue  # flags ilegíveis: não corrompe o resto da cascata
+                    continue  # unreadable flags: do not corrupt the rest of the cascade
                 if not isinstance(flags, dict):
                     continue
                 gate = flags.get("models")
@@ -1989,7 +1989,7 @@ class PlatformStore:
             return True
 
     def get_global_setting(self, key: str) -> dict[str, Any] | None:
-        """Config global do admin (JSON objeto) ou None se nunca gravada."""
+        """Global admin config (JSON object) or None if never saved."""
         row = self._conn.execute(
             "SELECT value_json FROM global_settings WHERE key = ?", (key,)
         ).fetchone()
@@ -2011,7 +2011,7 @@ class PlatformStore:
             )
             self._conn.commit()
 
-    # --- dashboards publicados (slug permanente: despublicar não libera) -----
+    # --- published dashboards (permanent slug: unpublishing does not free it) -----
     def get_published_dashboard(self, slug: str) -> dict[str, Any] | None:
         row = self._conn.execute(
             "SELECT * FROM published_dashboards WHERE slug = ?", (slug,)
@@ -2019,7 +2019,7 @@ class PlatformStore:
         return dict(row) if row else None
 
     def published_dashboard_owners(self) -> set[str]:
-        """Donos com ao menos um dashboard publicado (published=1) — consulta barata."""
+        """Owners with at least one published dashboard (published=1) — cheap query."""
         rows = self._conn.execute(
             "SELECT DISTINCT owner_user_id FROM published_dashboards WHERE published = 1"
         ).fetchall()
@@ -2038,7 +2038,7 @@ class PlatformStore:
         branding: dict[str, Any] | None,
         updated_at: str,
     ) -> int | None:
-        """Cria/atualiza e devolve a nova ``version``; None se o slug é de outro dono."""
+        """Creates/updates and returns the new ``version``; None if the slug belongs to another owner."""
         with self.write_lock:
             row = self._conn.execute(
                 "SELECT owner_user_id, version FROM published_dashboards WHERE slug = ?",
@@ -2068,7 +2068,7 @@ class PlatformStore:
             return version
 
     def unpublish_dashboard(self, slug: str, owner_user_id: str) -> bool | None:
-        """True = despublicado; False = slug inexistente; None = de outro dono."""
+        """True = unpublished; False = slug nonexistent; None = belongs to another owner."""
         with self.write_lock:
             row = self._conn.execute(
                 "SELECT owner_user_id FROM published_dashboards WHERE slug = ?", (slug,)
@@ -2122,16 +2122,16 @@ class PlatformStore:
 
     # --- providers (fase 5 + v2.1 §7.5) -----------------------------------------
     #
-    # Provedor agrupa base_url + a auth da chave: `api_key_enc` (ciphertext
-    # Fernet do gateway — MESMO mecanismo das credenciais de site; o
-    # plaintext nunca toca o DB nem sai por API — as listagens devolvem só
-    # has_key) e `api_key_env` (NOME da env var, legado S1, fallback).
-    # Resolução da auth no llm_proxy: api_key_enc > api_key_env > sem
-    # Authorization (provedor local sem key). `local` marca upstream privado
-    # — insumo da restrição da estratégia "local" (nunca rotear para cloud).
-    # O modelo com provider_id herda base_url/auth do provedor NA RESOLUÇÃO
-    # (llm_proxy._entry_from_row): provedor ausente/desabilitado deixa o
-    # modelo irresolúvel (404).
+    # A provider groups base_url + the key auth: `api_key_enc` (ciphertext
+    # Fernet of the gateway — SAME mechanism as site credentials; the
+    # plaintext never touches the DB nor leaves via the API — listings return only
+    # has_key) and `api_key_env` (NAME of the env var, legacy S1, fallback).
+    # Auth resolution in llm_proxy: api_key_enc > api_key_env > no
+    # Authorization (local provider without a key). `local` marks a private upstream
+    # — input to the "local" strategy restriction (never route to cloud).
+    # A model with provider_id inherits base_url/auth from the provider AT RESOLUTION
+    # (llm_proxy._entry_from_row): a missing/disabled provider leaves the
+    # model unresolvable (404).
 
     def create_provider(
         self,
@@ -2233,9 +2233,9 @@ class PlatformStore:
             return cur.rowcount > 0
 
     def set_provider_api_key(self, provider_id: str, enc: str | None) -> bool:
-        """Grava (ou, com None, REMOVE) o ciphertext da chave do provedor.
-        False = provedor inexistente. O plaintext nunca passa por aqui —
-        o chamador cifra (security.encrypt_secret) e descarta o original."""
+        """Stores (or, with None, REMOVES) the ciphertext of the provider key.
+        False = provider nonexistent. The plaintext never passes through here —
+        the caller encrypts (security.encrypt_secret) and discards the original."""
         with self.write_lock:
             cur = self._conn.execute(
                 "UPDATE providers SET api_key_enc = ?, updated_at = ? WHERE id = ?",
@@ -2244,12 +2244,12 @@ class PlatformStore:
             self._conn.commit()
             return cur.rowcount > 0
 
-    # --- models: vínculo com provedor (v2.1 §7.5) -----------------------------
+    # --- models: provider link (v2.1 §7.5) -----------------------------
     #
-    # O modelo nasce SEMPRE com provedor (POST/PATCH exigem provider_id) e
-    # o nome lógico fica estável no usage enquanto o upstream_model muda.
-    # set_model_provider é a peça da migração de boot: reponta linhas legadas
-    # (provider_id NULL) para provedores derivados de (base_url, api_key_env).
+    # A model is ALWAYS born with a provider (POST/PATCH require provider_id) and
+    # the logical name stays stable in usage while upstream_model changes.
+    # set_model_provider is the boot-migration piece: re-points legacy rows
+    # (provider_id NULL) to providers derived from (base_url, api_key_env).
 
     def set_model_provider(self, name: str, provider_id: str | None) -> bool:
         with self.write_lock:
@@ -2262,8 +2262,8 @@ class PlatformStore:
 
     # --- model_strategies (fase 5) ----------------------------------------------
     #
-    # Uma linha por estratégia explícita (economy/balanced/performance/local);
-    # "automatic" continua no router_config (heurística de complexidade).
+    # One row per explicit strategy (economy/balanced/performance/local);
+    # "automatic" stays in router_config (complexity heuristic).
 
     def set_strategy(self, strategy: str, model: str, fallback: str | None) -> None:
         with self.write_lock:
@@ -2287,10 +2287,10 @@ class PlatformStore:
         rows = self._conn.execute("SELECT * FROM model_strategies").fetchall()
         return [dict(r) for r in rows]
 
-    # --- afinidade de sessão (NAIE 3.1) ------------------------------------
-    # Estado de roteamento por (usuário, sessão de chat, pedido normalizado):
-    # o gateway reaproveita o modelo escolhido dentro da conversa (estabilidade
-    # + cache de prompt do provedor). Só o proxy LLM escreve aqui.
+    # --- session affinity (NAIE 3.1) ------------------------------------
+    # Routing state per (user, chat session, normalized request):
+    # the gateway reuses the model chosen within the conversation (stability
+    # + provider prompt cache). Only the LLM proxy writes here.
 
     def get_session_routing(
         self, user_id: str, session_id: str, requested_key: str
@@ -2350,8 +2350,8 @@ class PlatformStore:
     def clear_session_routing(
         self, user_id: str, session_id: str, requested_key: str | None = None
     ) -> int:
-        """Apaga o estado da sessão (todas as chaves de pedido, ou só uma).
-        Retorna quantas linhas saíram."""
+        """Deletes the session state (all request keys, or just one).
+        Returns how many rows were removed."""
         sql = "DELETE FROM session_routing_state WHERE user_id = ? AND session_id = ?"
         args: tuple[Any, ...] = (user_id, session_id)
         if requested_key is not None:
@@ -2362,13 +2362,13 @@ class PlatformStore:
             self._conn.commit()
             return cur.rowcount
 
-    # --- audit trail de roteamento (NAIE fase 4) ----------------------------
-    # Só metadados de roteamento — nunca conteúdo de mensagem nem segredo.
+    # --- routing audit trail (NAIE phase 4) ----------------------------
+    # Routing metadata only — never message content nor secrets.
 
     def insert_routing_decision(self, **fields: Any) -> int:
-        """Grava uma decisão e devolve o id. Colunas desconhecidas = TypeError
-        (typo não pode virar dado perdido). Poda oportunista: no máximo uma
-        vez por hora, no caminho de escrita."""
+        """Records a decision and returns the id. Unknown columns = TypeError
+        (a typo must not become lost data). Opportunistic prune: at most once
+        an hour, on the write path."""
         unknown = set(fields) - set(_ROUTING_COLUMNS)
         if unknown:
             raise TypeError(f"unknown routing_decisions columns: {sorted(unknown)}")
@@ -2389,8 +2389,8 @@ class PlatformStore:
         return row_id
 
     def update_routing_decision_outcome(self, decision_id: int, **fields: Any) -> bool:
-        """Completa o desfecho de uma decisão já gravada (custo real, status,
-        latência…). Só as colunas de desfecho são aceitas."""
+        """Completes the outcome of an already-recorded decision (actual cost, status,
+        latency…). Only the outcome columns are accepted."""
         unknown = set(fields) - set(_ROUTING_OUTCOME_COLUMNS)
         if unknown:
             raise TypeError(f"not an outcome column: {sorted(unknown)}")
@@ -2406,7 +2406,7 @@ class PlatformStore:
             return cur.rowcount > 0
 
     def prune_routing_decisions(self, days: int = ROUTING_RETENTION_DAYS) -> int:
-        """Apaga decisões mais antigas que `days`. Devolve quantas saíram."""
+        """Deletes decisions older than `days`. Returns how many were removed."""
         import datetime as _dt
 
         cutoff = (_dt.datetime.now(_dt.UTC) - _dt.timedelta(days=days)).isoformat()
@@ -2425,8 +2425,8 @@ class PlatformStore:
         source: str | None = None,
         status: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Mais recentes primeiro (id desc), paginação por cursor `before_id`.
-        Resolve o e-mail do usuário (None se o usuário não existe mais)."""
+        """Most recent first (id desc), cursor pagination by `before_id`.
+        Resolves the user's email (None if the user no longer exists)."""
         where: list[str] = []
         args: list[Any] = []
         for col, val in (
@@ -2451,7 +2451,7 @@ class PlatformStore:
         return [dict(r) for r in self._conn.execute(sql, args).fetchall()]
 
     def routing_summary(self, days: int = 7) -> dict[str, Any]:
-        """Agregados das decisões dos últimos `days` dias."""
+        """Aggregates of decisions over the last `days` days."""
         import datetime as _dt
 
         since = (_dt.datetime.now(_dt.UTC) - _dt.timedelta(days=days)).isoformat()
@@ -2499,7 +2499,7 @@ class PlatformStore:
             "by_model": by_model,
             "by_source": _counts("route_source"),
             "by_policy": _counts("policy"),
-            # por que a afinidade reaproveitou o modelo (tool_loop|same_or_lower_tier)
+            # why affinity reused the model (tool_loop|same_or_lower_tier)
             "by_affinity_reason": {
                 k: v
                 for k, v in _counts("affinity_reason").items()
@@ -2513,7 +2513,7 @@ class PlatformStore:
                 "agree": agree,
                 "disagree": compared - agree,
             },
-            # NAIE 5: tier do ONNX (sombra) × tier do heurístico servido
+            # NAIE 5: ONNX (shadow) tier × served heuristic tier
             "classifier_shadow": {
                 "compared": c_compared,
                 "agree": c_agree,

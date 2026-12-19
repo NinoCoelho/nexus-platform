@@ -3,10 +3,10 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Configuração do platform — NEXUS_PLATFORM_HOME + platform.toml.
+"""Platform configuration — NEXUS_PLATFORM_HOME + platform.toml.
 
-O platform.toml é `0600` em produção (contém referências a chaves por env
-name — nunca chaves inline, mesmo padrão do nexus: `key_env`).
+platform.toml is `0600` in production (it contains references to keys by env
+name — never inline keys, same pattern as nexus: `key_env`).
 """
 
 from __future__ import annotations
@@ -24,8 +24,8 @@ MAX_ATTEMPTS_RANGE = (1, 8)
 
 
 def _clamp_attempts(value: object) -> int:
-    """[routing] max_total_attempts: inteiro limitado a 1..8; valor inválido
-    (texto, bool, None) volta ao padrão 4 em vez de derrubar o boot."""
+    """[routing] max_total_attempts: integer clamped to 1..8; invalid value
+    (text, bool, None) falls back to the default 4 instead of taking down boot."""
     lo, hi = MAX_ATTEMPTS_RANGE
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         return 4
@@ -36,7 +36,7 @@ def _clamp_attempts(value: object) -> int:
 
 
 def _catalog_ttl(value: object) -> int:
-    """[catalog] ttl_hours: inteiro 1..720; inválido (texto, bool, <=0) → 6."""
+    """[catalog] ttl_hours: integer 1..720; invalid (text, bool, <=0) → 6."""
     if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 720:
         return 6
     return value
@@ -48,10 +48,10 @@ DEFAULT_CLASSIFIER_TIMEOUT_MS = 500
 
 @dataclass(frozen=True)
 class ClassifierConfig:
-    """[routing.classifier] — NAIE fase 5. Hashable (só tuplas): o registry de
-    classificadores usa a config como chave. O padrão é o heurístico; o ONNX é
-    um upgrade OPCIONAL (o artefato, o tokenizer e os nomes de I/O são do
-    operador — nada é baixado nem embarcado)."""
+    """[routing.classifier] — NAIE phase 5. Hashable (tuples only): the classifier
+    registry uses the config as a key. The default is the heuristic; the ONNX is
+    an OPTIONAL upgrade (the artifact, tokenizer and I/O names belong to the
+    operator — nothing is downloaded or shipped)."""
 
     implementation: str = "heuristic"  # "heuristic" | "onnx" | "spawn_router"
     model_path: str = ""
@@ -63,17 +63,17 @@ class ClassifierConfig:
     max_tokens: int = 512
     timeout_ms: int = DEFAULT_CLASSIFIER_TIMEOUT_MS
     shadow_compare: bool = False
-    # implementation = "spawn_router" (modelo ONNX público, baixado sob demanda)
-    spm_path: str = ""  # vazio = <models_dir>/spm.model
-    temperature_path: str = ""  # vazio = <models_dir>/temperature_scaling.json
+    # implementation = "spawn_router" (public ONNX model, downloaded on demand)
+    spm_path: str = ""  # empty = <models_dir>/spm.model
+    temperature_path: str = ""  # empty = <models_dir>/temperature_scaling.json
     auto_download: bool = True
-    download_base: str = ""  # espelho opcional (padrão: huggingface.co, revisão fixada)
-    models_dir: str = ""  # <home da plataforma>/models/spawn-router (derivado)
+    download_base: str = ""  # optional mirror (default: huggingface.co, pinned revision)
+    models_dir: str = ""  # <platform home>/models/spawn-router (derived)
 
     @classmethod
     def from_raw(cls, raw: object, home: Path | None = None) -> "ClassifierConfig":
-        """Tolerante como o resto do [routing]: valor inválido volta ao padrão
-        em vez de derrubar o boot (implementation desconhecida = heuristic)."""
+        """Tolerant like the rest of [routing]: an invalid value falls back to the default
+        instead of taking down boot (unknown implementation = heuristic)."""
         if not isinstance(raw, dict):
             return cls()
         d = cls()
@@ -100,7 +100,7 @@ class ClassifierConfig:
                     float(thr.get(k, dflt))
                     for k, dflt in zip(("simple", "medium", "complex"), d.thresholds)
                 )
-                if cand[0] <= cand[1] <= cand[2]:  # limiares têm de ser crescentes
+                if cand[0] <= cand[1] <= cand[2]:  # thresholds must be increasing
                     thresholds = cand  # type: ignore[assignment]
             except (TypeError, ValueError):
                 pass
@@ -125,24 +125,24 @@ class ClassifierConfig:
 
 @dataclass(frozen=True)
 class ModelEntry:
-    """Um modelo exposto aos workers via proxy LLM do gateway."""
+    """A model exposed to workers via the gateway's LLM proxy."""
 
     name: str
     base_url: str  # upstream OpenAI-compat, ex "https://api.openai.com/v1"
-    api_key_env: str  # NOME da env var com a chave — nunca a chave inline
-    upstream_model: str  # id real enviado ao upstream
+    api_key_env: str  # NAME of the env var holding the key — never the inline key
+    upstream_model: str  # real id sent to the upstream
     input_price_per_mtok: float = 0.0
     output_price_per_mtok: float = 0.0
     default: bool = False
-    # Provedor que atendeu (v2.1) — "" em linha legada/espelho toml. Carrega
-    # a auth (key do provedor) e o rastro de usage sem reler o DB por tentativa.
+    # Provider that served (v2.1) — "" on a legacy/toml-mirror row. Carries
+    # the auth (provider key) and the usage trail without re-reading the DB per attempt.
     provider_id: str = ""
-    # Capacidades (0 = janela desconhecida; vision False = sem visão/sem info).
+    # Capabilities (0 = unknown window; vision False = no vision/no info).
     vision: bool = False
     context_window: int = 0
-    # NAIE fase 1: raciocínio declarado ([] = sem suporte), qualidade por
-    # domínio, implantação ('' = derivar do provedor), flags de roteamento e
-    # preço de input em cache (None = desconhecido — nunca 0).
+    # NAIE phase 1: declared reasoning ([] = unsupported), per-domain quality,
+    # deployment ('' = derive from the provider), routing flags and
+    # cached input price (None = unknown — never 0).
     reasoning_levels: tuple[str, ...] = ()
     quality: dict[str, float] = field(default_factory=dict)
     deployment: str = ""
@@ -154,7 +154,7 @@ class ModelEntry:
 @dataclass
 class PlatformConfig:
     data_dir: Path
-    gateway_base_url: str  # URL pela qual os workers alcançam o proxy
+    gateway_base_url: str  # URL through which workers reach the proxy
     jwt_ttl_minutes: int
     worker_idle_secs: int
     worker_cap: int
@@ -164,27 +164,27 @@ class PlatformConfig:
     bridge_tools: list[str]
     default_model: str | None
     models: dict[str, ModelEntry] = field(default_factory=dict)
-    web_dist: str | None = None  # override do dir da UI buildada ([server] web_dist)
-    # Endereço pelo qual os CLIENTES (iPhone, extensão) alcançam o gateway — vai embutido
-    # no QR de pareamento. [server] public_url ou NEXUS_PLATFORM_PUBLIC_URL; vazio = origem da requisição.
+    web_dist: str | None = None  # override of the built UI dir ([server] web_dist)
+    # Address through which CLIENTS (iPhone, extension) reach the gateway — embedded
+    # in the pairing QR. [server] public_url or NEXUS_PLATFORM_PUBLIC_URL; empty = request origin.
     public_url: str | None = None
-    # [terminal] — sandbox do terminal no servidor (docs/server-terminal.md)
+    # [terminal] — server terminal sandbox (docs/server-terminal.md)
     terminal_enabled: bool = False
     terminal_image: str = "nexus-terminal:latest"
     terminal_docker_bin: str = "docker"
     terminal_idle_secs: int = 900
-    # [workers] keep_alive_published_dashboards — poupa da evicção por inatividade o worker
-    # cujo dono tem dashboard publicado (é ele que reconstrói o snapshot das TVs).
+    # [workers] keep_alive_published_dashboards — spares from inactivity eviction the worker
+    # whose owner has a published dashboard (it is the one that rebuilds the TVs' snapshot).
     keep_alive_published_dashboards: bool = True
-    # [routing] — teto de tentativas por pedido no proxy LLM (escada de
-    # escalonamento, NAIE 3.2): primário + retry + fallback + escalation.
+    # [routing] — per-request attempt cap in the LLM proxy (escalation
+    # ladder, NAIE 3.2): primary + retry + fallback + escalation.
     max_total_attempts: int = 4
-    # [routing] shadow — NAIE fase 4: serve pela seleção LEGADA e só registra o
-    # que as policies teriam escolhido (comparar com o baseline antes de ativar).
+    # [routing] shadow — NAIE phase 4: serve via the LEGACY selection and only log
+    # what the policies would have chosen (compare with the baseline before enabling).
     shadow: bool = False
-    # [routing.classifier] — classificador de complexidade (NAIE fase 5)
+    # [routing.classifier] — complexity classifier (NAIE phase 5)
     classifier: ClassifierConfig = field(default_factory=ClassifierConfig)
-    # [catalog] — sugestão de valores de modelo via catálogo público (OpenRouter)
+    # [catalog] — suggesting model values via the public catalog (OpenRouter)
     catalog_enabled: bool = True
     catalog_ttl_hours: int = 6
     # [auth.oidc] / [sharepoint] / [kb] — Fase 5 (enterprise_config.py)
@@ -270,8 +270,8 @@ class PlatformConfig:
 
     @property
     def cache_dir(self) -> Path:
-        """Cache de MODELOS compartilhado no host (fora do HOME do usuário):
-        fastembed/HF não re-baixam 90MB por usuário novo. Override:
+        """MODEL cache shared on the host (outside the user's HOME):
+        fastembed/HF don't re-download 90MB per new user. Override:
         NEXUS_PLATFORM_CACHE_DIR."""
         override = os.environ.get("NEXUS_PLATFORM_CACHE_DIR")
         if override:
@@ -280,16 +280,16 @@ class PlatformConfig:
 
     @property
     def web_dist_dir(self) -> Path | None:
-        """dist buildada da UI (web/dist). Override: NEXUS_PLATFORM_WEB_DIST
-        ou [server] web_dist no platform.toml. None quando não existe —
-        gateway funciona só como API."""
+        """built dist of the UI (web/dist). Override: NEXUS_PLATFORM_WEB_DIST
+        or [server] web_dist in platform.toml. None when it doesn't exist —
+        the gateway then works as an API only."""
         override = os.environ.get("NEXUS_PLATFORM_WEB_DIST")
         candidates = []
         if override:
             candidates.append(Path(override).expanduser())
         if self.web_dist:
             candidates.append(Path(self.web_dist).expanduser())
-        # layout do repo: server/src/nexus_platform_server/config.py → raiz/web/dist
+        # repo layout: server/src/nexus_platform_server/config.py → root/web/dist
         candidates.append(Path(__file__).resolve().parents[3] / "web" / "dist")
         for candidate in candidates:
             if (candidate / "index.html").is_file():
@@ -306,10 +306,10 @@ class PlatformConfig:
 
     @property
     def socket_dir(self) -> Path:
-        """Dir CURTO para os sockets UDS (limite de path do AF_UNIX ~104
-        chars no macOS; tmp de testes estoura). Hash do data_dir mantém o
-        dir estável entre restarts (reaper de órfãos continua funcionando).
-        Pid/log/diagnósticos seguem em ipc_dir."""
+        """SHORT dir for the UDS sockets (AF_UNIX path limit ~104
+        chars on macOS; test tmp overflows). A hash of data_dir keeps the
+        dir stable across restarts (the orphan reaper keeps working).
+        Pid/log/diagnostics stay in ipc_dir."""
         import hashlib
         import tempfile
 

@@ -21,7 +21,7 @@ type Props = {
   onCancel: () => void;
 };
 
-/** Diálogo do `ask_user`: confirmar / escolher / texto / formulário (com campos secretos). */
+/** `ask_user` dialog: confirm / choose / text / form (with secret fields). */
 export function HitlDialog({ request, minimized, busy, onMinimize, onAnswer, onCancel }: Props) {
   const { t } = useT();
   const [text, setText] = useState("");
@@ -72,7 +72,7 @@ export function HitlDialog({ request, minimized, busy, onMinimize, onAnswer, onC
       />
     );
   } else {
-    // formulário: o FormRenderer traz o próprio botão de envio
+    // form: FormRenderer brings its own submit button
     actions = undefined;
     body = (
       <FormRenderer

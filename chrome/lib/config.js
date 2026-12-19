@@ -1,7 +1,7 @@
-// Configuração remota: origem do servidor + sessão (token). O token fica em
-// chrome.storage.session (some ao fechar o navegador) a menos que o usuário
-// marque "manter conectado" — aí vai para storage.local. Origem e e-mail ficam
-// em storage.local.
+// Remote configuration: server origin + session (token). The token lives in
+// chrome.storage.session (gone when the browser closes) unless the user
+// checks "stay signed in" — then it goes to storage.local. Origin and email stay
+// in storage.local.
 
 import { t } from "./i18n.js";
 
@@ -12,16 +12,16 @@ export const KEYS = {
   token: "nxToken",
   expiresAt: "nxTokenExp",
   user: "nxUser",
-  // Token de dispositivo (pareamento): único segredo persistente da extensão.
-  // Só em storage.local; some ao "Sair" (que também o revoga no servidor).
+  // Device token (pairing): the extension's only persistent secret.
+  // storage.local only; removed on "Sign out" (which also revokes it on the server).
   device: "nxDevice",
 };
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /**
- * Valida e normaliza a origem do servidor. https obrigatório, exceto
- * localhost/127.0.0.1 (desenvolvimento). Devolve {origin} ou {error}.
+ * Validates and normalizes the server origin. https required, except
+ * localhost/127.0.0.1 (development). Returns {origin} or {error}.
  */
 export function normalizeOrigin(input) {
   let raw = String(input || "").trim();
@@ -46,13 +46,13 @@ export function normalizeOrigin(input) {
   return { origin: url.origin };
 }
 
-/** Padrão de host permission para a origem (sem porta: o Chrome ignora porta). */
+/** Host permission pattern for the origin (no port: Chrome ignores the port). */
 export function originPattern(origin) {
   const u = new URL(origin);
   return `${u.protocol}//${u.hostname}/*`;
 }
 
-/** Store sobre áreas do chrome.storage (injetáveis para teste). */
+/** Store over chrome.storage areas (injectable for tests). */
 export function createConfigStore({ local, session }) {
   const sessionArea = session || local;
   return {
@@ -84,7 +84,7 @@ export function createConfigStore({ local, session }) {
     },
     async saveSession({ token, expiresAt, user }, { email, remember }) {
       const entry = { [KEYS.token]: token, [KEYS.expiresAt]: expiresAt || "", [KEYS.user]: user || null };
-      // Um lugar só: nunca deixa uma cópia antiga do token na outra área.
+      // One place only: never leaves a stale copy of the token in the other area.
       await local.remove([KEYS.token, KEYS.expiresAt, KEYS.user]);
       if (sessionArea !== local) await sessionArea.remove([KEYS.token, KEYS.expiresAt, KEYS.user]);
       await (remember ? local : sessionArea).set(entry);
@@ -93,8 +93,8 @@ export function createConfigStore({ local, session }) {
       await local.set(meta);
     },
     async clearSession() {
-      // Só o JWT curto: o token de dispositivo sobrevive a um 401 transitório e
-      // só sai em "Sair" (clearDevice) ou ao trocar de servidor.
+      // Only the short JWT: the device token survives a transient 401 and
+      // is only removed on "Sign out" (clearDevice) or when switching servers.
       const keys = [KEYS.token, KEYS.expiresAt, KEYS.user];
       await local.remove(keys);
       if (sessionArea !== local) await sessionArea.remove(keys);

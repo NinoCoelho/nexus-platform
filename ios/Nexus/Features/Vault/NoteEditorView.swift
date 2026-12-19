@@ -5,8 +5,8 @@
 
 import SwiftUI
 
-/// Editor de nota (markdown/texto): edita o arquivo inteiro, frontmatter incluído.
-/// Cancelar com alterações pede confirmação; salvar grava via PUT /vault/file.
+/// Note editor (markdown/text): edits the whole file, frontmatter included.
+/// Cancel with changes asks for confirmation; save writes via PUT /vault/file.
 struct NoteEditorView: View {
     let path: String
     let original: String

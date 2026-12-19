@@ -3,16 +3,16 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Fila de comandos da extensão Chrome (page tool remoto), escopada por usuário.
+"""Chrome extension command queue (remote page tool), scoped per user.
 
-O worker NÃO executa a tool ``page`` (invariante nº 1): com ``page`` em
-``bridge_tools`` ela volta como proxy stub e o gateway a despacha aqui. A
-extensão do usuário (painel lateral) puxa comandos por long-poll
-(``GET /ext/commands``) e devolve o resultado (``POST /ext/results``).
+The worker does NOT execute the ``page`` tool (invariant no. 1): with ``page`` in
+``bridge_tools`` it comes back as a proxy stub and the gateway dispatches it here. The
+user's extension (side panel) pulls commands by long-poll
+(``GET /ext/commands``) and returns the result (``POST /ext/results``).
 
-Garantias: um comando só é entregue ao próprio dono; um resultado só é aceito
-do dono do comando; presença = último poll recente; nada fica parado — o
-despacho expira por timeout e o comando sai da fila.
+Guarantees: a command is only delivered to its owner; a result is only accepted
+from the command's owner; presence = recent last poll; nothing stays stuck — the
+dispatch expires by timeout and the command leaves the queue.
 """
 
 from __future__ import annotations
@@ -22,12 +22,12 @@ import time
 import uuid
 from typing import Any
 
-PRESENCE_TTL = 45.0  # s sem poll = extensão ausente
-MAX_QUEUE = 16  # comandos pendentes por usuário
+PRESENCE_TTL = 45.0  # s without a poll = extension absent
+MAX_QUEUE = 16  # pending commands per user
 MAX_PAGE_TIMEOUT_MS = 300_000
 
-# Ações que alteram a página — a extensão exige confirmação do usuário no
-# painel (a política vale NO CLIENTE; o servidor só rotula).
+# Actions that change the page — the extension requires user confirmation in the
+# panel (the policy applies ON THE CLIENT; the server only labels).
 MUTABLE_ACTIONS = frozenset({"click", "type", "navigate", "js"})
 READ_ACTIONS = frozenset(
     {
@@ -35,8 +35,8 @@ READ_ACTIONS = frozenset(
         "page_signature", "interactive_map", "screenshot", "scroll",
     }
 )
-# Dependem de estado do núcleo local (fluxos salvos, modelo auxiliar): fora do
-# escopo da extensão remota.
+# Depend on local-core state (saved flows, auxiliary model): outside the
+# scope of the remote extension.
 UNSUPPORTED_ACTIONS = frozenset({"save_flow", "replay", "flows", "extract"})
 
 
@@ -59,7 +59,7 @@ class ExtensionHub:
         self._seen: dict[str, dict[str, float]] = {}
         self._pending: dict[str, tuple[str, asyncio.Future]] = {}
 
-    # --- presença ----------------------------------------------------------
+    # --- presence ----------------------------------------------------------
     def touch(self, user_id: str, client_id: str) -> None:
         self._seen.setdefault(user_id, {})[client_id or "default"] = time.monotonic()
 
@@ -70,7 +70,7 @@ class ExtensionHub:
             seen.pop(cid, None)
         return bool(seen)
 
-    # --- worker -> extensão ------------------------------------------------
+    # --- worker -> extension -----------------------------------------------
     async def dispatch(self, user_id: str, args: dict[str, Any], timeout_ms: int) -> dict[str, Any]:
         if not self.connected(user_id):
             raise ExtOffline()
@@ -99,7 +99,7 @@ class ExtensionHub:
             if q and cmd in q:
                 q.remove(cmd)
 
-    # --- extensão -> gateway ----------------------------------------------
+    # --- extension -> gateway ---------------------------------------------
     async def poll(self, user_id: str, client_id: str, wait_s: float) -> list[dict[str, Any]]:
         self.touch(user_id, client_id)
         deadline = time.monotonic() + max(0.0, wait_s)

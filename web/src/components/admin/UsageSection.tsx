@@ -3,10 +3,10 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Uso por usuário (chamadas + custo, agregado total) — padrão do admin:
-// busca, linha clicável abre o detalhe com tokens in/out. Leitura pura.
-// Abaixo, o bloco "por modelo e estratégia" (/admin/usage/models): cada
-// linha é modelo × estratégia — '' = escolha direta de modelo.
+// Usage per user (calls + cost, overall total) — admin pattern:
+// search, clickable row opens the detail with tokens in/out. Read-only.
+// Below, the "by model and strategy" block (/admin/usage/models): each
+// row is model × strategy — '' = direct model choice.
 
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../../api";
@@ -145,12 +145,12 @@ export default function UsageSection({ users }: { users: UserRow[] }) {
   );
 }
 
-/* ---- por modelo e estratégia ---------------------------------------------- */
+/* ---- by model and strategy ----------------------------------------------- */
 
-/** Bloco "por modelo e estratégia" — GET /admin/usage/models: cada linha é
- * modelo × estratégia ('' = escolha direta; "automatic" = roteado pela
- * heurística). Leitura pura; rota pode não existir num gateway velho — 404
- * vira aviso local, o resto da seção segue de pé. */
+/** "By model and strategy" block — GET /admin/usage/models: each row is
+ * model × strategy ('' = direct choice; "automatic" = routed by the
+ * heuristic). Read-only; the route may not exist on an old gateway — 404
+ * becomes a local notice, the rest of the section keeps working. */
 function UsageByModel() {
   const { t } = useT();
   const [rows, setRows] = useState<ModelUsageRow[]>([]);
@@ -184,7 +184,7 @@ function UsageByModel() {
     const list = rows.filter(
       (r) => !term || r.model.toLowerCase().includes(term) || strategyLabel(r.strategy).toLowerCase().includes(term),
     );
-    // mais caro primeiro — a leitura natural de "onde está o custo"
+    // most expensive first — the natural reading of "where is the cost"
     return [...list].sort(
       (a, b) => Number(b.cost_usd) - Number(a.cost_usd) || b.calls - a.calls,
     );

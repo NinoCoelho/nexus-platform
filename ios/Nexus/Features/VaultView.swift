@@ -143,7 +143,7 @@ struct VaultFolderView: View {
         }
     }
 
-    /// Cria `<pasta>/<nome>.md` com um título e abre a nota.
+    /// Creates `<folder>/<name>.md` with a title and opens the note.
     private func createNote() async {
         guard let client = servers.client else { return }
         let name = newName.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "/", with: "-")
@@ -151,7 +151,7 @@ struct VaultFolderView: View {
         let file = name.lowercased().hasSuffix(".md") ? name : name + ".md"
         let path = prefix.isEmpty ? file : prefix + "/" + file
         do {
-            // Não sobrescreve uma nota que já existe.
+            // Doesn't overwrite a note that already exists.
             if entries.contains(where: { $0.path == path }) { openPath = path; return }
             try await client.vaultWriteFile(path: path, content: "# \((file as NSString).deletingPathExtension)\n\n")
             await load()
@@ -178,14 +178,14 @@ struct VaultFolderView: View {
     }
 }
 
-/// Abre um arquivo do vault na visualização certa (kanban, calendário, banco,
-/// dashboard, CSV, imagem, PDF) ou como markdown.
+/// Opens a vault file in the right view (kanban, calendar, database,
+/// dashboard, CSV, image, PDF) or as markdown.
 struct VaultFileView: View {
     let path: String
 
     @Environment(ServerStore.self) private var servers
     @State private var content: String?
-    /// Texto cru do arquivo (o que o editor abre); `content` pode ser o aviso de vazio.
+    /// Raw text of the file (what the editor opens); `content` may be the empty-state notice.
     @State private var rawContent = ""
     @State private var kind: VaultKind?
     @State private var error: String?
@@ -249,9 +249,9 @@ struct VaultFileView: View {
     }
 
     private func load() async {
-        // Mídia e CSV não precisam do texto; decide pela extensão antes de baixar.
+        // Media and CSV don't need the text; decides by extension before downloading.
         let byExt = VaultKind.byExtension(path)
-        // Binários (pptx, docx, xlsx, áudio, zip…) não têm texto: vão direto ao QuickLook.
+        // Binaries (pptx, docx, xlsx, audio, zip…) have no text: go straight to QuickLook.
         if [.csv, .image, .pdf, .other].contains(byExt) { kind = byExt; return }
         guard let client = servers.client else { return }
         do {
@@ -270,12 +270,12 @@ struct VaultFileView: View {
     }
 }
 
-/// Atalhos no topo do cofre: quadros, calendários e bancos de dados.
+/// Shortcuts at the top of the vault: boards, calendars and databases.
 struct VaultApps: Equatable {
     var boards: [VaultAppSummary] = []
     var calendars: [CalendarSummary] = []
     var databases: [DatabaseSummary] = []
-    /// Bancos que têm painel (widgets) configurado.
+    /// Databases that have a panel (widgets) configured.
     var dashboards: [DashboardInfo] = []
     var isEmpty: Bool { boards.isEmpty && calendars.isEmpty && databases.isEmpty }
 

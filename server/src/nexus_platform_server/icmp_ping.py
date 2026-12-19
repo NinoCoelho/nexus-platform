@@ -3,10 +3,10 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Ping ICMP sem privilégio (socket ``SOCK_DGRAM``/``IPPROTO_ICMP``) — IPv4.
+"""Unprivileged ICMP ping (``SOCK_DGRAM``/``IPPROTO_ICMP`` socket) — IPv4.
 
-macOS permite sem root. No Linux exige o GID do gateway em
-``net.ipv4.ping_group_range`` (sysctl); sem isso levanta ``IcmpUnavailable``.
+macOS allows it without root. On Linux it requires the gateway's GID in
+``net.ipv4.ping_group_range`` (sysctl); without that it raises ``IcmpUnavailable``.
 """
 
 from __future__ import annotations
@@ -39,8 +39,8 @@ def build_echo(ident: int, seq: int, payload: bytes) -> bytes:
 
 
 def parse_reply(data: bytes) -> tuple[int, int] | None:
-    """→ (seq, type) de um Echo Reply; None se não for."""
-    if data and data[0] >> 4 == 4:  # macOS entrega o cabeçalho IP junto
+    """→ (seq, type) of an Echo Reply; None if it isn't one."""
+    if data and data[0] >> 4 == 4:  # macOS delivers the IP header along
         data = data[(data[0] & 0x0F) * 4:]
     if len(data) < 8:
         return None
@@ -62,7 +62,7 @@ async def ping(ip: str, *, count: int, per_reply_timeout: float, deadline: float
     payload = b"nexus-ping-" + bytes(range(32 - 11))
     replies: list[dict[str, Any]] = []
     try:
-        sock.connect((ip, 0))  # datagrama: não bloqueia (e evita o getaddrinfo do asyncio)
+        sock.connect((ip, 0))  # datagram: doesn't block (and avoids asyncio's getaddrinfo)
         for seq in range(1, count + 1):
             if time.monotonic() >= deadline:
                 break
@@ -83,7 +83,7 @@ async def ping(ip: str, *, count: int, per_reply_timeout: float, deadline: float
                     break
             replies.append({"seq": seq, "rtt_ms": rtt})
     except OSError as exc:
-        raise IcmpUnavailable(f"falha no envio ICMP: {exc}") from exc
+        raise IcmpUnavailable(f"ICMP send failed: {exc}") from exc
     finally:
         with contextlib.suppress(Exception):
             sock.close()

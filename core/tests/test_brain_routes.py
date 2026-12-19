@@ -26,7 +26,7 @@ def mem(monkeypatch, tmp_path: Path) -> Path:
     (d / "projects").mkdir()
     (d / "projects" / "nexus.md").write_text("---\ntags: [a, b]\n---\n# Nexus\nPlataforma de agentes.", encoding="utf-8")
     ins = d / "dream-insights" / "x.md"
-    ins.write_text("---\nconfidence: high\n---\n\n# Padrão\ncorpo", encoding="utf-8")
+    ins.write_text("---\nconfidence: high\n---\n\n# Default\nbody", encoding="utf-8")
     old = time.time() - 3600
     os.utime(ins, (old, old))
     return d
@@ -66,10 +66,10 @@ def test_rejects_bad_keys(mem: Path) -> None:
 
 def test_preview_is_plain_and_tags_tolerate_nesting(mem: Path) -> None:
     (mem / "projects" / "x.md").write_text(
-        '---\ntags: [["argus", "skills"]]\n---\n# Título\n## Seção **forte** `cod`\n- item', encoding="utf-8")
+        '---\ntags: [["argus", "skills"]]\n---\n# Title\n## Section **strong** `cod`\n- item', encoding="utf-8")
     n = next(i for i in asyncio.run(brain.feed(limit=10, since=None, kind=None))["items"] if i["key"] == "projects/x")
     assert n["tags"] == ["argus", "skills"]
-    assert n["preview"] == "Seção forte cod item"
+    assert n["preview"] == "Section strong cod item"
 
 
 def test_accept_suggestion_uses_skills_dir_and_guard(monkeypatch, tmp_path: Path) -> None:

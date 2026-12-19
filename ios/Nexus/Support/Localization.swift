@@ -6,9 +6,9 @@
 import Foundation
 import Observation
 
-/// Regra de idioma do app: idioma da CONTA (`GET /auth/me` -> `language`)
-/// > idioma do aparelho (primeiro de pt/en/es nas preferências) > inglês.
-/// Mesma regra do web (`web/src/i18n`).
+/// App language rule: the ACCOUNT language (`GET /auth/me` -> `language`)
+/// > device language (first of pt/en/es in the preferences) > English.
+/// Same rule as the web (`web/src/i18n`).
 enum AppLanguage {
     static let supported = ["pt", "en", "es"]
     static let fallback = "en"
@@ -20,7 +20,7 @@ enum AppLanguage {
         return String(head)
     }
 
-    /// conta (pode ser nil = seguir o aparelho) › aparelho › inglês.
+    /// account (may be nil = follow the device) › device › English.
     static func resolve(account: String?, preferred: [String]) -> String {
         if let account, let code = short(account) { return code }
         for id in preferred {
@@ -29,10 +29,10 @@ enum AppLanguage {
         return fallback
     }
 
-    /// Nome da pasta `.lproj` no bundle (o catálogo tem pt-BR, en, es).
+    /// Name of the `.lproj` folder in the bundle (the catalog has pt-BR, en, es).
     static func lproj(_ code: String) -> String { code == "pt" ? "pt-BR" : code }
 
-    /// Locale usado em datas, números e moeda.
+    /// Locale used for dates, numbers and currency.
     static func locale(_ code: String) -> Locale {
         switch code {
         case "pt": return Locale(identifier: "pt_BR")
@@ -42,18 +42,18 @@ enum AppLanguage {
     }
 }
 
-/// Guarda o idioma resolvido. `ServerStore` atualiza a conta depois de
-/// `/auth/me`; a raiz aplica `.environment(\.locale, languages.locale)`.
-/// Strings montadas em código passam por `L10n.tr`, que lê daqui.
+/// Holds the resolved language. `ServerStore` updates the account after
+/// `/auth/me`; the root applies `.environment(\.locale, languages.locale)`.
+/// Strings built in code go through `L10n.tr`, which reads from here.
 @Observable
 final class LanguageStore {
     static let shared = LanguageStore()
 
     private static let accountKey = "nexus.platform.accountLanguage.v1"
 
-    /// "pt" | "en" | "es" — já resolvido.
+    /// "pt" | "en" | "es" — already resolved.
     private(set) var code: String
-    /// Idioma da conta; nil = seguir o aparelho.
+    /// Account language; nil = follow the device.
     private(set) var account: String?
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -69,7 +69,7 @@ final class LanguageStore {
 
     var locale: Locale { AppLanguage.locale(code) }
 
-    /// Bundle da língua resolvida (para strings montadas em código).
+    /// Bundle of the resolved language (for strings built in code).
     var bundle: Bundle {
         let main = Bundle(for: LanguageStore.self)
         guard let path = main.path(forResource: AppLanguage.lproj(code), ofType: "lproj"),
@@ -77,7 +77,7 @@ final class LanguageStore {
         return b
     }
 
-    /// Atualiza o idioma da conta (nil = seguir o aparelho) e persiste.
+    /// Updates the account language (nil = follow the device) and persists it.
     func setAccount(_ language: String?) {
         let clean = language.flatMap(AppLanguage.short)
         account = clean
@@ -85,15 +85,15 @@ final class LanguageStore {
         refresh()
     }
 
-    /// Reavalia depois de mudar o idioma do aparelho.
+    /// Re-evaluates after the device language changes.
     func refresh() {
         let next = AppLanguage.resolve(account: account, preferred: preferred())
         if next != code { code = next }
     }
 }
 
-/// Strings montadas em código (erros, rótulos acessíveis, valores
-/// condicionais) — mesmo catálogo e mesmo idioma dos literais do SwiftUI.
+/// Strings built in code (errors, accessible labels, conditional
+/// values) — same catalog and same language as the SwiftUI literals.
 enum L10n {
     static func tr(_ value: String.LocalizationValue) -> String {
         let store = LanguageStore.shared

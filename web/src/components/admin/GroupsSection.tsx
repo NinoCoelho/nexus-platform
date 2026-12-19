@@ -3,10 +3,10 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Grupos (ex-"Planos") — um padrão: toolbar (busca + "Novo grupo"),
-// tabela clicável (linha abre o GroupDialog; sem edição inline nem linha
-// expansível). Configuração completa (geral, membros, skills) mora no
-// diálogo da entidade.
+// Groups (formerly "Plans") — one pattern: toolbar (search + "New group"),
+// clickable table (row opens the GroupDialog; no inline editing or expandable
+// row). Full configuration (general, members, skills) lives in the
+// entity dialog.
 
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api";
@@ -24,7 +24,7 @@ export default function GroupsSection({
 }: {
   users: UserRow[];
   usersLoading: boolean;
-  /** Membros mudaram nos diálogos — o Admin revalida a lista de usuários. */
+  /** Members changed in the dialogs — Admin revalidates the user list. */
   onRefreshUsers: () => void;
 }) {
   const { t } = useT();
@@ -32,9 +32,9 @@ export default function GroupsSection({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
-  /** null = criação; GroupRow = edição. */
+  /** null = create; GroupRow = edit. */
   const [dialog, setDialog] = useState<{ group: GroupRow | null } | null>(null);
-  // Contagem de skills explicitamente ligadas por grupo (enabled=1).
+  // Count of skills explicitly enabled per group (enabled=1).
   const [skillCounts, setSkillCounts] = useState<Record<string, number>>({});
 
   const refresh = useMemo(
@@ -43,8 +43,8 @@ export default function GroupsSection({
       try {
         const gs = await api<GroupRow[]>("GET", "/admin/groups");
         setGroups(gs);
-        // Para a coluna "skills ligadas": um GET por grupo (deployment
-        // single-owner — N pequeno por construção).
+        // For the "enabled skills" column: one GET per group (single-owner
+        // deployment — N is small by construction).
         const pairs = await Promise.allSettled(
           gs.map(
             async (g) =>

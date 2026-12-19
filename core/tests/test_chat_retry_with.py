@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""POST /chat/{id}/retry-with: rollback da última troca + novo turno com overrides."""
+"""POST /chat/{id}/retry-with: rollback of the last exchange + new turn with overrides."""
 
 from __future__ import annotations
 
@@ -117,7 +117,7 @@ def test_higher_uses_last_effective(env):
     chat_retry.remember_reasoning(sid, "medium")
     client.post(f"/chat/{sid}/retry-with", json={"reasoning": "higher"})
     assert captured[0][0].reasoning == "high"
-    # sem histórico de raciocínio: high
+    # no reasoning history: high
     chat_retry._LAST_REASONING.clear()
     sid2 = _seed(store, [_u("oi"), _a("ola")])
     client.post(f"/chat/{sid2}/retry-with", json={"reasoning": "higher"})

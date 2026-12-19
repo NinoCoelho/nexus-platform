@@ -5,7 +5,7 @@
  * Commercial use requires a separate license.
  */
 
-/* Calendário — visões, diálogos e barra lateral (prefixo calx-) */
+/* Calendar — views, dialogs and sidebar (calx- prefix) */
 .calx-body { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--space-5); padding: var(--space-4) var(--space-6) var(--space-6); align-items: start; }
 .calx-side { display: flex; flex-direction: column; gap: var(--space-1); position: sticky; top: var(--space-4); }
 .calx-side h3 { margin: 0 0 var(--space-2); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
@@ -22,7 +22,7 @@
 .calx-seg button.on { background: var(--primary-fill); color: var(--on-primary); }
 .calx-seg button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 
-/* mês */
+/* month */
 .calx-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: 34px repeat(6, minmax(104px, 1fr)); min-width: 0; }
 .calx-dow { padding: var(--space-2); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); border-bottom: 1px solid var(--border-strong); }
 .calx-cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: var(--space-2) var(--space-2) var(--space-1); border-bottom: 1px solid var(--border); cursor: pointer; transition: background var(--motion-fast) var(--ease-out); }
@@ -65,7 +65,7 @@
 .calx-block:hover { background: color-mix(in srgb, var(--cal-color) 30%, var(--surface)); }
 .calx-block-meta { display: flex; align-items: center; gap: 4px; font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); }
 
-/* formulário */
+/* form */
 .calx-form { display: flex; flex-direction: column; gap: var(--space-3); }
 .calx-row { display: flex; gap: var(--space-3); align-items: flex-end; flex-wrap: wrap; }
 .calx-row > .calx-field { flex: 1; min-width: 150px; }

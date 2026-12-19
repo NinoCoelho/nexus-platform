@@ -10,16 +10,16 @@ import { errorMessage, useT } from "../../i18n";
 
 const LIMIT = 80;
 
-/** Seletor de caminhos do vault (árvore de `/vault/tree`, filtro por texto). Um ou vários arquivos, ou uma pasta. */
+/** Vault path picker (tree from `/vault/tree`, text filter). One or several files, or a folder. */
 export default function VaultPicker({ value, onChange, kind = "file", multiple = false, label, accept, withFolders = false }: {
   value: string[];
   onChange: (v: string[]) => void;
   kind?: "file" | "dir";
   multiple?: boolean;
   label: string;
-  /** Extensões compatíveis (minúsculas, com ponto). Sem isso, lista todo arquivo do vault. */
+  /** Compatible extensions (lowercase, with dot). Without it, lists every vault file. */
   accept?: string[];
-  /** Com `multiple`: mostra pastas que contêm arquivos compatíveis; clicar adiciona todos de uma vez. */
+  /** With `multiple`: shows folders containing compatible files; clicking adds them all at once. */
   withFolders?: boolean;
 }) {
   const { t } = useT();
@@ -44,7 +44,7 @@ export default function VaultPicker({ value, onChange, kind = "file", multiple =
     return compatible.filter((n) => !needle || n.path.toLowerCase().includes(needle)).slice(0, LIMIT);
   }, [nodes, compatible, needle, kind]);
 
-  // Pastas com arquivos compatíveis (contagem recursiva), para adicionar tudo de uma vez.
+  // Folders with compatible files (recursive count), to add everything at once.
   const folders = useMemo(() => {
     if (!withFolders || !multiple || kind !== "file") return [] as { path: string; files: string[] }[];
     const m = new Map<string, string[]>();

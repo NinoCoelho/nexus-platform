@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""hook_event do satélite → worker: validação, flag de grupo, rate limit, mapeamento de status."""
+"""satellite hook_event → worker: validation, group flag, rate limit, status mapping."""
 
 from __future__ import annotations
 

@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""workspace_transfer: cópia sandbox(/workspace) <-> vault, server-side."""
+"""workspace_transfer: sandbox(/workspace) <-> vault copy, server-side."""
 
 import json
 

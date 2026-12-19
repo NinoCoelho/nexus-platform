@@ -3,14 +3,14 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Busca das configurações do Admin: filtra abas e campos (no idioma da UI) e
-// leva direto ao lugar, rolando e destacando o campo. Atalho "/" foca a busca.
+// Admin settings search: filters tabs and fields (in the UI language) and
+// jumps straight to the spot, scrolling to and highlighting the field. The "/" shortcut focuses the search.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { ADMIN_SEARCH_INDEX, norm, type AdminSearchEntry } from "./adminSearchIndex";
 
-/** Rola até o campo e pisca; tenta por ~2s porque a seção carrega assíncrona. */
+/** Scrolls to the field and flashes it; retries for ~2s because the section loads asynchronously. */
 export function revealSetting(anchor: string) {
   let tries = 0;
   const go = () => {

@@ -25,12 +25,12 @@ export interface PublishStatus {
   last_error?: string | null;
   last_error_code?: string | null;
   published_at?: string | null;
-  /** Alteração feita fora da tela (agente/arquivo) que só vai ao ar após um humano aprovar. Ausente em core antigo. */
+  /** Change made outside the screen (agent/file) that only goes live after a human approves. Absent on old cores. */
   pending_approval?: { reason?: string; requested_mode?: string | null; changed_widgets?: string[]; changed_files?: string[] } | null;
 }
 export interface AppWidget { id: string; title?: string | null; viz_type?: string | null; size?: string | null; query_tables?: string[] | null }
 
-/** Falha HTTP com o status e o `detail` bruto (para mapear 403/502 em mensagens claras). */
+/** HTTP failure with the status and raw `detail` (to map 403/502 to clear messages). */
 export class DashboardApiError extends Error {
   constructor(public status: number, public detail: unknown, message: string) { super(message); }
 }
@@ -83,7 +83,7 @@ export const dashboards = {
     call<View>("POST", `/${enc(id)}/import-widget`, { folder, widget_id: widgetId }).then((r) => r.dashboard),
 };
 
-/** Diretório do gateway (fora de /api): qualquer usuário com `can_dashboards`. 403/429/422 viram DashboardApiError com o status. */
+/** Gateway directory (outside /api): any user with `can_dashboards`. 403/429/422 become DashboardApiError with the status. */
 async function directory<T>(kind: "groups" | "users", q: string, limit: number, signal?: AbortSignal): Promise<T> {
   const res = await appFetch(`/directory/${kind}?q=${enc(q)}&limit=${limit}`, { signal });
   if (!res.ok) {

@@ -21,7 +21,7 @@ const ICONS: Record<string, LucideIcon> = {
   flow: Workflow, hook: Plug, satellite: Satellite, api: Braces,
 };
 
-/** Nome + gatilho inicial (cartões). Abre o editor visual já com o gatilho e o "+" para a primeira etapa. */
+/** Name + initial trigger (cards). Opens the visual editor already with the trigger and the "+" for the first step. */
 export function NewWorkflowDialog({ open, triggerCatalog, taken, onCreate, onClose }: Props) {
   const { t } = useT();
   const [id, setId] = useState("");

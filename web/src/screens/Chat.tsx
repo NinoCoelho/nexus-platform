@@ -40,19 +40,19 @@ export default function Chat({
   onConsumedOpenSession,
   onOpenInVault,
 }: {
-  /** Sessão a abrir (tela de Sessões → "Abrir no chat"); null quando nada pendente. */
+  /** Session to open (Sessions screen → "Open in chat"); null when nothing is pending. */
   openSessionId?: string | null;
-  /** Avisa o App que o id foi consumido — permite reabrir a mesma sessão depois. */
+  /** Tells App the id was consumed — lets the same session be reopened later. */
   onConsumedOpenSession?: () => void;
-  /** Popup de nota → "Abrir no Vault" (caminho efetivo, já resolvido). */
+  /** Note popup → "Open in Vault" (effective path, already resolved). */
   onOpenInVault?: (path: string) => void;
 }) {
   const { t: tr } = useT();
   const [bots, setBots] = useState<BotItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [input, setInput] = useState("");
-  // Modelo do composer: "auto" delega ao roteador do gateway; nome explícito
-  // vai no payload do envio (e o erro do proxy volta como banner do chat).
+  // Composer model: "auto" delegates to the gateway router; explicit name
+  // goes in the send payload (and the proxy error comes back as a chat banner).
   // Modo (auto/plan) e um modelo por modo; sem a chave nova, os dois
   // nascem do valor antigo de `nxp-chat-model`.
   const [mode, setModeState] = useState<ChatMode>(loadMode);
@@ -73,9 +73,9 @@ export default function Chat({
   const [fwdMsg, setFwdMsg] = useState<{ content: string } | null>(null);
   const [botMenuOpen, setBotMenuOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
-  // bots com turno em andamento (sessões), alimentado pelo canal global
+  // bots with a turn in progress (sessions), fed by the global
   const [workingSids, setWorkingSids] = useState<Set<string>>(new Set());
-  // §14.1 — card de onboarding do satélite ('conectar meu computador')
+  // §14.1 — satellite onboarding card ('connect my computer')
   const [satellite, setSatellite] = useState<{ eligible: boolean; connected: boolean } | null>(null);
   const [satDismissed, setSatDismissed] = useState(() => {
     try {
@@ -89,12 +89,12 @@ export default function Chat({
     try {
       localStorage.setItem("nxp-sat-banner-dismissed", "1");
     } catch {
-      /* Storage bloqueado — vale só nesta sessão */
+      /* Storage blocked — only valid for this session */
     }
   }
   const [satPairOpen, setSatPairOpen] = useState(false);
   const [satDownload, setSatDownload] = useState<SatelliteDownload | null>(null);
-  // confirmação passageira quando o computador conecta enquanto o card estava aberto
+  // transient confirmation when the computer connects while the card was open
   const [satJustConnected, setSatJustConnected] = useState(false);
   const satWasOffline = useRef(false);
   const [notice, setNotice] = useState("");
@@ -109,31 +109,31 @@ export default function Chat({
   const botsRef = useRef<BotItem[]>([]);
   botsRef.current = bots;
 
-  // ---- bootstrap: o Master da UI É o COORDINATOR (main) — sempre presente,
-  // sem auto-create (o "+ Novo bot" é para bots adicionais) ------------------
+  // ---- bootstrap: the UI Master IS the COORDINATOR (main) — always present,
+  // no auto-create (the "+ New bot" is for additional bots) ------------------
   const loadBots = useCallback(async (): Promise<BotItem[]> => {
     const list = await api<BotItem[]>("GET", "/api/bots");
     const arr = (Array.isArray(list) ? list : []).map((b) => ({
       ...b,
       lastMessage: b.last_message ?? b.lastMessage ?? "",
     }));
-    // backfill: só quando a persona está vazia (padrão do core); uma persona
-    // editada pelo usuário nunca é sobrescrita
+    // backfill: only when the persona is empty (core default); a persona
+    // edited by the user is never overwritten
     const master = arr.find((b) => b.id === "main");
     if (master && !(master.persona ?? "").trim()) {
       try {
         await api("PATCH", "/api/config", { coordinator: { persona: MASTER_BOT.persona } });
         master.persona = MASTER_BOT.persona;
-      } catch { /* segue com a persona atual */ }
+      } catch { /* keep the current persona */ }
     }
     setBots(arr);
     return arr;
   }, []);
 
   const chat = useChatStream({
-    // sessão aberta → adota o modo dela; sem sessão → padrão do localStorage
+    // open session → adopt its mode; no session → localStorage default
     onSessionMode: (m) => setModeState(m === null ? loadMode() : parseMode(m)),
-    // snippet + session_id frescos na sidebar (a sessão pode ter nascido agora)
+    // fresh snippet + session_id in the sidebar (the session may have just been created)
     onSettled: async ({ sid, snippet }) => {
       try {
         const arr = await loadBots();
@@ -142,7 +142,7 @@ export default function Chat({
         setBots(arr.map((b) =>
           b.id === sel.id ? { ...b, session_id: sid ?? b.session_id, lastMessage: snippet || b.lastMessage } : b,
         ));
-      } catch { /* a lista se atualiza no próximo ciclo */ }
+      } catch { /* the list refreshes on the next cycle */ }
     },
   });
   const { sid, messages, busy, thinking } = chat;
@@ -156,7 +156,7 @@ export default function Chat({
         const data = await api<{ eligible: boolean; connected: boolean }>("GET", "/api/satellite/onboarding");
         if (alive) setSatellite(data);
       } catch {
-        /* sem sessão ainda — o card nem aparece */
+        /* no session yet — the card does not even show */
       }
     }
     void pollSatellite();
@@ -213,25 +213,25 @@ export default function Chat({
   }, [loadBots]);
 
   // ---- thread do bot selecionado (mono chat) -------------------------------
-  // Override pendente do "Abrir no chat": a sessão específica a abrir quando
-  // a troca de seleção acontecer (em vez do thread atual do bot).
+  // Pending "Open in chat" override: the specific session to open when
+  // the selection change happens (instead of the bot's current thread).
   const threadOverrideRef = useRef<string | null>(null);
   const { load, resetThread } = chat;
 
   useEffect(() => {
     if (!selectedId) { resetThread(); return; }
-    // Consumido aqui para abrir ESTA sessão em vez do thread atual do bot.
+    // Consumed here to open THIS session instead of the bot's current thread.
     const override = threadOverrideRef.current;
     threadOverrideRef.current = null;
     void load(selectedId, override ?? undefined);
   }, [selectedId, load, resetThread]);
 
-  // ---- "Abrir no chat" (tela de Sessões) -----------------------------------
-  // Resolve o dono da sessão com o que já está em memória (bots carregam
-  // session_id do thread atual). Sem match, a própria sessão diz o dono
-  // (project_id = bot) e abre o transcript pedido — mesmo não sendo o thread
-  // atual do bot. Sem dono resolvível, avisa e desiste: sem bot selecionado
-  // o envio já fica bloqueado, e não vale inventar estado paralelo.
+  // ---- "Open in chat" (Sessions screen) -----------------------------------
+  // Resolves the session owner from what is already in memory (bots carry
+  // the current thread's session_id). With no match, the session itself names the owner
+  // (project_id = bot) and opens the requested transcript — even if it is not the
+  // bot's current thread. With no resolvable owner, warns and gives up: with no bot selected
+  // sending is already blocked, and inventing parallel state is not worth it.
   const consumedOpenRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -240,7 +240,7 @@ export default function Chat({
     consumedOpenRef.current = openSessionId;
     const owner = bots.find((b) => b.session_id === openSessionId);
     if (owner) {
-      // caso comum: é o thread atual do bot — selecioná-lo já abre certo
+      // common case: it is the bot's current thread — selecting it already opens correctly
       setSelectedId(owner.id);
       onConsumedOpenSession?.();
       return;
@@ -251,7 +251,7 @@ export default function Chat({
         const ownerBot = detail.project_id ? bots.find((b) => b.id === detail.project_id) : undefined;
         if (ownerBot) {
           // thread arquivado/antigo do bot — o override faz a troca de
-          // seleção carregar ESTA sessão em vez do thread atual
+          // selection loads THIS session instead of the current thread
           threadOverrideRef.current = openSessionId;
           setSelectedId(ownerBot.id);
         } else {
@@ -265,9 +265,9 @@ export default function Chat({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openSessionId, bots]);
 
-  // Rolagem: só acompanha o fim enquanto o usuário está no fim. Rolar para cima
-  // (ler o raciocínio, mensagens antigas) solta o acompanhamento e mostra o
-  // atalho "ir ao final"; enviar uma mensagem ou trocar de conversa volta a colar.
+  // Scrolling: only follows the end while the user is at the end. Scrolling up
+  // (reading the reasoning, old messages) releases the follow and shows the
+  // "jump to end" shortcut; sending a message or switching conversation re-sticks.
   const stickRef = useRef(true);
   const [showJump, setShowJump] = useState(false);
   const NEAR_BOTTOM = 80;
@@ -298,10 +298,10 @@ export default function Chat({
   }, [messages, thinking]);
 
   // ---- bots trabalhando ----------------------------------------------------
-  // Retrato único (GET /turn/active) só das sessões ainda desconhecidas; depois
-  // disso os eventos turn_started/turn_settled do canal global mantêm o estado.
-  // loadBots() roda a cada turno concluído — sem este filtro viraria uma
-  // requisição por bot a cada vez.
+  // Single snapshot (GET /turn/active) only for still-unknown sessions; after
+  // that the global channel's turn_started/turn_settled events keep the state.
+  // loadBots() runs on every completed turn — without this filter it would become
+  // one request per bot each time.
   const snapshotted = useRef(new Set<string>());
   const botSessions = bots.map((b) => b.session_id).filter(Boolean).join("|");
   useEffect(() => {
@@ -313,7 +313,7 @@ export default function Chat({
         const r = await api<{ running?: boolean }>("GET", `/api/chat/${s}/turn/active`);
         return r.running ? s : null;
       } catch {
-        snapshotted.current.delete(s); // tenta de novo no próximo ciclo
+        snapshotted.current.delete(s); // retry on the next cycle
         return null;
       }
     })).then((running) => {
@@ -333,16 +333,16 @@ export default function Chat({
     });
   });
 
-  // ---- ações do composer -----------------------------------------------------
+  // ---- composer actions -----------------------------------------------------
   function changeModelFor(forMode: ModelSlot, m: string) {
     setModelByMode((cur) => ({ ...cur, [forMode]: m }));
     let store: Storage | null = null;
     try { store = localStorage; } catch { /* Storage bloqueado */ }
-    saveModelChoice(store, forMode, m); // só este modo: os padrões herdados dos outros não congelam
+    saveModelChoice(store, forMode, m); // this mode only: inherited defaults of the others do not freeze
   }
   const changeChatModel = (m: string) => changeModelFor(mode, m);
 
-  // Padrões do gateway (plano/execução) para quem ainda não escolheu nada nesse modo.
+  // Gateway defaults (plan/execute) for whoever has not chosen anything in that mode yet.
   function applyModelDefaults(d: RoleDefaults) {
     let store: Storage | null = null;
     try { store = localStorage; } catch { /* Storage bloqueado */ }
@@ -351,12 +351,12 @@ export default function Chat({
 
   function changeMode(m: ChatMode) {
     setModeState(m);
-    // O modo segue a sessão: grava direto nela (o próximo envio também leva o modo).
+    // The mode follows the session: write it straight to it (the next send also carries the mode).
     if (sid) void api("PUT", `/api/sessions/${sid}/mode`, { mode: m }).catch(() => {});
     try {
       localStorage.setItem(CHAT_MODE_KEY, m);
     } catch {
-      /* Storage cheio/bloqueado — segue só em memória */
+      /* Storage full/blocked — stays in memory only */
     }
   }
 
@@ -369,7 +369,7 @@ export default function Chat({
     const m = sendMode(mode, planStatus(), busy);
     return turnArgs(m, extra);
   };
-  // Turno de execução usa o modelo do slot `execute`; os demais, o do modo atual.
+  // Execute turn uses the `execute` slot model; the others use the current mode's.
   const turnArgs = (m: string, extra: { attachments: import("../components/chat/chatUtils").MsgAttachment[] }) => ({
     botId: selected?.id ?? "",
     model: ((m === "execute" ? modelByMode.execute : chatModel) !== AUTO_CHAT_MODEL
@@ -382,13 +382,13 @@ export default function Chat({
 
   function onSend(text: string, attachments: import("../components/chat/chatUtils").MsgAttachment[]) {
     if (!selected) return;
-    // anexos só entram em turno novo (o motor recusa na fila)
+    // attachments only go in new turns (the engine rejects them in the queue)
     if (busy && attachments.length) { chat.setError(tr("chat.err.attachBusy")); return; }
     setPageError("");
     void chat.send({ ...sendArgs({ attachments }), text });
   }
 
-  // Status do plano mais recente da conversa (null se não há plano).
+  // Status of the conversation's latest plan (null if there is no plan).
   function planStatus(): string | null {
     for (let i = messages.length - 1; i >= 0; i--) {
       const p = latestPlan(messages[i].tools ?? []);
@@ -397,14 +397,14 @@ export default function Chat({
     return null;
   }
 
-  // Aprova o plano e dispara UM turno com mode=execute (flag por turno, não
-  // persistida; o toggle do usuário não muda).
+  // Approves the plan and fires ONE turn with mode=execute (per-turn flag, not
+  // persisted; the user's toggle does not change).
   async function approvePlan(path: string) {
     await api("POST", "/api/plans/approve-plan", { path });
     void chat.send({ ...turnArgs("execute", { attachments: [] }), text: tr("chat.plan.executeMsg") });
   }
 
-  // Retoma um plano que parou no meio (approved/executing) com um novo turno execute.
+  // Resumes a plan that stopped midway (approved/executing) with a new execute turn.
   async function resumePlan(path: string) {
     await api("POST", "/api/plans/approve-plan", { path });
     void chat.send({ ...turnArgs("execute", { attachments: [] }), text: tr("chat.plan.resumeMsg") });
@@ -459,7 +459,7 @@ export default function Chat({
     }
   }
 
-  /** Limpar contexto: só roda depois da confirmação (diálogo). */
+  /** Clear context: only runs after confirmation (dialog). */
   async function clearContext() {
     const newSid = await chat.clearContext();
     setConfirmClear(false);
@@ -536,7 +536,7 @@ export default function Chat({
     }
   }
 
-  // abre o chat de um time: sessão do time + bot líder
+  // opens a team chat: team session + leader bot
   function openTeam(sessionId: string, leadId: string) {
     if (!leadId) return;
     if (leadId === selectedId) { void load(leadId, sessionId); return; }
@@ -544,7 +544,7 @@ export default function Chat({
     setSelectedId(leadId);
   }
 
-  // busca textual nos CONTEXTOS: FTS das sessões filtra bots com conteúdo
+  // text search over CONTEXTS: session FTS filters bots with content
   // correspondente ao termo (session_id do resultado → bot dono do thread)
   useEffect(() => {
     const term = search.trim();
@@ -773,7 +773,7 @@ export default function Chat({
       <Dialog
         open={confirmClear}
         title={tr("chat.page.clearQ")}
-        // enquanto arquiva (resumo via LLM) o diálogo fica aberto com progresso
+        // while archiving (LLM summary) the dialog stays open with progress
         dismissible={!chat.clearing}
         onClose={() => { if (!chat.clearing) setConfirmClear(false); }}
         actions={
@@ -817,7 +817,7 @@ export default function Chat({
   );
 }
 
-/** Contador de segundos desde a montagem — feedback de que a operação segue viva. */
+/** Seconds counter since mount — feedback that the operation is still alive. */
 function ElapsedSeconds() {
   const { t } = useT();
   const [n, setN] = useState(0);

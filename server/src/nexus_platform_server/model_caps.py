@@ -3,25 +3,25 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Capacidades declaradas de um modelo (NAIE fase 1): níveis de raciocínio,
-qualidade por domínio, implantação e flags de roteamento.
+"""Declared capabilities of a model (NAIE phase 1): reasoning levels,
+quality per domain, deployment and routing flags.
 
-Helpers puros, compartilhados por db/rotas/proxy — validam na borda (admin) e
-leem de forma tolerante do DB (JSON corrompido nunca derruba o catálogo)."""
+Pure helpers, shared by db/routes/proxy — they validate at the edge (admin) and
+read tolerantly from the DB (corrupted JSON never takes the catalog down)."""
 
 from __future__ import annotations
 
 import json
 from typing import Any
 
-# ordem canônica: low < medium < high < max
+# canonical order: low < medium < high < max
 REASONING_LEVELS = ("low", "medium", "high", "max")
 QUALITY_DOMAINS = ("coding", "reasoning", "writing", "general")
 DEPLOYMENTS = ("local", "cloud", "private")
 
 
 def normalize_levels(levels: Any) -> list[str]:
-    """Valida (ValueError se fora do conjunto), deduplica e ordena."""
+    """Validates (ValueError if outside the set), deduplicates and sorts."""
     if levels is None:
         return []
     if not isinstance(levels, (list, tuple, set)):
@@ -35,7 +35,7 @@ def normalize_levels(levels: Any) -> list[str]:
 
 
 def normalize_quality(quality: Any) -> dict[str, float]:
-    """Só os 4 domínios, 0 <= v <= 1 (ValueError caso contrário)."""
+    """Only the 4 domains, 0 <= v <= 1 (ValueError otherwise)."""
     if quality is None:
         return {}
     if not isinstance(quality, dict):
@@ -63,7 +63,7 @@ def normalize_deployment(value: Any) -> str:
 
 
 def load_levels(raw: Any) -> list[str]:
-    """Leitura tolerante da coluna (texto JSON ou lista já parseada)."""
+    """Tolerant read of the column (JSON text or an already-parsed list)."""
     try:
         data = json.loads(raw) if isinstance(raw, str) else raw
         return normalize_levels(data or [])
@@ -80,8 +80,8 @@ def load_quality(raw: Any) -> dict[str, float]:
 
 
 def deployment_effective(deployment: Any, provider_local: bool) -> str:
-    """'' deriva do provedor (local → 'local', senão 'cloud'); valor
-    explícito vence."""
+    """'' derives from the provider (local → 'local', otherwise 'cloud'); an
+    explicit value wins."""
     if deployment in DEPLOYMENTS:
         return str(deployment)
     return "local" if provider_local else "cloud"

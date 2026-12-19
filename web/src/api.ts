@@ -58,9 +58,9 @@ export async function api<T = unknown>(
   return handle(resp) as Promise<T>;
 }
 
-/** Bytes de um arquivo do vault (GET /api/vault/raw) — o raw exige Bearer,
- * então <img>/<iframe> recebem um object URL em vez da URL direta. Quem
- * chama revoga o URL. */
+/** Bytes of a vault file (GET /api/vault/raw) — raw requires a Bearer,
+ * so <img>/<iframe> get an object URL instead of the direct URL. The
+ * caller revokes the URL. */
 export async function fetchVaultBlob(path: string, sessionId?: string | null): Promise<Blob> {
   const token = getToken();
   const qs = `path=${encodeURIComponent(path)}${sessionId ? `&session_id=${encodeURIComponent(sessionId)}` : ""}`;
@@ -71,12 +71,12 @@ export async function fetchVaultBlob(path: string, sessionId?: string | null): P
   return resp.blob();
 }
 
-/** Arquivo enviado ao vault do usuário (POST /api/vault/upload). */
+/** File uploaded to the user's vault (POST /api/vault/upload). */
 export type UploadedFile = { path: string; size: number };
 
-/** Upload multipart para o vault — XHR (fetch não reporta progresso de
- * envio). Sem Content-Type explícito: o browser monta o boundary. Erros
- * viram ApiError como no resto do cliente. */
+/** Multipart upload to the vault — XHR (fetch does not report upload
+ * progress). No explicit Content-Type: the browser builds the boundary. Errors
+ * become ApiError as in the rest of the client. */
 export function uploadToVault(
   files: File[],
   folder = "uploads",
@@ -112,7 +112,7 @@ export function uploadToVault(
   });
 }
 
-/** SSE autenticado via fetch — EventSource não envia Authorization. */
+/** Authenticated SSE via fetch — EventSource does not send Authorization. */
 export async function* sseStream(
   method: string,
   path: string,
@@ -134,7 +134,7 @@ export async function* sseStream(
   if (!resp.ok || !resp.body) {
     throw new ApiError(resp.status, await resp.text().catch(() => ""));
   }
-  try { onOpen?.(); } catch { /* callback com erro não derruba o stream */ }
+  try { onOpen?.(); } catch { /* a throwing callback does not bring down the stream */ }
   const reader = resp.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -166,10 +166,10 @@ export async function* sseStream(
       if (raw && raw !== "KEEPALIVE") {
         try {
           const obj = JSON.parse(raw) as Record<string, unknown>;
-          // O cabeçalho `event:` manda. `obj.kind` só vale em frames sem cabeçalho: no
-          // `user_request` o corpo traz `kind: "confirm"|"choice"|…` (tipo do diálogo) e,
-          // com a precedência invertida, o evento virava "confirm" e o pedido ao vivo
-          // era descartado (o diálogo só aparecia ao recarregar, via /pending).
+          // The `event:` header wins. `obj.kind` only applies to frames without a header: in
+          // `user_request` the body carries `kind: "confirm"|"choice"|…` (dialog type) and,
+          // with the precedence inverted, the event became "confirm" and the live request
+          // was dropped (the dialog only showed up on reload, via /pending).
           yield { event: event ?? (obj.kind as string | undefined), data: raw };
         } catch {
           yield { event, data: raw };
@@ -179,20 +179,20 @@ export async function* sseStream(
   }
 }
 
-/* ── Admin: associação usuário→grupo e superfícies do rework ───────────── */
+/* ── Admin: user→group association and rework surfaces ───────────────────── */
 
-/** Associa o usuário a um grupo (PUT /admin/users/{id}) — a única forma de
- * teto/skills; o teto do grupo novo vale imediatamente para baixo. */
+/** Associates the user with a group (PUT /admin/users/{id}) — the only way to change
+ * ceiling/skills; the new group's ceiling applies immediately downward. */
 export function putUserGroup(userId: string, groupId: string): Promise<UserRow> {
   return api<UserRow>("PUT", `/admin/users/${userId}`, { group_id: groupId });
 }
 
-/** Snapshot de quota de um usuário (admin) — "quota restante" no diálogo. */
+/** Quota snapshot for a user (admin) — "remaining quota" in the dialog. */
 export function adminUserQuota(userId: string): Promise<QuotaSnapshot> {
   return api<QuotaSnapshot>("GET", `/admin/users/${userId}/quota`);
 }
 
-/** Revoga todas as sessões ativas do usuário (ação de admin). */
+/** Revokes all of the user's active sessions (admin action). */
 export function revokeUserSessions(userId: string): Promise<{ revoked: number }> {
   return api<{ revoked: number }>("POST", `/admin/users/${userId}/revoke-sessions`);
 }

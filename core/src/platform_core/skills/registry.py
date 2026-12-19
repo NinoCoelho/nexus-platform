@@ -52,6 +52,25 @@ _MACHINE_TOOLS = (
 _BUNDLED_SKILLS_DIR = Path(__file__).resolve().parents[3] / "skills"
 _SEEDED_MARKER = ".seeded-builtins.json"
 
+# Bundled data files that ship next to a builtin SKILL.md and must follow
+# upstream (``skill`` → file names). The `nexus` skill's knowledge.md is the
+# agent's reference for "how does the platform work"; seeding it only once
+# left installed homes with a stale KB. The hashes are every version shipped
+# before the marker tracked it: a home whose file still matches one of them
+# was never edited by the user, so it is safe to overwrite. Anything else is
+# a user edit and is kept.
+_MANAGED_FILES: dict[str, tuple[str, ...]] = {"nexus": ("knowledge.md",)}
+_KNOWN_SHIPPED_HASHES: dict[str, frozenset[str]] = {
+    "nexus/knowledge.md": frozenset(
+        {
+            "26aa0d8342ea5eaa",
+            "b5ad185254ae2a59",
+            "181ddb00bc687c1a",
+            "2285a876689fe6a4",
+        }
+    ),
+}
+
 
 def _file_hash(path: Path) -> str | None:
     if not path.is_file():
@@ -96,8 +115,8 @@ class SkillRegistry:
         if seeded is None:
             seeded = {child.name for child in self._dir.iterdir() if child.is_dir()}
 
-        # NEXUS_SKILLS_SEED_ONLY="a,b,c" — semeia só as builtin listadas
-        # (deployments enxutos; unset = todas, comportamento padrão).
+        # NEXUS_SKILLS_SEED_ONLY="a,b,c" — seeds only the listed builtins
+        # (lean deployments; unset = all, default behavior).
         seed_only = os.environ.get("NEXUS_SKILLS_SEED_ONLY", "")
         allowed: set[str] | None = None
         if seed_only.strip():
@@ -156,6 +175,7 @@ class SkillRegistry:
             return
         seeded = set(marker.get("seeded", []))
         frontmatter_map = dict(marker.get("frontmatter") or {})
+        managed_map = dict(marker.get("managed_files") or {})
         marker_changed = False
 
         from .venv_manager import ensure_venv
@@ -173,6 +193,9 @@ class SkillRegistry:
             merged = _sync_builtin_frontmatter(child, dest, frontmatter_map.get(name))
             if merged is not None and merged != frontmatter_map.get(name):
                 frontmatter_map[name] = merged
+                marker_changed = True
+
+            if self._sync_managed_files(child, dest, name, managed_map):
                 marker_changed = True
 
             req_src = child / "requirements.txt"
@@ -199,7 +222,50 @@ class SkillRegistry:
                 log.warning("failed to sync venv for %s: %s", name, exc)
 
         if marker_changed:
-            self._write_seeded_marker(seeded, frontmatter_map)
+            self._write_seeded_marker(seeded, frontmatter_map, managed_map)
+
+    def _sync_managed_files(
+        self, src_dir: Path, dest: Path, name: str, managed_map: dict[str, Any]
+    ) -> bool:
+        """Re-copy managed data files that the user never edited.
+
+        ``managed_map`` (``"skill/file"`` → hash of the last copy we shipped)
+        is updated in place; returns True when it changed. A user override
+        (``.meta.json`` trust != builtin) is left alone entirely.
+        """
+        files = _MANAGED_FILES.get(name)
+        if not files or _read_meta(dest).get("trust", "builtin") != "builtin":
+            return False
+        changed = False
+        for fname in files:
+            key = f"{name}/{fname}"
+            src, dst = src_dir / fname, dest / fname
+            src_hash, dst_hash = _file_hash(src), _file_hash(dst)
+            if src_hash is None or dst_hash is None:
+                continue  # nothing bundled, or the user removed it on purpose
+            if dst_hash == src_hash:
+                if managed_map.get(key) != src_hash:
+                    managed_map[key] = src_hash
+                    changed = True
+                continue
+            last = managed_map.get(key)
+            unedited = (
+                dst_hash == last
+                if last is not None
+                else dst_hash in _KNOWN_SHIPPED_HASHES.get(key, frozenset())
+            )
+            if not unedited:
+                log.info("kept user-edited %s (upstream changed; not overwriting)", key)
+                continue
+            try:
+                shutil.copy2(src, dst)
+            except OSError as exc:
+                log.warning("failed to sync %s: %s", key, exc)
+                continue
+            managed_map[key] = src_hash
+            changed = True
+            log.info("synced %s for builtin skill: %s", fname, name)
+        return changed
 
     def _seeded_marker_path(self) -> Path:
         return self._dir / _SEEDED_MARKER
@@ -224,7 +290,10 @@ class SkillRegistry:
         return set(str(name) for name in seeded)
 
     def _write_seeded_marker(
-        self, seeded: set[str], frontmatter_map: dict[str, Any] | None = None
+        self,
+        seeded: set[str],
+        frontmatter_map: dict[str, Any] | None = None,
+        managed_map: dict[str, Any] | None = None,
     ) -> None:
         """Persist seeded names **and** the frontmatter we wrote for each.
 
@@ -236,6 +305,10 @@ class SkillRegistry:
         payload: dict[str, Any] = {"seeded": sorted(seeded)}
         if frontmatter_map:
             payload["frontmatter"] = frontmatter_map
+        if managed_map is None:  # callers that don't touch it must not drop it
+            managed_map = dict((self._load_marker_data() or {}).get("managed_files") or {})
+        if managed_map:
+            payload["managed_files"] = managed_map
         path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
 
     def reload(self) -> None:
@@ -252,9 +325,9 @@ class SkillRegistry:
     def list(self) -> list[Skill]:
         """Visible skills — user overrides (§14.1) remove theirs entirely.
 
-        Diferente de ``[unavailable]``: aquela fica listada com o motivo (o
-        agente explica e oferece o conserto); uma skill desligada pelo usuário
-        NÃO existe para o agente — nem no catálogo, nem na lista, nem no view.
+        Unlike ``[unavailable]``: that one stays listed with the reason (the
+        agent explains and offers the fix); a skill turned off by the user
+        does NOT exist for the agent — not in the catalog, the list or the view.
         """
         disabled = skill_availability.disabled_skills()
         visible = (s for s in self._by_name.values() if s.name not in disabled)

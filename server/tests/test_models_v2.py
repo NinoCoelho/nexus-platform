@@ -3,20 +3,20 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Fase 5 — modelos v2: provedores, estratégias e tracking por estratégia.
+"""Phase 5 — models v2: providers, strategies and per-strategy tracking.
 
-Cobertura: migrações idempotentes (inclusive banco legado sem as colunas
-novas); CRUD de /admin/providers (409 provider_in_use, api_key_env só
-NOME de env var); modelos com provider_id (resolução herda base_url/chave
-do provedor; provedor desabilitado ⇒ irresolúvel/404); /admin/strategies
-(validações — local exige provedor local nos DOIS); resolução por
-estratégia no proxy (economy usa a linha sem heurística, fallback da
-linha; labels automatic/''/estratégia no usage; local NUNCA cai em cloud —
-503 strategy_unconfigured); gate de grupo por estratégia; agregado de uso
-por modelo × estratégia.
+Coverage: idempotent migrations (including a legacy database without the
+new columns); CRUD of /admin/providers (409 provider_in_use, api_key_env only a
+env var NAME); models with provider_id (resolution inherits base_url/key
+from the provider; disabled provider ⇒ unresolvable/404); /admin/strategies
+(validations — local requires a local provider in BOTH); resolution by
+strategy in the proxy (economy uses the row without heuristics, fallback of the
+row; labels automatic/''/strategy in usage; local NEVER falls into cloud —
+503 strategy_unconfigured); group gate per strategy; usage aggregate
+per model × strategy.
 
-Hermético: mesmo padrão de test_models_router.py — store real em tmp_path,
-upstream simulado com httpx.MockTransport, zero subprocesso.
+Hermetic: same pattern as test_models_router.py — real store in tmp_path,
+simulated upstream with httpx.MockTransport, zero subprocesses.
 """
 
 from __future__ import annotations
@@ -50,12 +50,12 @@ from test_models_router import (
     _request,
 )
 
-# ── herméticos ───────────────────────────────────────────────────────────────
+# ── hermetic ───────────────────────────────────────────────────────────────
 
 
 @pytest.fixture(autouse=True)
 def _upstream_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    # O proxy injeta Authorization do env name — o upstream fake cobra a chave certa.
+    # The proxy injects Authorization from the env name — the fake upstream charges for the right key.
     monkeypatch.setenv("PLATFORM_TEST_UPSTREAM_KEY", "up-stream-key")
 
 
@@ -83,7 +83,7 @@ def _amend_model(
     default: bool = False,
     enabled: bool = True,
 ) -> None:
-    """Re-upsert amarrando provider_id num modelo já semeado por _llm_platform."""
+    """Re-upsert binding provider_id on a model already seeded by _llm_platform."""
     platform.store.upsert_model(
         name=name,
         base_url=base_url,
@@ -97,7 +97,7 @@ def _amend_model(
     )
 
 
-# ── migrações idempotentes ───────────────────────────────────────────────────
+# ── idempotent migrations ───────────────────────────────────────────────────
 
 
 def _columns(db_path: Path, table: str) -> set[str]:
@@ -113,18 +113,18 @@ def _columns(db_path: Path, table: str) -> set[str]:
 def test_store_migration_idempotent(tmp_path: Path) -> None:
     db = tmp_path / "platform.db"
     PlatformStore(db)
-    PlatformStore(db)  # segunda passada — no-op, sem erro
+    PlatformStore(db)  # second pass — no-op, no error
     assert "provider_id" in _columns(db, "models")
     assert "strategy" in _columns(db, "usage_events")
     assert {"upstream_model", "provider_id"} <= _columns(db, "usage_events")
     store = PlatformStore(db)
-    assert store.list_providers() == []  # estratégias/providers nascem vazios
+    assert store.list_providers() == []  # strategies/providers start empty
     assert store.get_strategy("economy") is None
 
 
 def test_migration_from_legacy_schema(tmp_path: Path) -> None:
-    """Banco criado com o schema ANTERIOR (sem provider_id/strategy) migra e
-    as linhas legadas continuam funcionando (provider_id NULL, strategy '')."""
+    """A database created with the PREVIOUS schema (without provider_id/strategy) migrates and
+    the legacy rows keep working (provider_id NULL, strategy '')."""
     db = tmp_path / "platform.db"
     conn = sqlite3.connect(db)
     conn.execute(
@@ -149,9 +149,9 @@ def test_migration_from_legacy_schema(tmp_path: Path) -> None:
     conn.close()
 
     store = PlatformStore(db)
-    PlatformStore(db)  # idempotente sobre o banco já migrado
+    PlatformStore(db)  # idempotent over the already-migrated database
     row = store.list_models()[0]
-    assert row["provider_id"] is None  # linha legada segue sem provedor
+    assert row["provider_id"] is None  # legacy row stays without a provider
     assert store.usage_by_model_strategy()["rows"] == [
         {
             "model": "legado",
@@ -186,14 +186,14 @@ def test_provider_crud_and_validations(tmp_path: Path) -> None:
     assert len(created["id"]) == 32  # uuid hex gerado no create
     assert created["local"] == 1 and created["enabled"] == 1
 
-    with pytest.raises(HTTPException) as exc:  # nome duplicado
+    with pytest.raises(HTTPException) as exc:  # duplicate name
         routes_providers.create_provider(ProviderPayload(name="ollama"), request)
     assert exc.value.status_code == 409
 
-    with pytest.raises(ValidationError):  # valor de chave NUNCA é aceito
+    with pytest.raises(ValidationError):  # a key value is NEVER accepted
         ProviderPayload(name="x", api_key_env="sk-live-secret")
-    with pytest.raises(ValidationError):  # env name tem que ser MAIÚSCULAS
-        ProviderPayload(name="x", api_key_env="minúscula")
+    with pytest.raises(ValidationError):  # env name must be UPPERCASE
+        ProviderPayload(name="x", api_key_env="lowercase")
     with pytest.raises(ValidationError):
         ProviderPayload(name="x", base_url="ftp://host")
 
@@ -209,13 +209,13 @@ def test_provider_crud_and_validations(tmp_path: Path) -> None:
     assert exc.value.status_code == 404
 
     p2 = routes_providers.create_provider(ProviderPayload(name="p2"), request)
-    with pytest.raises(HTTPException) as exc:  # rename para nome em uso
+    with pytest.raises(HTTPException) as exc:  # rename to a name in use
         routes_providers.patch_provider(
             p2["id"], ProviderPatch(name="ollama"), request
         )
     assert exc.value.status_code == 409
 
-    # DELETE com modelo referenciando → 409 provider_in_use (sem cascata)
+    # DELETE with a model referencing → 409 provider_in_use (no cascade)
     store.upsert_model(
         name="m", base_url="http://x/v1", api_key_env="K", upstream_model="m",
         input_price=1, output_price=1, is_default=False, enabled=True,
@@ -225,7 +225,7 @@ def test_provider_crud_and_validations(tmp_path: Path) -> None:
     assert resp.status_code == 409
     assert json.loads(resp.body)["error"]["code"] == "provider_in_use"
 
-    store.delete_model("m")  # remove a referência → delete passa
+    store.delete_model("m")  # removes the reference → delete passes
     assert routes_providers.delete_provider(created["id"], request) == {
         "deleted": created["id"]
     }
@@ -234,7 +234,7 @@ def test_provider_crud_and_validations(tmp_path: Path) -> None:
     assert exc.value.status_code == 404
 
 
-# ── modelos com provider ─────────────────────────────────────────────────────
+# ── models with provider ─────────────────────────────────────────────────────
 
 
 def test_model_with_provider_resolution(tmp_path: Path) -> None:
@@ -263,9 +263,9 @@ def test_model_with_provider_resolution(tmp_path: Path) -> None:
     listing = routes_models.list_models(request)
     assert listing[0]["provider_id"] == provider["id"]
     assert listing[0]["provider_name"] == "box"
-    assert listing[0]["upstream_model"] == "llama:7b"  # upstream visível na listagem
+    assert listing[0]["upstream_model"] == "llama:7b"  # upstream visible in the listing
 
-    with pytest.raises(HTTPException) as exc:  # provider_id inexistente
+    with pytest.raises(HTTPException) as exc:  # nonexistent provider_id
         routes_models.create_model(
             ModelPayload(name="x", upstream_model="x", provider_id="ghost"),
             request,
@@ -275,21 +275,21 @@ def test_model_with_provider_resolution(tmp_path: Path) -> None:
     platform = SimpleNamespace(store=store, config=_config(tmp_path / "cfg"))
     entry = resolve_model(platform, "llama")
     assert entry is not None
-    assert entry.base_url == "http://box:11434/v1"  # vencem os do PROVEDOR
+    assert entry.base_url == "http://box:11434/v1"  # the PROVIDER's win
     assert entry.api_key_env == "PROVIDER_KEY_ENV"
-    assert entry.upstream_model == "llama:7b"  # upstream segue sendo da linha
+    assert entry.upstream_model == "llama:7b"  # upstream still comes from the row
 
-    # provedor desabilitado ⇒ modelo irresolúvel (404 no proxy)
+    # disabled provider ⇒ unresolvable model (404 in the proxy)
     routes_providers.patch_provider(
         provider["id"], ProviderPatch(enabled=False), request
     )
     assert resolve_model(platform, "llama") is None
-    assert resolve_model(platform, None) is None  # nem como default
+    assert resolve_model(platform, None) is None  # not even as default
 
 
 def test_model_without_provider_keeps_own_values(tmp_path: Path) -> None:
-    """Linha LEGADA (criada direto no store, sem provider_id) resolve com os
-    próprios valores — por rota não existe mais: POST exige provedor (v2.1)."""
+    """LEGACY row (created directly in the store, without provider_id) resolves with its
+    own values — via route it no longer exists: POST requires a provider (v2.1)."""
     store = PlatformStore(tmp_path / "platform.db")
     store.upsert_model(
         name="legado", base_url="http://legado/v1", api_key_env="LEGADO_KEY",
@@ -312,8 +312,8 @@ def test_strategies_get_put_validations(tmp_path: Path) -> None:
     local_provider = routes_providers.create_provider(
         ProviderPayload(name="box", base_url="http://box/v1", local=True), request
     )
-    # cheap/big são "cloud": linhas legadas direto no store (rota exige
-    # provedor na v2.1 — e aqui o que importa é NÃO ter provedor local)
+    # cheap/big are "cloud": legacy rows directly in the store (route requires a
+    # provider in v2.1 — and here what matters is NOT having a local provider)
     for spec in ("cheap", "big"):
         store.upsert_model(
             name=spec, base_url="http://cloud/v1", api_key_env="K", upstream_model=spec,
@@ -338,29 +338,29 @@ def test_strategies_get_put_validations(tmp_path: Path) -> None:
     ]
     assert all(s["status"] == "missing" and s["model"] is None for s in view["strategies"][1:])
 
-    with pytest.raises(HTTPException) as exc:  # id desconhecido
+    with pytest.raises(HTTPException) as exc:  # unknown id
         routes_models.put_strategy(
             "turbo", StrategyPayload(model="cheap"), request
         )
     assert exc.value.status_code == 404
-    with pytest.raises(HTTPException) as exc:  # automatic é o /admin/router
+    with pytest.raises(HTTPException) as exc:  # automatic is /admin/router
         routes_models.put_strategy(
             "automatic", StrategyPayload(model="cheap"), request
         )
     assert exc.value.status_code == 400
-    with pytest.raises(HTTPException) as exc:  # modelo inexistente
+    with pytest.raises(HTTPException) as exc:  # nonexistent model
         routes_models.put_strategy("economy", StrategyPayload(model="ghost"), request)
     assert exc.value.status_code == 404
     routes_models.patch_model("big", routes_models.ModelPatch(enabled=False), request)
-    with pytest.raises(HTTPException) as exc:  # modelo desabilitado
+    with pytest.raises(HTTPException) as exc:  # disabled model
         routes_models.put_strategy("economy", StrategyPayload(model="big"), request)
     assert exc.value.status_code == 409
     routes_models.patch_model("big", routes_models.ModelPatch(enabled=True), request)
 
-    with pytest.raises(HTTPException) as exc:  # local: modelo sem provedor local
+    with pytest.raises(HTTPException) as exc:  # local: model without a local provider
         routes_models.put_strategy("local", StrategyPayload(model="cheap"), request)
     assert exc.value.status_code == 409
-    with pytest.raises(HTTPException) as exc:  # local: fallback cloud não vale
+    with pytest.raises(HTTPException) as exc:  # local: cloud fallback is not valid
         routes_models.put_strategy(
             "local", StrategyPayload(model="llama", fallback="cheap"), request
         )
@@ -381,17 +381,17 @@ def test_strategies_get_put_validations(tmp_path: Path) -> None:
         "mode": "pinned",
     }
 
-    # config quebrada aparece como missing (mesmo critério do runtime 503)
+    # broken config shows up as missing (same criterion as the 503 at runtime)
     routes_models.patch_model("cheap", routes_models.ModelPatch(enabled=False), request)
     assert routes_models.get_strategies(request)["strategies"][1]["status"] == "missing"
 
 
-# ── resolução por estratégia no proxy ────────────────────────────────────────
+# ── resolution by strategy in the proxy ────────────────────────────────────────
 
 
 def _platform_three(tmp_path: Path, upstream: _ScriptedUpstream) -> SimpleNamespace:
-    """fast (default) · cheap · big — roteador complexo ligado para provar
-    que a estratégia explícita ignora a heurística."""
+    """fast (default) · cheap · big — complex router turned on to prove
+    that the explicit strategy ignores the heuristic."""
     return _llm_platform(
         tmp_path,
         models=[
@@ -423,10 +423,10 @@ async def test_strategy_economy_uses_row_without_heuristic(tmp_path: Path) -> No
     )
 
     assert resp.status_code == 200
-    assert upstream.calls[0]["model"] == "cheap"  # linha da estratégia, SEM heurística
+    assert upstream.calls[0]["model"] == "cheap"  # the strategy row, WITHOUT heuristics
     rec = platform.quota.reconciled[0]
     assert rec["model"] == "cheap"
-    assert rec["strategy"] == "economy"  # rótulo no usage
+    assert rec["strategy"] == "economy"  # label in usage
 
 
 async def test_usage_labels_automatic_and_direct(tmp_path: Path) -> None:
@@ -448,7 +448,7 @@ async def test_usage_labels_automatic_and_direct(tmp_path: Path) -> None:
 
 
 async def test_strategy_row_fallback_on_500(tmp_path: Path) -> None:
-    """Fallback da LINHA (não do router_config) — também gated e único."""
+    """Fallback of the ROW (not of router_config) — also gated and unique."""
     upstream = _ScriptedUpstream(
         [
             {"status": 500, "json": {"error": "boom"}},
@@ -468,11 +468,11 @@ async def test_strategy_row_fallback_on_500(tmp_path: Path) -> None:
     assert [c["model"] for c in upstream.calls] == ["cheap", "cheap", "fast"]
     rec = platform.quota.reconciled[0]
     assert rec["model"] == "fast"  # quem atendeu
-    assert rec["strategy"] == "economy"  # estratégia do pedido não muda
+    assert rec["strategy"] == "economy"  # the request's strategy does not change
 
 
 async def test_strategy_without_row_fallback_ignores_router_fallback(tmp_path: Path) -> None:
-    """Estratégia explícita NÃO usa o fallback do router_config."""
+    """An explicit strategy does NOT use the router_config fallback."""
     upstream = _ScriptedUpstream([{"status": 500, "json": {"error": "boom"}}])
     platform = _platform_three(tmp_path / "d", upstream)  # router fallback = big
     platform.store.set_strategy("economy", "cheap", None)
@@ -483,7 +483,7 @@ async def test_strategy_without_row_fallback_ignores_router_fallback(tmp_path: P
     )
 
     assert resp.status_code == 500
-    # só o retry no mesmo modelo — a linha não configura fallback (e o pin não escala)
+    # only the retry on the same model — the row does not configure a fallback (and the pin does not escalate)
     assert [c["model"] for c in upstream.calls] == ["cheap", "cheap"]
     assert len(platform.quota.released) == 1 and platform.quota.reconciled == []
 
@@ -503,14 +503,14 @@ async def test_unknown_strategy_is_unknown_model(tmp_path: Path) -> None:
 
 
 async def test_strategy_unconfigured_cases(tmp_path: Path) -> None:
-    """Sem linha, modelo apagado ou desabilitado ⇒ 503 — config quebrada é
-    visível, nunca degrada silenciosamente para o default."""
+    """No row, deleted or disabled model ⇒ 503 — a broken config is
+    visible, never silently degrades to the default."""
     upstream = _ScriptedUpstream([{"status": 200, "json": _UPSTREAM_OK}])
     platform = _platform_three(tmp_path / "f", upstream)
     store = platform.store
 
-    # sem linha E sem candidato elegível (NAIE fase 2: com candidatos a policy
-    # ranqueia — ver test_naie_policies); aqui o único modelo está desabilitado
+    # no row AND no eligible candidate (NAIE phase 2: with candidates the policy
+    # ranks — see test_naie_policies); here the only model is disabled
     empty = _llm_platform(
         tmp_path / "f0",
         models=[{"name": "off", "default": True, "enabled": False}],
@@ -523,7 +523,7 @@ async def test_strategy_unconfigured_cases(tmp_path: Path) -> None:
     assert resp.status_code == 503
     assert json.loads(resp.body)["error"]["code"] == "strategy_unconfigured"
 
-    store.set_strategy("balanced", "ghost", None)  # modelo que não existe
+    store.set_strategy("balanced", "ghost", None)  # a model that does not exist
     resp = await _chat(
         platform,
         {"model": "strategy:balanced", "messages": [{"role": "user", "content": "oi"}]},
@@ -531,7 +531,7 @@ async def test_strategy_unconfigured_cases(tmp_path: Path) -> None:
     assert resp.status_code == 503
 
     store.set_strategy("performance", "cheap", None)
-    store.upsert_model(  # desabilita o modelo da estratégia
+    store.upsert_model(  # disables the strategy's model
         name="cheap", base_url="http://127.0.0.1:1/v1",
         api_key_env="PLATFORM_TEST_UPSTREAM_KEY", upstream_model="cheap",
         input_price=1, output_price=1, is_default=False, enabled=False,
@@ -542,14 +542,14 @@ async def test_strategy_unconfigured_cases(tmp_path: Path) -> None:
     )
     assert resp.status_code == 503
 
-    # em nenhum caso reservou quota nem chamou upstream — e JAMAIS foi o default
+    # in no case did it reserve quota or call the upstream — and it was NEVER the default
     assert upstream.calls == []
     assert platform.quota.reserved == []
 
 
 async def test_local_strategy_success_and_local_fallback(tmp_path: Path) -> None:
-    """local: modelo e fallback TÊM que ser de provedor local=1; o fallback
-    dela também é local (se configurado) ou não há retry."""
+    """local: model and fallback MUST belong to a local=1 provider; its
+    fallback is also local (if configured) or there is no retry."""
     upstream = _ScriptedUpstream(
         [
             {"status": 500, "json": {"error": "boom"}},
@@ -560,7 +560,7 @@ async def test_local_strategy_success_and_local_fallback(tmp_path: Path) -> None
     platform = _llm_platform(
         tmp_path / "g",
         models=[
-            {"name": "cloudcheap", "default": True},  # cloud — o "para onde NÃO cair"
+            {"name": "cloudcheap", "default": True},  # cloud — the "where NOT to fall"
             {"name": "llama"},
             {"name": "alpaca"},
         ],
@@ -571,7 +571,7 @@ async def test_local_strategy_success_and_local_fallback(tmp_path: Path) -> None
     box = _add_provider(store, "box", local=True)
     _amend_model(platform, "llama", box["id"])
     _amend_model(platform, "alpaca", box["id"])
-    store.set_strategy("local", "llama", "alpaca")  # os DOIS locais
+    store.set_strategy("local", "llama", "alpaca")  # BOTH local
 
     resp = await _chat(
         platform,
@@ -585,8 +585,8 @@ async def test_local_strategy_success_and_local_fallback(tmp_path: Path) -> None
 
 
 async def test_local_strategy_never_falls_back_to_cloud(tmp_path: Path) -> None:
-    """Restrição de privacidade: o fallback cloud da linha/roteador NUNCA
-    executa — nem quando a config ficou quebrada depois de salva."""
+    """Privacy restriction: the cloud fallback of the row/router NEVER
+    executes — not even when the config got broken after being saved."""
     upstream = _ScriptedUpstream([{"status": 500, "json": {"error": "boom"}}])
     platform = _llm_platform(
         tmp_path / "h",
@@ -601,8 +601,8 @@ async def test_local_strategy_never_falls_back_to_cloud(tmp_path: Path) -> None:
     store = platform.store
     box = _add_provider(store, "box", local=True)
     _amend_model(platform, "llama", box["id"])
-    # linha com fallback CLOUD salva direto no store — simula config que
-    # quebrou depois (ex.: provedor do fallback deixou de ser local)
+    # row with a CLOUD fallback saved directly in the store — simulates a config that
+    # broke later (e.g. the fallback's provider stopped being local)
     store.set_strategy("local", "llama", "cloudcheap")
 
     resp = await _chat(
@@ -617,8 +617,8 @@ async def test_local_strategy_never_falls_back_to_cloud(tmp_path: Path) -> None:
 
 
 async def test_local_strategy_broken_is_503_never_cloud(tmp_path: Path) -> None:
-    """Sem linha / modelo sumiu / provedor deixou de ser local ⇒ 503
-    strategy_unconfigured — e o default cloud NUNCA atende no lugar."""
+    """No row / model gone / provider stopped being local ⇒ 503
+    strategy_unconfigured — and the cloud default NEVER serves in its place."""
     upstream = _ScriptedUpstream([{"status": 200, "json": _UPSTREAM_OK}])
     platform = _llm_platform(
         tmp_path / "i",
@@ -629,9 +629,9 @@ async def test_local_strategy_broken_is_503_never_cloud(tmp_path: Path) -> None:
     store = platform.store
     box = _add_provider(store, "box", local=True)
 
-    # 1) sem linha nenhuma e nenhum modelo local ainda (llama é cloud): o
-    # ranking da local fica vazio ⇒ 503 fail-closed (com um modelo local
-    # elegível, a policy o escolheria — ver test_naie_policies)
+    # 1) no row at all and no local model yet (llama is cloud): the
+    # local ranking is empty ⇒ 503 fail-closed (with an eligible local
+    # model, the policy would choose it — see test_naie_policies)
     resp = await _chat(
         platform,
         {"model": "strategy:local", "messages": [{"role": "user", "content": "oi"}]},
@@ -640,7 +640,7 @@ async def test_local_strategy_broken_is_503_never_cloud(tmp_path: Path) -> None:
     assert json.loads(resp.body)["error"]["code"] == "strategy_unconfigured"
     _amend_model(platform, "llama", box["id"])
 
-    # 2) linha aponta para modelo que não existe
+    # 2) row points to a model that does not exist
     store.set_strategy("local", "ghost", None)
     resp = await _chat(
         platform,
@@ -648,7 +648,7 @@ async def test_local_strategy_broken_is_503_never_cloud(tmp_path: Path) -> None:
     )
     assert resp.status_code == 503
 
-    # 3) provedor deixou de ser local (toggle depois de salvar)
+    # 3) provider stopped being local (toggle after saving)
     store.set_strategy("local", "llama", None)
     store.update_provider(box["id"], local=False)
     resp = await _chat(
@@ -657,12 +657,12 @@ async def test_local_strategy_broken_is_503_never_cloud(tmp_path: Path) -> None:
     )
     assert resp.status_code == 503
 
-    # o default cloud NUNCA entrou no lugar — restrição, não preferência
+    # the cloud default NEVER took its place — restriction, not preference
     assert upstream.calls == []
     assert platform.quota.reserved == []
 
 
-# ── gate de grupo na resolução por estratégia ────────────────────────────────
+# ── group gate in resolution by strategy ────────────────────────────────
 
 
 async def test_group_gate_applies_to_strategy(tmp_path: Path) -> None:
@@ -670,7 +670,7 @@ async def test_group_gate_applies_to_strategy(tmp_path: Path) -> None:
     platform = _llm_platform(
         tmp_path / "j",
         models=[{"name": "fast", "default": True}, {"name": "cheap"}],
-        plan_flags={"models": ["fast"]},  # cheap NEGADO ao grupo
+        plan_flags={"models": ["fast"]},  # cheap DENIED to the group
         upstream=upstream,
     )
     store = platform.store
@@ -682,20 +682,20 @@ async def test_group_gate_applies_to_strategy(tmp_path: Path) -> None:
     )
     assert resp.status_code == 403
     assert json.loads(resp.body)["error"]["code"] == "model_not_allowed"
-    assert platform.quota.reserved == []  # negado antes da quota
+    assert platform.quota.reserved == []  # denied before quota
     assert upstream.calls == []
 
-    # fallback DA LINHA negado ao grupo também não executa
+    # fallback OF THE ROW denied to the group does not execute either
     store.set_strategy("economy", "fast", "cheap")
     resp = await _chat(
         platform,
         {"model": "strategy:economy", "messages": [{"role": "user", "content": "oi"}]},
     )
     assert resp.status_code == 500
-    assert [c["model"] for c in upstream.calls] == ["fast", "fast"]  # primário + retry; o fallback negado, não
+    assert [c["model"] for c in upstream.calls] == ["fast", "fast"]  # primary + retry; the denied fallback, no
 
 
-# ── usage por modelo × estratégia ────────────────────────────────────────────
+# ── usage per model × strategy ────────────────────────────────────────────
 
 
 def test_usage_by_model_strategy_aggregate(tmp_path: Path) -> None:
@@ -717,7 +717,7 @@ def test_usage_by_model_strategy_aggregate(tmp_path: Path) -> None:
     only_u1 = store.usage_by_model_strategy(user_id="u1")["rows"]
     assert all(r["model"] for r in only_u1)
     assert ("fast", "automatic") in {(r["model"], r["strategy"]) for r in only_u1}
-    assert sum(r["calls"] for r in only_u1) == 3  # evento do u2 fora
+    assert sum(r["calls"] for r in only_u1) == 3  # u2's event is out
 
 
 def test_admin_usage_models_route(tmp_path: Path) -> None:
@@ -733,9 +733,9 @@ def test_admin_usage_models_route(tmp_path: Path) -> None:
 
 
 def test_quota_engine_writes_ambient_strategy(tmp_path: Path) -> None:
-    """O QuotaEngine (quota.py fora do escopo) continua chamando insert_usage
-    sem saber de estratégias — o rótulo publicado no USAGE_STRATEGY pelo
-    proxy é o que o insert_usage adota; sem rótulo, ''."""
+    """The QuotaEngine (quota.py out of scope) keeps calling insert_usage
+    without knowing about strategies — the label published in USAGE_STRATEGY by the
+    proxy is what insert_usage adopts; without a label, ''."""
     from nexus_platform_server.quota import QuotaEngine
 
     store = PlatformStore(tmp_path / "platform.db")
@@ -752,7 +752,7 @@ def test_quota_engine_writes_ambient_strategy(tmp_path: Path) -> None:
     assert key == {("cheap", "economy"): 1, ("cheap", ""): 1}
 
 
-# ── delete de modelo limpa referências de estratégia ─────────────────────────
+# ── model deletion clears strategy references ─────────────────────────
 
 
 def test_delete_model_clears_strategy_references(tmp_path: Path) -> None:
@@ -762,8 +762,8 @@ def test_delete_model_clears_strategy_references(tmp_path: Path) -> None:
             name=name, base_url="http://x/v1", api_key_env="K", upstream_model=name,
             input_price=1, output_price=1, is_default=False, enabled=True,
         )
-    store.set_strategy("economy", "cheap", "big")  # big é só fallback
-    store.set_strategy("balanced", "big", None)  # big é o principal
+    store.set_strategy("economy", "cheap", "big")  # big is only a fallback
+    store.set_strategy("balanced", "big", None)  # big is the primary
 
     store.delete_model("big")
 
@@ -773,8 +773,8 @@ def test_delete_model_clears_strategy_references(tmp_path: Path) -> None:
 
 
 def test_provider_create_with_empty_env_name(tmp_path: Path) -> None:
-    """Regressão: o diálogo manda api_key_env "" (fallback legado vazio) com a
-    chave no corpo — antes dava 422 pelo pattern de nome de env var."""
+    """Regression: the dialog sends api_key_env "" (empty legacy fallback) with the
+    key in the body — it used to give 422 from the env var name pattern."""
     store = PlatformStore(tmp_path / "platform.db")
     request = _request(store, _config(tmp_path))
     request.app.state.platform.auth._secret = "test-secret"  # cifra a chave

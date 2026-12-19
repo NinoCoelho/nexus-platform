@@ -3,15 +3,15 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""POST/DELETE /api/devices/push — registro do token APNs do app iOS.
+"""POST/DELETE /api/devices/push — registration of the iOS app's APNs token.
 
-Rota do GATEWAY (precisa vir antes do catch-all /api do proxy): o token
-pertence ao usuário autenticado e o envio de push parte do control plane,
-não do worker. A tabela `push_devices` é criada aqui (CREATE IF NOT EXISTS,
-idempotente) para não tocar no schema central.
+GATEWAY route (must come before the proxy's catch-all /api): the token
+belongs to the authenticated user and push sending originates from the control plane,
+not the worker. The `push_devices` table is created here (CREATE IF NOT EXISTS,
+idempotent) to avoid touching the central schema.
 
-O ENVIO real (APNs) é um adaptador desligado por padrão — ver push_apns.py.
-Esta rota só guarda quem recebe.
+The real SENDING (APNs) is an adapter disabled by default — see push_apns.py.
+This route only stores who receives.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS push_devices(
 CREATE INDEX IF NOT EXISTS idx_push_devices_user ON push_devices(user_id);
 """
 
-# Token APNs: hex (32 bytes hoje; a Apple avisa que o tamanho pode crescer).
+# APNs token: hex (32 bytes today; Apple warns the size may grow).
 _TOKEN_RE = re.compile(r"^[0-9a-fA-F]{32,512}$")
 
 
@@ -75,7 +75,7 @@ def _principal(request: Request):
 
 
 def list_user_tokens(store: Any, user_id: str) -> list[dict[str, Any]]:
-    """Destinos de push de um usuário (usado pelo adaptador de envio)."""
+    """Push destinations of a user (used by the sending adapter)."""
     rows = store._conn.execute(
         "SELECT token, platform, bundle_id, environment FROM push_devices WHERE user_id=?",
         (user_id,),
@@ -97,7 +97,7 @@ def register_push(payload: PushRegistration, request: Request) -> dict[str, Any]
     token = token.lower()
     now = _now()
     with store.write_lock:
-        # O mesmo aparelho trocou de conta: o token passa a ser do usuário atual.
+        # The same device switched accounts: the token now belongs to the current user.
         store._conn.execute(
             "INSERT INTO push_devices(token, user_id, platform, bundle_id, environment, "
             "created_at, updated_at) VALUES(?,?,?,?,?,?,?) "

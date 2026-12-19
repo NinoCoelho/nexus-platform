@@ -19,7 +19,7 @@ export function startDrag(e: DragEvent, ev: CalendarEvent) {
   e.dataTransfer.effectAllowed = "move";
 }
 
-/** Marcadores: agente, alarme do usuário, recorrência. */
+/** Markers: agent, user alarm, recurrence. */
 export function EventIcons({ ev }: { ev: CalendarEvent }) {
   const { t } = useT();
   return (
@@ -31,5 +31,5 @@ export function EventIcons({ ev }: { ev: CalendarEvent }) {
   );
 }
 
-/** Eventos recorrentes não são arrastáveis: mover mexeria na série inteira. */
+/** Recurring events are not draggable: moving would touch the whole series. */
 export const isDraggable = (ev: CalendarEvent) => !ev.rrule;

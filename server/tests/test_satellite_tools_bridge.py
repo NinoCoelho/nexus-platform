@@ -3,12 +3,12 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Pontas do satélite no servidor: `filesystem`/`terminal_job` em bridge_tools.
+"""Satellite endpoints on the server: `filesystem`/`terminal_job` in bridge_tools.
 
-- plano sem satélite não expõe `filesystem` (e `terminal_job` só com sandbox);
-- razão de indisponibilidade nomeia as tools (§14.1);
-- leituras de filesystem/terminal_job não são "mutáveis" (fila de pendências);
-- spawn_env reescreve NEXUS_PLATFORM_BRIDGE_TOOLS conforme o plano.
+- a plan without a satellite does not expose `filesystem` (and `terminal_job` only with a sandbox);
+- the unavailability reason names the tools (§14.1);
+- filesystem/terminal_job reads are not "mutable" (pending queue);
+- spawn_env rewrites NEXUS_PLATFORM_BRIDGE_TOOLS according to the plan.
 """
 
 from __future__ import annotations
@@ -67,7 +67,7 @@ def test_mutability_per_action() -> None:
     assert tool_mutable("filesystem", {}) is True
     assert tool_mutable("terminal_job", {"action": "logs"}) is False
     assert tool_mutable("terminal_job", {"action": "start"}) is True
-    assert tool_mutable("terminal", {"action": "read"}) is True  # tool sem ações read-only
+    assert tool_mutable("terminal", {"action": "read"}) is True  # tool without read-only actions
     assert tool_mutable("page", {}) is False
 
 
@@ -101,7 +101,7 @@ def test_spawn_env_filters_bridge_tools_by_plan(tmp_path: Path) -> None:
     assert env["NEXUS_PLATFORM_CAPABILITIES"] == ""
 
 
-# ── worker: stubs de filesystem / terminal_job ──────────────────────────────
+# ── worker: filesystem / terminal_job stubs ────────────────────────────
 
 
 def _registry(tmp_path: Path):
@@ -122,7 +122,7 @@ async def test_worker_filesystem_stub_dispatches_to_gateway(tmp_path: Path, monk
     )
 
     registry = _registry(tmp_path)
-    assert not registry.has("filesystem")  # o core não tem: ausência física por padrão
+    assert not registry.has("filesystem")  # the core doesn't have it: physical absence by default
     assert register_filesystem_tool(registry, gateway_url="http://gw", instance_token="tok")
     assert not register_filesystem_tool(registry, gateway_url="http://gw", instance_token="tok")
     assert not register_filesystem_tool(_registry(tmp_path), gateway_url="", instance_token="t")
@@ -150,13 +150,13 @@ async def test_worker_filesystem_stub_dispatches_to_gateway(tmp_path: Path, monk
 
 def test_desktop_tools_are_opt_in_per_group() -> None:
     tools = [*TOOLS, "desktop_observe", "desktop_act"]
-    # default: off (nem o stub é exposto ao agente)
+    # default: off (not even the stub is exposed to the agent)
     assert bridge_tools_for_plan(tools, _plan({}), sandbox_jobs=False) == TOOLS
     assert bridge_tools_for_plan(tools, None, sandbox_jobs=False) == TOOLS
     assert bridge_tools_for_plan(tools, _plan({"can_desktop": False}), sandbox_jobs=False) == TOOLS
-    # liberado pelo admin
+    # allowed by the admin
     assert bridge_tools_for_plan(tools, _plan({"can_desktop": True}), sandbox_jobs=False) == tools
-    # sem satélite no plano, desktop some mesmo com can_desktop
+    # without a satellite in the plan, desktop disappears even with can_desktop
     off = bridge_tools_for_plan(tools, _plan({"can_desktop": True, "can_satellite": False}), sandbox_jobs=False)
     assert "desktop_act" not in off and "desktop_observe" not in off
 
@@ -170,7 +170,7 @@ def test_sanitize_bot_limits_and_drops_garbage() -> None:
     from nexus_platform_server.capabilities import sanitize_bot
 
     assert sanitize_bot(None) is None
-    assert sanitize_bot({"name": "x"}) is None  # sem id
+    assert sanitize_bot({"name": "x"}) is None  # no id
     bot = sanitize_bot({"id": "b1", "name": "Max\x00<script>" + "x" * 80, "color": "#12AB3f"})
     assert bot and bot["id"] == "b1" and len(bot["name"]) <= 24 and "\x00" not in bot["name"]
     assert bot["color"] == "#12AB3f"

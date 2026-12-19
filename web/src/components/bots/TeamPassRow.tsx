@@ -8,9 +8,9 @@ import { ArrowRight } from "lucide-react";
 import { useT } from "../../i18n";
 
 /**
- * Linha de passagem de bastão em chat de time ("→ @handle"): renderize no
- * lugar do balão do usuário quando a mensagem traz `team_pass` e o conteúdo é
- * igual a ele (o servidor já tira o marcador sintético).
+ * Hand-off row in a team chat ("→ @handle"): render it in
+ * place of the user bubble when the message carries `team_pass` and the content is
+ * equal to it (the server already strips the synthetic marker).
  */
 export function TeamPassRow({ handle }: { handle: string }) {
   const { t } = useT();
@@ -21,7 +21,7 @@ export function TeamPassRow({ handle }: { handle: string }) {
   );
 }
 
-/** Mensagem de passagem de vez? (`content === team_pass` na listagem do histórico). */
+/** Turn hand-off message? (`content === team_pass` in the history listing). */
 export function isTeamPass(m: { content: string; team_pass?: string }): boolean {
   return Boolean(m.team_pass && m.content === m.team_pass);
 }

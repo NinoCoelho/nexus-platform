@@ -3,8 +3,8 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""usage_events.session_id — o proxy LLM registra a sessão de chat do worker
-(header X-Nexus-Session-Id) e o overview agrega tokens/preview por sessão."""
+"""usage_events.session_id — the LLM proxy records the worker's chat session
+(X-Nexus-Session-Id header) and the overview aggregates tokens/preview per session."""
 
 from __future__ import annotations
 
@@ -24,8 +24,8 @@ from test_models_router import (  # noqa: F401
 
 
 class _RecordingQuota:
-    """Como o QuotaEngine real: grava usage via store.insert_usage (que
-    adota os ContextVars publicados pelo proxy)."""
+    """Like the real QuotaEngine: writes usage via store.insert_usage (which
+    adopts the ContextVars published by the proxy)."""
 
     def __init__(self, store: PlatformStore) -> None:
         self._store = store
@@ -54,7 +54,7 @@ async def test_proxy_records_session_id_and_aggregates(tmp_path: Path) -> None:
 
     await _call(platform, {"x-nexus-session-id": "sess-A"})
     await _call(platform, {"x-nexus-session-id": "sess-A"})
-    await _call(platform, {})  # sem header ⇒ sem sessão
+    await _call(platform, {})  # no header ⇒ no session
 
     usage = platform.store.session_usage()
     assert set(usage) == {"sess-A"}

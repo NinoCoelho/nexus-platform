@@ -12,7 +12,7 @@ import "../../../styles/editor.css";
 
 interface PickerProps { variables: Variable[]; onPick: (token: string) => void; disabled?: boolean }
 
-/** Botão `{ }` que lista as variáveis disponíveis (gatilho e etapas anteriores) e devolve `${...}`. */
+/** `{ }` button that lists the available variables (trigger and previous steps) and returns `${...}`. */
 export function VariablePicker({ variables, onPick, disabled }: PickerProps) {
   const { t } = useT();
   const btn = useRef<HTMLButtonElement>(null);

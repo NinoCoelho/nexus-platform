@@ -3,11 +3,11 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Extratores PDF/docx/xlsx/pptx/texto → markdown (sem dependências novas).
+"""PDF/docx/xlsx/pptx/text → markdown extractors (no new dependencies).
 
-OOXML (docx/xlsx/pptx) é zip+XML: stdlib (zipfile + ElementTree) basta para
-texto/tabelas. PDF usa `pypdf` (já dependência do core). Todos limitam o
-tamanho descomprimido (anti zip-bomb) e nunca executam conteúdo do arquivo.
+OOXML (docx/xlsx/pptx) is zip+XML: stdlib (zipfile + ElementTree) is enough for
+text/tables. PDF uses `pypdf` (already a core dependency). All of them cap the
+decompressed size (anti zip-bomb) and never execute file content.
 """
 
 from __future__ import annotations
@@ -196,7 +196,7 @@ def pdf_to_md(data: bytes) -> str:
 
         reader = PdfReader(io.BytesIO(data))
         if reader.is_encrypted:
-            raise ExtractError("PDF protegido por senha")
+            raise ExtractError("PDF is password-protected")
         pages = []
         for i, page in enumerate(reader.pages):
             if i >= MAX_PDF_PAGES:
@@ -212,8 +212,8 @@ def pdf_to_md(data: bytes) -> str:
 
 
 def extract_markdown(filename: str, data: bytes) -> str:
-    """Bytes → markdown; levanta ExtractError quando não dá (o chamador pula
-    o arquivo e registra, sem derrubar a sincronização)."""
+    """Bytes → markdown; raises ExtractError when it cannot (the caller skips
+    the file and records it, without taking down the sync)."""
     name = filename.lower()
     if name.endswith(".docx"):
         return docx_to_md(data)

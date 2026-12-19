@@ -1,5 +1,5 @@
-// Cliente HTTP do gateway. O token só acompanha requisições à ORIGEM
-// configurada: o caminho é sempre relativo e a URL final é conferida.
+// Gateway HTTP client. The token only accompanies requests to the configured
+// ORIGIN: the path is always relative and the final URL is checked.
 
 import { t } from "./i18n.js";
 
@@ -11,7 +11,7 @@ export class ApiError extends Error {
   }
 }
 
-/** Mensagem (no idioma do painel) para erros comuns do gateway. */
+/** Message (in the panel's language) for common gateway errors. */
 export function describeError(err) {
   if (err instanceof ApiError) {
     if (err.status === 401) return t("net.sessionExpired");
@@ -35,15 +35,15 @@ async function readBody(res) {
 
 /**
  * @param getState  () => {origin, token}
- * @param opts.fetchImpl  fetch injetável (testes)
- * @param opts.onAuthLost  chamado em 401 de uma requisição autenticada
+ * @param opts.fetchImpl  injectable fetch (tests)
+ * @param opts.onAuthLost  called on a 401 from an authenticated request
  */
 export function createClient(getState, { fetchImpl, onAuthLost } = {}) {
   const doFetch = (...a) => (fetchImpl || globalThis.fetch)(...a);
 
   function urlFor(path, prefix) {
     const { origin } = getState();
-    if (!origin) throw new Error("servidor não configurado");
+    if (!origin) throw new Error("server not configured");
     if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(path)) throw new Error("caminho deve ser relativo");
     const url = new URL(`${prefix}${path.startsWith("/") ? path : `/${path}`}`, origin);
     if (url.origin !== origin) throw new Error("origem inesperada");
@@ -67,7 +67,7 @@ export function createClient(getState, { fetchImpl, onAuthLost } = {}) {
     return res;
   }
 
-  /** Versão do manifest: o servidor a guarda por dispositivo e Configurações avisa se há uma mais nova. */
+  /** Manifest version: the server stores it per device and Settings warns if a newer one exists. */
   function extVersion() {
     try {
       return globalThis.chrome?.runtime?.getManifest?.().version || undefined;
@@ -87,23 +87,23 @@ export function createClient(getState, { fetchImpl, onAuthLost } = {}) {
   return {
     raw,
     json,
-    /** /api/<path> — encaminhado ao worker do usuário. */
+    /** /api/<path> — forwarded to the user's worker. */
     api: (path, opts) => raw(path, opts),
-    /** Login: não envia token. Devolve {token, expires_at, user}. */
+    /** Login: does not send a token. Returns {token, expires_at, user}. */
     login: (email, password) =>
       json("/auth/login", { method: "POST", body: { email, password }, prefix: "", auth: false }),
     me: () => json("/auth/me", { prefix: "" }),
     refresh: () => json("/ext/refresh", { method: "POST", prefix: "" }),
-    /** Pareamento: código curto (XXXX-XXXX) → {device_token, token, expires_at, user}. Sem auth. */
+    /** Pairing: short code (XXXX-XXXX) → {device_token, token, expires_at, user}. No auth. */
     pair: (code, name) =>
       json("/ext/pair", { method: "POST", prefix: "", auth: false, body: { code, name, client_version: extVersion() } }),
-    /** Renovação silenciosa de quem está pareado: token de dispositivo → JWT curto. Sem auth. */
+    /** Silent renewal for a paired device: device token → short-lived JWT. No auth. */
     deviceToken: (deviceToken) =>
       json("/ext/device-token", {
         method: "POST", prefix: "", auth: false,
         body: { device_token: deviceToken, client_version: extVersion() },
       }),
-    /** "Sair": revoga este dispositivo no servidor. Sem auth (o segredo é o próprio token). */
+    /** "Sign out": revokes this device on the server. No auth (the secret is the token itself). */
     unpair: (deviceToken) =>
       json("/ext/unpair", { method: "POST", prefix: "", auth: false, body: { device_token: deviceToken } }),
     ping: (clientId) => json(`/ext/ping?client=${encodeURIComponent(clientId)}`, { prefix: "" }),

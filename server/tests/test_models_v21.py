@@ -3,22 +3,22 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Modelos v2.1 (§7.5) — key no cadastro do provedor, upstream_model e probe.
+"""Models v2.1 (§7.5) — key in the provider record, upstream_model and probe.
 
-Cobertura: `providers.api_key_enc` (cifra Fernet do gateway, plaintext
-NUNCA em resposta/DB-legível/log; has_key nas listagens; PATCH null/"" —
-null não altera, "" remove); resolução da auth no proxy (key decifrada do
-provedor > env legado > SEM Authorization para provedor sem key; provedor
-vence os valores da linha); nome lógico × upstream_model (upstream recebe
-o upstream_model, usage registra o NOME LÓGICO); POST/PATCH de modelo sem
-provedor não passa (422/404); migração de boot (linhas legadas ganham
-provedores derivados por (base_url, api_key_env), uma vez por grupo,
-idempotente, reuso e sufixo de colisão); probe de modelos do provedor
-(ok ordenado, 401 upstream, rede cai, base_url vazia, 404 desconhecido) —
-erros nunca ecoam a chave.
+Coverage: `providers.api_key_enc` (Fernet-encrypted by the gateway, plaintext
+NEVER in a response/readable DB/log; has_key in listings; PATCH null/"" —
+null leaves it unchanged, "" removes); auth resolution in the proxy (decrypted
+provider key > legacy env > NO Authorization for a provider without a key; provider
+wins over the row's values); logical name × upstream_model (upstream receives
+the upstream_model, usage records the LOGICAL NAME); model POST/PATCH without a
+provider is rejected (422/404); boot migration (legacy rows get
+providers derived by (base_url, api_key_env), once per group,
+idempotent, reuse and collision suffix); provider model probe
+(ok sorted, upstream 401, network down, empty base_url, 404 unknown) —
+errors never echo the key.
 
-Hermético: mesmo padrão de test_models_v2.py — store real em tmp_path,
-upstream simulado com httpx.MockTransport, zero subprocesso.
+Hermetic: same pattern as test_models_v2.py — real store in tmp_path,
+upstream simulated with httpx.MockTransport, zero subprocesses.
 """
 
 from __future__ import annotations
@@ -51,18 +51,18 @@ from test_models_router import (
 
 @pytest.fixture(autouse=True)
 def _upstream_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Caminho legado (env) — o upstream fake cobra a chave certa quando usada.
+    # Legacy path (env) — the fake upstream demands the right key when used.
     monkeypatch.setenv("PLATFORM_TEST_UPSTREAM_KEY", "up-stream-key")
 
-# Segredo do gateway nos testes — cifra as keys de provedor (fake, óbvia).
+# Gateway secret in the tests — encrypts the provider keys (fake, obvious).
 SECRET = "gateway-test-secret"
 
 UPSTREAM_OK = _UPSTREAM_OK
 
 
 class _AuthWithSecret:
-    """Auth fake das rotas + o secret do gateway (v2.1 decifra a key do
-    provedor com ele) — substitui o _FakeAuth quando a rota usa key."""
+    """Fake auth of the routes + the gateway secret (v2.1 decrypts the provider's
+    key with it) — replaces _FakeAuth when the route uses a key."""
 
     def __init__(self, secret: str = SECRET) -> None:
         self._secret = secret
@@ -72,17 +72,17 @@ class _AuthWithSecret:
 
 
 def _with_auth(platform: SimpleNamespace) -> SimpleNamespace:
-    """O platform dos testes de proxy não tem AuthService — v2.1 decifra a
-    key do provedor com o secret do gateway: injeta um fake com o mesmo
-    segredo usado para cifrar."""
+    """The platform in the proxy tests has no AuthService — v2.1 decrypts the
+    provider's key with the gateway secret: injects a fake with the same
+    secret used to encrypt."""
     platform.auth = SimpleNamespace(_secret=SECRET)
     return platform
 
 
 class _RecordingUpstream:
-    """Upstream que GRAVA model + Authorization de cada chamada e responde
-    200. expect_key=str ⇒ cobra o Bearer exato; None ⇒ cobra AUSENCIA do
-    header (provedor sem key não manda Authorization)."""
+    """Upstream that RECORDS model + Authorization of each call and answers
+    200. expect_key=str ⇒ demands the exact Bearer; None ⇒ demands the ABSENCE of the
+    header (a provider without a key does not send Authorization)."""
 
     def __init__(self, *, expect_key: str | None = None, expect_absent: bool = False) -> None:
         self.calls: list[dict[str, Any]] = []
@@ -104,8 +104,8 @@ class _RecordingUpstream:
 
 
 class _ProbeUpstream:
-    """GET /models fake do provedor: status/json do roteiro, grava o header
-    de auth recebido; fail=True levanta ConnectError (rede caiu)."""
+    """Fake provider GET /models: status/json from the script, records the received
+    auth header; fail=True raises ConnectError (network down)."""
 
     def __init__(
         self,
@@ -138,7 +138,7 @@ class _ProbeUpstream:
 
 
 def _probe_request(store: PlatformStore, tmp_path: Path, upstream: Any):
-    """Request de rota com secret e client MockTransport — hermético."""
+    """Route request with secret and MockTransport client — hermetic."""
     return _request(
         store,
         _config(tmp_path),
@@ -192,12 +192,12 @@ def _amend(
     )
 
 
-# ── migração da coluna api_key_enc ───────────────────────────────────────────
+# ── migration of the api_key_enc column ───────────────────────────────────────────
 
 
 def test_store_migration_adds_api_key_enc(tmp_path: Path) -> None:
-    """Banco legado sem a coluna migra idempotentemente (mesmo padrão da
-    migração provider_id/strategy)."""
+    """Legacy DB without the column migrates idempotently (same pattern as the
+    provider_id/strategy migration)."""
     db = tmp_path / "platform.db"
     conn = sqlite3.connect(db)
     conn.execute(
@@ -215,11 +215,11 @@ def test_store_migration_adds_api_key_enc(tmp_path: Path) -> None:
     PlatformStore(db)  # segunda passada — no-op
     provider = store.get_provider("p1")
     assert provider is not None
-    assert provider["api_key_enc"] is None  # provedor pré-v2.1 nasce sem key
+    assert provider["api_key_enc"] is None  # pre-v2.1 provider is born without a key
     assert bool(provider["api_key_enc"]) is False  # has_key False
 
 
-# ── key do provedor: round-trip + segredo ────────────────────────────────────
+# ── provider key: round-trip + secret ────────────────────────────────────
 
 
 def test_provider_key_round_trip_and_secrecy(tmp_path: Path) -> None:
@@ -240,7 +240,7 @@ def test_provider_key_round_trip_and_secrecy(tmp_path: Path) -> None:
     assert "sk-live-888" not in serialized  # plaintext NUNCA volta
     assert "api_key_enc" not in serialized  # ciphertext NUNCA volta
     row = store.get_provider(created["id"])
-    assert row["api_key_enc"] != "sk-live-888"  # em repouso é ciphertext
+    assert row["api_key_enc"] != "sk-live-888"  # ciphertext at rest
     assert decrypt_secret(SECRET, str(row["api_key_enc"])) == "sk-live-888"
 
     listing = routes_providers.list_providers(request)
@@ -251,7 +251,7 @@ def test_provider_key_round_trip_and_secrecy(tmp_path: Path) -> None:
     assert patched["has_key"] is True  # null/ausente NÃO altera
 
     patched = routes_providers.patch_provider(created["id"], ProviderPatch(api_key=""), request)
-    assert patched["has_key"] is False  # "" explícito REMOVE
+    assert patched["has_key"] is False  # explicit "" REMOVES
     assert store.get_provider(created["id"])["api_key_enc"] is None
 
     patched = routes_providers.patch_provider(
@@ -268,12 +268,12 @@ def test_provider_key_round_trip_and_secrecy(tmp_path: Path) -> None:
     assert without_key["has_key"] is False
 
 
-# ── resolução da auth no proxy ───────────────────────────────────────────────
+# ── auth resolution in the proxy ───────────────────────────────────────────────
 
 
 async def test_proxy_uses_stored_decrypted_key_and_upstream_model(tmp_path: Path) -> None:
-    """Fluxo v2.1 completo: key cifrada no provedor (decifrada em memória),
-    upstream_model enviado ao upstream, NOME LÓGICO no usage."""
+    """Full v2.1 flow: key encrypted on the provider (decrypted in memory),
+    upstream_model sent to the upstream, LOGICAL NAME in usage."""
     upstream = _RecordingUpstream(expect_key="sk-stored-123")
     platform = _with_auth(
         _llm_platform(
@@ -290,7 +290,7 @@ async def test_proxy_uses_stored_decrypted_key_and_upstream_model(tmp_path: Path
     assert upstream.calls[0]["auth"] == "Bearer sk-stored-123"  # decifrada
     assert upstream.calls[0]["model"] == "glm-5.3-flash"  # upstream_model
     rec = platform.quota.reconciled[0]
-    assert rec["model"] == "GLM-Flash"  # NOME LÓGICO no usage (tracking estável)
+    assert rec["model"] == "GLM-Flash"  # LOGICAL NAME in usage (stable tracking)
 
 
 async def _chat_from(platform: SimpleNamespace, body: dict[str, Any]):
@@ -300,7 +300,7 @@ async def _chat_from(platform: SimpleNamespace, body: dict[str, Any]):
 
 
 async def test_proxy_falls_back_to_provider_env(tmp_path: Path) -> None:
-    """Provedor sem key armazenada, só api_key_env (legado S1) — env usada."""
+    """Provider without a stored key, only api_key_env (legacy S1) — env used."""
     upstream = _RecordingUpstream(expect_key="up-stream-key")
     platform = _with_auth(
         _llm_platform(tmp_path / "b", models=[{"name": "m", "default": True}], upstream=upstream)
@@ -316,8 +316,8 @@ async def test_proxy_falls_back_to_provider_env(tmp_path: Path) -> None:
 
 
 async def test_provider_auth_wins_over_row_legacy_env(tmp_path: Path) -> None:
-    """Provedor com auth configurada (env apontando para var inexistente)
-    vence a linha: o legado da linha NÃO vaza como Authorization."""
+    """Provider with configured auth (env pointing to a nonexistent var)
+    wins over the row: the row's legacy does NOT leak as Authorization."""
     upstream = _RecordingUpstream(expect_absent=True)
     platform = _with_auth(
         _llm_platform(tmp_path / "c", models=[{"name": "m", "default": True}], upstream=upstream)
@@ -329,12 +329,12 @@ async def test_provider_auth_wins_over_row_legacy_env(tmp_path: Path) -> None:
     resp = await _chat_from(platform, {"messages": [{"role": "user", "content": "oi"}]})
 
     assert resp.status_code == 200
-    assert upstream.calls[0]["auth"] == ""  # sem header — provedor manda
+    assert upstream.calls[0]["auth"] == ""  # no header — the provider sends
 
 
 async def test_provider_without_key_sends_no_authorization(tmp_path: Path) -> None:
-    """Provedor local sem key nenhuma — SEM Authorization (antes ia 'Bearer '
-    vazio); o env da linha legada não é consultado (provedor vence)."""
+    """Local provider with no key at all — NO Authorization (before it went 'Bearer '
+    empty); the legacy row's env is not consulted (provider wins)."""
     upstream = _RecordingUpstream(expect_absent=True)
     platform = _with_auth(
         _llm_platform(tmp_path / "d", models=[{"name": "llama", "default": True}], upstream=upstream)
@@ -350,15 +350,15 @@ async def test_provider_without_key_sends_no_authorization(tmp_path: Path) -> No
 
 
 async def test_corrupt_stored_key_degrades_to_no_auth(tmp_path: Path) -> None:
-    """Ciphertext ilegível (secret rotacionado) ⇒ sem Authorization — o
-    upstream responde 401 visível; NUNCA exceção criptográfica no request."""
+    """Unreadable ciphertext (rotated secret) ⇒ no Authorization — the
+    upstream answers a visible 401; NEVER a cryptographic exception in the request."""
     upstream = _RecordingUpstream(expect_absent=True)
     platform = _with_auth(
         _llm_platform(tmp_path / "e", models=[{"name": "m", "default": True}], upstream=upstream)
     )
     store = platform.store
     pid = _provider_with_key(store, key="sk-qualquer")
-    # cifra com OUTRO secret → decrypt falha no request
+    # encrypt with ANOTHER secret → decrypt fails in the request
     store.set_provider_api_key(pid, encrypt_secret("outro-secret", "sk-qualquer"))
     _amend(platform, "m", pid, default=True)
 
@@ -369,7 +369,7 @@ async def test_corrupt_stored_key_degrades_to_no_auth(tmp_path: Path) -> None:
 
 
 async def test_fallback_model_uses_its_own_provider_key(tmp_path: Path) -> None:
-    """Fallback de outro provedor ⇒ auth re-resolvida POR TENTATIVA."""
+    """Fallback to another provider ⇒ auth re-resolved PER ATTEMPT."""
     upstream = _ScriptedTwoStep()
     platform = _with_auth(
         _llm_platform(
@@ -389,14 +389,14 @@ async def test_fallback_model_uses_its_own_provider_key(tmp_path: Path) -> None:
 
     assert resp.status_code == 200
     assert upstream.calls[0]["auth"] == "Bearer sk-primary"
-    assert upstream.calls[1]["auth"] == "Bearer sk-primary"  # retry no mesmo modelo
+    assert upstream.calls[1]["auth"] == "Bearer sk-primary"  # retry on the same model
     assert upstream.calls[2]["auth"] == "Bearer sk-backup"
 
 
 
 async def test_usage_records_effective_upstream_and_provider(tmp_path: Path) -> None:
-    """NAIE §0.1: o usage guarda o nome LÓGICO em `model` e quem atendeu DE
-    FATO (upstream_model + provider_id) — no fallback, os do fallback."""
+    """NAIE §0.1: usage stores the LOGICAL name in `model` and who actually served
+    (upstream_model + provider_id) — on fallback, the fallback's."""
     upstream = _ScriptedTwoStep()
     platform = _with_auth(
         _llm_platform(
@@ -413,7 +413,7 @@ async def test_usage_records_effective_upstream_and_provider(tmp_path: Path) -> 
     _amend(platform, "backup", p2, upstream_model="gpt-x-2026")
     fake = platform.quota
 
-    class _RecordingQuota:  # reconcile grava pelo insert_usage REAL (lê o ambiente)
+    class _RecordingQuota:  # reconcile writes via the REAL insert_usage (reads the environment)
         check_and_reserve = fake.check_and_reserve
         release = fake.release
 
@@ -431,7 +431,7 @@ async def test_usage_records_effective_upstream_and_provider(tmp_path: Path) -> 
         "SELECT model, upstream_model, provider_id FROM usage_events"
     ).fetchone()
     assert dict(row) == {"model": "backup", "upstream_model": "gpt-x-2026", "provider_id": p2}
-    # fora do proxy (embedding etc.) o ambiente é vazio — nada vaza entre pedidos
+    # outside the proxy (embedding etc.) the environment is empty — nothing leaks between requests
     store.insert_usage("u1", "embedding", "emb", 1, 0, 0.0)
     last = store._conn.execute(
         "SELECT upstream_model, provider_id FROM usage_events ORDER BY id DESC"
@@ -439,8 +439,8 @@ async def test_usage_records_effective_upstream_and_provider(tmp_path: Path) -> 
     assert dict(last) == {"upstream_model": "", "provider_id": ""}
 
 class _ScriptedTwoStep:
-    """500 nas duas primeiras chamadas (primário + retry no mesmo modelo), 200
-    na terceira (o fallback)."""
+    """500 on the first two calls (primary + retry on the same model), 200
+    on the third (the fallback)."""
 
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
@@ -458,7 +458,7 @@ class _ScriptedTwoStep:
         return httpx.Response(200, json=UPSTREAM_OK)
 
 
-# ── CRUD: modelo sem provedor não existe mais ────────────────────────────────
+# ── CRUD: a model without a provider no longer exists ────────────────────────────────
 
 
 def test_patch_model_to_disabled_provider_is_422(tmp_path: Path) -> None:
@@ -470,7 +470,7 @@ def test_patch_model_to_disabled_provider_is_422(tmp_path: Path) -> None:
         ModelPayload(name="m", provider_id=p_ok, upstream_model="up"), request
     )
 
-    with pytest.raises(HTTPException) as exc:  # troca para provedor desabilitado
+    with pytest.raises(HTTPException) as exc:  # switch to a disabled provider
         routes_models.patch_model("m", ModelPatch(provider_id=p_off), request)
     assert exc.value.status_code == 422
     assert store.list_models()[0]["provider_id"] == p_ok  # nada mudou
@@ -478,9 +478,9 @@ def test_patch_model_to_disabled_provider_is_422(tmp_path: Path) -> None:
 
 
 def test_patch_model_keeping_disabled_provider_is_allowed(tmp_path: Path) -> None:
-    """Review v2.1: reenviar o MESMO provider_id (o diálogo sempre manda) não
-    revalida o provedor — senão um provedor desabilitado trava a edição e
-    até o desligar do próprio modelo (422)."""
+    """v2.1 review: resending the SAME provider_id (the dialog always sends it) does not
+    revalidate the provider — otherwise a disabled provider blocks editing and
+    even turning off the model itself (422)."""
     store = PlatformStore(tmp_path / "platform.db")
     request = _request(store, _config(tmp_path), auth=_AuthWithSecret())
     pid = _provider_with_key(store, name="ok")
@@ -508,8 +508,8 @@ def test_create_provider_key_in_single_insert(tmp_path: Path) -> None:
         ProviderPayload(name="p", base_url="https://x.ai/v1/", api_key="sk-1"), request
     )
     assert created["has_key"] is True
-    assert calls == []  # key veio no INSERT, sem segunda escrita
-    assert created["base_url"] == "https://x.ai/v1"  # "/" final normalizado
+    assert calls == []  # key came in the INSERT, no second write
+    assert created["base_url"] == "https://x.ai/v1"  # trailing "/" normalized
     patched = routes_providers.patch_provider(
         created["id"], ProviderPatch(base_url="https://y.ai/v1/"), request
     )
@@ -528,11 +528,11 @@ def test_corrupt_stored_key_is_logged_without_secret(
     assert "prov-1" in caplog.text
     assert "not-a-fernet-token" not in caplog.text
 
-# ── migração de boot: nenhum modelo sem provedor ─────────────────────────────
+# ── boot migration: no model without a provider ─────────────────────────────
 
 
 def _legacy_db(db_path: Path) -> None:
-    """Schema ANTERIOR à v2.1: models sem provider_id (nem a coluna)."""
+    """Schema BEFORE v2.1: models without provider_id (nor the column)."""
     conn = sqlite3.connect(db_path)
     conn.execute(
         "CREATE TABLE models(name TEXT PRIMARY KEY, base_url TEXT, api_key_env TEXT,"
@@ -560,7 +560,7 @@ def test_boot_migration_derives_providers_once_per_group(tmp_path: Path) -> None
     assert routes_models.derive_providers_from_legacy_models(store) == 3
 
     providers = {p["name"]: p for p in store.list_providers()}
-    assert set(providers) == {"z.ai", "openai.com"}  # UM por grupo (base_url+env)
+    assert set(providers) == {"z.ai", "openai.com"}  # ONE per group (base_url+env)
     rows = {r["name"]: r for r in store.list_models()}
     assert rows["glm"]["provider_id"] == rows["glm-mini"]["provider_id"]
     assert rows["glm"]["provider_id"] != rows["gpt"]["provider_id"]
@@ -569,11 +569,11 @@ def test_boot_migration_derives_providers_once_per_group(tmp_path: Path) -> None
     assert zai["api_key_env"] == "ZAI_KEY"  # herdado
     assert zai["enabled"] == 1 and zai["local"] == 0
 
-    # idempotente: rodar de novo é no-op
+    # idempotent: running again is a no-op
     assert routes_models.derive_providers_from_legacy_models(store) == 0
     assert len(store.list_providers()) == 2
 
-    # linha legada NOVA com o mesmo grupo REUSA o provedor derivado
+    # NEW legacy row with the same group REUSES the derived provider
     store.upsert_model(
         name="glm-novo", base_url="https://z.ai/api/v1", api_key_env="ZAI_KEY",
         upstream_model="glm-6", input_price=1, output_price=1,
@@ -587,8 +587,8 @@ def test_boot_migration_derives_providers_once_per_group(tmp_path: Path) -> None
 
 
 def test_boot_migration_never_reuses_disabled_provider(tmp_path: Path) -> None:
-    """Review v2.1: reusar provedor DESABILITADO deixaria o modelo legado
-    (que resolvia antes do boot) irresolúvel (404) — cria um derivado novo."""
+    """v2.1 review: reusing a DISABLED provider would leave the legacy model
+    (which resolved before boot) unresolvable (404) — creates a new derived one."""
     store = PlatformStore(tmp_path / "platform.db")
     off = uuid.uuid4().hex
     store.create_provider(
@@ -621,15 +621,15 @@ def test_boot_migration_name_collision_gets_suffix(tmp_path: Path) -> None:
     routes_models.derive_providers_from_legacy_models(store)
 
     names = sorted(p["name"] for p in store.list_providers())
-    assert names == ["box.com", "box.com-2"]  # host derivado, colisão → -2
+    assert names == ["box.com", "box.com-2"]  # derived host, collision → -2
     row = store.list_models()[0]
     provider = store.get_provider(str(row["provider_id"]))
     assert provider is not None and provider["name"] == "box.com-2"
 
 
 def test_create_app_gives_seeded_models_providers(tmp_path: Path) -> None:
-    """Boot completo (create_app): o glm do seed toml passa a ter provedor —
-    é o que a UI passa a exibir."""
+    """Full boot (create_app): the toml seed's glm now has a provider —
+    it is what the UI will display."""
     from conftest import make_config
 
     from nexus_platform_server.app import create_app
@@ -643,12 +643,12 @@ def test_create_app_gives_seeded_models_providers(tmp_path: Path) -> None:
     assert rows["glm-flash"]["provider_id"]
     provider = store.get_provider(str(rows["glm-flash"]["provider_id"]))
     assert provider is not None
-    assert provider["name"] == "z.ai"  # host, sem o prefixo "api."
+    assert provider["name"] == "z.ai"  # host, without the "api." prefix
     assert provider["base_url"] == "https://api.z.ai/api/paas/v4"
-    assert provider["api_key_env"] == "PLATFORM_TEST_UPSTREAM_KEY"  # herdado do seed
+    assert provider["api_key_env"] == "PLATFORM_TEST_UPSTREAM_KEY"  # inherited from the seed
 
 
-# ── renome do nome lógico (PATCH com `name`) ─────────────────────────────────
+# ── logical name rename (PATCH with `name`) ─────────────────────────────────
 
 
 def _model_named(store: PlatformStore, name: str, *, default: bool = False) -> None:
@@ -676,9 +676,9 @@ def test_rename_model_simple_and_combined_with_other_fields(tmp_path: Path) -> N
     assert patched["upstream_model"] == "glm-5.3-flash"
     assert patched["input_price"] == pytest.approx(3.0)
     rows = [r["name"] for r in store.list_models()]
-    assert rows == ["glm"]  # linha antiga NÃO sobra (troca de PK, não cópia)
+    assert rows == ["glm"]  # the old row does NOT remain (PK swap, not copy)
     patched = routes_models.patch_model("glm", ModelPatch(input_price=4.0), request)
-    assert patched["name"] == "glm"  # o modelo agora responde pelo nome novo
+    assert patched["name"] == "glm"  # the model now answers by the new name
 
 
 def test_rename_cascades_to_strategies_router_and_group_gates(tmp_path: Path) -> None:
@@ -691,11 +691,11 @@ def test_rename_cascades_to_strategies_router_and_group_gates(tmp_path: Path) ->
     store.create_plan("g2", "sem-gate", None, 25, 0, 20, "pool", "{}")
     _model_named(store, "fast", default=True)
     _model_named(store, "big")
-    store.set_router_config("fast", "big", True, "big")  # fast nos TRÊS papéis
-    store.set_strategy("economy", "fast", "big")  # fast principal E fallback alheio
+    store.set_router_config("fast", "big", True, "big")  # fast in all THREE roles
+    store.set_strategy("economy", "fast", "big")  # fast as primary AND another's fallback
     store.set_strategy("balanced", "big", None)
-    store.set_strategy("performance", "big", "fast")  # fast SÓ como fallback
-    store.insert_usage("u1", "llm", "fast", 10, 5, 0.01)  # histórico PRÉ-rename
+    store.set_strategy("performance", "big", "fast")  # fast ONLY as fallback
+    store.insert_usage("u1", "llm", "fast", 10, 5, 0.01)  # PRE-rename history
 
     patched = routes_models.patch_model("fast", ModelPatch(name="turbo"), request)
 
@@ -708,14 +708,14 @@ def test_rename_cascades_to_strategies_router_and_group_gates(tmp_path: Path) ->
     )
     assert store.get_strategy("economy")["model"] == "turbo"  # principal renomeado
     assert store.get_strategy("performance")["fallback"] == "turbo"  # fallback renomeado
-    assert store.get_strategy("balanced")["model"] == "big"  # alheio intocado
-    # gate do g1: só o renomeado sai; o resto do JSON é preservado
+    assert store.get_strategy("balanced")["model"] == "big"  # other's untouched
+    # g1's gate: only the renamed one leaves; the rest of the JSON is preserved
     flags = json.loads(store.get_plan("g1")["flags_json"])
     assert flags["models"] == ["turbo", "outro"]
     assert flags["outra_flag"] == "preserva"
-    # grupo SEM gate de modelos não é tocado
+    # group WITHOUT a model gate is not touched
     assert store.get_plan("g2")["flags_json"] == "{}"
-    # usage_events NÃO muda — histórico fica no nome antigo
+    # usage_events does NOT change — history stays under the old name
     rows = store.usage_by_model_strategy()["rows"]
     assert {"model": "fast", "strategy": "", "calls": 1} in [
         {k: r[k] for k in ("model", "strategy", "calls")} for r in rows
@@ -728,24 +728,24 @@ def test_rename_rejections_leave_catalog_untouched(tmp_path: Path) -> None:
     _model_named(store, "m1", default=True)
     _model_named(store, "m2")
 
-    with pytest.raises(HTTPException) as exc:  # nome já existe → 409
+    with pytest.raises(HTTPException) as exc:  # name already exists → 409
         routes_models.patch_model("m1", ModelPatch(name="m2"), request)
     assert exc.value.status_code == 409
-    with pytest.raises(HTTPException) as exc:  # reservado do roteador
+    with pytest.raises(HTTPException) as exc:  # reserved by the router
         routes_models.patch_model("m1", ModelPatch(name="auto"), request)
     assert exc.value.status_code == 409
-    with pytest.raises(HTTPException) as exc:  # namespace de estratégias
+    with pytest.raises(HTTPException) as exc:  # strategies namespace
         routes_models.patch_model("m1", ModelPatch(name="strategy:economy"), request)
     assert exc.value.status_code == 409
 
-    # nada mudou no catálogo
+    # nothing changed in the catalog
     assert {r["name"] for r in store.list_models()} == {"m1", "m2"}
     assert [r for r in store.list_models() if r["name"] == "m1"][0]["is_default"] == 1
 
 
 def test_patch_without_name_stays_partial(tmp_path: Path) -> None:
-    """PATCH sem `name` continua parcial — nunca mexe no nome (contrato que
-    o front v2.1 já usa para preço/preços/default)."""
+    """PATCH without `name` stays partial — never touches the name (contract that
+    the v2.1 front already uses for price/prices/default)."""
     store = PlatformStore(tmp_path / "platform.db")
     request = _request(store, _config(tmp_path), auth=_AuthWithSecret())
     _model_named(store, "m1")
@@ -758,8 +758,8 @@ def test_patch_without_name_stays_partial(tmp_path: Path) -> None:
 
 
 async def test_renamed_model_resolves_and_serves_by_new_name(tmp_path: Path) -> None:
-    """Fim a fim do rename no proxy: o nome NOVO resolve (o antigo 404) e o
-    upstream continua recebendo o upstream_model do cadastro renomeado."""
+    """End to end of the rename in the proxy: the NEW name resolves (the old one 404s) and the
+    upstream keeps receiving the renamed record's upstream_model."""
     upstream = _RecordingUpstream(expect_key="sk-stored-123")
     platform = _with_auth(
         _llm_platform(tmp_path / "g", models=[{"name": "glm-flash", "default": True}], upstream=upstream)
@@ -770,7 +770,7 @@ async def test_renamed_model_resolves_and_serves_by_new_name(tmp_path: Path) -> 
     assert store.rename_model("glm-flash", "glm")
 
     assert resolve_model(platform, "glm") is not None
-    assert resolve_model(platform, "glm-flash") is None  # antigo não resolve mais
+    assert resolve_model(platform, "glm-flash") is None  # the old one no longer resolves
     resp = await _chat_from(platform, {"model": "glm", "messages": [{"role": "user", "content": "oi"}]})
 
     assert resp.status_code == 200
@@ -778,7 +778,7 @@ async def test_renamed_model_resolves_and_serves_by_new_name(tmp_path: Path) -> 
     assert platform.quota.reconciled[0]["model"] == "glm"  # usage no NOVO nome
 
 
-# ── probe de modelos do provedor ─────────────────────────────────────────────
+# ── provider model probe ─────────────────────────────────────────────
 
 
 async def test_probe_returns_sorted_ids_with_stored_key(tmp_path: Path) -> None:
@@ -793,7 +793,7 @@ async def test_probe_returns_sorted_ids_with_stored_key(tmp_path: Path) -> None:
     resp = await routes_providers.probe_models(pid, request)
 
     assert resp.status_code == 200
-    assert json.loads(resp.body) == {"models": ["glm-4", "glm-5.3-flash"]}  # ordenado, sem dup
+    assert json.loads(resp.body) == {"models": ["glm-4", "glm-5.3-flash"]}  # sorted, no dups
     assert "sk-stored-123" not in resp.body.decode()
 
 
@@ -821,7 +821,7 @@ async def test_probe_401_maps_to_upstream_error_message(tmp_path: Path) -> None:
     assert data["error"]["code"] == "upstream_error"
     assert data["error"]["message"] == "invalid key or insufficient permission"
     assert data["error"]["upstream_status"] == 401
-    # a chave NUNCA aparece no erro
+    # the key NEVER appears in the error
     assert "sk-live-888" not in resp.body.decode()
 
 
@@ -851,8 +851,8 @@ async def test_probe_network_failure_is_provider_unreachable(tmp_path: Path) -> 
 
 
 async def test_probe_without_upstream_client_is_hermetic_502(tmp_path: Path) -> None:
-    """Sem client compartilhado (rota avulsa): client próprio — conexão a
-    porta fechada no loopback vira provider_unreachable (sem rede real)."""
+    """Without a shared client (standalone route): own client — connection to a
+    closed port on loopback becomes provider_unreachable (no real network)."""
     store = PlatformStore(tmp_path / "platform.db")
     request = _request(store, _config(tmp_path), auth=_AuthWithSecret())
     pid = _provider_with_key(store, base_url="http://127.0.0.1:1/v1")

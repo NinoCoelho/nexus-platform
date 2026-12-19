@@ -4,9 +4,9 @@
 // Commercial use requires a separate license.
 
 /**
- * Lançamento rápido mestre-detalhe: depois de salvar a linha-pai, cada tabela
- * filha (que tem uma ref apontando para a pai) ganha um formulário em linha
- * para adicionar itens já ligados à linha criada.
+ * Master-detail quick entry: after saving the parent row, each child table
+ * (one with a ref pointing to the parent) gets an inline form
+ * to add items already linked to the created row.
  */
 import { useCallback, useEffect, useState } from "react";
 import { addVaultDataTableRow } from "../api/datatable";
@@ -17,7 +17,7 @@ import { Button } from "../../Button";
 import { useT, errorMessage } from "../../../i18n";
 import { toast } from "../../ui";
 
-/** Rótulos legíveis das refs (`campo::id` → texto) para a mini-tabela. */
+/** Readable ref labels (`field::id` → text) for the mini-table. */
 function useResolvedLabels(fields: FieldSchema[], hostPath: string) {
   const [lookup, setLookup] = useState<Map<string, string>>(new Map());
   const refFields = fields.filter((f) => f.kind === "ref" && f.target_table);
@@ -33,7 +33,7 @@ function useResolvedLabels(fields: FieldSchema[], hostPath: string) {
           const tbl = await fetchTableCached(abs);
           const info = deriveLabelInfo(tbl.schema.fields, tbl.schema.table);
           targets.set(abs, { pkName: info.pkName, labelField: info.labelField, rows: tbl.rows });
-        } catch { /* ignora tabela ilegível */ }
+        } catch { /* ignore unreadable table */ }
       }
       if (cancelled) return;
       const next = new Map<string, string>();

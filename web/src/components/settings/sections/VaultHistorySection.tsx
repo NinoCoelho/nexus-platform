@@ -3,7 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Histórico do vault (git local opt-in): ativar/desativar e status.
+// Vault history (local git, opt-in): enable/disable and status.
 
 import { useEffect, useState } from "react";
 

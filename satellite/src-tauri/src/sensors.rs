@@ -3,20 +3,20 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! Sensores: o satélite observa a máquina e empurra eventos para os workflows do dono.
+//! Sensors: the satellite observes the machine and pushes events to the owner's workflows.
 //!
-//! Definições LOCAIS em `<dados>/sensors.json` (decisão do dono desta máquina, como `policy.json`;
-//! o servidor nunca define sensor). Só leitura, sem LLM, sem rede além do `net`. Um sensor amostra
-//! um número a cada `interval` s e uma máquina de estados o transforma em eventos:
+//! LOCAL definitions in `<data>/sensors.json` (a decision of this machine's owner, like `policy.json`;
+//! the server never defines a sensor). Read-only, no LLM, no network beyond `net`. A sensor samples
+//! a number every `interval` s and a state machine turns it into events:
 //!
-//! - `when` (+ `clear` opcional = histerese): quando disparar e quando rearmar;
-//! - `for`: o valor precisa satisfazer `when` por N s seguidos (debounce);
-//! - `mode`: `edge` (um evento ao entrar no estado) ou `level` (repete a cada `cooldown` s);
-//! - `emit_clear`: também emite ao sair do estado.
+//! - `when` (+ optional `clear` = hysteresis): when to fire and when to re-arm;
+//! - `for`: the value must satisfy `when` for N consecutive s (debounce);
+//! - `mode`: `edge` (one event on entering the state) or `level` (repeats every `cooldown` s);
+//! - `emit_clear`: also emits on leaving the state.
 //!
-//! O evento é o hook `sensor-<nome>` no MESMO spool dos hooks (entrega at-least-once, idempotência,
-//! limites no gateway). Nomes `sensor-*` são reservados: o receptor HTTP e `hook secret` os recusam,
-//! então só um sensor local gera esse evento.
+//! The event is the hook `sensor-<name>` in the SAME spool as the hooks (at-least-once delivery, idempotency,
+//! limits at the gateway). `sensor-*` names are reserved: the HTTP receiver and `hook secret` refuse them,
+//! so only a local sensor generates that event.
 
 use crate::core::Core;
 use crate::policy::PathPolicy;
@@ -89,7 +89,7 @@ pub struct SensorDef {
     pub kind: String,
     pub metric: String,
     pub interval: u64,
-    /// file: caminho (dentro das pastas liberadas) · process: trecho do nome · net: host · sys disk: ponto de montagem.
+    /// file: path (inside the allowed folders) · process: name fragment · net: host · sys disk: mount point.
     pub target: String,
     /// net: porta TCP.
     pub port: u16,
@@ -145,51 +145,51 @@ fn metrics_for(kind: &str) -> &'static [&'static str] {
 
 pub fn validate(d: &SensorDef) -> Result<(), String> {
     if !crate::hooks::valid_hook_name(&hook_name(&d.name)) || !crate::hooks::valid_hook_name(&d.name) {
-        return Err(format!("sensor '{}': nome inválido (use [a-z][a-z0-9_-]{{0,56}})", d.name));
+        return Err(format!("sensor '{}': invalid name (use [a-z][a-z0-9_-]{{0,56}})", d.name));
     }
     let ms = metrics_for(&d.kind);
     if ms.is_empty() {
-        return Err(format!("sensor '{}': kind '{}' desconhecido (file, process, sys, net)", d.name, d.kind));
+        return Err(format!("sensor '{}': kind '{}' unknown (file, process, sys, net)", d.name, d.kind));
     }
     if !ms.contains(&d.metric.as_str()) {
-        return Err(format!("sensor '{}': metric '{}' inválida para {} (use {})", d.name, d.metric, d.kind, ms.join(", ")));
+        return Err(format!("sensor '{}': metric '{}' invalid for {} (use {})", d.name, d.metric, d.kind, ms.join(", ")));
     }
     if d.interval < MIN_INTERVAL {
-        return Err(format!("sensor '{}': interval mínimo é {MIN_INTERVAL}s", d.name));
+        return Err(format!("sensor '{}': minimum interval is {MIN_INTERVAL}s", d.name));
     }
     if d.when.is_none() {
-        return Err(format!("sensor '{}': 'when' é obrigatório", d.name));
+        return Err(format!("sensor '{}': 'when' is required", d.name));
     }
     if d.mode == Mode::Level && d.cooldown < 30 {
-        return Err(format!("sensor '{}': cooldown mínimo no modo level é 30s", d.name));
+        return Err(format!("sensor '{}': minimum cooldown in level mode is 30s", d.name));
     }
     let need_target = matches!(d.kind.as_str(), "file" | "process" | "net") || d.metric == "disk_pct";
     if need_target && d.target.trim().is_empty() {
-        return Err(format!("sensor '{}': 'target' é obrigatório", d.name));
+        return Err(format!("sensor '{}': 'target' is required", d.name));
     }
     if d.kind == "net" {
         if d.port == 0 {
             return Err(format!("sensor '{}': net exige 'port'", d.name));
         }
         if !d.target.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':')) {
-            return Err(format!("sensor '{}': host inválido", d.name));
+            return Err(format!("sensor '{}': invalid host", d.name));
         }
     }
     Ok(())
 }
 
-/// Lê e valida o arquivo; cada erro vem com o nome do sensor. Ausente = lista vazia.
+/// Reads and validates the file; each error comes with the sensor name. Absent = empty list.
 pub fn load(data_dir: &Path) -> Result<Vec<SensorDef>, Vec<String>> {
     let Ok(raw) = std::fs::read_to_string(config_path(data_dir)) else { return Ok(vec![]) };
-    let file: SensorFile = serde_json::from_str(&raw).map_err(|e| vec![format!("sensors.json inválido: {e}")])?;
+    let file: SensorFile = serde_json::from_str(&raw).map_err(|e| vec![format!("invalid sensors.json: {e}")])?;
     let mut errs = vec![];
     if file.sensors.len() > MAX_SENSORS {
-        errs.push(format!("no máximo {MAX_SENSORS} sensores"));
+        errs.push(format!("at most {MAX_SENSORS} sensors"));
     }
     let mut seen = std::collections::HashSet::new();
     for d in &file.sensors {
         if !seen.insert(d.name.clone()) {
-            errs.push(format!("sensor '{}' duplicado", d.name));
+            errs.push(format!("sensor '{}' duplicate", d.name));
         }
         if let Err(e) = validate(d) {
             errs.push(e);
@@ -202,8 +202,8 @@ pub fn load(data_dir: &Path) -> Result<Vec<SensorDef>, Vec<String>> {
     }
 }
 
-/// Lista anunciada ao servidor (hello / frame `sensors`): só nome, kind e metric — nunca
-/// alvo/caminho/host. Só sensores ativos (os desligados não disparam, então não servem de gatilho).
+/// List advertised to the server (hello / `sensors` frame): only name, kind and metric — never
+/// target/path/host. Only active sensors (disabled ones do not fire, so they are no use as a trigger).
 pub fn announce_list(defs: &[SensorDef]) -> Value {
     Value::Array(
         defs.iter()
@@ -213,12 +213,12 @@ pub fn announce_list(defs: &[SensorDef]) -> Value {
     )
 }
 
-/// Para o `hello`: lista vazia se o arquivo não existe ou é inválido.
+/// For the `hello`: empty list if the file does not exist or is invalid.
 pub fn hello_list(data_dir: &Path) -> Value {
     announce_list(&load(data_dir).unwrap_or_default())
 }
 
-// --- máquina de estados ---------------------------------------------------------------
+// --- state machine ---------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Emit {
@@ -234,7 +234,7 @@ pub struct Machine {
 }
 
 impl Machine {
-    /// `now` em segundos (relógio monotônico). Devolve o evento a emitir, se houver.
+    /// `now` in seconds (monotonic clock). Returns the event to emit, if any.
     pub fn step(&mut self, d: &SensorDef, v: f64, now: f64) -> Option<Emit> {
         let when = d.when?;
         if !self.triggered {
@@ -251,7 +251,7 @@ impl Machine {
             }
             return None;
         }
-        // Histerese: com `clear` explícito, entre os dois limiares o estado se mantém.
+        // Hysteresis: with an explicit `clear`, between the two thresholds the state holds.
         let cleared = d.clear.map_or(!when.holds(v), |c| c.holds(v));
         if cleared {
             self.triggered = false;
@@ -270,7 +270,7 @@ impl Machine {
     }
 }
 
-// --- amostragem (bloqueante; roda em spawn_blocking) -----------------------------------
+// --- sampling (blocking; runs in spawn_blocking) -----------------------------------
 
 pub fn sample(d: &SensorDef, paths: &PathPolicy) -> Result<f64, String> {
     match d.kind.as_str() {
@@ -278,20 +278,20 @@ pub fn sample(d: &SensorDef, paths: &PathPolicy) -> Result<f64, String> {
         "process" => sample_process(d),
         "sys" => sample_sys(d),
         "net" => sample_net(d),
-        k => Err(format!("kind '{k}' desconhecido")),
+        k => Err(format!("kind '{k}' unknown")),
     }
 }
 
 fn sample_file(d: &SensorDef, paths: &PathPolicy) -> Result<f64, String> {
-    // O caminho precisa estar numa pasta liberada (e fora da pasta de dados do satélite) A CADA amostra.
+    // The path must be in an allowed folder (and outside the satellite's data folder) ON EVERY sample.
     let p = match paths.resolve(&d.target, None) {
         Ok(p) => p,
-        // um caminho liberado que ainda não existe não é erro: `exists` = 0
+        // an allowed path that does not exist yet is not an error: `exists` = 0
         Err(e) => return paths_missing(d, paths).map_err(|()| e.to_string()),
     };
     let meta = match std::fs::metadata(&p) {
         Ok(m) => m,
-        Err(_) => return if d.metric == "exists" { Ok(0.0) } else { Err("não existe".into()) },
+        Err(_) => return if d.metric == "exists" { Ok(0.0) } else { Err("does not exist".into()) },
     };
     let age = |m: &std::fs::Metadata| {
         m.modified().ok().and_then(|t| SystemTime::now().duration_since(t).ok()).map_or(0.0, |x| x.as_secs_f64())
@@ -311,7 +311,7 @@ fn sample_file(d: &SensorDef, paths: &PathPolicy) -> Result<f64, String> {
     })
 }
 
-/// `exists` de um caminho dentro de uma raiz liberada, mas que ainda não existe.
+/// `exists` of a path inside an allowed root, but that does not exist yet.
 fn paths_missing(d: &SensorDef, paths: &PathPolicy) -> Result<f64, ()> {
     if d.metric != "exists" {
         return Err(());
@@ -331,7 +331,7 @@ fn sample_process(d: &SensorDef) -> Result<f64, String> {
     let mut s = System::new_with_specifics(RefreshKind::nothing().with_processes(kind)).map_err(|e| e.to_string())?;
     s.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
     let needle = d.target.to_lowercase();
-    // só o NOME do processo é lido; nunca a linha de comando nem o ambiente
+    // only the process NAME is read; never the command line nor the environment
     Ok(s.processes().values().filter(|p| p.name().to_string_lossy().to_lowercase().contains(&needle)).count() as f64)
 }
 
@@ -352,17 +352,17 @@ fn sample_sys(d: &SensorDef) -> Result<f64, String> {
             s.refresh_memory();
             let total = s.total_memory() as f64;
             if total <= 0.0 {
-                return Err("memória total indisponível".into());
+                return Err("total memory unavailable".into());
             }
             Ok((total - s.available_memory() as f64) / total * 100.0)
         }
         "disk_pct" => {
             let disks = Disks::new_with_refreshed_list().map_err(|e| e.to_string())?;
             let want = Path::new(&d.target);
-            let disk = disks.iter().find(|k| k.mount_point() == want).ok_or_else(|| format!("ponto de montagem '{}' não encontrado", d.target))?;
+            let disk = disks.iter().find(|k| k.mount_point() == want).ok_or_else(|| format!("mount point '{}' not found", d.target))?;
             let total = disk.total_space() as f64;
             if total <= 0.0 {
-                return Err("disco sem tamanho".into());
+                return Err("disk without size".into());
             }
             Ok((total - disk.available_space() as f64) / total * 100.0)
         }
@@ -380,9 +380,9 @@ fn sample_net(d: &SensorDef) -> Result<f64, String> {
     })
 }
 
-// --- emissão -------------------------------------------------------------------------------
+// --- emission -------------------------------------------------------------------------------
 
-/// Amostra, avança a máquina e, se houver evento, grava-o no spool. Devolve o payload emitido.
+/// Samples, advances the machine and, if there is an event, writes it to the spool. Returns the emitted payload.
 pub fn tick_one(d: &SensorDef, m: &mut Machine, paths: &PathPolicy, now: f64, data_dir: &Path) -> Result<Option<Value>, String> {
     let v = sample(d, paths)?;
     let Some(emit) = m.step(d, v, now) else { return Ok(None) };
@@ -405,7 +405,7 @@ struct Slot {
     last_err_log: Option<Instant>,
 }
 
-/// Laço dos sensores: recarrega `sensors.json` quando muda e amostra cada sensor no seu ritmo.
+/// Sensors loop: reloads `sensors.json` when it changes and samples each sensor at its own pace.
 pub async fn run(core: Arc<Core>) {
     let data_dir = core.data_dir.clone();
     let mut slots: HashMap<String, Slot> = HashMap::new();
@@ -421,8 +421,8 @@ pub async fn run(core: Arc<Core>) {
             loaded_mtime = mtime;
             match load(&data_dir) {
                 Ok(defs) => {
-                    // Mudou a lista com o satélite conectado: avisa o servidor sem esperar reconectar
-                    // (sem conexão, `send` é no-op e o próximo `hello` já leva a lista atual).
+                    // The list changed while the satellite is connected: tell the server without waiting to reconnect
+                    // (with no connection, `send` is a no-op and the next `hello` already carries the current list).
                     let list = announce_list(&defs);
                     if announced.as_ref() != Some(&list) {
                         if announced.is_some() {
@@ -432,7 +432,7 @@ pub async fn run(core: Arc<Core>) {
                     }
                     let mut next = HashMap::new();
                     for d in defs.into_iter().filter(|d| d.enabled) {
-                        // sensor inalterado mantém o estado (não redispara por causa de um reload)
+                        // unchanged sensor keeps its state (does not re-fire because of a reload)
                         let slot = match slots.remove(&d.name) {
                             Some(s) if s.def == d => s,
                             _ => Slot { def: d.clone(), machine: Machine::default(), next_due: Instant::now(), last_err_log: None },
@@ -441,10 +441,10 @@ pub async fn run(core: Arc<Core>) {
                     }
                     slots = next;
                     if !slots.is_empty() {
-                        crate::info!("sensores ativos: {}", slots.len());
+                        crate::info!("active sensors: {}", slots.len());
                     }
                 }
-                Err(errs) => crate::warn!("sensors.json recusado (mantendo a configuração anterior): {}", errs.join("; ")),
+                Err(errs) => crate::warn!("sensors.json rejected (keeping the previous configuration): {}", errs.join("; ")),
             }
         }
         let st = core.settings();
@@ -476,7 +476,7 @@ pub async fn run(core: Arc<Core>) {
                             Ok(id) => {
                                 let _ = core.audit.append(&json!({"event": "sensor_event", "sensor": def.name, "state": state, "value": v, "id": id}));
                             }
-                            Err(e) => crate::warn!("sensor {}: evento perdido: {e}", def.name),
+                            Err(e) => crate::warn!("sensor {}: event lost: {e}", def.name),
                         }
                     }
                 }
@@ -497,7 +497,7 @@ fn arg_value(args: &[String], name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
 }
 
-/// `sensor list` · `sensor check [nome]` (amostra uma vez e mostra valor/estado, sem emitir nada).
+/// `sensor list` · `sensor check [name]` (samples once and shows value/state, without emitting anything).
 pub fn cli(args: &[String]) -> Option<i32> {
     if args.first().map(String::as_str) != Some("sensor") {
         return None;
@@ -529,14 +529,14 @@ pub fn cli(args: &[String]) -> Option<i32> {
                     Ok(v) => println!("{}\tvalue={v}\twhen_holds={}", d.name, d.when.is_some_and(|c| c.holds(v))),
                     Err(e) => {
                         bad = true;
-                        println!("{}\tERRO {e}", d.name);
+                        println!("{}\tERROR {e}", d.name);
                     }
                 }
             }
             Some(i32::from(bad) * 3)
         }
         _ => {
-            eprintln!("uso: nexus-satellite sensor list | sensor check [nome]   (definições em {})", config_path(&data_dir).display());
+            eprintln!("usage: nexus-satellite sensor list | sensor check [name]   (definitions in {})", config_path(&data_dir).display());
             Some(2)
         }
     }
@@ -581,9 +581,9 @@ mod tests {
         let mut m = Machine::default();
         assert_eq!(m.step(&d, 50.0, 0.0), None);
         assert_eq!(m.step(&d, 95.0, 1.0), Some(Emit::Fired));
-        assert_eq!(m.step(&d, 99.0, 2.0), None); // edge: não repete
+        assert_eq!(m.step(&d, 99.0, 2.0), None); // edge: does not repeat
         assert_eq!(m.step(&d, 99.0, 9999.0), None);
-        assert_eq!(m.step(&d, 10.0, 10000.0), None); // sai sem emit_clear
+        assert_eq!(m.step(&d, 10.0, 10000.0), None); // leaves without emit_clear
         assert_eq!(m.step(&d, 95.0, 10001.0), Some(Emit::Fired)); // rearmou
     }
 
@@ -593,7 +593,7 @@ mod tests {
         let mut m = Machine::default();
         assert_eq!(m.step(&d, 95.0, 0.0), None);
         assert_eq!(m.step(&d, 95.0, 50.0), None);
-        assert_eq!(m.step(&d, 10.0, 55.0), None); // quebrou: recomeça a contagem
+        assert_eq!(m.step(&d, 10.0, 55.0), None); // broke: restarts the count
         assert_eq!(m.step(&d, 95.0, 56.0), None);
         assert_eq!(m.step(&d, 95.0, 115.0), None);
         assert_eq!(m.step(&d, 95.0, 116.0), Some(Emit::Fired));
@@ -604,10 +604,10 @@ mod tests {
         let d = SensorDef { clear: Some(lt(70.0)), emit_clear: true, ..def(gt(90.0)) };
         let mut m = Machine::default();
         assert_eq!(m.step(&d, 95.0, 0.0), Some(Emit::Fired));
-        // 80 já não satisfaz `when`, mas ainda não limpou: segue disparado, sem evento
+        // 80 no longer satisfies `when`, but has not cleared yet: stays fired, no event
         assert_eq!(m.step(&d, 80.0, 1.0), None);
         assert!(m.is_triggered());
-        assert_eq!(m.step(&d, 95.0, 2.0), None); // oscilar em torno do limiar não gera tempestade
+        assert_eq!(m.step(&d, 95.0, 2.0), None); // oscillating around the threshold does not generate a storm
         assert_eq!(m.step(&d, 60.0, 3.0), Some(Emit::Cleared));
         assert!(!m.is_triggered());
     }
@@ -642,14 +642,14 @@ mod tests {
             d.cooldown = 5;
         }));
         let net = SensorDef { name: "n".into(), kind: "net".into(), metric: "reachable".into(), target: "a b".into(), port: 80, when: Some(lt(1.0)), ..SensorDef::default() };
-        assert!(validate(&net).is_err()); // host com espaço
+        assert!(validate(&net).is_err()); // host with a space
         assert!(validate(&SensorDef { target: "example.com".into(), port: 0, ..net }).is_err());
     }
 
     #[test]
     fn load_reports_all_errors_and_duplicates() {
         let d = tempfile::tempdir().unwrap();
-        assert_eq!(load(d.path()).unwrap().len(), 0); // sem arquivo = nada
+        assert_eq!(load(d.path()).unwrap().len(), 0); // no file = nothing
         std::fs::write(
             config_path(d.path()),
             r#"{"sensors":[
@@ -659,7 +659,7 @@ mod tests {
         )
         .unwrap();
         let errs = load(d.path()).unwrap_err();
-        assert!(errs.iter().any(|e| e.contains("duplicado")));
+        assert!(errs.iter().any(|e| e.contains("duplicate")));
         assert!(errs.iter().any(|e| e.contains("metric 'nope'")));
         std::fs::write(config_path(d.path()), "{ broken").unwrap();
         assert!(load(d.path()).is_err());
@@ -676,9 +676,9 @@ mod tests {
         let mk = |target: &Path, metric: &str, when| SensorDef {
             name: "inbox".into(), kind: "file".into(), metric: metric.into(), target: target.to_string_lossy().into(), when: Some(when), ..SensorDef::default()
         };
-        // fora das pastas liberadas: erro, nunca valor
+        // outside the allowed folders: error, never a value
         assert!(sample(&mk(&outside.path().join("secret"), "size", gt(0.0)), &paths).is_err());
-        // dentro: conta entradas
+        // inside: counts entries
         let d = mk(&root_s, "count", Cond { op: Op::Ge, value: 2.0 });
         let mut m = Machine::default();
         std::fs::write(root_s.join("a"), "1").unwrap();
@@ -690,9 +690,9 @@ mod tests {
         let spool = crate::hooks::pending(data.path());
         assert_eq!(spool.len(), 1);
         assert_eq!(spool[0].hook, "sensor-inbox");
-        // caminho liberado que ainda não existe: exists = 0, sem erro
+        // an allowed path that does not exist yet: exists = 0, no error
         assert_eq!(sample(&mk(&root_s.join("later"), "exists", lt(1.0)), &paths).unwrap(), 0.0);
-        // `..` não escapa
+        // `..` does not escape
         assert!(sample(&mk(&root_s.join("../x"), "exists", lt(1.0)), &paths).is_err());
     }
 

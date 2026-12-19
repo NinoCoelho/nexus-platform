@@ -3,7 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-/** Cores só por token (claro/escuro): o tipo vira índice estável na paleta. */
+/** Colors by token only (light/dark): the type becomes a stable palette index. */
 const PALETTE = ["var(--accent)", "var(--attention)", "var(--warning)", "var(--success)", "var(--danger)", "var(--text-muted)", "var(--info)"];
 
 export function typeColor(t: string): string {

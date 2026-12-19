@@ -3,8 +3,8 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Gaveta de detalhe da skill: SKILL.md renderizado, metadados, segredos
-// necessários (cruzados com as credenciais do usuário) e estado ligado/desligado.
+// Skill detail drawer: rendered SKILL.md, metadata, required secrets
+// (cross-checked with the user's credentials) and on/off state.
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
@@ -16,7 +16,7 @@ import { useT, t as tr } from "../../i18n";
 import { catalogApi } from "./catalogApi";
 import { errText, exportSkillFile, skillsApi, type SkillDetail } from "./api";
 
-/** Rótulos de origem. Getters: resolvem o idioma no momento do uso (não no import). */
+/** Origin labels. Getters: resolve the language at time of use (not at import). */
 export const TRUST_LABEL: Record<string, string> = {
   get builtin() { return tr("skills.trust.builtin"); },
   get user() { return tr("skills.trust.user"); },
@@ -27,7 +27,7 @@ type Props = {
   name: string;
   enabled: boolean;
   togglable: boolean;
-  /** Muda ao salvar/editar — força recarregar o detalhe. */
+  /** Changes on save/edit — forces the detail to reload. */
   rev: number;
   onToggle: (enabled: boolean) => void;
   onEdit: (d: SkillDetail) => void;

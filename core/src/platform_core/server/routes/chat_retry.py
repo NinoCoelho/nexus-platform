@@ -3,15 +3,15 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Retry-with: reexecuta o último turno da sessão com override de raciocínio/roteamento.
+"""Retry-with: re-runs the session's last turn with a reasoning/routing override.
 
-``POST /chat/{session_id}/retry-with`` reaproveita o rollback existente
-(``DELETE /sessions/{id}/messages/last``) para tirar a última troca do histórico
-e delega a ``/chat/stream`` o novo turno, então devolve o mesmo SSE.
+``POST /chat/{session_id}/retry-with`` reuses the existing rollback
+(``DELETE /sessions/{id}/messages/last``) to remove the last exchange from the history
+and delegates the new turn to ``/chat/stream``, then returns the same SSE.
 
-Vínculo com o original: o store não guarda metadados por turno (exigiria
-migração de schema), então ``retry_of`` é ecoado no header ``X-Nexus-Retry-Of``
-e no primeiro frame SSE (``event: retry_of``), sem persistência.
+Link to the original: the store keeps no per-turn metadata (it would require a
+schema migration), so ``retry_of`` is echoed in the ``X-Nexus-Retry-Of`` header
+and in the first SSE frame (``event: retry_of``), with no persistence.
 """
 
 from __future__ import annotations
@@ -37,17 +37,17 @@ log = logging.getLogger(__name__)
 
 router = APIRouter()
 
-# Escada de raciocínio; "auto" e desconhecido não têm posição (sobem para "high").
+# Reasoning ladder; "auto" and unknown have no position (they step up to "high").
 _LADDER = ("off", "low", "medium", "high", "max")
 
-# Último raciocínio efetivo pedido por sessão (em memória, limitado): serve só
-# para resolver "higher". Após restart fica desconhecido e "higher" vira "high".
+# Last effective reasoning requested per session (in memory, bounded): only used
+# to resolve "higher". After a restart it is unknown and "higher" becomes "high".
 _LAST_REASONING: dict[str, str] = {}
 _LAST_REASONING_CAP = 512
 
 
 def remember_reasoning(session_id: str, level: str | None) -> None:
-    """Registra o raciocínio efetivo do turno (chamado por /chat/stream)."""
+    """Records the turn's effective reasoning (called by /chat/stream)."""
     if not level:
         return
     _LAST_REASONING.pop(session_id, None)
@@ -57,7 +57,7 @@ def remember_reasoning(session_id: str, level: str | None) -> None:
 
 
 def next_reasoning(last: str | None) -> str:
-    """Próximo nível acima de ``last``; desconhecido -> high; max permanece max."""
+    """Next level above ``last``; unknown -> high; max stays max."""
     if last not in _LADDER:
         return "high"
     return _LADDER[min(_LADDER.index(last) + 1, len(_LADDER) - 1)]
@@ -66,7 +66,7 @@ def next_reasoning(last: str | None) -> str:
 class RetryWithRequest(BaseModel):
     reasoning: Literal["auto", "off", "low", "medium", "high", "max", "higher"] | None = None
     routing: Literal["economy", "balanced", "performance", "local", "automatic"] | None = None
-    # O store não tem ids de turno: aceito por compatibilidade e ignorado (sempre o último).
+    # The store has no turn ids: accepted for compatibility and ignored (always the last).
     turn_id: str | None = None
 
 
@@ -95,7 +95,7 @@ async def retry_with(
     if session is None:
         raise HTTPException(status_code=404, detail=t("errors.sessions.not_found", locale))
 
-    # Todas as recusas vêm ANTES do rollback: nunca perder a mensagem por um 409 tardio.
+    # All refusals come BEFORE the rollback: never lose the message to a late 409.
     if is_clearing(session_id):
         raise _conflict("session_clearing", session_id, "the session context is being cleared")
     if get_running_turn(session_id) is not None:
@@ -124,8 +124,8 @@ async def retry_with(
     if reasoning == "higher":
         reasoning = next_reasoning(_LAST_REASONING.get(session_id))
 
-    # Reuso do rollback existente: remove a última troca (user + assistant/tool
-    # finais) e a journala para o history_recall.
+    # Reuse of the existing rollback: removes the last exchange (trailing user + assistant/tool
+    # messages) and journals it for history_recall.
     await rollback_last_message(session_id, store, locale)
 
     req = ChatRequest(

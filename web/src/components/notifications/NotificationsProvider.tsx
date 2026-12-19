@@ -4,9 +4,9 @@
 // Commercial use requires a separate license.
 
 /**
- * Camada de notificações do shell: um único canal SSE (GlobalEventsProvider) e
- * o estado derivado — histórico do sino, tarefas em execução, alarmes do
- * calendário e tarefas perdidas — exposto via `useNotifications()`.
+ * Shell notifications layer: a single SSE channel (GlobalEventsProvider) and
+ * the derived state — bell history, running tasks, calendar
+ * alarms and missed tasks — exposed via `useNotifications()`.
  */
 import { createContext, useContext, type ReactNode } from "react";
 import { GlobalEventsProvider, useGlobalEvents } from "../../hooks/useGlobalEvents";
@@ -25,7 +25,7 @@ interface NotificationsValue {
   jobs: ReturnType<typeof useRunningJobs>;
   alarms: ReturnType<typeof useCalendarAlarms>;
   missed: ReturnType<typeof useMissedTasks>;
-  /** Abre uma sessão no Chat (navegação do shell). */
+  /** Opens a session in Chat (shell navigation). */
   openSession: (sessionId: string) => void;
 }
 

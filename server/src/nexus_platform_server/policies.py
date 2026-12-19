@@ -3,21 +3,21 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Policies de roteamento (NAIE fase 2) — módulo puro, sem LLM e sem I/O.
+"""Routing policies (NAIE phase 2) — pure module, no LLM and no I/O.
 
-- classify_turn: sinais determinísticos do turno → (domínio, tier).
-- Presets de pesos economy/balanced/performance sobre
-  {quality, cost, latency, reliability}; `local` é filtro duro (não peso).
-- rank: filtros duros ANTES do score; cada candidato volta com score,
-  componentes e motivo de descarte.
+- classify_turn: deterministic signals of the turn → (domain, tier).
+- Weight presets economy/balanced/performance over
+  {quality, cost, latency, reliability}; `local` is a hard filter (not a weight).
+- rank: hard filters BEFORE the score; each candidate comes back with score,
+  components and discard reason.
 
-Latência e confiabilidade ainda não têm dado: entram como constantes neutras
-(NEUTRAL_LATENCY/NEUTRAL_RELIABILITY), iguais para todos, só para o contrato
-de pesos já estar no lugar. As fases 3/4 (audit/observabilidade) passam a
-alimentá-las com medições reais.
+Latency and reliability have no data yet: they enter as neutral constants
+(NEUTRAL_LATENCY/NEUTRAL_RELIABILITY), equal for all, only so the weights
+contract is already in place. Phases 3/4 (audit/observability) will
+feed them with real measurements.
 
-Os sinais de complexidade (constantes e regex) moram aqui e o llm_proxy os
-reutiliza em route_is_complex, cujo comportamento legado não muda."""
+The complexity signals (constants and regex) live here and llm_proxy
+reuses them in route_is_complex, whose legacy behavior does not change."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ from typing import Any, Callable, NamedTuple
 from .config import ModelEntry
 from .cost_estimator import TurnEstimate, estimate_cost
 
-# --- sinais (compartilhados com o roteador legado do llm_proxy) -------------------
+# --- signals (shared with llm_proxy's legacy router) -------------------
 
 COMPLEX_HINTS = (
     "analise",
@@ -97,7 +97,7 @@ def message_texts(messages: Any) -> str:
         content = msg.get("content")
         if isinstance(content, str):
             parts.append(content)
-        elif isinstance(content, list):  # multipart: junte os trechos textuais
+        elif isinstance(content, list):  # multipart: join the text parts
             for piece in content:
                 if isinstance(piece, dict) and isinstance(piece.get("text"), str):
                     parts.append(piece["text"])
@@ -105,8 +105,8 @@ def message_texts(messages: Any) -> str:
 
 
 def without_system(messages: Any) -> Any:
-    """Tira as mensagens system/developer: o prompt do agente é longo e igual em
-    todo turno, então não diz nada sobre a dificuldade do pedido."""
+    """Drops system/developer messages: the agent prompt is long and identical in
+    every turn, so it says nothing about the difficulty of the request."""
     if not isinstance(messages, list):
         return messages
     return [
@@ -155,17 +155,17 @@ def _classify_domain(text: str) -> str:
 
 
 def classify_turn(messages: Any) -> TurnSignal:
-    """Domínio e tier do turno, deterministico e sem LLM.
+    """Domain and tier of the turn, deterministic and LLM-free.
 
-    Domínio: olha a ÚLTIMA fala do usuário (cai no texto todo sem ela);
-    coding > reasoning > writing > general. Tier: pontuação por sinais —
-    qualquer sinal do roteador legado (código, análise, prompt longo) já vale
-    "complex", então o que o legado manda ao modelo complexo nunca cai abaixo
-    disso; histórico longo, passos múltiplos, stack trace e resultados de
-    ferramenta empurram para "advanced"."""
-    # O prompt de sistema do agente (milhares de caracteres, igual em todo turno)
-    # não diz nada sobre a dificuldade do pedido — fora do sinal. Sem isto, todo
-    # turno de agente caía em "advanced" e ia para o modelo mais caro.
+    Domain: looks at the user's LAST message (falls back to the whole text without it);
+    coding > reasoning > writing > general. Tier: score by signals —
+    any signal from the legacy router (code, analysis, long prompt) already counts as
+    "complex", so what the legacy sends to the complex model never falls below
+    that; long history, multiple steps, stack trace and tool results
+    push to "advanced"."""
+    # The agent's system prompt (thousands of characters, identical in every turn)
+    # says nothing about the difficulty of the request — out of the signal. Without this, every
+    # agent turn fell into "advanced" and went to the most expensive model.
     messages = without_system(messages)
     text = message_texts(messages)
     if not text:
@@ -207,11 +207,11 @@ def classify_turn(messages: Any) -> TurnSignal:
 
 # --- policies --------------------------------------------------------------------
 
-NEUTRAL_LATENCY = 0.5  # sem medição ainda (fase 3/4 alimenta)
+NEUTRAL_LATENCY = 0.5  # no measurement yet (phase 3/4 feeds it)
 NEUTRAL_RELIABILITY = 0.5  # idem
-NEUTRAL_QUALITY = 0.5  # qualidade desconhecida é neutra, nunca 0
+NEUTRAL_QUALITY = 0.5  # unknown quality is neutral, never 0
 
-# pesos somam 1; `local` ranqueia com os pesos de balanced entre os locais
+# weights sum to 1; `local` ranks with balanced's weights among the local ones
 POLICY_WEIGHTS: dict[str, dict[str, float]] = {
     "economy": {"quality": 0.20, "cost": 0.60, "latency": 0.10, "reliability": 0.10},
     "balanced": {"quality": 0.40, "cost": 0.35, "latency": 0.125, "reliability": 0.125},
@@ -229,19 +229,19 @@ TIER_POLICY = {
 
 
 def normalize_policy(name: str) -> str:
-    """Normaliza (minúsculas, alias local_only → local)."""
+    """Normalizes (lowercase, alias local_only → local)."""
     lowered = name.strip().lower()
     return POLICY_ALIASES.get(lowered, lowered)
 
 
 def policy_for_tier(tier: str) -> str:
-    """Tier de complexidade → policy do `auto`."""
+    """Complexity tier → `auto` policy."""
     return TIER_POLICY.get(tier, "balanced")
 
 
 class Candidate(NamedTuple):
-    """Modelo do catálogo + o que o ModelEntry não carrega: implantação
-    efetiva (local/cloud/private) e se está habilitado."""
+    """Catalog model + what ModelEntry does not carry: effective
+    deployment (local/cloud/private) and whether it is enabled."""
 
     entry: ModelEntry
     deployment: str
@@ -305,17 +305,17 @@ def rank(
     needs_vision: bool = False,
     reasoning: str | None = None,
 ) -> list[Scored]:
-    """Todos os candidatos com score/componentes/motivo de descarte.
+    """All candidates with score/components/discard reason.
 
-    Sobreviventes primeiro (score desc, nome asc — desempate determinístico),
-    depois os descartados por nome. Filtros duros antes do score: habilitado +
-    routing_enabled, gate de grupo (`allowed`), local (policy local mantém SÓ
-    deployment local), visão quando há imagem, nível de raciocínio pedido
-    (modelo sem reasoning_levels cai) e janela de contexto ≥ input estimado.
-    Custo vem do estimador e é normalizado (min-max) entre os sobreviventes;
-    custos iguais não discriminam (componente 1.0). Na policy local, sem
-    sobrevivente devolve lista VAZIA (fail-closed: o chamador responde 503,
-    nunca degrada para cloud). Policy desconhecida → ValueError."""
+    Survivors first (score desc, name asc — deterministic tie-break),
+    then the discarded by name. Hard filters before the score: enabled +
+    routing_enabled, group gate (`allowed`), local (local policy keeps ONLY
+    local deployment), vision when there is an image, requested reasoning level
+    (a model without reasoning_levels drops) and context window ≥ estimated input.
+    Cost comes from the estimator and is normalized (min-max) among the survivors;
+    equal costs do not discriminate (component 1.0). On local policy, with no
+    survivor it returns an EMPTY list (fail-closed: the caller answers 503,
+    never degrades to cloud). Unknown policy → ValueError."""
     policy = normalize_policy(policy)
     weights = POLICY_WEIGHTS.get(policy)
     if weights is None:
@@ -328,7 +328,7 @@ def rank(
         if reason is not None:
             dropped.append(Scored(cand.entry, discarded=reason))
             continue
-        # raciocínio só é cobrado de quem raciocina
+        # reasoning is only charged for those that reason
         rtokens = est.reasoning_tokens if cand.entry.reasoning_levels else 0
         survivors.append(
             Scored(
@@ -354,15 +354,15 @@ def rank(
         }
         s.score = sum(weights[k] * v for k, v in s.components.items())
 
-    # round evita que ruído de ponto flutuante quebre o desempate por nome
-    # Empate (sem preço/qualidade cadastrados todos pontuam igual): vale o modelo
-    # padrão do catálogo — a preferência já declarada do admin — e só depois o nome.
-    # Antes o desempate era só por nome, e "GLM" vencia "GLM-Flash" por ordem alfabética.
+    # round keeps floating-point noise from breaking the name tie-break
+    # Tie (with no price/quality registered everyone scores equal): the catalog's default
+    # model wins — the admin's already-declared preference — and only then the name.
+    # Before, the tie-break was by name only, and "GLM" beat "GLM-Flash" by alphabetical order.
     survivors.sort(key=lambda s: (-round(s.score, 9), not s.entry.default, s.entry.name))
     dropped.sort(key=lambda s: s.entry.name)
     return [*survivors, *dropped]
 
 
 def survivors(ranking: list[Scored]) -> list[Scored]:
-    """Só os candidatos que passaram nos filtros duros, em ordem de escolha."""
+    """Only the candidates that passed the hard filters, in order of choice."""
     return [s for s in ranking if s.discarded is None]

@@ -58,7 +58,7 @@ export function AssistantMsg({
   bot?: BotRef | null;
   tools?: ToolStep[];
   reasoning?: string;
-  /** Raciocínio ainda em curso: o rótulo varia enquanto o modelo pensa. */
+  /** Reasoning still in progress: the label varies while the model thinks. */
   reasoningLive?: boolean;
   hint?: RoutingHint | null;
 }) {
@@ -192,9 +192,9 @@ export function AssistantMsg({
   );
 }
 
-/** Linha de raciocínio: à esquerda as palavras que variam enquanto o modelo trabalha
- * (ou "Raciocínio ▸", que abre o texto); à direita, como o pedido foi lido
- * ("Entendi: código — um trabalho elaborado"), desde o início do turno. */
+/** Reasoning line: on the left the words that vary while the model works
+ * (or "Reasoning ▸", which opens the text); on the right, how the request was read
+ * ("Got it: code — an elaborate job"), from the start of the turn. */
 export function ThinkingRow({ text, live, hint }: { text?: string; live?: boolean; hint?: RoutingHint | null }) {
   const [open, setOpen] = useState(false);
   const { t } = useT();

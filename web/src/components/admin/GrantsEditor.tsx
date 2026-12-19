@@ -3,11 +3,11 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Editor de grants de uma credencial org: quem pode resolvê-la.
+// Grants editor for an org credential: who can resolve it.
 //
-// Mostra os grants agrupados por tipo (usuário / grupo / skill) com o nome
-// legível e permite adicionar escolhendo de uma lista pesquisável — nada de
-// digitar id de grupo ou nome de skill à mão.
+// Shows grants grouped by type (user / group / skill) with the
+// readable name and lets you add by picking from a searchable list — no
+// typing a group id or skill name by hand.
 
 import { useEffect, useMemo, useState } from "react";
 import { Layers, User, Wrench, X, Plus, AlertTriangle } from "lucide-react";
@@ -24,7 +24,7 @@ type Option = { id: string; label: string; hint?: string };
 const TYPES: GrantType[] = ["user", "plan", "skill"];
 const ICON = { user: User, plan: Layers, skill: Wrench } as const;
 
-// Universo de grupos/skills — estático o bastante para buscar uma vez por sessão.
+// Universe of groups/skills — static enough to fetch once per session.
 let universeCache: { groups: Option[]; skills: Option[] } | null = null;
 
 function useUniverse() {
@@ -78,7 +78,7 @@ export function GrantsEditor({
   const candidates = options[type].filter(
     (o) => !has({ subject_type: type, subject_id: o.id }) && (!term || o.label.toLowerCase().includes(term)),
   );
-  // skill pode não estar no catálogo ainda (credencial criada antes da skill)
+  // skill may not be in the catalog yet (credential created before the skill)
   const custom =
     type === "skill" && term && !options.skill.some((o) => o.id.toLowerCase() === term) && !has({ subject_type: "skill", subject_id: q.trim() })
       ? q.trim()
@@ -191,7 +191,7 @@ export function GrantsEditor({
   );
 }
 
-/** Resumo por tipo para a tabela: "2 usuários · 1 grupo". */
+/** Per-type summary for the table: "2 users · 1 group". */
 export function grantSummary(grants: Grant[], t: ReturnType<typeof useT>["t"]): string {
   const n = (tp: GrantType) => grants.filter((g) => g.subject_type === tp).length;
   const parts: string[] = [];

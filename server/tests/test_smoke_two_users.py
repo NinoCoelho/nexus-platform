@@ -3,17 +3,17 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Smoke da fase 1 — critério de saída do plano §5: 2 usuários concorrentes.
+"""Phase 1 smoke — exit criterion of plan §5: 2 concurrent users.
 
-Sobe gateway REAL (subprocesso uvicorn) + upstream LLM fake (uvicorn
-in-process) + workers nexus reais (subprocessos spawnados pelo supervisor).
+Starts a REAL gateway (uvicorn subprocess) + fake upstream LLM (in-process
+uvicorn) + real nexus workers (subprocesses spawned by the supervisor).
 
-Matriz do brief: bootstrap, convites, 2 usuários em paralelo, isolamento,
-ausência de tools locais no registry do worker, metering atribuído, fluxo
-de quota (gate → reset → gate → resets esgotados), revogação em 1 clique,
-convite one-time. Economia da quota (preço 30 $/Mtok, fake usage 6000
-tokens/chamada): real ≈ $0.18, est (com prompt do nexus) ≈ $0.30/chamada;
-quota mensal $2.00, gate semanal 25% ($0.50), reset libera $0.40 ≥ est.
+Brief matrix: bootstrap, invites, 2 users in parallel, isolation,
+no local tools in the worker registry, attributed metering, quota
+flow (gate → reset → gate → resets exhausted), 1-click revocation,
+one-time invite. Quota economics (price 30 $/Mtok, fake usage 6000
+tokens/call): real ≈ $0.18, est (with the nexus prompt) ≈ $0.30/call;
+monthly quota $2.00, weekly gate 25% ($0.50), reset frees $0.40 ≥ est.
 """
 
 from __future__ import annotations
@@ -102,7 +102,7 @@ default = true
             FAKE_KEY_ENV: FAKE_UPSTREAM_KEY,
         }
     )
-    log = open(tmp_path / "gateway.log", "wb")  # noqa: SIM115 — vive no teste
+    log = open(tmp_path / "gateway.log", "wb")  # noqa: SIM115 — lives in the test
     proc = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
@@ -120,7 +120,7 @@ default = true
     )
     gw = GatewayProcess(proc, port, data_dir)
     gw.fake_server = fake_server  # type: ignore[attr-defined]
-    gw.fake_calls = calls  # type: ignore[attr-defined] — debug do E2E
+    gw.fake_calls = calls  # type: ignore[attr-defined] — E2E debug
     gw.fake_calls = calls  # type: ignore[attr-defined]
     await wait_healthz(gw.base, timeout=60)
     return gw
@@ -133,10 +133,10 @@ async def _stop_gateway(gw: GatewayProcess) -> None:
             break
         await asyncio.sleep(0.2)
     if gw.proc.returncode is None:
-        # SIGKILL no teto: o supervisor.shutdown() do lifespan não chegou a
-        # rodar (ou foi interrompido) — os workers ficam órfãos (PPID 1),
-        # exatamente o vazamento observado em 2026-12-13. O pid files do ipc
-        # dir deste gateway são a fonte da verdade sobre o que ficou vivo.
+        # SIGKILL at the cap: the lifespan's supervisor.shutdown() did not get to
+        # run (or was interrupted) — the workers stay orphaned (PPID 1),
+        # exactly the leak observed on 2026-12-13. The pid files in this gateway's ipc
+        # dir are the source of truth about what stayed alive.
         gw.proc.kill()
     await stop_fake_llm(gw.fake_server)  # type: ignore[attr-defined]
     from nexus_platform_server.orphans import reap_orphans
@@ -193,9 +193,9 @@ async def _ensure_sid(client: httpx.AsyncClient, sid: str) -> str:
 async def _chat_until_quota(
     client: httpx.AsyncClient, max_attempts: int = 14
 ) -> tuple[bool, str | None]:
-    """Conversa até ver quota_exceeded nos frames. Retorna (bateu, gate)."""
+    """Chats until quota_exceeded shows up in the frames. Returns (hit, gate)."""
     for attempt in range(max_attempts):
-        frames, _sid = await stream_chat(client, f"mensagem {attempt}", model="platform-test")
+        frames, _sid = await stream_chat(client, f"message {attempt}", model="platform-test")
         for frame in frames:
             text = json.dumps(frame, ensure_ascii=False)
             if "quota_exceeded" not in text:
@@ -223,9 +223,9 @@ async def test_smoke_two_concurrent_users(tmp_path: Path):
             again = await anon.post(
                 "/auth/bootstrap", json={"email": "other@corp.com", "password": "pw123456"}
             )
-            assert again.status_code == 403  # bootstrap fechado
+        assert again.status_code == 403  # bootstrap closed
 
-        # --- 2. convites + aceite CONCORRENTE dos dois usuários ---------------
+        # --- 2. invites + CONCURRENT accept by both users ---------------------
         invite_a = await _invite(gw, master_token, "alice@corp.com", TEAM_PLAN)
         invite_b = await _invite(gw, master_token, "bob@corp.com", MONTHLY_PLAN)
         async with gw.client() as ca, gw.client() as cb:
@@ -239,11 +239,11 @@ async def test_smoke_two_concurrent_users(tmp_path: Path):
         bob_uid = await _user_id_for(gw, master_token, "bob@corp.com")
         assert alice_uid and bob_uid and alice_uid != bob_uid
 
-        # --- 3. turnos SIMULTÂNEOS + isolamento -------------------------------
+        # --- 3. SIMULTANEOUS turns + isolation --------------------------------
         async with gw.client(alice_token) as alice, gw.client(bob_token) as bob:
             (frames_a, sid_a), (frames_b, sid_b) = await asyncio.gather(
-                stream_chat(alice, "pergunta da alice", model="platform-test"),
-                stream_chat(bob, "pergunta do bob", model="platform-test"),
+                stream_chat(alice, "alice's question", model="platform-test"),
+                stream_chat(bob, "bob's question", model="platform-test"),
             )
             sid_a = await _ensure_sid(alice, sid_a)
             sid_b = await _ensure_sid(bob, sid_b)
@@ -261,21 +261,21 @@ async def test_smoke_two_concurrent_users(tmp_path: Path):
             cross = await alice.get(f"/api/sessions/{sid_b}")
             assert cross.status_code in (404, 400)
 
-        # --- 4. ausência de tools locais no registry do worker ----------------
+        # --- 4. no local tools in the worker registry -------------------------
         registry_file = gw.data_dir / "ipc" / f"{alice_uid}.registry.json"
         for _ in range(120):
             if registry_file.exists() and json.loads(registry_file.read_text())["tools"]:
                 break
             await asyncio.sleep(0.5)
-        assert registry_file.exists(), "worker não escreveu diagnósticos de registry"
+        assert registry_file.exists(), "worker did not write registry diagnostics"
         tools = json.loads(registry_file.read_text())["tools"]
         from nexus_platform_worker.local_tools import LOCAL_TOOLS
 
         leaked = LOCAL_TOOLS & set(tools)
-        assert not leaked, f"tools locais vazaram no worker do servidor: {leaked}"
-        assert "history_recall" in tools  # tool de servidor presente em todo build
+        assert not leaked, f"local tools leaked into the server worker: {leaked}"
+        assert "history_recall" in tools  # server tool present in every build
 
-        # --- 5. instance token obrigatório (nunca confia em X-User-Id) --------
+        # --- 5. instance token required (never trusts X-User-Id) --------------
         async with gw.client() as anon:
             r = await anon.post(
                 "/internal/llm/v1/chat/completions",
@@ -284,14 +284,14 @@ async def test_smoke_two_concurrent_users(tmp_path: Path):
             )
             assert r.status_code == 401
 
-        # --- 6. metering atribuído por usuário --------------------------------
+        # --- 6. metering attributed per user ----------------------------------
         async with gw.client(master_token) as master:
             usage = (await master.get("/admin/usage")).json()
             rows = {row["user_id"]: row for row in usage["rows"]}
             assert alice_uid in rows and bob_uid in rows
             assert rows[alice_uid]["cost_usd"] > 0 and rows[bob_uid]["cost_usd"] > 0
 
-        # --- 7. quota da alice: gate semanal → reset destrava → esgota --------
+        # --- 7. alice's quota: weekly gate → reset unlocks → exhausts ---------
         async with gw.client(alice_token) as alice:
             hit, gate = await _chat_until_quota(alice)
             assert hit, "alice deveria bater o gate semanal"
@@ -301,8 +301,8 @@ async def test_smoke_two_concurrent_users(tmp_path: Path):
             reset = await alice.post("/quota/reset")
             assert reset.status_code == 200, reset.text
             assert reset.json()["released_usd"] == pytest.approx(0.60)  # 20% × $3.00
-            # o reset DESTRVAVA: pelo menos a primeira chamada do turno passa
-            frames, _ = await stream_chat(alice, "apos reset", model="platform-test")
+            # the reset UNLOCKS: at least the turn's first call passes
+            frames, _ = await stream_chat(alice, "after reset", model="platform-test")
             assert "fake-reply" in json.dumps(frames, ensure_ascii=False), json.dumps(frames)[:400]
             hit2, gate2 = await _chat_until_quota(alice)
             assert hit2 and gate2 in ("weekly", "monthly")
@@ -310,7 +310,7 @@ async def test_smoke_two_concurrent_users(tmp_path: Path):
             assert denied.status_code == 409
             assert denied.json()["code"] == "quota_reset_resets_exhausted"
 
-        # --- 8. bob esgota o MÊS (gate 100% → rótulo monthly) ------------------
+        # --- 8. bob exhausts the MONTH (gate 100% → monthly label) -------------
         async with gw.client(bob_token) as bob:
             hit, gate = await _chat_until_quota(bob)
             assert hit, "bob deveria bater a quota mensal"
@@ -319,7 +319,7 @@ async def test_smoke_two_concurrent_users(tmp_path: Path):
             assert snap["unlimited"] is False
             assert snap["consumed_usd"] <= snap["allowance_usd"] + 0.40
 
-        # --- 9. revogação de sessão em 1 clique --------------------------------
+        # --- 9. session revocation in 1 click -----------------------------------
         async with gw.client(master_token) as master:
             sessions = (
                 await master.get("/admin/sessions", params={"user_id": alice_uid})
@@ -329,12 +329,12 @@ async def test_smoke_two_concurrent_users(tmp_path: Path):
             assert revoked.json()["revoked"] is True
         async with gw.client(alice_token) as alice:
             r = await alice.get("/api/sessions")
-            assert r.status_code == 401  # JWT curto + revogação ⇒ morto na hora
+            assert r.status_code == 401  # short JWT + revocation ⇒ dead immediately
 
-        # --- 10. convite one-time ----------------------------------------------
+        # --- 10. one-time invite -----------------------------------------------
         async with gw.client() as anon:
             reused = await anon.post(
-                "/auth/accept", json={"token": invite_a, "password": "outra"}
+                "/auth/accept", json={"token": invite_a, "password": "other"}
             )
             assert reused.status_code == 400
     finally:
@@ -342,7 +342,7 @@ async def test_smoke_two_concurrent_users(tmp_path: Path):
 
 
 async def test_worker_idle_eviction_respects_open_streams(tmp_path: Path):
-    """Spawn on-demand, graceful drain com SSE aberto, evicção por idle, re-spawn."""
+    """On-demand spawn, graceful drain with open SSE, idle eviction, re-spawn."""
     gw = await _start_gateway(tmp_path, idle_secs=6, sweep_secs=2)
     try:
         master_token = await _master_session(gw)
@@ -361,33 +361,33 @@ async def test_worker_idle_eviction_respects_open_streams(tmp_path: Path):
             return any(w["user_id"] == uid and w["alive"] for w in workers)
 
         async with gw.client(user_token) as user:
-            frames, sid = await stream_chat(user, "acorda worker", model="platform-test")
+            frames, sid = await stream_chat(user, "wake worker", model="platform-test")
             sid = await _ensure_sid(user, sid)
             assert sid
-            assert await workers_alive(), "worker não subiu on-demand"
+            assert await workers_alive(), "worker did not come up on demand"
 
-            # SSE aberto ⇒ graceful drain: não evicta mesmo após idle window
+            # open SSE ⇒ graceful drain: does not evict even after the idle window
             async with user.stream("GET", f"/api/chat/{sid}/events") as _stream:
                 await asyncio.sleep(12)
-                assert await workers_alive(), "worker evictado com SSE aberto (drain falhou)"
+                assert await workers_alive(), "worker evicted with open SSE (drain failed)"
 
-            # fechou + idle ⇒ evictado
+            # closed + idle ⇒ evicted
             for _ in range(40):
                 await asyncio.sleep(1)
                 if not await workers_alive():
                     break
-            assert not await workers_alive(), "worker não foi evictado após idle"
+            assert not await workers_alive(), "worker was not evicted after idle"
 
             # re-spawn on-demand
-            frames, sid2 = await stream_chat(user, "de novo", model="platform-test")
+            frames, sid2 = await stream_chat(user, "again", model="platform-test")
             assert sid2 or "fake-reply" in json.dumps(frames, ensure_ascii=False)
-            # o turno SERVIDO prova o on-demand; o listing tolera corrida de
-            # agendamento sob carga (janela de 10s)
+            # the SERVED turn proves on-demand; the listing tolerates a
+            # scheduling race under load (10s window)
             for _ in range(10):
                 if await workers_alive():
                     break
                 await asyncio.sleep(1)
-            assert await workers_alive(), "worker não voltou ao admin após re-spawn"
+            assert await workers_alive(), "worker did not return to the admin after re-spawn"
     finally:
         await _stop_gateway(gw)
 
@@ -401,7 +401,7 @@ def _pid_alive(pid: int) -> bool:
     except ProcessLookupError:
         return False
     except OSError:
-        return False  # EPERM seria 'vivo', mas o pid é filho deste teste
+        return False  # EPERM would be 'alive', but the pid is this test's child
 
 
 def _wait_pid_gone(pid: int, timeout: float = 8.0) -> bool:
@@ -417,12 +417,12 @@ def _wait_pid_gone(pid: int, timeout: float = 8.0) -> bool:
 
 @pytest.mark.timeout(300)
 async def test_gateway_sigkill_leaves_no_orphan_workers(tmp_path: Path):
-    """Vazamento de workers PPID 1 (observado 2026-12-13): quando o gateway é
-    morto SEM shutdown gracioso (SIGKILL no teto do teardown / crash),
-    ``supervisor.shutdown()`` não roda e os workers ficam órfãos. O teardown
-    reapa os pid files do gateway morto — prova determinística dos dois
-    lados: o worker sobrevive ao kill do gateway (o vazamento) e o reap do
-    teardown o mata."""
+    """Leak of PPID 1 workers (observed 2026-12-13): when the gateway is
+    killed WITHOUT a graceful shutdown (SIGKILL at the teardown cap / crash),
+    ``supervisor.shutdown()`` does not run and the workers are left orphaned. The teardown
+    reaps the dead gateway's pid files — deterministic proof of both
+    sides: the worker survives the gateway kill (the leak) and the teardown
+    reap kills it."""
     from nexus_platform_server.orphans import reap_orphans
 
     gw = await _start_gateway(tmp_path, tool_script=[{"content": "ok"}])
@@ -430,26 +430,26 @@ async def test_gateway_sigkill_leaves_no_orphan_workers(tmp_path: Path):
     try:
         master_token = await _master_session(gw)
         async with gw.client(master_token) as master:
-            await stream_chat(master, "acorda worker", model="platform-test")
+            await stream_chat(master, "wake worker", model="platform-test")
 
         pid_files = list(ipc_dir.glob("*.pid"))
-        assert pid_files, "worker não deixou pid file"
+        assert pid_files, "worker did not leave a pid file"
         pid = int(pid_files[0].read_text(encoding="utf-8").strip())
-        assert _pid_alive(pid), "worker não está vivo após o turno"
+        assert _pid_alive(pid), "worker is not alive after the turn"
 
-        # O caminho que vaza: gateway morto SEM shutdown (SIGKILL direto).
+        # The leaking path: gateway killed WITHOUT shutdown (direct SIGKILL).
         gw.proc.kill()
         await gw.proc.wait()
         await stop_fake_llm(gw.fake_server)  # type: ignore[attr-defined]
 
-        # O worker sobrevive órfão (reparented para init/launchd)…
+        # The worker survives as an orphan (reparented to init/launchd)…
         assert _pid_alive(pid), (
-            "worker morreu sozinho — o cenário de vazamento não se reproduziu"
+            "worker died on its own — the leak scenario did not reproduce"
         )
 
-        # …e o reap do teardown o mata (SIGTERM → carência → SIGKILL).
+        # …and the teardown reap kills it (SIGTERM → grace period → SIGKILL).
         reap_orphans(ipc_dir)
-        assert _wait_pid_gone(pid), "reap do teardown não matou o worker órfão"
+        assert _wait_pid_gone(pid), "teardown reap did not kill the orphan worker"
     finally:
-        # Se o teste falhou antes do reap, não deixar órfão para trás.
+        # If the test failed before the reap, don't leave an orphan behind.
         reap_orphans(ipc_dir)

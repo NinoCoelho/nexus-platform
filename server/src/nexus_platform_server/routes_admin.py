@@ -3,8 +3,8 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""/admin — backoffice (master only): convites, planos, usuários, sessões,
-devices, uso, reset de quota e status de workers."""
+"""/admin — backoffice (master only): invites, plans, users, sessions,
+devices, usage, quota reset and worker status."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from .auth import Principal
 from .errors import ApiProblem
-from .routes_groups import GroupPayload as PlanPayload  # compat: planos = grupos
+from .routes_groups import GroupPayload as PlanPayload  # compat: plans = groups
 from .routes_groups import create_group, list_groups, user_row
 from .security import gen_token, sha256_hex
 
@@ -41,7 +41,7 @@ class InvitePayload(BaseModel):
 
 @router.post("/plans")
 def create_plan(payload: PlanPayload, request: Request) -> dict[str, Any]:
-    """Compat: "planos" viraram grupos — mesma implementação de /admin/groups."""
+    """Compat: "plans" became groups — same implementation as /admin/groups."""
     return create_group(payload, request)
 
 
@@ -80,15 +80,15 @@ def list_invites(request: Request) -> list[dict[str, Any]]:
 def list_users(request: Request) -> list[dict[str, Any]]:
     _master(request)
     store = request.app.state.platform.store
-    # Quota/skills são do GRUPO — a linha carrega a associação resolvida
+    # Quota/skills belong to the GROUP — the row carries the resolved association
     # (group_id/group_name) e nenhum knob individual.
     return [user_row(store, u) for u in store.list_users()]
 
 
 @router.post("/users/{user_id}/revoke-sessions")
 def revoke_user_sessions(user_id: str, request: Request) -> dict[str, Any]:
-    """Revoga todas as sessões ativas do usuário (ação rápida da linha /
-    diálogo do usuário na UI)."""
+    """Revokes all of the user's active sessions (quick action from the row /
+    user dialog in the UI)."""
     _master(request)
     store = request.app.state.platform.store
     if store.get_user(user_id) is None:
@@ -104,8 +104,8 @@ class ResetPayload(BaseModel):
 def create_password_reset(
     user_id: str, request: Request, payload: ResetPayload | None = None
 ) -> dict[str, Any]:
-    """Gera um link de uso único para o usuário definir nova senha (não há envio
-    de e-mail: o master repassa o link). Só o hash do token fica no banco."""
+    """Generates a single-use link for the user to set a new password (no email
+    is sent: the master passes the link on). Only the token hash stays in the DB."""
     principal = _master(request)
     store = request.app.state.platform.store
     user = store.get_user(user_id)
@@ -155,8 +155,8 @@ def list_devices(request: Request) -> list[dict[str, Any]]:
 
 @router.put("/credentials")
 def put_credential(payload: CredentialPayload, request: Request) -> dict[str, Any]:
-    """Escopo user (do master) ou org — resolvedo server-side no redeem
-    (§7: credenciais org nunca vazam pro cliente fora do ticket)."""
+    """User scope (from the master) or org — resolved server-side at redeem
+    (§7: org credentials never leak to the client outside the ticket)."""
     principal = _master(request)
     platform = request.app.state.platform
     from .security import fernet_for
@@ -202,8 +202,8 @@ description: {description}
 
 @router.post("/skills/org")
 def promote_org_skill(payload: OrgSkillPayload, request: Request) -> dict[str, Any]:
-    """Promove uma skill para org (§7): cria/atualiza no diretório org do
-    gateway; usuários recebem via grant + sync no spawn do worker."""
+    """Promotes a skill to org (§7): creates/updates in the gateway's
+    org directory; users receive it via grant + sync at worker spawn."""
     _master(request)
     platform = request.app.state.platform
     org_dir = platform.config.data_dir / "org-skills" / payload.name
@@ -268,7 +268,7 @@ def revoke_org_skill(name: str, user_id: str, request: Request) -> dict[str, Any
 
 @router.post("/devices")
 def create_device(payload: DevicePayload, request: Request) -> dict[str, Any]:
-    """Mint de device token — o valor aparece UMA VEZ (hash no DB)."""
+    """Mint of a device token — the value appears ONCE (hash in the DB)."""
     principal = _master(request)
     store = request.app.state.platform.store
     device_id = f"dev-{uuid.uuid4().hex[:10]}"
@@ -303,8 +303,8 @@ def usage(
     start: str | None = None,
     end: str | None = None,
 ) -> dict[str, Any]:
-    """Agregado por usuário; start/end (ISO) recortam a janela — o diálogo
-    do usuário pede o mês corrente."""
+    """Aggregate per user; start/end (ISO) crop the window — the user
+    dialog asks for the current month."""
     _master(request)
     return request.app.state.platform.store.usage_summary(
         user_id, start_iso=start, end_iso=end
@@ -333,10 +333,10 @@ def workers(request: Request) -> list[dict[str, Any]]:
 
 @router.post("/workers/{user_id}/restart")
 async def restart_worker(user_id: str, request: Request, force: bool = False) -> dict[str, str]:
-    """Encerra o worker do usuário; sobe de novo no próximo uso.
+    """Stops the user's worker; comes back up on next use.
 
-    409 ``worker_busy`` se há turno em andamento (use ``?force=true`` para
-    encerrar mesmo assim).
+    409 ``worker_busy`` if a turn is in progress (use ``?force=true`` to
+    stop anyway).
     """
     _master(request)
     result = await request.app.state.platform.supervisor.restart(user_id, force=force)
