@@ -7,7 +7,7 @@
 
 ## Ownership
 - [ ] Copyright owner confirmed (Idemir Dias Coelho). Git history shows one author (404 + 5 commits, two display names, same email). Confirm both identities are the owner.
-- [ ] Contributors identified (none external found in git history)
+- [x] Contributors identified: none external (git history and owner confirmation, 2026-12-18)
 - [ ] Contractor / employer IP assignments verified (any code written while employed or for a client, including at OPEX?)
 - [ ] External code ownership verified: `core/skills/*` bundled from other projects (e.g. `heygen-skills`, MIT, HeyGen) — see audit
 - [ ] **Legacy `/nexus` repo** (github.com/NinoCoelho/nexus) belongs to the owner, who confirmed this code will replace it in that repo. Findings (read-only check):
