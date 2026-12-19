@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#0f5c57" />
+    <title>Nexus Platform</title>
+    <script type="module" crossorigin src="/assets/index-BUT4YEP8.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-T_LtOROB.css">
+  </head>
+  <body>
+    <div id="root">
+    <div style="font-family: system-ui; padding: 2rem; color: #71717a;">
+      Carregando o Nexus Platform… se esta mensagem persistir, faça um hard refresh
+      (Cmd/Ctrl+Shift+R).
+    </div>
+  </div>
+  <script>
+    // superfície de erro visível — página em branco nunca fica muda
+    window.addEventListener("error", function (e) {
+      var el = document.getElementById("nxp-boot-error");
+      if (!el) {
+        el = document.createElement("div");
+        el.id = "nxp-boot-error";
+        el.style.cssText =
+          "position:fixed;bottom:12px;left:12px;right:12px;background:#2c0b0b;color:#fca5a5;"+
+          "border:1px solid #7b2c34;border-radius:8px;padding:12px;font:13px/18px monospace;z-index:9999;white-space:pre-wrap";
+        (document.getElementById("root") || document.body).appendChild(el);
+      }
+      el.textContent += (el.textContent ? "\n" : "") + (e.message || e.type) + " @ " + (e.filename || "?") + ":" + (e.lineno || "?");
+    });
+  </script>
+  </body>
+</html>
