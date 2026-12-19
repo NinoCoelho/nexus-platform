@@ -63,3 +63,6 @@ npm-debug.log*
 *.swp
 .idea/
 .vscode/settings.json
+
+# Plano de negócio / precificação (interno, não publicar)
+docs/nexus-platform-plano-negocio-icp-gtm-precificacao.pdf
