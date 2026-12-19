@@ -84,6 +84,11 @@ def vault_index_db() -> Path:
     return _base() / "vault_index.sqlite"
 
 
+def csv_cache_dir() -> Path:
+    """Derived Parquet copies of vault CSVs (see ``vault_csv``). Safe to delete."""
+    return _base() / "cache" / "csv-parquet"
+
+
 def vault_meta_db() -> Path:
     return _base() / "vault_meta.sqlite"
 

@@ -13,14 +13,21 @@ from disk via ``read_csv_auto``.
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
+import logging
+import os
 import re
+import time
+import uuid
 from pathlib import Path
 from typing import Any
 
 import duckdb
 
-from . import vault
+from . import home, vault
+
+log = logging.getLogger(__name__)
 
 _MAX_EDITABLE_BYTES = 50 * 1024 * 1024  # 50MB hard cap on UI edits
 
@@ -77,7 +84,81 @@ def _has_pytz() -> bool:
     return _PYTZ_AVAILABLE
 
 
+# ── Parquet cache ─────────────────────────────────────────────────────────────
+# Every call used to re-sniff and re-parse the whole CSV. For files above
+# ``_PARQUET_MIN_BYTES`` we convert once to a Parquet file keyed by
+# (path, mtime_ns, size) and point the ``t`` view at that. The Parquet is
+# written from the exact view ``_register_csv`` builds, so column types are
+# identical to the direct-CSV path. Any failure falls back to reading the CSV.
+# Editing the CSV changes the key; stale entries are pruned LRU-style.
+
+_PARQUET_MIN_BYTES = 1_000_000
+_PARQUET_CACHE_MAX_BYTES = 2 * 1024**3
+_PARQUET_CACHE_MAX_FILES = 200
+
+
+def _parquet_for(full: Path) -> Path | None:
+    tmp: Path | None = None
+    try:
+        st = full.stat()
+        if st.st_size < _PARQUET_MIN_BYTES:
+            return None
+        key = hashlib.sha1(
+            f"{full.as_posix()}|{st.st_mtime_ns}|{st.st_size}".encode("utf-8")
+        ).hexdigest()[:24]
+        cache = home.csv_cache_dir()
+        target = cache / f"{key}.parquet"
+        if target.exists():
+            os.utime(target, None)  # LRU touch
+            return target
+        cache.mkdir(parents=True, exist_ok=True)
+        tmp = cache / f"{key}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
+        con = _connect()
+        try:
+            _register_csv(con, full, "t")
+            con.execute(f"COPY t TO {_sql_str(tmp.as_posix())} (FORMAT PARQUET)")
+        finally:
+            con.close()
+        os.replace(tmp, target)
+        _prune_parquet_cache(cache)
+        return target
+    except Exception as exc:  # noqa: BLE001 - cache is best-effort
+        log.debug("vault_csv: parquet cache skipped for %s: %s", full, exc)
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+        return None
+
+
+def _prune_parquet_cache(cache: Path) -> None:
+    try:
+        entries = sorted(
+            ((p.stat().st_mtime, p.stat().st_size, p) for p in cache.glob("*.parquet")),
+            key=lambda e: e[0],
+        )
+        total = sum(e[1] for e in entries)
+        while entries and (total > _PARQUET_CACHE_MAX_BYTES or len(entries) > _PARQUET_CACHE_MAX_FILES):
+            _, size, victim = entries.pop(0)
+            victim.unlink(missing_ok=True)
+            total -= size
+        for stale in cache.glob("*.tmp"):  # crashed writers
+            if time.time() - stale.stat().st_mtime > 3600:
+                stale.unlink(missing_ok=True)
+    except OSError as exc:
+        log.debug("vault_csv: parquet cache prune failed: %s", exc)
+
+
 def _register(con: duckdb.DuckDBPyConnection, full: Path, view: str = "t") -> None:
+    pq = _parquet_for(full)
+    if pq is not None:
+        con.execute(
+            f"CREATE OR REPLACE VIEW {view} AS "
+            f"SELECT * FROM read_parquet({_sql_str(pq.as_posix())})"
+        )
+        return
+    _register_csv(con, full, view)
+
+
+def _register_csv(con: duckdb.DuckDBPyConnection, full: Path, view: str = "t") -> None:
     # read_csv_auto sniffs delimiter, header, and types. DuckDB does not
     # accept prepared parameters in DDL, so we inline the path as an escaped
     # string literal — the path was already validated by _resolve.
