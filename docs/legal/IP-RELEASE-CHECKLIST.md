@@ -13,10 +13,23 @@
 > - Internal references (private plan paths, `docs/` briefs, `tasks/`, agent `CLAUDE.md` files) are public. Review for sensitive content.
 > - ~~No LICENSE on the default branch~~ — resolved by PR #7 (draft license installed on `main`; it remains a draft pending legal review).
 
+## Progress log (what is done, as of 2026-12-19)
+
+- **Repository prepared** (PR #7, #8): draft `LICENSE` (Nexus Community License 1.0), `NOTICE`, `COMMERCIAL.md`, `CONTRIBUTING.md`, `CLA.md`, `SECURITY.md`, `THIRD_PARTY.md`, dependency license audit, README licensing section and badges, `.gitignore` hardening, package license metadata.
+- **Copyright headers** installed on original source files (platform core, server, worker, web, admin, satellite, iOS, Chrome, scripts). Intentionally **not** stamped: legacy `core/src/nexus/`, `core/skills/`, vendored/generated/minified files, and about a dozen files whose text mentions "generated" (listed in PR #7's report; review for authorship).
+- **CI guard** (`ip-guard` workflow, `scripts/check-ip.sh`): required legal files present, no "open source" branding for Nexus, no `®`, secret patterns, gitleaks on pull requests. Passing on `main`.
+- **Owner decisions recorded** (2026-12-18/19), written into the LICENSE/CLA drafts and still pending counsel's wording: non-profit and government use needs a Commercial License; free non-commercial redistribution; 30-day cure for a first curable breach; 90-day evaluation per organization (affiliates count once); CLA as broad license plus assignment fallback; no change date in 1.0; Delaware governing law.
+- **Repository language** is English (PR #8) except pt-BR/es locales, agent prompts and classifier fixtures (kept on purpose); Master bot prompt translated (PR #10).
+- **Business-plan PDF** removed from the tree (PR #7); still in history.
+- **Legacy `nexus` repo**: `.mailmap` added and pushed (one author identity in `git shortlog`); BSL 1.1 status documented above.
+- **Site**: licensing page and source-available wording merged in the private site repo; URL allowlist fixed. (Site details are tracked in that repo, not here.)
+
+**Still open and blocking:** everything unchecked below, plus iOS build and tests (Swift edits from the English translation are unbuilt) and a manual test of the Master bot with a live model in Portuguese and English.
+
 ## Ownership
-- [ ] Copyright owner confirmed (Idemir Dias Coelho). Git history shows one author (404 + 5 commits, two display names, same email). Confirm both identities are the owner.
+- [x] Copyright owner confirmed: Idemir Dias Coelho (owner confirmation 2026-12-18; the `NinoCoelho`, `Nino Coelho` and corporate-email identities in history are the owner)
 - [x] Contributors identified: none external (git history and owner confirmation, 2026-12-18)
-- [ ] Contractor / employer IP assignments verified (any code written while employed or for a client, including at OPEX?)
+- [ ] Contractor / employer IP assignments verified (any code written while employed or for a client, including at OPEX?). The owner states the `corp.aepsc.com` commits were their own work from a former employer account and are unrelated to that employer; this still needs the employment contract / IP clause to be checked by counsel.
 - [ ] External code ownership verified: `core/skills/*` bundled from other projects (e.g. `heygen-skills`, MIT, HeyGen) — see audit
 - [ ] **Legacy `/nexus` repo** (github.com/NinoCoelho/nexus) belongs to the owner, who confirmed this code will replace it in that repo. Findings (read-only check):
   - It is **not OSI open source**: it is under **Business Source License 1.1** (licensor "Nino Coelho", change date **2040-05-04**, change license **Apache-2.0**, additional use grant allows production use except competing hosted/multi-tenant services). The older note in `tasks/lessons.md` calling it "open source" is inaccurate.
@@ -31,11 +44,11 @@
 - [ ] Community License reviewed by attorney (all `TODO(LEGAL)` resolved)
 - [ ] Commercial licensing model reviewed
 - [ ] CLA reviewed
-- [ ] Dependency licenses audited (`DEPENDENCY-LICENSE-AUDIT.md`; every REVIEW / HIGH RISK / UNKNOWN item resolved)
+- [ ] Dependency licenses audited (`DEPENDENCY-LICENSE-AUDIT.md`; every REVIEW / HIGH RISK / UNKNOWN item resolved). **Inventory done** (1,641 items: 1,599 LOW, 34 REVIEW, 5 HIGH RISK, 3 UNKNOWN); **resolution pending**, starting with `piper-tts` (GPL-3.0).
 - [ ] Commercial and security contacts configured (commercial: contact@nexus-platform.app, done; `[SECURITY CONTACT TO BE ADDED]` still open)
 
 ## Copyright
-- [ ] Copyright notices installed (headers on original source)
+- [x] Copyright notices installed (headers on original source; see the progress log for exclusions)
 - [ ] Source ownership reviewed (files reported as uncertain)
 - [ ] U.S. Copyright Office registration prepared / completed
 
@@ -62,22 +75,22 @@ Public disclosure may affect patent rights (deadlines vary by country). Before p
 - [ ] Decision made regarding any filings
 
 ## Security
-- [ ] Secrets scan completed (manual regex pass: no live credentials in tracked files; only test fixtures. Run gitleaks/trufflehog on the full history before release)
+- [ ] Secrets scan completed (done so far: manual regex pass found no live credentials, only test fixtures; gitleaks runs in CI on every pull request and passes. **Still to do:** run gitleaks/trufflehog on the full history locally before release)
 - [ ] Exposed credentials rotated (none found; re-verify after the full-history scan)
 - [ ] Git history reviewed (no `.env`/key files ever added; history NOT rewritten)
 - [ ] Hard-coded local paths, internal hostnames and demo hostnames reviewed
 - [ ] Security contact configured
 
 ## Repository
-- [ ] README updated
-- [ ] LICENSE installed
-- [ ] NOTICE installed
-- [ ] COMMERCIAL.md installed
-- [ ] CONTRIBUTING.md installed
-- [ ] CLA.md installed
-- [ ] THIRD_PARTY.md installed
-- [ ] SECURITY.md installed
-- [ ] .gitignore reviewed
+- [x] README updated
+- [x] LICENSE installed (draft, legal review pending)
+- [x] NOTICE installed
+- [x] COMMERCIAL.md installed
+- [x] CONTRIBUTING.md installed
+- [x] CLA.md installed (draft, legal review pending)
+- [x] THIRD_PARTY.md installed
+- [x] SECURITY.md installed (security contact is still a placeholder)
+- [x] .gitignore reviewed
 - [ ] Internal docs reviewed for material not meant to be public (`docs/`, `tasks/`, `CLAUDE.md`, `core/CLAUDE.md`, private plan paths)
 - [x] `tasks/lessons.md` / agent memory rule "never suggest the code is available" updated to match the decision
 
