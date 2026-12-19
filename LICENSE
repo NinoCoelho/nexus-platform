@@ -75,11 +75,18 @@ TODO(LEGAL): Confirm wording, and define "educational institution" and
 Commercial organizations MAY download, install and run Nexus to evaluate
 it, without a Commercial License, subject to all of the following:
 
-a. **Duration**: a proposed period of **90 consecutive days** per
-   organization, starting on first installation. TODO(LEGAL): The 90-day
-   figure is a business proposal and requires legal and business review.
-   Counsel to decide whether the period may be extended in writing, and
-   how it is measured across affiliates.
+a. **Duration**: **90 consecutive days** per organization, starting on the
+   first installation or first use by anyone in that organization,
+   whichever comes first. The period is counted once for the organization
+   and all entities under its common control; uninstalling and
+   reinstalling, or moving between affiliates, does not restart it. The
+   Licensor may extend the period in writing (an email suffices) on
+   request, for example while a Commercial License is being negotiated.
+   A new evaluation period may start only for a new major version of
+   Nexus, and only after the previous period has ended.
+   TODO(LEGAL): PROPOSED terms (owner asked for a draft, 2026-12-19): the
+   90-day figure, the affiliate rule and the per-major-version restart
+   need legal and business review, including how "first use" is proven.
 b. **Purpose**: evaluation and proof-of-concept only: assessing fit,
    security, performance and integration. No Production Use, no
    processing of live customer data, and no delivery of the evaluation
@@ -213,10 +220,11 @@ INCIDENTAL OR CONSEQUENTIAL. TODO(LEGAL): Review caps and exclusions.
 ## 14. General
 
 - **Governing law and venue**: the laws of the United States and of the
-  State of **[DELAWARE or NEW YORK — TO BE CONFIRMED]**, with the state and
-  federal courts located there as the exclusive venue (owner's preference,
-  2026-12-18). TODO(LEGAL): Counsel to choose the state and to review this
-  choice, given that the Licensor is an individual resident in Brazil, and
+  State of **Delaware**, with the state and federal courts located in
+  Delaware as the exclusive venue (owner chose United States law on
+  2026-12-18; Delaware is PROPOSED here as the usual choice for software
+  licenses, New York being the alternative). TODO(LEGAL): Counsel to
+  confirm the state and to review this choice, given that the Licensor is an individual resident in Brazil, and
   mandatory consumer or local law that may apply regardless.
 - **Entire agreement and severability**: TODO(LEGAL).
 - **Reservation of rights**: all rights not expressly granted are reserved
@@ -226,8 +234,15 @@ INCIDENTAL OR CONSEQUENTIAL. TODO(LEGAL): Review caps and exclusions.
 - **Version**: "Nexus Community License 1.0". The Licensor may publish
   new versions; code already received stays under the version it was
   received under, unless the Licensor says otherwise.
-  TODO(LEGAL): Decide whether older versions convert to another license
-  after a time (a "change date") — not currently intended.
+  Version 1.0 has **no change date**: it does not convert to another
+  license over time. (Separate matter: earlier releases of the legacy
+  `nexus` repository were published under Business Source License 1.1 and
+  keep that license, which converts to Apache-2.0 on 2040-05-04 for those
+  releases only.)
+  TODO(LEGAL): PROPOSED position. Counsel to weigh whether a future
+  version should add a change date (for example, a version converting to
+  a permissive license several years after its release) to build trust
+  with the community, against the cost to commercial licensing.
 
 ---
 

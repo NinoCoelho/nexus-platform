@@ -44,3 +44,15 @@ Commercial use requires a separate license.
 ```
 
 Never on: third-party or vendored code, generated files, lockfiles, build output, minified files, external assets, files where a header breaks parsing, or files of uncertain authorship.
+
+## Proposed positions (draft for counsel, 2026-12-19)
+
+These resolve the items the owner left open. Each is a **proposal**, written into the LICENSE/CLA drafts and marked `TODO(LEGAL)`.
+
+| Item | Proposed position | Why | Alternative |
+|---|---|---|---|
+| Evaluation period | 90 days per organization (affiliates under common control count once), starting at first use; written extension allowed; new period only for a new major version | Long enough for a real proof of concept; the affiliate rule stops "reset by reinstalling" | 30 or 60 days; or one period per product, ever |
+| CLA structure | Broad non-exclusive license + conditional assignment fallback + moral-rights waiver | Moral rights are inalienable in Brazil; a license covers relicensing and dual-licensing without scaring contributors | Mandatory full assignment (strongest for the Owner, hardest to get contributors to sign) |
+| Change date | None in 1.0 | Keeps commercial licensing valuable; legacy BSL releases keep their own 2040 conversion | Add a rolling change date (e.g. each version converts to a permissive license N years after release) |
+| Governing law | State of Delaware, USA | Standard, predictable contract law for software licenses | New York; or Brazil (if the Owner prefers a home forum) |
+| Master bot prompt (`web/src/components/chat/bots.tsx`) | Not changed in this PR. Proposal: translate it to English and replace "answer in Portuguese" with "reply in the user's language", then test it in Portuguese | It is product behavior, so it needs an actual test, not a text swap | Leave it in Portuguese |
