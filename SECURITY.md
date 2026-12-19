@@ -4,7 +4,9 @@
 
 Please report suspected vulnerabilities privately to:
 
-**[SECURITY CONTACT TO BE ADDED]**
+**[contact@nexus-platform.app](mailto:contact@nexus-platform.app)**
+
+Put "SECURITY" in the subject line so it is triaged first. Please do not use public issues or pull requests for vulnerabilities.
 
 Include what you found, affected component and version, reproduction steps,
 and impact. Do not include real customer data or credentials.
