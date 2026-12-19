@@ -9,7 +9,7 @@
 >
 > **Urgent while public:**
 > - ~~Business plan PDF tracked in the repo~~ — **removed from the tree** (PR #7, merged; the file is now git-ignored and kept only locally). It **remains in git history** (added in commit `5434679`) and in any clone or fork made before the removal, so treat its contents (ICP, go-to-market, pricing) as already disclosed. Remaining decision for the owner: accept that, or rewrite history and force-push (changes every commit hash; breaks forks and clones; not done).
-> - `piper-tts` (GPL-3.0) is imported in-process; resolve per `DEPENDENCY-LICENSE-AUDIT.md` before distributing builds.
+> - `piper-tts` (GPL-3.0): **mitigated 2026-12-19** — moved to an optional extra (`uv sync --extra tts`), so a default install has no GPL code and TTS degrades cleanly without it. It still runs in-process when installed, so **do not distribute builds or images that include the extra** until counsel decides (or Piper is isolated in a separate process or replaced). The owner's own server keeps it via `scripts/server-update.sh`.
 > - Internal references (private plan paths, `docs/` briefs, `tasks/`, agent `CLAUDE.md` files) are public. Review for sensitive content.
 > - ~~No LICENSE on the default branch~~ — resolved by PR #7 (draft license installed on `main`; it remains a draft pending legal review).
 
@@ -44,7 +44,7 @@
 - [ ] Community License reviewed by attorney (all `TODO(LEGAL)` resolved)
 - [ ] Commercial licensing model reviewed
 - [ ] CLA reviewed
-- [ ] Dependency licenses audited (`DEPENDENCY-LICENSE-AUDIT.md`; every REVIEW / HIGH RISK / UNKNOWN item resolved). **Inventory done** (1,641 items: 1,599 LOW, 34 REVIEW, 5 HIGH RISK, 3 UNKNOWN); **resolution pending**, starting with `piper-tts` (GPL-3.0).
+- [ ] Dependency licenses audited (`DEPENDENCY-LICENSE-AUDIT.md`; every REVIEW / HIGH RISK / UNKNOWN item resolved). **Inventory done** (1,641 items: 1,599 LOW, 34 REVIEW, 5 HIGH RISK, 3 UNKNOWN); **resolution pending** (piper-tts is now optional; PyAV's GPL FFmpeg build, pymupdf and the other REVIEW/HIGH RISK items remain).
 - [ ] Commercial and security contacts configured (commercial: contact@nexus-platform.app, done; `[SECURITY CONTACT TO BE ADDED]` still open)
 
 ## Copyright

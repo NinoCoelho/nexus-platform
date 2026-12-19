@@ -13,7 +13,6 @@ falls back to English. No manual override knobs in the UI.
 
 from __future__ import annotations
 
-import importlib.util
 import logging
 
 from ..config_file import TTSConfig, load_effective as load_config
@@ -108,8 +107,8 @@ def is_available(cfg: TTSConfig | None = None) -> bool:
             cfg = load_config().tts
         if not cfg.enabled:
             return False
-        # Mirrors piper._load_voice_cached's import gate.
-        return importlib.util.find_spec("piper") is not None
+        # Piper is an optional extra (GPL-3.0): TTS is unavailable without it.
+        return _piper.is_installed()
     except Exception:  # noqa: BLE001 — availability probe is best-effort
         return False
 
@@ -122,6 +121,6 @@ async def list_voices(
 ) -> list[Voice]:
     if cfg is None:
         cfg = load_config().tts
-    if not cfg.enabled:
+    if not cfg.enabled or not _piper.is_installed():
         return []
     return await _piper.list_voices(language, cfg)

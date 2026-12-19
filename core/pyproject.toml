@@ -46,13 +46,18 @@ dependencies = [
     "qrcode>=7.4",
     "rank_bm25>=0.2.2",
     "pypdf>=4.0",
-    "piper-tts>=1.2",
     "num2words>=0.5",
     "markdown>=3.5",
     "fpdf2>=2.7",
     "watchdog>=4.0",
     "websockets>=12",
 ]
+
+[project.optional-dependencies]
+# Built-in text-to-speech. Piper (piper-tts) is licensed GPL-3.0-or-later, so it is
+# NOT a default dependency: install it only if you accept its license terms.
+# Without it, TTS is simply unavailable (see platform_core.tts.piper.is_installed).
+tts = ["piper-tts>=1.2"]
 
 [tool.uv.sources]
 loom-framework = { git = "https://github.com/NinoCoelho/loom.git", branch = "main" }

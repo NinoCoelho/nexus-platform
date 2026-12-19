@@ -103,6 +103,7 @@ nexus-platform/
 
 ```bash
 uv sync                       # root: single workspace (server + worker in one .venv)
+uv sync --extra tts            # optional: also install Piper text-to-speech (piper-tts is GPL-3.0; not installed by default)
 uv run uvicorn nexus_platform_server.app:create_app --factory --port 18900
 uv run python -m nexus_platform_worker
 cd web && npm install && npm run dev   # UI at http://localhost:1900 (proxy to gateway :18900)

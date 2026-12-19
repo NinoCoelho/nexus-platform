@@ -22,7 +22,7 @@ import logging
 
 from ..config_file import load_effective as load_config
 from .dispatch import DEFAULT_VOICES
-from .piper import ensure_voice, voice_paths, warm_voice_cache
+from .piper import ensure_voice, is_installed, voice_paths, warm_voice_cache
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +43,10 @@ async def bootstrap_default_voices() -> None:
     they can't kill startup. Pre-loading PiperVoice into the process
     cache is what makes the *first* TTS request fast (vs. paying the
     23 MB ONNX deserialize on the user's critical path)."""
+    if not is_installed():
+        log.info("[tts/setup] piper-tts (optional, GPL-3.0) is not installed; TTS disabled, "
+                 "skipping voice prefetch (install with `uv sync --extra tts`)")
+        return
     cfg = load_config().tts
     need_download = not voices_already_present()
     if need_download:

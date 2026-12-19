@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12, <3.14"
 resolution-markers = [
     "python_full_version >= '3.13'",
@@ -1541,7 +1541,6 @@ dependencies = [
     { name = "mcp" },
     { name = "num2words" },
     { name = "openai" },
-    { name = "piper-tts" },
     { name = "psutil" },
     { name = "pt-core-news-sm" },
     { name = "pypdf" },
@@ -1556,6 +1555,11 @@ dependencies = [
     { name = "uvicorn", extra = ["standard"] },
     { name = "watchdog" },
     { name = "websockets" },
+]
+
+[package.optional-dependencies]
+tts = [
+    { name = "piper-tts" },
 ]
 
 [package.dev-dependencies]
@@ -1583,7 +1587,7 @@ requires-dist = [
     { name = "mcp", specifier = ">=1,<2" },
     { name = "num2words", specifier = ">=0.5" },
     { name = "openai", specifier = ">=1.50" },
-    { name = "piper-tts", specifier = ">=1.2" },
+    { name = "piper-tts", marker = "extra == 'tts'", specifier = ">=1.2" },
     { name = "psutil", specifier = ">=5.9" },
     { name = "pt-core-news-sm", url = "https://github.com/explosion/spacy-models/releases/download/pt_core_news_sm-3.8.0/pt_core_news_sm-3.8.0-py3-none-any.whl" },
     { name = "pypdf", specifier = ">=4.0" },
@@ -1599,6 +1603,7 @@ requires-dist = [
     { name = "watchdog", specifier = ">=4.0" },
     { name = "websockets", specifier = ">=12" },
 ]
+provides-extras = ["tts"]
 
 [package.metadata.requires-dev]
 dev = [
