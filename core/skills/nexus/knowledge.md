@@ -934,7 +934,7 @@ Registered by `core/src/platform_core/agent/_loom_bridge/registry.py` (`build_to
 
 | tool | what it does | gating | Plan |
 |---|---|---|---|
-| `vault_read` / `vault_list` / `vault_search` | read, list, full-text search the vault | none (core) | yes |
+| `vault_read` / `vault_list` / `vault_search` | read, list, search the vault (`vault_search` is hybrid keyword + semantic by default) | none (core) | yes |
 | `vault_write` | write/overwrite a vault file | none (core) | no (plan mode only writes `plans/` via `plan`) |
 | `vault_semantic_search` / `vault_tags` / `vault_backlinks` | GraphRAG semantic search, tags, backlinks | none | yes |
 | `vault_csv` | schema/sample/describe/query/analyze CSV | none | read actions only |
@@ -1186,7 +1186,8 @@ Keywords: providers, models, routing, auto routing, user-defined, budget_usd, NA
 
 The vault is a folder of markdown files at `~/.nexus-platform/vault/` (per worker). It has FTS5 search, a tag index and a backlinks graph (`vault_index.py`, `vault_search.py`, `vault_graph/`). Paths starting with `_system/` (e.g. `_system/ontology/`) are excluded from GraphRAG indexing. Plugin-style files are plain `.md` with frontmatter: `kanban-plugin: basic` (board), `calendar-plugin: basic` (calendar), `data-table-plugin: basic` (data table). Other vault folders used by features: `workflows/<id>.yaml`, `dashboards/<id>.yaml`, `plans/<date>-<slug>.md`, `uploads/` (attachments).
 ### Agent tools
-- `vault_list`, `vault_read`, `vault_write`, `vault_search` (FTS5, `limit` default 10), `vault_tags`, `vault_backlinks`, `vault_semantic_search` (GraphRAG retrieval, `limit` default 10).
+- `vault_list`, `vault_read`, `vault_write`, `vault_search` (hybrid by default: FTS5 keyword matches fused by reciprocal-rank fusion with semantic matches from the GraphRAG vector index; `mode=keyword` for FTS5 only; `limit` default 10), `vault_tags`, `vault_backlinks`, `vault_semantic_search` (GraphRAG retrieval, `limit` default 10).
+- Hybrid `vault_search` reuses the GraphRAG embeddings (no second index) and costs one query embedding per call (measured: ~3 ms on Apple Silicon, ~30 ms on a 12-vCPU CPU-only server; the first query after a restart also loads the embedding model, ~4 s). Results carry `source` (`fts`/`vector`/`both`) and a fused `score` (higher is better). If GraphRAG is off, still starting, errors or takes longer than 8 s, the tool returns plain keyword results with `mode: "keyword"` and a `note`. The UI search box (`GET /vault/search`) stays keyword-only unless `mode=hybrid` is passed.
 - `vault_read`: files over 64 KB are auto-truncated; use `head`/`tail` (line counts) or `offset`/`limit` (BYTES) and pass `slice.next_offset` literally as the next `offset`. For `.zip` files with no args it returns the member list; `member` reads one text member; `extract=true` unpacks into `dest` (default `uploads/<zip-name>/`). Zip limits: 500 members, 64 MiB uncompressed. pdf/xlsx/docx are not readable here (use the `markitdown` skill).
 - `vault_write` is text-only (UTF-8 `content`); the sandboxed `terminal` cannot see the vault, so use `workspace_transfer` to move binaries in. Do not overwrite kanban/data-table `.md` directly: use `kanban_manage`/`datatable_manage`.
 - Large CSV/TSV: use `vault_csv` or `datatable_manage import_csv`, not `vault_read`.
@@ -1202,7 +1203,7 @@ Drag zip/folder/files onto the vault tree: `POST /vault/upload/zip-preview`, `PO
 ### Sync caveats
 Syncthing must NOT replicate SQLite files: keep `*.db*` in `.stignore` (WAL files from synced DBs were the top bootstrap failure). Conflict copies of calendars are ignored (`_`-prefixed segments).
 
-Keywords: vault, vault_read, vault_write, vault_list, vault_search, vault_tags, vault_backlinks, zip, offset limit, watcher, NEXUS_DISABLE_VAULT_WATCH, vault history, undo, purge, import, csv-analyze, Syncthing, stignore, cofre, notas, histórico do vault, desfazer, importar, sincronização, watcher do vault
+Keywords: vault, vault_read, vault_write, vault_list, vault_search, hybrid search, semantic search, busca híbrida, busca semântica, mode keyword, vault_tags, vault_backlinks, zip, offset limit, watcher, NEXUS_DISABLE_VAULT_WATCH, vault history, undo, purge, import, csv-analyze, Syncthing, stignore, cofre, notas, histórico do vault, desfazer, importar, sincronização, watcher do vault
 
 ## graphrag knowledge graph: reindex, per-folder graphs, ontology, entity review
 

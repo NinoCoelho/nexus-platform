@@ -348,12 +348,26 @@ async def vault_mention_endpoint(q: str = "", limit: int = 8) -> dict:
 
 
 @router.get("/vault/search")
-async def vault_search_endpoint(q: str = "", limit: int = 50) -> dict:
+async def vault_search_endpoint(q: str = "", limit: int = 50, mode: str = "keyword") -> dict:
+    """FTS5 search (default; cheap enough for search-as-you-type).
+
+    ``mode=hybrid`` also fuses semantic hits from the GraphRAG vector index and
+    costs one query embedding per call; it falls back to keyword results with a
+    ``note`` when the semantic index is unavailable.
+    """
     from ... import vault_search
 
     q = q.strip()
     if not q:
         return {"results": [], "q": q, "count": 0}
+    if mode not in ("keyword", "hybrid"):
+        raise HTTPException(status_code=422, detail="mode must be 'keyword' or 'hybrid'")
+
+    if mode == "hybrid":
+        from ...vault_hybrid import hybrid_search
+
+        out = await hybrid_search(q, limit=limit)
+        return {**out, "q": q, "count": len(out["results"])}
 
     def _work():
         if vault_search.is_empty():

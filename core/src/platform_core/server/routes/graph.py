@@ -14,6 +14,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 
+from ...vault_hybrid import rrf_merge
 from ..deps import get_sessions, get_registry, get_app_state
 
 log = logging.getLogger(__name__)
@@ -48,55 +49,8 @@ def _fts_hits(query: str, limit: int) -> list[dict]:
         return []
 
 
-def _hybrid_merge(
-    vector_results: list[dict], fts_hits: list[dict], limit: int
-) -> tuple[list[dict], list[str]]:
-    """Reciprocal-rank fusion of vector chunks + FTS file hits.
-
-    RRF scores files: ``Σ 1/(k + rank)`` with k=60 (standard). Vector
-    chunks are re-ordered by their file's fused rank (chunk order kept as
-    tiebreak); FTS-only files are appended as keyword-result cards so exact
-    keyword matches (file names, tags, rare terms the embedder misses) are
-    never lost. Returns (merged_results, fused_path_order).
-    """
-    k = 60.0
-    fused: dict[str, float] = {}
-    vector_paths: list[str] = []
-    for rank, r in enumerate(vector_results):
-        p = r["source_path"]
-        if p not in fused:
-            vector_paths.append(p)
-            fused[p] = 0.0
-        fused[p] += 1.0 / (k + rank + 1)
-    fts_paths: list[str] = []
-    for rank, h in enumerate(fts_hits):
-        p = h["path"]
-        if p not in fused:
-            fts_paths.append(p)
-            fused[p] = 0.0
-        fused[p] += 1.0 / (k + rank + 1)
-
-    order = {p: i for i, p in enumerate(sorted(fused, key=lambda p: -fused[p]))}
-
-    merged = sorted(
-        vector_results,
-        key=lambda r: (order.get(r["source_path"], 1 << 30), -r.get("score", 0.0)),
-    )
-    fts_only = [
-        {
-            "chunk_id": f"fts:{h['path']}",
-            "source_path": h["path"],
-            "heading": "",
-            "content": h.get("snippet", ""),
-            "score": 0.0,
-            "source": "fts",
-            "related_entities": [],
-        }
-        for h in fts_hits
-        if h["path"] not in {r["source_path"] for r in vector_results}
-    ]
-    fts_only.sort(key=lambda r: order.get(r["source_path"], 1 << 30))
-    return (merged + fts_only)[:limit], sorted(fused, key=lambda p: -fused[p])
+# Shared with the agent's hybrid vault_search (vault_hybrid.py).
+_hybrid_merge = rrf_merge
 
 
 @router.post("/graph/knowledge/query")

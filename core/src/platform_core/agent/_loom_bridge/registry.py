@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 from typing import TYPE_CHECKING, Any
@@ -240,7 +241,10 @@ def build_tool_registry(
         _spec = spec
 
         async def _vault(args: dict, *, _spec=_spec) -> str:
-            return handle_vault_tool(_spec.name, args)
+            result = handle_vault_tool(_spec.name, args)
+            if inspect.isawaitable(result):  # vault_search (hybrid) is async
+                result = await result
+            return result
 
         registry.register(_SimpleToolHandler(_spec, _vault))
 

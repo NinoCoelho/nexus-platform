@@ -162,12 +162,22 @@ VAULT_WRITE_TOOL = ToolSpec(
 
 VAULT_SEARCH_TOOL = ToolSpec(
     name="vault_search",
-    description="Full-text search across all vault notes. Returns matching file paths and snippets.",
+    description=(
+        "Search all vault notes. By default combines keyword (full-text) matches with "
+        "semantic matches from the vector index, so conceptual queries find notes that "
+        "don't contain the exact words. Returns matching file paths and snippets. "
+        "Use mode=keyword for exact-term lookups (names, ids, rare tokens)."
+    ),
     parameters={
         "type": "object",
         "properties": {
             "query": {"type": "string", "description": "Search query."},
             "limit": {"type": "integer", "description": "Max results to return (default 10)."},
+            "mode": {
+                "type": "string",
+                "enum": ["hybrid", "keyword"],
+                "description": "hybrid (default): keyword + semantic; keyword: full-text only.",
+            },
         },
         "required": ["query"],
     },
@@ -391,17 +401,33 @@ def _tool_vault_write(args: dict[str, Any]) -> str:
     return _dumps(out)
 
 
-def _tool_vault_search(args: dict[str, Any]) -> str:
+def _tool_vault_search(args: dict[str, Any]) -> Any:
     from .. import vault_search
 
     query = args.get("query", "")
     limit = int(args.get("limit", 10))
     if not query:
         return _dumps({"ok": False, "error": "`query` is required"})
+    mode = (args.get("mode") or "hybrid").strip().lower()
+    if mode not in ("hybrid", "keyword"):
+        return _dumps({"ok": False, "error": "`mode` must be 'hybrid' or 'keyword'"})
+    if mode == "hybrid":
+        # Coroutine: callers await it (see the bridge wrapper in _loom_bridge/registry.py).
+        return _handle_hybrid_search(query, limit)
     if vault_search.is_empty():
         vault_search.rebuild_from_disk()
     results = vault_search.search(query, limit=limit)
-    return _dumps({"ok": True, "results": results})
+    return _dumps({"ok": True, "mode": "keyword", "results": results})
+
+
+async def _handle_hybrid_search(query: str, limit: int) -> str:
+    from ..vault_hybrid import hybrid_search
+
+    try:
+        out = await hybrid_search(query, limit=limit)
+    except (ValueError, OSError) as exc:
+        return _dumps({"ok": False, "error": str(exc)})
+    return _dumps({"ok": True, **out})
 
 
 def _tool_vault_tags(args: dict[str, Any]) -> str:
