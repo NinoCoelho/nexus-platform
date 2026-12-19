@@ -251,4 +251,11 @@ export default {
   "plan.resumeMsg": "Resume the plan from where it stopped.",
   "plan.executeMsg": "Execute the plan.",
   "plan.error": "Could not update the plan: {detail}",
+  "att.add": "Attach a file or image (or paste / drag it here)",
+  "att.remove": "remove {name}",
+  "att.tooBig": "larger than {size}",
+  "att.tooLarge": "too large",
+  "att.uploadFailed": "upload failed",
+  "att.busy": "Attachments can only be sent when the response finishes.",
+  "att.paste": "pasted.png",
 };

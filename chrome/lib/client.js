@@ -53,12 +53,14 @@ export function createClient(getState, { fetchImpl, onAuthLost } = {}) {
   async function raw(path, { method = "GET", body, headers = {}, signal, prefix = "/api", auth = true } = {}) {
     const { token } = getState();
     const h = { ...headers };
-    if (body !== undefined && !h["Content-Type"]) h["Content-Type"] = "application/json";
+    const isForm = typeof FormData !== "undefined" && body instanceof FormData;
+    // FormData: no Content-Type — the browser writes the multipart boundary.
+    if (body !== undefined && !isForm && !h["Content-Type"]) h["Content-Type"] = "application/json";
     if (auth && token) h.Authorization = `Bearer ${token}`;
     const res = await doFetch(urlFor(path, prefix), {
       method,
       headers: h,
-      body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
+      body: body === undefined ? undefined : isForm || typeof body === "string" ? body : JSON.stringify(body),
       signal,
       credentials: "omit",
       cache: "no-store",

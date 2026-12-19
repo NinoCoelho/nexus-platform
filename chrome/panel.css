@@ -1218,7 +1218,7 @@ details.think[open] summary::before { transform: rotate(90deg); }
 #modelChip { max-width: 150px; }
 #modelChip:hover, #reasonChip:hover, #planToggle:hover { border-color: var(--accent-lo); color: var(--fg); }
 #reasonChip.set { color: var(--accent); border-color: var(--accent-lo); }
-#planToggle { margin-left: auto; }
+#btnAttach { margin-left: auto; padding: 0 7px; font-size: 12px; border-radius: 999px; background: var(--bg-panel); }
 #planToggle[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg-panel); }
 .model-chip-label {
   overflow: hidden;
@@ -1575,3 +1575,17 @@ details.think[open] summary::before { transform: rotate(90deg); }
 .plan-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg-panel); }
 .plan-btn:disabled { opacity: .55; cursor: default; }
 .plan-error { margin: 6px 0 0; color: var(--bad); font-size: 11px; }
+
+/* Attachments */
+#attBar { width: 100%; display: flex; flex-wrap: wrap; gap: 5px; }
+.att-chip {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+  padding: 2px 6px 2px 9px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--bg-inset); font-size: 11px; color: var(--fg-dim);
+}
+.att-chip.uploading { opacity: .7; }
+.att-chip.error { border-color: var(--bad); color: var(--bad); }
+.att-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 160px; }
+.att-meta { color: var(--fg-faint); font-size: 10px; }
+.att-chip .att-remove { border: 0; background: none; box-shadow: none; min-width: 0; height: auto; padding: 0 3px; color: inherit; cursor: pointer; font-size: 13px; line-height: 1; }
+.msg-atts { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }

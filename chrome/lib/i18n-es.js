@@ -251,4 +251,11 @@ export default {
   "plan.resumeMsg": "Reanuda el plan desde donde se detuvo.",
   "plan.executeMsg": "Ejecuta el plan.",
   "plan.error": "No se pudo actualizar el plan: {detail}",
+  "att.add": "Adjuntar archivo o imagen (o pega / arrastra aquí)",
+  "att.remove": "quitar {name}",
+  "att.tooBig": "mayor que {size}",
+  "att.tooLarge": "demasiado grande",
+  "att.uploadFailed": "falló al subir",
+  "att.busy": "Los adjuntos solo se pueden enviar cuando termine la respuesta.",
+  "att.paste": "pegado.png",
 };

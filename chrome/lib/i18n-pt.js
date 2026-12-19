@@ -266,4 +266,11 @@ export default {
   "plan.resumeMsg": "Retome o plano de onde parou.",
   "plan.executeMsg": "Execute o plano.",
   "plan.error": "Não foi possível atualizar o plano: {detail}",
+  "att.add": "Anexar arquivo ou imagem (ou cole / arraste aqui)",
+  "att.remove": "remover {name}",
+  "att.tooBig": "maior que {size}",
+  "att.tooLarge": "grande demais",
+  "att.uploadFailed": "falha no envio",
+  "att.busy": "Os anexos só podem ser enviados quando a resposta terminar.",
+  "att.paste": "colado.png",
 };

@@ -10,6 +10,7 @@ import { startCommandLoop } from "./lib/commands.js";
 import { decide, unsupportedReason, describeAction, isMutable } from "./lib/policy.js";
 import { parseMode, nextMode, sendMode, modelForTurn, slotValue, roleDefaults, reasoningUnsupported, buildChatBody, ctxSnapshot, ctxZone, parseModelBy, parseReasoning, STRATEGIES, REASONING_LEVELS } from "./lib/chat-modes.js";
 import { parsePlanResult } from "./lib/plan.js";
+import { MAX_UPLOAD_BYTES, humanSize, attachmentsPayload, splitContent, uploadFile } from "./lib/attachments.js";
 import { renderPlanCard } from "./plan-ui.js";
 import { t, initLang, applyAccountLanguage, applyDom, onLangChange } from "./lib/i18n.js";
 
@@ -60,6 +61,9 @@ const els = {
   reasonChip: document.getElementById("reasonChip"),
   reasonPop: document.getElementById("reasonPop"),
   planToggle: document.getElementById("planToggle"),
+  attBar: document.getElementById("attBar"),
+  fileInput: document.getElementById("fileInput"),
+  btnAttach: document.getElementById("btnAttach"),
   ctxRing: document.getElementById("ctxRing"),
   ctxFill: document.getElementById("ctxFill"),
   mentionPop: document.getElementById("mentionPop"),
@@ -1343,7 +1347,14 @@ function buildPlanCard(item) {
 function renderMessage(item) {
   if (item.role === "user") {
     const wrap = el("div", "user-msg");
-    wrap.appendChild(el("div", "user-msg-bubble", item.text));
+    const bubble = el("div", "user-msg-bubble");
+    if (item.attachments && item.attachments.length) {
+      const row = el("div", "msg-atts");
+      for (const n of item.attachments) row.appendChild(el("span", "att-chip ready", `📎 ${n}`));
+      bubble.appendChild(row);
+    }
+    if (item.text) bubble.appendChild(el("div", null, item.text));
+    wrap.appendChild(bubble);
     const ob = originBadge(item.origin);
     if (ob) wrap.appendChild(ob);
     return { wrap, refs: null };
@@ -2059,6 +2070,57 @@ function extractContext(tabId) {
   }).catch(() => ({ page: { url: state.url, title: state.title, text: null }, group: [] }));
 }
 
+// ── Attachments ──────────────────────────────────────────────────────────
+// Uploaded to the vault as soon as they are picked/pasted/dropped; the turn
+// then references them by vault path.
+const attach = { list: [] };
+
+function renderAttBar() {
+  els.attBar.hidden = attach.list.length === 0;
+  els.attBar.innerHTML = "";
+  for (const a of attach.list) {
+    const state_ = a.error ? "error" : a.path ? "ready" : "uploading";
+    const chip = el("span", `att-chip ${state_}`);
+    chip.appendChild(el("span", "att-name", a.name));
+    chip.appendChild(el("span", "att-meta", a.error || (a.path ? humanSize(a.size) : "…")));
+    const rm = el("button", "att-remove", "×");
+    rm.type = "button";
+    rm.title = t("att.remove", { name: a.name });
+    rm.setAttribute("aria-label", rm.title);
+    rm.addEventListener("click", () => {
+      attach.list = attach.list.filter((x) => x.id !== a.id);
+      renderAttBar();
+    });
+    chip.appendChild(rm);
+    els.attBar.appendChild(chip);
+  }
+}
+
+function clearAttachments() {
+  attach.list = [];
+  renderAttBar();
+}
+
+function addFiles(files) {
+  for (const file of files) {
+    const item = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      name: file.name || t("att.paste"),
+      size: file.size,
+      mime: file.type || "application/octet-stream",
+      path: "",
+      error: file.size > MAX_UPLOAD_BYTES ? t("att.tooBig", { size: humanSize(MAX_UPLOAD_BYTES) }) : "",
+    };
+    attach.list.push(item);
+    if (item.error) continue;
+    uploadFile(client, file, item.name)
+      .then((path) => { item.path = path; })
+      .catch((e) => { item.error = e && e.message === "too_large" ? t("att.tooLarge") : t("att.uploadFailed"); })
+      .finally(renderAttBar);
+  }
+  renderAttBar();
+}
+
 // Latest `plan` tool result among the messages (what Shift+Tab/execute key off).
 function latestPlanResult() {
   for (let i = chat.messages.length - 1; i >= 0; i--) {
@@ -2073,9 +2135,16 @@ function send(override) {
   if (state.closed) return;
   const fromComposer = !override || override instanceof Event;
   const text = fromComposer ? els.input.value.trim() : override.text;
-  if (!text) return;
+  const atts = fromComposer ? attach.list.filter((a) => a.path && !a.error) : [];
+  if (!text && !atts.length) return;
+  if (fromComposer && attach.list.some((a) => !a.path && !a.error)) return; // still uploading
   const lp = latestPlanResult();
   if (chat.streaming) {
+    // The engine rejects attachments in the queue: keep them in the composer.
+    if (atts.length) {
+      status(t("att.busy"));
+      return;
+    }
     sendQueued(text);
     return;
   }
@@ -2085,7 +2154,10 @@ function send(override) {
     onServerUnreachable();
     return;
   }
-  if (fromComposer) els.input.value = "";
+  if (fromComposer) {
+    els.input.value = "";
+    clearAttachments();
+  }
   status("");
   resetActivity();
   ensureEvents();
@@ -2103,7 +2175,7 @@ function send(override) {
       }
       chat.snapshotUrl = (ctx && ctx.page && ctx.page.url) || state.url;
       full = `${buildPreamble(ctx, changed)}\n\n${text}`;
-    chat.messages.push({ role: "user", text });
+    chat.messages.push({ role: "user", text, attachments: atts.map((a) => a.name) });
     const asst = { role: "assistant", text: "", thinking: "", tools: [], streaming: true };
     chat.messages.push(asst);
     const sink = turnSink(asst);
@@ -2124,6 +2196,7 @@ function send(override) {
         model: resolveModel(turnMode),
         mode: sendMode(turnMode, lp && lp.plan.status, false),
         reasoning: state.reasoning,
+        attachments: attachmentsPayload(atts),
       })),
       signal: chat.ctrl.signal,
     }).then(async (res) => {
@@ -2453,13 +2526,14 @@ function historyToMessages(rows) {
   const out = [];
   let planMsg = null; // bubble of the current turn that carries the plan card
   for (const m of rows) {
-    const content = typeof m.content === "string" ? m.content : "";
+    const parts = splitContent(m.content);
+    const content = parts.text;
     if (m.role === "user") {
       planMsg = null;
       if (content.startsWith(TEAM_MARKER)) {
         out.push({ role: "pass", text: content.slice(TEAM_MARKER.length).trim() });
       } else {
-        out.push({ role: "user", text: content.replace(CONTEXT_RE, ""), origin: m.origin || null });
+        out.push({ role: "user", text: content.replace(CONTEXT_RE, ""), origin: m.origin || null, attachments: parts.attachments.map((a) => a.name) });
       }
       continue;
     }
@@ -2620,6 +2694,7 @@ function resetChatState() {
   state.ctx = null;
   state.compactedAt = null;
   updateCtxRing();
+  clearAttachments();
   resetActivity();
   closeMention();
   renderAll();
@@ -3348,6 +3423,29 @@ function bindUi() {
     else closeReasonPop();
   });
   els.planToggle.addEventListener("click", () => setMode(nextMode(state.mode)));
+  els.btnAttach.addEventListener("click", () => els.fileInput.click());
+  els.fileInput.addEventListener("change", () => {
+    addFiles(Array.from(els.fileInput.files || []));
+    els.fileInput.value = "";
+  });
+  els.input.addEventListener("paste", (e) => {
+    const files = Array.from((e.clipboardData && e.clipboardData.files) || []);
+    if (files.length) {
+      e.preventDefault();
+      addFiles(files);
+    }
+  });
+  const composerEl = document.getElementById("composer");
+  composerEl.addEventListener("dragover", (e) => {
+    if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) e.preventDefault();
+  });
+  composerEl.addEventListener("drop", (e) => {
+    const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+    if (files.length) {
+      e.preventDefault();
+      addFiles(files);
+    }
+  });
   // Shift+Tab in the composer flips Plan, like the web chat.
   els.input.addEventListener("keydown", (e) => {
     if (e.key === "Tab" && e.shiftKey && els.mentionPop.hidden) {
