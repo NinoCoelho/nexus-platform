@@ -55,6 +55,20 @@ class BuiltinEmbedder:
         d.mkdir(parents=True, exist_ok=True)
         return d
 
+    @staticmethod
+    def _threads() -> int:
+        """ONNX threads from ``[graphrag.embeddings].threads`` (0 = auto)."""
+        from ..cpu_budget import resolve_threads
+
+        configured = 0
+        try:
+            from ..config_file import load_cached
+
+            configured = load_cached().graphrag.embeddings.threads
+        except Exception:  # noqa: BLE001 - never block embedding on a config problem
+            log.debug("[builtin-embedder] could not read thread config", exc_info=True)
+        return resolve_threads(configured)
+
     def _load_sync(self) -> Any:
         # Silence the UserWarning fastembed prints when loading any of the
         # paraphrase-multilingual / multilingual-e5 models reminding callers
@@ -73,7 +87,11 @@ class BuiltinEmbedder:
                 message="The model .* now uses mean pooling instead of CLS embedding.*",
                 category=UserWarning,
             )
-            return TextEmbedding(model_name=self.model, cache_dir=str(self._cache_dir()))
+            threads = self._threads()
+            log.info("[builtin-embedder] onnx threads=%d", threads)
+            return TextEmbedding(
+                model_name=self.model, cache_dir=str(self._cache_dir()), threads=threads
+            )
 
     async def _ensure_loaded(self) -> Any:
         if self._impl is not None:

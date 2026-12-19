@@ -21,12 +21,13 @@ import httpx
 from fastapi import HTTPException, Request, status
 
 from ..config_file import TranscriptionConfig, load_effective as load_config
+from ..cpu_budget import resolve_threads
 
 log = logging.getLogger(__name__)
 
 
 @lru_cache(maxsize=4)
-def _get_local_model(model: str, device: str, compute_type: str) -> Any:
+def _get_local_model(model: str, device: str, compute_type: str, cpu_threads: int) -> Any:
     try:
         from faster_whisper import WhisperModel  # lazy import; heavy
     except ImportError:
@@ -35,13 +36,15 @@ def _get_local_model(model: str, device: str, compute_type: str) -> Any:
             "Run: uv sync  (or: pip install faster-whisper)"
         )
 
-    log.info("[transcribe] loading faster-whisper model=%s device=%s compute=%s",
-             model, device, compute_type)
-    return WhisperModel(model, device=device, compute_type=compute_type)
+    log.info("[transcribe] loading faster-whisper model=%s device=%s compute=%s threads=%d",
+             model, device, compute_type, cpu_threads)
+    return WhisperModel(model, device=device, compute_type=compute_type, cpu_threads=cpu_threads)
 
 
 def _local_transcribe(path: str, cfg: TranscriptionConfig) -> str:
-    model = _get_local_model(cfg.model, cfg.device, cfg.compute_type)
+    model = _get_local_model(
+        cfg.model, cfg.device, cfg.compute_type, resolve_threads(cfg.cpu_threads)
+    )
     segments, _info = model.transcribe(path, language=cfg.language or None)
     return "".join(seg.text for seg in segments).strip()
 

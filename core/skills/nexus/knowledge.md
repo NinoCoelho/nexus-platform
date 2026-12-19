@@ -89,15 +89,15 @@ Keywords: config.toml, agent settings, max_iterations, compact_model, tool_disco
 
 `[providers.<name>]`: `base_url` "", `api_key_env` "", `use_inline_key` false, `credential_ref` (name in secrets.toml; takes precedence), `type` "openai_compat" (also "anthropic", "ollama"), `runtime_kind`, `auth_kind` "api"|"oauth"|"iam"|"anonymous", `oauth_token_ref`, `iam_profile`, `iam_region`, `iam_extra`, `catalog_id`, `model_path` (in-process mlx). Built-in default providers: openai (`OPENAI_API_KEY`), anthropic (`ANTHROPIC_API_KEY`), ollama (`http://localhost:11434`).
 `[[models]]`: `id` (e.g. "openai/gpt-4o"), `provider`, `model_name`, `tags` [], `tier` "fast"|"balanced"|"heavy" (default balanced), `notes`, `context_window` 0, `max_output_tokens` 0, `is_embedding_capable` false, `spec_type`, `spec_draft_n_max` 0, `probed`/`probed_at` (auto).
-`[graphrag]`: `enabled` true, `embedding_model_id` "", `extraction_model_id` "", `max_hops` 2, `context_budget` 3000, `top_k` 10, `chunk_size` 1000. Sub-tables: `[graphrag.embeddings]` provider "builtin", model `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, dimensions 384; `[graphrag.extraction]` provider "ollama", base_url `http://localhost:11434/v1`, max_gleanings 1; `[graphrag.ontology]` entity_types/core_relations/allow_custom_relations; `[graphrag.resolution]` enabled true, auto_merge_threshold 0.86, llm_threshold 0.75; `[graphrag.conflicts]` enabled true.
+`[graphrag]`: `enabled` true, `embedding_model_id` "", `extraction_model_id` "", `max_hops` 2, `context_budget` 3000, `top_k` 10, `chunk_size` 1000. Sub-tables: `[graphrag.embeddings]` provider "builtin", model `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, dimensions 384, `threads` 0 (ONNX threads of the built-in fastembed embedder; 0 = auto = half the CPUs, max 8; applies when the model loads, so restart the worker); `[graphrag.extraction]` provider "ollama", base_url `http://localhost:11434/v1`, max_gleanings 1; `[graphrag.ontology]` entity_types/core_relations/allow_custom_relations; `[graphrag.resolution]` enabled true, auto_merge_threshold 0.86, llm_threshold 0.75; `[graphrag.conflicts]` enabled true.
 `[search]`: `enabled` true, `strategy` "concurrent", `providers` list of `{type="ddgs", key_env="", timeout=10.0}`.
 `[scrape]`: `enabled` true, `mode` "auto", `headless` true, `timeout` 30, `max_content_bytes` 8192, `max_scrape_calls` 3.
 
-Keywords: providers, models, graphrag, search, scrape, embeddings, api_key_env, credential_ref, tier, context_window, provedores, modelos, busca, raspagem
+Keywords: providers, models, graphrag, search, scrape, embeddings, threads, embeddings threads, onnx threads, CPU threads, limitar threads, api_key_env, credential_ref, tier, context_window, provedores, modelos, busca, raspagem
 
 ## core config.toml reference transcription tts vault ui dream delegate
 
-`[transcription]`: `mode` "local", `model` "base", `language` None, `device` "auto", `compute_type` "int8", `[transcription.remote]` `base_url` "", `api_key_env` "", `model` "whisper-1".
+`[transcription]`: `mode` "local", `model` "base", `language` None, `device` "auto", `compute_type` "int8", `cpu_threads` 0 (faster-whisper CPU threads; 0 = auto = half the CPUs, max 8; restart the worker to apply), `[transcription.remote]` `base_url` "", `api_key_env` "", `model` "whisper-1".
 `[tts]`: `enabled` true, `ack_enabled` true, `ack_mode` "voice", `ack_model` "", `voice_language` "", `voices_dir` "".
 `[vault]`: `watch` true; `[vault.history]` `enabled` false.
 `[ui]`: `language` "en".
@@ -105,7 +105,7 @@ Keywords: providers, models, graphrag, search, scrape, embeddings, api_key_env, 
 `[dream]` (background memory consolidation): `enabled` true, `schedule_cron` "0 3 * * *", `min_sessions_since_last` 5, `model_id` "", `context_budget_tokens` 8000, `max_output_tokens` 4000, `max_duration_seconds` 300, `daily_token_budget` 500000, `write_mode` "direct".
 `[delegate]` (external CLI agents): `default_wait` false, `max_run_seconds` 1800, `on_complete` "report", `max_inline_chars` 8000, `dangerous_flags` [--dangerously-skip-permissions, --yolo, --full-auto, --auto-accept]; `[delegate.agents.<name>]` `command` [], `env` {}, `timeout_s` 900, `default_model` "".
 
-Keywords: transcription, whisper, tts, voice, vault watch, ui language, dream, delegate, location, config reference, transcricao, voz, sonho, delegar, idioma
+Keywords: transcription, whisper, cpu_threads, tts, voice, vault watch, ui language, dream, delegate, location, config reference, transcricao, voz, sonho, delegar, idioma
 
 ## core config.toml reference mcp coordinator browser push server routing modes
 
@@ -1119,7 +1119,7 @@ Keywords: memory_read, memory_write, history_recall, .session-memory, compact, a
 ## voice: transcription, TTS, OCR and multimodal
 
 - `can_voice` group flag (default True) gates voice features (host policy; admin `global` voice config overrides the user's own TOML).
-- Transcription `[transcription]`: `mode = "local"` (faster-whisper) or `"remote"`; `model = "base"` (tiny/base/small/medium/large-v3), `language = None`, `device = "auto"` (cpu/cuda/auto), `compute_type = "int8"`; `[transcription.remote]` `base_url`, `api_key_env`, `model = "whisper-1"` (OpenAI-compatible `/v1/audio/transcriptions`). Recordings in chat transcribe automatically; waveform + cancel in the composer. Vault audio: `GET /vault/transcribe`.
+- Transcription `[transcription]`: `mode = "local"` (faster-whisper) or `"remote"`; `model = "base"` (tiny/base/small/medium/large-v3), `language = None`, `device = "auto"` (cpu/cuda/auto), `compute_type = "int8"`; `[transcription.remote]` `base_url`, `api_key_env`, `model = "whisper-1"` (OpenAI-compatible `/v1/audio/transcriptions`). Recordings in chat transcribe automatically; waveform + cancel in the composer. Vault audio: `GET /vault/transcribe`. `cpu_threads = 0` caps the CPU threads (0 = auto = half the CPUs, max 8); on a shared CPU-only server this keeps transcription from starving other processes (measured on 12 vCPUs: model `small` runs ~4x faster than real time with 6 threads). Applies when the model loads: restart the worker.
 - TTS `[tts]` (engine fixed: Piper, an optional extra installed with `uv sync --extra tts`; without it TTS is unavailable; `core/src/platform_core/tts/`): `enabled = true`, `ack_enabled = true`, `ack_mode = "voice"|"always"` (default voice: spoken start/completion acks only on voice-input turns), `ack_model = ""` (empty = default model; use a fast cheap one), `voice_language = ""` (auto via langdetect), `voices_dir = ""` (default `~/.nexus-platform/tts/piper/`). Default voices en_GB-northern_english_male-medium and pt_BR-faber-medium auto-download on first daemon start. Routes `routes/tts.py`; acks `voice_ack.py`.
 - `notify_user` carries the TTS ack when the turn was voice.
 - OCR/multimodal: `ocr_image` tool OCRs a vault image through the model flagged as Vision; `[agent].vision_model = ""` is that model id (set via the "Vision" toggle in Settings > Models). Without it OCR falls back to `[ocr]` config or no-op. Bundled skill `ocr` uses Tesseract for scanned PDFs/images. Attachments the model cannot see arrive as "[image attached ... call ocr_image]" hints. Desktop control also needs a vision model.

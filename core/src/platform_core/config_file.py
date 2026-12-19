@@ -135,6 +135,7 @@ def _cfg_to_dict(cfg: NexusConfig) -> dict[str, Any]:
                 "base_url": cfg.graphrag.embeddings.base_url,
                 "key_env": cfg.graphrag.embeddings.key_env,
                 "dimensions": cfg.graphrag.embeddings.dimensions,
+                "threads": cfg.graphrag.embeddings.threads,
             },
             "extraction": {
                 "model": cfg.graphrag.extraction.model or "",
@@ -183,6 +184,7 @@ def _cfg_to_dict(cfg: NexusConfig) -> dict[str, Any]:
             "language": cfg.transcription.language or "",
             "device": cfg.transcription.device,
             "compute_type": cfg.transcription.compute_type,
+            "cpu_threads": cfg.transcription.cpu_threads,
             "remote": {
                 "base_url": cfg.transcription.remote.base_url,
                 "api_key_env": cfg.transcription.remote.api_key_env,

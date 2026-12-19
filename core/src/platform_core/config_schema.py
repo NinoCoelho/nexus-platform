@@ -265,6 +265,10 @@ class GraphRAGEmbeddingConfig(BaseModel):
     base_url: str = ""
     key_env: str = ""
     dimensions: int = 384
+    # Threads for the built-in (fastembed/ONNX) embedder, shared by GraphRAG
+    # indexing, hybrid search and the routers. 0 = auto (half the CPUs, max 8).
+    # Read when the embedding model loads: restart the worker to apply.
+    threads: int = 0
 
 
 class GraphRAGExtractionConfig(BaseModel):
@@ -364,6 +368,9 @@ class TranscriptionConfig(BaseModel):
     language: str | None = None
     device: Literal["cpu", "cuda", "auto"] = "auto"
     compute_type: str = "int8"
+    # faster-whisper CPU threads. 0 = auto (half the CPUs, max 8). Read when the
+    # model loads: restart the worker to apply.
+    cpu_threads: int = 0
     remote: RemoteTranscriptionConfig = Field(default_factory=RemoteTranscriptionConfig)
 
 
