@@ -75,7 +75,7 @@ def test_unedited_copy_is_updated(tmp_path: Path) -> None:
 def test_user_edit_is_preserved(tmp_path: Path) -> None:
     _skill(tmp_path, "## a\nnew\n", installed=False)
     dest = _skill(tmp_path, "## a\nMY EDIT\n", installed=True)
-    _marker(tmp_path, managed_files={KEY: "0123456789abcdef"})  # last shipped != current
+    _marker(tmp_path, managed_files={KEY: "0123456789abcdef"})  # last shipped != current  # gitleaks:allow (fake hash fixture)
 
     SkillRegistry(tmp_path / "skills")
 
