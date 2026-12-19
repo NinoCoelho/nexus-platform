@@ -3,6 +3,7 @@ name = "nexus-satellite"
 version = "0.5.0"
 description = "Satélite do Nexus Platform: tool host local (bridge outbound-only)"
 edition = "2021"
+license-file = "../../LICENSE"
 rust-version = "1.82"
 default-run = "nexus-satellite"
 

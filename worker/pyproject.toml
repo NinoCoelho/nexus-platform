@@ -5,6 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "nexus-platform-worker"
 version = "0.1.0"
+license = { text = "Nexus Community License 1.0 (source-available; see LICENSE at the repository root)" }
 description = "Nexus Platform worker (wrapper fino): roda o loop do nexus com HOME redirecionado por usuário"
 requires-python = ">=3.12,<3.14"
 dependencies = [

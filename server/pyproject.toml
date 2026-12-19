@@ -5,6 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "nexus-platform-server"
 version = "0.1.0"
+license = { text = "Nexus Community License 1.0 (source-available; see LICENSE at the repository root)" }
 description = "Nexus Platform gateway/control plane: auth, planos/quota, supervisor de workers, proxy LLM"
 requires-python = ">=3.12,<3.14"
 dependencies = [

@@ -5,6 +5,14 @@
 > LEGAL REVIEW REQUIRED — This checklist supports, and does not replace, review by qualified software/IP counsel.
 > Nothing in this repository has been declared legally safe to publish.
 
+> **Status note (2026-12-18):** the GitHub repository `NinoCoelho/nexus-platform` was set to **public by the owner** before this checklist was completed. Everything on the default branch is therefore already visible. Treat the open items below as urgent, not as pre-release gates, and consider reverting to private until the HIGH items are resolved.
+>
+> **Urgent while public:**
+> - `docs/nexus-platform-plano-negocio-icp-gtm-precificacao.pdf` (business plan: ICP, GTM, pricing) is tracked. Decide whether it should be public; removing it from the branch does not remove it from git history.
+> - `piper-tts` (GPL-3.0) is imported in-process; resolve per `DEPENDENCY-LICENSE-AUDIT.md` before distributing builds.
+> - Internal references (private plan paths, `docs/` briefs, `tasks/`, agent `CLAUDE.md` files) are public. Review for sensitive content.
+> - No LICENSE was on the default branch until `public-release-ip` is merged: until then the code is visible with no license granted (all rights reserved by default).
+
 ## Ownership
 - [ ] Copyright owner confirmed (Idemir Dias Coelho). Git history shows one author (404 + 5 commits, two display names, same email). Confirm both identities are the owner.
 - [x] Contributors identified: none external (git history and owner confirmation, 2026-12-18)
