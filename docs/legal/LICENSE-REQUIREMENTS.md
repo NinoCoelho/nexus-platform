@@ -47,7 +47,7 @@ Never on: third-party or vendored code, generated files, lockfiles, build output
 
 ## Owner-approved positions (2026-12-19)
 
-The owner reviewed and **approved** the first four rows below on 2026-12-19. They are written into the LICENSE/CLA drafts and still marked `TODO(LEGAL)`: approval is a business decision, and counsel must confirm the legal wording. The last row (Master bot prompt) is **not** decided.
+The owner reviewed and **approved** the first four rows below on 2026-12-19. They are written into the LICENSE/CLA drafts and still marked `TODO(LEGAL)`: approval is a business decision, and counsel must confirm the legal wording. The last row (Master bot prompt) was decided later the same day.
 
 | Item | Proposed position | Why | Alternative |
 |---|---|---|---|
@@ -55,4 +55,4 @@ The owner reviewed and **approved** the first four rows below on 2026-12-19. The
 | CLA structure (approved) | Broad non-exclusive license + conditional assignment fallback + moral-rights waiver | Moral rights are inalienable in Brazil; a license covers relicensing and dual-licensing without scaring contributors | Mandatory full assignment (strongest for the Owner, hardest to get contributors to sign) |
 | Change date (approved) | None in 1.0 | Keeps commercial licensing valuable; legacy BSL releases keep their own 2040 conversion | Add a rolling change date (e.g. each version converts to a permissive license N years after release) |
 | Governing law (approved) | State of Delaware, USA | Standard, predictable contract law for software licenses | New York; or Brazil (if the Owner prefers a home forum) |
-| Master bot prompt (`web/src/components/chat/bots.tsx`) — **undecided** | Not changed in this PR. Proposal: translate it to English and replace "answer in Portuguese" with "reply in the user's language", then test it in Portuguese | It is product behavior, so it needs an actual test, not a text swap | Leave it in Portuguese |
+| Master bot prompt (`web/src/components/chat/bots.tsx`) — **done 2026-12-19** | Translated to English; the language rule now says "reply in the user's language, matching their most recent message" instead of "answer in Portuguese". Existing saved personas are untouched (the default is only written when the persona is empty). | Product behavior: test with real conversations in Portuguese and English | Keep it in Portuguese |
