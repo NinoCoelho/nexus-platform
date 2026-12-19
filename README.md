@@ -1,5 +1,7 @@
 # Nexus Platform
 
+![Source Available](https://img.shields.io/badge/license-Source%20Available-blue) ![Free for Personal Use](https://img.shields.io/badge/Free%20for-Personal%20Use-green) ![Commercial License Available](https://img.shields.io/badge/Commercial%20License-Available-orange)
+
 Produto corporativo multi-usuário sobre o motor `nexus`: **uma instância de servidor, N usuários**, cada um com seu vault, skills, sessões e credenciais — compartilhando infraestrutura (modelos/chaves, tools de servidor, skills globais). O loop agêntico roda no **servidor** (worker por usuário); tools que tocam a máquina do usuário **só existem no satélite local** (segurança por ausência física).
 
 Cenário corporativo (não multi-tenant): isolamento por permissão/namespace, sem criptografia por usuário. Plano completo: `~/.opencode/plan/nexus-multiuser-platform-plan.md`.
@@ -74,3 +76,19 @@ O **código do nexus é propriedade do platform** (`core/src/nexus` — pivot §
 3. [`docs/pending-ops.md`](docs/pending-ops.md) — pendências de satélite (park/dequeue/confirmação mutável/roteamento por device)
 4. [`docs/skills-lifecycle.md`](docs/skills-lifecycle.md) — private → org → permissionada
 5. [`docs/architecture.md`](docs/architecture.md) — gateway/workers/UDS/quota + **os 12 invariantes** (não regredir)
+
+## Licensing
+
+Nexus is source-available. It is not open source software.
+
+It is free for personal, educational, research, and evaluation use under the Nexus Community License.
+
+Commercial deployment requires a separate Nexus Commercial License.
+
+This includes production business use, paid consulting implementations, managed services, SaaS, OEM/embedding, and commercial redistribution.
+
+See [LICENSE](LICENSE), [COMMERCIAL.md](COMMERCIAL.md), [NOTICE](NOTICE) and [THIRD_PARTY.md](THIRD_PARTY.md) for details. Contributions: [CONTRIBUTING.md](CONTRIBUTING.md) and [CLA.md](CLA.md). Security: [SECURITY.md](SECURITY.md).
+
+**LEGAL REVIEW REQUIRED before public release.** The license documents are drafts (see [docs/legal/IP-RELEASE-CHECKLIST.md](docs/legal/IP-RELEASE-CHECKLIST.md)).
+
+Copyright © 2026 Idemir Dias Coelho. All rights reserved.

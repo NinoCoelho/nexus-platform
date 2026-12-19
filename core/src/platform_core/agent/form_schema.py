@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Shared form / field schema types used by ask_user (kind='form') and vault data-tables."""
 
 from __future__ import annotations

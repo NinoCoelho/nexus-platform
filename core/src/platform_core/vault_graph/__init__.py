@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """vault_graph — build a file-link graph from the vault's markdown files.
 
 Supports full-graph and scoped queries (file, folder, tag, search, entity).

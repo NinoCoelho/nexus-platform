@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Fluxo comum dos diálogos de pareamento (extensão do Chrome, app do iPhone):
 // 1) confirmar a senha (tíquete curto) → 2) gerar o credencial de uso único → contagem regressiva.
 // Fechar o diálogo apaga senha, tíquete e credencial da memória da tela.

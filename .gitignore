@@ -32,3 +32,34 @@ target/
 
 # memória local de agentes (não versionar)
 **/.claude/agent-memory/
+
+# Segredos e credenciais (nunca versionar; templates como .env.example continuam permitidos)
+!.env.example
+!.env.*.example
+!.env.template
+*.pem
+*.key
+*.p12
+*.pfx
+*.p8
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+credentials*.json
+service-account*.json
+.npmrc
+.pypirc
+
+# Logs, caches de modelo e temporários
+*.log
+npm-debug.log*
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.cache/
+.huggingface/
+*.tmp
+*.swp
+.idea/
+.vscode/settings.json

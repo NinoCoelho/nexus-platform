@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 //! Provider de TLS do processo (rustls/ring). Compartilhado por GUI e headless;
 //! definido fora de `gui` para o binário CLI (--no-default-features) usar também.
 

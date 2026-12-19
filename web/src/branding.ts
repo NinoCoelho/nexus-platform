@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Marca corporativa (global_settings `branding`, vem em /api/config → host.branding):
 // converte para CSS vars `--brand-*`, com fallback para o tema atual.
 

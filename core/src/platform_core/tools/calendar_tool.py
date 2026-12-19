@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Calendar agent tool: calendar_manage.
 
 Operates on calendars stored as markdown files in the vault. The agent

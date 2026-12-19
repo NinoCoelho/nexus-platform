@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """The ``site_credentials`` tool — ask the user for site logins, store them
 encrypted, and fill them into browsers.
 

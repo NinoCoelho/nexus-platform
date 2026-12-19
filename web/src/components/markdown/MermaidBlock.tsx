@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /** Diagrama de um bloco ```mermaid. Mermaid é carregado sob demanda (chunk próprio). */
 import { useEffect, useRef, useState } from "react";
 import { resolvedTheme } from "../../styles/theme";

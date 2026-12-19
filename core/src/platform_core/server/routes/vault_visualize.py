@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """POST /vault/visualize/propose — LLM-suggested charts for a markdown table.
 
 The client sends the table header plus a few sample rows; the model proposes

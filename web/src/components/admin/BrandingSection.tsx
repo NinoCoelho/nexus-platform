@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Marca da organização (nome, logo, 5 cores, fonte) com pré-visualização ao vivo.
 // Só master. O gateway valida tudo (cores, logo, SVG ativo, https) e devolve 422.
 

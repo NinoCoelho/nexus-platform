@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """First-run setup for the bundled Piper voices.
 
 The two default voices (``en_GB-northern_english_male-medium``,

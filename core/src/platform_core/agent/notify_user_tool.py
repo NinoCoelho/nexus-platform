@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """NOTIFY_USER tool — fire-and-forget status update from the agent.
 
 Routes the agent-supplied message through the voice_ack pipeline:

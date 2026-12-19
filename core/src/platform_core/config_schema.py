@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Nexus config Pydantic schema models and default config.
 
 Extracted from config_file.py to keep that module under 300 LOC.

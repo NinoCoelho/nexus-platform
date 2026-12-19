@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Terminal — etapa 2: política de fallback satélite → servidor.
 
 * o card de destino (opções, com/sem computador pareado);

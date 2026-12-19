@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """team_package agent tool — export/import portable bot teams.
 
 Exports a team (bots + personas + skills + rooms) into a single

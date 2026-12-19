@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 //! Idempotência por `call_id` (bridge §6.2): nunca executar duas vezes.
 
 use std::collections::{HashMap, VecDeque};

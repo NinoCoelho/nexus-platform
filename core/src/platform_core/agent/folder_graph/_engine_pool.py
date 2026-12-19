@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """LRU pool of per-folder GraphRAG engines + manifest connections.
 
 The embedder is held in a module-level singleton, so evicting an idle

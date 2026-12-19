@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Agent tool-calling loop for Nexus — loom.Agent façade.
 
 The iteration logic (tool-call loop, retry, streaming) now lives in

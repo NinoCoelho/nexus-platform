@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Stubs `net_check` / `sys_check`: schema esperado e registro idempotente (execução é sempre no satélite)."""
 
 from __future__ import annotations

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Modo de chat do turno: ``auto`` (padrão, comportamento atual), ``plan`` ou ``execute``.
 
 O valor vive num ``ContextVar`` task-local, como ``CURRENT_SESSION_ID``: é setado

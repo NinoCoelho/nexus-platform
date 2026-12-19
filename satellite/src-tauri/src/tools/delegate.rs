@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 //! `agent_delegate` / `delegate_status`: CLIs de código (claude, codex, opencode…).
 //!
 //! Os comandos vêm de `settings.delegate_agents` (template com `{task}` e

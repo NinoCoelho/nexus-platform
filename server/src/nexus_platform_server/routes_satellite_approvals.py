@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Modo ausente — o dono aprova/nega pelo gateway as confirmações do desktop do satélite.
 
 Aprovar exige a SENHA da conta a cada vez (reauthenticate, mesmo orçamento de tentativas

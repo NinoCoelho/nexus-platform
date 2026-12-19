@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """rich-pptx-design/deck_lint: cada regra dispara no defeito certo e um slide limpo passa."""
 import importlib.util
 from pathlib import Path

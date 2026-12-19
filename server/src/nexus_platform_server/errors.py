@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Erros da API com `code` estável (+ `params`) para a UI traduzir.
 
 `detail` continua sendo uma frase curta em inglês (log e fallback); o web mapeia

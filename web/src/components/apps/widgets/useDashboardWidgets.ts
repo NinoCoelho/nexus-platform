@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import { useCallback, useState } from "react";
 import { addWidget, deleteWidget, designWidget, type Dashboard, type DashboardWidget } from "../api/dashboard";
 import { toast } from "../../ui";

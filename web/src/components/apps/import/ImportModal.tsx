@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /**
  * ImportModal — assistente de importação para o Vault (zip ou arquivos/pastas
  * soltos): seleção → formato de exportação → CSV → processamento → confirmação

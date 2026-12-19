@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """One-time startup migration that cleans stale nexus-llm account artifacts.
 
 The hosted subscription (nexus-model.us) was shut down; the app is fully

@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Montagem/leitura mínima do frontmatter de SKILL.md (formulário ⇄ texto cru).
 // Só os campos que o formulário edita são estruturados; qualquer outra chave
 // do frontmatter é preservada literalmente em `extra`.

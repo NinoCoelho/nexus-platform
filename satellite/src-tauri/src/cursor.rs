@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 //! Cursor fantasma: uma janela transparente e "atravessável" por monitor, desenhando o ponteiro de
 //! cada bot (cor e nome próprios) que se move junto com o ponteiro real.
 //!

@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /**
  * Dashboard de um banco de dados (pasta com `_data.md`): tabelas, ações
  * rápidas, widgets, links para quadros/calendários, assistente de IA e chat.

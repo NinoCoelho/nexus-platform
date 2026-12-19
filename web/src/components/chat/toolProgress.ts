@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /** Saída parcial de ferramentas (evento SSE `tool_progress`) — lógica pura.
  * O gateway/worker publica `{tool, seq, stream, text}` enquanto o comando roda;
  * aqui acumulamos no passo em execução da linha do tempo. O resultado final

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """HTTP bind-host resolution — loopback by default, tailnet opt-in.
 
 The server binds ``127.0.0.1`` by default. ``[server].bind`` (or

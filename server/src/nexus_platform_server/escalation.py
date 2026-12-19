@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Escada de escalonamento do proxy LLM (NAIE 3.2) — planejador puro, sem I/O.
 
 `plan_attempts` devolve a sequência ORDENADA de tentativas possíveis; quem

@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Linha de um satélite em Configurações → Dispositivos: identidade (alias/tags/padrão)
 // editável. O rascunho vive aqui, não na lista, para o polling de 5 s não apagar a edição.
 

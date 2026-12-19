@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Helpers puros do diálogo de modelo: conversão estrelas <-> nota 0..1 e
 // aplicação (como rascunho) de uma sugestão do catálogo ao formulário.
 

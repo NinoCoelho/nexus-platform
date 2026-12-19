@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Classificador de complexidade plugável (NAIE fase 5, spec §5 e RT-026).
 
 - `TurnClassifier` (Protocol): texto selecionado + contexto → `ClassifierResult`.

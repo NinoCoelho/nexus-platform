@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Fase 4: identidade escolhida no convite (alias/tags/padrão) + perfil do hello na lista."""
 
 from __future__ import annotations

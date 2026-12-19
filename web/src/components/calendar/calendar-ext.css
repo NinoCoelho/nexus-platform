@@ -1,3 +1,10 @@
+/*
+ * Copyright © 2026 Idemir Dias Coelho.
+ * Licensed under the Nexus Community License 1.0.
+ * See LICENSE for details.
+ * Commercial use requires a separate license.
+ */
+
 /* Calendário — visões, diálogos e barra lateral (prefixo calx-) */
 .calx-body { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--space-5); padding: var(--space-4) var(--space-6) var(--space-6); align-items: start; }
 .calx-side { display: flex; flex-direction: column; gap: var(--space-1); position: sticky; top: var(--space-4); }

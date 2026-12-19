@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Shared helpers for kind: "ref" UI: target-path resolution, label inference,
 // and options loading. The label-inference logic is also used by the recursive
 // RefPreviewPopup drill-down so the same "id — name" summary appears in both

@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 //! Frames do bridge (docs/bridge-protocol.md, protocol_version = 1).
 //!
 //! Toda mensagem carrega `protocol_version`; campo desconhecido é ignorado,

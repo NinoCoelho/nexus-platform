@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """E2E com o BINÁRIO REAL do satélite (não o WebSocket de teste).
 
 Gateway e worker reais em diretório temporário, LLM FAKE, e o `nexus-satellite --headless`

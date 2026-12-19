@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Schedule model for the CronPicker: friendly presets <-> the schedule strings the
 // server accepts (5-field cron, @shorthand, "every N unit", "HH:MM", optional trailing IANA tz).
 // Pure functions, no DOM: unit-tested with node.

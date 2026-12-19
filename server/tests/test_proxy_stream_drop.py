@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Worker cai no meio de um stream proxied (reinício forçado): sem exceção no ASGI."""
 
 from __future__ import annotations

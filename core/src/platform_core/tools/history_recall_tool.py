@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """``history_recall`` — agent-facing recall over conversation history.
 
 Compaction (summarization, hard-trim elision, tool-result stubbing) removes

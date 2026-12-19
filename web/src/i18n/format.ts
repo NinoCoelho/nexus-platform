@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /** Datas, números e tamanhos no idioma corrente. Substitui os `toLocale*`/`Intl.*`
  * presos a pt-BR espalhados pela interface. */
 import { LOCALES } from "./config";

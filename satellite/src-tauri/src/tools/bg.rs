@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 //! Entrada em SEGUNDO PLANO (macOS): eventos entregues a UM processo, sem mover o mouse real nem
 //! roubar o foco do usuário. Complementa o modo normal (que usa o ponteiro e o teclado reais).
 //!

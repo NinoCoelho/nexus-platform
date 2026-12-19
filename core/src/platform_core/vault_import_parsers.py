@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Parsers for ChatGPT / Claude / Gemini conversation exports.
 
 Each parser reads the platform-specific JSON format and yields a list of

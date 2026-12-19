@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /**
  * Cor por calendário. Vive no engine (campo `color` do calendário); guardamos o
  * nome do token de tema (nunca um hex), assim a cor acompanha claro/escuro.

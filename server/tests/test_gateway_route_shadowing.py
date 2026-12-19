@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Rotas do gateway têm prioridade sobre o proxy `/api/{path}` para o motor.
 
 Uma rota do gateway que casa com uma rota do motor a torna inalcançável. Este

@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import { FALLBACK_LANG, LANGS, type Lang } from "./config";
 
 /** "pt-BR" → "pt"; "es-MX" → "es"; desconhecido → null. */

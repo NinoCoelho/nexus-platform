@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """One-off: move notes out of per-conversation folders into the shared vault.
 
 Before the vault governance rules (``vault_rules``), ``vault_write`` filed a

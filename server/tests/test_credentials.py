@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """§7.1 — service credentials: escopos org/user, grants (usuário/plano/skill),
 valores write-only (nunca retornados por API, nem ao master), resolução do
 set entitulado (privadas ∪ org por usuário ∪ org por plano ∪ org por skill).

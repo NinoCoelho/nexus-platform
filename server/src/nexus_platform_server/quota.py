@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """QuotaEngine — allowance mensal + gates semanais + resets (brief §7).
 
 Modelo (decisão do owner, 2026-12):

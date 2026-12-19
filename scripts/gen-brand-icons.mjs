@@ -1,4 +1,9 @@
 #!/usr/bin/env node
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Gera o ícone da marca ("n" itálico + ponto vermelho) em todos os tamanhos usados
 // pelo web, admin, extensão Chrome, satélite (Tauri) e app iOS. Fonte única: este arquivo.
 // Uso: node scripts/gen-brand-icons.mjs [--preview <dir>]   (sem flag: grava no repo)

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Safe expression evaluator for workflow ``run_if`` conditions.
 
 Only a small AST subset is allowed (no calls except ``len``, no comprehension,

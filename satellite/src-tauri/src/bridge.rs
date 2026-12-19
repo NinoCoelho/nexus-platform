@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 //! Cliente do bridge: WebSocket SAÍDA-apenas para `<servidor>/relay/ws`.
 //!
 //! Reconexão com backoff exponencial + jitter (1 s → 30 s), heartbeat

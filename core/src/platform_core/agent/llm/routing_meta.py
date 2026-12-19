@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Metadados de roteamento do gateway, coletados por turno.
 
 O gateway (llm_proxy) responde cada chamada com headers ``X-Nexus-*``. O

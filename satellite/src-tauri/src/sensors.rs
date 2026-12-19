@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 //! Sensores: o satélite observa a máquina e empurra eventos para os workflows do dono.
 //!
 //! Definições LOCAIS em `<dados>/sensors.json` (decisão do dono desta máquina, como `policy.json`;

@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 //! Auditoria local: um registro (JSONL) de TUDO que o satélite decidiu e executou, mantido NESTA máquina.
 //!
 //! - **append-only por construção**: o arquivo é aberto só com `append` (nunca truncado/reescrito pelo app),

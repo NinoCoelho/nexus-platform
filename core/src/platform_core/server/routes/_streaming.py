@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Shared streaming utilities for agent-turn event processing.
 
 Provides a stateful accumulator that tracks deltas, tool calls, and done/error

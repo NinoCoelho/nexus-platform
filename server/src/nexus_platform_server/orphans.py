@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Reaper de processos órfãos — pid files sem dono vivo.
 
 Workers órfãos são o pior estado do sistema: consomem CPU/RAM do host e

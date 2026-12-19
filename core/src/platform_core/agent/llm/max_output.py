@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Learned ``max_tokens`` ceilings from server rejections.
 
 The output-cap registry (``loop/overflow.py``) guesses each model family's

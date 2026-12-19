@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 //! Hooks: sistemas locais empurram eventos para os workflows do dono.
 //!
 //! `nexus-satellite hook send <nome> [--file F | --data JSON | stdin]` **não abre porta nem socket**:

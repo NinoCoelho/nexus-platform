@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Run state for workflows: SQLite, append-only stage ledger.
 
 Definitions live in the vault (source of truth). This store only holds

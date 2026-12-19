@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Native-client pairing — persistent bearer token + machine identity.
 
 The native iOS client (and any API client on the tailnet) authenticates with

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """POST/DELETE /api/devices/push — registro do token APNs do app iOS.
 
 Rota do GATEWAY (precisa vir antes do catch-all /api do proxy): o token

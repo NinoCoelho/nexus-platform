@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Automatic model routing — the ``[routing] mode = "auto"`` strategy.
 
 Deterministic, no LLM call, zero added latency: classify the turn from

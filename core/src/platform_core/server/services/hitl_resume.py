@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Shared parked-HITL resume service.
 
 ``POST /chat/{sid}/hitl/{rid}/answer`` (web SSE) needs to (1) decode and

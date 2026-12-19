@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Env do spawn do worker — tudo que o processo do usuário enxerga ao nascer.
 
 Um lugar só para o contrato de env (o supervisor só o consome): base do nexus

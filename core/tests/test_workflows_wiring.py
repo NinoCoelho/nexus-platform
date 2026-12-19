@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Server wiring of the workflow service: the agent-stage callback.
 
 Regression: ``agent_turn`` returned ``result.final_reply`` (a *method* on

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Ferramentas cujo recurso vive na máquina do usuário — AUSÊNCIA FÍSICA no
 worker do servidor (invariante nº 1 / docs/tools-classification.md).
 

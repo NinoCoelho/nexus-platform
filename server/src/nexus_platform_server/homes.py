@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Homes de usuário — USER_HOME + validação realpath estrita (invariante nº 9)."""
 
 from __future__ import annotations

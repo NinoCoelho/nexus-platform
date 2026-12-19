@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Process-global MLX runtime: model residency, serialization, prefix cache.
 
 Why a singleton rather than state on the provider: ``registry.build_registry``

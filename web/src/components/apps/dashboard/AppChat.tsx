@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /**
  * Bolha de chat flutuante do banco: recolhida vira um botão no canto; aberta,
  * um painel redimensionável com a conversa ligada ao `chat_session_id` do

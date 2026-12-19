@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Plan-mode leak fixes: persisted session mode, queued turns, vault bypasses, phase gate."""
 
 from __future__ import annotations

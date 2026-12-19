@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Download automático (e verificado) do modelo spawn-router.
 
 Só um GET de arquivos públicos de uma REVISÃO FIXADA da Hugging Face; nenhum

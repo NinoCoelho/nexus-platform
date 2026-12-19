@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Workflows as MCP tools (``expose: mcp``) for external MCP clients.
 
 Three generic tools instead of one tool per workflow: the MCP bridge snapshots

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Helpers compartilhados da suíte E2E (bloco A, item 5).
 
 Tudo roda em diretório temporário + porta livre: gateway real em subprocesso,

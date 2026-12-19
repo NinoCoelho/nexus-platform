@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """docx-design: builds a branded docx end to end (skipped without python-docx / pandoc)."""
 import importlib.util
 import shutil

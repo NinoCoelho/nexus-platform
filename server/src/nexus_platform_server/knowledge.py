@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Índice de conhecimento (KB global + SharePoint) e a Base de Conhecimento.
 
 UM índice SQLite/FTS5 (`knowledge.db`, separado dos vaults de usuário) guarda

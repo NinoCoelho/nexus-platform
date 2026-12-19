@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """DuckDB-backed analytics over CSV files in the vault.
 
 All public functions take a vault-relative path and return JSON-serializable

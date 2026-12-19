@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Pure helpers over the connector/trigger catalogs: which connector owns a stage, which steps
 // change data when a test really runs, and the sample payload for "Test workflow".
 import type { CatalogAction, Connector, TriggerDef } from "../api";

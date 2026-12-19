@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Server-side CDP login fill for the chrome-devtools debug Chrome.
 
 Companion to the ``site_credentials`` tool's ``surface="cdp"`` path: the

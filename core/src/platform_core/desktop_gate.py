@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Controle do desktop exige um modelo com vision.
 
 Sem ver a tela o agente clicaria às cegas, então `desktop_observe`/`desktop_act` só rodam quando o

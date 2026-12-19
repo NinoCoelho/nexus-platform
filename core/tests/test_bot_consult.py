@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Coordinated @mentions: the chat owner consults other bots via bot_consult."""
 
 from __future__ import annotations

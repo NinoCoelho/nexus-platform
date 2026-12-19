@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 //! Jobs destacados e reanexáveis (bridge §14): `terminal_job` e execuções
 //! assíncronas de `agent_delegate`.
 //!

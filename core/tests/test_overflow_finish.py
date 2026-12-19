@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Overflow no meio de um turno com ferramentas não pode acabar em erro sem
 uma última tentativa: com a escada gasta, o turno corta para caber e responde
 sem ferramentas. Também: degrade mede o orçamento no perfil mínimo, e a

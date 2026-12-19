@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /**
  * Tarefas em segundo plano: `GET /api/jobs` (carga inicial), eventos
  * `job_started`/`job_done` do canal global e `POST /api/jobs/{id}/kill`

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """NAIE fase 3 (gateway): afinidade de sessão (3.1) e escada de escalonamento (3.2).
 
 - planejador puro (escalation.plan_attempts): ordem da escada, limites, sem

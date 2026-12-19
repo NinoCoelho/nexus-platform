@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 //! Configurações locais (sem segredos) e armazenamento do device token.
 //!
 //! O device token NUNCA vai para `settings.json`: fica no Keychain do macOS

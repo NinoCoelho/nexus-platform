@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // API client for vault data-dashboards (per-database `_data.md`).
 import { BASE, appFetch as fetch, httpError } from "../http";
 import { t } from "../../../i18n";

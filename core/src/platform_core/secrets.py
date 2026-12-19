@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """File-backed secrets; plaintext at rest, 0600, not committed.
 
 Storage shape on disk (TOML)::

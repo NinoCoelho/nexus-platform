@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Modo ausente — aprovação remota das confirmações do controle de desktop do satélite.
 
 O satélite pede (`confirm_remote`), o dono decide pela web/iOS (`/api/satellite/approvals`)

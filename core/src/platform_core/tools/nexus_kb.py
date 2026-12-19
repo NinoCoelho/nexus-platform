@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """nexus_kb_search — BM25 retrieval over the bundled `nexus` skill's
 ``knowledge.md``. Lets the agent answer "how do I X in Nexus?" questions
 without paying for the full knowledge base in the system prompt.

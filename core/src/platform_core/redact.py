@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Regex-based secret redaction for logs and tool output.
 
 Ported from Hermes (`agent/redact.py`) with Nexus-specific env var

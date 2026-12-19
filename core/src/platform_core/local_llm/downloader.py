@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Background GGUF file downloader using huggingface_hub.
 
 Downloads run in daemon threads. Progress is reported via a custom tqdm

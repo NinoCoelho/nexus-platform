@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Preferências de interface do usuário (localStorage) — densidade, tamanho
 // de fonte e notificações. Aplicadas ao carregar o módulo, para valerem desde
 // o boot (o diálogo é importado pelo App). Tema vive em styles/theme.ts.

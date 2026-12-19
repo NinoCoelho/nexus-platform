@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import { Clock, X } from "lucide-react";
 import type { QueuedItem } from "./chatUtils";
 import { parseMode } from "./modes";

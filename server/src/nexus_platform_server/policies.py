@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Policies de roteamento (NAIE fase 2) — módulo puro, sem LLM e sem I/O.
 
 - classify_turn: sinais determinísticos do turno → (domínio, tier).

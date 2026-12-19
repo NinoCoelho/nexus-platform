@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Nexus CLI — backup / restore command.
 
 Bundles the user's ~/.nexus-platform/ directory into a single tar.gz so it can be

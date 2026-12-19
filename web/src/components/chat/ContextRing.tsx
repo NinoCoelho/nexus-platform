@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /** Anel de ocupação do contexto, ao lado do seletor de modelo.
  *
  * Enche com a fração estimada do contexto da sessão e muda de cor por zona

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Tool-boundary ``$NAME`` substitution.
 
 The agent loop and skill bodies use ``$UPPERCASE_NAME`` placeholders for

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """NAIE fase 2 (gateway): policies de roteamento + estimador de custo.
 
 Unitário (classify_turn, pesos, rank, estimador) e integração com o proxy

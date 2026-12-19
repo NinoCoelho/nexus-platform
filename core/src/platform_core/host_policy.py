@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Política do host (gateway) lida pelo worker: permissões do grupo e config global.
 
 O gateway grava, no mesmo arquivo de estado vivo das capabilities

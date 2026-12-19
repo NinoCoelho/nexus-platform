@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Service credentials (§7.1) — API keys/tokens/logins de serviço, escopos
 ``org`` (master) e ``user`` (privado), com grants por usuário/plano/skill.
 

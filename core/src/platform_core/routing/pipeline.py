@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Turn-level model routing — the single chokepoint.
 
 Both chat-turn entry points (``server/services/turn_launcher.py`` for the

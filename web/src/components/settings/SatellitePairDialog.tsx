@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // "Conectar este computador": confirma a senha e gera um convite de uso único (10 min).
 // O botão abre o app com o link; o token permanente nunca aparece (o app troca o código por ele).
 

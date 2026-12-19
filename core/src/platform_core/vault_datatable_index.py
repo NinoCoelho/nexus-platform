@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Discovery layer for vault data-tables grouped into "databases."
 
 A folder containing ≥1 file with ``data-table-plugin: basic`` frontmatter is

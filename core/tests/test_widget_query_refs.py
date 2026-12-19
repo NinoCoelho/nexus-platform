@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Widget SQL can JOIN across tables through ref fields (they hold `_id`)."""
 from __future__ import annotations
 

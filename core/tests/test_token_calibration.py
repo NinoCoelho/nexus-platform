@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """A calibração do estimador só vale para turnos de UMA chamada LLM: o
 ``input_tokens`` do evento ``done`` é a soma de todas as chamadas do turno."""
 

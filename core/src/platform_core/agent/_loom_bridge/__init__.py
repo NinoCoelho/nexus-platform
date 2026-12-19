@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Bridge between Nexus's LLM/tool interfaces and loom's contracts.
 
 Nexus providers return a flat ChatResponse with dict-typed ToolCall.arguments.

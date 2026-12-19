@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Agentes: lista (não grafo) do agente, das skills que ele expõe e das sessões recentes.
 // Fonte: GET /graph (build_agent_graph) achatado em linhas.
 

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Builtin entity extractor using spaCy NER + fastembed similarity.
 
 Provides zero-config entity extraction for GraphRAG when no external

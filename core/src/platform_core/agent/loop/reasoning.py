@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Reasoning content tracking for thinking-model turns.
 
 DeepSeek-R1, Ollama GLM-4.7-flash, and other "thinking" models emit

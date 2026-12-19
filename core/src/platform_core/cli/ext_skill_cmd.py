@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Nexus CLI — delegation skill: print the self-configuring block.
 
 ``nexus skill print`` emits the same markdown served at /ext/delegate so

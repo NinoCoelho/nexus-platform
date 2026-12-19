@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Kit das telas de configuração do Admin: cartão, campo com ajuda/padrão/badge de
 // "travado", formulário com detecção de alterações e barra de salvar. Mantém as
 // telas (Agent defaults, Voz, …) com o mesmo vocabulário visual e de texto.

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """AWS Bedrock adapter using boto3's Converse API.
 
 Converse is Bedrock's normalized chat surface — same shape across

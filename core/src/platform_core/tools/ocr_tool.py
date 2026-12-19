@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """``ocr_image`` agent tool — OCR a vault file on demand.
 
 The single OCR entry point exposed to the agent. It reads the file from

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """CRUD pela superfície /bots — criar/editar bot direto da UI do chat.
 
 BUG que motivou o teste: POST/PATCH /bots não existiam (só /projects tinha

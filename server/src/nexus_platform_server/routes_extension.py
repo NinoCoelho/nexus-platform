@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Rotas da extensão Chrome remota: /ext/* (autenticadas, escopo do usuário),
 GET /downloads/chrome e o despacho da tool ``page`` vindo do bridge."""
 

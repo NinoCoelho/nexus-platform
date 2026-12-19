@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """suppress_web_prompt: o painel do Chrome só "é dono" do prompt se estiver conectado."""
 from platform_core.server import hitl_routing
 

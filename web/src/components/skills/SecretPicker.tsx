@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Seletor de segredos: lista as credenciais do usuário para declarar
 // `requires_keys` sem digitar o nome à mão (ou aceita um nome novo).
 

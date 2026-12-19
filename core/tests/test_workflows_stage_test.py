@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Stage `pin` (canned outputs in test runs) and single-stage isolated test runs."""
 
 from __future__ import annotations

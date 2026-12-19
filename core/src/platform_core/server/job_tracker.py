@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """In-memory registry of running background jobs (chat turns, subagents,
 terminals, dreams, heartbeats) for the global running-tasks indicator.
 

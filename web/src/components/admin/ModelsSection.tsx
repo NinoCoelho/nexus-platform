@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Modelos do deployment — toolbar (busca + novo), tabela clicável e diálogo
 // de criação/edição. Nenhuma edição inline: a linha inteira abre o diálogo.
 //

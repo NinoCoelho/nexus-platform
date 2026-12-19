@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """The ``browser`` tool — computer-use over a per-context managed Chrome.
 
 Contexts: the coordinator master chat and unprojected sessions share the

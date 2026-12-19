@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Seletor compacto de modelo para o composer do chat — menu de DOIS níveis.
 //
 // 1º nível: as estratégias (Auto · Econômico · Balanceado · Desempenho ·

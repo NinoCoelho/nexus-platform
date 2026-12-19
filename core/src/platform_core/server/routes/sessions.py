@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Routes for session management: list/search/get/rename/delete/truncate/export.
 
 Vault-save and import endpoints live in sessions_vault.py to keep this file

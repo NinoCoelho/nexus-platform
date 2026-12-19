@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Core types and abstract base for LLM providers.
 
 Types here are structurally aligned with :mod:`loom.types` so Nexus can

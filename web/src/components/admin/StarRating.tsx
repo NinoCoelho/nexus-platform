@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Avaliação 1–5 estrelas (radiogroup acessível). O valor externo é a nota
 // 0..1 guardada (n estrelas = n/5); null = não avaliado. Clicar na estrela
 // ativa de novo (ou "limpar") volta a "não avaliado".

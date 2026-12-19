@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """NOTIFY_USER_TOOL ToolSpec definition.
 
 Lets the agent push a quick status update to the user mid-turn — e.g.

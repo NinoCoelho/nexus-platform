@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Assistente de onboarding do login Microsoft (Entra ID): 5 passos, cada um com
 // instruções e um checkpoint real (POST /admin/identity/oidc/check). O segredo
 // do app continua WRITE-ONLY: salvar substitui, o valor nunca volta.

@@ -1,3 +1,10 @@
+/*
+ * Copyright © 2026 Idemir Dias Coelho.
+ * Licensed under the Nexus Community License 1.0.
+ * See LICENSE for details.
+ * Commercial use requires a separate license.
+ */
+
 /* Editor de CSV/TSV do Vault — grade quieta sobre papel. */
 .ax-csv { display: flex; flex-direction: column; height: 100%; min-height: 0; font-size: var(--text-sm); }
 .ax-csv-toolbar { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-6); border-bottom: 1px solid var(--border); }

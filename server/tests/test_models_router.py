@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Modelos no DB + roteador por complexidade + fallback no proxy LLM.
 
 Cobertura: seed idempotente do toml; CRUD de /admin/models com validações

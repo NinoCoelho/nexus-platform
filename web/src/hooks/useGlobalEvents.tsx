@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /**
  * Canal global de notificações (SSE `/api/notifications/events`): UMA conexão
  * por aba, compartilhada via contexto. Quem precisar reagir a um evento usa

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Hierarchy (parent) in the ontology store + deterministic taxonomy suggestions."""
 
 from __future__ import annotations

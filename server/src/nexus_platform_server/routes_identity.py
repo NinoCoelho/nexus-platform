@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """/admin/identity — Entra ID (OIDC), mapa de grupos, SharePoint, roles.
 
 Só master. O segredo do app (OIDC e SharePoint) é write-only: entra por PUT,

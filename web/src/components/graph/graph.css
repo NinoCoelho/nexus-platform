@@ -1,3 +1,10 @@
+/*
+ * Copyright © 2026 Idemir Dias Coelho.
+ * Licensed under the Nexus Community License 1.0.
+ * See LICENSE for details.
+ * Commercial use requires a separate license.
+ */
+
 /* Grafos — SVG sobre papel; só tokens. */
 .gv-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr) 280px; height: 100%; min-height: 0; background: var(--bg); }
 .gv-layout.gv-agents { grid-template-columns: minmax(0, 1fr) 280px; }

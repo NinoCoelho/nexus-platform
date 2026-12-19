@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /** Palavras vivas do chat: o que o agente "está fazendo", em tom leve.
  *
  * Nada aqui mostra modelo, provedor ou custo — só como o pedido foi lido

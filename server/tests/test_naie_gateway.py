@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """NAIE fase 1 (gateway): colunas novas de modelos, API admin, flags de
 roteamento e resolvedor de raciocínio (unit + integração com o proxy).
 

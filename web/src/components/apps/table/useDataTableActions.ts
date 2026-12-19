@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Data mutation and view management actions extracted from DataTableView/index.tsx.
 
 // No react hooks are called here — this is a plain action factory.

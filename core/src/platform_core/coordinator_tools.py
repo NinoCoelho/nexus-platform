@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Coordinator agent tools: ``nexus_sessions`` + ``session_dispatch``.
 
 Both are registered globally but refuse to run outside the coordinator

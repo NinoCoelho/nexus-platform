@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Provedores do deployment — toolbar (busca + novo), tabela clicável e
 // diálogo de criação/edição. Mesmo padrão das outras listas do admin:
 // nenhuma edição inline, banner LOCAL de erro, vazio com ação.

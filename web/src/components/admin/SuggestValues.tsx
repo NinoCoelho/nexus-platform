@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // "Sugerir valores": consulta o catálogo público (via gateway) só no clique
 // e lista até 5 modelos parecidos. Escolher um devolve a sugestão ao diálogo,
 // que a aplica como RASCUNHO — este componente nunca salva nada.

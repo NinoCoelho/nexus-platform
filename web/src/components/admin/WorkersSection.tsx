@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Workers ativos por usuário (status do supervisor) — padrão do admin:
 // busca, linha clicável abre o detalhe (pid, streams, idle). Leitura pura.
 

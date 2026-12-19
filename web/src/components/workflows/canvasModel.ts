@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Lógica pura do canvas de workflows (sem React): o YAML é a fonte da verdade, o canvas edita o
 // documento JSON dele. Posições NÃO são gravadas (layout automático por camadas), então o arquivo
 // do vault não ganha metadados de interface.

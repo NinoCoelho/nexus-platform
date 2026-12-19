@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Session vault/import routes: POST /sessions/{sid}/to-vault, POST /sessions/import.
 
 Split from sessions.py to keep both files under 300 lines.

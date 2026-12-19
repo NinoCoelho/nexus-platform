@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Data-dashboard agent tool: dashboard_manage.
 
 Pure CRUD over the per-database `_data.md` marker file. No embedded LLM

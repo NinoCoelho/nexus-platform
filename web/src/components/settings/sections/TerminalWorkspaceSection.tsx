@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Seção "Terminal no servidor": uso/cota do /workspace e botão "Limpar workspace".
 //
 // Auto-contida (mesmo padrão das outras seções): busca ao montar. Se o plano do

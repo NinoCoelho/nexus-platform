@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Configuração do platform — NEXUS_PLATFORM_HOME + platform.toml.
 
 O platform.toml é `0600` em produção (contém referências a chaves por env

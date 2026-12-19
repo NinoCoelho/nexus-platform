@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Connector catalog: one normalized view of everything a workflow step can call.
 
 Sources: native nodes (static), agent tools, and MCP servers. The editor renders

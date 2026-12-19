@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Per-heartbeat fire audit log persisted alongside heartbeat_state in heartbeat.db."""
 
 from __future__ import annotations

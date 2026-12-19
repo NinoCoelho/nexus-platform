@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """/api/{path} — proxy HTTP/SSE do gateway para o worker do usuário (UDS).
 
 O worker roda o app nexus completo (HOME redirecionado); o gateway autentica

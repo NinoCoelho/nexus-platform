@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import { ApiError } from "../api";
 import { hasKey, t } from "./t";
 import type { AnyKey, Key } from "./dict";

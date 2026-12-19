@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Variables a step can reference: the trigger's event fields and the outputs of the steps
 // that run before it. Mirrors what the engine puts in the template environment.
 

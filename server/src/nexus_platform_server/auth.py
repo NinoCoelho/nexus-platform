@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """AuthService + dependências FastAPI — JWT curto revogável, device tokens,
 instance tokens de worker (invariante nº 10 e regra do token efêmero)."""
 

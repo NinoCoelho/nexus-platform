@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Credenciais ao vivo: o gateway empurra o set entitulado por UDS.
 
 O worker é de vida longa e o env do spawn não muda sozinho. O gateway chama

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Nexus home directory resolution.
 
 In single-user mode (the default) every path resolves to ``~/.nexus-platform/`` directly —

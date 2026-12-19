@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """ACP bridge — thin wrapper around :mod:`loom.acp`.
 
 Preserves the Nexus env-var surface (``NEXUS_ACP_GATEWAY_URL``,

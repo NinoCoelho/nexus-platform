@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Vault file watcher — keeps indexes fresh for externally-synced files.
 
 Syncthing/rsync/Obsidian write directly into ``~/.nexus-platform/vault/``, bypassing

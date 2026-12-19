@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /**
  * MarkdownEditor — editor de markdown com dois modos: Visual (WYSIWYG, TipTap)
  * e Código (textarea com toolbar e autocomplete de `[[wiki]]`, o `MdEditor`).

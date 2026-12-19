@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // "Modelos por tipo" — UMA linha por estratégia, no lugar do antigo Router.
 //
 // A estratégia automatic vive no router_config (heurística de complexidade)

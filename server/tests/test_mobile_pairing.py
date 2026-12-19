@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Pareamento do app iOS por QR: senha confirmada na web → QR (URL+código) → token de dispositivo."""
 
 from __future__ import annotations

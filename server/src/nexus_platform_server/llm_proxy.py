@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """/internal/llm — proxy LLM do gateway (invariantes nº 2 e nº 11).
 
 Workers NUNCA veem chaves: chamam este proxy com o token efêmero de

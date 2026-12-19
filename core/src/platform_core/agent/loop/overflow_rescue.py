@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Context-overflow rescue ladder: degrade the turn instead of ending it.
 
 ``context_overflow`` used to be terminal. It arrives on its own event branch in

@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Usuários + Convites — um padrão: toolbar (busca + "Novo convite"),
 // tabela clicável (linha abre o UserDialog — revogar sessões e resetar quota
 // vivem lá, não na linha). Skills e quota NUNCA se configuram por usuário:

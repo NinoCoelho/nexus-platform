@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Per-database dashboard config — a folder-level marker file `_data.md`.
 
 A vault folder that's already a "database" (contains ≥1 ``data-table-plugin``

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Terminal — etapa 3: rede filtrada por proxy de saída com lista de domínios.
 
 * o proxy (CONNECT e HTTP simples) em processo, contra servidores locais;

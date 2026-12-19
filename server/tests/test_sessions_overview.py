@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """GET /api/sessions/overview — merge worker × usage_events do gateway.
 
 Cobertura: agregação por sessão no PlatformStore.session_usage (GROUP BY

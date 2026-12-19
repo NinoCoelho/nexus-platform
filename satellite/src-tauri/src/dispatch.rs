@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 //! Execução de um `tool_call`: idempotência, catálogo, confirmação local,
 //! execução com timeout/cancel e envio do `tool_result` (bridge §5–§7).
 

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """diagram-maker: brand injection and token substitution (pure), plus real renders when engines exist."""
 import importlib.util
 import shutil

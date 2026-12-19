@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """One-shot, idempotent adoption of one endless thread per bot.
 
 For each bot with no ``main_session_id`` yet: pick its most recently updated

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Netscape cookie jars → CDP cookie params, for the managed browsers.
 
 Cookies exported from the user's real Chrome land in

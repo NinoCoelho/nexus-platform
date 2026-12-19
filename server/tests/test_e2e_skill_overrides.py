@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """E2E §14.1 — overrides de skills por usuário, com worker real.
 
 Gateway real + worker real + LLM fake: o usuário desliga uma skill pela API e

@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Gaveta de detalhe da skill: SKILL.md renderizado, metadados, segredos
 // necessários (cruzados com as credenciais do usuário) e estado ligado/desligado.
 

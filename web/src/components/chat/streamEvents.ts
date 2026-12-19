@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /** Reducers puros sobre a lista de mensagens, usados pelo laço do stream.
  * Todos operam na ÚLTIMA mensagem do assistente (a bolha do turno em curso). */
 import type { Msg, ToolStep } from "./chatUtils";

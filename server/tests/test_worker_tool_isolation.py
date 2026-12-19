@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Conformance — invariante nº 1: o worker do servidor não executa nada de máquina.
 
 O registry do worker é o do ``platform_core`` (mesmo build do app) passado por

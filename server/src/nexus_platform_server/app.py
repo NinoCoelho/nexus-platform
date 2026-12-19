@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Gateway FastAPI app — wiring completo (fase 1).
 
 Routers: /auth, /admin, /quota, /internal/llm (proxy LLM), /api (proxy ao

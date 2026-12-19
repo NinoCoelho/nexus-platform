@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Internal OCR model lifecycle — separate from the user-facing model infrastructure.
 
 Manages a dedicated llama-server for the bundled OCR model (chandra-ocr-2)

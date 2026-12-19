@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """E2E do bloco A — fluxo agêntico completo SEM satélite (§14).
 
 Gateway real + upstream LLM fake com SCRIPT AGÊNTICO (tool_call → execução

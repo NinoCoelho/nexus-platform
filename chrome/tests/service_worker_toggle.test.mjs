@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // O ícone da barra abre e fecha o painel — inclusive quando o clique ACORDA o service worker
 // (listener roda antes do storage responder) e quando o worker não lembra de nada.
 import test from "node:test";

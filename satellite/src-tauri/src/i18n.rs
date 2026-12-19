@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 //! Textos nativos (bandeja, notificações, diálogos, erros mostrados ao usuário) em pt / en / es.
 //!
 //! Espelha `satellite/src/i18n.ts` (mesmas regras e mesmo glossário): idioma da CONTA (guardado em

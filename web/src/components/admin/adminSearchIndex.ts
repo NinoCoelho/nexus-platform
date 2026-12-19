@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Índice da busca do Admin: abas + campos de configuração. `label` e `kw` são
 // chaves i18n (a busca funciona no idioma da UI); `extra` = sinônimos fixos.
 // `anchor` casa com `data-setting-id` (settingsKit) para rolar/destacar o campo.

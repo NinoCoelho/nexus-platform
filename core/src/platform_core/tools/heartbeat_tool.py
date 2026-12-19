@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """manage_heartbeat agent tool.
 
 Lets the agent create, list, enable, disable, and delete heartbeats.

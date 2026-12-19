@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """workflow_manage agent tool.
 
 Create, validate, run and monitor workflows. Definitions are YAML files in the

@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 //! `desktop_observe`/`desktop_act` com o parâmetro `app` (macOS): age numa janela de um app SEM
 //! trazê-lo à frente e SEM tocar no mouse/teclado reais do usuário (AX + eventos por PID, ver `bg`).
 //! Coordenadas: pixels da imagem da JANELA devolvida por `desktop_observe {app}`.

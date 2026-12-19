@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """In-process MLX provider — local inference on Apple Silicon.
 
 Implements :class:`~nexus.agent.llm.types.LLMProvider` on top of ``mlx_lm``

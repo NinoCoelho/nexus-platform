@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // i18n do satélite: dicionários pt/en/es sem dependências. Mesmas regras do web (web/src/i18n):
 // conta › dispositivo (idiomas do webview/SO) › inglês. pt é a fonte; en e es seguem o glossário
 // (web/src/i18n/glossary.md): tom neutro e direto; EN americano; ES latino-americano, tuteo.

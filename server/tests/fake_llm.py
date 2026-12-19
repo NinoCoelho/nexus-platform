@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Fake upstream OpenAI-compat — ASGI puro, zero deps de server.
 
 Prova a injeção de chave: exige exatamente `Authorization: Bearer <key>`; se

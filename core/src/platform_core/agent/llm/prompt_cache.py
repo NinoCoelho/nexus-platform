@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Provider-side prompt caching helpers.
 
 Every LLM call re-sends the same ~15K-token prefix: the tool JSON schemas plus

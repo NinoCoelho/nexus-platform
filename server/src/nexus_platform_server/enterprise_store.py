@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Tabelas da Fase 5 (identidade corporativa + KB), no MESMO platform.db.
 
 Fica fora de db.py de propósito: db.py é compartilhado e este módulo só

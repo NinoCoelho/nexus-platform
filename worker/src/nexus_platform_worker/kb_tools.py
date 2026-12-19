@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """kb_search / kb_read / kb_propose — Base de Conhecimento global e SharePoint.
 
 Leitura é direta; escrita NÃO: ``kb_propose`` só cria uma proposta pendente que um

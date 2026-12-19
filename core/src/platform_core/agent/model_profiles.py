@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Auto-suggest a model's tier from its name.
 
 A cheap, synchronous heuristic for the Add-model flow: users shouldn't have to

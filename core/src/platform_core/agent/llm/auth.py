@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Auth strategies for outgoing LLM requests.
 
 Different auth modes (static API key, OAuth refresh, AWS SigV4, GCP

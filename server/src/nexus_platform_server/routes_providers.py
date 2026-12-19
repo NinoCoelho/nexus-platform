@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """/admin/providers — provedores upstream do catálogo de modelos (fase 5 +
 v2.1 §7.5, fluxo nexus-like: a chave mora NO cadastro do provedor).
 

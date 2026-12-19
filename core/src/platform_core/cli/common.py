@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Loopback HTTP helpers shared by the Nexus CLI subcommands.
 
 ``nexus pair``, ``nexus browser``, ``nexus run`` and friends talk to the

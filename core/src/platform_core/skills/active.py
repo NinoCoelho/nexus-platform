@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Skill ativa da sessão — insumo do destino do ``terminal`` (``runs_on``).
 
 ``skill_view`` registra aqui o ``runs_on`` da skill que o agente acabou de

@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /** Configuração do i18n. Dicionário próprio (sem biblioteca): pt é a fonte,
  * en e es são traduções; qualquer outro idioma cai em inglês. */
 

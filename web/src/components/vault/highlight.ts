@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /** Realce de sintaxe mínimo (sem dependência): comentários, strings, números e
  * palavras-chave. Devolve segmentos { text, cls } para renderizar como spans. */
 export type Seg = { text: string; cls?: "c" | "s" | "n" | "k" };

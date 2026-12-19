@@ -1,4 +1,9 @@
 #!/bin/zsh
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 # Gateway do Nexus Platform — wrapper para launchd/execução manual.
 # O segredo (chave do provider) vive em ~/.nexus-platform/secrets.env (0600),
 # NUNCA neste script nem no repo. O valor só existe no processo do gateway:

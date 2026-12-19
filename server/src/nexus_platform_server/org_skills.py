@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Skills de organização — materialização no home do usuário (§7).
 
 O control plane é o dono do catálogo org: uma skill visível ao usuário (grant

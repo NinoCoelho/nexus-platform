@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Modelos v2.1 (§7.5) — key no cadastro do provedor, upstream_model e probe.
 
 Cobertura: `providers.api_key_enc` (cifra Fernet do gateway, plaintext

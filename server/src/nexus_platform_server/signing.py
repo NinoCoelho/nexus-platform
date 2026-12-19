@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Assinatura dos comandos que o gateway manda ao satélite (Tier C).
 
 O que prova (e o que NÃO prova):

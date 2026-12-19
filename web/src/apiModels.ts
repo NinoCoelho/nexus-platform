@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Cliente dos endpoints de modelos, provedores, estratégias e router
 // (/admin/models, /admin/providers, /admin/strategies, /admin/router,
 // /api/models, /admin/usage/models) — consumido pelas telas de admin e pelo

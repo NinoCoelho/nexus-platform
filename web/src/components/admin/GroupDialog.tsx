@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Diálogo do grupo (wide, nav lateral de seções — padrão SettingsShell):
 // Geral (nome/quota/gate) · Membros (associação via PUT /admin/users/{id})
 // · Skills (toggles allow/deny) · Modelos (slot da fase de modelos).

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """E2E dos TRÊS caminhos de degradação do satélite (§14 bloco A item 5; §14.1).
 
 Satélite FAKE (WebSocket de teste falando o protocolo do relay), LLM FAKE,

@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /** JSON sobre o gateway autenticado; erros viram Error com o `detail` do engine. */
 import { appFetch, BASE, httpError } from "../apps/http";
 import { errorMessage, fmtDate, t } from "../../i18n";

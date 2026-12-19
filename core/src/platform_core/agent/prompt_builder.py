@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """System prompt builder with progressive disclosure.
 
 The voice and philosophy are lifted from openclaw's SOUL.md/AGENTS.md pattern:

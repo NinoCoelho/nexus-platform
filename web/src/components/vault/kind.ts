@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /** Tipo de renderização de um arquivo do vault, decidido por extensão + frontmatter. */
 export type VaultKind = "kanban" | "datatable" | "calendar" | "dashboard" | "csv" | "markdown" | "text" | "image" | "pdf" | "other";
 

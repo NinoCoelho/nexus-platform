@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Vault-native calendar — single .md file with `calendar-plugin: basic` frontmatter.
 
 A calendar is a markdown file in the vault. Frontmatter declares the plugin and

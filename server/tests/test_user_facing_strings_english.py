@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Guard (onda F): mensagens de erro/tool que saem do gateway e do worker são
 inglês normalizado (o `code` estável ou o `t()` do core é que localiza).
 

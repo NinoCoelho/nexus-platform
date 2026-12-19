@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """HuggingFace Hub search wrappers for GGUF model discovery.
 
 All network calls are deferred inside functions so that importing this module

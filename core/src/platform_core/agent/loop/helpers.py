@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Pure helpers and shared constants for the agent loop.
 
 Kept in their own module so tests that import ``_extract_pending_question``

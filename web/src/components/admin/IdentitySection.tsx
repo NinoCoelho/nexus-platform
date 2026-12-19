@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Identidade corporativa (Entra ID): login OIDC, mapa de grupos, sincronização
 // de diretório e papéis. O segredo do app é WRITE-ONLY: salvar substitui, o
 // valor nunca volta para a tela.

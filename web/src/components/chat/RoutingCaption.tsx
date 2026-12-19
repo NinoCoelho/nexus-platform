@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Legenda quieta sob a última resposta do assistente: modelo, origem da
 // escolha, raciocínio efetivo, custo estimado, tentativas — e o menu
 // "tentar de novo ▾" (retry-with). Só existe quando o `done` trouxe `routing`.

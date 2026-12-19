@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Data-table agent tool: datatable_manage.
 
 Operates on vault data-table files (markdown with ``data-table-plugin: basic``

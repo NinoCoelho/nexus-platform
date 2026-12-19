@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Pure model of the v2 editor: positions (stored as top-level `layout:` in the YAML, ignored by
 // the engine), inserting steps, editing triggers, one-line summaries and undo/redo history.
 import { type StageDoc, type WfDoc, ID_RE, layout, nextStageId, removeStage, renameStage, stagesOf } from "../canvasModel.ts";

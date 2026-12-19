@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /**
  * ErDiagram — diagrama ER (mermaid `erDiagram`) das tabelas de uma pasta.
  * O mermaid é carregado sob demanda (chunk próprio).

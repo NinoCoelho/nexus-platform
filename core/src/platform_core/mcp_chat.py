@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """MCP-facing chat tool: external agents converse with Nexus bots.
 
 Exposes two ad-hoc tools on the Nexus MCP server (outside the live tool

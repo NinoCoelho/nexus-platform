@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Cancel-with-rollback (``POST /chat/{sid}/cancel?rollback=true``).
 
 The empty-retry banner's "Cancelar" flow: the user's message must leave

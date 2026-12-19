@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """dashboard_publish_manage agent tool.
 
 Dashboards publicáveis (definição em ``dashboards/<id>.yaml`` no vault, endereço

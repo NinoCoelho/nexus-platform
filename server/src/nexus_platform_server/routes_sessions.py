@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """/api/sessions/overview — visão agregada das sessões de chat dos workers.
 
 As sessões de CHAT vivem no worker de cada usuário (core nexus, DB sob o

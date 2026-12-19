@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /**
  * Tarefas agendadas perdidas (o engine estava fora do ar):
  * `GET /api/vault/calendar/events/missed` (routes/vault_calendar.py), checado

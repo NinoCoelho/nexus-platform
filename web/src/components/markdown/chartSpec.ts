@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /** Parser do spec de ```chart (JSON ou YAML simples) — portado de nexus/ui ChartBlock.tsx. */
 
 export type ChartType = "bar" | "stacked-bar" | "line" | "area" | "pie" | "scatter";

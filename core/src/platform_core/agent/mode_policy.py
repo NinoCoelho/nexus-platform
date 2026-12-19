@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Plan-mode tool policy (layer 1 of the plan-mode defense in depth).
 
 One central, reviewable table. In plan mode a (tool, action) pair runs only if

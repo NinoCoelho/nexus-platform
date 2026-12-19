@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """MemoryStore singleton lifecycle for Nexus.
 
 Constructs a :class:`loom.store.memory.MemoryStore` backed by the Nexus

@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Catálogo de skills (admin): promover a corporativa escolhendo grupos e o
 // destino de cada credencial; editar acesso; rebaixar.
 

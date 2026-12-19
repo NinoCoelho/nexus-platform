@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Relay hub — WS /relay/ws + roteamento worker→satélite (bridge protocol v1).
 
 Contrato: docs/bridge-protocol.md — protocol_version em TODA mensagem,

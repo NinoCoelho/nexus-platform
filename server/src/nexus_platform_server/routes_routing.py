@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """/admin/routing — observabilidade do roteamento NAIE (fase 4).
 
 Somente master. Lê o audit trail `routing_decisions` (metadados de roteamento,

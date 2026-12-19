@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Voz da organização: só o admin configura (STT/TTS valem para todos). Campo
 // vazio = padrão do sistema — o usuário NÃO decide. Quem pode usar voz é
 // definido por grupo (Grupos › Recursos › Voz, permissão `can_voice`).

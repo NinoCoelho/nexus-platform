@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """rich-pptx-design/build_deck: outline -> pptx com marca, validação que ensina e build determinístico."""
 import hashlib
 import json

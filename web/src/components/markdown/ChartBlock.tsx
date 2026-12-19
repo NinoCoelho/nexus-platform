@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /** Gráfico inline de um bloco ```chart. Carregado sob demanda (recharts em chunk próprio). */
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from "recharts";
 import { parseSpec, specPoints, tableSeries, toNumber, type ChartSpec, type MdTable, type TableSeries } from "./chartSpec";

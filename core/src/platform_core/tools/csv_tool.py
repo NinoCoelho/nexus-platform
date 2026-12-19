@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Agent tool: ``vault_csv`` — DuckDB-backed analytics over CSV files.
 
 Single tool with an ``action`` discriminator so the LLM picks the operation

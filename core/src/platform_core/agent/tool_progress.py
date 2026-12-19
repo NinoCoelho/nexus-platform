@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Saída parcial de tools de longa duração (``tool_progress``) rumo à UI.
 
 O worker (proxy do bridge) recebe chunks do gateway enquanto o comando roda e

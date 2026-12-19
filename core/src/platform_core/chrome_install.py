@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """``nexus chrome install | doctor`` — side-panel extension setup.
 
 Local-only distribution: the extension lives at ``~/.nexus-platform/chrome-extension``

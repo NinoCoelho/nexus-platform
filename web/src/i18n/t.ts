@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import { DICTS, type AnyKey, type Dict, type Entry } from "./dict";
 import {
   FALLBACK_LANG, I18N_ENABLED, LOCALES, PREVIEW_KEY, SOURCE_LANG, STORAGE_KEY, type Lang,

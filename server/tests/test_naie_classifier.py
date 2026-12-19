@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """NAIE fase 5 (gateway): classificador de complexidade plugável.
 
 Hermético: nenhum modelo real. O ONNX é exercitado com (a) um modelo minúsculo

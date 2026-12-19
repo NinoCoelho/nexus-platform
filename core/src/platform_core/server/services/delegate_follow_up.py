@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Delegate-job completion hook: session event + follow-up report turn.
 
 Wired once in ``app.py`` via :func:`wire_delegate_follow_up` and late-bound

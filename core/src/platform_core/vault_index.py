@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """vault_index — SQLite-backed tags and backlinks index for the vault.
 
 Index lives at ~/.nexus-platform/vault_meta.sqlite (separate from FTS index).

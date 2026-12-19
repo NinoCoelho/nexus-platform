@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Sessões de autenticação — padrão do admin: busca na toolbar, linha
 // clicável abre o diálogo de detalhe, revogação fica como ícone na linha
 // com ConfirmDialog.

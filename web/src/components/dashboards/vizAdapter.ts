@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /** Normaliza o payload de um widget de gráfico do snapshot para o contrato dos viz compartilhados
  *  (colunas `{name,type}`, linhas-objeto, config com eixos). Sem React; testado em vizAdapter.test.mjs. */
 

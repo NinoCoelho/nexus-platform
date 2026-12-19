@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /** Utilitários de data do calendário. O primeiro dia da semana e os nomes dos dias vêm do `Intl`. */
 import { LOCALES, fmtDate, fmtTime as fmtLocaleTime, getLang } from "../../i18n";
 

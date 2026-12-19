@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Hardware capability probe for local LLM sizing.
 
 Runs once per process (cached after first call). On Apple Silicon, parses

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """WorkerSupervisor — spawn on-demand, single-flight, token efêmero,
 graceful drain, evicção idle + LRU (invariantes nº 6 e nº 9).
 

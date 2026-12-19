@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Montagem e leitura de mensagens DNS (RFC 1035) para a tool ``socket``.
 
 Evita que o agente monte pacotes na mão (base64 de bytes é frágil para LLM).

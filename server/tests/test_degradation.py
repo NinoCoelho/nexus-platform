@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """E2E — degradação do satélite (§14.1): não habilitado / habilitado sem
 satélite (park + dequeue) / execução via satélite fake.
 

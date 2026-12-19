@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Reaper de órfãos — SIGTERM sozinho não bastava ao vivo (2026-12-13).
 
 Worker com SSE preso encerra graciosamente e ESPERA: após `launchctl kickstart

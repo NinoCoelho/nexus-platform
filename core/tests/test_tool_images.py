@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Screenshots de tools (desktop_observe) entram no contexto como imagem só para modelos com vision."""
 
 import asyncio

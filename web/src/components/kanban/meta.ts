@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Limite WIP e cor da coluna vivem no engine (lane.wip_limit / lane.color).
 // Migração única: valores antigos do localStorage (`kanban:lanemeta:<board>`) são
 // enviados ao engine quando a coluna ainda não tem valor no servidor.

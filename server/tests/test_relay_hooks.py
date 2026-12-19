@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """hook_event do satélite → worker: validação, flag de grupo, rate limit, mapeamento de status."""
 
 from __future__ import annotations

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """PlatformStore — SQLite do control plane (WAL + um único writer serializado).
 
 SQL portável (migração a Postgres depois sem reescrita — plano §5). Toda

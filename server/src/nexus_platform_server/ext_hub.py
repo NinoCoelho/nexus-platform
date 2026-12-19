@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Fila de comandos da extensão Chrome (page tool remoto), escopada por usuário.
 
 O worker NÃO executa a tool ``page`` (invariante nº 1): com ``page`` em

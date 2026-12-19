@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Corpo do POST /chat/stream, compartilhado por runTurn e enqueue para que o
 // `mode` nunca mais fique de fora de um caminho (mensagem no meio do turno).
 

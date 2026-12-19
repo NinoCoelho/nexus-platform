@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /**
  * Lançamento rápido mestre-detalhe: depois de salvar a linha-pai, cada tabela
  * filha (que tem uma ref apontando para a pai) ganha um formulário em linha

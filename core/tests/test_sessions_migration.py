@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Test one-shot migration from the pre-loom Nexus schema to loom's schema.
 
 The legacy Nexus schema used:

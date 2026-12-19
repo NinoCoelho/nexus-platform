@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Configurações do usuário — shell extensível de seções.
 //
 // Ponto de entrada estável do diálogo (props open/onClose — App.tsx não

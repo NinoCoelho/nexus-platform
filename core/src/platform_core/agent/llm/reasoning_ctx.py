@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Nível de raciocínio pedido pelo cliente para o turno corrente.
 
 O core apenas repassa a intenção (header ``X-Nexus-Reasoning``); quem traduz

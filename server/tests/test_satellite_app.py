@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """App satélite (Tauri): /relay/version, /relay/whoami, download, min_app_version
 no hello_ack, upgrade_required e roteamento de terminal_job para o satélite."""
 

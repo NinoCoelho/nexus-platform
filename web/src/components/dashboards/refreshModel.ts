@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /** Atualização automática por tempo (sem React; testada em refreshModel.test.mjs). */
 
 export const REFRESH_VALUES = ["off", "30s", "1m", "5m", "15m", "1h"] as const;

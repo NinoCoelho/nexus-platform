@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """HITL prompt routing across surfaces.
 
 Decides which surface "owns" a session's HITL prompts so a question asked

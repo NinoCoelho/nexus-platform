@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Agent tool: ``workspace_transfer`` — move files between the terminal sandbox and the vault.
 
 The server ``terminal`` runs in a sandbox whose ``/workspace`` is a plain host

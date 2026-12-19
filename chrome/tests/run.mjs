@@ -1,4 +1,9 @@
 #!/usr/bin/env node
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /**
  * Runs every test in this directory, plus `node --check` over each shipped
  * script.

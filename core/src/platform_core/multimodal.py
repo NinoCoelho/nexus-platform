@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Multimodal helpers — mime sniff, PDF text extraction, audio transcription.
 
 Used by the LLM provider encoders when a chat message carries non-text

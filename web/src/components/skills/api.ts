@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Cliente das skills — gateway (toggle/lista) + rotas do motor via proxy.
 
 import { ApiError, api, getToken, sseStream } from "../../api";

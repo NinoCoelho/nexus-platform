@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Portão de conformidade do core — MODO RATCHET (invariantes 13/14).
 
 O `platform_core` carrega o MOTOR LEGADO transitório (árvore herdada do

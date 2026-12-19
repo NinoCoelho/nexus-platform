@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Agent-facing context-budget tools: ``context_status`` and ``fork_session``.
 
 ``fork_session`` used to be a stub. It assembled a keyword-matched summary and

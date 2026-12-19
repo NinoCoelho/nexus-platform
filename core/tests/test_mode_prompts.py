@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Per-turn chat-mode prompt blocks (auto / plan / execute)."""
 
 from __future__ import annotations

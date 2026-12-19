@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Site login credentials (username + password per site), encrypted at rest.
 
 Used by browser-control flows (the ``browser`` tool, the chrome-devtools CDP

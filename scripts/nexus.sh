@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 # Nexus Platform — start | stop | restart | status do gateway E de todos os workers.
 #
 #   scripts/nexus.sh start      sobe o gateway em segundo plano e espera ficar saudável

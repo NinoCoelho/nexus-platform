@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Workflow cron trigger — heartbeat driver.
 
 Looks the service up through ``platform_core.server.workflow_wiring`` at call

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Pre-format arbitrary text so it sounds like a person reading it aloud.
 
 Run **before** any TTS call (see ``dispatch.synthesize``). Pure functions —

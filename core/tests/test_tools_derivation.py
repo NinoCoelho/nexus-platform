@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Tools derived from the skill body (§14.1c) when frontmatter declares none.
 
 A skill whose frontmatter is silent about ``tools:`` still drives machine

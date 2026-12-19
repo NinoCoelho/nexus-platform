@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Scripts do analyze que tentam rede falham com uma dica acionável."""
 
 from platform_core.tools._sandbox import NETWORK_HINT, run_sandbox

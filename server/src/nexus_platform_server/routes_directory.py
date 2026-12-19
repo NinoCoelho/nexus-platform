@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Diretório mínimo (grupos/usuários) para o diálogo Publicar de dashboards.
 
 Rotas nativas do gateway (o worker não enxerga o SQLite de usuários/planos). Exige sessão

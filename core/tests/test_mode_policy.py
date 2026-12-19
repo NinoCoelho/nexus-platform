@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Plan-mode policy: completeness, behavioural canary, dispatch wrapper,
 vault storage guard and sub-agent inheritance (plan §3a, layers 1-4)."""
 

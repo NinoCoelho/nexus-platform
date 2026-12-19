@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """In-memory pub/sub bus for the out-of-band SSE event channel.
 
 Used by ``GET /chat/{sid}/events`` to push HITL and lifecycle events

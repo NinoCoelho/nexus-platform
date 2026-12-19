@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /**
  * VaultAppView — a visualização "de verdade" de um arquivo do vault: board,
  * tabela, calendário, dashboard de base ou CSV. Usado pelo Vault e pelo popup

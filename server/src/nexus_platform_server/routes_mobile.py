@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Pareamento do app iOS: QR (código curto) → token de dispositivo → JWT curto.
 
 Mesmo desenho da extensão Chrome (`routes_extension.py`), com ``kind="ios"``:

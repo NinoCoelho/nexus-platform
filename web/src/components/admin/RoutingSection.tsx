@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Roteamento (NAIE fase 4): status, resumo dos últimos dias, quebras por
 // modelo/origem/política, comparação do modo sombra e trilha de decisões
 // (filtros + "carregar mais"; a linha expande os candidatos). Leitura pura;

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Read an MLX model snapshot off disk: capabilities, context window, size.
 
 An "installed MLX model" is a Hugging Face snapshot directory under

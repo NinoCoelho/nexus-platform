@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /**
  * RichMarkdown — markdown + GFM com diagramas mermaid, gráficos (```chart),
  * blocos de código com botão de copiar e links `[[wiki]]` / `vault://`.

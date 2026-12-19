@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """In-process embedder backed by ``fastembed``.
 
 Ships as the default embedding + routing-classifier backend so Nexus works

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """bot_consult — the chat owner talks to another bot as a sub-agent.
 
 When the user @mentions bots in an ordinary (non-team) chat, the owner keeps

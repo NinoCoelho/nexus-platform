@@ -1,3 +1,10 @@
+/*
+ * Copyright © 2026 Idemir Dias Coelho.
+ * Licensed under the Nexus Community License 1.0.
+ * See LICENSE for details.
+ * Commercial use requires a separate license.
+ */
+
 /* Telas de Modelos/Provedores/Estratégias do admin + seletor de modelo do
    composer. Importado por ModelsSection/ProvidersSection/StrategiesSection/
    ModelPicker/UsageSection. Só tokens var(--*) ⇒ claro/escuro valem por

@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import { useMemo } from "react";
 import { Bell } from "lucide-react";
 import { parseDbTime, type HitlRow } from "../../hooks/useNotificationCenter";

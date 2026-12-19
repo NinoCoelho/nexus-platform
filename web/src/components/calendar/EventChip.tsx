@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import type { DragEvent } from "react";
 import { Bell, Repeat, Zap } from "lucide-react";
 import { useT } from "../../i18n";

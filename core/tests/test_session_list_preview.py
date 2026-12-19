@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """GET /sessions listing carries a last-user-message preview; the LLM client
 tags requests with the current session id (gateway attributes usage)."""
 

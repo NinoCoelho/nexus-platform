@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Terminal no servidor: cota de disco do /workspace, limpar workspace e
 streaming parcial de saída (NDJSON com tool_progress)."""
 

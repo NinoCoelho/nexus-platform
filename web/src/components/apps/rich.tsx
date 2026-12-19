@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import { Fragment, type ReactNode } from "react";
 
 /** Monta um texto traduzido com elementos no lugar dos placeholders. Chame `t(key, richVars(names))`

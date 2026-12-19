@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Nexus-specific context-overflow helpers.
 
 The chars/token selector (``_chars_per_token``) is re-exported from

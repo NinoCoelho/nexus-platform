@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import type { BotRef, Msg, MsgAttachment, ToolStep } from "./chatUtils";
 
 export function splitHistoryContent(raw: unknown): { content: string; attachments?: MsgAttachment[] } {

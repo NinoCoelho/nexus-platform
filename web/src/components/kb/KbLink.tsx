@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /**
  * Links `kb://…` nas respostas do assistente (citações da Base de Conhecimento).
  * Como `vault://`: não navegam — abrem um popup com o documento, buscado com a

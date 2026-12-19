@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Catálogo público de modelos (OpenRouter) — sugestão de valores no admin.
 
 Serve `GET /admin/models/suggest`: dado um texto livre (ex. "glm-5.4"), devolve

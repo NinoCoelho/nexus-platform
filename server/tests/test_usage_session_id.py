@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """usage_events.session_id — o proxy LLM registra a sessão de chat do worker
 (header X-Nexus-Session-Id) e o overview agrega tokens/preview por sessão."""
 

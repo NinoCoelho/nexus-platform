@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Brain API — a janela da memória do agente.
 
 Agrega o que o agente *sabe e lembra*: notas de ``vault/memory`` (inclui os

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Cliente mínimo do Microsoft Graph (app-only) — compartilhado pelo conector
 SharePoint e pelo job de diretório do OIDC.
 

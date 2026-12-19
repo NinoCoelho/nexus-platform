@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Autorização OAuth de um servidor MCP hospedado, via popup do navegador.
 //
 // O popup precisa ser aberto DENTRO do clique (senão o bloqueador de popups barra);

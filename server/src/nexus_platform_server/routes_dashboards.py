@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Dashboards publicados — snapshot no gateway (leitores não dependem do worker do dono).
 
 Ingestão (worker do dono): ``PUT/DELETE /dashboards-pub/{slug}`` autenticada com o

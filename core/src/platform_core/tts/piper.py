@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Local Piper TTS engine — the only engine Nexus ships.
 
 Voice files live under ``~/.nexus-platform/tts/piper/`` (or ``cfg.voices_dir`` when

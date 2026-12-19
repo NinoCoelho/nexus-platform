@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """/admin/settings — configuração global (da organização) entregue aos workers.
 
 Hoje: ``voice`` (STT/TTS). O valor mora em ``global_settings`` e chega ao core

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Proxy de saída com lista de domínios para o sandbox do terminal.
 
 Roda DENTRO de um contêiner "sidecar" (a mesma imagem do sandbox, que tem

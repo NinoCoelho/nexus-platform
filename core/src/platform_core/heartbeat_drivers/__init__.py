@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Heartbeat drivers shipped with Nexus.
 
 Each subdirectory contains a HEARTBEAT.md + driver.py pair scanned by

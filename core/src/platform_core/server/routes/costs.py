@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Cost tracking routes - view session and bot costs.
 
 These routes expose the ``CostTracker`` functionality via REST endpoints

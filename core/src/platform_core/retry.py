@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Retry utilities — jittered exponential backoff.
 
 Ported from Hermes (`agent/retry_utils.py`), renamed to `nexus.retry` to

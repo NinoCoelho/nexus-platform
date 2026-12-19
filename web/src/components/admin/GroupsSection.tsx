@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Grupos (ex-"Planos") — um padrão: toolbar (busca + "Novo grupo"),
 // tabela clicável (linha abre o GroupDialog; sem edição inline nem linha
 // expansível). Configuração completa (geral, membros, skills) mora no

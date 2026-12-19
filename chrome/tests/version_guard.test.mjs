@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Mudou o código da extensão → a versão do manifest tem de subir (senão o Chrome não atualiza
 // quem já instalou e Configurações não avisa). `chrome/build.sh` sobe e grava o estado.
 import test from "node:test";

@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 //! `sys_check`: sensores de monitoramento SOMENTE LEITURA deste computador (uptime, CPU, memória,
 //! disco, processos). Usa o crate `sysinfo` (nenhum shell/processo externo), então a saída tem o
 //! mesmo formato no macOS e no Linux.

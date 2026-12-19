@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Skill availability — capability tags (§14.1) and declared credentials (§7.1).
 
 A skill declares what it needs in its frontmatter::

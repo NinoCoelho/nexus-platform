@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Smoke da fase 1 — critério de saída do plano §5: 2 usuários concorrentes.
 
 Sobe gateway REAL (subprocesso uvicorn) + upstream LLM fake (uvicorn

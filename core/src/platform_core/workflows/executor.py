@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Workflow executor: deterministic topological run over the stage ledger.
 
 Stage behaviour is injected through ``handlers`` (type -> async callable), so

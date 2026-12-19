@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 //! `site_credentials` (action=fill) / `site_credential_fill`.
 //!
 //! O segredo só chega ao satélite por ticket single-use (bridge §8):

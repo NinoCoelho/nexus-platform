@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Recursive walk over a folder, yielding indexable text files.
 
 Honors a ``.gitignore`` at the folder root if ``pathspec`` is available;

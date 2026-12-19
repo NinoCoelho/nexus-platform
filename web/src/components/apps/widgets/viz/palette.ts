@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import { t, fmtNumber } from "../../../../i18n";
 
 // Cores definidas em widgets.css (--aw-c1..8), com variantes para tema claro e escuro.

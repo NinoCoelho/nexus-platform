@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Raiz de estado do platform — `.nexus-platform`, sempre por parâmetro.
 
 Invariante nº 13: nada neste pacote (nem no core) resolve caminho a partir de

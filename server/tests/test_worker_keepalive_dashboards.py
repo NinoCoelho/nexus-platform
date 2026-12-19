@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Keep-alive de workers cujo dono tem dashboard publicado.
 
 O worker do dono reconstrói o snapshot das TVs; derrubá-lo por inatividade

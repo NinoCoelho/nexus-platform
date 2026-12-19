@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """GatewaySink: pushes dashboard snapshots to the gateway's ingestion endpoint.
 
 ``PUT {base}/dashboards-pub/{slug}`` (snapshot JSON) and ``DELETE`` on unpublish,

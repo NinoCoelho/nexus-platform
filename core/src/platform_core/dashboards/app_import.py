@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Import a widget from an app's folder dashboard (``<folder>/_data.md``) into a publishable dashboard.
 
 The definition is copied (the app is never written). ``query_tables`` are relative

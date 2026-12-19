@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Uso por usuário (chamadas + custo, agregado total) — padrão do admin:
 // busca, linha clicável abre o detalhe com tokens in/out. Leitura pura.
 // Abaixo, o bloco "por modelo e estratégia" (/admin/usage/models): cada

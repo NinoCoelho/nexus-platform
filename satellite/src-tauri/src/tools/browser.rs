@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 //! Browser mínimo via CDP: Chrome com perfil DEDICADO (nunca o perfil pessoal),
 //! porta de debug só em 127.0.0.1 e porta aleatória.
 //!

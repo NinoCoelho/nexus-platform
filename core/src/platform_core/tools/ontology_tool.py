@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """``ontology_manage`` tool — vault-backed ontology CRUD + propose flow.
 
 The ontology lives at ``~/.nexus-platform/vault/_system/ontology/`` and is the source

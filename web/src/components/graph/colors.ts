@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /** Cores só por token (claro/escuro): o tipo vira índice estável na paleta. */
 const PALETTE = ["var(--accent)", "var(--attention)", "var(--warning)", "var(--success)", "var(--danger)", "var(--text-muted)", "var(--info)"];
 

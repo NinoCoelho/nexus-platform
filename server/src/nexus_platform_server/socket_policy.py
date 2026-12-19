@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Política da tool ``socket`` no servidor (docs/server-socket.md).
 
 Permissão por GRUPO (flags do plano): ``can_server_socket`` (default falso) +

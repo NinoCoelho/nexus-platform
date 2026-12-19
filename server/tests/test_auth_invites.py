@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Unit — auth/convites/sessões/realpath (invariantes nº 9 e nº 10)."""
 
 from __future__ import annotations

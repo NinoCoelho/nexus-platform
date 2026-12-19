@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Lógica pura do "Publicar em dashboard" (widget de app -> dashboard).
 
 /** Título sugerido para um dashboard novo: título do widget, senão o nome da pasta do app. */

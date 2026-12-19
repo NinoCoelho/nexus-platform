@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Fase 5 — modelos v2: provedores, estratégias e tracking por estratégia.
 
 Cobertura: migrações idempotentes (inclusive banco legado sem as colunas

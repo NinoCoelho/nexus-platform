@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /**
  * Atalhos do dashboard: cada chip é uma operação definida em `_data.md`.
  * Chip "chat" dispara uma sessão oculta do agente; o chip mostra o estado da

@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Modo ausente: aprovar/negar pedidos de controle do computador de qualquer tela + Stop remoto.
 // Montado globalmente no shell. Só faz polling com can_satellite e um satélite conectado, e pausa com a aba oculta.
 

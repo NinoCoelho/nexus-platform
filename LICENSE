@@ -1,0 +1,220 @@
+LEGAL REVIEW REQUIRED — This license is a draft and must be reviewed by qualified software/IP counsel before public release.
+
+# Nexus Community License 1.0 (DRAFT)
+
+Copyright © 2026 Idemir Dias Coelho.
+All rights reserved.
+
+> **Status of this document.** This is a draft that records the intended
+> business terms of the Nexus licensing model. It has NOT been legally
+> validated, is not a finished legal instrument, and was not copied from
+> any other project's license. Nexus is **source-available** software. It
+> is NOT open source software and is NOT licensed under any OSI-approved
+> license.
+>
+> TODO(LEGAL): Counsel to replace this draft with final language, confirm
+> enforceability in the intended jurisdictions (including Brazil and the
+> United States), and choose governing law and venue.
+
+## 1. Definitions
+
+TODO(LEGAL): Confirm and tighten every definition below.
+
+- **"Nexus"**: the software, source code, documentation, skills, assets and
+  other materials in this repository, and any version or portion of them,
+  as made available by the Licensor.
+- **"Licensor"**: Idemir Dias Coelho (the copyright owner as of 2026). If
+  the copyright is later assigned, "Licensor" means the assignee.
+- **"You"**: the individual or legal entity exercising rights under this
+  license. For an entity, "You" includes entities that control, are
+  controlled by, or are under common control with it.
+- **"Commercial Use"**: any use of Nexus that is primarily intended for, or
+  directed toward, commercial advantage or monetary compensation, or that
+  supports the operations of a business or other for-profit or
+  governmental operation, including every use listed in Section 5.
+- **"Production Use"**: use of Nexus for real work, with real data or real
+  users, as part of the regular operations of an organization, as opposed
+  to evaluation, testing or learning.
+- **"Derivative Work"**: a modification of Nexus, or a work that
+  incorporates or is derived from Nexus in a way that would require
+  permission under copyright law.
+- **"Commercial License"**: a separate written agreement signed by the
+  Licensor that grants rights beyond this license (see COMMERCIAL.md).
+
+## 2. Grant: Community Use (free of charge)
+
+Subject to the terms of this license, the Licensor grants You a
+non-exclusive, non-transferable, non-sublicensable, revocable, worldwide,
+royalty-free license to use, copy and modify Nexus **for the following
+purposes only**:
+
+a. **Personal use**: use by an individual for their own non-commercial
+   purposes, including personal projects and hobby use that does not
+   generate revenue and does not support a business.
+b. **Educational use**: teaching, learning, coursework and training by
+   students, teachers and educational institutions, where Nexus is not
+   used to deliver a paid service.
+c. **Academic and non-commercial research**: research whose results are not
+   used to generate revenue and which is not funded by or performed for a
+   commercial customer.
+d. **Evaluation**: trying Nexus to decide whether to acquire a Commercial
+   License (see Section 3).
+e. **Modification** of Nexus, for any of the purposes above.
+
+TODO(LEGAL): Decide whether use by non-profits, charities and governmental
+bodies is "Community Use" or requires a Commercial License. Draft intent:
+not covered unless it fits a)–d).
+
+## 3. Commercial Evaluation
+
+Commercial organizations MAY download, install and run Nexus to evaluate
+it, without a Commercial License, subject to all of the following:
+
+a. **Duration**: a proposed period of **90 consecutive days** per
+   organization, starting on first installation. TODO(LEGAL): The 90-day
+   figure is a business proposal and requires legal and business review.
+   Counsel to decide whether the period may be extended in writing, and
+   how it is measured across affiliates.
+b. **Purpose**: evaluation and proof-of-concept only: assessing fit,
+   security, performance and integration. No Production Use, no
+   processing of live customer data, and no delivery of the evaluation
+   environment to customers or end users.
+c. **No revenue**: You may not charge any person for access to, or results
+   produced by, the evaluation environment.
+d. **After the period**: You must stop using Nexus, delete it, or obtain a
+   Commercial License before the period ends.
+
+## 4. Conditions and Restrictions
+
+You may not, without a Commercial License:
+
+a. use Nexus for Commercial Use or Production Use (Section 5);
+b. remove or alter copyright, licensing, attribution or NOTICE text;
+c. represent Nexus, or a Derivative Work, as open source software, or use
+   the Licensor's name or the name "Nexus" to endorse or promote a product
+   in a way that suggests affiliation (see Section 10, Trademarks);
+d. circumvent any license-key, quota, or technical measure that implements
+   the terms of this license, if the Licensor provides one.
+   TODO(LEGAL): Confirm whether any such measure exists in the code before
+   keeping this clause.
+
+## 5. Uses that require a Commercial License
+
+Each of the following requires a Commercial License. This list is
+illustrative and does not limit the definition of Commercial Use.
+TODO(LEGAL): Review each item for clarity and enforceability.
+
+1. **Production use by a business**, including internal production
+   deployment inside a company or other organization, beyond the
+   evaluation allowed by Section 3.
+2. **Commercial deployment** of Nexus, or of a Derivative Work, for any
+   customer, employer or client.
+3. **Paid consulting** where Nexus is a material component of the work
+   (installation, configuration, customization, integration, support or
+   training for a fee).
+4. **Implementations delivered to paying customers**, whether or not
+   Nexus is visible to them.
+5. **Managed services**: operating, hosting or administering Nexus on
+   behalf of another person or organization.
+6. **Hosting Nexus for customers**, including hosted or cloud offerings.
+7. **SaaS offerings** based on or incorporating Nexus, in whole or part.
+8. **OEM use** and **embedding** Nexus (or a portion) in another product or
+   service that is offered commercially.
+9. **Commercial redistribution** of Nexus or a Derivative Work, in source
+   or binary form, including bundling in a commercial product.
+10. **Resale** of Nexus, access to it, or a Derivative Work.
+11. Any **other commercial exploitation** outside Section 2 and Section 3.
+
+## 6. Redistribution
+
+You may redistribute unmodified or modified copies of Nexus **only if**:
+
+a. the recipient receives this license and the NOTICE file, and is bound
+   by it;
+b. the redistribution is itself non-commercial (no fee, no bundling in a
+   commercial product, no support or hosting sold alongside it); and
+c. You keep every copyright notice, and mark modified files as changed.
+
+Any other redistribution is Commercial Use under Section 5.
+TODO(LEGAL): Decide whether free redistribution should be allowed at all
+(a recipient being "bound" by this license when no signature is exchanged
+needs counsel's view).
+
+## 7. Derivative Works
+
+You may create Derivative Works for the purposes in Section 2. Derivative
+Works are licensed to others only under this license (this license applies
+to the whole Derivative Work, including Your modifications), unless the
+Licensor agrees otherwise in writing. As between You and the Licensor,
+the Licensor keeps all rights in Nexus itself; You keep copyright in
+Your own original contributions to a Derivative Work, but grant no right
+in Nexus beyond this license.
+
+TODO(LEGAL): Confirm the scope of the "applies to the whole Derivative
+Work" clause and its interaction with separately authored works that
+merely interoperate with Nexus (plugins, skills, workflows written by
+users). Draft intent: content You author in Your own vault, skills and
+workflows remains Yours.
+
+## 8. Third-Party Components
+
+Nexus includes or depends on third-party software under its own licenses
+(see THIRD_PARTY.md and docs/legal/DEPENDENCY-LICENSE-AUDIT.md). Those
+licenses apply to those components, not this license. Nothing in this
+license limits Your rights under them.
+
+## 9. Contributions
+
+Contributions to Nexus are accepted under the Nexus CLA (see CLA.md and
+CONTRIBUTING.md). TODO(LEGAL): Confirm inbound=outbound is not assumed.
+
+## 10. Trademarks
+
+This license grants no rights to use the names, logos or trademarks of the
+Licensor or of Nexus, except for reasonable, truthful reference to the
+origin of the software and for reproducing the NOTICE file.
+TODO(LEGAL): No trademark registration is claimed. The name "Nexus" has
+not been cleared (see docs/legal/IP-RELEASE-CHECKLIST.md).
+
+## 11. Termination
+
+This license terminates automatically if You breach it. On termination You
+must stop using Nexus and delete Your copies. TODO(LEGAL): Decide on a
+cure period (for example 30 days after written notice for a first,
+curable breach) and on survival of Sections 8–14 after termination.
+Termination does not affect licenses already validly granted to others
+who received Nexus from You in compliance with this license.
+
+## 12. Disclaimer of Warranty
+
+NEXUS IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+PURPOSE, AND NON-INFRINGEMENT. TODO(LEGAL): Review for local mandatory
+consumer-protection law.
+
+## 13. Limitation of Liability
+
+TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE LICENSOR IS NOT LIABLE FOR
+ANY DAMAGES ARISING OUT OF THE USE OF NEXUS, WHETHER DIRECT, INDIRECT,
+INCIDENTAL OR CONSEQUENTIAL. TODO(LEGAL): Review caps and exclusions.
+
+## 14. General
+
+- **Governing law and venue**: TODO(LEGAL): to be defined by counsel.
+- **Entire agreement and severability**: TODO(LEGAL).
+- **Reservation of rights**: all rights not expressly granted are reserved
+  by the Licensor.
+- **Commercial License**: if You hold a signed Commercial License, its
+  terms control over this license where they conflict.
+- **Version**: "Nexus Community License 1.0". The Licensor may publish
+  new versions; code already received stays under the version it was
+  received under, unless the Licensor says otherwise.
+  TODO(LEGAL): Decide whether older versions convert to another license
+  after a time (a "change date") — not currently intended.
+
+---
+
+Nexus is source-available. It is not open source software.
+Commercial use requires a separate license. See COMMERCIAL.md.
+
+LEGAL REVIEW REQUIRED — This license is a draft and must be reviewed by qualified software/IP counsel before public release.

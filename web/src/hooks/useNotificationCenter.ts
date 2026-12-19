@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /**
  * Histórico do sino: `GET /api/notifications/history` (HITL persistido —
  * routes/notifications.py), atualizado a cada evento HITL do canal global.

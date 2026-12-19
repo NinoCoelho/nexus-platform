@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Corrida sweep-terminate × ensure-spawn — causa raiz do flake
 ``test_worker_idle_eviction_respects_open_streams`` (modos 401/402).
 

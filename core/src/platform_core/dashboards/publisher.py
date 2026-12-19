@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """DashboardPublisher: keeps the gateway's copy of a dashboard fresh.
 
 Rebuilds the snapshot and hands it to an injected ``SnapshotSink`` when:

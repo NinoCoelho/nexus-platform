@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """SQL sandbox for dashboard query widgets: attacks must fail INSIDE the sandbox.
 
 ``run_query`` is called directly, so neither ``validate_source``'s denylist nor

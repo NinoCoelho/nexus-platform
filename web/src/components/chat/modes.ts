@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Modos do chat: Auto (comportamento atual) e Plan (planejamento somente
 // leitura; executar é ação do cartão, `execute` só existe por turno). Funções puras + persistência.
 

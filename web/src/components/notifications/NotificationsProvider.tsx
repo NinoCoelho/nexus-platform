@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /**
  * Camada de notificações do shell: um único canal SSE (GlobalEventsProvider) e
  * o estado derivado — histórico do sino, tarefas em execução, alarmes do

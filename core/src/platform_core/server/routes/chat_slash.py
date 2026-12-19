@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Slash-command handlers invoked from /chat/stream.
 
 These bypass the agent loop entirely — they're deterministic operations on

@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /**
  * Canal de eventos do vault (SSE `/vault/events`), compartilhado por todos os
  * componentes, como no nexus original: uma conexão para N assinantes, aberta

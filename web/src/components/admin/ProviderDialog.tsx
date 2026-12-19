@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Diálogo wide de criação/edição de um provedor (base URL + chave de API +
 // flag local/privado + fallback legado de env var).
 //

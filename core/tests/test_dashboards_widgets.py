@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Dashboard widget handlers: charts/tables, datatable, text, calendar, image, path escape."""
 
 from __future__ import annotations

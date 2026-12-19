@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Isolated DuckDB execution for dashboard query widgets.
 
 Dashboards can be public and their SQL is written by a user or an agent, so a

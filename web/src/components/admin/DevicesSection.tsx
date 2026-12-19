@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Dispositivos pareados (satellites/extensões) — padrão do admin: busca,
 // linha clicável abre o detalhe, revogação como ícone + ConfirmDialog.
 

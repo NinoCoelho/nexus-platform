@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Plan routes: user-driven plan approval (no LLM turn involved).
 
 ``POST /plans/approve-plan`` is what the web card's "Approve -> Execute" button

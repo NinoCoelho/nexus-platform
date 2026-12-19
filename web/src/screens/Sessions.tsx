@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Tela de Sessões (#/sessions) — overview de todas as conversas com ações.
 //
 // Consome GET /api/sessions/overview (contrato pinado em apiSessions.ts) e as

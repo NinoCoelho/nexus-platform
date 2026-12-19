@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Ponte com o backend Rust (comandos Tauri) + dados de exemplo fora do Tauri,
 // usados só para desenvolver/inspecionar a UI num navegador comum (?mock=...).
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";

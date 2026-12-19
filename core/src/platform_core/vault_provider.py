@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Adapter exposing Nexus's vault as a :class:`loom.store.vault.VaultProvider`.
 
 Loom's ``VaultProvider`` protocol is the lingua franca for vault-like

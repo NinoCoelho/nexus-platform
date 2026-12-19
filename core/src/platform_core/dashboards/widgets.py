@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Widget type registry for dashboards.
 
 ``resolve(type, source, config)`` turns a widget definition into JSON data.

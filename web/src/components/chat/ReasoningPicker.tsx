@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Controle compacto de raciocínio do composer: Auto · Desligado · Baixo ·
 // Médio · Alto · Máximo. Fica quieto (só o ícone) em "Auto" e some quando o
 // modelo escolhido é conhecido por não suportar raciocínio (catálogo anuncia

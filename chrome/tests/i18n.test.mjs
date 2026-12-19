@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // i18n da extensão: paridade de chaves/placeholders entre pt/en/es (painel e
 // _locales), resolução de idioma (conta › navegador › en) e uso de t().
 // Roda com:  node chrome/tests/i18n.test.mjs chrome

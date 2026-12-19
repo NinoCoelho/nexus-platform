@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Download MLX model snapshots from the Hugging Face Hub.
 
 Deliberately thin: it reuses :mod:`nexus.local_llm.downloader`'s task registry,

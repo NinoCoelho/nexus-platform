@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """§14.1 — capability tags: a decisão de que capabilities um worker pode oferecer.
 
 O satélite é uma permissão de plano (``can_satellite``) executada por bridge

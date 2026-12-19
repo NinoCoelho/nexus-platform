@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /** Lógica pura do widget `slides` (sem React; testada em slidesModel.test.mjs). */
 
 export type SlideKind = "text" | "table" | "chart" | "diagram";

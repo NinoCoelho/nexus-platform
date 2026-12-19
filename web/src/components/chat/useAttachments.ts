@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import { useCallback, useState } from "react";
 import { uploadToVault, ApiError } from "../../api";
 import { fmtBytes, t } from "../../i18n";

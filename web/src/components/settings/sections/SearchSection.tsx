@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Busca na web do agente (config.search). Provedores com chave são lidos
 // de variáveis de ambiente do worker — aqui só se liga/desliga e se vê o estado.
 

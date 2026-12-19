@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Seção "Dispositivos": satélites pareados do usuário (nome, última conexão, revogar).
 //
 // Auto-contida: busca ao montar e atualiza a cada 5 s (o estado "conectado" é vivo).

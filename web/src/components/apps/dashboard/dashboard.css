@@ -1,3 +1,10 @@
+/*
+ * Copyright © 2026 Idemir Dias Coelho.
+ * Licensed under the Nexus Community License 1.0.
+ * See LICENSE for details.
+ * Commercial use requires a separate license.
+ */
+
 /* Dashboard do banco (Apps) — editorial / papel. Prefixo `ad-`. */
 
 .ad-root { padding: var(--space-6) var(--space-8) var(--space-16); max-width: 1100px; display: flex; flex-direction: column; gap: var(--space-8); }

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Per-widget result storage as vault files.
 
 Each widget configured on a database dashboard (`_data.md` → `widgets`) has a

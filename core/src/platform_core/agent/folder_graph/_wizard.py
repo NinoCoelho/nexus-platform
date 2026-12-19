@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Multi-turn LLM-driven ontology proposer.
 
 The wizard samples a few files from the folder, asks the configured chat

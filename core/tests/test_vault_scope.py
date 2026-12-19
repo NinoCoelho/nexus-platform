@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Session-scoped vault paths resolve for the UI as they do for the agent.
 
 The agent's ``vault_write`` puts a new note under ``sessions/{sid}/`` when its

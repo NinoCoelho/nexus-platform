@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /**
  * Alarmes do calendário. Evento `calendar_alarm` do canal global (publicado
  * em routes via app_lifespan `_calendar_notifier`; payload em

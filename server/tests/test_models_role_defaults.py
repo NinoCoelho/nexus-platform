@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Modelo padrão do modo plano / execução do chat: um de cada, marcar promove, editar o modelo
 não zera o papel, e o seletor do usuário recebe as flags."""
 

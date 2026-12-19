@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Shared state of the data-mapping UI: what a step can read (provided by StepDrawer) and which
 // text field last had focus (so a click in the data panel knows where to insert).
 import { createContext, useContext } from "react";

@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Credenciais de serviço da organização (write-only) — padrão do admin:
 // toolbar com busca + "Nova credencial" (diálogo), linha clicável abre o
 // diálogo de detalhe onde mora a ASSOCIAÇÃO (grants) — nunca edição inline.

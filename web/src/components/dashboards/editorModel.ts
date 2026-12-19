@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /** Lógica pura do editor de dashboards (sem React; testada em editorModel.test.mjs). */
 import { parseIntervalInput } from "./slidesModel.ts";
 import { applyWidgetRefresh, widgetRefreshOf, type WidgetRefresh } from "./refreshModel.ts";

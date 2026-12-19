@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactGridLayout, { verticalCompactor, type Layout } from "react-grid-layout";
 import { ArrowLeft, Download, Eye, GripVertical, MessageSquare, Pencil, Plus, RefreshCw, Share2, Trash2 } from "lucide-react";

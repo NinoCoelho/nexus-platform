@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Governance rules for agent writes into the (per-user, bot-shared) vault.
 
 Every bot of a user shares one vault, so notes must land where the user (and

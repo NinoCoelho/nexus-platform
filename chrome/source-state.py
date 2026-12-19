@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Versão da extensão acompanha o código.
 
 O Chrome só atualiza uma extensão quando a versão muda, e Configurações compara a versão instalada

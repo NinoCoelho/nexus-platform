@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """index.html nunca fica em cache: um rebuild da UI tem de chegar no próximo reload."""
 
 from __future__ import annotations

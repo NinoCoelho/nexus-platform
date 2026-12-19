@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 //! Scripts **pinados por hash** do perfil autônomo.
 //!
 //! Problema: num servidor sem humano o agente precisa poder rodar um script que ELE mesmo (ou um skill)

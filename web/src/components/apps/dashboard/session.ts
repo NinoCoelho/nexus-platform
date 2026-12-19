@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /**
  * Acesso a sessões de chat usado pelo dashboard (operações, assistente,
  * bolha de chat). Fala com o gateway via `api()` autenticado; o canal de

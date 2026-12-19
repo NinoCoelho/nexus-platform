@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 # Empacota a extensão Nexus (Chrome, MV3).
 #
 #   ./build.sh            usa a versão do manifest.json

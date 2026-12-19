@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Cliente das rotas de sessão — overview + ações (archive / clear-context).
 //
 // Os tipos são locais a este módulo (types.ts é de outro agente). Os paths

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """RRULE expansion utilities (iCal RFC 5545 subset).
 
 Wraps :mod:`dateutil.rrule`. We never materialise the entire series — callers

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Estimador de custo pré-execução (NAIE fase 2) — funções puras.
 
 Entrada estimada por chars/4 (imagem = custo fixo, o base64 não entra na

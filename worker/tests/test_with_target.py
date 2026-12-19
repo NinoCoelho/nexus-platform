@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """`with_target`: o schema das tools de máquina ganha `target` sem mutar a spec original."""
 
 from __future__ import annotations

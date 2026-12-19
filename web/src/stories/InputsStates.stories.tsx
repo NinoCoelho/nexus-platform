@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import type { Meta, StoryObj } from "@storybook/react";
 import { Input } from "../components/Input";
 import { Badge, EmptyState, Skeleton } from "../components/ui";

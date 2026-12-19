@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """tool_search must say plainly when requested tools are already callable.
 
 Live failure (2026-12-14): the master re-searched tools that were already

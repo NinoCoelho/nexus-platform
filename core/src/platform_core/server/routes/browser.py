@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """HTTP surface for the managed-Chrome computer-use subsystem.
 
 ``GET  /browser/instances``            → per-context instance statuses

@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /** Minimal CSV parse/serialize for vault data-table import/export. */
 
 export function toCSV(headers: string[], rows: Record<string, unknown>[]): string {

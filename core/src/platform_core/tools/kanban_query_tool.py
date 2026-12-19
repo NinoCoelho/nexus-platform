@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """kanban_query agent tool — cross-board card search.
 
 Walks every kanban board in the vault and returns matching cards. All filter

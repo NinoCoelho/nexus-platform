@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /**
  * Chat embutido do editor de dashboards: uma sessão por dashboard (id guardado em
  * localStorage). O id é gerado no cliente — `/api/chat/stream` cria a sessão se não

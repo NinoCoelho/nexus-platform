@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Peças compartilhadas pelas seções de configuração.
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";

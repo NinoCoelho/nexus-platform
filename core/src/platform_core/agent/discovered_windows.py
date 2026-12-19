@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Runtime-discovered context windows for local LLM servers.
 
 LM Studio's native REST API (``GET {base_url without /v1}/api/v0/models``)

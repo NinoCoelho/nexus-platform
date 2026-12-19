@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import { useEffect, useRef, useState } from "react";
 import { errorMessage, useT } from "../../i18n";
 import { kanban, type Card, type RetryMode } from "./api";

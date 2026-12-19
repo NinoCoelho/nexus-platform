@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // "Conectar iPhone": confirma a senha e mostra um QR com endereço + código embutidos.
 // A pessoa nunca vê nem digita URL ou código — só aponta a câmera do app.
 

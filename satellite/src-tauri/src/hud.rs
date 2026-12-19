@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 //! HUD do controle de desktop: uma barra sempre-visível enquanto há sessão ativa, com botão
 //! Parar. É EXCLUÍDA das capturas de tela (o modelo não enxerga a própria barra) e o atalho
 //! global `Ctrl+Alt+Shift+Esc` faz o mesmo que o botão.

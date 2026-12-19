@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /**
  * Recorrência RRULE (FREQ/INTERVAL/BYDAY) — mesmos presets do nexus original,
  * rotulados no idioma corrente. O que o seletor não decodifica vira "personalizado".

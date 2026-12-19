@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Histórico do vault (git local opt-in): ativar/desativar e status.
 
 import { useEffect, useState } from "react";

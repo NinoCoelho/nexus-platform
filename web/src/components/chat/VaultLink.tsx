@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /**
  * Links `vault://…` nas respostas do assistente: em vez de navegar, abrem um
  * popup com a nota (markdown em serifa, imagem, PDF ou download). Porta

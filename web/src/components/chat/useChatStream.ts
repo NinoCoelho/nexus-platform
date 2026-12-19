@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import { errorMessage, frameErrorMessage, t as tr } from "../../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, sseStream, ApiError } from "../../api";

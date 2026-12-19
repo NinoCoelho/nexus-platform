@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Seed das skills do worker — só `core/skills` (bundled) → `.nexus-platform`.
 
 BUG A (2026-12-13, vivo): o worker nascia com 0 skills porque o bundle

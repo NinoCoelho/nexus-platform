@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 //! Hooks, modo B: receptor HTTP no próprio satélite (máquina de borda, exposta à internet).
 //!
 //! `POST /hook/<nome>` com HMAC-SHA256 por hook. O evento cai no MESMO spool do modo A

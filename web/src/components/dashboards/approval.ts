@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /** Lógica pura de aprovação pendente e renomeação (sem React; testada em approval.test.mjs). */
 
 export type RequestedMode = "public" | "restricted" | "private" | string;

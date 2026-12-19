@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Terminal no servidor — sandbox por usuário gerido pelo gateway.
 
 O ``terminal`` NUNCA roda no processo do worker (invariante nº 1, emendada):

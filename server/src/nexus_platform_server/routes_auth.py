@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """/auth — bootstrap (primeira conta = master), login, aceite de convite,
 logout, me. JWT curto + revogação server-side (invariante nº 10)."""
 

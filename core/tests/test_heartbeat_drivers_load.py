@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Every bundled heartbeat driver must register and avoid relative imports.
 
 loom loads each ``driver.py`` as a standalone module (no parent package), so a

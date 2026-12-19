@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import { useEffect, useMemo, useState } from "react";
 import { useT } from "../../../i18n";
 import { Button } from "../../Button";

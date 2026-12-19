@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """A janela informada pelo gateway (NEXUS_LLM_CONTEXT_WINDOW) vale para QUALQUER
 nome de modelo que o chat use — não só para o modelo de ambiente "auto".
 

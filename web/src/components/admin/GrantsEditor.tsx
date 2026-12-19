@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Editor de grants de uma credencial org: quem pode resolvê-la.
 //
 // Mostra os grants agrupados por tipo (usuário / grupo / skill) com o nome

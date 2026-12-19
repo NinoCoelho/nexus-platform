@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """/auth/oidc — login "Entrar com Microsoft" (Authorization Code + PKCE).
 
 Públicas por natureza (o navegador ainda não tem sessão). O JWT do platform

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Progressive tool discovery — advertise a core set, serve the rest on demand.
 
 Every LLM call re-sends the full tool JSON-schema block; with ~46 tools that

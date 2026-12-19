@@ -1,3 +1,10 @@
+/*
+ * Copyright © 2026 Idemir Dias Coelho.
+ * Licensed under the Nexus Community License 1.0.
+ * See LICENSE for details.
+ * Commercial use requires a separate license.
+ */
+
 /* Tela de Sessões (#/sessions) — namespace próprio .sessions-*.
    Só toca em classes com esse prefixo (admin.css/app.css são de outros agentes).
    Claro/escuro herdam tokens (var(--*)) — nada de cor literal aqui. */

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Workflow HTTP API (per-user worker). Definitions live in the vault.
 
 Gated by the group permission ``can_workflows`` via ``host_policy`` (the

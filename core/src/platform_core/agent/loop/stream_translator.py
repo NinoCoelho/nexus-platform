@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Loom-to-SSE event translation for the agent streaming loop.
 
 Translates raw loom event dicts into the SSE-formatted event dicts consumed

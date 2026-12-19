@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """xlsx-design: spec and CSV paths produce a branded workbook with real formulas (skipped without openpyxl)."""
 import importlib.util
 from pathlib import Path

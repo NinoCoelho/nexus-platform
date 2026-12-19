@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Catálogo de skills: API do usuário (/api/catalog) e do admin (/admin/catalog).
 
 Fluxo: publicar (gate automático) → clonar (sem credenciais) → admin promove

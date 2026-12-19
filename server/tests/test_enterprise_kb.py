@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Fase 5 — KB global: escrita por role, leitura por grant de grupo, índice FTS,
 citação kb:// e autorização NEGATIVA (nunca vazar a quem não tem grant)."""
 

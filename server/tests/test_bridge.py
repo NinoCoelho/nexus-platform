@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Fase 2a — bridge: handshake, dispatch worker→satélite, device tokens.
 
 Gateway REAL servido por uvicorn in-process; satélite fake = cliente

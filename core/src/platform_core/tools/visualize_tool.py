@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Visualize tool: reads a vault data-table and returns an inline nexus-chart block.
 
 The agent drops the returned fenced block into its reply and the UI renders

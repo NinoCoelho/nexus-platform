@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Trigger catalog: per type, a config schema (with ``x-widget`` hints), the event
 fields a step can reference as ``${trigger.event.<field>}``, and a sample payload.
 

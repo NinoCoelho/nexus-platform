@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Extratores PDF/docx/xlsx/pptx/texto → markdown (sem dependências novas).
 
 OOXML (docx/xlsx/pptx) é zip+XML: stdlib (zipfile + ElementTree) basta para

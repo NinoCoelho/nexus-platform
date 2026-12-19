@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Capacidades de modelo: context_window + vision, filtro duro de imagem no
 proxy LLM, env de spawn (NEXUS_LLM_CONTEXT_WINDOW/NEXUS_LLM_TAGS), detalhes do
 probe, estimativa com imagem e limite de corpo do passthrough /api.

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Agregado da Fase 5 — o que o app expõe em `app.state.platform.enterprise`.
 
 Reúne config efetiva (toml + overrides do Admin), store, índice/KB, OIDC,

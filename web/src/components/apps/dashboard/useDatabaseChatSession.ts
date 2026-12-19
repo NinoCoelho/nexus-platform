@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 /**
  * Hook de chat de uma sessão só, para a bolha de chat do banco. O id da
  * sessão fica salvo em `_data.md` (`chat_session_id`), então recarregar a

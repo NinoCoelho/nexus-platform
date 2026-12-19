@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Ping ICMP sem privilégio (socket ``SOCK_DGRAM``/``IPPROTO_ICMP``) — IPv4.
 
 macOS permite sem root. No Linux exige o GID do gateway em

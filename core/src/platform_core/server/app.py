@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """FastAPI application factory for Nexus.
 
 ``create_app()`` wires shared state onto ``app.state``, mounts all routers,

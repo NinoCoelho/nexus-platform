@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Web Push fan-out for HITL prompts.
 
 Fired from ``PubSubMixin`` whenever a ``user_request`` event publishes.

@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """platform_core — core próprio do Nexus Platform (pivot §5.6).
 
 Contém: (a) o MOTOR LEGADO transitório (árvore copiada do nexus, raiz

@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Atalhos de teclado (referência). Só lista atalhos que existem no app.
 
 import { useT, type I18nKey } from "../../../i18n";

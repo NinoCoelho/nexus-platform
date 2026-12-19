@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """/admin/socket — auditoria da tool ``socket`` executada no gateway. Só master, só leitura."""
 
 from __future__ import annotations

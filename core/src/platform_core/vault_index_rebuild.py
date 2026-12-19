@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """vault_index_rebuild — disk-scan re-indexer for vault_index.
 
 Extracted from vault_index.py to keep that module under 300 LOC.

@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import { lazy, type ComponentType, type LazyExoticComponent } from "react";
 import type { VizType, VizProps } from "./types";
 import TableViz from "./TableViz";

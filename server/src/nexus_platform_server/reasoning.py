@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Resolvedor de raciocínio (NAIE fase 1): nível pedido × capacidade declarada
 do modelo → parâmetros enviados ao upstream.
 

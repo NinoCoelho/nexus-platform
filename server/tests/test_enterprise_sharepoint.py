@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Fase 5 — SharePoint como RAG: extração, indexação, PERMISSION TRIMMING na
 consulta, delta incremental, relitura de ACL e falha fechada (Graph falso)."""
 

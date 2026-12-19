@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Pure helpers for the agent step: link to its hidden session and the bot picker options.
 
 interface StageRun { output?: unknown; session_id?: string }

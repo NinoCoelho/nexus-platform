@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Parse and serialize plan markdown files.
 
 Same ``<!-- nx:key=value -->`` marker convention as ``vault_kanban``, but the
