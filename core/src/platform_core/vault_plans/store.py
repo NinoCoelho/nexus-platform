@@ -17,6 +17,23 @@ from .. import vault
 from .models import ACTIVE_STATUSES, PLAN_STATUSES, STEP_STATUSES, Phase, Plan, Step
 from .parser import _slug, parse, serialize
 
+
+def step_text(raw: Any) -> str:
+    """Texto do passo. O modelo às vezes manda ``{"id","text"}`` (ou o repr
+    Python disso) em vez de string; extrai só o ``text``."""
+    if isinstance(raw, dict):
+        return str(raw.get("text") or raw.get("step") or "").strip()
+    s = str(raw).strip()
+    if s.startswith("{") and s.endswith("}"):
+        import ast
+        try:
+            d = ast.literal_eval(s)
+        except (ValueError, SyntaxError):
+            return s
+        if isinstance(d, dict) and isinstance(d.get("text"), str):
+            return d["text"].strip()
+    return s
+
 PLANS_DIR = "plans"
 
 
@@ -92,7 +109,7 @@ def build_plan(
         gate = spec.get("gate") if spec.get("gate") in ("auto", "user") else "user"
         ph = Phase(number=i, name=str(spec.get("name") or f"Phase {i}"), gate=gate)
         for j, text in enumerate(spec.get("steps") or [], 1):
-            ph.body.append(Step(id=f"{i}.{j}", text=str(text).strip()))
+            ph.body.append(Step(id=f"{i}.{j}", text=step_text(text)))
         ph.exit_check = str(spec.get("exit_check") or "")
         plan.phases.append(ph)
     return plan

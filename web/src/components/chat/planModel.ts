@@ -17,6 +17,19 @@ export type PlanData = {
 };
 export type PlanResult = { path: string; plan: PlanData };
 
+/** Planos antigos guardaram o passo como repr Python `{'id': '2.1', 'text': '...'}`. */
+export function cleanStepText(raw: string): string {
+  const t = raw.trim();
+  if (!t.startsWith("{") || !t.endsWith("}")) return raw;
+  try {
+    const d = JSON.parse(t);
+    if (d && typeof d.text === "string") return d.text;
+  } catch { /* não é JSON: tenta repr Python */ }
+  const m = t.match(/'text':\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")\s*[,}]/);
+  const v = m?.[1] ?? m?.[2];
+  return v !== undefined ? v.replace(/\\(['"\\])/g, "$1") : raw;
+}
+
 const STEP_STATUSES = ["open", "done", "skipped", "failed"];
 
 /** Interpreta o JSON devolvido pela tool; null se não for um plano válido. */
@@ -35,7 +48,7 @@ export function parsePlanResult(raw: unknown): PlanResult | null {
     exit_check: typeof ph?.exit_check === "string" ? ph.exit_check : "",
     steps: (Array.isArray(ph?.steps) ? (ph.steps as Record<string, unknown>[]) : []).map((s) => ({
       id: String(s?.id ?? ""),
-      text: String(s?.text ?? ""),
+      text: cleanStepText(String(s?.text ?? "")),
       status: (STEP_STATUSES.includes(s?.status as string) ? s.status : "open") as PlanStepStatus,
       ...(typeof s?.note === "string" && s.note ? { note: s.note } : {}),
     })),
