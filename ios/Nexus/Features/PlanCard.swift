@@ -3,6 +3,11 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import SwiftUI
 
 /// Resultado da ferramenta `plan` (mesmo contrato do cartão web: PlanCard.tsx).
@@ -51,8 +56,12 @@ struct PlanCard: View {
     let plan: PlanResult
     /// Só o plano mais recente tem ações.
     let interactive: Bool
+    /// Turno do agente em andamento: o primeiro passo aberto ganha um spinner.
+    var working: Bool = false
     let onApprove: (String) async throws -> Void
     let onCancel: (String) async throws -> Void
+    /// Retoma um plano parado (approved/executing) com um novo turno execute.
+    var onResume: ((String) async throws -> Void)? = nil
 
     @State private var busy = false
     @State private var approved = false
@@ -60,6 +69,17 @@ struct PlanCard: View {
     @State private var err: String?
 
     private var status: String { cancelled ? "abandoned" : plan.status }
+    private var stoppable: Bool { plan.status == "approved" || plan.status == "executing" }
+    private var canResume: Bool { interactive && stoppable && !cancelled && onResume != nil && !plan.path.isEmpty }
+
+    /// Passo em execução: o primeiro aberto da fase atual (senão de qualquer fase).
+    private var activeStepId: String? {
+        guard working, stoppable, !cancelled else { return nil }
+        func firstOpen(_ ph: PlanResult.Phase) -> String? { ph.steps.first { $0.status == "open" }?.id }
+        if plan.currentPhase >= 1, plan.currentPhase <= plan.phases.count,
+           let id = firstOpen(plan.phases[plan.currentPhase - 1]) { return id }
+        return plan.phases.lazy.compactMap(firstOpen).first
+    }
 
     private var statusLabel: String {
         switch status {
@@ -89,8 +109,13 @@ struct PlanCard: View {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(ph.steps, id: \.id) { s in
                             HStack(alignment: .top, spacing: 6) {
-                                Image(systemName: icon(s.status)).font(.caption)
-                                    .foregroundStyle(s.status == "failed" ? Theme.danger : Theme.accent)
+                                if s.id == activeStepId {
+                                    ProgressView().controlSize(.mini)
+                                        .frame(width: 14, height: 14)
+                                } else {
+                                    Image(systemName: icon(s.status)).font(.caption)
+                                        .foregroundStyle(s.status == "failed" ? Theme.danger : Theme.accent)
+                                }
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(s.text).font(.footnote)
                                     if let n = s.note { Text(n).font(.caption2).foregroundStyle(Theme.subtleText) }
@@ -124,6 +149,18 @@ struct PlanCard: View {
                 .buttonStyle(.plain)
                 .disabled(busy || approved || cancelled)
             }
+            if canResume {
+                HStack(spacing: 8) {
+                    Button { run(resume: true) } label: {
+                        Label(L10n.tr("Retomar"), systemImage: "arrow.clockwise").font(.footnote.weight(.semibold))
+                            .padding(.horizontal, 14).padding(.vertical, 7)
+                            .background(Theme.accent, in: Capsule()).foregroundStyle(Theme.onPrimary)
+                    }
+                    if busy { ProgressView().controlSize(.small) }
+                }
+                .buttonStyle(.plain)
+                .disabled(busy || working)
+            }
             if let err { Text(err).font(.caption).foregroundStyle(Theme.danger) }
         }
         .padding(12)
@@ -141,11 +178,12 @@ struct PlanCard: View {
         }
     }
 
-    private func run(approve: Bool) {
+    private func run(approve: Bool = false, resume: Bool = false) {
         busy = true; err = nil
         Task {
             do {
-                if approve { try await onApprove(plan.path); approved = true }
+                if resume { try await onResume?(plan.path) }
+                else if approve { try await onApprove(plan.path); approved = true }
                 else { try await onCancel(plan.path); cancelled = true }
             } catch { err = error.localizedDescription }
             busy = false

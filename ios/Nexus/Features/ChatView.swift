@@ -3,6 +3,11 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -424,10 +429,10 @@ struct ChatView: View {
     }
 
     /// Aprova o plano e dispara UM turno com mode=execute (flag por turno).
-    private func approvePlan(_ path: String) async throws {
+    private func approvePlan(_ path: String, resume: Bool = false) async throws {
         guard let client = servers.client else { return }
         try await client.planAction("approve", path: path)
-        let text = L10n.tr("Execute o plano.")
+        let text = resume ? L10n.tr("Retome o plano de onde parou.") : L10n.tr("Execute o plano.")
         messages.append(ChatMessage(
             seq: (messages.last?.seq ?? 0) + 1, role: "user", content: .text(text),
             toolCalls: nil, toolCallId: nil, createdAt: nil, feedback: nil, pinned: nil, bot: nil))
@@ -533,8 +538,10 @@ struct ChatView: View {
                                         PlanCard(
                                             plan: plan,
                                             interactive: message.seq == latestPlanSeq && !isStreaming,
+                                            working: message.seq == latestPlanSeq && isStreaming,
                                             onApprove: { path in try await approvePlan(path) },
-                                            onCancel: { path in try await cancelPlan(path) }
+                                            onCancel: { path in try await cancelPlan(path) },
+                                            onResume: { path in try await approvePlan(path, resume: true) }
                                         )
                                         .padding(.top, rowGap(for: message, after: previous))
                                         .id(message.seq)
@@ -585,7 +592,7 @@ struct ChatView: View {
                                     .id("streaming")
                                 }
                                 if let livePlan {
-                                    PlanCard(plan: livePlan, interactive: false,
+                                    PlanCard(plan: livePlan, interactive: false, working: true,
                                              onApprove: { _ in }, onCancel: { _ in })
                                         .padding(.top, 10)
                                         .id("livePlan")
