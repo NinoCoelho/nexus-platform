@@ -13,6 +13,7 @@ sessions, vault, everything. No business rules from nexus here.
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import re
 from typing import Any, AsyncIterator
@@ -109,6 +110,33 @@ def _reset_affinity_if_needed(
         platform.store.clear_session_routing(user_id, m.group(1))
 
 
+_MCP_WRITE_RE = re.compile(r"^mcp/(config(/|$)|test/?$)")
+
+
+def _personal_mcp_blocked(platform: Any, principal: Principal, method: str, path: str, body: bytes) -> bool:
+    """Registering MCP servers in the user's own worker is an admin power by default.
+
+    A stdio MCP server runs an arbitrary command in the user's home, so only the
+    master (or a group with ``can_personal_mcp``) may touch ``/mcp/config*``,
+    ``/mcp/test`` or the ``mcp`` branch of ``PATCH /config``. Admin-defined servers
+    arrive through ``/admin/connections`` instead.
+    """
+    hit = bool(_MCP_WRITE_RE.match(path))
+    if not hit and method in ("PATCH", "PUT", "POST") and path.rstrip("/") == "config" and body:
+        try:
+            parsed = json.loads(body)
+            hit = isinstance(parsed, dict) and "mcp" in parsed
+        except ValueError:
+            hit = False
+    if not hit or principal.role == "master":  # cheap path first: most requests are not MCP writes
+        return False
+    user = platform.store.get_user(principal.user_id)
+    plan = platform.store.get_plan(str((user or {}).get("plan_id") or ""))
+    from .capabilities import flag_allowed
+
+    return not flag_allowed(plan, "can_personal_mcp")
+
+
 @router.api_route(
     "/api/{path:path}",
     methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
@@ -130,6 +158,11 @@ async def proxy_to_worker(path: str, request: Request):
             return _too_large()
         chunks.append(chunk)
     body = b"".join(chunks)
+    if _personal_mcp_blocked(platform, principal, request.method, path, body):
+        return JSONResponse(
+            {"detail": "MCP servers are managed by your admin (Admin > Connections)", "code": "master_only"},
+            status_code=403,
+        )
     try:
         handle = await supervisor.ensure(principal.user_id)
     except Exception as exc:

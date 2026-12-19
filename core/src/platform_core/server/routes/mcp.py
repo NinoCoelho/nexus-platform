@@ -18,6 +18,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
 from ... import mcp_config_ops as ops
+from ...connections import overlay
 from ...mcp_oauth import McpNeedsAuth
 
 log = logging.getLogger(__name__)
@@ -53,6 +54,7 @@ async def list_servers(request: Request) -> list[dict[str, Any]]:
         auth = getattr(mgr._configs.get(name), "auth", "none")
         entry: dict[str, Any] = {
             "name": name,
+            "managed": overlay.is_managed(name),  # admin-defined (Admin > Connections): read-only here
             "connected": connected,
             "auth": auth,
             "needs_auth": auth == "oauth" and not connected,
@@ -259,7 +261,9 @@ async def list_tools(request: Request) -> list[dict[str, Any]]:
                 entry["meta"] = h.meta
             out.append(entry)
 
-    # Internal nexus tools with meta
+    # Internal nexus tools with meta (skip what the MCP loop above already listed: REST API
+    # connection tools carry meta and are registered too, so they would appear twice)
+    listed = {e["name"] for e in out}
     agent = getattr(request.app.state, "agent", None)
     tool_reg = getattr(agent._loom, "_tools", None) if agent else None
     if tool_reg is not None:
@@ -269,7 +273,7 @@ async def list_tools(request: Request) -> list[dict[str, Any]]:
             if spec is None:
                 continue
             meta = getattr(spec, "meta", None)
-            if not meta:
+            if not meta or spec.name in listed:
                 continue
             entry = {
                 "name": spec.name,
@@ -376,6 +380,11 @@ async def _apply(request: Request) -> dict[str, Any]:
         return {"reloaded": False, "reload_error": e.detail}
 
 
+def _refuse_managed(name: str) -> None:
+    if overlay.is_managed(name):
+        raise HTTPException(status_code=409, detail="managed by your admin (Admin > Connections)")
+
+
 def _entry_or_404(cfg: Any, name: str) -> Any:
     entry = cfg.mcp.servers.get(name)
     if entry is None:
@@ -398,6 +407,7 @@ async def put_config(name: str, request: Request) -> dict[str, Any]:
     body = await request.json()
     if not isinstance(body, dict):
         raise HTTPException(status_code=422, detail="body must be an object")
+    _refuse_managed(name)
     cfg = load_config()
     try:
         entry = ops.prepare_entry(name, body, cfg.mcp.servers.get(name))
@@ -414,6 +424,7 @@ async def delete_config(name: str, request: Request) -> dict[str, Any]:
     from ...config_file import load as load_config, save as save_config
     from ...mcp_oauth import clear as clear_oauth
 
+    _refuse_managed(name)
     cfg = load_config()
     entry = _entry_or_404(cfg, name)
     del cfg.mcp.servers[name]
@@ -431,6 +442,7 @@ async def set_enabled(name: str, request: Request) -> dict[str, Any]:
     body = await request.json()
     if not isinstance(body, dict) or not isinstance(body.get("enabled"), bool):
         raise HTTPException(status_code=422, detail="body must be {\"enabled\": bool}")
+    _refuse_managed(name)
     cfg = load_config()
     _entry_or_404(cfg, name).enabled = body["enabled"]
     save_config(cfg)
@@ -473,7 +485,8 @@ async def oauth_start(name: str, request: Request) -> dict[str, Any]:
     except Exception:  # noqa: BLE001
         body = {}
     base = str((body or {}).get("redirect_base") or str(request.base_url)).rstrip("/")
-    entry = _entry_or_404(load_config(), name)
+    # admin-defined (managed) servers authorize per user too: tokens are keyed by name in this home
+    entry = overlay.mcp_entries().get(name) or _entry_or_404(load_config(), name)
     if entry.auth != "oauth" or entry.transport == "stdio" or not entry.url:
         raise HTTPException(status_code=422, detail="server is not configured for oauth")
     try:

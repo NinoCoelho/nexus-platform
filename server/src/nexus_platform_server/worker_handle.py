@@ -40,6 +40,8 @@ class WorkerHandle:
     ready: bool = False
     # (name, updated_at) of the credentials the worker holds in memory — None until the 1st reconciliation.
     cred_fingerprint: str | None = None
+    # same idea for the admin-defined connections overlay (ids + updated_at of the entitled set).
+    conn_fingerprint: str | None = None
 
 
 def make_client(uds_path: str) -> httpx.AsyncClient:

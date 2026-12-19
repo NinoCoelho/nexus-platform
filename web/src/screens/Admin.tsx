@@ -27,6 +27,7 @@ import IdentitySection from "../components/admin/IdentitySection";
 import SharepointSection from "../components/admin/SharepointSection";
 import AdminSearch, { revealSetting } from "../components/admin/AdminSearch";
 import type { AdminSearchEntry } from "../components/admin/adminSearchIndex";
+import ConnectionsSection from "../components/admin/ConnectionsSection";
 import AgentsSection from "../components/admin/AgentsSection";
 import HeartbeatPanel from "../components/heartbeat/HeartbeatPanel";
 import DreamPanel from "../components/dream/DreamPanel";
@@ -52,6 +53,7 @@ const NAV_GROUPS = [
       { id: "models-router", label: "org.nav.models" },
       { id: "routing", label: "org.nav.routing" },
       { id: "credentials", label: "org.nav.credentials" },
+      { id: "connections", label: "org.nav.connections" },
       { id: "skill-catalog", label: "org.nav.skillCatalog" },
       { id: "workers", label: "org.nav.workers" },
       { id: "voice", label: "org.nav.voice" },
@@ -173,6 +175,7 @@ export default function Admin() {
       )}
       {tab === "sessions" && <SessionsSection users={users} />}
       {tab === "credentials" && <OrgCredentialsSection users={users} />}
+      {tab === "connections" && <ConnectionsSection />}
       {tab === "skill-catalog" && <SkillCatalogSection />}
       {tab === "devices" && <DevicesSection users={users} />}
       {tab === "models-router" && (

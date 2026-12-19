@@ -131,6 +131,16 @@ CREATE TABLE IF NOT EXISTS credentials(
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
   UNIQUE(scope, owner_id, name)
 );
+CREATE TABLE IF NOT EXISTS connections(
+  id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, type TEXT NOT NULL,
+  config_json TEXT NOT NULL DEFAULT '{}', secrets_enc TEXT NOT NULL DEFAULT '',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS connection_access(
+  connection_id TEXT NOT NULL, group_id TEXT NOT NULL,
+  PRIMARY KEY(connection_id, group_id)
+);
 CREATE TABLE IF NOT EXISTS credential_grants(
   credential_id TEXT NOT NULL, subject_type TEXT NOT NULL,
   subject_id TEXT NOT NULL, created_at TEXT NOT NULL,
@@ -1515,6 +1525,87 @@ class PlatformStore:
                 "SELECT subject_type, subject_id FROM credential_grants"
                 " WHERE credential_id=? ORDER BY subject_type, subject_id",
                 (cred_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    # ---- admin-defined connections (MCP servers / REST APIs) -------------------
+    def upsert_connection(
+        self, conn_id: str, name: str, type_: str, config_json: str,
+        secrets_enc: str, enabled: bool,
+    ) -> str:
+        """Create/replace by ``name``. Returns the (existing or new) id."""
+        with self.write_lock:
+            self._conn.execute(
+                "INSERT INTO connections(id, name, type, config_json, secrets_enc,"
+                " enabled, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?)"
+                " ON CONFLICT(name) DO UPDATE SET type=excluded.type,"
+                " config_json=excluded.config_json, secrets_enc=excluded.secrets_enc,"
+                " enabled=excluded.enabled, updated_at=excluded.updated_at",
+                (conn_id, name, type_, config_json, secrets_enc, int(enabled),
+                 _now_iso(), _now_iso()),
+            )
+            self._conn.commit()
+            row = self._conn.execute(
+                "SELECT id FROM connections WHERE name=?", (name,)
+            ).fetchone()
+        return str(row["id"])
+
+    def get_connection(self, conn_id: str) -> dict[str, Any] | None:
+        with self.write_lock:
+            row = self._conn.execute(
+                "SELECT * FROM connections WHERE id=?", (conn_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_connections(self) -> list[dict[str, Any]]:
+        with self.write_lock:
+            rows = self._conn.execute(
+                "SELECT * FROM connections ORDER BY name"
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def set_connection_enabled(self, conn_id: str, enabled: bool) -> None:
+        with self.write_lock:
+            self._conn.execute(
+                "UPDATE connections SET enabled=?, updated_at=? WHERE id=?",
+                (int(enabled), _now_iso(), conn_id),
+            )
+            self._conn.commit()
+
+    def delete_connection(self, conn_id: str) -> None:
+        with self.write_lock:
+            self._conn.execute("DELETE FROM connection_access WHERE connection_id=?", (conn_id,))
+            self._conn.execute("DELETE FROM connections WHERE id=?", (conn_id,))
+            self._conn.commit()
+
+    def set_connection_access(self, conn_id: str, groups: list[str]) -> None:
+        """``groups`` are plan ids; ``'*'`` = every group."""
+        with self.write_lock:
+            self._conn.execute("DELETE FROM connection_access WHERE connection_id=?", (conn_id,))
+            for g in sorted(set(groups)):
+                self._conn.execute(
+                    "INSERT INTO connection_access(connection_id, group_id) VALUES(?,?)",
+                    (conn_id, g),
+                )
+            self._conn.commit()
+
+    def list_connection_access(self, conn_id: str) -> list[str]:
+        with self.write_lock:
+            rows = self._conn.execute(
+                "SELECT group_id FROM connection_access WHERE connection_id=? ORDER BY group_id",
+                (conn_id,),
+            ).fetchall()
+        return [str(r["group_id"]) for r in rows]
+
+    def resolve_connections_for_user(self, user: dict[str, Any]) -> list[dict[str, Any]]:
+        """Enabled connections the user's group may use (``'*'`` = all groups)."""
+        plan_id = str(user.get("plan_id") or "")
+        with self.write_lock:
+            rows = self._conn.execute(
+                "SELECT * FROM connections WHERE enabled=1 AND id IN ("
+                " SELECT connection_id FROM connection_access"
+                "  WHERE group_id='*' OR group_id=?) ORDER BY name",
+                (plan_id,),
             ).fetchall()
         return [dict(r) for r in rows]
 

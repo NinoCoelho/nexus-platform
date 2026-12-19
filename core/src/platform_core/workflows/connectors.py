@@ -111,9 +111,13 @@ def mcp_connectors(handlers: Iterable[Any], servers: dict[str, bool]) -> list[di
             tool = full.split("__", 1)[1] if full.startswith(f"{ns}__") else full
             ann = getattr(h.tool, "annotations", None) or (getattr(h, "meta", None) or {})
             hint = ann if isinstance(ann, dict) else {}
+            # same attestation plan mode uses: admin-defined connections say what is read-only
+            from ..connections.overlay import admin_read_only
+
+            mutating = False if admin_read_only(ns, tool, getattr(h, "meta", None)) else is_mutating(tool, hint)
             actions.append(_action(
                 tool, tool, getattr(h.tool, "description", ""), getattr(h.tool, "parameters", None) or _OBJ,
-                {"type": "mcp_tool", "server": ns, "tool": tool}, "result", is_mutating(tool, hint),
+                {"type": "mcp_tool", "server": ns, "tool": tool}, "result", mutating,
             ))
         out.append({
             "id": f"mcp:{ns}", "name": ns, "icon": "plug", "category": "mcp", "kind": "mcp",

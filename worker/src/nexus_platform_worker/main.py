@@ -195,6 +195,10 @@ def main() -> int:
 
     _register_live_credentials(nexus_app)
 
+    from nexus_platform_worker.live_connections import register as _register_live_connections
+
+    _register_live_connections(nexus_app)
+
     import uvicorn
 
     # graceful-shutdown timeout: an SSE stuck without a timeout held the graceful

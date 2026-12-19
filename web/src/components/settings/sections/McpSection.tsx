@@ -22,7 +22,7 @@ import { ConfirmDialog } from "../../ui";
 import { AddMcpDialog, type McpDraft, type McpEntry } from "./AddMcpDialog";
 import { openOauthPopup, runOauth } from "./mcpOauth";
 
-type McpServer = { name: string; connected: boolean; tool_count?: number; needs_auth?: boolean };
+type McpServer = { name: string; connected: boolean; tool_count?: number; needs_auth?: boolean; managed?: boolean };
 type Recommended = {
   id: string; name: string; description: string; host: string; match: string[];
   transport?: McpEntry["transport"]; url?: string; command?: string[]; auth?: McpEntry["auth"];
@@ -128,7 +128,23 @@ export function McpSection() {
               </div>
             );
           })}
-          {servers !== null && configured.length === 0 && <p className="muted">{t("settings.mcp.empty")}</p>}
+          {(servers ?? []).filter((s) => s.managed).map((s) => (
+            <div key={`managed:${s.name}`} className="cred-item">
+              <Plug size={14} />
+              <span className="cred-name">{s.name}</span>
+              <span className={`cred-origin ${s.connected ? "user" : ""}`}>
+                {t(s.connected ? "settings.mcp.connected" : s.needs_auth ? "settings.mcp.needsAuth" : "settings.mcp.disconnected")}
+              </span>
+              {typeof s.tool_count === "number" && <span className="cred-kind">{t("settings.mcp.tools", { n: s.tool_count })}</span>}
+              <span className="cred-kind">{t("settings.mcp.managed")}</span>
+              {s.needs_auth && (
+                <Button size="compact" variant="primary" disabled={busy !== ""} onClick={() => authorize(s.name)}>
+                  <KeyRound size={13} /> {t("settings.mcp.authorize")}
+                </Button>
+              )}
+            </div>
+          ))}
+          {servers !== null && configured.length === 0 && !(servers ?? []).some((x) => x.managed) && <p className="muted">{t("settings.mcp.empty")}</p>}
         </div>
         <div className="set-actions">
           <Button variant="primary" disabled={busy !== ""} onClick={() => setDialog({})}><Plus size={13} /> {t("settings.mcp.add")}</Button>

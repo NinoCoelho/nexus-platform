@@ -14,6 +14,7 @@ The manager is stored on ``app.state.mcp_manager`` and closed during shutdown.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any, Literal
 
@@ -87,10 +88,114 @@ class NexusMcpClient(McpClient):
 
 
 class NexusMcpManager(McpManager):
-    """McpManager whose clients understand ``auth="oauth"`` servers."""
+    """McpManager whose clients understand ``auth="oauth"`` servers.
+
+    Also hosts admin-defined REST API connections (``type: api``): they are turned
+    into ``McpToolHandler`` s by ``connections.openapi_adapter`` so everything
+    downstream (registry, tool_search, plan mode, workflows) treats them as MCP servers.
+    """
+
+    def __init__(self, configs: list[Any], *, api_connections: dict[str, dict[str, Any]] | None = None, **kw: Any) -> None:
+        super().__init__(configs, **kw)
+        self._api_cfgs: dict[str, dict[str, Any]] = dict(api_connections or {})
+        self._api_clients: dict[str, Any] = {}
+        self._api_handlers: dict[str, list[Any]] = {}
+        # Owner task: every client's anyio cancel scope must be entered and exited by the
+        # *same* task. ``hot_reload`` / ``reconnect`` run inside short-lived HTTP request
+        # tasks; entering a streamable-http client there kills it when the request ends
+        # (``ClosedResourceError`` on the next call). So connect/disconnect always run in one
+        # long-lived task that lives as long as the manager.
+        self._owner: asyncio.Task[None] | None = None
+        self._jobs: asyncio.Queue[Any] = asyncio.Queue()
+
+    async def _in_owner(self, fn: Any) -> Any:
+        """Run ``fn()`` (a coroutine function) inside the owner task."""
+        if self._owner is None or asyncio.current_task() is self._owner:
+            return await fn()
+        fut: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
+        await self._jobs.put((fn, fut))
+        return await fut
+
+    async def _own(self, ready: asyncio.Future[None]) -> None:
+        try:
+            await self._enter_all()
+            ready.set_result(None)
+        except BaseException as e:  # noqa: BLE001
+            if not ready.done():
+                ready.set_exception(e)
+            return
+        while True:
+            job = await self._jobs.get()
+            if job is None:
+                break
+            fn, fut = job
+            try:
+                fut.set_result(await fn())
+            except BaseException as e:  # noqa: BLE001
+                fut.set_exception(e)
+        await self._exit_all()
+
+    # --- REST API connections -------------------------------------------------
+    async def _connect_api(self, name: str) -> None:
+        from .connections import openapi_adapter as oa
+
+        old = self._api_clients.pop(name, None)
+        if old is not None:
+            await old.aclose()
+        self._api_handlers.pop(name, None)
+        cfg = _resolve_secrets(self._api_cfgs[name])
+        try:
+            client = await oa.build_client(name, cfg)
+        except Exception as e:  # noqa: BLE001 — a bad API must not break the other servers
+            log.warning("[api] connection %r failed: %s", name, e)
+            return
+        self._api_clients[name] = client
+        self._api_handlers[name] = oa.handlers_for(client)
+        log.info("[api] connection %r ready (%d tools)", name, len(self._api_handlers[name]))
+
+    async def all_tool_handlers(self) -> list[Any]:
+        handlers = await super().all_tool_handlers()
+        for hs in self._api_handlers.values():
+            handlers.extend(hs)
+        return handlers
+
+    async def __aexit__(self, *args: Any) -> None:
+        owner, self._owner = self._owner, None
+        if owner is None:  # never entered (or already closed)
+            await self._exit_all(*args)
+            return
+        await self._jobs.put(None)
+        await owner
+
+    async def _exit_all(self, *args: Any) -> None:
+        for client in self._api_clients.values():
+            await client.aclose()
+        self._api_clients.clear()
+        self._api_handlers.clear()
+        await McpManager.__aexit__(self, *args)
+
+    @property
+    def server_names(self) -> list[str]:
+        return [*super().server_names, *self._api_cfgs]
+
+    @property
+    def connected_servers(self) -> list[str]:
+        return [*super().connected_servers, *self._api_clients]
+
+    def is_connected(self, name: str) -> bool:
+        return name in self._api_clients or super().is_connected(name)
 
     async def __aenter__(self) -> McpManager:
+        ready: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        self._owner = asyncio.create_task(self._own(ready), name="mcp-manager-owner")
+        await ready
+        return self
+
+    async def _enter_all(self) -> None:
         from .mcp_oauth import McpNeedsAuth
+
+        for api_name in self._api_cfgs:
+            await self._connect_api(api_name)
 
         for name, config in self._configs.items():
             try:
@@ -102,9 +207,14 @@ class NexusMcpManager(McpManager):
                 log.info("[mcp] server %r needs authorization (Settings > MCP > Authorize)", name)
             except Exception:
                 log.exception("[mcp] failed to connect server %r", name)
-        return self
 
     async def reconnect(self, server_name: str) -> None:
+        await self._in_owner(lambda: self._reconnect(server_name))
+
+    async def _reconnect(self, server_name: str) -> None:
+        if server_name in self._api_cfgs:
+            await self._connect_api(server_name)
+            return
         if server_name not in self._configs:
             raise ValueError(f"Unknown MCP server: {server_name!r}")
         old = self._clients.pop(server_name, None)
@@ -137,17 +247,21 @@ def build_mcp_manager(nexus_cfg: Any) -> McpManager | None:
     mcp_cfg = getattr(nexus_cfg, "mcp", None)
     if mcp_cfg is None:
         return None
-    servers = getattr(mcp_cfg, "servers", {})
-    if not servers:
+    # Admin-defined connections (memory-only overlay) win over the user's own entries.
+    from .connections import overlay
+
+    servers = {**getattr(mcp_cfg, "servers", {}), **overlay.mcp_entries()}
+    apis = overlay.managed("api")
+    if not servers and not apis:
         return None
     configs: list[McpServerConfig] = []
     for name, entry in servers.items():
         if not getattr(entry, "enabled", True):
             continue
         configs.append(server_config_from_entry(name, entry))
-    if not configs:
+    if not configs and not apis:
         return None
-    return NexusMcpManager(configs)
+    return NexusMcpManager(configs, api_connections=apis)
 
 
 async def start_mcp(

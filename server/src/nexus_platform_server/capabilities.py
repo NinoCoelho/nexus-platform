@@ -126,6 +126,9 @@ FEATURE_DEFAULTS: dict[str, bool] = {
     "can_desktop": False,
     # Publishable dashboards (snapshot on the gateway, public/restricted link): opt-in per group.
     "can_dashboards": False,
+    # Personal MCP servers (Settings > MCP: stdio runs arbitrary commands): admin-only
+    # by default — admins define org-wide servers under Admin > Connections instead.
+    "can_personal_mcp": False,
 }
 
 

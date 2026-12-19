@@ -216,6 +216,7 @@ Keywords: bootstrap, master, first account, invite, accept, login, rate limit, t
 | can_yolo_jobs | false | allows YOLO for background jobs |
 | can_workflows | false | workflows engine and tool |
 | can_dashboards | false | publishable dashboards |
+| can_personal_mcp | false | users may add their own MCP servers in Settings > MCP (stdio runs commands on the host); otherwise only Admin > Connections |
 | can_desktop | false | desktop_observe/desktop_act on the satellite (needs can_satellite too) |
 | can_satellite | allowed (only literal false blocks) | satellite tools (filesystem, terminal_job, net_check, sys_check...); NOT in the Group dialog, set via `PATCH /admin/groups/{id}` flags |
 | can_server_terminal | false (must be literal true) | terminal in the gateway Docker sandbox; needs `[terminal] enabled = true` |
@@ -226,7 +227,7 @@ Terminal limits (clamped): `terminal_cpu` 1.0 (0.1-8), `terminal_mem_mb` 512 (64
 Socket limits: `socket_allow` list of `host:port` (empty = nothing opens; `*`/`*:*` = any public destination), `socket_timeout_s` 15 (1-120), `socket_max_bytes` 65536 (1-1048576), `socket_max_concurrent` 4 (1-16).
 Not found in code (docs only or nonexistent): `can_create_skills` is mentioned in docs/architecture.md and docs/skills-lifecycle.md but no code reads it; `can_report_json` and per-tier tool flags do not exist (unverified/omit).
 
-Keywords: groups, plans, feature flags, flags_json, can_voice, can_yolo_session, can_yolo_jobs, can_workflows, can_dashboards, can_desktop, can_satellite, can_ios, can_extension, can_server_terminal, can_server_socket, terminal limits, socket_allow, grupos, planos, permissões, recursos, limites do terminal
+Keywords: groups, plans, feature flags, flags_json, can_voice, can_yolo_session, can_yolo_jobs, can_workflows, can_dashboards, can_personal_mcp, can_desktop, can_satellite, can_ios, can_extension, can_server_terminal, can_server_socket, terminal limits, socket_allow, grupos, planos, permissões, recursos, limites do terminal
 
 ## quota: monthly usd, weekly gate, resets, 402 quota_exceeded, usage and cost
 
@@ -981,7 +982,7 @@ Other registered tools:
 - `bots_list`: list bots (any chat; read-only; Plan yes).
 - All of these are discoverable via `tool_search` when not in the core set.
 
-Gating flags (`server/src/nexus_platform_server/capabilities.py` FEATURE_DEFAULTS): `can_voice` True, `can_extension` True, `can_ios` True, `can_yolo_session` False, `can_yolo_jobs` False, `can_workflows` False, `can_desktop` False, `can_dashboards` False. Missing flag = default; set per group in Admin > Groups > Features.
+Gating flags (`server/src/nexus_platform_server/capabilities.py` FEATURE_DEFAULTS): `can_voice` True, `can_extension` True, `can_ios` True, `can_yolo_session` False, `can_yolo_jobs` False, `can_workflows` False, `can_desktop` False, `can_dashboards` False, `can_personal_mcp` False. Missing flag = default; set per group in Admin > Groups > Features.
 
 Keywords: kanban_manage, calendar_manage, datatable_manage, dashboard_manage, workflow_manage, manage_heartbeat, http_call, notify_user, can_workflows, can_dashboards, feature flags, quadro kanban, calendário, fluxos de trabalho, painéis, tabelas de dados
 
@@ -1149,7 +1150,11 @@ Client side (`[mcp.servers.<name>]`, `McpServerEntry`): `transport = "stdio"|"ss
 
 Nexus as an MCP server (`[mcp]`): `server_enabled = false`, `server_port = 18990`, `server_expose = []` (tool allowlist), `server_auth_token = ""`. Tools in `MCP_SERVER_FORBIDDEN_TOOLS` are never exposed. Workflows can be exposed as MCP tools (`workflows/mcp_tools.py`).
 
-Keywords: MCP, mcp servers, OAuth, recommended MCP, reconnect, reload, mcp_read_only, server_port 18990, mcp server, servidores MCP, conectores, reconectar
+Admin-defined connections (Admin > Connections, master only): one place for **MCP servers and REST APIs** granted per group. Gateway: `/admin/connections` (CRUD, `PUT /{id}/access` with plan ids or `"*"`, `PATCH /{id}/enabled`, `POST /inspect-api`) and `GET /api/connections` (names granted to me). Secret values (headers/env/`auth_params`) are encrypted and write-only (listing shows a mask; sending the mask back keeps the stored value). Delivery: the supervisor puts the entitled set in the worker env `NEXUS_PLATFORM_CONNECTIONS` at spawn and pushes changes live with `PUT /internal/connections`; the worker keeps it in memory (`platform_core/connections/overlay.py`), merges it over `config.toml` servers (managed wins a name clash) and hot-reloads MCP. Managed servers show as "Managed by your admin" in Settings > MCP and cannot be edited there (409). Without the group flag `can_personal_mcp`, non-master users get 403 on `/api/mcp/config*`, `/api/mcp/test` and the `mcp` branch of `PATCH /api/config`.
+- `type: mcp`: same fields as `[mcp.servers.<name>]` plus `read_only_tools` (tools the admin attests are read-only: allowed in plan mode and shown non-mutating in workflows). OAuth servers authorize per user.
+- `type: api` (`connections/openapi_adapter.py`): `base_url`, one of `spec_url` / pasted `spec` / hand-written `operations`, `allow` (operation ids; default = read-only GET/HEAD only), `auth` = `{type: none|bearer|header|query|basic|oauth2_client, name, username, token_url, client_id}` with secrets in `auth_params` (`token`/`api_key`/`password`/`client_secret`), `headers`, `timeout_s`, `confirm_mutating` (default true: POST/PUT/PATCH/DELETE ask the human first; fails closed with no approval channel, so unattended workflows need it off). Each allowed operation becomes the tool `<connection>__<operationId>`. `POST /admin/connections/inspect-api` previews operations and probes the usual OpenAPI paths (`/openapi.json`, `/swagger.json`, `/v3/api-docs`...) when only a base URL is given. Path parameters are percent-encoded so arguments cannot change the host; responses are capped at 8,000 chars.
+
+Keywords: MCP, mcp servers, OAuth, recommended MCP, reconnect, reload, mcp_read_only, server_port 18990, mcp server, servidores MCP, conectores, reconectar, connections, admin connections, REST API connection, OpenAPI, openapi adapter, can_personal_mcp, managed MCP, NEXUS_PLATFORM_CONNECTIONS, conexões, API REST, conexão de API
 
 ## skills: management, lifecycle, bundled skill index
 

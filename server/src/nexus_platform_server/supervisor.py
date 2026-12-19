@@ -44,7 +44,13 @@ from .config import PlatformConfig
 from .db import PlatformStore
 from .org_skills import sync_org_skills
 from .orphans import reap_orphans, reap_stray_pid_files
-from .spawn_env import build_worker_env, capability_snapshot, entitled_credential_values, host_state
+from .spawn_env import (
+    build_worker_env,
+    capability_snapshot,
+    entitled_connection_overlay,
+    entitled_credential_values,
+    host_state,
+)
 from .worker_handle import WorkerHandle, busy_with_turn, make_client, wait_ready
 
 log = logging.getLogger(__name__)
@@ -120,11 +126,45 @@ class WorkerSupervisor:
         except Exception:
             log.exception("credentials: failed to sync the worker (user %s)", handle.user_id)
 
+
+    def _conn_fingerprint(self, user_id: str) -> str | None:
+        user = self._store.get_user(user_id)
+        if user is None:
+            return None
+        from .connections import fingerprint
+
+        return fingerprint(self._store.resolve_connections_for_user(user))
+
+    async def _reconcile_connections(self, handle: WorkerHandle) -> None:
+        """Pushes the admin-defined connections overlay when the entitled set changed.
+
+        Same contract as credentials: best-effort, memory-only, never blocks the turn.
+        """
+        try:
+            fp = self._conn_fingerprint(handle.user_id)
+            if fp is None or fp == handle.conn_fingerprint:
+                return
+            overlay = entitled_connection_overlay(self._config, self._store, handle.user_id)
+            resp = await handle.client.put("/internal/connections", json={"servers": overlay}, timeout=30.0)
+            if resp.status_code == 200:
+                handle.conn_fingerprint = fp
+            else:
+                log.warning("connections: push to worker failed (user %s): HTTP %s", handle.user_id, resp.status_code)
+        except Exception:
+            log.exception("connections: failed to sync the worker (user %s)", handle.user_id)
+
+    async def resync_connections(self) -> None:
+        """Admin changed a connection/grant: re-sync every live worker now."""
+        for handle in list(self._workers.values()):
+            if handle.ready and handle.proc.poll() is None:
+                await self._reconcile_connections(handle)
+
     # --- spawn / ensure ------------------------------------------------------
     async def ensure(self, user_id: str) -> WorkerHandle:
         handle = self._workers.get(user_id)
         if handle and handle.ready and handle.proc.poll() is None:
             await self._reconcile_credentials(handle)
+            await self._reconcile_connections(handle)
             return handle
         lock = self._locks.setdefault(user_id, asyncio.Lock())
         async with lock:  # single-flight per user_id
@@ -185,6 +225,7 @@ class WorkerSupervisor:
         token = os.urandom(32).hex()  # ephemeral — dies with the eviction
         # before the env: if something changes during the spawn, the next ensure() reconciles
         cred_fp = self._cred_fingerprint(user_id)
+        conn_fp = self._conn_fingerprint(user_id)
         env = build_worker_env(
             self._config,
             self._store,
@@ -214,6 +255,7 @@ class WorkerSupervisor:
             client=make_client(uds_path),
             started_at=time.monotonic(),
             cred_fingerprint=cred_fp,
+            conn_fingerprint=conn_fp,
         )
         self._workers[user_id] = handle
         try:

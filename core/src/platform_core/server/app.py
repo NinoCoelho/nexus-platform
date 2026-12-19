@@ -334,6 +334,9 @@ def create_app(
     _proc_unreg = _make_proc_unregister(_terminal_procs)
 
     agent._ask_user_handler = ask_user_handler
+    from ..connections import openapi_adapter as _api_adapter
+
+    _api_adapter.set_approver(ask_user_handler)  # data-changing REST calls ask the human first
     page_handler = PageHandler(session_store=sessions)
     agent._page_handler = page_handler
     # browser — computer-use over per-context managed Chrome (``main`` for

@@ -58,6 +58,7 @@ def build_worker_env(
         env.pop("NEXUS_PLATFORM_KB", None)
     _apply_capabilities(env, config, store, user_id, user, satellite_status)
     _apply_credentials(env, config, store, user_id)
+    _apply_connections(env, config, store, user_id)
     _apply_model_caps(env, config, store, user)
     return env
 
@@ -298,3 +299,33 @@ def _apply_model_caps(env: dict[str, str], config: Any, store: Any, user: dict[s
         env["NEXUS_LLM_VISION_MODELS"] = json.dumps(vision_names)
     except Exception:
         log.exception("model capabilities: spawn failure")
+
+
+CONNECTIONS_ENV = "NEXUS_PLATFORM_CONNECTIONS"
+
+
+def entitled_connection_overlay(config: Any, store: Any, user_id: str) -> dict[str, dict[str, Any]]:
+    """Admin-defined connections the user's group may use, secrets decrypted.
+
+    Single source for spawn (env) and live push (``PUT /internal/connections``).
+    """
+    user_row = store.get_user(user_id)
+    if user_row is None:
+        return {}
+    from . import connections as C
+    from .security import fernet_for
+
+    secret = (Path(config.data_dir) / "jwt_secret").read_text(encoding="utf-8").strip()
+    return C.build_overlay(store.resolve_connections_for_user(user_row), fernet_for(secret))
+
+
+def _apply_connections(env: dict[str, str], config: Any, store: Any, user_id: str) -> None:
+    """Memory-only, like credentials: the first MCP start already sees the overlay."""
+    try:
+        overlay = entitled_connection_overlay(config, store, user_id)
+        if overlay:
+            env[CONNECTIONS_ENV] = json.dumps(overlay)
+        else:
+            env.pop(CONNECTIONS_ENV, None)
+    except Exception:
+        log.exception("connections: spawn injection failed (user %s)", user_id)

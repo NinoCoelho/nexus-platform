@@ -243,6 +243,19 @@ def _mcp_key(handler: Any) -> str | None:
     return None
 
 
+def _admin_read_only(handler: Any) -> bool:
+    """Admin-attested read-only tool of a managed connection (Admin > Connections)."""
+    try:
+        from ..connections import overlay
+
+        return overlay.admin_read_only(
+            getattr(handler, "namespace", None), str(getattr(handler, "original_name", "")),
+            getattr(handler, "meta", None),
+        )
+    except Exception:  # noqa: BLE001 - fail closed
+        return False
+
+
 def _mcp_allowlist() -> frozenset[str]:
     try:
         from .. import config_file
@@ -263,7 +276,7 @@ def allows(tool: str, args: Any = None, handler: Any = None) -> bool:
         return True
     key = _mcp_key(handler)
     if key is not None:
-        return key in _mcp_allowlist()
+        return key in _mcp_allowlist() or _admin_read_only(handler)
     allowed = READ_ONLY.get(tool)
     if allowed is None:
         return False
@@ -277,7 +290,7 @@ def advertisable(tool: str, handler: Any = None) -> bool:
     """Keep a tool in ``specs()`` if at least one of its actions can run."""
     key = _mcp_key(handler)
     if key is not None:
-        return key in _mcp_allowlist()
+        return key in _mcp_allowlist() or _admin_read_only(handler)
     return tool in ALWAYS_ALLOWED or bool(READ_ONLY.get(tool))
 
 

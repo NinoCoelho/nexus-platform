@@ -46,6 +46,14 @@ fails when a registered tool, flag or config section is missing from the KB.
 - Definition in the vault (`dashboards/<id>.yaml`), snapshot on the gateway, enabled per group with `can_dashboards`. Rules: "Publishable dashboards" section of `core/CLAUDE.md`.
 - Tests: `cd core && uv run pytest tests -q` (`test_dashboards_*.py`, `test_dashboard_publish_tool.py`); gateway: `server/tests/test_dashboards_pub.py`, `test_branding.py`, `test_directory.py`, `test_worker_keepalive_dashboards.py`; web: `npm run test:dashboards`.
 
+## Admin Connections (MCP + REST APIs)
+
+- Gateway: `server/src/nexus_platform_server/connections.py` (pure: validation, secret split/merge, overlay), `routes_connections.py` (`/admin/connections`, `/api/connections`), tables `connections`/`connection_access` in `db.py`, delivery in `supervisor.py` (`_reconcile_connections`, `PUT /internal/connections`) and `spawn_env.py` (`NEXUS_PLATFORM_CONNECTIONS`), personal-MCP guard in `proxy.py` (`can_personal_mcp`).
+- Worker/core: `core/src/platform_core/connections/overlay.py` (memory-only managed set, merged in `mcp_lifecycle.build_mcp_manager`), `connections/openapi_adapter.py` (REST → `McpToolHandler`s hosted by `NexusMcpManager`), worker route `worker/src/nexus_platform_worker/live_connections.py`.
+- Never persist the overlay into `config.toml`; secrets are write-only; mutating REST ops are off by default and ask the human (`confirm_mutating`).
+- Web: `web/src/components/admin/ConnectionsSection.tsx`; Settings > MCP shows managed servers read-only.
+- Tests: `core/tests/test_connections_*.py`, `server/tests/test_connections.py`.
+
 ## Satellite release (mandatory for every version)
 
 1. Bump `satellite/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json}`, commit, tag `satellite-vX.Y.Z`, push (the `satellite-linux` CI publishes the release with the Linux binaries).

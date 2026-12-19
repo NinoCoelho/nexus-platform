@@ -46,6 +46,8 @@ from .routes_terminal import user_router as terminal_user_router
 from .terminal_sandbox import TerminalSandbox
 from .routes_credentials import user_router as credentials_user_router
 from .routes_credentials import admin_router as credentials_admin_router
+from .routes_connections import admin_router as connections_admin_router
+from .routes_connections import user_router as connections_user_router
 from .routes_models import admin_router as models_admin_router
 from .routes_models import derive_providers_from_legacy_models, seed_models_from_config
 from .routes_models import user_router as models_user_router
@@ -189,6 +191,8 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(quota_router)
     app.include_router(credentials_user_router)
     app.include_router(credentials_admin_router)
+    app.include_router(connections_user_router)  # /api/connections — before the catch-all /api
+    app.include_router(connections_admin_router)
     app.include_router(skills_user_router)
     app.include_router(skills_admin_router)
     app.include_router(catalog_user_router)

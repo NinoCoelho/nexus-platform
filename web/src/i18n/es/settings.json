@@ -348,5 +348,6 @@
   "settings.sat.copyCmd": "Copiar comando",
   "settings.sat.copiedCmd": "Comando copiado",
   "settings.sat.waitingAdd": "Esperando que la máquina se conecte… la invitación dura {time}.",
-  "settings.sat.consumedBy": "Conectado: {name}. El agente ya puede usar esta máquina."
+  "settings.sat.consumedBy": "Conectado: {name}. El agente ya puede usar esta máquina.",
+  "settings.mcp.managed": "Gestionado por su admin"
 }
