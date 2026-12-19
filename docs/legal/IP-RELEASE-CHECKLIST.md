@@ -10,7 +10,14 @@
 - [ ] Contributors identified (none external found in git history)
 - [ ] Contractor / employer IP assignments verified (any code written while employed or for a client, including at OPEX?)
 - [ ] External code ownership verified: `core/skills/*` bundled from other projects (e.g. `heygen-skills`, MIT, HeyGen) — see audit
-- [ ] **Legacy `core/src/nexus/`**: the older "nexus" engine is, per `tasks/lessons.md`, open source. Confirm which license it was published under, whether third parties contributed, and whether it should be in this repo at all. Relicensing is only possible for code the owner holds exclusively.
+- [x] **Legacy `/nexus` repo** (github.com/NinoCoelho/nexus) belongs to the owner, who confirmed this code will replace it in that repo. Findings (read-only check):
+  - It is **not OSI open source**: it is under **Business Source License 1.1** (licensor "Nino Coelho", change date **2040-05-04**, change license **Apache-2.0**, additional use grant allows production use except competing hosted/multi-tenant services). The older note in `tasks/lessons.md` calling it "open source" is inaccurate.
+  - Already-published versions (23 tags, v0.8.0–v0.9.1 among them) stay under BSL 1.1 for everyone who received them, and convert to Apache-2.0 on the change date. The new Community License can only apply to new releases; it cannot retroactively revoke those rights. Counsel to confirm and to decide whether to keep the old tags public.
+  - The new terms are **stricter** than the BSL grant (production use by a business now needs a commercial license). Existing users of the BSL versions may object; consider a communication plan.
+  - **Employer risk:** 35 commits (2026-10-08 → 2026-12-03) were authored with a corporate email (`s405910@corp.aepsc.com`). Verify that no employer holds IP rights in that work (employment contract, IP assignment) before relicensing.
+  - Same person under three more identities (`NinoCoelho`, `Nino Coelho`, a `bella-notes` host): confirm all are the owner. No external contributors found.
+  - The repo `LICENSE` file will be replaced by this branch's draft; archive the BSL text (tag the last BSL commit) before overwriting.
+  - `loom-framework` (a dependency) is also BSL 1.1 with the same licensor: confirm its terms permit Nexus users.
 
 ## Licensing
 - [ ] Community License reviewed by attorney (all `TODO(LEGAL)` resolved)
