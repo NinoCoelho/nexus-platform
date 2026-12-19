@@ -229,7 +229,7 @@ _LIST_ITEM = re.compile(r"^ {0,3}(?:[-*+]|\d{1,9}[.)])\s")
 GROUPINGS = ("auto", "per_heading")
 DEFAULT_TARGET_WORDS = 120
 MERGE_MIN_RUN = 3  # consecutive slides (auto) that become slides of blocks
-MERGE_MAX_BLOCKS = 3  # blocks per merged slide; longer runs are split evenly
+MERGE_MAX_BLOCKS = 2  # blocks per merged slide; longer runs are split evenly
 
 
 def _words(s: str) -> int:
@@ -318,6 +318,9 @@ def _merge_runs(raws: list[tuple[Section, Block]], fallback_title: str) -> list[
         for size in sizes:
             chunk = raws[pos:pos + size]
             pos += size
+            if len(chunk) == 1:  # leftover of an odd run: a plain slide, no blocks
+                out.append(chunk[0])
+                continue
             blocks = [
                 {
                     "title": sec.title or fallback_title, "kind": b.kind, "markdown": b.text,

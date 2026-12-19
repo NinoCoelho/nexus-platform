@@ -213,21 +213,22 @@ def test_auto_giant_paragraph_stays_whole_and_per_heading_never_splits():
 def test_three_slides_in_a_row_merge_into_slides_of_blocks():
     t = "# A\num\n\ndois\n# B\ntres\n# C\nquatro\n\ncinco\n\nseis\n"
     slides, _ = m.build_slides(t)
-    assert len(slides) == 1 and slides[0]["title"] == "A"
-    assert [(b["title"], b["paragraphs"]) for b in slides[0]["blocks"]] == [("A", 2), ("B", 1), ("C", 3)]
+    assert [s["title"] for s in slides] == ["A", "C"]  # 3 in a row -> 2 blocks + 1 plain slide
+    assert [(b["title"], b["paragraphs"]) for b in slides[0]["blocks"]] == [("A", 2), ("B", 1)]
+    assert "blocks" not in slides[1]
     assert slides[0]["markdown"].startswith("um\n\ndois\n\n### B")
     two, _ = m.build_slides("# A\num\n# B\ndois\n")  # only two: stay separate, no blocks
     assert len(two) == 2 and all("blocks" not in s for s in two)
     assert len(m.build_slides(t, grouping="per_heading")[0]) == 3
 
 
-def test_merge_mixes_kinds_and_chunks_up_to_three_blocks():
+def test_merge_mixes_kinds_and_chunks_up_to_two_blocks():
     t = f"# A\na\n{TABLE}\n## B\nb\n"
     slides, _ = m.build_slides(t)
-    assert len(slides) == 1 and [b["kind"] for b in slides[0]["blocks"]] == ["text", "table", "text"]
+    assert [b["kind"] for b in slides[0]["blocks"]] == ["text", "table"] and len(slides) == 2
     assert slides[0]["kind"] == "text" and slides[0]["duration"] >= 8
     many, _ = m.build_slides("".join(f"# T{i}\nx\n" for i in range(7)))
-    assert [len(s["blocks"]) for s in many] == [3, 2, 2]
+    assert [len(s.get("blocks", [])) for s in many] == [2, 2, 2, 0]
 
 
 def test_text_parts_of_one_big_section_are_not_merged():
