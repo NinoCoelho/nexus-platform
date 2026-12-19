@@ -321,7 +321,8 @@ class _StreamTurnState:
     pending_tool_images: list[tuple[str, str, str, int, int]] = field(default_factory=list)
     restart: bool = False
     finished: bool = False
-    _fallback_attempted: bool = False
+    # models already switched to this turn (bounded by the chain length)
+    _fallback_tried: list[str] = field(default_factory=list)
     # one last "answer now, no tools" pass after the rescue ladder is spent
     _finish_pass_used: bool = False
     thinking_q: asyncio.Queue[str] = field(default_factory=asyncio.Queue)
@@ -512,7 +513,17 @@ class Agent:
                 return fallback
         return 0
 
-    def _select_fallback_model(self, current_model: str | None, error_msg: str) -> str | None:
+    def _fallback_chain(self) -> list[str]:
+        routing = getattr(self._nexus_cfg, "routing", None)
+        fb = getattr(routing, "fallback", None)
+        return [m for m in (getattr(fb, "chain", None) or []) if m]
+
+    def _select_fallback_model(
+        self,
+        current_model: str | None,
+        error_msg: str,
+        tried: list[str] | None = None,
+    ) -> str | None:
         """Select a fallback model when the current one is unavailable.
 
         Preference order: the configured ``agent.default_model`` (when it
@@ -527,6 +538,18 @@ class Agent:
         available = self._provider_registry.available_model_ids()
         if not available:
             return None
+
+        chain = self._fallback_chain()
+        if chain:
+            from ...routing.fallback import next_in_chain
+
+            default = getattr(getattr(self._nexus_cfg, "agent", None), "default_model", None)
+            return next_in_chain(
+                chain,
+                current=current_model or default or "",
+                tried=tried or (),
+                available=available,
+            )
 
         # The effective model of this turn: an empty model_id means the
         # default was used, so the default IS the model that failed —
@@ -552,16 +575,14 @@ class Agent:
 
     def _is_model_unavailable_error(self, error_msg: str, reason: str) -> bool:
         """Check if the error indicates the model itself is unavailable (not just rate limited)."""
-        # Never switch models on transient errors — the retry manager and
-        # the rate-limit cooldown own those.
-        if reason in self._TRANSIENT_NO_FALLBACK_REASONS:
-            return False
-        # Loom's own classification: 404s (and 400s carrying a model-name
-        # pattern) classify as ``model_not_found`` (retryable=False). Trust
-        # it before string-matching — the message alone misses variants
-        # like "model 'x' does not exist" / "unknown model".
-        if reason == "model_not_found":
-            return True
+        # Failure-class table (routing/fallback.py): transient reasons never
+        # switch models; model_not_found always does; billing/auth_permanent
+        # only when an explicit [routing.fallback].chain is configured.
+        from ...routing.fallback import reason_triggers_fallback
+
+        decided = reason_triggers_fallback(reason, chain_configured=bool(self._fallback_chain()))
+        if decided is not None:
+            return decided
         if not error_msg:
             return False
         msg = error_msg.lower()
@@ -1828,21 +1849,30 @@ class Agent:
         # Model fallback: if the error indicates the model itself is unavailable
         # (not just rate limited), and we haven't tried a fallback yet, switch
         # models and let the turn continue on the fallback model. One attempt
-        # only — if the fallback ALSO fails, the error below surfaces as usual
+        # unless a [routing.fallback].chain is set (then up to len(chain)
+        # hops, never revisiting a model) — when the chain is exhausted the error below surfaces as usual
         # (partial-turn banner) instead of looping.
         error_msg = ev.get("message") or ""
         error_reason = ev.get("reason") or ""
-        if (not st._fallback_attempted
+        max_hops = max(1, len(self._fallback_chain()))
+        if (len(st._fallback_tried) < max_hops
                 and self._is_model_unavailable_error(error_msg, error_reason)
                 and self._provider_registry):
-            fallback_model = self._select_fallback_model(st.model_id, error_msg)
+            fallback_model = self._select_fallback_model(
+                st.model_id, error_msg, st._fallback_tried
+            )
             if fallback_model and fallback_model != st.model_id:
                 failed_model = (
                     st.model_id
                     or getattr(getattr(self._nexus_cfg, "agent", None), "default_model", None)
                     or ""
                 )
-                st._fallback_attempted = True
+                st._fallback_tried.append(fallback_model)
+                if st.session_id:
+                    from ...routing import session_state
+
+                    session_state.drop_if(st.session_id, failed_model)
+                    session_state.bind(st.session_id, fallback_model)
                 log.warning(
                     "Model unavailable (%s), falling back from %s to %s",
                     error_reason, st.model_id, fallback_model,

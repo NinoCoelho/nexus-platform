@@ -36,8 +36,10 @@ from .auto import (
     candidates_from_models,
     classify_turn,
     estimate_input_tokens,
+    apply_session_affinity,
     select_auto_model,
 )
+from . import session_state
 from .cost_tracker import CostTracker
 from .model_router import ModelRouter, RoutingContext
 
@@ -57,6 +59,9 @@ class TurnRoutingResult:
     matched_rule: str | None = None
     signal: AutoSignal | None = None
     reason: str | None = None
+    # How the auto engine decided: "auto" (ranking) or "session" (kept the
+    # model/tier the session was already on). Audit/UI only.
+    mechanism: str | None = None
 
     @property
     def routed(self) -> bool:
@@ -73,6 +78,8 @@ class TurnRoutingResult:
             payload["signal"] = self.signal
         if self.reason:
             payload["reason"] = self.reason
+        if self.mechanism:
+            payload["mechanism"] = self.mechanism
         return payload
 
 
@@ -234,6 +241,21 @@ def _select(
         budget_usd=cfg.routing.auto.budget_usd,
         cost_tracker=tracker,
     )
+    mechanism = "auto"
+    if cfg.routing.auto.session_affinity and session_id:
+        model, reason, kept = apply_session_affinity(
+            signal=signal,
+            picked=model,
+            reason=reason,
+            bound=session_state.get(session_id),
+            candidates=candidates,
+            exclude=cfg.routing.auto.exclude,
+            estimated_input_tokens=estimate_input_tokens(message, history_length),
+        )
+        if kept:
+            mechanism = "session"
+        if model:
+            session_state.bind(session_id, model)
     if model != (model_id or "") or reason:
         log.info(
             "Model routing: auto (%s) selected %s for session %s — %s",
@@ -242,4 +264,6 @@ def _select(
             session_id,
             reason,
         )
-    return TurnRoutingResult(model_id=model, signal=signal, reason=reason)
+    return TurnRoutingResult(
+        model_id=model, signal=signal, reason=reason, mechanism=mechanism
+    )

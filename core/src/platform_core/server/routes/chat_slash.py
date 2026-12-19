@@ -230,6 +230,11 @@ async def handle_clear(
         store.replace_history(session_id, final_messages)
     except Exception:  # noqa: BLE001
         log.exception("clear replace_history failed")
+    # Fresh conversation: reset session affinity / monotonic tier so routing
+    # may downgrade the model again.
+    from ...routing import session_state
+
+    session_state.forget(session_id)
     yield _sse("delta", {"text": status})
     yield _sse("done", _done_payload(session_id, status, cleared_messages=wiped))
 

@@ -114,7 +114,7 @@ Keywords: transcription, whisper, cpu_threads, tts, voice, vault watch, ui langu
 `[browser]`: `enabled` true, `cdp_port` 9223, `idle_shutdown_minutes` 30, `remote_control` false, `extension_policy` "refuse".
 `[push.apns]`: `key_path`, `key_id`, `team_id`, `bundle_id`, `environment` "production".
 `[server]`: `bind` "loopback", `machine_name` "".
-`[routing]` (core, per-user): `mode` "manual", `rules` list of `{name, match{}, model, priority 0, enabled true}`, `[routing.fallback]` `model`, `[routing.auto]` `rules_first` false, `exclude` [], `budget_usd` 0.0, `long_input_tokens` 8000. Not the same as gateway `[routing]` in platform.toml.
+`[routing]` (core, per-user): `mode` "manual", `rules` list of `{name, match{}, model, priority 0, enabled true}`, `[routing.fallback]` `model` + `chain` (ordered model-failover list, default `[]`), `[routing.auto]` `rules_first` false, `exclude` [], `budget_usd` 0.0, `long_input_tokens` 8000, `session_affinity` true. Not the same as gateway `[routing]` in platform.toml.
 `[modes.plan]`: `mcp_read_only` [] (MCP tools allowed in plan mode).
 
 Keywords: mcp, mcp server, coordinator, browser, cdp, push, apns, server bind, routing, modes, plan mode, servidor mcp, navegador, roteamento
@@ -1185,7 +1185,9 @@ Cost tracking (`cost_tracker.py`, `usage_pricing.py`, `COST_TRACKING_README.md`)
 
 Demo model (`tags: ["demo"]`): if `~/.nexus-platform/config.toml` was seeded with a `demo` provider and a `demo/<name>` model tagged `["demo"]`, it is a temporary LLM shipped with the bundle for evaluation and questions about Nexus, not production. To replace: Settings > Models, register your provider + model, set it default, reload. Demo entries can stay or be deleted from the TOML.
 
-Keywords: providers, models, routing, auto routing, user-defined, budget_usd, NAIE, spawn_router, classifier, local LLM, MLX, cost tracking, /usage, costs, demo model, provedores, roteamento, custo, modelo demo
+Keywords: providers, models, routing, model failover, fallback chain, session affinity, monotonic tier, afinidade de sessão, [routing.fallback].chain, cadeia de fallback, auto routing, user-defined, budget_usd, NAIE, spawn_router, classifier, local LLM, MLX, cost tracking, /usage, costs, demo model, provedores, roteamento, custo, modelo demo
+Model failover (`routing/fallback.py`, `agent/loop/agent.py`): when a turn's model is unavailable (`model_not_found`; with a chain also `billing` / `auth_permanent`), the loop switches to the next available model of `[routing.fallback].chain` (never the failing or an already-tried one, up to len(chain) hops per turn). `rate_limit`/`overloaded`/`timeout` never switch models (retry + cooldown own them). With an empty chain the legacy single fallback applies (`agent.default_model`, then first available model).
+
 
 ## vault basics: layout, vault tools, watcher, history, import, sync
 
@@ -1404,7 +1406,7 @@ Routing exists in two places:
    - `[routing.classifier]`: `implementation` = `heuristic` (default) | `onnx` | `spawn_router`; unknown value falls back to heuristic. `thresholds = {simple=0.15, medium=0.35, complex=0.60}` must be non-decreasing or defaults are kept. `timeout_ms = 500` (min 1; inference over it raises and falls back to heuristic). `max_tokens = 512`, `allow_fallback = true`, `shadow_compare = false` (runs ONNX off the request path for comparison), `auto_download = true` for `spawn_router`.
    - Per `[[models]]`: `routing_enabled = true`, `allow_fallback = true`, `reasoning_levels`, `quality`, `deployment`, `cached_input_price_per_mtok`, `input_price_per_mtok`, `output_price_per_mtok`.
    - `[catalog] enabled = true`, `ttl_hours = 6` (1..720).
-2. Worker `config.toml` `[routing]` (`mode = manual | user-defined | auto`, default `manual`). `auto` classifies the turn (vision / long_doc / code / reasoning / quick / general; no LLM call) and ranks by capability gate + tier + window fit. `[routing.auto]`: `rules_first = false`, `exclude = []`, `budget_usd = 0.0` (daily spend guard via CostTracker; at threshold demotes to cheapest capable model), `long_input_tokens = 8000`. `[routing.fallback].model` is used when no rule matches. Preview with `POST /routing/test`.
+2. Worker `config.toml` `[routing]` (`mode = manual | user-defined | auto`, default `manual`). `auto` classifies the turn (vision / long_doc / code / reasoning / quick / general; no LLM call) and ranks by capability gate + tier + window fit. `[routing.auto]`: `rules_first = false`, `exclude = []`, `budget_usd = 0.0` (daily spend guard via CostTracker; at threshold demotes to cheapest capable model), `long_input_tokens = 8000`, `session_affinity = true` (a session stays on the model that last served it and never drops to a lower tier mid-conversation; a higher-tier pick still upgrades; a budget demotion is never overridden; the binding is dropped when the model fails the session; in-memory, 6 h TTL; a manual context clear (`/clear` or the composer's clear-context button) resets it so the next turn may downgrade the model; the `routing` turn event carries `mechanism` = `auto` | `session`). `[routing.fallback].model` is used when no rule matches. Preview with `POST /routing/test`.
 
 Cheap-model offloading: `[agent].compact_model`, `[dream].model_id`, `[tts].ack_model` (voice ack). Local LLM: `spec_type` (for example `draft-mtp`) and `spec_draft_n_max` on a `[[models]]` entry become `--spec-type` / `--spec-draft-n-max` for llama-server; both are auto-detected from GGUF metadata (`nextn_predict_layers`) on first start and can be overridden. There are no `NEXUS_QWEN_MTP_*` env vars in the platform code; use the `[[models]]` fields.
 

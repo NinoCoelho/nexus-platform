@@ -311,12 +311,14 @@ async def get_routing_rules(app_state: dict[str, Any] = Depends(get_app_state)) 
         ],
         "fallback": {
             "model": cfg.routing.fallback.model,
+            "chain": list(cfg.routing.fallback.chain),
         },
         "auto": {
             "rules_first": cfg.routing.auto.rules_first,
             "exclude": list(cfg.routing.auto.exclude),
             "budget_usd": cfg.routing.auto.budget_usd,
             "long_input_tokens": cfg.routing.auto.long_input_tokens,
+            "session_affinity": cfg.routing.auto.session_affinity,
         },
     }
 

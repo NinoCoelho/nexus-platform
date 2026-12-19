@@ -295,3 +295,37 @@ def _select(
     if picked.tier != preferred:
         tier_note = f" (no {preferred}-tier candidate — tier {picked.tier})"
     return picked.model_id, f"{signal} turn → {picked.model_id}{tier_note}"
+
+
+def apply_session_affinity(
+    *,
+    signal: AutoSignal,
+    picked: str,
+    reason: str,
+    bound: str | None,
+    candidates: list[AutoCandidate],
+    exclude: list[str] | None = None,
+    estimated_input_tokens: int = 0,
+) -> tuple[str, str, bool]:
+    """Keep the session on the model that last served it, and never go down a
+    tier mid-conversation.
+
+    Returns ``(model, reason, kept)``. The bound model is kept only when it is
+    still a viable candidate (available, not excluded, capable for a vision
+    turn, large enough for the input) and its tier is at least the picked
+    model's — a higher-tier pick is an upgrade and wins. A budget demotion is
+    never overridden.
+    """
+    if not bound or bound == picked or reason.startswith("daily spend"):
+        return picked, reason, False
+    by_id = {c.model_id: c for c in candidates if c.model_id not in set(exclude or [])}
+    prev, new = by_id.get(bound), by_id.get(picked)
+    if prev is None or new is None:
+        return picked, reason, False
+    if signal == "vision" and "vision" not in capabilities_for_model_name(prev.model_name):
+        return picked, reason, False
+    if prev.context_window and usable_tokens(prev.context_window) < estimated_input_tokens:
+        return picked, reason, False
+    if _TIER_ORDER.get(prev.tier, 1) < _TIER_ORDER.get(new.tier, 1):
+        return picked, reason, False
+    return prev.model_id, f"session affinity — staying on {prev.model_id} (tier {prev.tier})", True

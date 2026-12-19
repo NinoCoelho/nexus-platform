@@ -608,6 +608,12 @@ async def _clear_session_context(
     # else: an unprojected chat — nothing to re-point. The sidebar adopts the
     # most recent visible unprojected chat, which the successor now is.
     await asyncio.to_thread(store.mark_archived, session_id, True)
+    # Manual clear resets the monotonic tier / session affinity: drop the old
+    # session's binding too (it is restorable) so it never resumes pinned.
+    from ...routing import session_state
+
+    session_state.forget(session_id)
+    session_state.forget(new.id)
 
     log.info(
         "clear-context: session %s -> %s (bot=%s summarized=%s)",

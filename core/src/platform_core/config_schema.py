@@ -653,6 +653,10 @@ class RoutingFallback(BaseModel):
 
     # Model id to use when no rules match. Empty = use agent.default_model.
     model: str = ""
+    # Ordered failover chain tried when the turn's model is unavailable
+    # (model gone / no access / billing / permanent auth failure). Empty =
+    # legacy single fallback (default_model, then first available model).
+    chain: list[str] = Field(default_factory=list)
 
 
 class AutoRoutingConfig(BaseModel):
@@ -677,6 +681,11 @@ class AutoRoutingConfig(BaseModel):
     # Estimated input tokens above which a turn is classified "long input"
     # (prefers heavy-tier / large-context models).
     long_input_tokens: int = 8000
+    # Session affinity + monotonic tier: a session stays on the model that
+    # last served it and never drops to a lower tier mid-conversation (keeps
+    # the prompt cache warm, avoids quality whiplash). Dropped when the model
+    # fails the session. False = every turn is routed independently.
+    session_affinity: bool = True
 
 
 class RoutingConfig(BaseModel):

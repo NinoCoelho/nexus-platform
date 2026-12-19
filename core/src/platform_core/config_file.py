@@ -298,6 +298,7 @@ def _cfg_to_dict(cfg: NexusConfig) -> dict[str, Any]:
             ],
             "fallback": {
                 "model": cfg.routing.fallback.model,
+                "chain": list(cfg.routing.fallback.chain),
             },
             # Auto-routing strategy ([routing.auto]). Every field must be
             # serialized — a missing key is silently wiped on the next
@@ -307,6 +308,7 @@ def _cfg_to_dict(cfg: NexusConfig) -> dict[str, Any]:
                 "exclude": list(cfg.routing.auto.exclude),
                 "budget_usd": cfg.routing.auto.budget_usd,
                 "long_input_tokens": cfg.routing.auto.long_input_tokens,
+                "session_affinity": cfg.routing.auto.session_affinity,
             },
         },
     }
