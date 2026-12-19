@@ -242,7 +242,7 @@ def _select(
         cost_tracker=tracker,
     )
     mechanism = "auto"
-    if cfg.routing.auto.session_affinity and session_id:
+    if session_state.affinity_enabled(cfg.routing.auto.session_affinity) and session_id:
         model, reason, kept = apply_session_affinity(
             signal=signal,
             picked=model,

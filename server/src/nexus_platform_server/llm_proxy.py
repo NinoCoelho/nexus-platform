@@ -53,7 +53,11 @@ fallback resolved by ANY path.
 Attempt ladder (NAIE 3.2, escalation.plan_attempts): primary → ONE retry
 on the same model → fallback → escalation (only on automatic choice: best
 `performance` candidate not yet tried, one reasoning level up). Only advances on transport failure,
-5xx or 429 — any other 4xx goes back to the client. Cap in [routing] max_total_attempts
+5xx, 429 or a quota/credit failure (402, or a 400/403/429 whose body says so —
+escalation.retry_class; it skips the same-model retry and any attempt on the same provider) —
+any other 4xx goes back to the client. With [routing] ttft_timeout_s > 0 a streaming attempt
+with no first body byte in time is abandoned (never retried on the same model); all stalled ⇒
+504 upstream_timeout. Cap in [routing] max_total_attempts
 (default 4); under the local strategy every attempt is local (fail-closed). The SAME
 quota reservation serves all of them — the reconcile uses the prices of whoever served.
 Streaming: a new attempt only happens while nothing has reached the client (initial send /
@@ -76,6 +80,7 @@ reused (tool loop always; a new message only moves up a tier).
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -100,7 +105,17 @@ from .cost_estimator import (
     reasoning_allowance,
 )
 from .db import USAGE_SESSION, USAGE_STRATEGY, USAGE_UPSTREAM
-from .escalation import PRIMARY, DEFAULT_MAX_TOTAL, Attempt, plan_attempts, retriable_failure
+from .escalation import (
+    DEFAULT_MAX_TOTAL,
+    PRIMARY,
+    TTFT,
+    TRANSIENT,
+    Attempt,
+    plan_attempts,
+    retriable_failure,
+    retry_class,
+    should_skip,
+)
 from .model_caps import REASONING_LEVELS, deployment_effective, load_levels, load_quality
 from .classifier import (
     ClassifierResult,
@@ -1364,16 +1379,23 @@ async def chat_completions(request: Request) -> Response:
         )
 
     attempted = 0
+    ttft_s = float(getattr(platform.config, "ttft_timeout_s", 0.0) or 0.0)
+    failure_class: str | None = None
+    last_att = attempts[0]
     if not body.get("stream"):
         for att in attempts:
+            if should_skip(att, failure_class, entry):
+                continue
             attempted += 1
             entry = att.entry
+            last_att = att
             res = _res_for(att)
             kind, payload = await _post_once(client, platform, body, entry, res)
             status = payload.status_code if kind == "http" else None
-            if kind == "ok" or not retriable_failure(status):
+            failure_class = retry_class(status, payload.content if kind == "http" else None)
+            if kind == "ok" or failure_class is None:
                 break
-        _remember(_outcome(att, kind, status), res.effective)
+        _remember(_outcome(last_att, kind, status), res.effective)
         if kind == "transport":
             _release()
             _record("error", 502, entry, res, attempted)
@@ -1410,16 +1432,34 @@ async def chat_completions(request: Request) -> Response:
     # reaches the client (initial send or non-200 status). After the 200 the
     # stream continues — an error mid-stream releases the reservation, without duplicating chunks.
     for att in attempts:
+        if should_skip(att, failure_class, entry):
+            continue
         attempted += 1
         entry = att.entry
+        last_att = att
         res = _res_for(att)
-        kind, payload = await _open_once(client, platform, body, entry, res)
+        kind, payload = await _open_once(client, platform, body, entry, res, ttft_s)
         status = payload.status_code if kind == "http" else None
-        if kind == "ok" or not retriable_failure(status) or att is attempts[-1]:
+        if kind == "http":
+            await payload.aread()  # error bodies are small; the quota check reads it
+            failure_class = retry_class(status, payload.content)
+        elif kind == "ttft":
+            failure_class = TTFT
+        else:
+            failure_class = TRANSIENT if kind == "transport" else None
+        if kind == "ok" or failure_class is None or att is attempts[-1]:
             break
         if kind == "http":
             await _drain(payload)  # returns the connection to the pool before retrying
-    _remember(_outcome(att, kind, status), res.effective)
+    _remember(_outcome(last_att, kind, status), res.effective)
+    if kind == "ttft":
+        _release()
+        _record("error", 504, entry, res, attempted)
+        failure = _err(
+            504, "upstream provider produced no first token in time", "upstream_timeout"
+        )
+        failure.headers.update(_meta(attempted))
+        return failure
     if kind == "transport":
         _release()
         _record("error", 502, entry, res, attempted)
@@ -1557,9 +1597,13 @@ async def _open_once(
     body: dict[str, Any],
     entry: ModelEntry,
     res: Resolution | None = None,
+    ttft_s: float = 0.0,
 ) -> tuple[str, Any]:
     """Opens the upstream stream: ("ok", open Response) | ("http", Response) |
-    ("transport", None). Auth per attempt, as in _post_once."""
+    ("transport", None) | ("ttft", None). Auth per attempt, as in _post_once.
+    With `ttft_s` > 0 the headers AND the first body chunk must arrive within
+    that budget, else ("ttft", None): the first chunk is read here and handed
+    back through _PrefetchedStream."""
     req = client.build_request(
         "POST",
         f"{entry.base_url}/chat/completions",
@@ -1571,13 +1615,55 @@ async def _open_once(
         headers=_upstream_headers(entry, upstream_auth_token(platform, entry)),
         timeout=httpx.Timeout(connect=10.0, read=None, write=60.0, pool=60.0),
     )
+    started = time.monotonic()
     try:
-        upstream = await client.send(req, stream=True)
+        if ttft_s > 0:
+            upstream = await asyncio.wait_for(client.send(req, stream=True), ttft_s)
+        else:
+            upstream = await client.send(req, stream=True)
+    except asyncio.TimeoutError:
+        return "ttft", None
     except Exception:
         return "transport", None
     if upstream.status_code != 200:
         return "http", upstream
-    return "ok", upstream
+    if ttft_s <= 0:
+        return "ok", upstream
+    it = upstream.aiter_bytes().__aiter__()
+    remaining = max(0.001, ttft_s - (time.monotonic() - started))
+    try:
+        first: bytes | None = await asyncio.wait_for(it.__anext__(), remaining)
+    except StopAsyncIteration:
+        first = None  # empty body: nothing to wait for
+    except asyncio.TimeoutError:
+        await upstream.aclose()
+        return "ttft", None
+    except Exception:
+        await upstream.aclose()
+        return "transport", None
+    return "ok", _PrefetchedStream(upstream, it, first)
+
+
+class _PrefetchedStream:
+    """An open upstream stream whose first chunk was already read (TTFT probe):
+    replays it, then continues the same iterator. Quacks like the parts of
+    httpx.Response the metered stream uses."""
+
+    def __init__(self, upstream: httpx.Response, it: Any, first: bytes | None) -> None:
+        self._upstream = upstream
+        self._it = it
+        self._first = first
+        self.status_code = upstream.status_code
+        self.headers = upstream.headers
+
+    async def aiter_bytes(self) -> AsyncIterator[bytes]:
+        if self._first is not None:
+            yield self._first
+        async for chunk in self._it:
+            yield chunk
+
+    async def aclose(self) -> None:
+        await self._upstream.aclose()
 
 
 async def _drain(resp: httpx.Response) -> None:

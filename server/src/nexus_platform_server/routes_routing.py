@@ -58,6 +58,7 @@ def _status(request: Request) -> dict[str, Any]:
     return {
         "shadow": bool(getattr(config, "shadow", False)),
         "max_total_attempts": int(config.max_total_attempts),
+        "ttft_timeout_s": float(getattr(config, "ttft_timeout_s", 0.0)),
         "retention_days": ROUTING_RETENTION_DAYS,
         # NAIE 5: served complexity classifier (+ shadow, if any)
         "classifier": {

@@ -23,6 +23,26 @@ _lock = threading.Lock()
 _bindings: "OrderedDict[str, tuple[str, float]]" = OrderedDict()
 
 
+def behind_gateway() -> bool:
+    """True when this worker was spawned by the platform gateway (it always injects
+    both variables). The gateway's NAIE then owns affinity and the tier ratchet."""
+    import os
+
+    return bool(
+        os.environ.get("NEXUS_PLATFORM_GATEWAY_URL", "").strip()
+        and os.environ.get("NEXUS_INSTANCE_TOKEN", "").strip()
+    )
+
+
+def affinity_enabled(setting: str) -> bool:
+    """Resolve ``[routing.auto].session_affinity`` (auto|on|off)."""
+    if setting == "on":
+        return True
+    if setting == "off":
+        return False
+    return not behind_gateway()
+
+
 def get(session_id: str, *, now: float | None = None) -> str | None:
     """Model bound to the session, or None (missing / expired)."""
     if not session_id:

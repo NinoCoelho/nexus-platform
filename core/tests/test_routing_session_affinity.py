@@ -100,3 +100,23 @@ async def test_slash_clear_forgets_binding():
     ):
         pass
     assert session_state.get("sc") is None
+
+
+def test_affinity_setting_auto_follows_gateway_presence(monkeypatch):
+    for var in ("NEXUS_PLATFORM_GATEWAY_URL", "NEXUS_INSTANCE_TOKEN"):
+        monkeypatch.delenv(var, raising=False)
+    assert session_state.affinity_enabled("auto") is True  # standalone worker
+    monkeypatch.setenv("NEXUS_PLATFORM_GATEWAY_URL", "http://gw")
+    assert session_state.affinity_enabled("auto") is True  # url alone is not a spawned worker
+    monkeypatch.setenv("NEXUS_INSTANCE_TOKEN", "t")
+    assert session_state.affinity_enabled("auto") is False  # gateway owns the ratchet
+    assert session_state.affinity_enabled("on") is True
+    assert session_state.affinity_enabled("off") is False
+
+
+def test_session_affinity_config_accepts_legacy_booleans():
+    from platform_core.config_schema import AutoRoutingConfig
+
+    assert AutoRoutingConfig().session_affinity == "auto"
+    assert AutoRoutingConfig(session_affinity=True).session_affinity == "on"
+    assert AutoRoutingConfig(session_affinity=False).session_affinity == "off"

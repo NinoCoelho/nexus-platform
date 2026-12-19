@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 Tier = Literal["fast", "balanced", "heavy"]
 
@@ -688,8 +688,20 @@ class AutoRoutingConfig(BaseModel):
     # Session affinity + monotonic tier: a session stays on the model that
     # last served it and never drops to a lower tier mid-conversation (keeps
     # the prompt cache warm, avoids quality whiplash). Dropped when the model
-    # fails the session. False = every turn is routed independently.
-    session_affinity: bool = True
+    # fails the session. "auto" (default) = on only for a standalone worker: behind
+    # the platform gateway the NAIE already keeps affinity/ratchet per session
+    # (llm_proxy), so a second ratchet here would fight it. "on" forces it,
+    # "off" routes every turn independently. Booleans are accepted (true=on, false=off).
+    session_affinity: Literal["auto", "on", "off"] = "auto"
+
+    @field_validator("session_affinity", mode="before")
+    @classmethod
+    def _affinity_bool(cls, v: Any) -> Any:
+        if v is True:
+            return "on"
+        if v is False:
+            return "off"
+        return v
 
 
 class RoutingConfig(BaseModel):

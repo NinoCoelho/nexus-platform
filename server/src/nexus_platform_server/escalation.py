@@ -49,13 +49,63 @@ class Attempt:
     kind: str  # primary | same_model_retry | fallback | escalation
 
 
-def retriable_failure(status: int | None) -> bool:
-    """Does the failure authorize the NEXT attempt? None = transport error.
-    Only transport, 5xx and 429; any other 4xx is a request error (retrying
-    changes nothing) and goes straight to the client."""
+# The account behind the key is out of credit / over a spend cap. Providers report it
+# under a 402, or a 400/403/429 whose body says so (Anthropic 400, OpenRouter 403,
+# OpenAI/Gemini 429). Waiting does not help, and the SAME provider will refuse again.
+QUOTA_MARKERS = (
+    "insufficient_quota",
+    "credit balance",
+    "insufficient credits",
+    "spend limit",
+    "spending cap",
+    "billing_hard_limit",
+    "prepayment credits",
+    "credits are depleted",
+    "key limit exceeded",
+    "exceeded your current quota",
+)
+
+# failure classes the ladder reacts to
+TRANSIENT = "transient"  # transport / 5xx / plain 429: a retry on the same model may work
+QUOTA = "quota"  # out of credit: only another PROVIDER can serve
+TTFT = "ttft"  # no first token in time: the model is stalled, retrying it is wasted time
+
+
+def retry_class(status: int | None, body: bytes | str | None = None) -> str | None:
+    """Failure class authorizing the NEXT attempt, or None = goes to the client.
+    None status = transport error. Quota is checked before the rate limit, as a
+    429 may say "credit balance" (Bifrost's FailureClassQuota). Any other 4xx is
+    a request error (retrying changes nothing)."""
     if status is None:
+        return TRANSIENT
+    if status == 402:
+        return QUOTA
+    if status in (400, 403, 429) and body:
+        text = body.decode("utf-8", "ignore") if isinstance(body, bytes) else str(body)
+        low = text[:4000].lower()
+        if any(marker in low for marker in QUOTA_MARKERS):
+            return QUOTA
+    if status >= 500 or status == 429:
+        return TRANSIENT
+    return None
+
+
+def retriable_failure(status: int | None, body: bytes | str | None = None) -> bool:
+    """Does the failure authorize the NEXT attempt? None = transport error."""
+    return retry_class(status, body) is not None
+
+
+def should_skip(att: "Attempt", failure_class: str | None, failed: ModelEntry) -> bool:
+    """After a failure of `failure_class` on `failed`, is `att` pointless?
+    - quota / ttft: repeating the same model cannot help (same account / stalled);
+    - quota: any model of the same provider shares the account, so it fails too."""
+    if failure_class is None:
+        return False
+    if att.kind == SAME_MODEL_RETRY and failure_class in (QUOTA, TTFT):
         return True
-    return status >= 500 or status == 429
+    if failure_class == QUOTA and failed.provider_id and att.entry.provider_id == failed.provider_id:
+        return True
+    return False
 
 
 def escalated_reasoning(requested: str | None, entry: ModelEntry) -> str | None:

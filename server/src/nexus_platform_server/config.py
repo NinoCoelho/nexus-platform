@@ -35,6 +35,13 @@ def _clamp_attempts(value: object) -> int:
         return 4
 
 
+def _clamp_ttft(value: object) -> float:
+    """[routing] ttft_timeout_s: number 0..300 (0 = off); invalid value → 0 (off)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0.0
+    return float(max(0.0, min(300.0, value)))
+
+
 def _catalog_ttl(value: object) -> int:
     """[catalog] ttl_hours: integer 1..720; invalid (text, bool, <=0) → 6."""
     if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 720:
@@ -179,6 +186,10 @@ class PlatformConfig:
     # [routing] — per-request attempt cap in the LLM proxy (escalation
     # ladder, NAIE 3.2): primary + retry + fallback + escalation.
     max_total_attempts: int = 4
+    # [routing] ttft_timeout_s — first-token deadline for STREAMING upstream calls (seconds,
+    # 0 = off, max 300). No first body byte in time = the model is stalled: the ladder moves
+    # on (never repeating the same model). Only applies before the first chunk reaches the client.
+    ttft_timeout_s: float = 0.0
     # [routing] shadow — NAIE phase 4: serve via the LEGACY selection and only log
     # what the policies would have chosen (compare with the baseline before enabling).
     shadow: bool = False
@@ -259,6 +270,7 @@ class PlatformConfig:
             terminal_docker_bin=str(terminal_cfg.get("docker_bin", "docker")),
             terminal_idle_secs=int(terminal_cfg.get("idle_secs", 900)),
             max_total_attempts=_clamp_attempts(routing_cfg.get("max_total_attempts", 4)),
+            ttft_timeout_s=_clamp_ttft(routing_cfg.get("ttft_timeout_s", 0)),
             shadow=routing_cfg.get("shadow", False) is True,
             classifier=ClassifierConfig.from_raw(routing_cfg.get("classifier"), data_dir),
             catalog_enabled=catalog_cfg.get("enabled", True) is not False,
