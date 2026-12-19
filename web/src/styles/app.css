@@ -1780,6 +1780,13 @@ button:where([class^="at-"], [class*=" at-"], [class^="ax-"], [class*=" ax-"],
   cursor: pointer;
   padding: var(--space-2) var(--space-3);
   text-align: left;
+  /* long choices must wrap, not clip against a fixed control height */
+  height: auto;
+  min-height: 0;
+  flex-shrink: 0;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .hitl-choice:hover:not(:disabled) { background: var(--hover); border-color: var(--accent); }
 .hitl-timeout { font-size: 11px; margin: var(--space-3) 0 0; }
