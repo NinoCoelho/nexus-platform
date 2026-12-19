@@ -5,11 +5,11 @@
 
 import Foundation
 
-/// Um frame SSE já interpretado.
+/// An already-parsed SSE frame.
 struct SSEEvent: Equatable {
-    /// Campo `event:` — nil em streams só com `data:` (visão do navegador).
+    /// `event:` field — nil in streams with only `data:` (browser view).
     var event: String?
-    /// Linhas `data:` unidas por "\n".
+    /// `data:` lines joined by "\n".
     var data: String
 }
 
@@ -18,14 +18,14 @@ enum SSEError: Error {
     case invalidUTF8
 }
 
-/// Parser SSE incremental: recebe linhas (sem o terminador) e devolve eventos
-/// completos. Regras do gateway/worker:
-/// - linhas que começam com ":" são comentários (`: ping` a cada ~15 s) e
-///   NUNCA viram dado — tratá-las como dado quebrava o turno de chat;
-/// - `data: KEEPALIVE` é ignorado;
-/// - linhas JSON "nuas" (sem `data:`; caminhos de overflow/limite) viram evento
-///   sem nome, como o cliente web faz;
-/// - qualquer outra linha desconhecida é descartada sem erro.
+/// Incremental SSE parser: receives lines (without the terminator) and returns complete
+/// events. Gateway/worker rules:
+/// - lines starting with ":" are comments (`: ping` every ~15 s) and
+///   NEVER become data — treating them as data broke the chat turn;
+/// - `data: KEEPALIVE` is ignored;
+/// - "bare" JSON lines (without `data:`; overflow/limit paths) become an unnamed
+///   event, as the web client does;
+/// - any other unknown line is discarded without error.
 final class SSEParser {
     private var dataLines: [String] = []
     private var eventName: String?
@@ -35,11 +35,11 @@ final class SSEParser {
         if line.hasSuffix("\r") { line.removeLast() }
 
         if line.isEmpty {
-            // Fronteira de frame.
+            // Frame boundary.
             defer { dataLines = []; eventName = nil }
             return makeEvent()
         }
-        if line.hasPrefix(":") { return nil } // comentário / keepalive
+        if line.hasPrefix(":") { return nil } // comment / keepalive
         if line.hasPrefix("event:") {
             eventName = String(line.dropFirst(6)).trimmingCharacters(in: .whitespaces)
         } else if line.hasPrefix("data:") {
@@ -49,11 +49,11 @@ final class SSEParser {
         } else if line.hasPrefix("{"), dataLines.isEmpty, eventName == nil {
             return SSEEvent(event: nil, data: line)
         }
-        // id:, retry: e lixo: ignorados.
+        // id:, retry: and junk: ignored.
         return nil
     }
 
-    /// Descarrega um frame parcial (o servidor fechou no meio de um frame).
+    /// Flushes a partial frame (the server closed mid-frame).
     func flush() -> SSEEvent? {
         defer { dataLines = []; eventName = nil }
         return makeEvent()
@@ -67,9 +67,9 @@ final class SSEParser {
     }
 }
 
-/// Divide um fluxo de bytes em linhas preservando as VAZIAS (que delimitam
-/// frames). `URLSession.AsyncBytes.lines` descarta linhas vazias, por isso
-/// o app faz a divisão por conta própria.
+/// Splits a byte stream into lines preserving the EMPTY ones (which delimit
+/// frames). `URLSession.AsyncBytes.lines` drops empty lines, so
+/// the app does the splitting itself.
 struct SSELineSplitter {
     private var buffer: [UInt8] = []
 
@@ -82,7 +82,7 @@ struct SSELineSplitter {
         return nil
     }
 
-    /// Resto sem `\n` final.
+    /// Remainder without a trailing `\n`.
     mutating func finish() -> String? {
         guard !buffer.isEmpty else { return nil }
         defer { buffer.removeAll() }
@@ -91,7 +91,7 @@ struct SSELineSplitter {
 }
 
 extension SSEParser {
-    /// Alimenta o parser com bytes crus; devolve os eventos completados.
+    /// Feeds the parser raw bytes; returns the completed events.
     static func events<S: AsyncSequence>(from bytes: S) -> AsyncThrowingStream<SSEEvent, Error> where S.Element == UInt8 {
         AsyncThrowingStream { continuation in
             let task = Task {
@@ -117,9 +117,9 @@ extension SSEParser {
 }
 
 extension URLSession {
-    /// Stream de eventos SSE. Termina quando o servidor fecha a conexão
-    /// (normal em SSE) — quem chama decide se reconecta. Status != 2xx vira
-    /// `SSEError.badResponse` (o 401 é tratado pelo `NexusClient`).
+    /// SSE event stream. Ends when the server closes the connection
+    /// (normal for SSE) — the caller decides whether to reconnect. Status != 2xx becomes
+    /// `SSEError.badResponse` (the 401 is handled by `NexusClient`).
     func sseEvents(for request: URLRequest) -> AsyncThrowingStream<SSEEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {

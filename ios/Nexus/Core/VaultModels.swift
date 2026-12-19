@@ -5,8 +5,8 @@
 
 import Foundation
 
-/// JSON dinâmico: linhas de data-table, patches e resultados de widgets não têm
-/// schema fixo no servidor, então carregamos o valor cru e o formatamos na UI.
+/// Dynamic JSON: data-table rows, patches and widget results have no
+/// fixed schema on the server, so we load the raw value and format it in the UI.
 enum AnyJSON: Codable, Hashable {
     case null
     case bool(Bool)
@@ -67,7 +67,7 @@ enum AnyJSON: Codable, Hashable {
         }
     }
 
-    /// Texto legível (inteiros sem ".0", listas separadas por vírgula).
+    /// Human-readable text (integers without ".0", comma-separated lists).
     var display: String {
         switch self {
         case .null: return ""
@@ -91,7 +91,7 @@ struct KanbanCard: Codable, Identifiable, Hashable {
     var body: String?
     var session_id: String?
     var status: String?       // running | done | failed
-    var retries: Int?         // tentativas automáticas de "continuar" já gastas
+    var retries: Int?         // automatic "continue" attempts already spent
     var error: String?        // iteration_limit | exception | incomplete | cancelled
     var due: String?
     var priority: String?     // low | med | high | urgent
@@ -142,7 +142,7 @@ struct CalendarSummary: Codable, Identifiable, Hashable {
 struct CalendarEvent: Codable, Identifiable, Hashable {
     var id: String
     var title: String
-    var start: String          // ISO UTC ("...Z") ou "YYYY-MM-DD" (dia inteiro)
+    var start: String          // ISO UTC ("...Z") or "YYYY-MM-DD" (all-day)
     var end: String?
     var body: String?
     var status: String?
@@ -153,7 +153,7 @@ struct CalendarEvent: Codable, Identifiable, Hashable {
     var path: String?
     var calendar_title: String?
 
-    /// Identidade única por ocorrência (eventos recorrentes repetem o `id`).
+    /// Unique identity per occurrence (recurring events repeat the `id`).
     var occurrenceKey: String { "\(path ?? "")#\(id)#\(occurrence_start ?? start)" }
 }
 
@@ -168,7 +168,7 @@ struct DTField: Codable, Hashable, Identifiable {
     var id: String { name }
     var title: String { (label?.isEmpty == false) ? label! : name }
     var kindOrText: String { kind ?? "text" }
-    /// formula/rollup são calculados no servidor — só leitura.
+    /// formula/rollup are computed on the server — read-only.
     var readOnly: Bool { kind == "formula" || kind == "rollup" }
 }
 
@@ -192,7 +192,7 @@ struct DataTable: Codable {
     var rows: [VaultRow]
     var views: [DTView]?
 
-    /// Campo usado como título do cartão: PK, senão o 1º texto, senão o 1º campo.
+    /// Field used as the card title: PK, else the 1st text, else the 1st field.
     var titleField: String? {
         if let pk = schema.table?.primary_key, schema.fields.contains(where: { $0.name == pk }) { return pk }
         return (schema.fields.first { $0.kindOrText == "text" } ?? schema.fields.first)?.name

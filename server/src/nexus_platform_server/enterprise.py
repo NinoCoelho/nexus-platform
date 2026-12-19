@@ -3,11 +3,11 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Agregado da Fase 5 — o que o app expõe em `app.state.platform.enterprise`.
+"""Phase 5 aggregate — what the app exposes in `app.state.platform.enterprise`.
 
-Reúne config efetiva (toml + overrides do Admin), store, índice/KB, OIDC,
-SharePoint e o agendador (sync de diretório e de SharePoint). O cliente HTTP
-é uma fábrica (`http_factory`) para os testes injetarem IdP/Graph falsos.
+Gathers the effective config (toml + Admin overrides), store, index/KB, OIDC,
+SharePoint and the scheduler (directory and SharePoint sync). The HTTP client
+is a factory (`http_factory`) so tests can inject fake IdP/Graph.
 """
 
 from __future__ import annotations
@@ -62,8 +62,8 @@ class Enterprise:
         return apply_overrides(self.config.enterprise.sharepoint, self.estore.get_setting("sharepoint"))
 
     def credential_value(self, name: str) -> str | None:
-        """Valor de uma credencial ORG por nome — uso interno do control plane
-        (nunca volta por API; invariante nº 15)."""
+        """Value of an ORG credential by name — internal use by the control plane
+        (never returned via the API; invariant #15)."""
         for meta in self.store.list_credentials("org", ORG_OWNER):
             if meta["name"] == name:
                 row = self.store.get_credential(str(meta["id"]))
@@ -89,8 +89,8 @@ class Enterprise:
         )
 
     def directory_graph(self, http: httpx.AsyncClient) -> GraphClient | None:
-        """Graph app-only com o MESMO app do login (User.Read.All /
-        GroupMember.Read.All concedidos pelo admin)."""
+        """App-only Graph with the SAME app as the login (User.Read.All /
+        GroupMember.Read.All granted by the admin)."""
         cfg = self.oidc_config()
         secret = self.credential_value(cfg.client_secret_credential)
         if not (secret and cfg.tenant and cfg.client_id):
@@ -105,9 +105,9 @@ class Enterprise:
     def access_for(self, user: dict[str, Any] | None) -> Access:
         return self.kb.access_for(user, self.sp_config().acl_max_age_hours)
 
-    # job de diretório -----------------------------------------------------------------
+    # directory job -----------------------------------------------------------------
     async def run_directory_sync(self) -> dict[str, Any]:
-        """Desliga contas removidas/desativadas no Entra e reaplica grupos."""
+        """Disables accounts removed/disabled in Entra and reapplies groups."""
         if not self.estore.sync_begin("directory"):
             return {"skipped": "already running"}
         stats = {"checked": 0, "disabled": 0, "reactivated": 0, "updated": 0,
@@ -116,7 +116,7 @@ class Enterprise:
             async with self.http_factory() as http:
                 graph = self.directory_graph(http)
                 if graph is None:
-                    raise GraphError("app OIDC sem segredo configurado")
+                    raise GraphError("OIDC app has no secret configured")
                 for ident in self.estore.list_identities():
                     await self._sync_one(graph, ident, stats)
             self.estore.sync_end("directory", "ok", stats=stats)
@@ -145,12 +145,12 @@ class Enterprise:
         elif resp.status_code == 200:
             state = "active" if resp.json().get("accountEnabled", True) is not False else "disabled"
         else:
-            stats["errors"] += 1  # transitório: NUNCA desativa por erro
+            stats["errors"] += 1  # transient: NEVER deactivates on error
             return
         if state != "active":
             self.estore.set_identity_state(user_id, state)
             if user["role"] == "master":
-                stats["skipped_master"] += 1  # dono do platform mantém a senha: sem lockout
+                stats["skipped_master"] += 1  # platform owner keeps the password: no lockout
             elif user["status"] == "active":
                 self.estore.set_user_status(user_id, "disabled")
                 self.store.revoke_all_sessions(user_id)  # invariante nº 10
@@ -162,7 +162,7 @@ class Enterprise:
             stats["errors"] += 1
             return
         if user["status"] == "disabled" and ident["directory_state"] != "active":
-            self.estore.set_user_status(user_id, "active")  # só reativa o que o job desligou
+            self.estore.set_user_status(user_id, "active")  # only reactivates what the job disabled
             stats["reactivated"] += 1
         self.estore.set_identity_state(user_id, "active", groups)
         self.oidc.sync_user_groups(user_id, groups)
@@ -207,7 +207,7 @@ class Enterprise:
             except asyncio.CancelledError:
                 raise
             except Exception:
-                log.exception("enterprise: tick falhou")
+                log.exception("enterprise: tick failed")
 
     def overview(self) -> dict[str, Any]:
         return {

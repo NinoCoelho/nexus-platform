@@ -21,11 +21,11 @@ from .agent.llm import ToolSpec
 from .coordinator import get_service
 
 
-# Seam de plataforma (pivot §5.6): no nexus-platform CADA usuário é o master
-# do próprio worker (isolamento por worker/HOME, não por checagem de sessão).
-# A env é injetada pelo supervisor e libera as tools de coordenador
-# (nexus_sessions, session_dispatch, bot_config, teams) dentro do worker do
-# usuário — o isolamento ENTRE usuários continua na fronteira de worker/HOME.
+# Platform seam (pivot §5.6): in nexus-platform EACH user is the master
+# of their own worker (isolation by worker/HOME, not by session check).
+# The env is injected by the supervisor and enables the coordinator tools
+# (nexus_sessions, session_dispatch, bot_config, teams) inside the worker of the
+# user — isolation BETWEEN users stays at the worker/HOME boundary.
 def _platform_master_allowed() -> bool:
     import os as _os
 

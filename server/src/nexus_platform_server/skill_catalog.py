@@ -3,12 +3,12 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Catálogo de skills — publicar (gate automático) e clonar (sem credenciais).
+"""Skill catalog — publish (automatic gate) and clone (without credentials).
 
-Estados: privada → publicada (catálogo, `data_dir/skill-catalog/<nome>/v<N>/`,
-imutável) → corporativa (`org-skills/`, ver routes_catalog.promote). O pacote
-publicado NUNCA carrega credenciais: arquivos de segredo são excluídos e um
-segredo embutido em texto bloqueia a publicação (gate de homologação).
+States: private → published (catalog, `data_dir/skill-catalog/<name>/v<N>/`,
+immutable) → corporate (`org-skills/`, see routes_catalog.promote). The published
+package NEVER carries credentials: secret files are excluded and a
+secret embedded in text blocks publication (approval gate).
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-import frontmatter  # dependência do platform_core (mesmo venv)
+import frontmatter  # dependency of platform_core (same venv)
 
 from .errors import ApiProblem
 from .seed_skills import platform_skills_dir
@@ -35,7 +35,7 @@ _EXCLUDED_FILES = {ORG_MARKER, ORIGIN_FILE, ".DS_Store", ".env", "credentials.js
 _TEXT_EXT = {".md", ".py", ".sh", ".js", ".ts", ".json", ".toml", ".yaml", ".yml", ".txt", ".cfg", ".ini"}
 _MAX_BYTES = 8 * 1024 * 1024
 
-# Segredos com forma própria (valor literal, não `$NOME`).
+# Secrets with their own shape (literal value, not `$NAME`).
 _SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("private-key", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")),
     ("aws-access-key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
@@ -61,7 +61,7 @@ def _iter_files(root: Path):
 
 
 def reserved_names(config: Any, store: Any) -> set[str]:
-    """Nomes que um usuário não pode publicar/clonar sobre: org + catálogo de outro dono."""
+    """Names a user cannot publish/clone over: org + another owner's catalog."""
     org_dir = Path(config.data_dir) / "org-skills"
     names = {d.name for d in org_dir.iterdir() if d.is_dir()} if org_dir.exists() else set()
     return names
@@ -73,7 +73,7 @@ def check_name(name: str) -> None:
 
 
 def gate(skill_dir: Path) -> dict[str, Any]:
-    """Homologação automática. Levanta 422 se reprovar; devolve o relatório."""
+    """Automatic approval. Raises 422 if it fails; returns the report."""
     md_path = skill_dir / "SKILL.md"
     if not md_path.is_file():
         raise ApiProblem(422, "SKILL.md ausente", code="skill_invalid")
@@ -159,7 +159,7 @@ def publish(config: Any, store: Any, user: dict[str, Any], name: str) -> dict[st
     uid = str(user["id"])
     if existing and existing["owner_id"] != uid:
         raise ApiProblem(409, "nome já publicado por outro usuário", code="skill_name_taken")
-    # skill clonada e inalterada não é "autoria" — evita republicar cópia idêntica
+    # a cloned and unchanged skill is not "authorship" — avoids republishing an identical copy
     report = gate(src)
     sha = _digest(src)
     if existing:
@@ -202,6 +202,6 @@ def clone(
     return {
         "name": name,
         "version": version,
-        # o clone NÃO recebe credenciais: o usuário cria as dele com estes nomes
+        # the clone does NOT receive credentials: the user creates their own with these names
         "credentials_needed": json.loads(meta.get("requires_keys_json") or "[]"),
     }

@@ -13,11 +13,11 @@ test("leitura roda sem perguntar", () => {
   }
 });
 
-test("ações mutáveis sempre pedem confirmação", () => {
+test("mutable actions always ask for confirmation", () => {
   for (const a of ["click", "type", "navigate"]) assert.equal(decide({ action: a }), "confirm", a);
 });
 
-test("ação desconhecida é tratada como mutável (falha segura)", () => {
+test("unknown action is treated as mutable (fail safe)", () => {
   assert.equal(isMutable("algo_novo"), true);
   assert.equal(decide({ action: "algo_novo" }), "confirm");
 });
@@ -27,14 +27,14 @@ test("o servidor pode apertar, nunca afrouxar", () => {
   assert.equal(decide({ action: "click", serverMutable: false }), "confirm");
 });
 
-test("confiança por site vale só para a ação e a origem escolhidas", () => {
+test("per-site trust applies only to the chosen action and origin", () => {
   const trusted = { "https://a.com": ["click"] };
   assert.equal(decide({ action: "click", origin: "https://a.com", trusted }), "run");
   assert.equal(decide({ action: "type", origin: "https://a.com", trusted }), "confirm");
   assert.equal(decide({ action: "click", origin: "https://b.com", trusted }), "confirm");
 });
 
-test("js, fill_login e ações do núcleo local são negadas", () => {
+test("js, fill_login and local-core actions are denied", () => {
   for (const a of ["js", "fill_login", "extract", "replay"]) {
     assert.equal(decide({ action: a, origin: "https://a.com", trusted: { "https://a.com": [a] } }), "deny");
   }
@@ -42,14 +42,14 @@ test("js, fill_login e ações do núcleo local são negadas", () => {
   assert.equal(unsupportedReason("read"), null);
 });
 
-test("campos sensíveis", () => {
+test("sensitive fields", () => {
   assert.equal(isSensitiveField({ type: "password" }), true);
   assert.equal(isSensitiveField({ type: "text", autocomplete: "one-time-code" }), true);
   assert.equal(isSensitiveField({ type: "text", name: "senha" }), true);
   assert.equal(isSensitiveField({ type: "text", name: "email" }), false);
 });
 
-test("a descrição não vaza o valor digitado", () => {
+test("the description does not leak the typed value", () => {
   const d = describeAction("type", { selector: "#q", value: "segredo123" });
   assert.ok(!d.includes("segredo123"));
 });

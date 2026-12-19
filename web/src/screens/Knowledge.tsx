@@ -98,7 +98,7 @@ export default function Knowledge({
     onConsumedOpenUri?.();
   }, [openUri, open, onConsumedOpenUri]);
 
-  // busca com debounce; descarta respostas atrasadas
+  // debounced search; discards late responses
   useEffect(() => {
     const q = query.trim();
     if (!q) {
@@ -448,7 +448,7 @@ export default function Knowledge({
   );
 }
 
-/** Permissões de leitura por grupo (só master): quem lê o espaço. */
+/** Read permissions per group (master only): who reads the space. */
 function SpacePermissions({
   space,
   onClose,

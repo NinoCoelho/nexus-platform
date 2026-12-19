@@ -39,8 +39,8 @@ fn io(e: std::io::Error, path: &Path) -> ToolError {
 
 pub async fn run(ctx: &Ctx) -> ToolResult {
     let a = &ctx.call.args;
-    let action = str_arg(a, "action").ok_or_else(|| ToolError::bad_args("'action' é obrigatório"))?;
-    let raw = str_arg(a, "path").ok_or_else(|| ToolError::bad_args("'path' é obrigatório"))?;
+    let action = str_arg(a, "action").ok_or_else(|| ToolError::bad_args("'action' is required"))?;
+    let raw = str_arg(a, "path").ok_or_else(|| ToolError::bad_args("'path' is required"))?;
     let path = ctx.core.paths().resolve(raw, None).map_err(|e| ToolError::failed(e.to_string()))?;
     match action {
         "stat" => match std::fs::symlink_metadata(&path) {
@@ -69,7 +69,7 @@ pub async fn run(ctx: &Ctx) -> ToolResult {
             let offset = a.get("offset").and_then(Value::as_u64).unwrap_or(0);
             let meta = std::fs::metadata(&path).map_err(|e| io(e, &path))?;
             if !meta.is_file() {
-                return Err(ToolError::failed("não é um arquivo regular"));
+                return Err(ToolError::failed("not a regular file"));
             }
             use std::io::{Read, Seek, SeekFrom};
             let mut f = std::fs::File::open(&path).map_err(|e| io(e, &path))?;
@@ -81,9 +81,9 @@ pub async fn run(ctx: &Ctx) -> ToolResult {
                       "offset": offset, "bytes_read": buf.len(), "truncated": truncated}))
         }
         "write" => {
-            let content = a.get("content").and_then(Value::as_str).ok_or_else(|| ToolError::bad_args("'content' é obrigatório"))?;
+            let content = a.get("content").and_then(Value::as_str).ok_or_else(|| ToolError::bad_args("'content' is required"))?;
             if content.len() > WRITE_MAX {
-                return Err(ToolError::new("output_too_large", "conteúdo acima de 8 MiB"));
+                return Err(ToolError::new("output_too_large", "content exceeds 8 MiB"));
             }
             if a.get("create_dirs").and_then(Value::as_bool).unwrap_or(false) {
                 if let Some(parent) = path.parent() {

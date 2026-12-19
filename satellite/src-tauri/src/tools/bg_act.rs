@@ -3,9 +3,9 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! `desktop_observe`/`desktop_act` com o parâmetro `app` (macOS): age numa janela de um app SEM
-//! trazê-lo à frente e SEM tocar no mouse/teclado reais do usuário (AX + eventos por PID, ver `bg`).
-//! Coordenadas: pixels da imagem da JANELA devolvida por `desktop_observe {app}`.
+//! `desktop_observe`/`desktop_act` with the `app` parameter (macOS): acts on an app's window WITHOUT
+//! bringing it to the front and WITHOUT touching the user's real mouse/keyboard (AX + per-PID events, see `bg`).
+//! Coordinates: pixels of the WINDOW image returned by `desktop_observe {app}`.
 use super::bg::{self, Rect};
 use super::desktop::{self, Bot};
 use super::{ToolError, ToolResult};
@@ -47,11 +47,11 @@ fn find_window(app: &str) -> Result<(xcap::Window, Target), ToolError> {
         .max_by_key(|w| w.width().unwrap_or(0) as u64 * w.height().unwrap_or(0) as u64)
         .ok_or_else(|| {
             if any {
-                // Stage Manager: apps fora do palco só aparecem como miniaturas (~100 px); a janela real
-                // fica fora da tela e não dá para capturá-la com fidelidade.
-                ToolError::new("window_is_thumbnail", format!("a janela de \"{app}\" só aparece como miniatura (Stage Manager ou similar). Desative o Stage Manager ou deixe o app visível na tela"))
+                // Stage Manager: apps off the stage only show up as thumbnails (~100 px); the real window
+                // stays off-screen and cannot be captured faithfully.
+                ToolError::new("window_is_thumbnail", format!("the window of \"{app}\" only appears as a thumbnail (Stage Manager or similar). Turn off Stage Manager or leave the app visible on screen"))
             } else {
-                ToolError::new("app_not_found", format!("nenhuma janela visível do app \"{app}\" (abra-o antes; minimizada não vale)"))
+                ToolError::new("app_not_found", format!("no visible window for app \"{app}\" (open it first; a minimized window does not count)"))
             }
         })?;
     let t = Target {
@@ -69,7 +69,7 @@ fn find_window(app: &str) -> Result<(xcap::Window, Target), ToolError> {
 
 fn gate(app: &str) -> Result<(), ToolError> {
     if desktop::away_active() && !desktop::app_allowed(app) {
-        return Err(ToolError::new("app_not_allowed", format!("\"{app}\" não está na lista do modo ausente")));
+        return Err(ToolError::new("app_not_allowed", format!("\"{app}\" is not in the away-mode allowlist")));
     }
     Ok(())
 }
@@ -92,14 +92,14 @@ pub fn observe(app: &str) -> ToolResult {
         "app": t.app,
         "image": {"mime": "image/jpeg", "width": iw, "height": ih, "data_b64": base64::engine::general_purpose::STANDARD.encode(&jpeg)},
         "window": {"width": t.rect.w, "height": t.rect.h},
-        "note": "coordenadas de desktop_act {app} são pixels DESTA imagem; o app segue em segundo plano",
+        "note": "desktop_act {app} coordinates are pixels of THIS image; the app stays in the background",
     }))
 }
 
 pub fn act(app: &str, args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResult {
     let action = args.get("action").and_then(Value::as_str).unwrap_or("");
     if matches!(action, "drag" | "move") {
-        return Err(ToolError::new("unsupported", format!("\"{action}\" não existe em segundo plano (use clique, digitação ou rolagem)")));
+        return Err(ToolError::new("unsupported", format!("\"{action}\" does not exist in the background (use click, typing or scrolling)")));
     }
     gate(app)?;
     let (_, t) = find_window(app)?;
@@ -109,10 +109,10 @@ pub fn act(app: &str, args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResul
         return Err(ToolError::new("cancelled", "cancelado"));
     }
     let num = |k: &str| args.get(k).and_then(Value::as_f64);
-    // imagem da janela usada por `observe`: mesmas dimensões determinísticas
+    // window image used by `observe`: same deterministic dimensions
     let img = desktop::fit_dims(t.rect.w as u32, t.rect.h as u32, MAX_EDGE);
     let point = || -> Result<(f64, f64), ToolError> {
-        let (x, y) = (num("x").ok_or_else(|| ToolError::bad_args("x/y obrigatórios"))?, num("y").unwrap_or(-1.0));
+        let (x, y) = (num("x").ok_or_else(|| ToolError::bad_args("x/y are required"))?, num("y").unwrap_or(-1.0));
         bg::map_window_point(x, y, img, t.rect)
             .ok_or_else(|| ToolError::bad_args(format!("({x},{y}) fora da imagem da janela {}x{}", img.0, img.1)))
     };
@@ -140,7 +140,7 @@ pub fn act(app: &str, args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResul
                 Some(_) => point()?,
                 None => (t.rect.x + t.rect.w / 2.0, t.rect.y + t.rect.h / 2.0),
             };
-            // CG: positivo = para cima; a API do agente segue o sentido do modo normal (enigo: positivo = para baixo)
+            // CG: positive = up; the agent API follows the normal-mode direction (enigo: positive = down)
             let dy = -(num("dy").unwrap_or(0.0).clamp(-50.0, 50.0) as i32);
             let dx = -(num("dx").unwrap_or(0.0).clamp(-50.0, 50.0) as i32);
             bg::scroll(t.pid, p, dy, dx).map_err(fail)?;
@@ -148,7 +148,7 @@ pub fn act(app: &str, args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResul
         "type" => {
             let text = args.get("text").and_then(Value::as_str).unwrap_or("");
             if text.is_empty() {
-                return Err(ToolError::bad_args("text obrigatório"));
+                return Err(ToolError::bad_args("text is required"));
             }
             if text.chars().count() > MAX_TYPE_CHARS {
                 return Err(ToolError::bad_args(format!("text acima de {MAX_TYPE_CHARS} caracteres")));
@@ -170,7 +170,7 @@ pub fn act(app: &str, args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResul
             if mods.contains(&"meta") {
                 return Err(ToolError::new(
                     "unsupported",
-                    "atalhos com Cmd não funcionam em app em segundo plano; use `set_text`, `type`, clique ou outra tecla",
+                    "Cmd shortcuts do not work in a background app; use `set_text`, `type`, click or another key",
                 ));
             }
             let vk = match key {
@@ -214,8 +214,8 @@ mod tests {
         }
     }
 
-    /// VIVO: TextEdit em segundo plano via a API pública (`observe`/`act` com `app`): digita, troca o
-    /// texto, clica e rola; confere que o foco do usuário não mudou.
+    /// LIVE: TextEdit in the background via the public API (`observe`/`act` with `app`): types, replaces the
+    /// text, clicks and scrolls; checks that the user's focus did not change.
     #[test]
     #[ignore]
     fn live_observe_and_act_on_background_textedit() {
@@ -244,7 +244,7 @@ mod tests {
         eprintln!("set_text: {r}");
         let after = front();
         let _ = Command::new("osascript").args(["-e", "tell application \"TextEdit\" to close (first document whose name is \"bgact.txt\") saving no"]).status();
-        assert_eq!(before, after, "o foco do usuário não mudou");
+        assert_eq!(before, after, "the user's focus did not change");
         assert_eq!(act("TextEdit", &json!({"action": "key", "keys": "cmd+a"}), &bot(), &c).unwrap_err().code, "unsupported");
     }
 }

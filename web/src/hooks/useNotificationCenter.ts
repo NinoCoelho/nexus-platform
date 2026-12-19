@@ -4,10 +4,10 @@
 // Commercial use requires a separate license.
 
 /**
- * Histórico do sino: `GET /api/notifications/history` (HITL persistido —
- * routes/notifications.py), atualizado a cada evento HITL do canal global.
- * "Não lidas" = pedidos ainda pendentes + linhas criadas depois da última
- * abertura do sino (marca guardada em localStorage).
+ * Bell history: `GET /api/notifications/history` (persisted HITL —
+ * routes/notifications.py), refreshed on every HITL event of the global channel.
+ * "Unread" = requests still pending + rows created after the last
+ * bell opening (mark kept in localStorage).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
@@ -35,7 +35,7 @@ const HITL_KINDS = new Set([
   "user_request", "user_request_auto", "user_request_cancelled", "user_request_answered",
 ]);
 
-/** SQLite `CURRENT_TIMESTAMP` é UTC sem fuso ("YYYY-MM-DD HH:MM:SS"). */
+/** SQLite `CURRENT_TIMESTAMP` is UTC without timezone ("YYYY-MM-DD HH:MM:SS"). */
 export function parseDbTime(value: string | null | undefined): number {
   if (!value) return 0;
   const iso = /[zZ]|[+-]\d\d:?\d\d$/.test(value) ? value : `${value.replace(" ", "T")}Z`;

@@ -1,4 +1,9 @@
-// Testes do núcleo de i18n (node:test). Empacota o TS com esbuild num arquivo temporário.
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
+// i18n core tests (node:test). Bundles the TS with esbuild into a temporary file.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -16,7 +21,7 @@ await build({ entryPoints: [resolveEntry], bundle: true, format: "esm", platform
 const R = await import(pathToFileURL(out("resolve.mjs")).href);
 const I = await import(pathToFileURL(out("i18n.mjs")).href);
 
-test("matchLang: subtag primário, tolera região e _", () => {
+test("matchLang: primary subtag, tolerates region and _", () => {
   assert.equal(R.matchLang("pt-BR"), "pt");
   assert.equal(R.matchLang("en-GB"), "en");
   assert.equal(R.matchLang("es_MX"), "es");
@@ -24,7 +29,7 @@ test("matchLang: subtag primário, tolera região e _", () => {
   assert.equal(R.matchLang(""), null);
 });
 
-test("detectBrowserLang: primeiro suportado; senão inglês", () => {
+test("detectBrowserLang: first supported; otherwise English", () => {
   assert.equal(R.detectBrowserLang(["de-DE", "es-AR", "en"]), "es");
   assert.equal(R.detectBrowserLang(["fr", "de"]), "en");
   assert.equal(R.detectBrowserLang([]), "en");
@@ -39,9 +44,9 @@ test("resolveLang: conta › guardado › navegador; desligado = pt", () => {
   assert.equal(R.resolveLang({ enabled: true, account: "xx", stored: null, browser: ["pt-PT"] }), "pt");
 });
 
-test("t: idioma, fallback para en/pt, chave ausente, variáveis, listas", () => {
+test("t: language, fallback to en/pt, missing key, variables, lists", () => {
   I.applyAccountLanguage("pt");
-  // com o flag desligado, o idioma efetivo é sempre pt (pré-visualização é opt-in)
+  // with the flag off, the effective language is always pt (preview is opt-in)
   assert.equal(I.getLang(), "pt");
   assert.equal(I.t("chat.reasoning"), "Raciocínio");
   assert.equal(I.t("nao.existe"), "nao.existe");
@@ -51,12 +56,12 @@ test("t: idioma, fallback para en/pt, chave ausente, variáveis, listas", () => 
   assert.equal(I.tList("chat.live.tool.default", { name: "foo" })[0], "Executando foo");
 });
 
-test("formatação segue o idioma corrente", () => {
+test("formatting follows the current language", () => {
   assert.match(I.fmtNumber(1234.5), /1\.234,5/); // pt-BR
   assert.equal(I.fmtBytes(1536), "1,5 KB");
 });
 
-test("com o i18n ligado: en/es, fallback e plural", () => {
+test("with i18n on: en/es, fallback and plural", () => {
   I._setEnabledForTests(true);
   try {
     I.applyAccountLanguage("en");
@@ -65,7 +70,7 @@ test("com o i18n ligado: en/es, fallback e plural", () => {
     I.applyAccountLanguage("es");
     assert.equal(I.t("chat.reasoning"), "Razonamiento");
     assert.match(I.fmtNumber(1234.5), /1234,5|1\.234,5/);
-    // chave só em pt: en/es caem para pt
+    // pt-only key: en/es fall back to pt
     I.__DICTS.pt["x.only_pt"] = "só pt";
     assert.equal(I.t("x.only_pt"), "só pt");
     // plural por Intl.PluralRules
@@ -75,10 +80,10 @@ test("com o i18n ligado: en/es, fallback e plural", () => {
     assert.equal(I.t("x.files", { n: 1 }), "1 file");
     assert.equal(I.t("x.files", { n: 3 }), "3 files");
     assert.equal(I.t("x.files", { n: 0 }), "0 files");
-    // navegador sem preferência salva → conta null segue o navegador (Node: en-US)
+    // browser with no saved preference → null account follows the browser (Node: en-US)
     I.applyAccountLanguage(null);
     assert.ok(["pt", "en", "es"].includes(I.getLang()));
-    // idioma não suportado na conta é ignorado
+    // unsupported account language is ignored
     I.applyAccountLanguage("de");
     assert.ok(["pt", "en", "es"].includes(I.getLang()));
   } finally {

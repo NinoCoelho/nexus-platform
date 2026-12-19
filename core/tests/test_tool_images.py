@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Screenshots de tools (desktop_observe) entram no contexto como imagem só para modelos com vision."""
+"""Tool screenshots (desktop_observe) enter the context as an image only for vision models."""
 
 import asyncio
 import json

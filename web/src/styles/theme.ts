@@ -42,7 +42,7 @@ export function applyTheme() {
   document.documentElement.dataset.theme = resolvedTheme();
 }
 
-/** Aplica o tema persistido e reage a mudanças do sistema (só quando "system"). */
+/** Applies the persisted theme and reacts to system changes (only when "system"). */
 export function useThemeEffect() {
   useEffect(() => {
     applyTheme();

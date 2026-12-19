@@ -9,12 +9,12 @@ import { t, useT, type I18nKey } from "../../i18n";
 
 type Hit = { path: string; type: string };
 
-/** Fecha/abre o trecho selecionado com marcadores (negrito, itálico, código…). */
+/** Wraps/unwraps the selected span with markers (bold, italic, code…). */
 function wrap(v: string, a: number, b: number, pre: string, post = pre, ph = t("vault.md.placeholderText")) {
   const sel = v.slice(a, b) || ph;
   return { value: v.slice(0, a) + pre + sel + post + v.slice(b), start: a + pre.length, end: a + pre.length + sel.length };
 }
-/** Prefixa cada linha da seleção (títulos, listas, citação). */
+/** Prefixes each line of the selection (headings, lists, quote). */
 function prefix(v: string, a: number, b: number, mark: string) {
   const s = v.lastIndexOf("\n", a - 1) + 1;
   const eIdx = v.indexOf("\n", b);

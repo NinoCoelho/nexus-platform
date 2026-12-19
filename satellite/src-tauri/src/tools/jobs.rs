@@ -3,12 +3,12 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! Jobs destacados e reanexáveis (bridge §14): `terminal_job` e execuções
-//! assíncronas de `agent_delegate`.
+//! Detached, re-attachable jobs (bridge §14): `terminal_job` and async
+//! runs of `agent_delegate`.
 //!
-//! O processo roda em grupo próprio com saída em arquivo (`<data>/jobs/<id>.log`),
-//! então sobrevive à queda do WebSocket, ao `cancel` e ao Stop da UI. Os
-//! metadados ficam em `jobs/index.json` (sem segredos) para reanexar após
+//! The process runs in its own group with output to a file (`<data>/jobs/<id>.log`),
+//! so it survives a WebSocket drop, `cancel` and the UI Stop. The
+//! metadata lives in `jobs/index.json` (no secrets) for re-attaching after
 //! reiniciar o app.
 
 use super::{kill_tree, login_shell, str_arg, Ctx, ToolError, ToolResult};
@@ -78,7 +78,7 @@ fn pid_alive(pid: i32) -> bool {
     if pid <= 0 {
         return false;
     }
-    // SAFETY: OpenProcess/CloseHandle só recebem valores; o handle devolvido é fechado aqui mesmo.
+    // SAFETY: OpenProcess/CloseHandle only take values; the returned handle is closed right here.
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32);
         if h.is_null() {
@@ -97,7 +97,7 @@ impl JobManager {
         let _ = std::fs::write(dir.join("index.json"), serde_json::to_vec_pretty(&list).unwrap_or_default());
     }
 
-    /// Reanexa jobs de uma execução anterior do app (processo ainda vivo = running).
+    /// Re-attaches jobs from a previous app run (process still alive = running).
     pub fn load(&self, core: &Core) {
         let Ok(raw) = std::fs::read(jobs_dir(core).join("index.json")) else { return };
         let Ok(list) = serde_json::from_slice::<Vec<JobRecord>>(&raw) else { return };
@@ -115,7 +115,7 @@ impl JobManager {
         self.jobs.lock().map(|j| j.values().filter(|r| r.state == "running").count()).unwrap_or(0)
     }
 
-    /// Jobs vivos para o `hello` (§14): `[{job_id, state, started_at}]`.
+    /// Live jobs for the `hello` (§14): `[{job_id, state, started_at}]`.
     pub fn hello_jobs(&self) -> Vec<Value> {
         self.jobs
             .lock()
@@ -146,7 +146,7 @@ impl JobManager {
     fn set_state(&self, core: &Core, id: &str, state: &str, code: Option<i32>) {
         if let Ok(mut g) = self.jobs.lock() {
             if let Some(r) = g.get_mut(id) {
-                // `stopped` (pedido do usuário) não é sobrescrito pelo exit do kill.
+                // `stopped` (user request) is not overwritten by the kill's exit.
                 if r.state == "running" {
                     r.state = state.into();
                     r.exit_code = code;
@@ -156,7 +156,7 @@ impl JobManager {
         self.persist(core);
     }
 
-    /// Inicia um job. Idempotente por `call_id` (reentrega da fila de pendências).
+    /// Starts a job. Idempotent per `call_id` (redelivery from the pending queue).
     pub fn start(&self, core: &Arc<Core>, spec: JobSpec) -> Result<JobRecord, ToolError> {
         let JobSpec { kind, launch, display, cwd, call_id, watchdog } = spec;
         let (kind, call_id) = (kind.as_str(), call_id.as_str());
@@ -164,7 +164,7 @@ impl JobManager {
             return Ok(existing);
         }
         if self.running_count() >= MAX_JOBS_RUNNING {
-            return Err(ToolError::new("busy", format!("limite de {MAX_JOBS_RUNNING} jobs simultâneos atingido")));
+            return Err(ToolError::new("busy", format!("limit of {MAX_JOBS_RUNNING} concurrent jobs reached")));
         }
         let job_id = format!("job-{}", &uuid::Uuid::new_v4().simple().to_string()[..10]);
         let dir = jobs_dir(core);
@@ -227,7 +227,7 @@ impl JobManager {
     }
 
     pub async fn stop(&self, core: &Core, id: &str) -> Result<JobRecord, ToolError> {
-        let rec = self.get(id).ok_or_else(|| ToolError::new("job_not_found", "job não encontrado"))?;
+        let rec = self.get(id).ok_or_else(|| ToolError::new("job_not_found", "job not found"))?;
         if rec.state == "running" {
             if let Ok(mut g) = self.jobs.lock() {
                 if let Some(r) = g.get_mut(id) {
@@ -237,7 +237,7 @@ impl JobManager {
             kill_tree(rec.pid).await;
             self.persist(core);
         }
-        self.get(id).ok_or_else(|| ToolError::new("job_not_found", "job não encontrado"))
+        self.get(id).ok_or_else(|| ToolError::new("job_not_found", "job not found"))
     }
 }
 
@@ -245,7 +245,7 @@ pub fn log_path(core: &Core, id: &str) -> PathBuf {
     jobs_dir(core).join(format!("{id}.log"))
 }
 
-/// Lê o log a partir de `since` (cursor em bytes), no máximo `max_bytes`,
+/// Reads the log from `since` (byte cursor), at most `max_bytes`,
 /// sem cortar um caractere UTF-8 ao meio. Idempotente.
 pub fn read_log(path: &std::path::Path, since: u64, max_bytes: usize) -> std::io::Result<(String, u64)> {
     let mut f = std::fs::File::open(path)?;
@@ -258,12 +258,12 @@ pub fn read_log(path: &std::path::Path, since: u64, max_bytes: usize) -> std::io
     let mut buf = vec![0u8; want];
     f.read_exact(&mut buf)?;
     if (since + want as u64) < len {
-        // recua até o último limite de caractere válido
+        // back up to the last valid character boundary
         let mut cut = buf.len();
         for back in 1..=3.min(buf.len()) {
             let b = buf[buf.len() - back];
             if b & 0b1100_0000 != 0b1000_0000 {
-                // início de sequência: completa?
+                // start of sequence: complete?
                 let need = if b >= 0xF0 { 4 } else if b >= 0xE0 { 3 } else if b >= 0xC0 { 2 } else { 1 };
                 if need > back {
                     cut = buf.len() - back;
@@ -288,7 +288,7 @@ pub async fn run_tool(ctx: &Ctx) -> ToolResult {
     let core = &ctx.core;
     match str_arg(a, "action").unwrap_or("") {
         "start" => {
-            let command = str_arg(a, "command").ok_or_else(|| ToolError::bad_args("'command' é obrigatório"))?;
+            let command = str_arg(a, "command").ok_or_else(|| ToolError::bad_args("'command' is required"))?;
             let cwd = super::terminal::resolve_cwd(ctx)?;
             let rec = core.jobs.start(
                 core,
@@ -307,9 +307,9 @@ pub async fn run_tool(ctx: &Ctx) -> ToolResult {
         }
         "list" => Ok(json!({"jobs": core.jobs.list("terminal").iter().map(view).collect::<Vec<_>>()})),
         "logs" => {
-            let id = str_arg(a, "job_id").ok_or_else(|| ToolError::bad_args("'job_id' é obrigatório"))?;
+            let id = str_arg(a, "job_id").ok_or_else(|| ToolError::bad_args("'job_id' is required"))?;
             let rec = core.jobs.get(id).filter(|r| r.kind == "terminal").ok_or_else(|| {
-                ToolError::new("job_not_found", "job não encontrado")
+                ToolError::new("job_not_found", "job not found")
             })?;
             let since = a.get("since").and_then(Value::as_u64).unwrap_or(0);
             let max = a.get("max_bytes").and_then(Value::as_u64).map(|m| m as usize).unwrap_or(DEFAULT_LOG_READ);
@@ -317,9 +317,9 @@ pub async fn run_tool(ctx: &Ctx) -> ToolResult {
             Ok(json!({"output": output, "next_since": next, "state": rec.state, "exit_code": rec.exit_code}))
         }
         "stop" => {
-            let id = str_arg(a, "job_id").ok_or_else(|| ToolError::bad_args("'job_id' é obrigatório"))?;
+            let id = str_arg(a, "job_id").ok_or_else(|| ToolError::bad_args("'job_id' is required"))?;
             if core.jobs.get(id).is_none_or(|r| r.kind != "terminal") {
-                return Err(ToolError::new("job_not_found", "job não encontrado"));
+                return Err(ToolError::new("job_not_found", "job not found"));
             }
             let rec = core.jobs.stop(core, id).await?;
             Ok(view(&rec))
@@ -337,7 +337,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("j.log");
         std::fs::write(&p, "aé€b".as_bytes()).unwrap(); // 1+2+3+1 bytes
-        // max_bytes mínimo efetivo = 4: "aé" + 1º byte de "€" => recua para não cortar o caractere
+        // effective minimum max_bytes = 4: "aé" + 1st byte of "€" => backs up so as not to cut the character
         let (t1, n1) = read_log(&p, 0, 2).unwrap();
         assert_eq!((t1.as_str(), n1), ("aé", 3));
         let (t1b, n1b) = read_log(&p, 0, 2).unwrap();

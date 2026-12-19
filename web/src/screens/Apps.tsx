@@ -4,10 +4,10 @@
 // Commercial use requires a separate license.
 
 /**
- * Apps — bases de dados (tabelas) do vault. Grade de apps → painel do app
- * (DashboardView) → tabela (DataTableView), mais o diagrama ER. A seleção vive
- * no hash: `#/apps/<pasta>` e `#/apps/<pasta>/<caminho da tabela>` (cada
- * segmento com encodeURIComponent), para que recarregar e voltar funcionem.
+ * Apps — vault databases (tables). App grid → app panel
+ * (DashboardView) → table (DataTableView), plus the ER diagram. The selection lives
+ * in the hash: `#/apps/<folder>` and `#/apps/<folder>/<table path>` (each
+ * segment with encodeURIComponent), so that reload and back work.
  */
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Database } from "lucide-react";
@@ -66,21 +66,21 @@ export default function Apps({ onOpenInVault }: {
     if (ev.type === "vault.indexed" || ev.type === "vault.removed") refresh();
   });
 
-  // Hash → estado (botão voltar, links diretos).
+  // Hash → state (back button, direct links).
   useEffect(() => {
     const onHash = () => { setRoute(parseHash()); setDiagramFolder(null); };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
-  // Ao sair da tela, não deixa um #/apps/... órfão (um reload cairia aqui).
+  // On leaving the screen, don't leave an orphan #/apps/... (a reload would land here).
   useEffect(() => () => {
     if (window.location.hash.startsWith(PREFIX)) {
       history.replaceState(null, "", window.location.pathname + window.location.search);
     }
   }, []);
 
-  // Estado local → hash. Mudar o hash dispara `hashchange`, que atualiza `route`.
+  // Local state → hash. Changing the hash fires `hashchange`, which updates `route`.
   const go = useCallback((next: Route) => {
     const h = hashFor(next);
     if (window.location.hash === h) { setRoute(next); setDiagramFolder(null); }

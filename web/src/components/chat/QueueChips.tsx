@@ -8,7 +8,7 @@ import type { QueuedItem } from "./chatUtils";
 import { parseMode } from "./modes";
 import { useT } from "../../i18n";
 
-/** Mensagens aguardando a próxima fronteira do turno (removíveis). */
+/** Messages waiting for the next turn boundary (removable). */
 export function QueueChips({ items, onRemove, runningMode }: {
   items: QueuedItem[]; onRemove: (qid: string) => void; runningMode?: string;
 }) {

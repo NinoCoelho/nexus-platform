@@ -5,10 +5,10 @@
  * Commercial use requires a separate license.
  */
 
-/* Editorial / papel — mesmos tokens da web (web/src/styles/tokens.css), com os
-   nomes que o panel.css usa. Claro = papel; escuro = noite de tinta.
-   data-theme: "light" | "dark" | "auto" (segue o sistema). Fontes self-hosted:
-   o MV3 não carrega CDN. */
+/* Editorial / paper — same tokens as the web (web/src/styles/tokens.css), with the
+   names panel.css uses. Light = paper; dark = ink night.
+   data-theme: "light" | "dark" | "auto" (follows the system). Self-hosted fonts:
+   MV3 doesn't load CDNs. */
 
 @font-face {
   font-family: "IBM Plex Sans Variable";
@@ -40,7 +40,7 @@
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
-/* claro (padrão e "light") */
+/* light (default and "light") */
 :root,
 [data-theme="light"] {
   --paper: #f5f2ec;

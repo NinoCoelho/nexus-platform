@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""`runs_on` no frontmatter das skills + skill ativa por sessão."""
+"""`runs_on` in skill frontmatter + active skill per session."""
 
 from __future__ import annotations
 

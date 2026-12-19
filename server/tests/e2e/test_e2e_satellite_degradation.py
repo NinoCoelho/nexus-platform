@@ -3,22 +3,22 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""E2E dos TRÊS caminhos de degradação do satélite (§14 bloco A item 5; §14.1).
+"""E2E of the THREE satellite degradation paths (§14 block A item 5; §14.1).
 
-Satélite FAKE (WebSocket de teste falando o protocolo do relay), LLM FAKE,
-gateway/worker reais em diretório temporário:
+FAKE satellite (test WebSocket speaking the relay protocol), FAKE LLM,
+real gateway/worker in a temporary directory:
 
-  1. SEM satélite instalado/ligado (bridge desligado, o default): as tools
-     locais nem existem no worker; a skill `requires: satellite` continua no
-     catálogo marcada [unavailable] COM o motivo, e o agente recebe a recusa
-     graciosa (não "tool not found").
-  2. satélite CONFIGURADO (bridge ligado, plano permite) mas OFFLINE: o
-     dispatch parka a operação (device_offline + pending_ops); o estado
-     vivo de capabilities vira "disponível" ao conectar e volta a "offline"
-     ao desconectar (sem respawn); o dequeue executa a op parkada.
-  3. satélite offline/terminal → FALLBACK ao sandbox do servidor quando
-     habilitado (can_server_terminal): confirmação, executed_on=server, e
-     recusa do satélite NUNCA cai no servidor.
+  1. NO satellite installed/on (bridge off, the default): the local tools
+     do not even exist in the worker; the `requires: satellite` skill stays in the
+     catalog marked [unavailable] WITH the reason, and the agent receives a
+     graceful refusal (not "tool not found").
+  2. satellite CONFIGURED (bridge on, plan allows) but OFFLINE: the
+     dispatch parks the operation (device_offline + pending_ops); the live
+     capabilities state becomes "available" on connect and goes back to "offline"
+     on disconnect (no respawn); the dequeue runs the parked op.
+  3. satellite offline/terminal → FALLBACK to the server sandbox when
+     enabled (can_server_terminal): confirmation, executed_on=server, and
+     a satellite refusal NEVER falls back to the server.
 """
 
 from __future__ import annotations
@@ -76,25 +76,25 @@ async def test_path1_no_satellite_installed_tools_absent_skill_marked(tmp_path: 
         async with gw.client(token) as u:
             frames, _ = await stream_chat(u, "use o coding-agents", model="platform-test")
             assert "path1-ok" in json.dumps(frames, ensure_ascii=False)
-        # (a) tools locais nem existem no registry do worker
+        # (a) local tools do not even exist in the worker registry
         reg = gw.data_dir / "ipc" / f"{uid}.registry.json"
         tools = set(json.loads(reg.read_text())["tools"])
         from nexus_platform_worker.local_tools import LOCAL_TOOLS
         assert not (LOCAL_TOOLS & tools), LOCAL_TOOLS & tools
-        # (b) capability state: nenhuma, com motivo do host
+        # (b) capability state: none, with the host reason
         st = _capability_state(gw, uid)
         assert st["capabilities"] == [] and st["reasons"].get("satellite")
-        # (c) catálogo: skill listada [unavailable] + motivo; skill_view recusa com o motivo
+        # (c) catalog: skill listed [unavailable] + reason; skill_view refuses with the reason
         prompt = "\n".join(system_prompts(gw))
         assert "coding-agents" in prompt and "[unavailable]" in prompt
         refusal = [t for t in tool_messages(gw) if "coding-agents" in t][-1]
         assert "satellite" in refusal.lower()
         assert "tool not found" not in refusal.lower()
-        # (d) o agente não tem como disparar o terminal: dispatch sem tool → nada parkado
+        # (d) the agent has no way to trigger the terminal: dispatch without a tool → nothing parked
         conn = sqlite3.connect(str(gw.data_dir / "platform.db"))
         assert conn.execute("SELECT COUNT(*) FROM pending_ops").fetchone()[0] == 0
         conn.close()
-        # (e) a API de skills expõe o estado ao usuário
+        # (e) the skills API exposes the state to the user
         async with gw.client(token) as u:
             sk = {s["name"]: s for s in (await u.get("/api/skills")).json()["skills"]}
             assert "coding-agents" in sk
@@ -114,7 +114,7 @@ async def test_path2_configured_but_offline_parks_then_satellite_executes(tmp_pa
     )
     try:
         master = await master_token(gw)
-        plan = await _plan(gw, master)  # sem flag ⇒ satélite permitido
+        plan = await _plan(gw, master)  # no flag ⇒ satellite allowed
         token, uid = await invite_and_accept(gw, master, "dev@corp.com", plan)
 
         async with gw.client(token) as u:
@@ -128,7 +128,7 @@ async def test_path2_configured_but_offline_parks_then_satellite_executes(tmp_pa
         conn.close()
         assert row is not None, "a op deveria estar parkada"
         op_id = row["op_id"]
-        # offline: a capability continua indisponível (oferece configurar, não executar)
+        # offline: the capability stays unavailable (offers to configure, not to execute)
         assert _capability_state(gw, uid)["capabilities"] == []
 
         from nexus_platform_server.security import sha256_hex
@@ -148,7 +148,7 @@ async def test_path2_configured_but_offline_parks_then_satellite_executes(tmp_pa
         assert json.loads(await asyncio.wait_for(ws.recv(), 10))["type"] == "hello_ack"
         dq = json.loads(await asyncio.wait_for(ws.recv(), 10))
         assert dq["type"] == "pending_dequeue" and dq["ops"][0]["op_id"] == op_id
-        # o satélite conectou: estado vivo muda SEM respawn do worker
+        # the satellite connected: live state changes WITHOUT a worker respawn
         for _ in range(40):
             if _capability_state(gw, uid)["capabilities"] == ["satellite"]:
                 break
@@ -170,7 +170,7 @@ async def test_path2_configured_but_offline_parks_then_satellite_executes(tmp_pa
             await asyncio.sleep(0.25)
         assert st and st[0] == "executed"
 
-        # desconecta: volta a "offline" sem respawn
+        # disconnects: goes back to "offline" without a respawn
         await ws.close()
         for _ in range(40):
             if _capability_state(gw, uid)["capabilities"] == []:
@@ -182,8 +182,8 @@ async def test_path2_configured_but_offline_parks_then_satellite_executes(tmp_pa
 
 
 async def test_path3_offline_satellite_falls_back_to_server_sandbox(tmp_path: Path):
-    """In-process (ASGI/uvicorn local, sandbox FAKE): o worker de verdade
-    (`make_bridge_proxy`) fala com o gateway de verdade."""
+    """In-process (ASGI/uvicorn local, FAKE sandbox): the real worker
+    (`make_bridge_proxy`) talks to the real gateway."""
     from nexus_platform_server.security import sha256_hex
     from nexus_platform_worker.bridge import APPROVE_WAIT, make_bridge_proxy
     from test_terminal_sandbox import FakeSandbox, _dispatch, _serve, _user
@@ -196,7 +196,7 @@ async def test_path3_offline_satellite_falls_back_to_server_sandbox(tmp_path: Pa
         platform.terminal_sandbox = fake
         platform.store.create_device("d-off", uid, "Notebook", "satellite", sha256_hex("x"))
 
-        # offline + habilitado: o gateway oferece servidor/esperar/cancelar e NÃO executa antes de confirmar
+        # offline + enabled: the gateway offers server/wait/cancel and does NOT execute before confirmation
         r = await _dispatch(port, {"tool": "terminal", "args": {"command": "make test"}})
         err = r.json()["error"]
         assert r.status_code == 409 and err["code"] == "confirmation_required"
@@ -204,7 +204,7 @@ async def test_path3_offline_satellite_falls_back_to_server_sandbox(tmp_path: Pa
         assert err["device_name"] == "Notebook" and err["destination"] == "server"
         assert fake.execs == []
 
-        # o usuário escolhe o servidor (worker real: proxy do bridge) ⇒ sandbox do servidor
+        # the user picks the server (real worker: bridge proxy) ⇒ server sandbox
         proxy = make_bridge_proxy(f"http://127.0.0.1:{port}", "inst-tok", "terminal",
                                   approve=_const(None))
         out = json.loads(await proxy({"command": "make test"}))
@@ -213,7 +213,7 @@ async def test_path3_offline_satellite_falls_back_to_server_sandbox(tmp_path: Pa
         audit = platform.store.list_terminal_audit()
         assert audit and audit[0]["destination"] == "server"
 
-        # satélite conecta: a próxima op vai ao satélite e a recusa NÃO cai no servidor
+        # satellite connects: the next op goes to the satellite and the refusal does NOT fall back to the server
         hub = platform.relay_hub
         hub._user_of["d-off"] = uid
         hub._conns["d-off"] = SimpleNamespace()
@@ -229,7 +229,7 @@ async def test_path3_offline_satellite_falls_back_to_server_sandbox(tmp_path: Pa
         assert r.json()["ok"] is False and r.json()["error"]["code"] == "rejected"
         assert len(fake.execs) == before
 
-        # "esperar o computador" parka e não usa sandbox
+        # "wait for the computer" parks and does not use the sandbox
         hub._conns.pop("d-off")
         hub._user_of.pop("d-off")
         proxy = make_bridge_proxy(f"http://127.0.0.1:{port}", "inst-tok", "terminal",

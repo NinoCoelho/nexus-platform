@@ -5,11 +5,11 @@
  * Commercial use requires a separate license.
  */
 
-/* Configurações — editorial (redesign 2026-12-14) */
+/* Settings — editorial (redesign 2026-12-14) */
 .dialog.dialog-wide:has(.settings-body) { width: min(980px, 94vw); max-width: 980px; }
 
 .settings-nav { flex-basis: 132px; border-right-color: var(--border); }
-.settings-nav-item { font-size: var(--text-sm); position: relative; height: auto; min-height: 32px; /* rótulos longos (es/pt) quebram linha */ }
+.settings-nav-item { font-size: var(--text-sm); position: relative; height: auto; min-height: 32px; /* long labels (es/pt) wrap */ }
 .settings-nav-item.active {
   background: transparent;
   color: var(--text);
@@ -39,7 +39,7 @@
   max-width: 60ch;
 }
 
-/* lista com filetes */
+/* ruled list */
 .settings-section .cred-list { gap: 0; border-top: 1px solid var(--border); max-height: 280px; }
 .settings-section .cred-item {
   gap: var(--space-3);
@@ -67,7 +67,7 @@
 .settings-section .cred-item .icon-btn { color: var(--text-muted); }
 .settings-section .cred-item .icon-btn:hover { color: var(--danger); }
 
-/* formulário de nova credencial */
+/* new credential form */
 .settings-form {
   margin-top: var(--space-5);
   padding-top: var(--space-4);
@@ -120,12 +120,12 @@
   .switch, .switch-thumb { transition: none; }
 }
 
-/* Configurações: título e rodapé fixos; só o conteúdo da seção rola. */
+/* Settings: fixed title and footer; only the section content scrolls. */
 .dialog.dialog-wide:has(.settings-body) {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  height: min(700px, calc(100dvh - 48px)); /* tamanho fixo: não muda de seção p/ seção */
+  height: min(700px, calc(100dvh - 48px)); /* fixed size: does not change from section to section */
 }
 .dialog:has(.settings-body) .settings-body { flex: 1 1 auto; min-height: 0; }
 .dialog:has(.settings-body) .settings-content {
@@ -141,7 +141,7 @@
 }
 
 
-/* Coluna lateral: busca fixa no topo, lista de seções rola sozinha. */
+/* Side column: search fixed at the top, the section list scrolls on its own. */
 .settings-side {
   flex: 0 0 210px;
   align-self: stretch;

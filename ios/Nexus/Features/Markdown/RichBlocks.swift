@@ -6,7 +6,7 @@
 import SwiftUI
 import Charts
 
-// MARK: - Paleta (mesma do web: --rm-c1..8)
+// MARK: - Palette (same as the web: --rm-c1..8)
 
 enum ChartPalette {
     private static func dyn(_ light: UInt32, _ dark: UInt32) -> Color {
@@ -26,11 +26,11 @@ private extension UIColor {
     }
 }
 
-// MARK: - Exportação para imagem
+// MARK: - Image export
 
 @MainActor
 enum BlockExport {
-    /// Renderiza uma view SwiftUI como PNG (fundo opaco, 3x) para compartilhar.
+    /// Renders a SwiftUI view as PNG (opaque background, 3x) for sharing.
     static func image<V: View>(_ view: V, dark: Bool) -> UIImage? {
         let card = view
             .padding(16)
@@ -48,7 +48,7 @@ enum BlockExport {
         return ([header] + rows).map { $0.map(esc).joined(separator: ",") }.joined(separator: "\n")
     }
 
-    /// Arquivo temporário (nome legível) para o share sheet.
+    /// Temporary file (readable name) for the share sheet.
     static func file(named name: String, _ text: String) -> URL? {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("share-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -62,17 +62,17 @@ private struct ShareItems: Identifiable {
     let items: [Any]
 }
 
-// MARK: - Moldura com expandir + compartilhar
+// MARK: - Frame with expand + share
 
-/// Cabeçalho com "expandir" (tela cheia, com zoom) e "compartilhar" só da visualização.
+/// Header with "expand" (full screen, with zoom) and "share" for the visualization only.
 struct BlockChrome<Inline: View, Full: View>: View {
     var title: String?
     var fullTitle: String
-    /// Itens do share sheet; nil = nada a compartilhar (ex.: render falhou).
+    /// Share sheet items; nil = nothing to share (e.g. render failed).
     let share: () async -> [Any]?
-    /// Opcional: segundo formato (ex.: CSV de uma tabela).
+    /// Optional: second format (e.g. CSV of a table).
     var extraShare: (label: String, items: () -> [Any]?)? = nil
-    /// Conteúdo com rolagem/zoom próprios (WKWebView): a tela cheia não o envolve em ScrollView.
+    /// Content with its own scrolling/zoom (WKWebView): full screen doesn't wrap it in a ScrollView.
     var selfScrolling = false
     @ViewBuilder let inline: () -> Inline
     @ViewBuilder let full: () -> Full
@@ -130,7 +130,7 @@ struct BlockChrome<Inline: View, Full: View>: View {
     }
 }
 
-/// Tela cheia: rolagem nos dois eixos + pinça para ampliar (toque duplo restaura).
+/// Full screen: scrolling on both axes + pinch to zoom (double tap resets).
 struct BlockFullScreen<Content: View>: View {
     let title: String
     let share: () async -> [Any]?
@@ -187,7 +187,7 @@ struct BlockFullScreen<Content: View>: View {
     }
 }
 
-// MARK: - Gráfico
+// MARK: - Chart
 
 struct ChartPlot: View {
     let spec: ChartSpec
@@ -269,7 +269,7 @@ struct ChartPlot: View {
         }
     }
 
-    /// Largura confortável para `count` categorias.
+    /// Comfortable width for `count` categories.
     static func naturalWidth(rows: Int) -> CGFloat { max(320, CGFloat(rows) * 54) }
 }
 
@@ -347,7 +347,7 @@ struct MermaidBlockView: View {
     }
 }
 
-/// Diagrama em tela cheia: usa a própria rolagem/zoom da WKWebView.
+/// Full-screen diagram: uses the WKWebView's own scrolling/zoom.
 private struct MermaidFull: View {
     let code: String
     @State private var height: CGFloat = 600

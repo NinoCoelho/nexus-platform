@@ -13,14 +13,14 @@ import VaultPicker from "./VaultPicker";
 import { SPEED_MAX, SPEED_MIN, TARGET_WORDS_MAX, TARGET_WORDS_MIN, WIDGET_TYPES, draftFromWidget, emptyDraft, sourceKind, validateDraft, type EditorWidget, type WidgetDraft } from "./editorModel";
 
 const TABLE_EXTS = [".csv", ".tsv"];
-/** Extensões compatíveis por tipo de widget de arquivo. */
+/** Compatible extensions per file widget type. */
 const PATH_ACCEPT: Record<string, string[] | undefined> = {
   note: [".md"], slides: [".md"], kanban: [".md"], calendar: [".md"],
   csv: [".csv", ".tsv"], datatable: [".csv", ".tsv", ".md"],
   image: [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"],
 };
 
-/** Adicionar (initial = null) ou editar um widget: título, tipo, fonte no vault e config básica. */
+/** Add (initial = null) or edit a widget: title, type, vault source and basic config. */
 export default function WidgetDialog({ open, initial, dashboardRefresh, onSave, onClose }: {
   open: boolean;
   initial: EditorWidget | null;

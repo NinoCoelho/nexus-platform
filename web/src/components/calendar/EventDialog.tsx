@@ -58,7 +58,7 @@ export default function EventDialog({
     ["120", t("calendar.remind.h2")],
     ["1440", t("calendar.remind.d1")],
   ];
-  // Em eventos recorrentes mostramos/editamos a série pelo início do registro.
+  // For recurring events we show/edit the series by the record's start.
   const startDate = ev ? parseEventDate(ev.start) : defaultStart;
   const endDate = ev?.end ? parseEventDate(ev.end) : new Date(startDate.getTime() + defaultDurationMin * 60_000);
   const [path, setPath] = useState(ev?.path ?? defaultPath);
@@ -102,7 +102,7 @@ export default function EventDialog({
       fire_every_min: agent && allDay && everyNum > 0 ? everyNum : null,
       model: agent && model.trim() ? model.trim() : null,
       assignee: roles.length ? roles.join(",") : null,
-      // sem "user" não há alarme; com "user" vazio = no horário de início
+      // without "user" there is no alarm; with an empty "user" = at the start time
       remind_before_min: user ? remindNum : null,
     });
   }

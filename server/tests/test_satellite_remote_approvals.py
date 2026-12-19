@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Modo ausente: aprovação remota das confirmações do desktop (frames + REST)."""
+"""Away mode: remote approval of the desktop confirmations (frames + REST)."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ def _iso(secs: int) -> str:
 def _confirm(aid: str = "a1", **over) -> dict:
     return {
         "protocol_version": 1, "type": "confirm_remote", "id": aid, "call_id": "c1",
-        "tool": "desktop_act", "summary": "Clicar em Enviar", "bot": {"id": "b", "name": "Bot"},
+        "tool": "desktop_act", "summary": "Click Send", "bot": {"id": "b", "name": "Bot"},
         "app": "Mail", "expires_at": _iso(120), "destructive": False, **over,
     }
 
@@ -81,7 +81,7 @@ async def test_frames_create_and_close_approvals(tmp_path: Path):
         uid, tok = _user(app, "a@x.com", {"can_desktop": True})
         ws = _device(app, uid, "dev-1")
         hub = app.state.platform.relay_hub
-        await _frame(hub, "dev-1", ws, _confirm())  # não está ausente: ignorado
+        await _frame(hub, "dev-1", ws, _confirm())  # not away: ignored
         async with _client(port, tok) as c:
             assert (await c.get("/api/satellite/approvals")).json()["pending"] == []
             await _away(hub, "dev-1", ws)
@@ -91,7 +91,7 @@ async def test_frames_create_and_close_approvals(tmp_path: Path):
             assert body["away"] == [{"device_id": "dev-1", "name": "Mac", "until": body["away"][0]["until"], "apps": ["Mail"]}]
             assert len(body["pending"]) == 1
             row = body["pending"][0]
-            assert row["summary"] == "Clicar em Enviar" and row["bot"] == {"id": "b", "name": "Bot"}
+            assert row["summary"] == "Click Send" and row["bot"] == {"id": "b", "name": "Bot"}
             assert row["device_name"] == "Mac" and row["app"] == "Mail" and row["destructive"] is False
             await _frame(hub, "dev-1", ws, {"type": "confirm_remote_done", "id": "a1", "outcome": "local_approved"})
             body = (await c.get("/api/satellite/approvals")).json()
@@ -114,7 +114,7 @@ async def test_clipping_and_validation(tmp_path: Path):
         async with _client(port, tok) as c:
             pend = (await c.get("/api/satellite/approvals")).json()["pending"]
         assert [p["id"] for p in pend] == ["ok"]
-        assert len(pend[0]["summary"]) == 900  # a ação inteira, sem cortar o prefixo
+        assert len(pend[0]["summary"]) == 900  # the whole action, without cutting the prefix
         exp = _dt.datetime.fromisoformat(pend[0]["expires_at"])
         assert exp <= _dt.datetime.now(_dt.UTC) + _dt.timedelta(minutes=5, seconds=2)
     finally:
@@ -140,7 +140,7 @@ async def test_approve_needs_password_deny_does_not(tmp_path: Path):
             assert r.json()["decided_by"] == "a@x.com"
             d = ws.of("confirm_decision")
             assert len(d) == 1 and d[0]["id"] == "a1" and d[0]["decision"] == "approve"
-            # decidir de novo: 409, nenhum frame extra
+            # decide again: 409, no extra frame
             r = await c.post("/api/satellite/approvals/a1/decide", json={"decision": "approve", "password": PW})
             assert r.status_code == 409
             assert len(ws.of("confirm_decision")) == 1
@@ -168,7 +168,7 @@ async def test_other_user_404_expired_410_offline_409(tmp_path: Path):
             assert (await c2.post("/api/satellite/dev-1/desktop-halt")).status_code == 404
         async with _client(port, tok) as c:
             body = (await c.get("/api/satellite/approvals")).json()
-            assert [p["id"] for p in body["pending"]] == ["a1"]  # vencida não é pendente
+            assert [p["id"] for p in body["pending"]] == ["a1"]  # expired is not pending
             r = await c.post("/api/satellite/approvals/old/decide", json={"decision": "deny"})
             assert r.status_code == 410
             hub.disconnect("dev-1", ws)  # type: ignore[arg-type]

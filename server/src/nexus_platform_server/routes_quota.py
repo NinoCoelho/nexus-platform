@@ -3,8 +3,8 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""/quota — snapshot e reset self-service do usuário (modelo mensal + gates
-semanais + resets, brief §7)."""
+"""/quota — snapshot and self-service reset for the user (monthly model + weekly
+gates + resets, brief §7)."""
 
 from __future__ import annotations
 

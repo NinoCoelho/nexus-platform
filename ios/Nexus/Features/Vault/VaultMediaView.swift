@@ -6,7 +6,7 @@
 import SwiftUI
 import PDFKit
 
-/// Imagem (zoom por pinça) ou PDF vindos de /vault/raw.
+/// Image (pinch zoom) or PDF coming from /vault/raw.
 struct VaultMediaView: View {
     let path: String
     let kind: VaultKind

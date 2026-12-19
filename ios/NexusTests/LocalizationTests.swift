@@ -1,8 +1,13 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import XCTest
 @testable import Nexus
 
 final class LocalizationTests: XCTestCase {
-    // MARK: Catálogos
+    // MARK: Catalogs
 
     private func catalog(_ name: String) throws -> [String: Any] {
         // .../ios/NexusTests/LocalizationTests.swift -> .../ios/Nexus/<name>.xcstrings
@@ -15,7 +20,7 @@ final class LocalizationTests: XCTestCase {
         return try XCTUnwrap(json?["strings"] as? [String: Any])
     }
 
-    /// Texto de uma localização: stringUnit simples ou as variações de plural.
+    /// Text of a localization: simple stringUnit or the plural variations.
     private func values(_ loc: [String: Any]?) -> [String] {
         guard let loc else { return [] }
         if let unit = loc["stringUnit"] as? [String: Any], let v = unit["value"] as? String { return [v] }
@@ -40,7 +45,7 @@ final class LocalizationTests: XCTestCase {
                     let v = values(locs?[lang] as? [String: Any])
                     XCTAssertFalse(v.isEmpty, "\(name): '\(key)' sem \(lang)")
                     XCTAssertTrue(v.allSatisfy { !$0.isEmpty }, "\(name): '\(key)' vazio em \(lang)")
-                    // Plural: as duas formas (one/other) presentes.
+                    // Plural: both forms (one/other) present.
                     if (locs?[lang] as? [String: Any])?["variations"] != nil {
                         XCTAssertEqual(v.count, 2, "\(name): '\(key)' plural incompleto em \(lang)")
                     }
@@ -56,7 +61,7 @@ final class LocalizationTests: XCTestCase {
             let ref = Set(placeholders(values(locs?["pt-BR"] as? [String: Any]).last ?? ""))
             for lang in ["en", "es"] {
                 for v in values(locs?[lang] as? [String: Any]) {
-                    // O "one" do plural pode omitir o número; só confere o "other"/simples.
+                    // The plural "one" may omit the number; only checks "other"/simple.
                     if v == values(locs?[lang] as? [String: Any]).first, values(locs?[lang] as? [String: Any]).count == 2 { continue }
                     XCTAssertEqual(Set(placeholders(v)), ref, "'\(key)' em \(lang): placeholders diferem")
                 }
@@ -64,7 +69,7 @@ final class LocalizationTests: XCTestCase {
         }
     }
 
-    // MARK: Resolver (conta › aparelho › inglês)
+    // MARK: Resolver (account › device › English)
 
     func testResolverAccountWins() {
         XCTAssertEqual(AppLanguage.resolve(account: "es", preferred: ["pt-BR"]), "es")
@@ -76,7 +81,7 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(AppLanguage.resolve(account: nil, preferred: ["pt-BR"]), "pt")
         XCTAssertEqual(AppLanguage.resolve(account: nil, preferred: ["es-MX"]), "es")
         XCTAssertEqual(AppLanguage.resolve(account: nil, preferred: ["en-GB"]), "en")
-        // Primeiro dos três suportados, pulando os não suportados.
+        // First of the three supported, skipping unsupported ones.
         XCTAssertEqual(AppLanguage.resolve(account: nil, preferred: ["de-DE", "es-ES", "pt-BR"]), "es")
     }
 
@@ -84,7 +89,7 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(AppLanguage.resolve(account: nil, preferred: ["de"]), "en")
         XCTAssertEqual(AppLanguage.resolve(account: nil, preferred: ["fr-FR", "ja"]), "en")
         XCTAssertEqual(AppLanguage.resolve(account: nil, preferred: []), "en")
-        // Idioma de conta desconhecido é ignorado: vale o aparelho.
+        // Unknown account language is ignored: the device wins.
         XCTAssertEqual(AppLanguage.resolve(account: "de", preferred: ["es"]), "es")
     }
 
@@ -99,14 +104,14 @@ final class LocalizationTests: XCTestCase {
         store.setAccount("es")
         XCTAssertEqual(store.code, "es")
         XCTAssertEqual(store.locale.identifier, "es_419")
-        // Relançar o app: idioma da conta restaurado antes de qualquer rede.
+        // Relaunch the app: account language restored before any network.
         XCTAssertEqual(LanguageStore(defaults: d, preferred: { ["pt-BR"] }).code, "es")
         store.setAccount(nil)
         XCTAssertEqual(store.code, "pt")
         XCTAssertEqual(LanguageStore(defaults: d, preferred: { ["de"] }).code, "en")
     }
 
-    // MARK: Strings montadas em código (bundle de verdade)
+    // MARK: Strings built in code (real bundle)
 
     func testRuntimeLookupHonorsLanguage() {
         let shared = LanguageStore.shared
@@ -173,12 +178,12 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(me?.url?.path, "/auth/me")
         XCTAssertEqual(me?.value(forHTTPHeaderField: "Authorization"), "Bearer jwt-9")
 
-        // language null = seguir o aparelho
+        // language null = follow the device
         StubProtocol.reset { _ in .json("{\"language\":null}") }
         await store.refreshLanguage()
         XCTAssertEqual(langs.code, "pt")
 
-        // Falha de rede/servidor mantém o último idioma.
+        // Network/server failure keeps the last language.
         langs.setAccount("en")
         StubProtocol.reset { _ in .json("{}", status: 500) }
         await store.refreshLanguage()

@@ -3,11 +3,11 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""§14.1 — overrides de skills por usuário: API + injeção + estado vivo.
+"""§14.1 — per-user skill overrides: API + injection + live state.
 
-O usuário desliga uma skill → ela some do catálogo do worker (não é
-[unavailable]); master altera a de qualquer usuário; a mudança vale ao vivo
-pelo capability-state.json (mesmo arquivo das capabilities) e no spawn pelo
+The user turns a skill off → it disappears from the worker's catalog (it is not
+[unavailable]); master changes anyone's; the change applies live
+via capability-state.json (same file as the capabilities) and at spawn via
 env NEXUS_SKILLS_DISABLE.
 """
 
@@ -114,10 +114,10 @@ def test_full_env_has_the_disable_list(tmp_path: Path, monkeypatch) -> None:
 
 
 def test_worker_env_sends_auto_model(tmp_path: Path, monkeypatch) -> None:
-    """O worker nunca fixa o model: envia "auto" e o gateway roteia.
+    """The worker never pins the model: it sends "auto" and the gateway routes.
 
-    Fixar o default do toml no spawn burlava o router (que só atua sem
-    model ou com "auto") — toda chamada do worker nascia explícita.
+    Pinning the toml default at spawn defeated the router (which only acts without
+    model or with "auto") — every worker call was born explicit.
     """
     store, config = _Store(), _config(tmp_path)
     monkeypatch.delenv("NEXUS_PLATFORM_CAPABILITY_STATE", raising=False)
@@ -208,7 +208,7 @@ def test_merge_catalog_enriches_and_adds_user_skills() -> None:
         "description": "A", "trust": "builtin", "tags": ["x"],
     }
     assert out[1]["name"] == "mine" and out[1]["togglable"] is False and out[1]["enabled"] is True
-    # sem catálogo (worker fora do ar) a visão do gateway fica intacta
+    # without a catalog (worker down) the gateway's view stays intact
     assert _merge_catalog(view, [], {})["skills"] == [
         {"name": "alpha", "enabled": False, "togglable": True}
     ]

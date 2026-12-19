@@ -1,7 +1,12 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import SwiftUI
 
-/// Navegação de topo. Sem sessão -> "Conectar ao servidor"; com sessão, as
-/// superfícies principais. Toques em notificação roteiam para cá.
+/// Top-level navigation. Without a session -> "Connect to server"; with a session, the
+/// main surfaces. Notification taps route here.
 struct RootView: View {
     @Environment(ServerStore.self) private var servers
     @State private var selectedTab: Tab = .bots
@@ -70,7 +75,7 @@ struct RootView: View {
         }
         .onAppear {
             #if DEBUG
-            // Só Debug: atalhos para capturar telas no simulador.
+            // Debug only: shortcuts to capture screens in the simulator.
             let env = ProcessInfo.processInfo.environment
             switch env["NEXUS_DEBUG_TAB"] {
             case "vault": selectedTab = .vault

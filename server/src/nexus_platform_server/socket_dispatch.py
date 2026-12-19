@@ -3,11 +3,11 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Despacho da tool ``socket`` no gateway (nunca no worker).
+"""Dispatch of the ``socket`` tool in the gateway (never in the worker).
 
-Chamado por ``relay.bridge_dispatch``. Request/response num único call:
-resolve → valida contra a allowlist do grupo → conecta no IP validado →
-envia → lê (até ``until``, EOF, ``read_bytes`` ou timeout) → fecha → audita.
+Called by ``relay.bridge_dispatch``. Request/response in a single call:
+resolve → validate against the group's allowlist → connect to the validated IP →
+send → read (until ``until``, EOF, ``read_bytes`` or timeout) → close → audit.
 """
 
 from __future__ import annotations
@@ -80,7 +80,7 @@ async def _tcp(
     )
     buf = bytearray()
     truncated = timed_out = False
-    if connect_only:  # "ping TCP": só o handshake
+    if connect_only:  # "TCP ping": only the handshake
         writer.close()
         with contextlib.suppress(Exception):
             await writer.wait_closed()
@@ -120,13 +120,13 @@ _SMTP_BODY = re.compile(r"(?im)^\s*(DATA|BDAT)\b")
 
 
 def _parse_steps(raw: Any, port: int) -> list[dict[str, Any]] | str:
-    """Valida `dialog.steps`; devolve a lista normalizada ou a mensagem de erro."""
+    """Validates `dialog.steps`; returns the normalized list or the error message."""
     if not isinstance(raw, list) or not raw or len(raw) > MAX_DIALOG_STEPS:
-        return f"`dialog.steps` deve ser uma lista de 1 a {MAX_DIALOG_STEPS} passos"
+        return f"`dialog.steps` must be a list of 1 to {MAX_DIALOG_STEPS} steps"
     steps: list[dict[str, Any]] = []
     for i, st in enumerate(raw, 1):
         if not isinstance(st, dict):
-            return f"passo {i}: deve ser objeto"
+            return f"step {i}: must be an object"
         try:
             if st.get("send_base64"):
                 data = "".join(str(st["send_base64"]).split())
@@ -144,8 +144,8 @@ def _parse_steps(raw: Any, port: int) -> list[dict[str, Any]] | str:
         except (TypeError, ValueError, re.error) as exc:
             return f"step {i}: invalid arguments ({exc})"
         if step["regex"] is not None and len(str(st["until_regex"])) > 200:
-            return f"passo {i}: until_regex longo demais"
-        # Anti-spam: com allow-all, um diálogo SMTP não pode entregar mensagem.
+            return f"step {i}: until_regex too long"
+        # Anti-spam: with allow-all, an SMTP dialogue must not deliver a message.
         if port in SMTP_PORTS and _SMTP_BODY.search(send.decode("utf-8", "ignore")):
             return "smtp_data_blocked"
         steps.append(step)
@@ -156,7 +156,7 @@ async def _dialog(
     ip: str, port: int, host: str, steps: list[dict[str, Any]],
     total_timeout: float, max_bytes: int, use_tls: bool,
 ) -> dict[str, Any]:
-    """Uma conexão, vários passos: [envia] → lê até casar/ficar ocioso → próximo."""
+    """One connection, several steps: [send] → read until match/idle → next."""
     ctx = ssl.create_default_context() if use_tls else None
     reader, writer = await asyncio.wait_for(
         asyncio.open_connection(ip, port, ssl=ctx, server_hostname=host if use_tls else None),
@@ -186,7 +186,7 @@ async def _dialog(
                     break
                 wait = step_deadline - time.monotonic()
                 if not explicit and buf:
-                    wait = min(wait, st["idle"])  # sem marcador: encerra ao ficar ocioso
+                    wait = min(wait, st["idle"])  # no marker: ends when idle
                 if wait <= 0:
                     timed_out = explicit or not buf
                     break
@@ -219,7 +219,7 @@ async def _dialog(
 
 
 async def _dns_tcp(ip: str, port: int, packet: bytes, timeout_s: float) -> bytes:
-    """DNS sobre TCP (RFC 1035 §4.2.2): prefixo de 2 bytes com o tamanho."""
+    """DNS over TCP (RFC 1035 §4.2.2): 2-byte prefix with the size."""
     reader, writer = await asyncio.wait_for(asyncio.open_connection(ip, port), timeout=timeout_s)
     try:
         writer.write(struct.pack(">H", len(packet)) + packet)
@@ -337,9 +337,9 @@ async def server_socket(
     dns_id: int | None = None
     if dns_req is not None:
         # Modo DNS: o servidor monta a pergunta e decodifica a resposta. O
-        # destino (resolvedor:53) passa pela MESMA allowlist do grupo.
+        # destination (resolver:53) goes through the SAME group allowlist.
         if not isinstance(dns_req, dict) or not isinstance(dns_req.get("name"), str):
-            return _err(400, "invalid_request", "`dns` deve ser {name, type?}")
+            return _err(400, "invalid_request", "`dns` must be {name, type?}")
         try:
             packet, dns_id = dns_wire.build_query(dns_req["name"], str(dns_req.get("type") or "MX"))
         except dns_wire.DnsError as exc:
@@ -356,10 +356,10 @@ async def server_socket(
     except (TypeError, ValueError):
         return _err(400, "invalid_request", "`port` must be a number")
     if not 1 <= port <= 65535:
-        return _err(400, "invalid_request", "`port` fora de 1-65535")
+        return _err(400, "invalid_request", "`port` out of range 1-65535")
     protocol = str(args.get("protocol") or "tcp").lower()
     if protocol not in ("tcp", "udp"):
-        return _err(400, "invalid_request", "`protocol` deve ser tcp ou udp")
+        return _err(400, "invalid_request", "`protocol` must be tcp or udp")
     if protocol == "udp" and args.get("tls"):
         return _err(400, "invalid_request", "`tls` only applies to tcp")
 
@@ -378,7 +378,7 @@ async def server_socket(
         dialog_steps = parsed
     try:
         if args.get("send_base64"):
-            # tolerante a espaços/quebras e a padding faltando (agentes erram isso)
+            # tolerant of spaces/line breaks and missing padding (agents get this wrong)
             raw = "".join(str(args["send_base64"]).split())
             payload = base64.b64decode(raw + "=" * (-len(raw) % 4), validate=True)
         else:
@@ -389,7 +389,7 @@ async def server_socket(
     except (TypeError, ValueError):
         return _err(400, "invalid_request", "invalid arguments (send_base64/timeout_s/read_bytes)")
     if len(payload) > policy.max_bytes:
-        return _err(400, "invalid_request", "`send` excede o limite do plano")
+        return _err(400, "invalid_request", "`send` exceeds the plan limit")
 
     user_id = str(user["id"])
     op_id = uuid.uuid4().hex
@@ -450,7 +450,7 @@ async def server_socket(
         if dns_id is not None and data:
             try:
                 dns_result = dns_wire.parse_response(data, dns_id)
-                if dns_result["truncated"]:  # resposta grande: refaz por TCP
+                if dns_result["truncated"]:  # large response: redo over TCP
                     data = await _dns_tcp(ip, port, payload, timeout_s)
                     dns_result = dns_wire.parse_response(data, dns_id)
                     dns_result["via"] = "tcp"

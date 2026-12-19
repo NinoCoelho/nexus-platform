@@ -3,12 +3,12 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Diálogo do grupo (wide, nav lateral de seções — padrão SettingsShell):
-// Geral (nome/quota/gate) · Membros (associação via PUT /admin/users/{id})
-// · Skills (toggles allow/deny) · Modelos (slot da fase de modelos).
+// Group dialog (wide, side nav of sections — SettingsShell pattern):
+// General (name/quota/gate) · Members (membership via PUT /admin/users/{id})
+// · Skills (allow/deny toggles) · Models (model-phase slot).
 //
-// Criação e edição compartilham o mesmo diálogo: "Novo grupo" abre com
-// `group=null` e, após o POST, o diálogo migra para o grupo criado.
+// Create and edit share the same dialog: "New group" opens with
+// `group=null` and, after the POST, the dialog switches to the created group.
 
 import { useEffect, useMemo, useState } from "react";
 import { api, putUserGroup } from "../../api";
@@ -31,9 +31,9 @@ const SECTIONS = [
 
 type SectionId = (typeof SECTIONS)[number]["id"];
 
-// "*" / "*:*" na allowlist = qualquer destino público (o checkbox gerencia essa entrada)
-// Permissões "Recursos" e o default quando a flag está ausente (espelha
-// FEATURE_DEFAULTS do gateway: YOLO é opt-in, o resto vem liberado).
+// "*" / "*:*" in the allowlist = any public destination (the checkbox manages this entry)
+// "Features" permissions and the default when the flag is absent (mirrors
+// the gateway's FEATURE_DEFAULTS: YOLO is opt-in, the rest is enabled).
 const FEATURE_KEYS = [
   { key: "can_voice", label: "org.groupDialog.featVoice", def: true },
   { key: "can_yolo_session", label: "org.groupDialog.featYoloSession", def: false },
@@ -58,9 +58,9 @@ export default function GroupDialog({
   onGroupsChanged,
   onUsersChanged,
 }: {
-  /** null = criação. */
+  /** null = create. */
   group: GroupRow | null;
-  /** Todos os grupos — resolve o "default" ao remover membro. */
+  /** All groups — resolves "default" when removing a member. */
   groups: GroupRow[];
   users: UserRow[];
   onClose: () => void;
@@ -81,8 +81,8 @@ export default function GroupDialog({
   const [removeTarget, setRemoveTarget] = useState<UserRow | null>(null);
   const [skills, setSkills] = useState<SkillMap>({});
   const [universe, setUniverse] = useState<string[]>([]);
-  // Terminal no servidor (docs/server-terminal.md): flags do plano, mescladas
-  // com as existentes (o PATCH de flags SUBSTITUI o objeto inteiro).
+  // Server terminal (docs/server-terminal.md): plan flags, merged
+  // with the existing ones (the flags PATCH REPLACES the whole object).
   const [term, setTerm] = useState({
     on: false, cpu: "1", mem: "512", timeout: "120", network: false,
     egress: "", jobs: "0", jobTimeout: "3600", disk: "1024",
@@ -93,7 +93,7 @@ export default function GroupDialog({
 
   const creating = current === null;
 
-  // Universo de skills (seed do deployment) + toggles vigentes do grupo.
+  // Skills universe (deployment seed) + the group's current toggles.
   useEffect(() => {
     if (current === null) return;
     let cancelled = false;
@@ -127,7 +127,7 @@ export default function GroupDialog({
         disk: String(f.terminal_disk_mb ?? "1024"),
       });
     } catch {
-      /* flags ilegíveis: mantém os defaults */
+      /* unreadable flags: keep the defaults */
     }
   }, [current?.id, current?.flags_json]);
 
@@ -145,7 +145,7 @@ export default function GroupDialog({
         bytes: String(f.socket_max_bytes ?? "65536"),
       });
     } catch {
-      /* flags ilegíveis: mantém os defaults */
+      /* unreadable flags: keep the defaults */
     }
   }, [current?.id, current?.flags_json]);
 
@@ -179,7 +179,7 @@ export default function GroupDialog({
       try {
         base = JSON.parse(current.flags_json) as Record<string, unknown>;
       } catch {
-        /* recomeça de {} */
+        /* start over from {} */
       }
       const next: Record<string, unknown> = { ...base, can_server_terminal: term.on };
       const num = (v: string) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : undefined);
@@ -214,7 +214,7 @@ export default function GroupDialog({
       try {
         base = JSON.parse(current.flags_json) as Record<string, unknown>;
       } catch {
-        /* recomeça de {} */
+        /* start over from {} */
       }
       const updated = await api<GroupRow>("PATCH", `/admin/groups/${current.id}`, {
         flags: { ...base, ...feat },
@@ -237,7 +237,7 @@ export default function GroupDialog({
       try {
         base = JSON.parse(current.flags_json) as Record<string, unknown>;
       } catch {
-        /* recomeça de {} */
+        /* start over from {} */
       }
       const next: Record<string, unknown> = {
         ...base,
@@ -271,7 +271,7 @@ export default function GroupDialog({
     [users, current?.id],
   );
 
-  /** Cria (POST) ou salva (PATCH parcial — campo ausente fica intocado). */
+  /** Creates (POST) or saves (partial PATCH — an absent field is left untouched). */
   async function save() {
     setSaving(true);
     setError("");
@@ -290,7 +290,7 @@ export default function GroupDialog({
       } else if (current) {
         const updated = await api<GroupRow>("PATCH", `/admin/groups/${current.id}`, {
           name: form.name.trim() || undefined,
-          // PATCH parcial: vazio = manter (não dá para voltar a ilimitado — API sem null explícito)
+          // Partial PATCH: empty = keep (cannot go back to unlimited — API has no explicit null)
           ...(Number.isFinite(quota) ? { quota_monthly_usd: quota } : {}),
           ...(Number.isFinite(gate) ? { gate_weekly_pct: gate } : {}),
         });
@@ -330,7 +330,7 @@ export default function GroupDialog({
     }
     setError("");
     try {
-      await putUserGroup(u.id, fallback.id); // sair do grupo = ir para o default (ilimitado)
+      await putUserGroup(u.id, fallback.id); // leaving the group = going to the default (unlimited)
       onUsersChanged();
       onGroupsChanged();
     } catch (e) {
@@ -344,7 +344,7 @@ export default function GroupDialog({
     try {
       await api("PUT", `/admin/groups/${current.id}/skills/${encodeURIComponent(name)}`, { enabled });
       setSkills((prev) => ({ ...prev, [name]: enabled }));
-      onGroupsChanged(); // contagem da coluna "skills ligadas"
+      onGroupsChanged(); // count for the "enabled skills" column
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -522,7 +522,7 @@ export default function GroupDialog({
             </section>
           )}
 
-          {/* ── Modelos (slot da fase de modelos) ──────────────────────── */}
+          {/* ── Models (model-phase slot) ──────────────────────── */}
           {!creating && section === "modelos" && (
             <section className="settings-section admin-dsec">
               <h3>{t("org.groupDialog.secModels")}</h3>
@@ -538,7 +538,7 @@ export default function GroupDialog({
               )}
             </section>
           )}
-          {/* ── Terminal no servidor ───────────────────────────────────── */}
+          {/* ── Server terminal ───────────────────────────────────── */}
           {!creating && section === "terminal" && (
             <section className="settings-section admin-dsec">
               <h3>{t("org.groupDialog.termTitle")}</h3>
@@ -617,8 +617,8 @@ export default function GroupDialog({
               </Button>
             </section>
           )}
-          {/* ── Socket no servidor ─────────────────────────────────────── */}
-          {/* ── Recursos (voz, YOLO, extensão, iOS) ─────────────────────── */}
+          {/* ── Server socket ─────────────────────────────────────── */}
+          {/* ── Features (voice, YOLO, extension, iOS) ─────────────────────── */}
           {!creating && section === "recursos" && (
             <section className="settings-section admin-dsec">
               <h3>{t("org.groupDialog.featTitle")}</h3>

@@ -1,17 +1,17 @@
-# worker — wrapper fino por usuário
+# worker — thin per-user wrapper
 
-Subprocesso spawnado pelo supervisor do gateway: importa o loop do nexus com `HOME=<home do usuário>` e registry conforme [`../docs/tools-classification.md`](../docs/tools-classification.md) — **sem** tools locais (ausência física) e **com** proxy stubs do bridge para as tools habilitadas.
+Subprocess spawned by the gateway's supervisor: imports the nexus loop with `HOME=<user's home>` and a registry per [`../docs/tools-classification.md`](../docs/tools-classification.md) — **without** local tools (physical absence) and **with** bridge proxy stubs for the enabled tools.
 
-## Contrato de spawn (normativo — `../docs/architecture.md`)
+## Spawn contract (normative — `../docs/architecture.md`)
 
-- env obrigatório: `NEXUS_USER_ID`, `NEXUS_USER_HOME`
-- UID Unix **distinto** do gateway; token efêmero de instância escopado ao `user_id`
-- IPC por UDS `/run/nexus-platform/workers/<uid>.sock` (`0660` grupo `nexus-ipc`, diretório `0750`) — nunca porta TCP
-- evicção idle ~30 min com **graceful drain**; single-flight lock por `user_id`
+- required env: `NEXUS_USER_ID`, `NEXUS_USER_HOME`
+- Unix UID **distinct** from the gateway's; ephemeral instance token scoped to `user_id`
+- IPC via UDS `/run/nexus-platform/workers/<uid>.sock` (`0660` group `nexus-ipc`, directory `0750`) — never a TCP port
+- idle eviction ~30 min with **graceful drain**; single-flight lock per `user_id`
 
-## Hoje (skeleton)
+## Today (skeleton)
 
-Stub que valida o ambiente — o loop real entra na fase 1:
+A stub that validates the environment — the real loop lands in phase 1:
 
 ```bash
 uv run python -m nexus_platform_worker

@@ -3,24 +3,24 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-/** Lógica pura do widget `slides` (sem React; testada em slidesModel.test.mjs). */
+/** Pure logic of the `slides` widget (no React; tested in slidesModel.test.mjs). */
 
 export type SlideKind = "text" | "table" | "chart" | "diagram";
 export type SlidesInterval = "auto" | "manual" | number;
 
-/** Slide de texto unido (3+ seções seguidas): um bloco por seção, `paragraphs` é o peso. */
+/** Merged text slide (3+ consecutive sections): one block per section, `paragraphs` is the weight. */
 export interface SlideBlock { title: string; markdown: string; paragraphs: number; kind?: SlideKind }
 
 export interface Slide {
   id: string;
   title: string;
-  /** 0 = introdução (texto antes do 1º título). */
+  /** 0 = introduction (text before the 1st heading). */
   level: number;
   part: number;
   parts: number;
   kind: SlideKind;
   markdown: string;
-  /** Segundos; 0 quando o intervalo é manual. */
+  /** Seconds; 0 when the interval is manual. */
   duration: number;
   blocks?: SlideBlock[];
 }
@@ -47,7 +47,7 @@ function parseBlocks(raw: unknown): SlideBlock[] | undefined {
   return out.length > 1 ? out : undefined;
 }
 
-/** Saneia `data.slides` do snapshot (ignora entradas sem id). */
+/** Sanitizes the snapshot's `data.slides` (ignores entries without an id). */
 export function parseSlides(raw: unknown): Slide[] {
   if (!Array.isArray(raw)) return [];
   const out: Slide[] = [];
@@ -72,7 +72,7 @@ export function parseSlides(raw: unknown): Slide[] {
 
 export const isManual = (interval: unknown): boolean => interval === "manual";
 
-/** Mesma fórmula do core para texto (~300 ppm), usada só quando o slide vem sem duração no modo TV. */
+/** Same formula as the core for text (~300 wpm), used only when the slide has no duration in TV mode. */
 export function estimateDuration(s: Pick<Slide, "kind" | "markdown">): number {
   if (s.kind !== "text") return 8;
   const words = (s.markdown.match(/\S+/g) ?? []).length;
@@ -80,21 +80,21 @@ export function estimateDuration(s: Pick<Slide, "kind" | "markdown">): number {
 }
 
 /**
- * Segundos que o slide fica na tela; 0 = sem timer (manual).
- * Na TV é sempre automático: sem `duration`, usa a estimativa.
+ * Seconds the slide stays on screen; 0 = no timer (manual).
+ * On TV it is always automatic: without `duration`, it uses the estimate.
  */
 export function slideDuration(s: Slide, interval: unknown, tv: boolean): number {
   if (isManual(interval) && !tv) return 0;
   return s.duration > 0 ? s.duration : estimateDuration(s);
 }
 
-/** Próximo índice (circular). */
+/** Next index (circular). */
 export const nextIndex = (i: number, n: number): number => (n <= 0 ? 0 : (i + 1) % n);
 export const prevIndex = (i: number, n: number): number => (n <= 0 ? 0 : (i - 1 + n) % n);
 
 /**
- * Posição no novo conjunto: mesmo `id` se ainda existe; senão o slide anterior/seguinte
- * mais próximo (do antigo) que sobreviveu; senão o índice limitado ao tamanho.
+ * Position in the new set: same `id` if it still exists; otherwise the nearest previous/next
+ * slide (from the old one) that survived; otherwise the index clamped to the size.
  */
 export function preserveIndex(prev: readonly Pick<Slide, "id">[], idx: number, next: readonly Pick<Slide, "id">[]): number {
   if (!next.length) return 0;
@@ -112,11 +112,11 @@ export function preserveIndex(prev: readonly Pick<Slide, "id">[], idx: number, n
 export const remainingSeconds = (durationS: number, elapsedMs: number): number =>
   Math.max(0, durationS - elapsedMs / 1000);
 
-/** Fração 0..1 do tempo do slide já decorrida (0 sem timer). */
+/** Fraction 0..1 of the slide time already elapsed (0 without a timer). */
 export const progressFraction = (durationS: number, elapsedMs: number): number =>
   durationS > 0 ? Math.min(1, Math.max(0, elapsedMs / (durationS * 1000))) : 0;
 
-/** Soma `dtMs` ao tempo decorrido; ao esgotar, avança (circular) e zera. Pausado/manual não conta. */
+/** Adds `dtMs` to the elapsed time; when exhausted, advances (circular) and resets. Paused/manual doesn't count. */
 export function tick(
   st: { idx: number; elapsed: number },
   dtMs: number,
@@ -130,10 +130,10 @@ export function tick(
   return { idx: st.idx, elapsed };
 }
 
-/** Classe de tamanho do título: nível 1 maior, 6 menor; intro sem título. */
+/** Title size class: level 1 largest, 6 smallest; intro has no title. */
 export const titleSizeClass = (level: number): string => `lvl-${Math.min(6, Math.max(1, level || 1))}`;
 
-/** Chave i18n do intervalo do formulário -> valor de config; null = inválido. */
+/** i18n key of the form interval -> config value; null = invalid. */
 export function parseIntervalInput(v: string): SlidesInterval | null {
   if (v === "auto" || v === "manual") return v;
   const n = Math.floor(Number(v));
@@ -142,7 +142,7 @@ export function parseIntervalInput(v: string): SlidesInterval | null {
 
 export interface OutlineSection { level: number; title: string; ref: string; ordinal: number; words: number }
 
-/** Saneia `sections` do md-outline. */
+/** Sanitizes the md-outline `sections`. */
 export function parseOutline(raw: unknown): OutlineSection[] {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((r): OutlineSection[] => {

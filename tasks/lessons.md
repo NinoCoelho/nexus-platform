@@ -1,60 +1,60 @@
-# Lições (nexus-platform)
+# Lessons (nexus-platform)
 
-- **Consumidor mínimo de SSE DEVE filtrar por tipo de evento.** Concatenar qualquer
-  frame que tenha `text` vaza o `thinking` (reasoning de GLM/DeepSeek) como resposta
-  no chat. O nexus separa `delta` de `thinking` — a UI segue o contrato, não "qualquer
-  campo com texto".
-- **`| tail` em pipeline engole o exit code** — encadear commit/push depois de
-  `pytest | tail` commita suíte vermelha. Usar `pytest ...; test ${PIPESTATUS[0]} -eq 0`
-  ou rodar o gate em comando separado.
-- **Chamada LLM de teste com max_tokens pequeno em modelo reasoning (GLM)** gasta
-  tudo no `reasoning_content` e o `content` vem vazio — não é bug de transporte.
-- **O nexus do platform vive em `core/src/nexus`** (motor legado transitório) — o
-  repo `nexus` externo é blueprint. O `platform_core` é o core novo; o portão
-  (`tests/test_conformance.py`) vale só pra ele. Se um worker travar/baixar
-  modelos, confira a branch do REPO do platform (`main`) e o `uv sync` da raiz.
-- **Tokens JWT expiram (15–30min)** — em teste manual, sempre faça login de novo
-  depois de reiniciar o gateway; 401 em rota antiga é token velho, não quebra nova.
-- **`uv sync` dentro de um diretório-membro do workspace PODA os pacotes dos outros
-  membros.** O server declara `nexus-platform-worker` como dependência (o gateway
-  spawniza o worker no mesmo venv) justamente pra isso. Full-sync sempre da raiz.
-- **Agente em beco sem saída: parar após 2 falhas.** O `terminal` do agente roda em sandbox
-  que não enxerga o vault; sondar portas de `host.docker.internal` não resolve. Zips do vault
-  abrem com `vault_read` (`extract=true`). Sub-agentes não têm `terminal`/`ask_user`.
-- **Edite `core/src/platform_core/`, nunca `core/src/nexus/`.** O worker/servidor só
-  importam `platform_core`; `nexus` é o motor legado congelado. Uma feature feita no
-  legado (zip no `vault_read`) não teve efeito algum. Ver `CLAUDE.md` da raiz.
+- **A minimal SSE consumer MUST filter by event type.** Concatenating any frame that
+  has `text` leaks `thinking` (GLM/DeepSeek reasoning) into the chat as the answer.
+  nexus separates `delta` from `thinking` — the UI follows the contract, not "any
+  field with text".
+- **`| tail` in a pipeline swallows the exit code** — chaining commit/push after
+  `pytest | tail` commits a red suite. Use `pytest ...; test ${PIPESTATUS[0]} -eq 0`
+  or run the gate as a separate command.
+- **A test LLM call with a small max_tokens on a reasoning model (GLM)** spends
+  everything on `reasoning_content` and `content` comes back empty — it is not a transport bug.
+- **The platform's nexus lives in `core/src/nexus`** (transitional legacy engine) — the
+  external `nexus` repo is a blueprint. `platform_core` is the new core; the gate
+  (`tests/test_conformance.py`) applies only to it. If a worker hangs/downloads
+  models, check the platform REPO's branch (`main`) and the root `uv sync`.
+- **JWT tokens expire (15–30min)** — in manual testing, always log in again
+  after restarting the gateway; a 401 on an old route is a stale token, not a new breakage.
+- **`uv sync` inside a workspace member directory PRUNES the other members'
+  packages.** The server declares `nexus-platform-worker` as a dependency (the gateway
+  spawns the worker in the same venv) precisely for this. Always full-sync from the root.
+- **Agent in a dead end: stop after 2 failures.** The agent's `terminal` runs in a sandbox
+  that cannot see the vault; probing `host.docker.internal` ports does not help. Vault zips
+  open with `vault_read` (`extract=true`). Sub-agents have no `terminal`/`ask_user`.
+- **Edit `core/src/platform_core/`, never `core/src/nexus/`.** The worker/server only
+  import `platform_core`; `nexus` is the frozen legacy engine. A feature built in the
+  legacy tree (zip in `vault_read`) had no effect at all. See the root `CLAUDE.md`.
 
-## Truncamento `[length]` com tool call cortada (2026-12-15)
-- `auto_continue_max` só retoma texto; tool call cortada no meio do JSON ou turno sem texto caía direto no banner (`auto_continue=0` no log). Ex.: salvar skill grande num único `skill_manage`.
-- Fix: `_maybe_split_retry` (`[agent].length_retry_max`) descarta a call parcial e pede para refazer em partes; prompt orienta `create` enxuto + `patch`.
-- Ao ver `turn ended truncated` no log, olhe `auto_continue=` e `reply_len=` primeiro. `DEFAULT_MAX_OUTPUT_TOKENS` (8192) fica de propósito: subir arrisca 400 em APIs estritas.
+## `[length]` truncation with a cut-off tool call (2026-12-15)
+- `auto_continue_max` only resumes text; a tool call cut off mid-JSON, or a turn without text, went straight to the banner (`auto_continue=0` in the log). E.g.: saving a large skill in a single `skill_manage`.
+- Fix: `_maybe_split_retry` (`[agent].length_retry_max`) discards the partial call and asks for it to be redone in parts; the prompt steers toward a lean `create` + `patch`.
+- When you see `turn ended truncated` in the log, look at `auto_continue=` and `reply_len=` first. `DEFAULT_MAX_OUTPUT_TOKENS` (8192) stays on purpose: raising it risks a 400 on strict APIs.
 
-## Licenciamento: nexus-platform é source-available, NÃO open source (atualizado 2026-12-18)
-- A **nexus-platform** é source-available (Nexus Community License; gratuita para uso pessoal, educacional, pesquisa e avaliação; uso comercial exige Licença Comercial). Repo público: github.com/NinoCoelho/nexus-platform. O repo legado **nexus** está sob BSL 1.1, também não é OSI open source.
-- Em material público nunca dizer "open source" (só como negação explícita). Linkar o repo da platform é permitido; resumir os termos e remeter ao `LICENSE`, sem prazos/números (o LICENSE ainda é rascunho em revisão jurídica). "Self-hosted" ≠ open source.
-- Antes de publicar texto sobre a plataforma, rode grep por `open.?source|github|license`.
+## Licensing: nexus-platform is source-available, NOT open source (updated 2026-12-18)
+- **nexus-platform** is source-available (Nexus Community License draft; free for personal, educational, research and evaluation use; commercial use requires a Commercial License). Public repo: github.com/NinoCoelho/nexus-platform. The legacy **nexus** repo is under the Business Source License 1.1 (change date 2040-05-04 → Apache-2.0); until then it is not OSI open source either, and the legacy project is NOT open source.
+- Never say "open source" in public material (only as an explicit negation). Linking the platform repo is allowed (the repo is public, no longer "proprietary, never mention it"); summarize the terms and point to `LICENSE`, without deadlines/numbers (the LICENSE is still a draft under legal review). "Self-hosted" ≠ open source.
+- Before publishing text about the platform, grep for `open.?source|github|license`.
 
-## Workflows: definição vive no vault (2026-12-17)
-- Correção do usuário: o YAML de workflow fica no **vault**, como kanban/calendário/skills. SQLite guarda só estado de execução (`workflow_runs`, `workflow_stage_events`) e índices derivados reconstruíveis.
-- Regra geral: conteúdo editável por humano/agente → vault; estado de runtime → SQLite. Não criar store paralelo para definições.
-- O `core/CLAUDE.md` (legado) registra que um engine de workflows foi removido de propósito (triplicava heartbeat + calendário). Ao reintroduzir, não duplicar scheduler: cron deve delegar a heartbeats e o executor não pode ter loop próprio de agendamento.
+## Workflows: the definition lives in the vault (2026-12-17)
+- User correction: the workflow YAML lives in the **vault**, like kanban/calendar/skills. SQLite holds only execution state (`workflow_runs`, `workflow_stage_events`) and rebuildable derived indexes.
+- General rule: human/agent-editable content → vault; runtime state → SQLite. Do not create a parallel store for definitions.
+- The (legacy) `core/CLAUDE.md` records that a workflows engine was removed on purpose (it tripled heartbeat + calendar). When reintroducing, do not duplicate the scheduler: cron must delegate to heartbeats and the executor must not have its own scheduling loop.
 
-## Validador não pode aceitar tipo sem handler (2026-12-17)
-- `subflow` passava na validação mas não tinha handler (falhava só em runtime); triggers `calendar`/`channel` tiveram o mesmo risco.
-- Regra: ao adicionar um tipo de stage/trigger ao validador, adicionar o handler e um teste de execução no mesmo commit; o que não tem handler deve ser rejeitado com "ainda não disponível".
-- O `core/CLAUDE.md` deixou de dizer que workflows não devem ser reintroduzidos: só o motor legado segue removido; o do `platform_core` é decisão do dono.
+## The validator must not accept a type without a handler (2026-12-17)
+- `subflow` passed validation but had no handler (it only failed at runtime); `calendar`/`channel` triggers had the same risk.
+- Rule: when adding a stage/trigger type to the validator, add the handler and an execution test in the same commit; anything without a handler must be rejected with "not available yet".
+- `core/CLAUDE.md` no longer says workflows must not be reintroduced: only the legacy engine remains removed; the `platform_core` one is the owner's decision.
 
-## Árvore compartilhada: outra sessão troca de branch no meio do trabalho (2026-12-17)
-- Sintoma: commits da Fase 2 caíram na `main` e os da Fases 0/1 ficaram só na `feat/workflows`; as rotas novas "sumiram" do working tree (a tree era da `main`).
-- Causa: outra sessão do Claude fez `git checkout main` no mesmo diretório entre dois commits meus. Também já tinha acontecido um `merge`/`stash` alheio revertendo edições não commitadas.
-- Regras: (1) rode `git branch --show-current` e `git log --oneline -3` imediatamente antes de CADA commit; (2) após commitar, confira que o commit está na branch esperada; (3) se o HEAD mudou, NÃO troque de branch (a outra sessão depende dela): traga os commits com `git diff X^ X | git apply --cached` + `git commit -C X` e depois `git apply` no working tree, que não toca nos arquivos dos outros; (4) commite cedo e em pedaços pequenos; (5) em testes com servidor local, nunca use a porta do gateway real (18900): use portas próprias e confira com `lsof` quem está escutando.
+## Shared tree: another session switches branches mid-work (2026-12-17)
+- Symptom: Phase 2 commits landed on `main` and Phases 0/1 stayed only on `feat/workflows`; the new routes "vanished" from the working tree (the tree was `main`'s).
+- Cause: another Claude session ran `git checkout main` in the same directory between two of my commits. A foreign `merge`/`stash` had also already reverted uncommitted edits before.
+- Rules: (1) run `git branch --show-current` and `git log --oneline -3` immediately before EVERY commit; (2) after committing, confirm the commit is on the expected branch; (3) if HEAD changed, do NOT switch branches (the other session depends on it): bring the commits over with `git diff X^ X | git apply --cached` + `git commit -C X` and then `git apply` on the working tree, which does not touch other sessions' files; (4) commit early and in small pieces; (5) in tests with a local server, never use the real gateway's port (18900): use your own ports and check with `lsof` who is listening.
 
-## Bot Ops dando voltas: causa raiz estava na fonte, não na persona (2026-12-17)
-- Sintoma: Ops (GLM flash) usou 18 tool calls para "update the server + oracle satellites" (esperado 4–7); refinar a persona 2x não resolveu.
-- Causas: (1) o Master escreve persona sem contrato com as tools da plataforma (hábitos genéricos: ssh/tailscale, "check first", "declare target", vault); (2) `list_devices` era citada pelo prompt global mas ficava escondida atrás de `tool_search`; (3) `tool_search(query=)` ignorava tools já advertised, o que lia como "não existe"; (4) o repeat_guard só pegava chamadas idênticas.
-- Regras: (a) toda tool que o prompt global manda chamar precisa estar no core set (modelos flash não convertem schema-em-texto em chamada); (b) persona gerada por agente segue a skill `bot-builder` e descreve o papel, não caminhos de acesso que a plataforma já resolve; (c) corrija na fonte do problema, não reescreva a saída do Master à mão; (d) busca de tools deve responder "já disponível" em todos os caminhos (`names=` e `query=`).
+## Bot Ops going in circles: the root cause was at the source, not the persona (2026-12-17)
+- Symptom: Ops (GLM flash) used 18 tool calls for "update the server + oracle satellites" (expected 4–7); refining the persona twice did not fix it.
+- Causes: (1) the Master writes personas without a contract with the platform's tools (generic habits: ssh/tailscale, "check first", "declare target", vault); (2) `list_devices` was cited by the global prompt but hidden behind `tool_search`; (3) `tool_search(query=)` ignored already-advertised tools, which read as "does not exist"; (4) repeat_guard only caught identical calls.
+- Rules: (a) every tool the global prompt tells the agent to call must be in the core set (flash models do not turn schema-in-text into a call); (b) an agent-generated persona follows the `bot-builder` skill and describes the role, not access paths the platform already resolves; (c) fix the source of the problem, do not rewrite the Master's output by hand; (d) tool search must answer "already available" on every path (`names=` and `query=`).
 
-## Controle do desktop: o "funcionou" enganou quatro vezes (2026-12-18)
-- Sintomas e causas: (1) o bot repetia `terminal` e dizia ter a tool: stubs registrados pelo worker depois de `build_tool_registry` eram filtrados do core set (`_CORE` calculado cedo); (2) o gate recusava todos os modelos: a verdade de "vision" na plataforma é a flag `models.vision` do gateway, não o catálogo do core; (3) o banner não saía ao Parar: o `on_window_event` global impedia o fechamento de QUALQUER janela; (4) a aprovação não aparecia: com `confirm_live_mutable` desligado o fluxo de confirmação nem dispara.
-- Regras: (a) tool que o host registra tarde entra em `_HOST_LATE_CORE` (com teste que falha sem isso); (b) capacidade de modelo na plataforma vem do gateway (`NEXUS_LLM_VISION_MODELS`), nunca do catálogo local; (c) handler de janela do Tauri vale para todas: escope por label; (d) "estrito" não quer dizer "sempre pergunta": leia o código que decide; (e) um teste ponta a ponta só vale depois de conferir no audit log QUAL tool rodou (um "sucesso" via osascript não testou nada); (f) teste ao vivo que captura a tela escreve a imagem em /tmp: apague logo.
+## Desktop control: "it worked" fooled us four times (2026-12-18)
+- Symptoms and causes: (1) the bot kept repeating `terminal` and claiming to have the tool: stubs registered by the worker after `build_tool_registry` were filtered out of the core set (`_CORE` computed too early); (2) the gate refused every model: the source of truth for "vision" on the platform is the gateway's `models.vision` flag, not the core catalog; (3) the banner did not go away on Stop: the global `on_window_event` prevented ANY window from closing; (4) the approval never showed up: with `confirm_live_mutable` off the confirmation flow does not even fire.
+- Rules: (a) a tool the host registers late goes into `_HOST_LATE_CORE` (with a test that fails without it); (b) model capability on the platform comes from the gateway (`NEXUS_LLM_VISION_MODELS`), never from the local catalog; (c) a Tauri window handler applies to all windows: scope it by label; (d) "strict" does not mean "always asks": read the code that decides; (e) an end-to-end test only counts after checking the audit log for WHICH tool ran (a "success" via osascript tested nothing); (f) a live test that captures the screen writes the image to /tmp: delete it right away.

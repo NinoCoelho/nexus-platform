@@ -3,11 +3,11 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Helper único para avisos nativos e sons, respeitando as preferências de
-// Configurações › Notificações (`nxp-notif-prefs`).
+// Single helper for native notices and sounds, respecting the preferences in
+// Settings › Notifications (`nxp-notif-prefs`).
 import { getNotifPrefs } from "../settings/prefs";
 
-/** Aviso nativo: só se habilitado, permitido pelo navegador e com a aba fora de foco. */
+/** Native notice: only if enabled, allowed by the browser and with the tab unfocused. */
 export function notifyDesktop(title: string, body?: string, onClick?: () => void): void {
   if (!getNotifPrefs().desktop) return;
   if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
@@ -20,7 +20,7 @@ export function notifyDesktop(title: string, body?: string, onClick?: () => void
   }
 }
 
-/** Bip curto via WebAudio; só se o som estiver habilitado. */
+/** Short beep via WebAudio; only if sound is enabled. */
 export function playNotifSound(): void {
   if (!getNotifPrefs().sound) return;
   try {

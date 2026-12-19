@@ -3,10 +3,10 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Erros da API com `code` estável (+ `params`) para a UI traduzir.
+"""API errors with a stable `code` (+ `params`) for the UI to translate.
 
-`detail` continua sendo uma frase curta em inglês (log e fallback); o web mapeia
-`code` → `err.<code>` no idioma do usuário. Nunca case por texto de `detail`.
+`detail` remains a short sentence in English (log and fallback); the web maps
+`code` → `err.<code>` in the user's language. Never match on the text of `detail`.
 """
 
 from __future__ import annotations

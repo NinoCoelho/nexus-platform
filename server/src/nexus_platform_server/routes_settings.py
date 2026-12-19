@@ -3,12 +3,12 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""/admin/settings — configuração global (da organização) entregue aos workers.
+"""/admin/settings — global (organization) configuration delivered to the workers.
 
-Hoje: ``voice`` (STT/TTS). O valor mora em ``global_settings`` e chega ao core
-pelo estado vivo (``capability-state.json``, seção ``global``), onde
-``platform_core.config_file.apply_host_voice`` o sobrepõe à config do usuário.
-Só as chaves presentes são sobrepostas — o resto continua do usuário.
+Today: ``voice`` (STT/TTS). The value lives in ``global_settings`` and reaches the core
+via the live state (``capability-state.json``, ``global`` section), where
+``platform_core.config_file.apply_host_voice`` overlays it on the user's config.
+Only the keys present are overlaid — the rest stays with the user.
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ class TTSSettings(BaseModel):
 
 
 class VoiceSettings(BaseModel):
-    """Chave ausente/``null`` = o admin não controla (segue o usuário)."""
+    """Missing/``null`` key = the admin does not control it (follows the user)."""
 
     model_config = ConfigDict(extra="forbid")
     transcription: TranscriptionSettings | None = None
@@ -112,7 +112,7 @@ class SearchProvider(BaseModel):
 
 
 class SearchSettings(BaseModel):
-    """Busca na web: ausente = o usuário decide; ``providers`` substitui a lista."""
+    """Web search: missing = the user decides; ``providers`` replaces the list."""
 
     model_config = ConfigDict(extra="forbid")
     enabled: bool | None = None
@@ -136,7 +136,7 @@ def put_search(payload: SearchSettings, request: Request) -> dict[str, Any]:
 
 
 class AgentLimits(BaseModel):
-    """Limites do agente fixados pela organização (temperature segue pessoal)."""
+    """Agent limits fixed by the organization (temperature stays personal)."""
 
     model_config = ConfigDict(extra="forbid")
     max_iterations: int | None = Field(default=None, ge=1, le=200)

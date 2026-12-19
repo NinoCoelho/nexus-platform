@@ -5,8 +5,8 @@
  * Commercial use requires a separate license.
  */
 
-/* Primitivas do editor de workflows: Drawer, Tabs, Popover/Combobox, formulário de schema,
-   variáveis, condição e agenda. Só tokens do tema (claro/escuro/temas). */
+/* Workflow editor primitives: Drawer, Tabs, Popover/Combobox, schema form,
+   variables, condition and schedule. Theme tokens only (light/dark/themes). */
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .mono { font-family: var(--font-mono); }
@@ -26,7 +26,7 @@
 .drawer-body { flex: 1; overflow: auto; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-4); }
 .drawer-foot { padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); display: flex; gap: var(--space-2); justify-content: flex-end; }
 
-/* Tabs: a lista usa o `.tabs`/`.tab` do design system (components.css); aqui só o painel e o selo */
+/* Tabs: the list uses the design system's `.tabs`/`.tab` (components.css); here only the panel and the badge */
 .uitabs { display: flex; flex-direction: column; }
 .tab-badge { margin-left: var(--space-1); background: var(--accent-subtle); color: var(--accent); border-radius: var(--radius-pill); font-size: var(--text-xs); padding: 0 6px; }
 .tab:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -48,7 +48,7 @@
 .cbx-opt.disabled { opacity: .5; cursor: default; }
 .cbx-empty { padding: var(--space-3); color: var(--text-muted); font-size: var(--text-sm); margin: 0; }
 
-/* Schema form / variáveis */
+/* Schema form / variables */
 .sform { display: flex; flex-direction: column; gap: var(--space-3); }
 .sform .sform { padding-left: var(--space-3); border-left: 2px solid var(--border); }
 .var-field { display: flex; gap: var(--space-1); align-items: flex-start; }
@@ -59,7 +59,7 @@
 .list-row { display: flex; gap: var(--space-1); align-items: flex-start; }
 .list-row > .var-field { flex: 1; }
 
-/* Condição */
+/* Condition */
 .cond { display: flex; flex-direction: column; gap: var(--space-2); }
 .cond-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--space-1); align-items: center; }
 .cond-actions { display: flex; justify-content: space-between; }
@@ -73,7 +73,7 @@
 .cron-summary { margin: 0; font-weight: 600; }
 .cron-next { margin: 0; padding-left: var(--space-4); color: var(--text-secondary); font-size: var(--text-sm); }
 
-/* Editor v2: barra, corpo (canvas + drawer), nós e arestas */
+/* Editor v2: bar, body (canvas + drawer), nodes and edges */
 .wfe { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
 .wfe-bar { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--border); background: var(--surface); }
 .wfe-name { font: inherit; font-weight: 600; font-size: var(--text-md); background: transparent; border: 1px solid transparent; border-radius: var(--radius-control); padding: 4px var(--space-2); min-width: 160px; color: var(--text); }
@@ -151,7 +151,7 @@
 .wfx-edge-plus { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--elevated); color: var(--accent); cursor: pointer; line-height: 1; opacity: 0; font-size: 13px; padding: 0; }
 .wfx-edge-label:hover .wfx-edge-plus, .wfx-edge-plus:focus-visible { opacity: 1; }
 
-/* Fase 4: teste, gate no nó, erro no nó, árvore JSON, histórico */
+/* Phase 4: test, node gate, node error, JSON tree, history */
 .wfx-node-err { margin-top: 4px; font-size: var(--text-xs); color: var(--danger); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wfx-gate { display: flex; gap: var(--space-1); margin-top: var(--space-2); }
 .wf-banner.warn { color: var(--warning); background: var(--warning-bg); border-radius: var(--radius-control); margin: 0; }

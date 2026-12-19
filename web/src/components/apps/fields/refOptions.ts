@@ -75,7 +75,7 @@ export function summarizeRow(
   const id = String(row[pkName] ?? row._id ?? "");
   if (!labelField) return id;
   const labelVal = String(row[labelField.name] ?? "").trim();
-  // O nome basta para o usuário; o id (hash) só aparece quando não há rótulo.
+  // The name is enough for the user; the id (hash) only appears when there is no label.
   return labelVal || id;
 }
 

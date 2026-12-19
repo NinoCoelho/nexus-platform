@@ -4,9 +4,9 @@
 // Commercial use requires a separate license.
 
 /**
- * RichMarkdown — markdown + GFM com diagramas mermaid, gráficos (```chart),
- * blocos de código com botão de copiar e links `[[wiki]]` / `vault://`.
- * Mermaid e recharts são carregados sob demanda.
+ * RichMarkdown — markdown + GFM with mermaid diagrams, charts (```chart),
+ * code blocks with a copy button and `[[wiki]]` / `vault://` links.
+ * Mermaid and recharts are loaded on demand.
  */
 import { Children, Suspense, isValidElement, lazy, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
@@ -23,7 +23,7 @@ const ChartBlock = lazy(() => import("./ChartBlock"));
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 
-/** Converte `[[nota]]`/`[[nota|rótulo]]` em links vault://, fora de código. */
+/** Converts `[[note]]`/`[[note|label]]` into vault:// links, outside code. */
 function wikiToLinks(text: string): string {
   if (!text.includes("[[")) return text;
   const lines = text.split("\n");
@@ -37,7 +37,7 @@ function wikiToLinks(text: string): string {
         return line;
       }
       if (fence || !line.includes("[[")) return line;
-      // preserva spans de `código` inline
+      // preserves inline `code` spans
       return line
         .split(/(`[^`]*`)/)
         .map((part, i) =>
@@ -52,7 +52,7 @@ function wikiToLinks(text: string): string {
     .join("\n");
 }
 
-/** Offset (no texto) do início de um fence ainda aberto no fim do texto, ou -1. */
+/** Offset (in the text) of the start of a fence still open at the end of the text, or -1. */
 function openFenceStart(text: string): number {
   let fence: string | null = null;
   let start = -1;
@@ -96,7 +96,7 @@ function textOf(node: ReactNode): string {
   return Children.toArray(node).map((c) => (typeof c === "string" || typeof c === "number" ? String(c) : isValidElement(c) ? textOf((c as ReactElement<{ children?: ReactNode }>).props.children) : "")).join("");
 }
 
-/** Inverte `[ ]`↔`[x]` na linha (0-based) indicada; devolve o texto inalterado se não for tarefa. */
+/** Flips `[ ]`↔`[x]` on the given (0-based) line; returns the text unchanged if it is not a task. */
 export function toggleTaskLine(md: string, line: number): string {
   const lines = md.split("\n");
   const l = lines[line];
@@ -111,7 +111,7 @@ export function RichMarkdown({ text, onVaultLink, onProposeCharts, onToggleTask 
   text: string;
   onVaultLink?: (path: string) => void;
   onProposeCharts?: (table: MdTable) => void;
-  /** Quando presente, os checkboxes de tarefa ficam clicáveis; recebe a linha (0-based) do item. */
+  /** When present, task checkboxes are clickable; receives the item (0-based) line. */
   onToggleTask?: (line: number) => void;
 }) {
   const { t, lang } = useT();
@@ -168,7 +168,7 @@ export function RichMarkdown({ text, onVaultLink, onProposeCharts, onToggleTask 
       const lang = /language-([\w-]+)/.exec(props?.className ?? "")?.[1]?.toLowerCase();
       const plain = <CodeBlock>{children}</CodeBlock>;
       if (!lang || !props) return plain;
-      // fence ainda aberto (streaming): mostra como código até fechar
+      // fence still open (streaming): show as code until it closes
       if (openAt >= 0 && node?.position?.start.offset === openAt) return plain;
       const code = textOf(props.children).replace(/\n$/, "");
       if (lang === "mermaid") {

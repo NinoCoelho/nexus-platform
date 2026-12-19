@@ -3,19 +3,19 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Política do host (gateway) lida pelo worker: permissões do grupo e config global.
+"""Host (gateway) policy read by the worker: group permissions and global config.
 
-O gateway grava, no mesmo arquivo de estado vivo das capabilities
-(``NEXUS_PLATFORM_CAPABILITY_STATE``), duas seções extras:
+The gateway writes, into the same live state file as the capabilities
+(``NEXUS_PLATFORM_CAPABILITY_STATE``), two extra sections:
 
-* ``features`` — permissões do grupo do usuário (``can_voice``,
-  ``can_yolo_session``, ``can_yolo_jobs``…). Chave ausente = o host não opinou.
-* ``global`` — config de infraestrutura definida pelo admin (``voice``), que
-  sobrepõe o que o usuário tenha no próprio ``config.toml``.
+* ``features`` — the user's group permissions (``can_voice``,
+  ``can_yolo_session``, ``can_yolo_jobs``…). Missing key = the host has no opinion.
+* ``global`` — infrastructure config set by the admin (``voice``), which
+  overrides whatever the user has in their own ``config.toml``.
 
-Sem o arquivo (core standalone / testes) nada é restrito nem sobreposto.
-O arquivo é re-lido quando mtime/tamanho mudam, então mudar o grupo vale no
-próximo turno, sem respawn.
+Without the file (standalone core / tests) nothing is restricted or overridden.
+The file is re-read when mtime/size change, so changing the group takes effect on the
+next turn, with no respawn.
 """
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ def _state() -> dict[str, Any]:
 
 
 def feature_allowed(key: str) -> bool:
-    """O grupo permite ``key``? Sem opinião do host → permitido (standalone)."""
+    """Does the group allow ``key``? No host opinion → allowed (standalone)."""
     features = _state().get("features")
     if not isinstance(features, dict) or key not in features:
         return True
@@ -63,7 +63,7 @@ def feature_allowed(key: str) -> bool:
 
 
 def features() -> dict[str, bool]:
-    """Snapshot das permissões que o host declarou (para a UI)."""
+    """Snapshot of the permissions the host declared (for the UI)."""
     raw = _state().get("features")
     if not isinstance(raw, dict):
         return {}
@@ -71,7 +71,7 @@ def features() -> dict[str, bool]:
 
 
 def global_section(name: str) -> dict[str, Any] | None:
-    """Config global do admin para ``name`` (ex.: ``voice``), ou ``None``."""
+    """Admin's global config for ``name`` (e.g. ``voice``), or ``None``."""
     section = _state().get("global")
     if not isinstance(section, dict):
         return None
@@ -80,15 +80,15 @@ def global_section(name: str) -> dict[str, Any] | None:
 
 
 def managed() -> bool:
-    """Há um gateway governando este worker (estado vivo presente)?"""
+    """Is a gateway governing this worker (live state present)?"""
     return bool(os.environ.get(CAPABILITY_STATE_ENV)) and bool(_state())
 
 
-# Ramos de /api/config que são infraestrutura da organização: com gateway, o
-# usuário não os grava (provedores/modelos vêm do catálogo do admin).
+# /api/config branches that are organization infrastructure: with a gateway, the
+# user does not write them (providers/models come from the admin's catalog).
 ADMIN_ONLY_CONFIG_BRANCHES = ("providers", "models", "delegate", "browser")
 
-# Limites do agente que o admin pode fixar (temperature segue pessoal).
+# Agent limits the admin can pin (temperature stays personal).
 AGENT_LIMIT_KEYS = (
     "max_iterations",
     "max_iterations_scheduled",
@@ -103,8 +103,8 @@ AGENT_LIMIT_KEYS = (
 )
 
 
-# Voz é só do admin quando há gateway: estas chaves nunca vêm do config.toml do
-# usuário; sem valor do admin vale o padrão do sistema (config_schema).
+# Voice is admin-only when there is a gateway: these keys never come from the user's
+# config.toml; without an admin value the system default applies (config_schema).
 VOICE_ADMIN_KEYS: dict[str, tuple[str, ...]] = {
     "transcription": ("mode", "model", "language", "device", "compute_type"),
     "tts": ("enabled", "ack_enabled"),
@@ -112,10 +112,10 @@ VOICE_ADMIN_KEYS: dict[str, tuple[str, ...]] = {
 
 
 def voice_overrides(section: str, defaults: dict[str, Any]) -> dict[str, Any]:
-    """Valores de voz impostos ao usuário: padrão do sistema + o que o admin definiu.
+    """Voice values imposed on the user: system default + what the admin set.
 
-    ``defaults`` são os valores de fábrica do ramo (``Model().model_dump()``).
-    Fora de um gateway (standalone) devolve ``{}`` — o usuário segue livre.
+    ``defaults`` are the branch's factory values (``Model().model_dump()``).
+    Outside a gateway (standalone) returns ``{}`` — the user stays free.
     """
     if not managed():
         return {}

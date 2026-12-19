@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""host_policy: permissões de grupo + voz global lidas do estado vivo do gateway."""
+"""host_policy: group permissions + global voice read from the gateway live state."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def test_feature_flags_from_state(state_file) -> None:
     state_file({"features": {"can_voice": False, "can_yolo_session": True}})
     assert not host_policy.feature_allowed("can_voice")
     assert host_policy.feature_allowed("can_yolo_session")
-    assert host_policy.feature_allowed("can_unknown")  # sem opinião → permitido
+    assert host_policy.feature_allowed("can_unknown")  # no opinion → allowed
 
 
 def test_global_voice_overrides_user_config(state_file) -> None:
@@ -51,7 +51,7 @@ def test_global_voice_overrides_user_config(state_file) -> None:
     eff = apply_host_voice(cfg)
     assert eff.transcription.mode == "remote"
     assert eff.transcription.remote.base_url == "http://stt"
-    assert eff.transcription.remote.model == cfg.transcription.remote.model  # não sobreposto
+    assert eff.transcription.remote.model == cfg.transcription.remote.model  # not overridden
     assert eff.tts.ack_model == "fast"
     assert cfg.transcription.mode == "local"  # original intacto
 
@@ -70,7 +70,7 @@ def test_global_agent_limits_and_search_override(state_file) -> None:
     eff = apply_host_voice(cfg)
     assert eff.agent.max_iterations == 7
     assert eff.agent.prompt_cache is False
-    assert eff.agent.temperature == cfg.agent.temperature  # fora da lista: segue o usuário
+    assert eff.agent.temperature == cfg.agent.temperature  # not in the list: follows the user
     assert eff.search.enabled is False
     assert [p.type for p in eff.search.providers] == ["tavily"]
     assert cfg.agent.max_iterations != 7  # original intacto
@@ -86,13 +86,13 @@ def test_managed_and_admin_branches(state_file, monkeypatch) -> None:
 
 
 def test_voice_is_admin_only_when_managed(state_file) -> None:
-    """Com gateway, o usuário não controla voz: vale o padrão do sistema + o que o admin definiu."""
+    """With a gateway the user does not control voice: system default + what the admin set applies."""
     state_file({"features": {}, "global": {"voice": {"tts": {"ack_enabled": False}}}})
     cfg = default_config()
-    cfg.transcription.language = "xx"  # tentativa do usuário
+    cfg.transcription.language = "xx"  # user attempt
     cfg.tts.enabled = False
     eff = apply_host_voice(cfg)
-    assert eff.transcription.language is None  # padrão do sistema, não o do usuário
+    assert eff.transcription.language is None  # system default, not the user one
     assert eff.tts.enabled is True
     assert eff.tts.ack_enabled is False  # definido pelo admin
 

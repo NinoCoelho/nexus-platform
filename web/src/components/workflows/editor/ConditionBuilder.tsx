@@ -15,7 +15,7 @@ interface Props { value: string | undefined; onChange: (expr: string | undefined
 
 const strip = (token: string) => token.replace(/^\$\{|\}$/g, "");
 
-/** Condição de execução (`run_if`) montada em linhas. Expressões fora do subconjunto geram o campo avançado. */
+/** Run condition (`run_if`) built from rows. Expressions outside the subset produce the advanced field. */
 export function ConditionBuilder({ value, onChange, variables }: Props) {
   const { t } = useT();
   const parsed = useMemo(() => fromExpression(value), [value]);

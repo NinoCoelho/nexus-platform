@@ -3,9 +3,9 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Sessões de autenticação — padrão do admin: busca na toolbar, linha
-// clicável abre o diálogo de detalhe, revogação fica como ícone na linha
-// com ConfirmDialog.
+// Authentication sessions — admin pattern: search in the toolbar, clickable
+// row opens the detail dialog, revocation stays as an icon on the row
+// with ConfirmDialog.
 
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api";

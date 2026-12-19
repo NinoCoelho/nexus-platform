@@ -3,12 +3,12 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""WorkerHandle — a cara do processo do usuário para o control plane.
+"""WorkerHandle — the user process's face for the control plane.
 
-Dados vivos do worker (Popen, token efêmero, UDS, streams ativos), o client
-HTTP sobre o socket unix e a sonda de prontidão do spawn. Sem política: quem
-decide spawnar/evictar é o supervisor; este módulo só sabe conversar com um
-worker que já existe.
+Live worker data (Popen, ephemeral token, UDS, active streams), the HTTP
+client over the unix socket and the spawn readiness probe. No policy: whoever
+decides to spawn/evict is the supervisor; this module only knows how to talk to a
+worker that already exists.
 """
 
 from __future__ import annotations
@@ -34,19 +34,18 @@ class WorkerHandle:
     started_at: float
     last_active: float = field(default_factory=time.monotonic)
     active_streams: int = 0
-    # True só depois do /health responder. O handle é registrado ANTES (o worker
-    # chama o gateway com o token ainda no boot), então quem chega durante o spawn
-    # não pode pegá-lo pela via rápida do ensure().
+    # True only after /health answers. The handle is registered BEFORE (the worker
+    # calls the gateway with the token while still booting), so whoever arrives during spawn
+    # must not take it via ensure()'s fast path.
     ready: bool = False
-    # (name, updated_at) das credenciais que o worker tem em memória — None até a 1ª reconciliação.
+    # (name, updated_at) of the credentials the worker holds in memory — None until the 1st reconciliation.
     cred_fingerprint: str | None = None
 
 
 def make_client(uds_path: str) -> httpx.AsyncClient:
-    """HTTP client roteado pelo socket unix do worker.
+    """HTTP client routed through the worker's unix socket.
 
-    base_url dummy: o transport UDS roteia pelo socket; sem base_url, toda
-    chamada com path relativo viraria InvalidURL (probe/proxy mortos).
+    Dummy base_url: the UDS transport routes via the socket; without a base_url, every
     """
     return httpx.AsyncClient(
         base_url="http://worker",
@@ -57,11 +56,11 @@ def make_client(uds_path: str) -> httpx.AsyncClient:
 
 
 async def wait_ready(handle: WorkerHandle, timeout_secs: float) -> None:
-    """Bloqueia até o `/health` do worker responder, ou levanta RuntimeError.
+    """Blocks until the worker's `/health` answers, or raises RuntimeError.
 
-    Dois caminhos de falha, mensagens distintas (o tail do log é a pista):
-    processo morreu cedo, ou nunca ficou pronto dentro do timeout. Quem chama
-    decide o cleanup — aqui não há estado do supervisor para consertar.
+    Two failure paths, distinct messages (the log tail is the clue):
+    the process died early, or never became ready within the timeout. The caller
+    decides the cleanup — there is no supervisor state to repair here.
     """
     deadline = time.monotonic() + timeout_secs
     while time.monotonic() < deadline:
@@ -88,11 +87,11 @@ def log_tail(handle: WorkerHandle, max_bytes: int = 2000) -> str:
 
 
 async def busy_with_turn(handle: WorkerHandle) -> bool:
-    """Turno ativo em voo? (graceful drain — quem evicta decide o resto)
+    """Active turn in flight? (graceful drain — whoever evicts decides the rest)
 
-    Consulta as sessões recentes do worker e a sonda `/turn/active`. Sem
-    sinal (worker lento, endpoint falhando) a resposta é SIM — lado seguro:
-    um worker com turno rodando nunca é morto por uma consulta falha.
+    Queries the worker's recent sessions and the `/turn/active` probe. With no
+    signal (slow worker, failing endpoint) the answer is YES — safe side:
+    a worker with a running turn is never killed by a failed query.
     """
     try:
         resp = await handle.client.get("/sessions", params={"limit": 10}, timeout=5.0)
@@ -111,5 +110,5 @@ async def busy_with_turn(handle: WorkerHandle) -> bool:
                 if isinstance(data, dict) and data.get("active"):
                     return True
     except Exception:
-        return True  # sem sinal ⇒ lado seguro: não evicta
+        return True  # no signal ⇒ safe side: do not evict
     return False

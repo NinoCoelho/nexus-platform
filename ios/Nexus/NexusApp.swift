@@ -20,8 +20,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
     ) {
         let token = deviceToken.map { String(format: "%02x", $0) }.joined()
-        // Guarda o token; o registro em POST /api/devices/push acontece agora
-        // (se já há sessão) ou logo após o login.
+        // Stores the token; registration at POST /api/devices/push happens now
+        // (if there is already a session) or right after login.
         ServerStore.shared.apnsToken = token
         Task(priority: .utility) { await ServerStore.shared.registerPushIfPossible() }
     }
@@ -60,7 +60,7 @@ extension Notification.Name {
     static let openSession = Notification.Name("nexus.openSession")
 }
 
-/// Identifica o build em Ajustes -> Sobre.
+/// Identifies the build in Settings -> About.
 enum BuildInfo {
     static var stamp: String {
         Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
@@ -82,7 +82,7 @@ struct NexusApp: App {
                     languages.refresh()
                 }
                 .task(id: servers.isSignedIn) {
-                    // Só pede permissão depois de entrar — não no primeiro frame.
+                    // Only asks for permission after signing in — not on the first frame.
                     if servers.isSignedIn { await requestPushIfNeeded() }
                 }
         }

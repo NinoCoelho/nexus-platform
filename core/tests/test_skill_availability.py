@@ -249,7 +249,7 @@ async def test_skill_view_serves_available_skill_and_hides_values(tmp_path: Path
     assert "super-secret-value" not in result.to_text()
 
 
-# ── tools (§14.1c) — capability por tool, não só por skill ──────────────────
+# ── tools (§14.1c) — capability per tool, not only per skill ──────────────────
 
 
 def test_tools_frontmatter_is_parsed(tmp_path: Path) -> None:
@@ -272,8 +272,8 @@ def test_bridge_env_absent_means_local_tools(tmp_path: Path, monkeypatch) -> Non
 
 
 def test_partial_bridge_degrades_by_tool(tmp_path: Path, monkeypatch) -> None:
-    """Satélite conectado, mas o bridge só expõe `terminal`: a skill que pede
-    `browser` não pode entrar como executável — viraria 'tool not found'."""
+    """Satellite connected, but the bridge only exposes `terminal`: a skill that asks for
+    `browser` cannot be listed as executable — it would become 'tool not found'."""
     _write_skill(tmp_path, "alpha", front="requires: [satellite]\ntools: [browser]\n")
     _set_capabilities(monkeypatch, ["satellite"])
     monkeypatch.setenv(availability.BRIDGE_TOOLS_ENV, "terminal")
@@ -293,7 +293,7 @@ def test_declared_tool_present_in_partial_bridge_runs(tmp_path: Path, monkeypatc
     assert _registry(tmp_path).availability("alpha").available
 
 
-# ── estado vivo (§14.1b) — satélite conecta no meio da sessão ───────────────
+# ── live state (§14.1b) — satellite connects mid-session ───────────────
 
 
 def _write_state(path: Path, caps: list[str], reasons: dict | None = None) -> None:
@@ -302,8 +302,8 @@ def _write_state(path: Path, caps: list[str], reasons: dict | None = None) -> No
 
 
 def test_state_file_wins_over_env(tmp_path: Path, monkeypatch) -> None:
-    """O env congela a decisão do spawn; o arquivo é o que muda em produção."""
-    _set_capabilities(monkeypatch, ["satellite"])  # spawn dizia: disponível
+    """The env freezes the spawn decision; the file is what changes in production."""
+    _set_capabilities(monkeypatch, ["satellite"])  # spawn said: available
     state_file = tmp_path / "capability-state.json"
     _write_state(
         state_file, [], {"satellite": "satellite went offline mid-session"}
@@ -326,8 +326,8 @@ def test_state_file_reread_after_supervisor_rewrite(tmp_path: Path, monkeypatch)
     state = availability.check(("satellite",))
     assert state.available is False
 
-    # O supervisor reescreve o arquivo quando o satélite conecta — mesma rota,
-    # conteúdo novo. mtime/size mudam, o cache invalida.
+    # The supervisor rewrites the file when the satellite connects — same route,
+    # new content. mtime/size change, the cache invalidates.
     _write_state(state_file, ["satellite"])
     st = state_file.stat()
     os.utime(state_file, ns=(st.st_atime_ns + 1_000_000, st.st_mtime_ns + 1_000_000))
@@ -351,7 +351,7 @@ def test_malformed_state_file_falls_back_to_env(tmp_path: Path, monkeypatch) -> 
     assert availability.check(("satellite",)).available is False
 
 
-# ── overrides por usuário (§14.1) — skill desligada some do catálogo ────────
+# ── per-user overrides (§14.1) — a disabled skill disappears from the catalog ────────
 
 
 def test_disabled_skill_leaves_the_catalog(tmp_path: Path, monkeypatch) -> None:
@@ -367,7 +367,7 @@ def test_disabled_skill_leaves_the_catalog(tmp_path: Path, monkeypatch) -> None:
 
 
 async def test_disabled_skill_view_has_its_own_message(tmp_path: Path, monkeypatch) -> None:
-    """Desligada ≠ indisponível: mensagem própria, sem corpo, sem [unavailable]."""
+    """Disabled ≠ unavailable: own message, no body, no [unavailable]."""
     _write_skill(tmp_path, "alpha", front="requires: [satellite]\n")
     monkeypatch.setenv(availability.DISABLED_SKILLS_ENV, "alpha")
 
@@ -395,7 +395,7 @@ def test_disabled_skill_state_file_path(tmp_path: Path, monkeypatch) -> None:
 
 
 def test_disabled_wins_over_unavailable_in_list(tmp_path: Path, monkeypatch) -> None:
-    """Uma skill desligada não aparece nem como [unavailable] — some de vez."""
+    """A disabled skill does not even show up as [unavailable] — it vanishes."""
     _write_skill(tmp_path, "alpha", front="requires: [satellite]\n")
     _set_capabilities(monkeypatch, [], {"satellite": "offline"})
     monkeypatch.setenv(availability.DISABLED_SKILLS_ENV, "alpha")

@@ -1,44 +1,44 @@
 # CLAUDE.md (nexus-platform)
 
-## ⚠️ Onde editar o motor do agente: SEMPRE `core/src/platform_core/`
+## ⚠️ Where to edit the agent engine: ALWAYS `core/src/platform_core/`
 
-O worker e o servidor importam **somente** `platform_core` (`platform_core.agent`,
-`platform_core.main`, `platform_core.tools`, …). A árvore `core/src/nexus/` é o
-**motor legado congelado**: fica no repo só como referência/transição
-(README §"código do nexus") e **nenhum processo do platform a carrega**.
+The worker and the server import **only** `platform_core` (`platform_core.agent`,
+`platform_core.main`, `platform_core.tools`, …). The `core/src/nexus/` tree is the
+**frozen legacy engine**: it stays in the repo only as reference/transition
+(README §"nexus code") and **no platform process loads it**.
 
-- Mudou ferramenta, prompt, loop, vault, skills runtime? → `core/src/platform_core/…`.
-  Ex.: `tools/vault_tool.py`, `agent/prompt_builder.py`, `agent/loop/helpers.py`.
-- **Não edite `core/src/nexus/`**, salvo pedido explícito do usuário. Edição lá
-  não tem efeito em runtime (já aconteceu: `vault_read` com zip foi feito no
-  lugar errado e o agente continuou sem a feature — commit 3f1b2f9 vs 3ed2975).
-- Antes de editar um arquivo, confirme que o caminho tem `platform_core` e rode
-  `grep -rn "<símbolo>" core/src/platform_core`. Se só achar em `nexus/`, pare e pergunte.
-- Testes do core novo: `core/tests/` (`uv run pytest` da raiz). `core/tests_nexus/`
-  cobre o legado e **não** valida o que roda em produção.
-- O `core/CLAUDE.md` descreve a arquitetura herdada (caminhos `agent/src/nexus/…`,
-  `~/.nexus/`). Use-o para entender conceitos, mas mapeie os caminhos para
-  `core/src/platform_core/…` e o estado para `~/.nexus-platform/`.
-- Skills bundled (`core/skills/`) são compartilhadas; essas sim valem para o platform.
+- Changed a tool, prompt, loop, vault, skills runtime? → `core/src/platform_core/…`.
+  E.g.: `tools/vault_tool.py`, `agent/prompt_builder.py`, `agent/loop/helpers.py`.
+- **Do not edit `core/src/nexus/`**, unless the user explicitly asks. An edit there
+  has no effect at runtime (it has already happened: `vault_read` with zip support was built in the
+  wrong place and the agent still lacked the feature — commit 3f1b2f9 vs 3ed2975).
+- Before editing a file, confirm the path contains `platform_core` and run
+  `grep -rn "<symbol>" core/src/platform_core`. If it only turns up in `nexus/`, stop and ask.
+- Tests for the new core: `core/tests/` (`uv run pytest` from the root). `core/tests_nexus/`
+  covers the legacy engine and does **not** validate what runs in production.
+- `core/CLAUDE.md` describes the inherited architecture (paths `agent/src/nexus/…`,
+  `~/.nexus/`). Use it to understand concepts, but map the paths to
+  `core/src/platform_core/…` and the state to `~/.nexus-platform/`.
+- Bundled skills (`core/skills/`) are shared; those do apply to the platform.
 
 ## Workflows
 
-- Motor: `core/src/platform_core/workflows/` (model, executor, service, store, triggers, expr, mcp_tools); tool do agente `tools/workflow_tool.py`; skill `core/skills/workflow-builder/`; rotas `core/src/platform_core/server/routes/workflows.py`.
+- Engine: `core/src/platform_core/workflows/` (model, executor, service, store, triggers, expr, mcp_tools); agent tool `tools/workflow_tool.py`; skill `core/skills/workflow-builder/`; routes `core/src/platform_core/server/routes/workflows.py`.
 - Web: `web/src/screens/Workflows.tsx`, `web/src/components/workflows/`, `web/src/styles/workflows.css`.
-- Definição no vault (`workflows/<id>.yaml`), estado em SQLite, liberado por grupo com `can_workflows`. Detalhes e regras: seção "Workflows" do `core/CLAUDE.md`.
-- Satélite: `docs/satellite-hooks.md` e `docs/satellite-sensors.md`.
-- Testes: `cd core && uv run pytest tests -q` (`test_workflows_*.py`); web: `npm run test:canvas`.
+- Definition in the vault (`workflows/<id>.yaml`), state in SQLite, enabled per group with `can_workflows`. Details and rules: "Workflows" section of `core/CLAUDE.md`.
+- Satellite: `docs/satellite-hooks.md` and `docs/satellite-sensors.md`.
+- Tests: `cd core && uv run pytest tests -q` (`test_workflows_*.py`); web: `npm run test:canvas`.
 
-## Dashboards publicáveis
+## Publishable dashboards
 
-- Core: `core/src/platform_core/dashboards/` (model, service, widgets, sql_sandbox, snapshot, publisher, gateway_sink, approvals, app_import); tool do agente `tools/dashboard_publish_tool.py`; skill `core/skills/dashboard-builder/`; rotas `core/src/platform_core/server/routes/dashboards.py`; ligação em `server/dashboard_wiring.py`.
-- Gateway: `server/src/nexus_platform_server/routes_dashboards.py` (`/dashboards-pub/*`, `/d/{slug}`), `routes_directory.py` (`/directory/*`), `branding.py`, tabela `published_dashboards` em `db.py`, keep-alive em `supervisor.py`.
+- Core: `core/src/platform_core/dashboards/` (model, service, widgets, sql_sandbox, snapshot, publisher, gateway_sink, approvals, app_import); agent tool `tools/dashboard_publish_tool.py`; skill `core/skills/dashboard-builder/`; routes `core/src/platform_core/server/routes/dashboards.py`; wiring in `server/dashboard_wiring.py`.
+- Gateway: `server/src/nexus_platform_server/routes_dashboards.py` (`/dashboards-pub/*`, `/d/{slug}`), `routes_directory.py` (`/directory/*`), `branding.py`, `published_dashboards` table in `db.py`, keep-alive in `supervisor.py`.
 - Web: `web/src/screens/Dashboards.tsx`, `web/src/components/dashboards/`.
-- Definição no vault (`dashboards/<id>.yaml`), snapshot no gateway, liberado por grupo com `can_dashboards`. Regras: seção "Dashboards publicáveis" do `core/CLAUDE.md`.
-- Testes: `cd core && uv run pytest tests -q` (`test_dashboards_*.py`, `test_dashboard_publish_tool.py`); gateway: `server/tests/test_dashboards_pub.py`, `test_branding.py`, `test_directory.py`, `test_worker_keepalive_dashboards.py`; web: `npm run test:dashboards`.
+- Definition in the vault (`dashboards/<id>.yaml`), snapshot on the gateway, enabled per group with `can_dashboards`. Rules: "Publishable dashboards" section of `core/CLAUDE.md`.
+- Tests: `cd core && uv run pytest tests -q` (`test_dashboards_*.py`, `test_dashboard_publish_tool.py`); gateway: `server/tests/test_dashboards_pub.py`, `test_branding.py`, `test_directory.py`, `test_worker_keepalive_dashboards.py`; web: `npm run test:dashboards`.
 
-## Release do satélite (obrigatório a cada versão)
+## Satellite release (mandatory for every version)
 
-1. Bump em `satellite/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json}`, commit, tag `satellite-vX.Y.Z`, push (o CI `satellite-linux` publica o release com os binários Linux).
-2. Rode `satellite/scripts/publish.sh X.Y.Z`: compila/anexa o DMG do Mac e copia tudo para `~/.nexus-platform/satellite-dist/`. O gateway só serve o que está lá — esquecer este passo faz o one-liner Linux e o card do Mac entregarem a versão antiga.
-3. Confirme `curl localhost:18900/relay/version` → `latest_app_version` = X.Y.Z.
+1. Bump `satellite/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json}`, commit, tag `satellite-vX.Y.Z`, push (the `satellite-linux` CI publishes the release with the Linux binaries).
+2. Run `satellite/scripts/publish.sh X.Y.Z`: it builds/attaches the Mac DMG and copies everything to `~/.nexus-platform/satellite-dist/`. The gateway only serves what is there — skipping this step makes the Linux one-liner and the Mac card deliver the old version.
+3. Confirm `curl localhost:18900/relay/version` → `latest_app_version` = X.Y.Z.

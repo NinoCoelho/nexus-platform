@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
-# DMG simples (sem estilizar a janela do Finder) a partir do .app já gerado.
-# Use quando o `cargo tauri build --bundles dmg` travar em sessão sem interface
-# gráfica (o bundle_dmg.sh do Tauri depende de AppleScript/Finder).
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
+# Simple DMG (no Finder window styling) from the already-built .app.
+# Use when `cargo tauri build --bundles dmg` hangs in a session without a
+# graphical interface (Tauri's bundle_dmg.sh depends on AppleScript/Finder).
 set -euo pipefail
 cd "$(dirname "$0")/../src-tauri/target/release/bundle"
 APP="macos/Nexus Satélite.app"

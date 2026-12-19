@@ -3,16 +3,16 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Despacho do ``terminal`` para o sandbox do servidor (sem satélite).
+"""Dispatch of the ``terminal`` to the server sandbox (no satellite).
 
-Chamado por ``relay.bridge_dispatch`` quando NÃO há satélite do usuário
-conectado e o plano libera ``can_server_terminal``. A confirmação do
-usuário é obrigatória e acontece no CHAT (o worker pergunta; aqui só
-verificamos o ``confirmed`` que o worker — código nosso — põe no corpo do
-dispatch depois da aprovação real). O modelo nunca controla esse campo:
-ele vem no nível do corpo, não em ``args``.
+Called by ``relay.bridge_dispatch`` when the user has NO satellite
+connected and the plan grants ``can_server_terminal``. The user's
+confirmation is mandatory and happens in the CHAT (the worker asks; here we only
+check the ``confirmed`` that the worker — our code — puts in the dispatch body
+after the real approval). The model never controls this field:
+it comes at the body level, not in ``args``.
 
-Segredos: ``env`` dos args é descartado — o sandbox não recebe credenciais.
+Secrets: the ``env`` in args is discarded — the sandbox receives no credentials.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ from .terminal_sandbox import (
     TerminalSandbox,
 )
 
-# Mensagem que o worker mostra no card de confirmação (destino explícito).
+# Message the worker shows in the confirmation card (explicit destination).
 DESTINATION_NOTICE = (
     "It will run on the SERVER, in an isolated sandbox (no access to your local "
     "files, programs or network)."
@@ -53,11 +53,11 @@ def _err(status: int, code: str, message: str, **extra: Any) -> JSONResponse:
 
 
 def _workspace_cwd(raw: Any) -> str | None | JSONResponse:
-    """cwd pedido → caminho DENTRO do sandbox. Fora de /workspace: falha alto."""
+    """Requested cwd → path INSIDE the sandbox. Outside /workspace: fails loudly."""
     if raw in (None, ""):
         return None
     if not isinstance(raw, str):
-        return _err(400, "invalid_request", "`cwd` deve ser texto")
+        return _err(400, "invalid_request", "`cwd` must be a string")
     text = raw.strip()
     if text in ("~", ".", "./"):
         return WORKSPACE
@@ -65,7 +65,7 @@ def _workspace_cwd(raw: Any) -> str | None | JSONResponse:
         text = f"{WORKSPACE}/{text[2:]}"
     elif not text.startswith("/"):
         text = f"{WORKSPACE}/{text}"
-    # normaliza sem tocar o disco do gateway (o caminho é do contêiner)
+    # normalizes without touching the gateway's disk (the path belongs to the container)
     parts: list[str] = []
     for seg in text.split("/"):
         if seg in ("", "."):
@@ -115,9 +115,9 @@ async def server_terminal(
     auto_confirmed = auto_confirm and not confirmed
     confirmed = confirmed or auto_confirm
     if not confirmed:
-        # Destino é parte da operação: o worker mostra as opções ao usuário no
-        # chat. "wait" só existe se o usuário TEM computador pareado (senão não
-        # há o que esperar).
+        # Destination is part of the operation: the worker shows the options to the user in the
+        # chat. "wait" only exists if the user HAS a paired computer (otherwise there is
+        # nothing to wait for).
         devices = [
             d for d in store.list_devices(str(user["id"])) if not d.get("revoked_at")
         ]
@@ -142,7 +142,7 @@ async def server_terminal(
     except (TypeError, ValueError):
         return _err(400, "invalid_request", "`timeout_seconds` must be a number")
 
-    # Cota de disco do /workspace: verificada ANTES de cada comando.
+    # /workspace disk quota: checked BEFORE every command.
     workspace = Path(str(user["home_path"])) / "terminal-workspace"
     quota = await _check_quota(workspace, policy)
     if isinstance(quota, JSONResponse):
@@ -159,7 +159,7 @@ async def server_terminal(
 
 
 async def _workspace_report(workspace: Path, policy: TerminalPolicy) -> dict[str, Any]:
-    """Uso do /workspace DEPOIS do comando (vai no resultado, o modelo vê)."""
+    """/workspace usage AFTER the command (goes in the result, the model sees it)."""
     if not workspace.exists():
         return {"used_mb": 0.0, "quota_mb": policy.disk_mb, "over_quota": False}
     limit = policy.disk_mb * 1024 * 1024 if policy.disk_mb > 0 else None
@@ -176,7 +176,7 @@ def _mb(n: int) -> float:
 
 
 async def _check_quota(workspace: Path, policy: TerminalPolicy) -> dict[str, Any] | JSONResponse:
-    """Uso do /workspace antes do comando. Acima da cota: recusa com instrução."""
+    """/workspace usage before the command. Over quota: refuses with an instruction."""
     if policy.disk_mb <= 0 or not workspace.exists():
         return {"quota_mb": policy.disk_mb, "used_mb": 0.0}
     limit = policy.disk_mb * 1024 * 1024
@@ -195,10 +195,10 @@ async def _check_quota(workspace: Path, policy: TerminalPolicy) -> dict[str, Any
 
 
 async def _ndjson(run_args: dict[str, Any]):
-    """Streaming parcial (bridge §6.4): ``tool_progress`` em chunks + resultado final.
+    """Partial streaming (bridge §6.4): ``tool_progress`` in chunks + final result.
 
-    Linhas NDJSON: ``{"type":"tool_progress","seq","stream","chunk_b64"}`` e, por
-    último, ``{"type":"tool_result","status":<http>,"body":{...}}``.
+    NDJSON lines: ``{"type":"tool_progress","seq","stream","chunk_b64"}`` and, as the
+    last one, ``{"type":"tool_result","status":<http>,"body":{...}}``.
     """
     q: asyncio.Queue[tuple[str, bytes]] = asyncio.Queue()
     task = asyncio.ensure_future(
@@ -260,8 +260,8 @@ async def _execute(
         )
     )
     try:
-        # Stop na UI cancela o turno do worker, que fecha esta conexão: sem esse
-        # watcher o comando seguiria rodando no sandbox até o timeout.
+        # Stop in the UI cancels the worker's turn, which closes this connection: without this
+        # watcher the command would keep running in the sandbox until the timeout.
         while not run.done():
             await asyncio.wait({run}, timeout=0.5)
             if not run.done() and is_disconnected is not None and await is_disconnected():
@@ -320,7 +320,7 @@ async def _execute(
     return JSONResponse({"ok": result.ok, "call_id": op_id, "result": payload}, status_code=200)
 
 
-# --- terminal_job: serviços de longa duração no sandbox ---------------------------
+# --- terminal_job: long-running services in the sandbox ---------------------------
 _JOB_ACTIONS = ("start", "list", "logs", "stop")
 
 
@@ -333,10 +333,10 @@ async def server_terminal_job(
     args: dict[str, Any],
     confirmed: bool,
 ) -> JSONResponse:
-    """start (pede confirmação) / list / logs (cursor `since`) / stop.
+    """start (asks for confirmation) / list / logs (cursor `since`) / stop.
 
-    O job é destacado do turno: sobrevive a Stop, recarga da página e novos
-    turnos; o agente (ou o usuário, em outra conversa) o reanexa pelo `job_id`.
+    The job is detached from the turn: it survives Stop, page reload and new
+    turns; the agent (or the user, in another conversation) reattaches it by `job_id`.
     """
     if policy.max_jobs <= 0:
         return _err(
@@ -425,7 +425,7 @@ async def server_terminal_job(
 
 
 def _network_mode(policy) -> str:
-    """Rede do sandbox para o modelo e a UI: "none" | "filtered" | "open"."""
+    """Network of the sandbox for the model and the UI: "none" | "filtered" | "open"."""
     if policy.egress_allow:
         return "filtered"
     return "open" if policy.network else "none"

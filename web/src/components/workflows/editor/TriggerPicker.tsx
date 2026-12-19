@@ -17,13 +17,13 @@ interface Props {
   onClose: () => void;
 }
 
-/** Ícone por tipo de gatilho (o catálogo do servidor não traz um). */
+/** Icon per trigger type (the server catalog does not provide one). */
 const TRIGGER_ICON: Record<string, string> = {
   manual: "zap", api: "plug", webhook: "globe", cron: "clock", schedule: "clock",
   kanban: "kanban", vault: "folder", flow: "workflow", hook: "git-branch", satellite: "monitor",
 };
 
-/** Modal de busca: o que inicia este workflow? Mesma interação do seletor de etapas. */
+/** Search modal: what starts this workflow? Same interaction as the step picker. */
 export function TriggerPicker({ open, triggerCatalog, onPick, onClose }: Props) {
   const { t } = useT();
   const [q, setQ] = useState("");

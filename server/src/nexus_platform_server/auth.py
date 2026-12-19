@@ -3,8 +3,8 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""AuthService + dependências FastAPI — JWT curto revogável, device tokens,
-instance tokens de worker (invariante nº 10 e regra do token efêmero)."""
+"""AuthService + FastAPI dependencies — short-lived revocable JWT, device tokens,
+worker instance tokens (invariant no. 10 and the ephemeral token rule)."""
 
 from __future__ import annotations
 
@@ -36,16 +36,16 @@ _JWT_SECRET_FILE = "jwt_secret"
 
 @dataclass
 class Principal:
-    """Identidade autenticada na requisição."""
+    """Identity authenticated on the request."""
 
     user_id: str
     role: str
-    session_id: str | None = None  # None quando autenticado por device token
+    session_id: str | None = None  # None when authenticated by device token
     device_id: str | None = None
 
 
 class LoginRateLimiter:
-    """Em memória, por email — 5 tentativas / minuto."""
+    """In memory, per email — 5 attempts / minute."""
 
     def __init__(self, max_attempts: int = 5, window_secs: int = 60) -> None:
         self._max = max_attempts
@@ -110,10 +110,10 @@ class AuthService:
         return self._issue_session(user, user_agent)
 
     def reauthenticate(self, user_id: str, password: str) -> None:
-        """Confere a senha de quem JÁ está logado, sem abrir sessão nova.
+        """Checks the password of someone ALREADY logged in, without opening a new session.
 
-        Divide o orçamento de tentativas com o login (mesma chave: o e-mail), então
-        não vira uma segunda porta para força bruta.
+        Shares the attempts budget with login (same key: the e-mail), so it
+        does not become a second door for brute force.
         """
         user = self._store.get_user(user_id)
         if not user or user["status"] != "active":
@@ -148,8 +148,8 @@ class AuthService:
         self, user_id: str, current_password: str, new_password: str,
         keep_session_id: str | None,
     ) -> int:
-        """Troca a senha de quem está logado (confere a atual) e derruba as OUTRAS
-        sessões; devolve quantas foram revogadas."""
+        """Changes the password of the logged-in user (checks the current one) and drops the OTHER
+        sessions; returns how many were revoked."""
         if len(new_password) < 8:
             raise ApiProblem(422, "password too short", code="password_too_short")
         self.reauthenticate(user_id, current_password)
@@ -159,8 +159,8 @@ class AuthService:
     def reset_password(
         self, token: str, password: str, user_agent: str = ""
     ) -> dict[str, Any]:
-        """Consome um token de reset (emitido pelo master), troca a senha, revoga
-        TODAS as sessões antigas e abre uma nova."""
+        """Consumes a reset token (issued by the master), changes the password, revokes
+        ALL old sessions and opens a new one."""
         if len(password) < 8:
             raise ApiProblem(422, "password too short", code="password_too_short")
         token_hash = sha256_hex(token)
@@ -203,7 +203,7 @@ class AuthService:
             "user": {"id": user["id"], "email": user["email"], "role": user["role"]},
         }
 
-    # --- validação -------------------------------------------------------
+    # --- validation -------------------------------------------------------
     def principal_from_bearer(self, request: Request) -> Principal | None:
         auth = request.headers.get("authorization", "")
         if not auth.lower().startswith("bearer "):
@@ -211,7 +211,7 @@ class AuthService:
         token = auth[7:].strip()
         if not token:
             return None
-        # 1. JWT de usuário — revogação = linha em auth_sessions (nº 10)
+        # 1. user JWT — revocation = row in auth_sessions (no. 10)
         claims = verify_jwt(self._secret, token)
         if claims:
             session = self._store.get_active_session(str(claims.get("jti", "")))
@@ -220,7 +220,7 @@ class AuthService:
             user = self._store.get_user(str(claims.get("sub", "")))
             if not user or user["status"] != "active":
                 return None
-            # Permissão de grupo "iOS": o app se identifica por X-Nexus-Client.
+            # "iOS" group permission: the app identifies itself via X-Nexus-Client.
             if request.headers.get("x-nexus-client", "").lower() == "ios" and not flag_allowed(
                 self._store.get_plan(str(user.get("plan_id") or "")), "can_ios"
             ):
@@ -231,7 +231,7 @@ class AuthService:
             return Principal(
                 user_id=str(user["id"]), role=str(user["role"]), session_id=session["id"]
             )
-        # 2. device token (satélite/extensão — emissão real na fase 2)
+        # 2. device token (satellite/extension — real issuance in phase 2)
         device = self._store.get_active_device_by_token_hash(
             sha256_hex(token), exclude_kinds=PAIRED_CLIENT_KINDS
         )

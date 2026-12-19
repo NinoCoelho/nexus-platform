@@ -3,8 +3,8 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Terminal no servidor: cota de disco do /workspace, limpar workspace e
-streaming parcial de saída (NDJSON com tool_progress)."""
+"""Terminal on the server: /workspace disk quota, clear workspace and
+partial output streaming (NDJSON with tool_progress)."""
 
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ def _fill(ws: Path, mb: float) -> None:
     (ws / "big.bin").write_bytes(b"\0" * int(mb * 1024 * 1024))
 
 
-# --- política / medição --------------------------------------------------------
+# --- policy / measurement --------------------------------------------------------
 def test_policy_disk_default_and_clamp():
     on = {"can_server_terminal": True}
     assert terminal_policy({"flags_json": json.dumps(on)}).disk_mb == 1024
@@ -56,12 +56,12 @@ def test_dir_size_counts_files_ignores_symlinks_and_stops_early(tmp_path: Path):
     (tmp_path / "a" / "f").write_bytes(b"x" * 10_000)
     (tmp_path / "link").symlink_to(tmp_path / "a")
     assert dir_size_bytes(tmp_path) >= 10_000
-    assert dir_size_bytes(tmp_path) < 200_000  # symlink não duplica
+    assert dir_size_bytes(tmp_path) < 200_000  # symlink does not duplicate
     assert dir_size_bytes(tmp_path / "nao-existe") == 0
     assert dir_size_bytes(tmp_path, stop_after=1) >= 10_000
 
 
-# --- cota no gateway -------------------------------------------------------------
+# --- quota on the gateway -------------------------------------------------------------
 async def test_quota_blocks_before_running_and_reports_usage(tmp_path: Path):
     app, server, port = await _serve(tmp_path)
     try:
@@ -71,12 +71,12 @@ async def test_quota_blocks_before_running_and_reports_usage(tmp_path: Path):
         ws = _home(app, uid) / "terminal-workspace"
         body = {"tool": "terminal", "args": {"command": "ls"}, "confirmed": True}
 
-        r = await _dispatch(port, body)  # workspace vazio: roda e reporta
+        r = await _dispatch(port, body)  # empty workspace: runs and reports
         assert r.status_code == 200
         rep = r.json()["result"]["workspace"]
         assert rep["quota_mb"] == 1 and rep["over_quota"] is False and len(fake.execs) == 1
 
-        _fill(ws, 2)  # estoura a cota de 1 MB
+        _fill(ws, 2)  # exceeds the 1 MB quota
         r = await _dispatch(port, body)
         assert r.status_code == 413
         err = r.json()["error"]
@@ -120,7 +120,7 @@ async def test_quota_zero_means_unlimited(tmp_path: Path):
         await _stop(server)
 
 
-# --- limpar workspace (usuário) --------------------------------------------------------
+# --- clear workspace (user) --------------------------------------------------------
 async def test_user_clears_only_own_workspace(tmp_path: Path):
     app, server, port = await _serve(tmp_path)
     try:
@@ -153,7 +153,7 @@ async def test_user_clears_only_own_workspace(tmp_path: Path):
             assert r.status_code == 200 and r.json()["removed_entries"] == 2
         assert list(mine.iterdir()) == [] and mine.is_dir()
         assert (theirs / "keep").exists() and vault_file.exists()
-        assert removed == [uid]  # contêiner/jobs encerrados antes de apagar
+        assert removed == [uid]  # container/jobs terminated before deleting
     finally:
         await _stop(server)
 
@@ -213,7 +213,7 @@ async def test_sandbox_delivers_chunks_with_injected_docker(tmp_path: Path):
 
 
 async def test_worker_proxy_forwards_progress_and_returns_final(monkeypatch, tmp_path: Path):
-    """Worker pede stream só com sink ligado, repassa os chunks e devolve o resultado."""
+    """Worker requests a stream only with the sink on, relays the chunks and returns the result."""
     from platform_core.agent import tool_progress
     from nexus_platform_worker.bridge import make_bridge_proxy
 
@@ -235,10 +235,10 @@ async def test_worker_proxy_forwards_progress_and_returns_final(monkeypatch, tmp
 
 
 async def _approve_server(_payload):
-    return None  # rodar no servidor
+    return None  # run on the server
 
 
-# --- Docker REAL (pulado sem Docker/imagem) ---------------------------------------------
+# --- REAL Docker (skipped without Docker/image) ---------------------------------------------
 def _docker_ready() -> bool:
     if not shutil.which("docker"):
         return False
@@ -251,7 +251,7 @@ def _docker_ready() -> bool:
 
 
 @pytest.mark.integration
-@pytest.mark.skipif(not _docker_ready(), reason="docker ou imagem nexus-terminal ausente")
+@pytest.mark.skipif(not _docker_ready(), reason="docker or nexus-terminal image missing")
 async def test_real_docker_streams_output_while_command_runs(tmp_path: Path):
     sb = TerminalSandbox(image="nexus-terminal:latest")
     stamps: list[tuple[float, str]] = []
@@ -266,6 +266,6 @@ async def test_real_docker_streams_output_while_command_runs(tmp_path: Path):
         assert res.ok and res.stdout == "first\nsecond\n"
         first = next(t for t, text in stamps if "first" in text)
         second = next(t for t, text in stamps if "second" in text)
-        assert second - first >= 1.5  # "first" chegou ANTES do fim do comando
+        assert second - first >= 1.5  # "first" arrived BEFORE the end of the command
     finally:
         await sb.remove("inttest-stream")

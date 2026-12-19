@@ -87,7 +87,7 @@ def test_legacy_home_gains_new_upstream_key(tmp_path: Path) -> None:
 
 
 def test_legacy_home_never_overwrites_an_existing_key(tmp_path: Path) -> None:
-    """Sem baseline não há como saber se a cópia é do usuário — não mexe."""
+    """Without a baseline there is no way to know if the copy is the user's — leave it alone."""
     _bundled(tmp_path, "alpha", front="")
     dest = _installed(tmp_path, "alpha", front="")
     raw = (dest / "SKILL.md").read_text(encoding="utf-8").replace(
@@ -166,8 +166,8 @@ def test_second_boot_is_a_no_op(tmp_path: Path) -> None:
 
 
 def test_bundled_default_points_at_repo_core_skills() -> None:
-    """BUG A: o default vivia cinco níveis acima (fora do repo) e o seed do
-    worker nascia vazio. Tem de apontar para core/skills do checkout."""
+    """BUG A: the default lived five levels up (outside the repo) and the worker's
+    seed was born empty. It must point to core/skills of the checkout."""
     from platform_core.skills.registry import _BUNDLED_SKILLS_DIR
 
     assert (_BUNDLED_SKILLS_DIR / "coding-agents" / "SKILL.md").is_file()

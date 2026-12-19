@@ -10,10 +10,10 @@ import { startCommandLoop } from "./lib/commands.js";
 import { decide, unsupportedReason, describeAction, isMutable } from "./lib/policy.js";
 import { t, initLang, applyAccountLanguage, applyDom, onLangChange } from "./lib/i18n.js";
 
-// ── Conexão com o gateway ────────────────────────────────────────────────
-// Origem + token vêm do chrome.storage (lib/config.js). Todas as chamadas
-// passam por `client`: o caminho é relativo e o Bearer só vai à origem
-// configurada.
+// ── Gateway connection ────────────────────────────────────────────────
+// Origin + token come from chrome.storage (lib/config.js). All calls go
+// through `client`: the path is relative and the Bearer only goes to the
+// configured origin.
 const configStore = createConfigStore({
   local: chrome.storage.local,
   session: chrome.storage.session,
@@ -521,7 +521,7 @@ function vaultKind(path) {
   return "file";
 }
 
-// O /vault/raw exige Bearer — <img>/<audio>/<a> não o enviam, então o arquivo
+// /vault/raw requires a Bearer — <img>/<audio>/<a> don't send it, so the file
 // vem por fetch autenticado e vira um object URL (revogado ao fechar).
 async function vaultBlobUrl(path) {
   const res = await apiFetch(`/vault/raw?path=${encodeURIComponent(path)}`);
@@ -1363,7 +1363,7 @@ function ensureEvents() {
       renderAll();
     }
   });
-  // Respondido em OUTRA superfície (web, iOS, push): o cartão some aqui também.
+  // Answered on ANOTHER surface (web, iOS, push): the card disappears here too.
   es.addEventListener("user_request_answered", (e) => {
     let p = {};
     try {
@@ -1459,8 +1459,8 @@ async function targetOriginFor(p) {
 }
 
 // Comandos do page tool chegam por long-poll (GET /ext/commands) e a resposta
-// volta por POST /ext/results. O laço espera cada comando terminar (um por
-// vez), então `pageWaiters` liga o request_id ao fim da ação.
+// comes back via POST /ext/results. The loop waits for each command to finish (one at
+// a time), so `pageWaiters` ties the request_id to the end of the action.
 const pageWaiters = new Map();
 
 function respondPage(requestId, result) {
@@ -1490,7 +1490,7 @@ function runPageAction(p) {
   if (p.expiresAt && Date.now() > p.expiresAt) {
     settleActivity();
     pendingPage = null;
-    respondPage(p.request_id, { ok: false, code: "expired", error: "o pedido expirou antes da confirmação" });
+    respondPage(p.request_id, { ok: false, code: "expired", error: "the request expired before confirmation" });
     renderAll();
     return;
   }
@@ -1529,12 +1529,12 @@ function renderPageConfirm(p) {
   bNo.onclick = () => {
     settleActivity();
     chat.messages.push({ role: "info", text: t("info.denied") });
-    respondPage(p.request_id, { ok: false, code: "user_denied", error: "o usuário negou a ação" });
+    respondPage(p.request_id, { ok: false, code: "user_denied", error: "the user denied the action" });
     pendingPage = null;
     renderAll();
   };
   row.appendChild(bOk);
-  // Escolha explícita e revogável do usuário: lembrar esta ação neste site.
+  // Explicit, revocable user choice: remember this action on this site.
   if (p.trust && p.trust.origin && p.trust.host) {
     const bAlways = el("button", "ghost", t("hitl.always", { host: p.trust.host }));
     bAlways.title = t("hitl.always.title");
@@ -1550,7 +1550,7 @@ function renderPageConfirm(p) {
 
 async function handlePageRequest(p) {
   if (state.closed || pendingPage) {
-    respondPage(p.request_id, { ok: false, code: "busy", error: state.closed ? "aba fechada" : "outra ação na página está pendente" });
+    respondPage(p.request_id, { ok: false, code: "busy", error: state.closed ? "tab closed" : "another action on the page is pending" });
     return;
   }
   const denied = unsupportedReason(p.action);
@@ -1570,7 +1570,7 @@ async function handlePageRequest(p) {
   });
   if (verdict === "run") {
     if (isMutable(p.action, p.serverMutable) && t && activity.current) {
-      // Site confiável por escolha do usuário: a barra marca (clique revoga).
+      // Site trusted by user choice: the bar marks it (click revokes).
       activity.current.trustedHost = t.host;
       activity.current.revokeOrigin = t.origin;
       renderActivityBar();
@@ -1583,7 +1583,7 @@ async function handlePageRequest(p) {
   renderAll();
 }
 
-// Laço do page tool remoto (long-poll). Reiniciado a cada (re)conexão.
+// Remote page tool loop (long-poll). Restarted on every (re)connection.
 let commandLoop = null;
 function startPageTool() {
   stopPageTool();
@@ -1954,8 +1954,8 @@ function onQueueEvent(kind, data) {
   renderAll();
 }
 
-// Eventos do turno: o parser (lib/sse.js) ignora comentários/ping e frames
-// inválidos; aqui só se converte o corpo em objeto (texto cru vira {text}).
+// Turn events: the parser (lib/sse.js) ignores comments/ping and invalid
+// frames; here we only convert the body to an object (raw text becomes {text}).
 async function readSse(res, onEvent) {
   await readSseRaw(res, (ev) => onEvent(ev.event, eventData(ev)));
 }
@@ -2217,8 +2217,8 @@ async function drainComposerSeed() {
 }
 
 function onWorkerMessage(msg, _sender, sendResponse) {
-  // O ícone da barra pergunta se ESTE painel está aberto para decidir entre abrir e
-  // fechar (o service worker dorme e esquece; o painel é a fonte da verdade).
+  // The toolbar icon asks whether THIS panel is open to decide between opening and
+  // closing (the service worker sleeps and forgets; the panel is the source of truth).
   if (msg.type === "PANEL_PING") {
     if (msg.tabId === state.tabId) sendResponse({ open: true });
     return;
@@ -2669,7 +2669,7 @@ async function grantAccess() {
 }
 
 // ── Tema ────────────────────────────────────────────────────────────────
-// "auto" segue o sistema; "light"/"dark" forçam (guardado em nxTheme).
+// "auto" follows the system; "light"/"dark" force it (stored in nxTheme).
 let themePref = "auto";
 function applyTheme(pref) {
   themePref = pref === "light" || pref === "dark" ? pref : "auto";
@@ -2741,7 +2741,7 @@ function hideConnect() {
 }
 
 let deviceRenewing = null;
-/** Pareado: troca o token de dispositivo por um JWT novo. false = não deu (sem dispositivo/rede); revoga → tela. */
+/** Paired: exchanges the device token for a fresh JWT. false = failed (no device/network); revoked → screen. */
 async function renewFromDevice() {
   if (!conn.deviceToken || !conn.origin) return false;
   if (deviceRenewing) return deviceRenewing;
@@ -2779,14 +2779,14 @@ async function dropDevice() {
 function onAuthLost() {
   if (authLostHandled || !conn.token) return;
   if (conn.deviceToken) {
-    // 401 de JWT curto num computador pareado: renova em silêncio antes de incomodar.
+    // 401 from a short-lived JWT on a paired computer: renew silently before bothering the user.
     conn.token = "";
     renewFromDevice().then((ok) => {
       if (ok) {
         authLostHandled = false;
         return startChat();
       }
-      if (conn.deviceToken) { // falha de rede: não é revogação, tenta no próximo ciclo
+      if (conn.deviceToken) { // network failure: not a revocation, retry next cycle
         authLostHandled = false;
       }
     });
@@ -2840,7 +2840,7 @@ async function submitPairing(n) {
   els.cxSubmit.disabled = true;
   els.cxError.textContent = "";
   try {
-    // Primeiro await: precisa acontecer dentro do gesto do usuário (o clique).
+    // First await: must happen inside the user gesture (the click).
     const granted = await chrome.permissions.request({ origins: [originPattern(n.origin)] });
     if (!granted) {
       els.cxError.textContent = t("cx.err.noPermission");
@@ -2874,8 +2874,8 @@ async function submitPairing(n) {
   }
 }
 
-// Renova o token no meio da vida (30 min no servidor) enquanto o painel está
-// em uso, sem pedir a senha de novo.
+// Renews the token mid-life (30 min on the server) while the panel is in
+// use, without asking for the password again.
 async function maybeRefreshToken() {
   const left = Date.parse(conn.expiresAt) - Date.now();
   if (!conn.token || !(left < 12 * 60 * 1000)) return;
@@ -2891,7 +2891,7 @@ async function maybeRefreshToken() {
     );
     Object.assign(conn, { token: r.token, expiresAt: r.expires_at });
   } catch (_) {
-    // 401 já cai em onAuthLost; falha de rede tenta de novo no próximo ciclo
+    // 401 already falls into onAuthLost; network failure retries next cycle
   }
 }
 
@@ -2918,11 +2918,11 @@ function openAccount() {
   els.account.hidden = false;
 }
 
-// ── Início ───────────────────────────────────────────────────────────────
+// ── Start ───────────────────────────────────────────────────────────────
 function bindUi() {
   els.cxForm.addEventListener("submit", submitConnect);
   els.cxCode.addEventListener("input", () => {
-    // XXXX-XXXX: maiúsculas, só o alfabeto do código, hífen automático.
+    // XXXX-XXXX: uppercase, only the code alphabet, automatic hyphen.
     const raw = els.cxCode.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
     els.cxCode.value = raw.length > 4 ? `${raw.slice(0, 4)}-${raw.slice(4)}` : raw;
   });
@@ -3030,24 +3030,24 @@ function bindUi() {
     }
     if (area === "local" && changes.nxTheme) applyTheme(changes.nxTheme.newValue);
     if (area === "local" && changes.nxLang) initLang(chrome.storage.local);
-    // Saiu (ou a sessão caiu) em outra janela: este painel acompanha.
+    // Logged out (or the session dropped) in another window: this panel follows.
     if (changes[KEYS.token] && !changes[KEYS.token].newValue && conn.token) onAuthLost();
   });
 }
 
-// Idioma: conta (GET /auth/me → language; null = seguir o navegador) › navegador
-// › inglês. O resultado fica em chrome.storage.local (nxLang) para o próximo
-// painel abrir já no idioma certo e para o service worker (menus, selo).
+// Language: account (GET /auth/me → language; null = follow the browser) › browser
+// › English. The result is kept in chrome.storage.local (nxLang) so the next
+// panel opens in the right language and for the service worker (menus, badge).
 async function syncAccountLanguage() {
   try {
     const me = await client.me();
     if (me && "language" in me) await applyAccountLanguage(chrome.storage.local, me.language);
   } catch (_) {
-    // offline/401: segue com o idioma guardado
+    // offline/401: keep the stored language
   }
 }
 
-// Troca de idioma em tempo de execução: refaz o que o JS escreve à mão.
+// Runtime language switch: redoes what JS writes by hand.
 onLangChange(() => {
   applyDom();
   disarmClear();
@@ -3086,7 +3086,7 @@ async function startChat() {
   try {
     await refreshBotsData();
   } catch (_) {}
-  if (!conn.token) return; // 401 durante o carregamento: onAuthLost já abriu o login
+  if (!conn.token) return; // 401 during load: onAuthLost already opened the login
   if (!state.sessionId) {
     state.sessionId = await threadIdFor(state.projectId);
     if (state.sessionId) {
@@ -3134,14 +3134,14 @@ async function init() {
   if (conn.origin && !conn.token && conn.deviceToken) {
     // Computador pareado, navegador reaberto: JWT novo pelo token de dispositivo.
     await renewFromDevice();
-    if (!conn.deviceToken) return; // revogado: dropDevice já abriu a tela
+    if (!conn.deviceToken) return; // revoked: dropDevice already opened the screen
   }
   if (!conn.origin || !conn.token) {
     reportBadge();
     showConnect();
     return;
   }
-  // A permissão da origem pode ter sido retirada em chrome://extensions.
+  // The origin permission may have been removed in chrome://extensions.
   try {
     const ok = await chrome.permissions.contains({ origins: [originPattern(conn.origin)] });
     if (!ok) {

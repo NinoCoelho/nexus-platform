@@ -3,9 +3,9 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Montagem/leitura mínima do frontmatter de SKILL.md (formulário ⇄ texto cru).
-// Só os campos que o formulário edita são estruturados; qualquer outra chave
-// do frontmatter é preservada literalmente em `extra`.
+// Minimal build/read of the SKILL.md frontmatter (form <-> raw text).
+// Only the fields the form edits are structured; any other frontmatter
+// key is preserved literally in `extra`.
 
 import { t } from "../../i18n";
 import type { KeyReq } from "./api";
@@ -66,11 +66,11 @@ function flowList(v: string): string[] {
   return inner.split(",").map(scalar).filter(Boolean);
 }
 
-/** null quando o frontmatter não cabe no formulário (use o modo cru). */
+/** null when the frontmatter does not fit the form (use raw mode). */
 export function parseSkill(raw: string): SkillForm | null {
   const m = raw.replace(/\r\n/g, "\n").match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
   if (!m) return null;
-  // blocos de topo: uma chave + suas linhas indentadas / itens "- ".
+  // top-level blocks: a key + its indented lines / "- " items.
   const blocks: { key: string; lines: string[] }[] = [];
   for (const line of m[1].split("\n")) {
     const top = line.match(/^([A-Za-z_][\w-]*):(.*)$/);

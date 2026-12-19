@@ -17,9 +17,9 @@ export interface Card {
   body?: string;
   session_id?: string;
   status?: CardStatus;
-  /** Tentativas automáticas de "continuar" já gastas nesta execução. */
+  /** Automatic "continue" attempts already spent in this run. */
   retries?: number;
-  /** Motivo da última falha. */
+  /** Reason for the last failure. */
   error?: CardError;
   due?: string;
   priority?: Priority;
@@ -88,7 +88,7 @@ export const kanban = {
     call<Board>("POST", "/vault/kanban", { path, title, columns }),
   /** Apaga o arquivo do board no vault. */
   deleteBoard: (path: string) => call<void>("DELETE", `/vault/file?${q(path)}`),
-  /** Move/renomeia o arquivo do board (rota genérica do vault). */
+  /** Moves/renames the board file (generic vault route). */
   moveBoard: (from: string, to: string) => call<void>("POST", "/vault/move", { from, to }),
   patchBoard: (path: string, patch: { title?: string; board_prompt?: string | null; card_max_retries?: number | null; card_max_iterations?: number | null }) =>
     call<Board>("PATCH", `/vault/kanban?${q(path)}`, patch),
@@ -100,7 +100,7 @@ export const kanban = {
   cancelCard: (path: string, id: string) => call<unknown>("POST", `/vault/kanban/cards/${e(id)}/cancel?${q(path)}`),
   retryCard: (path: string, id: string, mode: RetryMode = "restart") =>
     call<unknown>("POST", `/vault/kanban/cards/${e(id)}/retry?${q(path)}&mode=${mode}`),
-  /** Executa o card em segundo plano com o agente (usa prompt/modelo da coluna). */
+  /** Runs the card in the background with the agent (uses the column's prompt/model). */
   dispatchCard: (path: string, id: string) =>
     call<{ session_id: string }>("POST", "/vault/dispatch", { path, card_id: id, mode: "background" }),
   addLane: (path: string, title: string) => call<Lane>("POST", `/vault/kanban/lanes?${q(path)}`, { title }),

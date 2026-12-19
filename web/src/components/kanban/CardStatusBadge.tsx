@@ -8,9 +8,9 @@ import { errorMessage, useT } from "../../i18n";
 import { kanban, type Card, type RetryMode } from "./api";
 
 /**
- * Selo de status do card. Em `failed` vira um botão: o clique abre um menu com
- * os retries manuais ("continuar" na mesma sessão ou "recomeçar" do zero).
- * Em `running` com retries gastos mostra "tentativa k/N".
+ * Card status badge. On `failed` it becomes a button: clicking opens a menu with
+ * the manual retries ("continue" in the same session or "restart" from scratch).
+ * On `running` with retries spent it shows "attempt k/N".
  */
 export function CardStatusBadge({ card, boardPath, maxRetries, onChanged }: {
   card: Card;

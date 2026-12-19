@@ -1,8 +1,8 @@
-# admin — backoffice (admin.empresa.com)
+# admin — backoffice (admin.company.com)
 
-Contas/convites, planos e quotas, quadro catálogo de skills org (promote/demote/grants), ledger de uso, pendências de satélite, **revogação de sessões/devices em 1 clique** (invariante nº 10). Implementado nas fases 1–3; mesmo protocolo/tokens compartilhados com `web/` (sites separados no deploy).
+Accounts/invites, plans and quotas, org skill catalog board (promote/demote/grants), usage ledger, satellite pending items, **1-click session/device revocation** (invariant #10). Implemented in phases 1–3; same protocol/tokens shared with `web/` (separate sites on deploy).
 
-Skeleton roda placeholder:
+The skeleton runs a placeholder:
 
 ```bash
 npm install

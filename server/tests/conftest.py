@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Fixtures compartilhadas dos testes do gateway."""
+"""Shared fixtures for the gateway tests."""
 
 from __future__ import annotations
 
@@ -72,7 +72,7 @@ def app_config(tmp_path: Path) -> PlatformConfig:
 
 
 async def serve_fake_llm(calls: list, **kwargs: Any) -> tuple[uvicorn.Server, int]:
-    """uvicorn in-process na porta efêmera — o gateway subprocess alcança via TCP."""
+    """in-process uvicorn on an ephemeral port — the subprocess gateway reaches it via TCP."""
     config = uvicorn.Config(
         make_fake_llm(calls, **kwargs), host="127.0.0.1", port=0, log_level="error"
     )
@@ -126,7 +126,7 @@ async def wait_healthz(base: str, timeout: float = 30.0) -> None:
 
 
 def sse_frames(content: str) -> list[dict[str, Any]]:
-    """Parse tolerante dos frames SSE (event:/data: ou JSON cru)."""
+    """Tolerant parsing of SSE frames (event:/data: or raw JSON)."""
     frames: list[dict[str, Any]] = []
     for block in content.split("\n\n"):
         data_lines = [

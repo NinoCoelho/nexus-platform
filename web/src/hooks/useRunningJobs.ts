@@ -4,10 +4,10 @@
 // Commercial use requires a separate license.
 
 /**
- * Tarefas em segundo plano: `GET /api/jobs` (carga inicial), eventos
- * `job_started`/`job_done` do canal global e `POST /api/jobs/{id}/kill`
- * (routes/jobs.py). Também mantém um feed curto de eventos para o sino e
- * dispara toasts.
+ * Background tasks: `GET /api/jobs` (initial load), `job_started`/`job_done`
+ * events from the global channel and `POST /api/jobs/{id}/kill`
+ * (routes/jobs.py). Also keeps a short event feed for the bell and
+ * fires toasts.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
@@ -42,8 +42,8 @@ export function useRunningJobs() {
   const refresh = useCallback(() => {
     api<{ jobs: RunningJob[] }>("GET", "/api/jobs")
       .then((r) => {
-        // Mescla com o que os eventos já trouxeram: o servidor é a verdade para o
-        // que ele lista, mas um job_started que chegou durante o fetch não some.
+        // Merge with what the events already brought: the server is the truth for
+        // what it lists, but a job_started that arrived during the fetch doesn't vanish.
         const list = r.jobs ?? [];
         const ids = new Set(list.map((j) => j.id));
         const startedAfter = Date.now() / 1000 - 30;
@@ -57,7 +57,7 @@ export function useRunningJobs() {
 
   useEffect(() => {
     refresh();
-    // rede de segurança: eventos perdidos numa reconexão do SSE
+    // safety net: events lost across an SSE reconnect
     const id = window.setInterval(refresh, 30000);
     return () => window.clearInterval(id);
   }, [refresh]);

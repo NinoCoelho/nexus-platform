@@ -3,7 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Cliente do catálogo de skills (publicar / clonar / promover).
+// Skills catalog client (publish / clone / promote).
 
 import { api } from "../../api";
 
@@ -16,7 +16,7 @@ export type CatalogItem = {
   status: "published" | "withdrawn";
   requires_keys: string[];
   published_at?: string;
-  /** Só na listagem do admin. */
+  /** Only in the admin listing. */
   groups?: string[];
 };
 

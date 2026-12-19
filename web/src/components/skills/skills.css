@@ -5,7 +5,7 @@
  * Commercial use requires a separate license.
  */
 
-/* Skills — lista, gaveta, editor, assistente. Só tokens; claro + escuro. */
+/* Skills — list, drawer, editor, assistant. Tokens only; light + dark. */
 .sk-toolbar { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin-bottom: var(--space-3); }
 .sk-toolbar .input { flex: 1 1 180px; min-width: 0; }
 .sk-spacer { flex: 1; }

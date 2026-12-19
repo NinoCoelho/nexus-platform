@@ -3,18 +3,18 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""QuotaEngine — allowance mensal + gates semanais + resets (brief §7).
+"""QuotaEngine — monthly allowance + weekly gates + resets (brief §7).
 
-Modelo (decisão do owner, 2026-12):
-- Allowance mensal por usuário = plans.quota_monthly_usd (NULL = ilimitado).
-- Gate semanal: por semana ISO (UTC), gate = `gate_weekly_pct`% × allowance
-  vigente — snapshot em quota_state.gates_json na criação da semana.
-- Reset: libera `reset_release_pct`% × quota mensal base; depois RECALCULA as
-  gates das semanas restantes (spread do restante; gate da semana corrente
-  nunca fica abaixo do já gasto). `reset_source='pool'` mantém o total fixo
-  (semanas futuras encolhem); `'extra'` soma além do mensal.
-- Checagem reserva ANTES da chamada e reconcilia no fim — duas sessões
-  simultâneas não furam a quota (invariante nº 11).
+Model (owner's decision, 2026-12):
+- Monthly allowance per user = plans.quota_monthly_usd (NULL = unlimited).
+- Weekly gate: per ISO week (UTC), gate = `gate_weekly_pct`% × current
+  allowance — snapshot in quota_state.gates_json at week creation.
+- Reset: releases `reset_release_pct`% × base monthly quota; then RECALCULATES the
+  gates of the remaining weeks (spread of the remainder; the current week's gate
+  never falls below what was already spent). `reset_source='pool'` keeps the total fixed
+  (future weeks shrink); `'extra'` adds on top of the monthly.
+- The check reserves BEFORE the call and reconciles at the end — two simultaneous
+  sessions cannot punch through the quota (invariant #11).
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from typing import Any, NamedTuple
 
 from .db import PlatformStore
 
-_RESERVATION_TTL_SECS = 900  # 15 min — reservas não reconciliadas expiram
+_RESERVATION_TTL_SECS = 900  # 15 min — unreconciled reservations expire
 
 
 def _now() -> _dt.datetime:
@@ -42,13 +42,13 @@ def week_key(now: _dt.datetime) -> str:
 
 
 def _week_start(now: _dt.datetime) -> _dt.datetime:
-    """Segunda 00:00 UTC da semana ISO de `now`."""
+    """Monday 00:00 UTC of the ISO week of `now`."""
     monday = now.date() - _dt.timedelta(days=now.weekday())
     return _dt.datetime(monday.year, monday.month, monday.day, tzinfo=_dt.UTC)
 
 
 def _remaining_week_keys(now: _dt.datetime) -> list[str]:
-    """Week keys da semana corrente até o fim do mês (inclusive as parciais)."""
+    """Week keys from the current week to the end of the month (including partial ones)."""
     keys: list[str] = []
     cursor = _week_start(now)
     month_end = _dt.datetime(
@@ -85,15 +85,15 @@ class QuotaEngine:
     def ensure_state(
         self, user_id: str, plan: dict[str, Any] | None, now: _dt.datetime | None = None
     ) -> dict[str, Any] | None:
-        """Row do período corrente; None quando o plano é ilimitado.
+        """Row of the current period; None when the plan is unlimited.
 
-        O teto mensal vem do grupo do usuário (plan) A CADA chamada; o
-        allowance em si é snapshot do período — mover de grupo clamp-o
-        para baixo na hora via store.set_user_group, sem migrar consumo."""
+        The monthly cap comes from the user's group (plan) on EVERY call; the
+        allowance itself is a period snapshot — moving groups clamps it
+        down immediately via store.set_user_group, without migrating consumption."""
         now = now or _now()
         pk = period_key(now)
         if not plan or plan.get("quota_monthly_usd") is None:
-            # ilimitado vale mesmo com state órfão de período anterior
+            # unlimited applies even with orphan state from a previous period
             return None
         state = self._store.get_quota_state(user_id, pk)
         if state is None:
@@ -146,10 +146,10 @@ class QuotaEngine:
             gate = float(gates.get(week_key(now), 0.0))
             reserved = float(state["reserved_usd"])
             resets_left = self._resets_left(state, plan)
-            # mensal primeiro: quando o gate semanal == allowance (100%), o
-            # rótulo correto é "monthly". O allowance é snapshot do período —
-            # mover o usuário de grupo clamp-o para BAIXO na hora (ver
-            # store.set_user_group); folga só abre no período seguinte.
+            # monthly first: when the weekly gate == allowance (100%), the
+            # correct label is "monthly". The allowance is a period snapshot —
+            # moving the user to another group clamps it DOWN immediately (see
+            # store.set_user_group); headroom only opens in the next period.
             allowance = float(state["allowance_usd"])
             if (
                 float(state["consumed_usd"]) + reserved + est_usd
@@ -195,7 +195,7 @@ class QuotaEngine:
             actual_usd,
             session_id=session_id,
             call_ref=call_ref,
-            ts=now.isoformat(),  # relógio do engine (determinístico p/ janelas)
+            ts=now.isoformat(),  # engine clock (deterministic for windows)
         )
 
     def release(self, user_id: str, est_usd: float, now: _dt.datetime | None = None) -> None:
@@ -220,7 +220,7 @@ class QuotaEngine:
         return max(0, int(plan.get("resets_per_month", 0)) - int(state["resets_used"]))
 
     def reset(self, user_id: str, actor: str, now: _dt.datetime | None = None) -> dict[str, Any]:
-        """Aplica um reset e recalcula as gates das semanas restantes."""
+        """Applies a reset and recalculates the gates of the remaining weeks."""
         now = now or _now()
         plan = self._plan_of(user_id)
         if not plan or plan.get("quota_monthly_usd") is None:
@@ -247,8 +247,8 @@ class QuotaEngine:
             current_wk = week_key(now)
             old_gates = json.loads(state["gates_json"])
             gates = {wk: per_week for wk in weeks_left if wk != current_wk}
-            # released é utilizável NA SEMANA corrente; gate nunca abaixo do
-            # já gasto nem abaixo do gate anterior
+            # released is usable IN the current week; the gate is never below what
+            # was already spent nor below the previous gate
             gates[current_wk] = max(
                 float(old_gates.get(current_wk, 0.0)), week_spent + released, per_week
             )
@@ -298,7 +298,7 @@ class QuotaEngine:
             "resets_left": self._resets_left(state, plan),
         }
 
-    # --- reservas em memória (TTL) --------------------------------------------
+    # --- in-memory reservations (TTL) --------------------------------------------
     def _expire_reservations(self, user_id: str) -> None:
         entries = self._reservations.get(user_id)
         if not entries:

@@ -48,8 +48,8 @@ function makeResolver(host: HTMLElement) {
   };
 }
 
-/** Grafo orgânico 2D (canvas): nós luminosos que respiram, arestas curvas finas,
- *  física suave, pan/zoom/arrastar e rótulos só onde importam. */
+/** Organic 2D graph (canvas): glowing nodes that breathe, thin curved edges,
+ *  soft physics, pan/zoom/drag and labels only where they matter. */
 export default function OrganicGraph({
   nodes, edges, selectedId, onSelect,
 }: {
@@ -126,7 +126,7 @@ export default function OrganicGraph({
       }
     };
 
-    /** Enquadra um conjunto de nós (ou todos) com folga. */
+    /** Frames a set of nodes (or all) with padding. */
     const fitTo = (ids: Set<string> | null, animate = true) => {
       const set = nodes.filter((n) => n.x != null && n.y != null && (!ids || ids.has(n.id)));
       if (set.length === 0) return;
@@ -180,7 +180,7 @@ export default function OrganicGraph({
       fit: () => fitTo(null),
     };
 
-    // ---- interação --------------------------------------------------------
+    // ---- interaction ------------------------------------------------------
     const toWorld = (px: number, py: number) => ({ x: (px - view.x) / view.k, y: (py - view.y) / view.k });
     const radius = (n: N) => Math.max(3.5, n.r * 0.7);
     const pick = (px: number, py: number): N | null => {
@@ -291,7 +291,7 @@ export default function OrganicGraph({
       }
       ctx.globalAlpha = 1;
 
-      // Rótulos: sempre os importantes; o resto conforme o zoom.
+      // Labels: always the important ones; the rest depending on zoom.
       const px = 12 / k;
       ctx.font = `500 ${px}px ${fontFamily}`;
       ctx.textAlign = "center"; ctx.textBaseline = "top";

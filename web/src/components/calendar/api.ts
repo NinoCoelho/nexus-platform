@@ -4,9 +4,9 @@
 // Commercial use requires a separate license.
 
 /**
- * Cliente das rotas `/vault/calendar*` do engine (via gateway, autenticado
- * pelo helper `api` de `../../api`). Cada calendário é um .md do vault com
- * `calendar-plugin: basic` no frontmatter.
+ * Client for the engine's `/vault/calendar*` routes (via the authenticated
+ * gateway, through the `api` helper from `../../api`). Each calendar is a vault .md with
+ * `calendar-plugin: basic` in the frontmatter.
  */
 import { api } from "../../api";
 import { errorMessage } from "../../i18n";
@@ -17,7 +17,7 @@ export type EventTrigger = "on_start" | "off";
 export interface CalendarEvent {
   id: string;
   title: string;
-  /** UTC ISO ("...Z") ou "YYYY-MM-DD" para dia inteiro. */
+  /** UTC ISO ("...Z") or "YYYY-MM-DD" for all-day. */
   start: string;
   end?: string;
   body?: string;
@@ -59,7 +59,7 @@ export interface CalendarFile {
   color?: string | null;
 }
 
-/** Corpo para criar evento. */
+/** Body to create an event. */
 export interface NewEvent {
   title: string;
   start: string;
@@ -96,7 +96,7 @@ export type EventPatch = Partial<{
   uncomplete_occurrence: string;
 }>;
 
-/** Mensagem legível de um erro da API (usa `detail` do FastAPI quando houver). */
+/** Readable message of an API error (uses FastAPI's `detail` when present). */
 export const errMsg = errorMessage;
 
 const q = encodeURIComponent;
@@ -121,7 +121,7 @@ export function patchCalendar(
   return api("PATCH", `/api/vault/calendar?path=${q(path)}`, updates);
 }
 
-/** Apaga o arquivo .md do calendário (rota genérica de arquivo do vault). */
+/** Deletes the calendar's .md file (generic vault file route). */
 export async function deleteCalendar(path: string): Promise<void> {
   await api("DELETE", `/api/vault/file?path=${q(path)}`);
 }

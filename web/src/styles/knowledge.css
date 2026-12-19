@@ -5,7 +5,7 @@
  * Commercial use requires a separate license.
  */
 
-/* Conhecimento — reaproveita o caderno do Vault (vault.css); só o que é próprio da KB. */
+/* Knowledge — reuses the Vault notebook (vault.css); only what is specific to the KB. */
 .kb-wrap .vault-item mark { background: var(--accent-subtle); color: var(--text); border-radius: 2px; padding: 0 1px; }
 .kb-badge {
   margin-left: var(--space-2); padding: 0 6px; border: 1px solid var(--border-strong);

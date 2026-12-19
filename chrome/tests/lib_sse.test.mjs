@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createSseParser, parseFrame, readSse, eventData, AuthEventSource } from "../lib/sse.js";
 
-test("ignora comentários e pings", () => {
+test("ignores comments and pings", () => {
   const p = createSseParser();
   const out = p.push(": ping\n\nevent: delta\ndata: {\"t\":\"a\"}\n\n: ping 2\n\n");
   assert.equal(out.length, 1);
@@ -15,7 +15,7 @@ test("ignora comentários e pings", () => {
   assert.deepEqual(eventData(out[0]), { t: "a" });
 });
 
-test("frames partidos em vários chunks e CRLF", () => {
+test("frames split across several chunks, and CRLF", () => {
   const p = createSseParser();
   assert.deepEqual(p.push("event: a\r\nda"), []);
   assert.deepEqual(p.push("ta: 1\r\n"), []);
@@ -23,19 +23,19 @@ test("frames partidos em vários chunks e CRLF", () => {
   assert.deepEqual(out.map((e) => [e.event, e.data]), [["a", "1"], ["b", "2"]]);
 });
 
-test("data multilinha e frame inválido não derrubam", () => {
+test("multiline data and an invalid frame do not break it", () => {
   assert.equal(parseFrame("event: x"), null);
   assert.equal(parseFrame("lixo qualquer"), null);
   assert.equal(parseFrame("data: a\ndata: b").data, "a\nb");
   assert.deepEqual(eventData({ data: "não é json" }), { text: "não é json" });
 });
 
-test("objeto JSON tipado sem campos SSE vira evento", () => {
+test("typed JSON object without SSE fields becomes an event", () => {
   const ev = parseFrame('{"type":"done","x":1}');
   assert.equal(ev.event, "done");
 });
 
-test("readSse entrega eventos e um handler com erro não interrompe", async () => {
+test("readSse delivers events and a handler that throws does not interrupt", async () => {
   const enc = new TextEncoder();
   const body = new ReadableStream({
     start(c) {
@@ -52,7 +52,7 @@ test("readSse entrega eventos e um handler com erro não interrompe", async () =
   assert.deepEqual(seen, ["a", "b", "c"]); // "c" chegou pelo flush de fim de stream
 });
 
-test("AuthEventSource despacha por tipo e para em 401", async () => {
+test("AuthEventSource dispatches by type and stops on 401", async () => {
   const enc = new TextEncoder();
   let calls = 0;
   const open = async () => {

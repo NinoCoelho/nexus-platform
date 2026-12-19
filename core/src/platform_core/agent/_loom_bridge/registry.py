@@ -567,8 +567,8 @@ def build_tool_registry(
 
     _install_skill_redirect(registry, skill_registry)
     _install_unknown_tool_helper(registry)
-    # Mais externo: conta toda chamada que o modelo emite, inclusive as
-    # redirecionadas ou recusadas pelos wrappers acima.
+    # Outermost: counts every call the model emits, including those
+    # redirected or refused by the wrappers above.
     from platform_core.agent.loop.repeat_guard import install_repeat_guard
 
     # Plan mode: hides/rejects non-read-only tools. Pass-through in auto/execute.

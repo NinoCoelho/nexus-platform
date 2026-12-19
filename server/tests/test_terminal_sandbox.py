@@ -3,11 +3,11 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Terminal no servidor (etapa 1): política do plano, postura de segurança do
-contêiner, execução/spill/timeout, roteamento no bridge e confirmação no chat.
+"""Terminal on the server (stage 1): plan policy, container security
+posture, execution/spill/timeout, routing in the bridge and confirmation in the chat.
 
-Sem Docker: o ``TerminalSandbox`` recebe uma função ``docker`` falsa. O teste
-de isolamento com Docker real está em test_terminal_sandbox_integration.py.
+No Docker: ``TerminalSandbox`` receives a fake ``docker`` function. The isolation test
+with real Docker is in test_terminal_sandbox_integration.py.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ from nexus_platform_server.terminal_sandbox import (
 )
 
 
-# --- política do plano ----------------------------------------------------
+# --- plan policy ----------------------------------------------------
 def test_policy_off_by_default_and_clamped():
     assert terminal_policy(None) is None
     assert terminal_policy({"flags_json": "{}"}) is None
@@ -77,9 +77,9 @@ def test_run_args_security_posture(tmp_path: Path):
                    "--network none", "--pids-limit", "--memory-swap"):
         assert needle in flat, needle
     assert "docker.sock" not in flat
-    assert flat.count("-v ") == 1  # um único bind mount
+    assert flat.count("-v ") == 1  # a single bind mount
     assert f"{tmp_path / 'ws'}:/workspace:rw" in flat
-    # rede só quando o plano libera
+    # network only when the plan allows
     assert "--network bridge" in " ".join(sb.run_args("u1", tmp_path, _policy(network=True)))
 
 
@@ -98,7 +98,7 @@ async def test_exec_runs_in_workspace_and_spills_big_output(tmp_path: Path):
     assert len(res.stdout) == 16_000 and res.stdout_ref == "vault://.tool-cache/terminal-op1-stdout.txt"
     assert (tmp_path / "cache" / "terminal-op1-stdout.txt").read_text() == big.decode()
     assert res.stderr == "warn" and res.stderr_ref is None
-    # contêiner criado com a política e o comando passou por `timeout` dentro dele
+    # container created with the policy and the command went through `timeout` inside it
     assert any(c[0] == "run" for c in fake.calls)
     ex = next(c for c in fake.calls if c[0] == "exec")
     assert "timeout" in ex and ex[-3:] == ("sh", "-c", "echo hi")
@@ -112,7 +112,7 @@ async def test_exec_timeout_code_and_clamp(tmp_path: Path):
                         workspace=tmp_path, policy=_policy(timeout_s=5))
     assert res.timed_out and not res.ok and res.exit_code is None
     ex = next(c for c in fake.calls if c[0] == "exec")
-    assert ex[ex.index("timeout") + 3] == "5"  # teto do plano, não o pedido
+    assert ex[ex.index("timeout") + 3] == "5"  # plan ceiling, not the requested one
 
 
 async def test_busy_when_concurrency_limit_reached(tmp_path: Path):
@@ -172,7 +172,7 @@ class FakeSandbox:
         if kw.get("on_chunk") is not None:  # streaming parcial (tool_progress)
             kw["on_chunk"]("stdout", b"hel")
             kw["on_chunk"]("stdout", b"lo\n")
-        if self.hold is not None:  # comando "longo" até o cancel chegar
+        if self.hold is not None:  # "long" command until the cancel arrives
             await self._cancel_evt.wait()
             return ExecResult(ok=False, exit_code=None, cancelled=True, error="cancelado")
         return ExecResult(ok=True, exit_code=0, stdout="hello\n", duration_ms=7)
@@ -221,7 +221,7 @@ async def test_server_terminal_requires_confirmation_then_runs(tmp_path: Path):
         err = r.json()["error"]
         assert err["code"] == "confirmation_required" and err["destination"] == "server"
         assert err["command"] == "ls -la" and err["cwd"] == "/workspace/proj"
-        assert fake.execs == []  # nada executou sem confirmação
+        assert fake.execs == []  # nothing executed without confirmation
 
         r = await _dispatch(port, {**body, "confirmed": True})
         assert r.status_code == 200
@@ -230,7 +230,7 @@ async def test_server_terminal_requires_confirmation_then_runs(tmp_path: Path):
         assert out["result"]["executed_on"]["kind"] == "server"
         call = fake.execs[0]
         assert call["command"] == "ls -la" and call["cwd"] == "/workspace/proj"
-        assert "env" not in call  # segredos nunca entram no sandbox
+        assert "env" not in call  # secrets never enter the sandbox
         audit = app.state.platform.store.list_terminal_audit()
         assert len(audit) == 1 and audit[0]["user_id"] == uid and audit[0]["status"] == "ok"
         assert audit[0]["command"] == "ls -la" and audit[0]["destination"] == "server"
@@ -274,10 +274,10 @@ async def test_satellite_connected_wins_over_server(tmp_path: Path):
         uid = _user(app, {"can_server_terminal": True})
         fake = FakeSandbox()
         app.state.platform.terminal_sandbox = fake
-        app.state.platform.relay_hub._user_of["dev-1"] = uid  # satélite "conectado"
+        app.state.platform.relay_hub._user_of["dev-1"] = uid  # satellite "connected"
         sent: list[str] = []
 
-        async def _send(ws, frame):  # não usado: só queremos ver que NÃO foi ao sandbox
+        async def _send(ws, frame):  # unused: we only want to see that it did NOT go to the sandbox
             sent.append(frame)
 
         app.state.platform.relay_hub._conns["dev-1"] = SimpleNamespace()
@@ -285,7 +285,7 @@ async def test_satellite_connected_wins_over_server(tmp_path: Path):
         task = asyncio.create_task(_dispatch(port, {"tool": "terminal", "args": {"command": "id"},
                                                     "timeout_ms": 300}))
         r = await task
-        assert fake.execs == [] and sent  # foi ao satélite (que não respondeu → timeout)
+        assert fake.execs == [] and sent  # went to the satellite (which did not answer → timeout)
         assert r.status_code == 504
     finally:
         server.should_exit = True
@@ -314,7 +314,7 @@ async def test_cwd_outside_sandbox_and_unavailable(tmp_path: Path):
         await asyncio.sleep(0.1)
 
 
-# --- worker: confirmação no chat -------------------------------------------
+# --- worker: confirmation in the chat -------------------------------------------
 async def test_worker_proxy_asks_then_reposts_confirmed(tmp_path: Path):
     from nexus_platform_worker.bridge import make_bridge_proxy
 
@@ -339,7 +339,7 @@ async def test_worker_proxy_asks_then_reposts_confirmed(tmp_path: Path):
         assert asked[0]["destination"] == "server" and asked[0]["command"] == "id"
 
         out = await make_bridge_proxy(gateway, "inst-tok", "terminal", allow)(
-            {"command": "id", "confirmed": True}  # forjado pelo modelo: é descartado e a pergunta ocorre
+            {"command": "id", "confirmed": True}  # forged by the model: discarded and the question happens
         )
         assert json.loads(out)["ok"] is True and len(asked) == 2
         assert len(fake.execs) == 1
@@ -349,7 +349,7 @@ async def test_worker_proxy_asks_then_reposts_confirmed(tmp_path: Path):
 
 
 async def test_client_disconnect_cancels_the_running_command(tmp_path: Path):
-    """Stop na UI → worker fecha a conexão → o gateway mata o comando no sandbox."""
+    """Stop in the UI → worker closes the connection → the gateway kills the command in the sandbox."""
     app, server, port = await _serve(tmp_path)
     try:
         _user(app, {"can_server_terminal": True})
@@ -386,7 +386,7 @@ async def test_sandbox_cancel_reports_cancelled_not_timeout(tmp_path: Path):
             if args[0] == "exec" and "sh" in args and "-c" in args and "timeout" in args:
                 started.set()
                 await release.wait()
-                return 137, b"", b""  # kill -9 do cancel
+                return 137, b"", b""  # kill -9 from the cancel
             return await super().__call__(*args, timeout=timeout)
 
     sb = TerminalSandbox(docker=Blocking())

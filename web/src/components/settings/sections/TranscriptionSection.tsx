@@ -3,8 +3,8 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Voz (preferências do usuário): idioma do ditado e respostas faladas.
-// A infraestrutura (Whisper/STT remoto/modelo de ack) é da Administração → Voz.
+// Voice (user preferences): dictation language and spoken replies.
+// The infrastructure (Whisper/remote STT/ack model) belongs to Administration → Voice.
 
 import { useEffect, useState } from "react";
 
@@ -35,7 +35,7 @@ export function TranscriptionSection() {
   const ackLocked = locked.tts?.includes("ack_enabled") ?? false;
   const managed = langLocked && ttsLocked && ackLocked; // voz 100% do admin (gateway)
 
-  // Modo, Whisper, dispositivo e STT remoto são da organização (Administração → Voz).
+  // Mode, Whisper, device and remote STT belong to the organization (Administration → Voice).
   return (
     <SectionFrame
       title={t("settings.voice.title")}

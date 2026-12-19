@@ -3,33 +3,33 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! Credencial do dispositivo: access token curto + refresh rotativo (Tier B).
+//! Device credential: short-lived access token + rotating refresh (Tier B).
 //!
-//! O `TokenStore` guarda UMA string por servidor. Formato novo = JSON
-//! `{"a":access,"r":refresh,"e":unix_exp}`; o formato antigo (o token cru, permanente) continua
-//! lendo e funcionando — o servidor só emite o par novo a quem pede (`refresh:true`).
+//! The `TokenStore` keeps ONE string per server. New format = JSON
+//! `{"a":access,"r":refresh,"e":unix_exp}`; the old format (the raw, permanent token) keeps
+//! reading and working — the server only issues the new pair to whoever asks (`refresh:true`).
 //!
 //! Regras:
-//! - renova quando faltam < `SKEW_S` para vencer (ou à força, se o servidor negou um access que
-//!   localmente parecia válido: relógio torto);
-//! - UMA renovação por vez (`Mutex`): duas rotações concorrentes fariam a segunda apresentar um
-//!   refresh já rotacionado, e o servidor trata reuso fora da graça como roubo e revoga;
-//! - só `401/403` do refresh = credencial morta (reparear). Rede/5xx/429 = tentar depois: um
-//!   servidor offline por dias não pode desparear o dispositivo.
+//! - renews when fewer than `SKEW_S` remain until expiry (or forcibly, if the server denied an access that
+//!   looked valid locally: skewed clock);
+//! - ONE renewal at a time (`Mutex`): two concurrent rotations would make the second present an
+//!   already-rotated refresh, and the server treats reuse outside the grace as theft and revokes;
+//! - only `401/403` from the refresh = dead credential (re-pair). Network/5xx/429 = try later: a
+//!   server offline for days must not unpair the device.
 
 use crate::core::Core;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::time::Duration;
 
-/// Antecedência da renovação: não deixa o access vencer no meio de uma conexão/chamada.
+/// Renewal lead time: does not let the access expire in the middle of a connection/call.
 const SKEW_S: i64 = 60;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Creds {
     pub access: String,
     pub refresh: Option<String>,
-    /// Unix (s) em que o access vence; `None` = token permanente (formato antigo).
+    /// Unix time (s) at which the access expires; `None` = permanent token (old format).
     pub exp: Option<i64>,
 }
 
@@ -76,17 +76,17 @@ fn now() -> i64 {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum AuthError {
-    /// Nada guardado para este servidor.
+    /// Nothing stored for this server.
     Missing,
-    /// O servidor recusou o refresh (revogado, expirado ou reusado): só repareando.
+    /// The server refused the refresh (revoked, expired or reused): only re-pairing helps.
     Dead,
-    /// Sem rede / erro temporário: tentar de novo depois, sem desparear.
+    /// No network / temporary error: try again later, without unpairing.
     Transient(String),
 }
 
 static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// Access token utilizável agora (renovando se preciso). `force` = renovar mesmo que pareça válido.
+/// Access token usable now (renewing if needed). `force` = renew even if it looks valid.
 pub async fn access_token(core: &Core, server: &str, force: bool) -> Result<String, AuthError> {
     let _g = LOCK.lock().await;
     let creds = Creds::decode(&core.tokens.get(server).ok_or(AuthError::Missing)?);
@@ -96,7 +96,7 @@ pub async fn access_token(core: &Core, server: &str, force: bool) -> Result<Stri
     let refresh = creds.refresh.clone().ok_or(AuthError::Missing)?;
     let device_id = core.settings().device_id.unwrap_or_default();
     let fresh = exchange(server, &device_id, &refresh).await?;
-    // Persistir ANTES de usar: o refresh antigo só tem a graça curta do servidor.
+    // Persist BEFORE using: the old refresh only has the server's short grace.
     core.tokens.set(server, &fresh.encode()).map_err(AuthError::Transient)?;
     Ok(fresh.access)
 }
@@ -115,7 +115,7 @@ async fn exchange(server: &str, device_id: &str, refresh: &str) -> Result<Creds,
             let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
             match (s("device_token"), s("refresh_token")) {
                 (Some(a), Some(r)) => Ok(Creds::rotating(&a, &r, v.get("expires_in").and_then(Value::as_i64).unwrap_or(900))),
-                _ => Err(AuthError::Transient("resposta de refresh incompleta".into())),
+                _ => Err(AuthError::Transient("incomplete refresh response".into())),
             }
         }
         400 | 401 | 403 => Err(AuthError::Dead),
@@ -131,8 +131,8 @@ mod tests {
     fn legacy_token_roundtrips_as_plain_string() {
         let c = Creds::decode("abc-DEF_123");
         assert_eq!(c, Creds::legacy("abc-DEF_123"));
-        assert_eq!(c.encode(), "abc-DEF_123"); // o formato antigo não muda de forma
-        assert!(!c.needs_refresh(SKEW_S)); // permanente: nunca renova
+        assert_eq!(c.encode(), "abc-DEF_123"); // the old format does not change shape
+        assert!(!c.needs_refresh(SKEW_S)); // permanent: never renews
     }
 
     #[test]
@@ -142,7 +142,7 @@ mod tests {
         assert_eq!(back, c);
         assert!(!back.needs_refresh(SKEW_S));
         let almost = Creds { exp: Some(now() + 30), ..back.clone() };
-        assert!(almost.needs_refresh(SKEW_S)); // dentro da antecedência
+        assert!(almost.needs_refresh(SKEW_S)); // within the lead time
         assert!(Creds { exp: Some(now() - 5), ..back }.needs_refresh(SKEW_S));
     }
 

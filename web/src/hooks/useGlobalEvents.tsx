@@ -4,11 +4,11 @@
 // Commercial use requires a separate license.
 
 /**
- * Canal global de notificações (SSE `/api/notifications/events`): UMA conexão
- * por aba, compartilhada via contexto. Quem precisar reagir a um evento usa
- * `useGlobalEvents(handler)` — o handler pode ser uma arrow inline.
+ * Global notifications channel (SSE `/api/notifications/events`): ONE connection
+ * per tab, shared via context. Anyone who needs to react to an event uses
+ * `useGlobalEvents(handler)` — the handler may be an inline arrow.
  *
- * O engine manda `event: <kind>` com `data = { session_id, ...payload }`
+ * The engine sends `event: <kind>` with `data = { session_id, ...payload }`
  * (routes/notifications.py). Kinds: user_request, user_request_auto,
  * user_request_cancelled, user_request_answered, calendar_alert, calendar_alarm, job_started,
  * job_done, voice_ack, settings_changed, browser_event, turn_started,
@@ -19,7 +19,7 @@ import { subscribeSse } from "../components/apps/http";
 
 export interface GlobalEvent {
   kind: string;
-  /** `session_id` do payload (`__calendar__` nos alarmes do calendário). */
+  /** payload `session_id` (`__calendar__` for calendar alarms). */
   sessionId: string | null;
   data: Record<string, unknown>;
 }
@@ -46,7 +46,7 @@ export function GlobalEventsProvider({ children }: { children: ReactNode }) {
         try {
           fn(event);
         } catch {
-          /* um assinante com erro não derruba os outros */
+          /* a subscriber that throws does not take down the others */
         }
       }
     });

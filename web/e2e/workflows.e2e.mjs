@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Editor de workflows no Chrome real contra o router real do core (ver README.md).
 import { chromium } from "playwright-core";
 

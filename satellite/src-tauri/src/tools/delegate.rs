@@ -3,11 +3,11 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! `agent_delegate` / `delegate_status`: CLIs de código (claude, codex, opencode…).
+//! `agent_delegate` / `delegate_status`: coding CLIs (claude, codex, opencode…).
 //!
-//! Os comandos vêm de `settings.delegate_agents` (template com `{task}` e
-//! `{model}`). O template é dividido em argv e cada placeholder vira UM argumento:
-//! a tarefa do modelo nunca é interpolada num shell.
+//! Commands come from `settings.delegate_agents` (template with `{task}` and
+//! `{model}`). The template is split into argv and each placeholder becomes ONE argument:
+//! the model's task is never interpolated into a shell.
 
 use super::jobs::{log_path, read_log, JobSpec, Launch};
 use super::{str_arg, Ctx, ToolError, ToolResult};
@@ -32,8 +32,8 @@ pub fn build_argv(template: &str, task: &str, model: &str) -> Vec<String> {
 
 pub async fn run(ctx: &Ctx) -> ToolResult {
     let a = &ctx.call.args;
-    let agent = str_arg(a, "agent").ok_or_else(|| ToolError::bad_args("'agent' é obrigatório"))?;
-    let task = str_arg(a, "task").ok_or_else(|| ToolError::bad_args("'task' é obrigatório"))?;
+    let agent = str_arg(a, "agent").ok_or_else(|| ToolError::bad_args("'agent' is required"))?;
+    let task = str_arg(a, "task").ok_or_else(|| ToolError::bad_args("'task' is required"))?;
     let model = str_arg(a, "model").unwrap_or("");
     let template = ctx
         .core
@@ -41,7 +41,7 @@ pub async fn run(ctx: &Ctx) -> ToolResult {
         .delegate_agents
         .get(agent)
         .cloned()
-        .ok_or_else(|| ToolError::failed(format!("agente '{agent}' não configurado neste satélite")))?;
+        .ok_or_else(|| ToolError::failed(format!("agent '{agent}' not configured on this satellite")))?;
     let argv = build_argv(&template, task, model);
     if argv.is_empty() {
         return Err(ToolError::failed("template de comando vazio"));
@@ -62,7 +62,7 @@ pub async fn run(ctx: &Ctx) -> ToolResult {
     if !wait {
         return Ok(json!({"job_id": rec.job_id, "state": "running", "log_ref": format!("satellite-job://{}", rec.job_id)}));
     }
-    // wait=true: acompanha o job até terminar (cancel/timeout do bridge também o matam).
+    // wait=true: follows the job until it finishes (bridge cancel/timeout also kill it).
     let mut cancel = ctx.cancel.clone();
     let limit = tokio::time::sleep(Duration::from_millis(ctx.call.timeout_ms));
     tokio::pin!(limit);
@@ -76,7 +76,7 @@ pub async fn run(ctx: &Ctx) -> ToolResult {
             _ = tokio::time::sleep(Duration::from_millis(250)) => ctx.progress.heartbeat_if_due(),
             _ = cancel.cancelled() => {
                 let _ = ctx.core.jobs.stop(&ctx.core, &rec.job_id).await;
-                return Err(ToolError::new("cancelled", "cancelado pelo usuário"));
+                return Err(ToolError::new("cancelled", "cancelled by the user"));
             }
             _ = &mut limit => {
                 let _ = ctx.core.jobs.stop(&ctx.core, &rec.job_id).await;
@@ -105,7 +105,7 @@ pub async fn status(ctx: &Ctx) -> ToolResult {
             "job_id": r.job_id, "state": to_state(&r.state), "exit_code": r.exit_code, "task": r.command
         })).collect::<Vec<_>>()})),
         Some(id) => {
-            let r = core.jobs.get(id).filter(|r| r.kind == "delegate").ok_or_else(|| ToolError::new("job_not_found", "job não encontrado"))?;
+            let r = core.jobs.get(id).filter(|r| r.kind == "delegate").ok_or_else(|| ToolError::new("job_not_found", "job not found"))?;
             let len = std::fs::metadata(log_path(core, id)).map(|m| m.len()).unwrap_or(0);
             let (txt, _) = read_log(&log_path(core, id), len.saturating_sub(16 * 1024), 16 * 1024).unwrap_or_default();
             let state = if r.state == "finished" && r.exit_code.unwrap_or(0) != 0 { "failed".to_string() } else { to_state(&r.state) };

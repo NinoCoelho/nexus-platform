@@ -10,7 +10,7 @@
 
 import SwiftUI
 
-/// Resultado da ferramenta `plan` (mesmo contrato do cartão web: PlanCard.tsx).
+/// Result of the `plan` tool (same contract as the web card: PlanCard.tsx).
 struct PlanResult: Equatable {
     struct Step: Equatable { var id: String; var text: String; var status: String; var note: String? }
     struct Phase: Equatable { var name: String; var gateUser: Bool; var exitCheck: String; var steps: [Step] }
@@ -20,7 +20,7 @@ struct PlanResult: Equatable {
     var currentPhase: Int
     var phases: [Phase]
 
-    /// nil se o texto não for o JSON de um plano válido.
+    /// nil if the text is not the JSON of a valid plan.
     static func parse(_ raw: String) -> PlanResult? {
         guard let data = raw.data(using: .utf8),
               let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -50,17 +50,17 @@ struct PlanResult: Equatable {
     }
 }
 
-/// Cartão do plano: fases/passos + Executar (aprova e dispara um turno
-/// `mode=execute`) e Cancelar enquanto o plano é rascunho.
+/// Plan card: phases/steps + Execute (approves and fires a
+/// `mode=execute` turn) and Cancel while the plan is a draft.
 struct PlanCard: View {
     let plan: PlanResult
-    /// Só o plano mais recente tem ações.
+    /// Only the most recent plan has actions.
     let interactive: Bool
-    /// Turno do agente em andamento: o primeiro passo aberto ganha um spinner.
+    /// Agent turn in progress: the first open step gets a spinner.
     var working: Bool = false
     let onApprove: (String) async throws -> Void
     let onCancel: (String) async throws -> Void
-    /// Retoma um plano parado (approved/executing) com um novo turno execute.
+    /// Resumes a stalled plan (approved/executing) with a new execute turn.
     var onResume: ((String) async throws -> Void)? = nil
 
     @State private var busy = false
@@ -72,7 +72,7 @@ struct PlanCard: View {
     private var stoppable: Bool { plan.status == "approved" || plan.status == "executing" }
     private var canResume: Bool { interactive && stoppable && !cancelled && onResume != nil && !plan.path.isEmpty }
 
-    /// Passo em execução: o primeiro aberto da fase atual (senão de qualquer fase).
+    /// Step in progress: the first open one of the current phase (else of any phase).
     private var activeStepId: String? {
         guard working, stoppable, !cancelled else { return nil }
         func firstOpen(_ ph: PlanResult.Phase) -> String? { ph.steps.first { $0.status == "open" }?.id }

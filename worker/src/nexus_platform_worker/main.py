@@ -3,16 +3,16 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Entrypoint do worker — spawnado pelo supervisor com HOME redirecionado.
+"""Worker entrypoint — spawned by the supervisor with a redirected HOME.
 
-Boota o app nexus COMPLETO (`nexus.main.build_app`, reuso integral do loop)
-escutando em UDS (`NEXUS_GATEWAY_IPC`) — nunca porta TCP. O provider é o
-proxy LLM do gateway via env legacy (NEXUS_LLM_BASE_URL/API_KEY/MODEL que o
-supervisor injeta com o token efêmero de instância).
+Boots the FULL nexus app (`nexus.main.build_app`, full reuse of the loop)
+listening on UDS (`NEXUS_GATEWAY_IPC`) — never a TCP port. The provider is the
+gateway's LLM proxy via legacy env (NEXUS_LLM_BASE_URL/API_KEY/MODEL which the
+supervisor injects with the ephemeral instance token).
 
-Invariante nº 1: as tools locais (terminal/filesystem/CDP/delegate) NÃO
-existem neste processo — patch no build_tool_registry ANTES do import do
-nexus (segurança por ausência física, não por permissão).
+Invariant no. 1: the local tools (terminal/filesystem/CDP/delegate) do NOT
+exist in this process — patch in build_tool_registry BEFORE importing
+nexus (security by physical absence, not by permission).
 """
 
 from __future__ import annotations
@@ -40,15 +40,15 @@ def main() -> int:
     token = os.environ.get("NEXUS_INSTANCE_TOKEN")
     if not (user_id and user_home and uds and token):
         return _fail(
-            "NEXUS_USER_ID, NEXUS_USER_HOME, NEXUS_GATEWAY_IPC e NEXUS_INSTANCE_TOKEN"
-            " devem ser definidos pelo supervisor"
+            "NEXUS_USER_ID, NEXUS_USER_HOME, NEXUS_GATEWAY_IPC and NEXUS_INSTANCE_TOKEN"
+            " must be set by the supervisor"
         )
-    # Sem `uv pip install` no boot do worker (network hang em seed de skills;
-    # venvs de skill ficam para o invoke explícito). Seam do nexus:
+    # No `uv pip install` at worker boot (network hang in skill seeding;
+    # skill venvs are left for the explicit invoke). nexus seam:
     # NEXUS_SKILLS_SKIP_VENV=1.
     os.environ.setdefault("NEXUS_SKILLS_SKIP_VENV", "1")
 
-    # --- invariante nº 1: ausência física das tools locais -------------
+    # --- invariant no. 1: physical absence of local tools -------------
     from nexus_platform_worker.local_tools import (
         register_desktop_tools,
         register_filesystem_tool,
@@ -93,8 +93,8 @@ def main() -> int:
                     registry, gateway_url=gateway_url, instance_token=instance_token
                 ):
                     bridged.append("kb")
-            # `terminal_job`: satélite (bridge_tools) ou sandbox do servidor (grupo com jobs).
-            # O gateway decide o destino a cada chamada (satélite vence).
+            # `terminal_job`: satellite (bridge_tools) or server sandbox (group with jobs).
+            # The gateway decides the destination on every call (satellite wins).
             if (
                 "terminal_job" in bridge_tools
                 or os.environ.get("NEXUS_PLATFORM_TERMINAL_JOBS") == "1"
@@ -127,14 +127,14 @@ def main() -> int:
             ):
                 bridged.append("filesystem")
         except RuntimeError:
-            # Fail-closed: um registry com tool de máquina não pode servir
-            # turnos. Abortar o boot é o comportamento correto.
+            # Fail-closed: a registry with a machine tool must not serve
+            # turns. Aborting the boot is the correct behavior.
             raise
         except Exception:
-            log.exception("worker: falha ao remover tools de máquina — abortando")
+            log.exception("worker: failed to remove machine tools — aborting")
             raise
         try:
-            # Handlers registrados, não `specs()` (filtrado pela descoberta).
+            # Registered handlers, not `specs()` (filtered by discovery).
             built.append(sorted(registry.list_handlers()))
         except Exception:
             pass
@@ -142,16 +142,16 @@ def main() -> int:
 
     _bridge.build_tool_registry = _without_local_tools
 
-    # --- boot do app platform (core próprio, raiz .nexus-platform) ------
-    # Motor trocado na paridade (plano §5.6/§14 bloco A): platform_core.main
-    # substitui nexus.main como entrypoint do worker.
+    # --- boot of the platform app (own core, .nexus-platform root) ------
+    # Motor swapped at parity (plan §5.6/§14 block A): platform_core.main
+    # replaces nexus.main as the worker entrypoint.
     from platform_core.main import app as nexus_app
 
     ipc_dir_env = os.environ.get("NEXUS_PLATFORM_IPC_DIR")
     ipc_dir = Path(ipc_dir_env) if ipc_dir_env else Path(uds).parent
 
     def _write_diagnostics() -> None:
-        """Snapshot das tools efetivamente registradas (prova do smoke)."""
+        """Snapshot of the tools actually registered (smoke proof)."""
         try:
             for _ in range(240):
                 if built:
@@ -178,7 +178,7 @@ def main() -> int:
     threading.Thread(target=_write_diagnostics, daemon=True).start()
 
     def _chmod_socket() -> None:
-        """Produção (UIDs distintos): socket acessível ao grupo do gateway."""
+        """Production (distinct UIDs): socket accessible to the gateway's group."""
         sock = Path(uds)
         for _ in range(240):
             if sock.exists():
@@ -197,9 +197,9 @@ def main() -> int:
 
     import uvicorn
 
-    # timeout_graceful_shutdown: SSE preso sem timeout segurava o shutdown
-    # gracioso para sempre — worker órfão sobrevivia ao reaper do gateway
-    # (metade do conserto; a outra metade é o SIGKILL em orphans.py).
+    # graceful-shutdown timeout: an SSE stuck without a timeout held the graceful
+    # shutdown forever — an orphan worker survived the gateway's reaper
+    # (half of the fix; the other half is the SIGKILL in orphans.py).
     uvicorn.run(
         nexus_app,
         uds=uds,

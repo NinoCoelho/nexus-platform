@@ -110,7 +110,7 @@ async def chat_stream_route(
         project_id=req.project_id,
     )
 
-    # Guarda o raciocínio pedido para o "higher" do retry-with.
+    # Stores the requested reasoning for the retry-with "higher".
     from .chat_retry import remember_reasoning
 
     remember_reasoning(session.id, req.reasoning)
@@ -145,7 +145,7 @@ async def chat_stream_route(
     from ..services.chat_turn_runner import get_running_turn as _get_running_turn
     from ..services.chat_turn_runner import is_clearing as _is_clearing
     from .chat_slash import is_slash_command as _is_slash_command
-    # clear-context em curso: recusa como um turno ativo (409), com razão própria.
+    # clear-context in progress: refuse like an active turn (409), with its own reason.
     if _is_clearing(session.id):
         raise HTTPException(
             status_code=_status.HTTP_409_CONFLICT,
@@ -576,7 +576,7 @@ async def chat_stream_route(
         try:
             runner.start()
         except SessionClearingError:
-            # clear-context começou entre a checagem e o start.
+            # clear-context started between the check and the start.
             try:
                 tracker.done(turn_job_id, publish_fn=_publish_job_event)
             except Exception:

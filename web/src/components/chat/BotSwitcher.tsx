@@ -16,7 +16,7 @@ type Props = {
   bots: BotItem[];
   filtered: BotItem[];
   selected: BotItem;
-  working: boolean; // o bot aberto está respondendo
+  working: boolean; // the open bot is responding
   open: boolean;
   setOpen: (v: boolean) => void;
   search: string;
@@ -25,15 +25,15 @@ type Props = {
   onSelect: (id: string) => void;
   onMenu: (bot: BotItem, rect: DOMRect) => void;
   onNew: () => void;
-  /** Duplica o bot (cria cópia). Sem a prop, o botão não aparece. */
+  /** Duplicates the bot (creates a copy). Without the prop, the button doesn't show. */
   onDuplicate?: (bot: BotItem) => void;
-  /** Abre o chat de um time (sessão + bot líder). Sem a prop, a seção de times fica oculta. */
+  /** Opens a team chat (session + lead bot). Without the prop, the teams section is hidden. */
   onOpenTeam?: (sessionId: string, leadId: string) => void;
-  /** Nome do time quando o chat aberto é de um time: aparece no lugar do bot líder. */
+  /** Team name when the open chat is a team's: shown in place of the lead bot. */
   teamName?: string | null;
 };
 
-/** Seletor de bot do cabeçalho: busca, lista com estado "trabalhando" e menu por bot. */
+/** Header bot picker: search, list with "working" state and a per-bot menu. */
 export function BotSwitcher(p: Props) {
   const { t } = useT();
   const { selected, open, setOpen, search, contextMatches } = p;

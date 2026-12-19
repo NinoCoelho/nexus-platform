@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import XCTest
 @testable import Nexus
 
@@ -46,7 +51,7 @@ final class PairingStoreTests: XCTestCase {
         return AuthClient(session: URLSession(configuration: cfg))
     }
 
-    /// O URLSession entrega o corpo como stream ao URLProtocol.
+    /// URLSession delivers the body as a stream to the URLProtocol.
     private static func bodyString(_ req: URLRequest) -> String? {
         if let d = req.httpBody { return String(data: d, encoding: .utf8) }
         guard let stream = req.httpBodyStream else { return nil }
@@ -80,7 +85,7 @@ final class PairingStoreTests: XCTestCase {
         XCTAssertEqual(Keychain.getString(account: "device-token"), "dev-secret")
         XCTAssertNil(Keychain.getString(account: "session-password"))
         XCTAssertEqual(store.profile?.email, "a@b.c")
-        // O código vai no corpo da requisição de pareamento, junto com o nome do aparelho.
+        // The code goes in the pairing request body, along with the device name.
         let sent = StubProtocol.requests.first { $0.url?.path == "/mobile/pair" }
         let body = sent.flatMap { Self.bodyString($0) } ?? ""
         XCTAssertTrue(body.contains("ABCD-EFGH") && body.contains("iPhone do Nino"), body)
@@ -110,7 +115,7 @@ final class PairingStoreTests: XCTestCase {
         }
         let store = ServerStore(defaults: defaults(), auth: auth(), urlProtocols: [StubProtocol.self])
         try await store.pair(scanned: qr, deviceName: "x")
-        let bots = try await store.client!.bots()   // 401 -> renova pelo token de dispositivo -> repete
+        let bots = try await store.client!.bots()   // 401 -> renews via device token -> retries
         XCTAssertTrue(bots.isEmpty)
         XCTAssertEqual(store.currentToken, "jwt-2")
         XCTAssertEqual(renewals, 1)
@@ -148,7 +153,7 @@ final class PairingStoreTests: XCTestCase {
         try await store.pair(scanned: qr, deviceName: "x")
         _ = try? await store.client!.bots()
         try await Task.sleep(nanoseconds: 100_000_000)
-        XCTAssertFalse(store.sessionExpired, "falha transitória não pode derrubar o aparelho pareado")
+        XCTAssertFalse(store.sessionExpired, "a transient failure must not drop the paired device")
         XCTAssertTrue(store.isPaired)
     }
 

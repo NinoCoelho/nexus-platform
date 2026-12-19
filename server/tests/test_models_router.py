@@ -3,18 +3,18 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Modelos no DB + roteador por complexidade + fallback no proxy LLM.
+"""Models in the DB + complexity router + fallback in the LLM proxy.
 
-Cobertura: seed idempotente do toml; CRUD de /admin/models com validações
-(default único por promoção, delete/desativação do default ativo = 409,
-api_key_env aceita só NOME de env var); política de resolução DB vazio ⇒
-espelha toml, DB populado ⇒ toml ignorado; heurística determinística do
-roteador; roteamento no proxy (default/complexo/explícito); fallback único
-em 5xx/transporte (não-stream e stream, antes do primeiro chunk); gate de
-modelo por grupo intacto; seletor /api/models sem segredos.
+Coverage: idempotent toml seed; /admin/models CRUD with validations
+(single default per promotion, delete/deactivation of the active default = 409,
+api_key_env accepts only an env var NAME); resolution policy empty DB ⇒
+mirrors toml, populated DB ⇒ toml ignored; deterministic router
+heuristic; routing in the proxy (default/complex/explicit); single fallback
+on 5xx/transport (non-stream and stream, before the first chunk); per-group
+model gate intact; /api/models selector without secrets.
 
-Hermético: store real em tmp_path, upstream simulado com httpx.MockTransport
-(roteiro por chamada) — nada de rede ou subprocesso.
+Hermetic: real store in tmp_path, upstream simulated with httpx.MockTransport
+(per-call script) — no network or subprocess.
 """
 
 from __future__ import annotations
@@ -43,12 +43,12 @@ from nexus_platform_server.routes_models import (
 )
 
 
-# ── herméticos ───────────────────────────────────────────────────────────────
+# ── hermetic ───────────────────────────────────────────────────────────────
 
 
 def _add_provider(store: PlatformStore, name: str = "box") -> str:
-    """Provedor habilitado para os modelos criados por rota (v2.1: nenhum
-    modelo nasce sem provedor). Retorna o id."""
+    """Enabled provider for the models created by route (v2.1: no
+    model is born without a provider). Returns the id."""
     pid = uuid.uuid4().hex
     store.create_provider(
         provider_id=pid,
@@ -80,9 +80,9 @@ class _FakeQuota:
         return SimpleNamespace(allowed=True, gate=None, resets_left=0)
 
     def reconcile(self, user_id: str, est_usd: float, actual_usd: float, **kw) -> None:
-        # O rótulo ambiente é o que o insert_usage real adota (USAGE_STRATEGY
-        # publicado pelo proxy em volta do reconcile) — o fake registra o
-        # mesmo valor para os testes poderem afirmar o label do usage.
+        # The ambient label is what the real insert_usage adopts (USAGE_STRATEGY
+        # published by the proxy around the reconcile) — the fake records the
+        # same value so tests can assert the usage label.
         self.reconciled.append(
             {
                 "user_id": user_id,
@@ -146,7 +146,7 @@ def _request(store: PlatformStore, config: PlatformConfig, **platform_extra: obj
 
 
 def _user_request(store: PlatformStore, config: PlatformConfig, **extra: object):
-    """Request autenticado como usuário comum u1 (para /api/models)."""
+    """Request authenticated as ordinary user u1 (for /api/models)."""
     platform = SimpleNamespace(store=store, config=config, auth=_FakeAuth("u1", "user"))
     for key, value in extra.items():
         setattr(platform, key, value)
@@ -154,8 +154,8 @@ def _user_request(store: PlatformStore, config: PlatformConfig, **extra: object)
 
 
 class _ScriptedUpstream:
-    """Upstream OpenAI-compat simulado via MockTransport; cada chamada consome
-    um passo do roteiro: {"status": n, "json": {...}} | {"sse": [chunks]} |
+    """OpenAI-compat upstream simulated via MockTransport; each call consumes
+    one step of the script: {"status": n, "json": {...}} | {"sse": [chunks]} |
     {"transport": True}."""
 
     def __init__(self, script: list[dict[str, Any]], key: str = "up-stream-key") -> None:
@@ -182,7 +182,7 @@ class _ScriptedUpstream:
         if step.get("broken_stream"):
             return httpx.Response(200, content=_broken_stream())
         if "sse" in step:
-            # AsyncByteStream é obrigatório para send(stream=True) no AsyncClient
+            # AsyncByteStream is required for send(stream=True) on AsyncClient
             async def sse_stream():
                 for chunk in step["sse"]:
                     yield chunk
@@ -201,12 +201,12 @@ def _sse(*frames: dict[str, Any]) -> list[bytes]:
 
 @pytest.fixture(autouse=True)
 def _upstream_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    # O proxy injeta Authorization do env name — o upstream fake cobra a chave certa.
+    # The proxy injects Authorization from the env name — the fake upstream checks for the right key.
     monkeypatch.setenv("PLATFORM_TEST_UPSTREAM_KEY", "up-stream-key")
 
 
 async def _broken_stream():
-    """Stream que morre DEPOIS do primeiro chunk (cabeçalhos 200 já saíram)."""
+    """Stream that dies AFTER the first chunk (200 headers already went out)."""
     yield b'data: {"choices": [{"delta": {"content": "par"}}]}\n\n'
     raise httpx.ReadError("mid-stream cut")
 
@@ -231,8 +231,8 @@ def _llm_platform(
     upstream: _ScriptedUpstream | None = None,
     router: RouterPayload | None = None,
 ) -> SimpleNamespace:
-    """Store real com usuário u1 no grupo g1 (+ flags opcionais) e o
-    catálogo de modelos no DB."""
+    """Real store with user u1 in group g1 (+ optional flags) and the
+    models catalog in the DB."""
     store = PlatformStore(tmp_path / "platform.db")
     store.create_plan(
         "g1", "team", None, 25, 0, 20, "pool", json.dumps(plan_flags or {}, ensure_ascii=False)
@@ -277,7 +277,7 @@ async def _chat(platform: SimpleNamespace, body: dict[str, Any]):
     return await chat_completions(_LLMRequest(platform, body))
 
 
-# ── seed do boot ─────────────────────────────────────────────────────────────
+# ── boot seed ─────────────────────────────────────────────────────────────
 
 
 def test_seed_materializes_toml_and_is_idempotent(tmp_path: Path) -> None:
@@ -305,7 +305,7 @@ def test_seed_without_default_flag_promotes_first(tmp_path: Path) -> None:
     config = _config(tmp_path, models=[{"name": "a"}, {"name": "b"}])
     seed_models_from_config(config, store)
     defaults = [r["name"] for r in store.list_models() if r["is_default"]]
-    assert defaults == ["a"]  # mesmo critério de config.default_model (primeiro)
+    assert defaults == ["a"]  # same criterion as config.default_model (first)
 
 
 def test_seed_skips_populated_db(tmp_path: Path) -> None:
@@ -335,7 +335,7 @@ def test_model_crud_create_patch_delete(tmp_path: Path) -> None:
     )
     assert created["is_default"] == 1 and created["enabled"] == 1
     assert created["provider_id"] == provider_id
-    assert created["base_url"] == ""  # dono dos valores de upstream é o provedor
+    assert created["base_url"] == ""  # the provider owns the upstream values
 
     with pytest.raises(HTTPException) as exc:
         routes_models.create_model(
@@ -344,7 +344,7 @@ def test_model_crud_create_patch_delete(tmp_path: Path) -> None:
         )
     assert exc.value.status_code == 409  # nome duplicado
 
-    # PATCH parcial: só preço — resto intocado (provider_id ausente = mantém)
+    # partial PATCH: only price — the rest untouched (missing provider_id = keeps)
     patched = routes_models.patch_model("m1", ModelPatch(input_price=7.5), request)
     assert patched["input_price"] == pytest.approx(7.5)
     assert patched["provider_id"] == provider_id
@@ -355,7 +355,7 @@ def test_model_crud_create_patch_delete(tmp_path: Path) -> None:
     )
     assert m2["is_default"] == 0
 
-    # delete do default ATIVO falha 409; do não-default passa
+    # delete of the ACTIVE default fails 409; of the non-default passes
     with pytest.raises(HTTPException) as exc:
         routes_models.delete_model("m1", request)
     assert exc.value.status_code == 409
@@ -377,7 +377,7 @@ def test_default_is_unique_by_promotion(tmp_path: Path) -> None:
             request,
         )
     rows = {r["name"]: r["is_default"] for r in store.list_models()}
-    assert rows == {"m1": 0, "m2": 1}  # última promoção vence, um default só
+    assert rows == {"m1": 0, "m2": 1}  # last promotion wins, a single default
 
     # PATCH re-promove
     routes_models.patch_model("m1", ModelPatch(is_default=True), request)
@@ -392,19 +392,19 @@ def test_create_rejects_reserved_name_and_requires_provider(tmp_path: Path) -> N
 
     with pytest.raises(ValidationError):  # provider_id OBRIGATÓRIO (v2.1 → 422)
         ModelPayload(name="m1", upstream_model="up")
-    with pytest.raises(HTTPException) as exc:  # provedor inexistente
+    with pytest.raises(HTTPException) as exc:  # nonexistent provider
         routes_models.create_model(
             ModelPayload(name="m1", provider_id="ghost", upstream_model="up"), request
         )
     assert exc.value.status_code == 404
     store.update_provider(provider_id, enabled=False)
-    with pytest.raises(HTTPException) as exc:  # provedor desabilitado → 422
+    with pytest.raises(HTTPException) as exc:  # disabled provider → 422
         routes_models.create_model(
             ModelPayload(name="m1", provider_id=provider_id, upstream_model="up"), request
         )
     assert exc.value.status_code == 422
     store.update_provider(provider_id, enabled=True)
-    with pytest.raises(HTTPException) as exc:  # nome reservado do roteador
+    with pytest.raises(HTTPException) as exc:  # name reserved for the router
         routes_models.create_model(
             ModelPayload(name="auto", provider_id=provider_id, upstream_model="up"),
             request,
@@ -429,7 +429,7 @@ def test_patch_cannot_disable_or_demote_only_default(tmp_path: Path) -> None:
         routes_models.patch_model("m1", ModelPatch(is_default=False), request)
     assert exc.value.status_code == 409
 
-    # com outro default habilitado, despromover/desativar passa
+    # with another enabled default, demoting/deactivating passes
     routes_models.create_model(
         ModelPayload(
             name="m2", provider_id=provider_id, upstream_model="up2", is_default=True
@@ -461,14 +461,14 @@ def test_router_get_put_and_validation(tmp_path: Path) -> None:
         routes_models.put_router(
             RouterPayload(default_model="ghost", complex_enabled=True, complex_model="big"), request
         )
-    assert exc.value.status_code == 404  # referência inexistente
+    assert exc.value.status_code == 404  # nonexistent reference
 
     routes_models.patch_model("big", ModelPatch(enabled=False), request)
     with pytest.raises(HTTPException) as exc:
         routes_models.put_router(
             RouterPayload(default_model="fast", complex_enabled=True, complex_model="big"), request
         )
-    assert exc.value.status_code == 409  # referência desabilitada
+    assert exc.value.status_code == 409  # disabled reference
 
     payload = RouterPayload(
         default_model="fast", fallback_model="fast", complex_enabled=True, complex_model="big"
@@ -501,7 +501,7 @@ def test_delete_model_clears_router_references(tmp_path: Path) -> None:
     assert routes_models.get_router(request)["fallback_model"] is None
 
 
-# ── resolução: DB vazio ⇒ toml; DB populado ⇒ DB é a verdade ─────────────────
+# ── resolution: empty DB ⇒ toml; populated DB ⇒ DB is the truth ─────────────────
 
 
 def test_empty_db_mirrors_toml(tmp_path: Path) -> None:
@@ -512,9 +512,9 @@ def test_empty_db_mirrors_toml(tmp_path: Path) -> None:
     )
     platform = SimpleNamespace(store=store, config=config)
     assert resolve_model(platform, "m1") is config.models["m1"]
-    assert resolve_model(platform, None) is config.models["m1"]  # default do toml
-    # SEMÂNTICA LEGADA preservada no espelho: nome desconhecido cai no default
-    # (config.model de sempre) — o caminho strict é o do DB populado.
+    assert resolve_model(platform, None) is config.models["m1"]  # toml default
+    # LEGACY SEMANTICS preserved in the mirror: unknown name falls to the default
+    # (config.model as always) — the strict path is the populated DB's.
     assert resolve_model(platform, "ghost") is config.models["m1"]
 
 
@@ -529,14 +529,14 @@ def test_populated_db_is_source_of_truth_toml_ignored(tmp_path: Path) -> None:
         input_price=10, output_price=20, is_default=True, enabled=True,
     )
     platform = SimpleNamespace(store=store, config=config)
-    # m2 existe SÓ no toml — DB populado ignora o toml
+    # m2 exists ONLY in the toml — a populated DB ignores the toml
     assert resolve_model(platform, "m2") is None
-    # m1 resolve do DB, com preços do DB (não os do toml)
+    # m1 resolves from the DB, with the DB prices (not the toml's)
     entry = resolve_model(platform, "m1")
     assert entry is not None
     assert entry.api_key_env == "DB_KEY"
     assert entry.input_price_per_mtok == pytest.approx(10.0)
-    # None/auto → default do DB (nova construção, compare por campos)
+    # None/auto → the DB default (new construction, compare by fields)
     default = resolve_model(platform, None)
     assert default is not None and default.name == "m1" and default.api_key_env == "DB_KEY"
     assert resolve_model(platform, "auto") is not None
@@ -554,16 +554,16 @@ def test_disabled_model_does_not_resolve(tmp_path: Path) -> None:
     assert resolve_model(platform, None) is None
 
 
-# ── heurística do roteador ───────────────────────────────────────────────────
+# ── router heuristic ───────────────────────────────────────────────────
 
 
 def test_heuristic_fixed_cases() -> None:
     user = lambda t: [{"role": "user", "content": t}]  # noqa: E731
 
     assert route_is_complex(user("escreva:\n```python\nprint(1)\n```")) is True  # fence
-    assert route_is_complex(user("def soma(a, b): return a + b")) is True  # declaração
+    assert route_is_complex(user("def soma(a, b): return a + b")) is True  # declaration
     assert route_is_complex(user("veja src/app/routes/auth.py")) is True  # path
-    assert route_is_complex(user("analise o trade-off desta arquitetura")) is True  # análise
+    assert route_is_complex(user("analise o trade-off desta arquitetura")) is True  # analysis
     assert route_is_complex(user("por que falhou?")) is True
     assert route_is_complex(user("x" * 2001)) is True  # prompt longo
 
@@ -571,11 +571,11 @@ def test_heuristic_fixed_cases() -> None:
     assert route_is_complex(user("bom dia, tudo bem?")) is False
     assert route_is_complex([]) is False
     assert route_is_complex(None) is False
-    # "definidamente" NÃO é declaração def
+    # "definidamente" is NOT a def declaration
     assert route_is_complex(user("definidamente, quero o relatório")) is False
 
 
-# ── roteamento no proxy ──────────────────────────────────────────────────────
+# ── routing in the proxy ──────────────────────────────────────────────────
 
 
 def _models_two() -> list[dict[str, Any]]:
@@ -587,8 +587,8 @@ def _models_two() -> list[dict[str, Any]]:
 
 async def test_router_disabled_uses_default(tmp_path: Path) -> None:
     upstream = _ScriptedUpstream([{"status": 200, "json": _UPSTREAM_OK}])
-    # router_config com default e SEM complex: o default do admin vence (sem
-    # router_config algum, as policies do NAIE fase 2 é que escolhem — ver
+    # router_config with default and NO complex: the admin's default wins (without any
+    # router_config, the NAIE phase 2 policies are the ones that choose — see
     # test_naie_policies)
     platform = _llm_platform(
         tmp_path / "a",
@@ -601,7 +601,7 @@ async def test_router_disabled_uses_default(tmp_path: Path) -> None:
 
     assert resp.status_code == 200
     assert len(upstream.calls) == 1
-    assert upstream.calls[0]["model"] == "fast"  # default do router, sem complex
+    assert upstream.calls[0]["model"] == "fast"  # router default, no complex
 
 
 async def test_router_routes_code_to_complex_and_chat_to_default(tmp_path: Path) -> None:
@@ -640,7 +640,7 @@ async def test_explicit_model_bypasses_router(tmp_path: Path) -> None:
     )
 
     assert resp.status_code == 200
-    assert upstream.calls[0]["model"] == "fast"  # explícito nunca é re-roteado
+    assert upstream.calls[0]["model"] == "fast"  # explicit is never re-routed
 
 
 async def test_router_target_missing_falls_back_to_default(tmp_path: Path) -> None:
@@ -655,10 +655,10 @@ async def test_router_target_missing_falls_back_to_default(tmp_path: Path) -> No
     resp = await _chat(platform, {"messages": [{"role": "user", "content": "analise isso"}]})
 
     assert resp.status_code == 200
-    assert upstream.calls[0]["model"] == "fast"  # alvo inválido → default
+    assert upstream.calls[0]["model"] == "fast"  # invalid target → default
 
 
-# ── gate de modelo por grupo (intacto) ───────────────────────────────────────
+# ── per-group model gate (intact) ───────────────────────────────────────
 
 
 async def test_group_gate_still_applies_to_db_models(tmp_path: Path) -> None:
@@ -672,7 +672,7 @@ async def test_group_gate_still_applies_to_db_models(tmp_path: Path) -> None:
     )
     assert denied.status_code == 403
     assert json.loads(denied.body)["error"]["code"] == "model_not_allowed"
-    assert platform.quota.reserved == []  # negado antes da quota
+    assert platform.quota.reserved == []  # denied before quota
     assert upstream.calls == []
 
     allowed = await _chat(
@@ -682,7 +682,7 @@ async def test_group_gate_still_applies_to_db_models(tmp_path: Path) -> None:
     assert len(platform.quota.reserved) == 1
 
 
-# ── fallback no proxy ────────────────────────────────────────────────────────
+# ── fallback in the proxy ────────────────────────────────────────────────
 
 
 def _fallback_models() -> list[dict[str, Any]]:
@@ -696,7 +696,7 @@ async def test_fallback_retries_once_on_500(tmp_path: Path) -> None:
     upstream = _ScriptedUpstream(
         [
             {"status": 500, "json": {"error": "boom"}},
-            {"status": 500, "json": {"error": "boom"}},  # retry no mesmo modelo
+            {"status": 500, "json": {"error": "boom"}},  # retry on the same model
             {"status": 200, "json": _UPSTREAM_OK},
         ]
     )
@@ -710,11 +710,11 @@ async def test_fallback_retries_once_on_500(tmp_path: Path) -> None:
     resp = await _chat(platform, {"messages": [{"role": "user", "content": "oi"}]})
 
     assert resp.status_code == 200
-    assert len(upstream.calls) == 3  # primário, retry no mesmo modelo, UM fallback
+    assert len(upstream.calls) == 3  # primary, retry on the same model, ONE fallback
     assert [c["model"] for c in upstream.calls] == ["primary", "primary", "backup"]
     rec = platform.quota.reconciled[0]
     assert rec["model"] == "backup"
-    # preços do FALLBACK: (10*10 + 20*20)/1e6 — a reserva única foi da primary
+    # FALLBACK prices: (10*10 + 20*20)/1e6 — the single reservation was the primary's
     assert rec["actual"] == pytest.approx((10 * 10 + 20 * 20) / 1e6)
     assert rec["est"] > rec["actual"]
     assert platform.quota.released == []
@@ -738,7 +738,7 @@ async def test_fallback_retries_on_transport_error(tmp_path: Path) -> None:
 
 
 async def test_no_fallback_on_4xx_or_without_config(tmp_path: Path) -> None:
-    # 400 não é elegível — passa direto mesmo com fallback configurado
+    # 400 is not eligible — passes straight through even with a fallback configured
     upstream = _ScriptedUpstream([{"status": 400, "json": {"error": "bad"}}])
     platform = _llm_platform(
         tmp_path / "i",
@@ -751,16 +751,16 @@ async def test_no_fallback_on_4xx_or_without_config(tmp_path: Path) -> None:
     assert len(upstream.calls) == 1
     assert platform.quota.released == [("u1", platform.quota.reserved[0][2])]
 
-    # 500 sem fallback configurado — comportamento antigo
+    # 500 without a configured fallback — old behavior
     upstream2 = _ScriptedUpstream([{"status": 500, "json": {"error": "boom"}}])
-    # catálogo de UM modelo: sem router_config o ranking de policies também
-    # oferece o próximo elegível como fallback, então só um modelo = sem retry
+    # one-model catalog: without router_config the policies ranking also
+    # offers the next eligible as a fallback, so only one model = no retry
     platform2 = _llm_platform(
         tmp_path / "j", models=_fallback_models()[:1], upstream=upstream2
     )
     resp2 = await _chat(platform2, {"messages": [{"role": "user", "content": "oi"}]})
     assert resp2.status_code == 500
-    assert len(upstream2.calls) == 2  # sem fallback: só o retry no mesmo modelo
+    assert len(upstream2.calls) == 2  # no fallback: only the retry on the same model
     assert len(platform2.quota.released) == 1 and platform2.quota.reconciled == []
 
 
@@ -776,7 +776,7 @@ async def test_fallback_never_more_than_once(tmp_path: Path) -> None:
     resp = await _chat(platform, {"messages": [{"role": "user", "content": "oi"}]})
 
     assert resp.status_code == 500
-    assert len(upstream.calls) == 3  # primário + UM retry + UM fallback — nunca mais
+    assert len(upstream.calls) == 3  # primary + ONE retry + ONE fallback — never more
     assert len(platform.quota.released) == 1 and platform.quota.reconciled == []
 
 
@@ -785,7 +785,7 @@ async def test_fallback_denied_by_group_does_not_retry(tmp_path: Path) -> None:
     platform = _llm_platform(
         tmp_path / "l",
         models=_fallback_models(),
-        plan_flags={"models": ["primary"]},  # backup NEGADO ao grupo
+        plan_flags={"models": ["primary"]},  # backup DENIED to the group
         upstream=upstream,
         router=RouterPayload(default_model="primary", fallback_model="backup"),
     )
@@ -800,7 +800,7 @@ async def test_stream_fallback_before_first_chunk(tmp_path: Path) -> None:
     upstream = _ScriptedUpstream(
         [
             {"status": 500, "json": {"error": "boom"}},
-            {"status": 500, "json": {"error": "boom"}},  # retry no mesmo modelo
+            {"status": 500, "json": {"error": "boom"}},  # retry on the same model
             {
                 "sse": _sse(
                     {"choices": [{"delta": {"content": "olá"}}]},
@@ -827,13 +827,13 @@ async def test_stream_fallback_before_first_chunk(tmp_path: Path) -> None:
     body = b""
     async for chunk in resp.body_iterator:
         body += chunk
-    assert b'ol\\u00e1' in body  # json.dumps escapa não-ASCII
-    assert body.count(b"data:") == 3  # 2 frames + [DONE] — sem duplicação
+    assert b'ol\\u00e1' in body  # json.dumps escapes non-ASCII
+    assert body.count(b"data:") == 3  # 2 frames + [DONE] — no duplication
     assert len(upstream.calls) == 3
     assert upstream.calls[2]["stream"] is True
     rec = platform.quota.reconciled[0]
     assert rec["model"] == "backup"
-    assert rec["actual"] == pytest.approx((7 * 10 + 3 * 20) / 1e6)  # usage do stream
+    assert rec["actual"] == pytest.approx((7 * 10 + 3 * 20) / 1e6)  # stream usage
 
 
 async def test_stream_failure_after_200_does_not_retry(tmp_path: Path) -> None:
@@ -851,18 +851,18 @@ async def test_stream_failure_after_200_does_not_retry(tmp_path: Path) -> None:
         platform, {"stream": True, "messages": [{"role": "user", "content": "oi"}]}
     )
 
-    assert resp.status_code == 200  # headers já saíram — sem retry possível
+    assert resp.status_code == 200  # headers already went out — no retry possible
     chunks = []
     with pytest.raises(httpx.ReadError):
         async for chunk in resp.body_iterator:
             chunks.append(chunk)
-    assert len(chunks) == 1  # o cliente já recebeu 1 chunk; nada foi reenviado
+    assert len(chunks) == 1  # the client already received 1 chunk; nothing was resent
     assert len(upstream.calls) == 1  # NENHUMA segunda tentativa
     assert platform.quota.reconciled == []
-    assert len(platform.quota.released) == 1  # reserva liberada como antes
+    assert len(platform.quota.released) == 1  # reservation released as before
 
 
-# ── seletor do usuário (/api/models) ─────────────────────────────────────────
+# ── user selector (/api/models) ─────────────────────────────────────────
 
 
 def test_api_models_enabled_and_group_filtered_no_secrets(tmp_path: Path) -> None:
@@ -873,8 +873,8 @@ def test_api_models_enabled_and_group_filtered_no_secrets(tmp_path: Path) -> Non
     store.create_user("u1", "u1@x.com", "h", "user", "g1", str(tmp_path / "home"))
     for m in (
         {"name": "m1", "default": True},
-        {"name": "m2", "enabled": False},  # permitido pelo grupo mas DISABLED
-        {"name": "m3"},  # enabled mas FORA da lista do grupo
+        {"name": "m2", "enabled": False},  # allowed by the group but DISABLED
+        {"name": "m3"},  # enabled but OUTSIDE the group list
     ):
         store.upsert_model(
             name=m["name"], base_url="https://api.x.com/v1", api_key_env="SECRET_KEY_ENV",
@@ -888,7 +888,7 @@ def test_api_models_enabled_and_group_filtered_no_secrets(tmp_path: Path) -> Non
     assert view == {
         "strategies": ["automatic", "economy", "balanced", "performance", "local"],
         "models": [{"name": "m1", "default": True, "default_plan": False, "default_execute": False}],
-        # economy/balanced/performance têm candidato (m1) ⇒ modo policy; local não
+        # economy/balanced/performance have a candidate (m1) ⇒ policy mode; local does not
         "unconfigured": ["local"],
     }
     serialized = json.dumps(view)
@@ -911,7 +911,7 @@ def test_api_models_empty_group_flag_means_all_enabled(tmp_path: Path) -> None:
             {"name": "m1", "default": True, "default_plan": False, "default_execute": False},
             {"name": "m2", "default": False, "default_plan": False, "default_execute": False},
         ],
-        "unconfigured": ["local"],  # as demais rodam por policy (sem modelo fixado)
+        "unconfigured": ["local"],  # the others run by policy (no pinned model)
     }
 
 
@@ -928,14 +928,14 @@ def test_api_models_flags_unconfigured_strategies(tmp_path: Path) -> None:
         )
     store.set_strategy("economy", "m1", None)  # ok
     store.set_strategy("balanced", "off", None)  # desabilitado
-    store.set_strategy("performance", "m2", None)  # fora do gate do grupo
+    store.set_strategy("performance", "m2", None)  # outside the group gate
     request = _user_request(store, _config(tmp_path))
     view = routes_models.list_my_models(request)
     assert view["unconfigured"] == ["balanced", "performance", "local"]
 
 
 def test_model_errors_carry_stable_codes_for_the_ui(tmp_path: Path) -> None:
-    """i18n: a UI traduz por `code`, nunca pelo texto de `detail`."""
+    """i18n: the UI translates by `code`, never by the `detail` text."""
     from nexus_platform_server.errors import ApiProblem
 
     store = PlatformStore(tmp_path / "platform.db")

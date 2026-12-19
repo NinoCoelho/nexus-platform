@@ -51,7 +51,7 @@ _ERROR_BODY_BYTES = 8_192
 
 
 def _err_text(exc: BaseException) -> str:
-    """Mensagem de erro nunca vazia: timeouts/cortes do httpx vêm com str() == ''."""
+    """Error message never empty: httpx timeouts/disconnects come with str() == ''."""
     msg = str(exc).strip()
     if msg:
         return msg
@@ -136,7 +136,7 @@ _CREDENTIAL_HEADERS = {"authorization", "cookie", "x-api-key", "proxy-authorizat
 
 
 async def _confirm_insecure(url: str, headers: dict, ask_user: Any | None) -> HttpResult | None:
-    """Gate de `insecure_tls`: só com confirmação do usuário e sem credenciais."""
+    """`insecure_tls` gate: only with user confirmation and without credentials."""
     if any(str(k).lower() in _CREDENTIAL_HEADERS for k in headers):
         return HttpResult(status=None, ok=False, body="",
                           error="insecure_tls cannot be used with credentials in the headers")
@@ -189,7 +189,7 @@ class HttpCallHandler:
         from ..secrets_substitute import unresolved as _unresolved
 
         args = _resolve_secrets(args)
-        # Só url/headers: é onde ficam credenciais. No body um "$ABC" pode ser texto.
+        # Only url/headers: that is where credentials live. In the body a "$ABC" may be plain text.
         missing = _unresolved([args.get("url", ""), args.get("headers") or {}])
         if missing:
             names = ", ".join(f"${n}" for n in missing)
@@ -267,8 +267,8 @@ class HttpCallHandler:
                 async with c.stream(method, url, headers=headers,
                                     json=body if method == "POST" else None) as resp:
                     if not resp.is_success:
-                        # O corpo do erro é o diagnóstico (ex.: "No route found");
-                        # sem ele o agente só vê "HTTP 500" e chuta.
+                        # The error body is the diagnosis (e.g. "No route found");
+                        # without it the agent only sees "HTTP 500" and guesses.
                         raw = b""
                         async for chunk in resp.aiter_bytes():
                             raw += chunk

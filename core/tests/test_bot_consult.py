@@ -76,7 +76,7 @@ async def _call(args, runner, **kw):
 
 async def test_consult_resolves_and_returns_reply(parent_session):
     r = FakeRunner()
-    out = await _call({"bot": "@beto", "message": "o que acha?"}, r)
+    out = await _call({"bot": "@beto", "message": "what do you think?"}, r)
     assert out["ok"] and out["reply"] == "beto says hi"
     assert out["bot"]["handle"] == "beto"
     call = r.calls[0]
@@ -187,7 +187,7 @@ async def test_runner_child_context_and_events(monkeypatch):
                 history=history,
             )
             yield {"type": "tool_exec_start", "name": "vault_read", "call_id": "c1"}
-            yield {"type": "delta", "text": "olá"}
+            yield {"type": "delta", "text": "hello"}
             yield {"type": "done", "messages": ["m"]}
 
     monkeypatch.setattr(subs, "Agent", FakeAgent)
@@ -218,7 +218,7 @@ async def test_runner_child_context_and_events(monkeypatch):
         project_id="p-beto", guest_coordinator=True, message="oi", consult_id="k",
         child_session_id=None, history=None,
     )
-    assert out == {"child_session_id": "child-1", "reply": "olá", "messages": ["m"], "error": None}
+    assert out == {"child_session_id": "child-1", "reply": "hello", "messages": ["m"], "error": None}
     assert seen["allowed"] == frozenset({"vault_read"})
     assert seen["guest"] is True and seen["depth"] == 1 and seen["sid"] == "child-1"
     assert replaced == {"child-1": ["m"]}

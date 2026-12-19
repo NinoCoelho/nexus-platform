@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Dashboards publicados: ingestão pelo worker (token de instância) + ACL de leitura."""
+"""Published dashboards: ingestion by the worker (instance token) + read ACL."""
 
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ def app(tmp_path: Path, monkeypatch):
         "nodash": p.auth.create_user("nd@x.com", "pw123456", role="user", plan_id="nodash"),
     }
     app.state.users = {k: str(v["id"]) for k, v in users.items()}
-    for name, u in app.state.users.items():  # worker fake por usuário
+    for name, u in app.state.users.items():  # fake worker per user
         p.supervisor._workers[u] = SimpleNamespace(
             token=f"inst-{name}", user_id=u, proc=SimpleNamespace(poll=lambda: None)
         )
@@ -89,7 +89,7 @@ async def test_public_reads_without_auth_and_no_store(app) -> None:
         assert r.headers["cache-control"] == "no-store"
         body = r.json()
         assert body["updated_at"] == "2026-12-18T10:00:00+00:00"
-        assert body["access"] == {"mode": "public"}  # não vaza grupos/usuários
+        assert body["access"] == {"mode": "public"}  # does not leak groups/users
         assert body["widgets"][0]["id"] == "w1"
         v = await c.get(f"/dashboards-pub/{SLUG}/version")
         assert v.json()["version"] == 1 and v.headers["cache-control"] == "no-store"
@@ -102,12 +102,12 @@ async def test_restricted_acl(app) -> None:
     async with _client(app) as c:
         await _put(c, _snap("restricted", groups=["dash"], users=[uid["listed"]]))
         url = f"/dashboards-pub/{SLUG}"
-        assert (await c.get(url)).status_code == 401  # sem sessão: SPA redireciona ao login
-        assert (await c.get(url, headers=_login(app, "g@x.com"))).status_code == 200  # grupo ok
-        assert (await c.get(url, headers=_login(app, "n@x.com"))).status_code == 403  # grupo negado
-        assert (await c.get(url, headers=_login(app, "l@x.com"))).status_code == 200  # usuário ok
+        assert (await c.get(url)).status_code == 401  # no session: SPA redirects to login
+        assert (await c.get(url, headers=_login(app, "g@x.com"))).status_code == 200  # group ok
+        assert (await c.get(url, headers=_login(app, "n@x.com"))).status_code == 403  # group denied
+        assert (await c.get(url, headers=_login(app, "l@x.com"))).status_code == 200  # user ok
         assert (await c.get(url, headers=_login(app, "nd@x.com"))).status_code == 403
-        assert (await c.get(url, headers=_login(app, "o@x.com"))).status_code == 200  # dono
+        assert (await c.get(url, headers=_login(app, "o@x.com"))).status_code == 200  # owner
         assert (await c.get(url, headers=_login(app, "m@x.com"))).status_code == 200  # master
         assert (await c.get(url + "/version", headers=_login(app, "n@x.com"))).status_code == 403
 
@@ -132,11 +132,11 @@ async def test_slug_owned_and_permanent(app) -> None:
         assert r1.json()["version"] == 1
         assert (await _put(c, _snap("public", title="Novo"))).json()["version"] == 2
         assert (await _put(c, _snap("public"), who="owner2")).status_code == 409
-        # despublicar não libera o slug
+        # unpublishing does not release the slug
         assert (await c.delete(f"/dashboards-pub/{SLUG}", headers=_w("owner"))).status_code == 200
         assert (await _put(c, _snap("public"), who="owner2")).status_code == 409
         assert (await c.delete(f"/dashboards-pub/{SLUG}", headers=_w("owner2"))).status_code == 403
-        # dono republica: mesmo slug, version continua incrementando
+        # owner republishes: same slug, version keeps incrementing
         r = await _put(c, _snap("public"))
         assert r.status_code == 200 and r.json()["version"] == 4
         assert (await c.get(f"/dashboards-pub/{SLUG}")).json()["version"] == 4
@@ -156,7 +156,7 @@ async def test_ingestion_requires_flag_and_worker_token(app) -> None:
     async with _client(app) as c:
         assert (await _put(c, _snap(), who="nodash")).status_code == 403
         assert (await c.put(f"/dashboards-pub/{SLUG}", json=_snap())).status_code == 401
-        # JWT de usuário NÃO ingere: só o token de instância do worker
+        # user JWT does NOT ingest: only the worker's instance token
         r = await c.put(f"/dashboards-pub/{SLUG}", json=_snap(), headers=_login(app, "o@x.com"))
         assert r.status_code == 401
         assert (await c.delete(f"/dashboards-pub/{SLUG}", headers=_w("nodash"))).status_code == 403

@@ -373,10 +373,10 @@ def effective_context_window(model: str, configured: int = 0) -> int:
     """
     if configured and configured > 0:
         return int(configured)
-    # Janela informada pelo host (gateway da plataforma): o worker pede nomes
-    # lógicos ("strategy:*", "auto") que a tabela por nome não reconhece, então
-    # sem isto o pré-check, o compactor e o loom caíam no fallback de 32K
-    # enquanto o medidor da UI (que já lia o host) mostrava 200K.
+    # Window reported by the host (platform gateway): the worker asks for names
+    # logical ("strategy:*", "auto") that the by-name table doesn't recognize, so
+    # without this the pre-check, the compactor and loom fell back to 32K
+    # while the UI meter (which already read the host) showed 200K.
     from ...config_file import env_llm_context_window
 
     host = env_llm_context_window()

@@ -3,8 +3,8 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""O nível de raciocínio do chat vira o header X-Nexus-Reasoning (só intenção;
-o gateway resolve por upstream)."""
+"""The chat reasoning level becomes the X-Nexus-Reasoning header (intent only;
+the gateway resolves it per upstream)."""
 
 from __future__ import annotations
 

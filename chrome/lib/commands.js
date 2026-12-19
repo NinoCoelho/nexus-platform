@@ -1,6 +1,6 @@
-// Laço do page tool remoto: busca comandos do servidor (long-poll), entrega
-// ao executor do painel e devolve o resultado. Um comando por vez; erros de
-// rede só atrasam a próxima tentativa.
+// Remote page tool loop: fetches commands from the server (long-poll), hands
+// them to the panel executor and returns the result. One command at a time; network
+// errors only delay the next attempt.
 
 export function startCommandLoop({ client, clientId, onCommand, onState, sleep, signal }) {
   const wait = sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
@@ -20,7 +20,7 @@ export function startCommandLoop({ client, clientId, onCommand, onState, sleep, 
         if (stopped) break;
         if (err && err.status === 401) {
           if (onState) onState("auth");
-          break; // sessão expirou: quem chamou reconecta e reinicia o laço
+          break; // session expired: the caller reconnects and restarts the loop
         }
         if (onState) onState("offline");
         await wait(backoff);

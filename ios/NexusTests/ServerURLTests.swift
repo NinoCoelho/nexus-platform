@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import XCTest
 @testable import Nexus
 
@@ -22,7 +27,7 @@ final class ServerURLTests: XCTestCase {
             XCTAssertEqual(try ServerURL.normalize("http://nino-max.bonito-halosaur.ts.net:18900", allowLoopbackHTTP: allow).absoluteString, "http://nino-max.bonito-halosaur.ts.net:18900")
             XCTAssertEqual(try ServerURL.normalize("http://100.86.50.14:18900", allowLoopbackHTTP: allow).absoluteString, "http://100.86.50.14:18900")
         }
-        // Fora da tailnet continua exigindo HTTPS (inclusive parecidos com ts.net / 100.x).
+        // Outside the tailnet it still requires HTTPS (including lookalikes of ts.net / 100.x).
         for bad in ["http://evilts.net", "http://ts.net.evil.com", "http://100.63.0.1", "http://100.128.0.1", "http://10.0.0.5", "http://192.168.1.113:18900", "http://100.86.50.14.evil.com"] {
             XCTAssertThrowsError(try ServerURL.normalize(bad, allowLoopbackHTTP: true), bad) { XCTAssertEqual($0 as? ServerURL.Failure, .insecure, bad) }
         }

@@ -1,7 +1,12 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import Foundation
 
-/// "Servidor falso" em processo: intercepta as requisições do URLSession e responde com o
-/// que o teste programar. Suporta corpo em streaming (SSE) enviando os pedaços em sequência.
+/// In-process "fake server": intercepts URLSession requests and responds with whatever
+/// the test programs. Supports streaming bodies (SSE) by sending the chunks in sequence.
 final class StubProtocol: URLProtocol {
     struct Reply {
         var status = 200

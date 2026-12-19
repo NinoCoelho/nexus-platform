@@ -5,8 +5,8 @@
 
 import Foundation
 
-/// Conteúdo do QR de pareamento gerado na web: `nexusplatform-mobile://pair?server=<url>&code=<código>`.
-/// A pessoa nunca vê nem digita nada disso — o app só lê.
+/// Contents of the pairing QR generated on the web: `nexusplatform-mobile://pair?server=<url>&code=<code>`.
+/// The person never sees or types any of this — the app only reads it.
 struct PairingLink: Equatable {
     static let scheme = "nexusplatform-mobile"
 
@@ -18,7 +18,7 @@ struct PairingLink: Equatable {
         var errorDescription: String? { L10n.tr("Este QR não é do Nexus. Gere um novo em Configurações › Dispositivos, no computador.") }
     }
 
-    /// Texto lido do QR → endereço normalizado (HTTPS) + código. Qualquer outro QR é recusado.
+    /// Text read from the QR → normalized address (HTTPS) + code. Any other QR is rejected.
     static func parse(_ text: String, allowLoopbackHTTP: Bool = ServerURL.defaultAllowsLoopbackHTTP) throws -> PairingLink {
         guard let comps = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
               comps.scheme?.lowercased() == scheme, comps.host?.lowercased() == "pair",
@@ -26,7 +26,7 @@ struct PairingLink: Equatable {
               let code = comps.queryItems?.first(where: { $0.name == "code" })?.value,
               !code.isEmpty
         else { throw Failure.notNexus }
-        // O endereço passa pelas mesmas regras do login antigo (HTTPS obrigatório).
+        // The address goes through the same rules as the old login (HTTPS required).
         let url = try ServerURL.normalize(server, allowLoopbackHTTP: allowLoopbackHTTP)
         return PairingLink(server: url, code: code)
     }

@@ -5,8 +5,8 @@
 
 import Foundation
 
-/// Como um arquivo do vault é exibido. Espelha `web/src/components/vault/kind.ts`:
-/// extensão + frontmatter (`kanban-plugin:`, `data-table-plugin:`, …).
+/// How a vault file is displayed. Mirrors `web/src/components/vault/kind.ts`:
+/// extension + frontmatter (`kanban-plugin:`, `data-table-plugin:`, …).
 enum VaultKind: Equatable {
     case kanban, datatable, calendar, dashboard, csv, markdown, text, image, pdf, other
 
@@ -21,7 +21,7 @@ enum VaultKind: Equatable {
         }
     }
 
-    /// Refina markdown para kanban/datatable/calendar/dashboard pelo frontmatter.
+    /// Refines markdown into kanban/datatable/calendar/dashboard by frontmatter.
     static func detect(path: String, text: String?) -> VaultKind {
         let base = byExtension(path)
         guard base == .markdown, let text, text.hasPrefix("---") else { return base }

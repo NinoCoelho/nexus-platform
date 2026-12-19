@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""YOLO separado e orçamento de iterações para execuções sem usuário (agendadas)."""
+"""Separate YOLO and iteration budget for runs without a user (scheduled)."""
 
 from __future__ import annotations
 

@@ -4,16 +4,16 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Verifica (e opcionalmente instala) as dependências de sistema das skills.
+"""Checks (and optionally installs) the system dependencies of the skills.
 
-  scripts/check-deps.py                 tabela: ok / FALTA / QUEBRADO
-  scripts/check-deps.py --json          saída para o setup consumir
-  scripts/check-deps.py --install       instala as que faltam (brew no macOS; apt no Linux, com sudo se não for root)
-  scripts/check-deps.py --only soffice pandoc
-  scripts/check-deps.py --level required   (ignora as opcionais)
+    scripts/check-deps.py                 table: ok / MISSING / BROKEN
+    scripts/check-deps.py --json          output for the setup to consume
+    scripts/check-deps.py --install       installs the missing ones (brew on macOS; apt on Linux, with sudo if not root)
+    scripts/check-deps.py --only soffice pandoc
+    scripts/check-deps.py --level required   (ignores optional ones)
 
-Exit 0 = tudo ok; 1 = faltou algo; 3 = o gerenciador de pacotes não existe/falhou.
-Manifesto: core/system-deps.toml. Só biblioteca padrão.
+Exit 0 = all ok; 1 = something missing; 3 = package manager absent/failed.
+Manifest: core/system-deps.toml. Standard library only.
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ import tomllib
 from pathlib import Path
 
 MANIFEST = Path(__file__).resolve().parent.parent / "core" / "system-deps.toml"
-# Homebrew nem sempre está no PATH de processos iniciados por GUI/launchd.
+# Homebrew is not always on the PATH of processes started by GUI/launchd.
 EXTRA_PATH = ["/opt/homebrew/bin", "/usr/local/bin"]
 
 
@@ -99,25 +99,25 @@ def main() -> int:
 
     if a.install:
         if manager is None:
-            print("nenhum gerenciador de pacotes encontrado (brew/apt-get): instale manualmente", file=sys.stderr)
+            print("no package manager found (brew/apt-get): install manually", file=sys.stderr)
             return 3
-        # dependências primeiro (ex.: node antes de pptxgenjs), depois o resto
+        # dependencies first (e.g. node before pptxgenjs), then the rest
         todo = [r for r in results if r["status"] != "ok"]
         order = {r["name"]: i for i, r in enumerate(results)}
         todo.sort(key=lambda r: (len(r["needs"]), order[r["name"]]))
         seen: set[str] = set()
         for r in todo:
             if not r["install"]:
-                print(f"sem comando de instalação para {r['name']} em {manager}", file=sys.stderr)
+                print(f"no install command for {r['name']} on {manager}", file=sys.stderr)
                 continue
-            if r["install"] in seen:  # ffmpeg/ffprobe compartilham o mesmo pacote
+            if r["install"] in seen:  # ffmpeg/ffprobe share the same package
                 continue
             seen.add(r["install"])
             print(f"$ {r['install']}", flush=True)
             if subprocess.run(r["install"], shell=True, env=env()).returncode != 0:
-                print(f"falhou: {r['name']}", file=sys.stderr)
+                print(f"failed: {r['name']}", file=sys.stderr)
         by_name = {d["name"]: d for d in deps}
-        for r in results:  # reprova só com o que o install deveria ter resolvido
+        for r in results:  # fail only on what the install should have resolved
             r["status"] = probe(by_name[r["name"]])
 
     if a.json:
@@ -125,11 +125,11 @@ def main() -> int:
     else:
         w = max(len(r["name"]) for r in results)
         for r in results:
-            mark = {"ok": "ok     ", "missing": "FALTA  ", "broken": "QUEBRADO"}[r["status"]]
-            tag = "" if r["level"] == "required" else " (opcional)"
+            mark = {"ok": "ok      ", "missing": "MISSING ", "broken": "BROKEN  "}[r["status"]]
+            tag = "" if r["level"] == "required" else " (optional)"
             print(f"{mark} {r['name']:<{w}}{tag}  <- {', '.join(r['used_by'])}")
             if r["status"] != "ok" and r["install"]:
-                print(f"         instalar: {r['install']}")
+                print(f"         install: {r['install']}")
     bad = [r for r in results if r["status"] != "ok"]
     return 1 if bad else 0
 

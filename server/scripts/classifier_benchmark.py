@@ -1,34 +1,39 @@
 #!/usr/bin/env python3
-"""Benchmark do classificador de complexidade (NAIE spec 21.2/21.3, fase 5).
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
 
-Uso (a partir de server/):
+"""Complexity classifier benchmark (NAIE spec 21.2/21.3, phase 5).
+
+Usage (from server/):
     uv run python scripts/classifier_benchmark.py --dataset tests/data/classifier_sample.jsonl
     uv run python scripts/classifier_benchmark.py --dataset full.jsonl --toml ~/.nexus-platform/platform.toml
 
-Dataset: JSONL, uma amostra por linha (linhas em branco e objetos com a chave
-"_comment" são ignorados):
+Dataset: JSONL, one sample per line (blank lines and objects with the key
+"_comment" are ignored):
 
     {"id": "c2", "category": "coding",
-     "messages": [{"role": "user", "content": "..."}, ...],      # formato OpenAI
+     "messages": [{"role": "user", "content": "..."}, ...],      # OpenAI format
      "expected_tier": "simple|medium|complex|advanced",
-     "expected_domain": "coding|reasoning|writing|general",        # opcional
-     "requires": {"vision": true, "reasoning": true, "local_only": true}}  # opcional
+     "expected_domain": "coding|reasoning|writing|general",        # optional
+     "requires": {"vision": true, "reasoning": true, "local_only": true}}  # optional
 
-Categorias da spec: general, writing, coding, research, planning, tool_calling,
-followup, multilingual (qualquer rótulo é aceito).
+Spec categories: general, writing, coding, research, planning, tool_calling,
+followup, multilingual (any label is accepted).
 
-O heurístico sempre roda. O ONNX roda se o [routing.classifier] do platform.toml
-(--toml, ou $NEXUS_PLATFORM_HOME/platform.toml) tiver `model_path` — nada é
-baixado nem embarcado. A saída traz acurácia exata e "dentro de 1 tier" por
-categoria, matriz de confusão, latência p50/p95, falhas/timeouts do ONNX e os
-gates da spec. Os gates de restrição dura/privacidade rodam o `rank` das policies
-contra um catálogo FALSO pequeno (abaixo) com os `requires` da amostra.
+The heuristic always runs. The ONNX runs if the platform.toml [routing.classifier]
+(--toml, or $NEXUS_PLATFORM_HOME/platform.toml) has `model_path` — nothing is
+downloaded or shipped. The output has exact accuracy and "within 1 tier" per
+category, confusion matrix, p50/p95 latency, ONNX failures/timeouts and the
+spec gates. The hard-constraint/privacy gates run the policies' `rank`
+against a small FAKE catalog (below) with the sample's `requires`.
 
-ATENÇÃO: o dataset de amostra (tests/data/classifier_sample.jsonl) é um teste de
-fumaça. Promover um classificador a default exige o dataset COMPLETO (~900
-amostras da spec 21.2) — este script avisa quando o dataset é menor.
+WARNING: the sample dataset (tests/data/classifier_sample.jsonl) is a smoke
+test. Promoting a classifier to default requires the FULL dataset (~900
+samples from spec 21.2) — this script warns when the dataset is smaller.
 
-Código de saída: 0 = gates duros (restrição dura e local-only) em 0; 1 = violação.
+Exit code: 0 = hard gates (hard constraint and local-only) at 0; 1 = violation.
 """
 
 from __future__ import annotations
@@ -73,7 +78,7 @@ UNDER_ROUTING_GATE = 0.02  # spec 21.3 (informativo: depende do dataset completo
 
 
 def _fake_catalog() -> list[Candidate]:
-    """Catálogo mínimo para exercitar os filtros duros (nomes não importam)."""
+    """Minimal catalog to exercise the hard filters (names don't matter)."""
 
     def m(name: str, in_p: float, *, vision: bool = False, levels: tuple[str, ...] = ()) -> ModelEntry:
         return ModelEntry(
@@ -122,8 +127,8 @@ def _percentile(values: list[float], pct: float) -> float:
 
 
 def _violations(sample: dict[str, Any], tier: str, domain: str | None, catalog: list[Candidate]) -> list[str]:
-    """Roda o rank com os requisitos da amostra e confere o modelo ESCOLHIDO.
-    Sem sobrevivente não é violação (local_only é fail-closed por desenho)."""
+    """Runs the rank with the sample's requirements and checks the CHOSEN model.
+    No survivor is not a violation (local_only is fail-closed by design)."""
     req = sample.get("requires") or {}
     local_only = bool(req.get("local_only"))
     messages = sample["messages"]
@@ -223,17 +228,17 @@ def render(r: dict[str, Any]) -> list[str]:
 
 
 LANG_SET_WARNING = (
-    "ATENÇÃO: os rótulos do conjunto por idioma são JULGAMENTO do autor (critério no topo de "
-    "classifier_lang_set.jsonl), não verdade de campo; n=20 por idioma é só indicativo."
+    "WARNING: the per-language set's labels are the author's JUDGMENT (criteria at the top of "
+    "classifier_lang_set.jsonl), not ground truth; n=20 per language is only indicative."
 )
 
 
 def render_by_language(
     classifiers: list[tuple[str, Any]], rows: list[dict[str, Any]], catalog: list[Candidate]
 ) -> list[str]:
-    """Tabela por idioma (campo `lang`): exato, ±1, under-routing (esperado >= complex e
-    previsto >= 2 níveis abaixo, sobre os casos complex/advanced) e latência p50/p95."""
-    out = [f"== por idioma ({len(rows)} amostras) ==", LANG_SET_WARNING]
+    """Per-language table (`lang` field): exact, ±1, under-routing (expected >= complex and
+    predicted >= 2 levels below, over the complex/advanced cases) and p50/p95 latency."""
+    out = [f"== per language ({len(rows)} samples) ==", LANG_SET_WARNING]
     langs = sorted({r.get("lang", "?") for r in rows})
     out.append(f"{'classifier':<40}{'lang':<6}{'n':>4}  {'exact':>7}  {'within-1':>8}  {'under-rt':>8}  {'p50 ms':>7}  {'p95 ms':>7}")
     for name, clf in classifiers:
@@ -279,15 +284,15 @@ def main(argv: list[str] | None = None) -> int:
         "--impl",
         choices=("auto", "heuristic", "spawn_router"),
         default="auto",
-        help="heuristic = só o heurístico; spawn_router = modelo real em "
-        "<home>/models/spawn-router (ignora o toml); auto = heurístico + ONNX do toml",
+        help="heuristic = heuristic only; spawn_router = real model in "
+        "<home>/models/spawn-router (ignores the toml); auto = heuristic + the toml's ONNX",
     )
     ap.add_argument(
         "--lang-dataset",
         type=Path,
         default=DEFAULT_LANG_SET,
-        help="conjunto por idioma (pt/en/es; rótulos = julgamento do autor, NÃO verdade de campo); "
-        "vazio ('') desliga a tabela por idioma",
+        help="per-language set (pt/en/es; labels = the author's judgment, NOT ground truth); "
+        "empty ('') disables the per-language table",
     )
     ap.add_argument("--no-onnx", action="store_true", help="skip the ONNX classifier even if configured")
     args = ap.parse_args(argv)
@@ -307,14 +312,14 @@ def main(argv: list[str] | None = None) -> int:
 
         d = default_models_dir()
         fetcher = ModelFetcher(d)
-        if not fetcher.ensure(download=False):  # só verifica; o benchmark não baixa
-            print(f"spawn_router: modelo indisponível em {d}: {fetcher.status()['reason']}", file=sys.stderr)
+        if not fetcher.ensure(download=False):  # only checks; the benchmark doesn't download
+            print(f"spawn_router: model unavailable at {d}: {fetcher.status()['reason']}", file=sys.stderr)
             return 1
         sr = SpawnRouterClassifier(
             str(d / MODEL_FILE), str(d / SPM_FILE), str(d / TEMPERATURE_FILE),
-            timeout_ms=5000, cache_ttl=0,  # latência real; timeout folgado p/ a 1a carga
+            timeout_ms=5000, cache_ttl=0,  # real latency; generous timeout for the 1st load
         )
-        sr.classify("warm-up", context=ClassifierContext())  # carrega o modelo fora da medição
+        sr.classify("warm-up", context=ClassifierContext())  # loads the model outside the measurement
         results.append(evaluate(f"onnx spawn_router ({sr.version})", sr, rows, catalog))
         classifiers.append((f"onnx spawn_router ({sr.version})", sr))
     elif cfg.model_path and not args.no_onnx:
@@ -327,7 +332,7 @@ def main(argv: list[str] | None = None) -> int:
             cfg.thresholds,
             cfg.max_tokens,
             cfg.timeout_ms,
-            cache_ttl=0,  # latência real de cada amostra
+            cache_ttl=0,  # real latency of each sample
         )
         results.append(evaluate(f"onnx ({onnx.version})", onnx, rows, catalog))
         classifiers.append((f"onnx ({onnx.version})", onnx))

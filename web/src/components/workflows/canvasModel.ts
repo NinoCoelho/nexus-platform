@@ -3,9 +3,9 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Lógica pura do canvas de workflows (sem React): o YAML é a fonte da verdade, o canvas edita o
-// documento JSON dele. Posições NÃO são gravadas (layout automático por camadas), então o arquivo
-// do vault não ganha metadados de interface.
+// Pure workflow canvas logic (no React): the YAML is the source of truth, the canvas edits its
+// JSON document. Positions are NOT saved (automatic layered layout), so the vault
+// file gets no UI metadata.
 
 export type Json = unknown;
 export interface StageDoc {
@@ -28,7 +28,7 @@ export const ID_RE = /^[a-z][a-z0-9_-]{0,63}$/;
 export type FieldKind = "text" | "textarea" | "json" | "list" | "number";
 export interface FieldSpec { key: string; kind: FieldKind; required?: boolean }
 
-/** Campos conhecidos por tipo de stage (os demais campos do YAML são preservados intactos). */
+/** Known fields per stage type (the remaining YAML fields are preserved intact). */
 export const FIELDS: Record<string, FieldSpec[]> = {
   tool: [{ key: "tool", kind: "text", required: true }, { key: "args", kind: "json" }],
   mcp_tool: [{ key: "server", kind: "text", required: true }, { key: "tool", kind: "text", required: true }, { key: "args", kind: "json" }],
@@ -66,7 +66,7 @@ export interface Layout {
   height: number;
 }
 
-/** Camada = caminho mais longo até o stage (referências desconhecidas e ciclos não quebram o layout). */
+/** Layer = longest path to the stage (unknown references and cycles do not break the layout). */
 export function layout(stages: StageDoc[]): Layout {
   const byId = new Map(stages.map((s) => [s.id, s]));
   const memo = new Map<string, number>();
@@ -74,7 +74,7 @@ export function layout(stages: StageDoc[]): Layout {
   const depth = (id: string): number => {
     const known = memo.get(id);
     if (known !== undefined) return known;
-    if (visiting.has(id)) return 0; // ciclo: o validador acusa, aqui só não travamos
+    if (visiting.has(id)) return 0; // cycle: the validator reports it, here we just do not hang
     visiting.add(id);
     const deps = (byId.get(id)?.run_after ?? []).filter((d) => byId.has(d) && d !== id);
     const d = deps.length ? 1 + Math.max(...deps.map(depth)) : 0;
@@ -101,7 +101,7 @@ export function layout(stages: StageDoc[]): Layout {
   };
 }
 
-// --- edição ----------------------------------------------------------------------------------
+// --- editing ---------------------------------------------------------------------------------
 
 export function nextStageId(stages: StageDoc[], type: string): string {
   const used = new Set(stages.map((s) => s.id));
@@ -111,7 +111,7 @@ export function nextStageId(stages: StageDoc[], type: string): string {
   }
 }
 
-/** Novo stage; com `after`, entra depois dele (run_after). Devolve o documento novo e o id criado. */
+/** New stage; with `after`, it goes after that one (run_after). Returns the new document and the created id. */
 export function addStage(doc: WfDoc, type: string, after?: string): { doc: WfDoc; id: string } {
   const next = clone(doc);
   const stages = stagesOf(next).slice();
@@ -174,7 +174,7 @@ const rewriteRefs = (v: Json, from: string, to: string): Json => {
   return v;
 };
 
-/** Renomeia e atualiza `run_after` e as referências `outputs.<id>` em run_if/args/goal/prompt. */
+/** Renames and updates `run_after` and the `outputs.<id>` references in run_if/args/goal/prompt. */
 export function renameStage(doc: WfDoc, from: string, to: string): WfDoc | null {
   const stages = stagesOf(doc);
   if (!ID_RE.test(to) || (to !== from && stages.some((s) => s.id === to)) || !stages.some((s) => s.id === from)) return null;
@@ -189,7 +189,7 @@ export function renameStage(doc: WfDoc, from: string, to: string): WfDoc | null 
   return next;
 }
 
-/** Grava um campo do stage; vazio remove a chave (o YAML não fica cheio de `x: ""`). */
+/** Writes a stage field; empty removes the key (so the YAML does not fill up with `x: ""`). */
 export function setStageField(doc: WfDoc, id: string, key: string, value: Json): WfDoc {
   const next = clone(doc);
   const s = stagesOf(next).find((x) => x.id === id);
@@ -203,14 +203,14 @@ export function setStageType(doc: WfDoc, id: string, type: string): WfDoc {
   const next = clone(doc);
   const s = stagesOf(next).find((x) => x.id === id);
   if (!s || s.type === type) return doc;
-  // troca de tipo: some o que era específico do tipo antigo e entram os padrões do novo
+  // type change: what was specific to the old type goes away and the new type's defaults come in
   for (const f of FIELDS[s.type] ?? []) delete s[f.key];
   s.type = type;
   for (const [k, v] of Object.entries(clone(DEFAULTS[type] ?? {}))) if (!(k in s)) s[k] = v;
   return next;
 }
 
-/** `retry` só existe no YAML se algum valor foi definido. */
+/** `retry` only exists in the YAML if some value was set. */
 export function setRetry(doc: WfDoc, id: string, attempts: number | undefined, backoff: number | undefined): WfDoc {
   const retry: Record<string, number> = {};
   if (attempts && attempts > 1) retry.max_attempts = attempts;

@@ -350,8 +350,8 @@ async function _consumeSse(
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
-    // sse-starlette emite CRLF; normaliza para o parser (que separa por "\n\n").
-    // Normaliza no buffer acumulado: um \r no fim de um chunk e o \n no início do próximo também viram \n.
+    // sse-starlette emits CRLF; normalize for the parser (which splits on "\n\n").
+    // Normalize on the accumulated buffer: a \r at the end of a chunk and the \n at the start of the next also become \n.
     buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, "\n");
     const parts = buffer.split("\n\n");
     buffer = parts.pop() || "";

@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Pendências do sino sem dono vivo (após restart) são encerradas no boot."""
+"""Bell items with no live owner (after restart) are closed at boot."""
 
 from __future__ import annotations
 

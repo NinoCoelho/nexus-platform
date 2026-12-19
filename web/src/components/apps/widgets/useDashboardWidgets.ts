@@ -12,7 +12,7 @@ interface UseDashboardWidgetsParams {
   folder: string;
   setDashboard: React.Dispatch<React.SetStateAction<Dashboard | null>>;
   reload: () => Promise<void>;
-  /** Aceito por compatibilidade com o original; o toast agora é global. */
+  /** Accepted for compatibility with the original; the toast is now global. */
   toast?: unknown;
 }
 

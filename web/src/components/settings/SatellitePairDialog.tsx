@@ -3,8 +3,8 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// "Conectar este computador": confirma a senha e gera um convite de uso único (10 min).
-// O botão abre o app com o link; o token permanente nunca aparece (o app troca o código por ele).
+// "Connect this computer": confirms the password and generates a single-use invite (10 min).
+// The button opens the app with the link; the permanent token never appears (the app exchanges the code for it).
 
 import { useCallback, useEffect, useState } from "react";
 
@@ -52,7 +52,7 @@ export function SatellitePairDialog({
   );
   const p = usePairing<SatelliteInvite>(open, create);
   const [dl, setDl] = useState<SatelliteDownload | null>(null);
-  /** device que consumiu ESTE convite (null = convite ainda ativo/expirado) */
+  /** device that consumed THIS invite (null = invite still active/expired) */
   const [consumedBy, setConsumedBy] = useState<{ id: string; alias: string } | null>(null);
   const [showCode, setShowCode] = useState(false);
   const hasInstallScript = !!dl?.files.some((f) => f.filename === "install.sh");
@@ -70,9 +70,9 @@ export function SatellitePairDialog({
     fetchSatelliteDownload().then(setDl).catch(() => { /* sem instalador: segue sem o link */ });
   }, [open]);
 
-  // Com o convite aberto, acompanha ESTE convite (não o connected geral):
-  // reconexão de outra máquina não fecha o dialog — só o device NOVO que
-  // consumiu o código. Fallback: gateway antigo sem a rota de invites.
+  // With the invite open, tracks THIS invite (not the general connected state):
+  // reconnection of another machine does not close the dialog — only the NEW device that
+  // consumed the code. Fallback: old gateway without the invites route.
   const waiting = p.pair !== null && !p.expired && consumedBy === null;
   useEffect(() => {
     if (!waiting || !p.pair?.invite_id) return;
@@ -85,7 +85,7 @@ export function SatellitePairDialog({
           }
         })
         .catch(() => {
-          /* rota ausente (gateway antigo): continua aberto até expirar */
+          /* route missing (old gateway): stays open until it expires */
         });
     }, 2500);
     return () => clearInterval(iv);
@@ -167,7 +167,7 @@ export function SatellitePairDialog({
           {p.error && <div className="banner">{p.error}</div>}
           {p.pair ? (
             <>
-              {/* Desktop: deep link continua o caminho primário */}
+              {/* Desktop: deep link remains the primary path */}
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                 <a className="btn btn-primary" href={p.pair.deep_link} aria-disabled={p.expired}>
                   {t("settings.sat.openApp")}
@@ -182,7 +182,7 @@ export function SatellitePairDialog({
                 </p>
               )}
 
-              {/* Servidor (Linux): código e one-liner de 1ª classe — visíveis desde o início */}
+              {/* Server (Linux): code and one-liner as first-class — visible from the start */}
               <div className="set-row" style={{ marginTop: 12 }}>
                 <div className="set-row-text">
                   <span className="set-row-label">{t("settings.sat.serverTitle")}</span>

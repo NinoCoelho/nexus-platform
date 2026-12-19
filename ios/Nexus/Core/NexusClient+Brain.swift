@@ -5,8 +5,8 @@
 
 import Foundation
 
-/// Cérebro: memórias/insights do agente + grafo de conhecimento. Mesmo contrato do
-/// web (`web/src/components/brain/api.ts` e `components/graph/api.ts`).
+/// Brain: agent memories/insights + knowledge graph. Same contract as the
+/// web (`web/src/components/brain/api.ts` and `components/graph/api.ts`).
 struct BrainNote: Decodable, Identifiable, Hashable {
     var key: String
     var kind: String?

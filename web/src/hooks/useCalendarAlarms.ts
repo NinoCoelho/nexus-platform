@@ -4,10 +4,10 @@
 // Commercial use requires a separate license.
 
 /**
- * Alarmes do calendário. Evento `calendar_alarm` do canal global (publicado
+ * Calendar alarms. `calendar_alarm` event from the global channel (published
  * em routes via app_lifespan `_calendar_notifier`; payload em
- * heartbeat_drivers/calendar_trigger/driver.py). Ao carregar, recupera os que
- * já estão tocando em `GET /api/vault/calendar/alarms`. Confirmar e adiar:
+ * heartbeat_drivers/calendar_trigger/driver.py). On load, recovers those
+ * already ringing via `GET /api/vault/calendar/alarms`. Acknowledge and snooze:
  * `POST /api/vault/calendar/events/{id}/alarm/ack|snooze`
  * (routes/vault_calendar.py).
  */
@@ -36,8 +36,8 @@ export function useCalendarAlarms() {
     setAlarms((prev) => (prev.some((a) => same(a, alarm)) ? prev : [...prev, alarm]));
   }, []);
 
-  // Alarmes que já estavam tocando quando a aba abriu (a lista não traz título:
-  // busca no calendário de origem).
+  // Alarms already ringing when the tab opened (the list carries no title:
+  // look it up in the source calendar).
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -64,7 +64,7 @@ export function useCalendarAlarms() {
                 calendarTitle = ev.calendar_title ?? "";
               }
             } catch {
-              /* sem título — mostra o genérico */
+              /* no title — show the generic one */
             }
           }
           if (!cancelled) add({ eventId: a.event_id, occurrenceStart: a.occurrence_start, title, body, calendarTitle, path });
@@ -104,7 +104,7 @@ export function useCalendarAlarms() {
       if (action === "snooze") toast(t("shell.calendar.snoozed", { minutes }));
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) {
-        // alarme já resolvido (outra aba/superfície): só tira o card
+        // alarm already resolved (other tab/surface): just remove the card
         setAlarms((prev) => prev.filter((a) => !same(a, alarm)));
         return;
       }

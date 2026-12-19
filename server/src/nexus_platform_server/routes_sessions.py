@@ -3,35 +3,35 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""/api/sessions/overview — visão agregada das sessões de chat dos workers.
+"""/api/sessions/overview — aggregated view of the workers' chat sessions.
 
-As sessões de CHAT vivem no worker de cada usuário (core nexus, DB sob o
-home do usuário); a tabela auth_sessions do gateway é outra coisa. Este
-endpoint colhe a listagem do worker de cada usuário alvo e funde com o
-usage do control plane (usage_events, GROUP BY session_id — PlatformStore.
-session_usage), que é quem sabe tokens/custo/calls por sessão.
+CHAT sessions live in each user's worker (nexus core, DB under the
+user's home); the gateway's auth_sessions table is a different thing. This
+endpoint collects the listing from each target user's worker and merges it with the
+control plane's usage (usage_events, GROUP BY session_id — PlatformStore.
+session_usage), which is what knows tokens/cost/calls per session.
 
-Alvos e regra de spawn (nº do plano: nunca spawnar em massa):
-- usuário comum: só o worker dele (ensure ok — já roda em uso normal);
-- admin (role "master"): o próprio + os workers JÁ RODANDO de outros
-  (descobertos via supervisor.status(), que não spawna; o ensure num
-  handle vivo é no-op). Worker PARADO de terceiro não é spawnado: suas
-  sessões não aparecem nesta listagem — o usage do control plane segue
-  contando normalmente (quota/relatórios), só a linha de sessão some.
-Falha de um worker (timeout/off) não derruba o endpoint: coleta com
-asyncio.gather(return_exceptions=True) e segue com o resto.
+Targets and spawn rule (plan item: never spawn in bulk):
+- regular user: only their own worker (ensure ok — it already runs in normal use);
+- admin (role "master"): themselves + the workers ALREADY RUNNING for others
+  (discovered via supervisor.status(), which does not spawn; ensure on a live
+  handle is a no-op). A STOPPED third-party worker is not spawned: its
+  sessions do not appear in this listing — the control plane's usage keeps
+  counting normally (quota/reports), only the session row disappears.
+A worker failure (timeout/off) does not take down the endpoint: it collects with
+asyncio.gather(return_exceptions=True) and carries on with the rest.
 
-Campos que o core NÃO entrega na listagem GET /sessions (routes/sessions.py)
-e o contrato do front exige — valor preenchido com o mínimo honesto:
-- last_message_preview: vem do core (GET /sessions) ⇒ "" se o core não mandar;
-- running: a listagem não tem flag de turno (sondar /turn/active por sessão
-  não é fonte barata) ⇒ False sempre;
-- bot_name: não vem da listagem, mas GET /bots do worker dá de verdade —
-  resolvido best-effort (falha ⇒ None; o front mostra "—" e o filtro por
-  bot_id segue funcionando).
+Fields the core does NOT deliver in the GET /sessions listing (routes/sessions.py)
+and the front-end contract requires — filled with the honest minimum:
+- last_message_preview: comes from the core (GET /sessions) ⇒ "" if the core doesn't send it;
+- running: the listing has no turn flag (probing /turn/active per session
+  is not a cheap source) ⇒ always False;
+- bot_name: not in the listing, but the worker's GET /bots does provide it —
+  resolved best-effort (failure ⇒ None; the front shows "—" and the filter by
+  bot_id keeps working).
 
-Timestamps: o core devolve unix-seconds (int); o contrato pede string —
-convertidos para ISO UTC.
+Timestamps: the core returns unix-seconds (int); the contract asks for a string —
+converted to ISO UTC.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api")
 
-# Consulta de relance — timeout curto (busy_with_turn usa 5s no mesmo padrão)
+# Quick-look query — short timeout (busy_with_turn uses 5s in the same pattern)
 _WORKER_TIMEOUT = httpx.Timeout(10.0)
 
 _LIMIT_DEFAULT = 200
@@ -70,7 +70,7 @@ def _is_master(principal: Principal) -> bool:
 
 
 def _iso_ts(value: Any) -> str:
-    """Unix-seconds (int/float do core) → ISO UTC; já-ISO passa; lixo → ''."""
+    """Unix-seconds (int/float from the core) → ISO UTC; already-ISO passes through; garbage → ''."""
     if isinstance(value, bool) or value is None:
         return ""
     if isinstance(value, (int, float)):
@@ -79,10 +79,10 @@ def _iso_ts(value: Any) -> str:
 
 
 async def _worker_sessions(handle: Any, limit: int) -> list[dict[str, Any]]:
-    """Listagem do worker: ativas + arquivadas (a listagem do core filtra
-    archived=False por default — sem as duas chamadas o front perderia o
-    filtro "arquivadas"). Listas são disjuntas pela flag; dedupe defensivo
-    preserva a ordem relativa (updated_at desc de cada lista)."""
+    """Worker listing: active + archived (the core's listing filters
+    archived=False by default — without both calls the front would lose the
+    "archived" filter). Lists are disjoint by the flag; defensive dedupe
+    preserves relative order (updated_at desc of each list)."""
     rows: list[dict[str, Any]] = []
     seen: set[str] = set()
     for params in ({"limit": limit}, {"limit": limit, "archived": "true"}):
@@ -107,8 +107,8 @@ async def _worker_sessions(handle: Any, limit: int) -> list[dict[str, Any]]:
 
 
 async def _bot_names(handle: Any) -> dict[str, str]:
-    """Mapa bot_id → nome (GET /bots do worker). Best-effort: falha ⇒ {}
-    (bot_name fica None e o front segue com bot_id)."""
+    """Map bot_id → name (the worker's GET /bots). Best-effort: failure ⇒ {}
+    (bot_name stays None and the front carries on with bot_id)."""
     try:
         resp = await handle.client.get("/bots", timeout=_WORKER_TIMEOUT)
         if resp.status_code != 200:
@@ -126,8 +126,8 @@ async def _bot_names(handle: Any) -> dict[str, str]:
 
 
 async def _collect_user(supervisor: Any, user_id: str, limit: int) -> list[dict[str, Any]]:
-    """Linhas cruas de um usuário (ensure + 3 chamadas ao worker). Levanta se
-    o worker não subir ou não responder — quem chama isola por usuário."""
+    """Raw rows of one user (ensure + 3 calls to the worker). Raises if
+    the worker does not come up or does not respond — the caller isolates per user."""
     handle = await supervisor.ensure(user_id)
     sessions = await _worker_sessions(handle, limit)
     bots = await _bot_names(handle)
@@ -140,8 +140,8 @@ async def _collect_user(supervisor: Any, user_id: str, limit: int) -> list[dict[
                 "bot_id": str(bot_id) if bot_id else None,
                 "bot_name": bots.get(str(bot_id)) if bot_id else None,
                 "title": str(s.get("title") or ""),
-                # preview vem da listagem do core (último texto do usuário);
-                # flag de turno segue fora (ver docstring do módulo)
+                # preview comes from the core listing (last user text);
+                # turn flag stays out (see module docstring)
                 "last_message_preview": str(s.get("last_message_preview") or ""),
                 "created_at": _iso_ts(s.get("created_at")),
                 "last_activity": _iso_ts(s.get("updated_at")),
@@ -154,16 +154,16 @@ async def _collect_user(supervisor: Any, user_id: str, limit: int) -> list[dict[
 
 @router.get("/sessions/overview")
 async def sessions_overview(request: Request, limit: int = _LIMIT_DEFAULT) -> dict[str, Any]:
-    """Contrato pinado com o front (web/src/apiSessions.ts) — não desviar sem
-    atualizar os dois lados: {"sessions": [...]} ordenado por last_activity
-    desc; admin vê de todos, não-admin vê os próprios."""
+    """Contract pinned with the front (web/src/apiSessions.ts) — do not deviate without
+    updating both sides: {"sessions": [...]} ordered by last_activity
+    desc; admin sees everyone's, non-admin sees their own."""
     principal = _principal(request)
     limit = max(1, min(_LIMIT_MAX, int(limit)))
     platform = request.app.state.platform
     store = platform.store
     supervisor = platform.supervisor
 
-    # alvos: o próprio sempre; admin acrescenta os workers já rodando
+    # targets: the user themself always; admin adds the already-running workers
     targets = [principal.user_id]
     if _is_master(principal):
         for row in supervisor.status():
@@ -174,7 +174,7 @@ async def sessions_overview(request: Request, limit: int = _LIMIT_DEFAULT) -> di
     usage = store.session_usage(user_id=None if _is_master(principal) else principal.user_id)
     emails = {str(u["id"]): str(u["email"]) for u in store.list_users()}
 
-    # um worker off/timeout tira só o próprio usuário da listagem
+    # one worker off/timeout drops only that user from the listing
     results = await asyncio.gather(
         *(_collect_user(supervisor, uid, limit) for uid in targets),
         return_exceptions=True,
@@ -182,7 +182,7 @@ async def sessions_overview(request: Request, limit: int = _LIMIT_DEFAULT) -> di
     merged: list[dict[str, Any]] = []
     for uid, result in zip(targets, results):
         if isinstance(result, BaseException):
-            log.warning("sessions/overview: worker de %s indisponível: %s", uid, result)
+            log.warning("sessions/overview: worker of %s unavailable: %s", uid, result)
             continue
         for row in result:
             row["user_id"] = uid
@@ -193,6 +193,6 @@ async def sessions_overview(request: Request, limit: int = _LIMIT_DEFAULT) -> di
             row["calls"] = int(agg["calls"]) if agg else 0
             merged.append(row)
 
-    # ISO UTC ordena lexicograficamente — sort direto, sem parse
+    # ISO UTC sorts lexicographically — sort directly, no parse
     merged.sort(key=lambda r: r["last_activity"], reverse=True)
     return {"sessions": merged[:limit]}

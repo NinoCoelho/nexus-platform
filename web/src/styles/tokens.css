@@ -7,15 +7,15 @@
 
 /* ==========================================================================
    Editorial / papel — tokens (redesign 2026-12-14)
-   Um caderno de trabalho: papel, tinta, coluna de leitura. Cor com
-   significado: tinta (texto/ações primárias), verde-petróleo (links,
-   seleção, foco), vermelhão (atenção). Os NOMES semânticos antigos ficam
-   (todas as telas herdam o tema) e ganham companhia: leitura, zonas do
-   anel de contexto, escala tipográfica.
+   A working notebook: paper, ink, reading column. Color with
+   meaning: ink (text/primary actions), petrol green (links,
+   selection, focus), vermilion (attention). The old semantic NAMES stay
+   (all screens inherit the theme) and gain company: reading, context
+   ring zones, type scale.
    ========================================================================== */
 
 :root {
-  /* ---- semânticos (claro: papel) ---- */
+  /* ---- semantic (light: paper) ---- */
   --bg: #f5f2ec;
   --sidebar: #efebe3;
   --surface: #fbf9f5;
@@ -51,7 +51,7 @@
   --shadow-2: 0 18px 40px -18px rgb(31 28 23 / 0.28), 0 0 0 1px rgb(31 28 23 / 0.06);
   --scrim: rgb(31 28 23 / 0.32);
 
-  /* anel de contexto: sálvia → ocre → vermelhão */
+  /* context ring: sage → ochre → vermilion */
   --zone-ok: #6b8f71;
   --zone-warn: #c08a2b;
   --zone-hot: #c2410c;

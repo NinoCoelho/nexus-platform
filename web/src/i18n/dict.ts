@@ -3,9 +3,9 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-/** Dicionários por namespace. Para adicionar um namespace: criar
- * `{pt,en,es}/<ns>.json` e acrescentar as três importações abaixo.
- * `pt` é a fonte — o tipo `Key` sai das chaves dele (chave errada não compila). */
+/** Dictionaries per namespace. To add a namespace: create
+ * `{pt,en,es}/<ns>.json` and add the three imports below.
+ * `pt` is the source — the `Key` type comes from its keys (a wrong key does not compile). */
 import ptCommon from "./pt/common.json";
 import ptShell from "./pt/shell.json";
 import ptAuth from "./pt/auth.json";
@@ -77,10 +77,10 @@ const es: Dict = { ...esCommon, ...esShell, ...esAuth, ...esChat, ...esSessions,
 
 export const DICTS: Record<Lang, Dict> = { pt, en, es };
 
-/** Toda chave existente no dicionário-fonte (inclui as com sufixo de plural). */
+/** Every key present in the source dictionary (includes those with a plural suffix). */
 export type Key = keyof typeof pt & string;
 type PluralSuffix = "zero" | "one" | "two" | "few" | "many" | "other";
-/** Chave "base": `foo_one`/`foo_other` também podem ser chamadas como `foo` com `{n}`. */
+/** "Base" key: `foo_one`/`foo_other` can also be called as `foo` with `{n}`. */
 export type BaseKey = Key extends infer K
   ? K extends `${infer B}_${PluralSuffix}` ? B : K
   : never;

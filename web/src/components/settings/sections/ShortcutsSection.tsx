@@ -3,7 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Atalhos de teclado (referência). Só lista atalhos que existem no app.
+// Keyboard shortcuts (reference). Only lists shortcuts that exist in the app.
 
 import { useT, type I18nKey } from "../../../i18n";
 

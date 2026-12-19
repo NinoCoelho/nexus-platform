@@ -25,7 +25,7 @@ interface Props {
   onChange: (rrule: string) => void;
 }
 
-/** Seletor de recorrência: presets + editor inline para o caso personalizado. */
+/** Recurrence picker: presets + inline editor for the custom case. */
 export default function RepeatPicker({ value, onChange }: Props) {
   const { t } = useT();
   const parsed = rruleToPreset(value);

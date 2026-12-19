@@ -4,9 +4,9 @@
 // Commercial use requires a separate license.
 
 /**
- * Janela somente leitura para uma execução de ação em segundo plano (ou já
- * concluída): linha do tempo de textos e chamadas de ferramenta, ao vivo
- * enquanto roda.
+ * Read-only window for a background action run (or one already
+ * finished): timeline of texts and tool calls, live
+ * while it runs.
  */
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../../../i18n";
@@ -47,7 +47,7 @@ export default function ActivityModal({ sessionId, title, status, onClose }: Pro
   const streaming = status === "running";
   const nextId = (p: string) => `${p}-${counter.current++}`;
 
-  // Histórico persistido.
+  // Persisted history.
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -91,7 +91,7 @@ export default function ActivityModal({ sessionId, title, status, onClose }: Pro
         }
         setLive({ steps, reply: lastReply });
       } catch {
-        /* sessão ainda sem histórico */
+        /* session still without history */
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -99,7 +99,7 @@ export default function ActivityModal({ sessionId, title, status, onClose }: Pro
     return () => { cancelled = true; };
   }, [sessionId]);
 
-  // Eventos ao vivo (só enquanto roda).
+  // Live events (only while running).
   useEffect(() => {
     if (!streaming) return;
     return subscribeSession(sessionId, (kind, data) => {

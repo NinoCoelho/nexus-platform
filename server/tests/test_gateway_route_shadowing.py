@@ -3,11 +3,11 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Rotas do gateway têm prioridade sobre o proxy `/api/{path}` para o motor.
+"""Gateway routes take priority over the `/api/{path}` proxy for the engine.
 
-Uma rota do gateway que casa com uma rota do motor a torna inalcançável. Este
-teste trava os casos conhecidos: a edição de conteúdo de skill do motor
-(`GET/PUT /api/skills/{name}`) precisa cair no proxy.
+A gateway route that matches an engine route makes it unreachable. This
+test pins the known cases: the engine's skill content editing
+(`GET/PUT /api/skills/{name}`) must fall through to the proxy.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from nexus_platform_server.app import create_app
 
 def test_engine_skill_edit_is_not_shadowed(tmp_path: Path) -> None:
     paths = create_app(make_config(tmp_path)).openapi()["paths"]
-    assert "/api/{path}" in paths  # o catch-all do proxy
+    assert "/api/{path}" in paths  # the proxy catch-all
     assert "/api/skills/{name}" not in paths
-    # o toggle do gateway continua existindo, em /enabled
+    # the gateway toggle still exists, at /enabled
     assert "put" in paths["/api/skills/{name}/enabled"]

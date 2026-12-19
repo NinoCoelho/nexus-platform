@@ -3,17 +3,17 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""/admin/groups — "Planos" viraram Grupos configuráveis.
+"""/admin/groups — "Plans" became configurable Groups.
 
-Mesmo registro `plans` (plan_id é a chave em users/invites/grants — sem
-migração de dados): grupo = plano com vocabulário novo e um extra — skills
-por grupo (group_skills: enabled=1 concede além do seed, enabled=0 nega).
-A quota é EXCLUSIVAMENTE do grupo; a associação usuário→grupo é feita por
-PUT /admin/users/{user_id} (associação mora no diálogo da entidade na UI).
-O gate de modelo por grupo vive em flags_json {"models": [...]}.
+Same `plans` record (plan_id is the key in users/invites/grants — no
+data migration): group = plan with new vocabulary and an extra — skills
+per group (group_skills: enabled=1 grants beyond the seed, enabled=0 denies).
+Quota is EXCLUSIVELY the group's; the user→group association is done by
+PUT /admin/users/{user_id} (the association lives in the entity dialog in the UI).
+The per-group model gate lives in flags_json {"models": [...]}.
 
-Compat: /admin/plans (routes_admin) delega para ESTAS funções — uma
-implementação só, duas URLs.
+Compat: /admin/plans (routes_admin) delegates to THESE functions — a single
+implementation, two URLs.
 """
 
 from __future__ import annotations
@@ -47,11 +47,11 @@ class GroupPayload(BaseModel):
     resets_per_month: int = Field(default=0, ge=0)
     reset_release_pct: float = Field(default=20, gt=0, le=100)
     reset_source: str = Field(default="pool", pattern="^(pool|extra)$")
-    flags: dict[str, Any] | None = None  # {"models": [...]} restringe o catálogo LLM
+    flags: dict[str, Any] | None = None  # {"models": [...]} restricts the LLM catalog
 
 
 class GroupPatch(BaseModel):
-    """PATCH parcial — campo ausente permanece como está."""
+    """Partial PATCH — an absent field stays as it is."""
 
     name: str | None = None
     quota_monthly_usd: float | None = None
@@ -67,7 +67,7 @@ class GroupSkillPayload(BaseModel):
 
 
 class UserGroupPayload(BaseModel):
-    """Associação usuário→grupo — a única forma de teto/skills do usuário."""
+    """User→group association — the only form of user ceiling/skills."""
 
     group_id: str
 
@@ -77,8 +77,8 @@ def _store(request: Request):
 
 
 def user_row(store: Any, user: dict[str, Any]) -> dict[str, Any]:
-    """Forma pública de um usuário nas superfícies do admin — grupo
-    resolvido (id + nome); sem knobs individuais de quota/skills."""
+    """Public shape of a user on the admin surfaces — resolved
+    group (id + name); no individual quota/skills knobs."""
     group = store.get_plan(user.get("plan_id"))
     return {
         "id": user["id"],
@@ -91,7 +91,7 @@ def user_row(store: Any, user: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-# --- implementação compartilhada (compat /admin/plans aponta aqui) ----------
+# --- shared implementation (compat /admin/plans points here) ----------
 
 
 def create_group(payload: GroupPayload, request: Request) -> dict[str, Any]:
@@ -145,7 +145,7 @@ def patch_group(group_id: str, payload: GroupPatch, request: Request) -> dict[st
 
 
 def refresh_group_workers(request: Request, group_id: str) -> None:
-    """Permissões do grupo valem ao vivo: reescreve o estado dos workers dos membros."""
+    """Group permissions apply live: rewrites the state of the members' workers."""
     supervisor = getattr(request.app.state.platform, "supervisor", None)
     if supervisor is None:
         return
@@ -176,7 +176,7 @@ def patch_group_route(
 
 @router.get("/groups/{group_id}/skills")
 def get_group_skills(group_id: str, request: Request) -> dict[str, bool]:
-    """Toggles vigentes do grupo ({skill: enabled}) — ausência = segue o seed/grants."""
+    """Current group toggles ({skill: enabled}) — absence = follows the seed/grants."""
     _master(request)
     store = _store(request)
     if store.get_plan(group_id) is None:
@@ -210,13 +210,13 @@ def delete_group_skill(group_id: str, name: str, request: Request) -> dict[str, 
 def put_user_group(
     user_id: str, payload: UserGroupPayload, request: Request
 ) -> dict[str, Any]:
-    """Move o usuário para o grupo indicado — o teto do grupo novo vale
-    imediatamente para baixo (store.set_user_group clampa o allowance do
-    período corrente sem migrar consumo)."""
+    """Moves the user to the given group — the new group's ceiling applies
+    immediately downward (store.set_user_group clamps the allowance of the
+    current period without migrating consumption)."""
     _master(request)
     store = _store(request)
     if not store.set_user_group(user_id, payload.group_id):
-        # desambigua o 404: usuário ou grupo inexistente
+        # disambiguates the 404: user or group nonexistent
         if store.get_user(user_id) is None:
             raise ApiProblem(404, "user not found", code="user_not_found")
         raise ApiProblem(404, "group not found", code="group_not_found")
@@ -227,7 +227,7 @@ def put_user_group(
 
 @router.get("/users/{user_id}/quota")
 def get_user_quota(user_id: str, request: Request) -> dict[str, Any]:
-    """Snapshot de quota do usuário (UI: 'quota restante' no diálogo)."""
+    """User quota snapshot (UI: 'remaining quota' in the dialog)."""
     _master(request)
     platform = request.app.state.platform
     user = platform.store.get_user(user_id)

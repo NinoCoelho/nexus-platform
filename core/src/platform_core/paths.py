@@ -3,10 +3,10 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Raiz de estado do platform — `.nexus-platform`, sempre por parâmetro.
+"""Platform state root — `.nexus-platform`, always passed as a parameter.
 
-Invariante nº 13: nada neste pacote (nem no core) resolve caminho a partir de
-`Path.home()`; o home do usuário é injetado pelo caller (supervisor/gateway).
+Invariant no. 13: nothing in this package (or the core) resolves a path from
+`Path.home()`; the user's home is injected by the caller (supervisor/gateway).
 """
 
 from __future__ import annotations
@@ -17,10 +17,10 @@ STATE_DIR_NAME = ".nexus-platform"
 
 
 def state_dir(user_home: Path) -> Path:
-    """Raiz de estado do usuário: `<user_home>/.nexus-platform`."""
+    """User state root: `<user_home>/.nexus-platform`."""
     return Path(user_home) / STATE_DIR_NAME
 
 
 def session_db_path(user_home: Path) -> Path:
-    """Banco de sessões do usuário dentro da raiz de estado."""
+    """User's sessions database inside the state root."""
     return state_dir(user_home) / "sessions.sqlite"

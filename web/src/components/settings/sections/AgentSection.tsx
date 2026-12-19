@@ -3,7 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Comportamento do agente (config.agent). O modelo padrão é gerido pelo admin.
+// Agent behavior (config.agent). The default model is managed by the admin.
 
 import { useEffect, useState } from "react";
 
@@ -36,7 +36,7 @@ export function AgentSection() {
   }, []);
   async function patchYolo(body: YoloSettings) {
     setYolo((y) => ({ ...y, ...body }));
-    try { setYolo(await api<YoloSettings>("POST", "/api/settings", body)); } catch { /* mantém o estado otimista */ }
+    try { setYolo(await api<YoloSettings>("POST", "/api/settings", body)); } catch { /* keep the optimistic state */ }
   }
   const [draft, setDraft] = useState<Record<string, string>>({});
 

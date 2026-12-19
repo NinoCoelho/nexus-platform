@@ -42,7 +42,7 @@ export function useDashboardOperations({ folder, setDashboard, onFormOp }: Param
     Object.values(runSubs.current).forEach((close) => close());
   }, []);
 
-  // Última execução com falha de cada operação sobrevive ao recarregar.
+  // The last failed run of each operation survives a reload.
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -65,7 +65,7 @@ export function useDashboardOperations({ folder, setDashboard, onFormOp }: Param
           return merged;
         });
       } catch {
-        /* histórico é opcional */
+        /* history is optional */
       }
     })();
     return () => { cancelled = true; };
@@ -91,9 +91,9 @@ export function useDashboardOperations({ folder, setDashboard, onFormOp }: Param
     const close = subscribeSession(sessionId, (kind, data) => {
       if (kind === "op_done") settle(data.status, data.error);
     });
-    // O canal SSE não tem replay: uma falha rápida pode publicar op_done antes
-    // da assinatura conectar e o chip ficaria "rodando" para sempre. Confere o
-    // histórico persistido algumas vezes como rede de segurança.
+    // The SSE channel has no replay: a fast failure may publish op_done before
+    // the subscription connects and the chip would stay "running" forever. Checks the
+    // persisted history a few times as a safety net.
     const catchUp = async () => {
       if (settled) return;
       try {
@@ -101,7 +101,7 @@ export function useDashboardOperations({ folder, setDashboard, onFormOp }: Param
         const run = history.runs.find((r) => r.session_id === sessionId);
         if (run && (run.status === "done" || run.status === "failed")) settle(run.status, run.error);
       } catch {
-        /* histórico é opcional */
+        /* history is optional */
       }
     };
     timers.push(setTimeout(() => void catchUp(), 1500), setTimeout(() => void catchUp(), 6000));

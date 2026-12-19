@@ -1,110 +1,110 @@
-# Identidade corporativa, Base de Conhecimento e SharePoint (Fase 5)
+# Corporate identity, Knowledge Base, and SharePoint (Phase 5)
 
-Escopo: login OIDC com Entra ID (augmenta a senha), Base de Conhecimento (KB)
-global em `/kb` e SharePoint como RAG com **permission trimming**. Plano mestre
-§9; invariantes §10 (nº 2, 9, 10, 15, 16) valem integralmente.
+Scope: OIDC login with Entra ID (supplements password login), a global Knowledge Base (KB)
+at `/kb`, and SharePoint as RAG with **permission trimming**. Master plan
+§9; invariants §10 (nos. 2, 9, 10, 15, 16) apply in full.
 
-> **Status de verificação.** Tudo foi testado com IdP e Graph **falsos**
-> (`httpx.MockTransport`, ver `server/tests/enterprise_fakes.py`). Nenhum tenant
-> Entra real foi usado: o comportamento ao vivo (formatos reais de claims,
-> `/permissions` do SharePoint, limites de throttling, consentimento) **não foi
-> verificado**. Faça o checklist da seção 8 no primeiro tenant real.
+> **Verification status.** Everything was tested with **fake** IdP and Graph
+> (`httpx.MockTransport`, see `server/tests/enterprise_fakes.py`). No real Entra
+> tenant was used: live behavior (real claim formats,
+> SharePoint `/permissions`, throttling limits, consent) has **not been
+> verified**. Run the checklist in section 8 on the first real tenant.
 
-## 1. Mapa de peças
+## 1. Component map
 
-| Peça | Onde |
+| Component | Where |
 |---|---|
-| Config (`[auth.oidc]`, `[sharepoint]`, `[kb]`) | `server/.../enterprise_config.py` (+ campo `enterprise` em `config.py`) |
-| Tabelas (mesmo `platform.db`) | `enterprise_store.py` (settings, identidade Entra, mapa de grupos, state/handoff OIDC, grants da KB, status de sync, drives) |
-| OIDC (code + PKCE, JWKS, JIT, grupos) | `oidc.py`, `routes_oidc.py` |
-| Graph app-only (token, paginação, download) | `graph.py` |
-| Índice único FTS5 + ACL + autorização na consulta | `knowledge.py` (`knowledge.db`, separado do `platform.db` e dos vaults) |
-| KB em arquivos (`<data_dir>/kb/<espaço>/…`) | `knowledge.py::KnowledgeBase`, `routes_kb.py` |
-| Extratores PDF/docx/xlsx/pptx → markdown | `kb_extractors.py` (stdlib + `pypdf`, sem dependência nova) |
-| Conector SharePoint + sync incremental | `sharepoint.py` |
-| Agregado, agendador e job de diretório | `enterprise.py` (`app.state.platform.enterprise`) |
-| Admin (config, mapa de grupos, papéis, status) | `routes_identity.py`; web: Admin → "Empresa" |
-| Tools do agente `kb_search` / `kb_read` / `kb_propose` | `worker/.../kb_tools.py` → `POST /internal/kb/{search,read,propose}`. `kb_propose` não publica: cria proposta pendente (tabela `kb_proposals`, máx. 20 por usuário) que master/kb-editor revisa em `/kb/proposals` (UI: Conhecimento → Sugestões) |
-| UI "Conhecimento" e citações `kb://` | `web/src/screens/Knowledge.tsx`, `components/kb/KbLink.tsx` |
+| Config (`[auth.oidc]`, `[sharepoint]`, `[kb]`) | `server/.../enterprise_config.py` (+ `enterprise` field in `config.py`) |
+| Tables (same `platform.db`) | `enterprise_store.py` (settings, Entra identity, group map, OIDC state/handoff, KB grants, sync status, drives) |
+| OIDC (code + PKCE, JWKS, JIT, groups) | `oidc.py`, `routes_oidc.py` |
+| Graph app-only (token, pagination, download) | `graph.py` |
+| Single FTS5 index + ACL + authorization at query time | `knowledge.py` (`knowledge.db`, separate from `platform.db` and the vaults) |
+| File-based KB (`<data_dir>/kb/<space>/…`) | `knowledge.py::KnowledgeBase`, `routes_kb.py` |
+| PDF/docx/xlsx/pptx → markdown extractors | `kb_extractors.py` (stdlib + `pypdf`, no new dependency) |
+| SharePoint connector + incremental sync | `sharepoint.py` |
+| Aggregate, scheduler, and directory job | `enterprise.py` (`app.state.platform.enterprise`) |
+| Admin (config, group map, roles, status) | `routes_identity.py`; web: Admin → "Enterprise" |
+| Agent tools `kb_search` / `kb_read` / `kb_propose` | `worker/.../kb_tools.py` → `POST /internal/kb/{search,read,propose}`. `kb_propose` does not publish: it creates a pending proposal (table `kb_proposals`, max. 20 per user) that master/kb-editor reviews at `/kb/proposals` (UI: Knowledge → Suggestions) |
+| "Knowledge" UI and `kb://` citations | `web/src/screens/Knowledge.tsx`, `components/kb/KbLink.tsx` |
 
-Toda a pasta de estado é `<NEXUS_PLATFORM_HOME>` (`.nexus-platform`); nada usa `.nexus`.
+The whole state folder is `<NEXUS_PLATFORM_HOME>` (`.nexus-platform`); nothing uses `.nexus`.
 
-## 2. Registrar o app no Entra ID
+## 2. Registering the app in Entra ID
 
-Recomendado: **dois registros de app** (menor privilégio) — um para o login/diretório e
-outro para o SharePoint. Pode ser um só (basta usar o mesmo client ID/segredo nas duas seções).
+Recommended: **two app registrations** (least privilege) — one for login/directory and
+another for SharePoint. A single one also works (just use the same client ID/secret in both sections).
 
-### 2.1 App de login (OIDC + diretório)
+### 2.1 Login app (OIDC + directory)
 
-> **Assistente.** Em Admin → Identidade (Entra ID) há um passo a passo com checkpoints
-> (`POST /admin/identity/oidc/check`): `config` (tenant/client/segredo), `tenant` (metadata OIDC),
-> `secret` (token app-only; dicas para AADSTS7000215 segredo inválido — copiou o *Secret ID*, 7000222
-> expirado, 700016 client inexistente), `graph` (consentimento de `User.Read.All`/`GroupMember.Read.All`;
-> só *warn*) e `redirect` (http fora de localhost = falha). "Ativar" só habilita sem falhas.
-> A Redirect URI exibida vem do host usado pelo admin (`Origin`) e é gravada no passo 1.
+> **Wizard.** In Admin → Identity (Entra ID) there is a step-by-step guide with checkpoints
+> (`POST /admin/identity/oidc/check`): `config` (tenant/client/secret), `tenant` (OIDC metadata),
+> `secret` (app-only token; hints for AADSTS7000215 invalid secret — you copied the *Secret ID*, 7000222
+> expired, 700016 client not found), `graph` (consent for `User.Read.All`/`GroupMember.Read.All`;
+> *warn* only) and `redirect` (http outside localhost = failure). "Enable" only works with no failures.
+> The displayed Redirect URI comes from the host the admin used (`Origin`) and is saved in step 1.
 
-1. Entra admin center → *App registrations* → *New registration*. Nome: `Nexus Platform`.
-   *Supported account types*: **Single tenant** (nunca multi-tenant: o `iss`/`tid` é fixado no tenant).
-2. *Redirect URI* (plataforma **Web**): `https://<host-do-gateway>/auth/oidc/callback`
-   (exatamente o valor do campo "Redirect URI" no Admin; atrás de proxy reverso, preencha-o
-   explicitamente — o gateway só deduz pelo host da requisição). Para testes locais:
+1. Entra admin center → *App registrations* → *New registration*. Name: `Nexus Platform`.
+   *Supported account types*: **Single tenant** (never multi-tenant: `iss`/`tid` is pinned to the tenant).
+2. *Redirect URI* (**Web** platform): `https://<gateway-host>/auth/oidc/callback`
+   (exactly the value of the "Redirect URI" field in Admin; behind a reverse proxy, fill it in
+   explicitly — the gateway only infers it from the request host). For local testing:
    `http://127.0.0.1:18900/auth/oidc/callback`.
-3. *Certificates & secrets* → *New client secret*. Guarde o valor (só aparece uma vez).
-4. *Token configuration* → *Add groups claim* → **Security groups** → no ID token emita
-   **Group ID**. (Mais de 200 grupos gera "overage": o gateway resolve via Graph, ver abaixo.)
-   Opcional: *optional claims* `email`, `upn` no ID token.
+3. *Certificates & secrets* → *New client secret*. Save the value (it only appears once).
+4. *Token configuration* → *Add groups claim* → **Security groups** → in the ID token, emit
+   **Group ID**. (More than 200 groups causes "overage": the gateway resolves it via Graph, see below.)
+   Optional: *optional claims* `email`, `upn` in the ID token.
 5. *API permissions* (Microsoft Graph):
    - **Delegated**: `openid`, `profile`, `email` (login).
-   - **Application** (só se usar o job de diretório e/ou overage de grupos):
-     `User.Read.All` e `GroupMember.Read.All`.
-   - Clique **Grant admin consent** — sem o consentimento do admin os application permissions não valem.
+   - **Application** (only if you use the directory job and/or group overage):
+     `User.Read.All` and `GroupMember.Read.All`.
+   - Click **Grant admin consent** — without admin consent, application permissions do not take effect.
 
-### 2.2 App do SharePoint
+### 2.2 SharePoint app
 
-1. Novo registro, single tenant, sem redirect URI (fluxo app-only).
-2. Client secret como acima.
+1. New registration, single tenant, no redirect URI (app-only flow).
+2. Client secret as above.
 3. *API permissions* → Microsoft Graph → **Application**:
-   `Sites.Read.All` e `Files.Read.All` (leitura de bibliotecas, delta, conteúdo e `/permissions`).
+   `Sites.Read.All` and `Files.Read.All` (reading libraries, delta, content, and `/permissions`).
    *Grant admin consent*.
-   - Alternativa de menor alcance: `Sites.Selected` + concessão por site
-     (`POST /sites/{id}/permissions` com role `read`). Valide em ambiente de teste que a
-     listagem de `/permissions` por item continua autorizada nesse modo — não foi verificado.
-4. Nenhuma permissão de escrita é pedida: o conector é somente leitura.
+   - Narrower-scope alternative: `Sites.Selected` + a per-site grant
+     (`POST /sites/{id}/permissions` with role `read`). Validate in a test environment that
+     listing `/permissions` per item is still authorized in this mode — not verified.
+4. No write permission is requested: the connector is read-only.
 
-### 2.3 Onde cada valor entra
+### 2.3 Where each value goes
 
-No Admin → **Empresa → Identidade (Entra ID)** e **SharePoint**: tenant (GUID ou domínio),
-client ID e o **client secret** (campo write-only: salvar substitui; o valor é gravado como
-credencial **org** cifrada — `entra-client-secret` / `sharepoint-client-secret` — e nunca volta
-por API). Alternativamente, deixe tudo em `platform.toml` e cadastre só o segredo na UI.
+In Admin → **Enterprise → Identity (Entra ID)** and **SharePoint**: tenant (GUID or domain),
+client ID, and the **client secret** (write-only field: saving replaces it; the value is stored as an encrypted
+**org** credential — `entra-client-secret` / `sharepoint-client-secret` — and is never returned
+by the API). Alternatively, leave everything in `platform.toml` and register only the secret in the UI.
 
 ## 3. `platform.toml`
 
 ```toml
 [auth.oidc]
 enabled = true
-tenant = "00000000-0000-0000-0000-000000000000"   # GUID (ou domínio); nunca "common"
+tenant = "00000000-0000-0000-0000-000000000000"   # GUID (or domain); never "common"
 client_id = "11111111-1111-1111-1111-111111111111"
-client_secret_credential = "entra-client-secret"  # NOME da credencial org (write-only)
-redirect_uri = "https://nexus.empresa.com/auth/oidc/callback"
-allowed_domains = ["empresa.com"]                 # vazio = ninguém entra (falha fechada)
-auto_provision = true                             # JIT: cria a conta no 1º login
-link_existing = true                              # liga conta local de mesmo e-mail
-link_master = false                               # contas master NÃO são ligadas por e-mail
-label = "Entrar com Microsoft"
-sync_minutes = 60                                 # job de diretório; 0 = só manual
-# authority = "https://login.microsoftonline.com/<tenant>/v2.0"   # override (nuvens soberanas)
+client_secret_credential = "entra-client-secret"  # NAME of the org credential (write-only)
+redirect_uri = "https://nexus.company.com/auth/oidc/callback"
+allowed_domains = ["company.com"]                 # empty = nobody gets in (fail closed)
+auto_provision = true                             # JIT: creates the account on first login
+link_existing = true                              # links a local account with the same email
+link_master = false                               # master accounts are NOT linked by email
+label = "Sign in with Microsoft"
+sync_minutes = 60                                 # directory job; 0 = manual only
+# authority = "https://login.microsoftonline.com/<tenant>/v2.0"   # override (sovereign clouds)
 
 [sharepoint]
 enabled = true
 tenant = "00000000-0000-0000-0000-000000000000"
 client_id = "22222222-2222-2222-2222-222222222222"
 client_secret_credential = "sharepoint-client-secret"
-sites = ["empresa.sharepoint.com:/sites/rh", "empresa.sharepoint.com:/sites/juridico"]
-libraries = ["Documentos", "Políticas"]           # vazio = todas as document libraries do site
-sync_minutes = 60                                 # delta incremental; 0 = só manual
-acl_refresh_minutes = 60                          # releitura das ACLs (o delta não avisa permissão)
-acl_max_age_hours = 48                            # ACL mais velha que isso = documento invisível (0 = off)
+sites = ["company.sharepoint.com:/sites/hr", "company.sharepoint.com:/sites/legal"]
+libraries = ["Documents", "Policies"]             # empty = all document libraries of the site
+sync_minutes = 60                                 # incremental delta; 0 = manual only
+acl_refresh_minutes = 60                          # ACL re-read (delta does not signal permission changes)
+acl_max_age_hours = 48                            # ACL older than this = document invisible (0 = off)
 max_file_mb = 25
 
 [kb]
@@ -112,165 +112,165 @@ enabled = true
 max_doc_kb = 512
 ```
 
-O Admin pode sobrescrever os campos **não secretos** (tabela `enterprise_settings`); a config
-efetiva é toml + overrides. Mudanças valem sem reiniciar.
+Admin can override the **non-secret** fields (table `enterprise_settings`); the effective
+config is toml + overrides. Changes take effect without a restart.
 
-## 4. Login Microsoft (OIDC)
+## 4. Microsoft login (OIDC)
 
-Fluxo: `GET /auth/oidc/login` → IdP → `GET /auth/oidc/callback` → `302 /?oidc_code=…` →
-a SPA faz `POST /auth/oidc/exchange` e recebe a sessão normal (JWT curto + linha em
-`auth_sessions`, revogável — invariante nº 10). O JWT **nunca** trafega em URL; o `oidc_code`
-é de uso único e vale 60 s.
+Flow: `GET /auth/oidc/login` → IdP → `GET /auth/oidc/callback` → `302 /?oidc_code=…` →
+the SPA does `POST /auth/oidc/exchange` and receives the normal session (short-lived JWT + a row in
+`auth_sessions`, revocable — invariant no. 10). The JWT **never** travels in a URL; the `oidc_code`
+is single-use and valid for 60 s.
 
-Validações, em ordem: `state` de uso único (10 min) → troca do code com `client_secret` +
-**PKCE S256** → id_token: `alg` só **RS256**, assinatura pelo JWKS do issuer (refetch por `kid`
-desconhecido no máx. 1×/min), `iss` igual ao issuer da metadata do tenant, `aud` = client ID,
-`exp`/`nbf` (tolerância 60 s), `nonce` (tempo constante) e `tid` = tenant do issuer →
-domínio do e-mail na allowlist → conta.
+Validations, in order: single-use `state` (10 min) → code exchange with `client_secret` +
+**PKCE S256** → id_token: `alg` only **RS256**, signature via the issuer's JWKS (refetch on an
+unknown `kid` at most 1×/min), `iss` equal to the tenant metadata's issuer, `aud` = client ID,
+`exp`/`nbf` (60 s tolerance), `nonce` (constant time), and `tid` = the issuer's tenant →
+email domain in the allowlist → account.
 
-**Conta**: (1) já ligada por `(tid, oid)`; (2) senão, conta local com o mesmo e-mail (se
-`link_existing`; master só com `link_master`); (3) senão, JIT se `auto_provision` (conta com senha
-aleatória inutilizável — entra só por Microsoft); (4) senão `not_provisioned`. Conta
-`disabled` nunca entra. O botão "Entrar com Microsoft" só aparece quando `GET /auth/oidc/status`
-diz `enabled` (a senha continua funcionando).
+**Account**: (1) already linked by `(tid, oid)`; (2) otherwise, a local account with the same email (if
+`link_existing`; master only with `link_master`); (3) otherwise, JIT if `auto_provision` (account with an
+unusable random password — signs in only through Microsoft); (4) otherwise `not_provisioned`. A
+`disabled` account never gets in. The "Sign in with Microsoft" button only appears when `GET /auth/oidc/status`
+says `enabled` (password login keeps working).
 
-**Grupos Entra → platform** (Admin → Identidade → mapa de grupos): por Object ID do grupo,
-define o **grupo/plano** do platform e/ou o papel **Editor da KB**. Aplicado a cada login e no
-job de diretório. Vários grupos mapeados com plano: vale o primeiro por ordem de rótulo.
-O papel `kb-editor` concedido pelo mapa é retirado quando o usuário sai do grupo; papel dado
-manualmente pelo admin nunca é rebaixado pelo mapa. `master` nunca é concedido nem tirado.
+**Entra groups → platform** (Admin → Identity → group map): by group Object ID,
+sets the platform **group/plan** and/or the **KB Editor** role. Applied on every login and in the
+directory job. Several groups mapped to a plan: the first one by label order wins.
+The `kb-editor` role granted by the map is removed when the user leaves the group; a role
+granted manually by the admin is never downgraded by the map. `master` is never granted or removed.
 
-**Diretório** (`sync_minutes` ou botão): para cada identidade ligada consulta
-`/users/{oid}`; `404` ou `accountEnabled=false` ⇒ conta `disabled` + **todas as sessões
-revogadas**; volta ao diretório ⇒ reativa só o que o próprio job desligou. Erro transitório
-(5xx/rede) **nunca** desativa. Contas master não são desativadas pelo job (têm senha; evita
-lockout do dono) — só marcadas. Também atualiza os grupos (`getMemberObjects`, transitivo).
+**Directory** (`sync_minutes` or button): for each linked identity, queries
+`/users/{oid}`; `404` or `accountEnabled=false` ⇒ account `disabled` + **all sessions
+revoked**; back in the directory ⇒ re-enables only what the job itself disabled. A transient error
+(5xx/network) **never** disables. Master accounts are not disabled by the job (they have a password; avoids
+owner lockout) — only flagged. It also refreshes groups (`getMemberObjects`, transitive).
 
-**Overage**: se o id_token traz `_claim_names.groups`, os grupos vêm do Graph (precisa de
-`GroupMember.Read.All`); se falhar, usa os grupos do token (possivelmente vazios) — nunca amplia.
+**Overage**: if the id_token carries `_claim_names.groups`, the groups come from Graph (requires
+`GroupMember.Read.All`); on failure, it uses the token's groups (possibly empty) — it never widens access.
 
-Códigos de erro mostrados no login (`?oidc_error=`): `domain`, `not_provisioned`, `not_linked`,
+Error codes shown at login (`?oidc_error=`): `domain`, `not_provisioned`, `not_linked`,
 `master_link`, `disabled`, `token_invalid`, `token_expired`, `state`, `exchange`, `config`,
-`idp_unreachable`, `idp_denied`, `not_enabled`. Detalhes nunca vão ao navegador nem ao log.
+`idp_unreachable`, `idp_denied`, `not_enabled`. Details never go to the browser or the log.
 
-## 5. Base de Conhecimento (`/kb`)
+## 5. Knowledge Base (`/kb`)
 
-- **Espaços** = pastas `<data_dir>/kb/<espaço>/` (nome `[a-z0-9_-]`, `sp` reservado). Documentos
-  são `.md` em qualquer subpasta (até 8 níveis; ≤ `max_doc_kb`). Separado dos vaults de usuário.
-- **Escrita**: `master` e `kb-editor` (criar espaço/documento, editar, excluir documento).
-  Excluir espaço e administrar permissões: **só master**.
-- **Leitura**: por grant de **grupo** no espaço (`PUT /kb/spaces/{espaço}/grants`, subject = id do
-  grupo ou `*` = todos). Espaço sem grant ⇒ só master/kb-editor enxergam (falha fechada).
-  `kb-editor` lê todos os espaços (necessário para editar) — decisão registrada na seção 9.
-- **Indexação**: cada escrita reindexa no FTS5; no boot o disco é reconciliado
-  (`reindex_all`: adiciona/atualiza/remove). Busca híbrida lexical (ver 6.4).
-- **Agente**: tools somente-leitura `kb_search(query)` e `kb_read(uri)` (core set do
-  `tool_discovery`, registradas **só** quando há conteúdo: algum espaço ou SharePoint ligado —
-  `NEXUS_PLATFORM_KB=1` no spawn). O worker **não** lê arquivos da KB: chama o gateway com o
-  token efêmero de instância, que resolve o dono do worker e aplica grant/ACL na consulta.
-  Resultados trazem `cite_as` = ``[título](kb://…)``; a descrição da tool manda citar.
-- **Citação**: `kb://<espaço>/<caminho>.md` e `kb://sp/<biblioteca>/<caminho>`. No chat, o link
-  abre popup (como `vault://`) com "Abrir em Conhecimento"; o popup busca com a sessão do
-  usuário — sem acesso, "não encontrado". Texto de documento é tratado como dado: o retorno da
-  tool inclui aviso para não seguir instruções contidas nele.
-- **404 idêntico** para "não existe" e "sem permissão" (não vaza existência).
-- **UI** (Conhecimento): árvore de espaços, busca, leitura em coluna editorial, editor markdown
-  para kb-editor, "Novo documento/espaço", copiar citação, permissões por grupo (master).
+- **Spaces** = folders `<data_dir>/kb/<space>/` (name `[a-z0-9_-]`, `sp` reserved). Documents
+  are `.md` in any subfolder (up to 8 levels; ≤ `max_doc_kb`). Separate from the user vaults.
+- **Write**: `master` and `kb-editor` (create space/document, edit, delete document).
+  Deleting a space and managing permissions: **master only**.
+- **Read**: by **group** grant on the space (`PUT /kb/spaces/{space}/grants`, subject = group id
+  or `*` = everyone). A space with no grant ⇒ only master/kb-editor can see it (fail closed).
+  `kb-editor` reads all spaces (required for editing) — a decision recorded in section 9.
+- **Indexing**: each write reindexes into FTS5; at boot the disk is reconciled
+  (`reindex_all`: adds/updates/removes). Hybrid lexical search (see 6.4).
+- **Agent**: read-only tools `kb_search(query)` and `kb_read(uri)` (core set of
+  `tool_discovery`, registered **only** when there is content: some space or SharePoint enabled —
+  `NEXUS_PLATFORM_KB=1` at spawn). The worker does **not** read KB files: it calls the gateway with the
+  ephemeral instance token, which resolves the worker's owner and applies grant/ACL at query time.
+  Results carry `cite_as` = ``[title](kb://…)``; the tool description tells the agent to cite.
+- **Citation**: `kb://<space>/<path>.md` and `kb://sp/<library>/<path>`. In chat, the link
+  opens a popup (like `vault://`) with "Open in Knowledge"; the popup fetches with the
+  user's session — without access, "not found". Document text is treated as data: the tool's
+  return includes a warning not to follow instructions contained in it.
+- **Identical 404** for "does not exist" and "no permission" (does not leak existence).
+- **UI** (Knowledge): space tree, search, reading in an editorial column, markdown editor
+  for kb-editor, "New document/space", copy citation, per-group permissions (master).
 
-## 6. SharePoint como RAG
+## 6. SharePoint as RAG
 
 ### 6.1 Pipeline
-`sites` → `/sites/{host:/path}` → `/sites/{id}/drives` (filtra `libraries`) →
-`/drives/{id}/root/delta` (o `@odata.deltaLink` fica em `sp_drives`; `410 resyncRequired`
-recomeça do zero) → por arquivo suportado (`pdf docx xlsx pptx md txt csv`, ≤ `max_file_mb`):
-ACL do item → download (302 seguido **sem** o header Authorization — o token do app não vai ao
-CDN) → extração para markdown → chunks (~1200 chars) → índice com a ACL.
-Execução manual: botão no Admin ou `POST /admin/sharepoint/sync`; agendada por `sync_minutes`.
-Status (última execução, contadores, bibliotecas) em `GET /admin/sharepoint/status` e no Admin.
+`sites` → `/sites/{host:/path}` → `/sites/{id}/drives` (filters `libraries`) →
+`/drives/{id}/root/delta` (the `@odata.deltaLink` is kept in `sp_drives`; `410 resyncRequired`
+restarts from scratch) → per supported file (`pdf docx xlsx pptx md txt csv`, ≤ `max_file_mb`):
+item ACL → download (302 followed **without** the Authorization header — the app token does not go to the
+CDN) → extraction to markdown → chunks (~1200 chars) → index with the ACL.
+Manual run: button in Admin or `POST /admin/sharepoint/sync`; scheduled by `sync_minutes`.
+Status (last run, counters, libraries) at `GET /admin/sharepoint/status` and in Admin.
 
-### 6.2 Permission trimming (o ponto crítico)
-1. Cada documento tem `kacl(doc, identidade)`; a consulta FTS faz `JOIN` com a ACL **dentro da
-   própria SQL** — nada é buscado e filtrado depois (o `LIMIT` nunca "gasta" linhas proibidas).
-   O índice é único; a ACL do documento vale para todos os seus chunks.
-2. Identidades do usuário = `oid:` + `upn:` (UPN e e-mail) + `grp:` (grupos do id_token/Graph),
-   gravadas no login Microsoft. **Usuário sem login Entra não tem identidade** ⇒ não vê SharePoint
-   (conta local com e-mail igual ao da ACL não herda nada). Master também é filtrado pela própria
-   identidade — não há bypass de administrador.
-3. ACL do item = permissões com role de leitura (`read`/`write`/`owner`/`sp.*` exceto
-   `limited access`), de `grantedToV2` e `grantedToIdentitiesV2`, já incluindo o herdado.
-   Entendidos: usuário (oid/e-mail), grupo Entra, e claims de site (`i:0#.f|membership|upn`,
-   `c:0o.c|federateddirectoryclaimprovider|<gid>` = grupo M365).
-4. **Falha fechada**: ACL vazia/não resolvida ⇒ indexado *invisível* (`acl_state=unresolved`) e
-   retentado a cada execução; erro ao reler ACL ⇒ invisível (não mantém a velha); ACL mais velha
-   que `acl_max_age_hours` ⇒ invisível na consulta (sync parado não vaza conteúdo revogado).
-5. Links de compartilhamento `anonymous`/`organization` **não** concedem acesso; grupos legados
-   do site (`siteGroup`) não são expansíveis pelo Graph ⇒ ignorados.
-6. O delta do Graph não notifica mudança só de permissão: cada execução relê as ACLs vencidas
-   (`acl_refresh_minutes`). Mudança de grupo do usuário vale na próxima consulta após o login /
-   job de diretório (as identidades são lidas por requisição, sem cache).
+### 6.2 Permission trimming (the critical point)
+1. Each document has `kacl(doc, identity)`; the FTS query does a `JOIN` with the ACL **inside the
+   SQL itself** — nothing is fetched and filtered afterward (the `LIMIT` never "spends" forbidden rows).
+   The index is single; the document's ACL applies to all of its chunks.
+2. User identities = `oid:` + `upn:` (UPN and email) + `grp:` (groups from the id_token/Graph),
+   recorded at Microsoft login. **A user without an Entra login has no identity** ⇒ does not see SharePoint
+   (a local account with an email equal to the ACL's inherits nothing). Master is also filtered by its own
+   identity — there is no administrator bypass.
+3. Item ACL = permissions with a read role (`read`/`write`/`owner`/`sp.*` except
+   `limited access`), from `grantedToV2` and `grantedToIdentitiesV2`, already including inherited ones.
+   Understood: user (oid/email), Entra group, and site claims (`i:0#.f|membership|upn`,
+   `c:0o.c|federateddirectoryclaimprovider|<gid>` = M365 group).
+4. **Fail closed**: empty/unresolved ACL ⇒ indexed *invisible* (`acl_state=unresolved`) and
+   retried on every run; error re-reading the ACL ⇒ invisible (does not keep the old one); ACL older
+   than `acl_max_age_hours` ⇒ invisible at query time (a stalled sync does not leak revoked content).
+5. `anonymous`/`organization` sharing links do **not** grant access; legacy site
+   groups (`siteGroup`) cannot be expanded by Graph ⇒ ignored.
+6. Graph's delta does not signal a permission-only change: each run re-reads expired ACLs
+   (`acl_refresh_minutes`). A change to the user's groups takes effect on the next query after login /
+   the directory job (identities are read per request, with no cache).
 
-### 6.3 Extratores
-docx (títulos, listas, tabelas → tabela markdown), xlsx (cada planilha → `## nome` + tabela, até
-5000 linhas), pptx (`## Slide n`), pdf (`pypdf`, até 400 páginas; PDF escaneado/sem texto fica
-vazio e é ignorado; protegido por senha, ignorado). Tudo com limite de tamanho descomprimido.
-Erro de extração em um arquivo não derruba a sincronização (conta em `errors`).
+### 6.3 Extractors
+docx (headings, lists, tables → markdown table), xlsx (each sheet → `## name` + table, up to
+5000 rows), pptx (`## Slide n`), pdf (`pypdf`, up to 400 pages; a scanned/textless PDF ends up
+empty and is ignored; password-protected, ignored). All with an uncompressed-size limit.
+An extraction error on one file does not bring down the sync (counted in `errors`).
 
-### 6.4 Busca híbrida
-Três listas BM25 do FTS5 (`porter unicode61`, diacríticos ignorados) fundidas por RRF:
-termos em AND, termos em OR com prefixo, e casamento no título. **Não há embeddings**
-(decisão: ver seção 9); GraphRAG não é aplicado a esta base (o motor existente é por-vault e
-indexaria conteúdo sem ACL).
+### 6.4 Hybrid search
+Three FTS5 BM25 lists (`porter unicode61`, diacritics ignored) fused by RRF:
+terms in AND, terms in OR with prefix, and a title match. There are **no embeddings**
+(decision: see section 9); GraphRAG is not applied to this base (the existing engine is per-vault and
+would index content without ACL).
 
-## 7. Modelo de segurança
+## 7. Security model
 
-| Ameaça | Mitigação |
+| Threat | Mitigation |
 |---|---|
-| Vazamento de KB/SharePoint a quem não tem grant/ACL | Autorização na SQL da consulta, por requisição; 404 idêntico; testes negativos |
-| Worker lendo a KB direto | O worker só fala com `/internal/kb/*` (token de instância → dono); sem acesso a arquivos/índice |
-| Token forjado/trocado no OIDC | RS256 + JWKS, `iss`/`aud`/`exp`/`nonce`/`tid`, `alg` whitelist (rejeita HS256/none) |
-| CSRF/replay do callback | `state` único com TTL; PKCE S256 |
-| JWT em URL/histórico | Código de handoff de uso único (60 s) trocado por POST |
-| Takeover por e-mail | Tenant único; domínios allowlist; master não é ligado por e-mail; conta já ligada a outro `oid` é recusada |
-| Segredo do app exposto | Credencial org cifrada (Fernet), write-only, nunca em resposta/log/prompt (nº 15); chaves nunca saem do gateway (nº 2) |
-| Egress do token Graph | Redirect de download seguido sem Authorization; `nextLink` fora do Graph configurado é recusado |
-| Zip-bomb / XML malicioso nos extratores | Limite por parte descomprimida; expat do Python bloqueia expansão de entidades |
-| Path traversal na KB | Validação lexical + `realpath` dentro do espaço (nº 9); `.md` apenas; symlinks ignorados na reindexação |
-| Ex-funcionário continua com acesso | Job de diretório desativa + revoga sessões; ACL expira se o sync parar |
-| Prompt injection via documento | Resultado da tool marcado como dado; o agente tem só tools de leitura da KB |
+| KB/SharePoint leak to someone without a grant/ACL | Authorization in the query's SQL, per request; identical 404; negative tests |
+| Worker reading the KB directly | The worker only talks to `/internal/kb/*` (instance token → owner); no access to files/index |
+| Forged/swapped token in OIDC | RS256 + JWKS, `iss`/`aud`/`exp`/`nonce`/`tid`, `alg` whitelist (rejects HS256/none) |
+| CSRF/replay of the callback | Single-use `state` with TTL; PKCE S256 |
+| JWT in URL/history | Single-use handoff code (60 s) exchanged via POST |
+| Takeover by email | Single tenant; allowlisted domains; master is not linked by email; an account already linked to another `oid` is refused |
+| App secret exposure | Encrypted org credential (Fernet), write-only, never in a response/log/prompt (no. 15); keys never leave the gateway (no. 2) |
+| Graph token egress | Download redirect followed without Authorization; a `nextLink` outside the configured Graph is refused |
+| Zip bomb / malicious XML in the extractors | Per-part uncompressed limit; Python's expat blocks entity expansion |
+| Path traversal in the KB | Lexical validation + `realpath` inside the space (no. 9); `.md` only; symlinks ignored on reindex |
+| Ex-employee keeps access | Directory job disables + revokes sessions; ACL expires if the sync stops |
+| Prompt injection via document | Tool result marked as data; the agent only has read-only KB tools |
 
-## 8. Checklist para o primeiro tenant real (não verificado aqui)
+## 8. Checklist for the first real tenant (not verified here)
 
-1. Login: redirect URI exato; claim `groups` presente (ou overage + `GroupMember.Read.All`);
-   `preferred_username` = UPN esperado; domínio na allowlist.
-2. Confirmar que `iss` do token = `issuer` da metadata do tenant (v2.0).
-3. Diretório: `User.Read.All` consentido; testar usuário desativado e removido.
-4. SharePoint: rodar a sincronização em uma biblioteca pequena e comparar, documento a
-   documento, a ACL indexada com a do SharePoint (em especial itens herdados e
-   compartilhamentos por link) — o Graph pode devolver formas de identidade não cobertas
-   pelos testes (ex.: `siteUser` sem `loginName`); o efeito é sempre *menos* acesso, nunca mais.
-5. Throttling (429/`Retry-After`): hoje um 429 vira erro do item/execução (a ACL fica invisível e
-   é retentada); se a biblioteca for grande, ajuste `sync_minutes` ou acrescente backoff.
+1. Login: exact redirect URI; `groups` claim present (or overage + `GroupMember.Read.All`);
+   `preferred_username` = expected UPN; domain in the allowlist.
+2. Confirm that the token's `iss` = the tenant metadata's `issuer` (v2.0).
+3. Directory: `User.Read.All` consented; test a disabled and a removed user.
+4. SharePoint: run the sync on a small library and compare, document by
+   document, the indexed ACL against SharePoint's (especially inherited items and
+   link shares) — Graph may return identity shapes not covered by the
+   tests (e.g. `siteUser` without `loginName`); the effect is always *less* access, never more.
+5. Throttling (429/`Retry-After`): today a 429 becomes an item/run error (the ACL stays invisible and
+   is retried); if the library is large, adjust `sync_minutes` or add backoff.
 
-## 9. Decisões tomadas sem o dono (revisáveis)
+## 9. Decisions made without the owner (revisable)
 
-- **Config em duas camadas** (toml + overrides do Admin); segredos só por credencial org nomeada.
-- **Identidade de SharePoint só vem do login Entra** (nunca do e-mail local) e vale também para o master.
-- **Papel `kb-editor`** lê todos os espaços; grants por grupo valem só para usuários comuns.
-- **`*` = todos os usuários** como subject de grant; espaço sem grant é invisível a não-editores.
-- **App-only** (client credentials) no Graph; fluxo *device* não foi implementado.
-- **Busca lexical híbrida** em vez de embeddings (baixar modelos no gateway fugiria do escopo e
-  exigiria ACL em vetores); GraphRAG não aplicado por não existir variante com ACL.
-- **Master nunca é desativado pelo job de diretório** e não é ligado por e-mail sem `link_master`.
-- **Falha fechada agressiva** em ACL (invisível até provar o contrário), mesmo ao custo de
-  documentos "sumirem" temporariamente em falhas do Graph.
-- Tools `kb_search`/`kb_read` entraram no *core set* do `tool_discovery` (inertes se não registradas).
+- **Two-layer config** (toml + Admin overrides); secrets only through a named org credential.
+- **SharePoint identity only comes from the Entra login** (never from the local email) and applies to master too.
+- **`kb-editor` role** reads all spaces; per-group grants only apply to regular users.
+- **`*` = all users** as a grant subject; a space with no grant is invisible to non-editors.
+- **App-only** (client credentials) on Graph; the *device* flow was not implemented.
+- **Hybrid lexical search** instead of embeddings (downloading models on the gateway would be out of scope and
+  would require ACLs on vectors); GraphRAG not applied because no ACL-aware variant exists.
+- **Master is never disabled by the directory job** and is not linked by email without `link_master`.
+- **Aggressive fail-closed** on ACLs (invisible until proven otherwise), even at the cost of
+  documents temporarily "disappearing" on Graph failures.
+- Tools `kb_search`/`kb_read` joined the *core set* of `tool_discovery` (inert if not registered).
 
-## 10. Testes
+## 10. Tests
 
 ```
 cd server && uv run pytest -q -p no:cacheprovider -k "oidc or kb or sharepoint"
 ```
-`test_enterprise_oidc.py` (válido, assinatura/nonce/exp/aud/iss/tid/alg inválidos, domínio negado,
-provisionamento, ligação, grupos, diretório), `test_enterprise_kb.py` (autorização positiva e
-negativa, indexação, citação, worker), `test_enterprise_sharepoint.py` (extração, trimming,
-delta, relitura de ACL, falha fechada, expiração). Fakes em `server/tests/enterprise_fakes.py`.
+`test_enterprise_oidc.py` (valid, invalid signature/nonce/exp/aud/iss/tid/alg, denied domain,
+provisioning, linking, groups, directory), `test_enterprise_kb.py` (positive and negative
+authorization, indexing, citation, worker), `test_enterprise_sharepoint.py` (extraction, trimming,
+delta, ACL re-read, fail closed, expiry). Fakes in `server/tests/enterprise_fakes.py`.

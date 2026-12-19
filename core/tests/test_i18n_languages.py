@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Catálogos pt-BR/en/es com as mesmas chaves + resolução do idioma por usuário."""
+"""pt-BR/en/es catalogs with the same keys + per-user language resolution."""
 
 from __future__ import annotations
 
@@ -99,7 +99,7 @@ def test_cfg_then_default():
 def test_background_turns_use_last_seen_account_language():
     assert i18n.remember_account_language("pt") == "pt-BR"
     assert i18n.remember_account_language("zz") is None
-    assert i18n.account_language() == "pt-BR"  # inválido não sobrescreve
+    assert i18n.account_language() == "pt-BR"  # invalid does not overwrite
     assert i18n.effective_language("en") == "pt-BR"
     assert get_locale(_req({}, "en")) == "pt-BR"
     assert get_locale(_req({"X-Nexus-Lang": "es"}, "en")) == "es"  # header vence

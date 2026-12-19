@@ -130,8 +130,8 @@ async def list_bots(request: Request) -> list[dict]:
     sessions_store = get_sessions(request)
 
     def _last_message(session_id: str) -> str:
-        """Início da última mensagem do thread —dura na listagem (sobrevive a
-        remount/restart; a UI usa como sublinha do bot)."""
+        """Start of the thread's last message — durable in the listing (survives
+        remount/restart; the UI uses it as the bot's subtitle)."""
         if not session_id:
             return ""
         try:
@@ -142,7 +142,7 @@ async def list_bots(request: Request) -> list[dict]:
             content = (getattr(last, "content", "") or "").replace("\n", " ").strip()
             return content[:90]
         except Exception:
-            log.exception("last_message: falha lendo sessão %s", session_id)
+            log.exception("last_message: failed reading session %s", session_id)
             return ""
 
     coord = _coordinator_cfg(request)

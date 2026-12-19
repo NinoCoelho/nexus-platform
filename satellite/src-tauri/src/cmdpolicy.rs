@@ -3,10 +3,10 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! Política local de comandos do perfil **autônomo** (`unattended`).
+//! Local command policy of the **autonomous** profile (`unattended`).
 //!
-//! Vive num arquivo da MÁQUINA (`<data-dir>/policy.json`, ou `--policy FILE`): só o dono altera, o servidor
-//! central nunca ampliou nem amplia. Sem ninguém para confirmar, o controle real é esta allowlist.
+//! Lives in a file on the MACHINE (`<data-dir>/policy.json`, or `--policy FILE`): only the owner changes it, the central
+//! server never widened it and never will. With nobody to confirm, the real control is this allowlist.
 //!
 //! ```json
 //! { "version": 1,
@@ -16,32 +16,32 @@
 //!   "limits": { "timeout_ms": 60000 } }
 //! ```
 //!
-//! **Regras** (uma por linha, separadas por espaço): token literal; `*` = exatamente um argumento; `**` no
-//! FIM = zero ou mais argumentos; token terminado em `*` (ex.: `/var/log/*`) = argumento com esse prefixo.
-//! `deny` vence `allow`.
+//! **Rules** (one per line, space-separated): literal token; `*` = exactly one argument; `**` at the
+//! END = zero or more arguments; token ending in `*` (e.g. `/var/log/*`) = argument with that prefix.
+//! `deny` wins over `allow`.
 //!
-//! **Por que a string do comando é tão restrita.** O `terminal` roda `shell -l -c "<string>"`: o que parece um
-//! `df -h` pode ser `df -h; rm -rf ~`. Para a allowlist significar o que diz, o comando precisa ser EXATAMENTE
-//! o que parece: sem `; & | < > ( ) { }`, sem `$`/crase (expansão), sem glob/`~` fora de aspas, sem `\`, sem
-//! quebra de linha e sem atribuição `VAR=x cmd`. Qualquer um disso é recusado (não "interpretado").
-//! Também: sem `..` em argumentos, sem `env` na chamada (poderia trocar `PATH`/`LD_PRELOAD`), programa só por
-//! nome simples (PATH) ou caminho absoluto, e nunca interpretadores/escalonamento (`bash`, `env`, `sudo`…).
+//! **Why the command string is so restricted.** `terminal` runs `shell -l -c "<string>"`: what looks like a
+//! `df -h` may be `df -h; rm -rf ~`. For the allowlist to mean what it says, the command must be EXACTLY
+//! what it looks like: no `; & | < > ( ) { }`, no `$`/backtick (expansion), no glob/`~` outside quotes, no `\`, no
+//! line breaks and no `VAR=x cmd` assignment. Any of these is refused (not "interpreted").
+//! Also: no `..` in arguments, no `env` in the call (it could swap `PATH`/`LD_PRELOAD`), program only by
+//! plain name (PATH) or absolute path, and never interpreters/escalation (`bash`, `env`, `sudo`…).
 //!
-//! Limite conhecido: uma regra que permita um executável dentro de uma pasta que o agente consegue ESCREVER
-//! (via `filesystem`) permite trocá-lo. `warnings()` avisa; a solução definitiva são scripts por hash (A2).
+//! Known limit: a rule that allows an executable inside a folder the agent can WRITE to
+//! (via `filesystem`) allows swapping it. `warnings()` warns; the definitive solution is scripts by hash (A2).
 
 use serde::Deserialize;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-/// Programas que nunca passam, nem por regra do dono: executam OUTRA coisa ou elevam privilégio.
+/// Programs that never pass, not even by an owner rule: they execute SOMETHING ELSE or escalate privilege.
 const NEVER: &[&str] = &[
     "sudo", "su", "doas", "pkexec", "sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish", "env", "xargs",
     "eval", "exec", "source",
 ];
 
-/// Ferramentas liberadas quando o arquivo existe mas não tem `tools`. Navegador, credenciais e
-/// `agent_delegate` (que executa outro agente) exigem ser listados de propósito.
+/// Tools allowed when the file exists but has no `tools`. Browser, credentials and
+/// `agent_delegate` (which runs another agent) must be listed on purpose.
 const DEFAULT_TOOLS: &[&str] = &["terminal", "terminal_job", "filesystem", "net_check", "sys_check", "delegate_status"];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -64,8 +64,8 @@ pub enum Verdict {
     Deny { code: &'static str, message: String },
 }
 
-/// Como `Verdict`, mas distingue o que foi **proibido** (deny/NEVER/sintaxe) do que apenas **não está
-/// na lista**: só este último pode ser um script pinado por hash (`scripts.rs`).
+/// Like `Verdict`, but distinguishes what was **forbidden** (deny/NEVER/syntax) from what is merely **not
+/// on the list**: only the latter can be a script pinned by hash (`scripts.rs`).
 #[derive(Debug, PartialEq)]
 pub enum Outcome {
     Allow,
@@ -101,19 +101,19 @@ fn rule(text: &str) -> Result<Rule, String> {
         return Err("regra vazia".into());
     }
     if tokens[0].contains('*') {
-        return Err(format!("o programa não pode ter curinga: '{text}'"));
+        return Err(format!("the program cannot have a wildcard: '{text}'"));
     }
     if tokens[..tokens.len() - 1].iter().any(|t| t == "**") {
-        return Err(format!("'**' só pode ser o último token: '{text}'"));
+        return Err(format!("'**' can only be the last token: '{text}'"));
     }
     Ok(Rule { tokens })
 }
 
 impl Policy {
     pub fn parse(json: &str) -> Result<Policy, String> {
-        let f: File = serde_json::from_str(json).map_err(|e| format!("policy.json inválido: {e}"))?;
+        let f: File = serde_json::from_str(json).map_err(|e| format!("invalid policy.json: {e}"))?;
         if f.version.is_some_and(|v| v != 1) {
-            return Err(format!("versão de política não suportada: {}", f.version.unwrap_or(0)));
+            return Err(format!("unsupported policy version: {}", f.version.unwrap_or(0)));
         }
         let parse = |v: &[String], what: &str| -> Result<Vec<Rule>, String> {
             v.iter().map(|r| rule(r).map_err(|e| format!("commands.{what}: {e}"))).collect()
@@ -142,7 +142,7 @@ impl Policy {
             && self.tools.iter().any(|t| t == "filesystem:read")
     }
 
-    /// Decide se a chamada pode rodar sem humano. Só o que NÃO é `Allow` é recusado.
+    /// Decides whether the call may run without a human. Only what is NOT `Allow` is refused.
     pub fn check(&self, tool: &str, args: &Value) -> Verdict {
         match self.evaluate(tool, args) {
             Outcome::Allow => Verdict::Allow,
@@ -154,27 +154,27 @@ impl Policy {
     pub fn evaluate(&self, tool: &str, args: &Value) -> Outcome {
         let deny = |code: &'static str, message: String| Outcome::Deny { code, message };
         if !self.tool_allowed(tool, args) {
-            return deny("tool_not_allowed", format!("a política local deste computador não libera a ferramenta '{tool}'"));
+            return deny("tool_not_allowed", format!("this computer's local policy does not allow the tool '{tool}'"));
         }
         let runs_command = tool == "terminal" || (tool == "terminal_job" && args.get("action").and_then(Value::as_str) == Some("start"));
         if !runs_command {
             return Outcome::Allow;
         }
         if args.get("env").and_then(Value::as_object).is_some_and(|m| !m.is_empty()) {
-            return deny("command_not_allowed", "a política local não aceita `env` na chamada".into());
+            return deny("command_not_allowed", "the local policy does not accept `env` in the call".into());
         }
         let command = args.get("command").and_then(Value::as_str).unwrap_or("");
         let argv = match parse_command(command) {
             Ok(a) => a,
-            Err(why) => return deny("command_not_allowed", format!("comando recusado pela política local: {why}")),
+            Err(why) => return deny("command_not_allowed", format!("command refused by the local policy: {why}")),
         };
         let prog = &argv[0];
         let base = prog.rsplit('/').next().unwrap_or(prog);
         if NEVER.contains(&base) {
-            return deny("command_not_allowed", format!("'{base}' nunca é permitido (interpretador ou escalonamento de privilégio)"));
+            return deny("command_not_allowed", format!("'{base}' is never allowed (interpreter or privilege escalation)"));
         }
         if self.deny.iter().any(|r| r.matches(&argv)) {
-            return deny("command_not_allowed", format!("comando bloqueado pela política local: {}", argv.join(" ")));
+            return deny("command_not_allowed", format!("command blocked by the local policy: {}", argv.join(" ")));
         }
         if self.allow.iter().any(|r| r.matches(&argv)) {
             return Outcome::Allow;
@@ -185,21 +185,21 @@ impl Policy {
         }
         Outcome::NotListed {
             argv,
-            message: format!("comando fora da lista permitida deste computador. Permitidos: {}", if shown.is_empty() { "(nenhum)".into() } else { shown.join(" | ") }),
+            message: format!("command outside this computer's allowed list. Allowed: {}", if shown.is_empty() { "(none)".into() } else { shown.join(" | ") }),
         }
     }
 
-    /// Avisos para o dono (não bloqueiam): brechas que a allowlist sozinha não fecha.
+    /// Warnings for the owner (they do not block): gaps the allowlist alone does not close.
     pub fn warnings(&self, allowed_dirs: &[String]) -> Vec<String> {
         let mut w = Vec::new();
         let writable_fs = self.tools.iter().any(|t| t == "filesystem");
         for r in &self.allow {
             let prog = &r.tokens[0];
             if writable_fs && prog.starts_with('/') && allowed_dirs.iter().any(|d| Path::new(prog).starts_with(d)) {
-                w.push(format!("a regra '{}' permite um executável DENTRO de uma pasta liberada e o agente pode escrever lá (filesystem): ele poderia trocá-lo. Use 'filesystem:read' ou mova o executável.", r.tokens.join(" ")));
+                w.push(format!("rule '{}' allows an executable INSIDE an allowed folder and the agent can write there (filesystem): it could swap it. Use 'filesystem:read' or move the executable.", r.tokens.join(" ")));
             }
             if r.tokens.last().is_some_and(|t| t == "**") && r.tokens.len() == 2 {
-                w.push(format!("a regra '{}' aceita QUALQUER argumento — confira se '{}' não executa outros programas.", r.tokens.join(" "), prog));
+                w.push(format!("rule '{}' accepts ANY argument — check that '{}' does not execute other programs.", r.tokens.join(" "), prog));
             }
         }
         w
@@ -215,7 +215,7 @@ impl Rule {
         }
         fixed.iter().zip(argv).enumerate().all(|(i, (pat, arg))| {
             if i == 0 {
-                // programa: nome simples (via PATH) ou caminho absoluto idêntico à regra; nunca relativo com '/'
+                // program: plain name (via PATH) or absolute path identical to the rule; never relative with '/'
                 return pat == arg;
             }
             if pat == "*" {
@@ -229,8 +229,8 @@ impl Rule {
     }
 }
 
-/// `padrão` (mesma sintaxe dos argumentos de uma regra: `*`, `**` no fim, prefixo`*`) casa com `args`?
-/// Padrão vazio = nenhum argumento. Usado pelos scripts pinados.
+/// `pattern` (same syntax as a rule's arguments: `*`, trailing `**`, prefix`*`) matches `args`?
+/// Empty pattern = no arguments. Used by pinned scripts.
 pub fn args_match(pattern: &str, args: &[String]) -> bool {
     let Ok(r) = rule(&format!("x {pattern}")) else { return false };
     let mut argv = vec!["x".to_string()];
@@ -238,8 +238,8 @@ pub fn args_match(pattern: &str, args: &[String]) -> bool {
     r.matches(&argv)
 }
 
-/// Lê o comando como o shell o leria SE ele fosse só palavras. Qualquer construção que o shell trataria
-/// de outro modo (operadores, expansões, globs) é recusada em vez de interpretada.
+/// Reads the command as the shell would read it IF it were only words. Any construct the shell would treat
+/// differently (operators, expansions, globs) is refused instead of interpreted.
 pub fn parse_command(cmd: &str) -> Result<Vec<String>, String> {
     let mut words: Vec<String> = Vec::new();
     let mut cur = String::new();
@@ -247,26 +247,26 @@ pub fn parse_command(cmd: &str) -> Result<Vec<String>, String> {
     let mut chars = cmd.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
-            '\0' | '\n' | '\r' => return Err("quebra de linha/caractere de controle".into()),
+            '\0' | '\n' | '\r' => return Err("line break/control character".into()),
             ' ' | '\t' => {
                 if in_word {
                     words.push(std::mem::take(&mut cur));
                     in_word = false;
                 }
             }
-            ';' | '&' | '|' | '<' | '>' | '(' | ')' | '{' | '}' => return Err(format!("operador de shell '{c}'")),
-            '`' | '$' => return Err("expansão de comando/variável".into()),
-            '\\' => return Err("barra invertida".into()),
-            '#' if !in_word => return Err("comentário '#'".into()),
-            '*' | '?' | '[' | ']' => return Err(format!("glob '{c}' fora de aspas")),
-            // o bash também expande `~` depois de `=` (`echo a=~/x`): recusa em qualquer posição
-            '~' => return Err("expansão de '~' fora de aspas".into()),
+            ';' | '&' | '|' | '<' | '>' | '(' | ')' | '{' | '}' => return Err(format!("shell operator '{c}'")),
+            '`' | '$' => return Err("command/variable expansion".into()),
+            '\\' => return Err("backslash".into()),
+            '#' if !in_word => return Err("comment '#'".into()),
+            '*' | '?' | '[' | ']' => return Err(format!("glob '{c}' outside quotes")),
+            // bash also expands `~` after `=` (`echo a=~/x`): refuse in any position
+            '~' => return Err("'~' expansion outside quotes".into()),
             '\'' => {
                 in_word = true;
                 loop {
                     match chars.next() {
                         Some('\'') => break,
-                        Some('\0') | None => return Err("aspas simples sem fechar".into()),
+                        Some('\0') | None => return Err("unclosed single quote".into()),
                         Some(ch) => cur.push(ch),
                     }
                 }
@@ -276,8 +276,8 @@ pub fn parse_command(cmd: &str) -> Result<Vec<String>, String> {
                 loop {
                     match chars.next() {
                         Some('"') => break,
-                        Some('$') | Some('`') | Some('\\') => return Err("expansão dentro de aspas duplas".into()),
-                        Some('\0') | None => return Err("aspas duplas sem fechar".into()),
+                        Some('$') | Some('`') | Some('\\') => return Err("expansion inside double quotes".into()),
+                        Some('\0') | None => return Err("unclosed double quote".into()),
                         Some(ch) => cur.push(ch),
                     }
                 }
@@ -291,15 +291,15 @@ pub fn parse_command(cmd: &str) -> Result<Vec<String>, String> {
     if in_word {
         words.push(cur);
     }
-    let Some(first) = words.first() else { return Err("comando vazio".into()) };
+    let Some(first) = words.first() else { return Err("empty command".into()) };
     if is_assignment(first) {
-        return Err("atribuição de variável antes do comando".into());
+        return Err("variable assignment before the command".into());
     }
     if first.contains('/') && !first.starts_with('/') {
-        return Err("programa por caminho relativo".into());
+        return Err("program by relative path".into());
     }
     if words.iter().any(|w| w.split('/').any(|seg| seg == "..")) {
-        return Err("'..' em argumento".into());
+        return Err("'..' in argument".into());
     }
     Ok(words)
 }
@@ -311,15 +311,15 @@ fn is_assignment(w: &str) -> bool {
     }
 }
 
-// --- carga do arquivo --------------------------------------------------------------------
+// --- file loading --------------------------------------------------------------------
 
-/// Estado do arquivo de política no momento da chamada (relido a cada vez: o dono edita sem reiniciar).
+/// State of the policy file at the time of the call (re-read each time: the owner edits without restarting).
 pub enum State {
-    /// Nenhum arquivo e nenhuma política exigida: comportamento do modo sem supervisão "puro".
+    /// No file and no policy required: behavior of "pure" unattended mode.
     Absent,
-    /// Política carregada.
+    /// Policy loaded.
     Loaded(Box<Policy>),
-    /// Arquivo ilegível/inválido, ou exigido (`--policy`) e ausente: tudo é recusado (falha fechada).
+    /// File unreadable/invalid, or required (`--policy`) and missing: everything is refused (fail closed).
     Broken(String),
 }
 
@@ -327,7 +327,7 @@ pub fn default_path(data_dir: &Path) -> PathBuf {
     data_dir.join("policy.json")
 }
 
-/// `required` = o dono apontou um arquivo (`--policy`): ausência vira erro, não "sem política".
+/// `required` = the owner pointed to a file (`--policy`): absence becomes an error, not "no policy".
 pub fn load(path: &Path, required: bool) -> State {
     match std::fs::read_to_string(path) {
         Ok(s) => match Policy::parse(&s) {
@@ -335,7 +335,7 @@ pub fn load(path: &Path, required: bool) -> State {
             Err(e) => State::Broken(e),
         },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound && !required => State::Absent,
-        Err(e) => State::Broken(format!("não foi possível ler {}: {e}", path.display())),
+        Err(e) => State::Broken(format!("could not read {}: {e}", path.display())),
     }
 }
 
@@ -358,16 +358,16 @@ mod tests {
     fn rules_match_literals_wildcards_and_rest() {
         let p = pol(&["df -h", "systemctl status *", "docker ps **", "tail -n * /var/log/*"], &["docker ps -a"]);
         assert!(allowed(&p, "df -h"));
-        assert!(!allowed(&p, "df -h /"), "sem ** nada além do que a regra diz");
+        assert!(!allowed(&p, "df -h /"), "without ** nothing beyond what the rule says");
         assert!(!allowed(&p, "df"));
         assert!(allowed(&p, "systemctl status nginx"));
-        assert!(!allowed(&p, "systemctl status"), "* exige um argumento");
+        assert!(!allowed(&p, "systemctl status"), "* requires one argument");
         assert!(!allowed(&p, "systemctl restart nginx"));
         assert!(allowed(&p, "docker ps"));
         assert!(allowed(&p, "docker ps --format json"));
-        assert!(!allowed(&p, "docker ps -a"), "deny vence allow");
+        assert!(!allowed(&p, "docker ps -a"), "deny wins over allow");
         assert!(allowed(&p, "tail -n 50 /var/log/syslog"));
-        assert!(!allowed(&p, "tail -n 50 /etc/shadow"), "prefixo restringe o caminho");
+        assert!(!allowed(&p, "tail -n 50 /etc/shadow"), "prefix restricts the path");
         assert!(allowed(&p, "systemctl status 'my unit'"), "aspas simples agrupam");
     }
 
@@ -382,7 +382,7 @@ mod tests {
         ] {
             assert!(matches!(p.check("terminal", &term(bad)), Verdict::Deny { .. }), "deveria recusar: {bad:?}");
         }
-        // as mesmas construções entre aspas SIMPLES são texto literal e passam
+        // the same constructs inside SINGLE quotes are literal text and pass
         assert!(allowed(&p, "echo 'a;b $x *'"));
         assert!(allowed(&p, "echo \"a;b *\""));
     }
@@ -401,8 +401,8 @@ mod tests {
         let p = pol(&["/usr/bin/uptime", "df -h"], &[]);
         assert!(allowed(&p, "/usr/bin/uptime"));
         assert!(!allowed(&p, "/tmp/uptime"));
-        assert!(!allowed(&p, "uptime"), "regra absoluta não casa por nome");
-        assert!(!allowed(&p, "/usr/bin/df -h"), "regra por nome não casa caminho absoluto");
+        assert!(!allowed(&p, "uptime"), "absolute rule does not match by name");
+        assert!(!allowed(&p, "/usr/bin/df -h"), "name rule does not match absolute path");
     }
 
     #[test]
@@ -465,9 +465,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let f = dir.path().join("policy.json");
         assert!(matches!(load(&f, false), State::Absent));
-        assert!(matches!(load(&f, true), State::Broken(_)), "exigida e ausente = falha fechada");
+        assert!(matches!(load(&f, true), State::Broken(_)), "required and missing = fail closed");
         std::fs::write(&f, "{ nope").unwrap();
-        assert!(matches!(load(&f, false), State::Broken(_)), "inválida nunca vira permissiva");
+        assert!(matches!(load(&f, false), State::Broken(_)), "invalid never becomes permissive");
         std::fs::write(&f, r#"{"commands":{"allow":["df -h"]}}"#).unwrap();
         let State::Loaded(p) = load(&f, false) else { panic!() };
         assert_eq!(p.rule_count(), 1);

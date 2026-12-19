@@ -29,7 +29,7 @@ test("formatStamp: dd/MM/yyyy HH:mm no fuso pedido", () => {
   assert.equal(m.formatStamp(null), "");
 });
 
-test("isStale: só passa de 24h", () => {
+test("isStale: only past 24h", () => {
   const now = Date.parse("2026-12-18T12:00:00Z");
   assert.equal(m.isStale("2026-12-17T12:00:01Z", now), false);
   assert.equal(m.isStale("2026-12-17T11:59:59Z", now), true);
@@ -53,7 +53,7 @@ test("dashboardSlug", () => {
   assert.equal(m.dashboardSlug("/apps"), null);
 });
 
-test("safeFontUrl aceita só https", () => {
+test("safeFontUrl accepts only https", () => {
   assert.equal(m.safeFontUrl("http://x"), null);
   assert.equal(m.safeFontUrl(null), null);
   assert.equal(m.safeFontUrl("https://fonts.x/css"), "https://fonts.x/css");

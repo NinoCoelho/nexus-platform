@@ -24,37 +24,37 @@ import { applyToolProgress } from "./toolProgress";
 import { applyBotDialog, type BotDialogEvent } from "./consult";
 import { useHitl } from "./useHitl";
 
-/** Histórico com as ferramentas (linha do tempo ao recarregar). A janela é em mensagens e
- * as linhas `tool` contam, então é maior que o padrão do servidor (200). */
+/** History with tools (timeline on reload). The window counts messages and
+ * `tool` rows count too, so it is larger than the server default (200). */
 const HISTORY_QS = "include_tools=1&limit=600";
 
 type Frame = { event?: string; data: string };
 type OpenStream = (signal: AbortSignal) => AsyncIterable<Frame>;
 
-/** Estado mutável de UM turno (o laço do stream não vive em React state). */
+/** Mutable state of ONE turn (the stream loop does not live in React state). */
 type Turn = {
-  /** Texto enviado — devolvido ao composer se o usuário cancelar o retry. */
+  /** Text sent — returned to the composer if the user cancels the retry. */
   text: string;
   sid: string | null;
   explicitModel?: string;
-  /** Modo com que o turno começou (ausente em reanexo/retomada). */
+  /** Mode the turn started with (absent on reattach/resume). */
   mode?: string;
-  /** Reanexado a um turno já em curso (não há bolhas otimistas). */
+  /** Reattached to a turn already in progress (no optimistic bubbles). */
   attached?: boolean;
   cancelRequested: boolean;
   stopRequested: boolean;
-  /** retry-with: a fala do usuário refeita (reposta no `retry_of`). */
+  /** retry-with: the user's utterance redone (replaced in `retry_of`). */
   retryUser?: Msg;
 };
 
 export type SendArgs = {
   text: string;
   botId: string;
-  /** Modelo explícito ("" = automático). */
+  /** Explicit model ("" = automatic). */
   model: string;
-  /** Modo do chat; "auto" (ou ausente) = comportamento atual, não envia. */
+  /** Chat mode; "auto" (or absent) = current behavior, not sent. */
   mode?: string;
-  /** Raciocínio do composer ("auto"/ausente = não envia). */
+  /** Composer reasoning ("auto"/absent = not sent). */
   reasoning?: string;
   attachments: MsgAttachment[];
   restoreInput: (text: string) => void;
@@ -65,18 +65,18 @@ export type Paused = { retryAt: number; reason?: string };
 const API = "/api/chat";
 
 /**
- * Estado e laço de stream do chat: histórico, turno em curso (POST
- * /chat/stream), reanexo a um turno já rodando (/turn/stream), fila de
- * mensagens, pedidos HITL e marcos do fio. A tela só renderiza.
+ * Chat state and stream loop: history, turn in progress (POST
+ * /chat/stream), reattach to a running turn (/turn/stream), message
+ * queue, HITL requests and thread milestones. The screen only renders.
  */
 export function useChatStream(opts: {
   onSettled: (info: { sid: string | null; snippet: string }) => void;
-  /** Modo guardado da sessão aberta (`null` = sessão nova/sem modo: usar o padrão). */
+  /** Stored mode of the open session (`null` = new session/no mode: use the default). */
   onSessionMode?: (mode: string | null) => void;
 }) {
   const [sid, setSidState] = useState<string | null>(null);
-  // Sessão cujo canal /events pode abrir: só depois do histórico aplicado, para
-  // um `turn_started` não reanexar e ter os deltas apagados pelo setMessages.
+  // Session whose /events channel may open: only after history is applied, so
+  // a `turn_started` does not reattach and have its deltas wiped by setMessages.
   const [eventsSid, setEventsSid] = useState<string | null>(null);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [busy, setBusyState] = useState(false);
@@ -107,7 +107,7 @@ export function useChatStream(opts: {
   const cancelRetryRef = useRef<(() => Promise<void>) | null>(null);
   const sessionModeRef = useRef(opts.onSessionMode);
   sessionModeRef.current = opts.onSessionMode;
-  /** Modo do turno em curso (para rotular mensagens da fila que rodam em outro modo). */
+  /** Mode of the turn in progress (to label queued messages that run in another mode). */
   const [runningMode, setRunningMode] = useState<string | undefined>(undefined);
   const settledRef = useRef(opts.onSettled);
   settledRef.current = opts.onSettled;
@@ -116,7 +116,7 @@ export function useChatStream(opts: {
   /** Mensagens digitadas antes do `session` do 1º turno chegar (sem sid p/ enfileirar). */
   const pendingEnqRef = useRef<{ text: string; botId: string; mode?: string }[]>([]);
   const flushEnqRef = useRef<() => void>(() => {});
-  /** qids de `user_injected` já aplicados (replay do canal não duplica a bolha). */
+  /** `user_injected` qids already applied (channel replay does not duplicate the bubble). */
   const injectedRef = useRef(new Set<string>());
 
   const setSid = useCallback((v: string | null) => {
@@ -139,7 +139,7 @@ export function useChatStream(opts: {
       }>("GET", `/api/sessions/${s}/usage`);
       const snap = toSnapshot(u.estimated_context_tokens, u.context_window_tokens, u.context_pct, u.context_zone);
       if (snap) setCtx(snap);
-    } catch { /* o anel some em silêncio — nunca bloqueia o chat */ }
+    } catch { /* the ring disappears silently — never blocks the chat */ }
   }, []);
 
   const noteCompaction = useCallback((detail: { messages_before?: number; messages_after?: number }) => {
@@ -154,7 +154,7 @@ export function useChatStream(opts: {
     }]);
   }, []);
 
-  // ---- laço do stream ---------------------------------------------------
+  // ---- stream loop ---------------------------------------------------
   /** Aplica um frame do turno. Devolve "end" quando o turno encerrou de vez. */
   const handleFrame = useCallback((kind: string | undefined, obj: Record<string, unknown>, t: Turn): "end" | void => {
     switch (kind) {
@@ -194,7 +194,7 @@ export function useChatStream(opts: {
         return;
       }
       case "retry_of":
-        // O servidor já removeu a última troca: some com ela e refaz a fala do usuário.
+        // The server already removed the last exchange: drop it and redo the user's utterance.
         if (t.retryUser) {
           const user = t.retryUser;
           setMessages((p) => {
@@ -218,7 +218,7 @@ export function useChatStream(opts: {
           t.cancelRequested = true;
           cancelRetryRef.current = null;
           setRetrying(null);
-          try { await api("POST", `${API}/${t.sid}/cancel?rollback=true`); } catch { /* já terminou */ }
+          try { await api("POST", `${API}/${t.sid}/cancel?rollback=true`); } catch { /* already finished */ }
           setMessages((prev) => (
             prev.length >= 2 &&
             prev[prev.length - 2].role === "user" &&
@@ -250,7 +250,7 @@ export function useChatStream(opts: {
           setQuotaHit(tr("err.quota"));
         }
         if (obj.reason === "cancelled" && t.cancelRequested) {
-          // Parar mantém o que já foi respondido; só a bolha vazia sai.
+          // Stopping keeps what was already answered; only the empty bubble goes away.
           if (t.stopRequested) setMessages(dropEmptyAssistant);
           return;
         }
@@ -273,14 +273,14 @@ export function useChatStream(opts: {
           return settleTools(filled);
         });
         if (typeof obj.session_id === "string" && obj.session_id) { t.sid = obj.session_id; setSid(obj.session_id); }
-        return; // o turno pode encadear outro — só `turn_settled` encerra
+        return; // the turn may chain another — only `turn_settled` ends it
       }
       case "turn_settled":
         return "end";
     }
   }, [noteCompaction, setSid]);
 
-  /** Executa um turno do começo ao fim e atualiza o estado ao terminar. */
+  /** Runs a turn from start to finish and updates state when done. */
   const runTurn = useCallback(async (open: OpenStream, t: Turn) => {
     abortRef.current?.abort();
     const ctrl = new AbortController();
@@ -299,19 +299,19 @@ export function useChatStream(opts: {
       t.stopRequested = true;
       t.cancelRequested = true;
       setStopping(true);
-      try { await api("POST", `${API}/${sidRef.current}/cancel`); } catch { /* já terminou */ }
+      try { await api("POST", `${API}/${sidRef.current}/cancel`); } catch { /* already finished */ }
     };
     try {
       for await (const frame of open(ctrl.signal)) {
         let obj: Record<string, unknown>;
         try { obj = JSON.parse(frame.data) as Record<string, unknown>; }
-        catch { continue; } // frame que não é JSON não derruba o turno
+        catch { continue; } // a non-JSON frame does not bring the turn down
         const kind = frame.event ?? (obj.kind as string | undefined) ?? (obj.type as string | undefined);
         if (handleFrame(kind, obj, t) === "end") break;
       }
     } catch (e) {
       if (!current()) return;
-      // Erros de seleção de modelo do proxy ganham mensagem própria; o resto
+      // Proxy model-selection errors get their own message; the rest
       // segue o comportamento de sempre (banner de quota).
       const retryErr = t.retryUser ? retryErrorMessage(e) : null;
       if (retryErr) { toast(retryErr, "error"); return; }
@@ -327,7 +327,7 @@ export function useChatStream(opts: {
         setThinking(false);
         setMessages((p) => settleTools(t.attached ? dropEmptyAssistant(p) : p));
         setBusy(false);
-        // Turno acabou sem `session`: devolve ao composer o que ficou sem enviar.
+        // Turn ended without `session`: return to the composer what was left unsent.
         const unsent = pendingEnqRef.current;
         pendingEnqRef.current = [];
         if (unsent.length) {
@@ -342,9 +342,9 @@ export function useChatStream(opts: {
   }, [handleFrame, setBusy]);
 
   /**
-   * Reconcilia a thread com o servidor quando o stream não entregou a resposta
-   * (aba em segundo plano, anexo tardio a turno já concluído). Só troca se o
-   * servidor tem uma resposta que a tela não mostra.
+   * Reconciles the thread with the server when the stream did not deliver the reply
+   * (background tab, late attach to an already finished turn). Only swaps if the
+   * server has a reply the screen does not show.
    */
   async function resync(s: string | null) {
     if (!s || busyRef.current) return;
@@ -360,10 +360,10 @@ export function useChatStream(opts: {
         && (history.length > cur.length || curLast?.role !== "assistant" || !curLast.content)) {
         setMessages(history);
       }
-    } catch { /* mantém o que está na tela */ }
+    } catch { /* keep what is on screen */ }
   }
 
-  /** Contexto + trecho da última mensagem (sidebar) depois de cada turno. */
+  /** Context + snippet of the last message (sidebar) after each turn. */
   async function finishTurn(s: string | null) {
     void refreshContext(s);
     let snippet = "";
@@ -381,7 +381,7 @@ export function useChatStream(opts: {
     settledRef.current({ sid: s, snippet });
   }
 
-  /** Envia ao turno em curso: vira chip na fila (injeção na próxima fronteira de tool). */
+  /** Sends to the turn in progress: becomes a queue chip (injected at the next tool boundary). */
   const enqueue = useCallback(async (text: string, botId: string, mode?: string) => {
     const s = sidRef.current;
     if (!s) {
@@ -435,7 +435,7 @@ export function useChatStream(opts: {
     });
   }, [enqueue, runTurn]);
 
-  /** Refaz o último turno (POST /retry-with). Só com resposta assentada e sem turno rodando. */
+  /** Redoes the last turn (POST /retry-with). Only with a settled reply and no turn running. */
   const retryWith = useCallback(async (o: RetryOptions) => {
     const s = sidRef.current;
     if (!s || busyRef.current) return;
@@ -446,7 +446,7 @@ export function useChatStream(opts: {
     });
   }, [runTurn]);
 
-  /** Anexa a um turno que já roda no servidor (recarga, outra aba/superfície). */
+  /** Attaches to a turn already running on the server (reload, other tab/surface). */
   const attach = useCallback((s: string) => {
     if (busyRef.current) return;
     setMessages((p) => [...p, { role: "assistant", content: "" }]);
@@ -484,10 +484,10 @@ export function useChatStream(opts: {
     const s = sidRef.current;
     setQueued((q) => q.filter((x) => x.qid !== qid));
     if (!s) return;
-    try { await api("DELETE", `${API}/${s}/queue/${qid}`); } catch { /* já injetada */ }
+    try { await api("DELETE", `${API}/${s}/queue/${qid}`); } catch { /* already injected */ }
   }, []);
 
-  // ---- canal de eventos da sessão (HITL, fila, turnos de outras superfícies) ----
+  // ---- session event channel (HITL, queue, turns from other surfaces) ----
   const hitl = useHitl(sid, () => {
     // Um pedido "estacionado" retoma como tarefa destacada: reanexa quando o turno subir.
     const s = sidRef.current;
@@ -531,7 +531,7 @@ export function useChatStream(opts: {
         }
         if (text) {
           setMessages((p) => {
-            // Já veio por replay/histórico: a última fala do usuário é esta e ainda não foi respondida.
+            // Already came via replay/history: this is the user's last utterance and it is still unanswered.
             let i = p.length - 1;
             while (i >= 0 && p[i].role !== "user") i--;
             if (i >= 0 && p[i].content === text
@@ -572,7 +572,7 @@ export function useChatStream(opts: {
         target = (await api<{ session_id?: string }>("GET", `/api/bots/${botId}/thread`)).session_id;
       }
       if (!target || run !== loadRef.current) return;
-      // sid já (o HITL recupera pendências), mas o canal /events só abre após o histórico
+      // sid already (HITL recovers pending items), but the /events channel only opens after history
       sidRef.current = target;
       setSidState(target);
       const detail = await api<{ messages?: HistoryRow[]; mode?: string }>("GET", `/api/sessions/${target}?${HISTORY_QS}`);
@@ -580,11 +580,11 @@ export function useChatStream(opts: {
       if (run !== loadRef.current) return;
       if (typeof detail.mode === "string") sessionModeRef.current?.(detail.mode);
       setMessages(history);
-      // Perguntas que a compactação deixou sem resposta saem da tela; um divisor avisa.
+      // Questions that compaction left unanswered leave the screen; a divider notes it.
       setMarks(dropped ? [{ at: 0, kind: "compacted", text: tr("chat.mark.compacted", { n: dropped }) }] : []);
       setEventsSid(target);
       void refreshContext(target);
-      // Turno em curso (recarga da página) → continua renderizando; senão, pausa por cooldown.
+      // Turn in progress (page reload) → keep rendering; otherwise, pause for cooldown.
       const active = await api<{ running?: boolean }>("GET", `${API}/${target}/turn/active`).catch(() => null);
       if (run !== loadRef.current) return;
       if (active?.running) { attach(target); return; }
@@ -599,7 +599,7 @@ export function useChatStream(opts: {
     }
   }, [attach, refreshContext, setBusy, setSid]);
 
-  // Voltou para a aba: se nada está rodando, confere se o servidor respondeu enquanto a aba dormia.
+  // Back on the tab: if nothing is running, check whether the server replied while the tab slept.
   useEffect(() => {
     const onVis = () => {
       if (document.visibilityState === "visible" && !busyRef.current) void resync(sidRef.current);
@@ -611,7 +611,7 @@ export function useChatStream(opts: {
 
   useEffect(() => () => { abortRef.current?.abort(); }, []);
 
-  // ---- ações sobre o histórico ---------------------------------------------
+  // ---- history actions ---------------------------------------------
   const reload = useCallback(() => load(botIdRef.current, sidRef.current ?? undefined), [load]);
 
   const undoLastTurn = useCallback(async () => {
@@ -624,7 +624,7 @@ export function useChatStream(opts: {
     } catch (e) { setError(errorMessage(e)); }
   }, [load]);
 
-  /** Reenvio após resposta vazia: remove a troca falhada e reenvia o texto. */
+  /** Resend after an empty reply: removes the failed exchange and resends the text. */
   const resendFailed = useCallback(async (a: Omit<SendArgs, "text">, lastUserText: string) => {
     const s = sidRef.current;
     if (!s || busyRef.current || !lastUserText) return;
@@ -654,7 +654,7 @@ export function useChatStream(opts: {
     } catch (e) { setError(errorMessage(e)); }
   }, [load, flash]);
 
-  /** Arquiva a conversa com resumo e começa um contexto novo. Devolve o novo sid. */
+  /** Archives the conversation with a summary and starts a new context. Returns the new sid. */
   const clearContext = useCallback(async (): Promise<string | null> => {
     const s = sidRef.current;
     if (!s) return null;
@@ -669,7 +669,7 @@ export function useChatStream(opts: {
       setMessages([]);
       setCtx(null);
       setCompactedAt(null);
-      // estado da sessão antiga não vaza para a nova (o HITL zera ao trocar o sid)
+      // old session state does not leak into the new one (HITL resets when the sid changes)
       setQueued([]);
       setPaused(null);
       setRetrying(null);

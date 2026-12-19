@@ -3,9 +3,9 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Voz da organização: só o admin configura (STT/TTS valem para todos). Campo
-// vazio = padrão do sistema — o usuário NÃO decide. Quem pode usar voz é
-// definido por grupo (Grupos › Recursos › Voz, permissão `can_voice`).
+// Organization voice: only the admin configures it (STT/TTS apply to everyone). Empty
+// field = system default — the user does NOT decide. Who can use voice is
+// defined per group (Groups › Features › Voice, permission `can_voice`).
 
 import { useEffect, useState } from "react";
 import { api } from "../../api";
@@ -36,7 +36,7 @@ const EMPTY: Form = {
   ttsEnabled: "", ackEnabled: "", ackModel: "", voicesDir: "",
 };
 
-/** "" → ausente (padrão do sistema); o PUT só envia o que o admin preencheu. */
+/** "" → absent (system default); the PUT only sends what the admin filled in. */
 const opt = (v: string): string | undefined => (v.trim() === "" ? undefined : v.trim());
 const tri = (v: boolean | undefined) => (v === undefined ? "" : v ? "on" : "off");
 const fromTri = (v: string) => (v === "" ? undefined : v === "on");

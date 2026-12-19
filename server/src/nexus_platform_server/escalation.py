@@ -3,23 +3,23 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Escada de escalonamento do proxy LLM (NAIE 3.2) — planejador puro, sem I/O.
+"""LLM proxy escalation ladder (NAIE 3.2) — pure planner, no I/O.
 
-`plan_attempts` devolve a sequência ORDENADA de tentativas possíveis; quem
-executa (llm_proxy) percorre a lista e só avança enquanto a falha for
-retentável (`retriable_failure`). A escada:
+`plan_attempts` returns the ORDERED sequence of possible attempts; the one that
+executes (llm_proxy) walks the list and only advances while the failure is
+retriable (`retriable_failure`). The ladder:
 
-  1. primary             — o modelo resolvido;
-  2. same_model_retry    — UMA repetição do primário (transporte/5xx/429);
-  3. fallback            — o fallback configurado/ranqueado (allow_fallback);
-  4. escalation          — melhor candidato restante do ranking `performance`
-                           ainda não tentado, com um nível de raciocínio acima.
+  1. primary             — the resolved model;
+  2. same_model_retry    — ONE repetition of the primary (transport/5xx/429);
+  3. fallback            — the configured/ranked fallback (allow_fallback);
+  4. escalation          — best remaining candidate of the `performance` ranking
+                           not yet tried, with a reasoning level one above.
 
-Regras duras: nunca passa de `max_total` tentativas; um modelo nunca é tentado
-duas vezes (exceto o único retry do primário); com `local_only` toda tentativa
-é local — o que não for local é descartado, sem escalar para cloud
-(fail-closed). Os filtros de elegibilidade (grupo, routing_enabled, visão,
-contexto) são do CHAMADOR: `candidates_ranked` já vem de policies.rank."""
+Hard rules: never exceeds `max_total` attempts; a model is never tried
+twice (except the primary's single retry); with `local_only` every attempt
+is local — whatever is not local is discarded, without escalating to cloud
+(fail-closed). The eligibility filters (group, routing_enabled, vision,
+context) belong to the CALLER: `candidates_ranked` already comes from policies.rank."""
 
 from __future__ import annotations
 
@@ -36,8 +36,8 @@ SAME_MODEL_RETRY = "same_model_retry"
 FALLBACK = "fallback"
 ESCALATION = "escalation"
 
-# escala completa de pedido, do mais barato ao mais caro; sem pedido/auto o
-# ponto de partida presumido é "medium" (padrão dos modelos que raciocinam)
+# full request scale, from cheapest to most expensive; with no request/auto the
+# presumed starting point is "medium" (default of the reasoning models)
 _SCALE = ("off", *REASONING_LEVELS)
 _DEFAULT_BASE = "medium"
 
@@ -45,22 +45,22 @@ _DEFAULT_BASE = "medium"
 @dataclass(frozen=True)
 class Attempt:
     entry: ModelEntry
-    reasoning_override: str | None  # só na escalation; None = usa o pedido
+    reasoning_override: str | None  # only on escalation; None = use the request
     kind: str  # primary | same_model_retry | fallback | escalation
 
 
 def retriable_failure(status: int | None) -> bool:
-    """A falha autoriza a PRÓXIMA tentativa? None = erro de transporte.
-    Só transporte, 5xx e 429; qualquer outro 4xx é erro do pedido (repetir não
-    muda nada) e segue direto ao cliente."""
+    """Does the failure authorize the NEXT attempt? None = transport error.
+    Only transport, 5xx and 429; any other 4xx is a request error (retrying
+    changes nothing) and goes straight to the client."""
     if status is None:
         return True
     return status >= 500 or status == 429
 
 
 def escalated_reasoning(requested: str | None, entry: ModelEntry) -> str | None:
-    """Um nível acima do pedido, limitado ao máximo que o modelo declara.
-    None = não há como subir (modelo sem raciocínio, ou já no teto)."""
+    """One level above the request, capped at the maximum the model declares.
+    None = no way to go up (model without reasoning, or already at the ceiling)."""
     declared = [lv for lv in REASONING_LEVELS if lv in (entry.reasoning_levels or ())]
     if not declared:
         return None
@@ -80,16 +80,16 @@ def plan_attempts(
     local_only: bool = False,
     is_local: Callable[[ModelEntry], bool] | None = None,
 ) -> list[Attempt]:
-    """Sequência de tentativas (ver docstring do módulo). `candidates_ranked`:
-    elegíveis em ordem de preferência (ranking `performance`; `local` na
-    estratégia local). `max_total` < 1 vira 1 (o primário sempre existe).
-    `local_only` exige `is_local`; sem ele nada é considerado local."""
+    """Sequence of attempts (see the module docstring). `candidates_ranked`:
+    eligible in order of preference (`performance` ranking; `local` in the
+    local strategy). `max_total` < 1 becomes 1 (the primary always exists).
+    `local_only` requires `is_local`; without it nothing is considered local."""
 
     def local_ok(entry: ModelEntry) -> bool:
         return not local_only or bool(is_local and is_local(entry))
 
     if not local_ok(primary):
-        return []  # fail-closed: o resolvedor nunca deveria chegar aqui
+        return []  # fail-closed: the resolver should never get here
     limit = max(1, int(max_total))
     plan: list[Attempt] = [Attempt(primary, None, PRIMARY)]
     tried = {primary.name}

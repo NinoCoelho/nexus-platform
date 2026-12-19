@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Scripts do analyze que tentam rede falham com uma dica acionável."""
+"""Analyze scripts that try the network fail with an actionable hint."""
 
 from platform_core.tools._sandbox import NETWORK_HINT, run_sandbox
 

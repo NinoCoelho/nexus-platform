@@ -17,15 +17,15 @@ type Props = {
   open: boolean;
   bots: BotItem[];
   onClose: () => void;
-  /** Edição: sessão do time + estado atual. Ausente = criando. */
+  /** Editing: team session + current state. Absent = creating. */
   edit?: { sessionId: string; team: TeamInfo } | null;
-  /** Criado: abre o chat do time (sessão + bot líder). */
+  /** Created: opens the team chat (session + leader bot). */
   onCreated?: (sessionId: string, leadId: string) => void;
   /** Editado ou desfeito (team = null). */
   onUpdated?: (team: TeamInfo | null) => void;
 };
 
-/** Cria/edita um time (chat em grupo): nome, membros (o primeiro é o líder) e modo de resposta. */
+/** Creates/edits a team (group chat): name, members (the first is the leader) and reply mode. */
 export function TeamDialog({ open, bots, onClose, edit, onCreated, onUpdated }: Props) {
   const { t } = useT();
   const [name, setName] = useState("");

@@ -3,18 +3,18 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-/** Configuração do i18n. Dicionário próprio (sem biblioteca): pt é a fonte,
- * en e es são traduções; qualquer outro idioma cai em inglês. */
+/** i18n configuration. Own dictionary (no library): pt is the source,
+ * en and es are translations; any other language falls back to English. */
 
 export const LANGS = ["pt", "en", "es"] as const;
 export type Lang = (typeof LANGS)[number];
 
-/** Liga a detecção por navegador e o seletor. Desligado, tudo renderiza em
- * português; `?i18n=1` na URL liga só para pré-visualizar (fica na aba). */
+/** Turns on browser detection and the selector. When off, everything renders in
+ * Portuguese; `?i18n=1` in the URL turns it on just to preview (stays in the tab). */
 export const I18N_ENABLED = true;
 
 export const SOURCE_LANG: Lang = "pt";
-/** Idioma de reserva: o que o navegador pede e não suportamos, e chave ausente. */
+/** Fallback language: what the browser requests and we do not support, and a missing key. */
 export const FALLBACK_LANG: Lang = "en";
 
 /** Locale do `Intl` por idioma. */

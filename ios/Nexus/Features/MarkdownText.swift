@@ -23,7 +23,7 @@ struct MarkdownText: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .environment(\.openURL, OpenURLAction { url in
-            // vault://caminho/nota.md abre a nota no leitor do cofre; o resto vai ao sistema.
+            // vault://path/note.md opens the note in the vault reader; everything else goes to the system.
             if let path = VaultLink.path(from: url) {
                 NotificationCenter.default.post(name: .openVaultNote, object: nil, userInfo: ["path": path])
                 return .handled
@@ -45,14 +45,14 @@ struct MarkdownText: View {
         case divider
     }
 
-    /// Remove o front matter YAML (`---` … `---`) do topo; notas do agente chegam a ter mais de um.
+    /// Removes the YAML front matter (`---` … `---`) at the top; agent notes can have more than one.
     static func strippingFrontMatter(_ source: String) -> String {
         var text = Substring(source)
         while true {
             let t = text.drop { $0 == "\n" || $0 == " " }
             guard t.hasPrefix("---\n"), let end = t.dropFirst(4).range(of: "\n---") else { break }
             let rest = t[end.upperBound...]
-            // O fechamento precisa terminar a linha (não é `----` nem `---x`).
+            // The closing fence must end the line (it is not `----` nor `---x`).
             guard rest.isEmpty || rest.first == "\n" || rest.first == "\r" else { break }
             text = rest
         }
@@ -73,7 +73,7 @@ struct MarkdownText: View {
         func flushTable() {
             guard !tableLines.isEmpty else { return }
             let cells = tableLines.map(Self.tableCells)
-            // Tabela GFM exige o separador |---|---| na 2ª linha; sem ele é parágrafo.
+            // A GFM table requires the |---|---| separator on the 2nd line; without it, it's a paragraph.
             if cells.count >= 2, cells[1].allSatisfy({ !$0.isEmpty && $0.allSatisfy { "-: ".contains($0) } }) {
                 blocks.append(.table(header: cells[0], rows: Array(cells.dropFirst(2))))
             } else {
@@ -212,7 +212,7 @@ struct MarkdownText: View {
             switch lang?.lowercased() {
             case "mermaid": MermaidBlockView(code: body)
             case "chart", "nexus-chart":
-                // `from: table` lê a tabela GFM imediatamente anterior.
+                // `from: table` reads the immediately preceding GFM table.
                 if case .table(let h, let r)? = previous {
                     ChartBlockView(code: body, table: MdTable(headers: h, rows: r))
                 } else {
@@ -366,10 +366,10 @@ extension MarkdownText {
 }
 
 
-/// Links `vault://<caminho>` (e `vault:<caminho>`) que o bot escreve nas respostas.
+/// `vault://<path>` (and `vault:<path>`) links the bot writes in replies.
 enum VaultLink {
-    /// `[nota](vault://Pasta/Minha nota.md)`: o markdown não aceita espaço no destino,
-    /// então os espaços (e acentos) dos destinos `vault:` são codificados antes do parse.
+    /// `[note](vault://Folder/My note.md)`: markdown doesn't accept spaces in the destination,
+    /// so the spaces (and accents) of `vault:` destinations are encoded before parsing.
     static func encodingDestinations(in text: String) -> String {
         guard text.contains("](vault:"),
               let re = try? NSRegularExpression(pattern: #"\]\((vault:[^)]*)\)"#) else { return text }
@@ -402,8 +402,8 @@ extension Notification.Name {
 
 // MARK: - Table
 
-/// Tabela GFM: cabeçalho em destaque, zebra leve, rolagem horizontal quando larga;
-/// com expandir (tela cheia) e compartilhar (imagem ou CSV).
+/// GFM table: highlighted header, light zebra, horizontal scrolling when wide;
+/// with expand (full screen) and share (image or CSV).
 struct TableBlockView<Cell: View>: View {
     let header: [String]
     let rows: [[String]]

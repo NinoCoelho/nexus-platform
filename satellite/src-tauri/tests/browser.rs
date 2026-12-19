@@ -1,5 +1,10 @@
-//! Browser/CDP real: Chrome headless com perfil dedicado + página local.
-//! Pula se o Chrome não estiver instalado (ou NEXUS_SATELLITE_SKIP_INTEGRATION=1).
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
+//! Real browser/CDP: headless Chrome with a dedicated profile + local page.
+//! Skipped if Chrome is not installed (or NEXUS_SATELLITE_SKIP_INTEGRATION=1).
 
 use nexus_satellite_lib::config::{MemoryStore, Settings};
 use nexus_satellite_lib::core::Core;
@@ -48,7 +53,7 @@ async fn run_tool(core: &std::sync::Arc<Core>, rx: &mut mpsc::UnboundedReceiver<
 #[tokio::test(flavor = "multi_thread")]
 async fn navigate_read_click_type_and_fill_login_on_dedicated_profile() {
     if std::env::var_os("NEXUS_SATELLITE_SKIP_INTEGRATION").is_some() || browser::find_chrome("").is_none() {
-        eprintln!("SKIP: Chrome não encontrado");
+        eprintln!("SKIP: Chrome not found");
         return;
     }
     std::env::set_var("NEXUS_SATELLITE_CHROME_HEADLESS", "1");
@@ -75,7 +80,7 @@ async fn navigate_read_click_type_and_fill_login_on_dedicated_profile() {
     assert_eq!(r["ok"], true, "{r}");
     assert_eq!(r["result"]["page"]["title"], "clicado");
 
-    // domínio divergente é recusado; o exato preenche usuário e senha
+    // mismatched domain is refused; the exact one fills username and password
     let ctx = Ctx {
         core: core.clone(),
         call: ToolCall::from_value(&json!({"call_id": "b5", "tool": "browser", "args": {}})).unwrap(),
@@ -86,12 +91,12 @@ async fn navigate_read_click_type_and_fill_login_on_dedicated_profile() {
     assert_eq!(denied.code, "credential_denied");
     let ok = browser::fill_login(&ctx, "127.0.0.1", "ana@exemplo.com", "s3nha-teste").await.unwrap();
     assert_eq!(ok["filled"], json!(["username", "password"]));
-    assert!(!ok.to_string().contains("s3nha-teste"), "o resultado não pode ecoar o segredo");
+    assert!(!ok.to_string().contains("s3nha-teste"), "the result must not echo the secret");
     let cdp = browser::session(&ctx).await.unwrap();
     assert_eq!(cdp.eval("document.getElementById('p').value").await.unwrap(), "s3nha-teste");
     assert_eq!(cdp.eval("document.getElementById('u').value").await.unwrap(), "ana@exemplo.com");
 
-    // ações fora do subconjunto falham alto; perfil é o dedicado dentro do diretório de dados
+    // actions outside the subset fail loudly; the profile is the dedicated one inside the data directory
     let r = run_tool(&core, &mut rx, "b6", json!({"action": "screenshot"})).await;
     assert_eq!(r["ok"], false);
     assert!(dir.path().join("data/chrome-profile").is_dir());

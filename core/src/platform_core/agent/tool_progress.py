@@ -3,11 +3,11 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Saída parcial de tools de longa duração (``tool_progress``) rumo à UI.
+"""Partial output of long-running tools (``tool_progress``) heading to the UI.
 
-O worker (proxy do bridge) recebe chunks do gateway enquanto o comando roda e
-os entrega aqui; o app liga o ``sink`` ao bus de eventos da sessão. Sem sink
-(testes, CLI) o proxy nem pede streaming — o comportamento é o de sempre.
+The worker (bridge proxy) receives chunks from the gateway while the command runs and
+hands them over here; the app wires the ``sink`` to the session's event bus. Without a sink
+(tests, CLI) the proxy doesn't even ask for streaming — behavior is as usual.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ def has_sink() -> bool:
 
 
 def emit(session_id: str, data: dict[str, Any]) -> None:
-    """Best-effort: um sink quebrado nunca derruba a tool."""
+    """Best-effort: a broken sink never takes the tool down."""
     if _SINK is None or not session_id:
         return
     try:

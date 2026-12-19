@@ -1,9 +1,9 @@
-# Nexus Platform — uv workspace root (virtual manifest, sem [project]).
-# server/ e worker/ compartilham um único .venv: o worker é um wrapper fino
-# spawnado pelo gateway como subprocesso no MESMO ambiente.
+# Nexus Platform — uv workspace root (virtual manifest, no [project]).
+# server/ e worker/ share a single .venv: the worker is a thin wrapper
+# spawned by the gateway as a subprocess in the SAME environment.
 #
-# A dependência `nexus` resolve para o checkout sibling (padrão loom→nexus):
-# ver [tool.uv.sources] em server/pyproject.toml e worker/pyproject.toml.
+# The `nexus` dependency resolves to the sibling checkout (loom→nexus pattern):
+# see [tool.uv.sources] in server/pyproject.toml and worker/pyproject.toml.
 
 [tool.uv.workspace]
 members = ["server", "worker", "core"]

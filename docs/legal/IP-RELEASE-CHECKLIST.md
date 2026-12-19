@@ -78,7 +78,6 @@ Public disclosure may affect patent rights (deadlines vary by country). Before p
 - [ ] THIRD_PARTY.md installed
 - [ ] SECURITY.md installed
 - [ ] .gitignore reviewed
-- [x] Website (`nexus-site`) updated to match (source-available wording; its public-audit rules revised)
 - [ ] Internal docs reviewed for material not meant to be public (`docs/`, `tasks/`, `CLAUDE.md`, `core/CLAUDE.md`, private plan paths)
 - [x] `tasks/lessons.md` / agent memory rule "never suggest the code is available" updated to match the decision
 

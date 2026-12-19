@@ -4,9 +4,9 @@
 // Commercial use requires a separate license.
 
 /**
- * Links `kb://…` nas respostas do assistente (citações da Base de Conhecimento).
- * Como `vault://`: não navegam — abrem um popup com o documento, buscado com a
- * sessão do usuário (o gateway aplica grant/ACL; sem acesso = "não encontrado").
+ * `kb://…` links in assistant replies (Knowledge Base citations).
+ * Like `vault://`: they do not navigate — they open a popup with the document, fetched with the
+ * user's session (the gateway applies grant/ACL; no access = "not found").
  */
 import { useEffect, useState, type ReactNode } from "react";
 import { BookOpen } from "lucide-react";

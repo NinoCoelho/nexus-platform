@@ -5,7 +5,7 @@
  * Commercial use requires a separate license.
  */
 
-/* RichMarkdown — blocos de mermaid, gráfico e links do vault. */
+/* RichMarkdown — mermaid blocks, charts and vault links. */
 :root {
   --rm-c1: #3b6ea8; --rm-c2: #4f8a6b; --rm-c3: #c58a2b; --rm-c4: #b9503f;
   --rm-c5: #7a5aa8; --rm-c6: #b25a85; --rm-c7: #3f8f94; --rm-c8: #c06a2f;
@@ -36,7 +36,7 @@
 }
 a.rm-vault-link { cursor: pointer; }
 
-/* Tabela com ação "propor visualizações" (vault) */
+/* Table with "suggest visualizations" action (vault) */
 .rm-table-wrap { position: relative; overflow-x: auto; }
 .rm-table-viz {
   position: absolute; top: 2px; right: 2px; z-index: 1; display: inline-flex; padding: 4px;

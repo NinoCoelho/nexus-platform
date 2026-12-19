@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Unit — auth/convites/sessões/realpath (invariantes nº 9 e nº 10)."""
+"""Unit — auth/invites/sessions/realpath (invariants #9 and #10)."""
 
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ async def test_login_and_revoked_session(tmp_path):
     principal = auth.principal_from_bearer(request)
     assert principal is not None and principal.user_id == issued["user"]["id"]
 
-    # revogação mata o JWT na hora (invariante nº 10)
+    # revocation kills the JWT immediately (invariant #10)
     assert store.revoke_session(session_id)
     assert auth.principal_from_bearer(request) is None
     # login errado
@@ -68,11 +68,11 @@ async def test_invite_one_time_and_expired(tmp_path):
 
     auth, store = make_auth(tmp_path)
     store.default_plan_id()
-    store.create_invite("tok-ok", "novo@x.com", None, "2999-01-01T00:00:00+00:00", "m")
-    store.create_invite("tok-old", "velho@x.com", None, "2000-01-01T00:00:00+00:00", "m")
+    store.create_invite("tok-ok", "new@x.com", None, "2999-01-01T00:00:00+00:00", "m")
+    store.create_invite("tok-old", "old@x.com", None, "2000-01-01T00:00:00+00:00", "m")
 
     issued = auth.accept_invite("tok-ok", "pw123456", user_agent="")
-    assert issued["user"]["email"] == "novo@x.com"
+    assert issued["user"]["email"] == "new@x.com"
     with pytest.raises(Exception):
         auth.accept_invite("tok-ok", "pw123456", user_agent="")  # one-time
     with pytest.raises(Exception) as expired:
@@ -139,7 +139,7 @@ async def test_gateway_auth_flow_end_to_end(tmp_path, app_config):
             "/admin/plans",
             json={"name": "nope"},
         )
-        assert forbidden.status_code == 401  # sem token nem entra
+        assert forbidden.status_code == 401  # without a token it does not even get in
     import shutil
 
     shutil.rmtree(app_config.data_dir, ignore_errors=True)
@@ -152,7 +152,7 @@ def _app_with(config):
 
 
 async def test_language_preference_roundtrip_and_validation(tmp_path, app_config):
-    """i18n: idioma gravado na conta; None = seguir o navegador; inválido = 422."""
+    """i18n: language stored on the account; None = follow the browser; invalid = 422."""
     app_config.data_dir.mkdir(parents=True, exist_ok=True)
     app = _app_with(app_config)
     transport = httpx.ASGITransport(app=app)
@@ -169,16 +169,16 @@ async def test_language_preference_roundtrip_and_validation(tmp_path, app_config
         bad = await client.patch("/auth/me", headers=h, json={"language": "de"})
         assert bad.status_code == 422
         assert bad.json()["code"] == "language_unsupported"
-        # voltar ao automático (navegador)
+        # back to automatic (browser)
         r = await client.patch("/auth/me", headers=h, json={"language": None})
         assert r.status_code == 200
         assert (await client.get("/auth/me", headers=h)).json()["language"] is None
-        # sem token: 401
+        # no token: 401
         assert (await client.patch("/auth/me", json={"language": "en"})).status_code == 401
 
 
 async def test_auth_and_invite_errors_carry_stable_codes_for_the_ui(tmp_path):
-    """i18n: a UI traduz por `code`, nunca pelo texto de `detail`."""
+    """i18n: the UI translates by `code`, never by the `detail` text."""
     from nexus_platform_server.errors import ApiProblem
     from nexus_platform_server.knowledge import KbError, parse_uri
     from nexus_platform_server.routes_kb import _err as kb_err
@@ -221,14 +221,14 @@ async def test_password_reset_flow(tmp_path):
     assert auth.login("r@x.com", "newpass123")["token"]
     with pytest.raises(ApiProblem):
         auth.login("r@x.com", "oldpass123")
-    # sessões antigas morreram; a nova vale
+    # old sessions died; the new one is valid
     assert store.get_active_session(old["session_id"]) is None
     assert store.get_active_session(issued["session_id"]) is not None
-    # uso único
+    # single use
     with pytest.raises(ApiProblem) as used:
         auth.reset_password("tok1", "another123")
     assert used.value.code == "reset_used"
-    # token desconhecido e expirado
+    # unknown and expired token
     with pytest.raises(ApiProblem) as nf:
         auth.reset_password("nope", "newpass123")
     assert nf.value.code == "reset_not_found"
@@ -236,7 +236,7 @@ async def test_password_reset_flow(tmp_path):
     with pytest.raises(ApiProblem) as exp:
         auth.reset_password("tok2", "newpass123")
     assert exp.value.code == "reset_expired"
-    # emitir novo invalida o pendente anterior
+    # issuing a new one invalidates the previous pending one
     issue("tok3")
     issue("tok4")
     with pytest.raises(ApiProblem) as sup:

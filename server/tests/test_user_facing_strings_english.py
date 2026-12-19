@@ -3,12 +3,12 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Guard (onda F): mensagens de erro/tool que saem do gateway e do worker são
-inglês normalizado (o `code` estável ou o `t()` do core é que localiza).
+"""Guard (wave F): error/tool messages leaving the gateway and the worker are
+normalized English (the stable `code` or the core's `t()` is what localizes).
 
-Strings acentuadas ficam permitidas só onde o português é DADO e não mensagem:
-heurísticas de idioma (regex/palavras-chave) e rótulos pt-BR mantidos por
-compatibilidade.
+Accented strings are allowed only where Portuguese is DATA and not a message:
+language heuristics (regex/keywords) and pt-BR labels kept for
+compatibility.
 """
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ def _accented_messages(path: Path) -> list[str]:
         for n in ast.walk(tree)
         if isinstance(n, ast.Constant) and isinstance(n.value, str)
         and id(n) not in docstrings and ACCENT.search(n.value)
-        and "%s" not in n.value  # formato de log (logs ficam em pt)
+        and "%s" not in n.value  # log format (a %s placeholder marks a log line)
     ]
 
 
@@ -54,7 +54,7 @@ def test_no_portuguese_messages_in_user_facing_modules() -> None:
     bad: list[str] = []
     for rel in CHECKED:
         bad += _accented_messages(ROOT / rel)
-    assert not bad, "mensagem em português sem passar por code/t():\n" + "\n".join(bad)
+    assert not bad, "Portuguese message without going through code/t():\n" + "\n".join(bad)
 
 
 def test_relay_errors_keep_stable_codes() -> None:

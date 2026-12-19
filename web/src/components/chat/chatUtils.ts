@@ -10,7 +10,7 @@ import { fmtBytes, t, type I18nKey } from "../../i18n";
 
 export type MsgAttachment = { name: string; vaultPath: string; mime?: string };
 
-/** Saída parcial acumulada de uma ferramenta em execução (`tool_progress`). */
+/** Accumulated partial output of a running tool (`tool_progress`). */
 export type ToolProgress = { text: string; seq: number; dropped: number };
 
 /** Uma chamada de ferramenta no turno (linha da linha do tempo). */
@@ -23,17 +23,17 @@ export type ToolStep = {
   status: "running" | "done" | "error";
   startedAt: number;
   durationMs?: number;
-  /** Saída parcial enquanto roda; some quando o resultado final chega. */
+  /** Partial output while running; disappears when the final result arrives. */
   progress?: ToolProgress;
-  /** Só em passos `bot_consult`: resposta do bot chegando ao vivo. */
+  /** Only on `bot_consult` steps: the bot's reply arriving live. */
   consult?: ConsultLive;
 };
 
 export type BotRef = { id?: string; handle: string; name: string };
 
-/** Estado ao vivo de uma consulta `bot_consult` (diálogo dono → outro bot). */
+/** Live state of a `bot_consult` query (owner → other bot dialogue). */
 export type ConsultLive = {
-  /** consult_id do backend (uma rodada). */
+  /** Backend consult_id (one round). */
   id?: string;
   bot?: BotRef;
   text: string;
@@ -51,29 +51,29 @@ export type Msg = {
   feedback?: "up" | "down" | null;
   attachments?: MsgAttachment[];
   tools?: ToolStep[];
-  /** Texto de raciocínio do modelo (evento `thinking` com texto). */
+  /** Model reasoning text (`thinking` event with text). */
   reasoning?: string;
-  /** Uma ferramenta rodou depois do último texto: o próximo trecho abre um novo parágrafo. */
+  /** A tool ran after the last text: the next chunk opens a new paragraph. */
   gapBeforeText?: boolean;
-  /** Como o pedido foi lido (tier/domínio do gateway); mostrado na linha de raciocínio. */
+  /** How the request was read (gateway tier/domain); shown in the reasoning line. */
   hint?: { tier?: string | null; domain?: string | null };
-  /** Bot que respondeu quando difere do dono do chat (@menção). */
+  /** Bot that replied when it differs from the chat owner (@mention). */
   bot?: BotRef | null;
-  /** Passagem de bastão em chat de time (@handle de destino). */
+  /** Handoff in a team chat (target @handle). */
   team_pass?: string;
-  /** Metadados de roteamento do `done` (só na resposta recém-gerada). */
+  /** Routing metadata from `done` (only on a freshly generated reply). */
   routing?: RoutingMeta;
 };
 
-/** Mensagem enfileirada enquanto um turno roda (chip removível). */
+/** Message queued while a turn runs (removable chip). */
 export type QueuedItem = { qid: string; text: string; mode?: string };
 
-/** Marco no fio da conversa (não é fala): compactação, contexto limpo.
- * `at` = quantas mensagens existiam quando aconteceu — o divisor entra
- * antes da mensagem de índice `at`. */
+/** Milestone in the conversation thread (not an utterance): compaction, cleared context.
+ * `at` = how many messages existed when it happened — the divider goes
+ * before the message at index `at`. */
 export type ThreadMark = { at: number; kind: "compacted" | "cleared"; text: string; archivedSid?: string };
 
-/** Anexo no composer, antes do envio: sobe para o vault ao ser escolhido. */
+/** Attachment in the composer, before sending: uploaded to the vault when chosen. */
 export type PendingAttachment = {
   id: string;
   name: string;
@@ -82,7 +82,7 @@ export type PendingAttachment = {
   progress: number; // 0–1
   path?: string; // vault_path quando o upload termina
   error?: string;
-  preview?: string; // object URL para imagens
+  preview?: string; // object URL for images
 };
 
 /** Pedido do agente (`ask_user`) aguardando resposta humana. */
@@ -98,14 +98,14 @@ export type UserRequest = {
   form_description?: string | null;
 };
 
-/** Conteúdo do histórico: string, ou partes multimodais {kind,text,vault_path}. */
+/** History content: string, or multimodal parts {kind,text,vault_path}. */
 
 export function humanSize(n: number): string {
   return fmtBytes(n);
 }
 
-/** Normaliza a ocupação vinda do core: `pct` pode chegar como fração (0–1)
- * e a janela pode vir 0 (worker antigo) — nesse caso deriva de usado/fração. */
+/** Normalizes the usage coming from the core: `pct` may arrive as a fraction (0–1)
+ * and the window may be 0 (old worker) — in that case derive it from used/fraction. */
 export function toSnapshot(
   used?: number,
   windowTokens?: number,
@@ -142,8 +142,8 @@ const PARTIAL_STAMPS: [string, I18nKey][] = [
   ["[budget_exceeded]", "chat.stamp.budget_exceeded"],
 ];
 export function partialStamp(content: string | null | undefined): { label: string; rest: string } | null {
-  // Mensagens só-de-tool-call chegam com content null do banco, e multipart
-  // chega como lista — nada disso é carimbável.
+  // Tool-call-only messages arrive with null content from the DB, and multipart
+  // arrives as a list — none of that can be stamped.
   if (!content || typeof content !== "string") return null;
   for (const [prefix, labelKey] of PARTIAL_STAMPS) {
     if (content === prefix || content.startsWith(prefix + " ")) {

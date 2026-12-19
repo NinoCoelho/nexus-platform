@@ -11,7 +11,7 @@ import { errMsg, fmtWhen } from "../mind/http";
 import { brainApi, type BrainNote } from "./api";
 import { useT } from "../../i18n";
 
-/** Lista de notas de memória (e insights derivados). Usada por "Hoje" e "Memórias". */
+/** List of memory notes (and derived insights). Used by "Today" and "Memories". */
 export default function NoteList({
   kind, searchable, onChanged, onOpenInVault, reloadKey,
 }: {

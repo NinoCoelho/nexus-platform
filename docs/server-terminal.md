@@ -1,204 +1,204 @@
-# Terminal no servidor (sandbox) — instalação e operação
+# Terminal on the server (sandbox) — installation and operation
 
-O `terminal` do agente normalmente roda na máquina do usuário, através do
-**satélite**. Este documento descreve o caminho alternativo: para os grupos que
-o administrador liberar, quando **não há satélite conectado**, o comando roda
-num **sandbox isolado no servidor**.
+The agent's `terminal` normally runs on the user's machine, through the
+**satellite**. This document describes the alternative path: for the groups the
+administrator enables, when **no satellite is connected**, the command runs in an
+**isolated sandbox on the server**.
 
-> Invariante (plano mestre §10.1, emendada): o terminal **nunca roda dentro do
-> processo do worker**. Ele roda no satélite ou num contêiner gerido pelo
-> gateway. Os workers compartilham o UID do gateway; um terminal ali leria o
-> banco (`platform.db`) e as chaves do control plane.
+> Invariant (master plan §10.1, amended): the terminal **never runs inside the
+> worker process**. It runs on the satellite or in a container managed by the
+> gateway. Workers share the gateway's UID; a terminal there would read the
+> database (`platform.db`) and the control plane's keys.
 
-## 1. Como funciona
+## 1. How it works
 
 ```
 worker ──POST /internal/bridge/dispatch (tool=terminal)──▶ gateway
                                                            │
-            satélite do usuário conectado? ──sim──▶ relay → satélite (confirma localmente)
-                                                           │ não
-            plano com can_server_terminal? ──não──▶ device_offline (fila de pendências, 24 h)
-                                                           │ sim
-            gateway responde 409 confirmation_required ──▶ worker mostra o card de destino no chat
-              ├─ "Rodar no servidor" ──▶ worker reenvia confirmed=true ──▶ gateway executa no sandbox
-              ├─ "Esperar meu computador" ──▶ reenvia on_offline=park ──▶ fila de pendências (24 h)
-              └─ "Cancelar" ──▶ nada roda
+            user's satellite connected? ──yes──▶ relay → satellite (confirms locally)
+                                                           │ no
+            plan with can_server_terminal? ──no──▶ device_offline (pending queue, 24 h)
+                                                           │ yes
+            gateway replies 409 confirmation_required ──▶ worker shows the destination card in the chat
+              ├─ "Run on the server" ──▶ worker resends confirmed=true ──▶ gateway executes in the sandbox
+              ├─ "Wait for my computer" ──▶ resends on_offline=park ──▶ pending queue (24 h)
+              └─ "Cancel" ──▶ nothing runs
 ```
 
-- **Satélite conectado sempre vence.** O sandbox é só o plano B.
-- **Confirmação por comando, no chat**, com o destino explícito ("vai rodar no
-  SERVIDOR, num sandbox"). O card oferece: *Rodar no servidor*, *Rodar no
-  servidor e não perguntar de novo nesta conversa*, *Esperar meu computador
-  voltar* (só aparece se o usuário tem um computador pareado e não revogado) e
-  *Cancelar*. O campo `confirmed` é definido pelo código do worker no corpo do
-  dispatch; o modelo não consegue forjá-lo pelos `args`.
-- **"Não perguntar de novo" vale só para a conversa** e só enquanto o worker
-  vive; nunca vira padrão do usuário, e a escolha do destino de uma conversa
-  nunca afeta as outras.
-- **Skills independentes da máquina (`runs_on`).** Se a skill ativa da conversa
-  (a última aberta com `skill_view`) declara `runs_on: any` (ou `server`) no
-  frontmatter, o `terminal` sem satélite conectado roda no sandbox **sem card**,
-  desde que o plano tenha `can_server_terminal`. O worker manda `skill_runs_on`
-  no CORPO do dispatch (nunca em `args`); o resultado traz
-  `executed_on.auto_confirmed = "skill_runs_on"`. Padrão sem `runs_on`: `device`
-  se a skill exige `requires: satellite` ou usa tool de máquina; senão `any`.
-  Satélite conectado continua vencendo sempre (mesmo para `server`) e uma recusa
-  nele nunca é contornada.
-- **Recusa nunca cai no servidor.** O fallback só vale para "computador
-  offline/ausente". Se o usuário recusou o comando no satélite conectado, o
-  resultado volta como está.
-- **O destino é parte da operação.** Todo resultado traz `executed_on`
-  (`device` ou `server`). Quando o destino muda em relação ao comando anterior
-  da conversa, o resultado ganha `destination_changed` (de, para e uma nota
-  dizendo que o diretório, as variáveis e os processos anteriores não existem
-  ali), para o modelo não supor o estado da outra máquina.
-- **Um contêiner por usuário**, de longa duração, criado no primeiro comando e
-  removido por inatividade (`idle_secs`). O `/workspace` do usuário **persiste**
-  em `<home do usuário>/terminal-workspace`.
-- **Auditoria:** cada comando vira uma linha em `terminal_audit`
+- **A connected satellite always wins.** The sandbox is only plan B.
+- **Per-command confirmation, in the chat**, with the destination made explicit ("it will run on the
+  SERVER, in a sandbox"). The card offers: *Run on the server*, *Run on the
+  server and don't ask again in this conversation*, *Wait for my computer to
+  come back* (only shown if the user has a paired, non-revoked computer) and
+  *Cancel*. The `confirmed` field is set by the worker code in the dispatch body;
+  the model cannot forge it through `args`.
+- **"Don't ask again" applies only to the conversation** and only while the worker
+  is alive; it never becomes a user default, and the destination choice of one conversation
+  never affects the others.
+- **Machine-independent skills (`runs_on`).** If the conversation's active skill
+  (the last one opened with `skill_view`) declares `runs_on: any` (or `server`) in the
+  frontmatter, `terminal` with no satellite connected runs in the sandbox **without a card**,
+  as long as the plan has `can_server_terminal`. The worker sends `skill_runs_on`
+  in the dispatch BODY (never in `args`); the result carries
+  `executed_on.auto_confirmed = "skill_runs_on"`. Default without `runs_on`: `device`
+  if the skill requires `requires: satellite` or uses a machine tool; otherwise `any`.
+  A connected satellite still always wins (even for `server`) and a refusal
+  on it is never bypassed.
+- **A refusal never falls back to the server.** The fallback only applies to "computer
+  offline/absent". If the user refused the command on the connected satellite, the
+  result comes back as is.
+- **The destination is part of the operation.** Every result carries `executed_on`
+  (`device` or `server`). When the destination changes relative to the conversation's
+  previous command, the result gains `destination_changed` (from, to and a note
+  saying that the previous directory, variables and processes do not exist
+  there), so the model does not assume the other machine's state.
+- **One container per user**, long-lived, created on the first command and
+  removed after inactivity (`idle_secs`). The user's `/workspace` **persists**
+  in `<user home>/terminal-workspace`.
+- **Audit:** each command becomes a row in `terminal_audit`
   (`GET /admin/terminal/audit`).
-- **Resultado:** `exit_code`, `stdout`, `stderr` (16 KB inline; acima disso o
-  texto completo vai para `vault://.tool-cache/terminal-<op>-stdout.txt`),
-  `duration_ms` e `executed_on` (`kind: server`, `sandbox: true`, `network`).
+- **Result:** `exit_code`, `stdout`, `stderr` (16 KB inline; beyond that the full
+  text goes to `vault://.tool-cache/terminal-<op>-stdout.txt`),
+  `duration_ms` and `executed_on` (`kind: server`, `sandbox: true`, `network`).
 
-### Cota de disco e limpeza do `/workspace`
+### Disk quota and `/workspace` cleanup
 
-- Flag do plano `terminal_disk_mb` (padrão 1024; `0` = sem cota; Admin → Grupos →
-  Terminal). Decisão: fica em `flags_json` como os demais `terminal_*`, sem coluna nova.
-- **Antes de cada comando** o gateway mede o `/workspace` (varredura limitada). Acima
-  da cota: HTTP 413 `workspace_quota_exceeded` (com `used_mb`/`quota_mb` e a
-  instrução para o modelo apagar arquivos ou o usuário usar "Limpar workspace"); o
-  comando não executa. Todo resultado traz `workspace: {used_mb, quota_mb, over_quota}`.
-- O usuário vê o uso e limpa pelo **Configurações → Terminal** (`GET /api/terminal/workspace`,
-  `POST /api/terminal/workspace/clear`): encerra o contêiner/jobs do usuário e apaga só
-  o conteúdo do próprio `terminal-workspace` (nunca o vault).
+- Plan flag `terminal_disk_mb` (default 1024; `0` = no quota; Admin → Groups →
+  Terminal). Decision: it lives in `flags_json` like the other `terminal_*` flags, with no new column.
+- **Before each command** the gateway measures `/workspace` (bounded scan). Above
+  the quota: HTTP 413 `workspace_quota_exceeded` (with `used_mb`/`quota_mb` and the
+  instruction for the model to delete files or for the user to use "Clear workspace"); the
+  command does not run. Every result carries `workspace: {used_mb, quota_mb, over_quota}`.
+- The user sees usage and clears it via **Settings → Terminal** (`GET /api/terminal/workspace`,
+  `POST /api/terminal/workspace/clear`): it stops the user's container/jobs and deletes only
+  the contents of their own `terminal-workspace` (never the vault).
 
-### Streaming parcial de saída
+### Partial output streaming
 
-O worker manda `stream: true` no corpo do dispatch (só quando o core tem sink de
-progresso). O gateway responde `application/x-ndjson`: linhas
+The worker sends `stream: true` in the dispatch body (only when the core has a progress
+sink). The gateway replies `application/x-ndjson`: lines
 `{"type":"tool_progress","seq","stream":"stdout|stderr","chunk_b64"}` (chunks ≤ 256 KiB,
-`seq` monotônico, bridge-protocol §6.4) e, no fim, `{"type":"tool_result","status","body"}`.
-Respostas pré-execução (409 confirmação, 413 cota, 400) continuam JSON comum. O worker
-republica os chunks como evento de sessão `tool_progress` e devolve ao loop o resultado
-final inalterado (a saída completa/spill continua como antes).
+monotonic `seq`, bridge-protocol §6.4) and, at the end, `{"type":"tool_result","status","body"}`.
+Pre-execution responses (409 confirmation, 413 quota, 400) remain plain JSON. The worker
+republishes the chunks as a `tool_progress` session event and returns the
+final result to the loop unchanged (full output/spill works as before).
 
-### O que o sandbox é (e o que não é)
+### What the sandbox is (and is not)
 
-É bom para: scripts sobre dados do vault, `git clone` + testes, chamadas de API,
-conversões de arquivo, tarefas que não dependem da máquina do usuário.
+It is good for: scripts over vault data, `git clone` + tests, API calls,
+file conversions, tasks that do not depend on the user's machine.
 
-Não é a máquina do usuário: `~/projeto`, programas instalados, VPN, serviços em
-`localhost` e o sistema operacional dele **não existem** no servidor. Um `cwd`
-fora de `/workspace` falha com `cwd_outside_sandbox`. Para "rodar o meu
-projeto", o usuário precisa do satélite.
+It is not the user's machine: `~/project`, installed programs, VPN, services on
+`localhost` and their operating system **do not exist** on the server. A `cwd`
+outside `/workspace` fails with `cwd_outside_sandbox`. To "run my
+project", the user needs the satellite.
 
-## 2. Postura de segurança do contêiner
+## 2. Container security posture
 
-Fixa no código (`terminal_sandbox.run_args`), não configurável por plano:
+Fixed in code (`terminal_sandbox.run_args`), not configurable per plan:
 
-| Controle | Valor |
+| Control | Value |
 |---|---|
-| Usuário | não root (UID do gateway no Linux) |
+| User | non-root (gateway UID on Linux) |
 | Capabilities | `--cap-drop ALL`, `no-new-privileges` |
-| Sistema de arquivos | `--read-only`; `/tmp` em `tmpfs` (256 MB); único bind mount: `/workspace` |
-| Processos / memória | `--pids-limit 256`; `--memory` = `--memory-swap` (sem swap) |
-| Rede | `--network none` por padrão; o plano pode liberar uma **lista de domínios** (rede filtrada por proxy, seção 2.1) ou a rede total |
-| Segredos | nenhum: sem chaves de provedor, sem `env` do agente, sem socket do Docker |
-| Tempo | `timeout -k 2 <s>` dentro do contêiner; teto do plano |
+| Filesystem | `--read-only`; `/tmp` on `tmpfs` (256 MB); only bind mount: `/workspace` |
+| Processes / memory | `--pids-limit 256`; `--memory` = `--memory-swap` (no swap) |
+| Network | `--network none` by default; the plan can enable a **domain list** (proxy-filtered network, section 2.1) or full network |
+| Secrets | none: no provider keys, no agent `env`, no Docker socket |
+| Time | `timeout -k 2 <s>` inside the container; plan ceiling |
 
-Limites por plano (campos de `flags` do grupo): `can_server_terminal` (default
-**falso**), `terminal_cpu` (1.0), `terminal_mem_mb` (512), `terminal_timeout_s`
-(120), `terminal_network` (falso), `terminal_max_concurrent` (2),
-`terminal_egress_allow` (lista de domínios, vazia), `terminal_max_jobs` (0 =
-jobs desligados), `terminal_job_timeout_s` (3600).
+Per-plan limits (group `flags` fields): `can_server_terminal` (default
+**false**), `terminal_cpu` (1.0), `terminal_mem_mb` (512), `terminal_timeout_s`
+(120), `terminal_network` (false), `terminal_max_concurrent` (2),
+`terminal_egress_allow` (domain list, empty), `terminal_max_jobs` (0 =
+jobs off), `terminal_job_timeout_s` (3600).
 
-### 2.1 Rede: três modos
+### 2.1 Network: three modes
 
-| Modo | Quando | O que o sandbox alcança |
+| Mode | When | What the sandbox reaches |
 |---|---|---|
-| **Sem rede** (padrão) | `terminal_egress_allow` vazio e `terminal_network` falso | nada (`--network none`) |
-| **Filtrada** (recomendado quando precisa de rede) | `terminal_egress_allow` com domínios | só os domínios da lista, via proxy |
-| **Total** | `terminal_network: true` e lista vazia | a internet inteira (e a rede do host que o Docker rotear) |
+| **No network** (default) | `terminal_egress_allow` empty and `terminal_network` false | nothing (`--network none`) |
+| **Filtered** (recommended when network is needed) | `terminal_egress_allow` with domains | only the domains in the list, via proxy |
+| **Full** | `terminal_network: true` and empty list | the entire internet (and whatever host network Docker routes) |
 
-A lista **vence** a rede total: com os dois, vale a filtrada (o mais restritivo).
+The list **wins** over full network: with both, the filtered mode applies (the most restrictive).
 
-Como a rede filtrada funciona:
+How filtered network works:
 
 ```
-sandbox ──(rede interna "nexus-term-internal", sem rota para fora)──▶ proxy "nexus-term-egress" ──▶ internet
+sandbox ──(internal network "nexus-term-internal", no route out)──▶ proxy "nexus-term-egress" ──▶ internet
 ```
 
-- O contêiner do sandbox fica numa rede `--internal` do Docker: não tem DNS nem
-  rota para fora. `curl --noproxy '*'`, acesso por IP e acesso ao gateway falham.
-- O único caminho é o **proxy** (um contêiner "sidecar" com a mesma imagem,
-  ligado à rede interna e à bridge). O sandbox recebe `HTTP(S)_PROXY` com um
-  **token por contêiner**; o proxy exige esse token, só abre conexão para o que
-  estiver na lista do grupo e registra cada decisão (`docker logs nexus-term-egress`,
-  uma linha JSON por conexão: `allow`/`deny`, usuário, host, porta, motivo).
-- **Lista:** `pypi.org` (exato), `*.pythonhosted.org` (subdomínios, **não** o
-  próprio domínio), `host:8443`, `host:*`. Sem porta = só 80 e 443.
-- **Anti-SSRF:** o proxy resolve o host e conecta ao IP já validado. Qualquer IP
-  não público (loopback, RFC1918, link-local/metadata `169.254.169.254`, CGNAT,
-  IPv6 local) é recusado **sempre**, mesmo que o admin o liste — o proxy está na
-  mesma máquina do gateway. Consequência: **não dá para liberar serviços da rede
-  interna da empresa** por este caminho.
-- Mudar a lista vale no próximo comando do usuário (o proxy recarrega
-  `<data>/egress/rules.json`, que só o gateway escreve, modo 0600). Mudar o
-  **modo** (sem rede ↔ filtrada ↔ total) vale quando o contêiner for recriado
-  (inatividade ou `docker rm -f nexus-term-<id>`).
-- O sandbox não monta `<data>/egress`: ele não vê as regras nem o token dos outros.
-- Requisitos: a imagem precisa ter `python` (a do repositório tem); o diretório
-  de dados do gateway precisa ser compartilhável com o Docker (no Docker Desktop,
-  `/Users` já é).
-- Teste local: `GET /admin/terminal/status` e, com um usuário do grupo, peça
-  `curl https://pypi.org` (passa) e `curl https://example.net` (403 do proxy).
+- The sandbox container sits on a Docker `--internal` network: it has no DNS and no
+  route out. `curl --noproxy '*'`, access by IP and access to the gateway fail.
+- The only path is the **proxy** (a "sidecar" container with the same image,
+  attached to the internal network and to the bridge). The sandbox receives `HTTP(S)_PROXY` with a
+  **per-container token**; the proxy requires that token, only opens connections to what
+  is in the group's list and logs every decision (`docker logs nexus-term-egress`,
+  one JSON line per connection: `allow`/`deny`, user, host, port, reason).
+- **List:** `pypi.org` (exact), `*.pythonhosted.org` (subdomains, **not** the
+  domain itself), `host:8443`, `host:*`. No port = only 80 and 443.
+- **Anti-SSRF:** the proxy resolves the host and connects to the already-validated IP. Any non-public
+  IP (loopback, RFC1918, link-local/metadata `169.254.169.254`, CGNAT,
+  local IPv6) is **always** refused, even if the admin lists it — the proxy is on the
+  same machine as the gateway. Consequence: **you cannot enable services on the company's
+  internal network** this way.
+- Changing the list takes effect on the user's next command (the proxy reloads
+  `<data>/egress/rules.json`, which only the gateway writes, mode 0600). Changing the
+  **mode** (no network ↔ filtered ↔ full) takes effect when the container is recreated
+  (inactivity or `docker rm -f nexus-term-<id>`).
+- The sandbox does not mount `<data>/egress`: it cannot see other users' rules or tokens.
+- Requirements: the image must have `python` (the repository's has it); the gateway's
+  data directory must be shareable with Docker (on Docker Desktop,
+  `/Users` already is).
+- Local test: `GET /admin/terminal/status` and, with a group user, ask for
+  `curl https://pypi.org` (passes) and `curl https://example.net` (403 from the proxy).
 
-## 3. O que precisa existir no servidor
+## 3. What must exist on the server
 
-Checklist (Linux de produção):
+Checklist (production Linux):
 
-1. **Docker Engine** acessível ao usuário do gateway — **recomendado: modo
-   rootless**, num daemon dedicado a este uso. Dar ao gateway acesso ao daemon
-   Docker comum equivale a dar-lhe root no host.
-2. **cgroup v2** com os controladores `cpu`, `memory` e `pids` delegados ao
-   usuário do daemon (necessário para `--cpus`, `--memory` e `--pids-limit`
-   valerem no modo rootless).
-3. **A imagem `nexus-terminal:latest`** construída localmente (seção 4).
-4. **Disco** para `terminal-workspace` de cada usuário (não há cota automática
-   ainda — planeje cota por volume ou monitoramento).
-5. **Backup/retention** do `terminal-workspace` se o conteúdo importar: ele é
-   dado do usuário.
-6. Rede por plano: prefira a **lista de domínios** (seção 2.1); ela cria, na
-   primeira vez, a rede `nexus-term-internal` e o contêiner `nexus-term-egress`.
-   O host precisa deixar contêineres da bridge padrão chegarem à internet.
+1. **Docker Engine** accessible to the gateway user — **recommended: rootless
+   mode**, on a daemon dedicated to this use. Giving the gateway access to the regular
+   Docker daemon is equivalent to giving it root on the host.
+2. **cgroup v2** with the `cpu`, `memory` and `pids` controllers delegated to the
+   daemon's user (required for `--cpus`, `--memory` and `--pids-limit` to
+   take effect in rootless mode).
+3. **The `nexus-terminal:latest` image** built locally (section 4).
+4. **Disk** for each user's `terminal-workspace` (there is no automatic quota
+   yet — plan a per-volume quota or monitoring).
+5. **Backup/retention** of `terminal-workspace` if the content matters: it is
+   user data.
+6. Network per plan: prefer the **domain list** (section 2.1); the first time, it creates
+   the `nexus-term-internal` network and the `nexus-term-egress` container.
+   The host must let default-bridge containers reach the internet.
 
-macOS (desenvolvimento): Docker Desktop basta; o contêiner usa UID 1000.
+macOS (development): Docker Desktop is enough; the container uses UID 1000.
 
-## 4. Instalação passo a passo
+## 4. Step-by-step installation
 
-> Os comandos de instalação do Docker abaixo seguem o fluxo documentado pelo
-> projeto Docker, mas **variam por distribuição e versão** — confira a
-> documentação oficial ("Run the Docker daemon as a non-root user (Rootless
-> mode)") antes de aplicar em produção.
+> The Docker installation commands below follow the flow documented by the
+> Docker project, but **vary by distribution and version** — check the official
+> documentation ("Run the Docker daemon as a non-root user (Rootless
+> mode)") before applying in production.
 
-### 4.1 Docker rootless para o usuário do gateway
+### 4.1 Rootless Docker for the gateway user
 
-Como o usuário Unix que executa o gateway (aqui, `nexus`):
+As the Unix user that runs the gateway (here, `nexus`):
 
 ```bash
-# pré-requisitos (Debian/Ubuntu): uidmap, dbus-user-session
+# prerequisites (Debian/Ubuntu): uidmap, dbus-user-session
 sudo apt-get install -y uidmap dbus-user-session
 
-# permitir que o serviço do usuário continue após o logout
+# let the user's service keep running after logout
 sudo loginctl enable-linger nexus
 
-# instalar e iniciar o daemon rootless
+# install and start the rootless daemon
 curl -fsSL https://get.docker.com/rootless | sh
 systemctl --user enable --now docker
 ```
 
-Delegue os controladores de cgroup ao usuário (root):
+Delegate the cgroup controllers to the user (root):
 
 ```bash
 sudo mkdir -p /etc/systemd/system/user@.service.d
@@ -209,56 +209,56 @@ EOF
 sudo systemctl daemon-reload
 ```
 
-Reinicie a sessão do usuário (ou o servidor) e confirme:
+Restart the user's session (or the server) and confirm:
 
 ```bash
-docker info --format '{{.SecurityOptions}} {{.CgroupVersion}}'   # espera "rootless" e 2
+docker info --format '{{.SecurityOptions}} {{.CgroupVersion}}'   # expects "rootless" and 2
 docker run --rm --cpus 1 --memory 128m --pids-limit 64 hello-world
 ```
 
-O gateway precisa enxergar o socket do daemon. No unit do serviço:
+The gateway needs to see the daemon's socket. In the service unit:
 
 ```ini
-Environment=DOCKER_HOST=unix:///run/user/<uid-do-nexus>/docker.sock
+Environment=DOCKER_HOST=unix:///run/user/<nexus-uid>/docker.sock
 ```
 
-### 4.2 Construir a imagem do sandbox
+### 4.2 Build the sandbox image
 
-Na raiz do repositório, no mesmo host/daemon do gateway:
+At the repository root, on the same host/daemon as the gateway:
 
 ```bash
 docker build -t nexus-terminal:latest server/terminal-image
 ```
 
-A imagem contém shell, `git`, `curl`, `jq` e Python — sem compiladores, sem
-`sudo`, sem Docker. Para adicionar ferramentas, edite
-`server/terminal-image/Dockerfile` e reconstrua (contêineres em uso são
-recriados quando ficam ociosos ou o gateway reinicia).
+The image contains a shell, `git`, `curl`, `jq` and Python — no compilers, no
+`sudo`, no Docker. To add tools, edit
+`server/terminal-image/Dockerfile` and rebuild (containers in use are
+recreated when they become idle or the gateway restarts).
 
-### 4.3 Ligar no gateway (`platform.toml`)
+### 4.3 Wire it into the gateway (`platform.toml`)
 
 ```toml
 [workers]
-bridge_tools = "terminal"        # a tool `terminal` precisa estar na lista de bridge
+bridge_tools = "terminal"        # the `terminal` tool must be in the bridge list
 
 [terminal]
 enabled   = true
 image     = "nexus-terminal:latest"
-docker_bin = "docker"            # ou o caminho completo
-idle_secs = 900                  # remove o contêiner após 15 min sem uso
+docker_bin = "docker"            # or the full path
+idle_secs = 900                  # removes the container after 15 min unused
 ```
 
-Reinicie o gateway. No boot ele remove contêineres órfãos (`label=nexus.terminal=1`)
-de uma execução anterior e, a cada ciclo de varredura, os ociosos.
+Restart the gateway. On boot it removes orphan containers (`label=nexus.terminal=1`)
+from a previous run and, on each sweep cycle, the idle ones.
 
-### 4.4 Liberar para um grupo
+### 4.4 Enable for a group
 
-Pela interface: **Admin → Grupos → (grupo) → Terminal**. Marque "Liberar
-terminal no servidor", ajuste CPU, memória, tempo e rede, e salve. A seção
-mostra se o sandbox está pronto (Docker e imagem encontrados).
+In the UI: **Admin → Groups → (group) → Terminal**. Check "Enable
+terminal on the server", adjust CPU, memory, time and network, and save. The section
+shows whether the sandbox is ready (Docker and image found).
 
-Pela API (substitui o objeto `flags` inteiro — inclua os campos existentes,
-por exemplo `models`):
+Via the API (replaces the entire `flags` object — include the existing fields,
+for example `models`):
 
 ```bash
 curl -X PATCH "$GATEWAY/admin/groups/$GROUP_ID" \
@@ -267,76 +267,76 @@ curl -X PATCH "$GATEWAY/admin/groups/$GROUP_ID" \
                  "terminal_timeout_s": 120, "terminal_network": false}}'
 ```
 
-O padrão é **desligado**: sem a flag, nada muda para o grupo.
+The default is **off**: without the flag, nothing changes for the group.
 
-### 4.5 Verificar
+### 4.5 Verify
 
 ```bash
-# estado do sandbox (master)
+# sandbox state (master)
 curl -H "Authorization: Bearer $MASTER_JWT" "$GATEWAY/admin/terminal/status"
 # {"enabled": true, "available": true, "image": "nexus-terminal:latest"}
 ```
 
-Com um usuário do grupo e sem satélite conectado, peça ao agente: "rode `ls` e
-`curl example.com`". Esperado: card de confirmação citando o servidor, execução
-de `ls` em `/workspace`, `curl` falhando por falta de rede (sem lista de
-domínios e com `terminal_network` desligado) e uma linha em
+With a group user and no satellite connected, ask the agent: "run `ls` and
+`curl example.com`". Expected: a confirmation card naming the server, `ls` executing
+in `/workspace`, `curl` failing for lack of network (no domain list
+and with `terminal_network` off) and a row in
 `GET /admin/terminal/audit`.
 
-Teste automatizado de isolamento (precisa de Docker e da imagem; é pulado sem
-eles): `cd server && uv run pytest tests/test_terminal_sandbox_integration.py -q`.
+Automated isolation test (needs Docker and the image; skipped without
+them): `cd server && uv run pytest tests/test_terminal_sandbox_integration.py -q`.
 
-## 5. Operação
+## 5. Operation
 
-- **Listar contêineres:** `docker ps --filter label=nexus.terminal=1`
-  (rótulo `nexus.user=<id>` indica o dono).
-- **Derrubar um usuário:** `docker rm -f nexus-term-<user_id>`; o próximo comando recria.
-- **Atualizar a imagem:** reconstrua e remova os contêineres (`docker rm -f` ou reinicie o gateway).
-- **Auditoria:** `GET /admin/terminal/audit?limit=100&user_id=<id>` (master).
-- **Solução de problemas:**
-  - `server_terminal_unavailable` (503): `enabled = false`, Docker fora do ar,
-    `DOCKER_HOST` ausente no ambiente do gateway ou imagem não construída.
-  - Comando recusado com limites estranhos no modo rootless: confira a
-    delegação de cgroup (4.1).
-  - `busy` (429): o usuário atingiu `terminal_max_concurrent`.
-  - Arquivos do workspace sem permissão de escrita: o contêiner roda com o UID
-    do gateway no Linux; o diretório `terminal-workspace` precisa pertencer a ele.
+- **List containers:** `docker ps --filter label=nexus.terminal=1`
+  (label `nexus.user=<id>` indicates the owner).
+- **Take down a user's container:** `docker rm -f nexus-term-<user_id>`; the next command recreates it.
+- **Update the image:** rebuild and remove the containers (`docker rm -f` or restart the gateway).
+- **Audit:** `GET /admin/terminal/audit?limit=100&user_id=<id>` (master).
+- **Troubleshooting:**
+  - `server_terminal_unavailable` (503): `enabled = false`, Docker down,
+    `DOCKER_HOST` missing from the gateway's environment or image not built.
+  - Command refused with strange limits in rootless mode: check the
+    cgroup delegation (4.1).
+  - `busy` (429): the user reached `terminal_max_concurrent`.
+  - Workspace files without write permission: the container runs with the gateway's
+    UID on Linux; the `terminal-workspace` directory must belong to it.
 
-## 6. Jobs de longa duração (`terminal_job`)
+## 6. Long-running jobs (`terminal_job`)
 
-Para serviços (dev server, watcher, build demorado) que precisam sobreviver ao
-turno. **Opt-in por grupo:** `terminal_max_jobs` > 0 (padrão 0) e o sandbox
-ligado; o worker só ganha a tool depois de reiniciar.
+For services (dev server, watcher, long build) that must outlive the
+turn. **Opt-in per group:** `terminal_max_jobs` > 0 (default 0) and the sandbox
+on; the worker only gets the tool after restarting.
 
-- `action=start` (`command`, `cwd?`) — pede a mesma confirmação do `terminal`,
-  nomeando o destino e que o serviço continuará em segundo plano; devolve `job_id`.
-- `action=list` — jobs do usuário (`running` / `finished` / `stopped`, `exit_code`).
-- `action=logs` (`job_id`, `since?`) — saída a partir do cursor `since`; a
-  resposta traz `next_since`, então **reanexar em outro turno ou conversa** é só
-  chamar de novo com o último cursor. Até 64 KB por chamada.
-- `action=stop` (`job_id`) — mata a árvore inteira (varredura de `/proc` por
+- `action=start` (`command`, `cwd?`) — asks for the same confirmation as `terminal`,
+  naming the destination and that the service will keep running in the background; returns `job_id`.
+- `action=list` — the user's jobs (`running` / `finished` / `stopped`, `exit_code`).
+- `action=logs` (`job_id`, `since?`) — output from the `since` cursor; the
+  response carries `next_since`, so **reattaching in another turn or conversation** is just
+  calling again with the last cursor. Up to 64 KB per call.
+- `action=stop` (`job_id`) — kills the whole tree (`/proc` sweep by
   `NEXUS_OP=job-<id>`).
-- O comando vai por variável de ambiente (`NEXUS_JOB_CMD`), nunca interpolado no
-  shell do wrapper; o `timeout` do grupo (`terminal_job_timeout_s`) encerra o job
-  sozinho. O log é lido **dentro** do contêiner — o gateway nunca lê arquivos do
-  workspace pelo host (o sandbox poderia trocá-los por um symlink).
-- Um job vivo adia a remoção do contêiner por inatividade. **Reiniciar o gateway
-  ou desligar o sandbox encerra os jobs** (o estado é do gateway, em memória).
-- Isolamento: um usuário nunca vê nem para o job de outro.
+- The command goes through an environment variable (`NEXUS_JOB_CMD`), never interpolated into the
+  wrapper's shell; the group's `timeout` (`terminal_job_timeout_s`) ends the job
+  by itself. The log is read **inside** the container — the gateway never reads workspace
+  files from the host (the sandbox could swap them for a symlink).
+- A live job postpones removal of the container for inactivity. **Restarting the gateway
+  or turning off the sandbox ends the jobs** (the state belongs to the gateway, in memory).
+- Isolation: a user never sees or stops another's job.
 
-## 7. Limitações
+## 7. Limitations
 
-- **`runs_on` só cobre skills, não tarefas agendadas.** Uma tarefa agendada sem
-  skill ativa `runs_on: any|server` continua passando pelo card de destino.
-- **Comando já em voo quando o satélite cai:** o resultado fica `unknown` e o
-  gateway não reexecuta sozinho (mutável não é idempotente). A idempotência por
-  `op_id` e os jobs reanexáveis do **satélite** estão especificados em
-  `bridge-protocol.md` §14 e dependem de o satélite os implementar.
-- **Cota do `/workspace` é checada entre comandos, não durante:** um único
-  comando pode passar da cota (o resultado traz `workspace.over_quota`); os
-  seguintes são recusados até liberar espaço. Não há cota para o log dos jobs.
-- **Streaming parcial só chega ao chat como evento `tool_progress` do bus da
-  sessão** (core publica; o web ainda não renderiza — a UI mostra o resultado
-  final). Com `docker` injetado (testes) os chunks saem ao fim do comando.
-- **Rede filtrada não alcança a rede interna da empresa** (anti-SSRF, por desenho).
-- **Estado dos jobs só em memória:** não sobrevive a reinício do gateway.
+- **`runs_on` only covers skills, not scheduled tasks.** A scheduled task with no active
+  skill `runs_on: any|server` still goes through the destination card.
+- **Command already in flight when the satellite drops:** the result becomes `unknown` and the
+  gateway does not re-execute by itself (mutating is not idempotent). Idempotency by
+  `op_id` and the **satellite's** reattachable jobs are specified in
+  `bridge-protocol.md` §14 and depend on the satellite implementing them.
+- **The `/workspace` quota is checked between commands, not during:** a single
+  command may exceed the quota (the result carries `workspace.over_quota`); the
+  following ones are refused until space is freed. There is no quota for the jobs' log.
+- **Partial streaming only reaches the chat as a `tool_progress` event on the
+  session bus** (the core publishes; the web does not render it yet — the UI shows the final
+  result). With `docker` injected (tests) the chunks come out at the end of the command.
+- **Filtered network does not reach the company's internal network** (anti-SSRF, by design).
+- **Job state is in memory only:** it does not survive a gateway restart.

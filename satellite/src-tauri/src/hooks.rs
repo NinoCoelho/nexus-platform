@@ -3,18 +3,18 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! Hooks: sistemas locais empurram eventos para os workflows do dono.
+//! Hooks: local systems push events to the owner's workflows.
 //!
-//! `nexus-satellite hook send <nome> [--file F | --data JSON | stdin]` **não abre porta nem socket**:
-//! grava o evento num spool em disco (`<dados>/hooks/outbox/<id>.json`, dir 0700, arquivo 0600) e
-//! sai. O satélite em execução varre o spool a cada segundo e envia cada item pelo relay que já
-//! existe (`hook_event`); o gateway confirma (`hook_ack`) só depois que o worker do usuário gravou
-//! o evento na outbox durável. Isso dá, de graça:
-//! - store-and-forward: sem rede ou com o app fechado, o item espera no disco;
-//! - entrega at-least-once com idempotência: o `hook_id` (id do arquivo) é a chave de deduplicação;
-//! - superfície mínima: quem pode empurrar um hook é quem já pode escrever na pasta de dados do dono.
+//! `nexus-satellite hook send <name> [--file F | --data JSON | stdin]` **opens no port or socket**:
+//! it writes the event to a spool on disk (`<data>/hooks/outbox/<id>.json`, dir 0700, file 0600) and
+//! exits. The running satellite sweeps the spool every second and sends each item over the relay that already
+//! exists (`hook_event`); the gateway acknowledges (`hook_ack`) only after the user's worker has written
+//! the event to the durable outbox. This gives, for free:
+//! - store-and-forward: with no network or with the app closed, the item waits on disk;
+//! - at-least-once delivery with idempotency: the `hook_id` (file id) is the deduplication key;
+//! - minimal surface: whoever can push a hook is whoever can already write to the owner's data folder.
 //!
-//! O satélite nunca interpreta o payload (são bytes opacos, base64 no frame) e nunca roda LLM.
+//! The satellite never interprets the payload (opaque bytes, base64 in the frame) and never runs an LLM.
 
 use crate::core::Core;
 use base64::Engine;
@@ -27,7 +27,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::mpsc::UnboundedSender;
 
-/// Mesmo teto do gateway/worker (256 KiB): maior que isso é recusado já na origem.
+/// Same cap as the gateway/worker (256 KiB): anything larger is refused at the source.
 pub const MAX_PAYLOAD_BYTES: usize = 256 * 1024;
 pub const MAX_SPOOL_ITEMS: usize = 500;
 const RESEND_AFTER: Duration = Duration::from_secs(20);
@@ -43,7 +43,7 @@ pub fn rejected_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("hooks").join("rejected")
 }
 
-/// Nome de hook: o mesmo slug dos ids de workflow.
+/// Hook name: the same slug as workflow ids.
 pub fn valid_hook_name(s: &str) -> bool {
     let mut cs = s.chars();
     let Some(first) = cs.next() else { return false };
@@ -52,8 +52,8 @@ pub fn valid_hook_name(s: &str) -> bool {
         && cs.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
 }
 
-/// Ids de spool são 32 hex minúsculos. Qualquer outra coisa nunca vira caminho de arquivo:
-/// o `hook_id` de um `hook_ack` vem da rede.
+/// Spool ids are 32 lowercase hex. Anything else never becomes a file path:
+/// the `hook_id` of a `hook_ack` comes from the network.
 fn safe_id(s: &str) -> bool {
     s.len() == 32 && s.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
 }
@@ -98,18 +98,18 @@ fn count_items(dir: &Path) -> usize {
         .unwrap_or(0)
 }
 
-/// Enfileira um evento no spool (escrita atômica: temp + rename). Devolve o id.
+/// Enqueues an event in the spool (atomic write: temp + rename). Returns the id.
 pub fn enqueue(data_dir: &Path, hook: &str, payload: &[u8]) -> Result<String, String> {
     if !valid_hook_name(hook) {
-        return Err(format!("nome de hook inválido '{hook}' (use [a-z][a-z0-9_-]{{0,63}})"));
+        return Err(format!("invalid hook name '{hook}' (use [a-z][a-z0-9_-]{{0,63}})"));
     }
     if payload.len() > MAX_PAYLOAD_BYTES {
-        return Err(format!("payload de {} bytes excede o limite de {MAX_PAYLOAD_BYTES}", payload.len()));
+        return Err(format!("payload of {} bytes exceeds the limit of {MAX_PAYLOAD_BYTES}", payload.len()));
     }
     let dir = outbox_dir(data_dir);
-    mkdir_private(&dir).map_err(|e| format!("não foi possível criar o spool: {e}"))?;
+    mkdir_private(&dir).map_err(|e| format!("could not create the spool: {e}"))?;
     if count_items(&dir) >= MAX_SPOOL_ITEMS {
-        return Err(format!("spool cheio ({MAX_SPOOL_ITEMS} eventos pendentes); o satélite está offline?"));
+        return Err(format!("spool full ({MAX_SPOOL_ITEMS} pending events); is the satellite offline?"));
     }
     let id = uuid::Uuid::new_v4().simple().to_string();
     let item = json!({
@@ -120,15 +120,15 @@ pub fn enqueue(data_dir: &Path, hook: &str, payload: &[u8]) -> Result<String, St
     });
     let tmp = dir.join(format!(".{id}.tmp"));
     let dst = dir.join(format!("{id}.json"));
-    write_private(&tmp, item.to_string().as_bytes()).map_err(|e| format!("falha ao gravar o spool: {e}"))?;
+    write_private(&tmp, item.to_string().as_bytes()).map_err(|e| format!("failed to write the spool: {e}"))?;
     std::fs::rename(&tmp, &dst).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
-        format!("falha ao publicar o item no spool: {e}")
+        format!("failed to publish the item to the spool: {e}")
     })?;
     Ok(id)
 }
 
-/// Itens pendentes, mais antigos primeiro. Arquivos ilegíveis são ignorados (nunca derrubam o bridge).
+/// Pending items, oldest first. Unreadable files are ignored (they never bring down the bridge).
 pub fn pending(data_dir: &Path) -> Vec<Item> {
     let Ok(rd) = std::fs::read_dir(outbox_dir(data_dir)) else { return Vec::new() };
     let mut items: Vec<Item> = rd
@@ -158,14 +158,14 @@ fn inflight() -> &'static Mutex<HashMap<String, Instant>> {
     M.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Nova conexão ⇒ nada está "em voo": tudo que sobrou no spool é reenviado.
+/// New connection ⇒ nothing is "in flight": everything left in the spool is resent.
 pub fn reset_inflight() {
     if let Ok(mut m) = inflight().lock() {
         m.clear();
     }
 }
 
-/// Envia (ou reenvia, se o ack demorou) os itens do spool. Chamado a cada segundo com o bridge conectado.
+/// Sends (or resends, if the ack was slow) the spool items. Called every second with the bridge connected.
 pub fn pump(core: &Core, tx: &UnboundedSender<String>) -> usize {
     static TICKS: AtomicU64 = AtomicU64::new(0);
     if TICKS.fetch_add(1, Ordering::Relaxed) % PRUNE_EVERY_TICKS == PRUNE_EVERY_TICKS - 1 {
@@ -193,12 +193,12 @@ pub fn pump(core: &Core, tx: &UnboundedSender<String>) -> usize {
     sent
 }
 
-/// `hook_ack` do gateway: `accepted` apaga o item; `rejected` o move para `rejected/` com o motivo;
-/// `retry` mantém o item (será reenviado depois do intervalo de reenvio).
+/// `hook_ack` from the gateway: `accepted` deletes the item; `rejected` moves it to `rejected/` with the reason;
+/// `retry` keeps the item (it will be resent after the resend interval).
 pub fn on_ack(core: &Core, body: &Value) {
     let id = body.get("hook_id").and_then(Value::as_str).unwrap_or("");
     if !safe_id(id) {
-        crate::warn!("hook_ack com hook_id inválido ignorado");
+        crate::warn!("hook_ack with invalid hook_id ignored");
         return;
     }
     let status = body.get("status").and_then(Value::as_str).unwrap_or("");
@@ -232,7 +232,7 @@ pub fn on_ack(core: &Core, body: &Value) {
             }
             let _ = core.audit.append(&json!({"v":1,"ts":ts,"phase":"hook","event":"hook_rejected","hook":hook,"id":id,"code":code}));
         }
-        _ => {} // "retry": o item fica; o timer de `inflight` controla o reenvio
+        _ => {} // "retry": the item stays; the `inflight` timer controls the resend
     }
 }
 
@@ -264,7 +264,7 @@ fn read_payload(args: &[String]) -> Result<Vec<u8>, String> {
     let mut buf = Vec::new();
     match arg_value(args, "--file") {
         Some(p) if p != "-" => {
-            let mut f = std::fs::File::open(&p).map_err(|e| format!("não foi possível abrir {p}: {e}"))?;
+            let mut f = std::fs::File::open(&p).map_err(|e| format!("could not open {p}: {e}"))?;
             f.by_ref().take(MAX_PAYLOAD_BYTES as u64 + 1).read_to_end(&mut buf).map_err(|e| e.to_string())?;
         }
         _ => {
@@ -272,13 +272,13 @@ fn read_payload(args: &[String]) -> Result<Vec<u8>, String> {
                 .lock()
                 .take(MAX_PAYLOAD_BYTES as u64 + 1)
                 .read_to_end(&mut buf)
-                .map_err(|e| format!("falha ao ler o stdin: {e}"))?;
+                .map_err(|e| format!("failed to read stdin: {e}"))?;
         }
     }
     Ok(buf)
 }
 
-/// Resultado de um item depois de `enqueue`: `Delivered`, `Rejected(code)` ou ainda `Pending`.
+/// Outcome of an item after `enqueue`: `Delivered`, `Rejected(code)` or still `Pending`.
 fn outcome(data_dir: &Path, id: &str) -> &'static str {
     if outbox_dir(data_dir).join(format!("{id}.json")).exists() {
         "pending"
@@ -289,8 +289,8 @@ fn outcome(data_dir: &Path, id: &str) -> &'static str {
     }
 }
 
-/// `Some(exit_code)` se os argumentos eram `hook …` (o app/daemon não deve subir).
-/// Saída: 0 ok · 2 uso/validação · 3 enfileirado mas ainda não confirmado · 4 rejeitado pelo servidor.
+/// `Some(exit_code)` if the arguments were `hook …` (the app/daemon must not start).
+/// Exit: 0 ok · 2 usage/validation · 3 queued but not yet confirmed · 4 rejected by the server
 pub fn cli(args: &[String]) -> Option<i32> {
     if args.first().map(String::as_str) != Some("hook") {
         return None;
@@ -299,7 +299,7 @@ pub fn cli(args: &[String]) -> Option<i32> {
     match args.get(1).map(String::as_str) {
         Some("send") => {
             let Some(name) = args.get(2).filter(|a| !a.starts_with("--")) else {
-                eprintln!("uso: nexus-satellite hook send <nome> [--file F | --data JSON | stdin] [--wait SEGUNDOS]");
+                eprintln!("usage: nexus-satellite hook send <name> [--file F | --data JSON | stdin] [--wait SECONDS]");
                 return Some(2);
             };
             let payload = match read_payload(args) {
@@ -342,14 +342,14 @@ pub fn cli(args: &[String]) -> Option<i32> {
         }
         Some("secret") => {
             let Some(name) = args.get(2).filter(|a| !a.starts_with("--")) else {
-                eprintln!("uso: nexus-satellite hook secret <nome>   (gera/rotaciona o segredo HMAC do receptor HTTP)");
+                eprintln!("usage: nexus-satellite hook secret <name>   (generates/rotates the HTTP receiver's HMAC secret)");
                 return Some(2);
             };
             match crate::receiver::new_secret(&data_dir, name) {
                 Ok(s) => {
                     println!("{s}");
                     eprintln!(
-                        "segredo de '{name}' (mostrado só agora). Assine: HMAC-SHA256 com esta string como chave sobre \"<timestamp>.<nonce>.<corpo>\".\nConfig: {} (bind padrão {}; fora do loopback exige tls_cert/tls_key). Reinicie o satélite.",
+                        "secret of '{name}' (shown only now). Sign: HMAC-SHA256 with this string as the key over \"<timestamp>.<nonce>.<body>\".\nConfig: {} (default bind {}; outside loopback requires tls_cert/tls_key). Restart the satellite.",
                         crate::receiver::config_path(&data_dir).display(),
                         crate::receiver::DEFAULT_BIND
                     );
@@ -374,7 +374,7 @@ pub fn cli(args: &[String]) -> Option<i32> {
             Some(0)
         }
         _ => {
-            eprintln!("uso: nexus-satellite hook send <nome> … | hook list");
+            eprintln!("usage: nexus-satellite hook send <name> … | hook list");
             Some(2)
         }
     }
@@ -425,7 +425,7 @@ mod tests {
         for _ in 0..MAX_SPOOL_ITEMS {
             enqueue(d2.path(), "ok", b"1").unwrap();
         }
-        assert!(enqueue(d2.path(), "ok", b"1").unwrap_err().contains("spool cheio"));
+        assert!(enqueue(d2.path(), "ok", b"1").unwrap_err().contains("spool full"));
     }
 
     #[cfg(unix)]
@@ -474,7 +474,7 @@ mod tests {
         assert_eq!(cli(&args(&["hook", "send", "BAD", "--data", "x", "--data-dir", &dd])), Some(2));
         assert_eq!(cli(&args(&["hook", "send", "ok", "--data", "{}", "--data-dir", &dd])), Some(0));
         assert_eq!(pending(d.path()).len(), 1);
-        // sem satélite rodando para confirmar, --wait expira como "pendente"
+        // no satellite running to confirm, --wait expires as "pending"
         assert_eq!(cli(&args(&["hook", "send", "ok", "--data", "{}", "--wait", "0", "--data-dir", &dd])), Some(3));
     }
 

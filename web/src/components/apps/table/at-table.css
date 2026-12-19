@@ -564,7 +564,7 @@
 }
 
 .at-dt-actions-col--icons {
-  width: 1%; /* encolhe para os ícones; "auto" herdava sobra da tabela 100% */
+  width: 1%; /* shrinks to the icons; "auto" inherited leftover space from the 100% table */
   text-align: left;
   padding-left: 8px;
   padding-right: 4px;
@@ -838,7 +838,7 @@ tr:hover .at-dt-icon-btn {
 
 .at-dt-with-drawer {
   display: flex;
-  flex-direction: row; /* .at-dt-grid-area é column; sem isto a gaveta caía embaixo da tabela */
+  flex-direction: row; /* .at-dt-grid-area is column; without this the drawer fell below the table */
   flex: 1;
   min-height: 0;
   overflow: hidden;
@@ -1047,7 +1047,7 @@ tr:hover .at-dt-icon-btn {
   }
 }
 
-/* ---- Editorial / papel: ajustes sobre a base portada ---- */
+/* ---- Editorial / paper: adjustments over the ported base ---- */
 .at-dt-container { background: var(--bg); color: var(--text); font-family: var(--font-ui); }
 .at-dt-header { padding: var(--space-4) var(--space-6) var(--space-3); gap: var(--space-3); flex-wrap: wrap; }
 .at-dt-title {

@@ -32,9 +32,9 @@ enum APIError: LocalizedError, Equatable {
     }
 }
 
-/// Cliente assíncrono do gateway do Nexus Platform. Toda requisição leva o
-/// token de sessão como Bearer (lido do `SessionAuthority` a cada chamada);
-/// um 401 dispara uma renovação (se possível) e UMA repetição.
+/// Async client for the Nexus Platform gateway. Every request carries the
+/// session token as Bearer (read from `SessionAuthority` on each call);
+/// a 401 triggers a renewal (if possible) and ONE retry.
 final class NexusClient {
     let profile: ServerProfile
     private weak var authority: SessionAuthority?
@@ -72,7 +72,7 @@ final class NexusClient {
         }
         var req = URLRequest(url: components.url!)
         req.httpMethod = method
-        // O gateway usa isto para aplicar a permissão de grupo "iOS" (can_ios).
+        // The gateway uses this to apply the "iOS" group permission (can_ios).
         req.setValue("ios", forHTTPHeaderField: "X-Nexus-Client")
         if let token = authority?.currentToken {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -89,7 +89,7 @@ final class NexusClient {
         req.value(forHTTPHeaderField: "Authorization").map { String($0.dropFirst("Bearer ".count)) }
     }
 
-    /// Renova a sessão após um 401. true = há token novo (repita a chamada).
+    /// Renews the session after a 401. true = there is a new token (retry the call).
     private func renewAfter401(_ req: URLRequest) async -> Bool {
         guard let authority else { return false }
         if await authority.renewSession(rejected: bearer(req)) { return true }
@@ -131,7 +131,7 @@ final class NexusClient {
         }
     }
 
-    /// SSE autenticado: um 401 ANTES do primeiro evento renova a sessão e reabre uma vez.
+    /// Authenticated SSE: a 401 BEFORE the first event renews the session and reopens once.
     private func sse(_ first: URLRequest) -> AsyncThrowingStream<SSEEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
@@ -190,7 +190,7 @@ final class NexusClient {
     /// currently serve. Read-only; iOS never PUTs routing state back.
     func routing() async throws -> RoutingInfo { try await get("routing") }
 
-    /// GET /models — catálogo do usuário (estratégias + modelos), o mesmo do seletor web.
+    /// GET /models — the user's catalog (strategies + models), same as the web picker.
     struct ModelCatalog: Decodable {
         struct Item: Decodable { var name: String; var reasoningLevels: [String]?
             var defaultPlan: Bool?; var defaultExecute: Bool?
@@ -205,14 +205,14 @@ final class NexusClient {
     }
     func modelCatalog() async throws -> ModelCatalog { try await get("models") }
 
-    /// POST /plans/approve-plan | /plans/cancel-plan (sem turno de LLM).
+    /// POST /plans/approve-plan | /plans/cancel-plan (no LLM turn).
     func planAction(_ action: String, path: String) async throws {
         struct B: Encodable { var path: String }
         struct R: Decodable { var ok: Bool? }
         let _: R = try await send("plans/\(action)-plan", method: "POST", body: B(path: path))
     }
 
-    /// PUT /sessions/{id}/mode — persiste o modo da conversa (best-effort).
+    /// PUT /sessions/{id}/mode — persists the conversation mode (best-effort).
     func setSessionMode(sessionId: String, mode: String) async {
         struct B: Encodable { var mode: String }
         _ = try? await run(request("sessions/\(sessionId)/mode", method: "PUT", body: B(mode: mode)))
@@ -227,9 +227,9 @@ final class NexusClient {
     }
 
     func session(_ id: String) async throws -> ChatSession {
-        // include_tools=1: sem isso o servidor omite as linhas `tool` e o cartão do plano
-        // não existe no histórico. Só o resultado mais recente de cada plano é mantido
-        // (o resto é encanamento do LLM e continua fora da conversa).
+        // include_tools=1: without it the server omits the `tool` rows and the plan card
+        // does not exist in the history. Only the most recent result of each plan is kept
+        // (the rest is LLM plumbing and stays out of the conversation).
         var s: ChatSession = try await get("sessions/\(id)", query: ["include_tools": "1"])
         var seenPaths = Set<String>()
         var keep = [Bool](repeating: true, count: s.messages.count)
@@ -238,7 +238,7 @@ final class NexusClient {
             keep[i] = false
         }
         var msgs = s.messages.enumerated().filter { keep[$0.offset] }.map(\.element)
-        // O cartão vai para o fim do turno (abaixo da resposta), não onde a ferramenta rodou.
+        // The card goes at the end of the turn (below the reply), not where the tool ran.
         var i = 0
         while i < msgs.count {
             guard msgs[i].role == "tool" else { i += 1; continue }
@@ -252,7 +252,7 @@ final class NexusClient {
         return s
     }
 
-    /// GET /sessions/{id}/usage — ocupação do contexto (anel do chat). nil se o servidor não informar.
+    /// GET /sessions/{id}/usage — context usage (chat ring). nil if the server doesn't report it.
     func contextSnapshot(sessionId: String) async -> ContextSnapshot? {
         guard let json: JSONValue = try? await get("sessions/\(sessionId)/usage") else { return nil }
         return ContextSnapshot(json: json)
@@ -349,9 +349,9 @@ final class NexusClient {
         /// nil (no "model": null on the wire) — omission means "use the
         /// server's default routing".
         var model: String?
-        /// "auto" | "plan" — mesmo contrato do chat web (sempre enviado).
+        /// "auto" | "plan" — same contract as the web chat (always sent).
         var mode: String = "auto"
-        /// Raciocínio escolhido; nil (Auto) omite a chave e o roteador decide.
+        /// Chosen reasoning; nil (Auto) omits the key and the router decides.
         var inference: Inference?
         struct Inference: Encodable { var reasoning: String }
         /// Client surface tag — lets the server (and every other channel)
@@ -640,7 +640,7 @@ final class NexusClient {
         var deliverable: Bool?
     }
 
-    /// POST /api/devices/push — rota do gateway (guarda o token APNs do usuário).
+    /// POST /api/devices/push — gateway route (stores the user's APNs token).
     @discardableResult
     func registerApns(token: String) async throws -> PushRegisterResponse {
         let env: String
@@ -656,7 +656,7 @@ final class NexusClient {
 
     struct PushUnregisterBody: Encodable { var token: String }
 
-    /// DELETE /api/devices/push — o aparelho deixa de receber avisos desta conta (logout).
+    /// DELETE /api/devices/push — the device stops receiving notices from this account (logout).
     func unregisterApns(token: String) async {
         _ = try? await run(request("devices/push", method: "DELETE", body: PushUnregisterBody(token: token)))
     }

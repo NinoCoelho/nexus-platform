@@ -3,11 +3,11 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Brain API — a janela da memória do agente.
+"""Brain API — the window into the agent's memory.
 
-Agrega o que o agente *sabe e lembra*: notas de ``vault/memory`` (inclui os
-insights do dream, que são memória derivada) e contadores do GraphRAG.
-Sugestões (skills do dream, propostas de taxonomia) NÃO entram aqui.
+Aggregates what the agent *knows and remembers*: ``vault/memory`` notes (including the
+dream insights, which are derived memory) and GraphRAG counters.
+Suggestions (dream skills, taxonomy proposals) do NOT go here.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ def _memory_dir() -> Path:
 
 
 def _parse(text: str) -> tuple[dict[str, str], str]:
-    """Frontmatter YAML-lite (chave: valor) + corpo. Tolerante a notas sem cabeçalho."""
+    """YAML-lite frontmatter (key: value) + body. Tolerant of notes without a header."""
     m = _FM_RE.match(text)
     if not m:
         return {}, text
@@ -54,7 +54,7 @@ def _parse(text: str) -> tuple[dict[str, str], str]:
 
 
 def _tags(raw: str) -> list[str]:
-    # Aceita `[a, b]`, `["a", "b"]` e aninhado `[["a", "b"]]` (já gravado assim por aí).
+    # Accepts `[a, b]`, `["a", "b"]` and nested `[["a", "b"]]` (already written that way out there).
     return re.findall(r"[^\s,\[\]\"']+", raw)
 
 
@@ -62,7 +62,7 @@ _MD_NOISE = re.compile(r"(\*\*|__|`|^#{1,6}\s*|^\s*[-*>]\s+|\[([^\]]*)\]\([^)]*\
 
 
 def _plain(body: str, title: str) -> str:
-    """Texto corrido para o preview: sem o título repetido nem sintaxe markdown."""
+    """Running text for the preview: without the repeated title or markdown syntax."""
     lines = body.strip().splitlines()
     if lines and lines[0].lstrip("# ").strip() == title:
         lines = lines[1:]
@@ -130,7 +130,7 @@ def _graph_counts() -> dict[str, Any]:
         try:
             ents = sorted(g.list_entities(), key=lambda e: -getattr(e, "degree", 0))[:5]
             top = [{"id": e.id, "name": e.name, "type": e.type} for e in ents]
-        except Exception:  # noqa: BLE001 — API do grafo varia; "top" é opcional
+        except Exception:  # noqa: BLE001 — graph API varies; "top" is optional
             top = []
         return {"enabled": True, "entities": g.count_entities(), "relations": g.count_triples(), "top": top}
     except Exception:  # noqa: BLE001
@@ -156,7 +156,7 @@ async def overview() -> dict[str, Any]:
 @router.get("/feed")
 async def feed(
     limit: int = Query(30, ge=1, le=200),
-    since: str | None = Query(None, description="ISO-8601; só itens mais novos"),
+    since: str | None = Query(None, description="ISO-8601; only newer items"),
     kind: str | None = Query(None, pattern="^(memory|insight)$"),
 ) -> dict[str, Any]:
     cutoff = 0.0
@@ -187,21 +187,21 @@ def _reindex() -> None:
         from ...vault_search import rebuild_from_disk
 
         rebuild_from_disk()
-    except Exception:  # noqa: BLE001 — índice é best-effort; disco é a fonte da verdade
+    except Exception:  # noqa: BLE001 — index is best-effort; disk is the source of truth
         log.debug("brain: reindex skipped", exc_info=True)
 
 
 def _carry_graph_manifest(rel: str, old: str, new: str) -> None:
-    """Fixar só muda um flag: não deve custar uma re-extração GraphRAG (LLM).
+    """Pinning only changes a flag: it should not cost a GraphRAG (LLM) re-extraction.
 
-    Se a versão antiga já estava indexada, marca a nova como indexada.
+    If the old version was already indexed, marks the new one as indexed.
     """
     try:
         from ...agent.graphrag_manager import _is_indexed, _mark_indexed
 
         if _is_indexed(rel, old):
             _mark_indexed(rel, new)
-    except Exception:  # noqa: BLE001 — otimização; no pior caso reindexa
+    except Exception:  # noqa: BLE001 — optimization; worst case it reindexes
         log.debug("brain: manifest carry skipped", exc_info=True)
 
 
@@ -227,7 +227,7 @@ async def pin(body: KeyBody, pinned: bool = True) -> dict[str, Any]:
 
 @router.post("/memory/forget")
 async def forget(body: KeyBody) -> dict[str, Any]:
-    """Move a nota para ``memory/_forgotten/`` (reversível; some do prompt e da busca)."""
+    """Moves the note to ``memory/_forgotten/`` (reversible; disappears from the prompt and search)."""
     path = _resolve(body.key)
     dest = _memory_dir() / _FORGOTTEN / f"{body.key}.md"
     dest.parent.mkdir(parents=True, exist_ok=True)

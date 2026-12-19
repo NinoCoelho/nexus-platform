@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 // Mounts only the Workflows screen (no login/gateway): used by e2e/workflows.e2e.mjs.
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/ibm-plex-sans";

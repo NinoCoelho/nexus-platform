@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Extensão Chrome remota: fila de comandos do page tool, escopo por usuário."""
+"""Remote Chrome extension: page tool command queue, per-user scope."""
 
 from __future__ import annotations
 
@@ -101,18 +101,18 @@ async def test_user_isolation(app):
     a, b = _login(app, "a@x.com"), _login(app, "b@x.com")
     hub = app.state.platform.ext_hub
     hub.touch(a["user"]["id"], "p")
-    assert not hub.connected(b["user"]["id"])  # presença de a não vaza para b
+    assert not hub.connected(b["user"]["id"])  # a's presence does not leak to b
     resp = await server_page(hub, b["user"]["id"], {"action": "read"}, 500)
     assert resp.status_code == 409
     task = asyncio.create_task(server_page(hub, a["user"]["id"], {"action": "read"}, 600))
     await asyncio.sleep(0.05)
     async with _client(app) as c:
-        # b não enxerga o comando de a
+        # b does not see a's command
         other = (await c.get("/ext/commands?wait=0", headers=_h(b["token"]))).json()
         assert other["commands"] == []
         mine = (await c.get("/ext/commands?wait=0", headers=_h(a["token"]))).json()["commands"]
         assert len(mine) == 1
-        # b não resolve o comando de a
+        # b does not resolve a's command
         r = await c.post("/ext/results", json={"id": mine[0]["id"], "ok": True}, headers=_h(b["token"]))
         assert r.status_code == 404
     assert json.loads((await task).body)["error"]["code"] == "timeout"

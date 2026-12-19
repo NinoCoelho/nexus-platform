@@ -57,7 +57,7 @@ class SkillUpdate(BaseModel):
 
 class SkillCreate(BaseModel):
     name: str
-    content: str  # SKILL.md completo, com frontmatter
+    content: str  # full SKILL.md, with frontmatter
 
 # Mirrors ``nexus.skills.registry._NAME_RE`` — kept local so the import
 # route can validate without reaching into a private module attribute.
@@ -112,7 +112,7 @@ def _skill_raw(skill: _SkillModel) -> str:
 
 
 def _skill_tags(skill: _SkillModel) -> list[str]:
-    """`tags:` do frontmatter (lista ou string separada por vírgula)."""
+    """`tags:` from the frontmatter (list or comma-separated string)."""
     import frontmatter  # type: ignore[import]
 
     try:
@@ -148,8 +148,8 @@ async def create_skill(
     payload: SkillCreate,
     registry: SkillRegistry = Depends(get_registry),
 ) -> SkillDetail:
-    """Cria uma skill (SKILL.md completo) com o mesmo guard e validação do
-    `skill_manage` do agente; 400 se recusada, 409 se o nome já existe."""
+    """Creates a skill (full SKILL.md) with the same guard and validation as the
+    agent's `skill_manage`; 400 if refused, 409 if the name already exists."""
     if payload.name in registry:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"skill {payload.name!r} already exists")
     result = SkillManager(registry).invoke("create", {"name": payload.name, "content": payload.content, "trust": "user"})

@@ -61,7 +61,7 @@ export interface Connector {
   connected?: boolean;
   actions: CatalogAction[];
 }
-/** Sugestão curada de servidor MCP ainda não configurado (mostrada no seletor de etapas). */
+/** Curated suggestion of an MCP server not yet configured (shown in the step picker). */
 export interface RecommendedMcp {
   id: string;
   name: string;
@@ -69,7 +69,7 @@ export interface RecommendedMcp {
   description: string;
   /** Endpoint hosted ou repo do servidor. */
   host: string;
-  /** Substrings que identificam um servidor já configurado com esse nome. */
+  /** Substrings that identify a server already configured with that name. */
   match: string[];
 }
 export interface TriggerDef {
@@ -80,9 +80,9 @@ export interface TriggerDef {
   sample: Record<string, unknown>;
 }
 
-/** 403 com `feature_disabled:can_workflows` = o grupo não tem a permissão. */
+/** 403 with `feature_disabled:can_workflows` = the group lacks the permission. */
 export class FeatureDisabledError extends Error {}
-/** 422 de validação: o servidor devolve todos os problemas do manifesto. */
+/** 422 validation: the server returns all the manifest's problems. */
 export class ValidationFailed extends Error {
   constructor(public errors: string[]) { super(errors.join("; ")); }
 }
@@ -112,10 +112,10 @@ export const workflows = {
   get: (id: string) => call<WorkflowDetail>("GET", `/workflows/${e(id)}`),
   save: (id: string, yaml: string) => call<{ ok: boolean; graph: Graph }>("PUT", `/workflows/${e(id)}`, { yaml }),
   validate: (yaml: string) => call<{ ok: boolean; errors: string[] }>("POST", "/workflows/validate", { yaml }),
-  /** YAML -> JSON do editor visual (abre mesmo um manifesto que o validador recusa). */
+  /** YAML -> visual editor JSON (opens even a manifest the validator rejects). */
   parse: (yaml: string) =>
     call<{ ok: boolean; doc: Record<string, unknown> | null; errors: string[] }>("POST", "/workflows/parse", { yaml }),
-  /** JSON do editor visual -> YAML canônico (a ordem das chaves é mantida; comentários não). */
+  /** Visual editor JSON -> canonical YAML (key order is kept; comments are not). */
   render: (doc: Record<string, unknown>) =>
     call<{ yaml: string; errors: string[] }>("POST", "/workflows/render", { doc }),
   remove: (id: string) => call<{ ok: boolean }>("DELETE", `/workflows/${e(id)}`),
@@ -125,15 +125,15 @@ export const workflows = {
    *  `test` (default): stages with a `pin` mapping return it instead of executing. */
   run: (id: string, input: Record<string, unknown> = {}, sample?: { event?: Record<string, unknown>; body?: Record<string, unknown> }, test = true) =>
     call<{ run_id: string }>("POST", `/workflows/${e(id)}/run`, { input, ...sample, test }),
-  /** Testa uma única etapa isolada: só ela executa; as saídas upstream vêm dos pins das demais. */
+  /** Tests a single isolated step: only it runs; upstream outputs come from the other steps' pins. */
   runStage: (id: string, sid: string, sample: { input?: Record<string, unknown>; event?: Record<string, unknown>; body?: Record<string, unknown> } = {}) =>
     call<{ run_id: string }>("POST", `/workflows/${e(id)}/stages/${e(sid)}/test`, { input: sample.input ?? {}, event: sample.event ?? null, body: sample.body ?? null }),
-  /** Executa uma etapa de verdade reaproveitando gatilho e saídas de `fromRun` (construção incremental). */
+  /** Really runs a step, reusing the trigger and outputs of `fromRun` (incremental build). */
   testStage: (id: string, sid: string, sample: { input?: Record<string, unknown>; event?: Record<string, unknown>; body?: Record<string, unknown> } = {}, fromRun?: string | null) =>
     call<{ run_id: string }>("POST", `/workflows/${e(id)}/stages/${e(sid)}/test`, {
       ...(sample.input ? { input: sample.input } : {}), event: sample.event ?? null, body: sample.body ?? null, ...(fromRun ? { from_run: fromRun } : {}),
     }),
-  /** Executa só o gatilho com dados de exemplo; nenhuma etapa roda. */
+  /** Runs only the trigger with sample data; no step runs. */
   testTrigger: (id: string, sample: { input?: Record<string, unknown>; event?: Record<string, unknown>; body?: Record<string, unknown> } = {}) =>
     call<{ run_id: string }>("POST", `/workflows/${e(id)}/trigger/test`, { input: sample.input ?? {}, event: sample.event ?? null, body: sample.body ?? null }),
   connectors: () => call<{ connectors: Connector[]; recommended_mcp: RecommendedMcp[] }>("GET", "/workflows/connectors")

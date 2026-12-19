@@ -12,7 +12,7 @@ export function matchLang(tag: string | null | undefined): Lang | null {
   return (LANGS as readonly string[]).includes(primary) ? (primary as Lang) : null;
 }
 
-/** Primeiro idioma suportado da lista de preferências do navegador; senão inglês. */
+/** First supported language from the browser preference list; otherwise English. */
 export function detectBrowserLang(languages: readonly string[]): Lang {
   for (const tag of languages) {
     const m = matchLang(tag);
@@ -25,12 +25,12 @@ export type ResolveInput = {
   enabled: boolean;
   /** Idioma gravado na conta (null/ausente = seguir o navegador). */
   account?: string | null;
-  /** Último idioma escolhido neste navegador (espelho da conta; vale antes do login). */
+  /** Last language chosen in this browser (account mirror; valid before login). */
   stored?: string | null;
   browser: readonly string[];
 };
 
-/** conta › guardado › navegador › inglês. Desligado: sempre português. */
+/** account › stored › browser › English. Disabled: always Portuguese. */
 export function resolveLang(i: ResolveInput): Lang {
   if (!i.enabled) return "pt";
   return matchLang(i.account) ?? matchLang(i.stored) ?? detectBrowserLang(i.browser);

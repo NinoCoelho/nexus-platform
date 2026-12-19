@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Retry automático/manual de cards do kanban."""
+"""Automatic/manual retry of kanban cards."""
 
 from __future__ import annotations
 
@@ -87,7 +87,7 @@ async def test_retries_with_continue_then_succeeds(card, monkeypatch):
     assert len(calls) == 2
     assert calls[0]["seed_message"] == "seed"
     assert "Continue from where you left off" in calls[1]["seed_message"]
-    assert calls[1]["max_iterations"] == 50  # budget de card, não o do chat
+    assert calls[1]["max_iterations"] == 50  # card budget, not the chat's
 
 
 async def test_gives_up_after_max_retries(card, monkeypatch):
@@ -194,7 +194,7 @@ def test_retry_continue_resumes_session_with_fresh_budget(client, card, monkeypa
     assert "Continue from where you left off" in body["seed_message"]
 
     c = vault_kanban.read_board("b.md").lanes[0].cards[0]
-    assert (c.status, c.retries, c.error) == ("running", 0, None)  # orçamento novo
+    assert (c.status, c.retries, c.error) == ("running", 0, None)  # fresh budget
 
     assert len(q.submitted) == 1 and q.submitted[0][:2] == ("b.md", card.id)
     asyncio.run(q.submitted[0][2]())
@@ -231,7 +231,7 @@ def test_retry_restart_redispatches_card(client, card, monkeypatch, mode):
         return {"session_id": "s2", "mode": kw["mode"]}
 
     monkeypatch.setattr(vault_dispatch, "_dispatch_impl", fake_dispatch)
-    r = _retry(client, card, mode)  # restart é o padrão (compat com o retry antigo)
+    r = _retry(client, card, mode)  # restart is the default (compat with the old retry)
     assert r.status_code == 200
     assert seen["path"] == "b.md" and seen["card_id"] == card.id and seen["mode"] == "background"
 
@@ -244,7 +244,7 @@ def test_patch_board_sets_and_clears_card_overrides(client, card):
     board = vault_kanban.read_board("b.md")
     assert (board.card_max_retries, board.card_max_iterations) == (5, 200)
 
-    # 0 retries é um override válido (desliga); null limpa e volta ao global.
+    # 0 retries is a valid override (disables); null clears and goes back to the global.
     r = client.patch("/vault/kanban", params={"path": "b.md"},
                      json={"card_max_retries": 0, "card_max_iterations": None})
     assert r.status_code == 200

@@ -5,7 +5,7 @@
  * Commercial use requires a separate license.
  */
 
-/* Grafos — SVG sobre papel; só tokens. */
+/* Graphs — SVG over paper; tokens only. */
 .gv-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr) 280px; height: 100%; min-height: 0; background: var(--bg); }
 .gv-layout.gv-agents { grid-template-columns: minmax(0, 1fr) 280px; }
 .gv-side, .gv-detail { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4) var(--space-3); overflow-y: auto; min-height: 0; }
@@ -52,7 +52,7 @@
   .gv-side, .gv-detail { border: none; }
 }
 
-/* 3D — fundo em gradiente com tokens; o canvas WebGL é transparente. */
+/* 3D — gradient background with tokens; the WebGL canvas is transparent. */
 .gv-canvas3d { background: radial-gradient(ellipse at 50% 40%, var(--surface) 0%, var(--bg) 75%); touch-action: auto; }
 .gv-3d-host { position: absolute; inset: 0; }
 .gv-3d-host canvas { display: block; cursor: grab; outline: none; }

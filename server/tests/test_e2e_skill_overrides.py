@@ -3,12 +3,12 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""E2E §14.1 — overrides de skills por usuário, com worker real.
+"""E2E §14.1 — per-user skill overrides, with a real worker.
 
-Gateway real + worker real + LLM fake: o usuário desliga uma skill pela API e
-a skill some do CATÁLOGO do worker no turno seguinte (prova pelo system prompt
-gravado pelo fake upstream — o mesmo mecanismo que o agente vê). Master altera
-por outro usuário. O toggle vale ao vivo (capability-state.json), sem respawn.
+Real gateway + real worker + fake LLM: the user turns a skill off via the API and
+the skill disappears from the worker's CATALOG on the next turn (proved by the system prompt
+recorded by the fake upstream — the same mechanism the agent sees). Master changes
+on behalf of another user. The toggle applies live (capability-state.json), without respawn.
 """
 
 from __future__ import annotations
@@ -67,16 +67,16 @@ async def test_disabled_skill_leaves_the_worker_catalog(tmp_path: Path):
         uid = await _uid_of(gw, master, "skip-skill@corp.com")
         assert uid
 
-        # --- turno 1: deep-research no catálogo ------------------------------
+        # --- turn 1: deep-research in the catalog -----------------------------
         gw.fake_calls.clear()
         async with gw.client(user_token) as user:
             await stream_chat(user, "oi", model="platform-test")
-        assert gw.fake_calls, "nenhuma chamada ao LLM fake"
+        assert gw.fake_calls, "no call to the fake LLM"
         assert any("- **deep-research**" in p for p in _system_prompts(gw)), (
-            "deep-research deveria estar no catálogo do worker"
+            "deep-research should be in the worker's catalog"
         )
 
-        # --- o usuário DESLIGA deep-research pela API ------------------------
+        # --- the user TURNS OFF deep-research via the API -----------------------
         async with gw.client(user_token) as user:
             listing = (await user.get("/api/skills")).json()
             assert {s["name"] for s in listing["skills"]} == set(SEED.split(","))
@@ -87,35 +87,35 @@ async def test_disabled_skill_leaves_the_worker_catalog(tmp_path: Path):
             listing = (await user.get("/api/skills")).json()
             assert any(s["name"] == "deep-research" and s["enabled"] is False for s in listing["skills"])
 
-        # O estado vivo já foi reescrito (mesmo mecanismo das capabilities).
+        # The live state was already rewritten (same mechanism as the capabilities).
         state_file = (
             gw.data_dir / "users" / uid / ".nexus-platform" / "capability-state.json"
         )
         state = json.loads(state_file.read_text(encoding="utf-8"))
         assert state["disabled_skills"] == ["deep-research"]
 
-        # --- turno 2 (worker JÁ RODANDO): a skill some do catálogo -----------
+        # --- turn 2 (worker ALREADY RUNNING): the skill disappears from the catalog ----------
         gw.fake_calls.clear()
         async with gw.client(user_token) as user:
-            await stream_chat(user, "oi de novo", model="platform-test")
+            await stream_chat(user, "hi again", model="platform-test")
         prompts = _system_prompts(gw)
-        assert prompts, "turno 2 não chegou ao LLM fake"
-        # A checagem é pela LINHA do catálogo ("- name — descrição"), não por
-        # substring: o boilerplate do prompt cita hífens como exemplo genérico.
+        assert prompts, "turn 2 did not reach the fake LLM"
+        # The check is by the catalog LINE ("- name — description"), not by
+        # substring: the prompt boilerplate cites hyphens as a generic example.
         assert all(
             "- **deep-research**" not in p and "`deep-research`" not in p for p in prompts
-        ), "skill desligada ainda aparece no catálogo do worker"
-        # coding-agents entra [unavailable] no E2E (sem satélite) — o nome
-        # continua listado; só a skill DESLIGADA não aparece.
+        ), "disabled skill still appears in the worker's catalog"
+        # coding-agents shows up as [unavailable] in the E2E (no satellite) — the name
+        # stays listed; only the DISABLED skill does not appear.
         assert any("- **coding-agents**" in p for p in prompts), "as outras continuam"
 
-        # --- religar volta ----------------------------------------------------
+        # --- turning back on returns it ---------------------------------------------------
         async with gw.client(user_token) as user:
             on = await user.put("/api/skills/deep-research/enabled", json={"enabled": True})
             assert on.status_code == 200
         gw.fake_calls.clear()
         async with gw.client(user_token) as user:
-            await stream_chat(user, "última", model="platform-test")
+            await stream_chat(user, "last", model="platform-test")
         assert any("- **deep-research**" in p for p in _system_prompts(gw))
 
     finally:
@@ -140,8 +140,8 @@ async def test_master_toggles_another_users_skill(tmp_path: Path):
         uid = await _uid_of(gw, master, email)
         assert uid
 
-        # usuário comum NÃO altera o de outro (nem existe rota para isso —
-        # o PUT de outro user_id é 401/403/404 por auth, não por escopo).
+        # a regular user does NOT change another's (there isn't even a route for it —
+        # the PUT for another user_id is 401/403/404 by auth, not by scope).
         async with gw.client(user_token) as user:
             denied = await user.get("/admin/users")
             assert denied.status_code in (401, 403)
@@ -162,7 +162,7 @@ async def test_master_toggles_another_users_skill(tmp_path: Path):
 
         gw.fake_calls.clear()
         async with gw.client(user_token) as user:
-            await stream_chat(user, "turno do usuário admin-off", model="platform-test")
+            await stream_chat(user, "admin-off user turn", model="platform-test")
         assert all("brainstorm" not in p for p in _system_prompts(gw))
     finally:
         await _stop_gateway(gw)

@@ -485,9 +485,9 @@ async def clear_session_context(
         raise HTTPException(
             status_code=409, detail="a turn is running in this session — stop it first"
         )
-    # Marca "clearing" até a rotação terminar: um turno que comece no meio
-    # (chat_stream/turn_launcher) é recusado com 409 reason=session_clearing.
-    # Sem await entre o check acima e o mark, então não há janela.
+    # Mark "clearing" until the rotation finishes: a turn that starts in the middle
+    # (chat_stream/turn_launcher) is refused with 409 reason=session_clearing.
+    # No await between the check above and the mark, so there is no window.
     if not begin_clearing(session_id):
         raise HTTPException(
             status_code=409,
@@ -568,11 +568,11 @@ async def _clear_session_context(
     from ...agent.loop.parts_index import index_session_memory
     from ...agent.loop.summarize import persist_session_summary, redact_secrets
 
-    # A nota é persistente e re-injetada: o texto do LLM também passa pelo
-    # redator (o transcript já foi redigido antes de ir ao summarizer).
+    # The note is persistent and re-injected: the LLM text also goes through the
+    # redactor (the transcript was already redacted before going to the summarizer).
     summary = redact_secrets(summary)
     await asyncio.to_thread(persist_session_summary, new.id, summary)
-    # Indexa a nota para que history_recall (search) a encontre.
+    # Index the note so history_recall (search) finds it.
     await asyncio.to_thread(index_session_memory, new.id, summary)
 
     # ── rotate the owner's pointer, then archive the outgoing session ──────
@@ -705,7 +705,7 @@ async def get_session_usage(
     if model:
         cost, cost_status = estimate_cost(model, input_tokens=in_tok, output_tokens=out_tok)
 
-    # Conta compartilhada com o evento SSE `context` (services/context_usage).
+    # Count shared with the SSE `context` event (services/context_usage).
     ctx = await compute_context_usage(store, session_id, model, updated_at)
 
     return {
@@ -868,10 +868,10 @@ async def set_message_feedback(
 
 
 def _journal_removed(session_id: str, removed: list, reason: str) -> None:
-    """Arquiva (.parts + FTS) as mensagens que truncate/rollback vão remover.
+    """Archives (.parts + FTS) the messages that truncate/rollback will remove.
 
-    Mesmo diário da sumarização, então ``history_recall`` ainda as encontra.
-    Best-effort — nunca bloqueia a operação —, mas falha é logada.
+    Same journal as summarization, so ``history_recall`` still finds them.
+    Best-effort — never blocks the operation —, but failures are logged.
     """
     if not removed:
         return

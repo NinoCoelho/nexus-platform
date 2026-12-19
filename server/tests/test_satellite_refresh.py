@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Tier B: access curto + refresh rotativo do satélite (gateway real)."""
+"""Tier B: short access + rotating refresh for the satellite (real gateway)."""
 
 from __future__ import annotations
 
@@ -67,7 +67,7 @@ async def test_refresh_flow_rotation_reuse_and_revocation(tmp_path: Path):
         master = await _master_token(gw)
         utok = await _user(gw, master, "refresh@corp.com")
         async with gw.client(utok) as user:
-            # cliente antigo (sem `refresh`): token permanente, sem campos novos
+            # old client (without `refresh`): permanent token, no new fields
             old = await _pair(gw, user, refresh=False)
             assert "refresh_token" not in old
             assert _device_row(gw, old["device_id"])["access_expires_at"] is None
@@ -75,38 +75,38 @@ async def test_refresh_flow_rotation_reuse_and_revocation(tmp_path: Path):
             p = await _pair(gw, user, refresh=True)
             row = _device_row(gw, p["device_id"])
             assert p["expires_in"] > 0 and row["access_expires_at"] and row["refresh_hash"]
-            assert p["refresh_token"] not in (row["refresh_hash"] or "")  # só hash no banco
-            assert row["expires_at"] is None  # a janela de pareamento não se aplica
+            assert p["refresh_token"] not in (row["refresh_hash"] or "")  # only the hash in the database
+            assert row["expires_at"] is None  # the pairing window does not apply
 
-            # access vale no WS; vencido => recusado
+            # access is valid on the WS; expired => refused
             ack = await _hello(gw, p["device_token"], p["device_id"])
             assert ack["type"] == "hello_ack"
             _set(gw, p["device_id"], access_expires_at=_ago(5))
             with pytest.raises(Exception):  # noqa: B017 — handshake recusado (4401)
                 await _hello(gw, p["device_token"], p["device_id"])
 
-            # refresh troca o par; o access novo volta a valer
+            # refresh swaps the pair; the new access is valid again
             r1 = await _refresh(gw, p["device_id"], p["refresh_token"])
             assert r1.status_code == 200, r1.text
             n1 = r1.json()
             assert n1["device_token"] != p["device_token"] and n1["refresh_token"] != p["refresh_token"]
             assert (await _hello(gw, n1["device_token"], p["device_id"]))["type"] == "hello_ack"
 
-            # o access velho não ressuscita
+            # the old access does not come back to life
             with pytest.raises(Exception):  # noqa: B017
                 await _hello(gw, p["device_token"], p["device_id"])
 
-            # anterior dentro da graça (resposta perdida) => novo par, sem revogar
+            # previous one within the grace period (lost response) => new pair, no revocation
             r2 = await _refresh(gw, p["device_id"], p["refresh_token"])
             assert r2.status_code == 200, r2.text
             n2 = r2.json()
 
-            # reuso do anterior (n1) FORA da graça => revoga o device inteiro
+            # reuse of the previous one (n1) OUTSIDE the grace period => revokes the whole device
             _set(gw, p["device_id"], refresh_rotated_at=_ago(3600))
             bad = await _refresh(gw, p["device_id"], n1["refresh_token"])
             assert bad.status_code == 401
             assert _device_row(gw, p["device_id"])["revoked_at"]
-            # e o refresh legítimo mais recente também morre (família comprometida)
+            # and the most recent legitimate refresh dies too (compromised family)
             assert (await _refresh(gw, p["device_id"], n2["refresh_token"])).status_code == 401
             with pytest.raises(Exception):  # noqa: B017
                 await _hello(gw, n2["device_token"], p["device_id"])
@@ -120,7 +120,7 @@ async def test_refresh_flow_rotation_reuse_and_revocation(tmp_path: Path):
             _set(gw, q["device_id"], refresh_expires_at=_ago(5))
             assert (await _refresh(gw, q["device_id"], q["refresh_token"])).status_code == 401
 
-            # revogação pelo dono: refresh deixa de funcionar
+            # revocation by the owner: refresh stops working
             s = await _pair(gw, user, refresh=True)
             assert (await user.delete(f"/api/satellite/devices/{s['device_id']}")).json() == {"revoked": True}
             assert (await _refresh(gw, s["device_id"], s["refresh_token"])).status_code == 401

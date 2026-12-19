@@ -53,10 +53,10 @@ function looksFailed(result: string): boolean {
 }
 
 /**
- * Histórico do servidor → mensagens da tela, no mesmo formato do stream ao vivo:
- * **um balão de assistente por turno** (tudo entre duas falas do usuário), com
- * as ferramentas na linha do tempo e os trechos de texto na ordem em que saíram.
- * `seq`, fixado e feedback ficam os da última mensagem do turno — a resposta.
+ * Server history → on-screen messages, in the same format as the live stream:
+ * **one assistant bubble per turn** (everything between two user turns), with
+ * the tools on the timeline and the text pieces in the order they came out.
+ * `seq`, pinned and feedback stay those of the last message of the turn — the answer.
  */
 export function historyToThread(rows: HistoryRow[]): { messages: Msg[]; dropped: number } {
   const resultOf = new Map<string, string>();
@@ -68,8 +68,8 @@ export function historyToThread(rows: HistoryRow[]): { messages: Msg[]; dropped:
 
   const out: Msg[] = [];
   let turn: Msg | null = null;
-  // Perguntas sem nenhuma resposta em texto no turno (a compactação guardou a pergunta
-  // e descartou a resposta): ficam fora da tela, o divisor de resumo as representa.
+  // Questions with no text answer in the turn (compaction kept the question
+  // and dropped the answer): left off the screen, the summary divider represents them.
   const answered = new Set<Msg>();
   let current: Msg | null = null;
 
@@ -123,7 +123,7 @@ export function historyToThread(rows: HistoryRow[]): { messages: Msg[]; dropped:
     const m = out[i];
     if (m.role === "user" && m !== lastUser && !answered.has(m)) {
       dropped++;
-      // leva junto o balão de ferramentas desse turno, se houver
+      // carries along that turn tool bubble, if any
       if (out[i + 1]?.role === "assistant" && !out[i + 1].content) i++;
       continue;
     }

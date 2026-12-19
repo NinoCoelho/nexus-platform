@@ -3,11 +3,11 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Modo ausente — o dono aprova/nega pelo gateway as confirmações do desktop do satélite.
+"""Away mode — the owner approves/denies the satellite desktop's confirmations through the gateway.
 
-Aprovar exige a SENHA da conta a cada vez (reauthenticate, mesmo orçamento de tentativas
-do login); negar e parar (`desktop-halt`) não pedem senha: pará-lo deve ser fácil.
-Tudo é só do dono: id/dispositivo de outro usuário = 404.
+Approving requires the account PASSWORD every time (reauthenticate, same attempt budget
+as login); denying and stopping (`desktop-halt`) do not ask for a password: stopping it must be easy.
+Everything is owner-only: another user's id/device = 404.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ class DecidePayload(BaseModel):
 
 
 def _owner(request: Request) -> tuple[Any, Any]:
-    """Principal + plataforma, exigindo can_satellite e can_desktop (como o dispatch)."""
+    """Principal + platform, requiring can_satellite and can_desktop (like the dispatch)."""
     principal = ext._principal(request)
     platform = request.app.state.platform
     user = platform.store.get_user(principal.user_id)
@@ -101,7 +101,7 @@ async def decide_approval(approval_id: str, payload: DecidePayload, request: Req
         raise ApiProblem(400, "decision must be approve or deny", code="invalid_decision")
     st = platform.store
     row = store_fn.get(st, uid, approval_id)
-    if row is None:  # inexistente e de outro usuário são indistinguíveis
+    if row is None:  # nonexistent and another user's are indistinguishable
         raise ApiProblem(404, "approval not found", code="approval_not_found")
     store_fn.expire_stale(st, uid)
     row = store_fn.get(st, uid, approval_id) or row
@@ -115,13 +115,13 @@ async def decide_approval(approval_id: str, payload: DecidePayload, request: Req
         raise ApiProblem(409, "device offline", code="device_offline")
     approve = payload.decision == "approve"
     if approve:
-        # senha SEMPRE; erro e limite de tentativas são os do login (não vaza qual parte falhou)
+        # password ALWAYS; error and attempt limit are the login's (does not leak which part failed)
         platform.auth.reauthenticate(uid, payload.password)
     user = st.get_user(uid) or {}
     decided_by = str(user.get("email") or user.get("name") or uid)
     status = "remote_approved" if approve else "remote_denied"
     if not store_fn.decide(st, uid, approval_id, status, decided_by):
-        # perdeu a corrida (outra decisão ou venceu agora): nenhum frame sai
+        # lost the race (another decision, or it won just now): no frame goes out
         again = store_fn.get(st, uid, approval_id) or row
         if again["status"] == "expired" or (again["status"] == "pending"):
             store_fn.expire_stale(st, uid)

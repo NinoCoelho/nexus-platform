@@ -3,11 +3,11 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Seção "Skills" do diálogo de configurações.
+// "Skills" section of the settings dialog.
 //
-// Busca o catálogo de skills por conta própria — a seção só monta quando
-// fica ativa (effect de mount). Lista com busca/filtro por tag, gaveta de
-// detalhe, editor, assistente de criação e importar/exportar.
+// Fetches the skills catalog on its own — the section only mounts when
+// it becomes active (mount effect). List with search/tag filter, detail
+// drawer, editor, creation wizard and import/export.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, Download, Plus, Sparkles, Upload } from "lucide-react";

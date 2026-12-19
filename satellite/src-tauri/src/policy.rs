@@ -3,18 +3,18 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! Políticas locais: allowlist de caminhos e regra de confirmação.
+//! Local policies: path allowlist and confirmation rule.
 
 use serde::Serialize;
 use std::path::{Component, Path, PathBuf};
 
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum PathError {
-    #[error("nenhuma pasta liberada: adicione uma em Configurações")]
+    #[error("no allowed folder: add one in Settings")]
     NoRoots,
-    #[error("caminho fora das pastas liberadas: {0}")]
+    #[error("path outside the allowed folders: {0}")]
     Outside(String),
-    #[error("caminho inválido: {0}")]
+    #[error("invalid path: {0}")]
     Invalid(String),
 }
 
@@ -27,7 +27,7 @@ pub fn expand_home(p: &str) -> PathBuf {
     PathBuf::from(p)
 }
 
-/// Normaliza `.` e `..` lexicalmente (sem tocar o disco).
+/// Normalizes `.` and `..` lexically (without touching the disk).
 fn lexical_normalize(p: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for c in p.components() {
@@ -42,8 +42,8 @@ fn lexical_normalize(p: &Path) -> PathBuf {
     out
 }
 
-/// Canonicaliza o ancestral existente mais profundo (resolve symlinks) e
-/// reanexa o restante — assim `resolve` funciona também para arquivos novos.
+/// Canonicalizes the deepest existing ancestor (resolves symlinks) and
+/// re-attaches the remainder — so `resolve` also works for new files.
 fn canonicalize_lenient(p: &Path) -> std::io::Result<PathBuf> {
     let mut existing = p.to_path_buf();
     let mut tail: Vec<std::ffi::OsString> = Vec::new();
@@ -70,8 +70,8 @@ fn canonicalize_lenient(p: &Path) -> std::io::Result<PathBuf> {
 #[derive(Debug, Clone, Default)]
 pub struct PathPolicy {
     roots: Vec<PathBuf>,
-    /// Subárvores SEMPRE proibidas, mesmo dentro de uma pasta liberada (a pasta de dados do próprio
-    /// satélite: aprovações, auditoria, política).
+    /// Subtrees ALWAYS forbidden, even inside an allowed folder (the satellite's own data folder:
+    /// approvals, audit, policy).
     deny: Vec<PathBuf>,
 }
 
@@ -93,8 +93,8 @@ impl PathPolicy {
         &self.roots
     }
 
-    /// Resolve `path` (relativo a `base`, se houver) e garante que fica DENTRO
-    /// de uma pasta liberada, mesmo via `..` ou symlink.
+    /// Resolves `path` (relative to `base`, if any) and ensures it stays INSIDE
+    /// an allowed folder, even via `..` or symlink.
     pub fn resolve(&self, path: &str, base: Option<&Path>) -> Result<PathBuf, PathError> {
         if self.roots.is_empty() {
             return Err(PathError::NoRoots);
@@ -127,9 +127,9 @@ impl PathPolicy {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConfirmReason {
-    /// Bridge §7: enfileirada offline / parkada > 120 s. NUNCA dispensável.
+    /// Bridge §7: queued offline / parked > 120 s. NEVER dismissible.
     Parked,
-    /// Configuração local estrita (`confirm_live_mutable`). Dispensável por pasta.
+    /// Strict local configuration (`confirm_live_mutable`). Dismissible per folder.
     LocalStrict,
 }
 
@@ -137,19 +137,19 @@ pub const PARK_CONFIRM_SECS: i64 = 120;
 
 pub struct ConfirmInput {
     pub mutable: bool,
-    /// A chamada veio de `pending_dequeue` (enfileirada com o satélite offline).
+    /// The call came from `pending_dequeue` (queued while the satellite was offline).
     pub from_pending: bool,
     pub parked_seconds: Option<i64>,
     pub server_requires: bool,
     pub confirm_live_mutable: bool,
-    /// Pasta (cwd efetivo) já marcada como "sempre nesta pasta".
+    /// Folder (effective cwd) already marked as "always in this folder".
     pub folder_trusted: bool,
-    /// Modo sem supervisão: não há ninguém para confirmar chamadas ao vivo.
+    /// Unattended mode: nobody is there to confirm live calls.
     pub unattended: bool,
 }
 
 /// `requires_confirmation = mutable AND (offline_queued OR parked > 120s)` (§7),
-/// mais a camada local estrita. Read-only nunca confirma.
+/// plus the strict local layer. Read-only never confirms.
 pub fn needs_confirmation(i: &ConfirmInput) -> Option<ConfirmReason> {
     if !i.mutable {
         return None;
@@ -157,19 +157,19 @@ pub fn needs_confirmation(i: &ConfirmInput) -> Option<ConfirmReason> {
     if i.from_pending || i.server_requires || i.parked_seconds.is_some_and(|s| s > PARK_CONFIRM_SECS) {
         return Some(ConfirmReason::Parked);
     }
-    // Sem supervisão a camada estrita não tem a quem perguntar: o limite passa a ser só a
-    // allowlist de pastas (aplicada por cada tool). A fila offline (acima) segue SEM exceção.
+    // Without supervision the strict layer has nobody to ask: the limit becomes just the
+    // folder allowlist (enforced by each tool). The offline queue (above) still has NO exception.
     if i.confirm_live_mutable && !i.folder_trusted && !i.unattended {
         return Some(ConfirmReason::LocalStrict);
     }
     None
 }
 
-/// Mutabilidade efetiva: o catálogo marca; para as tools cujo `action` o
-/// satélite define, a classificação local por ação é a autoridade (§14: no
-/// `terminal_job` só o `start` é mutável).
-/// Chamadas que comprovadamente NÃO alteram o computador. Decisão LOCAL (o modo só leitura não
-/// confia no `mutable` do frame): tudo fora desta lista é tratado como escrita.
+/// Effective mutability: the catalog flags it; for tools whose `action` the
+/// satellite defines, the local per-action classification is the authority (§14: in
+/// `terminal_job` only `start` is mutable).
+/// Calls that provably do NOT alter the computer. LOCAL decision (read-only mode does not
+/// trust the frame's `mutable`): everything outside this list is treated as a write.
 pub fn is_read_only_call(tool: &str, args: &serde_json::Value) -> bool {
     let action = args.get("action").and_then(|a| a.as_str()).unwrap_or("");
     match tool {
@@ -186,8 +186,8 @@ pub fn effective_mutable(tool: &str, args: &serde_json::Value) -> bool {
         "terminal_job" => action == "start",
         "filesystem" => !matches!(action, "read" | "list" | "stat"),
         "net_check" | "sys_check" | "delegate_status" => false,
-        // terminal, browser, agent_delegate, site_credentials… e qualquer tool futura: a classificação
-        // é LOCAL e conservadora. O `mutable` do frame (vem do servidor) nunca afrouxa a política.
+        // terminal, browser, agent_delegate, site_credentials… and any future tool: the classification
+        // is LOCAL and conservative. The frame's `mutable` (comes from the server) never loosens the policy.
         _ => true,
     }
 }
@@ -214,7 +214,7 @@ mod tests {
         let mut i = inp(true);
         i.confirm_live_mutable = true;
         i.unattended = true;
-        assert_eq!(needs_confirmation(&i), None, "ao vivo roda sem perguntar");
+        assert_eq!(needs_confirmation(&i), None, "live runs without asking");
         i.from_pending = true;
         assert_eq!(needs_confirmation(&i), Some(ConfirmReason::Parked), "fila offline continua exigindo");
         i.from_pending = false;
@@ -274,13 +274,13 @@ mod tests {
         assert!(!is_read_only_call("filesystem", &json!({})));
         assert!(!is_read_only_call("terminal_job", &json!({"action":"stop"})));
         assert!(!is_read_only_call("terminal_job", &json!({"action":"start"})));
-        // um shell não é provável de ser só leitura, mesmo que o servidor diga `mutable:false`
+        // a shell is not likely to be read-only, even if the server says `mutable:false`
         assert!(!is_read_only_call("terminal", &json!({"command":"ls"})));
         assert!(!is_read_only_call("browser", &json!({})));
         assert!(!is_read_only_call("coisa_nova", &json!({})));
         assert!(!effective_mutable("net_check", &json!({})));
         assert!(is_read_only_call("sys_check", &json!({"action":"top"})) && !effective_mutable("sys_check", &json!({})));
-        // o servidor dizer `mutable:false` não pode afrouxar nada: as tools de risco são sempre mutáveis
+        // the server saying `mutable:false` cannot loosen anything: risky tools are always mutable
         for t in ["terminal", "browser", "agent_delegate", "site_credentials", "desktop_observe", "tool_nova"] {
             assert!(effective_mutable(t, &json!({})), "{t}");
         }
@@ -307,7 +307,7 @@ mod tests {
         for p in [data.to_str().unwrap().to_string(), data.join("scripts.json").to_string_lossy().into_owned(), data.join("novo/arquivo").to_string_lossy().into_owned()] {
             assert!(matches!(pol.resolve(&p, None), Err(PathError::Outside(_))), "{p}");
         }
-        // `..` e symlink para dentro da pasta negada também
+        // `..` and symlink into the denied folder too
         assert!(pol.resolve(root.join("proj/../.local/share/nexus-satellite/audit.log").to_str().unwrap(), None).is_err());
         #[cfg(unix)]
         {
@@ -335,7 +335,7 @@ mod tests {
         assert!(matches!(pol.resolve("sub/../../fora", Some(&root)), Err(PathError::Outside(_))));
         #[cfg(unix)]
         assert!(matches!(pol.resolve("link/x.txt", Some(&root)), Err(PathError::Outside(_))));
-        // prefixo "irmão" não passa: /proj-evil não está dentro de /proj
+        // "sibling" prefix does not pass: /proj-evil is not inside /proj
         let evil = dir.path().join("proj-evil");
         std::fs::create_dir_all(&evil).unwrap();
         assert!(matches!(pol.resolve(evil.to_str().unwrap(), None), Err(PathError::Outside(_))));

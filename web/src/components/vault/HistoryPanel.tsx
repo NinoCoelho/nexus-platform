@@ -13,7 +13,7 @@ type Commit = { sha: string; timestamp: number; message: string; action: string 
 type Status = { enabled?: boolean };
 
 
-/** Histórico git do arquivo (opt-in no engine): lista versões e desfaz a última. */
+/** File git history (opt-in in the engine): lists versions and undoes the last one. */
 export default function HistoryPanel({
   open, path, onClose, onRestored,
 }: { open: boolean; path: string; onClose: () => void; onRestored: () => void }) {

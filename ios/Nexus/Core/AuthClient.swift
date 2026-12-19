@@ -5,7 +5,7 @@
 
 import Foundation
 
-/// Resultado de `POST /auth/login` no gateway.
+/// Result of `POST /auth/login` on the gateway.
 struct LoginResult: Equatable {
     var token: String
     var expiresAt: Date?
@@ -19,7 +19,7 @@ enum AuthError: LocalizedError, Equatable {
     case unreachable(String)
     case server(Int)
     case malformed
-    /// O servidor revogou este aparelho (ou o QR já foi usado / venceu).
+    /// The server revoked this device (or the QR was already used / expired).
     case deviceRevoked
     case pairingInvalid
 
@@ -36,7 +36,7 @@ enum AuthError: LocalizedError, Equatable {
     }
 }
 
-/// Fala com as rotas `/auth/*` do gateway (fora de `/api`).
+/// Talks to the gateway's `/auth/*` routes (outside `/api`).
 struct AuthClient {
     var session: URLSession
 
@@ -88,7 +88,7 @@ struct AuthClient {
         )
     }
 
-    // MARK: Pareamento por QR (`/mobile/*`, sem senha no aparelho)
+    // MARK: QR pairing (`/mobile/*`, no password on the device)
 
     struct PairResult: Equatable {
         var deviceToken: String
@@ -123,7 +123,7 @@ struct AuthClient {
         }
     }
 
-    /// `POST /mobile/pair`: troca o código do QR por um token de dispositivo + JWT curto.
+    /// `POST /mobile/pair`: exchanges the QR code for a device token + short-lived JWT.
     func pair(server: URL, code: String, name: String, version: String) async throws -> PairResult {
         let (data, status) = try await postJSON(server, "mobile/pair", PairBody(code: code, name: name, client_version: version))
         switch status {
@@ -142,7 +142,7 @@ struct AuthClient {
         )
     }
 
-    /// `POST /mobile/device-token`: renovação silenciosa do JWT. 401 = aparelho revogado.
+    /// `POST /mobile/device-token`: silent JWT renewal. 401 = device revoked.
     func renew(server: URL, deviceToken: String, version: String) async throws -> String {
         let (data, status) = try await postJSON(server, "mobile/device-token", DeviceBody(device_token: deviceToken, client_version: version))
         switch status {
@@ -154,14 +154,14 @@ struct AuthClient {
         return r.token
     }
 
-    /// Melhor esforço: "Sair" revoga este aparelho no servidor.
+    /// Best effort: "Sign out" revokes this device on the server.
     func unpair(server: URL, deviceToken: String) async {
         _ = try? await postJSON(server, "mobile/unpair", DeviceBody(device_token: deviceToken, client_version: ""))
     }
 
     private struct MeReply: Decodable { var language: String? }
 
-    /// `GET /auth/me`: idioma da conta (`pt`|`en`|`es`; nil = seguir o aparelho).
+    /// `GET /auth/me`: account language (`pt`|`en`|`es`; nil = follow the device).
     func accountLanguage(server: URL, token: String) async throws -> String? {
         var req = URLRequest(url: server.appendingPathComponent("auth/me"))
         req.setValue("ios", forHTTPHeaderField: "X-Nexus-Client")
@@ -179,7 +179,7 @@ struct AuthClient {
         return reply.language
     }
 
-    /// Melhor esforço: revoga a sessão no servidor. Falha de rede não impede o logout local.
+    /// Best effort: revokes the session on the server. A network failure does not block the local logout.
     func logout(server: URL, token: String) async {
         var req = URLRequest(url: server.appendingPathComponent("auth/logout"))
         req.httpMethod = "POST"
@@ -193,7 +193,7 @@ struct AuthClient {
         if let d = f.date(from: s) { return d }
         f.formatOptions = [.withInternetDateTime]
         if let d = f.date(from: s) { return d }
-        // Python isoformat sem fuso ("2026-12-15T10:00:00.123456") — assume UTC.
+        // Python isoformat without timezone ("2026-12-15T10:00:00.123456") — assume UTC.
         let g = DateFormatter()
         g.locale = Locale(identifier: "en_US_POSIX")
         g.timeZone = TimeZone(identifier: "UTC")

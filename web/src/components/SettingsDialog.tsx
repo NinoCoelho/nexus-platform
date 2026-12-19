@@ -3,11 +3,11 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Configurações do usuário — shell extensível de seções.
+// User settings — extensible shell of sections.
 //
-// Ponto de entrada estável do diálogo (props open/onClose — App.tsx não
-// muda). O layout e as seções vivem em settings/SettingsShell.tsx: lá
-// fica o array de seções, e crescer = acrescentar uma entrada.
+// Stable entry point of the dialog (props open/onClose — App.tsx does not
+// change). The layout and sections live in settings/SettingsShell.tsx: the
+// sections array is there, and growing = adding an entry.
 
 import "../styles/settings.css";
 import { SettingsShell } from "./settings/SettingsShell";

@@ -3,9 +3,9 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Legenda quieta sob a última resposta do assistente: modelo, origem da
-// escolha, raciocínio efetivo, custo estimado, tentativas — e o menu
-// "tentar de novo ▾" (retry-with). Só existe quando o `done` trouxe `routing`.
+// Quiet caption under the latest assistant answer: model, origin of the
+// choice, effective reasoning, estimated cost, attempts — and the
+// "try again ▾" menu (retry-with). Only exists when `done` carried `routing`.
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, TrendingUp } from "lucide-react";

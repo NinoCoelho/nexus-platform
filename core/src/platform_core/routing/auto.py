@@ -75,8 +75,8 @@ _REASONING_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Pedido de controlar/ver a tela do computador do usuário (en/pt/es). Específico de propósito:
-# "screen" solto aparece em conversa de código. Só vale com `can_desktop` (ver ``classify_turn``).
+# Request to control/see the user's computer screen (en/pt/es). Deliberately specific:
+# a bare "screen" shows up in code conversations. Only applies with `can_desktop` (see ``classify_turn``).
 _DESKTOP_RE = re.compile(
     r"\b(my (screen|desktop)|on (my|the) (mac|computer|pc|desktop|screen)|screenshot|take control|"
     r"click (on|the)\b|control (my|the) (computer|mouse|desktop)|"
@@ -117,8 +117,8 @@ def classify_turn(
     types = attachment_types or []
     if has_attachments and "image" in types:
         return "vision"
-    # Controle do desktop precisa de vision: com `can_desktop`, um pedido de tela (ou uma sessão
-    # que já usou o desktop, para "agora clique em salvar") roteia como turno de vision.
+    # Desktop control needs vision: with `can_desktop`, a screen request (or a session
+    # that already used the desktop, for "now click save") routes as a vision turn.
     if desktop_enabled and (desktop_session or _DESKTOP_RE.search(message)):
         return "vision"
 

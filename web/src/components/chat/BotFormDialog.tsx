@@ -16,15 +16,15 @@ import { COLOR_SET, COLOR_SOFT, COLOR_STRONG, ICON_SET, IconByName, type BotItem
 export type BotForm = {
   name: string; persona: string; icon: string; color: string;
   description: string;
-  /** "" = padrão da conta | "strategy:<id>" | nome do modelo. */
+  /** "" = account default | "strategy:<id>" | model name. */
   model: string;
 };
 const EMPTY: BotForm = { name: "", persona: "", icon: "Bot", color: COLOR_SET[1], description: "", model: "" };
 
-/** Diálogo de criar/editar bot (nome, persona em markdown, ícone e cor). */
+/** Create/edit bot dialog (name, markdown persona, icon and color). */
 export function BotFormDialog({ open, bot, onClose, onSubmit }: {
   open: boolean;
-  /** Bot em edição; null = criando. */
+  /** Bot being edited; null = creating. */
   bot: BotItem | null;
   onClose: () => void;
   onSubmit: (form: BotForm) => void;

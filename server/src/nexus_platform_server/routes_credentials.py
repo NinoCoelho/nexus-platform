@@ -3,13 +3,13 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Service credentials (§7.1) — API keys/tokens/logins de serviço, escopos
-``org`` (master) e ``user`` (privado), com grants por usuário/plano/skill.
+"""Service credentials (§7.1) — service API keys/tokens/logins, scopes
+``org`` (master) and ``user`` (private), with grants per user/plan/skill.
 
-Valores são **write-only por construção** (invariante nº 15): nunca
-retornados por API — nem ao master; a listagem devolve só metadados. A
-resolução acontece server-side no spawn do worker (supervisor injeta o set
-entitulado no env, memory-only, referência por nome).
+Values are **write-only by construction** (invariant no. 15): never
+returned by the API — not even to the master; listing returns only metadata.
+Resolution happens server-side at worker spawn (supervisor injects the
+entitled set into the env, memory-only, reference by name).
 """
 
 from __future__ import annotations
@@ -74,13 +74,13 @@ def _origin_of(cred: dict[str, Any]) -> str:
     return "org"
 
 
-# ---- superfície do usuário -------------------------------------------------
+# ---- user surface -------------------------------------------------
 
 
 @user_router.get("")
 def list_my_credentials(request: Request) -> list[dict[str, Any]]:
-    """Metadados das credenciais que o turno do usuário resolve: privadas +
-    org concedidas a ele (direto/plano) + org concedidas a skills (§7.1)."""
+    """Metadata of the credentials the user's turn resolves: private +
+    org ones granted to them (direct/plan) + org ones granted to skills (§7.1)."""
     platform = request.app.state.platform
     principal = _principal(request)
     user = platform.store.get_user(principal.user_id)
@@ -100,7 +100,7 @@ def list_my_credentials(request: Request) -> list[dict[str, Any]]:
 
 @user_router.post("", status_code=201)
 def create_my_credential(payload: CredentialPayload, request: Request) -> dict[str, Any]:
-    """Cria credencial PRIVADA do usuário (para as skills dele — §7.1)."""
+    """Creates a PRIVATE user credential (for their skills — §7.1)."""
     platform = request.app.state.platform
     principal = _principal(request)
     if payload.kind not in _VALID_KINDS:
@@ -119,7 +119,7 @@ def create_my_credential(payload: CredentialPayload, request: Request) -> dict[s
 
 @user_router.patch("/{cred_id}")
 def update_my_credential(cred_id: str, payload: CredentialPayload, request: Request) -> dict[str, Any]:
-    """Atualiza valor/kind de credencial própria (editar substitui — §7.1)."""
+    """Updates value/kind of an own credential (editing replaces — §7.1)."""
     platform = request.app.state.platform
     principal = _principal(request)
     cred = platform.store.get_credential(cred_id)
@@ -146,7 +146,7 @@ def delete_my_credential(cred_id: str, request: Request) -> None:
     platform.store.delete_credential(cred_id)
 
 
-# ---- superfície do master (org) --------------------------------------------
+# ---- master (org) surface --------------------------------------------
 
 
 @admin_router.get("")
@@ -164,7 +164,7 @@ def list_org_credentials(request: Request) -> list[dict[str, Any]]:
 
 @admin_router.put("")
 def put_org_credential(payload: CredentialPayload, request: Request) -> dict[str, Any]:
-    """Cria/atualiza credencial org (por nome). Valor substituído, nunca lido."""
+    """Creates/updates an org credential (by name). Value replaced, never read."""
     platform = request.app.state.platform
     _master(request)
     if payload.kind not in _VALID_KINDS:
@@ -192,8 +192,8 @@ def delete_org_credential(cred_id: str, request: Request) -> None:
 
 @admin_router.put("/{cred_id}/grants")
 def set_org_grants(cred_id: str, payload: GrantsPayload, request: Request) -> dict[str, Any]:
-    """Grants da credencial org: usuários (id), planos (id) e/ou skills
-    (nome) — o master escolhe por credencial o que fizer sentido (§7.1)."""
+    """Grants of the org credential: users (id), plans (id) and/or skills
+    (name) — the master chooses per credential whatever makes sense (§7.1)."""
     platform = request.app.state.platform
     _master(request)
     cred = platform.store.get_credential(cred_id)

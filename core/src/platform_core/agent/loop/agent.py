@@ -317,7 +317,7 @@ class _StreamTurnState:
     _tool_call_counts: dict[str, int] = field(default_factory=dict)
     _call_limits: dict[str, int] = field(default_factory=dict)
     _saw_loom_error: bool = False
-    # imagens de tools (screenshots) aguardando o fim do lote para entrarem como mensagem `user`
+    # tool images (screenshots) waiting for the end of the batch to enter as a `user` message
     pending_tool_images: list[tuple[str, str, str, int, int]] = field(default_factory=list)
     restart: bool = False
     finished: bool = False
@@ -498,9 +498,9 @@ class Agent:
                     cw = int(getattr(m, "context_window", 0) or 0)
                     if cw > 0:
                         return cw
-        # Janela informada pelo host (gateway da plataforma) para qualquer
-        # modelo que o roteador possa escolher; 0 quando standalone. Antes da
-        # tabela por nome (que adivinha por substring em nomes lógicos).
+        # Window reported by the host (platform gateway) for any
+        # model the router may pick; 0 when standalone. Ahead of the
+        # by-name table (which guesses by substring on logical names).
         from ...config_file import env_llm_context_window
 
         host = env_llm_context_window()
@@ -724,7 +724,7 @@ class Agent:
             drain_pending_inputs=drain_pending_inputs,
         )
         try:
-            # Avisos da compactação pré-turno (e, no laço, da mid-turn do loom).
+            # Notices from pre-turn compaction (and, in the loop, loom's mid-turn).
             for _n in drain_turn_notices():
                 yield _n
             while st.loom_task is not None:
@@ -1302,8 +1302,8 @@ class Agent:
         answer = getattr(result, "answer", None)
         if not getattr(result, "ok", False) or getattr(result, "timed_out", False):
             return False
-        # Aceita o rótulo "Continuar" em qualquer idioma (o idioma pode mudar entre
-        # perguntar e responder).
+        # Accepts the "Continuar" label in any language (the language may change between
+        # asking and answering).
         accepted = {t("limit.continue", lg) for lg in SUPPORTED_LANGUAGES}
         if not isinstance(answer, str) or answer.strip() not in accepted:
             return False
@@ -1357,14 +1357,14 @@ class Agent:
             )
         )
 
-        # Imagem devolvida por tool (screenshot do desktop): guarda e, no fim do lote, injeta
-        # como mensagem `user` com a imagem. O encoder baixa para texto se o modelo não tem vision.
+        # Image returned by a tool (desktop screenshot): store it and, at the end of the batch, inject it
+        # as a `user` message with the image. The encoder falls back to text if the model has no vision.
         _img = tool_result_image(result_text)
         if _img:
             st.pending_tool_images.append((tc_name, *_img))
         if st.pending_tool_images and self._tool_batch_complete(st.tr.working_messages):
             wm = drop_stale_tool_images(st.tr.working_messages)
-            # só a imagem mais recente do lote fica visível
+            # only the most recent image in the batch stays visible
             name, path, mime, w, h = st.pending_tool_images[-1]
             st.pending_tool_images.clear()
             wm.append(tool_image_message(name, path, mime, w, h))

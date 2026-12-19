@@ -12,7 +12,7 @@ import { errorMessage, useT } from "../../i18n";
 
 type KbTree = { spaces: { space: string; docs: { path: string }[] }[]; can_write: boolean };
 
-/** Publica o conteúdo da nota do vault como documento da Base de Conhecimento (espaço + caminho). */
+/** Publishes the vault note content as a Knowledge Base document (space + path). */
 export default function PublishKbDialog({
   open, vaultPath, content, onClose, onPublished,
 }: { open: boolean; vaultPath: string; content: string; onClose: () => void; onPublished: (uri: string) => void }) {

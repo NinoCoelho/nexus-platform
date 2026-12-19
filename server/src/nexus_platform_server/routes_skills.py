@@ -3,18 +3,18 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""§14.1 — overrides de skills POR USUÁRIO: o usuário decide o que não quer ver.
+"""§14.1 — PER-USER skill overrides: the user decides what they don't want to see.
 
-Visibilidade = seed do deployment ∩ overrides do usuário ∩ grants org. A
-skill desligada some do catálogo do worker (não é `[unavailable]` — aquela
-fica listada com motivo; desligada não existe para o agente). O toggle é
-persistido no control plane (SQLite) e aplicado por dois caminhos: no spawn
-(`NEXUS_SKILLS_DISABLE`) e AO VIVO pelo capability-state.json (mesmo
-mecanismo das capabilities — o worker re-espelha no próximo turno).
+Visibility = deployment seed ∩ user overrides ∩ org grants. A
+switched-off skill disappears from the worker's catalog (it is not `[unavailable]` — that one
+stays listed with a reason; a switched-off one does not exist for the agent). The toggle is
+persisted in the control plane (SQLite) and applied via two paths: at spawn
+(`NEXUS_SKILLS_DISABLE`) and LIVE through capability-state.json (same
+mechanism as the capabilities — the worker re-mirrors on the next turn).
 
-API: o usuário lê/altera os PRÓPRIOS toggles; master lê/altera os de qualquer
-usuário. A lista de togglável é a união seed ∪ org concedidas — toggle de
-skill inexistente no deployment é 404 (o agente nunca vê lixo).
+API: the user reads/changes their OWN toggles; the master reads/changes those of any
+user. The togglable list is the union seed ∪ granted org — toggling a
+skill that does not exist in the deployment is a 404 (the agent never sees junk).
 """
 
 from __future__ import annotations
@@ -46,11 +46,11 @@ def _master(request: Request) -> Principal:
 
 
 def _togglable(store: Any, config: Any, user_id: str) -> list[str]:
-    """Universo togglável em 3 camadas: seed do deployment ∪ org concedidas
-    a este usuário; depois o GRUPO do usuário (user.plan_id) molda esse
-    universo — group_skills enabled=1 concede além do seed, enabled=0 nega
-    (remove); sem linhas o universo é exatamente seed ∪ grants. O override
-    individual desliga em cima disso (via _skill_view)."""
+    """Togglable universe in 3 layers: deployment seed ∪ org skills granted
+    to this user; then the user's GROUP (user.plan_id) shapes that
+    universe — group_skills enabled=1 grants beyond the seed, enabled=0 denies
+    (removes); with no rows the universe is exactly seed ∪ grants. The individual
+    override switches off on top of that (via _skill_view)."""
     seeded = [s.strip() for s in (config.seed_skills or "").split(",") if s.strip()]
     user_row = store.get_user(user_id) or {}
     eff = getattr(store, "effective_org_skills", None)
@@ -81,8 +81,8 @@ def _apply_toggle(request: Request, user_id: str, name: str, enabled: bool) -> d
     if name not in _togglable(store, config, user_id):
         raise ApiProblem(404, f"no such skill: {name}", code="skill_not_found", params={"name": name})
     store.set_skill_override(user_id, name, enabled)
-    # Vale ao vivo no próximo turno (mesmo mecanismo do capability-state.json);
-    # o worker que ainda não subiu pega o env no spawn.
+    # Applies live on the next turn (same mechanism as capability-state.json);
+    # a worker that has not come up yet picks up the env at spawn.
     supervisor = getattr(request.app.state.platform, "supervisor", None)
     if supervisor is not None:
         supervisor.refresh_capability_state(user_id)
@@ -94,10 +94,10 @@ class SkillTogglePayload(BaseModel):
 
 
 async def _engine_catalog(request: Request, user_id: str) -> list[dict[str, Any]]:
-    """Catálogo do motor (GET /skills do worker): descrição, trust, tags e
-    chaves. O gateway sombreia `GET /api/skills`, então enriquece aqui em vez
-    de deixar a rota do motor inalcançável. Best-effort: worker fora do ar →
-    lista vazia e a visão do gateway segue valendo."""
+    """Engine catalog (the worker's GET /skills): description, trust, tags and
+    keys. The gateway shadows `GET /api/skills`, so it enriches here instead
+    of leaving the engine's route unreachable. Best-effort: worker down →
+    empty list and the gateway's view still applies."""
     supervisor = getattr(request.app.state.platform, "supervisor", None)
     if supervisor is None:
         return []
@@ -112,9 +112,9 @@ async def _engine_catalog(request: Request, user_id: str) -> list[dict[str, Any]
 
 
 def _merge_catalog(view: dict[str, Any], catalog: list[dict[str, Any]], overrides: dict[str, bool]) -> dict[str, Any]:
-    """Soma metadados do motor às skills togglaveis; skills do motor fora do
-    universo togglável (criadas pelo usuário) entram com `togglable: false`
-    — o toggle delas é 404 por desenho (o agente sempre as vê)."""
+    """Adds engine metadata to the togglable skills; engine skills outside the
+    togglable universe (created by the user) come in with `togglable: false`
+    — toggling them is a 404 by design (the agent always sees them)."""
     by_name = {e["name"]: e for e in catalog}
     meta = ("description", "trust", "tags", "requires_keys", "derived_from")
     out: list[dict[str, Any]] = []
@@ -138,8 +138,8 @@ async def list_my_skills(request: Request) -> dict[str, Any]:
     return _merge_catalog(view, catalog, store.skill_overrides(principal.user_id))
 
 
-# `/{name}/enabled`, não `/{name}`: o gateway tem prioridade sobre o proxy, e
-# `PUT /api/skills/{name}` é a edição de conteúdo do motor (sombreá-la a tornava inalcançável)
+# `/{name}/enabled`, not `/{name}`: the gateway takes priority over the proxy, and
+# `PUT /api/skills/{name}` is the engine's content edit (shadowing it made it unreachable)
 @user_router.put("/{name}/enabled")
 def toggle_my_skill(name: str, payload: SkillTogglePayload, request: Request) -> dict[str, Any]:
     principal = _principal(request)

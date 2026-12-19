@@ -3,30 +3,30 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Seed das skills do worker — o catálogo que o platform_core lê de verdade.
+"""Seed of the worker skills — the catalog that platform_core actually reads.
 
-**Regra inviolável (Nino): o nexus-platform NUNCA usa a pasta `.nexus`** (nem
-``~/.nexus``, nem ``<home>/.nexus``). Só `.nexus-platform`. O seed vem SÓ de
-``core/skills`` (bundled) para ``<home>/.nexus-platform/skills`` — um único
-caminho, uma única fonte. Homes pré-existentes são corrigidas pelo próprio
-seed bundled do registry (``_seed_new_builtins`` + sync de frontmatter do
-``_sync_builtins``), nunca por leitura de dados legados.
+**Inviolable rule (Nino): nexus-platform NEVER uses the `.nexus` folder** (neither
+``~/.nexus`` nor ``<home>/.nexus``). Only `.nexus-platform`. The seed comes ONLY from
+``core/skills`` (bundled) to ``<home>/.nexus-platform/skills`` — a single
+path, a single source. Pre-existing homes are fixed by the registry's own
+bundled seed (``_seed_new_builtins`` + frontmatter sync of
+``_sync_builtins``), never by reading legacy data.
 
-BUG A (bloqueador, vivo 2026-12-13) foi consertado por três peças, TODAS
-dentro de `.nexus-platform`:
+BUG A (blocker, live 2026-12-13) was fixed by three pieces, ALL
+inside `.nexus-platform`:
 
-1. **Layout do bundle corrigido no core** — ``_BUNDLED_SKILLS_DIR`` apontava
-   cinco níveis acima (fora do repo); agora aponta ``core/skills``. É o que faz
-   o ``_seed_new_builtins`` do platform_core funcionar em homes novas.
-2. **Apontamento consistente** (spawn_env) — o gateway resolve o bundle uma
-   vez e injeta ``NEXUS_BUILTIN_SKILLS_DIR``/``NEXUS_SKILLS_DIR`` no worker;
-   o worker nunca depende de adivinhar o layout.
-3. **Sync de frontmatter** (registry) — ``requires:``/``tools:`` upstream
-   chegam em homes já semeadas por merge por chave, sem tocar o corpo.
+1. **Bundle layout fixed in the core** — ``_BUNDLED_SKILLS_DIR`` pointed
+   five levels up (outside the repo); now it points to ``core/skills``. It is what makes
+   platform_core's ``_seed_new_builtins`` work on new homes.
+2. **Consistent pointing** (spawn_env) — the gateway resolves the bundle once
+   and injects ``NEXUS_BUILTIN_SKILLS_DIR``/``NEXUS_SKILLS_DIR`` into the worker;
+   the worker never depends on guessing the layout.
+3. **Frontmatter sync** (registry) — upstream ``requires:``/``tools:``
+   reach already-seeded homes by per-key merge, without touching the body.
 
-(O git history tem uma versão deste módulo que MIGRAVA dados de
-``<home>/.nexus/skills`` — removida por violar a regra acima. Nada destrutivo
-ficou: a migração nunca apagava nada e não existe mais.)
+(The git history has a version of this module that MIGRATED data from
+``<home>/.nexus/skills`` — removed for violating the rule above. Nothing destructive
+was left: the migration never deleted anything and no longer exists.)
 """
 
 from __future__ import annotations
@@ -41,11 +41,11 @@ PLATFORM_SKILLS_SUBDIR = ".nexus-platform/skills"
 
 
 def bundled_skills_dir() -> Path | None:
-    """Onde estão as skills bundled — override de env, depois o repo.
+    """Where the bundled skills are — env override, then the repo.
 
-    O gateway roda do checkout (mesmo venv do worker, ``sys.executable -m
-    nexus_platform_worker`` com cwd = raiz do repo), então ``<repo>/core/skills``
-    é a fonte canônica em desenvolvimento e no deploy atual.
+    The gateway runs from the checkout (same venv as the worker, ``sys.executable -m
+    nexus_platform_worker`` with cwd = repo root), so ``<repo>/core/skills``
+    is the canonical source in development and in the current deploy.
     """
     override = os.environ.get("NEXUS_BUILTIN_SKILLS_DIR")
     if override:
@@ -57,5 +57,5 @@ def bundled_skills_dir() -> Path | None:
 
 
 def platform_skills_dir(home_path: str | Path) -> Path:
-    """O único diretório de skills do usuário (regra: nunca `.nexus`)."""
+    """The user's only skills directory (rule: never `.nexus`)."""
     return Path(home_path) / PLATFORM_SKILLS_SUBDIR

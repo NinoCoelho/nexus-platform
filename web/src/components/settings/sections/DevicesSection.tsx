@@ -3,9 +3,9 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Seção "Dispositivos": satélites pareados do usuário (nome, última conexão, revogar).
+// "Devices" section: the user's paired satellites (name, last connection, revoke).
 //
-// Auto-contida: busca ao montar e atualiza a cada 5 s (o estado "conectado" é vivo).
+// Self-contained: fetches on mount and refreshes every 5 s (the "connected" state is live).
 
 import { useCallback, useEffect, useState } from "react";
 
@@ -46,11 +46,11 @@ async function copyText(text: string, okMsg: string): Promise<void> {
     await navigator.clipboard.writeText(text);
     toast(okMsg, "success");
   } catch {
-    /* sem clipboard: o texto está na tela */
+    /* no clipboard: the text is on screen */
   }
 }
 
-/** Diálogo "Conectar extensão do Chrome": gera o código de uso único e mostra a contagem. */
+/** "Connect Chrome extension" dialog: generates the one-time code and shows the countdown. */
 function PairDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useT();
   const { email, password, setPassword, busy, error, pair, left, expired, stage, confirmPassword, another } =
@@ -166,7 +166,7 @@ export function DevicesSection() {
     }
   }, []);
 
-  // A lista da extensão é independente: se falhar, os satélites continuam aparecendo.
+  // The extension list is independent: if it fails, the satellites keep showing.
   const loadChrome = useCallback(async () => {
     try {
       setChrome(await fetchChromeDevices());

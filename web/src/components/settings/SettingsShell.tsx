@@ -3,10 +3,10 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Shell do diálogo de configurações — nav de seções + render da seção ativa.
+// Settings dialog shell — section nav + render of the active section.
 //
-// Ponto de extensão: crescer = acrescentar uma entrada no array SECTIONS
-// (o componente da seção busca os próprios dados; o shell não busca nada).
+// Extension point: to grow, add an entry to the SECTIONS array
+// (the section component fetches its own data; the shell fetches nothing).
 // Desktop usa nav lateral; em largura estreita a nav vira chips (CSS em
 // app.css, bloco "settings shell").
 
@@ -37,7 +37,7 @@ interface SettingsSectionEntry {
   component: ComponentType;
 }
 
-// Modelos/provedores são do admin (gateway) — não entram aqui.
+// Models/providers belong to admin (gateway) — they do not go here.
 const SECTIONS: SettingsSectionEntry[] = [
   { id: "credentials", labelKey: "settings.nav.credentials", component: CredentialsSection },
   { id: "mcp", labelKey: "settings.nav.mcp", component: McpSection },

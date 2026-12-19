@@ -1,8 +1,13 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import XCTest
 @testable import Nexus
 
 final class ChartSpecTests: XCTestCase {
-    /// Caso real: inbox/empresas/opex/setor-regiao-promissor.md (gráfico não renderizava no iPhone).
+    /// Real case: inbox/empresas/opex/setor-regiao-promissor.md (chart didn't render on iPhone).
     func testRealNoteChartFromTable() throws {
         let spec = ChartParser.parse("""
         from: table

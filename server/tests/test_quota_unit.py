@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Unit — engine de quota: mensal + gates semanais + resets (brief §7)."""
+"""Unit — quota engine: monthly + weekly gates + resets (brief §7)."""
 
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ def test_reset_releases_current_week_and_recalcs_following(tmp_path):
     result = engine.reset("u1", actor="self", now=NOW)
     assert result["released_usd"] == pytest.approx(0.20)
     assert result["resets_left"] == 0
-    # gate da semana corrente sobe para cobrir gasto + released (pool: total fixo)
+    # current week's gate rises to cover spend + released (pool: fixed total)
     snap = engine.snapshot("u1", plan, NOW)
     assert snap["week_gate_usd"] == pytest.approx(0.38)
     # semanas seguintes recalculadas: restante 0.82 / 4 semanas ≈ 0.205
@@ -97,7 +97,7 @@ def test_reset_source_extra_grows_allowance(tmp_path):
     assert result["source"] == "extra"
     snap = engine.snapshot("u3", plan3, NOW)
     assert snap["allowance_usd"] == pytest.approx(1.50)
-    # admin não consome a cota do usuário
+    # admin does not consume the user's quota
     assert snap["resets_used"] == 0
 
 
@@ -111,18 +111,18 @@ def test_unlimited_plan_has_no_gates(tmp_path):
 
 
 def test_concurrent_reservations_dont_pierce_quota(tmp_path):
-    """Duas sessões simultâneas: reservas somam antes de qualquer reconcile."""
+    """Two simultaneous sessions: reservations add up before any reconcile."""
     store, engine, plan = make_engine(tmp_path)
     store.create_plan("p5", "tight", 1.00, 100, 0, 20, "pool")
     plan5 = store.get_plan("p5")
     store.create_user("u5", "u5@x.com", "h", "user", "p5", "/tmp/h5")
-    # 8 chamadas de 0.15 reservadas 2 a 2 (est 0.15, real 0.15 — sem folga)
+    # 8 calls of 0.15 reserved 2 at a time (est 0.15, real 0.15 — no slack)
     for _ in range(3):
         assert engine.check_and_reserve("u5", plan5, 0.30, NOW).allowed
     first, second = engine.check_and_reserve("u5", plan5, 0.30, NOW), engine.check_and_reserve(
         "u5", plan5, 0.30, NOW
     )
-    # 0.90 consumido + 0.30 + 0.30 > 1.00 ⇒ pelo menos a segunda nega
+    # 0.90 consumed + 0.30 + 0.30 > 1.00 ⇒ at least the second denies
     assert first.allowed != second.allowed or first.allowed is False
     engine.reconcile("u5", 0.30, 0.30, model="m", now=NOW)
     engine.reconcile("u5", 0.30, 0.30, model="m", now=NOW)

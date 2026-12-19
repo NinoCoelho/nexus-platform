@@ -30,7 +30,7 @@ W = [
     {"id": "por-cli", "title": "Por cliente", "viz_type": "bar",
      "query": "SELECT c, SUM(v) AS s FROM pedidos p JOIN \"clientes\" ON clientes.id = p.id GROUP BY c",
      "query_tables": ["./pedidos.csv", "clientes.csv"], "size": "lg"},
-    {"id": "amb", "title": "Ambíguo", "viz_type": "table",
+    {"id": "amb", "title": "Ambiguous", "viz_type": "table",
      "query": "WITH pedidos AS (SELECT 1 AS a) SELECT * FROM pedidos", "query_tables": ["pedidos.csv"]},
     {"id": "sem", "title": "Sem tabelas", "viz_type": "table", "query": "SELECT 1"},
     {"id": "fora", "title": "Fora", "viz_type": "table", "query": "SELECT * FROM x",

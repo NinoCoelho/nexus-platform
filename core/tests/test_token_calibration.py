@@ -3,8 +3,8 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""A calibração do estimador só vale para turnos de UMA chamada LLM: o
-``input_tokens`` do evento ``done`` é a soma de todas as chamadas do turno."""
+"""Estimator calibration only applies to turns with ONE LLM call: the
+``input_tokens`` of the ``done`` event is the sum of all calls in the turn."""
 
 from __future__ import annotations
 

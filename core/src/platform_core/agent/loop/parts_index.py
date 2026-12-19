@@ -40,7 +40,7 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
-# ``reason`` das linhas que indexam a nota de memória (e não um registro .parts).
+# ``reason`` of the rows that index the memory note (and not a .parts record).
 _MEMORY_REASON = "session_memory"
 
 # Live SessionStore, injected at server startup (same pattern as
@@ -152,12 +152,12 @@ def index_record(session_id: str, path: Path | str, line_no: int, record: dict) 
 
 
 def index_session_memory(session_id: str, text: str) -> None:
-    """Indexa a nota de memória da sessão (``.session-memory/{sid}.md``).
+    """Index the session's memory note (``.session-memory/{sid}.md``).
 
-    Sem isso o resumo do clear-context só chegava ao agente injetado na sessão
-    sucessora; a busca do ``history_recall`` não o achava. Linha única por
-    sessão (reindexar substitui): ``line_no=0`` marca "nota", e a busca devolve
-    o ref ``memory:{sid}`` (``history_recall get`` relê o arquivo). Best-effort.
+    Without this the clear-context summary only reached the agent injected into the
+    successor session; ``history_recall`` search didn't find it. A single row per
+    session (reindexing replaces): ``line_no=0`` marks "note", and search returns
+    the ``memory:{sid}`` ref (``history_recall get`` re-reads the file). Best-effort.
     """
     db = _db()
     if db is None or not (text or "").strip():

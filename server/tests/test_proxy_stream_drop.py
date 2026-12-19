@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Worker cai no meio de um stream proxied (reinício forçado): sem exceção no ASGI."""
+"""Worker dies in the middle of a proxied stream (forced restart): no exception in ASGI."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from nexus_platform_server import proxy
 class _Dying(httpx.AsyncByteStream):
     async def __aiter__(self):
         yield b"event: ping\ndata: {}\n\n"
-        raise httpx.ReadError("")  # str() vazio, como no httpx real
+        raise httpx.ReadError("")  # empty str(), like the real httpx
 
 
 def _app(handler) -> FastAPI:
@@ -52,5 +52,5 @@ async def test_stream_drop_midway_ends_quietly_and_releases_stream_count():
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
         r = await c.get("/api/chat/s1/events")
     assert r.status_code == 200
-    assert b"event: ping" in r.content  # o que chegou antes da queda é entregue
-    assert app.state.handle.active_streams == 0  # não vaza o contador do worker
+    assert b"event: ping" in r.content  # what arrived before the drop is delivered
+    assert app.state.handle.active_streams == 0  # does not leak the worker's counter

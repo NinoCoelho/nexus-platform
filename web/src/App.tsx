@@ -40,7 +40,7 @@ import { ApprovalBanner } from "./components/satellite/ApprovalBanner";
 import { OPEN_DASHBOARD_EVENT } from "./components/dashboards/PublishWidgetDialog";
 import { featureAllowed, type EngineConfig } from "./components/settings/common";
 import Calendar from "./screens/Calendar";
-// Apps (painel, gráficos, tabelas) é pesado: só baixa quando o usuário abre a tela.
+// Apps (panel, charts, tables) is heavy: only downloaded when the user opens the screen.
 const Apps = lazy(() => import("./screens/Apps"));
 const Dashboards = lazy(() => import("./screens/Dashboards"));
 import Admin from "./screens/Admin";
@@ -48,14 +48,14 @@ import Sessions from "./screens/Sessions";
 import Knowledge from "./screens/Knowledge";
 import { OPEN_KB_EVENT } from "./components/kb/KbLink";
 import { applyAccountLanguage, fmtCurrency, useT } from "./i18n";
-// Mente (grafos, heartbeat, sonhos) é pesada: só baixa ao abrir.
+// Mind (graphs, heartbeat, dreams) is heavy: only downloaded on open.
 const Mente = lazy(() => import("./screens/Mente"));
 const SuggestionsInbox = lazy(() => import("./components/suggestions/SuggestionsInbox"));
 import { useSuggestionCount } from "./components/suggestions/SuggestionsInbox";
 import { NotificationsProvider } from "./components/notifications/NotificationsProvider";
 import { NotificationsHeader } from "./components/notifications/NotificationsHeader";
 import { dashboardSlug } from "./components/dashboards/model";
-// Visualizador de dashboards (/d/<slug>): tela cheia, sem o shell, funciona sem sessão.
+// Dashboard viewer (/d/<slug>): full screen, no shell, works without a session.
 const DashboardViewer = lazy(() => import("./components/dashboards/DashboardViewer"));
 
 type View =
@@ -126,7 +126,7 @@ function Shell() {
   }, []);
   const [satelliteAllowed, setSatelliteAllowed] = useState(false);
   const signedIn = view !== "loading" && view !== "auth";
-  // Permissão do grupo (can_workflows): esconde o item de menu quando não liberado.
+  // Group permission (can_workflows): hides the menu item when not granted.
   useEffect(() => {
     if (!signedIn) return;
     api<EngineConfig>("GET", "/api/config")
@@ -138,12 +138,12 @@ function Shell() {
       .catch(() => { setWorkflowsAllowed(false); setDashboardsAllowed(false); setSatelliteAllowed(false); });
   }, [signedIn]);
   const [me, setMe] = useState<Me | null>(null);
-  // Idioma da conta (null = seguir o navegador) vale assim que o perfil chega.
+  // Account language (null = follow the browser) applies as soon as the profile arrives.
   useEffect(() => { if (me) applyAccountLanguage(me.language ?? null); }, [me]);
   const [acceptToken, setAcceptToken] = useState<string | null>(null);
   const [resetToken, setResetToken] = useState<string | null>(null);
   const [collapsedPref, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1");
-  // Telas estreitas (≤620px) sempre recolhem o trilho — a preferência salva
+  // Narrow screens (≤620px) always collapse the rail — the saved preference
   // volta a valer quando a janela alarga.
   const narrow = useNarrow(620);
   const collapsed = collapsedPref || narrow;
@@ -151,17 +151,17 @@ function Shell() {
   const dragRef = useRef<{ startX: number; startW: number } | null>(null);
 
   useThemeEffect();
-  useThemeSetting(); // re-renderiza o shell quando o tema muda (ex.: em Configurações)
+  useThemeSetting(); // re-renders the shell when the theme changes (e.g. in Settings)
 
   const suggestionCount = useSuggestionCount(me !== null, view);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  // Sessão escolhida na tela de Sessões para abrir no Chat — consumida via
-  // openSessionId, com devolutiva onConsumedOpenSession (permite reabrir a
-  // mesma sessão depois; o descarte ao sair da view é a rede de segurança).
+  // Session chosen on the Sessions screen to open in Chat — consumed via
+  // openSessionId, with onConsumedOpenSession feedback (allows reopening the
+  // same session later; discarding on leaving the view is the safety net).
   const [pendingChatSession, setPendingChatSession] = useState<string | null>(null);
   const [pendingVaultPath, setPendingVaultPath] = useState<string | null>(null);
-  // Citação kb:// aberta a partir de uma resposta do chat (evento do KbLink).
+  // kb:// citation opened from a chat reply (KbLink event).
   const [pendingKbUri, setPendingKbUri] = useState<string | null>(null);
   useEffect(() => {
     const onOpenKb = (e: Event) => {
@@ -176,8 +176,8 @@ function Shell() {
     setView("chat");
   }, []);
 
-  // O id pendente vale só até o Chat montar — ao sair da view, descarta para
-  // o consumo futuro (Chat.tsx, wave-2) não reabrir uma sessão antiga.
+  // The pending id is only valid until Chat mounts — on leaving the view, discard it so
+  // future consumption (Chat.tsx, wave-2) does not reopen an old session.
   useEffect(() => {
     if (view !== "chat" && pendingChatSession) setPendingChatSession(null);
   }, [view, pendingChatSession]);
@@ -188,8 +188,8 @@ function Shell() {
 
   useEffect(() => {
     const url = new URL(window.location.href);
-    // Retorno do login "Entrar com Microsoft": código de uso único → sessão.
-    // (o JWT nunca trafega na URL; o código é apagado dela antes da troca)
+    // Return from the "Sign in with Microsoft" login: one-time code → session.
+    // (the JWT never travels in the URL; the code is erased from it before the exchange)
     const oidcCode = url.searchParams.get("oidc_code");
     if (oidcCode) {
       window.history.replaceState({}, "", url.pathname + url.hash);
@@ -227,7 +227,7 @@ function Shell() {
     api<Me>("GET", "/auth/me")
       .then((profile) => {
         setMe(profile);
-        // Link direto para um app (#/apps/<pasta>) abre direto na tela Apps.
+        // Direct link to an app (#/apps/<folder>) opens straight on the Apps screen.
         setView(window.location.hash.startsWith("#/apps") ? "apps" : "chat");
       })
       .catch(() => {
@@ -437,8 +437,8 @@ function ThemeSwitcher() {
   );
 }
 
-/** Rodapé da sidebar: avatar abre um menu com conta, gasto do mês, tema,
- * configurações e sair — tira da topbar o que não é navegação. */
+/** Sidebar footer: avatar opens a menu with account, monthly spend, theme,
+ * settings and sign out — takes non-navigation items off the topbar. */
 function UserMenu({
   me,
   collapsed,

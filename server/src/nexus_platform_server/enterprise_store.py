@@ -3,11 +3,11 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Tabelas da Fase 5 (identidade corporativa + KB), no MESMO platform.db.
+"""Phase 5 tables (corporate identity + KB), in the SAME platform.db.
 
-Fica fora de db.py de propósito: db.py é compartilhado e este módulo só
-precisa da conexão por-thread e do write_lock do PlatformStore. O schema é
-idempotente (CREATE IF NOT EXISTS) e roda no boot.
+Deliberately outside db.py: db.py is shared and this module only
+needs the per-thread connection and the write_lock of PlatformStore. The schema is
+idempotent (CREATE IF NOT EXISTS) and runs at boot.
 """
 
 from __future__ import annotations
@@ -138,7 +138,7 @@ class EnterpriseStore:
         )
 
     def pop_state(self, state: str) -> dict[str, Any] | None:
-        """Uso único: o state some ao ser consumido (anti-replay do callback)."""
+        """Single use: the state disappears once consumed (callback anti-replay)."""
         with self._s.write_lock:
             row = self._one("SELECT * FROM oidc_states WHERE state=?", (state,))
             if row:
@@ -229,14 +229,14 @@ class EnterpriseStore:
             "UPDATE user_identity SET role_managed=? WHERE user_id=?", (1 if managed else 0, user_id)
         )
 
-    # conta (users) — escritas pontuais que o db.py não expõe ------------------
+    # account (users) — one-off writes that db.py does not expose ------------------
     def set_user_role(self, user_id: str, role: str) -> None:
         self._exec("UPDATE users SET role=? WHERE id=?", (role, user_id))
 
     def set_user_status(self, user_id: str, status: str) -> None:
         self._exec("UPDATE users SET status=? WHERE id=?", (status, user_id))
 
-    # mapa de grupos -----------------------------------------------------------
+    # group map -----------------------------------------------------------
     def list_group_map(self) -> list[dict[str, Any]]:
         return self._all("SELECT * FROM entra_group_map ORDER BY label, entra_group_id")
 
@@ -287,7 +287,7 @@ class EnterpriseStore:
     def kb_delete_space_grants(self, space: str) -> None:
         self._exec("DELETE FROM kb_grants WHERE space=?", (space,))
 
-    # KB proposals (o agente sugere; só master/kb-editor publica) ------------------
+    # KB proposals (the agent suggests; only master/kb-editor publishes) ------------------
     def kb_proposal_add(
         self, user_id: str, space: str, path: str, title: str, content: str, reason: str
     ) -> dict[str, Any]:
@@ -320,7 +320,7 @@ class EnterpriseStore:
         return int((row or {}).get("n", 0))
 
     def kb_proposal_decide(self, pid: str, status: str, decided_by: str, note: str = "") -> bool:
-        """Só decide proposta ainda pendente (idempotente contra duplo clique)."""
+        """Only decides a still-pending proposal (idempotent against double click)."""
         return (
             self._exec(
                 "UPDATE kb_proposals SET status=?, decided_by=?, decided_at=?, note=?"
@@ -331,14 +331,14 @@ class EnterpriseStore:
         )
 
     def kb_proposal_revert(self, pid: str) -> None:
-        """Desfaz a reserva de aprovação quando a gravação falhou."""
+        """Undoes the approval reservation when the write failed."""
         self._exec(
             "UPDATE kb_proposals SET status='pending', decided_by=NULL, decided_at=NULL WHERE id=?", (pid,)
         )
 
     # sync ---------------------------------------------------------------------
     def sync_begin(self, source: str) -> bool:
-        """Marca running (atômico). False = já havia uma execução em curso."""
+        """Marks running (atomic). False = a run was already in progress."""
         with self._s.write_lock:
             row = self._one("SELECT running FROM sync_status WHERE source=?", (source,))
             if row and row["running"]:
@@ -360,7 +360,7 @@ class EnterpriseStore:
         )
 
     def sync_reset_running(self) -> None:
-        """Boot: nenhum job sobrevive ao processo — limpa flags órfãs."""
+        """Boot: no job survives the process — clears orphan flags."""
         self._exec("UPDATE sync_status SET running=0, status='interrupted' WHERE running=1")
 
     def get_sync(self, source: str) -> dict[str, Any]:
@@ -375,7 +375,7 @@ class EnterpriseStore:
         row["running"] = bool(row["running"])
         return row
 
-    # drives do SharePoint ------------------------------------------------------
+    # SharePoint drives ------------------------------------------------------
     def list_drives(self) -> list[dict[str, Any]]:
         return self._all("SELECT * FROM sp_drives ORDER BY site, library")
 
@@ -414,9 +414,9 @@ def _loads_list(raw: str) -> list[str]:
 
 
 def kb_tools_wanted(config: Any, store: PlatformStore) -> bool:
-    """O spawn expõe kb_search/kb_read ao worker? Só quando há o que consultar
-    (algum espaço na KB ou SharePoint ligado) — sem conteúdo, a tool nem existe."""
-    ent = getattr(config, "enterprise", None)  # configs de teste/legadas sem a seção
+    """Does the spawn expose kb_search/kb_read to the worker? Only when there is something to query
+    (some KB space or SharePoint enabled) — without content, the tool does not even exist."""
+    ent = getattr(config, "enterprise", None)  # test/legacy configs without the section
     if ent is None or not ent.kb.enabled:
         return False
     root = config.data_dir / "kb"

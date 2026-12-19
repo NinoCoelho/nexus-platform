@@ -3,11 +3,11 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Modo de chat do turno: ``auto`` (padrão, comportamento atual), ``plan`` ou ``execute``.
+"""Chat mode for the turn: ``auto`` (default, current behavior), ``plan`` or ``execute``.
 
-O valor vive num ``ContextVar`` task-local, como ``CURRENT_SESSION_ID``: é setado
-em ``/chat/stream`` e herdado por sub-agentes (tasks filhas copiam o contexto).
-Ausente/ inválido => ``auto``, de modo que nada muda para quem não usa os modos.
+The value lives in a task-local ``ContextVar``, like ``CURRENT_SESSION_ID``: it is set
+in ``/chat/stream`` and inherited by sub-agents (child tasks copy the context).
+Missing/invalid => ``auto``, so nothing changes for those who don't use the modes.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ CURRENT_MODE: ContextVar[str] = ContextVar("nexus_chat_mode", default=DEFAULT_MO
 
 
 def normalize_mode(value: object) -> str:
-    """Valor desconhecido cai em ``auto`` (fail-open para o comportamento atual)."""
+    """Unknown value falls back to ``auto`` (fail-open to current behavior)."""
     v = str(value or "").strip().lower()
     return v if v in MODES else DEFAULT_MODE
 

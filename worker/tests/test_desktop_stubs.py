@@ -98,7 +98,7 @@ async def test_non_vision_model_is_refused_without_touching_the_satellite(stubs,
         out = await _invoke(reg, name)
         assert out["ok"] is False and out["error"]["code"] == "vision_model_required"
         assert "glm-5.3-flash" in out["error"]["message"]
-    assert calls == []  # nada foi capturado nem enviado ao satélite
+    assert calls == []  # nothing was captured or sent to the satellite
 
 
 @pytest.mark.asyncio

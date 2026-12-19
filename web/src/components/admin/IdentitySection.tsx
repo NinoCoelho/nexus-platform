@@ -3,9 +3,9 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Identidade corporativa (Entra ID): login OIDC, mapa de grupos, sincronização
-// de diretório e papéis. O segredo do app é WRITE-ONLY: salvar substitui, o
-// valor nunca volta para a tela.
+// Corporate identity (Entra ID): OIDC login, group map, directory
+// sync and roles. The app secret is WRITE-ONLY: saving replaces it, the
+// value never comes back to the screen.
 
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api";

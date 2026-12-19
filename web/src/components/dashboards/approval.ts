@@ -3,21 +3,21 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-/** Lógica pura de aprovação pendente e renomeação (sem React; testada em approval.test.mjs). */
+/** Pure pending-approval and rename logic (no React; tested in approval.test.mjs). */
 
 export type RequestedMode = "public" | "restricted" | "private" | string;
 
 export interface PendingApproval {
   reason: string;
   requestedMode: RequestedMode | null;
-  /** Opcionais: só aparecem se o core informar o que mudou. */
+  /** Optional: only present if the core reports what changed. */
   changedWidgets: string[];
   changedFiles: string[];
 }
 
 const strList = (v: unknown): string[] => (Array.isArray(v) ? v.map(String).filter(Boolean) : []);
 
-/** Lê `publish_status.pending_approval` tolerando ausente/null/formato antigo (core sem o campo). */
+/** Reads `publish_status.pending_approval`, tolerating missing/null/old format (core without the field). */
 export function derivePendingApproval(status: unknown): PendingApproval | null {
   const raw = status && typeof status === "object" ? (status as Record<string, unknown>).pending_approval : null;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -31,7 +31,7 @@ export function derivePendingApproval(status: unknown): PendingApproval | null {
   };
 }
 
-/** Item de lista com aprovação pendente (o campo pode vir direto ou dentro de `publish_status`). */
+/** List item with pending approval (the field may come directly or inside `publish_status`). */
 export function listItemPending(item: unknown): boolean {
   if (!item || typeof item !== "object") return false;
   const o = item as Record<string, unknown>;
@@ -41,7 +41,7 @@ export function listItemPending(item: unknown): boolean {
 export const TITLE_MAX = 80;
 export type TitleCheck = { ok: true; title: string } | { ok: false; error: "empty" | "tooLong" };
 
-/** Título do dashboard: sem espaços nas pontas, não vazio, até TITLE_MAX caracteres. */
+/** Dashboard title: trimmed, non-empty, up to TITLE_MAX characters. */
 export function validateTitle(raw: string): TitleCheck {
   const title = raw.trim();
   if (!title) return { ok: false, error: "empty" };
@@ -49,7 +49,7 @@ export function validateTitle(raw: string): TitleCheck {
   return { ok: true, title };
 }
 
-/** Aplica o resultado de um rename ao doc local. O slug é o endereço fixo: nunca muda ao renomear. */
+/** Applies the result of a rename to the local doc. The slug is the fixed address: never changes on rename. */
 export function applyRenamed<T extends { title: string; slug: string }>(doc: T, updated: { title?: unknown } | null | undefined): T {
   const title = typeof updated?.title === "string" && updated.title ? updated.title : doc.title;
   return { ...doc, title, slug: doc.slug };

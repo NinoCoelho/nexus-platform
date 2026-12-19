@@ -6,11 +6,11 @@
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // comandos do dono sobre scripts pinados (não sobem o app nem o daemon)
+    // owner commands on pinned scripts (do not start the app nor the daemon)
     if let Some(code) = nexus_satellite_lib::scripts::cli(&args) {
         std::process::exit(code);
     }
-    // `hook send|list`: grava no spool e sai (o app/daemon em execução entrega pelo relay)
+    // `hook send|list`: writes to the spool and exits (the running app/daemon delivers via relay)
     if let Some(code) = nexus_satellite_lib::hooks::cli(&args) {
         std::process::exit(code);
     }
@@ -30,7 +30,7 @@ fn main() {
     }
     #[cfg(not(feature = "gui"))]
     {
-        eprintln!("binário CLI (sem GUI): use --headless --server URL [--code CÓDIGO]");
+        eprintln!("CLI binary (no GUI): use --headless --server URL [--code CODE]");
         std::process::exit(2);
     }
 }

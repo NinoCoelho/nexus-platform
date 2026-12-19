@@ -33,16 +33,16 @@ def main() -> None:
         report = migrate_vault(vault, apply=args.apply)
         if not (report.moved or report.conflicts):
             continue
-        print(f"== usuário {user}")
+        print(f"== user {user}")
         for src, dst in report.moved:
             print(f"  {'movido' if args.apply else 'mover '}  {src}  →  {dst}")
         for src, dst in report.conflicts:
-            print(f"  CONFLITO  {src}  (já existe {dst}; ficou onde está)")
+            print(f"  CONFLICT  {src}  (already exists {dst}; left in place)")
         for d in report.removed_dirs:
             print(f"  pasta vazia removida  {d}")
         total += len(report.moved)
     verb = "movidas" if args.apply else "a mover"
-    print(f"\n{total} nota(s) {verb}." + ("" if args.apply else " Rode com --apply para executar."))
+    print(f"\n{total} note(s) {verb}." + ("" if args.apply else " Run with --apply to execute."))
 
 
 if __name__ == "__main__":

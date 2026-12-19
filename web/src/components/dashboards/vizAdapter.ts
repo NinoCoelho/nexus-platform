@@ -3,8 +3,8 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-/** Normaliza o payload de um widget de gráfico do snapshot para o contrato dos viz compartilhados
- *  (colunas `{name,type}`, linhas-objeto, config com eixos). Sem React; testado em vizAdapter.test.mjs. */
+/** Normalizes a snapshot chart widget payload to the contract of the shared viz components
+ *  (`{name,type}` columns, object rows, config with axes). No React; tested in vizAdapter.test.mjs. */
 
 export interface VizCol { name: string; type: string }
 export type VizRow = Record<string, unknown>;
@@ -30,13 +30,13 @@ export function normalizeViz(data: Record<string, unknown>, vizType: string): No
   );
   const cfg: Record<string, unknown> = isObj(data.config) ? { ...data.config } : {};
 
-  // Coluna numérica: valores presentes e todos numéricos (number ou string, ex.: HUGEINT).
+  // Numeric column: values present and all numeric (number or string, e.g. HUGEINT).
   const numeric = columns.filter((c) => {
     const vals = rows.map((r) => r[c.name]).filter((v) => v != null && v !== "");
     return vals.length > 0 && vals.every(isNumLike);
   });
   const numNames = new Set(numeric.map((c) => c.name));
-  // Converte as colunas numéricas (strings -> number) e marca o tipo p/ a tabela.
+  // Converts the numeric columns (strings -> number) and marks the type for the table.
   for (const r of rows) for (const n of numNames) if (r[n] != null && r[n] !== "") r[n] = Number(r[n]);
   const typed = columns.map((c) => (numNames.has(c.name) && !["number", "integer", "float"].includes(c.type) ? { ...c, type: "number" } : c));
 

@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import XCTest
 @testable import Nexus
 
@@ -22,7 +27,7 @@ final class StoreTests: XCTestCase {
     }
 
     func testKeychainRoundTrip() {
-        XCTAssertTrue(Keychain.set("segredo", account: "t"), "Keychain indisponível neste destino de teste")
+        XCTAssertTrue(Keychain.set("segredo", account: "t"), "Keychain unavailable on this test target")
         XCTAssertEqual(Keychain.getString(account: "t"), "segredo")
         XCTAssertTrue(Keychain.set("novo", account: "t"))
         XCTAssertEqual(Keychain.getString(account: "t"), "novo")
@@ -47,11 +52,11 @@ final class StoreTests: XCTestCase {
         XCTAssertNil(Keychain.getString(account: "session-password"))
         XCTAssertEqual(store.profile?.serverURL.absoluteString, "https://nexus.test")
         XCTAssertNotNil(store.client)
-        // O token não vai para o UserDefaults.
+        // The token does not go to UserDefaults.
         let blob = defaults.dictionaryRepresentation().description
         XCTAssertFalse(blob.contains("jwt-123"))
 
-        // Relançar o app: perfil + token restaurados.
+        // Relaunch the app: profile + token restored.
         let again = ServerStore(defaults: defaults, auth: authClient(), urlProtocols: [StubProtocol.self])
         XCTAssertEqual(again.currentToken, "jwt-123")
         XCTAssertNotNil(again.client)

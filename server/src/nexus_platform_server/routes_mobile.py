@@ -3,14 +3,14 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Pareamento do app iOS: QR (código curto) → token de dispositivo → JWT curto.
+"""iOS app pairing: QR (short code) → device token → short-lived JWT.
 
-Mesmo desenho da extensão Chrome (`routes_extension.py`), com ``kind="ios"``:
-o app NÃO tem login por senha. Quem gera o código é a web, depois de o usuário
-confirmar a senha (tíquete de reautenticação, o mesmo do Chrome); o QR leva o
-endereço do servidor e o código. O único segredo persistente no aparelho é o
-token de dispositivo (hash no banco, revogável em Configurações → Dispositivos);
-ele só serve para renovar o JWT de 30 min — `PAIRED_CLIENT_KINDS` o exclui da API.
+Same design as the Chrome extension (`routes_extension.py`), with ``kind="ios"``:
+the app has NO password login. Whoever generates the code is the web, after the user
+confirms their password (re-authentication ticket, same as Chrome); the QR carries the
+server address and the code. The only persistent secret on the device is the
+device token (hash in the DB, revocable in Settings → Devices);
+it only serves to renew the 30-min JWT — `PAIRED_CLIENT_KINDS` excludes it from the API.
 """
 
 from __future__ import annotations
@@ -34,8 +34,8 @@ QR_SCHEME = "nexusplatform-mobile"
 
 
 def _server_url(request: Request) -> str:
-    """Endereço que o celular deve usar: [server] public_url, senão a origem desta requisição
-    (respeita X-Forwarded-* de um proxy, ex. tailscale serve)."""
+    """Address the phone should use: [server] public_url, otherwise this request's origin
+    (honors X-Forwarded-* from a proxy, e.g. tailscale serve)."""
     configured = (request.app.state.platform.config.public_url or "").strip().rstrip("/")
     if configured:
         return configured
@@ -45,7 +45,7 @@ def _server_url(request: Request) -> str:
 
 
 def qr_payload(server_url: str, code: str) -> str:
-    """Conteúdo do QR: endereço + código embutidos (a pessoa nunca os vê nem digita)."""
+    """QR content: address + code embedded (the person never sees or types them)."""
     return f"{QR_SCHEME}://pair?server={quote(server_url, safe='')}&code={quote(code, safe='')}"
 
 
@@ -62,7 +62,7 @@ class DeviceTokenPayload(BaseModel):
 
 @router.post("/mobile/pair-code")
 def mobile_pair_code(payload: ext.PairCodePayload, request: Request) -> dict[str, Any]:
-    """Gera o código do QR (exige a senha confirmada na web: tíquete de reauth)."""
+    """Generates the QR code (requires the password confirmed on the web: reauth ticket)."""
     platform = request.app.state.platform
     principal = ext._principal(request)
     ext._require_reauth(principal, payload.ticket)
@@ -76,17 +76,17 @@ def mobile_pair_code(payload: ext.PairCodePayload, request: Request) -> dict[str
     ).isoformat()
     store.create_pairing_code(sha256_hex(raw), principal.user_id, KIND, expires_at)
     code = f"{raw[:4]}-{raw[4:]}"
-    # `code` fica só para testes/diagnóstico; a UI desenha `qr` e não mostra texto algum.
+    # `code` stays only for tests/diagnostics; the UI draws `qr` and shows no text.
     return {"qr": qr_payload(_server_url(request), code), "code": code, "expires_at": expires_at}
 
 
 @router.post("/mobile/pair")
 def mobile_pair(payload: PairPayload, request: Request) -> dict[str, Any]:
-    """Troca o código por token de dispositivo + JWT curto. SEM auth."""
+    """Exchanges the code for a device token + short-lived JWT. NO auth."""
     ext._check_pair_rate(request)
     platform = request.app.state.platform
     code = ext._normalize_code(payload.code)
-    if len(code) != 8:  # erro uniforme: inexistente/expirado/usado/malformado
+    if len(code) != 8:  # uniform error: nonexistent/expired/used/malformed
         raise ApiProblem(400, "invalid pairing code", code="pair_code_invalid")
     row = platform.store.consume_pairing_code(sha256_hex(code), KIND)
     if not row:
@@ -109,7 +109,7 @@ def mobile_pair(payload: PairPayload, request: Request) -> dict[str, Any]:
     session = platform.auth._issue_session(user, request.headers.get("user-agent", ""))
     return {
         "device_id": device_id,
-        "device_token": device_token,  # uma única vez; o banco guarda só o hash
+        "device_token": device_token,  # only once; the DB stores only the hash
         "token": session["token"],
         "expires_at": session["expires_at"],
         "user": session["user"],
@@ -131,7 +131,7 @@ def _device(request: Request, token: str) -> dict[str, Any]:
 
 @router.post("/mobile/device-token")
 def mobile_device_token(payload: DeviceTokenPayload, request: Request) -> dict[str, Any]:
-    """Renovação silenciosa: token de dispositivo → JWT de 30 min. SEM auth."""
+    """Silent renewal: device token → 30-min JWT. NO auth."""
     platform = request.app.state.platform
     device = _device(request, payload.device_token)
     user = platform.store.get_user(str(device["user_id"]))
@@ -143,7 +143,7 @@ def mobile_device_token(payload: DeviceTokenPayload, request: Request) -> dict[s
 
 @router.post("/mobile/unpair")
 def mobile_unpair(payload: DeviceTokenPayload, request: Request) -> dict[str, bool]:
-    """"Sair" no app: revoga o próprio dispositivo (o segredo é a credencial)."""
+    """"Sign out" in the app: revokes the device itself (the secret is the credential)."""
     device = _device(request, payload.device_token)
     request.app.state.platform.store.revoke_device(str(device["device_id"]))
     return {"ok": True}
@@ -160,7 +160,7 @@ def mobile_device_revoke(device_id: str, request: Request) -> dict[str, bool]:
     principal = ext._principal(request)
     store = request.app.state.platform.store
     mine = {d["device_id"] for d in store.list_devices_of_kind(principal.user_id, KIND)}
-    if device_id not in mine:  # de outro usuário = inexistente (sem vazar)
+    if device_id not in mine:  # another user's = nonexistent (no leak)
         raise ApiProblem(404, "device not found", code="device_not_found")
     store.revoke_device(device_id)
     return {"ok": True}

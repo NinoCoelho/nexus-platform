@@ -3,7 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-/** Gráfico inline de um bloco ```chart. Carregado sob demanda (recharts em chunk próprio). */
+/** Inline chart for a ```chart block. Loaded on demand (recharts in its own chunk). */
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from "recharts";
 import { parseSpec, specPoints, tableSeries, toNumber, type ChartSpec, type MdTable, type TableSeries } from "./chartSpec";
 import { useT } from "../../i18n";
@@ -17,9 +17,9 @@ const TOOLTIP = {
 };
 const MARGIN = { top: 8, right: 16, left: 8, bottom: 8 };
 
-function resolve(spec: ChartSpec, table: MdTable | undefined, noValue: string): TableSeries {
+function resolve(spec: ChartSpec, table: MdTable | undefined, noValue: string, needsTable: string): TableSeries {
   if (spec.from === "table") {
-    if (!table) throw new Error("`from: table` precisa de uma tabela logo acima do gráfico");
+    if (!table) throw new Error(needsTable);
     return tableSeries(spec, table);
   }
   const yName = spec.yLabel ?? spec.ySeriesLabel ?? spec.y ?? noValue;
@@ -34,7 +34,7 @@ export default function ChartBlock({ code, table, spec: given }: { code?: string
   let res: TableSeries = { data: [], series: [] };
   try {
     spec = given ?? parseSpec(code ?? "");
-    res = resolve(spec, table, t("common.chart.value"));
+    res = resolve(spec, table, t("common.chart.value"), t("common.chart.needsTable"));
     if (!res.data.length) error = t("common.chart.empty");
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);

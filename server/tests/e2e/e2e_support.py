@@ -3,12 +3,12 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Helpers compartilhados da suíte E2E (bloco A, item 5).
+"""Shared helpers of the E2E suite (block A, item 5).
 
-Tudo roda em diretório temporário + porta livre: gateway real em subprocesso,
-worker real spawnado por ele, LLM upstream FAKE (``fake_llm.py``, ASGI local)
-e satélite FAKE (WebSocket de teste). Nenhuma chamada externa, nenhum custo,
-nenhum contato com ``~/.nexus-platform`` nem com a porta 18900.
+Everything runs in a temporary directory + a free port: a real gateway in a subprocess,
+a real worker spawned by it, a FAKE upstream LLM (``fake_llm.py``, local ASGI)
+and a FAKE satellite (test WebSocket). No external call, no cost,
+no contact with ``~/.nexus-platform`` or with port 18900.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from test_smoke_two_users import _start_gateway, _stop_gateway  # noqa: F401  (r
 
 PASSWORD = "pw-e2e-123456"
 
-# Seed enxuto do deployment (espelha [workers].seed_skills do platform.toml).
+# Lean deployment seed (mirrors [workers].seed_skills of platform.toml).
 SEED = (
     "nexus,skill-builder,ontology-curator,web-research,web-scrape,deep-research,"
     "parallel-research,coding-agents,code-review-local,chrome-devtools,markitdown,"
@@ -40,7 +40,7 @@ async def master_token(gw) -> str:
 
 
 async def invite_and_accept(gw, master: str, email: str, plan_id: str) -> tuple[str, str]:
-    """convite → cadastro (/auth/accept) → login. Devolve (token, user_id)."""
+    """invite → sign-up (/auth/accept) → login. Returns (token, user_id)."""
     async with gw.client(master) as m:
         inv = await m.post(
             "/admin/invites", json={"email": email, "plan_id": plan_id, "ttl_hours": 24}
@@ -50,8 +50,8 @@ async def invite_and_accept(gw, master: str, email: str, plan_id: str) -> tuple[
     async with gw.client() as anon:
         acc = await anon.post("/auth/accept", json={"token": token, "password": PASSWORD})
         assert acc.status_code == 200, acc.text
-        # convite é uso único
-        again = await anon.post("/auth/accept", json={"token": token, "password": "outra-senha"})
+        # invite is single-use
+        again = await anon.post("/auth/accept", json={"token": token, "password": "other-password"})
         assert again.status_code == 400, again.text
         login = await anon.post("/auth/login", json={"email": email, "password": PASSWORD})
         assert login.status_code == 200, login.text
@@ -64,7 +64,7 @@ async def invite_and_accept(gw, master: str, email: str, plan_id: str) -> tuple[
 
 
 def tool_messages(gw, since: int = 0) -> list[str]:
-    """Conteúdo de todo role=tool que chegou ao LLM fake desde a chamada ``since``."""
+    """Content of every role=tool message that reached the fake LLM since the ``since`` call."""
     out: list[str] = []
     for call in gw.fake_calls[since:]:
         for msg in call.get("messages") or []:
@@ -83,7 +83,7 @@ def system_prompts(gw, since: int = 0) -> list[str]:
 
 
 async def answer_pending(gw, token: str, sid: str, turn: asyncio.Task, needle: str) -> dict[str, Any]:
-    """HITL: espera o ask_user aparecer como pendente, responde 'yes' e devolve o pendente."""
+    """HITL: waits for ask_user to show up as pending, answers 'yes' and returns the pending one."""
     async with gw.client(token) as poller:
         for _ in range(600):
             if turn.done():
@@ -98,7 +98,7 @@ async def answer_pending(gw, token: str, sid: str, turn: asyncio.Task, needle: s
                 assert ans.status_code == 204, ans.text
                 return pending
             await asyncio.sleep(0.5)
-    raise AssertionError("o ask_user nunca apareceu como pendente")
+    raise AssertionError("ask_user never showed up as pending")
 
 
 __all__ = [

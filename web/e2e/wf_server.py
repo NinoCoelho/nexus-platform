@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Stand-in worker for the web e2e: the REAL workflows router + service, fake tools, stub pickers.
 
 Run from `core/`:  uv run python ../web/e2e/wf_server.py <port>.  Never use the real gateway port.

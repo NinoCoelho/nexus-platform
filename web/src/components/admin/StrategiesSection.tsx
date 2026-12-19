@@ -3,20 +3,20 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// "Modelos por tipo" — UMA linha por estratégia, no lugar do antigo Router.
+// "Models by type" — ONE row per strategy, replacing the old Router.
 //
-// A estratégia automatic vive no router_config (heurística de complexidade)
-// e as explícitas (economy/balanced/performance/local) na tabela
-// model_strategies — a UI apresenta as duas fontes como UMA tabela de
-// configuração. Linha clicável abre o diálogo da estratégia (zero edição
-// inline): automatic salva via PUT /admin/router; explícitas via
+// The automatic strategy lives in router_config (complexity heuristic)
+// and the explicit ones (economy/balanced/performance/local) in the
+// model_strategies table — the UI presents both sources as ONE
+// configuration table. A clickable row opens the strategy dialog (no inline
+// editing): automatic saves via PUT /admin/router; explicit ones via
 // PUT /admin/strategies/{id}.
 //
-// "Somente local" é restrição de privacidade, não preferência: modelo e
-// fallback têm que pertencer a provedor local=1 e a estratégia NUNCA cai
-// para a nuvem — sem config válida o envio falha 503 strategy_unconfigured
-// (o banner do chat explica). Em gateway sem /admin/strategies ainda, a
-// automatic continua configurável pela fonte original (GET/PUT /admin/router).
+// "Local only" is a privacy restriction, not a preference: model and
+// fallback must belong to a local=1 provider and the strategy NEVER falls
+// back to the cloud — without a valid config, sending fails with 503 strategy_unconfigured
+// (the chat banner explains). On a gateway without /admin/strategies yet,
+// automatic remains configurable via the original source (GET/PUT /admin/router).
 
 import { useEffect, useMemo, useState } from "react";
 import { ApiError } from "../../api";
@@ -39,7 +39,7 @@ import { Badge, Dialog } from "../ui";
 import { Button } from "../Button";
 import "../../styles/models.css";
 
-// Texto traduzido com um trecho em <strong>: a chave leva o marcador no lugar do trecho.
+// Translated text with a <strong> fragment: the key carries the marker in place of the fragment.
 const SPLIT = "\u0001";
 function withStrong(text: string, strong: string) {
   const [a, b] = text.split(SPLIT);
@@ -53,14 +53,14 @@ function withStrong(text: string, strong: string) {
 }
 
 /** Status exibido: o do backend quando existe; na automatic deriva do
- * default (a router_config não carrega status no contrato). */
+ * default (router_config carries no status in the contract). */
 function statusOf(row: StrategyRow): "configured" | "missing" {
   if (row.status === "configured" || row.status === "missing") return row.status;
   return row.model ? "configured" : "missing";
 }
 
-/** Carrega a linha da estratégia; para a automatic, degrada para o router
- * (fonte original) quando /admin/strategies ainda não existe no gateway. */
+/** Loads the strategy row; for automatic, degrades to the router
+ * (original source) when /admin/strategies doesn't exist on the gateway yet. */
 async function loadStrategyRow(id: string): Promise<StrategyRow> {
   try {
     const rows = await listStrategies();
@@ -112,7 +112,7 @@ export default function StrategiesSection() {
     void refresh();
   }, [refresh]);
 
-  // Ordem canônica; ids desconhecidos (futuras estratégias) vão ao fim.
+  // Canonical order; unknown ids (future strategies) go last.
   const ordered = useMemo(() => {
     const byId = new Map(rows.map((r) => [r.id, r]));
     const known = ALL_STRATEGIES.filter((id) => byId.has(id)).map((id) => byId.get(id) as StrategyRow);
@@ -197,7 +197,7 @@ export default function StrategiesSection() {
   );
 }
 
-/* ---- diálogo por estratégia ------------------------------------------------ */
+/* ---- per-strategy dialog ------------------------------------------------ */
 
 type Draft = {
   model: string; // "" = nenhum
@@ -215,8 +215,8 @@ function draftFrom(row: StrategyRow): Draft {
   };
 }
 
-/** Opções dos selects: modelos habilitados + o valor atual (se saiu da
- * lista, aparece marcado — salvar vai falhar 400 com o motivo claro). */
+/** Select options: enabled models + the current value (if it left the
+ * list, it shows flagged — saving will fail 400 with a clear reason). */
 function modelOptions(current: string | null, enabled: string[]): { value: string; label: string }[] {
   const items = enabled.map((n) => ({ value: n, label: n }));
   if (current && !enabled.includes(current)) {
@@ -258,7 +258,7 @@ function StrategyDialog({
       .catch((e) => setError(describeModelError(e)));
   }, [open, strategyId]);
 
-  const explicitOk = !!draft?.model; // explícitas exigem modelo
+  const explicitOk = !!draft?.model; // explicit ones require a model
   const complexOk = !draft?.complex_enabled || !!draft?.complex_model;
   const canSave = !!draft && (isAutomatic ? complexOk : explicitOk) && !saving;
 

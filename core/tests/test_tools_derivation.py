@@ -62,7 +62,7 @@ def _registry(tmp_path: Path) -> SkillRegistry:
     return SkillRegistry(tmp_path / "skills")
 
 
-# ── derivação do corpo ───────────────────────────────────────────────────────
+# ── body derivation ───────────────────────────────────────────────────────
 
 
 def test_tools_derived_from_body(tmp_path: Path, monkeypatch) -> None:
@@ -123,7 +123,7 @@ def test_derived_tools_sorted_and_deduplicated(tmp_path: Path) -> None:
     assert skill.tools == ("acp_call", "agent_delegate", "browser", "delegate_status")
 
 
-# ── indisponibilidade derivada no catálogo ───────────────────────────────────
+# ── derived unavailability in the catalog ───────────────────────────────────
 
 
 @pytest.mark.asyncio

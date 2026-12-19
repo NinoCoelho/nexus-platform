@@ -13,12 +13,12 @@ import { mdBaseName, mdPublishDraft, mdPublishPayload, mdPublishReady, sectionTi
 import SectionPicker from "./SectionPicker";
 import "../../styles/dashboards.css";
 
-/** Evento global para abrir um dashboard na tela Dashboards (tratado em App.tsx). */
+/** Global event to open a dashboard in the Dashboards screen (handled in App.tsx). */
 export const OPEN_DASHBOARD_EVENT = "nxp:open-dashboard";
 
 /**
- * "Publicar em dashboard": copia um widget de um app (folder/widgetId) ou cria um widget a partir de um .md do vault (md.path:
- * documento inteiro, uma seção ou slideshow) em um dashboard existente ou novo.
+ * "Publish to dashboard": copies a widget from an app (folder/widgetId) or creates a widget from a vault .md (md.path:
+ * whole document, a section or slideshow) into an existing or new dashboard.
  */
 export default function PublishWidgetDialog({ open, folder = "", widgetId = "", widgetTitle, md, onClose }: {
   open: boolean;
@@ -71,7 +71,7 @@ export default function PublishWidgetDialog({ open, folder = "", widgetId = "", 
           d = await dashboards.addWidget(id, mdPublishPayload(draft, existing));
         } else d = await dashboards.importWidget(id, folder, widgetId);
       } catch (e) {
-        if (isNew) await dashboards.remove(id).catch(() => undefined); // não deixa dashboard vazio órfão
+        if (isNew) await dashboards.remove(id).catch(() => undefined); // does not leave an empty orphan dashboard
         throw e;
       }
       const name = d.title || items?.find((x) => x.id === id)?.title || title.trim() || id;

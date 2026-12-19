@@ -27,7 +27,7 @@ test("sem marca: tudo cai no tema atual", () => {
   }
 });
 
-test("cores válidas viram vars; inválidas caem no tema", () => {
+test("valid colors become vars; invalid ones fall back to the theme", () => {
   const out = brandingToCssVars({ colors: { primary: "#112233", accent: "red", text: "#FFFFFF" } });
   assert.equal(out["--brand-primary"], "#112233");
   assert.equal(out["--brand-accent"], "var(--accent-hover)");
@@ -35,11 +35,11 @@ test("cores válidas viram vars; inválidas caem no tema", () => {
   assert.equal(out["--brand-surface"], "var(--surface)");
 });
 
-test("fonte: família segura entra com fallback; injeção é ignorada", () => {
+test("font: safe family is added with fallback; injection is ignored", () => {
   assert.equal(brandingToCssVars({ font: { family: "Inter" } })["--brand-font"], '"Inter", var(--font-ui)');
   assert.equal(brandingToCssVars({ font: { family: "x;} body{display:none" } })["--brand-font"], "var(--font-ui)");
 });
 
-test("padrão tem as 5 cores hex", () => {
+test("default has the 5 hex colors", () => {
   assert.equal(Object.keys(DEFAULT_BRANDING.colors).length, 5);
 });

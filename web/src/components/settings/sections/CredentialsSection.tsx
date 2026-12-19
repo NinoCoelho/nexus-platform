@@ -3,10 +3,10 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Seção "Credenciais" do diálogo de configurações.
+// "Credentials" section of the settings dialog.
 //
-// Busca e gerencia as credenciais do usuário por conta própria — o shell
-// não busca nada: a seção só monta quando fica ativa (effect de mount).
+// Fetches and manages the user's credentials on its own — the shell
+// fetches nothing: the section only mounts when it becomes active (mount effect).
 
 import { useEffect, useState } from "react";
 import { KeyRound, Trash2 } from "lucide-react";

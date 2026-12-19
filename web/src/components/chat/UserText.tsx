@@ -7,10 +7,10 @@ import { useState, type ReactNode } from "react";
 import { FileText } from "lucide-react";
 import { VaultPreview } from "./VaultLink";
 
-/** `#caminho/arquivo.ext` ou `#"caminho com espaço.ext"` — só vira chip se tiver extensão. */
+/** `#path/file.ext` or `#"path with space.ext"` — only becomes a chip if it has an extension. */
 const REF_RE = /(^|\s)#("([^"\n]+\.[A-Za-z0-9]{1,8})"|([^\s#"]+\.[A-Za-z0-9]{1,8}))(?=$|[\s.,;:!?)])/g;
 
-/** Texto da mensagem do usuário: referências `#arquivo` viram chips que abrem o preview. */
+/** User message text: `#file` references become chips that open the preview. */
 export function UserText({ text }: { text: string }) {
   const [open, setOpen] = useState<string | null>(null);
   const parts: ReactNode[] = [];

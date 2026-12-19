@@ -1,3 +1,8 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 """Gateway de TESTE para os testes de integração do satélite.
 
 Sobe o app real do servidor numa porta livre, com diretório de dados

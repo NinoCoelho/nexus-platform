@@ -3,25 +3,25 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""§14.1 — card de onboarding do satélite: 'conectar meu computador'.
+"""§14.1 — satellite onboarding card: 'connect my computer'.
 
-Para usuário COM `can_satellite` e SEM satélite conectado, o chat mostra o
-card (e Configurações → Dispositivos tem o botão). O fluxo, igual ao do Chrome e
-do iPhone: a web confirma a SENHA (tíquete de reauth) e `POST /api/satellite/pair-code`
-gera um código de 10 min, uso único; o deep link `nexusplatform://pair?server=…&code=…`
-abre o app, que troca o código por um token de dispositivo em `POST /satellite/pair`
-(token exibido UMA vez, hash no banco, nunca em URL); o primeiro hello consome a
-janela (o token vira o credential de reconexão) e o card fecha sozinho — o estado
-`connected` vem do mesmo RelayHub que alimenta as capability tags.
+For a user WITH `can_satellite` and WITHOUT a connected satellite, the chat shows the
+card (and Settings → Devices has the button). The flow, same as for Chrome and
+the iPhone: the web confirms the PASSWORD (reauth ticket) and `POST /api/satellite/pair-code`
+generates a 10-min, single-use code; the deep link `nexusplatform://pair?server=…&code=…`
+opens the app, which exchanges the code for a device token at `POST /satellite/pair`
+(token shown ONCE, hash in the DB, never in a URL); the first hello consumes the
+window (the token becomes the reconnection credential) and the card closes by itself — the
+`connected` state comes from the same RelayHub that feeds the capability tags.
 
-**Por que sem QR:** o card aparece no navegador DA MÁQUINA onde o satélite
-vai rodar — deep link + copiar é o caminho direto; QR serviria ao fluxo
-cross-device (parear o desktop a partir do celular), que não é o caso aqui, e
-adicionaria uma dependência de renderização para nada. Revisitável no bloco D
-quando o app satélite existir.
+**Why no QR:** the card shows up in the browser ON THE MACHINE where the satellite
+will run — deep link + copy is the direct path; QR would serve the
+cross-device flow (pairing the desktop from the phone), which is not the case here, and
+would add a rendering dependency for nothing. Revisitable in block D
+once the satellite app exists.
 
-Sem `can_satellite`: `eligible=false` e o mint é 403 — negação limpa, sem
-card, sem token.
+Without `can_satellite`: `eligible=false` and the mint is 403 — clean denial, no
+card, no token.
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ from .routes_mobile import _server_url as server_url
 from .security import gen_token, sha256_hex
 
 router = APIRouter(prefix="/api/satellite")
-public_router = APIRouter()  # /satellite/pair (sem auth: o código de pareamento é a credencial)
+public_router = APIRouter()  # /satellite/pair (no auth: the pairing code is the credential)
 
 KIND = "satellite"
 
@@ -55,13 +55,13 @@ KIND = "satellite"
 class SatellitePairPayload(BaseModel):
     code: str
     name: str | None = None
-    # Cliente novo pede access curto + refresh rotativo. Ausente = token permanente (clientes
-    # antigos não sabem renovar e quebrariam em 15 min).
+    # New client asks for a short access + rotating refresh. Absent = permanent token (old clients
+    # don't know how to renew and would break in 15 min).
     refresh: bool = False
 
 
 class SatellitePairCodePayload(ext.PairCodePayload):
-    """Convite com a identidade já escolhida na web (tudo opcional)."""
+    """Invite with the identity already chosen on the web (everything optional)."""
 
     alias: str | None = Field(default=None, max_length=60)
     tags: list[str] | None = Field(default=None, max_length=12)
@@ -72,8 +72,8 @@ class SatelliteRefreshPayload(BaseModel):
     device_id: str
     refresh_token: str
 
-# Janela do token de PAREAMENTO. Curto de propósito: é um convite de 15 min,
-# não um credential. Depois do primeiro hello o device fica permanente.
+# PAIRING token window. Short on purpose: it is a 15-min invite,
+# not a credential. After the first hello the device becomes permanent.
 PAIRING_WINDOW_MINUTES = 15
 
 
@@ -84,9 +84,9 @@ def _env_int(name: str, default: int) -> int:
         return default
 
 
-# Tier B. Access curto limita o estrago de um vazamento; o refresh dura bastante porque um
-# servidor/headless pode ficar offline por dias e não pode exigir repareamento (cada rotação
-# renova a janela). A janela de graça cobre a resposta perdida na rede.
+# Tier B. A short access limits the damage of a leak; the refresh lasts a long time because a
+# server/headless machine can be offline for days and must not require re-pairing (each rotation
+# renews the window). The grace window covers a response lost on the network.
 ACCESS_TTL_S = _env_int("NEXUS_SATELLITE_ACCESS_TTL_S", 15 * 60)
 REFRESH_TTL_S = _env_int("NEXUS_SATELLITE_REFRESH_TTL_S", 90 * 24 * 3600)
 REFRESH_GRACE_S = _env_int("NEXUS_SATELLITE_REFRESH_GRACE_S", 60)
@@ -104,7 +104,7 @@ def _principal(request: Request) -> Principal:
 
 
 def _satellite_enabled(platform: Any, user_id: str) -> bool:
-    """can_satellite do plano (ausente = permitido) × bridge ligado."""
+    """The plan's can_satellite (absent = allowed) × bridge on."""
     user = platform.store.get_user(user_id)
     plan = platform.store.get_plan(str((user or {}).get("plan_id") or ""))
     if plan_flags(plan).get("can_satellite") is False:
@@ -129,16 +129,16 @@ def onboarding_status(request: Request) -> dict[str, Any]:
 
 @router.post("/pair-code")
 def satellite_pair_code(payload: SatellitePairCodePayload, request: Request) -> dict[str, Any]:
-    """Convite de pareamento: exige a SENHA confirmada na web (tíquete de reauth).
+    """Pairing invite: requires the PASSWORD confirmed on the web (reauth ticket).
 
-    Devolve um código curto de uso único (10 min) e o link que abre o app com ele. O token
-    permanente NUNCA passa por URL: o app troca o código por ele em `POST /satellite/pair`.
+    Returns a short single-use code (10 min) and the link that opens the app with it. The permanent
+    token NEVER goes through a URL: the app exchanges the code for it at `POST /satellite/pair`.
     """
     principal = ext._principal(request)
     platform = request.app.state.platform
     ext._require_reauth(principal, payload.ticket)
     if not _satellite_enabled(platform, principal.user_id):
-        # Negação limpa: plano sem satélite (ou bridge desligado) não gera convite.
+        # Clean denial: a plan without satellite (or bridge off) does not generate an invite.
         raise ApiProblem(403, "satellite not enabled for this plan", code="satellite_not_enabled")
     store = platform.store
     store.prune_pairing_codes()
@@ -148,7 +148,7 @@ def satellite_pair_code(payload: SatellitePairCodePayload, request: Request) -> 
     if alias:
         if store.slugify_alias(alias) in ("", "server"):
             raise ApiProblem(400, "alias reserved or empty", code="alias_reserved")
-        if store.alias_in_use(principal.user_id, alias):  # falha cedo: não no app, minutos depois
+        if store.alias_in_use(principal.user_id, alias):  # fail early: not in the app, minutes later
             raise ApiProblem(409, "alias already in use", code="alias_taken")
     raw = "".join(secrets.choice(ext._CODE_ALPHABET) for _ in range(8))
     expires_at = (
@@ -164,20 +164,20 @@ def satellite_pair_code(payload: SatellitePairCodePayload, request: Request) -> 
     server = server_url(request)
     return {
         "deep_link": f"nexusplatform://pair?server={quote(server, safe='')}&code={quote(code, safe='')}",
-        "code": code,  # fallback manual (digitar no app); o botão usa o deep_link
+        "code": code,  # manual fallback (typed into the app); the button uses the deep_link
         "server": server,
         "expires_at": expires_at,
-        "invite_id": invite_id,  # status do convite (p/ a UI não fechar por reconexão alheia)
+        "invite_id": invite_id,  # invite status (so the UI doesn't close on someone else's reconnection)
     }
 
 
 @router.get("/invites/{invite_id}")
 def satellite_invite_status(invite_id: str, request: Request) -> dict[str, Any]:
-    """Status do convite para QUEM o gerou (auth de sessão + dono do convite).
+    """Invite status for WHOEVER generated it (session auth + invite owner).
 
-    A UI polla isto com o convite aberto: fecha apenas quando ESTE convite foi
-    consumido (device novo entrou), nunca porque outro device conectou. O código
-    em si nunca aparece aqui — só o estado (active|consumed|expired).
+    The UI polls this with the invite open: it closes only when THIS invite was
+    consumed (new device joined), never because another device connected. The code
+    itself never appears here — only the state (active|consumed|expired).
     """
     principal = _principal(request)
     row = request.app.state.platform.store.get_pairing_invite(invite_id)
@@ -200,7 +200,7 @@ def satellite_invite_status(invite_id: str, request: Request) -> dict[str, Any]:
 
 @public_router.post("/satellite/pair")
 def satellite_pair(payload: SatellitePairPayload, request: Request) -> dict[str, Any]:
-    """Troca o código pelo token do dispositivo. SEM auth (o código é a credencial)."""
+    """Exchanges the code for the device token. NO auth (the code is the credential)."""
     ext._check_pair_rate(request)
     platform = request.app.state.platform
     code = ext._normalize_code(payload.code)
@@ -212,7 +212,7 @@ def satellite_pair(payload: SatellitePairPayload, request: Request) -> dict[str,
         raise ApiProblem(400, "invalid pairing code", code="pair_code_invalid")
     device_id = f"dev-{uuid.uuid4().hex[:10]}"
     token = gen_token(24)
-    # Janela até o primeiro hello (o app conecta logo em seguida); depois fica permanente.
+    # Window until the first hello (the app connects right after); then it becomes permanent.
     expires_at = (
         _dt.datetime.now(_dt.UTC) + _dt.timedelta(minutes=PAIRING_WINDOW_MINUTES)
     ).isoformat()
@@ -225,11 +225,11 @@ def satellite_pair(payload: SatellitePairPayload, request: Request) -> dict[str,
         expires_at=expires_at,
     )
     platform.store.set_pairing_consumed_device(sha256_hex(code), device_id)
-    # alias legível e único por usuário (editável depois); o agente o usa em `target`
+    # readable alias, unique per user (editable later); the agent uses it in `target`
     uid = str(user["id"])
-    # identidade escolhida na web (convite) vence o nome do computador
+    # identity chosen on the web (invite) overrides the computer name
     invite_alias = str((row or {}).get("alias") or "").strip()
-    first = not platform.relay_hub.describe_devices(uid)  # antes de existir outro satélite pareado
+    first = not platform.relay_hub.describe_devices(uid)  # before another paired satellite exists
     platform.store.assign_alias(uid, device_id, invite_alias or payload.name or "satellite")
     try:
         invite_tags = json.loads((row or {}).get("tags_json") or "[]")
@@ -237,13 +237,13 @@ def satellite_pair(payload: SatellitePairPayload, request: Request) -> dict[str,
         invite_tags = []
     make_default = bool((row or {}).get("make_default"))
     if invite_tags or make_default or first:
-        # o primeiro satélite vira o padrão (desempata quando surgir o segundo)
+        # the first satellite becomes the default (tie-breaker when a second shows up)
         platform.store.update_device_profile(
             uid, device_id, tags=invite_tags or None, is_default=True if (make_default or first) else None
         )
-    out: dict[str, Any] = {"device_id": device_id, "device_token": token}  # token: uma única vez
+    out: dict[str, Any] = {"device_id": device_id, "device_token": token}  # token: only once
     signer = getattr(platform.relay_hub, "signer", None)
-    if signer is not None:  # chave pública do gateway: o app a fixa (pin) para verificar os comandos
+    if signer is not None:  # gateway public key: the app pins it to verify commands
         out["server_key"] = signer.public_info()
     if payload.refresh:
         refresh = gen_token(32)
@@ -254,7 +254,7 @@ def satellite_pair(payload: SatellitePairPayload, request: Request) -> dict[str,
             refresh_hash=sha256_hex(refresh),
             refresh_expires_at=_iso_in(REFRESH_TTL_S),
         )
-        # a janela de pareamento é substituída pelo prazo do access/refresh
+        # the pairing window is replaced by the access/refresh lifetime
         platform.store.mark_device_paired(device_id)
         out.update(refresh_token=refresh, expires_in=ACCESS_TTL_S)
     return out
@@ -262,12 +262,12 @@ def satellite_pair(payload: SatellitePairPayload, request: Request) -> dict[str,
 
 _refresh_by_device: dict[str, deque[float]] = defaultdict(deque)
 _refresh_by_ip: dict[str, deque[float]] = defaultdict(deque)
-_REFRESH_PER_DEVICE = 12  # por minuto: o legítimo renova a cada ~15 min
-_REFRESH_PER_IP = 300  # uma frota atrás do mesmo NAT
+_REFRESH_PER_DEVICE = 12  # per minute: a legitimate client renews every ~15 min
+_REFRESH_PER_IP = 300  # a fleet behind the same NAT
 
 
 def _check_refresh_rate(request: Request, device_id: str) -> None:
-    """Limite próprio (não divide balde com o pareamento: frotas renovam em ciclo)."""
+    """Own limit (doesn't share a bucket with pairing: fleets renew in cycles)."""
     now = time.monotonic()
     ip = request.client.host if request.client else "?"
     if ext._hit(_refresh_by_device[device_id[:64]], _REFRESH_PER_DEVICE, now) or ext._hit(
@@ -275,15 +275,15 @@ def _check_refresh_rate(request: Request, device_id: str) -> None:
     ):
         raise ApiProblem(429, "too many attempts", code="refresh_rate_limited")
     for table in (_refresh_by_device, _refresh_by_ip):
-        if len(table) > 4096:  # higiene
+        if len(table) > 4096:  # hygiene
             for k in [k for k, q in table.items() if not q or now - q[-1] > ext._PAIR_WINDOW_S]:
                 table.pop(k, None)
 
 
 @public_router.get("/satellite/server-key")
 def satellite_server_key(request: Request) -> dict[str, Any]:
-    """Chave pública que assina os comandos. Autenticado (Bearer do device): o satélite pareado
-    antes do Tier C a busca uma vez e a fixa; depois disso só aceita comandos com ela."""
+    """Public key that signs commands. Authenticated (device Bearer): a satellite paired
+    before Tier C fetches it once and pins it; after that it only accepts commands carrying it."""
     platform = request.app.state.platform
     auth = request.headers.get("authorization", "")
     token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
@@ -301,10 +301,10 @@ def satellite_server_key(request: Request) -> dict[str, Any]:
 
 @public_router.post("/satellite/refresh")
 async def satellite_refresh(payload: SatelliteRefreshPayload, request: Request) -> dict[str, Any]:
-    """Troca o refresh por um novo par access+refresh (rotativo). SEM auth: o refresh é a credencial.
+    """Exchanges the refresh for a new access+refresh pair (rotating). NO auth: the refresh is the credential.
 
-    Erro uniforme 401 para inexistente/expirado/revogado/reusado. Reuso do refresh antigo fora
-    da janela de graça REVOGA o dispositivo (sinal de token clonado)."""
+    Uniform 401 for nonexistent/expired/revoked/reused. Reuse of the old refresh outside
+    the grace window REVOKES the device (signal of a cloned token)."""
     _check_refresh_rate(request, payload.device_id)
     platform = request.app.state.platform
     access = gen_token(24)
@@ -319,7 +319,7 @@ async def satellite_refresh(payload: SatelliteRefreshPayload, request: Request) 
         grace_s=REFRESH_GRACE_S,
     )
     if row is not None and row.get("_reuse"):
-        await platform.relay_hub.kick(payload.device_id)  # derruba a conexão viva
+        await platform.relay_hub.kick(payload.device_id)  # drops the live connection
         row = None
     user = platform.store.get_user(str(row["user_id"])) if row else None
     if (
@@ -339,9 +339,9 @@ async def satellite_refresh(payload: SatelliteRefreshPayload, request: Request) 
 
 @router.get("/devices")
 def list_my_devices(request: Request) -> list[dict[str, Any]]:
-    """Satélites pareados do usuário (Configurações → Dispositivos).
+    """The user's paired satellites (Settings → Devices).
 
-    Convite de pareamento ainda não usado (sem ``last_seen``) não é dispositivo.
+    A pairing invite not yet used (without ``last_seen``) is not a device.
     """
     principal = _principal(request)
     platform = request.app.state.platform
@@ -351,7 +351,7 @@ def list_my_devices(request: Request) -> list[dict[str, Any]]:
             {
                 **d,
                 "name": d.get("name") or "satellite",
-                "connected": d["online"],  # compat com o cliente antigo
+                "connected": d["online"],  # compat with the old client
             }
         )
     out.sort(key=lambda d: str(d["last_seen"]), reverse=True)
@@ -368,7 +368,7 @@ class DeviceProfilePayload(BaseModel):
 def update_my_device(
     device_id: str, payload: DeviceProfilePayload, request: Request
 ) -> dict[str, Any]:
-    """Alias, tags e padrão de um satélite (só do próprio usuário)."""
+    """Alias, tags and default of a satellite (only the user's own)."""
     principal = _principal(request)
     platform = request.app.state.platform
     err = platform.store.update_device_profile(
@@ -399,7 +399,7 @@ async def revoke_my_device(device_id: str, request: Request) -> dict[str, Any]:
     principal = _principal(request)
     platform = request.app.state.platform
     mine = {d["device_id"] for d in platform.store.list_devices(principal.user_id)}
-    if device_id not in mine:  # de outro usuário = inexistente (sem vazar)
+    if device_id not in mine:  # another user's = nonexistent (without leaking)
         raise ApiProblem(404, "device not found", code="device_not_found")
     revoked = platform.store.revoke_device(device_id)
     await platform.relay_hub.kick(device_id)

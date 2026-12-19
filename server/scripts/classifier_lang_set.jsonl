@@ -1,10 +1,10 @@
-{"_comment": "CONJUNTO POR IDIOMA (pt/en/es, 20 cada). ROTULOS = JULGAMENTO DO AUTOR (Claude), NAO VERDADE DE CAMPO: nao foram anotados por humanos nem validados."}
-{"_comment": "Criterio: simple = saudacao, fato curto, traducao de uma palavra/frase, conta trivial; resposta de 1 linha, sem codigo nem varias etapas."}
-{"_comment": "Criterio: medium = explicacao conceitual, resumo/redacao com requisitos, funcao pequena ou comando localizado (1 arquivo/1 funcao), sem trade-offs."}
-{"_comment": "Criterio: complex = codigo/caminho/cerca de crase com depuracao ou refatoracao em varios passos/arquivos; analise ou comparacao com trade-offs."}
-{"_comment": "Criterio: advanced = arquitetura/design de sistema, migracao com rollback, varios requisitos de alto risco com justificativa de cada decisao."}
-{"_comment": "Criterio: followup = continuacao curta; recebe o tier do trabalho que a fala continua (ex.: 'sim' apos proposta de refatoracao = complex; pergunta factual encadeada = simple)."}
-{"_comment": "Categorias: simple, medium, code, analysis, followup. Campo 'lang' = idioma; o resto do formato e o do benchmark principal."}
+{"_comment": "PER-LANGUAGE SET (pt/en/es, 20 each). LABELS = THE AUTHOR'S JUDGMENT (Claude), NOT FIELD TRUTH: they were not annotated by humans nor validated."}
+{"_comment": "Criterion: simple = greeting, short fact, translation of a word/phrase, trivial calculation; 1-line answer, no code or multiple steps."}
+{"_comment": "Criterion: medium = conceptual explanation, summary/writing with requirements, small function or localized command (1 file/1 function), no trade-offs."}
+{"_comment": "Criterion: complex = code/path/code fence with debugging or multi-step/multi-file refactoring; analysis or comparison with trade-offs."}
+{"_comment": "Criterion: advanced = architecture/system design, migration with rollback, multiple high-risk requirements with a justification for each decision."}
+{"_comment": "Criterion: followup = short continuation; receives the tier of the work the utterance continues (e.g.: 'yes' after a refactoring proposal = complex; chained factual question = simple)."}
+{"_comment": "Categories: simple, medium, code, analysis, followup. Field 'lang' = language; the rest of the format is that of the main benchmark."}
 {"id": "pt01", "lang": "pt", "category": "simple", "messages": [{"role": "user", "content": "Bom dia!"}], "expected_tier": "simple"}
 {"id": "pt02", "lang": "pt", "category": "simple", "messages": [{"role": "user", "content": "Qual a capital do Canadá?"}], "expected_tier": "simple"}
 {"id": "pt03", "lang": "pt", "category": "simple", "messages": [{"role": "user", "content": "Traduza 'obrigado' para o inglês."}], "expected_tier": "simple"}

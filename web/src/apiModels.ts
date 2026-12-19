@@ -3,57 +3,57 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Cliente dos endpoints de modelos, provedores, estratégias e router
+// Client for the models, providers, strategies and router endpoints
 // (/admin/models, /admin/providers, /admin/strategies, /admin/router,
-// /api/models, /admin/usage/models) — consumido pelas telas de admin e pelo
-// seletor do composer.
+// /api/models, /admin/usage/models) — consumed by the admin screens and the
+// composer selector.
 //
-// Shapes vêm de routes_models.py: a linha do admin é a row da tabela
-// `models` (bools chegam como 0/1 do SQLite — normalizados aqui); o router é
+// Shapes come from routes_models.py: the admin row is the row of the
+// `models` table (bools arrive as 0/1 from SQLite, normalized here); the router is
 // {default_model, fallback_model, complex_enabled, complex_model}; o seletor
-// do usuário devolve estratégias (lista fixa) + {name, default} dos modelos
-// habilitados visíveis ao grupo — sem base_url, sem nome de env var (o valor
-// nunca existe no server). Um modelo com provider_id resolvido herda
-// base_url/api_key_env do provedor (o provedor vence sobre a linha).
+// returns strategies (fixed list) + {name, default} of the enabled
+// models visible to the group, with no base_url and no env var name (the value
+// never exists on the server). A model with a resolved provider_id inherits
+// base_url/api_key_env from the provider (the provider wins over the row).
 
 import { errorMessage, hasKey, t, type I18nKey } from "./i18n";
 import { api, ApiError } from "./api";
 
 export type ModelRow = {
-  /** Nome LÓGICO — identificador único do catálogo; usage/tracking usam ele. */
+  /** LOGICAL name: unique catalog identifier; usage/tracking use it. */
   name: string;
-  /** Provedor ligado — obrigatório no v2.1 (null só em gateways atrasados
-   * na migração; a UI pede para escolher). provider_name vem resolvido. */
+  /** Linked provider: required in v2.1 (null only on gateways lagging
+   * behind the migration; the UI asks to pick one). provider_name arrives resolved. */
   provider_id: string | null;
   provider_name: string | null;
-  /** Resolvidos do provedor pelo GET (informativos — não vão no payload). */
+  /** Resolved from the provider by GET (informational, not sent in the payload). */
   base_url: string;
   api_key_env: string; // NOME da env var — o valor da chave nunca trafega
-  /** Nome real do modelo no provedor — o que o gateway envia ao upstream. */
+  /** Real model name at the provider: what the gateway sends upstream. */
   upstream_model: string;
   input_price: number; // US$ / Mtok
   output_price: number; // US$ / Mtok
   is_default: boolean;
-  /** Modelo padrão do modo plano / do modo execução do chat (um de cada). */
+  /** Default model for the chat's plan mode / execute mode (one of each). */
   default_plan: boolean;
   default_execute: boolean;
   enabled: boolean;
-  /** Janela de contexto em tokens (1024–10.000.000); null = desconhecida. */
+  /** Context window in tokens (1024–10,000,000); null = unknown. */
   context_window: number | null;
-  /** Janela que o worker usa: a cadastrada ou a estimada pelo core (0 = desconhecida). */
+  /** Window the worker uses: the registered one or the one estimated by the core (0 = unknown). */
   context_window_effective: number;
   /** Aceita imagens (GET devolve 0/1 — normalizado). */
   vision: boolean;
-  /** Níveis de raciocínio aceitos ([] = não é modelo de raciocínio). */
+  /** Accepted reasoning levels ([] = not a reasoning model). */
   reasoning_levels: ReasoningLevel[];
-  /** Notas 0..1 por eixo; chave ausente = não avaliado. */
+  /** Scores 0..1 per axis; missing key = not evaluated. */
   quality: ModelQuality;
-  /** "" = automático (derivado do provedor); deployment_effective é o valor real. */
+  /** "" = automatic (derived from the provider); deployment_effective is the real value. */
   deployment: Deployment;
   deployment_effective: DeploymentKind;
   routing_enabled: boolean;
   allow_fallback: boolean;
-  /** US$/Mtok de entrada em cache; null = desconhecido (nunca 0). */
+  /** US$/Mtok of cached input; null = unknown (never 0). */
   cached_input_price: number | null;
   updated_at: string | null;
 };
@@ -68,8 +68,8 @@ export type Deployment = "" | DeploymentKind;
 
 export type ModelPayload = {
   name: string;
-  /** Obrigatório (422 sem) — todo modelo vive num provedor; base_url e a
-   * chave saem dele, não do payload. */
+  /** Required (422 without it): every model lives under a provider; base_url and the
+   * key come from it, not from the payload. */
   provider_id: string;
   upstream_model: string;
   input_price: number;
@@ -90,9 +90,9 @@ export type ModelPayload = {
   cached_input_price?: number | null;
 };
 
-/** PATCH parcial — campo ausente = mantém. O servidor só valida o provedor
- * (existe + habilitado) quando provider_id MUDA. `name` é o renome do nome
- * LÓGICO; upstream_model re-aponta mantendo o nome (§7.5). */
+/** Partial PATCH: missing field = keep. The server only validates the provider
+ * (exists + enabled) when provider_id CHANGES. `name` renames the
+ * LOGICAL name; upstream_model re-points while keeping the name (§7.5). */
 export type ModelPatch = {
   provider_id?: string;
   upstream_model?: string;
@@ -103,7 +103,7 @@ export type ModelPatch = {
   default_plan?: boolean;
   default_execute?: boolean;
   enabled?: boolean;
-  /** null explícito limpa (volta a "desconhecida"); ausente mantém. */
+  /** Explicit null clears (back to "unknown"); missing keeps. */
   context_window?: number | null;
   vision?: boolean;
   reasoning_levels?: ReasoningLevel[];
@@ -111,7 +111,7 @@ export type ModelPatch = {
   deployment?: Deployment;
   routing_enabled?: boolean;
   allow_fallback?: boolean;
-  /** null explícito limpa (volta a "desconhecido"); ausente mantém. */
+  /** Explicit null clears (back to "unknown"); missing keeps. */
   cached_input_price?: number | null;
 };
 
@@ -125,14 +125,14 @@ export type RouterConfig = {
 export type UserModel = {
   name: string;
   default: boolean;
-  /** Padrão do modo plano / execução (ausente em gateways antigos = false). */
+  /** Default for plan / execute mode (missing on old gateways = false). */
   default_plan?: boolean;
   default_execute?: boolean;
-  /** Níveis de raciocínio, se o gateway os anuncia ([] = não suporta; ausente = desconhecido). */
+  /** Reasoning levels, if the gateway advertises them ([] = unsupported; missing = unknown). */
   reasoning_levels?: string[];
 };
 
-/* ---- normalização (0/1 do SQLite → boolean de verdade) ------------------- */
+/* ---- normalization (SQLite 0/1 -> real boolean) -------------------------- */
 
 function asBool(v: unknown): boolean {
   return v === true || v === 1 || v === "1";
@@ -205,7 +205,7 @@ function normalizeModel(row: Record<string, unknown>): ModelRow {
   };
 }
 
-/* ---- sugestão de valores (catálogo externo) ------------------------------- */
+/* ---- value suggestion (external catalog) ---------------------------------- */
 
 export type SuggestMatch = {
   source: string;
@@ -315,14 +315,14 @@ export async function putRouter(cfg: RouterConfig): Promise<RouterConfig> {
   };
 }
 
-/** Catálogo do seletor do chat — GET /api/models: lista fixa de estratégias
- * + {name, default} dos modelos habilitados visíveis ao grupo. Em gateways
- * sem a rota atualizada, `strategies` vem vazio (o seletor degrada para as
+/** Chat selector catalog: GET /api/models: fixed list of strategies
+ * + {name, default} of the enabled models visible to the group. On gateways
+ * without the updated route, `strategies` comes back empty (the selector falls back to the
  * cinco fixas). */
 export type ModelCatalog = {
   strategies: string[];
   models: UserModel[];
-  /** Estratégias sem modelo utilizável (o seletor as desabilita). */
+  /** Strategies with no usable model (the selector disables them). */
   unconfigured?: string[];
 };
 
@@ -357,15 +357,15 @@ export async function listModelCatalog(): Promise<ModelCatalog> {
   };
 }
 
-/* ---- estratégias ("Modelos por tipo") ------------------------------------- */
+/* ---- strategies ("Models by type") --------------------------------------- */
 //
-// A estratégia automatic vive no router_config (heurística de complexidade);
-// as explícitas (economy/balanced/performance/local) vivem na tabela
-// model_strategies. A UI apresenta as duas fontes como UMA tabela.
+// The automatic strategy lives in router_config (complexity heuristic);
+// the explicit ones (economy/balanced/performance/local) live in the
+// model_strategies. The UI presents the two sources as ONE table.
 
 export type StrategyId = "automatic" | "economy" | "balanced" | "performance" | "local";
 
-/** Ordem canônica — tabela do admin e menu do seletor. */
+/** Canonical order: admin table and selector menu. */
 export const ALL_STRATEGIES: StrategyId[] = [
   "automatic",
   "economy",
@@ -382,7 +382,7 @@ const STRATEGY_LABEL_KEYS: Record<StrategyId, I18nKey> = {
   local: "api.strategy.local",
 };
 
-/** Rótulo da estratégia no idioma corrente (id desconhecido volta como veio). */
+/** Strategy label in the current language (unknown id comes back as is). */
 export function strategyLabel(id: string): string {
   const key = (STRATEGY_LABEL_KEYS as Record<string, I18nKey | undefined>)[id];
   return key ? t(key) : id;
@@ -396,35 +396,35 @@ const STRATEGY_HELP_KEYS: Record<StrategyId, I18nKey> = {
   local: "api.strategy.local.help",
 };
 
-/** Nota fixa do diálogo de cada estratégia (textos do owner); "" para id desconhecido. */
+/** Fixed note in each strategy's dialog (owner-provided texts); "" for unknown id. */
 export function strategyHelp(id: string): string {
   const key = (STRATEGY_HELP_KEYS as Record<string, I18nKey | undefined>)[id];
   return key ? t(key) : "";
 }
 
-/** Valor que a estratégia ocupa no seletor/payload do chat
- * ("auto" | "strategy:<id>") — o gateway resolve a string do model. */
+/** Value the strategy takes in the chat selector/payload
+ * ("auto" | "strategy:<id>") — the gateway resolves the model string. */
 export function strategyPickerValue(id: StrategyId): string {
   return id === "automatic" ? "auto" : `strategy:${id}`;
 }
 
-/** Linha unificada da tabela — automatic: fonte router_config (com os campos
- * do complexo, sem status); explícitas: model/fallback + status. */
+/** Unified table row: automatic: source router_config (with the complex
+ * fields, no status); explicit: model/fallback + status. */
 export type StrategyRow = {
   id: string;
   model: string | null;
   fallback: string | null;
-  /** Só existe na automatic (null nas explícitas). */
+  /** Only exists on automatic (null on explicit ones). */
   complex_enabled: boolean | null;
   complex_model: string | null;
-  /** "router_config" na automatic; null nas explícitas. */
+  /** "router_config" on automatic; null on explicit ones. */
   source: string | null;
-  /** "configured" | "missing" — null na automatic (a UI deriva do model). */
+  /** "configured" | "missing" — null on automatic (the UI derives it from the model). */
   status: "configured" | "missing" | null;
-  /** "pinned" (modelo fixo do admin) | "policy" (o gateway escolhe por política) |
-   * "unconfigured" (nenhum candidato elegível). Ausente em servidores antigos. */
+  /** "pinned" (fixed admin model) | "policy" (the gateway chooses by policy) |
+   * "unconfigured" (no eligible candidate). Missing on old servers. */
   mode: "pinned" | "policy" | "unconfigured" | null;
-  /** Modelo que a política escolheria num turno neutro (só no modo "policy"). */
+  /** Model the policy would pick on a neutral turn ("policy" mode only). */
   preview_model: string | null;
 };
 
@@ -454,9 +454,9 @@ export async function listStrategies(): Promise<StrategyRow[]> {
   return (Array.isArray(data.strategies) ? data.strategies : []).map(normalizeStrategy);
 }
 
-/** Configura uma estratégia explícita — modelo e fallback têm que existir,
- * estar habilitados e (na local) pertencer a provedor local. A automatic
- * NÃO passa por aqui (PUT /admin/strategies/automatic responde 400): use
+/** Configures an explicit strategy: model and fallback must exist,
+ * be enabled and (on local) belong to a local provider. Automatic
+ * does NOT go through here (PUT /admin/strategies/automatic returns 400): use
  * putRouter. */
 export async function putStrategy(
   id: string,
@@ -473,22 +473,22 @@ export async function putStrategy(
 
 /* ---- provedores ----------------------------------------------------------- */
 //
-// Onde vivem a base URL e a chave de API do deployment. A chave é
-// criptografada no servidor (Fernet) e NUNCA volta em leitura — o GET só
-// traz `has_key`. `api_key_env` é fallback legado (usado quando não há
-// chave configurada). Modelos ligados herdam os valores dele; excluir
-// provedor referenciado por modelos responde 409 provider_in_use.
+// Where the deployment's base URL and API key live. The key is
+// encrypted on the server (Fernet) and NEVER comes back on read: GET only
+// returns `has_key`. `api_key_env` is a legacy fallback (used when there is no
+// configured key). Linked models inherit its values; deleting a
+// provider referenced by models returns 409 provider_in_use.
 
 export type ProviderRow = {
   id: string;
   name: string;
   base_url: string;
   api_key_env: string; // NOME da env var — o valor da chave nunca trafega
-  /** Provedor local/privado — insumo da restrição "Somente local". */
+  /** Local/private provider: input for the "Local only" restriction. */
   local: boolean;
   enabled: boolean;
   updated_at: string | null;
-  /** Há chave criptografada no servidor — a chave em si NUNCA volta. */
+  /** An encrypted key exists on the server; the key itself NEVER comes back. */
   has_key: boolean;
 };
 
@@ -500,9 +500,9 @@ export type ProviderPayload = {
   enabled: boolean;
 };
 
-/** Corpo de POST/PATCH provider — `api_key` opcional: null/ausente não
- * altera a chave existente; "" remove. O valor só trafega na escrita e
- * fica criptografado no servidor. */
+/** POST/PATCH provider body: `api_key` is optional: null/missing does not
+ * change the existing key; "" removes it. The value only travels on write and
+ * stays encrypted on the server. */
 export type ProviderWrite = ProviderPayload & { api_key?: string | null };
 
 function normalizeProvider(row: Record<string, unknown>): ProviderRow {
@@ -541,16 +541,16 @@ export async function deleteProvider(id: string): Promise<void> {
   await api("DELETE", `/admin/providers/${encodeURIComponent(id)}`);
 }
 
-/** Lista de modelos do provedor, buscada SERVER-SIDE com a chave dele
- * (POST /admin/providers/{id}/probe-models) — a chave nunca vai ao browser.
- * 502 provider_unreachable (rede) / upstream_error (hint de chave inválida
- * no 401/403 upstream) / 422 sem base_url. */
+/** Provider model list, fetched SERVER-SIDE with its key
+ * (POST /admin/providers/{id}/probe-models) — the key never reaches the browser.
+ * 502 provider_unreachable (network) / upstream_error (invalid-key hint
+ * on upstream 401/403) / 422 without base_url. */
 export async function probeProviderModels(id: string): Promise<string[]> {
   return (await probeProviderDetails(id)).models;
 }
 
 /** Probe + detalhes por modelo (`details[modelId].context_length`, quando o
- * provedor informa) — para pré-preencher a janela de contexto. */
+ * provider reports it), used to prefill the context window. */
 export type ProbeResult = {
   models: string[];
   details: Record<
@@ -585,12 +585,12 @@ export async function probeProviderDetails(id: string): Promise<ProbeResult> {
   return { models, details };
 }
 
-/* ---- uso por modelo × estratégia ------------------------------------------ */
+/* ---- usage per model x strategy ------------------------------------------- */
 
 export type ModelUsageRow = {
   model: string;
-  /** "" = escolha direta de modelo (sem estratégia); "automatic" = roteado
-   * pela heurística; senão o id da estratégia. */
+  /** "" = direct model choice (no strategy); "automatic" = routed
+   * by the heuristic; otherwise the strategy id. */
   strategy: string;
   calls: number;
   input_tokens: number | null;
@@ -612,10 +612,10 @@ export async function listUsageByModel(): Promise<ModelUsageRow[]> {
 
 /* ---- erros ---------------------------------------------------------------- */
 //
-// Duas famílias chegam como ApiError: HTTPException do FastAPI (body
-// {detail: "…"}) e o JSON do proxy ({error: {code, message}}). Traduzimos
-// os motivos conhecidos — em especial os 409 de default ativo, cujo texto
-// do servidor é o que a UI deve mostrar.
+// Two families arrive as ApiError: FastAPI HTTPException (body
+// {detail: "…"}) and the proxy JSON ({error: {code, message}}). We translate
+// the known reasons, especially the active-default 409s, whose server
+// text is what the UI should show.
 
 export function describeModelError(e: unknown): string {
   if (!(e instanceof ApiError)) return errorMessage(e);
@@ -624,14 +624,14 @@ export function describeModelError(e: unknown): string {
   const proxy = body.error as { code?: string; message?: string } | undefined;
   const code = proxy?.code ?? "";
 
-  // Preferido: `code` estável do servidor → texto no idioma do usuário.
+  // Preferred: stable server `code` -> text in the user's language.
   const direct = typeof body.code === "string" ? body.code : "";
   if (direct && hasKey(`err.${direct}`)) {
     return t(`err.${direct}` as I18nKey, (body.params ?? {}) as Record<string, string | number>);
   }
   if (code && hasKey(`err.${code}`)) return t(`err.${code}` as I18nKey);
-  // Abaixo: gateways antigos, sem `code` — casam por texto (legado; remover depois).
-  // Só o CASAMENTO é por texto do servidor; o que se mostra é sempre `err.*`/`api.err.*`.
+  // Below: old gateways, without `code`: matched by text (legacy; remove later).
+  // Only the MATCHING is by server text; what is shown is always `err.*`/`api.err.*`.
 
   if (detail.includes("default") && detail.includes("promote another model")) return t("err.default_active");
   if (detail.toLowerCase().includes("provider") && detail.includes("already exists")) return t("err.provider_exists");
@@ -645,7 +645,7 @@ export function describeModelError(e: unknown): string {
   if (code === "quota_exceeded") return t("err.quota");
   if (code === "upstream_error") return t("api.err.modelUpstream");
   if (e.status === 422) {
-    // FastAPI: detail = [{loc: ["body", "campo"], msg}] — nomeia os campos.
+    // FastAPI: detail = [{loc: ["body", "campo"], msg}] — names the fields.
     const raw = (body as { detail?: unknown }).detail;
     const fields = Array.isArray(raw)
       ? [...new Set(raw.map((d) => (Array.isArray(d?.loc) ? String(d.loc[d.loc.length - 1]) : "")).filter(Boolean))]
@@ -658,11 +658,11 @@ export function describeModelError(e: unknown): string {
   return detail || proxy?.message || errorMessage(e);
 }
 
-/** Erros do POST /admin/providers/{id}/probe-models — o motivo do contrato
- * vem no corpo (provider_unreachable = rede; upstream_error com hint de
- * chave inválida no 401/403 upstream; 422 = provedor sem base_url). A
- * mensagem do servidor tem prioridade; os textos abaixo são o fallback
- * quando ela não chega. */
+/** Errors of POST /admin/providers/{id}/probe-models — the contract reason
+ * comes in the body (provider_unreachable = network; upstream_error with an
+ * invalid-key hint on upstream 401/403; 422 = provider without base_url). The
+ * server message takes priority; the texts below are the fallback
+ * when it does not arrive. */
 export function describeProbeError(e: unknown): string {
   if (!(e instanceof ApiError)) return errorMessage(e);
   const body = (e.body ?? {}) as Record<string, unknown>;
@@ -683,9 +683,9 @@ export function describeProbeError(e: unknown): string {
   return serverMsg || t("api.err.probeFailed");
 }
 
-/** Erros do PUT /admin/strategies/{id} — 400 recusa a configuração (modelo/
- * fallback inexistentes/desabilitados, ou a própria automatic, que só aceita
- * PUT /admin/router); 409 com "local provider" é a restrição da estratégia
+/** Errors of PUT /admin/strategies/{id}: 400 rejects the configuration (model/
+ * fallback nonexistent/disabled, or automatic itself, which only accepts
+ * PUT /admin/router); 409 with "local provider" is the restriction of the
  * Somente local (modelo/fallback de nuvem). */
 export function describeStrategyModelError(e: unknown): string {
   if (e instanceof ApiError) {
@@ -705,9 +705,9 @@ export function describeStrategyModelError(e: unknown): string {
   return describeModelError(e);
 }
 
-// Erros do ENVIO de chat com model explícito (o proxy responde antes do
-// stream começar — a requisição SSE falha com esses status). Retorna null
-// quando o erro não é de seleção de modelo (o chamador mantém o comportamento
+// Errors when SENDING chat with an explicit model (the proxy responds before
+// the stream starts: the SSE request fails with these statuses). Returns null
+// when the error is not about model selection (the caller keeps the previous
 // de antes, ex.: banner de quota).
 const SEND_MODEL_STATUS: Record<number, I18nKey> = {
   402: "api.send.quota",
@@ -716,8 +716,8 @@ const SEND_MODEL_STATUS: Record<number, I18nKey> = {
   502: "api.send.unreachable",
 };
 
-/** Corpo do erro do proxy no caminho do send: o ApiError do SSE carrega o
- * resp.text() CRU (não-JSON vira texto) — parse tolerante para achar
+/** Proxy error body on the send path: the SSE ApiError carries the
+ * raw resp.text() (non-JSON becomes text): tolerant parse to find
  * {error:{code,message}}. */
 function proxyErrorOf(body: unknown): { code: string; message: string } {
   let obj: unknown = body;
@@ -735,11 +735,11 @@ function proxyErrorOf(body: unknown): { code: string; message: string } {
   };
 }
 
-/** 503 strategy_unconfigured: a estratégia escolhida não tem configuração
- * válida (ex.: Somente local sem modelo de provedor local). Mensagem clara
- * no banner do chat — o usuário sabe que é configuração de admin, não falha
- * transitória. Só entra quando o código é exatamente esse: um 503 de outra
- * causa mantém o comportamento genérico do chamador. */
+/** 503 strategy_unconfigured: the chosen strategy has no valid
+ * configuration (e.g. Local only without a local-provider model). Clear message
+ * in the chat banner: the user knows it is an admin setup issue, not a
+ * transient failure. Only applies when the code is exactly this: a 503 from another
+ * cause keeps the caller's generic behavior. */
 function describeStrategyUnconfigured(body: unknown): string | null {
   const { code, message } = proxyErrorOf(body);
   if (code !== "strategy_unconfigured") return null;

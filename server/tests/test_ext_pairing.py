@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Pareamento da extensão Chrome: código curto → token de dispositivo → JWT curto."""
+"""Chrome extension pairing: short code → device token → short JWT."""
 
 from __future__ import annotations
 
@@ -61,7 +61,7 @@ def _h(tok: str) -> dict:
 async def _pair(c, app, email="a@x.com") -> dict:
     tok = _login(app, email)["token"]
     code = (await _code(c, tok))["code"]
-    r = await c.post("/ext/pair", json={"code": code, "name": "Chrome do trabalho"})
+    r = await c.post("/ext/pair", json={"code": code, "name": "Work Chrome"})
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -76,7 +76,7 @@ async def test_code_format_and_active_limit(app):
     tok = _login(app, "a@x.com")["token"]
     async with _client(app) as c:
         codes = []
-        ticket = await _ticket(c, tok)  # um tíquete serve para "gerar outro" dentro da janela
+        ticket = await _ticket(c, tok)  # one ticket is enough to "generate another" within the window
         for _ in range(rx.PAIR_MAX_ACTIVE):
             r = await c.post("/ext/pair-code", json={"ticket": ticket}, headers=_h(tok))
             assert r.status_code == 200
@@ -92,9 +92,9 @@ async def test_pair_happy_path_and_secret_not_stored(app):
     async with _client(app) as c:
         out = await _pair(c, app)
         assert out["device_token"] and out["token"] and out["user"]["email"] == "a@x.com"
-        # o JWT curto devolvido funciona na API de extensão
+        # the returned short JWT works on the extension API
         assert (await c.get("/ext/ping?client=p", headers=_h(out["token"]))).status_code == 200
-    # o banco guarda só o hash do token de dispositivo
+    # the database stores only the hash of the device token
     rows = app.state.platform.store._conn.execute("SELECT token_hash, kind FROM devices").fetchall()
     assert [r["kind"] for r in rows] == ["chrome"]
     assert out["device_token"] not in rows[0]["token_hash"]
@@ -111,7 +111,7 @@ async def test_code_is_single_use_and_errors_are_uniform(app):
         for r in (reused, wrong, junk):
             assert r.status_code == 400
             assert r.json()["code"] == "pair_code_invalid"
-        # aceita minúsculas e sem hífen
+        # accepts lowercase and without a hyphen
         code2 = (await _code(c, tok))["code"]
         assert (await c.post("/ext/pair", json={"code": code2.lower().replace("-", "")})).status_code == 200
 
@@ -143,7 +143,7 @@ async def test_device_token_renews_and_revocation_cuts_it(app):
         r = await c.post("/ext/device-token", json={"device_token": out["device_token"]})
         assert r.status_code == 200 and r.json()["token"] != out["token"]
         assert (await c.get("/ext/ping?client=p", headers=_h(r.json()["token"]))).status_code == 200
-        # "Sair" na extensão revoga o dispositivo
+        # "Sign out" in the extension revokes the device
         assert (await c.post("/ext/unpair", json={"device_token": out["device_token"]})).status_code == 200
         again = await c.post("/ext/device-token", json={"device_token": out["device_token"]})
         assert again.status_code == 401 and again.json()["code"] == "device_revoked"
@@ -151,7 +151,7 @@ async def test_device_token_renews_and_revocation_cuts_it(app):
 
 
 async def test_device_token_is_not_a_general_api_credential(app):
-    """O segredo longo só troca por JWT: usado como Bearer não autentica nada."""
+    """The long secret only exchanges for a JWT: used as a Bearer it authenticates nothing."""
     async with _client(app) as c:
         out = await _pair(c, app)
         dt = out["device_token"]
@@ -168,12 +168,12 @@ async def test_devices_list_and_revoke_scoped_per_user(app):
         tb = _login(app, "b@x.com")["token"]
         la = (await c.get("/ext/devices", headers=_h(ta))).json()
         assert [d["device_id"] for d in la] == [a["device_id"]]
-        assert la[0]["name"] == "Chrome do trabalho"
-        # B não revoga o dispositivo de A (404 — sem vazar existência)
+        assert la[0]["name"] == "Work Chrome"
+        # B does not revoke A's device (404 — without leaking existence)
         r = await c.delete(f"/ext/devices/{a['device_id']}", headers=_h(tb))
         assert r.status_code == 404
         assert (await c.post("/ext/device-token", json={"device_token": a["device_token"]})).status_code == 200
-        # A revoga o próprio pela web → a extensão perde o acesso
+        # A revokes their own via the web → the extension loses access
         assert (await c.delete(f"/ext/devices/{a['device_id']}", headers=_h(ta))).status_code == 200
         assert (await c.post("/ext/device-token", json={"device_token": a["device_token"]})).status_code == 401
         assert (await c.post("/ext/device-token", json={"device_token": b["device_token"]})).status_code == 200
@@ -191,7 +191,7 @@ async def test_disabled_user_cannot_renew(app):
 
 
 async def test_chrome_token_is_not_a_satellite_credential(app):
-    """O token da extensão não abre o relay do satélite nem o endpoint do app satélite."""
+    """The extension token does not open the satellite relay nor the satellite app endpoint."""
     store = app.state.platform.store
     async with _client(app) as c:
         out = await _pair(c, app)
@@ -206,14 +206,14 @@ async def test_chrome_token_is_not_a_satellite_credential(app):
 
 
 def test_default_chrome_dist_dir_is_repo_chrome_dist(monkeypatch):
-    """Sem override, o pacote vem de <raiz do repo>/chrome/dist (já apontou um nível acima)."""
+    """Without an override, the package comes from <repo root>/chrome/dist (already pointed one level up)."""
     monkeypatch.delenv("NEXUS_PLATFORM_CHROME_DIST", raising=False)
     d = rx.chrome_dist_dir()
     assert d.name == "dist" and d.parent.name == "chrome"
     assert (d.parent / "manifest.json").is_file()
 
 
-# ── reautenticação (step-up) para gerar o código ──────────────────────────────
+# ── re-authentication (step-up) to generate the code ──────────────────────────────
 async def test_pair_code_needs_a_ticket(app):
     tok = _login(app, "a@x.com")["token"]
     async with _client(app) as c:
@@ -235,38 +235,38 @@ async def test_wrong_password_gives_no_ticket_and_no_new_session(app):
         ok = await c.post("/ext/reauth", json={"password": "pw123456"}, headers=_h(tok))
         assert ok.status_code == 200
     after = store._conn.execute("SELECT COUNT(*) AS n FROM auth_sessions").fetchone()["n"]
-    assert after == before  # conferir a senha não abre sessão
+    assert after == before  # checking the password does not open a session
 
 
 async def test_reauth_shares_the_login_attempt_budget(app):
-    tok = _login(app, "a@x.com")["token"]  # 1 tentativa do orçamento (5/min por e-mail)
+    tok = _login(app, "a@x.com")["token"]  # 1 attempt of the budget (5/min per email)
     async with _client(app) as c:
         codes = [
             (await c.post("/ext/reauth", json={"password": "errada"}, headers=_h(tok))).status_code
             for _ in range(5)
         ]
     assert codes[:4] == [401] * 4
-    assert codes[4] == 429  # estourou junto com o login: não é uma segunda porta de força bruta
+    assert codes[4] == 429  # exhausted together with login: not a second brute-force door
 
 
 async def test_ticket_is_bound_to_user_session_and_expiry(app):
     a1 = _login(app, "a@x.com")["token"]
-    a2 = _login(app, "a@x.com")["token"]  # outra sessão do MESMO usuário
+    a2 = _login(app, "a@x.com")["token"]  # another session of the SAME user
     b = _login(app, "b@x.com")["token"]
     async with _client(app) as c:
         ticket = await _ticket(c, a1)
-        for who in (a2, b):  # tíquete de uma sessão não vale em outra, nem em outro usuário
+        for who in (a2, b):  # a ticket from one session is not valid in another, nor for another user
             r = await c.post("/ext/pair-code", json={"ticket": ticket}, headers=_h(who))
             assert r.status_code == 403
         assert (await c.post("/ext/pair-code", json={"ticket": ticket}, headers=_h(a1))).status_code == 200
-        # expira: depois da janela exige a senha de novo
+        # expires: after the window it requires the password again
         for k, (u, sid, _) in list(rx._reauth.items()):
             rx._reauth[k] = (u, sid, 0.0)
         r = await c.post("/ext/pair-code", json={"ticket": ticket}, headers=_h(a1))
         assert r.status_code == 403 and r.json()["code"] == "reauth_required"
 
 
-# ── versão da extensão: o servidor oferece a última e guarda a instalada em cada dispositivo ──
+# ── extension version: the server offers the latest and stores the installed one on each device ──
 async def test_download_info_reports_latest_zip_version(app, tmp_path, monkeypatch):
     dist = tmp_path / "dist"
     dist.mkdir()
@@ -289,7 +289,7 @@ async def test_client_version_is_recorded_on_pair_and_renewal(app):
         out = r.json()
         dev = (await c.get("/ext/devices", headers=_h(tok))).json()
         assert dev[0]["client_version"] == "1.0.3"
-        # renovação com versão nova atualiza; sem versão mantém; lixo é ignorado
+        # renewal with a new version updates; without a version keeps; garbage is ignored
         await c.post("/ext/device-token", json={"device_token": out["device_token"], "client_version": "1.0.4"})
         assert (await c.get("/ext/devices", headers=_h(tok))).json()[0]["client_version"] == "1.0.4"
         await c.post("/ext/device-token", json={"device_token": out["device_token"]})

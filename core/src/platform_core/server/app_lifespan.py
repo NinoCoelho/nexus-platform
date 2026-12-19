@@ -264,7 +264,7 @@ async def _startup_graphrag(graphrag_cfg: Any, nexus_cfg: Any) -> None:
             import os as _os_warm
 
             if _os_warm.environ.get("NEXUS_HEADLESS_BOOT"):
-                return  # boot de worker: sem warmup que baixa modelo no boot
+                return  # worker boot: no warmup that downloads a model at boot
             try:
                 from ..agent.builtin_embedder import get_builtin_embedder
                 await get_builtin_embedder().embed(["__warmup__"])

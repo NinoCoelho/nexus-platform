@@ -164,14 +164,14 @@ async def get_config(app_state: dict[str, Any] = Depends(get_app_state)) -> dict
 
 
 def _effective_cfg(cfg: Any) -> Any:
-    """Config vista pelo usuário: a do arquivo + voz global do admin."""
+    """Config as seen by the user: the file's plus the admin's global voice."""
     from ...config_file import apply_host_policy
 
     return apply_host_policy(cfg) if cfg is not None else cfg
 
 
 def _locked_keys() -> dict[str, list[str]]:
-    """Chaves que o admin controla (a UI as mostra travadas), por ramo do config."""
+    """Keys the admin controls (the UI shows them locked), per config branch."""
     from ... import host_policy
 
     voice = host_policy.global_section("voice") or {}
@@ -182,7 +182,7 @@ def _locked_keys() -> dict[str, list[str]]:
         ("search", host_policy.global_section("search")),
     ):
         keys = set(value) if isinstance(value, dict) else set()
-        if host_policy.managed():  # voz: sempre do admin (padrão do sistema se não definido)
+        if host_policy.managed():  # voice: always the admin's (system default if unset)
             keys |= set(host_policy.VOICE_ADMIN_KEYS.get(section, ()))
         if keys:
             out[section] = sorted(keys)
@@ -209,7 +209,7 @@ def _drop_locked(section: str, patch: dict[str, Any]) -> dict[str, Any]:
 
 
 def _strip_admin_branches(body: dict[str, Any]) -> dict[str, Any]:
-    """Com gateway, infraestrutura (provedores, modelos…) não é editável pelo usuário."""
+    """With a gateway, infrastructure (providers, models…) is not editable by the user."""
     from ... import host_policy
 
     if not host_policy.managed():
@@ -227,8 +227,8 @@ async def patch_config(
     from ...config_file import load as load_cfg, save as save_cfg, NexusConfig
 
     body = _strip_admin_branches(body)
-    # Base = o arquivo do USUÁRIO, nunca a config efetiva em memória: ela carrega
-    # os valores do admin (voz/busca/limites), que não podem ir parar no config.toml.
+    # Base = the USER's file, never the effective in-memory config: it carries
+    # the admin's values (voice/search/limits), which must not end up in config.toml.
     cfg = load_cfg()
     raw = cfg.model_dump()
     # Shallow merge for "agent"; NESTED merge for "providers" so a partial

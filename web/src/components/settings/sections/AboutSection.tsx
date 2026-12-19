@@ -3,7 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Sobre: versão da plataforma e do engine do seu worker.
+// About: platform version and your worker's engine version.
 
 import { useEffect, useState } from "react";
 

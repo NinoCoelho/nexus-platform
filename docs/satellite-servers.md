@@ -1,240 +1,240 @@
-# Satélite em servidores — guia de configuração
+# Satellite on servers — configuration guide
 
-Manual prático para quem **opera** o Nexus Platform e precisa instalar, parear, configurar, proteger, atualizar e
-diagnosticar o satélite em servidores Linux sem tela (ex.: VMs Oracle Cloud ARM/x86 alcançadas por Tailscale).
-Não substitui os contratos: a arquitetura está em [satellite.md](satellite.md), o protocolo em
-[bridge-protocol.md](bridge-protocol.md), a classificação das tools em [tools-classification.md](tools-classification.md).
-Aqui está o caminho ordenado e copiável.
+A practical manual for whoever **operates** Nexus Platform and needs to install, pair, configure, secure, update, and
+diagnose the satellite on headless Linux servers (e.g. Oracle Cloud ARM/x86 VMs reached over Tailscale).
+It does not replace the contracts: the architecture is in [satellite.md](satellite.md), the protocol in
+[bridge-protocol.md](bridge-protocol.md), the tool classification in [tools-classification.md](tools-classification.md).
+Here is the ordered, copy-pasteable path.
 
-> **Convenções.** Todos os nomes de máquina, usuários e códigos abaixo são **placeholders**: `gw.exemplo.ts.net`
-> (gateway), `a1.exemplo.ts.net` (servidor onde roda o satélite), `opc` (usuário SSH), `<CÓDIGO>` (código de
-> pareamento), `<DEVICE_ID>`. Trechos marcados **a confirmar** não puderam ser verificados no código ou nos docs.
-> Onde o código e a documentação divergem, vale o código e a divergência é anotada.
+> **Conventions.** All machine names, users, and codes below are **placeholders**: `gw.example.ts.net`
+> (gateway), `a1.example.ts.net` (server where the satellite runs), `opc` (SSH user), `<CODE>` (pairing
+> code), `<DEVICE_ID>`. Passages marked **to be confirmed** could not be verified in the code or the docs.
+> Where the code and the documentation diverge, the code wins and the divergence is noted.
 
-## Sumário
+## Contents
 
-1. [Visão geral](#1-visão-geral)
-2. [Pré-requisitos e topologia](#2-pré-requisitos-e-topologia)
-3. [Lado do gateway e do worker (fazer primeiro)](#3-lado-do-gateway-e-do-worker-fazer-primeiro)
-4. [Instalação passo a passo](#4-instalação-passo-a-passo)
-5. [Configuração do satélite](#5-configuração-do-satélite)
-6. [Vários satélites: alias, tags, padrão e alvo](#6-vários-satélites-alias-tags-padrão-e-alvo)
-7. [Segurança](#7-segurança)
-8. [Atualização e rollback](#8-atualização-e-rollback)
-9. [Sensores e hooks](#9-sensores-e-hooks)
+1. [Overview](#1-overview)
+2. [Prerequisites and topology](#2-prerequisites-and-topology)
+3. [Gateway and worker side (do first)](#3-gateway-and-worker-side-do-first)
+4. [Step-by-step installation](#4-step-by-step-installation)
+5. [Satellite configuration](#5-satellite-configuration)
+6. [Multiple satellites: alias, tags, default, and target](#6-multiple-satellites-alias-tags-default-and-target)
+7. [Security](#7-security)
+8. [Updating and rollback](#8-updating-and-rollback)
+9. [Sensors and hooks](#9-sensors-and-hooks)
 10. [Troubleshooting](#10-troubleshooting)
 11. [Checklists](#11-checklists)
-12. [Decisões e limitações conhecidas](#12-decisões-e-limitações-conhecidas)
-13. [Fontes](#13-fontes)
+12. [Decisions and known limitations](#12-decisions-and-known-limitations)
+13. [Sources](#13-sources)
 
 ---
 
-## 1. Visão geral
+## 1. Overview
 
-O **satélite** é um processo (`nexus-satellite`) que roda **na máquina do usuário** e deixa o agente do Nexus Platform
-executar coisas ali: comandos de terminal, arquivos, jobs de longa duração, diagnósticos de rede e de sistema, e (só
-com Chrome instalado) navegador. O processo abre **uma única conexão de saída** (`wss://<gateway>/relay/ws`); não
-escuta porta nenhuma (exceto o receptor HTTP de hooks, opcional e desligado por padrão — ver [§9](#9-sensores-e-hooks)).
+The **satellite** is a process (`nexus-satellite`) that runs **on the user's machine** and lets the Nexus Platform agent
+run things there: terminal commands, files, long-running jobs, network and system diagnostics, and (only
+with Chrome installed) a browser. The process opens **a single outbound connection** (`wss://<gateway>/relay/ws`); it does not
+listen on any port (except the HTTP hooks receiver, optional and off by default — see [§9](#9-sensors-and-hooks)).
 
 ```
- agente (worker) ──HTTP interno──▶ gateway ──WebSocket (relay, iniciado pelo satélite)──▶ nexus-satellite
- tools-stub (terminal, filesystem,   resolve o alvo (alias/padrão),                        confere assinatura, perfil,
- net_check, sys_check, ...)          assina e despacha o tool_call                         pastas liberadas e política
+ agent (worker) ──internal HTTP──▶ gateway ──WebSocket (relay, started by the satellite)──▶ nexus-satellite
+ tool stubs (terminal, filesystem,   resolves the target (alias/default),                   checks signature, profile,
+ net_check, sys_check, ...)          signs and dispatches the tool_call                     allowed folders and policy
 ```
 
-### Desktop (macOS) × servidor (Linux headless)
+### Desktop (macOS) × server (headless Linux)
 
-| aspecto | app desktop (macOS) | servidor (Linux, `--headless`) |
+| aspect | desktop app (macOS) | server (Linux, `--headless`) |
 |---|---|---|
-| interface | janela + bandeja + assistente inicial | nenhuma; estado em `journalctl` (linhas `PAIRED`, `SIGNED`, `STATE …`) |
-| binário | `.dmg` (Tauri) | `.tar.gz` **CLI puro** (CI compila com `--no-default-features`: sem Tauri/GTK/WebKit) |
-| pareamento | link `nexusplatform://pair?...` + clique de confirmação | código no env/flag (`NEXUS_SATELLITE_CODE`) ou `install.sh --code` |
-| token do dispositivo | Keychain | arquivo `device-token.json` (0600) com `--persist-token`; só memória se nenhuma flag |
-| confirmação local | janela pergunta o que altera algo | **ninguém para responder**: use perfil `autonomous` (sem confirmar, dentro da política) ou `observer` (só leitura) |
-| perfil padrão | `interactive` | `install.sh` usa `observer` (só leitura) |
-| browser / login em site | Chrome com perfil dedicado | exige Chrome instalado no servidor (normalmente não há) |
-| início com o sistema | LaunchAgent | unit systemd gerada pelo `install.sh` |
-| atualização | trocar o app | rodar o `install.sh` de novo (ver [§8](#8-atualização-e-rollback)) |
+| interface | window + tray + initial wizard | none; status in `journalctl` (`PAIRED`, `SIGNED`, `STATE …` lines) |
+| binary | `.dmg` (Tauri) | **pure CLI** `.tar.gz` (CI builds with `--no-default-features`: no Tauri/GTK/WebKit) |
+| pairing | link `nexusplatform://pair?...` + confirmation click | code in env/flag (`NEXUS_SATELLITE_CODE`) or `install.sh --code` |
+| device token | Keychain | `device-token.json` file (0600) with `--persist-token`; memory only if no flag |
+| local confirmation | window asks about anything that changes something | **nobody to answer**: use the `autonomous` profile (no confirming, inside the policy) or `observer` (read-only) |
+| default profile | `interactive` | `install.sh` uses `observer` (read-only) |
+| browser / site login | Chrome with a dedicated profile | requires Chrome installed on the server (usually absent) |
+| start at boot/login | LaunchAgent | systemd unit generated by `install.sh` |
+| update | replace the app | run `install.sh` again (see [§8](#8-updating-and-rollback)) |
 
-O que o satélite acrescenta a um servidor: `terminal` e `terminal_job` **no próprio host** (com o `$SHELL` do
-usuário do serviço), `filesystem` dentro de pastas liberadas, `net_check` e `sys_check` (somente leitura), sensores
-locais e hooks para workflows ([§9](#9-sensores-e-hooks)).
+What the satellite adds to a server: `terminal` and `terminal_job` **on the host itself** (with the service user's
+`$SHELL`), `filesystem` inside allowed folders, `net_check` and `sys_check` (read-only), local sensors,
+and hooks for workflows ([§9](#9-sensors-and-hooks)).
 
-Como o agente chega lá: o worker só registra as tools que o gateway liberou em `[workers] bridge_tools`
-([§3](#3-lado-do-gateway-e-do-worker-fazer-primeiro)); cada chamada vai ao gateway, que escolhe o **dispositivo** pelo
-`target` (alias), pelo único conectado ou pelo marcado como **padrão** ([§6](#6-vários-satélites-alias-tags-padrão-e-alvo)).
+How the agent gets there: the worker only registers the tools the gateway enabled in `[workers] bridge_tools`
+([§3](#3-gateway-and-worker-side-do-first)); each call goes to the gateway, which picks the **device** by the
+`target` (alias), by the only one connected, or by the one marked as **default** ([§6](#6-multiple-satellites-alias-tags-default-and-target)).
 
 ---
 
-## 2. Pré-requisitos e topologia
+## 2. Prerequisites and topology
 
-| item | requisito |
+| item | requirement |
 |---|---|
-| SO do servidor | Linux. O `install.sh` recusa outros (`este instalador é só para Linux`). Windows não é suportado. |
-| arquitetura | `x86_64` ou `aarch64` (Ampere/Oracle ARM). Outras: `arquitetura não suportada`. |
-| libc | binários compilados em Ubuntu 22.04 (glibc ≥ 2.35, segundo o CI e [satellite.md](satellite.md) §8). Oracle Linux/EL9 (glibc 2.34): **a confirmar**. |
-| libs de runtime | o binário Linux publicado é CLI puro (só libc). O `install.sh` e o `satellite/README.md` ainda mandam instalar GTK/WebKit — **divergência**: vale o CI, que falha o build se o binário ligar GTK/WebKit. |
-| utilitários | `curl`, `tar`, `sha256sum` (o instalador aborta sem eles); `systemd` para o serviço (senão use `--no-service`). |
-| rede | o servidor precisa **alcançar o gateway** (HTTP(S) para `/satellite/pair`, `/relay/*`, `/download/satellite/*` e WebSocket em `/relay/ws`). Nada precisa alcançar o servidor. |
-| endereço do gateway | HTTPS em qualquer lugar; **HTTP puro só** em loopback e na tailnet (`*.ts.net` ou IP `100.64.0.0/10`). Fora disso: `TLS obrigatório fora de loopback: use https://`. |
-| relógio | NTP ativo: a assinatura dos comandos tolera 120 s de diferença ([§7](#7-segurança)). |
+| Server OS | Linux. `install.sh` refuses others (`este instalador é só para Linux` — "this installer is Linux-only"). Windows is not supported. |
+| architecture | `x86_64` or `aarch64` (Ampere/Oracle ARM). Others: `arquitetura não suportada` ("unsupported architecture"). |
+| libc | binaries built on Ubuntu 22.04 (glibc ≥ 2.35, per CI and [satellite.md](satellite.md) §8). Oracle Linux/EL9 (glibc 2.34): **to be confirmed**. |
+| runtime libs | the published Linux binary is pure CLI (libc only). `install.sh` and `satellite/README.md` still tell you to install GTK/WebKit — **divergence**: CI wins, since it fails the build if the binary links GTK/WebKit. |
+| utilities | `curl`, `tar`, `sha256sum` (the installer aborts without them); `systemd` for the service (otherwise use `--no-service`). |
+| network | the server must **reach the gateway** (HTTP(S) for `/satellite/pair`, `/relay/*`, `/download/satellite/*` and WebSocket on `/relay/ws`). Nothing needs to reach the server. |
+| gateway address | HTTPS anywhere; **plain HTTP only** on loopback and on the tailnet (`*.ts.net` or IP `100.64.0.0/10`). Otherwise: `TLS obrigatório fora de loopback: use https://` ("TLS required outside loopback: use https://"). |
+| clock | NTP active: command signing tolerates a 120 s difference ([§7](#7-security)). |
 
-Porta do gateway: `18900` por padrão (`scripts/nexus.sh --port`), escutando em `0.0.0.0` (`--host`). Com Tailscale, use o nome
-MagicDNS, ex.: `http://gw.exemplo.ts.net:18900`. Atrás de proxy reverso, o proxy precisa repassar o upgrade de WebSocket de `/relay/ws`.
+Gateway port: `18900` by default (`scripts/nexus.sh --port`), listening on `0.0.0.0` (`--host`). With Tailscale, use the MagicDNS
+name, e.g. `http://gw.example.ts.net:18900`. Behind a reverse proxy, the proxy must forward the WebSocket upgrade for `/relay/ws`.
 
-> O convite de pareamento usa como endereço o `[server] public_url` do `platform.toml` (ou `NEXUS_PLATFORM_PUBLIC_URL`);
-> sem isso, a origem da requisição (respeita `X-Forwarded-*`). Se o comando que a UI mostra traz o host errado, ajuste `public_url`.
+> The pairing invite uses `[server] public_url` from `platform.toml` (or `NEXUS_PLATFORM_PUBLIC_URL`) as the address;
+> without it, the request origin (honoring `X-Forwarded-*`). If the command the UI shows has the wrong host, adjust `public_url`.
 
 ---
 
-## 3. Lado do gateway e do worker (fazer primeiro)
+## 3. Gateway and worker side (do first)
 
-Sem isto o pareamento nem começa: `POST /api/satellite/pair-code` devolve **403 `satellite_not_enabled`** quando
-`bridge_tools` está vazio ou o grupo do usuário tem `can_satellite: false`.
+Without this, pairing does not even start: `POST /api/satellite/pair-code` returns **403 `satellite_not_enabled`** when
+`bridge_tools` is empty or the user's group has `can_satellite: false`.
 
-### 3.1 `[workers] bridge_tools` no `platform.toml`
+### 3.1 `[workers] bridge_tools` in `platform.toml`
 
-O arquivo fica em `<NEXUS_PLATFORM_HOME>/platform.toml` (padrão `~/.nexus-platform/`). A chave é uma **string separada
-por vírgulas**:
+The file lives at `<NEXUS_PLATFORM_HOME>/platform.toml` (default `~/.nexus-platform/`). The key is a **comma-separated
+string**:
 
 ```toml
 [workers]
-# tudo que o satélite de servidor pode fazer pelo agente:
+# everything the server satellite may do on behalf of the agent:
 bridge_tools = "terminal,terminal_job,filesystem,net_check,sys_check"
 ```
 
-O worker lê a lista em `NEXUS_PLATFORM_BRIDGE_TOOLS` **no spawn**. Tool fora da lista = **não é registrada** no worker
-(segurança por ausência física): o agente nem a vê, e o catálogo que o gateway manda ao satélite também não a inclui
-(o satélite responde `unknown_tool` — "fora do catálogo deste device").
+The worker reads the list from `NEXUS_PLATFORM_BRIDGE_TOOLS` **at spawn**. A tool outside the list is **not registered** in the worker
+(security by physical absence): the agent does not even see it, and the catalog the gateway sends to the satellite does not include it either
+(the satellite answers `unknown_tool` — "outside this device's catalog").
 
-| nome em `bridge_tools` | o que registra no worker | observações |
+| name in `bridge_tools` | what it registers in the worker | notes |
 |---|---|---|
-| `terminal` | stub `terminal` | roda no satélite; com nenhum satélite conectado e grupo com `can_server_terminal`, cai no sandbox do servidor ([server-terminal.md](server-terminal.md)) |
-| `terminal_job` | stub `terminal_job` (start/list/logs/stop…) | também registrada quando o grupo tem jobs no sandbox; satélite conectado sempre vence |
-| `filesystem` | stub `filesystem` (`read`/`write`/`list`/`stat`) | só dentro das pastas liberadas no satélite |
-| `net_check` | `net_check` (`tcp`, `http`, `ping`, `dns`; até 10 `targets`) | somente leitura; roda também em `observer` |
-| `sys_check` | `sys_check` (`uptime`, `cpu`, `memory`, `disk`, `top`, `all`) | somente leitura; roda também em `observer` |
-| `browser` | stub `browser` (CDP) | precisa de Chrome no host |
-| `agent_delegate`, `delegate_status`, `site_credentials`, `acp_call` | stubs correspondentes (via `strip_machine_tools`) | `site_credentials` precisa de browser; delegate precisa das CLIs (`claude`, `codex`…) instaladas |
-| `page` | stub `page` | **não** vai ao satélite: usa a extensão Chrome ([chrome-extension.md](chrome-extension.md)) |
-| `list_devices` | — (não se lista) | registrada **automaticamente** quando `bridge_tools` contém qualquer um de `terminal`, `filesystem`, `browser`, `net_check`, `sys_check` |
+| `terminal` | `terminal` stub | runs on the satellite; with no satellite connected and a group with `can_server_terminal`, falls back to the server sandbox ([server-terminal.md](server-terminal.md)) |
+| `terminal_job` | `terminal_job` stub (start/list/logs/stop…) | also registered when the group has sandbox jobs; a connected satellite always wins |
+| `filesystem` | `filesystem` stub (`read`/`write`/`list`/`stat`) | only inside the folders allowed on the satellite |
+| `net_check` | `net_check` (`tcp`, `http`, `ping`, `dns`; up to 10 `targets`) | read-only; also runs in `observer` |
+| `sys_check` | `sys_check` (`uptime`, `cpu`, `memory`, `disk`, `top`, `all`) | read-only; also runs in `observer` |
+| `browser` | `browser` stub (CDP) | needs Chrome on the host |
+| `agent_delegate`, `delegate_status`, `site_credentials`, `acp_call` | corresponding stubs (via `strip_machine_tools`) | `site_credentials` needs a browser; delegate needs the CLIs (`claude`, `codex`…) installed |
+| `page` | `page` stub | does **not** go to the satellite: uses the Chrome extension ([chrome-extension.md](chrome-extension.md)) |
+| `list_devices` | — (not listed) | registered **automatically** when `bridge_tools` contains any of `terminal`, `filesystem`, `browser`, `net_check`, `sys_check` |
 
-Consequências práticas:
+Practical consequences:
 
-- `list_devices` **só existe** se uma dessas cinco tools estiver na lista. Só `terminal_job`, sozinha, não a registra.
-- Skills como `service-health` precisam de `net_check` **e** `sys_check` no bridge; sem elas a skill não consegue
-  diagnosticar nada.
-- Mudar `bridge_tools` exige **reiniciar o gateway** (o env do worker é fixado no spawn):
+- `list_devices` **only exists** if one of those five tools is in the list. `terminal_job` alone does not register it.
+- Skills such as `service-health` need `net_check` **and** `sys_check` in the bridge; without them the skill cannot
+  diagnose anything.
+- Changing `bridge_tools` requires **restarting the gateway** (the worker's env is fixed at spawn):
 
 ```bash
-# no host do gateway (raiz do checkout do nexus-platform)
-scripts/nexus.sh restart      # stop = gateway + TODOS os workers; start espera /auth/status ficar saudável
+# on the gateway host (root of the nexus-platform checkout)
+scripts/nexus.sh restart      # stop = gateway + ALL workers; start waits for /auth/status to become healthy
 scripts/nexus.sh status
 ```
 
-### 3.2 Permissão do grupo (`can_satellite`)
+### 3.2 Group permission (`can_satellite`)
 
-`can_satellite` é uma flag do plano/grupo; **ausente = permitido**, `false` bloqueia. Com `false`:
+`can_satellite` is a plan/group flag; **absent = allowed**, `false` blocks. With `false`:
 
-- o convite de pareamento é recusado (`satellite_not_enabled`);
-- o worker perde os stubs exclusivos do satélite (`filesystem`, `net_check`, `sys_check`) e `terminal_job` (esta só
-  permanece se o sandbox do servidor a oferece); `terminal`/`browser` continuam registradas no worker, mas o gateway
-  recusa a chamada (403 `satellite_not_enabled`);
-- um refresh de token também falha (`refresh_invalid`) para dispositivos já pareados.
+- the pairing invite is refused (`satellite_not_enabled`);
+- the worker loses the satellite-only stubs (`filesystem`, `net_check`, `sys_check`) and `terminal_job` (the latter only
+  stays if the server sandbox offers it); `terminal`/`browser` remain registered in the worker, but the gateway
+  refuses the call (403 `satellite_not_enabled`);
+- a token refresh also fails (`refresh_invalid`) for already-paired devices.
 
-Outras flags só tocam satélites indiretamente: `can_workflows` (hooks e sensores só viram workflow se o grupo a tem —
-[§9](#9-sensores-e-hooks)) e `can_server_terminal` (fallback para o sandbox quando não há satélite).
+Other flags only touch satellites indirectly: `can_workflows` (hooks and sensors only become workflows if the group has it —
+[§9](#9-sensors-and-hooks)) and `can_server_terminal` (fallback to the sandbox when there is no satellite).
 
-### 3.3 Variáveis do gateway que afetam satélites
+### 3.3 Gateway variables that affect satellites
 
-| variável | padrão | efeito |
+| variable | default | effect |
 |---|---|---|
-| `NEXUS_PLATFORM_SATELLITE_MIN_VERSION` | `0.1.0` | versão mínima do app; abaixo disso o satélite entra em "atualização necessária" |
-| `NEXUS_SATELLITE_ACCESS_TTL_S` | `900` | validade do access token do dispositivo |
-| `NEXUS_SATELLITE_REFRESH_TTL_S` | `7776000` (90 dias) | validade do refresh (renovada a cada rotação) |
-| `NEXUS_SATELLITE_REFRESH_GRACE_S` | `60` | janela em que o refresh anterior ainda é aceito |
-| `NEXUS_PLATFORM_HOME` | `~/.nexus-platform` | dados do gateway, incl. `satellite-dist/` e `relay-signing.key` |
+| `NEXUS_PLATFORM_SATELLITE_MIN_VERSION` | `0.1.0` | minimum app version; below it the satellite enters "update required" |
+| `NEXUS_SATELLITE_ACCESS_TTL_S` | `900` | validity of the device access token |
+| `NEXUS_SATELLITE_REFRESH_TTL_S` | `7776000` (90 days) | validity of the refresh (renewed on every rotation) |
+| `NEXUS_SATELLITE_REFRESH_GRACE_S` | `60` | window in which the previous refresh is still accepted |
+| `NEXUS_PLATFORM_HOME` | `~/.nexus-platform` | gateway data, incl. `satellite-dist/` and `relay-signing.key` |
 
 ---
 
-## 4. Instalação passo a passo
+## 4. Step-by-step installation
 
-### 4.1 Publicar os binários no gateway (uma vez por release)
+### 4.1 Publish the binaries to the gateway (once per release)
 
-O gateway só serve o que estiver em `<NEXUS_PLATFORM_HOME>/satellite-dist/` (e o `install.sh` do próprio checkout).
-Veja [§8.2](#82-publicar-uma-versão-no-gateway) para o `publish.sh`. Para conferir o que o gateway publica:
+The gateway only serves what is in `<NEXUS_PLATFORM_HOME>/satellite-dist/` (and the checkout's own `install.sh`).
+See [§8.2](#82-publish-a-version-to-the-gateway) for `publish.sh`. To check what the gateway publishes:
 
 ```bash
-curl -fsS http://gw.exemplo.ts.net:18900/api/satellite/download   # lista arquivos, versão mais nova e min_app_version
-curl -fsS http://gw.exemplo.ts.net:18900/relay/version             # {min_app_version, latest_app_version, supported_protocol_versions}
+curl -fsS http://gw.example.ts.net:18900/api/satellite/download   # lists files, newest version and min_app_version
+curl -fsS http://gw.example.ts.net:18900/relay/version             # {min_app_version, latest_app_version, supported_protocol_versions}
 ```
 
-Esperado: um `nexus-satellite-<versão>-linux-x86_64.tar.gz` e um `...-linux-aarch64.tar.gz` (nomes exatos que o
-instalador procura). Se faltar o da arquitetura do servidor: `o gateway não publica binário Linux <arch>`.
+Expected: one `nexus-satellite-<version>-linux-x86_64.tar.gz` and one `...-linux-aarch64.tar.gz` (the exact names the
+installer looks for). If the server's architecture is missing: `o gateway não publica binário Linux <arch>` ("the gateway does not publish a Linux <arch> binary").
 
-### 4.2 Gerar o código de pareamento
+### 4.2 Generate the pairing code
 
-Na web: **Configurações → Dispositivos → Conectar computador**. A web **pede a senha de novo**; em seguida gera um
-código `XXXX-XXXX` (8 caracteres, uso único, **vale 10 min**, no máximo 3 ativos por conta) e mostra o comando pronto.
-No mesmo diálogo dá para já escolher **nome para o agente (alias)**, **etiquetas** e "usar como padrão" — vale a pena,
-porque o nome padrão em servidor costuma ser ruim (ver [§6](#6-vários-satélites-alias-tags-padrão-e-alvo)).
+On the web: **Settings → Devices → Connect computer**. The web **asks for the password again**; then it generates a
+`XXXX-XXXX` code (8 characters, single-use, **valid for 10 min**, at most 3 active per account) and shows the ready-made command.
+In the same dialog you can already choose the **name for the agent (alias)**, **tags**, and "use as default" — worth doing,
+because the default name on a server is usually poor (see [§6](#6-multiple-satellites-alias-tags-default-and-target)).
 
-### 4.3 Instalar com o `install.sh` (caminho recomendado)
+### 4.3 Install with `install.sh` (recommended path)
 
 ```bash
-# no servidor (como usuário com sudo), com o código de ~10 min
-curl -fsSL http://gw.exemplo.ts.net:18900/download/satellite/install.sh \
-  | sudo sh -s -- --server http://gw.exemplo.ts.net:18900 --code <CÓDIGO> \
+# on the server (as a user with sudo), with the ~10 min code
+curl -fsSL http://gw.example.ts.net:18900/download/satellite/install.sh \
+  | sudo sh -s -- --server http://gw.example.ts.net:18900 --code <CODE> \
       --profile observer
 ```
 
-Para o código não aparecer em `ps`, passe-o por variável de ambiente (o script a lê e a repassa ao binário por env, nunca por argv):
+To keep the code out of `ps`, pass it through an environment variable (the script reads it and hands it to the binary via env, never argv):
 
 ```bash
-curl -fsSL http://gw.exemplo.ts.net:18900/download/satellite/install.sh \
-  | sudo NEXUS_SATELLITE_CODE='<CÓDIGO>' sh -s -- --server http://gw.exemplo.ts.net:18900
+curl -fsSL http://gw.example.ts.net:18900/download/satellite/install.sh \
+  | sudo NEXUS_SATELLITE_CODE='<CODE>' sh -s -- --server http://gw.example.ts.net:18900
 ```
 
-**O que o script faz, exatamente** (na ordem):
+**What the script does, exactly** (in order):
 
-1. exige Linux e root; valida `--profile` (`observer|interactive|autonomous`) e a arquitetura;
-2. consulta `GET <server>/api/satellite/download`, escolhe o `.tar.gz` mais novo da sua arquitetura (ou o de `--version`);
-3. baixa e **confere o SHA-256** contra o cabeçalho `X-Content-SHA256` do gateway (com `--from URL` exige `--sha256`);
-4. extrai, checa bibliotecas com `ldd` (aborta listando o que falta);
-5. se já havia serviço, **para** o serviço; instala o binário em `/usr/local/bin/nexus-satellite` (0755);
-6. cria o usuário de sistema `nexus-satellite` (shell `/bin/bash`, home `/var/lib/nexus-satellite`), adiciona a `--groups` se pedido,
-   cria `/var/lib/nexus-satellite` (0700);
-7. **pareia** (só se não existir `device-token.json`): roda o binário como esse usuário, espera a linha `PAIRED` (até 40 s) e encerra;
-8. **reescreve** `/etc/systemd/system/nexus-satellite.service`, `daemon-reload`, `enable --now`, e confere `is-active`.
+1. requires Linux and root; validates `--profile` (`observer|interactive|autonomous`) and the architecture;
+2. queries `GET <server>/api/satellite/download`, picks the newest `.tar.gz` for its architecture (or the one from `--version`);
+3. downloads and **checks the SHA-256** against the gateway's `X-Content-SHA256` header (with `--from URL` it requires `--sha256`);
+4. extracts, checks libraries with `ldd` (aborts listing what is missing);
+5. if a service already existed, **stops** the service; installs the binary at `/usr/local/bin/nexus-satellite` (0755);
+6. creates the `nexus-satellite` system user (shell `/bin/bash`, home `/var/lib/nexus-satellite`), adds it to `--groups` if requested,
+   creates `/var/lib/nexus-satellite` (0700);
+7. **pairs** (only if `device-token.json` does not exist): runs the binary as that user, waits for the `PAIRED` line (up to 40 s) and exits;
+8. **rewrites** `/etc/systemd/system/nexus-satellite.service`, `daemon-reload`, `enable --now`, and checks `is-active`.
 
-Opções do `install.sh`:
+`install.sh` options:
 
-| opção | padrão | efeito |
+| option | default | effect |
 |---|---|---|
-| `--server URL` | — (obrigatória) | gateway |
-| `--code CÓDIGO` / env `NEXUS_SATELLITE_CODE` | — | obrigatório só na 1ª instalação (sem `device-token.json`) |
-| `--profile P` | `observer` | `observer` \| `interactive` \| `autonomous` (`edge` **não** é aceito aqui) |
-| `--allow-dir DIR` | nenhuma | pasta liberada ao agente; **repetível** |
-| `--policy FILE` | — | política de comandos do perfil autônomo (falha fechada se inválida) |
-| `--user NOME` | `nexus-satellite` | usuário do serviço (criado se não existir) |
-| `--groups g1,g2` | — | grupos extras (ex.: `docker`) |
-| `--version X.Y.Z` | a mais nova | versão exata (também serve para rollback) |
-| `--from URL --sha256 HEX` | — | baixar o `.tar.gz` de outro lugar (hash obrigatório) |
-| `--no-service` | — | instala só o binário |
-| `--uninstall [--purge]` | — | remove serviço e binário; `--purge` apaga `/var/lib/nexus-satellite`. **Não revoga** o dispositivo no gateway |
+| `--server URL` | — (required) | gateway |
+| `--code CODE` / env `NEXUS_SATELLITE_CODE` | — | required only on the 1st install (without `device-token.json`) |
+| `--profile P` | `observer` | `observer` \| `interactive` \| `autonomous` (`edge` is **not** accepted here) |
+| `--allow-dir DIR` | none | folder allowed to the agent; **repeatable** |
+| `--policy FILE` | — | command policy of the autonomous profile (fails closed if invalid) |
+| `--user NAME` | `nexus-satellite` | service user (created if it does not exist) |
+| `--groups g1,g2` | — | extra groups (e.g. `docker`) |
+| `--version X.Y.Z` | the newest | exact version (also works for rollback) |
+| `--from URL --sha256 HEX` | — | download the `.tar.gz` from elsewhere (hash mandatory) |
+| `--no-service` | — | installs only the binary |
+| `--uninstall [--purge]` | — | removes service and binary; `--purge` deletes `/var/lib/nexus-satellite`. Does **not** revoke the device on the gateway |
 
-> **Cuidado ao reexecutar.** O script **reescreve a unit** com as flags da execução atual. Rodar de novo sem
-> `--profile autonomous --allow-dir ... --policy ...` volta o serviço para `observer`. Ao atualizar, repita as mesmas opções.
-> Customizações devem ir em drop-in (`systemctl edit nexus-satellite`), nunca no arquivo da unit.
+> **Careful when re-running.** The script **rewrites the unit** with the current run's flags. Running again without
+> `--profile autonomous --allow-dir ... --policy ...` returns the service to `observer`. When updating, repeat the same options.
+> Customizations should go in a drop-in (`systemctl edit nexus-satellite`), never in the unit file.
 
-### 4.4 Serviço systemd
+### 4.4 systemd service
 
-A unit **gerada pelo `install.sh`** (ele a reescreve a cada execução):
+The unit **generated by `install.sh`** (it rewrites it on every run):
 
 ```ini
 # /etc/systemd/system/nexus-satellite.service
 [Unit]
-Description=Nexus Satélite (tool host local do Nexus Platform)
+Description=Nexus Satellite (local tool host for Nexus Platform)
 After=network-online.target
 Wants=network-online.target
 
@@ -250,70 +250,70 @@ Environment=NEXUS_SATELLITE_STDERR=1
 WantedBy=multi-user.target
 ```
 
-Com `--profile autonomous --allow-dir /srv --policy /etc/nexus/policy.json`, o `ExecStart` ganha
-`--allow-dir /srv ... --policy /etc/nexus/policy.json` depois de `--profile autonomous`. O `--server` **não** vai na unit: depois do
-pareamento ele fica em `settings.json`. O usuário do serviço precisa conseguir **ler** o arquivo de `--policy`.
+With `--profile autonomous --allow-dir /srv --policy /etc/nexus/policy.json`, `ExecStart` gains
+`--allow-dir /srv ... --policy /etc/nexus/policy.json` after `--profile autonomous`. `--server` does **not** go in the unit: after
+pairing it lives in `settings.json`. The service user must be able to **read** the `--policy` file.
 
-Para instalar o binário sem o script (`--no-service`, NAS, imagem própria), use a mesma unit e faça o pareamento à mão:
+To install the binary without the script (`--no-service`, NAS, custom image), use the same unit and pair by hand:
 
 ```bash
 sudo useradd --system --home-dir /var/lib/nexus-satellite --shell /bin/bash nexus-satellite
 sudo install -d -m 0700 -o nexus-satellite /var/lib/nexus-satellite
-# 1ª vez: pareia e fica rodando; aguarde a linha "PAIRED device_id=..." e então Ctrl+C
-sudo -u nexus-satellite env NEXUS_SATELLITE_CODE='<CÓDIGO>' \
-  /usr/local/bin/nexus-satellite --headless --server http://gw.exemplo.ts.net:18900 \
+# 1st time: pairs and keeps running; wait for the line "PAIRED device_id=..." and then Ctrl+C
+sudo -u nexus-satellite env NEXUS_SATELLITE_CODE='<CODE>' \
+  /usr/local/bin/nexus-satellite --headless --server http://gw.example.ts.net:18900 \
   --data-dir /var/lib/nexus-satellite --persist-token --profile observer
 ```
 
-Unit de **usuário** (`systemctl --user`, `loginctl enable-linger`): nada no repositório a cria ou testa para o satélite
-(o `scripts/nexus-updater.*` é do gateway) — **a confirmar**. Endurecimento adicional da unit (`ProtectSystem=`, `ProtectHome=`...):
-**a confirmar** em teste, pois pode impedir o acesso às pastas liberadas.
+A **user** unit (`systemctl --user`, `loginctl enable-linger`): nothing in the repository creates or tests one for the satellite
+(`scripts/nexus-updater.*` belongs to the gateway) — **to be confirmed**. Additional unit hardening (`ProtectSystem=`, `ProtectHome=`...):
+**to be confirmed** in testing, since it may block access to the allowed folders.
 
-### 4.5 Verificar que apareceu online
+### 4.5 Check that it showed up online
 
 ```bash
 sudo systemctl status nexus-satellite --no-pager
-sudo journalctl -u nexus-satellite -n 30 --no-pager      # espere: PAIRED (só na 1ª vez), SIGNED mode=Auto pinned=<kid>, STATE connected
+sudo journalctl -u nexus-satellite -n 30 --no-pager      # expect: PAIRED (1st time only), SIGNED mode=Auto pinned=<kid>, STATE connected
 sudo -u nexus-satellite tail -n 20 /var/lib/nexus-satellite/logs/satellite.log
 /usr/local/bin/nexus-satellite --version                  # "nexus-satellite X.Y.Z"
 ```
 
-- **UI:** Configurações → Dispositivos mostra "Conectado agora", perfil (`observador`/`autônomo`/`interativo`/`borda`) e as
-  marcas "só leitura"/"sem supervisão".
-- **API:** `GET /api/satellite/devices` (com o login da conta) devolve `online`, `last_seen`, `tools`, `allowed_roots`, `profile`.
-- **Pelo agente** (precisa de `list_devices` registrada — [§3.1](#31-workers-bridge_tools-no-platformtoml)): peça "liste meus
-  computadores". Em seguida um teste de ponta a ponta: "rode `sys_check` com `action=all` em `<alias>`" e
-  "`net_check` `tcp` em `gw.exemplo.ts.net:18900` a partir de `<alias>`".
+- **UI:** Settings → Devices shows "Connected now", the profile (`observer`/`autonomous`/`interactive`/`edge`), and the
+  "read-only"/"unattended" badges.
+- **API:** `GET /api/satellite/devices` (with the account login) returns `online`, `last_seen`, `tools`, `allowed_roots`, `profile`.
+- **Through the agent** (needs `list_devices` registered — [§3.1](#31-workers-bridge_tools-in-platformtoml)): ask it to "list my
+  computers". Then an end-to-end test: "run `sys_check` with `action=all` on `<alias>`" and
+  "`net_check` `tcp` to `gw.example.ts.net:18900` from `<alias>`".
 
 ---
 
-## 5. Configuração do satélite
+## 5. Satellite configuration
 
-### 5.1 Perfis
+### 5.1 Profiles
 
-Definidos **localmente** pelo dono da máquina (o servidor nunca altera):
+Defined **locally** by the machine's owner (the server never changes them):
 
-| `--profile` | equivale a | comportamento |
+| `--profile` | equivalent to | behavior |
 |---|---|---|
-| `observer` | `--read-only` | só consultas: leitura de arquivos (`read`/`list`/`stat`), `net_check`, `sys_check`, `delegate_status`, jobs `list`/`logs`. Recusa `terminal`, escrita, `terminal_job start`, browser (`read_only_device`) |
-| `interactive` | `--attended --read-write` | operações que alteram algo pedem confirmação **local** — em servidor sem tela ninguém responde ([§10](#10-troubleshooting)) |
-| `autonomous` | `--unattended` | roda sem confirmar **dentro das pastas liberadas e da política**; exige ao menos um `--allow-dir` (senão `exit 2`) |
-| `edge` | `read_only` + `edge` | máquina exposta à internet que **só recebe hooks**: anuncia zero tools e recusa todas (`edge_device`). Não é aceito pelo `install.sh` |
+| `observer` | `--read-only` | queries only: file reads (`read`/`list`/`stat`), `net_check`, `sys_check`, `delegate_status`, jobs `list`/`logs`. Refuses `terminal`, writes, `terminal_job start`, browser (`read_only_device`) |
+| `interactive` | `--attended --read-write` | operations that change something ask for **local** confirmation — on a headless server nobody answers ([§10](#10-troubleshooting)) |
+| `autonomous` | `--unattended` | runs without confirming **inside the allowed folders and the policy**; requires at least one `--allow-dir` (otherwise `exit 2`) |
+| `edge` | `read_only` + `edge` | internet-exposed machine that **only receives hooks**: advertises zero tools and refuses all (`edge_device`). Not accepted by `install.sh` |
 
-`--read-only`/`--read-write` e `--unattended`/`--attended` valem **por cima** de `--profile`. `--read-only` combina com
-`--unattended`. O estado efetivo mostrado na UI vem do `hello`: `edge` > `observer` (se `read_only`) > `autonomous` > `interactive`.
+`--read-only`/`--read-write` and `--unattended`/`--attended` apply **on top of** `--profile`. `--read-only` combines with
+`--unattended`. The effective state shown in the UI comes from `hello`: `edge` > `observer` (if `read_only`) > `autonomous` > `interactive`.
 
-### 5.2 Pastas liberadas (`--allow-dir`)
+### 5.2 Allowed folders (`--allow-dir`)
 
-O agente só enxerga o que estiver dentro delas (`filesystem`, `cwd` do `terminal`, alvos de sensores `file`). O primeiro
-diretório da lista é o `cwd` padrão. Regras verificadas: caminhos são canonicalizados (`..` e symlinks que escapam são
-recusados: `caminho fora das pastas liberadas`); pasta **inexistente** é descartada em silêncio; sem nenhuma pasta:
-`nenhuma pasta liberada`; a **pasta de dados do próprio satélite** (`--data-dir`) é sempre proibida, mesmo dentro de uma raiz.
+The agent only sees what is inside them (`filesystem`, the `terminal` `cwd`, `file` sensor targets). The first
+directory in the list is the default `cwd`. Verified rules: paths are canonicalized (`..` and symlinks that escape are
+refused: `caminho fora das pastas liberadas` — "path outside the allowed folders"); a **nonexistent** folder is silently dropped; with no folder at all:
+`nenhuma pasta liberada` ("no allowed folder"); the **satellite's own data folder** (`--data-dir`) is always forbidden, even inside a root.
 
-### 5.3 Política de comandos do perfil autônomo (`--policy` / `policy.json`)
+### 5.3 Command policy of the autonomous profile (`--policy` / `policy.json`)
 
-Só é avaliada com `unattended`. Arquivo: o de `--policy FILE` (**exigido**: ausente ou inválido = o satélite recusa tudo) ou,
-sem a flag, `<data-dir>/policy.json` (ausente = sem política: **qualquer comando dentro das pastas**, com aviso no log). É relido a cada chamada.
+Only evaluated with `unattended`. File: the one from `--policy FILE` (**required**: missing or invalid = the satellite refuses everything) or,
+without the flag, `<data-dir>/policy.json` (missing = no policy: **any command inside the folders**, with a log warning). It is re-read on every call.
 
 ```json
 { "version": 1,
@@ -323,316 +323,318 @@ sem a flag, `<data-dir>/policy.json` (ausente = sem política: **qualquer comand
   "limits": { "timeout_ms": 60000 } }
 ```
 
-- `tools`: ausente = `terminal, terminal_job, filesystem, net_check, sys_check, delegate_status`. Browser, credenciais e
-  `agent_delegate` precisam ser listados de propósito. `filesystem:read` libera só `read/list/stat`.
-- Regras: token literal; `*` = exatamente um argumento; `**` no fim = zero ou mais; token terminado em `*` = prefixo; `deny` vence `allow`.
-- O comando precisa ser "o que parece": são recusados `; & | < > ( ) { }`, `$`, crase, glob/`~` fora de aspas, `\`, quebra de linha,
-  `VAR=x cmd`, `..` em argumentos, `env` na chamada, e **nunca** passam `sudo su doas pkexec sh bash zsh dash ksh csh tcsh fish env xargs eval exec source`.
-- Comando fora da lista só roda se for um **script aprovado por hash**: `nexus-satellite --list-scripts`,
-  `--approve-script CAMINHO` (mostra o conteúdo e o SHA-256) e `--approve-script CAMINHO --sha256 HASH`, `--revoke-script`.
-  Rode com `sudo -u nexus-satellite ... --data-dir /var/lib/nexus-satellite`.
-- `limits.timeout_ms` é teto do dono: o servidor não o amplia.
+- `tools`: absent = `terminal, terminal_job, filesystem, net_check, sys_check, delegate_status`. Browser, credentials, and
+  `agent_delegate` must be listed on purpose. `filesystem:read` allows only `read/list/stat`.
+- Rules: literal token; `*` = exactly one argument; trailing `**` = zero or more; token ending in `*` = prefix; `deny` beats `allow`.
+- The command must be "what it looks like": `; & | < > ( ) { }`, `$`, backtick, glob/`~` outside quotes, `\`, line breaks,
+  `VAR=x cmd`, `..` in arguments, and `env` in the call are refused, and `sudo su doas pkexec sh bash zsh dash ksh csh tcsh fish env xargs eval exec source` **never** pass.
+- A command outside the list only runs if it is a **hash-approved script**: `nexus-satellite --list-scripts`,
+  `--approve-script PATH` (shows the content and the SHA-256) and `--approve-script PATH --sha256 HASH`, `--revoke-script`.
+  Run with `sudo -u nexus-satellite ... --data-dir /var/lib/nexus-satellite`.
+- `limits.timeout_ms` is the owner's ceiling: the server does not raise it.
 
-### 5.4 Confirmação local × sem supervisão
+### 5.4 Local confirmation × unattended
 
-Mutável e ao vivo: `interactive` pergunta (sem resposta em **24 h** = recusa); `autonomous` não pergunta. **Fila offline**
-(operação estacionada enquanto o satélite estava fora) **nunca** roda em `autonomous`: é recusada com `rejected_by_device`
-("refaça o pedido agora"). `--no-confirm-live` desliga a confirmação estrita local; `--auto-approve` aprova **tudo** (só testes — **nunca em servidor**).
+Mutable and live: `interactive` asks (no answer in **24 h** = refusal); `autonomous` does not ask. The **offline queue**
+(an operation parked while the satellite was away) **never** runs in `autonomous`: it is refused with `rejected_by_device`
+("redo the request now"). `--no-confirm-live` turns off the strict local confirmation; `--auto-approve` approves **everything** (tests only — **never on a server**).
 
-### 5.5 A lista de tools que o satélite anuncia
+### 5.5 The list of tools the satellite advertises
 
-O `hello` traz `capabilities` fixas: `terminal, terminal_job, filesystem, agent_delegate, delegate_status, site_credentials,
-site_credential_fill, browser, net_check, sys_check` (vazia no perfil `edge`). **Não há flag para estreitá-la.** O que de fato
-vale é a interseção de: (1) `bridge_tools` no gateway ([§3.1](#31-workers-bridge_tools-no-platformtoml)) — define o catálogo; (2) o perfil
-(`observer` só leitura); (3) `tools` do `policy.json` no autônomo. Para um servidor só de monitoramento: `bridge_tools = "net_check,sys_check"` e/ou `--profile observer`.
+`hello` carries fixed `capabilities`: `terminal, terminal_job, filesystem, agent_delegate, delegate_status, site_credentials,
+site_credential_fill, browser, net_check, sys_check` (empty in the `edge` profile). **There is no flag to narrow it.** What actually
+applies is the intersection of: (1) `bridge_tools` on the gateway ([§3.1](#31-workers-bridge_tools-in-platformtoml)) — defines the catalog; (2) the profile
+(`observer` read-only); (3) `tools` of `policy.json` in autonomous. For a monitoring-only server: `bridge_tools = "net_check,sys_check"` and/or `--profile observer`.
 
-### 5.6 Browser e credenciais de site
+### 5.6 Browser and site credentials
 
-Dependem de **Chrome no host** (perfil dedicado, porta de debug só em 127.0.0.1). Sem ele: `Chrome não encontrado: instale-o ou defina o caminho em Configurações`
-(chave `chrome_path` do `settings.json`; `NEXUS_SATELLITE_CHROME_HEADLESS=1` abre com `--headless=new`). Na prática é um recurso de desktop; num servidor, deixe `browser`/`site_credentials` fora de `bridge_tools`.
+They depend on **Chrome on the host** (dedicated profile, debug port only on 127.0.0.1). Without it: `Chrome não encontrado: instale-o ou defina o caminho em Configurações` ("Chrome not found: install it or set the path in Settings")
+(`chrome_path` key of `settings.json`; `NEXUS_SATELLITE_CHROME_HEADLESS=1` opens with `--headless=new`). In practice it is a desktop feature; on a server, leave `browser`/`site_credentials` out of `bridge_tools`.
 
-### 5.7 Referência: flags, env vars, arquivos e chaves
+### 5.7 Reference: flags, env vars, files, and keys
 
-Flags do modo `--headless` (`nexus-satellite --headless ...`):
+Flags of `--headless` mode (`nexus-satellite --headless ...`):
 
-| flag | padrão | efeito |
+| flag | default | effect |
 |---|---|---|
-| `--server URL` | `settings.json` | gateway (com `--code` faz o pareamento) |
-| `--code CÓDIGO` | env `NEXUS_SATELLITE_CODE` | código de pareamento (prefira o env: não aparece em `ps`) |
-| `--data-dir DIR` | `$NEXUS_SATELLITE_DATA_DIR`, senão `$XDG_DATA_HOME/nexus-satellite`, senão `~/.local/share/nexus-satellite` | estado, token, logs, auditoria |
-| `--persist-token` | desligado | token em `<data-dir>/device-token.json` (0600); **necessário** para reconectar após reinício |
-| `--keychain` | desligado | token no Keychain (desktop); **não** combina com `--persist-token` (`exit 2`) |
-| `--profile P` | o salvo em `settings.json` | `interactive` \| `autonomous` \| `observer` \| `edge` (outro valor: `exit 2`) |
-| `--read-only` / `--read-write` | — | liga/desliga só leitura |
-| `--unattended` / `--attended` | — | liga/desliga o modo sem supervisão (exige `--allow-dir`) |
-| `--allow-dir DIR` | o salvo | repetível; **substitui** a lista salva quando presente |
-| `--policy FILE` | `<data-dir>/policy.json` | política de comandos; inválida = `exit 2` na partida |
-| `--require-signed` / `--allow-unsigned` / `--signed-auto` | `--signed-auto` (`Auto`) | exigir assinatura sempre / nunca verificar (aviso no log) / exigir quando houver chave fixada; os dois primeiros juntos = `exit 2` |
-| `--no-confirm-live` | — | desliga a confirmação local estrita |
-| `--auto-approve` | — | aprova toda confirmação sem perguntar (**só testes**) |
+| `--server URL` | `settings.json` | gateway (with `--code` it does the pairing) |
+| `--code CODE` | env `NEXUS_SATELLITE_CODE` | pairing code (prefer the env: it does not show up in `ps`) |
+| `--data-dir DIR` | `$NEXUS_SATELLITE_DATA_DIR`, else `$XDG_DATA_HOME/nexus-satellite`, else `~/.local/share/nexus-satellite` | state, token, logs, audit |
+| `--persist-token` | off | token in `<data-dir>/device-token.json` (0600); **required** to reconnect after a restart |
+| `--keychain` | off | token in the Keychain (desktop); does **not** combine with `--persist-token` (`exit 2`) |
+| `--profile P` | the one saved in `settings.json` | `interactive` \| `autonomous` \| `observer` \| `edge` (any other value: `exit 2`) |
+| `--read-only` / `--read-write` | — | turns read-only on/off |
+| `--unattended` / `--attended` | — | turns unattended mode on/off (requires `--allow-dir`) |
+| `--allow-dir DIR` | the saved one | repeatable; **replaces** the saved list when present |
+| `--policy FILE` | `<data-dir>/policy.json` | command policy; invalid = `exit 2` at startup |
+| `--require-signed` / `--allow-unsigned` / `--signed-auto` | `--signed-auto` (`Auto`) | always require signature / never verify (log warning) / require when a key is pinned; the first two together = `exit 2` |
+| `--no-confirm-live` | — | turns off the strict local confirmation |
+| `--auto-approve` | — | approves every confirmation without asking (**tests only**) |
 
-Outros comandos do binário (não sobem o daemon): `--version`/`-V`, `hook send|list|secret`, `sensor list|check`, `--list-scripts`,
-`--approve-script`, `--revoke-script`. `--help` **não existe** no modo headless.
+Other binary commands (they do not start the daemon): `--version`/`-V`, `hook send|list|secret`, `sensor list|check`, `--list-scripts`,
+`--approve-script`, `--revoke-script`. `--help` **does not exist** in headless mode.
 
-| env | efeito |
+| env | effect |
 |---|---|
-| `NEXUS_SATELLITE_CODE` | código de pareamento |
-| `NEXUS_SATELLITE_DATA_DIR` | diretório de dados (todos os subcomandos o respeitam; senão passe `--data-dir`) |
-| `NEXUS_SATELLITE_STDERR` | se definida, o log também vai para o stderr (a unit gerada a define → `journalctl`) |
-| `NEXUS_SATELLITE_CHROME_HEADLESS` | Chrome do `browser` com `--headless=new` |
-| `NEXUS_SATELLITE_AUTH_RECHECK_SECS` | intervalo da re-checagem do token (padrão 60; existe para testes) |
-| `SHELL` | shell do `terminal` (`$SHELL -l -c "<comando>"`; padrão `/bin/zsh` se vazio) |
+| `NEXUS_SATELLITE_CODE` | pairing code |
+| `NEXUS_SATELLITE_DATA_DIR` | data directory (all subcommands honor it; otherwise pass `--data-dir`) |
+| `NEXUS_SATELLITE_STDERR` | if set, the log also goes to stderr (the generated unit sets it → `journalctl`) |
+| `NEXUS_SATELLITE_CHROME_HEADLESS` | `browser` Chrome with `--headless=new` |
+| `NEXUS_SATELLITE_AUTH_RECHECK_SECS` | token re-check interval (default 60; exists for tests) |
+| `SHELL` | `terminal` shell (`$SHELL -l -c "<command>"`; default `/bin/zsh` if empty) |
 
-Arquivos em `<data-dir>` (padrão do instalador: `/var/lib/nexus-satellite`, dono `nexus-satellite`, 0700):
+Files in `<data-dir>` (installer default: `/var/lib/nexus-satellite`, owner `nexus-satellite`, 0700):
 
-| arquivo | conteúdo |
+| file | content |
 |---|---|
-| `device-token.json` | credencial (access+refresh) por servidor, 0600 — **segredo** |
-| `settings.json` | configuração sem segredos (chaves abaixo) |
-| `logs/satellite.log` (+`.1`) | log redigido (na partida, se passar de 5 MiB vira `.1`) |
-| `audit.log` (+`.1`…`.5`) | auditoria JSONL de tudo que foi decidido/executado, 0600, rotaciona a 10 MiB |
-| `policy.json` | política de comandos (opcional) |
-| `scripts.json`, `approved/` | scripts aprovados por hash |
-| `jobs/` | jobs do `terminal_job` |
-| `sensors.json` | sensores (opcional) |
-| `hooks/outbox`, `hooks/rejected`, `hooks/receiver.json` | spool e receptor de hooks |
+| `device-token.json` | credential (access+refresh) per server, 0600 — **secret** |
+| `settings.json` | configuration without secrets (keys below) |
+| `logs/satellite.log` (+`.1`) | redacted log (at startup, if over 5 MiB it becomes `.1`) |
+| `audit.log` (+`.1`…`.5`) | JSONL audit of everything decided/executed, 0600, rotates at 10 MiB |
+| `policy.json` | command policy (optional) |
+| `scripts.json`, `approved/` | hash-approved scripts |
+| `jobs/` | `terminal_job` jobs |
+| `sensors.json` | sensors (optional) |
+| `hooks/outbox`, `hooks/rejected`, `hooks/receiver.json` | hooks spool and receiver |
 
-Chaves de `settings.json` relevantes em servidor: `server`, `device_id`, `device_name`, `allowed_dirs`, `trusted_dirs`,
+Relevant `settings.json` keys on a server: `server`, `device_id`, `device_name`, `allowed_dirs`, `trusted_dirs`,
 `confirm_live_mutable` (true), `unattended` (false), `read_only` (false), `edge` (false), `policy_path`, `device_alias`, `server_key`
-(chave pública do gateway fixada), `signed` (`auto`|`required`|`off`), `paused` (false), `chrome_path`, `delegate_agents`
-(`claude -p {task}`, `codex exec {task}`, `opencode run {task}`), `max_concurrent_calls` (8 — **não é lida pelo código**, ver [§12](#12-decisões-e-limitações-conhecidas)).
-As flags de partida são gravadas aqui no pareamento e valem de novo no próximo start; as chaves só de GUI (`autostart`, `lang`, `onboarded`...) não importam em servidor.
+(pinned gateway public key), `signed` (`auto`|`required`|`off`), `paused` (false), `chrome_path`, `delegate_agents`
+(`claude -p {task}`, `codex exec {task}`, `opencode run {task}`), `max_concurrent_calls` (8 — **not read by the code**, see [§12](#12-decisions-and-known-limitations)).
+The startup flags are saved here at pairing and apply again on the next start; the GUI-only keys (`autostart`, `lang`, `onboarded`...) do not matter on a server.
 
 ---
 
-## 6. Vários satélites: alias, tags, padrão e alvo
+## 6. Multiple satellites: alias, tags, default, and target
 
-- Cada pareamento cria um **dispositivo** (`dev-…`) com **alias** único por conta (slug `a-z0-9-` até 32 caracteres; `server` é reservado).
-  Sem alias no convite, o alias vem do **nome do dispositivo**: no Linux o nome é `$HOSTNAME` se existir no ambiente, senão "Este computador"
-  / "This computer" — em serviço systemd `$HOSTNAME` costuma não existir (**a confirmar**), então **defina o alias no convite ou depois em Dispositivos**.
-- **Etiquetas** (até 12) e **padrão** também se editam em Configurações → Dispositivos (`PATCH /api/satellite/devices/<DEVICE_ID>`). O **primeiro** satélite da conta vira o padrão.
-- O agente descobre as máquinas com `list_devices` (alias, tags, SO, hostname, online, padrão; nunca o `device_id`) e escolhe com o parâmetro `target`.
-- Resolução do alvo (gateway): `target` informado → precisa ser alias/`device_id` da conta e estar online (`target_offline` 409, `target_not_found` 404);
-  sem `target` → um único online é usado; vários online → o **padrão**, senão `ambiguous_target` (409, com a lista de aliases). `target: "server"` = sandbox do gateway (só `terminal`/`terminal_job`).
-- Sem satélite online: `terminal` cai no sandbox (se o grupo permite) ou fica **estacionada** até 24 h (`device_offline`), conforme [pending-ops.md](pending-ops.md).
-- Dica de convenção: alias por função (`srv-prod`, `srv-db`) e tags por papel (`servidor`, `oracle`, `arm`).
-
----
-
-## 7. Segurança
-
-**Desenho.** Conexão só de saída; token por dispositivo guardado como hash no gateway; todo `tool_call` é **assinado** (Ed25519, Tier C) e o
-satélite confere assinatura, destino (`device_id`), frescor (±120 s), nonce (anti-replay) e argumentos antes de qualquer decisão local.
-A chave pública do gateway é **fixada (pin) no pareamento**; trocar de chave exige parear de novo. Modo `Auto` (padrão) exige assinatura assim que há
-pin; `--require-signed` exige sempre (recomendado em servidor); `--allow-unsigned` desliga.
-
-**Somente leitura por desenho:** `sys_check` (nunca lê linha de comando nem variáveis de ambiente de processos; `top` devolve só nome e pid) e `net_check`
-(`tcp`/`http`/`ping`/`dns`, sem alterar nada). Rodam em `observer`.
-
-**Camadas locais, em ordem:** estado de atualização → assinatura → catálogo → `edge` → só leitura → política (autônomo) → confirmação/fila →
-**auditoria write-ahead** (em `unattended`, se o `audit.log` não puder ser gravado, a chamada não executa) → execução com timeout e cancelamento. O `mutable` que vem do servidor
-nunca afrouxa a classificação local.
-
-**O que um satélite de servidor comprometido PODE:** tudo que o perfil e a política permitirem no usuário do serviço — em `autonomous` sem
-política, qualquer comando como `nexus-satellite` dentro das pastas; ler o `device-token.json` e se passar pelo dispositivo; reportar dados falsos.
-**NÃO pode:** ler a pasta de dados via tools do agente (negada), sair das pastas liberadas por `..`/symlink, escalar com `sudo` (`NoNewPrivileges=yes`; `sudo` é recusado pela política), ver segredos de
-outros usuários da plataforma, nem emitir comandos para outros satélites. Um **gateway** comprometido tem a chave de assinatura: o Tier C não o substitui
-(a defesa é perfil + política locais).
-
-**Hardening recomendado para servidores:**
-
-1. `--profile observer` por padrão; suba para `autonomous` só onde necessário, **sempre com `--policy`** e `--allow-dir` mínimas.
-2. `--require-signed` na unit (drop-in) — sem chave fixada o satélite recusa tudo, em vez de aceitar sem assinatura.
-3. Política com allowlist estrita; evite `**` e executáveis dentro de pastas que o agente consegue escrever (o satélite avisa na partida).
-4. Mantenha o usuário `nexus-satellite` sem sudo e fora de grupos poderosos (`docker` equivale a root — use `--groups docker` só sabendo disso).
-5. NTP ligado; backup **não** do `device-token.json` e **nunca clone a VM/disco depois do pareamento**: dois processos com o mesmo refresh token brigam e a apresentação de um refresh antigo fora da janela de 60 s **revoga o dispositivo** (sinal de token clonado).
-6. Gateway por Tailscale/HTTPS; não exponha o relay sem TLS fora da tailnet.
-7. Hooks HTTP (modo B): bind em loopback ou TLS + `allow_ips`; perfil `edge` para máquinas expostas.
-
-**Revogação.** Configurações → Dispositivos → **Revogar** (`DELETE /api/satellite/devices/<DEVICE_ID>`): o gateway marca o dispositivo, fecha o WebSocket
-com código `4401` e o satélite volta a "não pareado", apagando o token local. Depois disso o processo **continua rodando ocioso** (systemd não o reinicia); para reutilizar a máquina, gere novo código e pareie.
-Desinstalar (`--uninstall`) **não** revoga: revogue na web. Auditoria local para investigar: `sudo less /var/lib/nexus-satellite/audit.log`.
+- Each pairing creates a **device** (`dev-…`) with an **alias** unique per account (slug `a-z0-9-` up to 32 characters; `server` is reserved).
+  Without an alias in the invite, the alias comes from the **device name**: on Linux the name is `$HOSTNAME` if it exists in the environment, otherwise "Este computador"
+  / "This computer" — in a systemd service `$HOSTNAME` usually does not exist (**to be confirmed**), so **set the alias in the invite or later in Devices**.
+- **Tags** (up to 12) and **default** can also be edited in Settings → Devices (`PATCH /api/satellite/devices/<DEVICE_ID>`). The account's **first** satellite becomes the default.
+- The agent discovers the machines with `list_devices` (alias, tags, OS, hostname, online, default; never the `device_id`) and chooses with the `target` parameter.
+- Target resolution (gateway): `target` given → must be an alias/`device_id` of the account and be online (`target_offline` 409, `target_not_found` 404);
+  without `target` → a single online device is used; several online → the **default**, otherwise `ambiguous_target` (409, with the list of aliases). `target: "server"` = gateway sandbox (`terminal`/`terminal_job` only).
+- With no satellite online: `terminal` falls back to the sandbox (if the group allows) or is **parked** for up to 24 h (`device_offline`), per [pending-ops.md](pending-ops.md).
+- Convention tip: alias by function (`srv-prod`, `srv-db`) and tags by role (`server`, `oracle`, `arm`).
 
 ---
 
-## 8. Atualização e rollback
+## 7. Security
 
-### 8.1 Como o satélite fica sabendo de versões
+**Design.** Outbound-only connection; per-device token stored as a hash on the gateway; every `tool_call` is **signed** (Ed25519, Tier C) and the
+satellite checks signature, destination (`device_id`), freshness (±120 s), nonce (anti-replay), and arguments before any local decision.
+The gateway's public key is **pinned at pairing**; changing the key requires pairing again. `Auto` mode (default) requires a signature as soon as there is a
+pin; `--require-signed` always requires it (recommended on a server); `--allow-unsigned` turns it off.
 
-- **Mínima obrigatória:** o gateway envia `min_app_version` no `hello_ack` (e `GET /relay/version`). Se `app_version` < mínima, o satélite entra em
-  **"atualização necessária"** (`upgrade_required`), recusa as chamadas e tenta de novo a cada 120 s.
-- **Mais recente:** `latest_app_version` (maior versão presente nos nomes de arquivo em `satellite-dist/`) é só **informativa** (card da web, `publish.sh`).
-- **Não há auto-update**: o satélite não consulta `/relay/version` nem baixa binários. Atualizar é uma ação do operador.
+**Read-only by design:** `sys_check` (never reads command lines or process environment variables; `top` returns only name and pid) and `net_check`
+(`tcp`/`http`/`ping`/`dns`, changes nothing). They run in `observer`.
 
-### 8.2 Publicar uma versão no gateway
+**Local layers, in order:** update state → signature → catalog → `edge` → read-only → policy (autonomous) → confirmation/queue →
+**write-ahead audit** (in `unattended`, if `audit.log` cannot be written, the call does not execute) → execution with timeout and cancellation. The `mutable` that comes from the server
+never loosens the local classification.
 
-Depois de empurrar a tag `satellite-vX.Y.Z` e o CI anexar os `.tar.gz` Linux ao release, **na máquina do gateway** (precisa de `gh` autenticado):
+**What a compromised server satellite CAN do:** everything the profile and policy allow as the service user — in `autonomous` with no
+policy, any command as `nexus-satellite` inside the folders; read `device-token.json` and impersonate the device; report false data.
+**It CANNOT:** read the data folder via agent tools (denied), leave the allowed folders via `..`/symlink, escalate with `sudo` (`NoNewPrivileges=yes`; `sudo` is refused by the policy), see secrets of
+other platform users, or issue commands to other satellites. A compromised **gateway** has the signing key: Tier C does not replace it
+(the defense is local profile + policy).
+
+**Recommended hardening for servers:**
+
+1. `--profile observer` by default; move up to `autonomous` only where necessary, **always with `--policy`** and minimal `--allow-dir`.
+2. `--require-signed` in the unit (drop-in) — without a pinned key the satellite refuses everything, instead of accepting unsigned commands.
+3. Policy with a strict allowlist; avoid `**` and executables inside folders the agent can write to (the satellite warns at startup).
+4. Keep the `nexus-satellite` user without sudo and out of powerful groups (`docker` equals root — use `--groups docker` only knowing this).
+5. NTP on; **do not** back up `device-token.json` and **never clone the VM/disk after pairing**: two processes with the same refresh token fight, and presenting an old refresh outside the 60 s window **revokes the device** (a cloned-token signal).
+6. Gateway over Tailscale/HTTPS; do not expose the relay without TLS outside the tailnet.
+7. HTTP hooks (mode B): bind on loopback or TLS + `allow_ips`; `edge` profile for exposed machines.
+
+**Revocation.** Settings → Devices → **Revoke** (`DELETE /api/satellite/devices/<DEVICE_ID>`): the gateway marks the device, closes the WebSocket
+with code `4401`, and the satellite goes back to "not paired", deleting the local token. After that the process **keeps running idle** (systemd does not restart it); to reuse the machine, generate a new code and pair.
+Uninstalling (`--uninstall`) does **not** revoke: revoke on the web. Local audit for investigation: `sudo less /var/lib/nexus-satellite/audit.log`.
+
+---
+
+## 8. Updating and rollback
+
+### 8.1 How the satellite learns about versions
+
+- **Mandatory minimum:** the gateway sends `min_app_version` in `hello_ack` (and `GET /relay/version`). If `app_version` < minimum, the satellite enters
+  **"update required"** (`upgrade_required`), refuses calls, and retries every 120 s.
+- **Latest:** `latest_app_version` (highest version among the file names in `satellite-dist/`) is **informational only** (web card, `publish.sh`).
+- **There is no auto-update**: the satellite does not query `/relay/version` or download binaries. Updating is an operator action.
+
+### 8.2 Publish a version to the gateway
+
+After pushing the `satellite-vX.Y.Z` tag and CI attaching the Linux `.tar.gz` files to the release, **on the gateway machine** (needs an authenticated `gh`):
 
 ```bash
-export NEXUS_PLATFORM_DATA_DIR=~/.nexus-platform           # onde está satellite-dist/ (atenção: o publish.sh usa este nome; o gateway usa NEXUS_PLATFORM_HOME)
-export NEXUS_PLATFORM_GATEWAY=http://127.0.0.1:18900       # para a conferência final
-satellite/scripts/publish.sh --no-mac 0.2.1                # sem --no-mac também compila e anexa o DMG (exige macOS)
+export NEXUS_PLATFORM_DATA_DIR=~/.nexus-platform           # where satellite-dist/ is (note: publish.sh uses this name; the gateway uses NEXUS_PLATFORM_HOME)
+export NEXUS_PLATFORM_GATEWAY=http://127.0.0.1:18900       # for the final check
+satellite/scripts/publish.sh --no-mac 0.2.1                # without --no-mac it also builds and attaches the DMG (requires macOS)
 ```
 
-O script espera os 2 binários Linux, baixa, **confere os `.sha256`**, copia para `satellite-dist/`, poda mantendo as **2 versões mais novas** (`--keep N`) e
-confirma que `/relay/version` anuncia a versão (senão sai com erro). Sem publicar, o `install.sh` continua instalando a versão antiga.
+The script waits for the 2 Linux binaries, downloads them, **checks the `.sha256` files**, copies them to `satellite-dist/`, prunes keeping the **2 newest versions** (`--keep N`), and
+confirms that `/relay/version` announces the version (otherwise it exits with an error). Without publishing, `install.sh` keeps installing the old version.
 
-### 8.3 Atualizar um satélite de servidor
+### 8.3 Update a server satellite
 
 ```bash
-# Caminho A (recomendado): reexecutar o instalador — para o serviço, troca o binário, reinicia; sem novo código.
-# REPITA as opções originais (--profile, --allow-dir, --policy, --groups), pois a unit é reescrita.
-curl -fsSL http://gw.exemplo.ts.net:18900/download/satellite/install.sh \
-  | sudo sh -s -- --server http://gw.exemplo.ts.net:18900 --profile autonomous --allow-dir /srv --policy /etc/nexus/policy.json
+# Path A (recommended): re-run the installer — stops the service, swaps the binary, restarts; no new code.
+# REPEAT the original options (--profile, --allow-dir, --policy, --groups), since the unit is rewritten.
+curl -fsSL http://gw.example.ts.net:18900/download/satellite/install.sh \
+  | sudo sh -s -- --server http://gw.example.ts.net:18900 --profile autonomous --allow-dir /srv --policy /etc/nexus/policy.json
 
-# Caminho B (manual): troca só o binário e mantém a unit como está.
+# Path B (manual): swap only the binary and keep the unit as is.
 sudo systemctl stop nexus-satellite
-sudo install -m 0755 /caminho/do/novo/nexus-satellite /usr/local/bin/nexus-satellite
+sudo install -m 0755 /path/to/new/nexus-satellite /usr/local/bin/nexus-satellite
 sudo systemctl start nexus-satellite
 
-# verificar
+# verify
 /usr/local/bin/nexus-satellite --version
 sudo journalctl -u nexus-satellite -n 15 --no-pager      # STATE connected
 ```
 
-Depois confira em Dispositivos que o satélite voltou `online` e que a versão do `hello` não está abaixo de `min_app_version`.
+Then check in Devices that the satellite is back `online` and that the `hello` version is not below `min_app_version`.
 
 ### 8.4 Rollback
 
-Reinstale a versão anterior, **desde que ainda esteja em `satellite-dist/`** (a poda guarda 2) e **não seja menor que `min_app_version`**:
+Reinstall the previous version, **as long as it is still in `satellite-dist/`** (pruning keeps 2) and **not lower than `min_app_version`**:
 
 ```bash
-curl -fsSL http://gw.exemplo.ts.net:18900/download/satellite/install.sh \
-  | sudo sh -s -- --server http://gw.exemplo.ts.net:18900 --version 0.2.0 --profile observer
+curl -fsSL http://gw.example.ts.net:18900/download/satellite/install.sh \
+  | sudo sh -s -- --server http://gw.example.ts.net:18900 --version 0.2.0 --profile observer
 ```
 
-Alternativa sem o gateway: guarde o binário antigo antes de trocar (`sudo cp /usr/local/bin/nexus-satellite /root/nexus-satellite.prev`)
-e restaure com `stop` → `install` → `start`. O pareamento (`device-token.json`) não muda.
+Alternative without the gateway: keep the old binary before swapping (`sudo cp /usr/local/bin/nexus-satellite /root/nexus-satellite.prev`)
+and restore with `stop` → `install` → `start`. The pairing (`device-token.json`) does not change.
 
 ---
 
-## 9. Sensores e hooks
+## 9. Sensors and hooks
 
-O satélite pode alimentar workflows do dono sem abrir porta de entrada. Detalhes em [satellite-hooks.md](satellite-hooks.md) e
-[satellite-sensors.md](satellite-sensors.md); ambos exigem o grupo com **`can_workflows`**.
+The satellite can feed the owner's workflows without opening an inbound port. Details in [satellite-hooks.md](satellite-hooks.md) and
+[satellite-sensors.md](satellite-sensors.md); both require the group to have **`can_workflows`**.
 
-Em servidor, o que muda é o **usuário e o diretório de dados**: o daemon roda como `nexus-satellite` com `--data-dir /var/lib/nexus-satellite`; os subcomandos
-precisam do mesmo diretório (senão gravam no `~` do usuário que digitou):
+On a server, what changes is the **user and the data directory**: the daemon runs as `nexus-satellite` with `--data-dir /var/lib/nexus-satellite`; the subcommands
+need the same directory (otherwise they write to the `~` of whoever typed them):
 
 ```bash
 sudo -u nexus-satellite env NEXUS_SATELLITE_DATA_DIR=/var/lib/nexus-satellite \
-  nexus-satellite hook send deploy --data '{"ok":true}' --wait 10      # 0 entregue, 3 na fila, 4 rejeitado
+  nexus-satellite hook send deploy --data '{"ok":true}' --wait 10      # 0 delivered, 3 queued, 4 rejected
 sudo -u nexus-satellite env NEXUS_SATELLITE_DATA_DIR=/var/lib/nexus-satellite nexus-satellite hook list
 ```
 
-- **Hooks (modo A, CLI):** funcionam com qualquer perfil, inclusive `observer`; o daemon entrega pelo relay.
-- **Hooks (modo B, HTTP):** `nexus-satellite hook secret <nome>` cria `<data-dir>/hooks/receiver.json`; padrão `127.0.0.1:18970`; bind fora de loopback **exige TLS**; é o único caso em que o satélite escuta uma porta.
-- **Sensores:** crie `<data-dir>/sensors.json` (dono `nexus-satellite`) e valide com `nexus-satellite sensor check` (como o mesmo usuário). Sensores `file` só enxergam pastas liberadas; `sys` cobre CPU/memória/disco; `net` testa TCP; `process` conta processos. O daemon recarrega o arquivo ao mudar; arquivo inválido é recusado e o anterior continua.
-- Perfil **`edge`** (máquina exposta): só hooks; nenhuma tool remota. Não é gerado pelo `install.sh`: use `--no-service` + sua própria unit com `--profile edge`.
+- **Hooks (mode A, CLI):** work with any profile, including `observer`; the daemon delivers through the relay.
+- **Hooks (mode B, HTTP):** `nexus-satellite hook secret <name>` creates `<data-dir>/hooks/receiver.json`; default `127.0.0.1:18970`; binding outside loopback **requires TLS**; it is the only case in which the satellite listens on a port.
+- **Sensors:** create `<data-dir>/sensors.json` (owner `nexus-satellite`) and validate with `nexus-satellite sensor check` (as the same user). `file` sensors only see allowed folders; `sys` covers CPU/memory/disk; `net` tests TCP; `process` counts processes. The daemon reloads the file when it changes; an invalid file is refused and the previous one keeps working.
+- The **`edge`** profile (exposed machine): hooks only; no remote tools. Not generated by `install.sh`: use `--no-service` + your own unit with `--profile edge`.
 
 ---
 
 ## 10. Troubleshooting
 
-| sintoma | causa provável (verificada no código) | o que fazer |
-|---|---|---|
-| Dispositivo `offline`, `last_seen` parado | serviço parado/sem rede; o satélite reconecta com backoff 1 s → 30 s (±25 %), heartbeat de 20 s e 3 falhas = conexão morta | `systemctl status`, `journalctl -u nexus-satellite`; teste `curl <gateway>/relay/version` do servidor |
-| Reconecta de 30 em 30 s, "outra instância assumiu este dispositivo" (`device_replaced`) | **dois processos com o mesmo token** (serviço + execução manual, VM clonada, dois `--data-dir` copiados). O gateway mantém a conexão mais nova e avisa a antiga, que espera 30 s e retoma, derrubando a outra | deixe **uma** instância (`pgrep -a nexus-satellite`); não copie `device-token.json`; se clonou, revogue e pareie de novo |
-| Pareamento: `código inválido ou expirado — gere outro no site` | o satélite traduz 400/401/403/404/429 do `POST /satellite/pair` na mesma mensagem: código usado/expirado (10 min), `pair_code_invalid`, ou **429** `pair_rate_limited` (5 tentativas/min por IP, 40 globais) | gere outro código; espere 1 min se houve muitas tentativas |
-| `não foi possível falar com <server>` | gateway inalcançável do servidor (DNS/Tailscale/firewall/porta) | `curl -v <server>/relay/version` no servidor |
-| `TLS obrigatório fora de loopback: use https://` | `--server http://...` fora de loopback e da tailnet | use HTTPS ou o nome `*.ts.net` / IP `100.64.0.0/10` |
-| Convite não é gerado: 403 `satellite_not_enabled` | `bridge_tools` vazio ou grupo com `can_satellite: false` | [§3](#3-lado-do-gateway-e-do-worker-fazer-primeiro) |
-| 401/403 no handshake do WebSocket (`4401`) ou "este dispositivo foi revogado no servidor" | token revogado, expirado ou conta inativa; o satélite confirma com `/relay/whoami` e volta a "não pareado" | gere novo código e pareie; sem `--persist-token` o token se perde a cada reinício |
-| "a credencial deste dispositivo foi revogada ou expirou: pareie de novo" | refresh recusado (401): refresh de 90 dias vencido por inatividade, ou **reuso de refresh antigo** (token clonado → dispositivo revogado) | pareie de novo; evite clonar |
-| Após reiniciar pede pareamento / `settings.json tem um servidor, mas sem --keychain/--persist-token o token não persiste` (`exit 2`) | unit sem `--persist-token` | adicione `--persist-token` (o instalador já o faz) |
-| "versão X abaixo do mínimo Y — atualize o app" / `upgrade_required` | `min_app_version` do gateway maior que o binário | [§8.3](#83-atualizar-um-satélite-de-servidor) |
-| "o servidor exige o protocolo …; este app fala …" / `protocol_mismatch` | major do protocolo incompatível | atualizar o lado defasado |
-| Agente diz que a tool não existe / `unknown_tool` ("fora do catálogo deste device") | tool ausente de `bridge_tools` (não registrada no worker) ou worker não foi respawnado depois de editar o `platform.toml` | [§3.1](#31-workers-bridge_tools-no-platformtoml) + `scripts/nexus.sh restart` |
-| Agente não tem `list_devices` | nenhuma de `terminal`, `filesystem`, `browser`, `net_check`, `sys_check` em `bridge_tools` | acrescente uma delas |
-| `ambiguous_target` (409) / `target_offline` / `target_not_found` | vários satélites online sem padrão / alvo desligado / alias errado | marque um padrão ou passe `target` com o alias de `list_devices` |
-| `read_only_device`: "este computador está em modo só leitura…" | perfil `observer`/`--read-only` | mude o perfil conscientemente ([§5.1](#51-perfis)) e reinicie |
-| `terminal` trava até "cancelado"/recusa no perfil `interactive` | a confirmação local não tem quem responda (recusa após 24 h) | use `autonomous` + política, ou `observer` |
-| `command_not_allowed` / `tool_not_allowed` / `policy_invalid` | política local do autônomo: comando fora da allowlist, tool fora de `tools`, ou `--policy`/`policy.json` ausente ou inválido (falha fechada) | ajuste a política; veja o aviso `AVISO política:` na partida |
-| `script_not_approved` / `script_changed` | caminho absoluto de script fora da allowlist sem aprovação por hash | `--approve-script` ([§5.3](#53-política-de-comandos-do-perfil-autônomo---policy--policyjson)) |
-| `caminho fora das pastas liberadas: ...` / `nenhuma pasta liberada: adicione uma em Configurações` | `--allow-dir` ausente, inexistente (descartada) ou caminho fora | corrija `--allow-dir` (a pasta precisa existir e ser acessível ao usuário do serviço) |
-| `o perfil autônomo/--unattended exige ao menos uma pasta liberada` (`exit 2`, serviço em loop de restart) | `autonomous` sem `--allow-dir` | adicione `--allow-dir` |
-| `signature_invalid`: "comando recusado: assinatura expirada / com data no futuro (relógio?)" | relógio do servidor fora de ±120 s | ative NTP |
-| `signature_invalid`: "assinado por uma chave diferente da fixada" | o gateway trocou/regenerou `relay-signing.key` | pareie de novo (o pin só muda assim) |
-| `signature_invalid`: "chave do gateway ainda não fixada" | `--require-signed` sem pin (gateway antigo) | atualize o gateway ou use `Auto` |
-| `terminal` falha de imediato (ex.: "This account is currently not available") | o `terminal` usa `$SHELL -l -c`; instalações antigas criaram o usuário com shell `nologin` e o systemd define `$SHELL` a partir dele | reinstale com o `install.sh` atual, ou `sudo usermod -s /bin/bash nexus-satellite && sudo systemctl restart nexus-satellite` |
-| `timeout` / "tempo limite excedido" / gateway 504 "satellite did not respond within timeout_ms" | comando acima do `timeout_ms` (ou do teto `limits.timeout_ms`), ou satélite caiu no meio | use `terminal_job` para tarefas longas; veja o log |
-| `Chrome não encontrado...` | `browser` sem Chrome no host | não exponha `browser` em servidor |
-| `binário CLI (sem GUI): use --headless --server URL [--code CÓDIGO]` | executou sem `--headless` | use a unit gerada |
-| `não consegui falar com <server>` / `o gateway não publica binário Linux <arch>` no instalador | gateway fora do ar ou sem `.tar.gz` da arquitetura | [§4.1](#41-publicar-os-binários-no-gateway-uma-vez-por-release) |
-| `hash diferente do esperado` / `o gateway não informou o hash do arquivo` | download corrompido/interceptado, ou arquivo servido sem `X-Content-SHA256` | repita; confira `satellite-dist/` |
-| `pareamento falhou (código expirado ou já usado? gere outro)` no instalador | idem pareamento acima; o instalador mostra o log do binário | gere outro código |
-| Trocou de `edge` para outro perfil e nada muda | `--profile` não zera `edge`, que fica salvo em `settings.json` | edite `edge` para `false` com o serviço parado ([§12](#12-decisões-e-limitações-conhecidas)) |
+Messages in Portuguese are the exact strings the satellite emits (from its pt locale); the English gloss follows in parentheses.
 
-Logs úteis: `journalctl -u nexus-satellite -f` (stdout: `PAIRED`, `POLICY`, `SIGNED`, `STATE`; stderr com `NEXUS_SATELLITE_STDERR=1`),
+| symptom | probable cause (verified in the code) | what to do |
+|---|---|---|
+| Device `offline`, `last_seen` stuck | service stopped/no network; the satellite reconnects with backoff 1 s → 30 s (±25 %), 20 s heartbeat and 3 failures = dead connection | `systemctl status`, `journalctl -u nexus-satellite`; test `curl <gateway>/relay/version` from the server |
+| Reconnects every 30 s, "outra instância assumiu este dispositivo" ("another instance took over this device", `device_replaced`) | **two processes with the same token** (service + manual run, cloned VM, two copied `--data-dir`s). The gateway keeps the newest connection and notifies the old one, which waits 30 s and resumes, dropping the other | leave **one** instance (`pgrep -a nexus-satellite`); do not copy `device-token.json`; if cloned, revoke and pair again |
+| Pairing: `código inválido ou expirado — gere outro no site` ("invalid or expired code — generate another on the site") | the satellite maps 400/401/403/404/429 from `POST /satellite/pair` to the same message: code used/expired (10 min), `pair_code_invalid`, or **429** `pair_rate_limited` (5 attempts/min per IP, 40 global) | generate another code; wait 1 min if there were many attempts |
+| `não foi possível falar com <server>` ("could not reach <server>") | gateway unreachable from the server (DNS/Tailscale/firewall/port) | `curl -v <server>/relay/version` on the server |
+| `TLS obrigatório fora de loopback: use https://` ("TLS required outside loopback: use https://") | `--server http://...` outside loopback and the tailnet | use HTTPS or the `*.ts.net` name / IP `100.64.0.0/10` |
+| Invite is not generated: 403 `satellite_not_enabled` | empty `bridge_tools` or group with `can_satellite: false` | [§3](#3-gateway-and-worker-side-do-first) |
+| 401/403 on the WebSocket handshake (`4401`) or "este dispositivo foi revogado no servidor" ("this device was revoked on the server") | token revoked, expired, or account inactive; the satellite confirms with `/relay/whoami` and goes back to "not paired" | generate a new code and pair; without `--persist-token` the token is lost on every restart |
+| "a credencial deste dispositivo foi revogada ou expirou: pareie de novo" ("this device's credential was revoked or expired: pair again") | refresh refused (401): 90-day refresh expired through inactivity, or **reuse of an old refresh** (cloned token → device revoked) | pair again; avoid cloning |
+| After restart it asks for pairing / `settings.json tem um servidor, mas sem --keychain/--persist-token o token não persiste` ("settings.json has a server, but without --keychain/--persist-token the token does not persist") (`exit 2`) | unit without `--persist-token` | add `--persist-token` (the installer already does) |
+| "versão X abaixo do mínimo Y — atualize o app" ("version X below minimum Y — update the app") / `upgrade_required` | gateway `min_app_version` higher than the binary | [§8.3](#83-update-a-server-satellite) |
+| "o servidor exige o protocolo …; este app fala …" ("the server requires protocol …; this app speaks …") / `protocol_mismatch` | incompatible protocol major | update the outdated side |
+| Agent says the tool does not exist / `unknown_tool` ("fora do catálogo deste device" — "outside this device's catalog") | tool missing from `bridge_tools` (not registered in the worker) or the worker was not respawned after editing `platform.toml` | [§3.1](#31-workers-bridge_tools-in-platformtoml) + `scripts/nexus.sh restart` |
+| Agent has no `list_devices` | none of `terminal`, `filesystem`, `browser`, `net_check`, `sys_check` in `bridge_tools` | add one of them |
+| `ambiguous_target` (409) / `target_offline` / `target_not_found` | several satellites online without a default / target is off / wrong alias | mark a default or pass `target` with the alias from `list_devices` |
+| `read_only_device`: "este computador está em modo só leitura…" ("this computer is in read-only mode…") | `observer`/`--read-only` profile | change the profile deliberately ([§5.1](#51-profiles)) and restart |
+| `terminal` hangs until "cancelled"/refusal in the `interactive` profile | local confirmation has nobody to answer (refusal after 24 h) | use `autonomous` + policy, or `observer` |
+| `command_not_allowed` / `tool_not_allowed` / `policy_invalid` | autonomous local policy: command outside the allowlist, tool outside `tools`, or `--policy`/`policy.json` missing or invalid (fails closed) | adjust the policy; look for the `AVISO política:` ("policy WARNING:") line at startup |
+| `script_not_approved` / `script_changed` | absolute script path outside the allowlist without hash approval | `--approve-script` ([§5.3](#53-command-policy-of-the-autonomous-profile---policy--policyjson)) |
+| `caminho fora das pastas liberadas: ...` ("path outside the allowed folders") / `nenhuma pasta liberada: adicione uma em Configurações` ("no allowed folder: add one in Settings") | `--allow-dir` missing, nonexistent (dropped), or path outside | fix `--allow-dir` (the folder must exist and be accessible to the service user) |
+| `o perfil autônomo/--unattended exige ao menos uma pasta liberada` ("the autonomous profile/--unattended requires at least one allowed folder") (`exit 2`, service in a restart loop) | `autonomous` without `--allow-dir` | add `--allow-dir` |
+| `signature_invalid`: "comando recusado: assinatura expirada / com data no futuro (relógio?)" ("command refused: signature expired / dated in the future (clock?)") | server clock outside ±120 s | enable NTP |
+| `signature_invalid`: "assinado por uma chave diferente da fixada" ("signed by a key different from the pinned one") | the gateway swapped/regenerated `relay-signing.key` | pair again (the pin only changes this way) |
+| `signature_invalid`: "chave do gateway ainda não fixada" ("gateway key not yet pinned") | `--require-signed` without a pin (old gateway) | update the gateway or use `Auto` |
+| `terminal` fails immediately (e.g. "This account is currently not available") | `terminal` uses `$SHELL -l -c`; old installs created the user with a `nologin` shell and systemd derives `$SHELL` from it | reinstall with the current `install.sh`, or `sudo usermod -s /bin/bash nexus-satellite && sudo systemctl restart nexus-satellite` |
+| `timeout` / "tempo limite excedido" ("time limit exceeded") / gateway 504 "satellite did not respond within timeout_ms" | command above `timeout_ms` (or the `limits.timeout_ms` ceiling), or the satellite dropped midway | use `terminal_job` for long tasks; check the log |
+| `Chrome não encontrado...` ("Chrome not found...") | `browser` without Chrome on the host | do not expose `browser` on a server |
+| `binário CLI (sem GUI): use --headless --server URL [--code CÓDIGO]` ("CLI binary (no GUI): use --headless --server URL [--code CODE]") | ran without `--headless` | use the generated unit |
+| `não consegui falar com <server>` ("could not reach <server>") / `o gateway não publica binário Linux <arch>` ("the gateway does not publish a Linux <arch> binary") in the installer | gateway down or without the architecture's `.tar.gz` | [§4.1](#41-publish-the-binaries-to-the-gateway-once-per-release) |
+| `hash diferente do esperado` ("hash differs from expected") / `o gateway não informou o hash do arquivo` ("the gateway did not report the file hash") | corrupted/intercepted download, or file served without `X-Content-SHA256` | retry; check `satellite-dist/` |
+| `pareamento falhou (código expirado ou já usado? gere outro)` ("pairing failed (code expired or already used? generate another)") in the installer | same as pairing above; the installer shows the binary's log | generate another code |
+| Switched from `edge` to another profile and nothing changes | `--profile` does not reset `edge`, which stays saved in `settings.json` | set `edge` to `false` with the service stopped ([§12](#12-decisions-and-known-limitations)) |
+
+Useful logs: `journalctl -u nexus-satellite -f` (stdout: `PAIRED`, `POLICY`, `SIGNED`, `STATE`; stderr with `NEXUS_SATELLITE_STDERR=1`),
 `<data-dir>/logs/satellite.log`, `<data-dir>/audit.log`.
 
 ---
 
 ## 11. Checklists
 
-### 11.1 Novo servidor em 10 passos
+### 11.1 New server in 10 steps
 
-1. **Gateway:** `bridge_tools` com as tools desejadas (ex.: `"terminal,terminal_job,filesystem,net_check,sys_check"`) e `scripts/nexus.sh restart`.
-2. **Grupo** do usuário sem `can_satellite: false` (e `can_workflows` se for usar hooks/sensores).
-3. **Binários publicados:** `GET /api/satellite/download` lista `linux-<arch>.tar.gz` do servidor (senão `publish.sh`).
-4. **Servidor:** `curl`, `tar`, `sha256sum`, systemd e NTP; arquitetura `x86_64`/`aarch64`; alcança o gateway (`curl <gateway>/relay/version`).
-5. **Web:** Configurações → Dispositivos → Conectar computador; confirme a senha; defina alias/tags/padrão; copie o comando.
-6. **Instalar** no servidor com o comando (comece com `--profile observer`).
-7. **Conferir** `systemctl status nexus-satellite` e `journalctl` (`PAIRED`, `STATE connected`).
-8. **UI:** o dispositivo aparece "Conectado agora" com o perfil esperado; ajuste alias/tags.
-9. **Subir de perfil** se necessário: crie `policy.json`, reinstale com `--profile autonomous --allow-dir ... --policy ...` (e considere `--require-signed` em drop-in).
-10. **Testar** pelo agente: `list_devices`, `sys_check` e `net_check` com `target=<alias>`; só então liberar o uso a outros.
+1. **Gateway:** `bridge_tools` with the desired tools (e.g. `"terminal,terminal_job,filesystem,net_check,sys_check"`) and `scripts/nexus.sh restart`.
+2. The user's **group** without `can_satellite: false` (and `can_workflows` if you will use hooks/sensors).
+3. **Binaries published:** `GET /api/satellite/download` lists the server's `linux-<arch>.tar.gz` (otherwise `publish.sh`).
+4. **Server:** `curl`, `tar`, `sha256sum`, systemd, and NTP; `x86_64`/`aarch64` architecture; reaches the gateway (`curl <gateway>/relay/version`).
+5. **Web:** Settings → Devices → Connect computer; confirm the password; set alias/tags/default; copy the command.
+6. **Install** on the server with the command (start with `--profile observer`).
+7. **Check** `systemctl status nexus-satellite` and `journalctl` (`PAIRED`, `STATE connected`).
+8. **UI:** the device shows "Connected now" with the expected profile; adjust alias/tags.
+9. **Raise the profile** if needed: create `policy.json`, reinstall with `--profile autonomous --allow-dir ... --policy ...` (and consider `--require-signed` in a drop-in).
+10. **Test** through the agent: `list_devices`, `sys_check`, and `net_check` with `target=<alias>`; only then open it up to others.
 
-### 11.2 Verificação pós-instalação
+### 11.2 Post-install verification
 
-- [ ] `nexus-satellite --version` = versão publicada em `/relay/version` (`latest_app_version`) e ≥ `min_app_version`.
-- [ ] `systemctl is-enabled nexus-satellite` = `enabled`; `is-active` = `active`; reinício da VM volta `online` sozinho (token persistido).
-- [ ] `stat -c '%a %U' /var/lib/nexus-satellite /var/lib/nexus-satellite/device-token.json` = `700 nexus-satellite` e `600 nexus-satellite`.
-- [ ] `journalctl` mostra `SIGNED mode=Auto pinned=<kid>` (pin ≠ `none`).
-- [ ] Perfil na UI = o desejado; `allowed_roots` listam só as pastas previstas.
-- [ ] Exatamente **um** processo `nexus-satellite` (`pgrep -a`).
-- [ ] `list_devices` mostra o alias, tags e o padrão corretos; `sys_check`/`net_check` respondem.
-- [ ] Autônomo: `AVISO política:` ausente (ou aceito) e uma chamada fora da allowlist retorna `command_not_allowed`.
-- [ ] `audit.log` registra as chamadas de teste (`phase: start/end`).
-- [ ] Revogação testada (ou conhecida): o botão Revogar derruba a conexão em segundos.
-
----
-
-## 12. Decisões e limitações conhecidas
-
-- **Sem auto-update** e sem canal de aviso de versão nova ao operador: só `min_app_version` força atualização ([§8](#8-atualização-e-rollback)).
-- **`install.sh` reescreve a unit** e redefine `--profile` (padrão `observer`) a cada execução; não aceita `--profile edge`; flags avançadas (`--require-signed`, `--read-only`...) só entram por drop-in.
-- **`--profile edge` persiste** em `settings.json` e `--profile` de outro valor não o desliga (nem `--allow-dir` consegue esvaziar a lista salva): edite o arquivo com o serviço parado.
-- **Divergência de docs:** `install.sh` e `satellite/README.md` pedem libs GTK/WebKit, mas o binário Linux publicado é CLI puro (CI). O aviso do instalador também sugere `--headless --help`, que **não** imprime ajuda (sobe o daemon).
-- **`max_concurrent_calls`** existe em `settings.json` (8) mas nenhum código o lê: não há limite de concorrência configurável (a confirmar se há outro limite).
-- **Nome inicial do dispositivo em Linux** depende de `$HOSTNAME`; não há flag para o nome (só `device_name` no `settings.json` antes do pareamento). Prefira alias no convite.
-- **Sem unit de usuário nem hardening de systemd** além de `NoNewPrivileges=yes` testados no repositório; o trecho de pareamento/unit do instalador foi descrito em [satellite.md](satellite.md) como ainda não exercitado num host real em algumas distros — valide em staging.
-- **Revogação deixa o processo ocioso** (não encerra); `--uninstall` não revoga.
-- **`can_satellite: false`** remove do worker só `filesystem`, `net_check`, `sys_check` (e `terminal_job` sem sandbox); `terminal`/`browser` seguem registradas e só o gateway as recusa.
-- Windows não é suportado; browser/login em site são recursos de desktop na prática.
-- Receptor de hooks é o único listener do satélite e fica desligado até haver `receiver.json` com segredo.
+- [ ] `nexus-satellite --version` = version published at `/relay/version` (`latest_app_version`) and ≥ `min_app_version`.
+- [ ] `systemctl is-enabled nexus-satellite` = `enabled`; `is-active` = `active`; a VM reboot brings it back `online` on its own (persisted token).
+- [ ] `stat -c '%a %U' /var/lib/nexus-satellite /var/lib/nexus-satellite/device-token.json` = `700 nexus-satellite` and `600 nexus-satellite`.
+- [ ] `journalctl` shows `SIGNED mode=Auto pinned=<kid>` (pin ≠ `none`).
+- [ ] Profile in the UI = the desired one; `allowed_roots` list only the intended folders.
+- [ ] Exactly **one** `nexus-satellite` process (`pgrep -a`).
+- [ ] `list_devices` shows the correct alias, tags, and default; `sys_check`/`net_check` respond.
+- [ ] Autonomous: `AVISO política:` ("policy WARNING:") absent (or accepted) and a call outside the allowlist returns `command_not_allowed`.
+- [ ] `audit.log` records the test calls (`phase: start/end`).
+- [ ] Revocation tested (or known): the Revoke button drops the connection within seconds.
 
 ---
 
-## 13. Fontes
+## 12. Decisions and known limitations
 
-Cada capítulo foi conferido contra o código (e, onde indicado, contra o doc).
+- **No auto-update** and no channel notifying the operator of a new version: only `min_app_version` forces an update ([§8](#8-updating-and-rollback)).
+- **`install.sh` rewrites the unit** and resets `--profile` (default `observer`) on every run; it does not accept `--profile edge`; advanced flags (`--require-signed`, `--read-only`...) only go in via a drop-in.
+- **`--profile edge` persists** in `settings.json` and a `--profile` of another value does not turn it off (nor can `--allow-dir` empty the saved list): edit the file with the service stopped.
+- **Docs divergence:** `install.sh` and `satellite/README.md` ask for GTK/WebKit libs, but the published Linux binary is pure CLI (CI). The installer's warning also suggests `--headless --help`, which does **not** print help (it starts the daemon).
+- **`max_concurrent_calls`** exists in `settings.json` (8) but no code reads it: there is no configurable concurrency limit (whether another limit exists is to be confirmed).
+- **Initial device name on Linux** depends on `$HOSTNAME`; there is no flag for the name (only `device_name` in `settings.json` before pairing). Prefer an alias in the invite.
+- **No user unit or systemd hardening** beyond `NoNewPrivileges=yes` tested in the repository; the installer's pairing/unit part was described in [satellite.md](satellite.md) as not yet exercised on a real host on some distros — validate in staging.
+- **Revocation leaves the process idle** (does not exit); `--uninstall` does not revoke.
+- **`can_satellite: false`** removes from the worker only `filesystem`, `net_check`, `sys_check` (and `terminal_job` without a sandbox); `terminal`/`browser` remain registered and only the gateway refuses them.
+- Windows is not supported; browser/site login are desktop features in practice.
+- The hooks receiver is the satellite's only listener and stays off until there is a `receiver.json` with a secret.
 
-| capítulo | arquivos |
+---
+
+## 13. Sources
+
+Each chapter was checked against the code (and, where indicated, against the doc).
+
+| chapter | files |
 |---|---|
-| 1 Visão geral | `satellite/src-tauri/src/{main,headless,config,bridge}.rs`, `server/src/nexus_platform_server/relay.py`, `.github/workflows/satellite-linux.yml`, [satellite.md](satellite.md), [bridge-protocol.md](bridge-protocol.md) |
-| 2 Pré-requisitos | `satellite/scripts/install.sh`, `satellite/src-tauri/src/config.rs` (`normalize_server`, `is_tailnet_host`), `scripts/nexus.sh`, `server/.../routes_mobile.py` (`_server_url`), `server/.../config.py` |
+| 1 Overview | `satellite/src-tauri/src/{main,headless,config,bridge}.rs`, `server/src/nexus_platform_server/relay.py`, `.github/workflows/satellite-linux.yml`, [satellite.md](satellite.md), [bridge-protocol.md](bridge-protocol.md) |
+| 2 Prerequisites | `satellite/scripts/install.sh`, `satellite/src-tauri/src/config.rs` (`normalize_server`, `is_tailnet_host`), `scripts/nexus.sh`, `server/.../routes_mobile.py` (`_server_url`), `server/.../config.py` |
 | 3 Gateway/worker | `server/.../config.py`, `spawn_env.py`, `capabilities.py`, `routes_satellite.py`, `relay.py` (`_catalog_frame`), `worker/src/nexus_platform_worker/{main,local_tools}.py`, [tools-classification.md](tools-classification.md), [server-terminal.md](server-terminal.md) |
-| 4 Instalação | `satellite/scripts/install.sh`, `satellite/src-tauri/src/{headless,pairing,config,logx,tools/mod}.rs`, `server/.../routes_satellite_app.py`, `routes_satellite.py`, `routes_extension.py` (limites de pareamento), `web/src/i18n/pt/settings.json`, `web/src/components/settings/SatellitePairDialog.tsx`, `scripts/nexus-updater.{service,timer}` (referência de unit de usuário do gateway) |
-| 5 Configuração | `satellite/src-tauri/src/{headless,config,policy,cmdpolicy,dispatch,scripts,audit,core,logx,signing}.rs`, `tools/{terminal,browser,sys,net,credential,delegate}.rs`, `main.rs` |
-| 6 Multi-satélite | `server/.../relay.py` (`describe_devices`, `resolve_target`, `bridge_dispatch`), `routes_satellite.py`, `db.py` (`slugify_alias`, `assign_alias`, `update_device_profile`), `worker/.../local_tools.py` (`TARGET_DESCRIPTION`) |
-| 7 Segurança | `satellite/src-tauri/src/{signing,dispatch,cmdpolicy,policy,audit,auth,bridge}.rs`, `server/.../signing.py`, `routes_satellite.py` (refresh/revogação), `relay.py` (`kick`) |
-| 8 Atualização | `satellite/scripts/{publish,install}.sh`, `server/.../routes_satellite_app.py`, `satellite/src-tauri/src/bridge.rs` (`hello_ack`, `UpdateRequired`), `relay.py` |
-| 9 Sensores e hooks | [satellite-hooks.md](satellite-hooks.md), [satellite-sensors.md](satellite-sensors.md), `satellite/src-tauri/src/{hooks,sensors,receiver}.rs` |
-| 10 Troubleshooting | strings de `i18n.rs`, `bridge.rs`, `dispatch.rs`, `pairing.rs`, `policy.rs`, `cmdpolicy.rs`, `signing.rs`, `relay.py`, `routes_satellite.py`, `routes_extension.py`, `install.sh` |
-| 11–12 | os anteriores |
+| 4 Installation | `satellite/scripts/install.sh`, `satellite/src-tauri/src/{headless,pairing,config,logx,tools/mod}.rs`, `server/.../routes_satellite_app.py`, `routes_satellite.py`, `routes_extension.py` (pairing limits), `web/src/i18n/pt/settings.json`, `web/src/components/settings/SatellitePairDialog.tsx`, `scripts/nexus-updater.{service,timer}` (reference for the gateway's user unit) |
+| 5 Configuration | `satellite/src-tauri/src/{headless,config,policy,cmdpolicy,dispatch,scripts,audit,core,logx,signing}.rs`, `tools/{terminal,browser,sys,net,credential,delegate}.rs`, `main.rs` |
+| 6 Multi-satellite | `server/.../relay.py` (`describe_devices`, `resolve_target`, `bridge_dispatch`), `routes_satellite.py`, `db.py` (`slugify_alias`, `assign_alias`, `update_device_profile`), `worker/.../local_tools.py` (`TARGET_DESCRIPTION`) |
+| 7 Security | `satellite/src-tauri/src/{signing,dispatch,cmdpolicy,policy,audit,auth,bridge}.rs`, `server/.../signing.py`, `routes_satellite.py` (refresh/revocation), `relay.py` (`kick`) |
+| 8 Updating | `satellite/scripts/{publish,install}.sh`, `server/.../routes_satellite_app.py`, `satellite/src-tauri/src/bridge.rs` (`hello_ack`, `UpdateRequired`), `relay.py` |
+| 9 Sensors and hooks | [satellite-hooks.md](satellite-hooks.md), [satellite-sensors.md](satellite-sensors.md), `satellite/src-tauri/src/{hooks,sensors,receiver}.rs` |
+| 10 Troubleshooting | strings from `i18n.rs`, `bridge.rs`, `dispatch.rs`, `pairing.rs`, `policy.rs`, `cmdpolicy.rs`, `signing.rs`, `relay.py`, `routes_satellite.py`, `routes_extension.py`, `install.sh` |
+| 11–12 | the previous ones |

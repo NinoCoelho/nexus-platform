@@ -3,7 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Agentes: lista (não grafo) do agente, das skills que ele expõe e das sessões recentes.
+// Agents: list (not graph) of the agent, the skills it exposes and recent sessions.
 // Fonte: GET /graph (build_agent_graph) achatado em linhas.
 
 import { useEffect, useMemo, useState } from "react";
@@ -40,7 +40,7 @@ export default function AgentsSection() {
   const se = useTableView(sessions, (s) => s.label, {
     name: (s) => s.label, msgs: (s) => Number(s.meta.message_count ?? 0), updated: (s) => String(s.meta.updated_at ?? ""),
   });
-  // A mesma caixa de busca filtra skills e sessões.
+  // The same search box filters skills and sessions.
   const q = sk.q;
   if (se.q !== q) se.setQ(q);
 

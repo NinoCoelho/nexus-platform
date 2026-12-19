@@ -5,8 +5,8 @@
 
 import SwiftUI
 
-/// Grafo de conhecimento. Mestre-detalhe: lista de entidades | vizinhança em grafo + relações.
-/// Em iPhone (largura compacta) o NavigationSplitView vira pilha; em iPad mostra as duas colunas.
+/// Knowledge graph. Master-detail: entity list | graph neighborhood + relations.
+/// On iPhone (compact width) the NavigationSplitView becomes a stack; on iPad it shows both columns.
 struct KnowledgeView: View {
     @Environment(ServerStore.self) private var servers
     @Environment(\.horizontalSizeClass) private var hSize
@@ -18,7 +18,7 @@ struct KnowledgeView: View {
     @State private var loading = true
 
     var body: some View {
-        // iPad/iPhone grande em paisagem: lista | detalhe lado a lado. iPhone: lista que empurra o detalhe.
+        // iPad/large iPhone in landscape: list | detail side by side. iPhone: list that pushes the detail.
         if hSize == .regular {
             HStack(spacing: 0) {
                 list.frame(width: 340)
@@ -174,7 +174,7 @@ enum GraphPalette {
     }
 }
 
-/// Layout de forças (Fruchterman–Reingold simplificado). Roda uma vez, fora da main thread.
+/// Force layout (simplified Fruchterman–Reingold). Runs once, off the main thread.
 enum GraphLayout {
     static func positions(nodes: [KEntity], edges: [KEdge], centerId: Int) -> [Int: CGPoint] {
         let n = nodes.count
@@ -208,7 +208,7 @@ enum GraphLayout {
             }
             for a in nodes where a.id != centerId {
                 let d = disp[a.id]!, len = max(hypot(d.dx, d.dy), 0.01), m = min(len, temp)
-                // Gravidade leve para o centro mantém componentes soltos por perto.
+                // Light gravity toward the center keeps loose components nearby.
                 pos[a.id]!.x += d.dx / len * m - pos[a.id]!.x * 0.01
                 pos[a.id]!.y += d.dy / len * m - pos[a.id]!.y * 0.01
             }
@@ -261,7 +261,7 @@ struct GraphCanvas: View {
                 .onChanged { zoom = min(max(zoomBase * $0.magnification, 0.4), 6) }
                 .onEnded { _ in zoomBase = zoom })
             .simultaneousGesture(SpatialTapGesture().onEnded { tap in
-                // Nó mais próximo dentro de 24pt do toque.
+                // Nearest node within 24pt of the touch.
                 let hit = graph.nodes.compactMap { n -> (Int, CGFloat)? in
                     guard let p = pos[n.id] else { return nil }
                     let s = toScreen(p); return (n.id, hypot(s.x - tap.location.x, s.y - tap.location.y))

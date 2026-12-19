@@ -4,8 +4,8 @@
 // Commercial use requires a separate license.
 
 /**
- * ErDiagram — diagrama ER (mermaid `erDiagram`) das tabelas de uma pasta.
- * O mermaid é carregado sob demanda (chunk próprio).
+ * ErDiagram — ER diagram (mermaid `erDiagram`) of a folder tables.
+ * Mermaid is loaded on demand (own chunk).
  */
 import { useEffect, useRef, useState } from "react";
 import { useT, errorMessage } from "../../../i18n";
@@ -25,7 +25,7 @@ function loadMermaid(): Promise<MermaidApi> {
   return mermaidPromise;
 }
 
-/** Lê um token de cor do tema ativo (mermaid não resolve `var(...)`). */
+/** Reads a color token from the active theme (mermaid does not resolve `var(...)`). */
 function token(name: string, fallback: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 }

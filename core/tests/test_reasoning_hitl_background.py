@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Nível de raciocínio nos turnos retomados após ask_user (HITL) e em segundo plano."""
+"""Reasoning level in turns resumed after ask_user (HITL) and in the background."""
 
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ async def test_resume_reapplies_parked_level(store):
     store.get_or_create("s1")
     [e async for e in drive_parked_resume(FakeAgent(), store, prepared)]
     assert seen == ["high"]
-    assert CURRENT_REASONING.get() is None  # não vaza para o chamador
+    assert CURRENT_REASONING.get() is None  # does not leak to the caller
 
 
 async def test_resume_falls_back_to_last_requested_level(store):
@@ -82,7 +82,7 @@ async def test_resume_falls_back_to_last_requested_level(store):
 
 
 def test_ask_user_park_persists_current_level(store):
-    """O ponto de gravação lê CURRENT_REASONING do turno que estaciona."""
+    """The recording point reads CURRENT_REASONING from the turn that parks."""
     import inspect
 
     from platform_core.agent import ask_user_tool

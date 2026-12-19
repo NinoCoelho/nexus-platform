@@ -212,8 +212,8 @@ async def test_done_has_no_routing_key_without_headers():
 
 
 def test_sse_done_frame_carries_routing():
-    """O acumulador do SSE reconstrói o `done` com chaves fixas — `routing` tem
-    de atravessá-lo (achado no teste ao vivo: o evento tinha, o frame não)."""
+    """The SSE accumulator rebuilds `done` with fixed keys — `routing` has
+    to pass through it (found in the live test: the event had it, the frame did not)."""
     import json
 
     from platform_core.server.routes._streaming import TurnAccumulator
@@ -231,7 +231,7 @@ def test_sse_done_frame_carries_routing():
     assert "routing" not in json.loads(frames[-1].split("data:", 1)[1].strip())
 
 
-# ── dica de classificação logo na 1ª resposta (routing_hint) ──────────────────
+# ── classification hint right in the 1st reply (routing_hint) ──────────────────
 
 
 def test_notify_fires_once_with_tier_and_domain():
@@ -240,7 +240,7 @@ def test_notify_fires_once_with_tier_and_domain():
     h = httpx.Headers({"X-Nexus-Tier": "complex", "X-Nexus-Domain": "coding",
                        "X-Nexus-Route-Source": "classified", "X-Nexus-Reasoning-Effective": "high"})
     routing_meta.record(h)
-    routing_meta.record(h)  # 2ª chamada do mesmo turno: não repete
+    routing_meta.record(h)  # 2nd call of the same turn: does not repeat
     assert seen == [{"tier": "complex", "domain": "coding",
                      "source": "classified", "reasoning": "high"}]
     s = routing_meta.summary()
@@ -257,5 +257,5 @@ def test_notify_ignores_responses_without_classification_and_swallows_errors():
         raise RuntimeError("ui")
 
     routing_meta.begin_turn(notify=boom)
-    routing_meta.record(httpx.Headers({"X-Nexus-Tier": "simple", "X-Nexus-Domain": "general"}))  # não propaga
+    routing_meta.record(httpx.Headers({"X-Nexus-Tier": "simple", "X-Nexus-Domain": "general"}))  # does not propagate
     assert routing_meta.summary()["tier"] == "simple"

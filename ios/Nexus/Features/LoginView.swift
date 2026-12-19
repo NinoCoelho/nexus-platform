@@ -5,8 +5,8 @@
 
 import SwiftUI
 
-/// Primeiro uso / sessão revogada: "Conectar o aparelho". Não há senha no celular:
-/// o acesso vem de um QR gerado na web (depois de o usuário confirmar a senha lá).
+/// First use / revoked session: "Connect the device". There is no password on the phone:
+/// access comes from a QR generated on the web (after the user confirms their password there).
 struct LoginView: View {
     @Environment(ServerStore.self) private var servers
 
@@ -149,7 +149,7 @@ struct LoginView: View {
         }
     }
 
-    /// Só Debug (simulador não tem câmera): variáveis de ambiente, nunca gravadas nem impressas.
+    /// Debug only (the simulator has no camera): environment variables, never stored or printed.
     private func debugAutoConnect() {
         #if DEBUG
         let env = ProcessInfo.processInfo.environment

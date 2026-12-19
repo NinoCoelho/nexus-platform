@@ -1,15 +1,15 @@
-# nexus-updater.timer — agenda do self-update do Nexus Platform (systemd --user
-# do opc). Dispara nexus-updater.service a cada 15 min; veja a instalação no
+# nexus-updater.timer — schedule for the Nexus Platform self-update (systemd --user
+# of opc). Fires nexus-updater.service every 15 min; see the installation in the
 # .service.
 
 [Unit]
-Description=Nexus Platform — agenda do self-update (a cada 15 min)
+Description=Nexus Platform — self-update schedule (every 15 min)
 
 [Timer]
 OnCalendar=*:0/15
-# espalha os runs entre servidores/instâncias (padrão de timer de polling)
+# spreads runs across servers/instances (standard polling-timer pattern)
 RandomizedDelaySec=5m
-# se o servidor estava desligado no horário, roda na próxima ativação
+# if the server was off at the scheduled time, runs on the next activation
 Persistent=true
 Unit=nexus-updater.service
 

@@ -3,24 +3,24 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Proteção contra loop de chamadas idênticas de tool.
+"""Guard against loops of identical tool calls.
 
-Modelos pequenos (ex.: ``glm-5.3-flash``) às vezes travam repetindo a mesma
-chamada com o mesmo resultado dezenas de vezes (observado: 65x
-``vault_read inbox/dummy.csv`` em 4 turnos). O único freio era
-``DEFAULT_MAX_TOOL_ITERATIONS`` por turno, e cada novo turno recomeçava com o
-histórico cheio de pares idênticos, o que reforça a repetição.
+Small models (e.g. ``glm-5.3-flash``) sometimes get stuck repeating the same
+call with the same result dozens of times (observed: 65x
+``vault_read inbox/dummy.csv`` in 4 turns). The only brake was
+``DEFAULT_MAX_TOOL_ITERATIONS`` per turn, and each new turn started over with a
+history full of identical pairs, which reinforces the repetition.
 
-Duas camadas:
+Two layers:
 
-* :func:`install_repeat_guard` — em runtime, conta chamadas consecutivas com
-  mesmo nome, mesmos argumentos **e** mesmo resultado. A partir de
-  ``WARN_AT`` anexa um aviso ao resultado; em ``STOP_AT`` devolve um erro e
-  **retira as tools do resto do turno** (``specs()`` vazio), o que força o
-  modelo a responder em texto — aviso sozinho foi ignorado 4x.
-* :func:`fold_repeated_tool_pairs` — no histórico enviado ao modelo, dobra uma
-  sequência de pares idênticos num só, com a contagem, para o contexto não
-  alimentar o loop.
+* :func:`install_repeat_guard` — at runtime, counts consecutive calls with the
+  same name, same arguments **and** same result. From
+  ``WARN_AT`` it appends a warning to the result; at ``STOP_AT`` it returns an error and
+  **removes the tools for the rest of the turn** (empty ``specs()``), which forces the
+  model to answer in text — a warning alone was ignored 4x.
+* :func:`fold_repeated_tool_pairs` — in the history sent to the model, folds a
+  sequence of identical pairs into one, with the count, so the context doesn't
+  feed the loop.
 """
 
 from __future__ import annotations
@@ -38,9 +38,9 @@ from ..llm.types import ChatMessage, Role
 WARN_AT = 3
 STOP_AT = 6
 
-# ``notify_user`` em sequência, sem nenhuma outra tool no meio. O texto muda a
-# cada chamada, então a checagem de chamadas idênticas nunca pega (observado:
-# ~30 turnos de 2 ``notify_user`` paralelos num chat Master, sem a ação real).
+# ``notify_user`` in a row, with no other tool in between. The text changes on
+# each call, so the identical-call check never catches it (observed:
+# ~30 turns of 2 parallel ``notify_user`` in a Master chat, with no real action).
 STATUS_TOOL = "notify_user"
 STATUS_WARN_AT = 4
 STATUS_STOP_AT = 6
@@ -56,10 +56,10 @@ _STATUS_STOP = (
     "to the user what is blocking you."
 )
 
-# ``tool_search`` repetido com termos diferentes (observado: ``list_devices`` →
-# ``list_devices`` → "devices satellites list computers"). A checagem de chamadas
-# idênticas nunca pega, porque a query muda. Conta buscas que não trouxeram tool
-# nova (só ``already_advertised`` / vazio / erro) dentro do turno.
+# ``tool_search`` repeated with different terms (observed: ``list_devices`` →
+# ``list_devices`` → "devices satellites list computers"). The identical-call
+# check never catches it, because the query changes. Counts searches that brought no new tool
+# (only ``already_advertised`` / empty / error) within the turn.
 SEARCH_TOOL = "tool_search"
 SEARCH_WARN_AT = 2
 SEARCH_STOP_AT = 3
@@ -94,9 +94,9 @@ def _canon(args: Any) -> str:
         return repr(args)
 
 
-# Campos que mudam a cada execução sem mudar o resultado (``terminal`` devolve
-# ``call_id`` novo e ``duration_ms`` diferente a cada chamada): entrando no hash,
-# um ``ls`` repetido 32x nunca formava sequência e o guard não disparava.
+# Fields that change on every execution without changing the result (``terminal`` returns a
+# new ``call_id`` and a different ``duration_ms`` on each call): entering the hash,
+# a ``ls`` repeated 32x never formed a sequence and the guard didn't fire.
 _VOLATILE_KEYS = frozenset(
     {"call_id", "duration_ms", "elapsed_ms", "elapsed", "request_id", "timestamp", "ts"}
 )
@@ -139,7 +139,7 @@ _MAX_SESSIONS = 64
 
 
 class RepeatGuard:
-    """Repetição consecutiva por sessão; uma instância por registry."""
+    """Consecutive repetition per session; one instance per registry."""
 
     def __init__(self) -> None:
         self._by_sid: dict[str, _State] = {}
@@ -154,7 +154,7 @@ class RepeatGuard:
         return st
 
     def observe(self, sid: str, name: str, args: Any, result_text: str) -> int:
-        """Registra uma chamada concluída e devolve o tamanho da sequência."""
+        """Record a completed call and return the length of the sequence."""
         st = self._state(sid)
         key = (name, _canon(args) + "|" + _digest(result_text))
         if key == st.last:
@@ -166,7 +166,7 @@ class RepeatGuard:
         return st.streak
 
     def observe_status(self, sid: str, name: str) -> int:
-        """Conta ``notify_user`` consecutivos; qualquer outra tool zera."""
+        """Count consecutive ``notify_user`` calls; any other tool resets."""
         st = self._state(sid)
         st.status_streak = st.status_streak + 1 if name == STATUS_TOOL else 0
         if name != STATUS_TOOL:
@@ -176,7 +176,7 @@ class RepeatGuard:
         return st.status_streak
 
     def observe_search(self, sid: str, result_text: str) -> int:
-        """Conta ``tool_search`` sem tool nova no turno; devolve o total."""
+        """Count ``tool_search`` calls with no new tool in the turn; return the total."""
         st = self._state(sid)
         try:
             data = json.loads(result_text)
@@ -185,16 +185,16 @@ class RepeatGuard:
         fruitful = isinstance(data, dict) and bool(data.get("tools") or data.get("directory"))
         if not fruitful:
             st.search_misses += 1
-        # Sem ``tripped``: esvaziar ``specs()`` tiraria também as tools reais que
-        # a busca já entregou; aqui só a própria busca passa a falhar.
+        # Without ``tripped``: emptying ``specs()`` would also remove the real tools that
+        # the search already delivered; here only the search itself starts to fail.
         return st.search_misses
 
     def status_is_duplicate(self, sid: str, args: Any) -> bool:
-        """True se este texto de ``notify_user`` já saiu na sequência atual.
+        """True if this ``notify_user`` text was already sent in the current sequence.
 
-        Modelos em loop mandam dezenas de "Consultando…" quase iguais; o
-        usuário não precisa recebê-los (observado: lote de 20 em paralelo).
-        A sequência zera quando outra tool roda (``observe_status``).
+        Looping models send dozens of nearly identical "Checking…"; the
+        user doesn't need to receive them (observed: batch of 20 in parallel).
+        The sequence resets when another tool runs (``observe_status``).
         """
         msg = args.get("message") if isinstance(args, dict) else None
         if not isinstance(msg, str):
@@ -211,8 +211,8 @@ class RepeatGuard:
         return bool(st and st.tripped)
 
     def reset_turn(self, sid: str) -> None:
-        """Novo turno: devolve as tools. A sequência é mantida; se a próxima
-        chamada repetir de novo o mesmo resultado, trava outra vez."""
+        """New turn: gives the tools back. The sequence is kept; if the next
+        call repeats the same result again, it locks up again."""
         st = self._by_sid.get(sid)
         if st:
             st.tripped = False
@@ -220,7 +220,7 @@ class RepeatGuard:
 
 
 def reset_turn(sid: str) -> None:
-    """Chamada no início de cada turno (todas as instâncias vivas)."""
+    """Called at the start of each turn (all live instances)."""
     for g in list(_GUARDS):
         g.reset_turn(sid or "")
 
@@ -233,27 +233,27 @@ def _sid() -> str:
 
 
 def install_repeat_guard(registry: ToolRegistry) -> RepeatGuard:
-    """Embrulha ``registry.dispatch`` e ``registry.specs``; devolve o guard.
+    """Wrap ``registry.dispatch`` and ``registry.specs``; return the guard.
 
-    Na ``STOP_AT``-ésima repetição a sessão fica **sem tools até o fim do
-    turno** (``specs()`` vazio): o modelo só consegue responder em texto, o que
-    encerra o turno. Aviso sozinho não bastou (o modelo o ignorou 4x).
+    At the ``STOP_AT``-th repetition the session is left **without tools until the end of the
+    turn** (empty ``specs()``): the model can only answer in text, which
+    ends the turn. A warning alone wasn't enough (the model ignored it 4x).
     """
     guard = RepeatGuard()
     wrapped = registry.dispatch
     wrapped_specs = registry.specs
 
     async def dispatch(name: str, args: dict) -> ToolResult:
-        # Já travado neste turno: esvaziar ``specs()`` não basta, o modelo
-        # re-emite a chamada a partir do histórico e ela seria executada
-        # (observado: ``notify_user`` seguiu rodando após o hard-stop).
+        # Already locked in this turn: emptying ``specs()`` is not enough, the model
+        # re-emits the call from the history and it would be executed
+        # (observed: ``notify_user`` kept running after the hard-stop).
         if guard.tripped(_sid()):
             stop = _STATUS_STOP if name == STATUS_TOOL else _STOP
             n = STATUS_STOP_AT if name == STATUS_TOOL else STOP_AT
             return ToolResult(text=stop.format(name=name, n=n), is_error=True)
         if name == STATUS_TOOL and guard.status_is_duplicate(_sid(), args):
-            # Não reexecuta (nada de notificação repetida ao usuário), mas
-            # conta na sequência para o guard continuar chegando ao STOP.
+            # Do not re-execute (no repeated notification to the user), but
+            # count it in the sequence so the guard keeps reaching STOP.
             result = ToolResult(text='{"ok": true, "note": "duplicate status suppressed"}')
         else:
             result = await wrapped(name, args)
@@ -309,7 +309,7 @@ def _text(content: Any) -> str:
 
 
 def _unit_key(asst: ChatMessage, tool: ChatMessage) -> tuple[str, str, str] | None:
-    """Chave de um par (assistant com 1 chamada, resultado) ou None."""
+    """Key of a pair (assistant with 1 call, result) or None."""
     if asst.role != Role.ASSISTANT or len(asst.tool_calls) != 1:
         return None
     if tool.role != Role.TOOL or tool.tool_call_id != asst.tool_calls[0].id:
@@ -319,10 +319,10 @@ def _unit_key(asst: ChatMessage, tool: ChatMessage) -> tuple[str, str, str] | No
 
 
 def fold_repeated_tool_pairs(msgs: list[ChatMessage]) -> list[ChatMessage]:
-    """Dobra 3+ pares idênticos consecutivos num só, anotando a contagem.
+    """Fold 3+ consecutive identical pairs into one, annotating the count.
 
-    Só dobra pares seguintes sem texto do assistente; o primeiro par fica
-    intacto (com seu texto, se houver). Devolve a própria lista se nada mudou.
+    Only folds following pairs without assistant text; the first pair stays
+    intact (with its text, if any). Returns the same list if nothing changed.
     """
     out: list[ChatMessage] = []
     i, n, changed = 0, len(msgs), False

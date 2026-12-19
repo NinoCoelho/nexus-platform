@@ -3,13 +3,13 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! Cursor fantasma: uma janela transparente e "atravessável" por monitor, desenhando o ponteiro de
-//! cada bot (cor e nome próprios) que se move junto com o ponteiro real.
+//! Ghost cursor: one transparent, click-through window per monitor, drawing each bot's pointer
+//! (own color and name) that moves along with the real pointer.
 //!
-//! - Nunca captura nem recebe o mouse: `set_ignore_cursor_events(true)` e exclusão de captura
-//!   (o modelo não vê os fantasmas e não clica neles).
-//! - Existe só enquanto há sessão ativa e não parada; some com `destroy()` (mesma lição do HUD).
-//! - Rust só avisa "moveu/clicou/digitou"; a animação é feita pela página.
+//! - Never captures nor receives the mouse: `set_ignore_cursor_events(true)` and capture exclusion
+//!   (the model does not see the ghosts and does not click them).
+//! - Exists only while there is an active, non-stopped session; goes away via `destroy()` (same lesson as the HUD).
+//! - Rust only signals "moved/clicked/typed"; the animation is done by the page.
 
 use crate::tools::desktop::{self, CursorEvt};
 use std::time::Duration;
@@ -21,7 +21,7 @@ fn labels(app: &AppHandle) -> Vec<String> {
     app.webview_windows().keys().filter(|l| l.starts_with(PREFIX)).cloned().collect()
 }
 
-/// Cria/fecha as janelas conforme o estado da sessão. Chamada pelo vigia de 500 ms.
+/// Creates/closes the windows according to the session state. Called by the 500 ms watcher.
 pub fn sync(app: &AppHandle) {
     let want = desktop::session_active() && !desktop::is_halted();
     let have = labels(app);
@@ -43,10 +43,10 @@ fn create_all(app: &AppHandle) {
     for (i, m) in mons.iter().enumerate() {
         let sf = m.scale_factor().max(0.1);
         let (pos, size) = (m.position(), m.size());
-        // Espaço de coordenadas do `enigo`: pontos (lógicos) no macOS, pixels físicos no Windows.
+        // `enigo` coordinate space: points (logical) on macOS, physical pixels on Windows.
         let k = if cfg!(target_os = "macos") { sf } else { 1.0 };
         let (ox, oy) = (pos.x as f64 / k, pos.y as f64 / k);
-        // Pixels CSS por unidade do enigo: 1 no macOS; 1/escala no Windows.
+        // CSS pixels per enigo unit: 1 on macOS; 1/scale on Windows.
         let css_per_unit = if cfg!(target_os = "macos") { 1.0 } else { 1.0 / sf };
         let url = format!("cursor.html?ox={ox}&oy={oy}&k={css_per_unit}");
         let built = WebviewWindowBuilder::new(app, format!("{PREFIX}{i}"), WebviewUrl::App(url.into()))
@@ -68,17 +68,17 @@ fn create_all(app: &AppHandle) {
                 let w2 = w.clone();
                 let _ = app.run_on_main_thread(move || crate::hud::exclude_from_capture(&w2));
             }
-            Err(e) => crate::warn!("janela do cursor do desktop não pôde ser criada: {e}"),
+            Err(e) => crate::warn!("desktop cursor window could not be created: {e}"),
         }
     }
 }
 
-/// Repassa um evento do desktop às janelas de cursor.
+/// Forwards a desktop event to the cursor windows.
 pub fn dispatch(app: &AppHandle, ev: &CursorEvt) {
     let _ = app.emit("desktop-cursor", ev);
 }
 
-/// Liga o canal desktop → janelas e o vigia.
+/// Wires up the desktop → windows channel and the watcher.
 pub fn install(app: &AppHandle) {
     let a = app.clone();
     desktop::set_cursor_sink(move |ev| dispatch(&a, ev));

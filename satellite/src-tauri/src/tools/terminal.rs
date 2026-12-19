@@ -3,12 +3,12 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! Tool `terminal`: executa um comando no shell do usuário, com cwd restrito às
-//! pastas liberadas, timeout, streaming (`tool_progress`) e cancelamento que
-//! mata a árvore de processos.
+//! Tool `terminal`: runs a command in the user's shell, with cwd restricted to the
+//! allowed folders, timeout, streaming (`tool_progress`) and cancellation that
+//! kills the process tree.
 //!
-//! O comando em si NÃO é sandboxed (um `cd /` dentro do comando é possível):
-//! o controle é a confirmação local + o cwd inicial restrito. Ver docs/satellite.md.
+//! The command itself is NOT sandboxed (a `cd /` inside the command is possible):
+//! the control is local confirmation + the restricted initial cwd. See docs/satellite.md.
 
 use super::{executed_on, kill_tree, login_shell, str_arg, Ctx, ToolError, ToolResult};
 use crate::protocol::SPILL_THRESHOLD;
@@ -24,7 +24,7 @@ const HEAD_CAP: usize = SPILL_THRESHOLD;
 const TAIL_CAP: usize = 64 * 1024;
 const EXCERPT: usize = 32 * 1024;
 
-/// Guarda o começo (até 1 MiB) e o final (64 KiB) de um stream, contando o total.
+/// Keeps the head (up to 1 MiB) and the tail (64 KiB) of a stream, counting the total.
 #[derive(Default)]
 pub struct Capture {
     head: Vec<u8>,
@@ -57,7 +57,7 @@ impl Capture {
         let omitted = self.total - h.len() - t.len();
         (
             format!(
-                "{}\n… [{omitted} bytes omitidos — saída completa via output_ref] …\n{}",
+                "{}\n… [{omitted} bytes omitted — full output via output_ref] …\n{}",
                 String::from_utf8_lossy(h),
                 String::from_utf8_lossy(t)
             ),
@@ -77,7 +77,7 @@ pub fn resolve_cwd(ctx: &Ctx) -> Result<PathBuf, ToolError> {
             .ok_or_else(|| ToolError::failed(crate::policy::PathError::NoRoots.to_string()))?,
     };
     if !cwd.is_dir() {
-        return Err(ToolError::failed(format!("cwd não é um diretório: {}", cwd.display())));
+        return Err(ToolError::failed(format!("cwd is not a directory: {}", cwd.display())));
     }
     Ok(cwd)
 }
@@ -95,7 +95,7 @@ pub fn env_overrides(args: &Value) -> Vec<(String, String)> {
 }
 
 pub async fn run(ctx: &Ctx) -> ToolResult {
-    let command = str_arg(&ctx.call.args, "command").ok_or_else(|| ToolError::bad_args("'command' é obrigatório"))?;
+    let command = str_arg(&ctx.call.args, "command").ok_or_else(|| ToolError::bad_args("'command' is required"))?;
     let cwd = resolve_cwd(ctx)?;
     let started = Instant::now();
 
@@ -105,7 +105,7 @@ pub async fn run(ctx: &Ctx) -> ToolResult {
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     #[cfg(unix)]
     cmd.process_group(0);
-    let mut child = cmd.spawn().map_err(|e| ToolError::failed(format!("não foi possível iniciar o shell: {e}")))?;
+    let mut child = cmd.spawn().map_err(|e| ToolError::failed(format!("could not start the shell: {e}")))?;
     let pgid = child.id().map(|p| p as i32).unwrap_or(0);
 
     let (tx, mut rx) = mpsc::unbounded_channel::<(bool, Vec<u8>)>();
@@ -160,7 +160,7 @@ pub async fn run(ctx: &Ctx) -> ToolResult {
     if exit.is_none() {
         exit = child.wait().await.ok();
     }
-    // Drena o que sobrou nos pipes (com limite: filhos em background podem segurá-los abertos).
+    // Drains what is left in the pipes (bounded: background children may hold them open).
     let drain_until = tokio::time::Instant::now() + Duration::from_millis(500);
     while let Ok(Some((is_err, data))) = tokio::time::timeout_at(drain_until, rx.recv()).await {
         batch.extend_from_slice(&data);
@@ -175,7 +175,7 @@ pub async fn run(ctx: &Ctx) -> ToolResult {
     let output_ref = ctx.progress.finish();
 
     match ended {
-        "cancelled" => return Err(ToolError::new("cancelled", "cancelado pelo usuário")),
+        "cancelled" => return Err(ToolError::new("cancelled", "cancelled by the user")),
         "timeout" => {
             return Err(ToolError::new("timeout", format!("tempo limite de {} ms excedido", ctx.call.timeout_ms)))
         }
@@ -232,7 +232,7 @@ mod tests {
         c.push(b"FIM");
         assert_eq!(c.total, 3_000_003);
         let (t, trunc) = c.text();
-        assert!(trunc && t.ends_with("FIM") && t.contains("omitidos"));
+        assert!(trunc && t.ends_with("FIM") && t.contains("omitted"));
         assert!(t.len() < 100_000);
     }
 

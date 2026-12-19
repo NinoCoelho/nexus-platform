@@ -3,7 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-/** Botão de microfone: grava com MediaRecorder, transcreve no engine (POST /api/transcribe). */
+/** Microphone button: records with MediaRecorder, transcribes in the engine (POST /api/transcribe). */
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Mic, X } from "lucide-react";
 import { appFetch, httpError } from "../../apps/http";

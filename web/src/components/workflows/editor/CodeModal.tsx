@@ -13,7 +13,7 @@ import "../../../styles/editor.css";
 
 interface Props { open: boolean; yaml: string; onApply: (doc: WfDoc) => void; onClose: () => void }
 
-/** Código do workflow (YAML): fechado por padrão. "Aplicar" lê o texto pelo servidor e devolve o documento ao editor visual. */
+/** Workflow code (YAML): closed by default. "Apply" has the server read the text and returns the document to the visual editor. */
 export function CodeModal({ open, yaml, onApply, onClose }: Props) {
   const { t } = useT();
   const [text, setText] = useState(yaml);

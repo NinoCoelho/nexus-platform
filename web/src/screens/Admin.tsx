@@ -35,7 +35,7 @@ import "../components/heartbeat/heartbeat.css";
 import "../components/dream/dream.css";
 import "../styles/mente.css";
 
-/** Índice do caderno: seções agrupadas por assunto (ids = hash #/admin/<id>). */
+/** Notebook index: sections grouped by subject (ids = hash #/admin/<id>). */
 const NAV_GROUPS = [
   {
     title: "org.nav.people",
@@ -85,16 +85,16 @@ const TABS = NAV_GROUPS.flatMap((g) => [...g.tabs] as { id: string; label: I18nK
 
 type AdminTab = (typeof NAV_GROUPS)[number]["tabs"][number]["id"];
 
-/** Lê a sub-aba ativa do location.hash (#/admin/<id>); default: usuários. */
+/** Reads the active sub-tab from location.hash (#/admin/<id>); default: users. */
 function tabFromHash(): AdminTab {
   const id = /^#\/admin\/([a-z-]+)/.exec(window.location.hash)?.[1];
   return TABS.some((t) => t.id === id) ? (id as AdminTab) : "users";
 }
 
-/** Shell do Admin: sub-nav por hash + render da seção ativa. Os usuários
- * ficam AQUI (fonte única): UsersSection (associação no UserDialog) e
- * GroupsSection (membros no GroupDialog) pedem refetch após mover membro —
- * as duas listas precisam refletir a mesma associação. */
+/** Admin shell: hash sub-nav + rendering of the active section. Users
+ * live HERE (single source): UsersSection (membership in UserDialog) and
+ * GroupsSection (members in GroupDialog) request a refetch after moving a member —
+ * both lists must reflect the same membership. */
 export default function Admin() {
   const { t } = useT();
   const [tab, setTab] = useState<AdminTab>(tabFromHash);

@@ -3,10 +3,10 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""/admin/terminal — auditoria do terminal executado no servidor (sandbox).
+"""/admin/terminal — audit of the terminal run on the server (sandbox).
 
-Somente master. Só leitura: o registro é gravado pelo gateway no despacho
-(`relay._server_terminal`), nunca pelo cliente.
+Master only. Read-only: the record is written by the gateway at dispatch
+(`relay._server_terminal`), never by the client.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ def list_audit(request: Request, limit: int = 100, user_id: str | None = None) -
 
 @admin_router.get("/status")
 async def status(request: Request) -> dict:
-    """Estado do sandbox: habilitado no config, Docker + imagem disponíveis."""
+    """Sandbox state: enabled in config, Docker + image available."""
     _master(request)
     platform = request.app.state.platform
     sandbox = getattr(platform, "terminal_sandbox", None)
@@ -51,7 +51,7 @@ async def status(request: Request) -> dict:
     }
 
 
-# --- usuário: workspace do terminal no servidor --------------------------------
+# --- user: terminal workspace on the server --------------------------------
 def _user_principal(request: Request) -> Principal:
     principal = request.app.state.platform.auth.principal_from_bearer(request)
     if principal is None:
@@ -70,7 +70,7 @@ def _workspace_of(request: Request, user_id: str):
 
 @user_router.get("/workspace")
 async def workspace_usage(request: Request) -> dict:
-    """Uso e cota do /workspace do próprio usuário."""
+    """Usage and quota of the user's own /workspace."""
     import asyncio
 
     from .terminal_sandbox import dir_size_bytes, terminal_policy
@@ -91,10 +91,10 @@ async def workspace_usage(request: Request) -> dict:
 
 @user_router.post("/workspace/clear")
 async def clear_workspace(request: Request) -> dict:
-    """Apaga TODO o conteúdo do /workspace do usuário (e para o contêiner dele).
+    """Wipes ALL content of the user's /workspace (and stops their container).
 
-    Só o próprio usuário, só o próprio workspace; jobs em segundo plano do
-    contêiner são encerrados junto. Não toca o vault nem outros arquivos.
+    Only the user themselves, only their own workspace; background jobs of the
+    container are terminated along with it. Does not touch the vault or other files.
     """
     import asyncio
     import shutil

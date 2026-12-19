@@ -3,11 +3,11 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""CRUD pela superfície /bots — criar/editar bot direto da UI do chat.
+"""CRUD via the /bots surface — create/edit a bot straight from the chat UI.
 
-BUG que motivou o teste: POST/PATCH /bots não existiam (só /projects tinha
-CRUD) — a UI chamava esses paths no worker, levava 404/405, e cor/ícone/
-persona nunca persistiam ("a cor do bot não reflete na lista").
+BUG that motivated the test: POST/PATCH /bots did not exist (only /projects had
+CRUD) — the UI called those paths on the worker, got 404/405, and color/icon/
+persona never persisted ("the bot color is not reflected in the list").
 """
 
 import asyncio
@@ -24,20 +24,20 @@ from nexus.server.session_store.schema import _PROJECTS_SCHEMA
 
 @pytest.fixture()
 def isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """DB do store e vault root no tmp — NUNCA o ~/.nexus-platform real.
+    """Store DB and vault root in tmp — NEVER the real ~/.nexus-platform.
 
-    O ProjectStore não cria schema (a tabela nasce na migração do boot via
-    init_fts); o teste aplica o mesmo DDL oficial direto."""
+    ProjectStore does not create the schema (the table is born in the boot migration via
+    init_fts); the test applies the same official DDL directly."""
     set_user_home(tmp_path)
     db_path = tmp_path / "sessions.sqlite"
     monkeypatch.setattr(bots_routes, "_DB_PATH", db_path)
     conn = sqlite3.connect(db_path)
     conn.executescript(_PROJECTS_SCHEMA)
-    # colunas que as migrações de boot acrescentam (_ensure_bot_columns) e o
-    # INSERT do store espera: model + main_session_id
+    # columns that the boot migrations add (_ensure_bot_columns) and the
+    # store INSERT expects: model + main_session_id
     for col in ("model", "main_session_id"):
         conn.execute(f"ALTER TABLE projects ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
-    # store.list() conta sessões visíveis por bot (subquery precisa da tabela)
+    # store.list() counts visible sessions per bot (subquery needs the table)
     conn.execute(
         "CREATE TABLE IF NOT EXISTS sessions ("
         " id TEXT PRIMARY KEY, project_id TEXT,"
@@ -61,7 +61,7 @@ def test_create_bot_persists_color_and_returns_get_shape(isolated_home: Path) ->
     assert created["icon"] == "Brain"
     assert created["handle"]  # slug derivado do nome (invariante do store)
 
-    # a mesma linha volta na listagem do store — é o que pinta a sidebar
+    # the same row comes back in the store listing — it is what paints the sidebar
     store = bots_routes.ProjectStore(bots_routes._DB_PATH)
     summaries = store.list(limit=10)
     assert [s.color for s in summaries] == ["#b45309"]

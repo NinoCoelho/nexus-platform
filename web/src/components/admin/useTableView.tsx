@@ -3,7 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Filtro + ordenação de tabelas do Admin (reutilizável em Users/Groups/Sessions…).
+// Filter + sort for Admin tables (reusable in Users/Groups/Sessions…).
 import { useMemo, useState, type ReactNode } from "react";
 import { norm } from "./adminSearchIndex";
 
@@ -24,7 +24,7 @@ export function useTableView<T>(rows: T[], text: (r: T) => string, sorters: Reco
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, q, sort]);
   const toggle = (key: string) => setSort((s) => (s?.key === key ? (s.dir === 1 ? { key, dir: -1 } : null) : { key, dir: 1 }));
-  /** Cabeçalho clicável com indicador de direção. */
+  /** Clickable header with a direction indicator. */
   const Th = ({ k, children }: { k: string; children: ReactNode }) => (
     <th aria-sort={sort?.key === k ? (sort.dir === 1 ? "ascending" : "descending") : "none"}>
       <button type="button" className="admin-th-sort" onClick={() => toggle(k)}>

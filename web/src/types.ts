@@ -25,8 +25,8 @@ export type Msg = { role: "user" | "assistant"; content: string };
 
 /* ── Admin (backoffice) ─────────────────────────────────────────────────── */
 
-/** Linha de /admin/users — quota/skills são do GRUPO; a associação vem
- * resolvida (group_id/group_name) e não existe knob individual. */
+/** Row of /admin/users — quota/skills belong to the GROUP; the association comes
+ * resolved (group_id/group_name) and there is no per-user knob. */
 export type UserRow = {
   id: string;
   email: string;

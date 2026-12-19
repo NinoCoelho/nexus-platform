@@ -40,7 +40,7 @@ export const continueTeam = (sid: string) =>
 export const deleteBotApi = (id: string, chats: "archive" | "delete" | "keep" = "archive") =>
   api("DELETE", `/api/bots/${encodeURIComponent(id)}?chats=${chats}`);
 
-/** Duplica: mesmo persona/ícone/cor/modelo, nome "X (cópia)", sem histórico. */
+/** Duplicates: same persona/icon/color/model, name "X (copy)", no history. */
 export function duplicateBot(bot: BotItem): Promise<BotItem> {
   return api<BotItem>("POST", "/api/bots", {
     name: t("skills.bots.copyName", { name: bot.name }),
@@ -52,7 +52,7 @@ export function duplicateBot(bot: BotItem): Promise<BotItem> {
   });
 }
 
-// ---- ordem manual (o engine não guarda posição: preferência por navegador) --
+// ---- manual order (the engine does not store position: per-browser preference) --
 const ORDER_KEY = "nxp-bot-order";
 
 export function loadBotOrder(): string[] {
@@ -68,11 +68,11 @@ export function saveBotOrder(ids: string[]): void {
   try {
     localStorage.setItem(ORDER_KEY, JSON.stringify(ids));
   } catch {
-    /* storage bloqueado — a ordem vale só nesta sessão */
+    /* storage blocked — the order only holds for this session */
   }
 }
 
-/** Ordena por `order`; bots fora da lista mantêm a ordem original, ao final. O Master fica sempre no topo. */
+/** Sorts by `order`; bots outside the list keep the original order, at the end. The Master always stays on top. */
 export function applyBotOrder<T extends { id: string }>(items: T[], order: string[]): T[] {
   const rank = new Map(order.map((id, i) => [id, i]));
   const head = items.filter((b) => b.id === "main");
@@ -84,7 +84,7 @@ export function applyBotOrder<T extends { id: string }>(items: T[], order: strin
   return [...head, ...sorted];
 }
 
-/** Move `id` para a posição de `target` e devolve a nova ordem de ids. */
+/** Moves `id` to the position of `target` and returns the new id order. */
 export function moveBefore(ids: string[], id: string, target: string): string[] {
   if (id === target) return ids;
   const without = ids.filter((x) => x !== id);

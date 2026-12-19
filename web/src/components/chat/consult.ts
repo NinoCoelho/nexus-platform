@@ -5,7 +5,7 @@
 
 import type { BotRef, ConsultLive, Msg, ToolStep } from "./chatUtils";
 
-/** Nome da tool com que o dono do chat consulta outro bot. */
+/** Name of the tool the chat owner uses to consult another bot. */
 export const CONSULT_TOOL = "bot_consult";
 
 export type BotDialogEvent = {
@@ -18,7 +18,7 @@ export type BotDialogEvent = {
   tool?: { name?: string; status?: "running" | "done"; call_id?: string | null };
 };
 
-/** Uma rodada do diálogo: o que o dono pediu e o que o bot respondeu. */
+/** One round of the dialog: what the owner asked and what the bot answered. */
 export type ConsultEntry = {
   id: string;
   handle: string;
@@ -48,8 +48,8 @@ function resultOf(step: ToolStep): Record<string, unknown> | null {
   }
 }
 
-// Eventos do canal de sessão podem chegar antes do passo `tool` da própria
-// chamada (são dois streams). Guardamos por consult_id até o passo aparecer.
+// Session-channel events may arrive before the call's own `tool` step
+// (they are two streams). We hold them by consult_id until the step appears.
 const pending = new Map<string, ConsultLive & { handle: string }>();
 
 function merge(live: ConsultLive | undefined, e: BotDialogEvent): ConsultLive {
@@ -113,7 +113,7 @@ export function applyBotDialog(prev: Msg[], e: BotDialogEvent): Msg[] {
   return [...prev.slice(0, -1), { ...last, tools }];
 }
 
-/** Rodadas do diálogo a partir dos passos `bot_consult` (ao vivo ou do histórico). */
+/** Dialog rounds from the `bot_consult` steps (live or from history). */
 export function consultEntries(steps: ToolStep[]): ConsultEntry[] {
   return steps
     .filter((s) => s.name === CONSULT_TOOL)

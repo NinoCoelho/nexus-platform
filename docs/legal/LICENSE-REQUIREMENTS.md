@@ -1,7 +1,7 @@
 # Licensing requirements (input for counsel)
 
 > LEGAL REVIEW REQUIRED — This document is a draft and must be reviewed by
-> qualified software/IP counsel before public release. It records business
+> qualified software/IP counsel (the repository is already public). It records business
 > intent, not legal advice. The LICENSE draft implements these requirements.
 
 **Owner (today):** Idemir Dias Coelho. Notice: `Copyright © 2026 Idemir Dias Coelho. All rights reserved.` No legal entity is referenced; copyright may later be assigned to a company.
@@ -23,10 +23,10 @@ Use: *Source Available*, *Free for Personal Use*, *Free for Education and Resear
 ## Open questions for counsel (collected from TODO(LEGAL) in LICENSE / CLA)
 
 1. Is the 90-day evaluation period enforceable and well defined (per organization, affiliates, restart)?
-2. Non-profit and government use: community or commercial?
-3. Redistribution: allowed free of charge at all? How is a downstream recipient bound?
+2. ~~Non-profit and government use~~ — owner decision 2026-12-18: **commercial** (not free beyond evaluation). Counsel to confirm wording.
+3. Redistribution — owner decision 2026-12-18: **free, non-commercial redistribution allowed**. Counsel: how is a downstream recipient bound, and how do public forks fit?
 4. Scope of "derivative works" vs user-authored vault content, skills and workflows.
-5. Cure period, termination survival, governing law and venue (Brazil / US).
+5. Owner decisions 2026-12-18: **30-day cure** for a first curable breach (none for repeated/willful); governing law **United States, State of Delaware or New York (to be chosen)**. Counsel: confirm mechanics and the choice of state.
 6. CLA: license vs assignment; moral rights (Lei 9.610/98); defensive patent termination.
 7. Is a "change date" conversion to another license wanted? (Not currently intended.)
 8. Legacy `core/src/nexus/` provenance and license (see IP-RELEASE-CHECKLIST, Ownership).

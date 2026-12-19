@@ -5,12 +5,12 @@
  * Commercial use requires a separate license.
  */
 
-/* Admin (backoffice) — editorial / papel. Índice de seções à esquerda (como
-   o índice de um caderno), conteúdo em coluna de leitura larga, listas
-   separadas por filetes e espaço — sem caixa dentro de caixa. Importado por
+/* Admin (backoffice) — editorial / paper. Section index on the left (like
+   a notebook's table of contents), content in a wide reading column, lists
+   separated by rules and whitespace — no box inside a box. Imported by
    screens/Admin.tsx; sobrescreve as regras `.admin section` de app.css. */
 
-/* ── casca: índice + conteúdo ───────────────────────────────────────────── */
+/* ── shell: index + content ─────────────────────────────────────────────── */
 .admin.admin-shell {
   display: grid;
   grid-template-columns: 200px minmax(0, 1fr);
@@ -26,7 +26,7 @@
   width: 100%;
 }
 
-/* índice (sub-navegação) */
+/* index (sub-navigation) */
 .admin-nav {
   position: sticky;
   top: 0;
@@ -77,7 +77,7 @@
 }
 .admin-nav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-/* ── seções: sem cartão, só espaço e filete ─────────────────────────────── */
+/* ── sections: no card, just space and a rule ───────────────────────────── */
 .admin .admin-content section {
   background: none;
   border: none;
@@ -113,7 +113,7 @@
   color: var(--text-secondary);
 }
 
-/* ── toolbar única: busca + filtros + ação primária ─────────────────────── */
+/* ── single toolbar: search + filters + primary action ──────────────────── */
 .admin-toolbar,
 .models-toolbar {
   display: flex;
@@ -127,7 +127,7 @@
 .models-toolbar input { flex: 1 1 200px; max-width: 280px; }
 .models-toolbar select { flex: 0 1 auto; min-width: 0; max-width: 190px; }
 
-/* ── listas: filetes, cabeçalho discreto, linha clicável com marca ──────── */
+/* ── lists: rules, discreet header, clickable row with marker ───────────── */
 .admin table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
 .admin table th {
   text-align: left;
@@ -152,7 +152,7 @@
 }
 .admin table tbody tr:last-child td { border-bottom-color: var(--border); }
 
-/* Linha inteira clicável — abre o diálogo de detalhe. */
+/* Whole row clickable — opens the detail dialog. */
 .admin tr.admin-row,
 .admin tr.row-link { cursor: pointer; }
 .admin tr.admin-row:hover td,
@@ -162,7 +162,7 @@
 .admin tr.admin-row:focus-visible,
 .admin tr.row-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
-/* Ações rápidas de linha (Sessões/Credenciais): discretas, alinhadas à direita. */
+/* Quick row actions (Sessions/Credentials): discreet, right-aligned. */
 .admin-actions-cell { text-align: right; white-space: nowrap; width: 1%; }
 .admin .icon-btn { font-size: 13px; color: var(--text-muted); }
 .admin .icon-btn:hover { color: var(--text); }
@@ -175,7 +175,7 @@
 .admin .empty p { margin: 0 0 var(--space-3); }
 .admin .banner { margin-bottom: var(--space-3); }
 
-/* ── modelos: contexto, visão ───────────────────────────────────────────── */
+/* ── models: context, vision ────────────────────────────────────────────── */
 .admin .model-vision {
   margin-left: var(--space-2);
   padding: 0 6px;
@@ -190,7 +190,7 @@
 }
 .admin td.num { font-family: var(--font-mono); font-size: 12.5px; }
 
-/* ── diálogos: seções separadas por filete, rótulo em caixa-alta ────────── */
+/* ── dialogs: sections separated by a rule, uppercase label ─────────────── */
 .dialog .admin-dsec { margin-bottom: 0; }
 .dialog .admin-dsec + .admin-dsec {
   margin-top: var(--space-5);
@@ -205,7 +205,7 @@
   color: var(--text-muted);
 }
 
-/* Campos rotulados em grid dentro dos diálogos — 1 coluna ≤620px. */
+/* Labeled fields in a grid inside dialogs — 1 column ≤620px. */
 .admin-form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
@@ -214,10 +214,10 @@
 }
 .admin-form-grid .settings-field > input,
 .admin-form-grid .settings-field > select { width: 100%; }
-/* checkbox solto num settings-field: tamanho natural, sem esticar a 100% */
+/* checkbox loose in a settings-field: natural size, no stretching to 100% */
 .settings-field > input[type="checkbox"] { width: 16px; height: 16px; align-self: flex-start; }
 
-/* Métricas do bloco "Uso" no diálogo do usuário. */
+/* Metrics of the "Usage" block in the user dialog. */
 .admin-stats-row { display: flex; flex-wrap: wrap; gap: var(--space-8); }
 .admin-stat { display: flex; flex-direction: column; gap: 2px; min-width: 90px; }
 .admin-stat strong {
@@ -226,7 +226,7 @@
   font-size: var(--text-lg);
 }
 
-/* Toggle de skill no GroupDialog (allow/deny por linha). */
+/* Skill toggle in the GroupDialog (allow/deny per row). */
 .admin-skill-toggle {
   display: flex;
   align-items: center;
@@ -236,12 +236,12 @@
   color: var(--muted);
 }
 
-/* "Testar conexão" no rodapé do ProviderDialog */
+/* "Test connection" in the ProviderDialog footer */
 .provider-test-result { font-size: var(--text-xs); }
 .provider-test-result.ok { color: var(--success); }
 .provider-test-result.fail { color: var(--attention); max-width: 360px; }
 
-/* ── estreito: o índice vira faixa horizontal rolável ───────────────────── */
+/* ── narrow: the index becomes a scrollable horizontal strip ─────────────── */
 @media (max-width: 860px) {
   .admin.admin-shell {
     grid-template-columns: minmax(0, 1fr);
@@ -278,7 +278,7 @@
 
 .models-toolbar .models-toolbar-spacer { flex: 1 1 0; }
 
-/* skills visíveis do usuário: chips de leitura em vez de uma linha por skill */
+/* user's visible skills: read-only chips instead of one line per skill */
 .admin-chips { flex-direction: row !important; flex-wrap: wrap; gap: var(--space-2) !important; max-height: none !important; }
 .admin-chips .cred-item {
   padding: 2px 10px;
@@ -289,7 +289,7 @@
 }
 .admin-chips .cred-name { font-family: var(--font-mono); font-size: 12px; font-weight: 500; }
 
-/* credenciais/grants: tokens em vez de roxo legado */
+/* credentials/grants: tokens instead of legacy purple */
 .admin .cred-origin.user,
 .admin .cred-origin.org,
 .dialog .cred-origin.user,
@@ -299,7 +299,7 @@
 .dialog .cred-item { background: transparent; border-bottom: 1px solid var(--border); border-radius: 0; padding: var(--space-2) 0; }
 .dialog .admin-chips .cred-item { border: 1px solid var(--border); border-radius: var(--radius-pill); padding: 2px 10px; background: var(--surface); }
 
-/* ── Kit de configuração (settingsKit.tsx) ─────────────────────────────── */
+/* ── Settings kit (settingsKit.tsx) ────────────────────────────────────── */
 .admin-card {
   border: 1px solid var(--border);
   border-radius: var(--radius-md, 8px);
@@ -336,7 +336,7 @@
 .admin-prow.invalid select { outline: 1px solid var(--danger, #b3261e); }
 @media (max-width: 620px) { .admin-prow { grid-template-columns: 1fr 1fr; } }
 
-/* ── Busca do Admin ───────────────────────────────────────────────────── */
+/* ── Admin search ─────────────────────────────────────────────────────── */
 .admin-sfind { position: relative; margin: 0 0 var(--space-3); }
 .admin-sfind input { width: 100%; height: 30px; font-size: var(--text-sm, 13px); }
 .admin-sfind-results {
@@ -354,7 +354,7 @@
 .admin-flash { animation: admin-flash 1.8s ease-out; border-radius: 6px; }
 @keyframes admin-flash { 0%, 40% { box-shadow: 0 0 0 3px var(--accent, #14504a); } 100% { box-shadow: 0 0 0 3px transparent; } }
 
-/* ── Tabelas com busca/ordenação ──────────────────────────────────────── */
+/* ── Tables with search/sorting ───────────────────────────────────────── */
 .admin-table-search { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-2) 0 var(--space-3); }
 .admin-table-search input { width: 280px; max-width: 100%; height: 30px; }
 .admin-th-sort { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
@@ -414,7 +414,7 @@
 .grants-options button:hover .grants-opt-add, .grants-options button:focus-visible .grants-opt-add { opacity: 1; }
 .grants-empty { padding: 10px 12px; font-size: 12.5px; }
 
-/* Assistente do Entra ID */
+/* Entra ID wizard */
 .wizard-steps { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .wizard-step { border: 1px solid var(--border); border-radius: var(--radius-md, 8px); }
 .wizard-step.open { border-color: var(--text-muted); }

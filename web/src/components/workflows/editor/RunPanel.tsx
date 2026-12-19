@@ -13,7 +13,7 @@ interface Props { runs: RunSummary[]; selected: string | null; run: RunStatus | 
 
 const tone = (s: string) => (s === "COMPLETED" ? "success" : s === "FAILED" ? "danger" : s === "PAUSED" ? "warning" : undefined);
 
-/** Histórico de execuções: clicar numa execução pinta o canvas com o resultado dela. */
+/** Run history: clicking a run paints the canvas with its result. */
 export function RunPanel({ runs, selected, run, onSelect }: Props) {
   const { t } = useT();
   const counts = runCounts(run?.stages);

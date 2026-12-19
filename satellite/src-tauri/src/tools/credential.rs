@@ -5,8 +5,8 @@
 
 //! `site_credentials` (action=fill) / `site_credential_fill`.
 //!
-//! O segredo só chega ao satélite por ticket single-use (bridge §8):
-//! `POST /relay/credential/redeem` com Bearer do device. É usado e descartado:
+//! The secret only reaches the satellite via a single-use ticket (bridge §8):
+//! `POST /relay/credential/redeem` with the device Bearer. It is used and discarded:
 //! nunca em disco, em log, em resultado ou em evento de UI.
 
 use super::{browser, str_arg, Ctx, ToolError, ToolResult};
@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-/// `credential_ticket` recebido por call_id. Só o ticket (não o segredo) fica em memória.
+/// `credential_ticket` received per call_id. Only the ticket (not the secret) stays in memory.
 fn tickets() -> &'static Mutex<HashMap<String, (String, String)>> {
     static T: OnceLock<Mutex<HashMap<String, (String, String)>>> = OnceLock::new();
     T.get_or_init(|| Mutex::new(HashMap::new()))
@@ -39,10 +39,10 @@ pub async fn run(ctx: &Ctx) -> ToolResult {
     let action = str_arg(a, "action").unwrap_or("fill");
     if action != "fill" {
         return Err(ToolError::failed(
-            "no satélite só 'fill' é suportado; listar/salvar/apagar credenciais é feito no servidor",
+            "on the satellite only 'fill' is supported; listing/saving/deleting credentials is done on the server",
         ));
     }
-    let site = str_arg(a, "domain").or_else(|| str_arg(a, "site")).ok_or_else(|| ToolError::bad_args("'site' é obrigatório"))?;
+    let site = str_arg(a, "domain").or_else(|| str_arg(a, "site")).ok_or_else(|| ToolError::bad_args("'site' is required"))?;
     let domain = browser::host_of(site);
 
     // O ticket pode chegar logo depois do tool_call: espera curta.
@@ -55,16 +55,16 @@ pub async fn run(ctx: &Ctx) -> ToolResult {
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
     let (ticket, ticket_domain) =
-        found.ok_or_else(|| ToolError::new("credential_denied", "o servidor não emitiu ticket de credencial para esta chamada"))?;
+        found.ok_or_else(|| ToolError::new("credential_denied", "the server did not issue a credential ticket for this call"))?;
     if browser::host_of(&ticket_domain) != domain {
-        return Err(ToolError::new("credential_denied", "domínio do ticket diverge do domínio da chamada"));
+        return Err(ToolError::new("credential_denied", "ticket domain differs from the call domain"));
     }
 
     let settings = ctx.core.settings();
-    let server = settings.server.clone().ok_or_else(|| ToolError::failed("satélite não pareado"))?;
+    let server = settings.server.clone().ok_or_else(|| ToolError::failed("satellite not paired"))?;
     let token = crate::auth::access_token(&ctx.core, &server, false)
         .await
-        .map_err(|e| ToolError::failed(format!("sem credencial de dispositivo válida: {e:?}")))?;
+        .map_err(|e| ToolError::failed(format!("no valid device credential: {e:?}")))?;
     let resp = reqwest::Client::new()
         .post(format!("{server}/relay/credential/redeem"))
         .bearer_auth(token)
@@ -79,7 +79,7 @@ pub async fn run(ctx: &Ctx) -> ToolResult {
     let body: Value = resp.json().await.map_err(|e| ToolError::failed(e.to_string()))?;
     let username = body.get("username").and_then(Value::as_str).unwrap_or("").to_string();
     let password = body.get("password").and_then(Value::as_str).unwrap_or("").to_string();
-    // Defesa em profundidade: qualquer eco acidental do segredo é mascarado.
+    // Defense in depth: any accidental echo of the secret is masked.
     crate::redact::register_secret(&password);
     drop(body);
     let r = browser::fill_login(ctx, &domain, &username, &password).await;

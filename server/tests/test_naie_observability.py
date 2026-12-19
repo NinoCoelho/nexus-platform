@@ -3,11 +3,11 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""NAIE fase 4 (gateway): audit trail `routing_decisions`, headers X-Nexus-Model,
-shadow mode e endpoints /admin/routing.
+"""NAIE phase 4 (gateway): `routing_decisions` audit trail, X-Nexus-Model headers,
+shadow mode and /admin/routing endpoints.
 
-Hermético, como test_naie_reliability: store real em tmp_path e upstream
-MockTransport (reusa os helpers de lá)."""
+Hermetic, like test_naie_reliability: real store in tmp_path and upstream
+MockTransport (reuses the helpers from there)."""
 
 from __future__ import annotations
 
@@ -41,14 +41,14 @@ def _upstream_key(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _rows(p: SimpleNamespace, **kw: Any) -> list[dict[str, Any]]:
-    return list(reversed(p.store.list_routing_decisions(limit=200, **kw)))  # antigas 1º
+    return list(reversed(p.store.list_routing_decisions(limit=200, **kw)))  # oldest first
 
 
 def _iso(days_ago: float) -> str:
     return (dt.datetime.now(dt.UTC) - dt.timedelta(days=days_ago)).isoformat()
 
 
-# ── gravação no proxy ────────────────────────────────────────────────────────
+# ── recording in the proxy ──────────────────────────────────────────────────────
 
 
 async def test_ok_row_fields_and_headers(tmp_path: Path) -> None:
@@ -64,7 +64,7 @@ async def test_ok_row_fields_and_headers(tmp_path: Path) -> None:
     assert (row["model"], row["upstream_model"]) == ("cheap", "cheap-up")
     assert (row["attempts"], row["fallback_used"], row["status"], row["http_status"]) == (1, 0, "ok", 200)
     assert row["cost_estimate_usd"] > 0
-    # 10 in + 20 out a US$1/Mtok — o mesmo valor que o reconcile recebeu
+    # 10 in + 20 out a US$1/Mtok — the same value the reconcile received
     assert row["cost_actual_usd"] == pytest.approx(30 / 1e6)
     assert row["cost_actual_usd"] == pytest.approx(p.quota.reconciled[0]["actual"])
     assert row["latency_ms"] >= 0 and row["ts"]
@@ -75,7 +75,7 @@ async def test_ok_row_fields_and_headers(tmp_path: Path) -> None:
 async def test_candidates_ranked_and_discarded_are_capped(tmp_path: Path) -> None:
     up = _Up()
     p = _tiered(tmp_path, up)
-    for i in range(18):  # 6 elegíveis a mais (ranked > 5) e 12 fora do roteamento
+    for i in range(18):  # 6 more eligible (ranked > 5) and 12 outside routing
         p.store.upsert_model(
             name=f"x{i}", base_url="http://127.0.0.1:1/v1", api_key_env="K",
             upstream_model=f"x{i}", input_price=2.0, output_price=2.0,
@@ -85,7 +85,7 @@ async def test_candidates_ranked_and_discarded_are_capped(tmp_path: Path) -> Non
             _set(p.store, f"x{i}", routing_enabled=0)
     await _call(p, SIMPLE)
     cand = json.loads(_rows(p)[0]["candidates_json"])
-    assert cand["ranked"][0]["model"] == _rows(p)[0]["model"]  # o vencedor lidera
+    assert cand["ranked"][0]["model"] == _rows(p)[0]["model"]  # the winner leads
     assert len(cand["ranked"]) == 5 and len(cand["discarded"]) == 10
     assert all(d["reason"] == "routing_disabled" for d in cand["discarded"])
     assert {"quality", "cost"} <= set(cand["ranked"][0]["components"])
@@ -147,12 +147,12 @@ async def test_streaming_row_written_after_stream_ends(tmp_path: Path) -> None:
     req = _LLMRequest(p, {"model": "auto", "messages": SIMPLE, "stream": True})
     resp = await chat_completions(req)
     assert resp.headers[MODEL_HEADER] == "cheap" and resp.headers[UPSTREAM_MODEL_HEADER] == "cheap"
-    assert _rows(p) == []  # ainda não terminou
+    assert _rows(p) == []  # not finished yet
     async for _ in resp.body_iterator:
         pass
     (row,) = _rows(p)
     assert (row["status"], row["http_status"], row["model"]) == ("ok", 200, "cheap")
-    assert row["cost_actual_usd"] == pytest.approx(2 / 1e6)  # usage 1+1 do upstream
+    assert row["cost_actual_usd"] == pytest.approx(2 / 1e6)  # usage 1+1 from the upstream
 
 
 async def test_streaming_client_abort_row(tmp_path: Path) -> None:
@@ -160,11 +160,11 @@ async def test_streaming_client_abort_row(tmp_path: Path) -> None:
     req = _LLMRequest(p, {"model": "auto", "messages": SIMPLE, "stream": True})
     resp = await chat_completions(req)
     it = resp.body_iterator
-    await it.__anext__()  # um chunk e o cliente some
+    await it.__anext__()  # one chunk and the client disappears
     await it.aclose()
     (row,) = _rows(p)
     assert row["status"] == "client_abort" and row["cost_actual_usd"] is None
-    assert p.quota.released  # a reserva foi liberada como antes
+    assert p.quota.released  # the reservation was released as before
 
 
 async def test_no_message_content_or_secrets_stored(tmp_path: Path) -> None:
@@ -189,17 +189,17 @@ async def test_recording_failure_does_not_fail_request(
         s = await _call(p, SIMPLE, stream=True)
     assert r.status_code == 200 and s.status_code == 200
     assert "routing decision write failed" in caplog.text
-    assert len(p.quota.reconciled) == 2  # o settle não foi afetado
+    assert len(p.quota.reconciled) == 2  # the settle was not affected
 
 
-# ── store: migração, retenção, update ────────────────────────────────────────
+# ── store: migration, retention, update ──────────────────────────────────────
 
 
 def test_table_migration_idempotent(tmp_path: Path) -> None:
     db = tmp_path / "platform.db"
     PlatformStore(db)
     conn = sqlite3.connect(db)
-    conn.execute("DROP TABLE routing_decisions")  # banco anterior à fase 4
+    conn.execute("DROP TABLE routing_decisions")  # database from before phase 4
     conn.commit()
     conn.close()
     store = PlatformStore(db)
@@ -213,13 +213,13 @@ def test_table_migration_idempotent(tmp_path: Path) -> None:
 def test_retention_prunes_old_rows_at_most_hourly(tmp_path: Path) -> None:
     store = PlatformStore(tmp_path / "platform.db")
     store.insert_routing_decision(model="old", ts=_iso(40))
-    store.insert_routing_decision(model="recent", ts=_iso(5))  # 1ª escrita já podou
+    store.insert_routing_decision(model="recent", ts=_iso(5))  # 1st write already pruned
     assert [r["model"] for r in store.list_routing_decisions()] == ["recent"]
-    # dentro da mesma hora não poda de novo
+    # within the same hour it does not prune again
     store.insert_routing_decision(model="old2", ts=_iso(40))
     store.insert_routing_decision(model="new")
     assert {r["model"] for r in store.list_routing_decisions()} == {"recent", "old2", "new"}
-    store._routing_pruned_at = 0.0  # "uma hora depois"
+    store._routing_pruned_at = 0.0  # "one hour later"
     store.insert_routing_decision(model="new2")
     assert {r["model"] for r in store.list_routing_decisions()} == {"recent", "new", "new2"}
 
@@ -235,7 +235,7 @@ def test_insert_unknown_column_and_update_outcome(tmp_path: Path) -> None:
     row = store.list_routing_decisions()[0]
     assert (row["status"], row["http_status"], row["cost_actual_usd"]) == ("error", 502, 0.5)
     with pytest.raises(TypeError):
-        store.update_routing_decision_outcome(rid, user_id="x")  # não é desfecho
+        store.update_routing_decision_outcome(rid, user_id="x")  # not an outcome
     assert store.update_routing_decision_outcome(9999, status="ok") is False
 
 
@@ -254,13 +254,13 @@ def test_config_shadow_flag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     (tmp_path / "platform.toml").write_text("[routing]\nshadow = true\n", encoding="utf-8")
     assert PlatformConfig.load().shadow is True
     (tmp_path / "platform.toml").write_text('[routing]\nshadow = "yes"\n', encoding="utf-8")
-    assert PlatformConfig.load().shadow is False  # só booleano de verdade liga
+    assert PlatformConfig.load().shadow is False  # only a real boolean turns it on
 
 
 async def test_shadow_never_changes_served_model_or_upstream_body(tmp_path: Path) -> None:
     from test_models_router import RouterPayload
 
-    # baseline LEGADO: router_config com default smart (policies fora de cena)
+    # LEGACY baseline: router_config with default smart (policies out of the picture)
     base_up = _Up()
     base = _tiered(
         tmp_path / "base", base_up,
@@ -268,17 +268,17 @@ async def test_shadow_never_changes_served_model_or_upstream_body(tmp_path: Path
                              complex_enabled=False, complex_model=None),
     )
     await _call(base, SIMPLE)
-    # shadow: sem router_config, default do catálogo = smart; policy diria cheap
+    # shadow: no router_config, catalog default = smart; policy would say cheap
     sh_up = _Up()
     sh = _shadow(tmp_path / "sh", sh_up)
     r = await _call(sh, SIMPLE)
-    assert sh_up.bodies == base_up.bodies  # corpo ao upstream idêntico
+    assert sh_up.bodies == base_up.bodies  # body to the upstream identical
     assert sh_up.models == ["smart"]
     assert r.headers[MODEL_HEADER] == "smart" and r.headers["X-Nexus-Route-Source"] == "classified"
     (row,) = _rows(sh)
     assert (row["model"], row["shadow_model"], row["shadow_policy"]) == ("smart", "cheap", "economy")
-    assert row["candidates_json"]  # ranking da policy fica no audit
-    # sem shadow a mesma config serve a escolha da policy
+    assert row["candidates_json"]  # the policy ranking stays in the audit
+    # without shadow the same config serves the policy's choice
     off_up = _Up()
     off = _shadow(tmp_path / "off", off_up, on=False)
     await _call(off, SIMPLE)
@@ -288,12 +288,12 @@ async def test_shadow_never_changes_served_model_or_upstream_body(tmp_path: Path
 async def test_shadow_leaves_affinity_and_escalation_untouched(tmp_path: Path) -> None:
     up = _Up(dead=("smart",))
     p = _shadow(tmp_path, up)
-    r = await _call(p, SIMPLE)  # legado = smart (morto): retry + fallback; sem escalation
+    r = await _call(p, SIMPLE)  # legacy = smart (dead): retry + fallback; no escalation
     assert up.models[:2] == ["smart", "smart"] and r.status_code in (200, 500)
     state = p.store.get_session_routing("u1", "s1", "auto")
-    assert state["selected_model"] == "smart"  # a afinidade guarda o que SERVIU
+    assert state["selected_model"] == "smart"  # the affinity keeps what SERVED
     assert "cheap" not in up.models[:2]
-    # shadow não vira modelo da sessão: o 2º turno reaproveita o guardado
+    # shadow does not become the session model: the 2nd turn reuses the stored one
     r2 = await _call(p, SIMPLE)
     assert r2.headers["X-Nexus-Route-Source"] == "affinity"
     last = _rows(p)[-1]
@@ -304,10 +304,10 @@ async def test_shadow_unpinned_strategy_and_local_fail_closed(tmp_path: Path) ->
     up = _Up()
     p = _shadow(tmp_path, up)
     r = await _call(p, SIMPLE, model="strategy:economy", session=None)
-    assert r.status_code == 200 and up.models == ["smart"]  # legado: default do catálogo
+    assert r.status_code == 200 and up.models == ["smart"]  # legacy: catalog default
     row = _rows(p)[0]
     assert (row["strategy"], row["shadow_model"], row["shadow_policy"]) == ("economy", "cheap", "economy")
-    # local continua fail-closed: nenhum modelo local ⇒ 503, nunca serve cloud
+    # local stays fail-closed: no local model ⇒ 503, never serves cloud
     r = await _call(p, SIMPLE, model="strategy:local", session=None)
     assert r.status_code == 503 and up.models == ["smart"]
 
@@ -315,24 +315,24 @@ async def test_shadow_unpinned_strategy_and_local_fail_closed(tmp_path: Path) ->
 async def test_shadow_without_legacy_model_keeps_policy(tmp_path: Path) -> None:
     up = _Up()
     p = _shadow(tmp_path, up)
-    p.store._conn.execute("UPDATE models SET is_default = 0")  # sem default nem router
+    p.store._conn.execute("UPDATE models SET is_default = 0")  # no default or router
     p.store._conn.commit()
     r = await _call(p, SIMPLE)
-    assert r.status_code == 200 and up.models == ["cheap"]  # nada a comparar
+    assert r.status_code == 200 and up.models == ["cheap"]  # nothing to compare
     assert _rows(p)[0]["shadow_model"] is None
 
 
 async def test_shadow_counts_agree_and_disagree(tmp_path: Path) -> None:
     p = _shadow(tmp_path, _Up())
-    await _call(p, SIMPLE, session=None)  # legado smart × policy cheap ⇒ discorda
-    await _call(p, COMPLEX, session=None)  # legado smart × policy smart ⇒ concorda
-    await _call(p, SIMPLE, session=None, model="mid")  # explícito: fora do shadow
+    await _call(p, SIMPLE, session=None)  # legacy smart × policy cheap ⇒ disagrees
+    await _call(p, COMPLEX, session=None)  # legacy smart × policy smart ⇒ agrees
+    await _call(p, SIMPLE, session=None, model="mid")  # explicit: outside the shadow
     s = p.store.routing_summary(7)
     assert s["shadow"] == {"compared": 2, "agree": 1, "disagree": 1}
     assert s["total"] == 3
 
 
-# ── endpoints /admin/routing ─────────────────────────────────────────────────
+# ── /admin/routing endpoints ───────────────────────────────────────────────
 
 
 def _areq(p: SimpleNamespace, role: str | None = "master") -> SimpleNamespace:
@@ -378,7 +378,7 @@ def test_admin_endpoints_require_master(tmp_path: Path, handler: Any, kw: dict[s
 def test_admin_status(tmp_path: Path) -> None:
     p = _shadow(tmp_path, _Up())
     out = routes_routing.routing_status(_areq(p))
-    # NAIE 5 acrescentou `classifier` (coberto em test_naie_classifier); as chaves antigas não mudam
+    # NAIE 5 added `classifier` (covered in test_naie_classifier); the old keys do not change
     assert out.pop("classifier")["implementation"] == "heuristic"
     assert out == {"shadow": True, "max_total_attempts": 4, "retention_days": 30}
 
@@ -394,12 +394,12 @@ def test_admin_decisions_filters_pagination_and_parsing(tmp_path: Path) -> None:
     assert first["candidates"] == {"ranked": [{"model": "cheap"}], "discarded": []}
     assert "candidates_json" not in first and first["user_email"] == "u1@x.com"
     assert out["items"][1]["user_email"] == "u2@x.com" and out["items"][1]["candidates"] is None
-    # paginação por cursor
+    # cursor pagination
     page1 = routes_routing.routing_decisions(req, limit=3)
     assert [i["id"] for i in page1["items"]] == [4, 3, 2] and page1["next_before_id"] == 2
     page2 = routes_routing.routing_decisions(req, limit=3, before_id=page1["next_before_id"])
     assert [i["id"] for i in page2["items"]] == [1] and page2["next_before_id"] is None
-    # filtros
+    # filters
     ids = lambda **k: [i["id"] for i in routes_routing.routing_decisions(req, **k)["items"]]  # noqa: E731
     assert ids(session_id="a") == [2, 1]
     assert ids(user_id="u2") == [3]
@@ -407,14 +407,14 @@ def test_admin_decisions_filters_pagination_and_parsing(tmp_path: Path) -> None:
     assert ids(source="affinity") == [2]
     assert ids(status="error") == [3]
     assert ids(model="cheap", status="ok") == [1]
-    assert len(routes_routing.routing_decisions(req, limit=0)["items"]) == 1  # limite mín. 1
+    assert len(routes_routing.routing_decisions(req, limit=0)["items"]) == 1  # min. limit 1
 
 
 def test_admin_summary_maths(tmp_path: Path) -> None:
     p = _tiered(tmp_path, _Up())
     _seed(p)
     s = routes_routing.routing_summary(_areq(p), days=7)
-    assert s["total"] == 3  # o de 20 dias fica fora da janela
+    assert s["total"] == 3  # the 20-day-old one falls outside the window
     assert s["by_model"] == [
         {"model": "cheap", "count": 1, "est_usd": pytest.approx(0.1), "actual_usd": pytest.approx(0.08)},
         {"model": "mid", "count": 1, "est_usd": pytest.approx(0.3), "actual_usd": pytest.approx(0.2)},

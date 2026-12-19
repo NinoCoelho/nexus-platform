@@ -251,7 +251,7 @@ class AgentConfig(BaseModel):
     # to the lead. Off = teams behave as today (lead / round only).
     team_router: bool = True
     # Minimum cosine for a member to be considered (calibrated from eval
-    # fixtures; MiniLM cosseno gira ~0.42 para "relevante").
+    # fixtures; MiniLM cosine sits at ~0.42 for "relevant").
     team_router_threshold: float = 0.42
     # Min gap between top-1 and top-2 for a single pick; below it → several
     # members answer (top-2 both above threshold). Calibrated on ~90 real

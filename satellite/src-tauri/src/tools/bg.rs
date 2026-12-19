@@ -3,18 +3,18 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! Entrada em SEGUNDO PLANO (macOS): eventos entregues a UM processo, sem mover o mouse real nem
-//! roubar o foco do usuário. Complementa o modo normal (que usa o ponteiro e o teclado reais).
+//! BACKGROUND input (macOS): events delivered to ONE process, without moving the real mouse or
+//! stealing the user's focus. Complements the normal mode (which uses the real pointer and keyboard).
 //!
-//! - Clique: Accessibility (`AXPress` no elemento sob o ponto) e, se o elemento não responder,
-//!   eventos de mouse enviados ao processo (`CGEventPostToPid`).
-//! - Texto/tecla: eventos de teclado enviados ao processo (`CGEventPostToPid`).
-//! - Substituir o texto do campo em foco: `replace_focused_text` (`AXValue` → seleção via AX →
-//!   Cmd+A + digitar; cada caminho só vale se a leitura de volta confirmar).
-//! - Rolagem: evento de scroll com a posição da janela alvo.
+//! - Click: Accessibility (`AXPress` on the element under the point) and, if the element does not respond,
+//!   mouse events sent to the process (`CGEventPostToPid`).
+//! - Text/key: keyboard events sent to the process (`CGEventPostToPid`).
+//! - Replace the focused field's text: `replace_focused_text` (`AXValue` → selection via AX →
+//!   Cmd+A + type; each path only counts if the read-back confirms).
+//! - Scrolling: scroll event with the target window's position.
 //!
-//! Só APIs C (CoreGraphics/ApplicationServices/CoreFoundation): sem crates novos. Precisa da mesma
-//! permissão de Acessibilidade do modo normal. Apps que ignoram eventos sintéticos não respondem.
+//! C APIs only (CoreGraphics/ApplicationServices/CoreFoundation): no new crates. Needs the same
+//! Accessibility permission as the normal mode. Apps that ignore synthetic events do not respond.
 
 use std::ffi::{c_char, c_void, CString};
 
@@ -89,7 +89,7 @@ pub const FLAG_CTRL: u64 = 0x0004_0000;
 pub const FLAG_ALT: u64 = 0x0008_0000;
 pub const FLAG_CMD: u64 = 0x0010_0000;
 
-/// Retângulo da janela alvo em pontos de tela.
+/// Rectangle of the target window in screen points.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rect {
     pub x: f64,
@@ -107,7 +107,7 @@ pub fn map_window_point(ix: f64, iy: f64, img: (u32, u32), win: Rect) -> Option<
     Some((win.x + ix * win.w / iw, win.y + iy * win.h / ih))
 }
 
-/// Código de tecla virtual (layout ANSI/US) de um caractere; só o necessário para atalhos.
+/// Virtual key code (ANSI/US layout) of a character; only what is needed for shortcuts.
 pub fn vk_for_char(c: char) -> Option<u16> {
     Some(match c.to_ascii_lowercase() {
         'a' => 0, 's' => 1, 'd' => 2, 'f' => 3, 'h' => 4, 'g' => 5, 'z' => 6, 'x' => 7, 'c' => 8, 'v' => 9,
@@ -120,7 +120,7 @@ pub fn vk_for_char(c: char) -> Option<u16> {
     })
 }
 
-/// Código de tecla virtual de uma tecla nomeada (as mesmas de `parse_combo`).
+/// Virtual key code of a named key (the same ones as `parse_combo`).
 pub fn vk_for_named(name: &str) -> Option<u16> {
     Some(match name {
         "enter" => 36, "tab" => 48, "space" => 49, "backspace" => 51, "escape" => 53, "delete" => 117,
@@ -134,14 +134,14 @@ pub fn vk_for_named(name: &str) -> Option<u16> {
 
 fn cfstr(s: &str) -> Option<CFTypeRef> {
     let c = CString::new(s).ok()?;
-    // SAFETY: `c` é uma C string válida; o retorno (que NÓS liberamos) é uma CFString ou nulo.
+    // SAFETY: `c` is a valid C string; the return value (which WE release) is a CFString or null.
     let r = unsafe { CFStringCreateWithCString(std::ptr::null(), c.as_ptr(), UTF8) };
     (!r.is_null()).then_some(r)
 }
 
-/// Lê uma CFString como `String` (sem liberar `s`).
+/// Reads a CFString as a `String` (without releasing `s`).
 fn cfstring_to_string(s: CFTypeRef) -> Option<String> {
-    // SAFETY: `s` é uma referência CF válida; só lemos o tipo e copiamos os bytes para um buffer próprio.
+    // SAFETY: `s` is a valid CF reference; we only read the type and copy the bytes into our own buffer.
     unsafe {
         if s.is_null() || CFGetTypeID(s) != CFStringGetTypeID() {
             return None;
@@ -158,9 +158,9 @@ fn cfstring_to_string(s: CFTypeRef) -> Option<String> {
 
 fn post(pid: i32, ev: CGEventRef) -> Result<(), String> {
     if ev.is_null() {
-        return Err("não consegui criar o evento".into());
+        return Err("could not create the event".into());
     }
-    // SAFETY: `ev` é um CGEvent recém-criado e não nulo; postamos e liberamos uma vez.
+    // SAFETY: `ev` is a freshly created, non-null CGEvent; we post and release it once.
     unsafe {
         CGEventPostToPid(pid, ev);
         CFRelease(ev as CFTypeRef);
@@ -168,12 +168,12 @@ fn post(pid: i32, ev: CGEventRef) -> Result<(), String> {
     Ok(())
 }
 
-/// Digita `text` no processo `pid` (blocos curtos de unicode, funciona com qualquer layout).
+/// Types `text` into process `pid` (short unicode chunks, works with any layout).
 pub fn type_text(pid: i32, text: &str) -> Result<(), String> {
     let units: Vec<u16> = text.encode_utf16().collect();
     for chunk in units.chunks(16) {
         for down in [true, false] {
-            // SAFETY: eventos criados aqui são consumidos por `post`; `chunk` vive durante a chamada.
+            // SAFETY: events created here are consumed by `post`; `chunk` lives for the duration of the call.
             let ev = unsafe { CGEventCreateKeyboardEvent(std::ptr::null(), 0, down) };
             if !ev.is_null() {
                 unsafe { CGEventKeyboardSetUnicodeString(ev, chunk.len(), chunk.as_ptr()) };
@@ -185,7 +185,7 @@ pub fn type_text(pid: i32, text: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Aperta uma tecla (com modificadores) no processo `pid`.
+/// Presses a key (with modifiers) in process `pid`.
 pub fn press_key(pid: i32, vk: u16, flags: u64) -> Result<(), String> {
     for down in [true, false] {
         // SAFETY: ver `type_text`.
@@ -219,9 +219,9 @@ pub fn click_events(pid: i32, p: (f64, f64), right: bool, count: u32) -> Result<
     Ok(())
 }
 
-/// Rolagem na posição `p` (linhas; `dy` > 0 rola para cima).
+/// Scroll at position `p` (lines; `dy` > 0 scrolls up).
 pub fn scroll(pid: i32, p: (f64, f64), dy: i32, dx: i32) -> Result<(), String> {
-    // SAFETY: ver `type_text`; o local do evento é a janela alvo, não o ponteiro real do usuário.
+    // SAFETY: see `type_text`; the event location is the target window, not the user's real pointer.
     let ev = unsafe { CGEventCreateScrollWheelEvent2(std::ptr::null(), 1, 2, dy, dx, 0) };
     if !ev.is_null() {
         unsafe { CGEventSetLocation(ev, CGPoint { x: p.0, y: p.1 }) };
@@ -230,15 +230,15 @@ pub fn scroll(pid: i32, p: (f64, f64), dy: i32, dx: i32) -> Result<(), String> {
 }
 
 /// Aciona o controle sob o ponto (`action` = "AXPress", "AXShowMenu"...). `Ok(true)` = o app executou;
-/// `Ok(false)` = nenhum elemento respondeu (o chamador cai para eventos de mouse).
+/// `Ok(false)` = no element responded (the caller falls back to mouse events).
 pub fn ax_action_at(pid: i32, p: (f64, f64), action: &str) -> Result<bool, String> {
-    let act = cfstr(action).ok_or("ação inválida")?;
-    // SAFETY: todas as refs CF criadas/recebidas aqui são liberadas antes de sair.
+    let act = cfstr(action).ok_or("invalid action")?;
+    // SAFETY: all CF refs created/received here are released before returning.
     unsafe {
         let app = AXUIElementCreateApplication(pid);
         if app.is_null() {
             CFRelease(act);
-            return Err("não consegui abrir o app via Accessibility".into());
+            return Err("could not open the app via Accessibility".into());
         }
         let mut el: CFTypeRef = std::ptr::null();
         let e = AXUIElementCopyElementAtPosition(app, p.0 as f32, p.1 as f32, &mut el);
@@ -253,11 +253,11 @@ pub fn ax_action_at(pid: i32, p: (f64, f64), action: &str) -> Result<bool, Strin
     }
 }
 
-/// Copia um atributo AX (dono da ref devolvida: libere com `CFRelease`).
+/// Copies an AX attribute (you own the returned ref: release it with `CFRelease`).
 fn ax_attr(el: CFTypeRef, name: &str) -> Option<CFTypeRef> {
     let k = cfstr(name)?;
     let mut out: CFTypeRef = std::ptr::null();
-    // SAFETY: `el` é uma ref AX válida; `out` só é usado quando o retorno é K_AX_OK.
+    // SAFETY: `el` is a valid AX ref; `out` is only used when the return value is K_AX_OK.
     let e = unsafe { AXUIElementCopyAttributeValue(el, k, &mut out) };
     unsafe { CFRelease(k) };
     (e == K_AX_OK && !out.is_null()).then_some(out)
@@ -271,12 +271,12 @@ fn ax_string(el: CFTypeRef, name: &str) -> Option<String> {
     s
 }
 
-/// Filhos de um nó da barra de menus (se o primeiro filho é um AXMenu, desce para os itens dele).
-/// Devolve refs RETIDAS (nossas): libere cada uma.
+/// Children of a menu bar node (if the first child is an AXMenu, descends into its items).
+/// Returns RETAINED refs (ours): release each one.
 fn menu_children(node: CFTypeRef) -> Vec<CFTypeRef> {
     let Some(arr) = ax_attr(node, "AXChildren") else { return vec![] };
     let mut out = Vec::new();
-    // SAFETY: `arr` é um CFArray nosso; os elementos são emprestados e retidos antes de liberar o array.
+    // SAFETY: `arr` is our own CFArray; the elements are borrowed and retained before the array is released.
     unsafe {
         for i in 0..CFArrayGetCount(arr) {
             out.push(CFRetain(CFArrayGetValueAtIndex(arr, i)));
@@ -293,17 +293,17 @@ fn menu_children(node: CFTypeRef) -> Vec<CFTypeRef> {
     out
 }
 
-/// Aperta um item da barra de menus do app por TÍTULO (ex.: ["Editar", "Selecionar Tudo"]), sem ativar o
-/// app. Os títulos são os do idioma do app; comparação sem diferenciar maiúsculas. `Ok(false)` = não achou.
+/// Aperta um item da barra de menus do app por TITLE (e.g. ["Edit", "Select All"]), without activating the
+/// app. Titles are in the app's language; comparison is case-insensitive. `Ok(false)` = not found.
 pub fn ax_menu_press(pid: i32, path: &[&str]) -> Result<bool, String> {
     if path.is_empty() {
         return Err("caminho de menu vazio".into());
     }
-    // SAFETY: refs retidas/criadas aqui são liberadas em todos os caminhos.
+    // SAFETY: refs retained/created here are released on every path.
     unsafe {
         let app = AXUIElementCreateApplication(pid);
         if app.is_null() {
-            return Err("não consegui abrir o app via Accessibility".into());
+            return Err("could not open the app via Accessibility".into());
         }
         let Some(bar) = ax_attr(app, "AXMenuBar") else {
             CFRelease(app);
@@ -341,7 +341,7 @@ pub fn ax_menu_press(pid: i32, path: &[&str]) -> Result<bool, String> {
     }
 }
 
-/// Atributo de texto do elemento em foco do app (`AXValue` = conteúdo, `AXSelectedText` = seleção).
+/// Text attribute of the focused element of the app (`AXValue` = content, `AXSelectedText` = selection).
 pub fn focused_attr(pid: i32, attr: &str) -> Option<String> {
     // SAFETY: refs liberadas antes de sair.
     unsafe {
@@ -360,9 +360,9 @@ pub fn focused_attr(pid: i32, attr: &str) -> Option<String> {
 }
 
 /// Primeiro caminho de `replace_focused_text`: escreve `AXValue` direto no campo em foco do app,
-/// sem ativar o app. `Ok(false)` = o campo não aceitou a escrita (tente os outros caminhos).
+/// without activating the app. `Ok(false)` = the field did not accept the write (try the other paths).
 pub fn set_focused_value(pid: i32, text: &str) -> Result<bool, String> {
-    let (key, val) = (cfstr("AXValue").ok_or("atributo inválido")?, cfstr(text).ok_or("texto inválido (contém NUL?)")?);
+    let (key, val) = (cfstr("AXValue").ok_or("invalid attribute")?, cfstr(text).ok_or("invalid text (contains NUL?)")?);
     // SAFETY: refs liberadas antes de sair.
     unsafe {
         let app = AXUIElementCreateApplication(pid);
@@ -380,12 +380,12 @@ pub fn set_focused_value(pid: i32, text: &str) -> Result<bool, String> {
     }
 }
 
-/// Conteúdo do campo de texto em foco, para conferir o resultado de uma digitação.
+/// Content of the focused text field, to check the result of typing.
 pub fn focused_text(pid: i32) -> Option<String> {
     focused_attr(pid, "AXValue")
 }
 
-/// `kAXValueCFRangeType` (valores AX que embalam um NSRange) e o `CFRange` que ele carrega.
+/// `kAXValueCFRangeType` (AX values that wrap an NSRange) and the `CFRange` it carries.
 const AX_VALUE_CF_RANGE: u32 = 3;
 
 #[repr(C)]
@@ -397,39 +397,39 @@ struct CFRange {
 /// Escreve `value` num atributo AX e responde se o app aceitou.
 fn ax_set(el: CFTypeRef, attr: &str, value: CFTypeRef) -> bool {
     let Some(k) = cfstr(attr) else { return false };
-    // SAFETY: `el` é uma ref AX válida; `value` vive durante a chamada e é liberado pelo dono.
+    // SAFETY: `el` is a valid AX ref; `value` lives for the duration of the call and is released by its owner.
     let ok = unsafe { AXUIElementSetAttributeValue(el, k, value) } == K_AX_OK;
     unsafe { CFRelease(k) };
     ok
 }
 
-/// Lê o `AXSelectedTextRange` do elemento como (local, tamanho) em unidades UTF-16.
+/// Reads the element's `AXSelectedTextRange` as (location, length) in UTF-16 units.
 fn ax_selected_range(el: CFTypeRef) -> Option<(isize, isize)> {
     let v = ax_attr(el, "AXSelectedTextRange")?;
     let mut r = CFRange { location: 0, length: 0 };
-    // SAFETY: `v` é um AXValue nosso; `r` vive durante a chamada e é lido só se a cópia ok.
+    // SAFETY: `v` is our own AXValue; `r` lives for the duration of the call and is read only if the copy succeeded.
     let ok = unsafe { AXValueGetValue(v, AX_VALUE_CF_RANGE, &mut r as *mut CFRange as *mut c_void) };
     unsafe { CFRelease(v) };
     ok.then_some((r.location, r.length))
 }
 
-/// Seleciona TODO o texto do campo em foco e troca pelo `text` da seleção (`AXSelectedTextRange`
-/// com o alcance em unidades UTF-16 + `AXSelectedText`). Só responde `true` se o app CONFIRMAR a
-/// seleção lendo o alcance de volta — apps inativos aceitam a escrita e a ignoram em silêncio.
+/// Selects ALL the text of the focused field and replaces the selection with `text` (`AXSelectedTextRange`
+/// with the range in UTF-16 units + `AXSelectedText`). Only returns `true` if the app CONFIRMS the
+/// selection by reading the range back — inactive apps accept the write and silently ignore it.
 fn replace_via_selection(pid: i32, text: &str) -> bool {
     let Some(val) = cfstr(text) else { return false };
-    // SAFETY: refs CF criadas aqui são liberadas em todos os caminhos.
+    // SAFETY: CF refs created here are released on every path.
     let ok = unsafe {
         let app = AXUIElementCreateApplication(pid);
         let mut done = false;
         if !app.is_null() {
             if let Some(el) = ax_attr(app, "AXFocusedUIElement") {
-                // Ranges de texto AX são contados em UTF-16, não em chars.
+                // AX text ranges are counted in UTF-16, not in chars.
                 let len = focused_text(pid).map_or(0, |t| t.encode_utf16().count()) as isize;
                 let range = CFRange { location: 0, length: len };
                 let rv = AXValueCreate(AX_VALUE_CF_RANGE, &range as *const CFRange as *const c_void);
                 if !rv.is_null() {
-                    // Alguns apps precisam de um instante para aplicar o range; confere antes de trocar.
+                    // Some apps need a moment to apply the range; check before replacing.
                     for _ in 0..5 {
                         if !ax_set(el, "AXSelectedTextRange", rv) {
                             break;
@@ -453,17 +453,17 @@ fn replace_via_selection(pid: i32, text: &str) -> bool {
     ok
 }
 
-/// Seleciona tudo e digita por eventos de teclado enviados ao processo (reserva para apps que
-/// recusam escrita por Accessibility).
+/// Selects all and types via keyboard events sent to the process (fallback for apps that
+/// refuse writes via Accessibility).
 fn select_all_and_type(pid: i32, text: &str) -> Result<(), String> {
-    press_key(pid, vk_for_char('a').ok_or("atalho Cmd+A indisponível")?, FLAG_CMD)?;
+    press_key(pid, vk_for_char('a').ok_or("Cmd+A shortcut unavailable")?, FLAG_CMD)?;
     std::thread::sleep(std::time::Duration::from_millis(80));
     type_text(pid, text)
 }
 
-/// Substitui TODO o conteúdo do campo em foco do app `pid` por `text`, sem ativar o app. Tenta na
-/// ordem: escrever `AXValue` → selecionar tudo via AX e trocar a seleção → Cmd+A por PID + digitar.
-/// CADA caminho só conta se a leitura de volta do `AXValue` confirmar o texto; devolve qual funcionou.
+/// Replaces ALL the content of the focused field of app `pid` with `text`, without activating the app. Tries in
+/// order: write `AXValue` → select all via AX and replace the selection → Cmd+A by PID + type.
+/// EACH path only counts if reading `AXValue` back confirms the text; returns which one worked.
 pub fn replace_focused_text(pid: i32, text: &str) -> Result<&'static str, String> {
     if set_focused_value(pid, text).unwrap_or(false) && focused_text(pid).as_deref() == Some(text) {
         eprintln!("[bg] replace_focused_text: ok via ax_value");
@@ -492,10 +492,10 @@ mod tests {
     #[test]
     fn window_points_map_to_screen_points_and_reject_outside() {
         let win = Rect { x: 100.0, y: 50.0, w: 400.0, h: 300.0 };
-        // imagem retina: 800x600 px para 400x300 pt
+        // retina image: 800x600 px for 400x300 pt
         assert_eq!(map_window_point(0.0, 0.0, (800, 600), win), Some((100.0, 50.0)));
         assert_eq!(map_window_point(400.0, 300.0, (800, 600), win), Some((300.0, 200.0)));
-        assert_eq!(map_window_point(800.0, 10.0, (800, 600), win), None, "borda direita é fora");
+        assert_eq!(map_window_point(800.0, 10.0, (800, 600), win), None, "right edge is outside");
         assert_eq!(map_window_point(-1.0, 10.0, (800, 600), win), None);
         assert_eq!(map_window_point(1.0, 1.0, (0, 0), win), None);
     }
@@ -516,7 +516,7 @@ mod tests {
         xcap::Window::all().ok()?.into_iter().find(|w| w.app_name().unwrap_or_default() == name).and_then(|w| w.pid().ok()).map(|p| p as i32)
     }
 
-    /// Nome do app em primeiro plano (via System Events), para conferir que o foco não mudou.
+    /// Name of the foreground app (via System Events), to check that the focus did not change.
     fn frontmost_app() -> String {
         use std::process::Command;
         Command::new("osascript")
@@ -526,9 +526,9 @@ mod tests {
             .unwrap_or_default()
     }
 
-    /// Tranca entre testes VIVOS: os dois dirigem o MESMO TextEdit (o campo em foco do processo), e
-    /// em paralelo a digitação de um cai no documento do outro. A guarda remove a tranca ao sair
-    /// (inclusive em pânico); tranca velha (resto de queda dura) caduca em 2 minutos.
+    /// Lock between LIVE tests: both drive the SAME TextEdit (the process's focused field), and
+    /// in parallel the typing of one lands in the other's document. The guard removes the lock on exit
+    /// (including on panic); a stale lock (left over from a hard crash) expires after 2 minutes.
     struct LiveLock;
 
     impl LiveLock {
@@ -543,7 +543,7 @@ mod tests {
                     Err(_) => std::thread::sleep(std::time::Duration::from_millis(200)),
                 }
             }
-            panic!("não consegui pegar a tranca dos testes vivos ({path:?})");
+            panic!("could not acquire the live-tests lock ({path:?})");
         }
     }
 
@@ -553,8 +553,8 @@ mod tests {
         }
     }
 
-    /// Abre o TextEdit em SEGUNDO PLANO (`open -g`) com um documento vazio `name` e espera pelo pid.
-    /// Devolve a guarda do diretório temporário (mantém o arquivo vivo) e o pid do TextEdit.
+    /// Opens TextEdit in the BACKGROUND (`open -g`) with an empty document `name` and waits for the pid.
+    /// Returns the temp directory guard (keeps the file alive) and the TextEdit pid.
     fn open_bg_textedit(name: &str) -> (tempfile::TempDir, i32) {
         use std::process::Command;
         let dir = tempfile::tempdir().unwrap();
@@ -569,7 +569,7 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(250));
         }
-        let pid = pid.expect("TextEdit não abriu");
+        let pid = pid.expect("TextEdit did not open");
         std::thread::sleep(std::time::Duration::from_millis(1200));
         (dir, pid)
     }
@@ -582,9 +582,9 @@ mod tests {
             .status();
     }
 
-    /// Teste VIVO (precisa de Acessibilidade para o terminal/IDE que roda `cargo test`): abre o TextEdit em
-    /// segundo plano (`open -g`, sem tomar o foco), digita por PID e lê o texto de volta. Não mexe no
-    /// mouse nem no teclado reais. Só fecha o documento criado aqui, nunca outros do TextEdit.
+    /// LIVE test (needs Accessibility for the terminal/IDE running `cargo test`): opens TextEdit in the
+    /// background (`open -g`, without taking focus), types by PID and reads the text back. Does not touch the
+    /// real mouse or keyboard. Only closes the document created here, never other TextEdit ones.
     #[test]
     #[ignore]
     fn live_type_into_a_background_textedit_without_touching_focus() {
@@ -592,8 +592,8 @@ mod tests {
         let front_before = frontmost_app();
         let (_dir, pid) = open_bg_textedit("bgtest.txt");
         type_text(pid, "ola em segundo plano — çãõ").unwrap();
-        // Substituir o conteúdo: itens de menu (e Cmd+A) em app inativo não são confiáveis; a
-        // substituição tenta AXValue → seleção AX → teclado por PID e confirma LENDO de volta.
+        // Replace the content: menu items (and Cmd+A) in an inactive app are not reliable; the
+        // replacement tries AXValue → AX selection → keyboard by PID and confirms by READING back.
         let via = replace_focused_text(pid, "texto final via pid").unwrap();
         std::thread::sleep(std::time::Duration::from_millis(300));
         type_text(pid, " + digitado").unwrap();
@@ -602,15 +602,15 @@ mod tests {
         let front_after = frontmost_app();
         close_bg_textedit("bgtest.txt");
         eprintln!("foco antes={front_before:?} depois={front_after:?} caminho={via} texto={got:?}");
-        assert_eq!(got.as_deref(), Some("texto final via pid + digitado"), "AXValue substituiu o texto e a digitação continuou no fim");
-        assert_eq!(front_before, front_after, "o foco do usuário não mudou");
+        assert_eq!(got.as_deref(), Some("texto final via pid + digitado"), "AXValue replaced the text and typing continued at the end");
+        assert_eq!(front_before, front_after, "the user's focus did not change");
     }
 
-    /// Teste VIVO dos caminhos de RESERVA da substituição. Comportamento MEDIDO no TextEdit em
-    /// segundo plano: a seleção via AX é RECUSADA em silêncio (o app aceita a escrita e ignora) e o
-    /// Cmd+A por PID não seleciona (atalhos de teclado só valem em app ativo) — por isso cada caminho
-    /// só vale se a leitura de volta confirmar. Aqui conferimos o contrato honesto: recusa SEM
-    /// corromper o texto, e digitação por PID chegando ao campo.
+    /// LIVE test of the FALLBACK paths of the replacement. Behavior MEASURED in TextEdit in the
+    /// background: the AX selection is silently REFUSED (the app accepts the write and ignores it) and
+    /// Cmd+A by PID does not select (keyboard shortcuts only apply in an active app) — which is why each path
+    /// only counts if the read-back confirms. Here we check the honest contract: refusal WITHOUT
+    /// corrupting the text, and typing by PID reaching the field.
     #[test]
     #[ignore]
     fn live_fallback_replacement_paths_work_in_background_textedit() {
@@ -618,24 +618,24 @@ mod tests {
         let (_dir, pid) = open_bg_textedit("bgfallback.txt");
         type_text(pid, "conteudo inicial abc").unwrap();
         std::thread::sleep(std::time::Duration::from_millis(300));
-        // O TextEdit capitaliza a 1ª letra no início do documento; o ponto de partida é o que o APP
-        // reporta, não o que digitamos.
-        let baseline = focused_text(pid).expect("campo sem texto após digitar");
-        // Caminho 2: seleção via AX deve ser recusada (confere o range de volta) SEM alterar o texto.
+        // TextEdit capitalizes the 1st letter at the start of the document; the starting point is what the APP
+        // reports, not what we typed.
+        let baseline = focused_text(pid).expect("field has no text after typing");
+        // Path 2: AX selection must be refused (checks the range back) WITHOUT altering the text.
         let sel_ok = replace_via_selection(pid, "via selecao");
         std::thread::sleep(std::time::Duration::from_millis(300));
         let got_sel = focused_text(pid);
-        // Caminho 3: Cmd+A + digitar por PID — a digitação chega; a substituição NÃO é prometida.
+        // Path 3: Cmd+A + type by PID — the typing arrives; the replacement is NOT promised.
         let kb = select_all_and_type(pid, "via teclado");
         std::thread::sleep(std::time::Duration::from_millis(500));
         let got_kb = focused_text(pid);
         close_bg_textedit("bgfallback.txt");
-        eprintln!("selecao ok={sel_ok} texto={got_sel:?}; teclado {kb:?} texto={got_kb:?}");
-        assert!(!sel_ok, "app inativo não deve fingir que selecionou");
-        assert_eq!(got_sel.as_deref(), Some(baseline.as_str()), "recusa da seleção não corrompe o texto");
-        let kb_text = got_kb.expect("campo sem texto após o caminho de teclado");
-        // TextEdit capitaliza a 1ª letra digitada num início de frase (autocapitalize), então comparamos
-        // sem diferenciar maiúsculas — o que importa é a digitação por PID chegar ao campo.
-        assert!(kb_text.to_lowercase().contains("via teclado"), "digitação por PID chegou ao campo: {kb_text:?}");
+        eprintln!("selection ok={sel_ok} text={got_sel:?}; keyboard {kb:?} text={got_kb:?}");
+        assert!(!sel_ok, "an inactive app must not pretend it selected");
+        assert_eq!(got_sel.as_deref(), Some(baseline.as_str()), "refusing the selection does not corrupt the text");
+        let kb_text = got_kb.expect("field has no text after the keyboard path");
+        // TextEdit capitalizes the 1st typed letter at the start of a sentence (autocapitalize), so we compare
+        // case-insensitively — what matters is that the typing by PID reaches the field.
+        assert!(kb_text.to_lowercase().contains("via teclado"), "typing by PID reached the field: {kb_text:?}");
     }
 }

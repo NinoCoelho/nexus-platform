@@ -3,9 +3,9 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Lógica pura do "Publicar em dashboard" (widget de app -> dashboard).
+// Pure logic of "Publish to dashboard" (app widget -> dashboard).
 
-/** Título sugerido para um dashboard novo: título do widget, senão o nome da pasta do app. */
+/** Suggested title for a new dashboard: the widget title, else the app folder name. */
 export function suggestDashboardTitle(widgetTitle: string | null | undefined, folder: string): string {
   const w = (widgetTitle ?? "").trim();
   const base = w || folder.split("/").filter(Boolean).pop() || "";
@@ -18,7 +18,7 @@ import { emptyDraft, newWidgetPayload, type Pos, type WidgetDraft } from "./edit
 
 export type MdPublishMode = "whole" | "section" | "slides";
 
-/** Nome do arquivo sem pasta/extensão (título padrão do widget). */
+/** File name without folder/extension (default widget title). */
 export const mdBaseName = (path: string): string => (path.split("/").pop() ?? path).replace(/\.mdx?$/i, "");
 
 /** Rascunho do widget criado pelo "Publicar em dashboard" de um .md. `section` = ref do md-outline. */
@@ -29,11 +29,11 @@ export function mdPublishDraft(mode: MdPublishMode, path: string, section = "", 
   return { ...emptyDraft("note"), path, title: base };
 }
 
-/** Corpo do POST /widgets (posição na 1ª linha livre). */
+/** POST /widgets body (position on the 1st free row). */
 export const mdPublishPayload = (d: WidgetDraft, existing: readonly Pos[]) => newWidgetPayload(d, existing);
 
-/** "Uma seção" exige um trecho escolhido. */
+/** "One section" requires a chosen excerpt. */
 export const mdPublishReady = (mode: MdPublishMode, section: string): boolean => mode !== "section" || !!section;
 
-/** Título legível de um ref de trecho ("A > B#2" -> "B"). */
+/** Readable title of an excerpt ref ("A > B#2" -> "B"). */
 export const sectionTitleOf = (ref: string): string => (ref.split(" > ").pop() ?? ref).replace(/#\d+$/, "").trim();

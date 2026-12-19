@@ -3,11 +3,11 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Diretório mínimo (grupos/usuários) para o diálogo Publicar de dashboards.
+"""Minimal directory (groups/users) for the dashboards Publish dialog.
 
-Rotas nativas do gateway (o worker não enxerga o SQLite de usuários/planos). Exige sessão
-e ``can_dashboards`` no plano do solicitante (ou master). Devolve só o necessário:
-grupos ``{id, name}``; usuários ATIVOS ``{id, display_name, email}``. Sempre com limite.
+Native gateway routes (the worker cannot see the users/plans SQLite). Requires a session
+and ``can_dashboards`` on the requester's plan (or master). Returns only what is needed:
+groups ``{id, name}``; ACTIVE users ``{id, display_name, email}``. Always with a limit.
 """
 
 from __future__ import annotations

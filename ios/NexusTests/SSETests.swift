@@ -1,3 +1,8 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
 import XCTest
 @testable import Nexus
 
@@ -60,7 +65,7 @@ final class SSETests: XCTestCase {
         }
         XCTAssertEqual(events.count, 4)
         XCTAssertEqual(events[0], .thinking("pensando"))
-        XCTAssertEqual(events[1], .delta(""))          // frame inválido não derruba o turno
+        XCTAssertEqual(events[1], .delta(""))          // invalid frame doesn't drop the turn
         XCTAssertEqual(events[2], .delta("ola"))
         if case .done(let d) = events[3] { XCTAssertEqual(d.sessionId, "s1") } else { XCTFail("sem done") }
     }
@@ -72,7 +77,7 @@ final class SSETests: XCTestCase {
 
     func testContextEvent() {
         let ev = ChatStreamEvent.decode(event: "context", data: "{\"estimated_context_tokens\":64000,\"context_window_tokens\":128000,\"pct\":50}")
-        guard case .context(let snap) = ev else { return XCTFail("não é context") }
+        guard case .context(let snap) = ev else { return XCTFail("not a context event") }
         XCTAssertEqual(snap.used, 64000)
         XCTAssertEqual(snap.level, .ok)
         XCTAssertEqual(ContextSnapshot(used: 90, window: 100).level, .hot)

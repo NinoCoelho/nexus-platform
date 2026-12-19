@@ -3,7 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-/** JSON sobre o gateway autenticado; erros viram Error com o `detail` do engine. */
+/** JSON over the authenticated gateway; errors become Error with the engine `detail`. */
 import { appFetch, BASE, httpError } from "../apps/http";
 import { errorMessage, fmtDate, t } from "../../i18n";
 

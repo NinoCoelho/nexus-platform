@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Fase 2b — pendências (park/dequeue/ack/expiração), cancel e tickets."""
+"""Phase 2b — pendings (park/dequeue/ack/expiry), cancel and tickets."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ async def test_park_dequeue_ack_execute(tmp_path):
         base = f"http://127.0.0.1:{port}"
         headers = {"Authorization": "Bearer inst-tok"}
         async with httpx.AsyncClient(base_url=base, timeout=30) as client:
-            # satélite offline ⇒ park + 409 com op_id
+            # satellite offline ⇒ park + 409 with op_id
             r = await client.post(
                 "/internal/bridge/dispatch",
                 headers=headers,
@@ -41,7 +41,7 @@ async def test_park_dequeue_ack_execute(tmp_path):
             assert op_id
             assert _store(app).get_pending_op(op_id)["status"] == "queued"
 
-            # connect ⇒ pending_dequeue automático; mutável parkada ⇒ confirmação
+            # connect ⇒ automatic pending_dequeue; parked mutating ⇒ confirmation
             ws = await websockets.connect(f"ws://127.0.0.1:{port}/relay/ws?token={DEV_TOKEN}")
             await ws.send(
                 json.dumps(
@@ -61,10 +61,10 @@ async def test_park_dequeue_ack_execute(tmp_path):
             assert frame["type"] == "pending_dequeue"
             op = frame["ops"][0]
             assert op["op_id"] == op_id
-            assert op["requires_confirmation"] is True  # mutável parkada offline
+            assert op["requires_confirmation"] is True  # mutating parked offline
             assert op["call"]["tool"] == "terminal"
 
-            # ack executing ⇒ delivered; execução do satélite ⇒ tool_result executed
+            # ack executing ⇒ delivered; satellite execution ⇒ tool_result executed
             await ws.send(
                 json.dumps(
                     {
@@ -96,11 +96,11 @@ async def test_park_dequeue_ack_execute(tmp_path):
             assert "exit_code" in (_store(app).get_pending_op(op_id)["result"] or "")
             await ws.close()
 
-            # read-only parkada ⇒ dequeue SEM confirmação
+            # parked read-only ⇒ dequeue WITHOUT confirmation
             r = await client.post(
                 "/internal/bridge/dispatch",
                 headers=headers,
-                json={"tool": "delegate_status", "args": {}},  # `page` agora vai à extensão Chrome
+                json={"tool": "delegate_status", "args": {}},  # `page` now goes to the Chrome extension
             )
             assert r.status_code == 409
             ws = await websockets.connect(f"ws://127.0.0.1:{port}/relay/ws?token={DEV_TOKEN}")
@@ -181,7 +181,7 @@ async def test_cancel_in_flight(tmp_path):
             assert cancel_frame["type"] == "cancel"
             assert cancel_frame["call_id"] == call["call_id"]
 
-            # satélite mata o processo e responde cancelled
+            # satellite kills the process and replies cancelled
             await ws.send(
                 json.dumps(
                     {
@@ -214,7 +214,7 @@ async def test_credential_ticket_single_use(tmp_path):
         _store(app).upsert_site_credential(
             cred_id="cred-1",
             user_id=uid,
-            domain="portal.exemplo.com",
+            domain="portal.example.com",
             username="fulano",
             password_enc=f.encrypt(b"senha-secreta").decode("utf-8"),
         )
@@ -233,7 +233,7 @@ async def test_credential_ticket_single_use(tmp_path):
                     headers=headers,
                     json={
                         "tool": "site_credential_fill",
-                        "args": {"site": "portal.exemplo.com", "domain": "portal.exemplo.com"},
+                        "args": {"site": "portal.example.com", "domain": "portal.example.com"},
                         "timeout_ms": 10000,
                     },
                 )
@@ -243,16 +243,16 @@ async def test_credential_ticket_single_use(tmp_path):
             ticket_frame = json.loads(await asyncio.wait_for(ws.recv(), 5))
             assert ticket_frame["type"] == "credential_ticket"
             assert ticket_frame["tool_call_id"] == call["call_id"]
-            assert ticket_frame["domain"] == "portal.exemplo.com"
+            assert ticket_frame["domain"] == "portal.example.com"
 
-            # redeem correto: single-use, devolve o segredo uma vez
+            # correct redeem: single-use, returns the secret once
             r = await client.post(
                 "/relay/credential/redeem",
                 params={"token": DEV_TOKEN},
                 json={
                     "ticket": ticket_frame["ticket"],
                     "call_id": call["call_id"],
-                    "domain": "portal.exemplo.com",
+                    "domain": "portal.example.com",
                 },
             )
             assert r.status_code == 200
@@ -265,21 +265,21 @@ async def test_credential_ticket_single_use(tmp_path):
                 json={
                     "ticket": ticket_frame["ticket"],
                     "call_id": call["call_id"],
-                    "domain": "portal.exemplo.com",
+                    "domain": "portal.example.com",
                 },
             )
             assert r2.status_code == 403
 
-            # domínio divergente ⇒ 403
+            # divergent domain ⇒ 403
             ticket2 = app.state.platform.relay_hub.issue_ticket(
-                "call-x", "outro.com", uid
+                "call-x", "other.com", uid
             )
             r3 = await client.post(
                 "/relay/credential/redeem",
                 params={"token": DEV_TOKEN},
-                json={"ticket": ticket2, "call_id": "call-x", "domain": "outro.com"},
+                json={"ticket": ticket2, "call_id": "call-x", "domain": "other.com"},
             )
-            assert r3.status_code == 403  # sem credencial cadastrada pro domínio
+            assert r3.status_code == 403  # no credential registered for the domain
 
             # fecha a tool_call pendente
             await ws.send(

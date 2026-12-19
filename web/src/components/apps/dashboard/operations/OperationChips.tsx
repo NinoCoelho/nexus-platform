@@ -4,10 +4,10 @@
 // Commercial use requires a separate license.
 
 /**
- * Atalhos do dashboard: cada chip é uma operação definida em `_data.md`.
- * Chip "chat" dispara uma sessão oculta do agente; o chip mostra o estado da
- * última execução (girando, ok, falha clicável). Chip "form" abre um
- * formulário de nova linha da tabela alvo.
+ * Dashboard shortcuts: each chip is an operation defined in `_data.md`.
+ * A "chat" chip triggers a hidden agent session; the chip shows the state of the
+ * last run (spinning, ok, clickable failure). A "form" chip opens a
+ * new-row form for the target table.
  */
 import type { ReactNode } from "react";
 import { AlertTriangle, Check, FileText, MessageSquare, Sparkles, X } from "lucide-react";

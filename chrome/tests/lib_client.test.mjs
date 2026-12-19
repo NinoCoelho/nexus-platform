@@ -21,7 +21,7 @@ function fakeFetch(handler) {
 
 const state = { origin: "https://nexus.test", token: "TOK" };
 
-test("/api/* leva Bearer, sem cookies, e só para a origem configurada", async () => {
+test("/api/* carries Bearer, no cookies, and only to the configured origin", async () => {
   const f = fakeFetch(() => ({ body: [{ id: "main" }] }));
   const c = createClient(() => state, { fetchImpl: f });
   assert.deepEqual(await c.json("/bots"), [{ id: "main" }]);
@@ -30,7 +30,7 @@ test("/api/* leva Bearer, sem cookies, e só para a origem configurada", async (
   assert.equal(f.calls[0].init.credentials, "omit");
 });
 
-test("recusa URL absoluta (token nunca vaza para outra origem)", async () => {
+test("rejects absolute URL (token never leaks to another origin)", async () => {
   const f = fakeFetch(() => ({ body: {} }));
   const c = createClient(() => state, { fetchImpl: f });
   await assert.rejects(c.json("https://evil.test/x"));
@@ -38,7 +38,7 @@ test("recusa URL absoluta (token nunca vaza para outra origem)", async () => {
   assert.equal(f.calls.length, 0);
 });
 
-test("login não envia token e usa /auth/login", async () => {
+test("login sends no token and uses /auth/login", async () => {
   const f = fakeFetch(() => ({ body: { token: "N" } }));
   const c = createClient(() => state, { fetchImpl: f });
   await c.login("a@b.c", "pw");
@@ -47,7 +47,7 @@ test("login não envia token e usa /auth/login", async () => {
   assert.deepEqual(JSON.parse(f.calls[0].init.body), { email: "a@b.c", password: "pw" });
 });
 
-test("401 autenticado dispara onAuthLost; 401 do login não", async () => {
+test("authenticated 401 fires onAuthLost; login 401 does not", async () => {
   let lost = 0;
   const f = fakeFetch(() => ({ status: 401, body: { detail: "unauthorized" } }));
   const c = createClient(() => state, { fetchImpl: f, onAuthLost: () => { lost += 1; } });
@@ -57,12 +57,12 @@ test("401 autenticado dispara onAuthLost; 401 do login não", async () => {
   assert.equal(lost, 1);
 });
 
-test("mensagens de erro em pt-BR", () => {
+test("error messages in pt-BR", () => {
   assert.match(describeError(new ApiError(401, "")), /Sessão expirada/);
   assert.match(describeError(new TypeError("fetch failed")), /servidor/);
 });
 
-test("laço de comandos: entrega, responde erro se o executor estoura, para em 401", async () => {
+test("command loop: delivers, reports an error if the executor throws, stops on 401", async () => {
   const sent = [];
   let n = 0;
   const client = {
@@ -86,7 +86,7 @@ test("laço de comandos: entrega, responde erro se o executor estoura, para em 4
   assert.deepEqual(states, ["online", "auth"]);
 });
 
-test("laço de comandos: erro de rede espera e tenta de novo", async () => {
+test("command loop: network error waits and retries", async () => {
   let n = 0;
   const waits = [];
   const client = {
@@ -102,7 +102,7 @@ test("laço de comandos: erro de rede espera e tenta de novo", async () => {
   assert.deepEqual(waits, [1000, 2000]);
 });
 
-test("pair e deviceToken não enviam Authorization; unpair idem", async () => {
+test("pair and deviceToken send no Authorization; same for unpair", async () => {
   const f = fakeFetch(() => ({ body: { ok: true } }));
   const c = createClient(() => state, { fetchImpl: f });
   await c.pair("ABCD-EFGH", "Chrome");
@@ -117,7 +117,7 @@ test("pair e deviceToken não enviam Authorization; unpair idem", async () => {
   assert.deepEqual(JSON.parse(f.calls[1].init.body), { device_token: "DEV" });
 });
 
-test("401 do pareamento/renovação NÃO dispara onAuthLost (é sem auth)", async () => {
+test("pairing/renewal 401 does NOT fire onAuthLost (it is unauthenticated)", async () => {
   let lost = 0;
   const f = fakeFetch(() => ({ status: 401, body: { code: "device_revoked" } }));
   const c = createClient(() => state, { fetchImpl: f, onAuthLost: () => lost++ });

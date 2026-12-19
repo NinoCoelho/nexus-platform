@@ -3,52 +3,53 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""/admin/models + /admin/router + /admin/strategies + /api/models — catálogo
-de modelos, roteador e estratégias no DB.
+"""/admin/models + /admin/router + /admin/strategies + /api/models — model
+catalog, router and strategies in the DB.
 
-Política DB × platform.toml (ver llm_proxy.resolve_model): tabela `models`
-VAZIA ⇒ o proxy espelha o [[models]] do toml; POPULADA ⇒ o DB é a fonte da
-verdade e o toml é ignorado. O seed do boot (seed_models_from_config)
-materializa o toml na tabela, então em produção o DB nasce populado e o
-admin edita só pelo DB. O seed NÃO cria provedores nem estratégias — esses
-nascem vazios (estratégia sem linha = unconfigured); a migração de boot
-(derive_providers_from_legacy_models, v2.1 §7.5) dá provedor a TODO modelo.
+DB × platform.toml policy (see llm_proxy.resolve_model): EMPTY `models`
+table ⇒ the proxy mirrors the toml's [[models]]; POPULATED ⇒ the DB is the
+source of truth and the toml is ignored. The boot seed (seed_models_from_config)
+materializes the toml into the table, so in production the DB is born
+populated and the admin edits only through the DB. The seed does NOT create
+providers or strategies — those are born empty (strategy without a row =
+unconfigured); the boot migration (derive_providers_from_legacy_models,
+v2.1 §7.5) gives EVERY model a provider.
 
-Nome lógico × upstream (v2.1 §7.5): o nome do modelo é LÓGICO (o que o
-usage registra — tracking estável) e `upstream_model` é o id real no
-provedor (o que o proxy envia). POST/PATCH EXIGEM provider_id +
-upstream_model (422 sem) — nenhuma linha nova nasce sem provedor; o
-provedor tem que existir (404) e estar habilitado (422). base_url/
-api_key_env SAÍRAM do payload: quem dono desses valores é o provedor (os
-campos legados continuam nas linhas antigas e na tabela, só não entram mais
-por API). Migração de boot: linhas sem provedor são agrupadas por
-(base_url, api_key_env) e ganham um provedor derivado (nome = host da
-base_url, ex. "z.ai"; colisão → sufixo -2, -3), idempotente.
+Logical name × upstream (v2.1 §7.5): the model name is LOGICAL (what usage
+records — stable tracking) and `upstream_model` is the real id at the
+provider (what the proxy sends). POST/PATCH REQUIRE provider_id +
+upstream_model (422 without) — no new row is born without a provider; the
+provider must exist (404) and be enabled (422). base_url/api_key_env LEFT
+the payload: the provider owns these values (the legacy fields remain in old
+rows and in the table, they just no longer come in through the API). Boot
+migration: rows without a provider are grouped by (base_url, api_key_env)
+and get a derived provider (name = host of base_url, e.g. "z.ai";
+collision → suffix -2, -3), idempotent.
 
-Renome do nome lógico: PATCH com `name` troca a PK COM CASCATA numa única
-transação (store.rename_model) — model_strategies, router_config e os gates
-{"models": [...]} de todos os grupos passam a apontar para o nome novo;
-usage_events NÃO muda (histórico é fato passado, fica no nome antigo).
-Mesmas reservas do POST: "auto" e prefixo "strategy:" → 409; colisão → 409.
+Renaming the logical name: PATCH with `name` swaps the PK WITH CASCADE in a
+single transaction (store.rename_model) — model_strategies, router_config and
+the {"models": [...]} gates of all groups point to the new name;
+usage_events does NOT change (history is a past fact, stays under the old name).
+Same reservations as POST: "auto" and the "strategy:" prefix → 409; collision → 409.
 
-`auto` e nomes começados com "strategy:" são reservados do roteador.
-Default é ÚNICO: criar/editar com is_default promove e desmarca o anterior;
-remover ou DESATIVAR o default ativo falha 409 — promova outro antes (o
-proxy não tem para onde cair sem default habilitado). Remover um modelo
-limpa referências dele no router_config e em model_strategies na mesma
-transação.
+`auto` and names starting with "strategy:" are reserved for the router.
+Default is UNIQUE: creating/editing with is_default promotes it and unmarks
+the previous one; removing or DISABLING the active default fails 409 — promote
+another first (the proxy has nowhere to fall back to without an enabled
+default). Removing a model clears its references in router_config and in
+model_strategies in the same transaction.
 
-Estratégias (fase 5): "automatic" é a config do roteador por complexidade
-(/admin/router — heurística default/complex/fallback); economy/balanced/
-performance/local têm linha em model_strategies (modelo + fallback). A UI
-apresenta as duas fontes como UMA tabela (/admin/strategies). Config que
-aponta para modelo apagado/desabilitado aparece como "missing" e o runtime
-devolve 503 strategy_unconfigured — quebrado é visível, nunca silencioso.
+Strategies (phase 5): "automatic" is the router config by complexity
+(/admin/router — default/complex/fallback heuristic); economy/balanced/
+performance/local have a row in model_strategies (model + fallback). The UI
+presents the two sources as ONE table (/admin/strategies). Config that
+points to a deleted/disabled model shows up as "missing" and the runtime
+returns 503 strategy_unconfigured — broken is visible, never silent.
 
-GET /api/models (autenticado como usuário) devolve o mínimo para o seletor:
-{"strategies": [lista fixa], "models": [{name, default, default_plan, default_execute}]} dos modelos
-ENABLED visíveis ao grupo — sem base_url, sem env names (o nome da env var
-é interno do deployment).
+GET /api/models (authenticated as user) returns the minimum for the selector:
+{"strategies": [fixed list], "models": [{name, default, default_plan, default_execute}]} of the
+ENABLED models visible to the group — no base_url, no env names (the env var
+name is internal to the deployment).
 """
 
 from __future__ import annotations
@@ -85,7 +86,7 @@ user_router = APIRouter(prefix="/api")
 admin_router = APIRouter(prefix="/admin")
 
 _BASE_URL_PATTERN = r"^https?://\S+"
-_ENV_NAME_PATTERN = r"^[A-Z][A-Z0-9_]*$"  # NOME de env var — valor (sk-…) não passa
+_ENV_NAME_PATTERN = r"^[A-Z][A-Z0-9_]*$"  # env var NAME — a value (sk-…) does not pass
 _STRATEGY_ORDER = ("economy", "balanced", "performance", "local")
 
 
@@ -107,7 +108,7 @@ def _master(request: Request) -> Principal:
 
 
 class _CapsValidators(BaseModel):
-    """Validação compartilhada dos campos NAIE (create e patch)."""
+    """Shared validation of the NAIE fields (create and patch)."""
 
     @field_validator("reasoning_levels", check_fields=False)
     @classmethod
@@ -126,9 +127,9 @@ class _CapsValidators(BaseModel):
 
 
 class ModelPayload(_CapsValidators):
-    """v2.1 §7.5: provider_id e upstream_model OBRIGATÓRIOS (422 sem) — o
-    nome é LÓGICO e o upstream_model é o id real no provedor. base_url/
-    api_key_env saíram do payload: dono desses valores é o provedor."""
+    """v2.1 §7.5: provider_id and upstream_model REQUIRED (422 without) — the
+    name is LOGICAL and upstream_model is the real id at the provider. base_url/
+    api_key_env left the payload: the provider owns these values."""
 
     name: str = Field(min_length=1, max_length=100)
     provider_id: str = Field(min_length=1)
@@ -137,27 +138,27 @@ class ModelPayload(_CapsValidators):
     output_price: float = Field(default=0.0, ge=0)
     is_default: bool = False
     enabled: bool = True
-    # janela de contexto em tokens (None = desconhecida) e suporte a imagens
+    # context window in tokens (None = unknown) and image support
     context_window: int | None = Field(default=None, ge=1024, le=10_000_000)
     vision: bool = False
-    # NAIE fase 1 — capacidades declaradas (validadas em model_caps)
+    # NAIE phase 1 — declared capabilities (validated in model_caps)
     reasoning_levels: list[str] = Field(default_factory=list)
     quality: dict[str, float] = Field(default_factory=dict)
     deployment: str = ""
     routing_enabled: bool = True
     allow_fallback: bool = True
     cached_input_price: float | None = Field(default=None, ge=0)
-    # modelo padrão do modo plano / do modo execução do chat (um de cada; marcar promove)
+    # default model for chat plan mode / execute mode (one of each; marking promotes)
     default_plan: bool = False
     default_execute: bool = False
 
 
 class ModelPatch(_CapsValidators):
-    """PATCH parcial — campo ausente permanece como está (provider_id
-    null/ausente = mantém o atual; os campos legados base_url/api_key_env
-    não são mais aceitos aqui — dono deles é o provedor). `name` presente
-    RENOMEIA o modelo (troca de PK com cascata — ver store.rename_model):
-    mesmo PATCH pode renomear e mudar demais campos."""
+    """Partial PATCH — an absent field stays as it is (provider_id
+    null/absent = keeps the current one; the legacy base_url/api_key_env fields
+    are no longer accepted here — the provider owns them). A present `name`
+    RENAMES the model (PK swap with cascade — see store.rename_model):
+    the same PATCH can rename and change other fields."""
 
     name: str | None = Field(default=None, min_length=1, max_length=100)
     provider_id: str | None = Field(default=None, min_length=1)
@@ -166,10 +167,10 @@ class ModelPatch(_CapsValidators):
     output_price: float | None = Field(default=None, ge=0)
     is_default: bool | None = None
     enabled: bool | None = None
-    # context_window aceita null explícito (limpa); ausente mantém — ver patch_model
+    # context_window accepts explicit null (clears); absent keeps — see patch_model
     context_window: int | None = Field(default=None, ge=1024, le=10_000_000)
     vision: bool | None = None
-    # NAIE fase 1 — ausente mantém; cached_input_price aceita null (limpa)
+    # NAIE phase 1 — absent keeps; cached_input_price accepts null (clears)
     reasoning_levels: list[str] | None = None
     quality: dict[str, float] | None = None
     deployment: str | None = None
@@ -188,7 +189,7 @@ class RouterPayload(BaseModel):
 
 
 class StrategyPayload(BaseModel):
-    """PUT /admin/strategies/{id} (id explícito; "automatic" é /admin/router)."""
+    """PUT /admin/strategies/{id} (explicit id; "automatic" is /admin/router)."""
 
     model: str = Field(min_length=1, max_length=100)
     fallback: str | None = Field(default=None, min_length=1, max_length=100)
@@ -214,7 +215,7 @@ def _reject_reserved(name: str) -> None:
         raise ApiProblem(409, f"'{AUTO_MODEL}' is a reserved name", code="name_reserved",
                          params={"name": AUTO_MODEL})
     if lowered.startswith("strategy:"):
-        # namespace do roteador de estratégias — nunca é nome de modelo real
+        # strategy-router namespace — never a real model name
         raise ApiProblem(409, "names starting with 'strategy:' are reserved",
                          code="name_reserved_strategy")
 
@@ -231,9 +232,9 @@ def _require_enabled_model(store: PlatformStore, name: str) -> dict[str, Any]:
 
 
 def _require_provider(store: PlatformStore, provider_id: str | None) -> dict[str, Any]:
-    """v2.1 §7.5: o modelo TEM que ter provedor. Ausente ⇒ 422; inexistente
-    ⇒ 404; existente mas DESABILITADO ⇒ 422 — nenhuma linha aponta para
-    provedor fora do ar (o proxy devolveria 404 na resolução)."""
+    """v2.1 §7.5: the model MUST have a provider. Absent ⇒ 422; nonexistent
+    ⇒ 404; existing but DISABLED ⇒ 422 — no row points to a provider
+    that is down (the proxy would return 404 on resolution)."""
     if not provider_id:
         raise ApiProblem(422, "provider_id is required", code="provider_required")
     provider = store.get_provider(provider_id)
@@ -246,8 +247,8 @@ def _require_provider(store: PlatformStore, provider_id: str | None) -> dict[str
 
 
 def _model_is_local(store: PlatformStore, model_row: dict[str, Any]) -> bool:
-    """O modelo pertence a provedor HABILITADO com local=1? Linha legada sem
-    provedor nunca é local — a restrição é opt-in pelo cadastro."""
+    """Does the model belong to an ENABLED provider with local=1? A legacy row without a
+    provider is never local — the restriction is opt-in via the registration."""
     provider_id = model_row.get("provider_id")
     if not provider_id:
         return False
@@ -263,14 +264,14 @@ def _model_is_local(store: PlatformStore, model_row: dict[str, Any]) -> bool:
 def _with_provider_names(
     store: PlatformStore, rows: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    """Enriquece as linhas de modelo com provider_name (join em memória — o
-    catálogo é pequeno e a listagem nunca expõe mais que o nome)."""
+    """Enrich model rows with provider_name (in-memory join — the
+    catalog is small and the listing never exposes more than the name)."""
     providers = {str(p["id"]): p for p in store.list_providers()}
     for row in rows:
         provider_id = row.get("provider_id")
         provider = providers.get(str(provider_id)) if provider_id else None
         row["provider_name"] = str(provider["name"]) if provider else None
-        # NAIE fase 1: flags como bool real + implantação efetiva
+        # NAIE phase 1: flags as real bool + effective deployment
         row["routing_enabled"] = bool(row.get("routing_enabled", 1))
         row["allow_fallback"] = bool(row.get("allow_fallback", 1))
         row["default_plan"] = bool(row.get("default_plan", 0))
@@ -278,7 +279,7 @@ def _with_provider_names(
         row["deployment_effective"] = deployment_effective(
             row.get("deployment"), bool(provider and provider["local"])
         )
-        # janela que o worker vai usar: a cadastrada ou a estimada pelo core
+        # window the worker will use: the registered one or the one estimated by the core
         row["context_window_effective"] = effective_context_window(
             SimpleNamespace(
                 context_window=int(row.get("context_window") or 0),
@@ -288,14 +289,14 @@ def _with_provider_names(
     return rows
 
 
-# --- seed do boot ---------------------------------------------------------------
+# --- boot seed ------------------------------------------------------------------
 
 
 def seed_models_from_config(config: Any, store: PlatformStore) -> int:
-    """Boot idempotente: tabela VAZIA + toml com entradas ⇒ insere
-    (enabled=1; is_default da flag default, com fallback do primeiro entry
-    quando o toml não marca nenhum — mesmo critério de config.default_model).
-    DB populado não é tocado. Retorna quantos inseriu."""
+    """Idempotent boot: EMPTY table + toml with entries ⇒ insert
+    (enabled=1; is_default from the default flag, falling back to the first entry
+    when the toml marks none — same criterion as config.default_model).
+    A populated DB is not touched. Returns how many were inserted."""
     if store.list_models():
         return 0
     seeded = 0
@@ -320,14 +321,14 @@ def seed_models_from_config(config: Any, store: PlatformStore) -> int:
     return seeded
 
 
-# --- migração de boot v2.1 (§7.5): nenhum modelo sem provedor ---------------------
+# --- v2.1 boot migration (§7.5): no model without a provider ----------------------
 
 
 def _provider_name_for_base_url(base_url: str) -> str:
-    """Nome do provedor derivado = host da base_url (ex. "z.ai"), sem o
-    prefixo convencional "api." para ficar apresentável na UI; sem URL
-    utilizável ⇒ "local" (provedor derivado nunca é marcado local=1 —
-    a restrição da estratégia local é opt-in pelo cadastro)."""
+    """Derived provider name = host of base_url (e.g. "z.ai"), without the
+    conventional "api." prefix to look presentable in the UI; no usable
+    URL ⇒ "local" (a derived provider is never marked local=1 —
+    the local strategy restriction is opt-in via the registration)."""
     host = ""
     if base_url:
         try:
@@ -342,7 +343,7 @@ def _provider_name_for_base_url(base_url: str) -> str:
 
 
 def _unique_provider_name(store: PlatformStore, wanted: str) -> str:
-    """Colisão de nome (providers.name é UNIQUE) ⇒ sufixo -2, -3, …"""
+    """Name collision (providers.name is UNIQUE) ⇒ suffix -2, -3, …"""
     if store.get_provider_by_name(wanted) is None:
         return wanted
     n = 2
@@ -352,14 +353,14 @@ def _unique_provider_name(store: PlatformStore, wanted: str) -> str:
 
 
 def derive_providers_from_legacy_models(store: PlatformStore) -> int:
-    """Boot idempotente (v2.1 §7.5): TODO modelo ganha provedor. Linhas com
-    provider_id NULL são agrupadas por (base_url, api_key_env) distinto;
-    cada grupo ganha UM provedor derivado (nome = host da base_url,
-    colisão → -2/-3; api_key_env herdado; enabled=1; local=0) e as linhas
-    são apontadas para ele. Reuso: se já existe provedor com o MESMO
-    base_url+api_key_env (boot anterior criou, ou admin criou na mão),
-    as linhas apontam para ele em vez de criar duplicado — por isso rodar
-    de novo é no-op. Retorna quantas linhas foram repontadas."""
+    """Idempotent boot (v2.1 §7.5): EVERY model gets a provider. Rows with
+    provider_id NULL are grouped by distinct (base_url, api_key_env);
+    each group gets ONE derived provider (name = host of base_url,
+    collision → -2/-3; inherited api_key_env; enabled=1; local=0) and the rows
+    are pointed to it. Reuse: if a provider with the SAME
+    base_url+api_key_env already exists (created by a previous boot, or by hand by an admin),
+    the rows point to it instead of creating a duplicate — hence running
+    again is a no-op. Returns how many rows were repointed."""
     legacy = [row for row in store.list_models() if not row.get("provider_id")]
     if not legacy:
         return 0
@@ -369,13 +370,13 @@ def derive_providers_from_legacy_models(store: PlatformStore) -> int:
         groups.setdefault(key, []).append(row)
     repointed = 0
     for (base_url, api_key_env), rows in groups.items():
-        # reuso primeiro (idempotência real: o MESMO grupo nunca gera
-        # segundo provedor, mesmo se o nome derivado original colidiu)
+        # reuse first (real idempotency: the SAME group never generates a
+        # second provider, even if the original derived name collided)
         provider = next(
             (
                 p
                 for p in store.list_providers()
-                if p.get("enabled")  # desabilitado tornaria a linha irresolúvel
+                if p.get("enabled")  # a disabled one would make the row unresolvable
                 and str(p.get("base_url") or "") == base_url
                 and str(p.get("api_key_env") or "") == api_key_env
             ),
@@ -393,7 +394,7 @@ def derive_providers_from_legacy_models(store: PlatformStore) -> int:
                 enabled=True,
             )
             provider = store.get_provider(provider_id)
-            assert provider is not None  # acabou de criar
+            assert provider is not None  # just created
         for row in rows:
             store.set_model_provider(str(row["name"]), str(provider["id"]))
             repointed += 1
@@ -404,10 +405,10 @@ def derive_providers_from_legacy_models(store: PlatformStore) -> int:
 
 
 def _present(store: PlatformStore, name: str) -> dict[str, Any]:
-    """Linha do modelo já com os tipos da API (bools, JSON parseado,
-    deployment_effective) — mesma forma da listagem."""
+    """Model row already with the API types (bools, parsed JSON,
+    deployment_effective) — same shape as the listing."""
     row = _find_model(store, name)
-    assert row is not None  # acabou de gravar
+    assert row is not None  # just written
     return _with_provider_names(store, [row])[0]
 
 
@@ -417,11 +418,11 @@ def list_models(request: Request) -> list[dict[str, Any]]:
     return _with_provider_names(_store(request), _store(request).list_models())
 
 
-# Rota estática: declarada ANTES de qualquer /models/{name}.
+# Static route: declared BEFORE any /models/{name}.
 @admin_router.get("/models/suggest")
 async def suggest_models(request: Request, q: str, limit: int = 5) -> dict[str, Any]:
-    """Sugere valores de modelo a partir do catálogo público (só dica; o texto
-    buscado nunca sai do gateway — ver model_catalog)."""
+    """Suggests model values from the public catalog (hint only; the searched
+    text never leaves the gateway — see model_catalog)."""
     _master(request)
     if not q.strip():
         raise ApiProblem(422, "q must not be blank", code="query_blank")
@@ -447,8 +448,8 @@ def create_model(payload: ModelPayload, request: Request) -> dict[str, Any]:
         raise ApiProblem(409, "a disabled model cannot be the plan/execute default", code="default_role_disabled")
     store.upsert_model(
         name=payload.name,
-        # base_url/api_key_env não vêm mais do payload (v2.1): o dono é o
-        # provedor. Gravados vazios — a resolução SEMPRE usa o provedor.
+        # base_url/api_key_env no longer come from the payload (v2.1): the owner is the
+        # provider. Stored empty — resolution ALWAYS uses the provider.
         base_url="",
         api_key_env="",
         upstream_model=payload.upstream_model,
@@ -481,28 +482,28 @@ def patch_model(name: str, payload: ModelPatch, request: Request) -> dict[str, A
         raise ApiProblem(404, f"no such model: {name}", code="model_not_found",
                          params={"name": name})
     patch = payload.model_dump(exclude_none=True)
-    # context_window: null EXPLÍCITO limpa (exclude_none o descartaria);
-    # ausente mantém o valor atual.
+    # context_window: EXPLICIT null clears (exclude_none would drop it);
+    # absent keeps the current value.
     if "context_window" in payload.model_fields_set and payload.context_window is None:
         patch["context_window"] = None
-    # idem cached_input_price: null limpa (desconhecido), nunca vira 0
+    # same for cached_input_price: null clears (unknown), never becomes 0
     if (
         "cached_input_price" in payload.model_fields_set
         and payload.cached_input_price is None
     ):
         patch["cached_input_price"] = None
-    # Renome do NOME LÓGICO (v2.1): campo `name` no PATCH — reservas e
-    # colisão validadas ANTES de tocar qualquer tabela (o rename é troca de
-    # PK e falha inteiro, nunca pela metade).
+    # Rename of the LOGICAL NAME (v2.1): `name` field in the PATCH — reservations and
+    # collision validated BEFORE touching any table (the rename is a PK swap
+    # and fails entirely, never halfway).
     role_flags = {r: patch.pop(f"default_{r}") for r in ("plan", "execute") if f"default_{r}" in patch}
     new_name = patch.pop("name", None)
     if new_name is not None and new_name != name:
         _reject_reserved(new_name)
         if _find_model(store, new_name) is not None:
             raise ApiProblem(409, "model already exists", code="model_exists")
-    # Valida só a TROCA de provedor (existe + habilitado). Reenviar o mesmo
-    # provider_id (o diálogo sempre manda) não pode travar a edição de um
-    # modelo cujo provedor foi desabilitado — inclusive para desabilitá-lo.
+    # Validates only the provider SWAP (exists + enabled). Resending the same
+    # provider_id (the dialog always sends it) must not block editing a
+    # model whose provider was disabled — including to disable it.
     if "provider_id" in patch and patch["provider_id"] != row.get("provider_id"):
         _require_provider(store, patch["provider_id"])
     merged = {**row, **patch}
@@ -510,8 +511,8 @@ def patch_model(name: str, payload: ModelPatch, request: Request) -> dict[str, A
         raise ApiProblem(409, "cannot disable the active default — promote another model first",
                          code="default_active")
     if row["is_default"] and not merged["is_default"]:
-        # despromover sem promover outro deixa o catálogo sem default —
-        # o proxy não tem para onde cair em pedidos sem model explícito
+        # demoting without promoting another leaves the catalog without a default —
+        # the proxy has nowhere to fall back to on requests without an explicit model
         others = [
             r
             for r in store.list_models()
@@ -521,14 +522,14 @@ def patch_model(name: str, payload: ModelPatch, request: Request) -> dict[str, A
             raise ApiProblem(409, "cannot demote the only enabled default — promote another model first",
                              code="default_active")
     if new_name is not None and new_name != name:
-        # cascata numa transação (estratégias, roteador, gates de grupo);
-        # os demais campos do PATCH são aplicados logo depois, já no nome novo
+        # cascade in one transaction (strategies, router, group gates);
+        # the remaining PATCH fields are applied right after, already under the new name
         store.rename_model(name, new_name)
         name = new_name
     store.upsert_model(
         name=name,
-        # base_url/api_key_env vêm da LINHA (legado) — sem provedor esses
-        # campos continuam valendo na resolução; com provedor são ignorados.
+        # base_url/api_key_env come from the ROW (legacy) — without a provider these
+        # fields still apply in resolution; with a provider they are ignored.
         base_url=str(merged.get("base_url") or ""),
         api_key_env=str(merged.get("api_key_env") or ""),
         upstream_model=str(merged["upstream_model"] or merged["name"]),
@@ -539,8 +540,8 @@ def patch_model(name: str, payload: ModelPatch, request: Request) -> dict[str, A
         provider_id=merged.get("provider_id"),
         context_window=merged.get("context_window"),
         vision=bool(merged.get("vision")),
-        # TODOS os campos NAIE entram aqui — o upsert reconstrói a linha
-        # inteira e esquecer um campo o zeraria em silêncio.
+        # ALL NAIE fields go in here — the upsert rebuilds the whole row
+        # and forgetting a field would silently zero it.
         reasoning_levels=merged.get("reasoning_levels") or [],
         quality=merged.get("quality") or {},
         deployment=str(merged.get("deployment") or ""),
@@ -566,11 +567,11 @@ def delete_model(name: str, request: Request) -> dict[str, Any]:
     if row["is_default"] and row["enabled"]:
         raise ApiProblem(409, "cannot delete the active default — promote another model first",
                          code="default_active")
-    store.delete_model(name)  # limpa refs no router_config (mesma transação)
+    store.delete_model(name)  # clears refs in router_config (same transaction)
     return {"deleted": name}
 
 
-# --- router por complexidade ------------------------------------------------------
+# --- router by complexity ---------------------------------------------------------
 
 
 def _router_view(cfg: dict[str, Any] | None) -> dict[str, Any]:
@@ -606,24 +607,24 @@ def put_router(payload: RouterPayload, request: Request) -> dict[str, Any]:
     return _router_view(store.get_router_config())
 
 
-# --- estratégias (fase 5) --------------------------------------------------------
+# --- strategies (phase 5) --------------------------------------------------------
 #
-# Tabela unificada da UI: "automatic" (fonte: router_config — configure via
-# /admin/router) + as 4 explícitas (fonte: model_strategies). Status honesto:
-# "configured" só quando o modelo da linha existe, está habilitado e — para
-# local — pertence a provedor local; qualquer quebra aparece como "missing",
-# o mesmo critério que o runtime usa para devolver 503 strategy_unconfigured.
-# `mode` (NAIE fase 2) separa fixado × policy (ranking) × sem configuração.
+# UI unified table: "automatic" (source: router_config — configure via
+# /admin/router) + the 4 explicit ones (source: model_strategies). Honest status:
+# "configured" only when the row's model exists, is enabled and — for
+# local — belongs to a local provider; any breakage shows up as "missing",
+# the same criterion the runtime uses to return 503 strategy_unconfigured.
+# `mode` (NAIE phase 2) separates pinned × policy (ranking) × no configuration.
 
 
 def _strategy_view(
     store: PlatformStore, sname: str, plan: Any = None
 ) -> dict[str, Any]:
-    """Visão de uma estratégia explícita. `mode`: "pinned" (modelo fixado e
-    utilizável), "policy" (sem modelo fixado mas com ao menos um candidato
-    elegível — o ranking escolhe; `preview_model` = vencedor num turno neutro
-    general/medium) ou "unconfigured" (linha quebrada, ou policy sem
-    candidato; local sem modelo local). `plan` restringe o preview ao grupo."""
+    """View of an explicit strategy. `mode`: "pinned" (model pinned and
+    usable), "policy" (no model pinned but with at least one eligible
+    candidate — the ranking chooses; `preview_model` = winner on a neutral
+    general/medium turn) or "unconfigured" (broken row, or policy without a
+    candidate; local without a local model). `plan` restricts the preview to the group."""
     row = store.get_strategy(sname)
     model = str(row["model"]) if row and row["model"] else None
     fallback = str(row["fallback"]) if row and row["fallback"] else None
@@ -686,7 +687,7 @@ def put_strategy(
         _require_enabled_model(store, payload.fallback) if payload.fallback else None
     )
     if strategy_id == "local":
-        # os DOIS têm que pertencer a provedor local — cloud nem como fallback
+        # BOTH must belong to a local provider — not even cloud as a fallback
         for row in (model_row, fallback_row):
             if row is not None and not _model_is_local(store, row):
                 raise ApiProblem(
@@ -699,25 +700,25 @@ def put_strategy(
     return _strategy_view(store, strategy_id)
 
 
-# --- uso por modelo × estratégia ---------------------------------------------------
+# --- usage by model × strategy -----------------------------------------------------
 
 
 @admin_router.get("/usage/models")
 def usage_models(request: Request, user_id: str | None = None) -> dict[str, Any]:
-    """GROUP BY model, strategy — base do relatório da fase 5. strategy
-    '' = escolha direta; 'automatic' = roteador; senão a estratégia."""
+    """GROUP BY model, strategy — basis of the phase 5 report. strategy
+    '' = direct choice; 'automatic' = router; otherwise the strategy."""
     _master(request)
     return _store(request).usage_by_model_strategy(user_id=user_id)
 
 
-# --- seletor do usuário ------------------------------------------------------------
+# --- user selector -----------------------------------------------------------------
 
 
 @user_router.get("/models")
 def list_my_models(request: Request) -> dict[str, Any]:
-    """Seletor do usuário (fase 5): strategies é lista FIXA (o front monta
-    os rótulos e o segundo nível); models = os ENABLED visíveis ao grupo —
-    o mínimo do seletor. Nada de segredos ou detalhes de upstream."""
+    """User selector (phase 5): strategies is a FIXED list (the front builds
+    the labels and the second level); models = the ENABLED ones visible to the group —
+    the selector's minimum. No secrets or upstream details."""
     principal = _principal(request)
     platform = request.app.state.platform
     user = platform.store.get_user(principal.user_id)
@@ -732,10 +733,10 @@ def list_my_models(request: Request) -> dict[str, Any]:
         for row in model_catalog(platform)
         if row["enabled"] and model_allowed(plan, str(row["name"]))
     ]
-    # Estratégias sem modelo utilizável (não configurada, modelo desabilitado,
-    # local fora de provedor local ou fora do gate do grupo): o seletor as
-    # desabilita em vez de deixar falhar no send (503 strategy_unconfigured).
-    # "automatic" só fica indisponível sem NENHUM modelo habilitado visível.
+    # Strategies without a usable model (not configured, model disabled,
+    # local outside a local provider or outside the group gate): the selector
+    # disables them instead of letting it fail on send (503 strategy_unconfigured).
+    # "automatic" is only unavailable with NO enabled model visible.
     unconfigured: list[str] = [] if models else [AUTOMATIC_STRATEGY]
     for sname in EXPLICIT_STRATEGIES:
         view = _strategy_view(platform.store, sname, plan)

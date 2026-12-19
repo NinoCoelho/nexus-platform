@@ -13,12 +13,12 @@ interface DrawerProps {
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
-  /** Painel ao lado do conteúdo (sem fundo bloqueando): o canvas continua clicável. */
+  /** Panel beside the content (no blocking backdrop): the canvas stays clickable. */
   modeless?: boolean;
   width?: number;
 }
 
-/** Painel lateral direito. `modeless` = ancorado no container pai (editor), senão sobrepõe a tela. */
+/** Right side panel. `modeless` = anchored in the parent container (editor), otherwise overlays the screen. */
 export function Drawer({ open, title, onClose, children, footer, modeless = false, width = 420 }: DrawerProps) {
   const { t } = useT();
   const ref = useRef<HTMLElement>(null);

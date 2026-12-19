@@ -29,7 +29,7 @@ function Preview({ folder, widget }: { folder: string; widget: DashboardWidget }
   );
 }
 
-/** Propõe gráficos (1 chamada LLM) para um CSV ou data-table; os escolhidos viram widgets do dashboard da pasta. */
+/** Proposes charts (1 LLM call) for a CSV or data-table; the chosen ones become widgets of the folder's dashboard. */
 export default function ProposeWidgetsDialog({
   path, open, onClose,
 }: { path: string; open: boolean; onClose: () => void }) {
@@ -38,7 +38,7 @@ export default function ProposeWidgetsDialog({
   const [folder, setFolder] = useState("");
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
-  const adding = useRef(false); // trava síncrona: duplo clique não dispara duas gravações
+  const adding = useRef(false); // synchronous lock: a double click does not trigger two writes
 
   const load = useCallback(async () => {
     setItems(null);

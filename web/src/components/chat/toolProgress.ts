@@ -3,20 +3,20 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-/** Saída parcial de ferramentas (evento SSE `tool_progress`) — lógica pura.
- * O gateway/worker publica `{tool, seq, stream, text}` enquanto o comando roda;
- * aqui acumulamos no passo em execução da linha do tempo. O resultado final
- * (`applyToolEvent`) descarta o bloco. */
+/** Partial tool output (SSE event `tool_progress`) — pure logic.
+ * The gateway/worker publishes `{tool, seq, stream, text}` while the command runs;
+ * here we accumulate it onto the running step of the timeline. The final result
+ * (`applyToolEvent`) discards the block. */
 import type { Msg, ToolProgress } from "./chatUtils";
 
-/** Teto do buffer em memória por passo (cauda). Acima disso o começo é descartado. */
+/** In-memory buffer cap per step (tail). Above this the beginning is dropped. */
 export const PROGRESS_BUFFER_MAX = 64 * 1024;
-/** Quanto do fim aparece no bloco recolhido; o resto vai para "ver tudo". */
+/** How much of the end shows in the collapsed block; the rest goes to "see all". */
 export const PROGRESS_PREVIEW_MAX = 4000;
 
 export type ToolProgressEvent = { tool?: unknown; seq?: unknown; stream?: unknown; text?: unknown };
 
-/** Acrescenta um chunk. `seq` repetido/antigo é ignorado (replay do canal). */
+/** Appends a chunk. A repeated/old `seq` is ignored (channel replay). */
 export function accumulateProgress(prev: ToolProgress | undefined, seq: number | undefined, text: string): ToolProgress {
   const base: ToolProgress = prev ?? { text: "", seq: -1, dropped: 0 };
   if (seq !== undefined && seq <= base.seq) return base;
@@ -29,7 +29,7 @@ export function accumulateProgress(prev: ToolProgress | undefined, seq: number |
   return { text: next, seq: seq ?? base.seq, dropped };
 }
 
-/** Parte visível do bloco recolhido: o fim da saída, cortado numa quebra de linha. */
+/** Visible part of the collapsed block: the end of the output, cut at a line break. */
 export function previewOf(p: ToolProgress): { text: string; hidden: number } {
   if (p.text.length <= PROGRESS_PREVIEW_MAX) return { text: p.text, hidden: p.dropped };
   let cut = p.text.length - PROGRESS_PREVIEW_MAX;
@@ -38,8 +38,8 @@ export function previewOf(p: ToolProgress): { text: string; hidden: number } {
   return { text: p.text.slice(cut), hidden: p.dropped + cut };
 }
 
-/** Aplica um `tool_progress` ao passo em execução da última bolha do assistente.
- * Sem passo correspondente em execução, ignora (o resultado final já chegou). */
+/** Applies a `tool_progress` to the running step of the last assistant bubble.
+ * With no matching running step, ignores it (the final result has already arrived). */
 export function applyToolProgress(prev: Msg[], e: ToolProgressEvent): Msg[] {
   const text = typeof e.text === "string" ? e.text : "";
   if (!text) return prev;

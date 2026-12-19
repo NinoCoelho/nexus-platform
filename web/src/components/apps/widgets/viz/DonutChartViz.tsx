@@ -6,7 +6,7 @@
 import type { VizProps } from "./types";
 import PieChartViz from "./PieChartViz";
 
-// O original só reconhecia donut via config.donut; viz_type "donut" também deve furar o centro.
+// The original only recognized donut via config.donut; viz_type "donut" must also punch the center hole.
 export default function DonutChartViz(props: VizProps) {
   return <PieChartViz {...props} config={{ ...props.config, donut: true }} />;
 }

@@ -3,10 +3,10 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! Nexus Satélite: tool host local do Nexus Platform (stateless, outbound-only).
+//! Nexus Satellite: local tool host of Nexus Platform (stateless, outbound-only).
 //!
-//! A lógica (bridge, tools, políticas) não depende de Tauri: o binário roda com
-//! `--headless` sobre o mesmo `Core` que a janela/bandeja usam.
+//! The logic (bridge, tools, policies) does not depend on Tauri: the binary runs with
+//! `--headless` on the same `Core` that the window/tray use.
 
 pub mod audit;
 pub mod auth;

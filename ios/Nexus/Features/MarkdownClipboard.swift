@@ -5,10 +5,10 @@
 
 import UIKit
 
-/// Copia markdown para a área de transferência em dois formatos de uma vez:
-/// texto puro (markdown original) e texto formatado (HTML + RTF). Apps de
-/// texto formatado (Notas, Mail, Pages) colam formatado; campos de texto
-/// puro e editores de código colam o markdown.
+/// Copies markdown to the clipboard in two formats at once:
+/// plain text (original markdown) and rich text (HTML + RTF). Rich-text
+/// apps (Notes, Mail, Pages) paste formatted; plain-text fields
+/// and code editors paste the markdown.
 enum MarkdownClipboard {
     static func copy(_ markdown: String) {
         var item: [String: Any] = ["public.utf8-plain-text": markdown]
@@ -57,7 +57,7 @@ enum MarkdownClipboard {
             .replacingOccurrences(of: ">", with: "&gt;")
     }
 
-    /// Markdown inline (negrito, itálico, código, riscado, link) → HTML.
+    /// Inline markdown (bold, italic, code, strikethrough, link) → HTML.
     private static func inline(_ text: String) -> String {
         guard let attr = try? AttributedString(
             markdown: text,

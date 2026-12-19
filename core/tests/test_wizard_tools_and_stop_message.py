@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Wizard de dashboard sem tools alheias; corte do loom com mensagem útil."""
+"""Dashboard wizard without foreign tools; loom cut-off with a useful message."""
 
 from platform_core.agent.context import (
     WIZARD_TOOLS,

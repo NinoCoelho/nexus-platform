@@ -3,18 +3,18 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! `net_check`: diagnósticos de rede SOMENTE LEITURA, a partir DESTE computador.
+//! `net_check`: READ-ONLY network diagnostics, from THIS computer.
 //!
-//! - `tcp`  : abre uma conexão TCP (host + porta) e mede a latência — "a porta está aberta?".
-//! - `http` : um GET (health check) com limite de redirecionamentos, tempo e corpo.
-//! - `ping` : ICMP via o `ping` do sistema (sem privilégios; argumentos sem shell).
-//! - `dns`  : resolve um nome (endereços + `resolve_ms`).
+//! - `tcp`  : opens a TCP connection (host + port) and measures latency — "is the port open?".
+//! - `http` : a GET (health check) with limits on redirects, time and body.
+//! - `ping` : ICMP via the system `ping` (no privileges; args without a shell).
+//! - `dns`  : resolves a name (addresses + `resolve_ms`).
 //!
-//! `targets` (até 10; texto ou objeto que sobrepõe os args) repete a mesma `action` em paralelo e
-//! devolve uma tabela `results`. `http` em https também informa o vencimento do certificado.
+//! `targets` (up to 10; text or an object overriding the args) repeats the same `action` in parallel and
+//! returns a `results` table. `http` over https also reports the certificate expiry.
 //!
-//! Nunca altera nada localmente, por isso roda também no modo só leitura. O resultado é DADO:
-//! "inalcançável" volta como `reachable: false` (não como erro da tool), para o agente raciocinar.
+//! Never changes anything locally, so it also runs in read-only mode. The result is DATA:
+//! "unreachable" comes back as `reachable: false` (not as a tool error), so the agent can reason about it.
 
 use super::{str_arg, Ctx, ToolError, ToolResult};
 use serde_json::{json, Value};
@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 const DEFAULT_TIMEOUT_MS: u64 = 5_000;
 const MAX_TIMEOUT_MS: u64 = 30_000;
-/// Quanto do corpo HTTP é devolvido (health checks só precisam do começo).
+/// How much of the HTTP body is returned (health checks only need the start).
 const BODY_SNIPPET: usize = 2_048;
 
 pub async fn run(ctx: &Ctx) -> ToolResult {
@@ -58,8 +58,8 @@ async fn one(action: &str, a: &Value, timeout: Duration) -> ToolResult {
 
 const MAX_TARGETS: usize = 10;
 
-/// Args de uma checagem a partir de um item de `targets`: texto (host, `host:porta` ou url,
-/// conforme a action) ou objeto (sobrepõe os args de cima).
+/// Args of a check built from a `targets` item: text (host, `host:port` or url,
+/// depending on the action) or an object (overrides the args above).
 fn target_args(action: &str, base: &Value, t: &Value) -> Result<Value, ToolError> {
     let mut args = base.clone();
     if let Some(o) = args.as_object_mut() {
@@ -71,7 +71,7 @@ fn target_args(action: &str, base: &Value, t: &Value) -> Result<Value, ToolError
                 "http" => ("url", json!(s)),
                 "tcp" => {
                     let (h, p) = s.rsplit_once(':').ok_or_else(|| ToolError::bad_args("alvo tcp deve ser host:porta"))?;
-                    let p: u16 = p.parse().map_err(|_| ToolError::bad_args(format!("porta inválida em {s}")))?;
+                    let p: u16 = p.parse().map_err(|_| ToolError::bad_args(format!("invalid port in {s}")))?;
                     args["port"] = json!(p);
                     ("host", json!(h))
                 }
@@ -84,18 +84,18 @@ fn target_args(action: &str, base: &Value, t: &Value) -> Result<Value, ToolError
                 args[k.as_str()] = v.clone();
             }
         }
-        _ => return Err(ToolError::bad_args("cada alvo é texto ou objeto")),
+        _ => return Err(ToolError::bad_args("each target is text or an object")),
     }
     Ok(args)
 }
 
 async fn multi(action: &str, targets: &Value, base: &Value, timeout: Duration) -> ToolResult {
-    let list = targets.as_array().ok_or_else(|| ToolError::bad_args("targets deve ser uma lista"))?;
+    let list = targets.as_array().ok_or_else(|| ToolError::bad_args("targets must be a list"))?;
     if list.is_empty() || list.len() > MAX_TARGETS {
         return Err(ToolError::bad_args(format!("targets: de 1 a {MAX_TARGETS} itens")));
     }
     if !matches!(action, "ping" | "tcp" | "http" | "dns") {
-        return one(action, base, timeout).await; // devolve o erro de action inválida
+        return one(action, base, timeout).await; // returns the invalid-action error
     }
     let jobs = list.iter().map(|t| async move {
         let r = match target_args(action, base, t) {
@@ -104,7 +104,7 @@ async fn multi(action: &str, targets: &Value, base: &Value, timeout: Duration) -
         };
         match r {
             Ok(v) => v,
-            // erro de uso numa linha não derruba a tabela inteira
+            // a usage error on one row doesn't take down the whole table
             Err(e) => json!({"action": action, "target": t, "reachable": false, "error": e.message}),
         }
     });
@@ -144,7 +144,7 @@ fn tls_details(der: &[u8]) -> Option<Value> {
     }))
 }
 
-/// Host/IP sem nada que um programa possa tomar por opção ou que quebre a linha de comando.
+/// Host/IP with nothing a program could mistake for an option or that breaks the command line.
 pub fn valid_host(h: &str) -> bool {
     !h.is_empty()
         && h.len() <= 253
@@ -153,8 +153,8 @@ pub fn valid_host(h: &str) -> bool {
 }
 
 fn host_arg(a: &Value) -> Result<&str, ToolError> {
-    let h = str_arg(a, "host").ok_or_else(|| ToolError::bad_args("host é obrigatório"))?;
-    if valid_host(h) { Ok(h) } else { Err(ToolError::bad_args(format!("host inválido: {h}"))) }
+    let h = str_arg(a, "host").ok_or_else(|| ToolError::bad_args("host is required"))?;
+    if valid_host(h) { Ok(h) } else { Err(ToolError::bad_args(format!("invalid host: {h}"))) }
 }
 
 fn ms(d: Duration) -> f64 {
@@ -188,7 +188,7 @@ fn classify_io(e: &std::io::Error) -> String {
         ConnectionRefused => "connection_refused".into(),
         TimedOut => "timeout".into(),
         _ => {
-            // resolução de nome falha como erro genérico: o texto do SO é o melhor sinal
+            // name resolution fails as a generic error: the OS text is the best signal
             let s = e.to_string();
             if s.contains("lookup") || s.contains("resolve") || s.contains("nodename") || s.contains("Name or service") {
                 "dns_failure".into()
@@ -200,10 +200,10 @@ fn classify_io(e: &std::io::Error) -> String {
 }
 
 async fn http(a: &Value, timeout: Duration) -> ToolResult {
-    let raw = str_arg(a, "url").ok_or_else(|| ToolError::bad_args("url é obrigatória"))?;
-    let url = url::Url::parse(raw).map_err(|e| ToolError::bad_args(format!("url inválida: {e}")))?;
+    let raw = str_arg(a, "url").ok_or_else(|| ToolError::bad_args("url is required"))?;
+    let url = url::Url::parse(raw).map_err(|e| ToolError::bad_args(format!("invalid url: {e}")))?;
     if !matches!(url.scheme(), "http" | "https") {
-        return Err(ToolError::bad_args("só http/https"));
+        return Err(ToolError::bad_args("only http/https"));
     }
     let hops = Arc::new(AtomicUsize::new(0));
     let hops2 = hops.clone();
@@ -232,7 +232,7 @@ async fn http(a: &Value, timeout: Duration) -> ToolResult {
             } else {
                 "request_failed"
             };
-            // o texto do erro inclui a causa (TLS, DNS…); a URL não é repetida (pode ter token)
+            // the error text includes the cause (TLS, DNS…); the URL is not repeated (may contain a token)
             let detail = e.without_url().to_string();
             return Ok(json!({"action": "http", "url": url.as_str(), "reachable": false, "error": kind, "detail": detail}));
         }
@@ -262,7 +262,7 @@ async fn http(a: &Value, timeout: Duration) -> ToolResult {
         "status": status.as_u16(),
         "success": status.is_success(),
         "latency_ms": ms(latency),
-        "ttfb_ms": ms(latency), // até os cabeçalhos (= latency_ms, mantido por compatibilidade)
+        "ttfb_ms": ms(latency), // up to the headers (= latency_ms, kept for compatibility)
         "total_ms": ms(t0.elapsed()),
         "redirects": hops.load(Ordering::Relaxed),
         "content_type": content_type,
@@ -281,12 +281,12 @@ async fn ping(a: &Value, timeout: Duration) -> ToolResult {
     let mut cmd = tokio::process::Command::new("ping");
     cmd.arg(count_flag).arg(count.to_string()).arg(host);
     cmd.stdin(std::process::Stdio::null()).kill_on_drop(true);
-    // teto proporcional ao nº de pacotes: um host morto não deve segurar a chamada
+    // cap proportional to the packet count: a dead host must not hold up the call
     let limit = timeout.max(Duration::from_secs(count + 2)).min(Duration::from_secs(60));
     let out = match tokio::time::timeout(limit, cmd.output()).await {
         Err(_) => return Ok(json!({"action": "ping", "host": host, "reachable": false, "error": "timeout"})),
         Ok(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Err(ToolError::failed("o comando `ping` não existe neste computador; use action=tcp"))
+            return Err(ToolError::failed("the `ping` command does not exist on this computer; use action=tcp"))
         }
         Ok(Err(e)) => return Err(ToolError::failed(e.to_string())),
         Ok(Ok(o)) => o,
@@ -314,7 +314,7 @@ pub struct PingStats {
     pub max: Option<f64>,
 }
 
-/// Lê o resumo do `ping` (BSD/Linux: "x% packet loss" + "min/avg/max/… = a/b/c/…";
+/// Reads the `ping` summary (BSD/Linux: "x% packet loss" + "min/avg/max/… = a/b/c/…";
 /// Windows: "(x% loss/perda)" + "Minimum = Ams, Maximum = Bms, Average = Cms").
 pub fn parse_ping(text: &str) -> PingStats {
     use regex::Regex;

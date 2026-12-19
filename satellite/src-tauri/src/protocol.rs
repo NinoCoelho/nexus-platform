@@ -3,10 +3,10 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! Frames do bridge (docs/bridge-protocol.md, protocol_version = 1).
+//! Bridge frames (docs/bridge-protocol.md, protocol_version = 1).
 //!
-//! Toda mensagem carrega `protocol_version`; campo desconhecido é ignorado,
-//! tipo desconhecido é no-op com aviso, major diferente => `protocol_mismatch`.
+//! Every message carries `protocol_version`; unknown field is ignored,
+//! unknown type is a no-op with a warning, different major => `protocol_mismatch`.
 
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -14,11 +14,11 @@ use serde_json::{json, Map, Value};
 
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const SUPPORTED_PROTOCOLS: &[u32] = &[1];
-/// Limite de frame do gateway (§2).
+/// Gateway frame limit (§2).
 pub const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
-/// `chunk_b64` ≤ 256 KiB por chunk (§6.4).
+/// `chunk_b64` ≤ 256 KiB per chunk (§6.4).
 pub const CHUNK_MAX_BYTES: usize = 256 * 1024;
-/// Saída total acima disto é "spill" (§6.4).
+/// Total output above this is "spill" (§6.4).
 pub const SPILL_THRESHOLD: usize = 1024 * 1024;
 pub const DEFAULT_TIMEOUT_MS: u64 = 600_000;
 pub const MAX_TIMEOUT_MS: u64 = 3_600_000;
@@ -27,19 +27,19 @@ pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum ProtoError {
-    #[error("frame não é um objeto JSON")]
+    #[error("frame is not a JSON object")]
     NotObject,
-    #[error("frame sem protocol_version")]
+    #[error("frame without protocol_version")]
     MissingVersion,
-    #[error("protocol_version {0} não suportada")]
+    #[error("protocol_version {0} not supported")]
     Mismatch(i64),
-    #[error("frame sem campo 'type'")]
+    #[error("frame without a 'type' field")]
     MissingType,
-    #[error("JSON inválido: {0}")]
+    #[error("invalid JSON: {0}")]
     BadJson(String),
 }
 
-/// Constrói um frame com o envelope comum (§4).
+/// Builds a frame with the common envelope (§4).
 pub fn frame(kind: &str, fields: Value) -> String {
     frame_value(kind, fields).to_string()
 }
@@ -61,7 +61,7 @@ pub fn frame_value(kind: &str, fields: Value) -> Value {
     Value::Object(m)
 }
 
-/// Frame recebido, já validado quanto ao envelope.
+/// Received frame, already validated for the envelope.
 #[derive(Debug, Clone)]
 pub struct Incoming {
     pub kind: String,
@@ -95,13 +95,13 @@ pub struct ToolCall {
     pub args: Value,
     pub timeout_ms: u64,
     pub mutable: bool,
-    /// Frame `tool_call` original (usado no `in_reply_to`).
+    /// Original `tool_call` frame (used in `in_reply_to`).
     #[serde(default)]
     pub msg_id: String,
-    /// Assinatura do gateway (Tier C), como veio no frame.
+    /// Gateway signature (Tier C), as it came in the frame.
     #[serde(default)]
     pub sig: Option<Value>,
-    /// `timeout_ms`/`mutable` EXATAMENTE como o gateway os assinou (o resto do app os ajusta/ignora).
+    /// `timeout_ms`/`mutable` EXACTLY as the gateway signed them (the rest of the app adjusts/ignores them).
     #[serde(default)]
     pub wire_timeout_ms: u64,
     #[serde(default = "default_true")]
@@ -113,7 +113,7 @@ fn default_true() -> bool {
 }
 
 impl ToolCall {
-    /// Aceita o frame inteiro (`tool_call` ao vivo) ou o `call` aninhado de uma op.
+    /// Accepts the whole frame (live `tool_call`) or the nested `call` of an op.
     pub fn from_value(v: &Value) -> Option<ToolCall> {
         let call_id = v.get("call_id")?.as_str()?.to_string();
         let tool = v.get("tool")?.as_str()?.to_string();
@@ -142,7 +142,7 @@ pub fn clamp_timeout(requested: Option<u64>) -> u64 {
     }
 }
 
-/// Op de `pending_dequeue` (pending-ops.md).
+/// Op from `pending_dequeue` (pending-ops.md).
 #[derive(Debug, Clone)]
 pub struct PendingOp {
     pub op_id: String,
@@ -194,14 +194,14 @@ pub fn error_frame(code: &str, message: &str, in_reply_to: &str) -> String {
     frame("error", json!({"code": code, "message": message, "in_reply_to": in_reply_to}))
 }
 
-/// Parte `data` em chunks base64 de no máximo `CHUNK_MAX_BYTES` bytes brutos.
+/// Splits `data` into base64 chunks of at most `CHUNK_MAX_BYTES` raw bytes.
 pub fn chunk_b64(data: &[u8]) -> Vec<String> {
     data.chunks(CHUNK_MAX_BYTES)
         .map(|c| base64::engine::general_purpose::STANDARD.encode(c))
         .collect()
 }
 
-/// Compara versões "x.y.z" (partes não numéricas valem 0).
+/// Compares "x.y.z" versions (non-numeric parts count as 0).
 pub fn version_tuple(v: &str) -> Vec<u64> {
     let core = v.trim().trim_start_matches('v');
     let core = core.split(['-', '+']).next().unwrap_or("");

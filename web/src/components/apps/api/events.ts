@@ -4,9 +4,9 @@
 // Commercial use requires a separate license.
 
 /**
- * Canal de eventos do vault (SSE `/vault/events`), compartilhado por todos os
- * componentes, como no nexus original: uma conexão para N assinantes, aberta
- * no primeiro e fechada no último. Eventos: `vault.indexed`, `vault.removed`,
+ * Vault event channel (SSE `/vault/events`), shared by all
+ * components, as in the original nexus: one connection for N subscribers, opened
+ * on the first and closed on the last. Events: `vault.indexed`, `vault.removed`,
  * `graphrag.*`.
  */
 import { subscribeSse } from "../http";

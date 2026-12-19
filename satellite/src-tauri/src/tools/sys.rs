@@ -3,12 +3,12 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! `sys_check`: sensores de monitoramento SOMENTE LEITURA deste computador (uptime, CPU, memória,
-//! disco, processos). Usa o crate `sysinfo` (nenhum shell/processo externo), então a saída tem o
+//! `sys_check`: READ-ONLY monitoring sensors for this computer (uptime, CPU, memory,
+//! disk, processes). Uses the `sysinfo` crate (no shell/external process), so the output has the
 //! mesmo formato no macOS e no Linux.
 //!
-//! Privacidade: `top` devolve só nome e pid do processo. Linha de comando e variáveis de ambiente
-//! NUNCA são lidas (podem conter segredos): o `ProcessRefreshKind` abaixo nem as pede ao SO.
+//! Privacy: `top` returns only process name and pid. Command line and environment variables
+//! are NEVER read (they may contain secrets): the `ProcessRefreshKind` below doesn't even request them from the OS.
 
 use super::{str_arg, Ctx, ToolError, ToolResult};
 use serde_json::{json, Value};
@@ -19,7 +19,7 @@ use sysinfo::{
 
 const MAX_TOP: usize = 20;
 const MAX_DISKS: usize = 32;
-/// Intervalo entre as duas amostras que dão o uso de CPU.
+/// Interval between the two samples that give CPU usage.
 const SAMPLE: Duration = Duration::from_millis(1_000);
 
 pub async fn run(ctx: &Ctx) -> ToolResult {
@@ -32,7 +32,7 @@ pub async fn run(ctx: &Ctx) -> ToolResult {
     }
 }
 
-/// Síncrono (dorme ~1 s para amostrar CPU): roda em `spawn_blocking`.
+/// Synchronous (sleeps ~1 s to sample CPU): runs in `spawn_blocking`.
 pub fn collect(a: &Value) -> ToolResult {
     let mut out = match str_arg(a, "action").unwrap_or("") {
         "uptime" => uptime(),
@@ -61,13 +61,13 @@ fn pct(used: u64, total: u64) -> f64 {
 }
 
 fn init_err(e: impl std::fmt::Display) -> ToolError {
-    ToolError::failed(format!("não foi possível ler o sistema: {e}"))
+    ToolError::failed(format!("could not read the system: {e}"))
 }
 
 fn uptime() -> Value {
     let (l1, l5, l15) = match System::load_average() {
         Ok(l) => (Some(r2(l.one)), Some(r2(l.five)), Some(r2(l.fifteen))),
-        Err(_) => (None, None, None), // Windows não tem load average
+        Err(_) => (None, None, None), // Windows has no load average
     };
     json!({
         "action": "uptime",
@@ -105,7 +105,7 @@ fn memory() -> Result<Value, ToolError> {
         .map_err(init_err)?;
     s.refresh_memory();
     let (total, avail) = (s.total_memory(), s.available_memory());
-    // "usado" = total - disponível (inclui cache reclamável de forma consistente nos dois SOs)
+    // "used" = total - available (includes reclaimable cache consistently on both OSes)
     let used = total.saturating_sub(avail);
     let (swap_total, swap_used) = (s.total_swap(), s.used_swap());
     Ok(json!({
@@ -120,7 +120,7 @@ fn memory() -> Result<Value, ToolError> {
     }))
 }
 
-/// Sistemas de arquivos virtuais / pontos de montagem que não interessam a um monitor de espaço.
+/// Virtual filesystems / mount points that a space monitor doesn't care about.
 fn is_pseudo(fs: &str, mount: &str) -> bool {
     const FS: &[&str] = &[
         "tmpfs", "devtmpfs", "devfs", "proc", "sysfs", "cgroup", "cgroup2", "overlay", "squashfs", "autofs",
@@ -153,8 +153,8 @@ fn disk_json(d: &sysinfo::Disk) -> Value {
 fn disks_list(path: Option<&str>) -> Result<Vec<Value>, ToolError> {
     let disks = Disks::new_with_refreshed_list().map_err(init_err)?;
     if let Some(p) = path {
-        let p = std::fs::canonicalize(p).map_err(|e| ToolError::bad_args(format!("path inválido: {e}")))?;
-        // o ponto de montagem mais específico que contém o caminho
+        let p = std::fs::canonicalize(p).map_err(|e| ToolError::bad_args(format!("invalid path: {e}")))?;
+        // the most specific mount point containing the path
         let best = disks.iter().filter(|d| p.starts_with(d.mount_point())).max_by_key(|d| d.mount_point().as_os_str().len());
         return Ok(best.map(disk_json).into_iter().collect());
     }
@@ -172,7 +172,7 @@ fn disk(a: &Value) -> Result<Value, ToolError> {
     let path = str_arg(a, "path").filter(|p| !p.is_empty());
     let disks = disks_list(path)?;
     if path.is_some() && disks.is_empty() {
-        return Err(ToolError::bad_args("nenhum disco contém esse path"));
+        return Err(ToolError::bad_args("no disk contains that path"));
     }
     Ok(json!({"action": "disk", "disks": disks}))
 }
@@ -183,7 +183,7 @@ fn top(a: &Value) -> Result<Value, ToolError> {
         return Err(ToolError::bad_args("by deve ser cpu ou memory"));
     }
     let limit = a.get("limit").and_then(Value::as_u64).unwrap_or(10).clamp(1, MAX_TOP as u64) as usize;
-    // só CPU e memória: sem cmd/environ/exe/cwd (segredos)
+    // CPU and memory only: no cmd/environ/exe/cwd (secrets)
     let kind = ProcessRefreshKind::nothing().with_cpu().with_memory();
     let mut s = System::new_with_specifics(
         RefreshKind::nothing().with_cpu(CpuRefreshKind::nothing().with_usage()).with_processes(kind),
@@ -214,7 +214,7 @@ fn top(a: &Value) -> Result<Value, ToolError> {
     Ok(json!({
         "action": "top", "by": by, "limit": limit, "cores": cores,
         "process_count": s.processes().len(),
-        "cpu_percent_note": "100 = um núcleo inteiro (pode passar de 100 em processos multi-thread)",
+        "cpu_percent_note": "100 = one full core (can exceed 100 for multi-threaded processes)",
         "processes": list,
     }))
 }
@@ -239,7 +239,7 @@ fn dur(secs: u64) -> String {
     format!("{}d {}h {}m", secs / 86_400, secs % 86_400 / 3_600, secs % 3_600 / 60)
 }
 
-/// Linha(s) curtas para o agente/usuário; os números exatos ficam no JSON.
+/// Short line(s) for the agent/user; the exact numbers live in the JSON.
 fn summary(v: &Value) -> String {
     match v["action"].as_str().unwrap_or("") {
         "uptime" => format!(
@@ -248,7 +248,7 @@ fn summary(v: &Value) -> String {
             dur(v["uptime_secs"].as_u64().unwrap_or(0)),
             v["load_avg"]["1m"], v["load_avg"]["5m"], v["load_avg"]["15m"],
         ),
-        "cpu" => format!("CPU {}% em {} núcleos", v["usage_percent"], v["cores"]),
+        "cpu" => format!("CPU {}% across {} cores", v["usage_percent"], v["cores"]),
         "memory" => format!(
             "RAM {}% ({} de {}); swap {}%",
             v["used_percent"], gib(&v["used_bytes"]), gib(&v["total_bytes"]), v["swap_used_percent"]
@@ -318,7 +318,7 @@ mod tests {
         for x in d["disks"].as_array().unwrap() {
             assert!(x["total_bytes"].as_u64().unwrap() > 0 && x["used_percent"].as_f64().unwrap() <= 100.0);
         }
-        // no Windows o temp costuma vir em formato curto 8.3 (RUNNER~1), que não casa com o ponto de montagem
+        // on Windows temp usually comes in short 8.3 form (RUNNER~1), which doesn't match the mount point
         #[cfg(not(windows))]
         {
             let tmp = std::env::temp_dir();

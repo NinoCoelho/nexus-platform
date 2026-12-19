@@ -1,4 +1,4 @@
-LEGAL REVIEW REQUIRED — This license is a draft and must be reviewed by qualified software/IP counsel before public release.
+LEGAL REVIEW REQUIRED — This license is a draft and must be reviewed by qualified software/IP counsel. The repository is already public; until review is complete, treat these terms as unvalidated.
 
 # Nexus Community License 1.0 (DRAFT)
 
@@ -61,9 +61,14 @@ d. **Evaluation**: trying Nexus to decide whether to acquire a Commercial
    License (see Section 3).
 e. **Modification** of Nexus, for any of the purposes above.
 
-TODO(LEGAL): Decide whether use by non-profits, charities and governmental
-bodies is "Community Use" or requires a Commercial License. Draft intent:
-not covered unless it fits a)–d).
+**Non-profit and governmental organizations.** Use by non-profit
+organizations, charities and governmental bodies for their own operations is
+not "Community Use" unless it fits (a)–(d) above (for example, an individual
+volunteer's personal use, or an educational institution's teaching). Such
+organizations may evaluate under Section 3 and may request a Commercial
+License. (Owner decision, 2026-12-18.)
+TODO(LEGAL): Confirm wording, and define "educational institution" and
+"personal use" for employees of organizations.
 
 ## 3. Commercial Evaluation
 
@@ -136,9 +141,11 @@ b. the redistribution is itself non-commercial (no fee, no bundling in a
 c. You keep every copyright notice, and mark modified files as changed.
 
 Any other redistribution is Commercial Use under Section 5.
-TODO(LEGAL): Decide whether free redistribution should be allowed at all
-(a recipient being "bound" by this license when no signature is exchanged
-needs counsel's view).
+(Owner decision, 2026-12-18: free, non-commercial redistribution, including
+public forks and mirrors, is intended to be allowed.)
+TODO(LEGAL): Confirm that a recipient is bound by this license when no
+signature is exchanged, and how public forks on code-hosting platforms
+fit this Section.
 
 ## 7. Derivative Works
 
@@ -179,9 +186,14 @@ not been cleared (see docs/legal/IP-RELEASE-CHECKLIST.md).
 ## 11. Termination
 
 This license terminates automatically if You breach it. On termination You
-must stop using Nexus and delete Your copies. TODO(LEGAL): Decide on a
-cure period (for example 30 days after written notice for a first,
-curable breach) and on survival of Sections 8–14 after termination.
+must stop using Nexus and delete Your copies, with this exception: for a
+first breach that can be cured, the license does not terminate if You cure
+the breach within **30 days** after written notice from the Licensor. There
+is no cure period for a repeated breach, or for a willful breach, which
+includes continuing an unlicensed Commercial Use after notice. (Owner
+decision, 2026-12-18.) Sections 8–14 survive termination.
+TODO(LEGAL): Confirm the cure mechanics, the form of notice, and the
+survival clause.
 Termination does not affect licenses already validly granted to others
 who received Nexus from You in compliance with this license.
 
@@ -200,7 +212,12 @@ INCIDENTAL OR CONSEQUENTIAL. TODO(LEGAL): Review caps and exclusions.
 
 ## 14. General
 
-- **Governing law and venue**: TODO(LEGAL): to be defined by counsel.
+- **Governing law and venue**: the laws of the United States and of the
+  State of **[DELAWARE or NEW YORK — TO BE CONFIRMED]**, with the state and
+  federal courts located there as the exclusive venue (owner's preference,
+  2026-12-18). TODO(LEGAL): Counsel to choose the state and to review this
+  choice, given that the Licensor is an individual resident in Brazil, and
+  mandatory consumer or local law that may apply regardless.
 - **Entire agreement and severability**: TODO(LEGAL).
 - **Reservation of rights**: all rights not expressly granted are reserved
   by the Licensor.
@@ -217,4 +234,4 @@ INCIDENTAL OR CONSEQUENTIAL. TODO(LEGAL): Review caps and exclusions.
 Nexus is source-available. It is not open source software.
 Commercial use requires a separate license. See COMMERCIAL.md.
 
-LEGAL REVIEW REQUIRED — This license is a draft and must be reviewed by qualified software/IP counsel before public release.
+LEGAL REVIEW REQUIRED — This license is a draft and must be reviewed by qualified software/IP counsel. The repository is already public; until review is complete, treat these terms as unvalidated.

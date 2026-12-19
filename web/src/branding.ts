@@ -4,7 +4,7 @@
 // Commercial use requires a separate license.
 
 // Marca corporativa (global_settings `branding`, vem em /api/config → host.branding):
-// converte para CSS vars `--brand-*`, com fallback para o tema atual.
+// converts to `--brand-*` CSS vars, with fallback to the current theme.
 
 export interface Branding {
   name?: string;
@@ -14,7 +14,7 @@ export interface Branding {
   updated_at?: string;
 }
 
-/** Padrão exibido no admin ("restaurar padrão"): espelha o tema (tokens.css). */
+/** Default shown in admin ("restore default"): mirrors the theme (tokens.css). */
 export const DEFAULT_BRANDING = {
   name: "",
   logo: null,
@@ -25,7 +25,7 @@ export const DEFAULT_BRANDING = {
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const FAMILY = /^[\w .,'"-]{1,100}$/;
 
-// Fallback = variável do tema vigente, para tela sem marca ficar idêntica à de hoje.
+// Fallback = current theme variable, so a screen without branding looks identical to today.
 const THEME_FALLBACK = {
   primary: "var(--accent)",
   accent: "var(--accent-hover)",

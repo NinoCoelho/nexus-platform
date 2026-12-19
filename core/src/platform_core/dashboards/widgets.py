@@ -7,7 +7,7 @@
 
 ``resolve(type, source, config)`` turns a widget definition into JSON data.
 Only types in ``_HANDLERS`` are *accepted* by the model validator; the rest
-have a stub that answers "não implementado" and stay out of ``ACCEPTED``
+have a stub that answers "not implemented" and stay out of ``ACCEPTED``
 until they get a real handler (move the entry from ``_STUBS`` to ``_HANDLERS``).
 A source is chosen by the dashboard owner and always names vault files by
 vault-relative path (``validate_source``); every path is re-checked at

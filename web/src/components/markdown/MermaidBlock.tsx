@@ -3,7 +3,7 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-/** Diagrama de um bloco ```mermaid. Mermaid é carregado sob demanda (chunk próprio). */
+/** Diagram of a ```mermaid block. Mermaid is loaded on demand (own chunk). */
 import { useEffect, useRef, useState } from "react";
 import { resolvedTheme } from "../../styles/theme";
 import { useT } from "../../i18n";
@@ -24,7 +24,7 @@ function token(name: string, fallback: string): string {
 }
 
 let renderId = 0;
-// mermaid.initialize é global; render() é assíncrono — serializa para não misturar temas.
+// mermaid.initialize is global; render() is async — serialize to avoid mixing themes.
 let queue: Promise<unknown> = Promise.resolve();
 
 function renderDiagram(code: string): Promise<string> {

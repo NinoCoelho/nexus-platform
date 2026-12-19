@@ -5,12 +5,12 @@
 
 import Foundation
 
-/// Normalização do endereço digitado na tela "Conectar ao servidor".
-/// Regras: HTTPS obrigatório; HTTP só para (a) localhost/127.0.0.1/::1, e só em
-/// builds Debug, e (b) a tailnet (`*.ts.net` e IPs 100.64.0.0/10), em qualquer build:
-/// o tráfego da Tailscale já é criptografado de ponta a ponta (WireGuard). O ATS dos
-/// Info.plist abre as mesmas exceções — as duas camadas precisam concordar. Caminho, query e fragmento são descartados:
-/// o app sempre fala com `<origem>/api/...` e `<origem>/auth/...`.
+/// Normalization of the address typed on the "Connect to server" screen.
+/// Rules: HTTPS required; HTTP only for (a) localhost/127.0.0.1/::1, and only in
+/// Debug builds, and (b) the tailnet (`*.ts.net` and IPs 100.64.0.0/10), in any build:
+/// Tailscale traffic is already end-to-end encrypted (WireGuard). The Info.plist
+/// ATS opens the same exceptions — the two layers must agree. Path, query and fragment are discarded:
+/// the app always talks to `<origin>/api/...` and `<origin>/auth/...`.
 enum ServerURL {
     enum Failure: LocalizedError, Equatable {
         case empty
@@ -28,7 +28,7 @@ enum ServerURL {
 
     static let loopbackHosts: Set<String> = ["localhost", "127.0.0.1", "::1"]
 
-    /// Nome MagicDNS (`máquina.tailnet.ts.net`) ou IP de CGNAT da Tailscale (100.64.0.0/10).
+    /// MagicDNS name (`machine.tailnet.ts.net`) or Tailscale CGNAT IP (100.64.0.0/10).
     static func isTailnetHost(_ host: String) -> Bool {
         if host == "ts.net" || host.hasSuffix(".ts.net") { return true }
         let o = host.split(separator: ".").compactMap { Int($0) }
@@ -47,7 +47,7 @@ enum ServerURL {
         guard !trimmed.isEmpty else { throw Failure.empty }
         var text = trimmed
         if !text.contains("://") {
-            // Sem esquema: HTTPS, exceto loopback em Debug (atalho para testes locais).
+            // No scheme: HTTPS, except loopback in Debug (shortcut for local tests).
             let bareHost = text.split(separator: "/").first.map(String.init) ?? text
             let hostOnly = bareHost.split(separator: ":").first.map(String.init) ?? bareHost
             text = (allowLoopbackHTTP && loopbackHosts.contains(hostOnly.lowercased()) ? "http://" : "https://") + text

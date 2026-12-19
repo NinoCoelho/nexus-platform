@@ -57,10 +57,10 @@ def update_board(path: str, updates: dict[str, Any]) -> Board:
 
 
 def _board_stats(board: Board) -> dict[str, Any]:
-    """Resumo barato para os cards da home: totais, por lane, em execução, falhas, atrasados."""
+    """Cheap summary for the home cards: totals, per lane, running, failures, overdue."""
     today = date.today().isoformat()
     cards = [c for lane in board.lanes for c in lane.cards]
-    # a última lane é "concluído" só quando há mais de uma lane
+    # the last lane is "done" only when there is more than one lane
     last = board.lanes[-1] if len(board.lanes) > 1 else None
     done_ids = {id(c) for c in last.cards} if last else set()
     return {

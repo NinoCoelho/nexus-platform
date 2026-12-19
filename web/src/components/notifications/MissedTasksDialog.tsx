@@ -16,7 +16,7 @@ function when(start: string): string {
   return Number.isNaN(d.getTime()) ? start : fmtDateTime(d);
 }
 
-/** Tarefas agendadas que perderam o horário: o usuário escolhe quais reexecutar. */
+/** Scheduled tasks that missed their time: the user chooses which to rerun. */
 export function MissedTasksDialog({ onOpenSession }: { onOpenSession: (id: string) => void }) {
   const { missed } = useNotifications();
   const { t } = useT();
@@ -25,7 +25,7 @@ export function MissedTasksDialog({ onOpenSession }: { onOpenSession: (id: strin
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [running, setRunning] = useState(false);
 
-  // seleciona por padrão tudo que dá para executar, sempre que a lista mudar
+  // selects by default everything that can be run, whenever the list changes
   const ids = runnable.map((e) => e.id).join("|");
   useEffect(() => setSelected(new Set(ids ? ids.split("|") : [])), [ids]);
 
@@ -53,7 +53,7 @@ export function MissedTasksDialog({ onOpenSession }: { onOpenSession: (id: strin
     const failed = chosen.length - ok.length;
     if (ok.length) toast(tr("notifications.missed.running", { n: ok.length }), "success");
     if (failed) toast(tr("notifications.missed.failed", { n: failed }), "error");
-    // dispensa as executadas e as não executáveis; as que falharam continuam na lista
+    // dismisses the executed and non-executable ones; failed ones stay in the list
     missed.dismiss([...ok.map((e) => e.id), ...events.filter((e) => !runnable.includes(e)).map((e) => e.id)]);
     setRunning(false);
     const first = results.find((r) => r.status === "fulfilled" && ok.length === 1);

@@ -1,37 +1,37 @@
 name: release
 
-# Esteira de release do platform (gateway + UI) e gatilho do self-update do
-# servidor Oracle a1 (scripts/server-update.sh resolve a tag v* mais nova via
-# `git fetch origin --tags` — o servidor tem deploy key read-only: git fetch
-# funciona, API de asset de release NÃO; por isso a UI é versionada em uma TAG,
-# nunca em asset).
+# Release pipeline for the platform (gateway + UI) and trigger for the self-update of the
+# Oracle a1 server (scripts/server-update.sh resolves the newest v* tag via
+# `git fetch origin --tags` — the server has a read-only deploy key: git fetch
+# works, the release-asset API does NOT; hence the UI is versioned in a TAG,
+# never in an asset).
 #
-# O problema que isso resolve: web/dist está no .gitignore (não é versionada),
-# mas o gateway a serve em produção. O release commit abaixo faz `git add -f
-# web/dist` (o -f contorna o .gitignore) e a tag anotada v<versão> congela
-# código + dist juntos — é isso que o servidor faz checkout.
+# The problem this solves: web/dist is in .gitignore (not versioned),
+# but the gateway serves it in production. The release commit below runs `git add -f
+# web/dist` (-f bypasses .gitignore) and the annotated tag v<version> freezes
+# code + dist together — that is what the server checks out.
 #
-# Fluxo do job:
-#   1. checkout do main + build da UI (npm ci && npm run build em web/)
+# Job flow:
+#   1. checkout of main + UI build (npm ci && npm run build in web/)
 #   2. release commit: git add -f web/dist + "release: vX.Y.Z (web dist)"
-#   3. tag anotada v<versão> apontando pro release commit, push da tag
-#      (o main NÃO recebe o commit — a tag já o torna alcançável no origin)
-#   4. GitHub Release v<versão> com tarball do código+dist: registro p/ humano.
-#      O servidor NÃO baixa esse asset.
+#   3. annotated tag v<version> pointing at the release commit, tag push
+#      (main does NOT receive the commit — the tag already makes it reachable on origin)
+#   4. GitHub Release v<version> with a code+dist tarball: a record for humans.
+#      The server does NOT download this asset.
 #
-# Disparo: workflow_dispatch — o workflow É quem cria a tag, não há push de tag
-# como gatilho. Reexecutar com a mesma version falha cedo e limpo (a tag já
-# existe), antes de build/commit.
+# Trigger: workflow_dispatch — the workflow IS what creates the tag; there is no tag push
+# as a trigger. Re-running with the same version fails early and cleanly (the tag
+# already exists), before build/commit.
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Versão semver da release (ex.: 0.1.0)"
+        description: "Release semver version (e.g. 0.1.0)"
         required: true
         type: string
 
 permissions:
-  contents: write   # push da tag anotada + criação da GitHub Release
+  contents: write   # push of the annotated tag + GitHub Release creation
 
 jobs:
   release:
@@ -40,44 +40,44 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
-          fetch-depth: 0   # histórico completo: tags anteriores + git log p/ notas
+          fetch-depth: 0   # full history: previous tags + git log for the notes
 
-      - name: Validar versão (semver X.Y.Z)
+      - name: Validate version (semver X.Y.Z)
         env:
           VERSION: ${{ inputs.version }}
         run: |
-          # vem de input humano: validar ANTES de qualquer coisa
+          # comes from human input: validate BEFORE anything else
           printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
-            || { echo "version precisa ser semver X.Y.Z (recebido: '$VERSION')" >&2; exit 1; }
+            || { echo "version must be semver X.Y.Z (received: '$VERSION')" >&2; exit 1; }
           echo "VER=$VERSION" >> "$GITHUB_ENV"
 
-      - name: Reexecução com a mesma versão? (tag já existe → falha limpa)
+      - name: Re-run with the same version? (tag already exists → clean failure)
         run: |
-          # a tag é a fonte da verdade do servidor; se já existe, a release já
-          # saiu — abortar aqui, antes de build/commit/tag, sem deixar nada pela metade
+          # the tag is the server source of truth; if it already exists, the release
+          # is already out — abort here, before build/commit/tag, leaving nothing half-done
           if git rev-parse -q --verify "refs/tags/v$VER" >/dev/null; then
-            echo "tag v$VER já existe — release v$VER já foi publicada; nada a fazer" >&2
+            echo "tag v$VER already exists — release v$VER was already published; nothing to do" >&2
             exit 1
           fi
-          # tag v* anterior (para as notas do git log); vazia na primeira release
+          # previous v* tag (for the git log notes); empty on the first release
           prev="$(git tag --list 'v*' --sort=-v:refname | head -1)"
           echo "PREV_TAG=$prev" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20   # convenção do repo (satellite-linux.yml); vite 6 suporta ^20
+          node-version: 20   # repo convention (satellite-linux.yml); vite 6 supports ^20
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      - name: Build da UI
+      - name: Build UI
         working-directory: web
         run: npm ci && npm run build
 
-      - name: Release commit (web/dist é gitignored → -f obrigatório)
+      - name: Release commit (web/dist is gitignored → -f required)
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -f web/dist   # sem o -f o add ignora: dist está no .gitignore
+          git add -f web/dist   # without -f the add ignores it: dist is in .gitignore
           git commit -m "release: v$VER (web dist)"
 
       - name: Criar e enviar a tag anotada
@@ -85,16 +85,16 @@ jobs:
           git tag -a "v$VER" -m "release v$VER (gateway + web/dist)"
           git push origin "v$VER"
 
-      - name: Notas do git log desde a tag v* anterior
+      - name: Notes from git log since the previous v* tag
         run: |
-          # HEAD~1: exclui o próprio release commit das mudanças
+          # HEAD~1: excludes the release commit itself from the changes
           {
-            echo "Release v$VER do Nexus Platform (gateway + UI)."
+            echo "Nexus Platform release v$VER (gateway + UI)."
             echo
-            echo "O tarball anexo contém código + web/dist (registro p/ humanos;"
-            echo "o self-update do servidor NÃO o baixa — usa git fetch --tags)."
+            echo "The attached tarball contains code + web/dist (a record for humans;"
+            echo "the server self-update does NOT download it — it uses git fetch --tags)."
             echo
-            echo "## Mudanças"
+            echo "## Changes"
             echo
             if [ -n "$PREV_TAG" ]; then
               git log --no-decorate --oneline "$PREV_TAG..HEAD~1" || true
@@ -107,8 +107,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # tarball do código + dist na exata commit taggada (registro p/ humano);
-          # sha256 no padrão do satellite-linux.yml
+          # tarball of code + dist at the exact tagged commit (a record for humans);
+          # sha256 following the satellite-linux.yml convention
           tarball="nexus-platform-v$VER.tar.gz"
           git archive --format=tar.gz --prefix="nexus-platform-v$VER/" -o "$tarball" "v$VER"
           sha256sum "$tarball" > "$tarball.sha256"

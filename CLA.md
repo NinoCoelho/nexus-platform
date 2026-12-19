@@ -78,6 +78,6 @@ There is **no automated CLA system**. Agreement is recorded manually by the
 maintainer (a written confirmation in the pull request, or a signed copy).
 TODO(LEGAL): Define the exact confirmation wording and record-keeping.
 
-Governing law and venue: TODO(LEGAL).
+Governing law and venue: the laws of the United States and of the State of [DELAWARE or NEW YORK — TO BE CONFIRMED], with the courts located there (owner's preference). TODO(LEGAL): Counsel to confirm.
 
 LEGAL REVIEW REQUIRED — This CLA is a draft and must be reviewed by qualified software/IP counsel before accepting external contributions.

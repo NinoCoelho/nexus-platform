@@ -6,14 +6,14 @@ build-backend = "hatchling.build"
 name = "nexus-platform-worker"
 version = "0.1.0"
 license = { text = "Nexus Community License 1.0 (source-available; see LICENSE at the repository root)" }
-description = "Nexus Platform worker (wrapper fino): roda o loop do nexus com HOME redirecionado por usuário"
+description = "Nexus Platform worker (thin wrapper): runs the nexus loop with a per-user redirected HOME"
 requires-python = ">=3.12,<3.14"
 dependencies = [
     "nexus",
 ]
 
 [tool.uv.sources]
-# `nexus` = distribuição do membro `core` do workspace (pivot §5.6).
+# `nexus` = distribution of the workspace `core` member (pivot §5.6).
 nexus = { workspace = true }
 
 [tool.hatch.build.targets.wheel]

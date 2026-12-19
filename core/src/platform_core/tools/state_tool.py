@@ -129,9 +129,9 @@ class StateToolHandler:
         name = args.get("name")
         if not isinstance(name, str) or not name:
             return ToolResult(ok=False, data=None, error="`name` is required")
-        # §14.1 overrides: desligada pelo usuário ≠ indisponível. Mensagem
-        # própria (a skill nem está no catálogo — mas o agente pode ter o nome
-        # de uma sessão antiga; a resposta ensina onde religar).
+        # §14.1 overrides: turned off by the user ≠ unavailable. Own message
+        # (the skill isn't even in the catalog — but the agent may have the name
+        # from an old session; the reply teaches where to turn it back on).
         from ..skills import availability as skill_availability
 
         if skill_availability.is_disabled(name):
@@ -164,7 +164,7 @@ class StateToolHandler:
             from ..skills import active as active_skill
 
             active_skill.note(str(CURRENT_SESSION_ID.get() or ""), skill.runs_on)
-        except Exception:  # best-effort: sem registro o gateway só pergunta
+        except Exception:  # best-effort: without a record the gateway just asks
             pass
         data: dict[str, Any] = {"name": skill.name, "body": skill.body}
         if skill.requires_keys:

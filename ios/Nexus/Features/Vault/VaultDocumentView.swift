@@ -6,9 +6,9 @@
 import SwiftUI
 import QuickLook
 
-/// Arquivos binários do vault (pptx, docx, xlsx, Pages, áudio, vídeo, zip…):
-/// baixa para um arquivo temporário com o nome original e abre no QuickLook,
-/// com botão de compartilhar.
+/// Binary vault files (pptx, docx, xlsx, Pages, audio, video, zip…):
+/// downloads to a temporary file with the original name and opens in QuickLook,
+/// with a share button.
 struct VaultDocumentView: View {
     let path: String
     @Environment(ServerStore.self) private var servers
@@ -49,7 +49,7 @@ struct VaultDocumentView: View {
         do {
             let data = try await c.vaultRawData(path: path)
             guard !data.isEmpty else { error = L10n.tr("(arquivo vazio)"); return }
-            // Pasta única por download: o QuickLook mostra o nome real do arquivo.
+            // One folder per download: QuickLook shows the file's real name.
             let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("vault-docs/\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

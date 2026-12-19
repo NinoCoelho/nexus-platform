@@ -3,14 +3,14 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Seção "MCP" do diálogo de configurações.
+// "MCP" section of the settings dialog.
 //
-// Lista os servidores MCP configurados no worker (status, reconectar), aplica o
-// config.toml sem reiniciar (reload) e atualiza o registro de ferramentas (refresh).
-// Busca os próprios dados: /api/mcp/config (todas as entradas, inclusive desativadas),
-// /api/mcp/servers (estado ao vivo; 503 = nenhum configurado) e a lista curada de
-// sugestões em /api/mcp/recommended. Adicionar/editar/remover/ativar grava o config e
-// recarrega o MCP; "Autorizar" abre o fluxo OAuth num popup.
+// Lists the MCP servers configured in the worker (status, reconnect), applies the
+// config.toml without restarting (reload) and updates the tool registry (refresh).
+// Fetches its own data: /api/mcp/config (all entries, including disabled ones),
+// /api/mcp/servers (live state; 503 = none configured) and the curated list of
+// suggestions at /api/mcp/recommended. Add/edit/remove/enable writes the config and
+// reloads MCP; "Authorize" opens the OAuth flow in a popup.
 
 import { useEffect, useState } from "react";
 import { KeyRound, Pencil, Plug, Plus, RotateCcw, Trash2 } from "lucide-react";
@@ -41,7 +41,7 @@ export function McpSection() {
   const load = async () => {
     try {
       const [sv, rc, cf] = await Promise.all([
-        // 503 = MCP sem nenhum servidor configurado: a seção mostra só as sugestões.
+        // 503 = MCP with no server configured: the section shows only the suggestions.
         api<McpServer[]>("GET", "/api/mcp/servers").catch(() => [] as McpServer[]),
         api<{ recommended: Recommended[] }>("GET", "/api/mcp/recommended"),
         api<{ servers: Record<string, McpEntry> }>("GET", "/api/mcp/config"),
@@ -75,7 +75,7 @@ export function McpSection() {
   const notConfigured = recs.filter((r) => !r.match.some((m) => names.some((n) => n.includes(m.toLowerCase()))));
 
   const authorize = (name: string) => {
-    const popup = openOauthPopup(); // aberto dentro do clique, senão o navegador bloqueia
+    const popup = openOauthPopup(); // opened inside the click, otherwise the browser blocks it
     void act(`auth:${name}`, async () => { await runOauth(name, popup); });
   };
   const toggle = (name: string, enabled: boolean) =>

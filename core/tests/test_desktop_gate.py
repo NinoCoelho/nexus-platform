@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Controle do desktop só com modelo vision: gate do turno + roteamento automático."""
+"""Desktop control only with a vision model: turn gate + automatic routing."""
 
 import json
 
@@ -58,7 +58,7 @@ def test_session_memory_is_bounded():
         desktop_gate.mark_session(f"s{i}")
     assert not desktop_gate.session_uses_desktop("s0")
     assert desktop_gate.session_uses_desktop(f"s{desktop_gate._MAX_SESSIONS + 49}")
-    desktop_gate.mark_session("")  # vazio é ignorado
+    desktop_gate.mark_session("")  # empty is ignored
     assert not desktop_gate.session_uses_desktop("")
 
 
@@ -82,7 +82,7 @@ def test_code_talk_about_screens_is_not_a_desktop_request():
     assert classify_turn(message="fix the login screen component, it renders twice", desktop_enabled=True) != "vision"
 
 
-# ── plataforma: o gateway (flag `vision` da tabela de modelos) é a autoridade ──
+# ── platform: the gateway (`vision` flag of the models table) is the authority ──
 @pytest.mark.parametrize(("chosen", "expected"), [
     ("GLM-Flash", True), ("glm-flash", True), ("GLM+", True), ("GLM", False),
     (None, True), ("auto", True), ("_env/default", True), ("auto:cheapest", True),

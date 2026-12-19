@@ -3,12 +3,12 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""NAIE fase 5 (gateway): classificador de complexidade plugável.
+"""NAIE phase 5 (gateway): pluggable complexity classifier.
 
-Hermético: nenhum modelo real. O ONNX é exercitado com (a) um modelo minúsculo
-montado byte a byte no próprio teste (protobuf do ONNX escrito à mão — o pacote
-`onnx` não é dependência) rodando no onnxruntime de verdade e (b) uma sessão
-falsa injetada pelo seam documentado `OnnxClassifier(session_factory=...)`."""
+Hermetic: no real model. ONNX is exercised with (a) a tiny model
+assembled byte by byte in the test itself (ONNX protobuf written by hand — the `onnx`
+package is not a dependency) running on the real onnxruntime and (b) a
+fake session injected via the documented seam `OnnxClassifier(session_factory=...)`."""
 
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ def _env(monkeypatch: pytest.MonkeyPatch) -> None:
     clf_mod.reset_registry()
 
 
-# ── ONNX minúsculo escrito à mão ─────────────────────────────────────────────
+# ── tiny hand-written ONNX ─────────────────────────────────────────────
 
 
 def _varint(n: int) -> bytes:
@@ -71,11 +71,11 @@ def _varint(n: int) -> bytes:
             return bytes(out)
 
 
-def _ld(num: int, payload: bytes) -> bytes:  # campo length-delimited
+def _ld(num: int, payload: bytes) -> bytes:  # length-delimited field
     return _varint(num << 3 | 2) + _varint(len(payload)) + payload
 
 
-def _vi(num: int, value: int) -> bytes:  # campo varint
+def _vi(num: int, value: int) -> bytes:  # varint field
     return _varint(num << 3) + _varint(value)
 
 
@@ -124,7 +124,7 @@ def _ctx(text: str) -> ClassifierContext:
 
 
 class FakeSession:
-    """Sessão falsa (seam `session_factory`): devolve `outputs` ou executa `fn`."""
+    """Fake session (`session_factory` seam): returns `outputs` or runs `fn`."""
 
     def __init__(self, outputs: Any = None, fn: Any = None) -> None:
         self.outputs, self.fn, self.calls, self.feeds = outputs, fn, 0, []
@@ -139,7 +139,7 @@ class FakeSession:
 
 def _fake_clf(session: FakeSession, tmp_path: Path, **kw: Any) -> OnnxClassifier:
     model = tmp_path / "fake.onnx"
-    model.write_bytes(b"x")  # só precisa existir: a sessão é injetada
+    model.write_bytes(b"x")  # only needs to exist: the session is injected
     kw.setdefault("cache_ttl", 0)
     return OnnxClassifier(
         str(model), input_names=kw.pop("input_names", ("input_ids",)),
@@ -147,7 +147,7 @@ def _fake_clf(session: FakeSession, tmp_path: Path, **kw: Any) -> OnnxClassifier
     )
 
 
-# ── heurístico: paridade com classify_turn ───────────────────────────────────
+# ── heuristic: parity with classify_turn ───────────────────────────────────
 
 _PARITY = [
     SIMPLE,
@@ -164,8 +164,8 @@ _PARITY = [
 
 @pytest.mark.parametrize("messages", _PARITY)
 def test_heuristic_judges_the_select_text_window(messages: list[dict[str, Any]]) -> None:
-    """A heurística julga a MESMA janela do ONNX (select_text), sem o corte de
-    2000 chars, e não mais a conversa inteira."""
+    """The heuristic judges the SAME window as ONNX (select_text), without the
+    2000-char cut, and not the whole conversation."""
     h = HeuristicClassifier()
     assert isinstance(h, TurnClassifier)
     res = h.classify(select_text(messages), context=ClassifierContext(messages))
@@ -236,7 +236,7 @@ def test_select_text_never_includes_tools_or_system() -> None:
     ]
     out = select_text(msgs)
     assert "SEGREDO-SYSTEM" not in out and "SAIDA-FERRAMENTA" not in out and "SAIDA-BLOCO" not in out
-    assert out == "rode isso\ne agora?"  # o assistant sem texto não gera trace
+    assert out == "rode isso\ne agora?"  # an assistant without text produces no trace
 
 
 def test_select_text_edge_cases() -> None:
@@ -260,7 +260,7 @@ def test_onnx_real_model_maps_score_to_tiers_and_keeps_heuristic_domain(tiny_mod
     assert c.loaded and all(r.source == "onnx" for r in got.values())
     assert got["aaaa"].score == pytest.approx(97 / 256, abs=1e-4)
     assert got["aaaa"].version == c.version and got["aaaa"].latency_ms > 0
-    # o domínio é do heurístico, nunca do ONNX
+    # the domain belongs to the heuristic, never to ONNX
     code = "refatore ```x```"
     assert c.classify(code, context=_ctx(code)).domain == "coding"
     assert c.status()["failures"] == 0 and c.status()["avg_latency_ms"] is not None
@@ -268,7 +268,7 @@ def test_onnx_real_model_maps_score_to_tiers_and_keeps_heuristic_domain(tiny_mod
 
 def test_onnx_missing_input_name_falls_back(tiny_model: Path) -> None:
     c = OnnxClassifier(str(tiny_model), input_names=("input_ids", "attention_mask"), cache_ttl=0)
-    r = c.classify("aaaa", context=_ctx("aaaa"))  # o modelo não tem attention_mask
+    r = c.classify("aaaa", context=_ctx("aaaa"))  # the model has no attention_mask
     assert r.source == "heuristic_fallback" and c.failures == 1 and c.last_error
 
 
@@ -287,7 +287,7 @@ def test_onnx_with_tokenizer_json(tmp_path: Path) -> None:
     r = c.classify("ola mundo ola ola", context=_ctx("x"))
     assert r.source == "onnx" and r.tier == "complex"
     feeds = sess.feeds[0]
-    assert feeds["input_ids"].tolist() == [[1, 2, 1]]  # truncado em max_tokens
+    assert feeds["input_ids"].tolist() == [[1, 2, 1]]  # truncated at max_tokens
     assert feeds["attention_mask"].tolist() == [[1, 1, 1]]
     assert feeds["token_type_ids"].tolist() == [[0, 0, 0]]
     assert feeds["input_ids"].dtype == np.int64
@@ -323,11 +323,11 @@ def test_onnx_logits_softmax_expected_tier(tmp_path: Path) -> None:
     assert (r.tier, r.score) == ("advanced", pytest.approx(1.0, abs=1e-6))
     r = mk([0, 0, 0, 0]).classify("t", context=_ctx("t"))  # uniforme: (0+1+2+3)/4/3 = 0.5
     assert (r.tier, r.score) == ("complex", pytest.approx(0.5))
-    # labels reordenados: a classe 0 é "advanced"
+    # reordered labels: class 0 is "advanced"
     c = _fake_clf(FakeSession([[9.0, 0, 0, 0]]), tmp_path, output="logits",
                   labels=("advanced", "complex", "medium", "simple"))
     assert c.classify("t", context=_ctx("t")).tier == "advanced"
-    # labels incompatíveis com o nº de logits → falha → heurístico
+    # labels incompatible with the number of logits → failure → heuristic
     bad = _fake_clf(FakeSession([[1.0, 2.0]]), tmp_path, output="logits")
     assert bad.classify("t", context=_ctx("t")).source == "heuristic_fallback"
 
@@ -414,7 +414,7 @@ def test_circuit_opens_after_five_failures_and_recovers(tmp_path: Path) -> None:
     assert r.source == "heuristic_fallback" and sess.calls == calls and c.failures == FAILURE_THRESHOLD
     now[0] += CIRCUIT_OPEN_SECS - 1
     assert c.circuit_open
-    now[0] += 2  # meio-aberto: uma tentativa; falhou → reabre já na 1ª
+    now[0] += 2  # half-open: one attempt; failed → reopens right on the 1st
     c.classify("y1", context=ClassifierContext(SIMPLE))
     assert sess.calls == calls + 1 and c.circuit_open
     now[0] += CIRCUIT_OPEN_SECS + 1
@@ -434,7 +434,7 @@ def test_success_resets_consecutive_failures(tmp_path: Path) -> None:
     c = _fake_clf(FakeSession(fn=fn), tmp_path)
     for i in range(7):
         c.classify(f"t{i}", context=ClassifierContext(SIMPLE))
-    assert not c.circuit_open  # nunca 5 SEGUIDAS
+    assert not c.circuit_open  # never 5 IN A ROW
 
 
 def test_repeated_text_is_served_from_cache(tmp_path: Path) -> None:
@@ -450,7 +450,7 @@ def test_invalid_output_kind_rejected(tmp_path: Path) -> None:
         OnnxClassifier(str(tmp_path / "m.onnx"), output="softmax")
 
 
-# ── versão (RT-026) ──────────────────────────────────────────────────────────
+# ── version (RT-026) ──────────────────────────────────────────────────────
 
 
 def test_version_changes_with_thresholds_labels_and_artifact(tiny_model: Path) -> None:
@@ -482,7 +482,7 @@ def test_classifier_config_defaults_and_parsing(tmp_path: Path, monkeypatch: pyt
     c = PlatformConfig.load().classifier
     assert (c.implementation, c.model_path, c.tokenizer_path, c.input_names) == ("onnx", "/m/x.onnx", "/m/tokenizer.json", ("ids", "mask"))
     assert (c.output, c.thresholds, c.timeout_ms, c.shadow_compare) == ("logits", (0.1, 0.3, 0.5), 120, True)
-    # limiares fora de ordem e booleano falso-positivo são rejeitados
+    # thresholds out of order and a false-positive boolean are rejected
     bad = ClassifierConfig.from_raw({"thresholds": {"simple": 0.9, "medium": 0.2}, "shadow_compare": "yes"})
     assert bad.thresholds == d.thresholds and bad.shadow_compare is False
 
@@ -538,7 +538,7 @@ def test_columns_added_idempotently_to_an_old_database(tmp_path: Path) -> None:
     assert store.get_session_routing("u", "s", "auto")["classifier_version"] == ""
 
 
-# ── integração no proxy ──────────────────────────────────────────────────────
+# ── integration in the proxy ──────────────────────────────────────────────
 
 
 def _onnx_cfg(model: Path, **kw: Any) -> ClassifierConfig:
@@ -571,7 +571,7 @@ async def test_onnx_failure_serves_heuristic_decision_and_records_it(tmp_path: P
     r = await _call(p, SIMPLE, session=None)
     assert r.status_code == 200
     (row,) = _rows(p)
-    assert (row["tier"], row["model"]) == ("simple", "cheap")  # decisão do heurístico
+    assert (row["tier"], row["model"]) == ("simple", "cheap")  # heuristic decision
     assert row["classifier"] == f"heuristic:{HEURISTIC_VERSION}" and row["classifier_score"] is None
     assert get_runtime(p.config.classifier).status()["failures"] >= 1
 
@@ -586,20 +586,20 @@ async def test_changed_classifier_version_invalidates_affinity_row(tmp_path: Pat
     up = _Up()
     p = _tiered(tmp_path, up)
     await _call(p, SIMPLE)
-    await _call(p, SIMPLE)  # controle: mesma versão → afinidade
+    await _call(p, SIMPLE)  # control: same version → affinity
     assert [r["route_source"] for r in _rows(p)] == ["classified", "affinity"]
     assert up.models == ["cheap", "cheap"]
-    # troca de classificador: a linha guardada (heuristic-1) não vale mais, mesmo
-    # com o tier "ratchet" não tendo subido
+    # classifier swap: the stored row (heuristic-1) is no longer valid, even
+    # with the "ratchet" tier not having risen
     p.config.classifier = _onnx_cfg(tiny_model)
     await _call(p, SIMPLE)
     last = _rows(p)[-1]
     assert last["route_source"] == "classified" and last["model"] == "smart"
     version = get_runtime(p.config.classifier).version
     assert p.store.get_session_routing("u1", "s1", "auto")["classifier_version"] == version
-    await _call(p, SIMPLE)  # versão estável de novo → afinidade
+    await _call(p, SIMPLE)  # stable version again → affinity
     assert _rows(p)[-1]["route_source"] == "affinity"
-    # mudar limiares muda a versão e invalida de novo
+    # changing thresholds changes the version and invalidates again
     p.config.classifier = _onnx_cfg(tiny_model, thresholds=(0.5, 0.6, 0.9))
     await _call(p, SIMPLE)
     assert _rows(p)[-1]["route_source"] == "classified"
@@ -608,7 +608,7 @@ async def test_changed_classifier_version_invalidates_affinity_row(tmp_path: Pat
 async def test_legacy_row_without_version_counts_as_heuristic(tmp_path: Path) -> None:
     p = _tiered(tmp_path, _Up())
     p.store.upsert_session_routing("u1", "s1", "auto", selected_model="smart", tier="complex", domain="general",
-                                   effective_policy="performance")  # linha de antes da fase 5
+                                   effective_policy="performance")  # row from before phase 5
     await _call(p, COMPLEX)
     assert _rows(p)[-1]["route_source"] == "affinity"
 
@@ -622,7 +622,7 @@ async def test_onnx_fallback_turn_does_not_invalidate_affinity(tmp_path: Path, t
     assert rt.served.loaded
     rt.served._session = SimpleNamespace(run=lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("x")))
     await _call(p, [{"role": "user", "content": "outra coisa qualquer"}])  # ONNX falha neste turno
-    assert _rows(p)[-1]["route_source"] == "affinity"  # a versão CONFIGURADA não mudou
+    assert _rows(p)[-1]["route_source"] == "affinity"  # the CONFIGURED version did not change
 
 
 # ── modo sombra ──────────────────────────────────────────────────────────────
@@ -650,17 +650,17 @@ async def test_shadow_compare_records_onnx_tier_without_changing_served_decision
         await _call(plain, msgs, session=None)
         await _call(sh, msgs, session=None)  # 1ª rodada dispara a sombra
         assert _wait(lambda m=msgs: rt.shadow_result(m) is not None)
-        await _call(sh, msgs, session=None)  # 2ª já encontra o resultado pronto
+        await _call(sh, msgs, session=None)  # the 2nd already finds the result ready
         await _call(plain, msgs, session=None)
 
-    assert shadow_up.models == plain_up.models  # modelo servido idêntico
+    assert shadow_up.models == plain_up.models  # served model identical
     ps, ss = _rows(plain), _rows(sh)
     assert [(r["tier"], r["model"], r["policy"]) for r in ss[0::2]] == [(r["tier"], r["model"], r["policy"]) for r in ps[0::2]]
     assert all(r["classifier_shadow_tier"] is None for r in ps)
     done = [r for r in ss if r["classifier_shadow_tier"] is not None]
     assert len(done) >= 2 and all(r["classifier"] == f"heuristic:{HEURISTIC_VERSION}" for r in ss)
     simple_row = next(r for r in ss if r["tier"] == "simple" and r["classifier_shadow_tier"])
-    assert simple_row["classifier_shadow_tier"] == "complex"  # "oi" → 0.42 no modelo de brinquedo
+    assert simple_row["classifier_shadow_tier"] == "complex"  # "oi" → 0.42 in the toy model
     assert simple_row["classifier_shadow_score"] == pytest.approx(108 / 256, abs=1e-4)
 
 
@@ -672,7 +672,7 @@ def test_shadow_queue_is_bounded_and_never_blocks(tmp_path: Path) -> None:
     t0 = time.perf_counter()
     for i in range(clf_mod._SHADOW_QUEUE_MAX + 40):
         rt.classify([{"role": "user", "content": f"pergunta número {i} " * 20}])
-    assert time.perf_counter() - t0 < 2  # nada bloqueou o caminho do pedido
+    assert time.perf_counter() - t0 < 2  # nothing blocked the request path
     assert rt.shadow_dropped > 0
     gate.set()
 
@@ -726,8 +726,8 @@ def test_admin_summary_classifier_shadow_counts(tmp_path: Path) -> None:
     s = p.store
     s.insert_routing_decision(user_id="u1", tier="simple", classifier_tier="simple", classifier_shadow_tier="simple")
     s.insert_routing_decision(user_id="u1", tier="simple", classifier_tier="simple", classifier_shadow_tier="complex")
-    s.insert_routing_decision(user_id="u1", tier="complex", classifier_shadow_tier="complex")  # linha sem classifier_tier
-    s.insert_routing_decision(user_id="u1", tier="simple")  # sem sombra: fora da conta
+    s.insert_routing_decision(user_id="u1", tier="complex", classifier_shadow_tier="complex")  # row without classifier_tier
+    s.insert_routing_decision(user_id="u1", tier="simple")  # no shadow: out of the count
     out = routes_routing.routing_summary(_areq(p), days=7)
     assert out["classifier_shadow"] == {"compared": 3, "agree": 2, "disagree": 1}
     assert out["shadow"] == {"compared": 0, "agree": 0, "disagree": 0} and out["total"] == 4
@@ -773,7 +773,7 @@ def test_benchmark_runs_onnx_when_configured(tmp_path: Path, tiny_model: Path, c
 def test_benchmark_counts_onnx_failures(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     toml = tmp_path / "platform.toml"
     toml.write_text(f'[routing.classifier]\nimplementation = "onnx"\nmodel_path = "{tmp_path}/absent.onnx"\n', encoding="utf-8")
-    assert _bench().main(["--dataset", str(SAMPLE), "--toml", str(toml)]) == 0  # fallback mantém os gates duros
+    assert _bench().main(["--dataset", str(SAMPLE), "--toml", str(toml)]) == 0  # fallback keeps the hard gates
     out = capsys.readouterr().out
     assert "onnx failures=" in out and "onnx failures=0" not in out
 
@@ -784,9 +784,9 @@ def test_benchmark_gates_fire_on_a_wrong_choice(monkeypatch: pytest.MonkeyPatch,
     cheap_cloud = next(c for c in catalog if c.entry.name == "cloud-cheap")
     row = {"id": "x", "category": "general", "messages": [{"role": "user", "content": "oi"}],
            "expected_tier": "simple", "requires": {"local_only": True, "vision": True, "reasoning": True}}
-    # rank correto: nada elegível (sem local com visão) → fail-closed, sem violação
+    # correct rank: nothing eligible (no local with vision) → fail-closed, no violation
     assert bench._violations(row, "simple", "general", catalog) == []
-    # um ranking que escolhesse o cloud barato violaria os três requisitos
+    # a ranking that picked cheap cloud would violate the three requirements
     monkeypatch.setattr(bench, "rank", lambda *_a, **_k: [SimpleNamespace(entry=cheap_cloud.entry, discarded=None)])
     assert bench._violations(row, "simple", "general", catalog) == ["vision", "reasoning", "local_only"]
     assert bench.main(["--dataset", str(SAMPLE), "--toml", "/nonexistent.toml"]) == 1
@@ -806,8 +806,8 @@ def test_benchmark_gates_fire_on_a_wrong_choice(monkeypatch: pytest.MonkeyPatch,
     ],
 )
 def test_standalone_messages_do_not_inherit_context(standalone: str) -> None:
-    """Pedido completo/cumprimento NÃO puxa a conversa anterior: senão um "olá"
-    depois de uma tarefa pesada herdaria a dificuldade dela."""
+    """A complete request/greeting does NOT pull in the previous conversation: otherwise an "olá"
+    after a heavy task would inherit its difficulty."""
     assert not ContextAnalyzer.looks_like_follow_up(standalone)
     msgs = [{"role": "user", "content": "compare ```x``` e analise"},
             {"role": "assistant", "content": "ok"}, {"role": "user", "content": standalone}]
@@ -819,7 +819,7 @@ def test_spanish_follow_up_cues_inherit_context(follow: str) -> None:
     assert ContextAnalyzer.looks_like_follow_up(follow)
 
 
-# ── seletor pelo painel Admin (override em global_settings) ──────────────────
+# ── selector via the Admin panel (override in global_settings) ──────────
 
 
 def _db_file(p: Any) -> Path:
@@ -849,7 +849,7 @@ def test_put_requires_master(tmp_path: Path) -> None:
     [
         {"implementation": "magic"},
         {},
-        {"implementation": "onnx"},  # sem model_path
+        {"implementation": "onnx"},  # without model_path
         {"implementation": "onnx", "model_path": "relativo.onnx"},
         {"implementation": "onnx", "model_path": "/nao/existe.onnx"},
         {"implementation": "heuristic", "timeout_ms": 1},
@@ -892,7 +892,7 @@ def test_put_onnx_switches_classifier_and_delete_restores_toml(tmp_path: Path, t
     assert (st["implementation"], st["source"], st["fallback_active"]) == ("onnx", "panel", False)
     assert st["override"]["model_path"] == str(tiny_model)
     assert clf_mod.effective_classifier_cfg(p).implementation == "onnx"
-    assert p.config.classifier == ClassifierConfig()  # o TOML não foi mutado
+    assert p.config.classifier == ClassifierConfig()  # the TOML was not mutated
     st = routes_routing.reset_classifier(_areq(p))["classifier"]
     assert (st["implementation"], st["source"], st["override"]) == ("heuristic", "toml", None)
     assert p.store.get_global_setting(clf_mod.OVERRIDE_KEY) is None
@@ -908,13 +908,13 @@ def test_put_heuristic_overrides_toml_onnx(tmp_path: Path, tiny_model: Path) -> 
 
 
 def test_override_propagates_to_other_process_after_ttl(tmp_path: Path, tiny_model: Path) -> None:
-    """Dois processos = duas conexões ao mesmo DB: o outro só vê o override
-    depois do TTL (ou do `fresh`); nada de restart."""
+    """Two processes = two connections to the same DB: the other only sees the override
+    after the TTL (or `fresh`); no restart."""
     p = _tiered(tmp_path, _Up())
     other = SimpleNamespace(store=PlatformStore(_db_file(p)), config=p.config)
     assert clf_mod.effective_classifier_cfg(other).implementation == "heuristic"
     _put(p, {"implementation": "onnx", "model_path": str(tiny_model)})
-    assert clf_mod.effective_classifier_cfg(other).implementation == "heuristic"  # ainda no cache
+    assert clf_mod.effective_classifier_cfg(other).implementation == "heuristic"  # still in cache
     other.store._clf_override_cache = (time.monotonic() - 60, None)  # TTL vencido
     assert clf_mod.effective_classifier_cfg(other).implementation == "onnx"
 
@@ -934,7 +934,7 @@ def test_status_reports_fallback_when_configured_model_is_unusable(tmp_path: Pat
     rt.served.last_error = "boom"
     st = routes_routing.routing_status(_areq(p))["classifier"]
     assert st["fallback_active"] is True and st["fallback_reason"] == "boom"
-    assert rt.classify(SIMPLE).label.startswith("heuristic")  # serve o determinístico
+    assert rt.classify(SIMPLE).label.startswith("heuristic")  # serves the deterministic one
 
 
 async def test_gateway_uses_panel_override_and_version_invalidates_affinity(
@@ -957,7 +957,7 @@ async def test_affinity_reason_recorded_and_summarized(tmp_path: Path) -> None:
     p = _tiered(tmp_path, _Up())
     await _call(p, SIMPLE)  # classified
     await _call(p, SIMPLE)  # mensagem nova, mesmo tier
-    await _call(p, TOOL_LOOP)  # loop de ferramentas
+    await _call(p, TOOL_LOOP)  # tool loop
     rows = _rows(p)
     assert [r["route_source"] for r in rows] == ["classified", "affinity", "affinity"]
     assert [r["affinity_reason"] for r in rows] == [None, "same_or_lower_tier", "tool_loop"]

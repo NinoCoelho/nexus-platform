@@ -3,15 +3,15 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Grupos (ex-"planos") + associação usuário→grupo — backend sem migração.
+"""Groups (ex-"plans") + user→group association — backend without migration.
 
-Grupo = registro `plans` (mesmo plan_id) com vocabulário novo e um extra:
-group_skills (enabled=1 concede além do seed; enabled=0 nega). A quota é
-EXCLUSIVAMENTE do grupo — mover o usuário de grupo troca o teto na hora
-(para baixo; folga só no período seguinte). O gate de modelo por grupo
-vive em flags_json {"models": [...]}. Cobertura: CRUD via rotas (incl.
-compat /admin/plans), visibilidade de skills em 3 camadas, associação de
-usuário via PUT /admin/users/{id}, gate de modelo e roundtrip do store.
+Group = `plans` record (same plan_id) with new vocabulary and one extra:
+group_skills (enabled=1 grants beyond the seed; enabled=0 denies). The quota is
+EXCLUSIVELY the group's — moving the user to another group swaps the ceiling at once
+(downward; slack only in the following period). The per-group model gate
+lives in flags_json {"models": [...]}. Coverage: CRUD via routes (incl.
+/admin/plans compat), skills visibility in 3 layers, user
+association via PUT /admin/users/{id}, model gate and store roundtrip.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ NOW = _dt.datetime(2026, 12, 13, 12, 0, tzinfo=_dt.UTC)  # domingo, W50
 SEED = "deep-research,coding-agents,brainstorm"
 
 
-# ── fakes/herméticos ─────────────────────────────────────────────────────────
+# ── fakes/hermetic ─────────────────────────────────────────────────────────
 
 
 class _FakeAuth:
@@ -95,14 +95,14 @@ def _config(
 
 
 def _store(tmp_path: Path) -> PlatformStore:
-    """Grupo g1 (quota 1.00, weekly 25%) + usuário u1 nele."""
+    """Group g1 (quota 1.00, weekly 25%) + user u1 in it."""
     store = PlatformStore(tmp_path / "platform.db")
     store.create_plan("g1", "team", 1.00, 25, 0, 20, "pool")
     store.create_user("u1", "u1@x.com", "h", "user", "g1", str(tmp_path / "home"))
     return store
 
 
-# ── CRUD de grupos (rotas) ───────────────────────────────────────────────────
+# ── group CRUD (routes) ───────────────────────────────────────────────────
 
 
 def test_group_crud_routes(tmp_path: Path) -> None:
@@ -122,7 +122,7 @@ def test_group_crud_routes(tmp_path: Path) -> None:
         created["id"], GroupPatch(quota_monthly_usd=3.0), request
     )
     assert patched["quota_monthly_usd"] == 3.0
-    assert patched["gate_weekly_pct"] == 25  # campo ausente no PATCH fica intocado
+    assert patched["gate_weekly_pct"] == 25  # field absent from the PATCH stays untouched
     assert patched["flags_json"] == created["flags_json"]
 
     with pytest.raises(HTTPException) as exc:
@@ -143,11 +143,11 @@ def test_admin_plans_compat_shares_implementation(tmp_path: Path) -> None:
     )
     assert created["name"] == "legado"
     assert routes_admin.list_plans(request)[0]["id"] == created["id"]
-    # mesmo registro `plans` — visível pela superfície nova
+    # same `plans` record — visible through the new surface
     assert any(g["id"] == created["id"] for g in routes_groups.list_groups_route(request))
 
 
-# ── skills por grupo (rotas + visibilidade em 3 camadas) ─────────────────────
+# ── skills per group (routes + 3-layer visibility) ─────────────────────
 
 
 def test_group_skill_routes(tmp_path: Path) -> None:
@@ -215,7 +215,7 @@ def test_group_rows_are_scoped_to_their_group(tmp_path: Path) -> None:
     assert "pesquisa-web" in _togglable(store, config, "u1")
 
 
-# ── associação usuário→grupo: PUT /admin/users/{id} ─────────────────────────
+# ── user→group association: PUT /admin/users/{id} ─────────────────────────
 
 
 def test_put_user_group_moves_user_and_returns_row(tmp_path: Path) -> None:
@@ -230,10 +230,10 @@ def test_put_user_group_moves_user_and_returns_row(tmp_path: Path) -> None:
     assert row["id"] == "u1"
     assert row["group_id"] == "g2"
     assert row["group_name"] == "enterprise"
-    assert "quota_limit" not in row  # knob individual não existe mais
-    assert store.get_user("u1")["plan_id"] == "g2"  # persistiu
+    assert "quota_limit" not in row  # individual knob no longer exists
+    assert store.get_user("u1")["plan_id"] == "g2"  # persisted
 
-    # idem pela listagem do admin
+    # same via the admin listing
     listed = routes_admin.list_users(request)
     assert listed[0]["group_id"] == "g2" and listed[0]["group_name"] == "enterprise"
 
@@ -250,13 +250,13 @@ def test_put_user_group_validates_user_and_group(tmp_path: Path) -> None:
         routes_groups.put_user_group("u1", UserGroupPayload(group_id="plan-nope"), request)
     assert exc.value.status_code == 404
 
-    # nada mudou nos 404
+    # nothing changed on the 404s
     assert store.get_user("u1")["plan_id"] == "g1"
 
 
 def test_move_group_clamps_ceiling_immediately(tmp_path: Path) -> None:
-    """Mover para grupo mais restritivo abaixa o teto NA HORA: o allowance do
-    período corrente é clampeado, o consumo NÃO migra."""
+    """Moving to a more restrictive group lowers the ceiling RIGHT AWAY: the allowance of the
+    current period is clamped, the consumption does NOT migrate."""
     store = PlatformStore(tmp_path / "platform.db")
     engine = QuotaEngine(store)
     store.create_plan("g1", "team", 1.00, 100, 0, 20, "pool")  # weekly = mensal
@@ -270,15 +270,15 @@ def test_move_group_clamps_ceiling_immediately(tmp_path: Path) -> None:
     routes_groups.put_user_group("u1", UserGroupPayload(group_id="g2"), request)
 
     snap = engine.snapshot("u1", store.get_plan("g2"), NOW)
-    assert snap["allowance_usd"] == pytest.approx(0.50)  # clamp imediato
-    assert snap["consumed_usd"] == pytest.approx(0.40)  # consumo não migra
+    assert snap["allowance_usd"] == pytest.approx(0.50)  # immediate clamp
+    assert snap["consumed_usd"] == pytest.approx(0.40)  # consumption does not migrate
     decision = engine.check_and_reserve("u1", store.get_plan("g2"), 0.20, NOW)
     assert not decision.allowed and decision.gate == "monthly"
 
 
 def test_move_group_loosening_applies_next_period(tmp_path: Path) -> None:
-    """Mover para grupo mais generoso NÃO reabre o mês corrente: allowance é
-    snapshot do período; o mês seguinte nasce no teto do grupo novo."""
+    """Moving to a more generous group does NOT reopen the current month: the allowance is a
+    snapshot of the period; the next month is born at the new group's ceiling."""
     store = PlatformStore(tmp_path / "platform.db")
     engine = QuotaEngine(store)
     store.create_plan("g1", "team", 1.00, 100, 0, 20, "pool")
@@ -290,7 +290,7 @@ def test_move_group_loosening_applies_next_period(tmp_path: Path) -> None:
     engine.reconcile("u1", 0.90, 0.90, model="m", now=NOW)
     routes_groups.put_user_group("u1", UserGroupPayload(group_id="g2"), request)
 
-    # mês corrente: continua no snapshot antigo (1.00, com 0.90 comidos)
+    # current month: stays on the old snapshot (1.00, with 0.90 eaten)
     decision = engine.check_and_reserve("u1", store.get_plan("g2"), 0.20, NOW)
     assert not decision.allowed and decision.gate == "monthly"
 
@@ -340,7 +340,7 @@ def test_revoke_user_sessions_route(tmp_path: Path) -> None:
     request = _request(store)
 
     out = routes_admin.revoke_user_sessions("u1", request)
-    assert out == {"revoked": 2}  # só as ATIVAS
+    assert out == {"revoked": 2}  # only the ACTIVE ones
 
     assert store.get_active_session("s1") is None
     assert store.get_active_session("s2") is None
@@ -351,8 +351,8 @@ def test_revoke_user_sessions_route(tmp_path: Path) -> None:
 
 
 def test_usage_summary_window_filters_by_ts(tmp_path: Path) -> None:
-    """Janela start/end da rota /admin/usage — base do 'uso do mês' no
-    diálogo do usuário."""
+    """Window start/end of the /admin/usage route — basis of the 'month's usage' in the
+    user's dialog."""
     store = PlatformStore(tmp_path / "platform.db")
     store.create_user("u1", "u1@x.com", "h", "user", None, str(tmp_path / "home"))
     store.insert_usage("u1", "llm", "m", 10, 10, 0.10, ts="2026-11-20T00:00:00+00:00")
@@ -364,7 +364,7 @@ def test_usage_summary_window_filters_by_ts(tmp_path: Path) -> None:
     assert month["rows"][0]["calls"] == 1
 
 
-# ── gate de modelo por grupo (flags_json.models) ─────────────────────────────
+# ── per-group model gate (flags_json.models) ─────────────────────────────
 
 
 class _FakeSupervisor:
@@ -442,7 +442,7 @@ async def test_model_gate_denies_model_outside_group_list(tmp_path: Path) -> Non
     assert response.status_code == 403
     body = json.loads(response.body)
     assert body["error"]["code"] == "model_not_allowed"
-    # negado ANTES da quota — nada reservado nem enviado ao upstream
+    # denied BEFORE the quota — nothing reserved nor sent to the upstream
     assert platform.quota.reserved == []
     assert platform.upstream_client.called is False
 
@@ -470,7 +470,7 @@ async def test_model_gate_defaults_to_all_when_flag_absent_or_empty(tmp_path: Pa
         assert response.status_code == 200, flags
 
 
-# ── roundtrip do store ────────────────────────────────────────────────────────
+# ── store roundtrip ────────────────────────────────────────────────────────
 
 
 def test_store_roundtrip(tmp_path: Path) -> None:
@@ -486,15 +486,15 @@ def test_store_roundtrip(tmp_path: Path) -> None:
     assert store.get_group_skills("g1") == {"b": False}
     assert store.get_group_skills("grupo-fantasma") == {}
 
-    # associação usuário→grupo: valida existência dos dois lados
+    # user→group association: validates existence on both sides
     store.create_user("u-x", "u-x@x.com", "h", "user", None, str(tmp_path / "home"))
     assert store.set_user_group("u-x", "g1") is True
     assert store.get_user("u-x")["plan_id"] == "g1"
     assert store.set_user_group("u-x", "plan-nope") is False
     assert store.set_user_group("u-fantasma", "g1") is False
-    assert store.get_user("u-x")["plan_id"] == "g1"  # 404 não altera nada
+    assert store.get_user("u-x")["plan_id"] == "g1"  # 404 changes nothing
 
-    # revoke_all_sessions conta só as ativas
+    # revoke_all_sessions counts only the active ones
     store.create_session("sx1", "u-x", "h1", "2099-01-01T00:00:00+00:00")
     store.create_session("sx2", "u-x", "h2", "2099-01-01T00:00:00+00:00")
     store.revoke_session("sx2")

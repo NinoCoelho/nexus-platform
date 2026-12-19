@@ -3,8 +3,8 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Modelo padrão do modo plano / execução do chat: um de cada, marcar promove, editar o modelo
-não zera o papel, e o seletor do usuário recebe as flags."""
+"""Default model for chat plan mode / execution: one of each, marking promotes, editing the model
+doesn't reset the role, and the user's selector receives the flags."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ def test_roles_are_unique_and_promote(tmp_path: Path) -> None:
     routes_models.patch_model("b", ModelPatch(default_plan=True), request)
     rows = {m["name"]: m for m in routes_models.list_models(request)}
     assert rows["b"]["default_plan"] is True and rows["a"]["default_plan"] is False
-    assert rows["a"]["default_execute"] is True, "o outro papel não é afetado"
+    assert rows["a"]["default_execute"] is True, "the other role is not affected"
     routes_models.patch_model("b", ModelPatch(default_plan=False), request)
     assert not any(m["default_plan"] for m in routes_models.list_models(request))
 

@@ -3,14 +3,14 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Fake upstream OpenAI-compat — ASGI puro, zero deps de server.
+"""Fake OpenAI-compat upstream — pure ASGI, zero server deps.
 
-Prova a injeção de chave: exige exatamente `Authorization: Bearer <key>`; se
-o gateway deixar vazar o token de instância do worker, a chamada falha 401.
+Proves key injection: requires exactly `Authorization: Bearer <key>`; if
+the gateway leaks the worker's instance token, the call fails with 401.
 
-Modo agêntico (`tool_script`): se as messages ainda não contêm um resultado
-de tool (role=tool), emite a tool_call do script (índice = nº de chamadas);
-senão devolve o content final — exercita o loop completo do agente.
+Agentic mode (`tool_script`): if the messages do not yet contain a tool
+result (role=tool), emits the script's tool_call (index = number of calls);
+otherwise returns the final content — exercises the agent's full loop.
 """
 
 from __future__ import annotations
@@ -83,8 +83,8 @@ def make_fake_llm(
 
         step: dict[str, Any] | None = None
         if tool_script and req.get("stream"):
-            # só chamadas agênticas (stream do turno) consomem o script;
-            # a chamada de auto-título (não-stream) não consome passo
+            # only agentic calls (the turn's stream) consume the script;
+            # the auto-title call (non-stream) does not consume a step
             agentic_calls[0] += 1
             idx = min(agentic_calls[0] - 1, len(tool_script) - 1)
             step = tool_script[idx]

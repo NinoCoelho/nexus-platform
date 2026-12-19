@@ -6,7 +6,7 @@
 import SwiftUI
 
 extension Theme {
-    /// Nome de token de tema vindo do engine (nunca hex) → cor dinâmica.
+    /// Theme token name coming from the engine (never hex) → dynamic color.
     static func token(_ name: String?) -> Color {
         switch name {
         case "attention": return attention
@@ -19,8 +19,8 @@ extension Theme {
     }
 }
 
-/// Calendário: grade mensal com pontos por dia + agenda do dia selecionado.
-/// Mostra os eventos de todos os calendários do vault (ou só o de `onlyPath`).
+/// Calendar: monthly grid with dots per day + agenda of the selected day.
+/// Shows the events of all vault calendars (or only the one at `onlyPath`).
 struct CalendarView: View {
     var onlyPath: String? = nil
     @Environment(ServerStore.self) private var servers
@@ -298,7 +298,7 @@ private struct EventSheet: View {
         guard let client = servers.client else { return }
         do {
             if let e = existing {
-                // Recorrentes: mexer em início/fim reescreveria a série — só título/notas/lembrete.
+                // Recurring: changing start/end would rewrite the series — only title/notes/reminder.
                 var p = payload()
                 if e.rrule?.isEmpty == false { p["start"] = nil; p["end"] = nil; p["all_day"] = nil }
                 try await client.calendarPatchEvent(path: e.path ?? calendarPath, id: e.id, patch: p)

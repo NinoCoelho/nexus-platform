@@ -5,7 +5,7 @@
  * Commercial use requires a separate license.
  */
 
-/* Kanban — extensões (diálogos, filtros, DnD, colunas). Só tokens; claro + escuro. */
+/* Kanban — extensions (dialogs, filters, DnD, columns). Tokens only; light + dark. */
 .kbx-spacer { flex: 1; }
 .kbx-pad { padding: var(--space-5) var(--space-6); }
 .kbx-err { margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); font-size: var(--text-sm); }
@@ -89,7 +89,7 @@
 @media (max-width: 620px) { .kbx-filters { padding: 0 var(--space-4); } }
 @media (prefers-reduced-motion: reduce) { .kbx-status.running::before { animation: none; } }
 
-/* Retry de card: selo "falhou" clicável + menu */
+/* Card retry: clickable "failed" badge + menu */
 .kbx-retry { position: relative; display: inline-block; }
 .kbx-retry-btn { border: 0; cursor: pointer; font: inherit; font-size: 11px; }
 .kbx-retry-btn:hover, .kbx-retry-btn:focus-visible { filter: brightness(0.95); outline: 2px solid var(--danger); outline-offset: 1px; }

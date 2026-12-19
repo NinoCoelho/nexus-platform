@@ -1,9 +1,9 @@
-// Parser SSE incremental + leitor por fetch/ReadableStream + um substituto
-// de EventSource que envia `Authorization` (EventSource nativo não envia).
+// Incremental SSE parser + fetch/ReadableStream reader + an EventSource
+// replacement that sends `Authorization` (native EventSource does not).
 //
-// Regras: linhas que começam com ":" são comentários/ping e são ignoradas;
-// frames inválidos (sem `data`, evento sem nome tratável) nunca derrubam o
-// turno — o consumidor decide o que fazer com o JSON; aqui só se entrega.
+// Rules: lines starting with ":" are comments/pings and are ignored;
+// invalid frames (no `data`, event without a usable name) never bring down the
+// turn — the consumer decides what to do with the JSON; here we only deliver.
 
 /** Converte um frame ("event: x\ndata: y") em {event, data, id} ou null. */
 export function parseFrame(frame) {
@@ -12,7 +12,7 @@ export function parseFrame(frame) {
   const data = [];
   for (const raw of frame.split("\n")) {
     const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
-    if (line === "" || line.startsWith(":")) continue; // comentário / ping
+    if (line === "" || line.startsWith(":")) continue; // comment / ping
     const i = line.indexOf(":");
     const field = i === -1 ? line : line.slice(0, i);
     let value = i === -1 ? "" : line.slice(i + 1);
@@ -22,7 +22,7 @@ export function parseFrame(frame) {
     else if (field === "id") id = value;
   }
   if (!data.length) {
-    // Frame sem campos SSE mas com um objeto JSON tipado ({"type": ...}).
+    // Frame without SSE fields but with a typed JSON object ({"type": ...}).
     const loose = frame
       .split("\n")
       .filter((l) => !l.startsWith(":"))
@@ -34,12 +34,12 @@ export function parseFrame(frame) {
         if (obj && typeof obj.type === "string") return { event: obj.type, data: loose, id };
       } catch (_) {}
     }
-    return null; // só comentários, ou frame sem dados
+    return null; // only comments, or frame without data
   }
   return { event, data: data.join("\n"), id };
 }
 
-/** Dados de um evento como objeto; texto não-JSON vira {text}. */
+/** Event data as an object; non-JSON text becomes {text}. */
 export function eventData(ev) {
   try {
     return JSON.parse(ev.data);
@@ -48,7 +48,7 @@ export function eventData(ev) {
   }
 }
 
-/** Parser incremental: push(texto) devolve os eventos completos até agora. */
+/** Incremental parser: push(text) returns the complete events so far. */
 export function createSseParser() {
   let buf = "";
   return {
@@ -65,7 +65,7 @@ export function createSseParser() {
       }
       return out;
     },
-    /** O que sobrou sem linha em branco final (fim de stream). */
+    /** What is left over without a trailing blank line (end of stream). */
     flush() {
       const rest = buf;
       buf = "";
@@ -75,7 +75,7 @@ export function createSseParser() {
   };
 }
 
-/** Lê um corpo de Response como SSE; chama onEvent({event,data,id}). */
+/** Reads a Response body as SSE; calls onEvent({event,data,id}). */
 export async function readSse(res, onEvent) {
   if (!res.body) return;
   const reader = res.body.getReader();
@@ -86,7 +86,7 @@ export async function readSse(res, onEvent) {
       try {
         onEvent(ev);
       } catch (_) {
-        // um handler com defeito não derruba o stream
+        // a faulty handler does not bring down the stream
       }
     }
   };
@@ -100,9 +100,9 @@ export async function readSse(res, onEvent) {
 }
 
 /**
- * EventSource com Bearer: reconecta com atraso crescente. `open(signal)` deve
- * devolver uma Response (o cliente HTTP já injeta o token). 401/403/404
- * encerram sem reconectar (e chamam onclose(status)).
+ * EventSource with Bearer: reconnects with growing delay. `open(signal)` must
+ * return a Response (the HTTP client already injects the token). 401/403/404
+ * end without reconnecting (and call onclose(status)).
  */
 export class AuthEventSource {
   constructor(open, { onclose, retryMs = 1500, maxRetryMs = 15000 } = {}) {

@@ -3,21 +3,21 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Índice de conhecimento (KB global + SharePoint) e a Base de Conhecimento.
+"""Knowledge index (global KB + SharePoint) and the Knowledge Base.
 
-UM índice SQLite/FTS5 (`knowledge.db`, separado dos vaults de usuário) guarda
-documentos de duas fontes:
+ONE SQLite/FTS5 index (`knowledge.db`, separate from the user vaults) holds
+documents from two sources:
 
-  * ``kb``  — arquivos markdown em ``<data_dir>/kb/<espaço>/…`` (escrita por
-    master/kb-editor; LEITURA por grant de grupo no espaço);
-  * ``sp``  — SharePoint (conector Graph); LEITURA só para quem tem, na ACL
-    do documento, alguma das suas identidades Entra (UPN/oid/grupos).
+  * ``kb``  — markdown files in ``<data_dir>/kb/<space>/…`` (written by
+    master/kb-editor; READ by group grant on the space);
+  * ``sp``  — SharePoint (Graph connector); READ only for whoever has, in the
+    document's ACL, any of their Entra identities (UPN/oid/groups).
 
-A autorização é aplicada NA CONSULTA (cláusula SQL do próprio MATCH): nada é
-buscado e filtrado depois — o LIMIT nunca "gasta" linhas que o usuário não
-pode ver e um documento sem grant/ACL é invisível (falha fechada).
+Authorization is applied IN THE QUERY (SQL clause of the MATCH itself): nothing is
+fetched and filtered afterwards — the LIMIT never "spends" rows the user
+cannot see and a document without grant/ACL is invisible (fail closed).
 
-Citação: ``kb://<espaço>/<caminho>.md`` e ``kb://sp/<biblioteca>/<caminho>``.
+Citation: ``kb://<space>/<path>.md`` and ``kb://sp/<library>/<path>``.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ from typing import Any
 
 from .enterprise_store import EnterpriseStore
 
-SP_NS = "sp"  # espaço reservado para o SharePoint no URI kb://
+SP_NS = "sp"  # space reserved for SharePoint in the kb:// URI
 _SPACE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 _CHUNK_CHARS = 1200
 _MAX_DEPTH = 8
@@ -62,7 +62,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS kfts USING fts5(
 
 
 class KbError(Exception):
-    """Erro de domínio da KB; `status` é o HTTP sugerido."""
+    """KB domain error; `status` is the suggested HTTP status."""
 
     def __init__(
         self,
@@ -74,18 +74,18 @@ class KbError(Exception):
     ) -> None:
         super().__init__(message)
         self.status = status
-        self.code = code  # estável p/ a UI traduzir (`err.<code>`); message = fallback em inglês
+        self.code = code  # stable so the UI can translate (`err.<code>`); message = English fallback
         self.params = params or {}
 
 
 @dataclass(frozen=True)
 class Access:
-    """O que um usuário pode ler — calculado por requisição, nunca cacheado."""
+    """What a user can read — computed per request, never cached."""
 
     kb_all: bool = False
     kb_spaces: frozenset[str] = frozenset()
     identities: frozenset[str] = frozenset()  # SharePoint: upn:/oid:/grp:
-    sp_fresh_after: str = ""  # ISO: ACL mais velha que isto não vale ('' = sem expiração)
+    sp_fresh_after: str = ""  # ISO: an ACL older than this is not valid ('' = no expiry)
 
     @property
     def empty(self) -> bool:
@@ -93,14 +93,14 @@ class Access:
 
 
 def chunk_text(text: str, limit: int = _CHUNK_CHARS) -> list[str]:
-    """Quebra por parágrafos (preservando títulos) em blocos de ~limit chars."""
+    """Split by paragraphs (preserving headings) into blocks of ~limit chars."""
     out: list[str] = []
     cur = ""
     for para in re.split(r"\n{2,}", text.strip()):
         para = para.strip()
         if not para:
             continue
-        while len(para) > limit:  # parágrafo gigante: corta em fronteira de espaço
+        while len(para) > limit:  # giant paragraph: cut at a whitespace boundary
             cut = para.rfind(" ", 0, limit)
             cut = cut if cut > limit // 2 else limit
             if cur:
@@ -142,7 +142,7 @@ class KnowledgeIndex:
             self._local.conn = conn
         return conn
 
-    # escrita -----------------------------------------------------------------
+    # write -----------------------------------------------------------------
     def _drop_chunks(self, doc_id: int) -> None:
         for r in self._c.execute("SELECT id FROM kchunks WHERE doc_id=?", (doc_id,)).fetchall():
             self._c.execute("DELETE FROM kfts WHERE rowid=?", (r["id"],))
@@ -153,9 +153,9 @@ class KnowledgeIndex:
         url: str = "", ext_id: str = "", mtime: str = "",
         acl: list[str] | None = None, acl_checked_at: str = "",
     ) -> int:
-        """Reindexa o documento inteiro. Para `sp`, `acl` é OBRIGATÓRIA na
-        chamada (lista vazia = ninguém vê): o chamador nunca indexa sem ter
-        resolvido a ACL."""
+        """Reindexes the whole document. For `sp`, `acl` is REQUIRED in the
+        call (empty list = nobody sees it): the caller never indexes without having
+        resolved the ACL."""
         with self.write_lock:
             c = self._c
             row = c.execute(
@@ -234,7 +234,7 @@ class KnowledgeIndex:
             self.delete_doc_id(int(r["id"]))
         return len(rows)
 
-    # leitura -----------------------------------------------------------------
+    # read -----------------------------------------------------------------
     def find(self, source: str, ns: str, path: str) -> dict[str, Any] | None:
         row = self._c.execute(
             "SELECT * FROM kdocs WHERE source=? AND ns=? AND path=?", (source, ns, path)
@@ -274,7 +274,7 @@ class KnowledgeIndex:
 
     @staticmethod
     def _authz(access: Access, params: list[Any]) -> str:
-        """Cláusula de autorização (alias `d` = kdocs). Sem grants = `0`."""
+        """Authorization clause (alias `d` = kdocs). No grants = `0`."""
         parts: list[str] = []
         if access.kb_all:
             parts.append("d.source='kb'")
@@ -299,7 +299,7 @@ class KnowledgeIndex:
         return "(" + " OR ".join(parts) + ")" if parts else "0"
 
     def readable(self, doc: dict[str, Any], access: Access) -> bool:
-        """Mesma regra da consulta, para leitura direta (kb_read/GET)."""
+        """Same rule as the query, for direct reads (kb_read/GET)."""
         params: list[Any] = [doc["id"]]
         clause = self._authz(access, params)
         row = self._c.execute(
@@ -325,9 +325,9 @@ class KnowledgeIndex:
         return [dict(r) for r in rows]
 
     def search(self, query: str, access: Access, limit: int = 8) -> list[dict[str, Any]]:
-        """Busca híbrida lexical, já autorizada. Três listas (BM25) fundidas
-        por RRF: termos em AND (precisão), termos em OR com prefixo
-        (cobertura) e casamento no título/caminho (boost)."""
+        """Lexical hybrid search, already authorized. Three lists (BM25) fused
+        by RRF: AND terms (precision), OR terms with prefix
+        (coverage) and title/path match (boost)."""
         toks = _tokens(query)
         if not toks or access.empty:
             return []
@@ -343,7 +343,7 @@ class KnowledgeIndex:
             rank = 0
             for hit in ranked:
                 if hit["doc_id"] in seen:
-                    continue  # melhor chunk por documento em cada lista
+                    continue  # best chunk per document in each list
                 seen.add(hit["doc_id"])
                 rank += 1
                 slot = fused.setdefault(hit["doc_id"], {**hit, "rrf": 0.0})
@@ -377,7 +377,7 @@ def make_uri(source: str, ns: str, path: str) -> str:
 
 
 def parse_uri(uri: str) -> tuple[str, str, str]:
-    """`kb://…` → (source, ns, path). Levanta KbError em URI malformada."""
+    """`kb://…` → (source, ns, path). Raises KbError on a malformed URI."""
     if not uri.startswith("kb://"):
         raise KbError("uri must start with kb://", 400, code="kb_uri_scheme")
     rest = uri[5:].split("#", 1)[0].strip("/")
@@ -423,7 +423,7 @@ def title_of(path: str, body: str) -> str:
 
 
 class KnowledgeBase:
-    """Namespace /kb — arquivos + índice + autorização."""
+    """/kb namespace — files + index + authorization."""
 
     def __init__(
         self, root: Path, index: KnowledgeIndex, estore: EnterpriseStore, max_doc_kb: int = 512
@@ -434,7 +434,7 @@ class KnowledgeBase:
         self.max_doc_bytes = max_doc_kb * 1024
         root.mkdir(parents=True, exist_ok=True)
 
-    # autorização -------------------------------------------------------------
+    # authorization -----------------------------------------------------------
     def access_for(self, user: dict[str, Any] | None, sp_max_age_hours: int = 0) -> Access:
         if not user or user.get("status") != "active":
             return Access()
@@ -462,14 +462,14 @@ class KnowledgeBase:
             user and user.get("status") == "active" and user.get("role") in ("master", "kb-editor")
         )
 
-    # arquivos ----------------------------------------------------------------
+    # files ----------------------------------------------------------------
     def _space_dir(self, space: str) -> Path:
         return self.root / clean_space(space)
 
     def _doc_file(self, space: str, path: str) -> Path:
         base = self._space_dir(space).resolve()
         target = (base / clean_doc_path(path)).resolve()
-        if base not in target.parents:  # realpath dentro do espaço (inv. nº 9)
+        if base not in target.parents:  # realpath inside the space (inv. no. 9)
             raise KbError("path outside the space", 400, code="kb_path_outside")
         return target
 
@@ -530,7 +530,7 @@ class KnowledgeBase:
         return {"uri": make_uri("kb", space, rel), "space": space, "path": rel}
 
     def reindex_all(self) -> dict[str, int]:
-        """Boot/manual: o disco é a verdade — adiciona/atualiza/remove."""
+        """Boot/manual: the disk is the truth — adds/updates/removes."""
         seen: set[tuple[str, str]] = set()
         n = 0
         for space in self.spaces():
@@ -554,11 +554,11 @@ class KnowledgeBase:
                     removed += 1
         return {"indexed": n, "removed": removed}
 
-    # leitura autorizada --------------------------------------------------------
+    # authorized read --------------------------------------------------------
     def read(self, uri: str, access: Access) -> dict[str, Any]:
         source, ns, path = parse_uri(uri)
         doc = self.index.find(source, ns, path)
-        # 404 idêntico para "não existe" e "sem permissão": não vaza existência
+        # identical 404 for "doesn't exist" and "no permission": doesn't leak existence
         if doc is None or not self.index.readable(doc, access):
             raise KbError("document not found", 404, code="kb_doc_not_found")
         return {
@@ -587,7 +587,7 @@ class KnowledgeBase:
         ]
 
     def tree(self, access: Access) -> list[dict[str, Any]]:
-        """Espaços que o usuário enxerga, com seus documentos."""
+        """Spaces the user can see, with their documents."""
         visible = self.index.list_visible(access, "kb")
         by_space: dict[str, list[dict[str, Any]]] = {}
         for d in visible:
@@ -603,7 +603,7 @@ class KnowledgeBase:
 
 
 def identities_of(ident: dict[str, Any]) -> set[str]:
-    """Conjunto de identidades Entra de um usuário (chaves de ACL)."""
+    """Set of a user's Entra identities (ACL keys)."""
     out: set[str] = set()
     if ident.get("oid"):
         out.add(f"oid:{str(ident['oid']).lower()}")

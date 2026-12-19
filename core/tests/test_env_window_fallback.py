@@ -3,11 +3,11 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""A janela informada pelo gateway (NEXUS_LLM_CONTEXT_WINDOW) vale para QUALQUER
-nome de modelo que o chat use — não só para o modelo de ambiente "auto".
+"""The window reported by the gateway (NEXUS_LLM_CONTEXT_WINDOW) applies to ANY
+model name the chat uses — not only the "auto" environment model.
 
-Sem isto o anel de contexto mostrava 32K para "GLM+" (nome lógico do gateway)
-e o loop do agente compactava cedo demais.
+Without this the context ring showed 32K for "GLM+" (the gateway's logical name)
+and the agent loop compacted too early.
 """
 
 from __future__ import annotations
@@ -47,14 +47,14 @@ def test_agent_loop_uses_the_same_window(monkeypatch):
 
 
 def test_effective_window_honors_host_for_every_gate(monkeypatch):
-    """precheck, loom/compactor e sessions usam effective_context_window — eles
-    liam 32K para "strategy:*" enquanto o medidor mostrava 200K."""
+    """precheck, loom/compactor and sessions use effective_context_window — they
+    used to read 32K for "strategy:*" while the meter showed 200K."""
     from platform_core.agent.loop.overflow import DEFAULT_FALLBACK_WINDOW, effective_context_window
 
     monkeypatch.setenv("NEXUS_LLM_CONTEXT_WINDOW", "200000")
     assert effective_context_window("strategy:economy") == 200_000
     assert effective_context_window("GLM-Flash") == 200_000
-    # um valor configurado no próprio modelo continua vencendo o do host
+    # a value configured on the model itself still wins over the host one
     assert effective_context_window("strategy:economy", 64_000) == 64_000
     monkeypatch.delenv("NEXUS_LLM_CONTEXT_WINDOW")
     assert effective_context_window("strategy:economy") == DEFAULT_FALLBACK_WINDOW

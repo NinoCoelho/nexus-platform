@@ -35,7 +35,7 @@ function slugify(s: string): string {
   return s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w-]+/g, "_").replace(/^_+|_+$/g, "") || "calendario";
 }
 
-/** `onlyPath`: mostra só esse calendário (usado pelo Vault ao abrir um arquivo calendar-plugin). */
+/** `onlyPath`: shows only that calendar (used by the Vault when opening a calendar-plugin file). */
 export default function Calendar({ onlyPath }: { onlyPath?: string } = {}) {
   const { t } = useT();
   const [mode, setMode] = useState<ViewMode>("month");
@@ -61,7 +61,7 @@ export default function Calendar({ onlyPath }: { onlyPath?: string } = {}) {
     try {
       const list = (await cal.listCalendars()).filter((c) => !onlyPath || c.path === onlyPath);
       setCalendars(list);
-      // migração única: cores antigas do navegador -> engine
+      // one-time migration: old browser colors -> engine
       if (await migrateLegacyColors(list, (p, color) => cal.patchCalendar(p, { color }))) {
         setCalendars((await cal.listCalendars()).filter((c) => !onlyPath || c.path === onlyPath));
       }
@@ -83,7 +83,7 @@ export default function Calendar({ onlyPath }: { onlyPath?: string } = {}) {
   useEffect(() => { void loadCalendars(); }, [loadCalendars]);
   useEffect(() => { void loadEvents(); }, [loadEvents]);
 
-  // O agente/heartbeat também grava nos calendários: recarrega ao mudar no disco.
+  // The agent/heartbeat also writes to the calendars: reload when it changes on disk.
   const reloadRef = useRef({ loadCalendars, loadEvents, paths: new Set<string>() });
   reloadRef.current = { loadCalendars, loadEvents, paths: new Set(calendars.map((c) => c.path)) };
   useEffect(() => {
@@ -122,7 +122,7 @@ export default function Calendar({ onlyPath }: { onlyPath?: string } = {}) {
     setEvModal({ start });
   }, []);
 
-  // Navegação por teclado: ←/→ período, T hoje, D/W/M visão, N novo evento.
+  // Keyboard navigation: ←/→ period, T today, D/W/M view, N new event.
   const modalOpen = evModal !== null || calModal !== null || confirmDeleteEv || confirmDeleteCal;
   useEffect(() => {
     if (modalOpen) return;
@@ -194,7 +194,7 @@ export default function Calendar({ onlyPath }: { onlyPath?: string } = {}) {
         assignee: d.assignee,
         remind_before_min: d.remind_before_min,
       };
-      // "Concluído" numa ocorrência de série vale só para ela; o pai segue agendado.
+      // "Completed" on a series occurrence applies only to it; the parent stays scheduled.
       const occ = target.occurrence_start;
       if (target.rrule && occ) {
         const wasDone = (target.completed_occurrences ?? []).includes(occ);
@@ -234,7 +234,7 @@ export default function Calendar({ onlyPath }: { onlyPath?: string } = {}) {
     }
   }
 
-  /** Arrastar e soltar: só muda o início; o engine preserva a duração. */
+  /** Drag and drop: only changes the start; the engine preserves the duration. */
   async function moveEvent(ref: { path: string; id: string }, when: Date) {
     const ev = events.find((e) => e.path === ref.path && e.id === ref.id);
     if (!ev || ev.rrule) return;
@@ -244,12 +244,12 @@ export default function Calendar({ onlyPath }: { onlyPath?: string } = {}) {
     } else {
       const old = parseEventDate(ev.start);
       const next = new Date(when);
-      // mês: mantém o horário original; semana/dia: usa o horário solto
+      // month: keeps the original time; week/day: uses the dropped time
       if (mode === "month") next.setHours(old.getHours(), old.getMinutes(), 0, 0);
       start = toIsoUtc(next);
     }
     if (start === ev.start) return;
-    // atualização otimista; recarrega logo depois com a verdade do engine
+    // optimistic update; reloads right after with the engine's truth
     setEvents((list) => list.map((e) => (e === ev ? { ...e, start, occurrence_start: undefined } : e)));
     await run(() => cal.patchEvent(ref.path, ref.id, { start }));
     void loadEvents();

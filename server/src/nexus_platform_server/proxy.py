@@ -3,11 +3,11 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""/api/{path} — proxy HTTP/SSE do gateway para o worker do usuário (UDS).
+"""/api/{path} — the gateway's HTTP/SSE proxy to the user's worker (UDS).
 
-O worker roda o app nexus completo (HOME redirecionado); o gateway autentica
-o usuário (JWT/device), garante o worker e repassa o tráfego — chat SSE,
-sessões, vault, tudo. Nenhuma regra de negócio do nexus aqui.
+The worker runs the full nexus app (HOME redirected); the gateway authenticates
+the user (JWT/device), ensures the worker and relays the traffic — chat SSE,
+sessions, vault, everything. No business rules from nexus here.
 """
 
 from __future__ import annotations
@@ -27,17 +27,17 @@ router = APIRouter()
 
 _DROP_REQ = {
     "authorization", "host", "content-length", "connection", "cookie", "accept-encoding",
-    # vem só da conta autenticada (abaixo) — nunca do cliente
+    # comes only from the authenticated account (below) — never from the client
     "x-nexus-lang",
-    # proxies externos (tailscale serve, cloudflared…): o worker rejeita request
-    # com x-forwarded-*/forwarded (401 incondicional — política do motor single-
-    # user). O gateway é o único hop entre browser e worker; header de proxy
-    # externo não vaza pra dentro.
+    # external proxies (tailscale serve, cloudflared…): the worker rejects requests
+    # with x-forwarded-*/forwarded (unconditional 401 — single-user
+    # engine policy). The gateway is the only hop between browser and worker; an external
+    # proxy header does not leak in.
     "x-forwarded-for", "x-forwarded-proto", "x-forwarded-host",
     "x-forwarded-port", "x-forwarded-server", "forwarded",
-    # cloudflared/edge: cf-* e cdn-loop chegam do túnel Cloudflare e
-    # disparam a política "proxy headers -> 401" do worker (cf-ray,
-    # cf-connecting-ip). O gateway continua sendo o único hop autenticado.
+    # cloudflared/edge: cf-* and cdn-loop come from the Cloudflare tunnel and
+    # trigger the worker's "proxy headers -> 401" policy (cf-ray,
+    # cf-connecting-ip). The gateway remains the only authenticated hop.
     "cf-ray", "cf-connecting-ip", "cf-ipcountry", "cf-visitor",
     "cf-warp-tag-id", "cf-worker", "cdn-loop", "true-client-ip", "x-real-ip",
 }
@@ -75,11 +75,11 @@ def _principal(request: Request) -> Principal:
 
 
 def _account_language(platform: Any, user_id: str) -> str | None:
-    """Idioma da conta (``pt|en|es``) ou None (seguir o navegador / falha de leitura)."""
+    """Account language (``pt|en|es``) or None (follow the browser / read failure)."""
     try:
         user = platform.store.get_user(user_id)
-    except Exception:  # noqa: BLE001 - idioma nunca derruba o proxy
-        log.exception("proxy: falha ao ler idioma da conta")
+    except Exception:  # noqa: BLE001 - language never takes the proxy down
+        log.exception("proxy: failed to read the account language")
         return None
     lang = (user or {}).get("language")
     return lang if lang in _ACCOUNT_LANGS else None
@@ -92,10 +92,10 @@ _DELETE_SESSION_RE = re.compile(r"^sessions/([^/]+)/?$")
 def _reset_affinity_if_needed(
     platform: Any, user_id: str, method: str, path: str, status: int
 ) -> None:
-    """Limpar o contexto (ou apagar a sessão) recomeça a conversa: a afinidade de
-    roteamento guardada vem do histórico que acabou de sumir. Sem isto, um
-    "oi" depois de limpar herdaria o modelo caro de um pedido complexo antigo
-    (a catraca nunca rebaixa dentro da sessão)."""
+    """Clearing the context (or deleting the session) restarts the conversation: the stored
+    routing affinity comes from the history that just vanished. Without this, a
+    "hi" after clearing would inherit the expensive model of an old complex request
+    (the ratchet never downgrades within the session)."""
     if not 200 <= status < 300:
         return
     m = None
@@ -117,8 +117,8 @@ async def proxy_to_worker(path: str, request: Request):
     platform = request.app.state.platform
     principal = _principal(request)
     supervisor = platform.supervisor
-    # Limite de corpo ANTES de acordar o worker: Content-Length primeiro,
-    # e a leitura em stream reforça (cliente pode mentir/omitir o header).
+    # Body limit BEFORE waking the worker: Content-Length first,
+    # and the streamed read enforces it (the client may lie about/omit the header).
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > _MAX_BODY:
         return _too_large()
@@ -162,10 +162,10 @@ async def proxy_to_worker(path: str, request: Request):
                     supervisor.touch(handle)
                     yield chunk
             except httpx.TransportError as exc:
-                # O worker caiu no meio do stream (reinício/eviction/crash): os
-                # cabeçalhos já foram enviados, então só dá para encerrar o corpo.
-                # O cliente SSE reconecta sozinho; subir isto ao ASGI só gera
-                # "Exception in ASGI application" a cada reinício forçado.
+                # The worker died mid-stream (restart/eviction/crash): the
+                # headers were already sent, so all we can do is end the body.
+                # The SSE client reconnects on its own; raising this to ASGI only produces
+                # "Exception in ASGI application" on every forced restart.
                 log.info("worker stream ended abruptly (%s): %s", type(exc).__name__, exc)
             finally:
                 with contextlib.suppress(Exception):

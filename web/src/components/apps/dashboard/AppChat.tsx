@@ -4,10 +4,10 @@
 // Commercial use requires a separate license.
 
 /**
- * Bolha de chat flutuante do banco: recolhida vira um botão no canto; aberta,
- * um painel redimensionável com a conversa ligada ao `chat_session_id` do
- * `_data.md`. É o consultor do banco — ações por linha vão para o chat
- * principal, não para cá.
+ * Floating database chat bubble: collapsed it is a button in the corner; open,
+ * a resizable panel with the conversation tied to the `chat_session_id` of
+ * `_data.md`. It is the database consultant — per-row actions go to the main
+ * chat, not here.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MessageSquare, Send, Square, X } from "lucide-react";
@@ -35,8 +35,8 @@ function loadStoredSize(): { w: number; h: number } {
 interface Props {
   folder: string;
   databaseTitle?: string;
-  /** Dispara ao fim de cada turno — o dashboard recarrega o `_data.md` para
-   *  mostrar ações/widgets criados pelo agente. */
+  /** Fires at the end of each turn — the dashboard reloads `_data.md` to
+   *  show actions/widgets created by the agent. */
   onTurnComplete?: () => void;
 }
 
@@ -49,7 +49,7 @@ export default function AppChat({ folder, databaseTitle, onTurnComplete }: Props
   const [size, setSize] = useState(loadStoredSize);
 
   useEffect(() => {
-    try { localStorage.setItem(SIZE_KEY, JSON.stringify(size)); } catch { /* sem storage */ }
+    try { localStorage.setItem(SIZE_KEY, JSON.stringify(size)); } catch { /* no storage */ }
   }, [size]);
 
   const handleResizeStart = useCallback((e: React.MouseEvent) => {

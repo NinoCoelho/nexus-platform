@@ -3,12 +3,12 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! HUD do controle de desktop: uma barra sempre-visível enquanto há sessão ativa, com botão
-//! Parar. É EXCLUÍDA das capturas de tela (o modelo não enxerga a própria barra) e o atalho
-//! global `Ctrl+Alt+Shift+Esc` faz o mesmo que o botão.
+//! Desktop-control HUD: an always-visible bar while there is an active session, with a
+//! Stop button. It is EXCLUDED from screen captures (the model does not see its own bar) and the global
+//! shortcut `Ctrl+Alt+Shift+Esc` does the same as the button.
 //!
-//! Por que não "duplo Esc": registrar Esc globalmente roubaria a tecla de todos os apps e
-//! brigaria com o `key escape` do próprio agente.
+//! Why not "double Esc": registering Esc globally would steal the key from every app and
+//! clash with the agent's own `key escape`.
 
 use crate::core::{Core, UiEvent};
 use crate::tools::desktop;
@@ -20,9 +20,9 @@ const LABEL: &str = "hud";
 const W: f64 = 540.0;
 const H: f64 = 42.0;
 
-/// Para tudo agora: trava as ações, encerra a sessão e atualiza bandeja/HUD.
+/// Stops everything now: locks the actions, ends the session and updates tray/HUD.
 pub fn stop(app: &AppHandle, core: &Arc<Core>) {
-    crate::info!("desktop: parada pedida pelo usuário");
+    crate::info!("desktop: stop requested by the user");
     desktop::halt();
     core.emit(UiEvent::Status);
     sync(app);
@@ -34,26 +34,26 @@ pub fn resume(app: &AppHandle, core: &Arc<Core>) {
     sync(app);
 }
 
-/// Cria/fecha a barra conforme o estado da sessão.
+/// Creates/closes the bar according to the session state.
 pub fn sync(app: &AppHandle) {
     let want = desktop::session_active() && !desktop::is_halted();
     match (want, app.get_webview_window(LABEL)) {
         (true, None) => create(app),
         (false, Some(w)) => {
-            // destroy, não close: não depende de nenhum tratador de CloseRequested.
+            // destroy, not close: does not depend on any CloseRequested handler.
             let _ = w.destroy();
         }
         _ => {}
     }
 }
 
-/// Vigia o relógio da sessão (expira sozinha) e mantém a barra em dia.
+/// Watches the session clock (it expires on its own) and keeps the bar up to date.
 pub fn watch(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         loop {
             tokio::time::sleep(Duration::from_millis(500)).await;
             sync(&app);
-            // Modo ausente expira sozinho: avisa o gateway quando o estado muda.
+            // Away mode expires on its own: tells the gateway when the state changes.
             if let Some(core) = app.try_state::<std::sync::Arc<crate::core::Core>>() {
                 core.sync_away(false);
             }
@@ -78,19 +78,19 @@ fn create(app: &AppHandle) {
         .always_on_top(true)
         .skip_taskbar(true)
         .focused(false)
-        // A barra nunca tem foco: sem isto o 1º clique (que só ativaria o app) é engolido e o
-        // botão Parar parece morto.
+        // The bar never takes focus: without this the 1st click (which would only activate the app) is swallowed and the
+        // Stop button looks dead.
         .accept_first_mouse(true)
         .shadow(true)
         .visible_on_all_workspaces(true)
         .build();
     match built {
         Ok(win) => {
-            // Fora de qualquer captura: sem isso o modelo veria (e poderia clicar) a própria barra.
+            // Outside any capture: without this the model would see (and could click) the bar itself.
             let w2 = win.clone();
             let _ = app.run_on_main_thread(move || exclude_from_capture(&w2));
         }
-        Err(e) => crate::warn!("HUD do desktop não pôde ser criado: {e}"),
+        Err(e) => crate::warn!("desktop HUD could not be created: {e}"),
     }
 }
 
@@ -98,7 +98,7 @@ fn create(app: &AppHandle) {
 pub(crate) fn exclude_from_capture(win: &WebviewWindow) {
     use objc2_app_kit::{NSWindow, NSWindowSharingType};
     if let Ok(p) = win.ns_window() {
-        // SAFETY: ponteiro NSWindow válido, e estamos na main thread (run_on_main_thread).
+        // SAFETY: valid NSWindow pointer, and we are on the main thread (run_on_main_thread).
         unsafe { (*(p as *const NSWindow)).setSharingType(NSWindowSharingType::None) };
     }
 }
@@ -107,7 +107,7 @@ pub(crate) fn exclude_from_capture(win: &WebviewWindow) {
 pub(crate) fn exclude_from_capture(win: &WebviewWindow) {
     const WDA_EXCLUDEFROMCAPTURE: u32 = 0x11;
     if let Ok(h) = win.hwnd() {
-        // SAFETY: HWND válido pertencente a esta janela.
+        // SAFETY: valid HWND belonging to this window.
         unsafe {
             windows_sys::Win32::UI::WindowsAndMessaging::SetWindowDisplayAffinity(h.0 as _, WDA_EXCLUDEFROMCAPTURE);
         }

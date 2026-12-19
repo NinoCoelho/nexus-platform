@@ -4,8 +4,8 @@
 // Commercial use requires a separate license.
 
 /**
- * Recorrência RRULE (FREQ/INTERVAL/BYDAY) — mesmos presets do nexus original,
- * rotulados no idioma corrente. O que o seletor não decodifica vira "personalizado".
+ * RRULE recurrence (FREQ/INTERVAL/BYDAY) — same presets as the original nexus,
+ * labeled in the current language. Whatever the picker cannot decode becomes "custom".
  */
 import { t } from "../../i18n";
 
@@ -22,14 +22,14 @@ export const REPEAT_PRESETS: RepeatPreset[] = ["never", "daily", "weekday", "wee
 
 export const presetLabel = (p: RepeatPreset): string => t(`calendar.repeat.${p}`);
 
-/** Códigos RRULE por índice de `Date.getDay()` (0 = domingo); o rótulo vem do `Intl`. */
+/** RRULE codes by `Date.getDay()` index (0 = Sunday); the label comes from `Intl`. */
 export const WEEKDAY_CODES = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 
 export const FREQS: RepeatFreq[] = ["DAILY", "WEEKLY", "MONTHLY", "YEARLY"];
 
 const FREQ_UNIT = { DAILY: "day", WEEKLY: "week", MONTHLY: "month", YEARLY: "year" } as const;
 
-/** Unidade da frequência ("dia"/"dias"…) concordando com `n`. */
+/** Frequency unit ("day"/"days"…) agreeing with `n`. */
 export const freqLabel = (f: RepeatFreq, n: number): string => t(`calendar.repeat.${FREQ_UNIT[f]}`, { n });
 
 const DEFAULT_CUSTOM: CustomRepeat = { freq: "WEEKLY", interval: 1, byday: [] };
@@ -72,7 +72,7 @@ export function rruleToPreset(rrule: string | null | undefined): { preset: Repea
   return { preset: "custom", custom: { freq, interval, byday } };
 }
 
-/** Rótulo curto para exibir a recorrência de um evento. */
+/** Short label to display an event's recurrence. */
 export function describeRRule(rrule: string | null | undefined): string {
   const { preset, custom } = rruleToPreset(rrule);
   if (preset === "never") return "";

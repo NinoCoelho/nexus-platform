@@ -1,4 +1,9 @@
-//! Modo ausente: pedido de confirmação enviado ao gateway e decisão remota (primeira resposta vale).
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
+//! Away mode: confirmation request sent to the gateway and remote decision (first answer wins).
 
 use nexus_satellite_lib::config::{MemoryStore, Settings};
 use nexus_satellite_lib::core::{ConfirmView, Core, Decision};
@@ -60,12 +65,12 @@ async fn remote_approval_resolves_the_local_confirm_and_closes_the_request() {
     assert_eq!(b["app"], "BBEdit");
     assert!(b["expires_at"].as_str().is_some());
 
-    assert!(!core.resolve_remote("desconhecido", true), "id que não enviamos é ignorado");
+    assert!(!core.resolve_remote("desconhecido", true), "an id we did not send is ignored");
     assert!(core.resolve_remote("a1", true));
     assert_eq!(h.await.unwrap(), Decision::Approve);
     let done = frame(&mut rx, "confirm_remote_done").await;
     assert_eq!(body(&done)["outcome"], "remote_approved");
-    assert!(!core.resolve_remote("a1", true), "decisão repetida não vale");
+    assert!(!core.resolve_remote("a1", true), "a repeated decision does not count");
 }
 
 #[tokio::test]

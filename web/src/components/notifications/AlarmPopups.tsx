@@ -10,7 +10,7 @@ import { useNotifications } from "./NotificationsProvider";
 
 const SNOOZE_MIN = [5, 10, 30];
 
-/** Alarmes do calendário tocando: ficam na tela até confirmar ou adiar. */
+/** Calendar alarms ringing: stay on screen until dismissed or snoozed. */
 export function AlarmPopups() {
   const { alarms } = useNotifications();
   const { t } = useT();

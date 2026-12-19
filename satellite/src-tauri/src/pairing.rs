@@ -3,8 +3,8 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-//! Pareamento: link `nexus://pair?...`, código manual (servidor + código) e
-//! validação do device token SEM consumir a janela de pareamento.
+//! Pairing: `nexus://pair?...` link, manual code (server + code) and
+//! validation of the device token WITHOUT consuming the pairing window.
 
 use crate::auth::Creds;
 use crate::config::normalize_server;
@@ -22,36 +22,36 @@ pub struct PairLink {
     pub device_id: Option<String>,
 }
 
-/// `nexus://pair?gateway=…&token=…&device=…` (também aceita `nexusplatform://`,
-/// emitido pelo card de onboarding, e os apelidos `server`/`code`).
+/// `nexus://pair?gateway=…&token=…&device=…` (also accepts `nexusplatform://`,
+/// emitted by the onboarding card, and the `server`/`code` aliases).
 pub fn parse_deep_link(raw: &str) -> Result<PairLink, String> {
-    let u = url::Url::parse(raw.trim()).map_err(|e| format!("link inválido: {e}"))?;
+    let u = url::Url::parse(raw.trim()).map_err(|e| format!("invalid link: {e}"))?;
     if !matches!(u.scheme(), "nexus" | "nexusplatform") || u.host_str() != Some("pair") {
-        return Err("não é um link de pareamento do Nexus".into());
+        return Err("not a Nexus pairing link".into());
     }
     let q: std::collections::HashMap<_, _> = u.query_pairs().into_owned().collect();
     let get = |keys: &[&str]| keys.iter().find_map(|k| q.get(*k).cloned()).filter(|v| !v.is_empty());
-    let server = get(&["gateway", "server", "servidor"]).ok_or("link sem o endereço do servidor")?;
-    let code = get(&["token", "code", "codigo"]).ok_or("link sem o código de pareamento")?;
+    let server = get(&["gateway", "server", "servidor"]).ok_or("link without the server address")?;
+    let code = get(&["token", "code", "codigo"]).ok_or("link without the pairing code")?;
     Ok(PairLink { server, code, device_id: get(&["device", "device_id"]) })
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum TokenStatus {
     Valid,
-    /// 401/403: token inexistente, expirado ou revogado.
+    /// 401/403: token nonexistent, expired or revoked.
     Invalid,
-    /// Sem rede / 5xx: não dá para afirmar nada.
+    /// No network / 5xx: nothing can be asserted.
     Unknown,
 }
 
 pub struct Whoami {
     pub device_id: String,
     pub name: String,
-    /// Alias do dispositivo (o `target` do agente); vazio = servidor antigo, sem o campo.
+    /// Device alias (the agent's `target`); empty = old server, without the field.
     pub alias: String,
-    /// Idioma da conta, se o servidor informa: `None` = campo ausente (não mexe),
-    /// `Some(None)` = conta sem idioma (seguir o SO), `Some(Some(x))` = idioma da conta.
+    /// Account language, if the server reports it: `None` = field absent (leave untouched),
+    /// `Some(None)` = account without a language (follow the OS), `Some(Some(x))` = the account's language.
     pub language: Option<Option<String>>,
 }
 
@@ -78,8 +78,8 @@ async fn whoami(server: &str, token: &str) -> Result<Whoami, TokenStatus> {
     }
 }
 
-/// Grava o idioma da conta (normalizado para pt/en/es) só se mudou; o `update_settings` já
-/// emite `UiEvent::Status`, o que reconstrói o menu da bandeja e avisa a janela.
+/// Saves the account language (normalized to pt/en/es) only if it changed; `update_settings` already
+/// emits `UiEvent::Status`, which rebuilds the tray menu and notifies the window.
 pub fn apply_account_lang(core: &Core, language: Option<Option<String>>) {
     let Some(l) = language else { return };
     let norm = l.as_deref().and_then(crate::i18n::match_lang).map(|x| x.code().to_string());
@@ -88,10 +88,10 @@ pub fn apply_account_lang(core: &Core, language: Option<Option<String>>) {
     }
 }
 
-/// Depois de conectar: pergunta de novo o idioma da conta (mudou no site → muda aqui).
+/// After connecting: asks again for the account language (changed on the site → changes here).
 pub async fn refresh_account_lang(core: Arc<Core>, server: String, token: String) {
     if let Ok(w) = whoami(&server, &token).await {
-        // o alias muda na web: reflete aqui sem repareamento
+        // the alias changes on the web: reflect it here without re-pairing
         let alias = Some(w.alias).filter(|a| !a.is_empty());
         if alias.is_some() && core.settings().device_alias != alias {
             core.update_settings(|s| s.device_alias = alias);
@@ -107,9 +107,9 @@ fn parse_server_key(v: Option<&Value>) -> Option<ServerKey> {
         .then(|| ServerKey { kid: kid.into(), key: key.into() })
 }
 
-/// Satélite pareado antes do Tier C (ou servidor que passou a assinar depois): busca a chave UMA vez
-/// e a fixa. Só roda sem pin; trocar um pin existente exige parear de novo (senão um servidor
-/// comprometido simplesmente trocaria a chave e anularia a verificação).
+/// Satellite paired before Tier C (or a server that started signing later): fetches the key ONCE
+/// and pins it. Only runs without a pin; replacing an existing pin requires pairing again (otherwise a
+/// compromised server would simply swap the key and defeat the verification).
 pub async fn ensure_server_key(core: &Core, server: &str, access: &str) {
     if core.settings().server_key.is_some() {
         return;
@@ -124,10 +124,10 @@ pub async fn ensure_server_key(core: &Core, server: &str, access: &str) {
         return;
     };
     if !r.status().is_success() {
-        return; // servidor antigo (404): segue sem assinatura em `Auto`
+        return; // old server (404): continues without a signature in `Auto`
     }
     if let Some(k) = parse_server_key(r.json::<Value>().await.ok().as_ref()) {
-        crate::info!("chave do gateway fixada ({})", k.kid);
+        crate::info!("gateway key pinned ({})", k.kid);
         core.update_settings(|s| {
             if s.server_key.is_none() {
                 s.server_key = Some(k);
@@ -136,8 +136,8 @@ pub async fn ensure_server_key(core: &Core, server: &str, access: &str) {
     }
 }
 
-/// Confere a credencial guardada, renovando o access se preciso. `Invalid` só quando o servidor
-/// a recusa de fato (refresh morto, ou access negado mesmo após renovar à força); rede = `Unknown`.
+/// Checks the stored credential, renewing the access if needed. `Invalid` only when the server
+/// actually refuses it (dead refresh, or access denied even after a forced renewal); network = `Unknown`.
 pub async fn verify(core: &Core, server: &str) -> TokenStatus {
     use crate::auth::{access_token, AuthError};
     let tok = match access_token(core, server, false).await {
@@ -148,7 +148,7 @@ pub async fn verify(core: &Core, server: &str) -> TokenStatus {
     match whoami(server, &tok).await {
         Ok(_) => TokenStatus::Valid,
         Err(TokenStatus::Invalid) => {
-            // access negado apesar de parecer válido (relógio torto): uma renovação à força decide
+            // access denied despite looking valid (skewed clock): a forced renewal decides
             match access_token(core, server, true).await {
                 Ok(t2) if t2 != tok => whoami(server, &t2).await.map_or_else(|s| s, |_| TokenStatus::Valid),
                 Ok(_) => TokenStatus::Invalid,
@@ -172,8 +172,8 @@ fn computer_name(lang: Lang) -> String {
         .unwrap_or_else(|| tr(lang, "confirm.thisComputer"))
 }
 
-/// Troca o código de pareamento (uso único, 10 min) pelo token do dispositivo. O token
-/// permanente nunca passa por URL: só volta nesta resposta.
+/// Exchanges the pairing code (single use, 10 min) for the device token. The permanent
+/// token never goes through a URL: it only comes back in this response.
 async fn exchange_code(server: &str, code: &str, name: &str) -> Result<(Creds, Option<ServerKey>), TokenStatus> {
     let r = reqwest::Client::new()
         .post(format!("{server}/satellite/pair"))
@@ -186,7 +186,7 @@ async fn exchange_code(server: &str, code: &str, name: &str) -> Result<(Creds, O
         200 => {
             let v: Value = r.json().await.map_err(|_| TokenStatus::Unknown)?;
             let access = v.get("device_token").and_then(Value::as_str).ok_or(TokenStatus::Unknown)?;
-            // servidor antigo não conhece `refresh`: devolve só o token permanente
+            // old server does not know `refresh`: returns only the permanent token
             let creds = match v.get("refresh_token").and_then(Value::as_str) {
                 Some(r) => Creds::rotating(access, r, v.get("expires_in").and_then(Value::as_i64).unwrap_or(900)),
                 None => Creds::legacy(access),
@@ -198,7 +198,7 @@ async fn exchange_code(server: &str, code: &str, name: &str) -> Result<(Creds, O
     }
 }
 
-/// Troca o código no servidor, valida o token, guarda-o (Keychain) e liga o bridge.
+/// Exchanges the code on the server, validates the token, stores it (Keychain) and turns the bridge on.
 pub async fn pair(core: &Arc<Core>, server: &str, code: &str) -> Result<(), String> {
     let lang = core.lang();
     let server = normalize_server(server, lang)?;
@@ -214,7 +214,7 @@ pub async fn pair(core: &Arc<Core>, server: &str, code: &str) -> Result<(), Stri
     };
     let (creds, server_key) = exchange_code(&server, code, &name).await.map_err(fail)?;
     let who = whoami(&server, &creds.access).await.map_err(fail)?;
-    // Troca de servidor/dispositivo: limpa o token antigo.
+    // Server/device switch: clears the old token.
     if let Some(old) = core.settings().server.filter(|s| *s != server) {
         core.tokens.delete(&old);
     }
@@ -223,20 +223,20 @@ pub async fn pair(core: &Arc<Core>, server: &str, code: &str) -> Result<(), Stri
         s.server = Some(server.clone());
         s.device_id = Some(who.device_id.clone());
         s.device_alias = Some(who.alias.clone()).filter(|a| !a.is_empty());
-        s.server_key = server_key.clone(); // pin da chave que assina os comandos (Tier C)
+        s.server_key = server_key.clone(); // pin of the key that signs commands (Tier C)
         if s.device_name.is_empty() {
             s.device_name = computer_name(lang);
         }
         s.paused = false;
     });
     apply_account_lang(core, who.language.clone());
-    crate::info!("pareado com {server} como {}", who.device_id);
+    crate::info!("paired with {server} as {}", who.device_id);
     core.set_state(ConnState::Disconnected, None);
     core.wake.notify_waiters();
     Ok(())
 }
 
-/// Esquece o pareamento: apaga o token, derruba conexão e confirmações.
+/// Forgets the pairing: deletes the token, drops the connection and confirmations.
 pub fn unpair(core: &Arc<Core>, reason: Option<String>) {
     if let Some(server) = core.settings().server {
         core.tokens.delete(&server);

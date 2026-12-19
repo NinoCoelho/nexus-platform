@@ -87,7 +87,7 @@ class ChatTurnRunner:
     # {"model", "rule"|"signal", "reason"} when routing picked the model,
     # None otherwise. Published on turn_started for UI visibility.
     routing: dict[str, Any] | None = None
-    # Nível de raciocínio pedido pelo cliente (já normalizado); None = sem pedido.
+    # Reasoning level requested by the client (already normalized); None = no request.
     reasoning: str | None = None
     # Chat mode of the turn now running; None => the session's persisted mode
     # (turns without a client request: delegate reports, launcher, resume).
@@ -100,7 +100,7 @@ class ChatTurnRunner:
     # turns when the current turn ends first (``_next_queued``).
     queue: list[QueuedInput] = field(default_factory=list)
     _finalized: bool = False
-    # True quando o `context` de fim de turno já saiu (ver _run).
+    # True once the end-of-turn `context` has been emitted (see _run).
     _context_published: bool = False
     # Cancel-with-rollback: after the cancelled-status persist lands, history
     # is rewritten back to ``pre_turn_history`` so the user's message leaves
@@ -118,8 +118,8 @@ class ChatTurnRunner:
 
     def start(self) -> asyncio.Task[Any]:
         """Spawn the runner as a detached task and register it."""
-        # Última barreira contra a corrida com clear-context (os chamadores
-        # checam antes, mas há awaits entre a checagem e o start).
+        # Last barrier against the race with clear-context (callers
+        # check beforehand, but there are awaits between the check and the start).
         if self.session_id in _clearing:
             raise SessionClearingError(self.session_id)
         # Announce the turn (and its origin) before the first delta so bus
@@ -414,7 +414,7 @@ class ChatTurnRunner:
                 # but the last (the lead's answer vanished from round
                 # fan-outs and bot→bot cascades).
                 self._persist()
-                # Ocupação de contexto ao fim de cada turno (já persistido).
+                # Context occupancy at the end of each turn (already persisted).
                 await self._publish_context()
                 self._context_published = True
                 # Bot→bot cascade: when the settled reply @mentions team
@@ -464,7 +464,7 @@ class ChatTurnRunner:
             except Exception:
                 log.exception("turn persist failed")
             if not self._context_published:
-                # Cancelado/crash: o laço não chegou ao `context` do fim de turno.
+                # Cancelled/crashed: the loop did not reach the end-of-turn `context`.
                 try:
                     await self._publish_context()
                 except Exception:
@@ -624,8 +624,8 @@ class ChatTurnRunner:
                         ))
 
                 elif etype == "compacted":
-                    # `tokens_after` é detalhe interno: alimenta o `context`
-                    # logo abaixo, mas não faz parte do payload público.
+                    # `tokens_after` is an internal detail: it feeds the `context`
+                    # right below, but is not part of the public payload.
                     pub = {k: v for k, v in event.items() if k != "tokens_after"}
                     self._publish(pub)
                     await self._publish_context(event.get("tokens_after"))
@@ -781,15 +781,15 @@ class ChatTurnRunner:
 
 _running_turns: dict[str, ChatTurnRunner] = {}
 
-# Sessões em rotação (clear-context). Um turno não pode começar nelas — o
-# transcript está sendo resumido/arquivado e o histórico novo seria perdido.
-# Só é tocado no event loop (check+add sem await no meio), então um set puro
-# basta.
+# Sessions being rotated (clear-context). A turn cannot start on them — the
+# transcript is being summarized/archived and the new history would be lost.
+# Only touched on the event loop (check+add without an await in between), so a plain set
+# is enough.
 _clearing: set[str] = set()
 
 
 class SessionClearingError(RuntimeError):
-    """Turno recusado: a sessão está sendo rotacionada (clear-context)."""
+    """Turn refused: the session is being rotated (clear-context)."""
 
 
 def is_clearing(session_id: str) -> bool:
@@ -797,7 +797,7 @@ def is_clearing(session_id: str) -> bool:
 
 
 def begin_clearing(session_id: str) -> bool:
-    """Marca a sessão como 'clearing'. False se já estava (outro clear em curso)."""
+    """Marks the session as 'clearing'. False if it already was (another clear in progress)."""
     if session_id in _clearing:
         return False
     _clearing.add(session_id)

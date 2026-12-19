@@ -3,8 +3,8 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Workers ativos por usuário (status do supervisor) — padrão do admin:
-// busca, linha clicável abre o detalhe (pid, streams, idle). Leitura pura.
+// Active workers per user (supervisor status) — admin pattern:
+// search, clickable row opens the detail (pid, streams, idle). Read-only.
 
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../../api";
@@ -26,7 +26,7 @@ export default function WorkersSection({ users }: { users: UserRow[] }) {
 
   async function restart(force: boolean, target: WorkerRow | null = detail) {
     if (!target) return;
-    if (detail === null) setDetail(target); // pede confirmação de "forçar" no diálogo
+    if (detail === null) setDetail(target); // asks for "force" confirmation in the dialog
     setRestarting(true);
     setError("");
     try {

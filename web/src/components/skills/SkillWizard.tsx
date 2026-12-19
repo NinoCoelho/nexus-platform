@@ -3,11 +3,11 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Assistente de criação: descrever → gerar (agente) ou montar modelo → revisar.
+// Creation wizard: describe → generate (agent) or build template → review.
 //
-// "Gerar" usa as rotas do motor: discover (candidatos) → build (sessão do
-// agente, acompanhada por SSE). "Modelo" cria um esqueleto no editor. O passo
-// de revisão abre a skill criada no detalhe/editor do chamador.
+// "Generate" uses the engine routes: discover (candidates) → build (agent
+// session, followed via SSE). "Template" creates a skeleton in the editor. The
+// review step opens the created skill in the caller's detail/editor.
 
 import { useEffect, useRef, useState } from "react";
 
@@ -25,9 +25,9 @@ const COSTS = ["free", "low", "medium", "high"];
 
 type Props = {
   onClose: () => void;
-  /** Skill criada pelo agente — o chamador recarrega e abre para revisão. */
+  /** Skill created by the agent — the caller reloads and opens it for review. */
   onBuilt: (name: string) => void;
-  /** Esqueleto para o editor (revisão manual). */
+  /** Skeleton for the editor (manual review). */
   onScaffold: (form: SkillForm) => void;
 };
 

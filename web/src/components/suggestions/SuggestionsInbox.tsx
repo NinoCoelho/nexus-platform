@@ -13,7 +13,7 @@ import "../../styles/brain.css";
 
 export interface Suggestion { name: string; filename: string; description: string; content: string }
 
-/** Contagem de sugestões pendentes (badge do menu). Falha silenciosa: é só um indicador. */
+/** Count of pending suggestions (menu badge). Silent failure: it is only an indicator. */
 export function useSuggestionCount(active: boolean, refreshKey: unknown): number {
   const [n, setN] = useState(0);
   useEffect(() => {
@@ -28,7 +28,7 @@ export function useSuggestionCount(active: boolean, refreshKey: unknown): number
   return n;
 }
 
-/** Caixa de Sugestões: propostas do agente que dependem de você. Não é memória. */
+/** Suggestions inbox: agent proposals that depend on you. It is not memory. */
 export default function SuggestionsInbox() {
   const { t } = useT();
   const [items, setItems] = useState<Suggestion[] | null>(null);

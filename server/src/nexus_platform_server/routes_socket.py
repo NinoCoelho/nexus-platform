@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""/admin/socket — auditoria da tool ``socket`` executada no gateway. Só master, só leitura."""
+"""/admin/socket — audit of the ``socket`` tool executed on the gateway. Master only, read-only."""
 
 from __future__ import annotations
 

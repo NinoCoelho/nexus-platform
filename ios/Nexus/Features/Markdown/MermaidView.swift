@@ -6,12 +6,12 @@
 import SwiftUI
 import WebKit
 
-/// Ponte para exportar o diagrama já renderizado (PNG) a partir do botão Compartilhar.
+/// Bridge to export the already-rendered diagram (PNG) from the Share button.
 @MainActor
 final class MermaidBox {
     fileprivate weak var webView: WKWebView?
 
-    /// PNG do diagrama (fundo opaco), renderizado dentro da página: SVG → canvas.
+    /// Diagram PNG (opaque background), rendered inside the page: SVG → canvas.
     func png(scale: Double = 3) async -> UIImage? {
         guard let webView else { return nil }
         let result = try? await webView.callAsyncJavaScript(
@@ -21,8 +21,8 @@ final class MermaidBox {
     }
 }
 
-/// Diagrama ```mermaid renderizado offline (mermaid.js empacotado no app) numa WKWebView.
-/// Altura se ajusta ao conteúdo; `interactive` liga o zoom por pinça (tela cheia).
+/// ```mermaid diagram rendered offline (mermaid.js bundled in the app) in a WKWebView.
+/// Height adjusts to the content; `interactive` enables pinch zoom (full screen).
 struct MermaidView: UIViewRepresentable {
     let code: String
     var box: MermaidBox? = nil
@@ -52,7 +52,7 @@ struct MermaidView: UIViewRepresentable {
     func updateUIView(_ web: WKWebView, context: Context) {
         context.coordinator.parent = self
         box?.webView = web
-        // Tema mudou: recarrega com as cores certas.
+        // Theme changed: reload with the right colors.
         if context.coordinator.dark != (scheme == .dark) { context.coordinator.load(into: web, dark: scheme == .dark) }
     }
 
@@ -87,7 +87,7 @@ struct MermaidView: UIViewRepresentable {
             }
         }
 
-        /// Copia mermaid.min.js para o Caches (loadFileURL precisa de um diretório legível junto da página).
+        /// Copies mermaid.min.js to Caches (loadFileURL needs a readable directory next to the page).
         private static func prepareDirectory() -> URL? {
             let fm = FileManager.default
             let dir = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("mermaid", isDirectory: true)
@@ -149,7 +149,7 @@ struct MermaidView: UIViewRepresentable {
     }
 }
 
-/// WKUserContentController retém o handler: este wrapper fraco evita o ciclo com o Coordinator.
+/// WKUserContentController retains the handler: this weak wrapper avoids the cycle with the Coordinator.
 private final class WeakHandler: NSObject, WKScriptMessageHandler {
     weak var target: WKScriptMessageHandler?
     init(_ target: WKScriptMessageHandler) { self.target = target }

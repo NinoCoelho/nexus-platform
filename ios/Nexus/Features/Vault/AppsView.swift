@@ -5,8 +5,8 @@
 
 import SwiftUI
 
-/// Aba "Apps": acesso direto a agenda, quadros e bancos de dados, sem passar
-/// pela árvore do cofre.
+/// "Apps" tab: direct access to calendar, boards and databases, without going
+/// through the vault tree.
 struct AppsView: View {
     enum Section: String, CaseIterable, Identifiable {
         case calendar, boards, databases, dashboards
@@ -28,7 +28,7 @@ struct AppsView: View {
 
     init() {
         #if DEBUG
-        // Só Debug: NEXUS_DEBUG_APPS_SECTION=calendar|boards|databases|dashboards
+        // Debug only: NEXUS_DEBUG_APPS_SECTION=calendar|boards|databases|dashboards
         if let raw = ProcessInfo.processInfo.environment["NEXUS_DEBUG_APPS_SECTION"], let s = Section(rawValue: raw) {
             _section = State(initialValue: s)
         }

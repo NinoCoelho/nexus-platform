@@ -344,10 +344,10 @@ def load() -> NexusConfig:
 
 
 def apply_host_policy(cfg: NexusConfig) -> NexusConfig:
-    """Sobrepõe a config do usuário com a política global do admin (voz, busca, limites).
+    """Overlay the user's config with the admin's global policy (voice, search, limits).
 
-    Só leitura: o resultado nunca deve ir para ``save()`` (o ``config.toml`` do
-    usuário não recebe os valores do admin). Sem política do host → ``cfg``.
+    Read-only: the result must never go to ``save()`` (the user's ``config.toml``
+    does not receive the admin's values). Without a host policy → ``cfg``.
     """
     from . import host_policy
 
@@ -365,7 +365,7 @@ def apply_host_policy(cfg: NexusConfig) -> NexusConfig:
     if tts:
         updates["tts"] = cfg.tts.model_copy(update=tts)
     if not host_policy.feature_allowed("can_voice"):
-        # Grupo sem voz: nenhum TTS nem ack falado, qualquer que seja a config.
+        # Group without voice: no TTS or spoken ack, whatever the config says.
         updates["tts"] = (updates.get("tts") or cfg.tts).model_copy(update={"enabled": False})
 
     search = host_policy.global_section("search")
@@ -385,12 +385,12 @@ def apply_host_policy(cfg: NexusConfig) -> NexusConfig:
     return cfg.model_copy(update=updates) if updates else cfg
 
 
-# compat: nome anterior (só voz)
+# compat: former name (voice only)
 apply_host_voice = apply_host_policy
 
 
 def load_effective() -> NexusConfig:
-    """``load()`` + política global do host (voz). Para caminhos de leitura."""
+    """``load()`` + the host's global policy (voice). For read paths."""
     return apply_host_policy(load())
 
 
@@ -653,7 +653,7 @@ def _parse(raw: dict[str, Any]) -> NexusConfig:
 
 
 def env_llm_tags() -> list[str]:
-    """Tags declaradas pelo gateway em ``NEXUS_LLM_TAGS`` (lista separada por vírgula)."""
+    """Tags declared by the gateway in ``NEXUS_LLM_TAGS`` (comma-separated list)."""
     raw = os.environ.get("NEXUS_LLM_TAGS", "")
     out: list[str] = []
     for t in raw.split(","):
@@ -664,7 +664,7 @@ def env_llm_tags() -> list[str]:
 
 
 def env_llm_context_window() -> int:
-    """Janela de contexto de ``NEXUS_LLM_CONTEXT_WINDOW``; 0 se ausente/inválida/≤0."""
+    """Context window from ``NEXUS_LLM_CONTEXT_WINDOW``; 0 if missing/invalid/≤0."""
     try:
         n = int(os.environ.get("NEXUS_LLM_CONTEXT_WINDOW", "").strip())
     except ValueError:

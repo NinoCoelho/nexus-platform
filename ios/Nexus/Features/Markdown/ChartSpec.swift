@@ -5,8 +5,8 @@
 
 import Foundation
 
-/// Porta Swift de `web/src/components/markdown/chartSpec.ts`: parser do spec de
-/// ```chart (JSON ou YAML simples) + resolução contra a tabela GFM anterior.
+/// Swift port of `web/src/components/markdown/chartSpec.ts`: parser for the
+/// ```chart (JSON or simple YAML) + resolution against the preceding GFM table.
 enum ChartKind: String {
     case bar, stackedBar = "stacked-bar", line, area, pie, scatter
 
@@ -35,7 +35,7 @@ struct ChartSpec {
 }
 
 struct ChartSeriesData {
-    /// `x` + um valor por série (índice = posição em `series`).
+    /// `x` + one value per series (index = position in `series`).
     var rows: [(x: String, values: [Double?])] = []
     var series: [String] = []
 }
@@ -85,7 +85,7 @@ enum ChartParser {
         return s
     }
 
-    // MARK: YAML mínimo
+    // MARK: Minimal YAML
 
     static func scalar(_ raw: String) -> Any {
         let v = raw.trimmingCharacters(in: .whitespaces)
@@ -185,7 +185,7 @@ enum ChartParser {
 
     // MARK: Tabelas
 
-    /// Número tolerante a "1.234,56", "47,0", "+14,4%", "−2,8%".
+    /// Number tolerant of "1.234,56", "47,0", "+14,4%", "−2,8%".
     static func toNumber(_ raw: String?) -> Double? {
         guard let raw else { return nil }
         var s = raw.replacingOccurrences(of: "−", with: "-")
@@ -205,7 +205,7 @@ enum ChartParser {
         return t.headers.firstIndex { $0.trimmingCharacters(in: .whitespaces).lowercased() == n }
     }
 
-    /// Resolve x / y(s) de um spec `from: table` contra a tabela.
+    /// Resolves x / y(s) of a `from: table` spec against the table.
     static func tableSeries(_ spec: ChartSpec, _ t: MdTable) throws -> ChartSeriesData {
         guard let xName = spec.x else { throw ChartError.msg("`x` ausente") }
         guard let xi = col(t, xName) else { throw ChartError.msg("coluna \"\(xName)\" não existe na tabela") }
@@ -242,7 +242,7 @@ enum ChartParser {
         return ChartSeriesData(rows: rows, series: yi.map { t.headers[$0] })
     }
 
-    /// Dados do spec sem tabela (`data:` ou arrays paralelos).
+    /// Spec data without a table (`data:` or parallel arrays).
     static func inlineSeries(_ spec: ChartSpec) -> ChartSeriesData {
         let name = spec.yLabel ?? spec.ySeriesLabel ?? spec.y ?? "Valor"
         var rows: [(x: String, values: [Double?])] = []
@@ -262,7 +262,7 @@ enum ChartParser {
         return ChartSeriesData(rows: rows, series: [name])
     }
 
-    /// Número inteiro sem ".0" (anos em YAML sem aspas viram Double).
+    /// Integer without ".0" (unquoted YAML years become Double).
     static func str(_ v: Any) -> String {
         if let d = v as? Double, d == d.rounded(), abs(d) < 1e15 { return String(Int(d)) }
         return "\(v)"

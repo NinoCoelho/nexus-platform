@@ -3,9 +3,9 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Preferências de interface do usuário (localStorage) — densidade, tamanho
-// de fonte e notificações. Aplicadas ao carregar o módulo, para valerem desde
-// o boot (o diálogo é importado pelo App). Tema vive em styles/theme.ts.
+// User interface preferences (localStorage) — density, font size
+// and notifications. Applied when the module loads, so they hold from
+// boot (the dialog is imported by App). Theme lives in styles/theme.ts.
 
 export type Density = "compact" | "comfortable" | "spacious";
 export type FontSize = "small" | "medium" | "large";
@@ -17,7 +17,7 @@ const NOTIF_KEY = "nxp-notif-prefs";
 const DENSITY_SCALE: Record<Density, number> = { compact: 0.8, comfortable: 1, spacious: 1.2 };
 const FONT_SCALE: Record<FontSize, number> = { small: 0.92, medium: 1, large: 1.12 };
 
-// Valores-base de tokens.css; o override inline escala a partir deles.
+// Base values from tokens.css; the inline override scales from them.
 const SPACE_BASE: Record<string, number> = { "--space-1": 4, "--space-2": 8, "--space-3": 12, "--space-4": 16 };
 const TEXT_BASE: Record<string, number> = {
   "--text-xs": 12, "--text-sm": 13, "--text-base": 14.5, "--text-md": 16,

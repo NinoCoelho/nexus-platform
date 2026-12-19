@@ -3,16 +3,16 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Dashboards publicados — snapshot no gateway (leitores não dependem do worker do dono).
+"""Published dashboards — snapshot on the gateway (readers do not depend on the owner's worker).
 
-Ingestão (worker do dono): ``PUT/DELETE /dashboards-pub/{slug}`` autenticada com o
-token efêmero de instância (``Authorization: Bearer $NEXUS_INSTANCE_TOKEN``, o mesmo
-do proxy LLM — ``supervisor.get_by_token``); exige ``can_dashboards`` no grupo do dono.
+Ingestion (owner's worker): ``PUT/DELETE /dashboards-pub/{slug}`` authenticated with the
+ephemeral instance token (``Authorization: Bearer $NEXUS_INSTANCE_TOKEN``, the same one
+as the LLM proxy — ``supervisor.get_by_token``); requires ``can_dashboards`` on the owner's group.
 
-Leitura: ``GET /dashboards-pub/{slug}`` (+ ``/version`` leve para polling da TV) e
-``GET /d/{slug}`` (SPA). ``public`` não exige auth; ``restricted`` exige sessão e
-pertencimento (usuário, plano/grupo, dono ou master); ``private``/despublicado = 404.
-O slug é permanente: despublicar não o libera para outro dono.
+Reading: ``GET /dashboards-pub/{slug}`` (+ light ``/version`` for TV polling) and
+``GET /d/{slug}`` (SPA). ``public`` requires no auth; ``restricted`` requires a session and
+membership (user, plan/group, owner or master); ``private``/unpublished = 404.
+The slug is permanent: unpublishing does not release it to another owner.
 """
 
 from __future__ import annotations
@@ -39,13 +39,13 @@ _MODES = ("private", "public", "restricted")
 _MAX_BODY = 2 * 1024 * 1024
 _NO_STORE = {"Cache-Control": "no-store"}
 
-# Rate limit simples do acesso público (por IP, janela deslizante em memória).
+# Simple rate limit for public access (per IP, in-memory sliding window).
 _PUBLIC_MAX = 300
 _PUBLIC_WINDOW = 60.0
 _public_hits: dict[str, deque[float]] = {}
 
 
-# Push (SSE): broadcaster em memória por slug (gateway single-process).
+# Push (SSE): in-memory broadcaster per slug (single-process gateway).
 _SSE_PER_SLUG = 200
 _SSE_PER_IP = 20
 _SSE_HEARTBEAT = 20.0
@@ -78,7 +78,7 @@ def _not_found() -> ApiProblem:
 
 
 def _worker_owner(request: Request) -> tuple[Any, str]:
-    """Autentica o worker (token de instância) e confere a flag do grupo do dono."""
+    """Authenticates the worker (instance token) and checks the owner's group flag."""
     platform = _platform(request)
     auth = request.headers.get("authorization", "")
     token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
@@ -127,7 +127,7 @@ async def publish(slug: str, request: Request) -> JSONResponse:
         raise ApiProblem(422, "invalid access mode", code="invalid_access")
     groups = _str_list(access.get("groups"))
     users = _str_list(access.get("users"))
-    # O branding vigente do admin é embutido no publish (o leitor não consulta settings).
+    # The admin's current branding is embedded at publish time (the reader does not query settings).
     branding = platform.store.get_global_setting("branding")
     now = datetime.now(timezone.utc).isoformat()
     updated_at = str(snap.get("updated_at") or now)
@@ -164,7 +164,7 @@ def unpublish(slug: str, request: Request) -> JSONResponse:
 
 
 def _readable_row(request: Request, slug: str) -> dict[str, Any]:
-    """Linha publicada que o requisitante pode ler; senão levanta 404/401/403."""
+    """Published row the requester may read; otherwise raises 404/401/403."""
     platform = _platform(request)
     row = platform.store.get_published_dashboard(slug) if _SLUG_RE.match(slug) else None
     if not row or not row["published"] or row["access"] not in ("public", "restricted"):
@@ -199,8 +199,8 @@ def _sse(event: str, data: dict[str, Any]) -> bytes:
 
 @router.get("/dashboards-pub/{slug}/events")
 async def events(slug: str, request: Request) -> StreamingResponse:
-    """SSE: ``version`` a cada novo snapshot; ``unpublished`` (e fecha) ao despublicar.
-    Mesmo ACL do GET do snapshot (Bearer; o viewer usa fetch-stream, não EventSource)."""
+    """SSE: ``version`` on each new snapshot; ``unpublished`` (and closes) on unpublish.
+    Same ACL as the snapshot GET (Bearer; the viewer uses fetch-stream, not EventSource)."""
     row = _readable_row(request, slug)
     ip = request.client.host if request.client else "?"
     if len(_subs.get(slug, ())) >= _SSE_PER_SLUG or _sse_ip.get(ip, 0) >= _SSE_PER_IP:
@@ -244,10 +244,10 @@ async def events(slug: str, request: Request) -> StreamingResponse:
 def read_dashboard(slug: str, request: Request) -> JSONResponse:
     row = _readable_row(request, slug)
     snap = json.loads(row["snapshot_json"] or "{}")
-    # A lista de grupos/usuários permitidos não vaza para o leitor: só o modo.
+    # The list of allowed groups/users does not leak to the reader: only the mode.
     snap["access"] = {"mode": row["access"]}
     snap["slug"] = slug
-    # Marca vigente: mudanças do admin aparecem sem republicar (cai no embutido).
+    # Current branding: admin changes show up without republishing (falls back to the embedded one).
     snap["branding"] = _platform(request).store.get_global_setting("branding") or snap.get("branding")
     snap["version"] = row["version"]
     snap["updated_at"] = row["updated_at"]
@@ -256,8 +256,8 @@ def read_dashboard(slug: str, request: Request) -> JSONResponse:
 
 @router.get("/d/{slug}", include_in_schema=False)
 def dashboard_page(slug: str, request: Request) -> FileResponse:
-    """SPA. Não decide acesso (o navegador não envia Bearer em navegação): o JSON
-    decide, e a SPA redireciona ao login em 401 e volta a este mesmo endereço."""
+    """SPA. Does not decide access (the browser sends no Bearer on navigation): the JSON
+    decides, and the SPA redirects to login on 401 and returns to this same address."""
     web_dist = _platform(request).config.web_dist_dir
     if web_dist is None or not (web_dist / "index.html").is_file():
         raise _not_found()

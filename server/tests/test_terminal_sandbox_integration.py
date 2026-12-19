@@ -3,9 +3,9 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Isolamento do sandbox com Docker REAL — pulado sem Docker ou sem a imagem.
+"""Sandbox isolation with REAL Docker — skipped without Docker or without the image.
 
-Build da imagem:  docker build -t nexus-terminal:latest server/terminal-image
+Image build:  docker build -t nexus-terminal:latest server/terminal-image
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ def _docker_ready() -> bool:
         return False
 
 
-pytestmark = pytest.mark.skipif(not _docker_ready(), reason="docker ou imagem nexus-terminal ausente")
+pytestmark = pytest.mark.skipif(not _docker_ready(), reason="docker or nexus-terminal image missing")
 
 
 async def _run(sb, tmp_path, command, op, timeout_s=20, **policy):
@@ -61,15 +61,15 @@ async def test_isolation_with_real_docker(tmp_path: Path):
         assert "Read-only file system" in r.stdout and "rc=1" in r.stdout
         assert (await _run(sb, tmp_path, "touch /tmp/ok && echo ok", "i3")).stdout.strip() == "ok"
 
-        # não enxerga o host: sem /Users, sem home de outro usuário, sem socket do Docker
+        # does not see the host: no /Users, no other user's home, no Docker socket
         r = await _run(sb, tmp_path, "ls /Users /var/run/docker.sock /run/docker.sock 2>&1", "i4")
         assert r.stdout.count("No such file or directory") == 3
 
-        # rede desligada por padrão
+        # network disabled by default
         r = await _run(sb, tmp_path, "curl -m 4 -sS https://example.com 2>&1", "i5")
         assert "Could not resolve host" in r.stdout
 
-        # nenhuma capability efetiva; limites do plano aplicados no cgroup
+        # no effective capability; plan limits applied in the cgroup
         r = await _run(sb, tmp_path, "grep CapEff /proc/self/status; cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/pids.max", "i6")
         lines = r.stdout.split()
         assert lines[1] == "0000000000000000" and lines[2] == str(512 * 1024 * 1024) and lines[3] == "256"
@@ -85,7 +85,7 @@ async def test_timeout_kills_the_whole_tree_and_cancel_works(tmp_path: Path):
                              policy=TerminalPolicy(timeout_s=2))
         assert slow.timed_out and not slow.ok
         left = await _run(sb, tmp_path, "pgrep -f '[s]leep 123' | wc -l", "t2")
-        assert left.stdout.strip() == "0"  # `[s]` evita casar com a própria linha do pgrep
+        assert left.stdout.strip() == "0"  # `[s]` avoids matching pgrep's own line
 
         task = asyncio.create_task(_run(sb, tmp_path, "sleep 77; echo nao-imprime", "t3", timeout_s=60))
         await asyncio.sleep(1.5)
@@ -136,7 +136,7 @@ async def test_jobs_with_real_docker(tmp_path: Path):
     sb = TerminalSandbox(image=IMAGE)
     pol = TerminalPolicy(max_jobs=2, job_timeout_s=60)
     try:
-        # serviço de verdade: roda em segundo plano, loga, é reanexado pelo cursor, e é parado
+        # real service: runs in the background, logs, is reattached by cursor, and is stopped
         job = await sb.start_job(user_id="inttest", cwd=None, workspace=tmp_path / "ws", policy=pol,
                                  command="i=0; while true; do echo tick $i; i=$((i+1)); sleep 0.2; done")
         jid = job["job_id"]
@@ -145,20 +145,20 @@ async def test_jobs_with_real_docker(tmp_path: Path):
         assert first["state"] == "running" and first["output"].startswith("tick 0\n")
         await asyncio.sleep(0.8)
         more = await sb.job_logs("inttest", jid, since=first["next_since"])
-        assert more["output"] and not more["output"].startswith("tick 0\n")  # só o que veio depois
+        assert more["output"] and not more["output"].startswith("tick 0\n")  # only what came afterwards
         assert more["next_since"] > first["next_since"]
         assert (await sb.list_jobs("inttest"))[0]["job_id"] == jid
 
-        # outro usuário não enxerga nem para o job
+        # another user does not see the job either
         with pytest.raises(KeyError):
             await sb.stop_job("outro", jid)
 
         stopped = await sb.stop_job("inttest", jid)
         assert stopped["state"] == "stopped"
         left = await _run(sb, tmp_path, "pgrep -f '[w]hile true' | wc -l", "j1")
-        assert left.stdout.strip() == "0"  # a árvore inteira morreu
+        assert left.stdout.strip() == "0"  # the whole tree died
 
-        # o comando vai por env: aspas, $ e ; não escapam do wrapper; o exit code é registrado
+        # the command goes via env: quotes, $ and ; do not escape the wrapper; the exit code is recorded
         quirky = await sb.start_job(user_id="inttest", cwd=None, workspace=tmp_path / "ws", policy=pol,
                                     command="echo \"a b\" 'c' $HOME; echo \"$((6*7))\"; exit 3")
         await asyncio.sleep(1.0)
@@ -166,7 +166,7 @@ async def test_jobs_with_real_docker(tmp_path: Path):
         assert res["output"] == "a b c /workspace\n42\n"
         assert res["state"] == "finished" and res["exit_code"] == 3
 
-        # o timeout do job encerra o serviço sozinho
+        # the job's timeout ends the service on its own
         short = await sb.start_job(user_id="inttest", cwd=None, workspace=tmp_path / "ws",
                                    policy=TerminalPolicy(max_jobs=2, job_timeout_s=2), command="sleep 60")
         await asyncio.sleep(4.5)
@@ -177,7 +177,7 @@ async def test_jobs_with_real_docker(tmp_path: Path):
 
 
 async def test_filtered_network_with_real_docker(tmp_path: Path):
-    """Rede interna + sidecar: só a lista passa; bypass direto e SSRF são barrados."""
+    """Internal network + sidecar: only the list passes; direct bypass and SSRF are blocked."""
     import json as _json
 
     sb = TerminalSandbox(image=IMAGE, egress_dir=tmp_path / "egress")
@@ -192,27 +192,27 @@ async def test_filtered_network_with_real_docker(tmp_path: Path):
         assert ok.stdout.strip() == "200", (ok.stdout, ok.stderr)
 
         denied = await sh("curl -sS -m 15 -o /dev/null https://www.wikipedia.org 2>&1; echo rc=$?", "e2")
-        assert "403" in denied.stdout and "rc=0" not in denied.stdout  # CONNECT recusado pelo proxy
+        assert "403" in denied.stdout and "rc=0" not in denied.stdout  # CONNECT refused by the proxy
 
-        # contornar o proxy não funciona: a rede é interna (sem DNS/rota para fora)
+        # bypassing the proxy does not work: the network is internal (no DNS/route to the outside)
         bypass = await sh("curl --noproxy '*' -sS -m 6 https://example.com 2>&1; echo rc=$?", "e3")
         assert "rc=0" not in bypass.stdout
         by_ip = await sh("curl --noproxy '*' -sS -m 6 -k https://93.184.216.34 2>&1; echo rc=$?", "e4")
         assert "rc=0" not in by_ip.stdout
-        # nem o gateway (host) nem outros contêineres são alcançáveis direto
+        # neither the gateway (host) nor other containers are directly reachable
         host = await sh("curl --noproxy '*' -sS -m 5 http://host.docker.internal:18900/healthz 2>&1; echo rc=$?", "e5")
         assert "rc=0" not in host.stdout
-        # o sandbox não enxerga as regras (nem o token dos outros)
+        # the sandbox does not see the rules (nor other users' tokens)
         assert "No such file" in (await sh("ls /egress 2>&1", "e6")).stdout
 
-        # SSRF: mesmo se o admin listar destinos internos, o proxy não conecta
+        # SSRF: even if the admin lists internal destinations, the proxy does not connect
         ssrf = TerminalPolicy(egress_allow=("172.17.0.1:*", "localhost:*", "169.254.169.254:*", "host.docker.internal:*"))
         for i, url in enumerate(("http://172.17.0.1:18900/healthz", "http://localhost:18900/", "http://169.254.169.254/")):
             r = await sh(f"curl -sS -m 8 -o /dev/null -w '%{{http_code}}' {url} 2>&1; echo rc=$?", f"s{i}", ssrf, "egssrf")
-            # http:// ⇒ o proxy responde 403 como resposta HTTP (curl sai com 0 mas o código é 403)
+            # http:// ⇒ the proxy responds 403 as an HTTP response (curl exits 0 but the code is 403)
             assert r.stdout.startswith("403"), (url, r.stdout)
 
-        # a lista muda sem reiniciar nada
+        # the list changes without restarting anything
         await sh("true", "e7", TerminalPolicy(egress_allow=("example.org",)))
         after = await sh("curl -sS -m 15 -o /dev/null https://example.com 2>&1; echo rc=$?", "e8",
                          TerminalPolicy(egress_allow=("example.org",)))
@@ -222,7 +222,7 @@ async def test_filtered_network_with_real_docker(tmp_path: Path):
         decisions = [_json.loads(ln) for ln in logs.splitlines() if ln.startswith("{")]
         assert any(d.get("decision") == "allow" and d.get("host") == "example.com" for d in decisions)
         assert any(d.get("decision") == "deny" and "anti-SSRF" in str(d.get("reason")) for d in decisions)
-        assert any(d.get("decision") == "deny" and "lista" in str(d.get("reason")) for d in decisions)
+        assert any(d.get("decision") == "deny" and "allowed list" in str(d.get("reason")) for d in decisions)
     finally:
         await sb.remove("egtest")
         await sb.remove("egssrf")

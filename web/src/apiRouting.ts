@@ -3,15 +3,15 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// NAIE fase 4 — contratos de roteamento no cliente: raciocínio do composer,
-// metadados do `done`, retry-with e a observabilidade do admin. Tudo
-// tolerante: campo ausente/rota 404 (gateway velho) = recurso escondido.
+// NAIE phase 4 — client-side routing contracts: composer reasoning,
+// `done` metadata, retry-with and admin observability. All
+// tolerant: absent field/404 route (old gateway) = feature hidden.
 
 import { api, ApiError } from "./api";
 import { fmtCurrency, t, type I18nKey } from "./i18n";
 import { listModelCatalog, type UserModel } from "./apiModels";
 
-/* ---- raciocínio no composer ------------------------------------------------ */
+/* ---- reasoning in the composer ------------------------------------------------ */
 
 export type ReasoningChoice = "auto" | "off" | "low" | "medium" | "high" | "max";
 const REASONING_IDS: ReasoningChoice[] = ["auto", "off", "low", "medium", "high", "max"];
@@ -23,7 +23,7 @@ const REASONING_LABEL_KEYS: Record<ReasoningChoice, I18nKey> = {
   high: "api.reasoning.high",
   max: "api.reasoning.max",
 };
-/** Opções do seletor de raciocínio, rotuladas no idioma corrente (chamar a cada render). */
+/** Reasoning selector options, labeled in the current language (call on each render). */
 export function reasoningChoices(): { id: ReasoningChoice; label: string }[] {
   return REASONING_IDS.map((id) => ({ id, label: t(REASONING_LABEL_KEYS[id]) }));
 }
@@ -42,7 +42,7 @@ export function saveReasoning(v: ReasoningChoice) {
   try {
     localStorage.setItem(REASONING_KEY, v);
   } catch {
-    /* Storage bloqueado — segue em memória */
+    /* Storage blocked — continues in memory */
   }
 }
 
@@ -53,14 +53,14 @@ const REASONING_WORD_KEYS: Record<string, I18nKey | undefined> = {
   max: "api.reasoning.word.max",
 };
 
-/** "alto" para um nível efetivo; "" quando desligado/ausente (legenda quieta). */
+/** "high" for an effective level; "" when off/absent (quiet caption). */
 export function reasoningWord(level: unknown): string {
   const key = typeof level === "string" ? REASONING_WORD_KEYS[level] : undefined;
   return key ? t(key) : "";
 }
 
 let catalogPromise: Promise<UserModel[]> | null = null;
-/** Catálogo de modelos (uma busca por carga da página). Falha = []. */
+/** Model catalog (one fetch per page load). Failure = []. */
 export function loadModelCatalogOnce(): Promise<UserModel[]> {
   catalogPromise ??= listModelCatalog().then((c) => c.models).catch(() => {
     catalogPromise = null;
@@ -84,7 +84,7 @@ export type RoutingMeta = {
   domain?: string;
 };
 
-/** Normaliza `done.routing`; objeto inválido/sem modelo = undefined (sem legenda). */
+/** Normalizes `done.routing`; invalid object/without model = undefined (no caption). */
 export function parseRouting(raw: unknown): RoutingMeta | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const r = raw as Record<string, unknown>;
@@ -115,7 +115,7 @@ export const sourceLabel = (s: string) => {
   return key ? t(key) : s;
 };
 
-/** O que cada origem significa, para o tooltip da legenda. */
+/** What each origin means, for the caption tooltip. */
 const SOURCE_HINT_KEYS: Record<string, I18nKey | undefined> = {
   affinity: "api.source.affinity.hint",
   classified: "api.source.classified.hint",
@@ -127,7 +127,7 @@ export const sourceHint = (s: string) => {
   return key ? t(key) : "";
 };
 
-/** "~US$ 0,003" — 3 casas (4 abaixo de um milésimo). */
+/** "~US$ 0,003" — 3 decimals (4 below a thousandth). */
 export function formatUsd(v: number | null | undefined, approx = false): string {
   if (v == null || !Number.isFinite(v)) return "—";
   const digits = v !== 0 && Math.abs(v) < 0.001 ? 4 : 3;
@@ -141,7 +141,7 @@ export type RetryOptions = {
   routing?: "economy" | "balanced" | "performance" | "local" | "automatic";
 };
 
-/** Mensagem amigável para o erro de um retry-with (409 com detail.reason, 404 = gateway velho). */
+/** Friendly message for a retry-with error (409 with detail.reason, 404 = old gateway). */
 export function retryErrorMessage(e: unknown): string | null {
   if (!(e instanceof ApiError)) return null;
   if (e.status === 404 || e.status === 405) return t("api.retry.unavailable");
@@ -166,7 +166,7 @@ export function retryErrorMessage(e: unknown): string | null {
 /* ---- admin: observabilidade ------------------------------------------------- */
 
 export type ClassifierDownload = { state: string; reason: string | null };
-/** O que o painel pode gravar (PUT /admin/routing/classifier). */
+/** What the panel can write (PUT /admin/routing/classifier). */
 export type ClassifierOverride = {
   implementation: "heuristic" | "spawn_router" | "onnx";
   auto_download?: boolean;
@@ -185,7 +185,7 @@ export type RoutingStatus = {
   /** "panel" = override salvo pelo Admin; "toml" = [routing.classifier] */
   classifier_source: "panel" | "toml";
   classifier_override: ClassifierOverride | null;
-  /** O heurístico está servindo no lugar do classificador escolhido (e por quê). */
+  /** The heuristic is serving in place of the chosen classifier (and why). */
   classifier_fallback: { active: boolean; reason: string | null };
 };
 
@@ -216,7 +216,7 @@ export type RoutingDecision = {
   http_status: number | null;
   shadow_model: string;
   shadow_policy: string;
-  /** NAIE 5: quem classificou (heuristic / spawn-router-…), o tier dele e a opinião da outra ponta (heurística ou sombra). */
+  /** NAIE 5: who classified (heuristic / spawn-router-…), its tier and the other side opinion (heuristic or shadow). */
   classifier: string;
   classifier_tier: string;
   classifier_shadow_tier: string;
@@ -228,13 +228,13 @@ export type RoutingSummary = {
   by_model: { model: string; count: number; est_usd: number | null; actual_usd: number | null }[];
   by_source: Record<string, number>;
   by_policy: Record<string, number>;
-  /** por que a afinidade reaproveitou o modelo: tool_loop | same_or_lower_tier */
+  /** why affinity reused the model: tool_loop | same_or_lower_tier */
   by_affinity_reason: Record<string, number>;
   fallback_rate: number | null;
   avg_attempts: number | null;
   error_rate: number | null;
   shadow: { compared: number; agree: number; disagree: number } | null;
-  /** tier do classificador servido × opinião da heurística, no mesmo turno */
+  /** tier of the served classifier × heuristic opinion, in the same turn */
   classifier_shadow: { compared: number; agree: number; disagree: number } | null;
 };
 

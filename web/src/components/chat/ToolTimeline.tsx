@@ -30,8 +30,8 @@ function StepIcon({ status }: { status: ToolStep["status"] }) {
   return <Check size={13} />;
 }
 
-/** Saída parcial de um comando em execução: monoespaçada, rolagem própria,
- * segue o fim enquanto cresce; recolhida mostra só a cauda ("ver tudo" expande). */
+/** Partial output of a running command: monospaced, own scroll,
+ * follows the end while it grows; collapsed shows only the tail ("see all" expands). */
 function LiveOutput({ progress }: { progress: NonNullable<ToolStep["progress"]> }) {
   const { t } = useT();
   const [all, setAll] = useState(false);
@@ -57,18 +57,18 @@ function LiveOutput({ progress }: { progress: NonNullable<ToolStep["progress"]> 
   );
 }
 
-/** Cartão do plano (último resultado da tool `plan` = estado atual), ou nada. */
+/** Plan card (latest result of the `plan` tool = current state), or nothing. */
 export function LatestPlanCard({ steps }: { steps: ToolStep[] }) {
   const plan = latestPlan(steps);
   return plan ? <PlanCard result={plan} /> : null;
 }
 
 /**
- * Linha do tempo compacta das ferramentas usadas na resposta. `plan` vira um
- * cartão; só cai na linha do tempo se o resultado não puder ser lido (ou ainda
- * estiver rodando). Com `planCard={false}` o cartão não é desenhado aqui: quem
- * chama o coloca abaixo do texto da resposta (`LatestPlanCard`), onde o usuário
- * o vê e pode aprovar.
+ * Compact timeline of the tools used in the answer. `plan` becomes a
+ * card; it only falls onto the timeline if the result cannot be read (or is still
+ * running). With `planCard={false}` the card is not drawn here: the caller
+ * places it below the answer text (`LatestPlanCard`), where the user
+ * sees it and can approve.
  */
 export function ToolTimeline({ steps: all, planCard = true }: { steps: ToolStep[]; planCard?: boolean }) {
   const plan = latestPlan(all);

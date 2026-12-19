@@ -30,7 +30,7 @@ function describe(j: RunningJob) {
   return { ...kind, name: kind.name + n, title: j.label?.trim() || tr("notifications.jobs.noDescription") };
 }
 
-/** Indicador de tarefas em segundo plano, com ação "parar". */
+/** Background tasks indicator, with a "stop" action. */
 export function JobsIndicator() {
   const { jobs, openSession } = useNotifications();
   const { t } = useT();

@@ -13,9 +13,9 @@ export default meta;
 export const InputStates: StoryObj = {
   render: () => (
     <div style={{ display: "grid", gap: 16, maxWidth: 360 }}>
-      <Input label="Email" placeholder="voce@empresa.com" />
-      <Input label="Com ajuda" help="Usamos esse email para convites." placeholder="voce@empresa.com" />
-      <Input label="Com erro" error="Email inválido" defaultValue="foo@" />
+      <Input label="Email" placeholder="you@company.com" />
+      <Input label="With help" help="We use this email for invites." placeholder="you@company.com" />
+      <Input label="With error" error="Invalid email" defaultValue="foo@" />
       <Input label="Desabilitado" disabled placeholder="desabilitado" />
     </div>
   ),
@@ -45,6 +45,6 @@ export const Skeletons: StoryObj = {
 
 export const Empty: StoryObj = {
   render: () => (
-    <EmptyState message="Nenhum arquivo no vault ainda." action={{ label: "Criar primeiro arquivo", onClick: () => {} }} />
+    <EmptyState message="No files in the vault yet." action={{ label: "Create first file", onClick: () => {} }} />
   ),
 };

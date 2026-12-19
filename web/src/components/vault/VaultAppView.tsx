@@ -4,9 +4,9 @@
 // Commercial use requires a separate license.
 
 /**
- * VaultAppView — a visualização "de verdade" de um arquivo do vault: board,
- * tabela, calendário, dashboard de base ou CSV. Usado pelo Vault e pelo popup
- * do chat, para o mesmo arquivo abrir igual nos dois lugares.
+ * VaultAppView — the "real" view of a vault file: board,
+ * table, calendar, base dashboard or CSV. Used by the Vault and by the chat
+ * popup, so the same file opens the same way in both places.
  */
 import { lazy, Suspense, useState } from "react";
 import { BoardView } from "../kanban/BoardView";
@@ -24,7 +24,7 @@ export default function VaultAppView({ kind, path, onNavigate, onClose, onGone, 
   path: string;
   /** Abrir outro arquivo (tabela relacionada, board movido…). */
   onNavigate: (path: string) => void;
-  /** "Voltar": quem hospeda fecha/limpa a seleção. */
+  /** "Back": the host closes/clears the selection. */
   onClose: () => void;
   /** O arquivo foi apagado. */
   onGone: () => void;

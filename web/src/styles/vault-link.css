@@ -5,7 +5,7 @@
  * Commercial use requires a separate license.
  */
 
-/* Link de nota do vault dentro das respostas + popup de pré-visualização. */
+/* Vault note link inside replies + preview popup. */
 .vault-link {
   display: inline-flex; align-items: baseline; gap: 4px;
   padding: 0; margin: 0; border: none; background: none; cursor: pointer;

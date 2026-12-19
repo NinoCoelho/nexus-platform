@@ -8,8 +8,8 @@ export default function App() {
     <main style={{ fontFamily: "system-ui", padding: "2rem" }}>
       <h1>Nexus Platform — Backoffice</h1>
       <p>
-        Contas, planos, skills org, uso, pendências, revogação de sessões/devices —
-        implementado nas fases 1–3.
+        Accounts, plans, org skills, usage, pending items, session/device revocation —
+        implemented in phases 1–3.
       </p>
     </main>
   );

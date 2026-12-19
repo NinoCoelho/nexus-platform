@@ -3,12 +3,12 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""POST/DELETE /api/devices/push — registro do token APNs do app iOS.
+"""POST/DELETE /api/devices/push — registration of the iOS app's APNs token.
 
-Hermético: app real (create_app) com dados temporários, sem worker
-(create_app não sobe nada até o lifespan, e TestClient sem `with` não o roda).
-Cobre: auth obrigatória, validação do token, upsert idempotente, troca de
-conta no mesmo aparelho, isolamento no DELETE e adaptador de envio desligado.
+Hermetic: real app (create_app) with temporary data, no worker
+(create_app does not start anything until the lifespan, and TestClient without `with` does not run it).
+Covers: mandatory auth, token validation, idempotent upsert, account switch on
+the same device, isolation on DELETE and disabled sending adapter.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ def test_register_is_idempotent_and_not_deliverable_by_default(tmp_path: Path) -
         assert r.json() == {"ok": True, "deliverable": False}
     rows = list_user_tokens(platform.store, str(a["id"]))
     assert len(rows) == 1
-    assert rows[0]["token"] == TOKEN  # normalizado em minúsculas
+    assert rows[0]["token"] == TOKEN  # normalized to lowercase
     assert rows[0]["environment"] == "sandbox"
     assert isinstance(platform.push_sender, NullPushSender) and not platform.push_sender.enabled
 
@@ -68,11 +68,11 @@ def test_rejects_bad_token_and_environment(tmp_path: Path) -> None:
 def test_token_moves_to_new_account_and_delete_is_scoped(tmp_path: Path) -> None:
     client, platform, a, b, ha, hb = _client(tmp_path)
     assert client.post("/api/devices/push", json={"token": TOKEN}, headers=ha).status_code == 200
-    # mesmo aparelho entra com outra conta
+    # the same device logs in with another account
     assert client.post("/api/devices/push", json={"token": TOKEN}, headers=hb).status_code == 200
     assert list_user_tokens(platform.store, str(a["id"])) == []
     assert len(list_user_tokens(platform.store, str(b["id"]))) == 1
-    # A não consegue apagar o registro de B
+    # A cannot delete B's registration
     r = client.request("DELETE", "/api/devices/push", json={"token": TOKEN}, headers=ha)
     assert r.json()["removed"] == 0
     r = client.request("DELETE", "/api/devices/push", json={"token": TOKEN}, headers=hb)

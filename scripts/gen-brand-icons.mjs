@@ -4,10 +4,10 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Gera o ícone da marca ("n" itálico + ponto vermelho) em todos os tamanhos usados
-// pelo web, admin, extensão Chrome, satélite (Tauri) e app iOS. Fonte única: este arquivo.
-// Uso: node scripts/gen-brand-icons.mjs [--preview <dir>]   (sem flag: grava no repo)
-//      Requer: web/node_modules (playwright-core + chromium) e, p/ o .icns, macOS (iconutil).
+// Generates the brand icon (italic "n" + red dot) in every size used
+// by web, admin, Chrome extension, satellite (Tauri) and the iOS app. Single source: this file.
+// Usage: node scripts/gen-brand-icons.mjs [--preview <dir>]   (no flag: writes into the repo)
+//      Requires: web/node_modules (playwright-core + chromium) and, for the .icns, macOS (iconutil).
 import { chromium } from "../web/node_modules/playwright-core/index.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -18,10 +18,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const FONT = fs.readFileSync(path.join(ROOT, "brand/fonts/newsreader-italic.woff2")).toString("base64");
 const INK = "#0f5c57", PAPER = "#f5f2ec", RED = "#d92d20";
 
-// Ícone: quadrado arredondado (22%) teal, "n" itálico papel, ponto vermelho na linha de base.
-// px = lado final; radius=0 gera quadrado cheio (p/ superfícies que o SO mascara).
+// Icon: teal rounded square (22%), paper-colored italic "n", red dot on the baseline.
+// px = final side; radius=0 yields a full square (for surfaces the OS masks).
 const html = (px, radius = 0.22) => {
-const dot = px <= 48 ? 0.18 : 0.135; // ponto maior nos tamanhos pequenos p/ não sumir
+const dot = px <= 48 ? 0.18 : 0.135; // larger dot at small sizes so it does not vanish
 return `<style>
 @font-face{font-family:N;src:url(data:font/woff2;base64,${FONT});font-style:italic;font-weight:200 800}
 *{margin:0;padding:0;box-sizing:border-box}html,body{background:transparent}
@@ -55,12 +55,12 @@ const jobs = [
     [32, `${app}/public/favicon-32.png`], [180, `${app}/public/apple-touch-icon.png`, { radius: 0 }],
     [192, `${app}/public/icon-192.png`], [512, `${app}/public/icon-512.png`],
   ]),
-  // extensão Chrome
+  // Chrome extension
   [16, "chrome/icons/icon16.png"], [48, "chrome/icons/icon48.png"], [128, "chrome/icons/icon128.png"],
-  // satélite (Tauri) — a bandeja continua monocromática (template do SO), não muda
+  // satellite (Tauri) — the tray stays monochrome (OS template), unchanged
   [32, "satellite/src-tauri/icons/32x32.png"], [128, "satellite/src-tauri/icons/128x128.png"],
   [256, "satellite/src-tauri/icons/128x128@2x.png"], [512, "satellite/src-tauri/icons/icon.png"],
-  // iOS: 1024 quadrado cheio e opaco (sem alpha) — o iOS aplica a máscara de cantos
+  // iOS: 1024 full opaque square (no alpha) — iOS applies the corner mask
   [1024, "ios/Nexus/Assets.xcassets/AppIcon.appiconset/AppIcon.png", { radius: 0, opaque: true }],
 ];
 for (const [px, rel, o] of jobs) { await render(px, dest(rel), o); console.log("ok", rel); }

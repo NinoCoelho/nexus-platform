@@ -1,11 +1,16 @@
-"""Servidor FALSO do gateway, só para desenvolver/fotografar o app iOS.
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
 
-Fala o mesmo contrato que o app usa (/auth/login, /api/*, SSE com `: ping`),
-com dados fixos. Credenciais vêm de variáveis de ambiente (nunca no código):
+"""FAKE gateway server, only for developing/screenshotting the iOS app.
+
+Speaks the same contract the app uses (/auth/login, /api/*, SSE with `: ping`),
+with fixed data. Credentials come from environment variables (never in the code):
 
     FAKE_EMAIL=... FAKE_PASSWORD=... python ios/tools/fake_server.py --port 18951
 
-Não toca em dados reais e não sobe worker nenhum.
+Touches no real data and starts no worker.
 """
 
 from __future__ import annotations
@@ -50,7 +55,7 @@ Se quiser, preparo o relatório para a diretoria."""
 MESSAGES = {
     "s-main": [
         {"seq": 1, "role": "user", "content": "Como está o fechamento de novembro?"},
-        # Turnos só com tool calls (content vazio): não devem gerar balão/rodapé.
+        # Turns with only tool calls (empty content): must not produce a bubble/footer.
         {"seq": 2, "role": "assistant", "content": "", "tool_calls": [{"id": "t1", "name": "vault_read", "arguments": {}}]},
         {"seq": 3, "role": "assistant", "content": "", "tool_calls": [{"id": "t2", "name": "vault_read", "arguments": {}}]},
         {"seq": 4, "role": "assistant", "content": MD},
@@ -162,7 +167,7 @@ async def chat_stream(request: Request):
         yield ": ping\n\n"
         yield "event: tool\ndata: {\"name\": \"vault_read\", \"result_preview\": \"Fechamento novembro.md\"}\n\n"
         yield "data: KEEPALIVE\n\n"
-        yield "event: delta\ndata: {not json at all\n\n"  # frame inválido: não derruba o turno
+        yield "event: delta\ndata: {not json at all\n\n"  # invalid frame: does not drop the turn
         for word in ["Claro. ", "O fechamento ", "está **em dia**. ", "Veja ", "[a nota](vault://Financeiro/Fechamento novembro.md)."]:
             yield f"event: delta\ndata: {json.dumps(word)}\n\n"
             await asyncio.sleep(0.05)
@@ -196,7 +201,7 @@ async def vault_file(path: str, request: Request):
               "Clientes.md": "data-table-plugin: basic", "Painel.md": "data-dashboard: true"}.get(path.rsplit("/", 1)[-1])
     if plugin:
         return {"path": path, "content": f"---\n{plugin}\n---\n", "tags": []}
-    # FAKE_NOTE=/caminho/nota.md: serve esse markdown em "Inbox.md" (testa gráficos/diagramas/tabelas).
+    # FAKE_NOTE=/path/note.md: serves that markdown as "Inbox.md" (tests charts/diagrams/tables).
     if os.environ.get("FAKE_NOTE") and path == "Inbox.md":
         return {"path": path, "content": open(os.environ["FAKE_NOTE"], encoding="utf-8").read(), "tags": []}
     return {"path": path, "content": "# " + path.rsplit("/", 1)[-1] + "\n\n" + MD, "tags": ["financeiro"]}
@@ -204,7 +209,7 @@ async def vault_file(path: str, request: Request):
 
 @app.get("/api/vault/raw")
 async def vault_raw(path: str, request: Request):
-    """Binário de teste (FAKE_DOC=/caminho/arquivo) para o visualizador de documentos."""
+    """Test binary (FAKE_DOC=/path/file) for the document viewer."""
     from fastapi.responses import Response
     _auth(request)
     doc = os.environ.get("FAKE_DOC")
@@ -335,7 +340,7 @@ async def debug_push():
 
 
 
-# ---- Cérebro (dados fixos) ----
+# ---- Brain (fixed data) ----
 _ENT = [(1, "Opex", "empresa", 9), (2, "LGMG", "cliente", 5), (3, "Máquinas mecânicas", "setor", 4), (4, "Espírito Santo", "região", 4),
         (5, "Poliformas", "cliente", 2), (6, "Oculus", "cliente", 2), (7, "Fertilizantes", "setor", 3), (8, "G7", "cliente", 1)]
 _EDGES = [(1, 2, "atende"), (1, 5, "atende"), (1, 6, "atende"), (1, 8, "atende"), (2, 3, "atua em"), (3, 4, "forte em"), (7, 8, "atua em"), (1, 4, "sede")]

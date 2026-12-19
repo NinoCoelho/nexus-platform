@@ -1,42 +1,42 @@
-# Brief de execução — Fase 2 (repo `nexus-platform`)
+# Execution brief — Phase 2 (repo `nexus-platform`)
 
-Auto-contido para o agente implementador. Contratos que mandam aqui: [`bridge-protocol.md`](bridge-protocol.md) (**`protocol_version` em toda mensagem**), [`tools-classification.md`](tools-classification.md), [`pending-ops.md`](pending-ops.md). Plano: `~/.opencode/plan/nexus-multiuser-platform-plan.md` §6.
+Self-contained for the implementing agent. Contracts that govern here: [`bridge-protocol.md`](bridge-protocol.md) (**`protocol_version` in every message**), [`tools-classification.md`](tools-classification.md), [`pending-ops.md`](pending-ops.md). Plan: `~/.opencode/plan/nexus-multiuser-platform-plan.md` §6.
 
-**DEVE / NÃO DEVE / PODE** seguem RFC 2119.
+**MUST / MUST NOT / MAY** follow RFC 2119.
 
-## Objetivo
+## Goal
 
-O agente do worker ganha "mãos na máquina do usuário": tools locais (`terminal`, `browser`, `page`, `site_credential_fill`, `agent_delegate`/`delegate_status`, `acp_call`) passam a existir no worker como **proxy stubs** que dispatcham pelo bridge até o satélite conectado — segurança continua por ausência física no servidor (a execução é SEMPRE no satélite).
+The worker's agent gets "hands on the user's machine": local tools (`terminal`, `browser`, `page`, `site_credential_fill`, `agent_delegate`/`delegate_status`, `acp_call`) now exist in the worker as **proxy stubs** that dispatch over the bridge to the connected satellite — security remains physical absence on the server (execution is ALWAYS on the satellite).
 
 ## Slices
 
-### 2a — Bridge server core (este slice)
+### 2a — Bridge server core (this slice)
 
-- **Device tokens**: `POST /admin/devices` (master) `{name, kind}` ⇒ `{device_id, token}` — token exibido **uma única vez** (hash no DB); `GET`/`DELETE /admin/devices/{id}` já existem (revogação 1 clique, invariante nº 10). Satélite conecta com esse token.
-- **Relay hub** no gateway: WS `GET /relay/ws?token=<device token>` (header `Authorization` também aceito).
-  - Handshake: satélite envia `hello {device_id, app_version, os, capabilities}` ⇒ gateway responde `hello_ack {supported_protocol_versions: [1], pending_count: 0, server_time}` + `catalog {catalog_version, tools}` (fase 2a: catálogo = `bridge_tools` do deployment, com `mutable` por tabela estática em `relay.py`).
-  - Registro em memória `{device_id: ws}` + `{call_id: Future}`; **nunca persistente** (fila de pendências é 2b — sem conexão ⇒ `device_offline`).
-  - `ping/pong` (20s/10s×3), frames desconhecidos ignorados com aviso + `protocol_version` conferido em TODO frame (major ≠ 1 ⇒ `protocol_mismatch`).
-- **Dispatch interno**: `POST /internal/bridge/dispatch` (auth = token efêmero de instância do worker) `{tool, args, timeout_ms}` ⇒ hub escolhe um device **conectado do próprio usuário** ⇒ `tool_call` ⇒ aguarda `tool_result` ⇒ `{ok, result|error}`. Sem device ⇒ `409 {"error":{"code":"device_offline"}}`. Timeout ⇒ `timeout`. Erros no formato do protocolo (§11 do bridge).
-- **Worker**: patch do registry deixa de ser "só remover" — para as tools em `NEXUS_PLATFORM_BRIDGE_TOOLS` (env; **default vazio = desligado** até o satélite existir), captura o **spec original** (mesmo schema/serviço pro LLM), desregistra a tool local e registra um **proxy handler** que POSTa no dispatch (Bearer instance token, `NEXUS_PLATFORM_GATEWAY_URL`). Tools fora da lista continuam **ausentes** (invariante nº 1 intacto).
-- **Testes**: hub (handshake, versionamento, unknown type), dispatch fluxo completo com **fake satellite** (cliente `websockets` em Python — existe no venv via `uvicorn[standard]`), admin mint/revoke, rotas internas (401 sem instance token), worker stub registration.
+- **Device tokens**: `POST /admin/devices` (master) `{name, kind}` ⇒ `{device_id, token}` — token shown **only once** (hash in the DB); `GET`/`DELETE /admin/devices/{id}` already exist (1-click revocation, invariant #10). The satellite connects with this token.
+- **Relay hub** in the gateway: WS `GET /relay/ws?token=<device token>` (the `Authorization` header is also accepted).
+  - Handshake: the satellite sends `hello {device_id, app_version, os, capabilities}` ⇒ the gateway replies `hello_ack {supported_protocol_versions: [1], pending_count: 0, server_time}` + `catalog {catalog_version, tools}` (phase 2a: catalog = the deployment's `bridge_tools`, with `mutable` from a static table in `relay.py`).
+  - In-memory registry `{device_id: ws}` + `{call_id: Future}`; **never persistent** (the pending queue is 2b — no connection ⇒ `device_offline`).
+  - `ping/pong` (20s/10s×3), unknown frames ignored with a warning + `protocol_version` checked on EVERY frame (major ≠ 1 ⇒ `protocol_mismatch`).
+- **Internal dispatch**: `POST /internal/bridge/dispatch` (auth = the worker's ephemeral instance token) `{tool, args, timeout_ms}` ⇒ the hub picks a **connected device of the user themself** ⇒ `tool_call` ⇒ waits for `tool_result` ⇒ `{ok, result|error}`. No device ⇒ `409 {"error":{"code":"device_offline"}}`. Timeout ⇒ `timeout`. Errors in the protocol's format (§11 of the bridge).
+- **Worker**: the registry patch is no longer "remove only" — for the tools in `NEXUS_PLATFORM_BRIDGE_TOOLS` (env; **default empty = off** until the satellite exists), it captures the **original spec** (same schema/service for the LLM), unregisters the local tool and registers a **proxy handler** that POSTs to the dispatch (Bearer instance token, `NEXUS_PLATFORM_GATEWAY_URL`). Tools outside the list remain **absent** (invariant #1 intact).
+- **Tests**: hub (handshake, versioning, unknown type), full dispatch flow with a **fake satellite** (`websockets` client in Python — present in the venv via `uvicorn[standard]`), admin mint/revoke, internal routes (401 without instance token), worker stub registration.
 
-### 2b — Pendências + credenciais (próximo)
+### 2b — Pending items + credentials (next)
 
-`pending_local_op` (park na fila do stub de presença, `pending_dequeue` no connect, confirmação mutável — bridge §7 + `pending-ops.md`), cancel ponta a ponta, ticket single-use de credencial (bridge §8), catálogo por permissões do plano, spill de saída.
+`pending_local_op` (park in the presence stub's queue, `pending_dequeue` on connect, mutable confirmation — bridge §7 + `pending-ops.md`), end-to-end cancel, single-use credential ticket (bridge §8), catalog by plan permissions, output spill.
 
-### 2c — Satélite Tauri 2 real
+### 2c — Real Tauri 2 satellite
 
-Pareamento por código, bandeja (status/conexão/pendências), execução real das tools locais, auto-update contra `min_app_version`, download no site. **NÃO iniciar sem 2b verde.**
+Pairing by code, tray (status/connection/pending items), real execution of local tools, auto-update against `min_app_version`, download on the site. **Do NOT start without a green 2b.**
 
-## Fora de escopo deste slice
+## Out of scope for this slice
 
-Satélite Tauri, park/dequeue, tickets de credencial, hosts de infra, cancelamento de processo real no satélite (frame existe e é roteado; a morte de processo é papel do satélite).
+Tauri satellite, park/dequeue, credential tickets, infra hosts, real process cancellation on the satellite (the frame exists and is routed; killing the process is the satellite's job).
 
-## Critério de aceite (2a)
+## Acceptance criteria (2a)
 
-1. Mint de device via admin; conexão ws autenticada; token revogado ⇒ conexão recusada.
-2. Fake satellite recebe `tool_call` e responde `tool_result` ⇒ `POST /internal/bridge/dispatch` retorna o resultado.
-3. Sem satélite ⇒ `device_offline`; timeout ⇒ `timeout`; frame major errado ⇒ `protocol_mismatch`.
-4. Worker com `bridge_tools="terminal"`: registry diagnóstico inclui `terminal` (proxy) e o dispatch é chamado (verificado com stub de HTTP); sem a env ⇒ `terminal` ausente.
-5. Suíte toda verde + ruff limpo.
+1. Device mint via admin; authenticated ws connection; revoked token ⇒ connection refused.
+2. The fake satellite receives `tool_call` and replies `tool_result` ⇒ `POST /internal/bridge/dispatch` returns the result.
+3. No satellite ⇒ `device_offline`; timeout ⇒ `timeout`; wrong frame major ⇒ `protocol_mismatch`.
+4. Worker with `bridge_tools="terminal"`: the diagnostic registry includes `terminal` (proxy) and the dispatch is called (verified with an HTTP stub); without the env ⇒ `terminal` absent.
+5. Whole suite green + ruff clean.

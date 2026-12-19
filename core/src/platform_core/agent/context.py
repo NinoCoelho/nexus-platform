@@ -129,15 +129,15 @@ def reset_turn_overflow_rescues() -> None:
     """Start a fresh overflow-rescue budget (call at every turn entry)."""
     _OVERFLOW_RESCUES.set([0])
 
-# Avisos de compactação do turno (viram o evento SSE ``compacted``). Lista
-# dentro de um ContextVar, mesmo formato dos contadores acima: o compactor do
-# loom roda numa task filha (contexto copiado) e a lista mutável compartilhada
-# é como o aviso chega ao gerador do turno, que drena e emite.
+# Compaction notices for the turn (they become the SSE ``compacted`` event). List
+# inside a ContextVar, same format as the counters above: the
+# loom runs in a child task (copied context) and the shared mutable list
+# is how the notice reaches the turn's generator, which drains and emits it.
 _TURN_NOTICES: ContextVar[object] = ContextVar("nexus_turn_notices", default=None)
 
 
 def reset_turn_notices() -> None:
-    """Começa uma fila nova de avisos (chamar na entrada de cada turno)."""
+    """Start a fresh notice queue (call at the entry of each turn)."""
     _TURN_NOTICES.set([])
 
 
@@ -150,12 +150,12 @@ def push_compaction_notice(
     archived: bool,
     tokens_after: int | None = None,
 ) -> None:
-    """Enfileira um evento ``compacted`` para o gerador do turno emitir."""
+    """Enqueue a ``compacted`` event for the turn's generator to emit."""
     from datetime import UTC, datetime
 
     queue = _TURN_NOTICES.get()
     if not isinstance(queue, list):
-        return  # fora de um turno com stream (rota manual, testes): sem canal
+        return  # outside a streaming turn (manual route, tests): no channel
     queue.append({
         "type": "compacted",
         "session_id": session_id or "",
@@ -164,8 +164,8 @@ def push_compaction_notice(
         "messages_after": messages_after,
         "archived": bool(archived),
         "at": datetime.now(UTC).isoformat(),
-        # Extra (não faz parte do contrato público): estimativa pós-compactação,
-        # para o evento `context` refletir o histórico novo antes de persistir.
+        # Extra (not part of the public contract): post-compaction estimate,
+        # so the `context` event reflects the new history before persisting.
         **({"tokens_after": int(tokens_after)} if tokens_after is not None else {}),
     })
 
@@ -232,10 +232,10 @@ ALLOWED_TOOLS: ContextVar[frozenset[str] | None] = ContextVar(
     "ALLOWED_TOOLS", default=None
 )
 
-# Sessões do wizard de dashboard (``vault_dashboard.wizard_start``) só desenham
-# um widget/operação: sem allowlist o modelo divagava (skill_view, vault_read
-# de áreas alheias) e entrava em loop de ``notify_user``. O marcador é o prefixo
-# de ``session.context`` gravado na criação da sessão.
+# Dashboard wizard sessions (``vault_dashboard.wizard_start``) only draw
+# one widget/operation: without an allowlist the model wandered (skill_view, vault_read
+# of unrelated areas) and fell into a ``notify_user`` loop. The marker is the prefix
+# of ``session.context`` written when the session is created.
 WIZARD_CONTEXT_PREFIX = "Dashboard wizard:"
 WIZARD_TOOLS: frozenset[str] = frozenset(
     {"vault_list", "vault_read", "datatable_manage", "tool_search"}
@@ -243,7 +243,7 @@ WIZARD_TOOLS: frozenset[str] = frozenset(
 
 
 def allowed_tools_for_context(session_context: str | None) -> frozenset[str] | None:
-    """Allowlist por tipo de sessão; ``None`` = todas as tools."""
+    """Allowlist per session type; ``None`` = all tools."""
     if session_context and session_context.startswith(WIZARD_CONTEXT_PREFIX):
         return WIZARD_TOOLS
     return None

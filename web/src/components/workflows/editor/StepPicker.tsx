@@ -13,7 +13,7 @@ import "../../../styles/editor.css";
 interface Props {
   open: boolean;
   catalog: Connector[];
-  /** Servidores MCP sugeridos ainda não configurados (lista curada do catálogo). */
+  /** Suggested MCP servers not yet configured (curated catalog list). */
   recommended?: RecommendedMcp[];
   onPick: (connector: Connector, action: CatalogAction) => void;
   onClose: () => void;
@@ -21,7 +21,7 @@ interface Props {
 
 const CATS: Connector["category"][] = ["native", "tools", "mcp"];
 
-/** Modal de busca: o que esta etapa faz? Nativos, ferramentas do agente e um grupo por servidor MCP. */
+/** Search modal: what does this step do? Native, agent tools and one group per MCP server. */
 export function StepPicker({ open, catalog, recommended = [], onPick, onClose }: Props) {
   const { t } = useT();
   const [q, setQ] = useState("");
@@ -43,7 +43,7 @@ export function StepPicker({ open, catalog, recommended = [], onPick, onClose }:
     return out;
   }, [catalog, q]);
   const empty = useMemo(() => catalog.filter((c) => c.kind === "mcp" && c.actions.length === 0), [catalog]);
-  /** Curados que ainda não têm servidor configurado (caso por substring no nome). */
+  /** Curated entries without a configured server yet (matched by substring in the name). */
   const recs = useMemo(() => {
     const names = catalog.filter((c) => c.kind === "mcp").map((c) => c.name.toLowerCase());
     return recommended.filter((r) => !r.match.some((m) => names.some((n) => n.includes(m.toLowerCase()))));

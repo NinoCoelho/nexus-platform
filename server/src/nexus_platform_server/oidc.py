@@ -3,18 +3,18 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Login OIDC com Entra ID — Authorization Code + PKCE (augmenta a senha).
+"""OIDC login with Entra ID — Authorization Code + PKCE (augments the password).
 
-Segurança, em ordem de checagem no callback:
-  1. `state` de uso único (tabela oidc_states, TTL 10 min) — anti-CSRF/replay;
-  2. troca do code com client_secret (credencial org, write-only) + PKCE S256;
-  3. id_token: alg só RS256, assinatura via JWKS do issuer, `iss` == issuer da
-     metadata do tenant configurado, `aud` == client_id, `exp`/`nbf`, `nonce`
-     (comparação em tempo constante) e `tid` == tenant do issuer;
-  4. domínio do e-mail na allowlist (vazia = ninguém: falha fechada);
-  5. conta: liga por (tid, oid) → por e-mail (opcional) → JIT (opcional);
-  6. grupos Entra → plano/role do platform; sessão entregue por código de
-     handoff de uso único (o JWT nunca trafega em URL).
+Security, in order of checking in the callback:
+  1. single-use `state` (oidc_states table, 10 min TTL) — anti-CSRF/replay;
+  2. code exchange with client_secret (org credential, write-only) + PKCE S256;
+  3. id_token: alg RS256 only, signature via the issuer's JWKS, `iss` == issuer from the
+     configured tenant's metadata, `aud` == client_id, `exp`/`nbf`, `nonce`
+     (constant-time comparison) and `tid` == the issuer's tenant;
+  4. email domain on the allowlist (empty = nobody: fail closed);
+  5. account: links by (tid, oid) → by email (optional) → JIT (optional);
+  6. Entra groups → platform plan/role; session delivered via a single-use
+     handoff code (the JWT never travels in a URL).
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ _GUID_RE = re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
 
 
 class OidcError(Exception):
-    """`code` é um identificador curto e seguro de mostrar ao navegador."""
+    """`code` is a short identifier that is safe to show to the browser."""
 
     def __init__(self, code: str, detail: str = "", status: int = 400) -> None:
         super().__init__(detail or code)
@@ -99,9 +99,9 @@ class OidcService:
             key = _find(cached[2])
             if key is not None:
                 return key
-            # kid desconhecido (rotação): refetch, no máx. 1×/min (anti-DoS ao IdP)
+            # unknown kid (rotation): refetch, at most 1×/min (anti-DoS to the IdP)
             if now - cached[1] < _JWKS_MIN_REFETCH:
-                raise OidcError("token_invalid", "kid desconhecido")
+                raise OidcError("token_invalid", "unknown kid")
         try:
             async with self._ent.http_factory() as http:
                 resp = await http.get(jwks_uri)
@@ -113,7 +113,7 @@ class OidcService:
         self._jwks[jwks_uri] = (now, now, doc)
         key = _find(doc)
         if key is None:
-            raise OidcError("token_invalid", "kid desconhecido")
+            raise OidcError("token_invalid", "unknown kid")
         return key
 
     # --- fluxo -------------------------------------------------------------
@@ -144,7 +144,7 @@ class OidcService:
         return f"{meta['authorization_endpoint']}?{query}"
 
     async def complete(self, code: str, state: str, user_agent: str) -> str:
-        """Callback → código de handoff (uso único). Levanta OidcError."""
+        """Callback → handoff code (single use). Raises OidcError."""
         cfg = self._ent.oidc_config()
         if not cfg.ready:
             raise OidcError("not_enabled", "OIDC desligado", 404)
@@ -202,7 +202,7 @@ class OidcService:
                 options={"require": ["exp", "iss", "aud", "sub"]},
             )
         except jwt.ExpiredSignatureError as exc:
-            raise OidcError("token_expired", "id_token expirado") from exc
+            raise OidcError("token_expired", "id_token expired") from exc
         except jwt.PyJWTError as exc:
             raise OidcError("token_invalid", type(exc).__name__) from exc
         got = str(claims.get("nonce") or "")
@@ -213,7 +213,7 @@ class OidcService:
         if iss_tid and tid.lower() != iss_tid.group(0).lower():
             raise OidcError("token_invalid", "tid does not match the issuer")
         if not claims.get("oid") and not claims.get("sub"):
-            raise OidcError("token_invalid", "sem oid/sub")
+            raise OidcError("token_invalid", "missing oid/sub")
         return claims
 
     async def _identity_from_claims(self, cfg: OidcConfig, claims: dict[str, Any]) -> dict[str, Any]:
@@ -221,7 +221,7 @@ class OidcService:
         email = str(claims.get("email") or upn).strip().lower()
         login_name = upn or email
         if "@" not in login_name:
-            raise OidcError("token_invalid", "sem e-mail/UPN")
+            raise OidcError("token_invalid", "missing email/UPN")
         domain = login_name.rsplit("@", 1)[1]
         if domain not in cfg.allowed_domains:  # vazia = nega todos
             raise OidcError("domain", "domain not allowed")
@@ -247,7 +247,7 @@ class OidcService:
                     return []
                 return await self.member_groups(graph, oid)
         except GraphError as exc:
-            log.warning("oidc: overage de grupos sem resolução via Graph (%s)", exc)
+            log.warning("oidc: group overage without resolution via Graph (%s)", exc)
             return []
 
     @staticmethod
@@ -282,7 +282,7 @@ class OidcService:
             elif cfg.auto_provision:
                 user = ent.auth.create_user(
                     email=ident["login_name"],
-                    password=secrets.token_urlsafe(32),  # inutilizável: a conta entra só por OIDC
+                    password=secrets.token_urlsafe(32),  # unusable: the account only signs in via OIDC
                     role="user",
                     plan_id=None,
                 )
@@ -296,7 +296,7 @@ class OidcService:
         return str(user["id"])
 
     def sync_user_groups(self, user_id: str, groups: list[str]) -> None:
-        """Entra → plano/role do platform (login e job de diretório)."""
+        """Entra → platform plan/role (login and directory job)."""
         ent = self._ent
         mapped = [m for m in ent.estore.list_group_map() if m["entra_group_id"] in set(groups)]
         user = ent.store.get_user(user_id)
@@ -311,7 +311,7 @@ class OidcService:
             ent.estore.set_user_role(user_id, "kb-editor")
             ent.estore.set_role_managed(user_id, True)
         elif user["role"] == "kb-editor" and ident["role_managed"] and not wants_editor:
-            ent.estore.set_user_role(user_id, "user")  # só rebaixa o que o OIDC concedeu
+            ent.estore.set_user_role(user_id, "user")  # only demotes what OIDC granted
             ent.estore.set_role_managed(user_id, False)
 
     def exchange(self, code: str, user_agent: str) -> dict[str, Any]:

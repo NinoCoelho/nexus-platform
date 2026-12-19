@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Validação do branding corporativo (global_settings ``branding``)."""
+"""Validation of corporate branding (global_settings ``branding``)."""
 
 from __future__ import annotations
 

@@ -3,9 +3,9 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Fluxo comum dos diálogos de pareamento (extensão do Chrome, app do iPhone):
-// 1) confirmar a senha (tíquete curto) → 2) gerar o credencial de uso único → contagem regressiva.
-// Fechar o diálogo apaga senha, tíquete e credencial da memória da tela.
+// Common flow of the pairing dialogs (Chrome extension, iPhone app):
+// 1) confirm the password (short ticket) → 2) generate the single-use credential → countdown.
+// Closing the dialog wipes password, ticket and credential from the screen's memory.
 
 import { useCallback, useEffect, useState } from "react";
 
@@ -49,7 +49,7 @@ export function usePairing<T extends { expires_at: string }>(
       try {
         setPair(await create(value));
       } catch (e) {
-        if (e instanceof ApiError && e.status === 403) setTicket(null); // tíquete venceu: pede a senha de novo
+        if (e instanceof ApiError && e.status === 403) setTicket(null); // ticket expired: ask for the password again
         setPair(null);
         setError(errorMessage(e));
       }

@@ -3,12 +3,12 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-/** Tipo de renderização de um arquivo do vault, decidido por extensão + frontmatter. */
+/** Rendering kind of a vault file, decided by extension + frontmatter. */
 export type VaultKind = "kanban" | "datatable" | "calendar" | "dashboard" | "csv" | "markdown" | "text" | "image" | "pdf" | "other";
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 
-/** Separa o bloco `---…---` do início do texto (frontmatter vazio se não houver). */
+/** Splits the `---…---` block from the start of the text (empty frontmatter if none). */
 export function splitFrontmatter(text: string): { frontmatter: string; body: string } {
   const m = FRONTMATTER.exec(text);
   if (!m) return { frontmatter: "", body: text };
@@ -25,7 +25,7 @@ export function kindByExtension(path: string): VaultKind {
   return "other";
 }
 
-/** Refina "markdown" para kanban/datatable quando o frontmatter traz o plugin. */
+/** Refines "markdown" to kanban/datatable when the frontmatter carries the plugin. */
 export function detectVaultKind(path: string, text?: string | null): VaultKind {
   const base = kindByExtension(path);
   if (base !== "markdown" || !text) return base;
@@ -37,5 +37,5 @@ export function detectVaultKind(path: string, text?: string | null): VaultKind {
   return base;
 }
 
-/** Tipos que têm visualização própria no lugar do markdown. */
+/** Kinds that have their own view in place of markdown. */
 export const APP_KINDS: readonly VaultKind[] = ["kanban", "datatable", "calendar", "dashboard", "csv"];

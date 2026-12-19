@@ -4,7 +4,7 @@
 // Commercial use requires a separate license.
 
 // Modo ausente: aprovar/negar pedidos de controle do computador de qualquer tela + Stop remoto.
-// Montado globalmente no shell. Só faz polling com can_satellite e um satélite conectado, e pausa com a aba oculta.
+// Mounted globally in the shell. Only polls with can_satellite and a connected satellite, and pauses when the tab is hidden.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -37,7 +37,7 @@ export function ApprovalBanner({ enabled }: { enabled: boolean }) {
   const [halting, setHalting] = useState<string | null>(null);
   const stopped = useRef(false);
 
-  // Porta: só há o que aprovar se o satélite está conectado (onboarding também diz se a conta é elegível).
+  // Gate: there is only something to approve if the satellite is connected (onboarding also says whether the account is eligible).
   useEffect(() => {
     if (!enabled) { setConnected(false); setState(null); return; }
     stopped.current = false;

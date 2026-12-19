@@ -46,7 +46,7 @@ async def update_settings(
         for key, value in body.model_dump(exclude_unset=True).items()
         if value is not None
     }
-    # O grupo do usuário pode bloquear YOLO: nunca persiste `true` se negado.
+    # The user's group may block YOLO: never persists `true` if denied.
     from ... import host_policy
 
     if not host_policy.feature_allowed("can_yolo_session"):

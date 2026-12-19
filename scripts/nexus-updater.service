@@ -1,23 +1,23 @@
-# nexus-updater.service — self-update do Nexus Platform (systemd --user do opc).
+# nexus-updater.service — self-update for Nexus Platform (systemd --user, opc user).
 #
-# Instalação no Oracle a1 (como opc):
+# Installation on Oracle a1 (as opc):
 #   mkdir -p ~/.config/systemd/user
 #   cp ~/nexus-platform/scripts/nexus-updater.{service,timer} ~/.config/systemd/user/
 #   systemctl --user daemon-reload
 #   systemctl --user enable --now nexus-updater.timer
-#   sudo loginctl enable-linger opc   # timer roda sem sessão aberta (server sem login)
+#   sudo loginctl enable-linger opc   # timer runs without an open session (login-less server)
 #
 # Logs: journalctl --user -u nexus-updater.service
-#       (o script também grava ~/nexus-platform/.update.log com timestamp)
+#       (the script also writes ~/nexus-platform/.update.log with timestamps)
 
 [Unit]
-Description=Nexus Platform — self-update (checkout da tag v* mais nova + restart)
-# Oneshot independente: o restart do gateway "nexus-platform" é feito pelo
-# próprio script (com XDG_RUNTIME_DIR correto), não aqui.
+Description=Nexus Platform — self-update (checkout of the newest v* tag + restart)
+# Independent oneshot: the "nexus-platform" gateway restart is done by the
+# script itself (with the correct XDG_RUNTIME_DIR), not here.
 
 [Service]
 Type=oneshot
-# %h = home do usuário do unit (/home/opc)
+# %h = home of the unit user (/home/opc)
 ExecStart=%h/nexus-platform/scripts/server-update.sh
-# uv sync + restart + health (~90 s) + possível rollback (~90 s): folga generosa
+# uv sync + restart + health (~90 s) + possible rollback (~90 s): generous headroom
 TimeoutStartSec=15min

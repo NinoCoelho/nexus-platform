@@ -10,7 +10,7 @@ import { useT } from "../../i18n";
 type Links = { back: string[]; fwd: string[] };
 const label = (p: string) => p.replace(/\.md$/i, "");
 
-/** Backlinks (quem aponta para a nota) e links de saída. */
+/** Backlinks (what points to the note) and outgoing links. */
 export default function LinksPanel({ path, reloadKey, onOpen }: { path: string; reloadKey: number; onOpen: (p: string) => void }) {
   const { t } = useT();
   const [links, setLinks] = useState<Links | null>(null);

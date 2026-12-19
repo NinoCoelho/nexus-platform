@@ -3,9 +3,9 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// SharePoint como RAG: configuração do conector Graph (app-only), status da
-// sincronização incremental e ação "sincronizar agora". Permission trimming é
-// aplicado na consulta — esta tela só administra a fonte.
+// SharePoint as RAG: Graph connector configuration (app-only), incremental
+// sync status and a "sync now" action. Permission trimming is
+// applied at query time — this screen only administers the source.
 
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api";
@@ -141,7 +141,7 @@ export default function SharepointSection() {
           </label>
           <label className="settings-field">
             <span>{t("org.sharepoint.sites")}</span>
-            <textarea rows={3} value={sites} placeholder="empresa.sharepoint.com:/sites/rh" onChange={(e) => setSites(e.target.value)} />
+            <textarea rows={3} value={sites} placeholder="company.sharepoint.com:/sites/hr" onChange={(e) => setSites(e.target.value)} />
           </label>
           <label className="settings-field">
             <span>{t("org.sharepoint.libraries")}</span>

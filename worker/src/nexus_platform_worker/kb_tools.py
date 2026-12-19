@@ -3,16 +3,16 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""kb_search / kb_read / kb_propose — Base de Conhecimento global e SharePoint.
+"""kb_search / kb_read / kb_propose — global Knowledge Base and SharePoint.
 
-Leitura é direta; escrita NÃO: ``kb_propose`` só cria uma proposta pendente que um
-humano (master / kb-editor) aprova na tela Conhecimento. O agente nunca publica.
+Reading is direct; writing is NOT: ``kb_propose`` only creates a pending proposal that a
+human (master / kb-editor) approves on the Knowledge screen. The agent never publishes.
 
-O worker NÃO lê arquivos da KB nem fala com o SharePoint: cada chamada vai ao
-gateway (token efêmero de instância), que descobre o usuário dono do worker e
-aplica grants de grupo (KB) e ACL Entra (SharePoint) NA CONSULTA. Sem permissão
-o resultado é o mesmo de "não existe". Citação obrigatória no formato
-``[título](kb://…)`` — a UI do chat transforma em link clicável.
+The worker does NOT read KB files nor talk to SharePoint: each call goes to the
+gateway (ephemeral instance token), which finds the user who owns the worker and
+applies group grants (KB) and Entra ACL (SharePoint) AT QUERY TIME. Without permission
+the result is the same as "does not exist". Citation is mandatory in the format
+``[title](kb://…)`` — the chat UI turns it into a clickable link.
 """
 
 from __future__ import annotations
@@ -158,8 +158,8 @@ def make_propose(gateway_url: str, instance_token: str):
 
 
 def register_kb_tools(registry: Any, *, gateway_url: str, instance_token: str) -> bool:
-    """Registra kb_search, kb_read e kb_propose. Best-effort: falhar deixa as tools ausentes
-    (seguro — o agente simplesmente não tem a KB)."""
+    """Registers kb_search, kb_read and kb_propose. Best-effort: failing leaves the tools absent
+    (safe — the agent simply has no KB)."""
     from platform_core.agent._loom_bridge.registry import _SimpleToolHandler
     from platform_core.agent.llm import ToolSpec
 
@@ -206,6 +206,6 @@ def register_kb_tools(registry: Any, *, gateway_url: str, instance_token: str) -
         registry.register(_SimpleToolHandler(search_spec, make_search(gateway_url, instance_token)))
         registry.register(_SimpleToolHandler(read_spec, make_read(gateway_url, instance_token)))
     except Exception:
-        log.exception("kb: falha ao registrar as tools da KB")
+        log.exception("kb: failed to register the KB tools")
         return False
     return True

@@ -5,7 +5,7 @@
 
 import SwiftUI
 
-/// Tabelas de um banco (pasta com data-tables).
+/// Tables of a database (folder with data-tables).
 struct DatabaseTablesView: View {
     let folder: String
     var title: String = ""
@@ -39,7 +39,7 @@ struct DatabaseTablesView: View {
     }
 }
 
-/// Data-table como lista de cartões: busca, visões salvas (ordenação), detalhe e edição.
+/// Data-table as a list of cards: search, saved views (sorting), detail and editing.
 struct DataTableView: View {
     let path: String
     @Environment(ServerStore.self) private var servers
@@ -147,7 +147,7 @@ private struct RowCard: View {
     }
 }
 
-/// Detalhe/edição de uma linha. Campos calculados (formula/rollup) são só leitura.
+/// Row detail/editing. Computed fields (formula/rollup) are read-only.
 private struct RowEditor: View {
     let path: String
     let table: DataTable

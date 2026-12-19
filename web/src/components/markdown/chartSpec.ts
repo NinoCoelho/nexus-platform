@@ -15,9 +15,9 @@ export interface DataPoint {
 
 export interface ChartSpec {
   type?: ChartType;
-  /** `table` → dados vêm da tabela GFM imediatamente anterior no documento. */
+  /** `table` → data comes from the GFM table immediately preceding it in the document. */
   from?: string;
-  /** Colunas (ou agregação `count`/`sum:X`/`avg:X`) quando `from: table`. */
+  /** Columns (or `count`/`sum:X`/`avg:X` aggregation) when `from: table`. */
   ys?: string[];
   title?: string;
   x?: string;
@@ -292,7 +292,7 @@ export function parseSpec(code: string): ChartSpec {
     try {
       return normalizeSpec(JSON.parse(trimmed));
     } catch {
-      // cai para YAML
+      // falls back to YAML
     }
   }
   return normalizeSpec(parseSimpleYaml(code));
@@ -304,12 +304,12 @@ export function specPoints(spec: ChartSpec): DataPoint[] {
     : coerceDataPoints(spec.data, spec.x, spec.y);
 }
 
-// ── Gráficos ligados a tabelas markdown (`from: table`) ─────────────────────
+// ── Charts bound to markdown tables (`from: table`) ─────────────────────
 
 export interface MdTable {
   headers: string[];
   rows: string[][];
-  /** Linhas (0-based) do cabeçalho e da última linha da tabela no texto-fonte. */
+  /** Lines (0-based) of the header and of the table's last row in the source text. */
   startLine: number;
   endLine: number;
 }
@@ -324,7 +324,7 @@ function splitRow(line: string): string[] {
   return t.split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
 }
 
-/** Extrai as tabelas GFM do markdown (ignora fences de código). */
+/** Extracts GFM tables from the markdown (ignores code fences). */
 export function parseTables(source: string): MdTable[] {
   const lines = source.split("\n");
   const out: MdTable[] = [];
@@ -347,7 +347,7 @@ export function parseTables(source: string): MdTable[] {
   return out;
 }
 
-/** Tabela imediatamente antes da linha `line` (só linhas em branco entre elas). */
+/** Table immediately before line `line` (only blank lines between them). */
 export function tableBefore(tables: MdTable[], lines: string[], line: number): MdTable | null {
   for (let k = tables.length - 1; k >= 0; k--) {
     const t = tables[k];
@@ -370,7 +370,7 @@ export function toNumber(raw: string | undefined): number | null {
 }
 
 export interface TableSeries {
-  /** Linhas prontas para o recharts: `{ x, [série]: número }`. */
+  /** Rows ready for recharts: `{ x, [series]: number }`. */
   data: Record<string, string | number>[];
   series: string[];
 }
@@ -380,18 +380,18 @@ function colIndex(t: MdTable, name: string): number {
   return t.headers.findIndex((h) => h.trim().toLowerCase() === n);
 }
 
-/** Resolve x / y(s) de um spec `from: table` contra a tabela. Lança Error se colunas não existem. */
+/** Resolves x / y(s) of a `from: table` spec against the table. Throws Error if columns do not exist. */
 export function tableSeries(spec: ChartSpec, t: MdTable): TableSeries {
   if (!spec.x) throw new Error("`x` ausente");
   const xi = colIndex(t, spec.x);
-  if (xi < 0) throw new Error(`coluna "${spec.x}" não existe na tabela`);
+  if (xi < 0) throw new Error(`column "${spec.x}" does not exist in the table`);
   const ys = spec.ys?.length ? spec.ys : [];
   if (!ys.length) throw new Error("`y` ausente");
   const agg = /^(count|sum|avg):?(.*)$/i.exec(ys[0]);
   if (agg && (agg[1].toLowerCase() === "count" || agg[2])) {
     const kind = agg[1].toLowerCase();
     const vi = kind === "count" ? -1 : colIndex(t, agg[2]);
-    if (kind !== "count" && vi < 0) throw new Error(`coluna "${agg[2]}" não existe na tabela`);
+    if (kind !== "count" && vi < 0) throw new Error(`column "${agg[2]}" does not exist in the table`);
     const groups = new Map<string, { sum: number; n: number }>();
     for (const r of t.rows) {
       const key = r[xi] ?? "";
@@ -406,7 +406,7 @@ export function tableSeries(spec: ChartSpec, t: MdTable): TableSeries {
   }
   const yi = ys.map((y) => {
     const i = colIndex(t, y);
-    if (i < 0) throw new Error(`coluna "${y}" não existe na tabela`);
+    if (i < 0) throw new Error(`column "${y}" does not exist in the table`);
     return i;
   });
   const series = yi.map((i) => t.headers[i]);
@@ -426,7 +426,7 @@ export interface ChartProposal {
   why?: string;
 }
 
-/** Bloco ```chart `from: table` (sem dados) que vai logo abaixo da tabela. */
+/** ```chart `from: table` block (no data) that goes right below the table. */
 export function buildChartFence(p: ChartProposal): string {
   const q = (v: string) => (/[:#\[\]{},"']|^\s|\s$/.test(v) ? JSON.stringify(v) : v);
   const lines = ["```chart", "from: table", `type: ${p.type}`, `x: ${q(p.x)}`, `y: ${JSON.stringify(p.y)}`];
@@ -435,7 +435,7 @@ export function buildChartFence(p: ChartProposal): string {
   return lines.join("\n");
 }
 
-/** Insere `fences` logo após a última linha da tabela (linha em branco antes/depois). */
+/** Inserts `fences` right after the table's last row (blank line before/after). */
 export function insertAfterTable(text: string, table: Pick<MdTable, "endLine">, fences: string[]): string {
   const lines = text.split("\n");
   lines.splice(table.endLine + 1, 0, "", fences.join("\n\n"), ...(lines[table.endLine + 1]?.trim() ? [""] : []));

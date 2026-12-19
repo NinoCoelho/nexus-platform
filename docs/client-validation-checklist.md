@@ -1,115 +1,115 @@
-# Checklist manual de validação dos clientes (blocos B, C, D)
+# Manual client validation checklist (blocks B, C, D)
 
-O que dá para checar sem tela/aparelho já foi validado de forma estática e automatizada (manifesto, i18n, build, testes, contrato do relay). Esta lista é o que **só uma pessoa com GUI/aparelho** consegue fechar.
+Everything that can be checked without a screen or a device has already been validated statically and through automation (manifest, i18n, build, tests, relay contract). This list covers what **only a person with a GUI/device** can close out.
 
-Convenções: `<SERVIDOR>` = origem pública do gateway em HTTPS (ex.: `https://nexus.empresa.com`). Em desenvolvimento local use o gateway da sua máquina (porta padrão 18900), só para Chrome/satélite — o iOS recusa `http://` fora de build Debug.
+Conventions: `<SERVER>` = the gateway's public origin over HTTPS (e.g. `https://nexus.company.com`). In local development, use your own machine's gateway (default port 18900), for Chrome/satellite only — iOS rejects `http://` outside a Debug build.
 
-Pré-requisitos de servidor (uma vez, administrador):
+Server prerequisites (once, administrator):
 
-- [ ] `GET <SERVIDOR>/relay/version` responde JSON com `supported_protocol_versions: [1]`.
-- [ ] `platform.toml`: `[workers] bridge_tools` incluindo `page` (e as tools do satélite que você usa, p. ex. `"terminal,page"`). Sem `page` o painel do Chrome conecta, mas o agente não age nas abas.
-- [ ] Uma conta de teste com bot ativo e idioma da conta configurável para trocar entre pt/en/es.
+- [ ] `GET <SERVER>/relay/version` returns JSON with `supported_protocol_versions: [1]`.
+- [ ] `platform.toml`: `[workers] bridge_tools` includes `page` (and the satellite tools you use, e.g. `"terminal,page"`). Without `page`, the Chrome panel connects, but the agent cannot act on tabs.
+- [ ] A test account with an active bot and an account language you can switch between pt/en/es.
 
 ---
 
-## B. Chrome (extensão remota)
+## B. Chrome (remote extension)
 
-Instalar:
+Install:
 
-1. [ ] `cd chrome && ./build.sh` (roda os testes) e `chrome://extensions` → Modo desenvolvedor → *Carregar sem compactação* → `chrome/dist/unpacked`. Alternativa: baixar de `<SERVIDOR>/downloads/chrome`.
-2. [ ] Esperado: sem erros no cartão da extensão (botão *Erros* ausente); nome e descrição no idioma do Chrome.
+1. [ ] `cd chrome && ./build.sh` (runs the tests), then `chrome://extensions` → Developer mode → *Load unpacked* → `chrome/dist/unpacked`. Alternative: download from `<SERVER>/downloads/chrome`.
+2. [ ] Expected: no errors on the extension card (no *Errors* button); name and description in Chrome's language.
 
-Conectar:
+Connect:
 
-3. [ ] Clique no ícone → painel lateral abre → tela **Conectar**. Servidor `<SERVIDOR>`, e-mail e senha da conta de teste.
-4. [ ] Esperado: o Chrome pede permissão de acesso à origem; ao aceitar, o painel entra. Selo do ícone: `●` verde.
-5. [ ] Recusar a permissão de origem: esperado mensagem de erro clara, sem conectar.
+3. [ ] Click the icon → side panel opens → **Connect** screen. Server `<SERVER>`, email and password of the test account.
+4. [ ] Expected: Chrome asks for permission to access the origin; once accepted, the panel signs in. Icon badge: green `●`.
+5. [ ] Deny the origin permission: expected a clear error message, with no connection.
 
-Chat e HITL:
+Chat and HITL:
 
-6. [ ] Enviar uma mensagem: resposta chega em streaming. Recarregar o painel no meio do turno: o turno é retomado.
-7. [ ] Provocar um `ask_user` ou confirmação de tool: o cartão HITL aparece no painel; responder segue o turno.
+6. [ ] Send a message: the reply arrives streaming. Reload the panel mid-turn: the turn resumes.
+7. [ ] Trigger an `ask_user` or a tool confirmation: the HITL card appears in the panel; answering continues the turn.
 
-Page tool (precisa de `page` em `bridge_tools`):
+Page tool (requires `page` in `bridge_tools`):
 
-8. [ ] Abrir uma página qualquer e pedir "leia esta página e resuma". Esperado: roda sem perguntar (leitura).
-9. [ ] Pedir "clique no botão X" ou "digite Y no campo Z". Esperado: selo `1` laranja + cartão *Permitir/Negar*. Negar: o agente recebe `user_denied`. Permitir: a ação acontece na aba.
-10. [ ] Campo de senha: pedir para digitar nele. Esperado: recusa.
-11. [ ] Fechar o painel por mais de 45 s e pedir uma ação na página pelo web: o agente recebe `extension_offline`.
+8. [ ] Open any page and ask "read this page and summarize it". Expected: runs without asking (read).
+9. [ ] Ask "click button X" or "type Y in field Z". Expected: orange `1` badge + *Allow/Deny* card. Deny: the agent receives `user_denied`. Allow: the action happens in the tab.
+10. [ ] Password field: ask it to type into it. Expected: refusal.
+11. [ ] Close the panel for more than 45 s and request an action on the page from the web: the agent receives `extension_offline`.
 
-Idioma:
+Language:
 
-12. [ ] Conta em `es` → painel e menu de contexto (botão direito → "Perguntar ao Nexus…") em espanhol; conta em "seguir dispositivo" → idioma do Chrome; idioma não suportado → inglês.
+12. [ ] Account set to `es` → panel and context menu (right-click → "Ask Nexus…") in Spanish; account set to "follow device" → Chrome's language; unsupported language → English.
 
-Sair:
+Sign out:
 
-13. [ ] Menu da conta → Sair: volta à tela Conectar; o token antigo passa a dar 401.
+13. [ ] Account menu → Sign out: returns to the Connect screen; the old token now returns 401.
 
 ---
 
 ## C. iOS
 
-Build (automatizado já passou; o aparelho é o que falta):
+Build (automated checks already passed; the device is what's missing):
 
-1. [ ] Xcode → abrir `ios/Nexus.xcodeproj` → target Nexus → Signing: escolher seu *Team* (o `project.yml` não fixa) → rodar no aparelho (iOS 17+).
-2. [ ] No simulador, testes com Keychain exigem assinatura ad hoc: `xcodebuild test -scheme Nexus -destination 'platform=iOS Simulator,name=iPhone 17 Pro' CODE_SIGN_IDENTITY="-" CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES` → esperado 47 testes, 0 falhas. (Com `CODE_SIGNING_ALLOWED=NO` 9 asserções de Keychain falham por limitação do destino, não por bug.)
+1. [ ] Xcode → open `ios/Nexus.xcodeproj` → Nexus target → Signing: pick your *Team* (`project.yml` does not pin one) → run on the device (iOS 17+).
+2. [ ] On the simulator, Keychain tests require ad hoc signing: `xcodebuild test -scheme Nexus -destination 'platform=iOS Simulator,name=iPhone 17 Pro' CODE_SIGN_IDENTITY="-" CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES` → expected 47 tests, 0 failures. (With `CODE_SIGNING_ALLOWED=NO`, 9 Keychain assertions fail because of a limitation of the destination, not a bug.)
 
-No aparelho:
+On the device:
 
-3. [ ] Web → Configurações → Dispositivos → **Conectar iPhone**: pede a senha; errada → recusa; certa → mostra o QR (sem texto de endereço/código) com contagem de 10 min. O QR só vale uma vez ("Gerar outro QR" cria outro).
-4. [ ] App: tela "Conectar o aparelho" (sem campos de e-mail/senha) → **Escanear QR** → pede a câmera → ler o QR → entra sozinho; lista de bots; abrir um chat; mensagem chega em streaming; fechar/abrir o app mantém a sessão. O QR já usado ou vencido → "QR inválido ou expirado".
-5. [ ] Revogar o iPhone na web (Configurações → Dispositivos): na próxima ação o app volta a "Escanear QR" com o aviso "Este aparelho foi desconectado". Sem rede: o app **não** perde o pareamento.
-6. [ ] HITL: provocar `ask_user`/confirmação; responder pelo app.
-7. [ ] Vault: abrir uma nota e um anexo.
-8. [ ] Push: aceitar a permissão após o login; com o app em segundo plano, disparar um aviso (HITL pendente); esperado notificação. Exige `aps-environment` e credenciais APNs no servidor (`POST /api/devices/push` deve registrar o token).
-9. [ ] Idioma: trocar o idioma da conta na web (pt/en/es) e reabrir o app → textos mudam; "seguir dispositivo" → idioma do iOS; Ajustes do iOS → Nexus mostra as permissões (câmera/fotos/microfone, se houver) no idioma do aparelho.
-10. [ ] Ajustes → "Sair desta conta": volta ao login; token revogado no servidor.
-
----
-
-## D. Satélite (Tauri, macOS)
-
-Instalar:
-
-1. [ ] `cd satellite/src-tauri && cargo tauri build --bundles app` e `../scripts/make_dmg.sh` (em sessão com interface, `--bundles dmg` também serve). Instalar o `.dmg`/`.app` em `/Applications`.
-2. [ ] Primeiro abrir: se o Gatekeeper bloquear (build sem notarização), botão direito → Abrir. Esperado: ícone na barra de menus (sem Dock) e janela de pareamento.
-
-Parear:
-
-3. [ ] Na web (`<SERVIDOR>`): Configurações → Dispositivos → **Conectar este computador** (ou o card do chat). Deve **pedir a senha**; depois mostra “Abrir o app” (convite de 10 min, uso único).
-4. [ ] Clicar **Abrir o app** (`nexusplatform://pair?server=…&code=…`) → o app abre perguntando "Parear com *host*?" — **nunca pareia sozinho**. Conferir que o host é o do `<SERVIDOR>`, confirmar.
-5. [ ] Caminho manual (alternativa): digitar servidor + código curto (`XXXX-XXXX`) no app. O mesmo código não funciona uma segunda vez.
-5b. [ ] Passo a passo inicial: pasta de trabalho (a 1ª é a padrão), confirmações, nome/abrir ao ligar, resumo. Conferir que a janela não redimensiona e que as telas do assistente não rolam. Reabrir em Configurações → “Rever o passo a passo inicial”.
-6. [ ] Esperado: estado **Conectado** (anel + ponto na bandeja); o dispositivo aparece na web (lista de dispositivos); token gravado no Keychain (Acesso às Chaves, serviço `br.com.opex.nexus-platform.satellite`).
-7. [ ] Link com host diferente do seu servidor: o diálogo deve mostrar esse host para você poder negar.
-
-Uso:
-
-8. [ ] Configurações: liberar uma pasta de teste. No chat web, pedir "liste os arquivos de <pasta>" → executa (leitura não pede confirmação).
-9. [ ] Pedir "crie o arquivo teste.txt na pasta" → diálogo de confirmação local (Permitir / Sempre nesta pasta / Negar). Negar → agente recebe `rejected_by_device`.
-10. [ ] Pedir um comando de terminal longo (`sleep 120`) e clicar Parar no web: o processo deve morrer no Mac (`ps`).
-11. [ ] Pendências: fechar o satélite (Sair), pedir uma ação local pelo chat (agente recebe `device_offline`), reabrir o satélite → item "Pendências (N)" e confirmação local mesmo para a ação já pedida; "Negar" encerra sem executar.
-12. [ ] Revogar: apagar o dispositivo na web → em até 60 s o satélite vai a **Não pareado** e apaga o token do Keychain.
-13. [ ] Pausar/Retomar pela bandeja: pausado → ações locais não executam (confirme o comportamento que o agente recebe e anote).
-14. [ ] Idioma: conta em `en`/`es` → janela, bandeja, notificação e diálogos de pasta no idioma; conta "seguir dispositivo" → idioma do macOS.
-15. [ ] Reiniciar o Mac: o satélite sobe sozinho (LaunchAgent `--hidden`) e reconecta.
-
-Versão mínima:
-
-16. [ ] Subir `min_app_version` do servidor acima da versão instalada: o satélite deve mostrar `upgrade_required` e o link de download atualizado (`/api/satellite/download`).
+3. [ ] Web → Settings → Devices → **Connect iPhone**: asks for the password; wrong → refused; correct → shows the QR (no address/code text) with a 10-minute countdown. The QR is single-use ("Generate another QR" creates a new one).
+4. [ ] App: "Connect the device" screen (no email/password fields) → **Scan QR** → asks for the camera → scan the QR → signs in on its own; bot list; open a chat; a message arrives streaming; closing/reopening the app keeps the session. A used or expired QR → "Invalid or expired QR".
+5. [ ] Revoke the iPhone on the web (Settings → Devices): on the next action the app returns to "Scan QR" with the notice "This device was disconnected". Offline: the app does **not** lose the pairing.
+6. [ ] HITL: trigger `ask_user`/a confirmation; answer from the app.
+7. [ ] Vault: open a note and an attachment.
+8. [ ] Push: accept the permission after login; with the app in the background, trigger a notice (pending HITL); expected: a notification. Requires `aps-environment` and APNs credentials on the server (`POST /api/devices/push` must register the token).
+9. [ ] Language: change the account language on the web (pt/en/es) and reopen the app → texts change; "follow device" → iOS language; iOS Settings → Nexus shows the permissions (camera/photos/microphone, if any) in the device's language.
+10. [ ] Settings → "Sign out of this account": returns to login; token revoked on the server.
 
 ---
 
-## Observações da validação estática
+## D. Satellite (Tauri, macOS)
 
-- Satélite: o app nunca envia `pending_ack` com `decision: "deferred"` (só `executing`/`rejected`); o servidor aceita `deferred`, então "adiar" ainda não é um caminho exposto na UI. Se o dono quiser o botão "Depois", é feature nova (não é regressão).
-- iOS: warnings de compilação não bloqueantes em `BotsView.swift`, `ChatView.swift` (código inalcançável após `return`, linha 285) e `PartViews.swift` (isolamento de ator, erro em Swift 6).
+Install:
 
-### Pareamento por código (extensão Chrome)
-- [ ] Web → Configurações → Dispositivos → **Conectar extensão do Chrome**: pede a senha de novo e só então mostra o passo a passo e `XXXX-XXXX` com contagem regressiva. Senha errada não mostra código.
-- [ ] Clicar no ícone da extensão várias vezes seguidas (inclusive depois de ~1 min parado): **abre, fecha, abre**.
-- [ ] Extensão → aba **Código de pareamento** → servidor + código → **Conectar**: entra sem digitar senha (a extensão não tem campo de senha); o Chrome pede a permissão da origem uma vez.
-- [ ] Reabrir o Chrome: a extensão volta conectada (renova pelo token de dispositivo).
-- [ ] Web → **Revogar** a extensão: em até ~5 min (próxima renovação) ou ao abrir o painel, a extensão mostra "Este computador foi desconectado".
-- [ ] Usar o mesmo código duas vezes ou depois de 10 min: erro "Código inválido ou expirado".
-- [ ] Com SSO ativo: entrar na web por SSO, gerar o código e parear (a extensão não pede senha).
+1. [ ] `cd satellite/src-tauri && cargo tauri build --bundles app` and `../scripts/make_dmg.sh` (in a session with a GUI, `--bundles dmg` also works). Install the `.dmg`/`.app` into `/Applications`.
+2. [ ] First launch: if Gatekeeper blocks it (build without notarization), right-click → Open. Expected: menu bar icon (no Dock icon) and a pairing window.
+
+Pair:
+
+3. [ ] On the web (`<SERVER>`): Settings → Devices → **Connect this computer** (or the chat card). It must **ask for the password**; then it shows “Open the app” (10-minute, single-use invite).
+4. [ ] Click **Open the app** (`nexusplatform://pair?server=…&code=…`) → the app opens asking "Pair with *host*?" — it **never pairs on its own**. Check that the host is the one for `<SERVER>`, then confirm.
+5. [ ] Manual path (alternative): type the server + short code (`XXXX-XXXX`) in the app. The same code does not work a second time.
+5b. [ ] Initial walkthrough: working folder (the first one is the default), confirmations, name/open at login, summary. Check that the window does not resize and that the wizard screens do not scroll. Reopen it under Settings → “Review the initial walkthrough”.
+6. [ ] Expected: **Connected** state (ring + dot in the tray); the device appears on the web (device list); token stored in the Keychain (Keychain Access, service `br.com.opex.nexus-platform.satellite`).
+7. [ ] Link with a host different from your server: the dialog must show that host so you can deny it.
+
+Usage:
+
+8. [ ] Settings: allow a test folder. In the web chat, ask "list the files in <folder>" → runs (reads do not ask for confirmation).
+9. [ ] Ask "create the file test.txt in the folder" → local confirmation dialog (Allow / Always in this folder / Deny). Deny → the agent receives `rejected_by_device`.
+10. [ ] Ask for a long terminal command (`sleep 120`) and click Stop on the web: the process must die on the Mac (`ps`).
+11. [ ] Pending items: quit the satellite (Quit), request a local action through the chat (the agent receives `device_offline`), reopen the satellite → "Pending (N)" item and local confirmation even for the action already requested; "Deny" ends it without executing.
+12. [ ] Revoke: delete the device on the web → within 60 s the satellite goes to **Not paired** and deletes the token from the Keychain.
+13. [ ] Pause/Resume from the tray: paused → local actions do not run (check the behavior the agent receives and note it down).
+14. [ ] Language: account set to `en`/`es` → window, tray, notification, and folder dialogs in that language; account set to "follow device" → macOS language.
+15. [ ] Restart the Mac: the satellite starts on its own (LaunchAgent `--hidden`) and reconnects.
+
+Minimum version:
+
+16. [ ] Raise the server's `min_app_version` above the installed version: the satellite must show `upgrade_required` and the updated download link (`/api/satellite/download`).
+
+---
+
+## Notes from the static validation
+
+- Satellite: the app never sends `pending_ack` with `decision: "deferred"` (only `executing`/`rejected`); the server accepts `deferred`, so "defer" is still not a path exposed in the UI. If the owner wants a "Later" button, that is a new feature (not a regression).
+- iOS: non-blocking compile warnings in `BotsView.swift`, `ChatView.swift` (unreachable code after `return`, line 285) and `PartViews.swift` (actor isolation, an error in Swift 6).
+
+### Code pairing (Chrome extension)
+- [ ] Web → Settings → Devices → **Connect Chrome extension**: asks for the password again and only then shows the walkthrough and `XXXX-XXXX` with a countdown. A wrong password does not show a code.
+- [ ] Click the extension icon several times in a row (including after ~1 min idle): **opens, closes, opens**.
+- [ ] Extension → **Pairing code** tab → server + code → **Connect**: signs in without typing a password (the extension has no password field); Chrome asks for the origin permission once.
+- [ ] Reopen Chrome: the extension comes back connected (renews using the device token).
+- [ ] Web → **Revoke** the extension: within ~5 min (next renewal) or when the panel is opened, the extension shows "This computer was disconnected".
+- [ ] Use the same code twice or after 10 min: error "Invalid or expired code".
+- [ ] With SSO enabled: sign in to the web via SSO, generate the code, and pair (the extension does not ask for a password).

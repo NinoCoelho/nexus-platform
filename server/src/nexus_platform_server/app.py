@@ -3,11 +3,11 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Gateway FastAPI app — wiring completo (fase 1).
+"""Gateway FastAPI app — complete wiring (phase 1).
 
-Routers: /auth, /admin, /quota, /internal/llm (proxy LLM), /api (proxy ao
-worker por UDS). Contratos em ../../docs — código não desvia deles sem
-atualizar os documentos primeiro.
+Routers: /auth, /admin, /quota, /internal/llm (LLM proxy), /api (proxy to the
+worker over UDS). Contracts in ../../docs — code does not deviate from them without
+updating the documents first.
 """
 
 from __future__ import annotations
@@ -77,21 +77,21 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     config = config or PlatformConfig.load()
     config.data_dir.mkdir(parents=True, exist_ok=True)
     store = PlatformStore(config.db_path)
-    # Seed do catálogo de modelos (idempotente): tabela vazia + [[models]]
-    # no toml ⇒ espelha para o DB. Depois disso o DB é a fonte da verdade
-    # (política em llm_proxy.resolve_model).
+    # Model catalog seed (idempotent): empty table + [[models]]
+    # in the toml ⇒ mirrors into the DB. After that the DB is the source of truth
+    # (policy in llm_proxy.resolve_model).
     seed_models_from_config(config, store)
-    # Migração v2.1 §7.5 (idempotente): todo modelo ganha provedor — linhas
-    # sem provider_id (seed toml legado, bancos antigos) são agrupadas por
-    # (base_url, api_key_env) e apontadas para provedores derivados. O glm
-    # flash semeado passa a aparecer COM provedor na UI.
+    # v2.1 §7.5 migration (idempotent): every model gets a provider — rows
+    # without provider_id (legacy toml seed, old databases) are grouped by
+    # (base_url, api_key_env) and pointed at derived providers. The seeded glm
+    # flash now shows up WITH a provider in the UI.
     derive_providers_from_legacy_models(store)
-    ensure_push_schema(store)  # tabela push_devices (token APNs do app iOS)
+    ensure_push_schema(store)  # push_devices table (APNs token of the iOS app)
     auth = AuthService(config, store)
     enterprise = Enterprise(config, store, auth)  # Fase 5: OIDC, KB, SharePoint
     quota = QuotaEngine(store)
     relay_hub = RelayHub(config.bridge_tools, store)
-    relay_hub.signer = CommandSigner(config.data_dir)  # Tier C: comandos ao satélite assinados
+    relay_hub.signer = CommandSigner(config.data_dir)  # Tier C: signed commands to the satellite
     terminal_sandbox = (
         TerminalSandbox(
             image=config.terminal_image,
@@ -112,7 +112,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     relay_hub.set_connection_listener(supervisor.refresh_capability_state)
 
     async def _forward_hook(user_id: str, body: dict[str, Any]) -> int:
-        """hook_event do satélite → worker do dono (canal confiável por socket Unix)."""
+        """satellite hook_event → owner's worker (trusted channel over a Unix socket)."""
         handle = await supervisor.ensure(user_id)
         resp = await handle.client.post("/workflows/events/hook", json=body, timeout=15.0)
         return int(resp.status_code)
@@ -124,7 +124,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     async def lifespan(_app: FastAPI):
         supervisor.start()
         enterprise.start()
-        with contextlib.suppress(Exception):  # download em segundo plano; nunca barra o boot
+        with contextlib.suppress(Exception):  # background download; never blocks boot
             cls_cfg = effective_classifier_cfg(_app.state.platform)
             if cls_cfg.implementation == "spawn_router":
                 get_runtime(cls_cfg).prepare()
@@ -155,7 +155,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
         title="Nexus Platform Gateway",
         docs_url=None,
         redoc_url=None,
-        openapi_url=None,  # produto single-owner; nenhuma API pública documentada
+        openapi_url=None,  # single-owner product; no documented public API
         lifespan=lifespan,
     )
     app.add_exception_handler(ApiProblem, api_problem_handler)  # type: ignore[arg-type]
@@ -169,7 +169,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
         terminal_sandbox=terminal_sandbox,
         enterprise=enterprise,
         upstream_client=upstream_client,
-        push_sender=NullPushSender(),  # envio APNs desligado por padrão
+        push_sender=NullPushSender(),  # APNs sending off by default
         ext_hub=ExtensionHub(),
     )
 
@@ -193,35 +193,35 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(skills_admin_router)
     app.include_router(catalog_user_router)
     app.include_router(catalog_admin_router)
-    app.include_router(models_user_router)  # /api/models — antes do catch-all
+    app.include_router(models_user_router)  # /api/models — before the catch-all
     app.include_router(models_admin_router)
-    app.include_router(providers_admin_router)  # /admin/providers — antes do catch-all
-    app.include_router(routing_admin_router)  # /admin/routing — antes do catch-all
-    app.include_router(sessions_router)  # /api/sessions/overview — antes do catch-all
-    app.include_router(devices_router)  # /api/devices/push — antes do catch-all
+    app.include_router(providers_admin_router)  # /admin/providers — before the catch-all
+    app.include_router(routing_admin_router)  # /admin/routing — before the catch-all
+    app.include_router(sessions_router)  # /api/sessions/overview — before the catch-all
+    app.include_router(devices_router)  # /api/devices/push — before the catch-all
     app.include_router(satellite_router)
     app.include_router(satellite_approvals_router)  # /api/satellite/approvals, /{id}/desktop-halt
     app.include_router(satellite_app_router)  # /relay/version, /relay/whoami, /download/satellite
     app.include_router(terminal_admin_router)
-    app.include_router(terminal_user_router)  # /api/terminal/workspace — antes do catch-all /api
+    app.include_router(terminal_user_router)  # /api/terminal/workspace — before the catch-all /api
     app.include_router(socket_admin_router)
     app.include_router(oidc_router)  # /auth/oidc/* — login Entra ID
     app.include_router(identity_admin_router)  # /admin/identity, /admin/sharepoint
     app.include_router(kb_router)  # /kb/*, /internal/kb/*
     app.include_router(llm_proxy_router)
     app.include_router(relay_router)
-    app.include_router(extension_router)  # /ext/*, /downloads/chrome (extensão Chrome remota)
-    app.include_router(satellite_public_router)  # POST /satellite/pair (código → token)
-    app.include_router(mobile_router)  # /mobile/* (pareamento do app iOS por QR)
-    app.include_router(directory_router)  # /directory/groups|users — antes do catch-all
-    app.include_router(dashboards_pub_router)  # /dashboards-pub/*, /d/{slug} — antes do SPA fallback
+    app.include_router(extension_router)  # /ext/*, /downloads/chrome (remote Chrome extension)
+    app.include_router(satellite_public_router)  # POST /satellite/pair (code → token)
+    app.include_router(mobile_router)  # /mobile/* (iOS app pairing via QR)
+    app.include_router(directory_router)  # /directory/groups|users — before the catch-all
+    app.include_router(dashboards_pub_router)  # /dashboards-pub/*, /d/{slug} — before the SPA fallback
     install_ext_cors(app)
-    # catch-all /api POR ÚLTIMO — tudo que sobra vai pro worker do usuário
+    # catch-all /api LAST — everything left over goes to the user's worker
     app.include_router(api_proxy_router)
 
-    # UI buildada (web/dist) servida pelo próprio gateway — site único em
-    # http://<gateway>/, sem dev server. Rotas de API/auth/admin já casam
-    # antes; o catch-all abaixo é o fallback SPA.
+    # Built UI (web/dist) served by the gateway itself — single site at
+    # http://<gateway>/, no dev server. API/auth/admin routes already match
+    # before; the catch-all below is the SPA fallback.
     web_dist = config.web_dist_dir
     if web_dist is not None:
         from fastapi.responses import FileResponse
@@ -233,10 +233,10 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
         def spa_fallback(spa_path: str) -> FileResponse:
             candidate = web_dist / spa_path
             if spa_path and candidate.is_file() and web_dist in candidate.resolve().parents:
-                # arquivos fora de /assets (favicon etc.): revalidar sempre
+                # files outside /assets (favicon etc.): always revalidate
                 return FileResponse(candidate, headers={"Cache-Control": "no-cache"})
-            # index.html aponta para os bundles com hash: se o navegador o reusar do
-            # cache, continua rodando o JS antigo depois de um rebuild/deploy.
+            # index.html points to the hashed bundles: if the browser reuses it from
+            # the cache, it keeps running the old JS after a rebuild/deploy.
             return FileResponse(web_dist / "index.html", headers={"Cache-Control": "no-cache"})
 
     return app

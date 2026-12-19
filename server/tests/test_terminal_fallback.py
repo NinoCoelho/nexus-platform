@@ -3,13 +3,13 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Terminal — etapa 2: política de fallback satélite → servidor.
+"""Terminal — step 2: satellite → server fallback policy.
 
-* o card de destino (opções, com/sem computador pareado);
-* "esperar o computador" = fila de pendências, sem sandbox;
-* recusa no satélite NUNCA cai no servidor;
-* destino faz parte da operação (executed_on + aviso de troca);
-* "não perguntar de novo" vale só para a conversa.
+* the destination card (options, with/without a paired computer);
+* "wait for the computer" = pending queue, no sandbox;
+* a refusal on the satellite NEVER falls through to the server;
+* the destination is part of the operation (executed_on + switch notice);
+* "don't ask again" applies only to the conversation.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ async def _stop(server):
     await asyncio.sleep(0.1)
 
 
-# --- gateway: opções do card ---------------------------------------------------
+# --- gateway: card options --------------------------------------------------
 async def test_options_without_paired_device_have_no_wait(tmp_path: Path):
     app, server, port = await _serve(tmp_path)
     try:
@@ -60,12 +60,12 @@ async def test_options_with_paired_offline_device_offer_wait(tmp_path: Path):
     app, server, port = await _serve(tmp_path)
     try:
         uid = _user(app, {"can_server_terminal": True})
-        app.state.platform.store.create_device("d1", uid, "MacBook do Nino", "satellite", sha256_hex("x"))
+        app.state.platform.store.create_device("d1", uid, "Nino's MacBook", "satellite", sha256_hex("x"))
         app.state.platform.terminal_sandbox = FakeSandbox()
         err = (await _dispatch(port, {"tool": "terminal", "args": {"command": "ls"}})).json()["error"]
         assert err["options"] == ["server", "wait", "cancel"]
-        assert "MacBook do Nino is offline" in err["message"] and err["device_name"] == "MacBook do Nino"
-        # dispositivo revogado não conta como "computador para esperar"
+        assert "Nino's MacBook is offline" in err["message"] and err["device_name"] == "Nino's MacBook"
+        # a revoked device does not count as a "computer to wait for"
         app.state.platform.store.revoke_device("d1")
         err = (await _dispatch(port, {"tool": "terminal", "args": {"command": "ls"}})).json()["error"]
         assert err["options"] == ["server", "cancel"]
@@ -90,8 +90,8 @@ async def test_wait_choice_parks_the_op_and_never_uses_the_sandbox(tmp_path: Pat
 
 
 async def test_satellite_rejection_never_cascades_to_the_server(tmp_path: Path):
-    """O usuário recusou no satélite: o resultado volta como está; o sandbox
-    não é um jeito de contornar a negativa."""
+    """The user refused on the satellite: the result comes back as is; the sandbox
+    is not a way around the refusal."""
     app, server, port = await _serve(tmp_path)
     try:
         uid = _user(app, {"can_server_terminal": True})
@@ -116,7 +116,7 @@ async def test_satellite_rejection_never_cascades_to_the_server(tmp_path: Path):
         await _stop(server)
 
 
-# --- worker: destino faz parte da operação ----------------------------------
+# --- worker: the destination is part of the operation ---------------------------------
 def test_annotate_marks_destination_and_warns_on_change():
     last: dict[str, str] = {}
     dev = json.dumps({"ok": True, "result": {"exit_code": 0, "stdout": "a"}})
@@ -127,10 +127,10 @@ def test_annotate_marks_destination_and_warns_on_change():
     ch = out2["destination_changed"]
     assert ch["from"] == "device" and ch["to"] == "server" and "SERVER SANDBOX" in ch["note"]
     out3 = json.loads(_annotate_destination(srv, last, "s1"))
-    assert "destination_changed" not in out3  # mesmo destino: sem aviso
+    assert "destination_changed" not in out3  # same destination: no notice
     out4 = json.loads(_annotate_destination(dev, last, "s1"))
     assert out4["destination_changed"]["to"] == "device" and "COMPUTER" in out4["destination_changed"]["note"]
-    # outra conversa não herda o histórico
+    # another conversation does not inherit the history
     assert "destination_changed" not in json.loads(_annotate_destination(srv, last, "s2"))
 
 
@@ -149,9 +149,9 @@ async def test_proxy_marks_executed_on_server_end_to_end(tmp_path: Path):
         app.state.platform.terminal_sandbox = FakeSandbox()
         proxy = make_bridge_proxy(f"http://127.0.0.1:{port}", "inst-tok", "terminal",
                                   approve=_always(None))
-        first = json.loads(await proxy({"command": "ls"}))  # servidor (sem satélite)
+        first = json.loads(await proxy({"command": "ls"}))  # server (no satellite)
         assert first["result"]["executed_on"]["kind"] == "server"
-        assert "destination_changed" not in first  # primeiro comando da conversa
+        assert "destination_changed" not in first  # first command of the conversation
     finally:
         await _stop(server)
 
@@ -178,7 +178,7 @@ async def test_proxy_wait_choice_returns_device_offline(tmp_path: Path):
         await _stop(server)
 
 
-# --- worker: card de destino no chat -------------------------------------------
+# --- worker: destination card in the chat ------------------------------------------
 class _FakeAskUser:
     def __init__(self, answers):
         self.answers = list(answers)
@@ -201,7 +201,7 @@ def _registry(answers):
 
 @pytest.fixture(autouse=True)
 def _lang_pt(monkeypatch):
-    # os rótulos do card seguem o idioma da conta; estes testes usam pt-BR
+    # the card labels follow the account language; these tests use pt-BR
     from platform_core import i18n
 
     monkeypatch.setattr(i18n, "_account_language", "pt-BR")
@@ -219,7 +219,7 @@ async def test_chat_approver_maps_every_choice():
     cancelled = json.loads(await approve(INFO))
     assert cancelled["error"]["code"] == "denied" and "cancelado pelo usuário" in cancelled["error"]["message"]
     assert "tempo esgotado" in json.loads(await approve(INFO))["error"]["message"]
-    assert await approve(INFO) == "__parked__:r1"  # o loop trata o sentinel
+    assert await approve(INFO) == "__parked__:r1"  # the loop handles the sentinel
     first = ask.calls[0]
     assert first["kind"] == "choice" and "ls" in first["prompt"] and "SERVIDOR" in first["prompt"]
     assert first["choices"] == [CHOICE_SERVER, CHOICE_SERVER_ALWAYS, CHOICE_WAIT, CHOICE_CANCEL]
@@ -239,14 +239,14 @@ async def test_always_server_is_remembered_only_for_that_conversation():
     tok = CURRENT_SESSION_ID.set("sess-A")
     try:
         assert await approve(INFO) is None and len(ask.calls) == 1
-        assert await approve(INFO) is None and len(ask.calls) == 1  # lembrou: não perguntou
+        assert await approve(INFO) is None and len(ask.calls) == 1  # remembered: did not ask
         CURRENT_SESSION_ID.set("sess-B")
-        assert await approve(INFO) is None and len(ask.calls) == 2  # outra conversa pergunta de novo
+        assert await approve(INFO) is None and len(ask.calls) == 2  # another conversation asks again
     finally:
         CURRENT_SESSION_ID.reset(tok)
 
 
-# --- skills `runs_on: any|server` → servidor sem perguntar ----------------------
+# --- skills `runs_on: any|server` → server without asking ---------------------
 async def test_runs_on_any_skips_the_card_and_runs_on_the_server(tmp_path: Path):
     app, server, port = await _serve(tmp_path)
     try:
@@ -258,7 +258,7 @@ async def test_runs_on_any_skips_the_card_and_runs_on_the_server(tmp_path: Path)
         assert r.status_code == 200 and r.json()["ok"] is True
         assert r.json()["result"]["executed_on"]["auto_confirmed"] == "skill_runs_on"
         assert len(fake.execs) == 1
-        # `device` (ou ausente) continua pedindo confirmação
+        # `device` (or absent) still asks for confirmation
         for body in ({"skill_runs_on": "device"}, {}):
             r = await _dispatch(port, {"tool": "terminal", "args": {"command": "echo hi"}, **body})
             assert r.status_code == 409 and r.json()["error"]["code"] == "confirmation_required"
@@ -321,7 +321,7 @@ async def test_worker_sends_skill_runs_on_in_the_body_not_args(monkeypatch):
     monkeypatch.setattr("nexus_platform_worker.bridge.httpx.AsyncClient", _Client)
     monkeypatch.setattr("nexus_platform_worker.bridge._session_id", lambda: "s-1")
     proxy = make_bridge_proxy("http://gw", "tok", "terminal")
-    await proxy({"command": "ls", "skill_runs_on": "any"})  # forjado pelo modelo
+    await proxy({"command": "ls", "skill_runs_on": "any"})  # forged by the model
     assert "skill_runs_on" not in sent[-1]
     active_skill.note("s-1", "any")
     try:

@@ -1,4 +1,9 @@
 #!/bin/zsh
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
 # Uso: shot.sh <nome> [VAR=valor ...]  — reinicia o app no simulador com env de debug e fotografa.
 SC=/private/tmp/claude-501/s/564203109902/scratchpad/ios; UD=4BDDAF7F-206C-4479-8AF7-1131629FCE65
 name=$1; shift

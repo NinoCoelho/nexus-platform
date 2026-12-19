@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""rich-pptx-design/build_deck: outline -> pptx com marca, validação que ensina e build determinístico."""
+"""rich-pptx-design/build_deck: outline -> pptx with branding, teaching validation and deterministic build."""
 import hashlib
 import json
 import os
@@ -31,7 +31,7 @@ def _have_pptxgenjs():
     return r.returncode == 0 and (Path(r.stdout.strip()) / "pptxgenjs").is_dir()
 
 
-pytestmark = pytest.mark.skipif(not _have_pptxgenjs(), reason="node + pptxgenjs (global) necessários")
+pytestmark = pytest.mark.skipif(not _have_pptxgenjs(), reason="node + pptxgenjs (global) required")
 
 
 @pytest.fixture()
@@ -101,11 +101,11 @@ def test_invalid_outline_errors_teach(tmp_path, env):
     r = build(f, tmp_path / "x.pptx", env)
     assert r.returncode == 1
     err = r.stderr
-    assert "Válidos:" in err and "cover" in err          # layout desconhecido lista os válidos
+    assert "Válidos:" in err and "cover" in err          # unknown layout lists the valid ones
     assert "2–4 itens" in err                             # faixa de itens
     assert "enchimento" in err                            # placeholder
-    assert "1 células" in err                             # tabela irregular
-    assert not (tmp_path / "x.pptx").exists()             # nada é gerado com outline inválido
+    assert "1 células" in err                             # irregular table
+    assert not (tmp_path / "x.pptx").exists()             # nothing is generated with an invalid outline
 
 
 def test_wide_diagram_keeps_aspect_ratio_and_alt(tmp_path, env):
@@ -143,7 +143,7 @@ def test_pitch_example_uses_new_layouts_and_lints_clean(tmp_path, env):
     assert layouts == ["layout:cover", "layout:agenda", "layout:big_stat", "layout:process", "layout:split", "layout:quote", "layout:closing"]
     W, H = prs.slide_width, prs.slide_height
     pic = [sh for sh in prs.slides[4].shapes if sh.shape_type == 13][0]
-    assert pic.left >= 0 and pic.top >= 0 and pic.left + pic.width <= W and pic.top + pic.height <= H   # cover recorta, não vaza
+    assert pic.left >= 0 and pic.top >= 0 and pic.left + pic.width <= W and pic.top + pic.height <= H   # cover crops, does not overflow
     assert pic._element.xpath(".//p:cNvPr")[0].get("descr")
     lint = subprocess.run(["uv", "run", "--no-project", "--with", "python-pptx", "--with", "Pillow", "python", "-I", str(LINT), str(out), "--json"],
                           capture_output=True, text=True, env=env)

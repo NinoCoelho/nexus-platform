@@ -96,8 +96,8 @@ class SkillRegistry:
         if seeded is None:
             seeded = {child.name for child in self._dir.iterdir() if child.is_dir()}
 
-        # NEXUS_SKILLS_SEED_ONLY="a,b,c" — semeia só as builtin listadas
-        # (deployments enxutos; unset = todas, comportamento padrão).
+        # NEXUS_SKILLS_SEED_ONLY="a,b,c" — seeds only the listed builtins
+        # (lean deployments; unset = all, default behavior).
         seed_only = os.environ.get("NEXUS_SKILLS_SEED_ONLY", "")
         allowed: set[str] | None = None
         if seed_only.strip():
@@ -252,9 +252,9 @@ class SkillRegistry:
     def list(self) -> list[Skill]:
         """Visible skills — user overrides (§14.1) remove theirs entirely.
 
-        Diferente de ``[unavailable]``: aquela fica listada com o motivo (o
-        agente explica e oferece o conserto); uma skill desligada pelo usuário
-        NÃO existe para o agente — nem no catálogo, nem na lista, nem no view.
+        Unlike ``[unavailable]``: that one stays listed with the reason (the
+        agent explains and offers the fix); a skill turned off by the user
+        does NOT exist for the agent — not in the catalog, the list or the view.
         """
         disabled = skill_availability.disabled_skills()
         visible = (s for s in self._by_name.values() if s.name not in disabled)

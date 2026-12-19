@@ -3,9 +3,9 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// i18n da extensão: paridade de chaves/placeholders entre pt/en/es (painel e
-// _locales), resolução de idioma (conta › navegador › en) e uso de t().
-// Roda com:  node chrome/tests/i18n.test.mjs chrome
+// Extension i18n: key/placeholder parity across pt/en/es (panel and
+// _locales), language resolution (account › browser › en) and t() usage.
+// Run with:  node chrome/tests/i18n.test.mjs chrome
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -18,12 +18,12 @@ const { DICTS, LANGS, t, setLang, getLang, resolveLang, matchLang, detectBrowser
 
 const placeholders = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(",");
 
-test("pt/en/es têm exatamente as mesmas chaves", () => {
+test("pt/en/es have exactly the same keys", () => {
   const base = Object.keys(DICTS.pt).sort();
   for (const l of ["en", "es"]) {
     assert.deepEqual(Object.keys(DICTS[l]).sort(), base, `chaves de ${l} divergem de pt`);
   }
-  assert.ok(base.length > 150, "dicionário suspeitamente pequeno");
+  assert.ok(base.length > 150, "suspiciously small dictionary");
 });
 
 test("mesmos {placeholders} em todos os idiomas, nenhum texto vazio", () => {
@@ -35,7 +35,7 @@ test("mesmos {placeholders} em todos os idiomas, nenhum texto vazio", () => {
   }
 });
 
-test("chaves plurais vêm em par (_one/_other) em todos os idiomas", () => {
+test("plural keys come in pairs (_one/_other) in all languages", () => {
   for (const l of LANGS) {
     for (const k of Object.keys(DICTS[l])) {
       if (k.endsWith("_one")) assert.ok(DICTS[l][k.replace(/_one$/, "_other")], `${l}:${k} sem _other`);
@@ -43,7 +43,7 @@ test("chaves plurais vêm em par (_one/_other) em todos os idiomas", () => {
   }
 });
 
-test("toda chave usada no código (t(\"…\") e data-i18n*) existe no dicionário", () => {
+test("every key used in code (t(\"…\") and data-i18n*) exists in the dictionary", () => {
   const files = ["panel.js", "panel.html", "bots-ui.js", "lib/client.js", "lib/config.js", "lib/policy.js"];
   const used = new Set();
   let literals = "";
@@ -59,12 +59,12 @@ test("toda chave usada no código (t(\"…\") e data-i18n*) existe no dicionári
   const missing = [...used].filter((k) => !has(k));
   assert.deepEqual(missing, []);
   const all = new Set(Object.keys(DICTS.pt).map((k) => k.replace(/_(one|other)$/, "")));
-  // vale também a chave citada como literal (ex.: t(cond ? "a.x" : "a.y"))
+  // a key quoted as a literal also counts (ex.: t(cond ? "a.x" : "a.y"))
   const unused = [...all].filter((k) => !used.has(k) && !literals.includes(`"${k}"`));
-  assert.deepEqual(unused, [], "chaves no dicionário que nenhum código usa");
+  assert.deepEqual(unused, [], "dictionary keys that no code uses");
 });
 
-test("_locales: mesmas chaves e placeholders; manifesto aponta para elas", () => {
+test("_locales: same keys and placeholders; manifest points to them", () => {
   const dirs = { pt: "pt_BR", en: "en", es: "es" };
   const msgs = Object.fromEntries(
     Object.entries(dirs).map(([l, d]) => [l, JSON.parse(fs.readFileSync(path.join(ROOT, "_locales", d, "messages.json"), "utf8"))]),
@@ -83,7 +83,7 @@ test("_locales: mesmas chaves e placeholders; manifesto aponta para elas", () =>
   for (const k of swKeys) assert.ok(k in msgs.pt, `service-worker usa ${k} ausente em _locales`);
 });
 
-test("resolveLang: conta › navegador › inglês", () => {
+test("resolveLang: account › browser › English", () => {
   assert.equal(resolveLang({ account: "pt", browser: ["en-US"] }), "pt");
   assert.equal(resolveLang({ account: "es", browser: ["pt-BR"] }), "es");
   // conta null = seguir o dispositivo
@@ -92,9 +92,9 @@ test("resolveLang: conta › navegador › inglês", () => {
   assert.equal(resolveLang({ account: null, browser: ["de", "es-AR"] }), "es"); // primeiro suportado
   assert.equal(resolveLang({ account: null, browser: ["de"] }), "en");
   assert.equal(resolveLang({ browser: [] }), "en");
-  // conta com idioma não suportado cai para o navegador
+  // account with unsupported language falls back to the browser
   assert.equal(resolveLang({ account: "fr", browser: ["pt-BR"] }), "pt");
-  // espelho guardado vale antes do login e perde para a conta
+  // stored mirror applies before login and loses to the account
   assert.equal(resolveLang({ stored: "es", browser: ["en"] }), "es");
   assert.equal(resolveLang({ account: "pt", stored: "es", browser: ["en"] }), "pt");
 });
@@ -123,9 +123,9 @@ test("initLang / applyAccountLanguage: espelho em storage, null volta ao navegad
     assert.equal(await i18n.applyAccountLanguage(storage, "en"), true);
     assert.equal(getLang(), "en");
     assert.equal(mem.nxLang, "en");
-    await i18n.initLang(storage); // próximo painel: abre já na língua da conta
+    await i18n.initLang(storage); // next panel: opens already in the account language
     assert.equal(getLang(), "en");
-    await i18n.applyAccountLanguage(storage, null); // conta "automático"
+    await i18n.applyAccountLanguage(storage, null); // account "automatic"
     assert.equal(getLang(), "es");
     assert.equal("nxLang" in mem, false);
   } finally {
@@ -134,7 +134,7 @@ test("initLang / applyAccountLanguage: espelho em storage, null volta ao navegad
   }
 });
 
-test("t(): variáveis, plural, fallback para en/pt e chave ausente", () => {
+test("t(): variables, plural, fallback to en/pt and missing key", () => {
   setLang("en");
   assert.equal(t("status.error", { detail: "x" }), "Error: x");
   assert.equal(t("act.done", { n: 1 }), "Done — 1 action");
@@ -145,13 +145,13 @@ test("t(): variáveis, plural, fallback para en/pt e chave ausente", () => {
   setLang("es");
   assert.equal(t("cx.submit.code"), "Conectar");
   assert.equal(t("hdr.groupBadge", { n: 2 }), "Grupo · 2 pestañas");
-  assert.equal(t("chave.que.nao.existe"), "chave.que.nao.existe");
+  assert.equal(t("missing.key.here"), "missing.key.here");
   setLang("de"); // idioma desconhecido → en
   assert.equal(getLang(), "en");
   setLang("pt");
 });
 
-test("glossário: formas fixas do produto nos três idiomas", () => {
+test("glossary: fixed product forms in the three languages", () => {
   assert.match(DICTS.pt["acct.logout"], /Sair/);
   assert.match(DICTS.en["acct.logout"], /Sign out/);
   assert.match(DICTS.es["acct.logout"], /Cerrar sesión/);
@@ -160,10 +160,10 @@ test("glossário: formas fixas do produto nos três idiomas", () => {
   assert.match(DICTS.es["common.retry"], /Reintentar/);
 });
 
-test("service worker: swResolveLang dá o mesmo resultado que resolveLang", async () => {
+test("service worker: swResolveLang gives the same result as resolveLang", async () => {
   const vm = await import("node:vm");
   const sw = fs.readFileSync(path.join(ROOT, "service-worker.js"), "utf8");
-  const grab = (re) => { const m = sw.match(re); assert.ok(m, `${re} não encontrado`); return m[0]; };
+  const grab = (re) => { const m = sw.match(re); assert.ok(m, `${re} not found`); return m[0]; };
   const code = [
     grab(/const SW_LOCALE_DIRS = \{[^}]*\};/),
     grab(/function swMatchLang\(tag\) \{[\s\S]*?\n\}\n/),

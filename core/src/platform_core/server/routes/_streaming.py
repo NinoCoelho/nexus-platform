@@ -106,7 +106,7 @@ class TurnAccumulator:
                 "usage": usage,
                 "model": usage.get("model"),
             }
-            # Metadata de roteamento do gateway (opcional; só quando houve headers).
+            # Gateway routing metadata (optional; only when there were headers).
             if event.get("routing") is not None:
                 done_payload["routing"] = event["routing"]
             sse_frames.append(_sse("done", done_payload))
@@ -157,8 +157,8 @@ class TurnAccumulator:
             }))
 
         elif etype == "routing_hint":
-            # Classificação do turno, logo na 1ª resposta do gateway (antes dos
-            # tokens): a UI mostra de forma amigável como o pedido foi lido.
+            # Turn classification, right in the gateway's first response (before the
+            # tokens): the UI shows in a friendly way how the request was read.
             sse_frames.append(_sse("routing_hint", {
                 k: event.get(k) for k in ("tier", "domain", "source", "reasoning")
             }))

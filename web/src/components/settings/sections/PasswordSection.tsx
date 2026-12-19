@@ -3,8 +3,8 @@
 // See LICENSE for details.
 // Commercial use requires a separate license.
 
-// Seção "Senha" das configurações: troca a própria senha (pede a atual).
-// As outras sessões da conta são encerradas; esta continua aberta.
+// "Password" settings section: changes one's own password (asks for the current one).
+// The account's other sessions are ended; this one stays open.
 
 import { useState } from "react";
 

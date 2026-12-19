@@ -63,8 +63,8 @@ type Node = { name: string; path: string; dirs: Node[]; files: TreeEntry[] };
 
 const EXPANDED_KEY = "nxp_vault_expanded";
 
-/** Árvore aninhada a partir da lista plana do /vault/tree (pastas implícitas
- * nos caminhos de arquivo também viram nós). Pastas primeiro, por nome. */
+/** Nested tree built from the flat /vault/tree list (implicit folders
+ * in file paths also become nodes). Folders first, by name. */
 function buildTree(entries: TreeEntry[]): Node {
   const root: Node = { name: "", path: "", dirs: [], files: [] };
   const byPath = new Map<string, Node>([["", root]]);
@@ -94,7 +94,7 @@ function buildTree(entries: TreeEntry[]): Node {
   return root;
 }
 
-/** Pastas que contêm o caminho (para expandir até um arquivo aberto). */
+/** Folders that contain the path (to expand down to an open file). */
 function ancestors(path: string): string[] {
   const parts = path.split("/").slice(0, -1);
   return parts.map((_, i) => parts.slice(0, i + 1).join("/"));
@@ -121,7 +121,7 @@ export default function Vault({
   /** Arquivo a abrir (popup do chat → "Abrir no Vault"); null quando nada pendente. */
   openPath?: string | null;
   onConsumedOpenPath?: () => void;
-  /** "Conversa de origem" da nota → abre a sessão no Chat. */
+  /** The note's "Source conversation" → opens the session in Chat. */
   onOpenInChat?: (sessionId: string) => void;
 } = {}) {
   const { t, lang } = useT();
@@ -166,7 +166,7 @@ export default function Vault({
   }, []);
   useEffect(() => { void refreshTree(); }, [refreshTree]);
   useEffect(() => {
-    // o botão "Publicar na KB" só aparece para quem pode escrever nela (master / kb-editor)
+    // the "Publish to KB" button only shows for those who can write to it (master / kb-editor)
     api<{ can_write: boolean }>("GET", "/kb/tree").then((r) => setKbWritable(!!r.can_write)).catch(() => setKbWritable(false));
   }, []);
   useEffect(() => {
@@ -184,7 +184,7 @@ export default function Vault({
     localStorage.setItem(EXPANDED_KEY, JSON.stringify([...expanded]));
   }, [expanded]);
 
-  // Pastas sessions/<sid> ganham o título da conversa (só rótulo: caminho igual).
+  // sessions/<sid> folders get the conversation title (label only: path unchanged).
   useEffect(() => {
     fetchSessionsOverview(500)
       .then((list) => {
@@ -194,7 +194,7 @@ export default function Vault({
       .catch(() => {});
   }, [tree]);
 
-  /** Board/tabela gravam o arquivo por conta própria: relê antes de editar o markdown cru. */
+  /** Board/table write the file on their own: re-read before editing the raw markdown. */
   async function startEdit() {
     let text = content ?? "";
     if (selected && isApp) {
@@ -235,7 +235,7 @@ export default function Vault({
       setEditing(false);
       void refreshTree();
       setLinksKey((k) => k + 1);
-      await openFile(selected); // relê: frontmatter/cabeçalho refletem o que foi salvo
+      await openFile(selected); // re-read: frontmatter/header reflect what was saved
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -316,7 +316,7 @@ export default function Vault({
 
   const showTag = (tag: string) => setFTag(tag);
 
-  /** Move arquivo ou pasta no servidor e mantém a seleção apontando para o mesmo item. */
+  /** Moves a file or folder on the server and keeps the selection pointing at the same item. */
   async function moveItem(from: string, to: string) {
     if (!to || to === from || to.startsWith(`${from}/`)) return;
     setError("");
@@ -335,8 +335,8 @@ export default function Vault({
     const target = movePath.trim().replace(/^\/+/, "");
     if (!selected || !target || target === selected) { setMoving(false); return; }
     setMoving(false);
-    // move no servidor: preserva binários e arquivos grandes (copiar+apagar
-    // pelo front gravava o conteúdo truncado/vazio e apagava o original)
+    // move on the server: preserves binaries and large files (copy+delete
+    // on the front end wrote truncated/empty content and deleted the original)
     await moveItem(selected, target);
   }
 
@@ -407,7 +407,7 @@ export default function Vault({
     if (!openPath) return;
     void openFile(openPath);
     onConsumedOpenPath?.();
-    // openFile é estável o bastante: depende só de setters
+    // openFile is stable enough: it only depends on setters
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openPath]);
 
@@ -493,7 +493,7 @@ export default function Vault({
   const title = selected ? (selected.split("/").pop() ?? selected).replace(/\.md$/i, "") : "";
   const dir = selected && selected.includes("/") ? selected.slice(0, selected.lastIndexOf("/")) : "";
   const rawKind = selected ? previewKind(selected) : "binary";
-  // extensão desconhecida mas legível como texto → trata como texto
+  // unknown extension but readable as text → treat as text
   const kind = rawKind === "binary" && !binary ? "text" : rawKind;
   const isMd = kind === "markdown";
   const detected = selected && !binary ? detectVaultKind(selected, content) : null;

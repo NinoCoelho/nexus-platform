@@ -28,12 +28,12 @@ import {
 import type { Snapshot, SnapshotWidget } from "./model";
 import "../../styles/dashboards.css";
 
-const ROW_H = 64; // = --dash-unit do viewer: o que se vê aqui é o que sai publicado
+const ROW_H = 64; // = viewer --dash-unit: what you see here is what gets published
 const GAP = 12;
 const SAVE_DELAY = 600;
 
-// O canvas só existe depois do doc carregar (há um early return antes), então um ref
-// "de mount" (useContainerWidth) nunca o via. Observa o elemento assim que ele aparece.
+// The canvas only exists after the doc loads (there is an early return before), so a
+// "mount" ref (useContainerWidth) never saw it. Observes the element as soon as it appears.
 function useElementWidth(el: HTMLElement | null): number {
   const [w, setW] = useState(0);
   useEffect(() => {
@@ -54,7 +54,7 @@ function EditableTitle({ title, onSave }: { title: string; onSave: (t: string) =
   const [value, setValue] = useState(title);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const done = useRef(false); // evita salvar de novo no blur que o Enter/Esc provoca
+  const done = useRef(false); // avoids saving again on the blur that Enter/Esc triggers
 
   const start = () => { done.current = false; setValue(title); setErr(""); setEditing(true); };
   const cancel = () => { done.current = true; setEditing(false); setErr(""); };
@@ -125,7 +125,7 @@ export default function DashboardEditor({ id, onBack }: { id: string; onBack: ()
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [id]);
 
-  // O publisher envia ao gateway logo após a mutação (debounce curto): reconfere o status "publicado".
+  // The publisher sends to the gateway right after the mutation (short debounce): rechecks the "published" status.
   const refreshStatus = useCallback(() => {
     for (const ms of [700, 2500]) {
       window.setTimeout(() => { void dashboards.get(id).then((d) => setStatus(d.publish_status)).catch(() => undefined); }, ms);
@@ -135,9 +135,9 @@ export default function DashboardEditor({ id, onBack }: { id: string; onBack: ()
   const reload = useCallback(async () => {
     const n = ++seq.current;
     try {
-      await saver.flush(); // não perde um arrasto recente ao recarregar
+      await saver.flush(); // does not lose a recent drag on reload
       const [d, s] = await Promise.all([dashboards.get(id), dashboards.snapshot(id)]);
-      if (n !== seq.current) return; // chegou uma recarga mais nova
+      if (n !== seq.current) return; // a newer reload arrived
       const p = toPositions(d.dashboard.widgets);
       saver.reset(p);
       setDoc(d.dashboard);
@@ -162,7 +162,7 @@ export default function DashboardEditor({ id, onBack }: { id: string; onBack: ()
     if (!cur || !e.key.startsWith("Arrow")) return;
     e.preventDefault();
     const moved = { ...pos, [wid]: nudge(cur, e.key, e.shiftKey) };
-    // o compactor resolve colisões do mesmo jeito que o arrasto
+    // the compactor resolves collisions the same way as dragging
     commit(toPositions(verticalCompactor.compact(widgetsToLayout(Object.entries(moved).map(([i, p]) => ({ id: i, ...p }))), COLS)));
   };
 
@@ -200,7 +200,7 @@ export default function DashboardEditor({ id, onBack }: { id: string; onBack: ()
     }
   };
 
-  // 429 (repetido em < 5 s) chega com a mensagem em PT-BR no detail: mostra como veio.
+  // 429 (repeated within < 5 s) arrives with the message in PT-BR in detail: shown as received.
   const refreshNow = async () => {
     setRefreshBusy(true);
     try { await saver.flush(); await dashboards.refreshNow(id); toast(t("dashboards.refresh.done")); await reload(); }

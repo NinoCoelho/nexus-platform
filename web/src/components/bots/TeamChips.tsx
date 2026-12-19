@@ -13,16 +13,16 @@ import { continueTeam, type TeamInfo } from "./botsApi";
 import "./bots.css";
 
 /**
- * Faixa de identidade do time no cabeçalho do chat: nome, @handle de cada
- * membro (líder primeiro), modo de resposta e editar. Não renderiza nada
- * quando a sessão não é um time. Busca o time em `GET /sessions/{id}`.
+ * Team identity strip in the chat header: name, @handle of each
+ * member (leader first), reply mode and edit. Renders nothing
+ * when the session is not a team. Fetches the team via `GET /sessions/{id}`.
  */
 export function TeamChips({ sessionId, bots, refreshKey = 0, onTeam }: {
   sessionId: string | null;
-  /** Informa o time da sessão aberta (null se não for chat de time). */
+  /** Reports the open session's team (null if not a team chat). */
   onTeam?: (team: TeamInfo | null) => void;
   bots: BotItem[];
-  /** Mude para recarregar (ex.: fim de turno). */
+  /** Change to reload (e.g. end of turn). */
   refreshKey?: number;
 }) {
   const { t } = useT();
@@ -39,7 +39,7 @@ export function TeamChips({ sessionId, bots, refreshKey = 0, onTeam }: {
     let alive = true;
     api<{ team?: TeamInfo | null }>("GET", `/api/sessions/${encodeURIComponent(sessionId)}`)
       .then((s) => { if (alive) setTeam(s.team ?? null); })
-      .catch(() => { /* sem time: nada a mostrar */ });
+      .catch(() => { /* no team: nothing to show */ });
     return () => { alive = false; };
   }, [sessionId, refreshKey]);
 

@@ -407,7 +407,7 @@ def _handle_get(args: dict[str, Any]) -> str:
             "truncated": truncated,
         }, ensure_ascii=False)
     if kind == "memory":
-        # Nota de memória da sessão (resumo do clear-context), relida do arquivo.
+        # Session memory note (clear-context summary), re-read from the file.
         from ..agent.loop.summarize import load_session_summary
 
         text = load_session_summary(rest) or ""

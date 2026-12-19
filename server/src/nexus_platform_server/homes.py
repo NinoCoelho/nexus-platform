@@ -3,7 +3,7 @@
 # See LICENSE for details.
 # Commercial use requires a separate license.
 
-"""Homes de usuário — USER_HOME + validação realpath estrita (invariante nº 9)."""
+"""User homes — USER_HOME + strict realpath validation (invariant #9)."""
 
 from __future__ import annotations
 
@@ -29,8 +29,8 @@ def user_home_path(config: PlatformConfig, user_id: str) -> Path:
 def ensure_user_home(
     config: PlatformConfig, user_id: str, display_name: str | None = None
 ) -> Path:
-    """Cria o home do usuário com a raiz de estado `.nexus-platform` e a
-    persona seed (USER.md) — o motor usa a persona existente em vez da default."""
+    """Creates the user's home with the `.nexus-platform` state root and the
+    seed persona (USER.md) — the engine uses the existing persona instead of the default."""
     home = user_home_path(config, user_id)
     state = home / ".nexus-platform"
     state.mkdir(parents=True, exist_ok=True)
@@ -42,10 +42,10 @@ def ensure_user_home(
 
 
 def resolve_safe(user_home: Path, rel: str) -> Path:
-    """Resolve `rel` dentro de `user_home` com realpath estrito.
+    """Resolves `rel` inside `user_home` with strict realpath.
 
-    Path traversal via skill/attachment/extrator NÃO sai do home (invariante
-    nº 9). Levanta PermissionError em escape.
+    Path traversal via skill/attachment/extractor does NOT leave the home (invariant
+    #9). Raises PermissionError on escape.
     """
     base = user_home.resolve()
     candidate = (base / rel).resolve()
