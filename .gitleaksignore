@@ -1,2 +1,15 @@
 # Reviewed false positive: fake hash fixture in a test (not a credential).
 b81de23ce8441db2c53310c3fa4ec9debb063cfc:core/tests/test_builtin_managed_files.py:generic-api-key:78
+# Reviewed false positives found by the full-history scan of 2026-12-19
+# (test fixtures, redaction tests/comments, minified JS). Values are fake or non-secret.
+926069c1118ada4fa6a28b33a1425500433a3c99:server/tests/test_skill_catalog.py:generic-api-key:51
+93821ee5e06a81f6fbe23964caef14494b128b88:satellite/src-tauri/tests/logging.rs:generic-api-key:12
+93821ee5e06a81f6fbe23964caef14494b128b88:satellite/src-tauri/tests/logging.rs:curl-auth-header:9
+93821ee5e06a81f6fbe23964caef14494b128b88:satellite/src-tauri/src/redact.rs:curl-auth-header:66
+93e76ef81f057fc2d62406ba4b420e318c9a812e:core/tests/test_context_events.py:aws-access-token:317
+93e76ef81f057fc2d62406ba4b420e318c9a812e:core/tests/test_context_events.py:aws-access-token:321
+93e76ef81f057fc2d62406ba4b420e318c9a812e:core/tests/test_context_events.py:generic-api-key:320
+2417c22e6736def8cf0c70f12866db285b94aa20:core/src/platform_core/redact.py:private-key:95
+2456683cb559e59ab047faf74e51b621891450ed:core/src/nexus/redact.py:private-key:95
+b9a36829e6060a852e9a9bb8a06f03392633c2c7:web/storybook-static/assets/entry-preview-docs-yj4KV-HF.js:generic-api-key:44
+f46b89aa109257bed9d1e63da2e23be42e5ee5d7:server/tests/test_bridge.py:generic-api-key:25
