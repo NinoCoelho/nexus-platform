@@ -17,6 +17,7 @@ from typing import Any, Callable
 from .. import vault as vault_mod
 from ..agent.llm import ToolSpec
 from ..duckdb_lock import lock_in_memory
+from ..sql_util import quote_ident
 
 DATATABLE_MANAGE_TOOL = ToolSpec(
     name="datatable_manage",
@@ -730,10 +731,6 @@ def _coerce_for_duckdb(value: Any, kind: str) -> Any:
     return str(value)
 
 
-def _quote_ident(name: str) -> str:
-    return '"' + name.replace('"', '""') + '"'
-
-
 def _run_datatable_query(
     tbl: dict[str, Any],
     sql: str,
@@ -764,13 +761,13 @@ def _run_datatable_query(
             con.execute('CREATE TABLE t (_empty VARCHAR)')
         else:
             cols_def = ", ".join(
-                f"{_quote_ident(name)} {_KIND_TO_DUCKDB.get(kind, 'VARCHAR')}"
+                f"{quote_ident(name)} {_KIND_TO_DUCKDB.get(kind, 'VARCHAR')}"
                 for name, kind in field_specs
             )
             con.execute(f"CREATE TABLE t ({cols_def})")
             if rows:
                 placeholders = ", ".join("?" * len(field_specs))
-                col_list = ", ".join(_quote_ident(n) for n, _ in field_specs)
+                col_list = ", ".join(quote_ident(n) for n, _ in field_specs)
                 tuples = [
                     tuple(_coerce_for_duckdb(r.get(n), k) for n, k in field_specs)
                     for r in rows

@@ -81,6 +81,7 @@ def is_enabled() -> bool:
         from . import config_file
         return bool(config_file.load().vault.history.enabled)
     except Exception:
+        _log.debug("vault history flag unreadable; treating history as disabled", exc_info=True)
         return False
 
 
@@ -183,6 +184,7 @@ def status() -> dict[str, Any]:
             if res.returncode == 0:
                 commit_count = int(res.stdout.strip() or 0)
         except Exception:
+            _log.debug("git commit count unavailable for history status", exc_info=True)
             pass
         try:
             commits = log(limit=1)
@@ -195,6 +197,7 @@ def status() -> dict[str, Any]:
                     "action": c.action,
                 }
         except Exception:
+            _log.debug("last-commit lookup failed for history status", exc_info=True)
             pass
     return {
         "enabled": enabled,
@@ -274,7 +277,7 @@ def log(path: str | None = None, limit: int = 100) -> list[Commit]:
         try:
             ts_int = int(ts)
         except ValueError:
-            continue
+            continue  # malformed timestamp line: skip it
         out.append(Commit(sha=sha, timestamp=ts_int, message=msg, action=_classify(msg)))
     return out
 
@@ -318,6 +321,7 @@ def _read_cursors() -> dict[str, str]:
     try:
         return json.loads(cursors.read_text(encoding="utf-8"))
     except Exception:
+        _log.debug("history cursors unreadable; starting from empty cursors", exc_info=True)
         return {}
 
 
@@ -347,7 +351,7 @@ def _clear_all_cursors() -> None:
         try:
             cpath.unlink()
         except OSError:
-            pass
+            pass  # best-effort removal of a stale cursor file
 
 
 def _set_cursor(path: str, sha: str) -> None:
@@ -432,6 +436,7 @@ def _reindex_after_undo(rel_paths: list[str]) -> None:
     try:
         from . import vault
     except Exception:
+        _log.debug("vault module unavailable; skipping history reindex", exc_info=True)
         return
     removed: list[str] = []
     for rel in rel_paths:

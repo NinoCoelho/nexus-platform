@@ -22,6 +22,8 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, status
 
+from ...sql_util import quote_ident
+
 log = logging.getLogger(__name__)
 
 router = APIRouter()
@@ -111,10 +113,6 @@ _WIDGET_TYPES = {
 }  # scatter has no dashboard-widget equivalent
 
 
-def _q(name: str) -> str:
-    return '"' + name.replace('"', '""') + '"'
-
-
 def proposal_to_widget(p: dict[str, Any], *, sql_table: str, query_table: str) -> dict[str, Any] | None:
     """Translate a validated chart proposal into a dashboard-widget draft.
 
@@ -125,22 +123,22 @@ def proposal_to_widget(p: dict[str, Any], *, sql_table: str, query_table: str) -
     if viz is None:
         return None
     x, ys = p["x"], p["y"]
-    tbl = _q(sql_table)
+    tbl = quote_ident(sql_table)
     m = _AGG.match(ys[0])
     if len(ys) == 1 and m:
         kind, col = m.group(1).lower(), (m.group(2) or "").strip()
         if kind == "count":
             alias, expr = "count", "COUNT(*)"
         else:
-            alias, expr = f"{kind}_{col}", f"{kind.upper()}({_q(col)})"
+            alias, expr = f"{kind}_{col}", f"{kind.upper()}({quote_ident(col)})"
         sql = (
-            f"SELECT {_q(x)}, {expr} AS {_q(alias)} FROM {tbl} "
+            f"SELECT {quote_ident(x)}, {expr} AS {quote_ident(alias)} FROM {tbl} "
             f"GROUP BY 1 ORDER BY 1"
         )
         y_fields = [alias]
     else:
-        cols = ", ".join(_q(y) for y in ys)
-        sql = f"SELECT {_q(x)}, {cols} FROM {tbl} ORDER BY 1 LIMIT 500"
+        cols = ", ".join(quote_ident(y) for y in ys)
+        sql = f"SELECT {quote_ident(x)}, {cols} FROM {tbl} ORDER BY 1 LIMIT 500"
         y_fields = list(ys)
     title = p.get("title") or f"{', '.join(y_fields)} / {x}"
     # The id comes from what the chart plots, never from the LLM's title (which

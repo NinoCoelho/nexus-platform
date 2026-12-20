@@ -45,7 +45,7 @@ def extract_json(text: str) -> dict[str, Any] | None:
         if isinstance(result, list) and len(result) > 0 and isinstance(result[0], dict):
             return result[0]
     except json.JSONDecodeError:
-        pass
+        pass  # not valid JSON: try the truncated-tail parse below
     try:
         brace = candidate.rfind("}")
         if brace >= 0:
@@ -53,7 +53,7 @@ def extract_json(text: str) -> dict[str, Any] | None:
             if isinstance(result, dict):
                 return result
     except json.JSONDecodeError:
-        pass
+        pass  # no parsable JSON object: caller handles the empty result
     return None
 
 

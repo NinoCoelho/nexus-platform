@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 from platform_core.llm_types import ChatMessage, Role
-from platform_core.sessions import SessionStore
+from platform_core.server.session_store import SessionStore
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────

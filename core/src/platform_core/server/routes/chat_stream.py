@@ -482,7 +482,8 @@ async def chat_stream_route(
         # queue and no registry) skip the call and aren't disrupted.
         if not pre_turn_history and getattr(a, "_provider_registry", None) is not None:
             from .chat_stream_helpers import maybe_autotitle_via_llm
-            asyncio.create_task(
+            from ...aio_util import spawn_background
+            spawn_background(
                 maybe_autotitle_via_llm(
                     store=store,
                     agent=a,

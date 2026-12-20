@@ -165,7 +165,7 @@ class HeartbeatLogStore:
         try:
             self.close()
         except Exception:
-            pass
+            pass  # finalizer must never raise
 
 
 def _row_to_entry(r: Any) -> FireLogEntry:

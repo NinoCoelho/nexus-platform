@@ -20,8 +20,8 @@ from pathlib import Path
 
 import pytest
 
-from platform_core.llm_types import ChatMessage, ContentPart, Role
-from platform_core.sessions import SessionStore
+from platform_core.agent.llm import ChatMessage, ContentPart, Role
+from platform_core.server.session_store import SessionStore
 
 
 @pytest.fixture

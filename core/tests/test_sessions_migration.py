@@ -26,7 +26,7 @@ from pathlib import Path
 
 
 from platform_core.llm_types import Role
-from platform_core.sessions import SessionStore
+from platform_core.server.session_store import SessionStore
 
 
 def _build_legacy_db(db_path: Path, now: int) -> None:
