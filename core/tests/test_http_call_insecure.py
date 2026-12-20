@@ -24,6 +24,14 @@ from platform_core.tools.http_call import HttpCallHandler
 
 
 @pytest.fixture(autouse=True)
+def _allow_loopback(monkeypatch):
+    # these tests talk to a local TLS server; the SSRF guard is covered in test_http_call_ssrf
+    from platform_core.tools import http_call
+
+    monkeypatch.setattr(http_call, "_ip_is_blocked", lambda ip: False)
+
+
+@pytest.fixture(autouse=True)
 def _lang_pt(monkeypatch):
     # card labels follow the user language; these tests use pt-BR
     from platform_core import i18n

@@ -8,11 +8,14 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import re
+import socket
 from dataclasses import dataclass
 from typing import Any
 
+import httpcore
 import httpx
 from urllib.parse import urlsplit
 
@@ -44,6 +47,100 @@ def _strip_html(text: str) -> str:
     cleaned = _TAG_RE.sub(" ", cleaned)
     cleaned = _WS_RE.sub(" ", cleaned).strip()
     return cleaned
+
+_PRIVATE_HINT = (
+    "the destination is a private/internal network address (loopback, LAN, link-local, "
+    "cloud metadata, CGNAT or similar); http_call only reaches public internet hosts. "
+    "Use the dedicated internal tools instead of http_call for local services."
+)
+
+
+def _ip_is_blocked(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    if isinstance(ip, ipaddress.IPv6Address) and ip.sixtofour is not None:
+        if _ip_is_blocked(ip.sixtofour):
+            return True
+    return (
+        ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_multicast
+        or ip.is_unspecified or ip.is_reserved
+        or (isinstance(ip, ipaddress.IPv6Address) and ip.is_site_local)
+        or (isinstance(ip, ipaddress.IPv4Address)
+            and ip in ipaddress.ip_network("100.64.0.0/10"))  # CGNAT
+    )
+
+
+class PrivateAddressError(httpcore.ConnectError):
+    """Raised before connecting to a non-public address (SSRF guard)."""
+
+
+def _resolve_public(host: str, port: int) -> list[str]:
+    """Resolve ``host`` and return its addresses, raising if ANY is non-public."""
+    try:
+        ip_lit = ipaddress.ip_address(host.strip("[]"))
+        infos_ips = [str(ip_lit)]
+    except ValueError:
+        try:
+            infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except socket.gaierror as exc:
+            raise httpcore.ConnectError(f"could not resolve host {host!r}: {exc}") from exc
+        infos_ips = [i[4][0].split("%")[0] for i in infos]
+    for a in infos_ips:
+        if _ip_is_blocked(ipaddress.ip_address(a)):
+            raise PrivateAddressError(f"request blocked: host {host!r} resolves to {a}; {_PRIVATE_HINT}")
+    return infos_ips
+
+
+class _GuardedBackend(httpcore.AsyncNetworkBackend):
+    """Validates the resolved IP and connects to that IP (no DNS rebinding window).
+
+    Runs for every new connection, so redirect hops are covered too. TLS SNI and
+    certificate checks still use the original hostname (taken from the request).
+    """
+
+    def __init__(self) -> None:
+        from httpcore._backends.auto import AutoBackend
+
+        self._inner = AutoBackend()
+
+    async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+        ips = await asyncio.to_thread(_resolve_public, host, port)
+        last: Exception | None = None
+        for ip in dict.fromkeys(ips):  # every address was validated; try them like a normal connect
+            try:
+                return await self._inner.connect_tcp(
+                    ip, port, timeout=timeout, local_address=local_address,
+                    socket_options=socket_options)
+            except httpcore.ConnectError as exc:
+                last = exc
+        raise last or httpcore.ConnectError("no address to connect to")
+
+    async def connect_unix_socket(self, path, timeout=None, socket_options=None):
+        raise PrivateAddressError("unix sockets are not allowed")
+
+    async def sleep(self, seconds):
+        await self._inner.sleep(seconds)
+
+
+def _guarded_client(*, verify: Any = True, **kw: Any) -> httpx.AsyncClient:
+    transport = httpx.AsyncHTTPTransport(verify=verify)
+    transport._pool._network_backend = _GuardedBackend()
+    return httpx.AsyncClient(transport=transport, **kw)
+
+
+def _check_url(url: str) -> HttpResult | None:
+    """Fast, self-correcting pre-check of the initial URL (hops are guarded by the backend)."""
+    host = urlsplit(url).hostname
+    if not host:
+        return None
+    try:
+        _resolve_public(host, urlsplit(url).port or 443)
+    except PrivateAddressError as exc:
+        return HttpResult(status=None, ok=False, body="", error=str(exc))
+    except httpcore.ConnectError:
+        return None  # unresolved: let the real request report it
+    return None
+
 
 _MAX_DOWNLOAD_BYTES = 200 * 1024 * 1024
 _DOWNLOAD_TIMEOUT = 300.0
@@ -179,7 +276,7 @@ async def _confirm_insecure(url: str, headers: dict, ask_user: Any | None) -> Ht
 
 class HttpCallHandler:
     def __init__(self) -> None:
-        self._client = httpx.AsyncClient(timeout=30.0)
+        self._client = _guarded_client(timeout=30.0)
 
     async def invoke(self, args: dict[str, Any], ask_user: Any | None = None) -> HttpResult:
         # Tool-boundary substitution: ``$NAME`` placeholders in url, headers,
@@ -204,6 +301,9 @@ class HttpCallHandler:
         body = args.get("body")
         if not url:
             return HttpResult(status=None, ok=False, body="", error="`url` is required")
+        blocked = await asyncio.to_thread(_check_url, url)
+        if blocked is not None:
+            return blocked
         save_to = args.get("save_to")
         insecure = args.get("insecure_tls") is True
         if insecure:
@@ -214,7 +314,7 @@ class HttpCallHandler:
             return await self._download(method, url, headers, body, str(save_to), insecure)
         if insecure:
             try:
-                async with httpx.AsyncClient(timeout=30.0, verify=False) as c:  # noqa: S501 — confirmado
+                async with _guarded_client(timeout=30.0, verify=False) as c:  # noqa: S501 — confirmado
                     resp = await (c.post(url, json=body, headers=headers)
                                   if method == "POST" else c.get(url, headers=headers))
                 return HttpResult(status=resp.status_code, ok=resp.is_success,
@@ -236,7 +336,7 @@ class HttpCallHandler:
                 ctx = await asyncio.to_thread(_tls_chain.context_for, url)
                 if ctx is not None:
                     try:
-                        async with httpx.AsyncClient(timeout=30.0, verify=ctx) as c:
+                        async with _guarded_client(timeout=30.0, verify=ctx) as c:
                             resp = await (c.post(url, json=body, headers=headers)
                                           if method == "POST" else c.get(url, headers=headers))
                         return HttpResult(
@@ -262,8 +362,8 @@ class HttpCallHandler:
 
         async def _run(verify: Any) -> HttpResult:
             size = 0
-            async with httpx.AsyncClient(timeout=_DOWNLOAD_TIMEOUT, verify=verify,
-                                         follow_redirects=True) as c:
+            async with _guarded_client(timeout=_DOWNLOAD_TIMEOUT, verify=verify,
+                                    follow_redirects=True) as c:
                 async with c.stream(method, url, headers=headers,
                                     json=body if method == "POST" else None) as resp:
                     if not resp.is_success:
