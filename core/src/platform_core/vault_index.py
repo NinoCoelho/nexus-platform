@@ -88,7 +88,7 @@ def _norm_path(path: str) -> str:
         try:
             p = p.relative_to(_home.vault_root())
         except ValueError:
-            pass
+            pass  # path is outside the vault: keep it as given
     return p.as_posix()
 
 
@@ -163,6 +163,7 @@ def reindex_file(path: str, body: str, frontmatter: dict[str, Any] | None) -> No
                         if resolved_real.is_relative_to(vault_root) and resolved_real.is_file():
                             link_paths.add(resolved_real.relative_to(vault_root).as_posix())
                     except OSError:
+                        log.debug("could not resolve link target", exc_info=True)
                         pass
 
             try:

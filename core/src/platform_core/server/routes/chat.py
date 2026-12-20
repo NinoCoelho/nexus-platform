@@ -17,6 +17,7 @@ import logging
 import os
 import re
 import shutil
+import tempfile
 from collections.abc import AsyncIterator
 from datetime import datetime
 from pathlib import Path
@@ -277,6 +278,31 @@ async def export_skills_archive(
     )
 
 
+_SKILL_ZIP_MAX_UPLOAD = 50 * 1024 * 1024
+_SKILL_ZIP_MAX_UNCOMPRESSED = 200 * 1024 * 1024
+_SKILL_ZIP_MAX_MEMBERS = 5000
+
+
+def _validate_skill_members(skill_name: str, members: list[Any]) -> str | None:
+    """Return a rejection reason, or None when every member is safe to extract."""
+    import stat
+
+    for m in members:
+        rel = m.filename[len(skill_name) + 1:]
+        parts = rel.replace("\\", "/").split("/")
+        if (
+            m.filename.startswith(("/", "\\"))
+            or ".." in parts
+            or (len(m.filename) > 1 and m.filename[1] == ":")
+            or "\x00" in m.filename
+        ):
+            return "path traversal"
+        mode = m.external_attr >> 16
+        if mode and stat.S_ISLNK(mode):
+            return "symlink not allowed"
+    return None
+
+
 @router.post("/skills/import/archive")
 async def import_skills_archive(
     request: Request,
@@ -310,7 +336,20 @@ async def import_skills_archive(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="missing 'file' field",
         )
-    raw = await upload.read()
+    chunks: list[bytes] = []
+    total_in = 0
+    while True:
+        chunk = await upload.read(1 << 20)
+        if not chunk:
+            break
+        total_in += len(chunk)
+        if total_in > _SKILL_ZIP_MAX_UPLOAD:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail=f"upload exceeds {_SKILL_ZIP_MAX_UPLOAD // (1 << 20)} MB limit",
+            )
+        chunks.append(chunk)
+    raw = b"".join(chunks)
     if not raw:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -318,12 +357,20 @@ async def import_skills_archive(
         )
 
     skills_root: Path = registry._dir
-    skills_root_real = Path(os.path.realpath(skills_root))
 
     imported: list[str] = []
     skipped: list[dict[str, str]] = []
     try:
         with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+            infos = zf.infolist()
+            if (
+                len(infos) > _SKILL_ZIP_MAX_MEMBERS
+                or sum(i.file_size for i in infos) > _SKILL_ZIP_MAX_UNCOMPRESSED
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    detail="archive too large (too many files or uncompressed size over limit)",
+                )
             # Group members by their top-level directory (the skill name).
             by_skill: dict[str, list[zipfile.ZipInfo]] = {}
             for info in zf.infolist():
@@ -345,29 +392,48 @@ async def import_skills_archive(
                     skipped.append({"name": skill_name, "reason": "no SKILL.md"})
                     continue
 
-                # Wipe any pre-existing skill of the same name first so an
-                # import is a clean replace, not a partial overlay.
-                dest = skills_root / skill_name
-                if dest.exists():
-                    shutil.rmtree(dest)
-                dest.mkdir(parents=True)
+                reason = _validate_skill_members(skill_name, members)
+                if reason:
+                    skipped.append({"name": skill_name, "reason": reason})
+                    continue
 
-                for m in members:
-                    rel = m.filename[len(skill_name) + 1:]  # drop leading "<skill>/"
-                    target = (dest / rel).resolve()
+                # Extract into a temp dir next to dest, then swap: any failure
+                # leaves the previously installed skill untouched.
+                dest = skills_root / skill_name
+                staging = Path(tempfile.mkdtemp(prefix=".import-", dir=skills_root))
+                backup: Path | None = None
+                try:
+                    new_dir = staging / skill_name
+                    new_dir.mkdir()
+                    written = 0
+                    for m in members:
+                        rel = m.filename[len(skill_name) + 1:]  # drop leading "<skill>/"
+                        target = new_dir / rel
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        with zf.open(m) as src, open(target, "wb") as out:
+                            while True:
+                                buf = src.read(1 << 20)
+                                if not buf:
+                                    break
+                                written += len(buf)
+                                if written > _SKILL_ZIP_MAX_UNCOMPRESSED:
+                                    raise ValueError("uncompressed size limit exceeded")
+                                out.write(buf)
+                    if dest.exists():
+                        backup = staging / "old"
+                        os.replace(dest, backup)
                     try:
-                        target.relative_to(skills_root_real / skill_name)
-                    except ValueError:
-                        skipped.append(
-                            {"name": skill_name, "reason": "path traversal"}
-                        )
-                        shutil.rmtree(dest)
-                        break
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    with zf.open(m) as src, open(target, "wb") as out:
-                        out.write(src.read())
-                else:
+                        os.replace(new_dir, dest)
+                    except OSError:
+                        if backup is not None:
+                            os.replace(backup, dest)
+                            backup = None
+                        raise
                     imported.append(skill_name)
+                except (OSError, ValueError, zipfile.BadZipFile) as exc:
+                    skipped.append({"name": skill_name, "reason": f"extract failed: {exc}"})
+                finally:
+                    shutil.rmtree(staging, ignore_errors=True)
     except zipfile.BadZipFile as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

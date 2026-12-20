@@ -6,15 +6,19 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import UTC
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI
+
+from ..aio_util import spawn_background
 
 log = logging.getLogger(__name__)
 
@@ -58,11 +62,11 @@ def _start_vault_cache_listener() -> asyncio.Task[None]:
                 try:
                     ev = await asyncio.wait_for(q.get(), timeout=30.0)
                 except TimeoutError:
-                    continue
+                    continue  # poll timeout: just wait again
                 if ev.get("type") in ("vault.indexed", "vault.removed"):
                     _inv_dt()
         except asyncio.CancelledError:
-            pass
+            pass  # normal shutdown
         finally:
             _eb.unsubscribe(q)
 
@@ -129,7 +133,7 @@ async def _startup_local_llm(mutable_state: dict[str, Any], agent: Any) -> None:
             from ..local_llm.binary_update import check_latest
             await asyncio.to_thread(check_latest)
         except Exception:
-            pass
+            log.debug("binary update check failed", exc_info=True)
 
     if not skip_local_llm:
         try:
@@ -180,66 +184,70 @@ async def _startup_ocr() -> None:
         log.exception("[ocr_server] bootstrap failed")
 
 
+def _sweep_hitl_store(store: Any) -> int:
+    """Cancel expired parked HITL requests, re-publish live ones, trim old rows.
+
+    Returns the number of re-published requests.
+    """
+    from datetime import datetime
+
+    from .events import SessionEvent as _SE
+
+    now_iso = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
+    re_published = 0
+    for row in store.list_all_pending():
+        deadline = row.get("deadline_at")
+        if deadline and deadline < now_iso:
+            store.cancel_hitl_pending(
+                row["request_id"], reason="expired",
+            )
+            store.publish(
+                row["session_id"],
+                _SE(
+                    kind="user_request_cancelled",
+                    data={
+                        "request_id": row["request_id"],
+                        "reason": "expired",
+                    },
+                ),
+            )
+            continue
+        ev_data: dict[str, Any] = {
+            "request_id": row["request_id"],
+            "prompt": row["prompt"],
+            "kind": row["kind"],
+            "choices": row.get("choices"),
+            "default": row.get("default"),
+            "timeout_seconds": row.get("timeout_seconds"),
+        }
+        if row.get("kind") == "form":
+            ev_data["fields"] = row.get("fields")
+            ev_data["form_title"] = row.get("form_title")
+            ev_data["form_description"] = row.get("form_description")
+        store.publish(
+            row["session_id"], _SE(kind="user_request", data=ev_data),
+        )
+        re_published += 1
+    store.trim_hitl_pending(keep_days=30)
+    orphaned = store.reap_orphaned_hitl_events()
+    if orphaned:
+        log.info("reaped %d orphaned hitl_events (no live request after restart)", orphaned)
+    store.trim_hitl_events()
+    cleaned_errs = store.cleanup_old_llm_errors(keep_days=90)
+    if cleaned_errs:
+        log.info("cleaned up %d old llm_errors rows (>90d)", cleaned_errs)
+    # Rate-limit parks whose resume timer died with a restart and
+    # whose window is long past — the parking turn (sweep) re-runs
+    # on its own schedule, so an ancient park is just stale state.
+    expired_parks = store.expire_stale_parks(max_age_hours=24)
+    if expired_parks:
+        log.info("expired %d stale rate-limit park(s) (>24h)", expired_parks)
+    return re_published
+
+
 def _startup_hitl_sweep(sessions: Any) -> None:
     try:
-        from datetime import datetime
-
-        from .events import SessionEvent as _SE
-
-        now_iso = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
-        re_published = 0
-
-        def _sweep_store(store: Any) -> None:
-            nonlocal re_published
-            for row in store.list_all_pending():
-                deadline = row.get("deadline_at")
-                if deadline and deadline < now_iso:
-                    store.cancel_hitl_pending(
-                        row["request_id"], reason="expired",
-                    )
-                    store.publish(
-                        row["session_id"],
-                        _SE(
-                            kind="user_request_cancelled",
-                            data={
-                                "request_id": row["request_id"],
-                                "reason": "expired",
-                            },
-                        ),
-                    )
-                    continue
-                ev_data: dict[str, Any] = {
-                    "request_id": row["request_id"],
-                    "prompt": row["prompt"],
-                    "kind": row["kind"],
-                    "choices": row.get("choices"),
-                    "default": row.get("default"),
-                    "timeout_seconds": row.get("timeout_seconds"),
-                }
-                if row.get("kind") == "form":
-                    ev_data["fields"] = row.get("fields")
-                    ev_data["form_title"] = row.get("form_title")
-                    ev_data["form_description"] = row.get("form_description")
-                store.publish(
-                    row["session_id"], _SE(kind="user_request", data=ev_data),
-                )
-                re_published += 1
-            store.trim_hitl_pending(keep_days=30)
-            orphaned = store.reap_orphaned_hitl_events()
-            if orphaned:
-                log.info("reaped %d orphaned hitl_events (no live request after restart)", orphaned)
-            store.trim_hitl_events()
-            cleaned_errs = store.cleanup_old_llm_errors(keep_days=90)
-            if cleaned_errs:
-                log.info("cleaned up %d old llm_errors rows (>90d)", cleaned_errs)
-            # Rate-limit parks whose resume timer died with a restart and
-            # whose window is long past — the parking turn (sweep) re-runs
-            # on its own schedule, so an ancient park is just stale state.
-            expired_parks = store.expire_stale_parks(max_age_hours=24)
-            if expired_parks:
-                log.info("expired %d stale rate-limit park(s) (>24h)", expired_parks)
-
-        _sweep_store(sessions)
+        re_published = _sweep_hitl_store(sessions)
         if re_published:
             log.info(
                 "[hitl] re-published %d parked request(s) at startup",
@@ -249,55 +257,57 @@ def _startup_hitl_sweep(sessions: Any) -> None:
         log.exception("hitl parked sweep failed")
 
 
+async def _prefetch_builtin_embedder() -> None:
+    if os.environ.get("NEXUS_HEADLESS_BOOT"):
+        return  # worker boot: no warmup that downloads a model at boot
+    try:
+        from ..agent.builtin_embedder import get_builtin_embedder
+        await get_builtin_embedder().embed(["__warmup__"])
+        log.info("[startup] builtin embedder cache warm")
+    except Exception:
+        log.warning("[startup] builtin embedder prefetch failed", exc_info=True)
+
+
+def _warm_list_caches() -> None:
+    try:
+        from ..vault_datatable_index import warm_cache as _warm_dt
+        _warm_dt()
+    except Exception:
+        log.debug("[startup] datatable cache warm failed", exc_info=True)
+
+
+def _schedule_graphrag_warmups() -> None:
+    """Detached warmups (embedder, piper voices, list caches) — never fatal."""
+    spawn_background(_prefetch_builtin_embedder(), name="prefetch-builtin-embedder", logger=log)
+
+    try:
+        if not os.environ.get("NEXUS_HEADLESS_BOOT"):
+            from ..tts.voice_setup import bootstrap_default_voices
+            spawn_background(bootstrap_default_voices(), name="bootstrap-default-voices", logger=log)
+        else:
+            log.info("[startup] piper voice prefetch skipped (NEXUS_HEADLESS_BOOT)")
+    except Exception:
+        log.warning("[startup] piper voice prefetch failed", exc_info=True)
+
+    try:
+        loop = asyncio.get_running_loop()
+        loop.run_in_executor(None, _warm_list_caches)
+    except Exception:
+        log.debug("could not schedule list-cache warmup", exc_info=True)
+
+
 async def _startup_graphrag(graphrag_cfg: Any, nexus_cfg: Any) -> None:
-    if graphrag_cfg is not None:
-        try:
-            from ..agent.graphrag_manager import initialize
+    if graphrag_cfg is None:
+        return
+    try:
+        from ..agent.graphrag_manager import initialize
 
-            log.info("Initializing GraphRAG engine...")
-            await initialize(nexus_cfg)
-            log.info("GraphRAG engine initialized")
-        except Exception:
-            log.exception("GraphRAG initialization failed")
-
-        async def _prefetch_builtin() -> None:
-            import os as _os_warm
-
-            if _os_warm.environ.get("NEXUS_HEADLESS_BOOT"):
-                return  # worker boot: no warmup that downloads a model at boot
-            try:
-                from ..agent.builtin_embedder import get_builtin_embedder
-                await get_builtin_embedder().embed(["__warmup__"])
-                log.info("[startup] builtin embedder cache warm")
-            except Exception:
-                log.warning("[startup] builtin embedder prefetch failed", exc_info=True)
-
-        asyncio.create_task(_prefetch_builtin())
-
-        try:
-            import os as _os_prefetch
-
-            if not _os_prefetch.environ.get("NEXUS_HEADLESS_BOOT"):
-                from ..tts.voice_setup import bootstrap_default_voices
-                asyncio.create_task(bootstrap_default_voices())
-            else:
-                log.info("[startup] piper voice prefetch skipped (NEXUS_HEADLESS_BOOT)")
-        except Exception:
-            log.warning("[startup] piper voice prefetch failed", exc_info=True)
-
-        def _warm_list_caches() -> None:
-            try:
-                from ..vault_datatable_index import warm_cache as _warm_dt
-                _warm_dt()
-            except Exception:
-                log.debug("[startup] datatable cache warm failed", exc_info=True)
-
-
-        try:
-            loop = asyncio.get_running_loop()
-            loop.run_in_executor(None, _warm_list_caches)
-        except Exception:
-            pass
+        log.info("Initializing GraphRAG engine...")
+        await initialize(nexus_cfg)
+        log.info("GraphRAG engine initialized")
+    except Exception:
+        log.exception("GraphRAG initialization failed")
+    _schedule_graphrag_warmups()
 
 
 def _quarantine_db(db_path: Any) -> None:
@@ -359,7 +369,7 @@ def _open_heartbeat_store(cls: Any, db_path: Path, label: str) -> Any:
                     try:
                         conn.close()
                     except Exception:
-                        pass
+                        pass  # closing on shutdown; connection may already be closed
                 _quarantine_db(db_path)
                 continue
             finally:
@@ -367,7 +377,7 @@ def _open_heartbeat_store(cls: Any, db_path: Path, label: str) -> Any:
                     try:
                         conn.close()
                     except Exception:
-                        pass
+                        pass  # closing on shutdown; connection may already be closed
 
         try:
             return cls(db_path)
@@ -407,6 +417,144 @@ async def _retry_heartbeat_bootstrap(
         log.warning("heartbeat bootstrap still failing (retry %d) — scheduling degraded", attempt)
 
 
+def _make_calendar_dispatcher(
+    agent: Any, sessions: Any, job_tracker: Any, publish_job_event: Any, stores: dict[str, Any],
+):
+    """Calendar-trigger dispatcher: fire-log + job-tracker bookkeeping around ``_dispatch_impl``.
+
+    ``stores["log"]`` is filled in later by the bootstrap (the dispatcher is registered
+    before the stores are opened, exactly as the original closure over ``log_store``).
+    """
+    from .routes.vault_dispatch import _dispatch_impl as _cal_dispatch
+
+    async def _calendar_dispatcher(
+        *,
+        path: str,
+        event_id: str,
+        mode: str = "background",
+        occurrence_start: str | None = None,
+    ) -> dict:
+        import time as _time
+
+        from .. import vault_calendar as _vc
+        log_store = stores["log"]
+        event_title = ""
+        try:
+            _cal = _vc.read_calendar(path)
+            _found = _vc.find_event(_cal, event_id)
+            if _found:
+                event_title = _found[0].title
+        except Exception:
+            log.debug("calendar event title lookup failed", exc_info=True)
+        _log_id = log_store.log_fire(
+            heartbeat_id="calendar_trigger",
+            event_id=event_id,
+            event_title=event_title,
+            calendar_path=path,
+        )
+        _t0 = _time.monotonic()
+        _cal_job_id = job_tracker.start(
+            type="calendar",
+            label=event_title or "Calendar trigger",
+            session_id=None,
+            extra={"event_id": event_id, "calendar_path": path},
+            publish_fn=publish_job_event,
+        )
+        try:
+            result = await _cal_dispatch(
+                path=path, card_id=None, event_id=event_id,
+                mode=mode, a=agent, store=sessions,
+                occurrence_start=occurrence_start,
+            )
+            _sid = result.get("session_id")
+            if _sid:
+                log_store.update_session_id(_log_id, _sid)
+            log_store.update_status(
+                _log_id, status="done",
+                duration_ms=int((_time.monotonic() - _t0) * 1000),
+            )
+            return result
+        except Exception as _dispatch_err:
+            log_store.update_status(
+                _log_id, status="failed",
+                error=str(_dispatch_err),
+                duration_ms=int((_time.monotonic() - _t0) * 1000),
+            )
+            raise
+        finally:
+            job_tracker.done(_cal_job_id, publish_fn=publish_job_event)
+
+    return _calendar_dispatcher
+
+
+def _make_calendar_notifier(sessions: Any):
+    from .events import SessionEvent
+
+    def _calendar_notifier(payload: dict) -> None:
+        # Route the SSE event kind from the payload type so the UI
+        # can distinguish persistent alarm cards (calendar_alarm)
+        # from fire-and-forget agent-fire alerts (calendar_alert).
+        kind = "calendar_alarm" if payload.get("type") == "calendar_alarm" else "calendar_alert"
+        event = SessionEvent(kind=kind, data=payload)
+        sessions.publish("__calendar__", event)
+
+    return _calendar_notifier
+
+
+def _open_heartbeat_stores(stores: dict[str, Any]) -> Any:
+    """Create the heartbeat registry and open the state / fire-log / alarm stores.
+
+    Fills ``stores`` (``state``/``log``/``alarm``) as each opens and returns the registry.
+    """
+    from loom.heartbeat import HeartbeatRegistry, HeartbeatStore
+
+    from ..alarm_store import AlarmStore
+    from ..calendar_runtime import set_alarm_store as _set_cal_alarm_store
+    from ..heartbeat_drivers import DRIVERS_DIR
+    from ..heartbeat_log import HeartbeatLogStore
+
+    heartbeats_dir = Path("~/.nexus-platform/heartbeats").expanduser()
+    heartbeats_dir.mkdir(parents=True, exist_ok=True)
+    db_path = Path("~/.nexus-platform/heartbeat.db").expanduser()
+    registry = HeartbeatRegistry(
+        heartbeats_dir=heartbeats_dir,
+        additional_dirs=[DRIVERS_DIR],
+    )
+    registry.scan()
+    stores["state"] = _open_heartbeat_store(HeartbeatStore, db_path, "state")
+    stores["log"] = _open_heartbeat_store(HeartbeatLogStore, db_path, "fire-log")
+    stores["alarm"] = _open_heartbeat_store(AlarmStore, db_path, "alarm")
+    _set_cal_alarm_store(stores["alarm"])
+    return registry
+
+
+def _launch_heartbeat_scheduler(app: FastAPI, agent: Any, registry: Any, stores: dict[str, Any]) -> Any:
+    """Start the loom scheduler and publish it (and the stores) on ``app.state``."""
+    from loom.heartbeat import HeartbeatManager, HeartbeatScheduler
+
+    store = stores["state"]
+
+    async def _noop_run_fn(instructions: str, messages):
+        from loom.loop import AgentTurn
+        return AgentTurn(reply="", input_tokens=0, output_tokens=0, tool_calls=0)
+
+    scheduler = HeartbeatScheduler(
+        registry, store, run_fn=_noop_run_fn, tick_interval=60.0,
+    )
+    scheduler.start()
+    app.state.heartbeat_scheduler = scheduler
+    app.state.heartbeat_registry = registry
+    app.state.heartbeat_store = store
+    app.state.heartbeat_log_store = stores["log"]
+    app.state.alarm_store = stores["alarm"]
+
+    def _hb_manager_getter():
+        return HeartbeatManager(registry=registry, store=store)
+
+    agent._handlers.hb_manager_getter = _hb_manager_getter
+    return scheduler
+
+
 def _startup_heartbeat_calendar(
     app: FastAPI,
     agent: Any,
@@ -416,25 +564,9 @@ def _startup_heartbeat_calendar(
 ) -> Any:
     scheduler = None
     try:
-        from pathlib import Path
-
-        from loom.heartbeat import (
-            HeartbeatRegistry,
-            HeartbeatScheduler,
-            HeartbeatStore,
-        )
-
         from .. import vault_calendar
-        from ..calendar_runtime import (
-            set_alarm_store as _set_cal_alarm_store,
-        )
-        from ..calendar_runtime import (
-            set_dispatcher as _set_cal_dispatcher,
-        )
-        from ..calendar_runtime import (
-            set_notifier as _set_cal_notifier,
-        )
-        from ..heartbeat_drivers import DRIVERS_DIR
+        from ..calendar_runtime import set_dispatcher as _set_cal_dispatcher
+        from ..calendar_runtime import set_notifier as _set_cal_notifier
 
         # Calendar bootstrap issues (bad markdown, tz edge cases) must never
         # take the heartbeat scheduler down with them.
@@ -444,113 +576,14 @@ def _startup_heartbeat_calendar(
         except Exception:
             log.exception("calendar bootstrap (default calendar / missed sweep) failed — continuing")
 
-        from .routes.vault_dispatch import _dispatch_impl as _cal_dispatch
-
-        async def _calendar_dispatcher(
-            *,
-            path: str,
-            event_id: str,
-            mode: str = "background",
-            occurrence_start: str | None = None,
-        ) -> dict:
-            import time as _time
-
-            from .. import vault_calendar as _vc
-            event_title = ""
-            try:
-                _cal = _vc.read_calendar(path)
-                _found = _vc.find_event(_cal, event_id)
-                if _found:
-                    event_title = _found[0].title
-            except Exception:
-                pass
-            _log_id = log_store.log_fire(
-                heartbeat_id="calendar_trigger",
-                event_id=event_id,
-                event_title=event_title,
-                calendar_path=path,
-            )
-            _t0 = _time.monotonic()
-            _cal_job_id = job_tracker.start(
-                type="calendar",
-                label=event_title or "Calendar trigger",
-                session_id=None,
-                extra={"event_id": event_id, "calendar_path": path},
-                publish_fn=publish_job_event,
-            )
-            try:
-                result = await _cal_dispatch(
-                    path=path, card_id=None, event_id=event_id,
-                    mode=mode, a=agent, store=sessions,
-                    occurrence_start=occurrence_start,
-                )
-                _sid = result.get("session_id")
-                if _sid:
-                    log_store.update_session_id(_log_id, _sid)
-                log_store.update_status(
-                    _log_id, status="done",
-                    duration_ms=int((_time.monotonic() - _t0) * 1000),
-                )
-                return result
-            except Exception as _dispatch_err:
-                log_store.update_status(
-                    _log_id, status="failed",
-                    error=str(_dispatch_err),
-                    duration_ms=int((_time.monotonic() - _t0) * 1000),
-                )
-                raise
-            finally:
-                job_tracker.done(_cal_job_id, publish_fn=publish_job_event)
-        _set_cal_dispatcher(_calendar_dispatcher)
-
-        from .events import SessionEvent
-
-        def _calendar_notifier(payload: dict) -> None:
-            # Route the SSE event kind from the payload type so the UI
-            # can distinguish persistent alarm cards (calendar_alarm)
-            # from fire-and-forget agent-fire alerts (calendar_alert).
-            kind = "calendar_alarm" if payload.get("type") == "calendar_alarm" else "calendar_alert"
-            event = SessionEvent(kind=kind, data=payload)
-            sessions.publish("__calendar__", event)
-        _set_cal_notifier(_calendar_notifier)
-
-        heartbeats_dir = Path("~/.nexus-platform/heartbeats").expanduser()
-        heartbeats_dir.mkdir(parents=True, exist_ok=True)
-        db_path = Path("~/.nexus-platform/heartbeat.db").expanduser()
-        registry = HeartbeatRegistry(
-            heartbeats_dir=heartbeats_dir,
-            additional_dirs=[DRIVERS_DIR],
+        stores: dict[str, Any] = {}
+        _set_cal_dispatcher(
+            _make_calendar_dispatcher(agent, sessions, job_tracker, publish_job_event, stores)
         )
-        registry.scan()
-        store = _open_heartbeat_store(HeartbeatStore, db_path, "state")
+        _set_cal_notifier(_make_calendar_notifier(sessions))
 
-        from ..heartbeat_log import HeartbeatLogStore
-        log_store = _open_heartbeat_store(HeartbeatLogStore, db_path, "fire-log")
-
-        from ..alarm_store import AlarmStore
-        alarm_store = _open_heartbeat_store(AlarmStore, db_path, "alarm")
-        _set_cal_alarm_store(alarm_store)
-
-        async def _noop_run_fn(instructions: str, messages):
-            from loom.loop import AgentTurn
-            return AgentTurn(reply="", input_tokens=0, output_tokens=0, tool_calls=0)
-
-        scheduler = HeartbeatScheduler(
-            registry, store, run_fn=_noop_run_fn, tick_interval=60.0,
-        )
-        scheduler.start()
-        app.state.heartbeat_scheduler = scheduler
-        app.state.heartbeat_registry = registry
-        app.state.heartbeat_store = store
-        app.state.heartbeat_log_store = log_store
-        app.state.alarm_store = alarm_store
-
-        from loom.heartbeat import HeartbeatManager
-
-        def _hb_manager_getter():
-            return HeartbeatManager(registry=registry, store=store)
-
-        agent._handlers.hb_manager_getter = _hb_manager_getter
+        registry = _open_heartbeat_stores(stores)
+        scheduler = _launch_heartbeat_scheduler(app, agent, registry, stores)
 
         log.info("heartbeat scheduler started (calendar_trigger registered)")
         app.state.heartbeat_degraded = False
@@ -593,7 +626,7 @@ def _notice_orphan_workflows() -> None:
                 with open(p, encoding="utf-8") as fh:
                     head = fh.read(500)
             except Exception:
-                continue
+                continue  # unreadable file: skip it
             if head.startswith("---") and "workflow-plugin" in head:
                 orphans.append(p.relative_to(root).as_posix())
         if orphans:
@@ -775,65 +808,130 @@ async def _shutdown_browser(app: FastAPI) -> None:
         log.exception("browser manager shutdown failed")
 
 
+@dataclass
+class _LifespanCtx:
+    """Inputs plus the handles that startup steps hand to shutdown steps."""
+
+    app: FastAPI
+    graphrag_cfg: Any
+    cfg: Any
+    mutable_state: dict[str, Any]
+    agent: Any
+    sessions: Any
+    job_tracker: Any
+    publish_job_event: Any
+    main_loop: asyncio.AbstractEventLoop
+    vault_cache_task: Any = None
+    mcp_manager: Any = None
+    discovery_task: Any = None
+
+
+async def _step_vault_cache(c: _LifespanCtx) -> None:
+    c.vault_cache_task = _start_vault_cache_listener()
+
+
+async def _step_schedulers(c: _LifespanCtx) -> None:
+    """Workflow triggers, dashboard republish, heartbeat/calendar scheduler.
+
+    The gateway sets NEXUS_PLATFORM_NO_SCHEDULERS for offboarded accounts (read-only
+    handover worker): nothing may fire on its own.
+    """
+    if os.environ.get("NEXUS_PLATFORM_NO_SCHEDULERS"):
+        log.info("[startup] schedulers disabled (NEXUS_PLATFORM_NO_SCHEDULERS)")
+        return
+    from .workflow_wiring import start_workflows
+    start_workflows(c.app, c.agent, c.sessions)
+    from .dashboard_wiring import start_dashboards
+    await start_dashboards(c.app, c.agent)
+    _startup_heartbeat_calendar(c.app, c.agent, c.sessions, c.job_tracker, c.publish_job_event)
+
+
+async def _step_mcp(c: _LifespanCtx) -> None:
+    c.mcp_manager = await _startup_mcp_manager(c.cfg, c.agent, c.app)
+    _startup_mcp_server_mode(c.cfg, c.agent, c.sessions, c.job_tracker, c.main_loop)
+
+
+async def _step_discovery(c: _LifespanCtx) -> None:
+    c.discovery_task = _startup_context_window_discovery(c.cfg)
+
+
+async def _step_stop_workflows(c: _LifespanCtx) -> None:
+    from .workflow_wiring import stop_workflows
+    await stop_workflows(c.app)
+
+
+async def _step_stop_dashboards(c: _LifespanCtx) -> None:
+    from .dashboard_wiring import stop_dashboards
+    await stop_dashboards(c.app)
+
+
+# Ordered steps: ``(name, callable(ctx))``. The callables look the real step up in module
+# globals at call time (so they stay patchable) and may be sync or async. Any exception in a
+# startup step propagates and aborts startup (steps that must not be fatal swallow their own
+# errors internally); shutdown runs in ``finally`` in the listed order and — as before — an
+# exception in one shutdown step aborts the remaining ones.
+_STARTUP_STEPS: tuple[tuple[str, Callable[[_LifespanCtx], Any]], ...] = (
+    ("local_migration", lambda c: _startup_local_migration(c.mutable_state, c.agent)),
+    ("nexus_logging", lambda c: _setup_nexus_logging()),
+    ("event_bus", lambda c: _startup_event_bus()),
+    ("vault_cache_listener", lambda c: _step_vault_cache(c)),
+    ("tmp_dir_sweep", lambda c: _startup_tmp_dir_sweep()),
+    ("vault_watcher", lambda c: _startup_vault_watcher(c.cfg)),
+    ("reconcile_cards", lambda c: _startup_reconcile_cards()),
+    ("local_llm", lambda c: _startup_local_llm(c.mutable_state, c.agent)),
+    ("ocr", lambda c: _startup_ocr()),
+    ("hitl_sweep", lambda c: _startup_hitl_sweep(c.sessions)),
+    ("graphrag", lambda c: _startup_graphrag(c.graphrag_cfg, c.cfg)),
+    ("orphan_workflows_notice", lambda c: _notice_orphan_workflows()),
+    ("schedulers", lambda c: _step_schedulers(c)),
+    ("mcp", lambda c: _step_mcp(c)),
+    ("context_window_discovery", lambda c: _step_discovery(c)),
+)
+
+_SHUTDOWN_STEPS: tuple[tuple[str, Callable[[_LifespanCtx], Any]], ...] = (
+    ("context_window_discovery", lambda c: _shutdown_context_window_discovery(c.discovery_task)),
+    ("vault_cache", lambda c: _shutdown_vault_cache(c.vault_cache_task)),
+    ("vault_watcher", lambda c: _shutdown_vault_watcher()),
+    ("heartbeat", lambda c: _shutdown_heartbeat(c.app)),
+    ("workflows", lambda c: _step_stop_workflows(c)),
+    ("dashboards", lambda c: _step_stop_dashboards(c)),
+    ("local_llm", lambda c: _shutdown_local_llm()),
+    ("ocr", lambda c: _shutdown_ocr()),
+    ("memory_store", lambda c: _shutdown_memory_store()),
+    ("dream_store", lambda c: _shutdown_dream_store()),
+    ("mcp", lambda c: _shutdown_mcp(c.mcp_manager)),
+    ("browser", lambda c: _shutdown_browser(c.app)),
+    ("agent_close", lambda c: c.agent.aclose()),
+)
+
+
+async def _run_steps(steps: tuple[tuple[str, Callable[[_LifespanCtx], Any]], ...], ctx: _LifespanCtx) -> None:
+    for _name, step in steps:
+        result = step(ctx)
+        if inspect.isawaitable(result):
+            await result
+
+
 def create_lifespan(state: dict[str, Any]):
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        graphrag_cfg = state["graphrag_cfg"]
-        nexus_cfg = state["nexus_cfg"]
-        mutable_state = state["mutable_state"]
-        agent = state["agent"]
-        sessions = state["sessions"]
-        job_tracker = state["job_tracker"]
-        publish_job_event = state["publish_job_event"]
-        main_loop = asyncio.get_running_loop()
+        ctx = _LifespanCtx(
+            app=app,
+            graphrag_cfg=state["graphrag_cfg"],
+            cfg=state["nexus_cfg"],
+            mutable_state=state["mutable_state"],
+            agent=state["agent"],
+            sessions=state["sessions"],
+            job_tracker=state["job_tracker"],
+            publish_job_event=state["publish_job_event"],
+            main_loop=asyncio.get_running_loop(),
+        )
+        log.info("Lifespan starting (graphrag_cfg=%s)", "present" if ctx.graphrag_cfg is not None else "None")
 
-        log.info("Lifespan starting (graphrag_cfg=%s)", "present" if graphrag_cfg is not None else "None")
-
-        _startup_local_migration(mutable_state, agent)
-        _setup_nexus_logging()
-        _startup_event_bus()
-        _vault_cache_task = _start_vault_cache_listener()
-        _startup_tmp_dir_sweep()
-        _startup_vault_watcher(nexus_cfg)
-        await _startup_reconcile_cards()
-        await _startup_local_llm(mutable_state, agent)
-        await _startup_ocr()
-        _startup_hitl_sweep(sessions)
-        await _startup_graphrag(graphrag_cfg, nexus_cfg)
-        _notice_orphan_workflows()
-        # The gateway sets this for offboarded accounts (read-only handover worker): nothing
-        # may fire on its own (workflow triggers, heartbeats/calendar, dashboard republish).
-        if os.environ.get("NEXUS_PLATFORM_NO_SCHEDULERS"):
-            log.info("[startup] schedulers disabled (NEXUS_PLATFORM_NO_SCHEDULERS)")
-        else:
-            from .workflow_wiring import start_workflows
-            start_workflows(app, agent, sessions)
-            from .dashboard_wiring import start_dashboards
-            await start_dashboards(app, agent)
-            _startup_heartbeat_calendar(
-                app, agent, sessions, job_tracker, publish_job_event,
-            )
-        mcp_manager = await _startup_mcp_manager(nexus_cfg, agent, app)
-        _startup_mcp_server_mode(nexus_cfg, agent, sessions, job_tracker, main_loop)
-        _discovery_task = _startup_context_window_discovery(nexus_cfg)
-
+        await _run_steps(_STARTUP_STEPS, ctx)
         try:
             yield
         finally:
-            _shutdown_context_window_discovery(_discovery_task)
-            _shutdown_vault_cache(_vault_cache_task)
-            _shutdown_vault_watcher()
-            _shutdown_heartbeat(app)
-            from .workflow_wiring import stop_workflows
-            await stop_workflows(app)
-            from .dashboard_wiring import stop_dashboards
-            await stop_dashboards(app)
-            _shutdown_local_llm()
-            _shutdown_ocr()
-            _shutdown_memory_store()
-            _shutdown_dream_store()
-            await _shutdown_mcp(mcp_manager)
-            await _shutdown_browser(app)
-            await agent.aclose()
+            await _run_steps(_SHUTDOWN_STEPS, ctx)
 
     return lifespan

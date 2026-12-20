@@ -182,8 +182,14 @@ impl Nonces {
             return true;
         }
         m.insert(nonce.to_string(), exp);
+        // Persistence failures: FAIL OPEN on purpose. The nonce is already in memory, so replays are
+        // still rejected for this process's lifetime; failing closed would reject every signed call
+        // (bricking hooks) on a full/read-only disk. The cost is that a replay after a restart is
+        // possible for nonces that could not be persisted — hence the loud warning.
         if let Some(dir) = self.path.parent() {
-            let _ = std::fs::create_dir_all(dir);
+            if let Err(e) = std::fs::create_dir_all(dir) {
+                crate::warn!("nonce store: create_dir_all {}: {e} (nonce kept in memory only)", dir.display());
+            }
         }
         let mut opts = std::fs::OpenOptions::new();
         opts.create(true).append(true);
@@ -192,8 +198,13 @@ impl Nonces {
             use std::os::unix::fs::OpenOptionsExt;
             opts.mode(0o600);
         }
-        if let Ok(mut f) = opts.open(&self.path) {
-            let _ = writeln!(f, "{}", serde_json::json!({"n": nonce, "e": exp}));
+        match opts.open(&self.path) {
+            Ok(mut f) => {
+                if let Err(e) = writeln!(f, "{}", serde_json::json!({"n": nonce, "e": exp})) {
+                    crate::warn!("nonce store: write {}: {e} (nonce kept in memory only)", self.path.display());
+                }
+            }
+            Err(e) => crate::warn!("nonce store: open {}: {e} (nonce kept in memory only)", self.path.display()),
         }
         false
     }
@@ -243,6 +254,17 @@ mod tests {
         // the replay also fails after restarting the process
         let n2 = Nonces::new(d.path());
         assert_eq!(verify(&c, &r.pin, "dev-a", NOW + 2, &n2), Err(SigError::Replay));
+    }
+
+    #[test]
+    fn nonce_persistence_failure_still_blocks_replay_in_memory() {
+        let d = tempfile::tempdir().unwrap();
+        let blocker = d.path().join("file");
+        std::fs::write(&blocker, b"x").unwrap();
+        // parent is a regular file: create_dir_all/open both fail
+        let n = Nonces { path: blocker.join("sub").join("n.jsonl"), map: Mutex::new(BTreeMap::new()) };
+        assert!(!n.seen_or_insert("abc", NOW + 100, NOW), "first use accepted (fail-open on disk error)");
+        assert!(n.seen_or_insert("abc", NOW + 100, NOW), "replay still refused from memory");
     }
 
     #[test]

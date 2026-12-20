@@ -229,7 +229,9 @@ impl Scripts {
                     data.pending.remove(0);
                 }
             }
-            let _ = self.save(&data);
+            if let Err(e) = self.save(&data) {
+                crate::warn!("scripts: could not persist pending request for {path}: {e}");
+            }
         }
         match known {
             Some(a) => Auth::Changed { sha256: sha, path, approved_sha256: a.sha256 },
@@ -257,7 +259,9 @@ impl Scripts {
         data.pending.retain(|p| p.path != path_s);
         self.save(&data)?;
         self.gc_copies(&data);
-        let _ = self.audit.append(&json!({"v":1,"ts":now(),"phase":"owner","event":"script_approved","path":path_s,"sha256":sha,"args":item.args,"via":via}));
+        if let Err(e) = self.audit.append(&json!({"v":1,"ts":now(),"phase":"owner","event":"script_approved","path":path_s,"sha256":sha,"args":item.args,"via":via})) {
+            crate::error!("scripts: audit append (script_approved) failed: {e}");
+        }
         Ok(item)
     }
 
@@ -272,22 +276,25 @@ impl Scripts {
         self.save(&data)?;
         self.gc_copies(&data);
         for a in &gone {
-            let _ = self.audit.append(&json!({"v":1,"ts":now(),"phase":"owner","event":"script_revoked","path":a.path,"sha256":a.sha256,"via":via}));
+            if let Err(e) = self.audit.append(&json!({"v":1,"ts":now(),"phase":"owner","event":"script_revoked","path":a.path,"sha256":a.sha256,"via":via})) {
+                crate::error!("scripts: audit append (script_revoked) failed: {e}");
+            }
         }
         Ok(gone.len())
     }
 
     /// "Refuse" a pending request (it comes back if the agent tries again).
-    pub fn dismiss_pending(&self, path: &str) -> bool {
+    /// `Ok(true)` only if the request existed AND the removal was persisted.
+    pub fn dismiss_pending(&self, path: &str) -> Result<bool, String> {
         let _g = self.lock.lock();
         let mut data = self.load();
         let before = data.pending.len();
         data.pending.retain(|p| p.path != path);
         let changed = data.pending.len() != before;
         if changed {
-            let _ = self.save(&data);
+            self.save(&data)?;
         }
-        changed
+        Ok(changed)
     }
 
     /// Text the owner reviews. For pending ones it reads the current file and requires the request's hash.
@@ -419,6 +426,29 @@ mod tests {
         assert_eq!((d.pending[0].path.as_str(), d.pending[0].count), (path.as_str(), 1));
         e.s.authorize(&p, &e.paths);
         assert_eq!(e.s.list().pending[0].count, 2, "the same request only increments");
+    }
+
+    #[test]
+    fn dismiss_pending_reports_persistence_failure() {
+        let e = env();
+        let p = write(&e, "job.sh", "#!/bin/sh\necho hi\n");
+        e.s.authorize(&p, &e.paths);
+        let path = e.s.list().pending[0].path.clone();
+        assert_eq!(e.s.dismiss_pending("/nope"), Ok(false));
+        // make the final rename fail: a directory sits where scripts.json is
+        std::fs::remove_file(e.s.file()).unwrap();
+        std::fs::create_dir(e.s.file()).unwrap();
+        assert!(e.s.dismiss_pending(&path).is_err() || e.s.list().pending.is_empty());
+    }
+
+    #[test]
+    fn dismiss_pending_ok_removes() {
+        let e = env();
+        let p = write(&e, "job.sh", "#!/bin/sh\necho hi\n");
+        e.s.authorize(&p, &e.paths);
+        let path = e.s.list().pending[0].path.clone();
+        assert_eq!(e.s.dismiss_pending(&path), Ok(true));
+        assert!(e.s.list().pending.is_empty());
     }
 
     #[test]

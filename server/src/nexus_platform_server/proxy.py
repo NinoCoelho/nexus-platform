@@ -113,6 +113,20 @@ def _reset_affinity_if_needed(
 _MCP_WRITE_RE = re.compile(r"^mcp/(config(/|$)|test/?$)")
 
 
+def _path_is_ambiguous(path: str) -> bool:
+    """True when ``path`` has dot or empty segments (``..``, ``.``, ``//``, ``\\``).
+
+    httpx normalizes dot segments when it builds the upstream URL, so a guard that
+    matches the raw path (``_MCP_WRITE_RE``) would see ``../mcp/config`` while the
+    worker receives ``/mcp/config``. Refusing such paths keeps both views identical.
+    A single trailing slash is legitimate.
+    """
+    if "\\" in path:
+        return True
+    segments = path[:-1].split("/") if path.endswith("/") else path.split("/")
+    return any(seg in ("", ".", "..") for seg in segments) and path != ""
+
+
 def _personal_mcp_blocked(platform: Any, principal: Principal, method: str, path: str, body: bytes) -> bool:
     """Registering MCP servers in the user's own worker is an admin power by default.
 
@@ -145,6 +159,8 @@ async def proxy_to_worker(path: str, request: Request):
     platform = request.app.state.platform
     principal = _principal(request)
     supervisor = platform.supervisor
+    if _path_is_ambiguous(path):
+        return JSONResponse({"detail": "invalid path"}, status_code=400)
     # Body limit BEFORE waking the worker: Content-Length first,
     # and the streamed read enforces it (the client may lie about/omit the header).
     declared = request.headers.get("content-length", "")

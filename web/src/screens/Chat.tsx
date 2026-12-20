@@ -35,6 +35,11 @@ import { useChatStream } from "../components/chat/useChatStream";
 import { useGlobalEvents } from "../hooks/useGlobalEvents";
 import { errorMessage, useT } from "../i18n";
 
+/** localStorage, or null when the browser blocks access to it. */
+function browserStorage(): Storage | null {
+  try { return localStorage; } catch { return null; /* Storage bloqueado */ }
+}
+
 export default function Chat({
   openSessionId,
   onConsumedOpenSession,
@@ -57,8 +62,7 @@ export default function Chat({
   // nascem do valor antigo de `nxp-chat-model`.
   const [mode, setModeState] = useState<ChatMode>(loadMode);
   const [modelByMode, setModelByMode] = useState<ModelByMode>(() => {
-    let store: Storage | null = null;
-    try { store = localStorage; } catch { /* Storage bloqueado */ }
+    const store = browserStorage();
     return loadModelByMode(store, loadChatModel());
   });
   const chatModel = modelByMode[mode];
@@ -336,16 +340,14 @@ export default function Chat({
   // ---- composer actions -----------------------------------------------------
   function changeModelFor(forMode: ModelSlot, m: string) {
     setModelByMode((cur) => ({ ...cur, [forMode]: m }));
-    let store: Storage | null = null;
-    try { store = localStorage; } catch { /* Storage bloqueado */ }
+    const store = browserStorage();
     saveModelChoice(store, forMode, m); // this mode only: inherited defaults of the others do not freeze
   }
   const changeChatModel = (m: string) => changeModelFor(mode, m);
 
   // Gateway defaults (plan/execute) for whoever has not chosen anything in that mode yet.
   function applyModelDefaults(d: RoleDefaults) {
-    let store: Storage | null = null;
-    try { store = localStorage; } catch { /* Storage bloqueado */ }
+    const store = browserStorage();
     setModelByMode((cur) => applyRoleDefaults(store, cur, d));
   }
 

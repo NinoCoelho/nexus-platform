@@ -66,3 +66,4 @@ npm-debug.log*
 
 # Business plan / pricing (internal, do not publish)
 docs/nexus-platform-plano-negocio-icp-gtm-precificacao.pdf
+web/storybook-static/

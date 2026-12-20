@@ -28,7 +28,13 @@ source. Contributions are welcome, on the terms below.
 3. Match the surrounding code. Engine changes go in `core/src/platform_core/`
    (not in the frozen legacy tree `core/src/nexus/`; see [CLAUDE.md](CLAUDE.md)).
 4. Add or update tests. Run them before you push:
-   - Core: `cd core && uv run pytest tests -q`
+   - Core: `cd core && uv run pytest tests -q` (`tests_nexus/` covers the frozen legacy engine and is
+     not collected by default; run it explicitly with `uv run pytest tests_nexus`)
+   - Server / worker: `uv run pytest server/tests worker/tests -q`
+   - Lint: `uvx ruff@0.15.11 check --config pyproject.toml core/src/platform_core server/src worker/src`
+   - Web: `cd web && npm run build` (i18n check + tsc), then every `npm run test:*` except `test:e2e`;
+     Chrome extension: `node chrome/tests/run.mjs`
+   - CI (`.github/workflows/ci.yml`) runs all of the above on every PR; `release.yml` reuses it as a gate.
    - Web: `cd web && npm run test:canvas` and `npm run test:dashboards`
    - Satellite: `cargo test` in `satellite/src-tauri`
 5. Open a pull request describing what changed and why, and how you tested it.

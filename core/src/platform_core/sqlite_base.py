@@ -14,7 +14,46 @@ repetition.
 from __future__ import annotations
 
 import sqlite3
+import threading
 from pathlib import Path
+
+
+class LockedConnection(sqlite3.Connection):
+    """``check_same_thread=False`` connection serialised by a re-entrant lock.
+
+    Stores are called through ``asyncio.to_thread`` from several worker
+    threads; every execute/commit/rollback takes ``self.lock``. Code that needs
+    several statements to be one atomic transaction wraps them in
+    ``with conn.lock:`` (re-entrant, so the inner calls still work).
+    """
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.lock = threading.RLock()
+
+    def execute(self, *a, **k):
+        with self.lock:
+            return super().execute(*a, **k)
+
+    def executemany(self, *a, **k):
+        with self.lock:
+            return super().executemany(*a, **k)
+
+    def executescript(self, *a, **k):
+        with self.lock:
+            return super().executescript(*a, **k)
+
+    def commit(self):
+        with self.lock:
+            return super().commit()
+
+    def rollback(self):
+        with self.lock:
+            return super().rollback()
+
+
+def connect_locked(db_path: str | Path) -> LockedConnection:
+    return sqlite3.connect(str(db_path), check_same_thread=False, factory=LockedConnection)  # type: ignore[return-value]
 
 
 class SqliteStore:
@@ -29,7 +68,7 @@ class SqliteStore:
 
     def __init__(self, db_path: Path) -> None:
         db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(str(db_path), check_same_thread=False)
+        self._db = connect_locked(db_path)
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode=WAL")
         if self._SCHEMA:

@@ -474,7 +474,9 @@ pub async fn run(core: Arc<Core>) {
                         });
                         match crate::hooks::enqueue(&data_dir, &hook_name(&def.name), payload.to_string().as_bytes()) {
                             Ok(id) => {
-                                let _ = core.audit.append(&json!({"event": "sensor_event", "sensor": def.name, "state": state, "value": v, "id": id}));
+                                if let Err(e) = core.audit.append(&json!({"event": "sensor_event", "sensor": def.name, "state": state, "value": v, "id": id})) {
+                                    crate::warn!("sensor {}: audit append failed: {e}", def.name);
+                                }
                             }
                             Err(e) => crate::warn!("sensor {}: event lost: {e}", def.name),
                         }

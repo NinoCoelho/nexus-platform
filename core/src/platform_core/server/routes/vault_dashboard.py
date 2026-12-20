@@ -7,12 +7,12 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from ...agent.loop import Agent
+from ...aio_util import spawn_background
 from ..deps import get_agent, get_registry, get_sessions
 from ..session_store import SessionStore
 from ...skills.registry import SkillRegistry
@@ -265,7 +265,7 @@ async def _kick_chat_operation(
             store=store,
         )
 
-    asyncio.create_task(_run_with_terminal_event())
+    spawn_background(_run_with_terminal_event(), name="vault-dashboard-op", logger=log)
 
     return {
         "session_id": session.id,
@@ -731,7 +731,7 @@ async def vault_dashboard_design_widget(
             store=store,
         )
 
-    asyncio.create_task(_run_design())
+    spawn_background(_run_design(), name="vault-dashboard-design", logger=log)
 
     return {
         "session_id": session.id,
@@ -916,7 +916,7 @@ async def vault_dashboard_wizard_start(
             store=store,
         )
 
-    asyncio.create_task(_run_first_turn())
+    spawn_background(_run_first_turn(), name="vault-dashboard-first-turn", logger=log)
 
     return {
         "session_id": session.id,

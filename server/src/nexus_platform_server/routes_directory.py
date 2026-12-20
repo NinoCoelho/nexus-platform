@@ -27,6 +27,7 @@ router = APIRouter()
 _DEFAULT_LIMIT = 50
 _MAX_LIMIT = 200
 _MIN_USER_Q = 2
+_MIN_USER_Q_NON_MASTER = 3
 _MAX_Q = 100
 _RATE_MAX = 60
 _RATE_WINDOW = 60.0
@@ -87,6 +88,12 @@ def directory_users(request: Request, q: str = "", limit: int | None = None) -> 
         raise ApiProblem(
             422, f"q must have at least {_MIN_USER_Q} characters", code="query_too_short"
         )
+    # 2-char queries stay valid for the master; for everyone else they return nothing (same
+    # response shape, no 422 for the picker) so short prefixes cannot enumerate e-mails.
+    if len(needle) < _MIN_USER_Q_NON_MASTER and (
+        require_principal(platform.auth, request).role != "master"
+    ):
+        return {"users": []}
     rows = [
         {"id": str(u["id"]), "display_name": str(u["email"]).split("@")[0], "email": str(u["email"])}
         for u in platform.store.list_users()

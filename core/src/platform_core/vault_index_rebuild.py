@@ -86,7 +86,7 @@ def rebuild_from_disk(
                                 parsed = yaml.safe_load(fm_text)
                                 fm = parsed if isinstance(parsed, dict) else None
                             except yaml.YAMLError:
-                                pass
+                                pass  # malformed front-matter is treated as no front-matter
 
                     # Replace this file's rows
                     con.execute("DELETE FROM file_tags WHERE path = ?", (rel,))
@@ -113,7 +113,7 @@ def rebuild_from_disk(
                                 try:
                                     to_path = resolved.relative_to(vault_root).as_posix()
                                 except ValueError:
-                                    pass
+                                    pass  # link target outside the vault: leave unresolved
                         if to_path and to_path != rel:
                             con.execute(
                                 "INSERT OR IGNORE INTO file_links(from_path, to_path) VALUES (?, ?)",

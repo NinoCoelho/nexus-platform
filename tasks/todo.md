@@ -1,16 +1,16 @@
 # KB do Nexus — revisão completa
 
-- [ ] 1 Plataforma/arquitetura (kb-draft/01-platform.md)
-- [ ] 2 Admin/ops (02-admin-ops.md)
-- [ ] 3 Sandbox/terminal/sockets (03-sandbox.md)
-- [ ] 4 Satellite/devices (04-satellite.md)
-- [ ] 5 Desktop control (05-desktop.md)
-- [ ] 6 Agente/chat (06-agent.md)
-- [ ] 7 Vault & apps (07-vault-apps.md)
-- [ ] 8 Tuning + troubleshooting + gotchas (08-tuning-troubleshooting.md)
-- [ ] Mesclar em core/skills/nexus/knowledge.md
-- [ ] Revisão independente de fatos (2 reviewers)
-- [ ] SKILL.md do nexus
-- [ ] registry.py sync de knowledge.md + teste
-- [ ] test_nexus_kb_coverage.py + regra no CLAUDE.md
-- [ ] Verificação (pytest, queries PT/EN)
+- [x] Rascunhos por tema (antigos itens 1–8: plataforma, admin/ops, sandbox, satellite, desktop, agente, vault, tuning) — obsoletos: `kb-draft/` não existe mais; o conteúdo foi mesclado no item abaixo
+- [x] Mesclar em `core/skills/nexus/knowledge.md` (88 seções `## `, ~1590 linhas)
+- [ ] Revisão independente de fatos (2 reviewers) — sem evidência no repo; não verificável
+- [x] `SKILL.md` do nexus (`core/skills/nexus/SKILL.md`)
+- [x] `skills/registry.py` sincroniza `knowledge.md` + teste (`_MANAGED_FILES["nexus"]`)
+- [x] `test_nexus_kb_coverage.py` + regra no `CLAUDE.md` (seção "Keep the agent's knowledge base in sync")
+- [ ] Verificação final: pytest da KB passa (24 passed, 2026-12-20); faltam as queries PT/EN manuais contra `nexus_kb_search` — não verificadas
+
+## Resultados
+
+Revisão feita contra o estado do repo em 2026-12-20: 5 de 7 itens restantes comprovados
+(arquivos, registry e teste existem; `pytest core/tests/test_nexus_kb_coverage.py` → 24 passed).
+Pendentes: revisão independente de fatos e queries PT/EN manuais. Os 8 itens de rascunho
+foram removidos por obsolescência (drafts mesclados e apagados).

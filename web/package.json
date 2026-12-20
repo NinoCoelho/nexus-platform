@@ -12,7 +12,7 @@
     "build-storybook": "storybook build",
     "check:i18n": "node scripts/check-i18n.mjs",
     "test:i18n": "node --test scripts/i18n.test.mjs",
-    "test:chat": "node --test src/components/chat/consult.test.mjs",
+    "test:chat": "node --test src/components/chat/consult.test.mjs src/components/chat/safeUrl.test.mjs src/api.test.mjs",
     "test:branding": "node --test src/branding.test.mjs",
     "test:canvas": "node --test src/components/workflows/canvasModel.test.mjs",
     "test:dashboards": "node --test src/components/dashboards/model.test.mjs src/components/dashboards/editorModel.test.mjs src/components/dashboards/vizAdapter.test.mjs src/components/dashboards/approval.test.mjs src/components/dashboards/directoryModel.test.mjs src/components/dashboards/publishModel.test.mjs src/components/dashboards/liveModel.test.mjs src/components/dashboards/refreshModel.test.mjs src/components/dashboards/slidesModel.test.mjs",
@@ -34,7 +34,6 @@
     "@tiptap/starter-kit": "^3.35.2",
     "@types/qrcode": "^1.5.6",
     "@xyflow/react": "^13.1.0",
-    "3d-force-graph": "^1.80.3",
     "d3-force": "^3.0.1",
     "lucide-react": "^1.91.0",
     "mermaid": "^11.17.2",
@@ -44,8 +43,7 @@
     "react-grid-layout": "^3.1.0",
     "react-markdown": "^10.1.0",
     "recharts": "^3.11.3",
-    "remark-gfm": "^4.0.1",
-    "three": "^0.187.0"
+    "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
     "@storybook/addon-essentials": "^8.6.14",
@@ -55,7 +53,6 @@
     "@types/node": "^22.10.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
-    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^4.3.4",
     "playwright-core": "^1.66.0",
     "storybook": "^8.6.19",

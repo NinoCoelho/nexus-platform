@@ -26,6 +26,9 @@ from typing import Any
 import duckdb
 
 from . import home, vault
+from .duckdb_lock import lock_to_paths
+from .sql_util import quote_ident as _quote_ident
+from .sql_util import sql_str as _sql_str
 
 log = logging.getLogger(__name__)
 
@@ -55,10 +58,6 @@ def _resolve(rel_path: str) -> Path:
 
 def _connect() -> duckdb.DuckDBPyConnection:
     return duckdb.connect(database=":memory:")
-
-
-def _sql_str(s: str) -> str:
-    return "'" + s.replace("'", "''") + "'"
 
 
 _PYTZ_AVAILABLE: bool | None = None
@@ -419,6 +418,8 @@ def csv_query(
     con = _connect()
     try:
         _register(con, full)
+        # The view reads this CSV (or its parquet cache); nothing else on the host.
+        lock_to_paths(con, files=[full], directories=[home.csv_cache_dir()])
         payload = run_select(con, sql, limit=limit, fmt=fmt, summarize=summarize)
     finally:
         con.close()
@@ -593,10 +594,6 @@ def _normalize(name: str) -> str:
     # Common id suffixes/prefixes are noise — strip the column "id" trailing token
     # is informative, leave alone.
     return s
-
-
-def _quote_ident(name: str) -> str:
-    return '"' + name.replace('"', '""') + '"'
 
 
 def _row_to_dict(columns: list[str], row: tuple) -> dict[str, Any]:

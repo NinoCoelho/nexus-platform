@@ -24,6 +24,7 @@
   "vault.folder.session": "Conversa {id}",
   "vault.error.dismiss": "dispensar erro",
   "vault.error.exportPdf": "Não foi possível exportar o PDF: {error}",
+  "vault.error.print": "Não foi possível abrir a impressão. Tente de novo ou use Exportar PDF.",
   "vault.toolbar.edit": "Editar",
   "vault.toolbar.move": "Mover",
   "vault.toolbar.sendToBot": "Enviar ao bot",

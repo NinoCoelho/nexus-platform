@@ -376,7 +376,7 @@ pub fn active_bots() -> Vec<Bot> {
 }
 pub fn resume() {
     HALTED.store(false, Ordering::SeqCst);
-    *LAST_POINTER.lock().unwrap() = None;
+    *LAST_POINTER.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 pub fn is_halted() -> bool {
     HALTED.load(Ordering::SeqCst)
@@ -734,7 +734,7 @@ fn perform_cancellable(args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResu
             "desktop control stopped by the user; ask them to resume it in the satellite app",
         ));
     }
-    if !rate_check(Instant::now(), RECENT.lock().unwrap().entry(bot.id.clone()).or_default()) {
+    if !rate_check(Instant::now(), RECENT.lock().unwrap_or_else(|e| e.into_inner()).entry(bot.id.clone()).or_default()) {
         return Err(ToolError::new("rate_limited", format!("limit of {MAX_ACTIONS_PER_MIN} actions per minute")));
     }
     let action = args.get("action").and_then(Value::as_str).unwrap_or("");
@@ -770,7 +770,7 @@ fn perform_cancellable(args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResu
     // The user may move the mouse/keyboard at any time and the automation CONTINUES (only an explicit
     // Stop, button or shortcut, stops it). If the pointer is not where we left it, we warn the model in the
     // result (`user_moved`) so it looks at the screen again before trusting the focus.
-    let user_moved = match (*LAST_POINTER.lock().unwrap(), en.location()) {
+    let user_moved = match (*LAST_POINTER.lock().unwrap_or_else(|e| e.into_inner()), en.location()) {
         (Some(last), Ok(now)) => (now.0 - last.0).abs() > TAKEOVER_PX || (now.1 - last.1).abs() > TAKEOVER_PX,
         _ => false,
     };
@@ -880,7 +880,7 @@ fn perform_cancellable(args: &Value, bot: &Bot, cancel: &AtomicBool) -> ToolResu
     }
 
     if let Ok(loc) = en.location() {
-        *LAST_POINTER.lock().unwrap() = Some(pointer.unwrap_or(loc));
+        *LAST_POINTER.lock().unwrap_or_else(|e| e.into_inner()) = Some(pointer.unwrap_or(loc));
     }
     let mut out = json!({"ok": true, "action": action, "pointer": pointer.map(|p| json!({"x": p.0, "y": p.1}))});
     if user_moved {
@@ -1150,9 +1150,9 @@ mod tests {
         resume();
         let bot = Bot::default();
         grant_session_for(&bot);
-        *LAST_POINTER.lock().unwrap() = Some((10, 10));
+        *LAST_POINTER.lock().unwrap_or_else(|e| e.into_inner()) = Some((10, 10));
         rebase_pointer();
-        assert!(LAST_POINTER.lock().unwrap().is_none(), "answering the popup does not become a takeover");
+        assert!(LAST_POINTER.lock().unwrap_or_else(|e| e.into_inner()).is_none(), "answering the popup does not become a takeover");
         assert!(session_active_for(&bot), "moving the mouse does not revoke the approval");
         halt();
         assert!(!session_active_for(&bot), "Parar/halt continua revogando");
@@ -1230,10 +1230,10 @@ mod tests {
     fn away_mode_expires_by_itself() {
         let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
         away_stop();
-        *AWAY.lock().unwrap() =
+        *AWAY.lock().unwrap_or_else(|e| e.into_inner()) =
             Some(Away { until: Instant::now() - Duration::from_secs(1), until_iso: String::new(), apps: vec!["X".into()] });
         assert!(!away_active());
-        assert!(AWAY.lock().unwrap().is_none());
+        assert!(AWAY.lock().unwrap_or_else(|e| e.into_inner()).is_none());
     }
 
     #[test]

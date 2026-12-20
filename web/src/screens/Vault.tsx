@@ -397,18 +397,36 @@ export default function Vault({
 
   function printNote() {
     const el = document.querySelector(".vault-content");
-    const w = el && window.open("", "_blank", "noopener,noreferrer,width=800,height=900");
-    if (!el || !w) return;
+    if (!el) return;
+    // Hidden same-origin iframe (srcdoc): never blocked like a popup, and the sandbox
+    // (no allow-scripts) keeps any markup from the note inert.
+    const esc = (s: string) =>
+      s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     const css = getComputedStyle(document.body);
-    w.document.write(
-      `<!doctype html><meta charset="utf-8"><title>${title.replace(/</g, "&lt;")}</title>` +
-      `<style>body{font-family:${css.fontFamily};max-width:44rem;margin:2rem auto;line-height:1.6;color:#111}` +
+    const frame = document.createElement("iframe");
+    frame.setAttribute("sandbox", "allow-same-origin allow-modals");
+    frame.setAttribute("aria-hidden", "true");
+    frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
+    const cleanup = () => frame.remove();
+    frame.onload = () => {
+      try {
+        const w = frame.contentWindow;
+        if (!w) throw new Error("no window");
+        w.addEventListener("afterprint", cleanup);
+        w.focus();
+        w.print();
+        window.setTimeout(cleanup, 60_000); // fallback if afterprint never fires
+      } catch {
+        cleanup();
+        toast(t("vault.error.print"), "error");
+      }
+    };
+    frame.srcdoc =
+      `<!doctype html><meta charset="utf-8"><title>${esc(title)}</title>` +
+      `<style>body{font-family:${css.fontFamily.replace(/[<>]/g, "")};max-width:44rem;margin:2rem auto;line-height:1.6;color:#111}` +
       `pre{background:#f5f5f5;padding:.8em;overflow:auto}table{border-collapse:collapse}td,th{border-bottom:1px solid #ccc;padding:.3em .6em}img{max-width:100%}</style>` +
-      el.innerHTML,
-    );
-    w.document.close();
-    w.focus();
-    w.print();
+      el.innerHTML;
+    document.body.appendChild(frame);
   }
 
   useEffect(() => {

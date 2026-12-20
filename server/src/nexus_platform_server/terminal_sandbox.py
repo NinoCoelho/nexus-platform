@@ -347,7 +347,17 @@ class TerminalSandbox:
         policy: TerminalPolicy,
         egress_token: str | None = None,
     ) -> list[str]:
-        """Arguments of ``docker run`` — the single source of the security posture."""
+        """Arguments of ``docker run`` — the single source of the security posture.
+
+        Risks to know about (documented, not changed — behaviour is plan-controlled):
+        * ``terminal_network`` (``--network bridge``) is UNFILTERED egress: the container can
+          reach the host LAN, other containers on the bridge and cloud metadata endpoints
+          (169.254.169.254). Prefer ``terminal_egress_allow`` (proxy-filtered, internal net).
+        * the per-container egress token is passed via ``-e`` (argv of the ``docker run`` call;
+          briefly visible in the host process list and always via ``docker inspect`` /
+          the container env). It is scoped to the proxy rule of that user and dies with the
+          container, so an env-file would not remove the exposure.
+        """
         # Linux: the bind mount owner is the gateway UID; Docker Desktop (macOS)
         # translates ownership on its own and rejects an arbitrary uid in some cases.
         uid_gid = _container_uid_gid()

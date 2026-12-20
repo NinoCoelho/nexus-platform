@@ -30,7 +30,8 @@ router = APIRouter(prefix="/brain", tags=["brain"])
 
 _FORGOTTEN = "_forgotten"
 _INSIGHTS = "dream-insights"
-_KEY_RE = re.compile(r"^[a-z0-9/_-]+$")
+# Segments joined by single "/": no leading/trailing/double slash (absolute-path escape).
+_KEY_RE = re.compile(r"^[a-z0-9_-]+(/[a-z0-9_-]+)*$")
 _FM_RE = re.compile(r"\A---\n(.*?)\n---\n?", re.DOTALL)
 _DATE_DIR_RE = re.compile(r"/\d{4}/\d{2}/\d{2}/")
 _PREVIEW = 220
@@ -176,7 +177,10 @@ class KeyBody(BaseModel):
 def _resolve(key: str) -> Path:
     if ".." in key or not _KEY_RE.match(key):
         raise HTTPException(status_code=400, detail="invalid key")
-    path = _memory_dir() / f"{key}.md"
+    root = _memory_dir().resolve()
+    path = (root / f"{key}.md").resolve()
+    if not path.is_relative_to(root):
+        raise HTTPException(status_code=400, detail="invalid key")
     if not path.is_file():
         raise HTTPException(status_code=404, detail="memory not found")
     return path
