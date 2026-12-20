@@ -796,6 +796,20 @@ class RelayHub:
 
 router = APIRouter()
 
+_DEFAULT_TIMEOUT_MS = 600_000
+_MAX_TIMEOUT_MS = 3_600_000  # ceiling for a worker-supplied call timeout (1h)
+
+
+def parse_timeout_ms(raw: Any) -> int | None:
+    """Validated + clamped call timeout; None when ``raw`` is not an integer-like value."""
+    if isinstance(raw, bool):
+        return None
+    try:
+        value = int(raw or _DEFAULT_TIMEOUT_MS)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return max(1, min(value, _MAX_TIMEOUT_MS))
+
 
 @router.websocket("/relay/ws")
 async def relay_ws(ws: WebSocket) -> None:
@@ -886,7 +900,7 @@ async def credential_redeem(request: Request) -> JSONResponse:
         )
     from .security import fernet_for
 
-    f = fernet_for(platform.auth._secret)
+    f = fernet_for(platform.auth.jwt_secret)
     secret = {
         "username": bound["username"],
         "password": f.decrypt(bound["password_enc"].encode("utf-8")).decode("utf-8"),
@@ -939,7 +953,9 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
     args = body.get("args") or {}
     if not isinstance(args, dict):
         return _err(400, "invalid_request", "'args' must be an object")
-    timeout_ms = int(body.get("timeout_ms") or 600000)
+    timeout_ms = parse_timeout_ms(body.get("timeout_ms"))
+    if timeout_ms is None:
+        return _err(400, "invalid_request", "'timeout_ms' must be an integer")
     # Bot identity (desktop cursor): only the worker sets it, via body. A `_bot` coming from the
     # model in `args` is discarded; the sanitized value goes into args and is covered by the signature.
     args.pop("_bot", None)

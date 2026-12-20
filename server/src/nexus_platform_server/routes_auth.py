@@ -29,6 +29,12 @@ class AcceptPayload(BaseModel):
     password: str
 
 
+def _client_ip(request: Request) -> str:
+    # Same source as routes_dashboards/routes_extension. Behind a reverse proxy this is
+    # the proxy's address unless uvicorn runs with --proxy-headers/forwarded-allow-ips.
+    return request.client.host if request.client else "?"
+
+
 def _platform(request: Request):
     return request.app.state.platform
 
@@ -43,24 +49,24 @@ def status(request: Request) -> dict[str, Any]:
 @router.post("/bootstrap")
 def bootstrap(payload: Credentials, request: Request) -> dict[str, Any]:
     platform = _platform(request)
-    if platform.store.count_users() > 0:
-        raise ApiProblem(403, "bootstrap closed, use an invite", code="bootstrap_closed")
-    user = platform.auth.create_user(
-        email=payload.email, password=payload.password, role="master", plan_id=None
-    )
-    return platform.auth._issue_session(user, request.headers.get("user-agent", ""))
+    platform.auth.throttle("bootstrap", _client_ip(request))
+    user = platform.auth.bootstrap_master(payload.email, payload.password)
+    return platform.auth.issue_session(user, request.headers.get("user-agent", ""))
 
 
 @router.post("/login")
 def login(payload: Credentials, request: Request) -> dict[str, Any]:
     return _platform(request).auth.login(
-        payload.email, payload.password, request.headers.get("user-agent", "")
+        payload.email, payload.password, request.headers.get("user-agent", ""),
+        client_ip=_client_ip(request),
     )
 
 
 @router.post("/accept")
 def accept(payload: AcceptPayload, request: Request) -> dict[str, Any]:
-    return _platform(request).auth.accept_invite(
+    auth = _platform(request).auth
+    auth.throttle("accept", _client_ip(request))
+    return auth.accept_invite(
         payload.token, payload.password, request.headers.get("user-agent", "")
     )
 
@@ -68,6 +74,7 @@ def accept(payload: AcceptPayload, request: Request) -> dict[str, Any]:
 @router.post("/reset")
 def reset(payload: AcceptPayload, request: Request) -> dict[str, Any]:
     platform = _platform(request)
+    platform.auth.throttle("reset", _client_ip(request))
     return platform.auth.reset_password(
         payload.token, payload.password, request.headers.get("user-agent", "")
     )

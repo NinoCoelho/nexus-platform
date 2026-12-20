@@ -12,6 +12,7 @@ write goes through `write_lock`; reads take advantage of WAL without a lock.
 from __future__ import annotations
 
 import contextvars
+import hashlib
 import json
 import sqlite3
 import threading
@@ -289,6 +290,9 @@ def _dt_now_minus_days(days: int) -> str:
     import datetime as _d
 
     return (_d.datetime.now(_d.UTC) - _d.timedelta(days=days)).isoformat()
+
+
+INVITE_HASH_PREFIX = "h1:"  # invites.token holds "h1:<sha256>" for invites issued since the hardening
 
 
 def _now_iso() -> str:
@@ -575,24 +579,56 @@ class PlatformStore:
     def create_invite(
         self, token: str, email: str, plan_id: str | None, expires_at: str, created_by: str
     ) -> None:
+        """Stores only the sha256 of the token (the plaintext lives in the link)."""
         with self.write_lock:
             self._conn.execute(
                 "INSERT INTO invites(token, email, plan_id, expires_at, created_by, created_at)"
                 " VALUES(?,?,?,?,?,?)",
-                (token, email, plan_id, expires_at, created_by, _now_iso()),
+                (INVITE_HASH_PREFIX + hashlib.sha256(token.encode("utf-8")).hexdigest(),
+                 email, plan_id, expires_at, created_by, _now_iso()),
             )
             self._conn.commit()
+
+    @staticmethod
+    def invite_keys(token: str) -> tuple[str, ...]:
+        """Row keys a presented invite token may live under: the hashed form
+        (new invites) and, for legacy plaintext rows, the raw token. A value that
+        already looks like a stored hash ("h1:") is never accepted as plaintext —
+        a leaked DB must not double as valid invite tokens."""
+        hashed = INVITE_HASH_PREFIX + hashlib.sha256(token.encode("utf-8")).hexdigest()
+        return (hashed,) if ":" in token else (hashed, token)
 
     def get_invite(self, token: str) -> dict[str, Any] | None:
-        row = self._conn.execute("SELECT * FROM invites WHERE token = ?", (token,)).fetchone()
-        return dict(row) if row else None
+        for key in self.invite_keys(token):
+            row = self._conn.execute("SELECT * FROM invites WHERE token = ?", (key,)).fetchone()
+            if row:
+                return dict(row)
+        return None
 
-    def mark_invite_used(self, token: str) -> None:
+    def consume_invite(self, token: str) -> bool:
+        """Marks the invite used atomically; False if already used (race)."""
+        keys = self.invite_keys(token)
         with self.write_lock:
-            self._conn.execute(
-                "UPDATE invites SET used_at = ? WHERE token = ?", (_now_iso(), token)
+            cur = self._conn.execute(
+                "UPDATE invites SET used_at = ? WHERE used_at IS NULL AND token IN ("
+                + ",".join("?" * len(keys)) + ")",
+                (_now_iso(), *keys),
             )
             self._conn.commit()
+            return cur.rowcount > 0
+
+    def release_invite(self, token: str) -> None:
+        keys = self.invite_keys(token)
+        with self.write_lock:
+            self._conn.execute(
+                "UPDATE invites SET used_at = NULL WHERE token IN ("
+                + ",".join("?" * len(keys)) + ")",
+                keys,
+            )
+            self._conn.commit()
+
+    def mark_invite_used(self, token: str) -> None:
+        self.consume_invite(token)
 
     def list_invites(self) -> list[dict[str, Any]]:
         rows = self._conn.execute("SELECT * FROM invites ORDER BY created_at DESC").fetchall()
@@ -1751,7 +1787,8 @@ class PlatformStore:
 
     def catalog_set(self, name: str, **cols: Any) -> None:
         allowed = {"status", "tier"}
-        assert set(cols) <= allowed
+        if not cols or not set(cols) <= allowed:
+            raise ValueError(f"catalog_set: invalid columns {sorted(set(cols) - allowed)}")
         sets = ", ".join(f"{k}=?" for k in cols)
         with self.write_lock:
             self._conn.execute(
