@@ -1,0 +1,154 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
+"""GET /admin/version + POST /admin/update — gateway self-update.
+
+Coverage: master gate (401/403) on both endpoints, update_available
+true/false (current vs latest, offline) and the update lifecycle — flag
+`updating` while the command runs, 409 on a duplicate POST, lock released
+when the command ends. Hermetic (no git, no network, no subprocess):
+`_current_version`/`_latest_version` mocked and Popen faked — same style
+as test_devices_push (create_app without lifespan starts nothing).
+"""
+
+from __future__ import annotations
+
+import shlex
+import subprocess
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+from fastapi.testclient import TestClient
+
+from conftest import make_config
+from nexus_platform_server import routes_admin
+from nexus_platform_server.app import create_app
+
+PW = "pw123456"
+
+
+def _client(tmp_path: Path) -> tuple[TestClient, Any]:
+    app = create_app(make_config(tmp_path / "platform"))
+    platform = app.state.platform
+    platform.auth.create_user("m@x.com", PW, role="master", plan_id=None)
+    platform.auth.create_user("u@x.com", PW, role="user", plan_id=None)
+    return TestClient(app), app
+
+
+def _login(app: Any, email: str) -> dict[str, str]:
+    tok = app.state.platform.auth.login(email, PW)["token"]
+    return {"Authorization": f"Bearer {tok}"}
+
+
+def _set_versions(monkeypatch, current: str | None, latest: str | None) -> None:
+    monkeypatch.setattr(routes_admin, "_current_version", lambda: current)
+    monkeypatch.setattr(routes_admin, "_latest_version", lambda: latest)
+
+
+class _FakeProc:
+    """Popen fake: wait() blocks until release() — the deploy "takes time"."""
+
+    def __init__(self, cmd: list[str]) -> None:
+        self.cmd = cmd
+        self._done = threading.Event()
+
+    def wait(self, timeout: float | None = None) -> int:
+        self._done.wait(5)
+        return 0
+
+    def release(self) -> None:
+        self._done.set()
+
+
+def _patch_popen(monkeypatch, procs: list[_FakeProc]) -> None:
+    def _popen(cmd: list[str], **_kwargs: Any) -> _FakeProc:
+        proc = _FakeProc(cmd)
+        procs.append(proc)
+        return proc
+
+    # only in routes_admin's namespace — the real subprocess stays intact
+    monkeypatch.setattr(
+        routes_admin, "subprocess", SimpleNamespace(Popen=_popen, STDOUT=subprocess.STDOUT)
+    )
+
+
+# ── gate ────────────────────────────────────────────────────────────────────
+
+
+def test_gate_master_on_both_endpoints(tmp_path: Path, monkeypatch) -> None:
+    client, app = _client(tmp_path)
+    _set_versions(monkeypatch, "sha-1", "sha-2")
+    _patch_popen(monkeypatch, [])
+
+    assert client.get("/admin/version").status_code == 401
+    assert client.post("/admin/update").status_code == 401
+    user = _login(app, "u@x.com")
+    r = client.get("/admin/version", headers=user)
+    assert r.status_code == 403 and r.json()["code"] == "master_only"
+    r = client.post("/admin/update", headers=user)
+    assert r.status_code == 403 and r.json()["code"] == "master_only"
+
+
+# ── GET /admin/version ──────────────────────────────────────────────────────
+
+
+def test_update_available_true_false(tmp_path: Path, monkeypatch) -> None:
+    client, app = _client(tmp_path)
+    master = _login(app, "m@x.com")
+
+    _set_versions(monkeypatch, "sha-1", "sha-2")  # behind origin/main
+    body = client.get("/admin/version", headers=master).json()
+    assert body == {
+        "current": "sha-1",
+        "latest": "sha-2",
+        "update_available": True,
+        "updating": False,
+    }
+
+    _set_versions(monkeypatch, "sha-2", "sha-2")  # up to date
+    assert client.get("/admin/version", headers=master).json()["update_available"] is False
+
+    _set_versions(monkeypatch, "sha-1", None)  # offline / no remote
+    body = client.get("/admin/version", headers=master).json()
+    assert body["latest"] is None and body["update_available"] is False
+
+
+# ── POST /admin/update ──────────────────────────────────────────────────────
+
+
+def test_update_lifecycle_flag_and_duplicate_409(tmp_path: Path, monkeypatch) -> None:
+    client, app = _client(tmp_path)
+    _set_versions(monkeypatch, "sha-1", "sha-2")
+    procs: list[_FakeProc] = []
+    _patch_popen(monkeypatch, procs)
+    master = _login(app, "m@x.com")
+
+    resp = client.post("/admin/update", headers=master)
+    assert resp.status_code == 200
+    body = resp.json()
+    platform = app.state.platform
+    assert body["status"] == "started"
+    assert body["command"] == platform.config.update_command
+    assert Path(body["log"]).name == "update.log" and Path(body["log"]).exists()
+
+    assert len(procs) == 1  # started once, with the configured command
+    assert procs[0].cmd == shlex.split(platform.config.update_command)
+    assert getattr(app.state, "update_in_progress", False) is True
+    assert client.get("/admin/version", headers=master).json()["updating"] is True
+
+    dup = client.post("/admin/update", headers=master)
+    assert dup.status_code == 409
+    assert dup.json()["code"] == "update_in_progress"
+    assert len(procs) == 1  # nothing new was started
+
+    procs[0].release()  # command ended (failed/rolled back) — lock released
+    deadline = time.monotonic() + 5.0
+    while getattr(app.state, "update_in_progress", False) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert client.get("/admin/version", headers=master).json()["updating"] is False
+    assert client.post("/admin/update", headers=master).status_code == 200  # retry works
