@@ -151,7 +151,8 @@ async fn launch(ctx: &Ctx) -> Result<Chrome, ToolError> {
     let mut cmd = tokio::process::Command::new(bin);
     cmd.arg(format!("--remote-debugging-port={port}"))
         .arg("--remote-debugging-address=127.0.0.1")
-        .arg("--remote-allow-origins=*")
+        // Only the CDP endpoint's own origin (the native client sends no Origin header; a wildcard would let any web page drive the persistent profile).
+        .arg(format!("--remote-allow-origins=http://127.0.0.1:{port},http://localhost:{port}"))
         .arg(format!("--user-data-dir={}", profile.display()))
         .args(["--no-first-run", "--no-default-browser-check", "about:blank"]);
     if std::env::var_os("NEXUS_SATELLITE_CHROME_HEADLESS").is_some() {

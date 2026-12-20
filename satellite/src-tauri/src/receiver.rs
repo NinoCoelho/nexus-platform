@@ -457,7 +457,9 @@ pub async fn serve(core: Arc<crate::core::Core>) {
         tokio::spawn(async move {
             let _permit = permit;
             let audit = |v: serde_json::Value| {
-                let _ = core.audit.append(&v);
+                if let Err(e) = core.audit.append(&v) {
+                    crate::error!("hooks receiver: audit append failed: {e}");
+                }
             };
             let ip = peer.ip();
             let work = async {
