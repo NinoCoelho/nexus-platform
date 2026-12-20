@@ -164,7 +164,7 @@ async def vault_kanban_add_lane(body: dict, path: str) -> dict:
 async def vault_kanban_patch_lane(lane_id: str, body: dict, path: str) -> dict:
     """Update a lane's title/prompt/model and/or reorder it within the board.
 
-    Body: ``{title?, prompt?, model?, wip_limit?, color?, position?}``. Including ``position``
+    Body: ``{title?, prompt?, model?, bot?, wip_limit?, color?, position?}``. Including ``position``
     moves the lane to that zero-based index; metadata edits in the same call
     are applied afterwards (mirrors how move_card folds in updates).
     """
@@ -172,7 +172,7 @@ async def vault_kanban_patch_lane(lane_id: str, body: dict, path: str) -> dict:
     try:
         if "position" in body:
             lane = vault_kanban.move_lane(path, lane_id, body.get("position"))
-            updates = {k: body[k] for k in ("title", "prompt", "model", "wip_limit", "color") if k in body}
+            updates = {k: body[k] for k in ("title", "prompt", "model", "bot", "wip_limit", "color") if k in body}
             if updates:
                 lane = vault_kanban.update_lane(path, lane_id, updates)
         else:

@@ -223,6 +223,7 @@ def parse(content: str) -> Board:
         board.board_prompt = bp
     lane_prompts: dict[str, str] = frontmatter.get("lane_prompts") or {}
     lane_models: dict[str, str] = frontmatter.get("lane_models") or {}
+    lane_bots: dict[str, str] = frontmatter.get("lane_bots") or {}
     lane_webhooks: dict[str, dict[str, Any]] = frontmatter.get("lane_webhooks") or {}
     lane_wip: dict[str, Any] = frontmatter.get("lane_wip") or {}
     lane_colors: dict[str, Any] = frontmatter.get("lane_colors") or {}
@@ -233,6 +234,9 @@ def parse(content: str) -> Board:
         lm = lane_models.get(ln.id)
         if lm:
             ln.model = str(lm)
+        lb = lane_bots.get(ln.id)
+        if lb:
+            ln.bot = str(lb)
         lw = lane_wip.get(ln.id)
         try:
             n = int(lw) if lw is not None else None
@@ -283,6 +287,11 @@ def serialize(board: Board) -> str:
         fm["lane_models"] = lm
     else:
         fm.pop("lane_models", None)
+    lb = {ln.id: ln.bot for ln in board.lanes if ln.bot}
+    if lb:
+        fm["lane_bots"] = lb
+    else:
+        fm.pop("lane_bots", None)
     lw = {ln.id: ln.wip_limit for ln in board.lanes if ln.wip_limit}
     if lw:
         fm["lane_wip"] = lw
