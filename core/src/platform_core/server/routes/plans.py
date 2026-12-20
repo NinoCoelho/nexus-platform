@@ -10,6 +10,8 @@ calls: it moves a ``draft`` plan to ``approved`` and logs it. The agent's own
 ``plan`` tool can still ``set_status`` in auto/execute mode; this route exists
 so the approval needs no model round-trip (and works while a turn is idle).
 ``POST /plans/cancel-plan`` abandons a draft/approved plan (card "Cancel").
+``GET /plans/plan?path=`` returns the current plan dict (same shape as the agent
+``plan`` tool result) so the web card can refresh stale state.
 """
 
 from __future__ import annotations
@@ -79,9 +81,20 @@ def _cancel(path: str) -> dict[str, Any]:
     return {"ok": True, "path": ref, "status": plan.status}
 
 
+def _get(path: str) -> dict[str, Any]:
+    ref = _plan_ref(path)
+    plan = _read(ref)
+    return {"ok": True, "path": ref, "plan": plan.to_dict()}
+
+
 @router.post("/approve-plan")
 async def approve_plan(body: ApprovePlanRequest) -> dict[str, Any]:
     return await asyncio.to_thread(_approve, body.path)
+
+
+@router.get("/plan")
+async def get_plan(path: str) -> dict[str, Any]:
+    return await asyncio.to_thread(_get, path)
 
 
 @router.post("/cancel-plan")

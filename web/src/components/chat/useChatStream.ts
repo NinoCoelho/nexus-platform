@@ -16,7 +16,7 @@ import {
   type Msg, type MsgAttachment, type QueuedItem, type ThreadMark, type BotRef,
   toSnapshot, partialStamp,
 } from "./chatUtils";
-import { latestPlan, parsePlanResult } from "./planModel";
+import { applyFreshPlan, latestPlan, parsePlanResult, type PlanResult } from "./planModel";
 import { historyToMsgs, historyToThread, type HistoryRow } from "./history";
 import {
   appendDelta, appendReasoning, applyToolEvent, dropEmptyAssistant, setBot, setMsgHint, settleTools,
@@ -64,6 +64,21 @@ export type SendArgs = {
 export type Paused = { retryAt: number; reason?: string };
 
 const API = "/api/chat";
+
+/** Planos que ainda podem ter avançado no servidor (estado "vivo"). */
+const PLAN_LIVE_STATUSES = ["draft", "approved", "executing"];
+
+/** Último plano exibido na thread — mesma precedência de `applyFreshPlan`
+ * (step `plan` em `tools`, depois do `planResult` do fallback do done). */
+function lastThreadPlan(msgs: Msg[]): PlanResult | null {
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const m = msgs[i];
+    if (m.role !== "assistant") continue;
+    const r = latestPlan(m.tools ?? []) ?? m.planResult ?? null;
+    if (r) return r;
+  }
+  return null;
+}
 
 /**
  * Chat state and stream loop: history, turn in progress (POST
@@ -319,6 +334,8 @@ export function useChatStream(opts: {
       }
     } catch (e) {
       if (!current()) return;
+      // Queda de conexão: o plano pode ter avançado no servidor — busca o fresco em background.
+      void refreshPlanRetry(t.sid ?? sidRef.current);
       // Proxy model-selection errors get their own message; the rest
       // segue o comportamento de sempre (banner de quota).
       const retryErr = t.retryUser ? retryErrorMessage(e) : null;
@@ -387,6 +404,31 @@ export function useChatStream(opts: {
       } catch { /* ignora */ }
     }
     settledRef.current({ sid: s, snippet });
+  }
+
+  /** Busca o estado fresco do último plano vivo (GET /plans/plan) e aplica com
+   * `applyFreshPlan`. Silencioso: falha nunca derruba o chat. `stillGood` diz
+   * se o resultado ainda vale (thread/sessão não trocaram); devolve false só
+   * quando o GET falhou (sinal de retry para quem chamou). */
+  async function refreshPlan(stillGood: () => boolean): Promise<boolean> {
+    const cur = lastThreadPlan(messagesRef.current);
+    if (!cur || !PLAN_LIVE_STATUSES.includes(cur.plan.status)) return true;
+    try {
+      const d = await api<unknown>("GET", `/api/plans/plan?path=${encodeURIComponent(cur.path)}`);
+      const fresh = parsePlanResult(d);
+      if (fresh && stillGood() && !busyRef.current) setMessages((p) => applyFreshPlan(p, fresh));
+      return true;
+    } catch { return false; }
+  }
+
+  /** Queda do stream: tenta o plano fresco em 0s/5s/15s; desiste quando um
+   * novo turno sobe (busy) ou a sessão troca. */
+  async function refreshPlanRetry(s: string | null) {
+    for (const ms of [0, 5000, 15000]) {
+      await new Promise((r) => setTimeout(r, ms));
+      if (busyRef.current || sidRef.current !== s) return;
+      if (await refreshPlan(() => sidRef.current === s)) return;
+    }
   }
 
   /** Sends to the turn in progress: becomes a queue chip (injected at the next tool boundary). */
@@ -592,6 +634,8 @@ export function useChatStream(opts: {
       setMarks(dropped ? [{ at: 0, kind: "compacted", text: tr("chat.mark.compacted", { n: dropped }) }] : []);
       setEventsSid(target);
       void refreshContext(target);
+      // O último plano vivo pode ter avançado desde o history: busca o fresco em background.
+      void refreshPlan(() => run === loadRef.current);
       // Turn in progress (page reload) → keep rendering; otherwise, pause for cooldown.
       const active = await api<{ running?: boolean }>("GET", `${API}/${target}/turn/active`).catch(() => null);
       if (run !== loadRef.current) return;
