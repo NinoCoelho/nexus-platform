@@ -138,44 +138,49 @@ export async function* sseStream(
   const reader = resp.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    // CRLF → LF no buffer acumulado (um proxy pode reescrever as quebras de linha).
-    buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, "\n");
-    let sep = buffer.indexOf("\n\n");
-    while (sep !== -1) {
-      const block = buffer.slice(0, sep);
-      buffer = buffer.slice(sep + 2);
-      sep = buffer.indexOf("\n\n");
-      const lines = block.split("\n");
-      let event: string | undefined;
-      const data: string[] = [];
-      let framed = false;
-      for (const line of lines) {
-        // ": ping" and any other line starting with ":" is an SSE comment
-        // (keepalive) — never data. Treating it as data broke the chat turn.
-        if (line.startsWith(":")) continue;
-        if (line.startsWith("event:")) { event = line.slice(6).trim(); framed = true; }
-        else if (line.startsWith("data:")) { data.push(line.slice(5).trim()); framed = true; }
-      }
-      // Bare-JSON guard lines (no SSE prefix) are still delivered; comment-only
-      // blocks are dropped.
-      const bare = framed ? "" : lines.filter((l) => !l.startsWith(":")).join("\n").trim();
-      const raw = data.join("\n") || bare;
-      if (raw && raw !== "KEEPALIVE") {
-        try {
-          const obj = JSON.parse(raw) as Record<string, unknown>;
-          // The `event:` header wins. `obj.kind` only applies to frames without a header: in
-          // `user_request` the body carries `kind: "confirm"|"choice"|…` (dialog type) and,
-          // with the precedence inverted, the event became "confirm" and the live request
-          // was dropped (the dialog only showed up on reload, via /pending).
-          yield { event: event ?? (obj.kind as string | undefined), data: raw };
-        } catch {
-          yield { event, data: raw };
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      // CRLF → LF no buffer acumulado (um proxy pode reescrever as quebras de linha).
+      buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, "\n");
+      let sep = buffer.indexOf("\n\n");
+      while (sep !== -1) {
+        const block = buffer.slice(0, sep);
+        buffer = buffer.slice(sep + 2);
+        sep = buffer.indexOf("\n\n");
+        const lines = block.split("\n");
+        let event: string | undefined;
+        const data: string[] = [];
+        let framed = false;
+        for (const line of lines) {
+          // ": ping" and any other line starting with ":" is an SSE comment
+          // (keepalive) — never data. Treating it as data broke the chat turn.
+          if (line.startsWith(":")) continue;
+          if (line.startsWith("event:")) { event = line.slice(6).trim(); framed = true; }
+          else if (line.startsWith("data:")) { data.push(line.slice(5).trim()); framed = true; }
+        }
+        // Bare-JSON guard lines (no SSE prefix) are still delivered; comment-only
+        // blocks are dropped.
+        const bare = framed ? "" : lines.filter((l) => !l.startsWith(":")).join("\n").trim();
+        const raw = data.join("\n") || bare;
+        if (raw && raw !== "KEEPALIVE") {
+          try {
+            const obj = JSON.parse(raw) as Record<string, unknown>;
+            // The `event:` header wins. `obj.kind` only applies to frames without a header: in
+            // `user_request` the body carries `kind: "confirm"|"choice"|…` (dialog type) and,
+            // with the precedence inverted, the event became "confirm" and the live request
+            // was dropped (the dialog only showed up on reload, via /pending).
+            yield { event: event ?? (obj.kind as string | undefined), data: raw };
+          } catch {
+            yield { event, data: raw };
+          }
         }
       }
     }
+  } finally {
+    // Early return/throw of the consumer (or abort): release the connection.
+    await reader.cancel().catch(() => {});
   }
 }
 

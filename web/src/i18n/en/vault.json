@@ -24,6 +24,7 @@
   "vault.folder.session": "Conversation {id}",
   "vault.error.dismiss": "dismiss error",
   "vault.error.exportPdf": "Couldn't export the PDF: {error}",
+  "vault.error.print": "Couldn't open the print preview. Try again or use Export PDF.",
   "vault.toolbar.edit": "Edit",
   "vault.toolbar.move": "Move",
   "vault.toolbar.sendToBot": "Send to bot",

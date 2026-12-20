@@ -15,6 +15,7 @@
  */
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { safeUrlTransform } from "./safeUrl";
 import { FileText } from "lucide-react";
 import { api, fetchVaultBlob } from "../../api";
 import { Button } from "../Button";
@@ -39,12 +40,8 @@ export function asVaultPath(href: string | undefined): string | null {
   return null;
 }
 
-/** ReactMarkdown urlTransform: preserves `vault:` and `kb:` (KB citations), blocks dangerous schemes. */
-export function vaultUrlTransform(url: string): string {
-  if (/^(?:vault|kb):/i.test(url)) return url;
-  if (/^\s*(?:javascript|data|vbscript):/i.test(url)) return "";
-  return url;
-}
+/** ReactMarkdown urlTransform (allowlist: see safeUrl.ts). */
+export const vaultUrlTransform = safeUrlTransform;
 
 type Ctx = { sessionId: string | null; onOpenInVault?: (path: string) => void };
 const VaultLinkContext = createContext<Ctx>({ sessionId: null });
