@@ -391,7 +391,7 @@ export default function Chat({
   // Status of the conversation's latest plan (null if there is no plan).
   function planStatus(): string | null {
     for (let i = messages.length - 1; i >= 0; i--) {
-      const p = latestPlan(messages[i].tools ?? []);
+      const p = latestPlan(messages[i].tools ?? []) ?? messages[i].planResult;
       if (p) return p.plan.status;
     }
     return null;
@@ -412,7 +412,7 @@ export default function Chat({
 
   function latestPlanKey(): string | null {
     for (let i = messages.length - 1; i >= 0; i--) {
-      const p = latestPlan(messages[i].tools ?? []);
+      const p = latestPlan(messages[i].tools ?? []) ?? messages[i].planResult;
       if (p) return JSON.stringify(p.plan);
     }
     return null;

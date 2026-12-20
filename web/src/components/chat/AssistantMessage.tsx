@@ -17,6 +17,7 @@ import { RichMarkdown } from "../markdown/RichMarkdown";
 import { LatestPlanCard, ToolTimeline } from "./ToolTimeline";
 import { BotDialogPanel } from "./BotDialogPanel";
 import { CONSULT_TOOL } from "./consult";
+import type { PlanResult } from "./planModel";
 import type { BotRef, ToolStep } from "./chatUtils";
 
 async function synthesizeSpeech(text: string): Promise<string> {
@@ -44,6 +45,7 @@ export function AssistantMsg({
   onForward,
   bot,
   tools,
+  planResult,
   reasoning,
   reasoningLive,
   hint,
@@ -57,6 +59,8 @@ export function AssistantMsg({
   onForward?: () => void;
   bot?: BotRef | null;
   tools?: ToolStep[];
+  /** Plan attached to the `done` event (turn without `plan` tool steps). */
+  planResult?: PlanResult;
   reasoning?: string;
   /** Reasoning still in progress: the label varies while the model thinks. */
   reasoningLive?: boolean;
@@ -129,7 +133,7 @@ export function AssistantMsg({
           </VaultSessionScope>
         )}
       </div>
-      {tools && <LatestPlanCard steps={tools} />}
+      {(tools || planResult) && <LatestPlanCard steps={tools ?? []} fallback={planResult} />}
       <div className="msg-actions">
         <button
           className={`icon-btn${isPinned ? " is-active" : ""}`}

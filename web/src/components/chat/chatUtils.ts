@@ -5,6 +5,7 @@
 
 import type { ContextSnapshot } from "./ContextRing";
 import type { RoutingMeta } from "../../apiRouting";
+import type { PlanResult } from "./planModel";
 export { splitHistoryContent } from "./history";
 import { fmtBytes, t, type I18nKey } from "../../i18n";
 
@@ -63,6 +64,8 @@ export type Msg = {
   team_pass?: string;
   /** Routing metadata from `done` (only on a freshly generated reply). */
   routing?: RoutingMeta;
+  /** Active plan delivered by the `done` event (no tool step carried it). */
+  planResult?: PlanResult;
 };
 
 /** Message queued while a turn runs (removable chip). */

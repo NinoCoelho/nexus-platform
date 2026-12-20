@@ -118,6 +118,7 @@ export const Thread = forwardRef<HTMLDivElement, Props>(function Thread(p, ref) 
       feedback: m.feedback,
       bot: m.bot,
       tools: m.tools,
+      planResult: m.planResult,
       reasoning: m.reasoning,
       reasoningLive: isLast && busy,
       hint: msgHint(m),
