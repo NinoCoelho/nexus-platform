@@ -5,7 +5,7 @@
 
 """Worker entrypoint — spawned by the supervisor with a redirected HOME.
 
-Boots the FULL nexus app (`nexus.main.build_app`, full reuse of the loop)
+Boots the FULL core app (`platform_core.main.app`, full reuse of the loop)
 listening on UDS (`NEXUS_GATEWAY_IPC`) — never a TCP port. The provider is the
 gateway's LLM proxy via legacy env (NEXUS_LLM_BASE_URL/API_KEY/MODEL which the
 supervisor injects with the ephemeral instance token).
