@@ -128,6 +128,8 @@
   "settings.mcp.oauthHelp": "Ao salvar, abre uma janela para você entrar e autorizar o acesso.",
   "settings.mcp.token": "Token",
   "settings.mcp.tokenHelp": "Enviado no header Authorization (\"Bearer \" é adicionado se faltar). Guardado no cofre de segredos.",
+  "settings.mcp.tokenGithubHint": "Para o GitHub, crie um fine-grained PAT em github.com/settings/personal-access-tokens com apenas os repositórios e permissões necessários.",
+  "settings.mcp.oauthGithubNote": "O botão Authorize (OAuth) não se aplica ao GitHub MCP hospedado (ele não aceita registro dinâmico OAuth) — use token em header.",
   "settings.mcp.headers": "Headers extras",
   "settings.mcp.rowName": "Nome",
   "settings.mcp.rowValue": "Valor",
