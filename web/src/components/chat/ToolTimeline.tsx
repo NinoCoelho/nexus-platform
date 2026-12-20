@@ -8,7 +8,7 @@ import { Check, ChevronRight, Loader2, Wrench, X } from "lucide-react";
 import type { ToolStep } from "./chatUtils";
 import { previewOf } from "./toolProgress";
 import { PlanCard } from "./PlanCard";
-import { latestPlan } from "./planModel";
+import { latestPlan, type PlanResult } from "./planModel";
 import { fmtNumber, useT } from "../../i18n";
 
 function fmtDuration(ms?: number): string {
@@ -57,9 +57,10 @@ function LiveOutput({ progress }: { progress: NonNullable<ToolStep["progress"]> 
   );
 }
 
-/** Plan card (latest result of the `plan` tool = current state), or nothing. */
-export function LatestPlanCard({ steps }: { steps: ToolStep[] }) {
-  const plan = latestPlan(steps);
+/** Plan card (latest result of the `plan` tool = current state), or nothing.
+ * `fallback`: plan anexado ao evento `done` (turno sem tool steps de `plan`). */
+export function LatestPlanCard({ steps, fallback }: { steps: ToolStep[]; fallback?: PlanResult | null }) {
+  const plan = latestPlan(steps) ?? fallback;
   return plan ? <PlanCard result={plan} /> : null;
 }
 

@@ -16,6 +16,7 @@ import {
   type Msg, type MsgAttachment, type QueuedItem, type ThreadMark, type BotRef,
   toSnapshot, partialStamp,
 } from "./chatUtils";
+import { latestPlan, parsePlanResult } from "./planModel";
 import { historyToMsgs, historyToThread, type HistoryRow } from "./history";
 import {
   appendDelta, appendReasoning, applyToolEvent, dropEmptyAssistant, setBot, setMsgHint, settleTools,
@@ -263,6 +264,7 @@ export function useChatStream(opts: {
         setThinking(false);
         const reply = obj.reply as string | undefined;
         const routing = parseRouting(obj.routing);
+        const plan = parsePlanResult(obj.plan_result);
         setMessages((p) => {
           const last = p[p.length - 1];
           let filled = reply && last?.role === "assistant" && !last.content
@@ -270,6 +272,12 @@ export function useChatStream(opts: {
             : p;
           const tail = filled[filled.length - 1];
           if (routing && tail?.role === "assistant") filled = [...filled.slice(0, -1), { ...tail, routing }];
+          // Fallback: o done traz o plano ativo quando nenhum tool step o
+          // entregou — plano já vindo por steps nunca é sobrescrito.
+          const t = filled[filled.length - 1];
+          if (plan && t?.role === "assistant" && !t.planResult && !latestPlan(t.tools ?? [])) {
+            filled = [...filled.slice(0, -1), { ...t, planResult: plan }];
+          }
           return settleTools(filled);
         });
         if (typeof obj.session_id === "string" && obj.session_id) { t.sid = obj.session_id; setSid(obj.session_id); }

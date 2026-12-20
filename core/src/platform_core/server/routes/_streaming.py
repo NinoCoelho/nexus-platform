@@ -109,6 +109,22 @@ class TurnAccumulator:
             # Gateway routing metadata (optional; only when there were headers).
             if event.get("routing") is not None:
                 done_payload["routing"] = event["routing"]
+            # Plan-mode fallback: when the session owns an active plan, attach it
+            # (same shape as the ``plan`` tool) so the web can render the plan
+            # card even without tool steps. Best-effort — never fails the turn.
+            try:
+                from ...vault_plans.store import active_plan
+
+                _active = active_plan(event.get("session_id", ""))
+                if _active is not None:
+                    _path, _plan = _active
+                    done_payload["plan_result"] = {
+                        "ok": True,
+                        "path": _path,
+                        "plan": _plan.to_dict(),
+                    }
+            except Exception:  # noqa: BLE001 - any failure => no plan_result
+                pass
             sse_frames.append(_sse("done", done_payload))
 
         elif etype == "error":
