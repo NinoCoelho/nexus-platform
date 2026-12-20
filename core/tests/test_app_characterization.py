@@ -52,7 +52,10 @@ def built_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
     monkeypatch.setenv("NEXUS_SKIP_LOCAL_LLM_RESTART", "1")
     monkeypatch.setenv("NEXUS_DISABLE_VAULT_WATCH", "1")
     monkeypatch.setenv("NEXUS_ACCESS_TOKEN", "")
-    monkeypatch.setenv("NEXUS_UI_DIST", str(tmp_path / "no-ui"))
+    ui = tmp_path / "ui-dist"
+    ui.mkdir()
+    (ui / "index.html").write_text("<html></html>", encoding="utf-8")
+    monkeypatch.setenv("NEXUS_UI_DIST", str(ui))  # deterministic SPA catch-all
     registry = SkillRegistry(tmp_path / "skills")
     agent = Agent(provider=_P(), registry=registry)
     app = create_app(
