@@ -21,7 +21,7 @@ on:
       - "satellite/scripts/install.sh"
 
 permissions:
-  contents: write   # release only; the build job does not use it
+  contents: read   # least privilege; only the release job gets write (below)
 
 jobs:
   build:
@@ -35,7 +35,7 @@ jobs:
     # building on the oldest supported release keeps compatibility (glibc ≥ 2.35).
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # Pure CLI (--no-default-features): no Tauri/wry/GTK/WebKit — no system deps
       # beyond the toolchain. (If the 'gui' feature returns to Linux, the apt packages
@@ -43,9 +43,9 @@ jobs:
       - name: Toolchain
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential pkg-config
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable (branch head, 2026-12)
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: satellite/src-tauri
 
@@ -81,7 +81,7 @@ jobs:
           rc=0; timeout 5 "$bin" --headless --data-dir "$RUNNER_TEMP/nx" || rc=$?
           test "$rc" -eq 124 || test "$rc" -eq 0 || { echo "exited with $rc"; exit 1; }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: nexus-satellite-linux-${{ matrix.arch }}
           path: |
@@ -93,8 +93,10 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/satellite-v')
     needs: build
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write   # gh release create/upload
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: nexus-satellite-linux-*
           merge-multiple: true

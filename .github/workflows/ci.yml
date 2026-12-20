@@ -1,0 +1,102 @@
+name: ci
+
+# Full test/lint gate. Runs on PRs and on main, and is reused by release.yml
+# (workflow_call) so a release cannot be cut from a red tree.
+# Local equivalents: docs/development-setup.md §CI.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+# Cancel superseded runs of the same ref (but never when reused from release.yml,
+# whose group name differs because github.workflow is the caller's name).
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_FROZEN: "1"   # never re-resolve: uv.lock is the source of truth
+
+jobs:
+  python-tests:
+    # core + server + worker share ONE workspace venv (see root pyproject.toml).
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: |
+            uv.lock
+            **/pyproject.toml
+
+      # --all-packages: core (nexus), server and worker in one venv; --all-groups: pytest etc.
+      # loom-framework/ddgs come from GitHub (pinned by uv.lock); the spaCy models are
+      # direct wheel URLs, so no `spacy download` step is needed.
+      - name: Sync workspace
+        run: uv sync --all-packages --all-groups
+
+      - name: core tests (platform_core — what runs in production)
+        run: uv run pytest core/tests -q
+
+      - name: server tests
+        run: uv run pytest server/tests -q
+
+      - name: worker tests
+        run: uv run pytest worker/tests -q
+
+  ruff:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          enable-cache: true
+      # core/src/nexus is the frozen legacy engine: not linted. Baseline debt is in
+      # [tool.ruff.lint.per-file-ignores] of the root pyproject.toml.
+      - name: ruff check
+        run: uvx ruff@0.15.11 check --config pyproject.toml core/src/platform_core server/src worker/src
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            admin/package-lock.json
+
+      - name: web — install
+        working-directory: web
+        run: npm ci
+      - name: web — i18n check + tsc + build
+        working-directory: web
+        run: npm run build
+      - name: web — unit tests
+        working-directory: web
+        run: |
+          for t in $(node -p "Object.keys(require('./package.json').scripts).filter(k => k.startsWith('test:') && k !== 'test:e2e').join(' ')"); do
+            echo "::group::npm run $t"; npm run "$t" || exit 1; echo "::endgroup::"
+          done
+
+      - name: admin — install
+        working-directory: admin
+        run: npm ci
+      - name: admin — tsc + build
+        working-directory: admin
+        run: npm run build
+
+      - name: chrome extension tests
+        run: node chrome/tests/run.mjs
