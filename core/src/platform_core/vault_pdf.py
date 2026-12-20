@@ -69,6 +69,39 @@ def _has_fonts() -> bool:
 
 _H_FONT = "Inter"
 _B_FONT = "Montserrat"
+_FALLBACK_FONT = "helvetica"  # fpdf core font; Courier (code blocks) is core too
+
+
+def _resolve_fonts() -> tuple[str, str]:
+    """Single resolution point for heading/body families.
+
+    Inter/Montserrat when the TTFs are installed, fpdf's core helvetica
+    otherwise, so set_font() never references an unregistered family.
+    """
+    if _has_fonts():
+        return _H_FONT, _B_FONT
+    return _FALLBACK_FONT, _FALLBACK_FONT
+
+
+_FALLBACK_TEXT_MAP = str.maketrans(
+    {
+        "\u2014": "-",  # em-dash
+        "\u2018": "'",  # curly single quotes
+        "\u2019": "'",
+        "\u201c": '"',  # curly double quotes
+        "\u201d": '"',
+        "\u2026": "...",  # ellipsis
+        "\u2022": "-",  # list bullet
+    }
+)
+
+
+def _sanitize_fallback_text(text: str) -> str:
+    """Make text encodable by fpdf core (latin-1) fonts: map typography to
+    ASCII lookalikes, drop anything else outside latin-1 (emoji). pt-BR
+    accents are latin-1 and pass through untouched."""
+    return text.translate(_FALLBACK_TEXT_MAP).encode("latin-1", "ignore").decode("latin-1")
+
 
 _BODY_SIZE = 10
 _H1_SIZE = 20
@@ -99,11 +132,18 @@ def _unescape(text: str) -> str:
 
 
 class _PdfBuilder:
-    def __init__(self, pdf: FPDF):
+    def __init__(self, pdf: FPDF, h_font: str, b_font: str):
         self.pdf = pdf
+        self._h_font = h_font
+        self._b_font = b_font
+        self._fallback = h_font == _FALLBACK_FONT
         self._in_pre = False
         self._in_blockquote = False
         self._list_depth = 0
+
+    def _text(self, text: str) -> str:
+        """Sanitize for core fonts before a write when in fallback mode."""
+        return _sanitize_fallback_text(text) if self._fallback else text
 
     def feed(self, html_str: str) -> None:
         try:
@@ -143,21 +183,21 @@ class _PdfBuilder:
         sizes = {"h1": _H1_SIZE, "h2": _H2_SIZE, "h3": _H3_SIZE, "h4": _H4_SIZE}
         size = sizes.get(tag, _H4_SIZE)
         text = _unescape(el.text_content()) if hasattr(el, "text_content") else _unescape("".join(el.itertext()))
-        text = text.strip()
+        text = self._text(text.strip())
         if not text:
             return
         self._check_space(size + 8)
         self.pdf.ln(4)
-        self.pdf.set_font(_H_FONT, "B", size)
+        self.pdf.set_font(self._h_font, "B", size)
         self.pdf.multi_cell(0, size * 0.5, text, new_x="LMARGIN", new_y="NEXT")
         self.pdf.ln(2)
 
     def _paragraph(self, el) -> None:
-        text = self._collect_text(el).strip()
+        text = self._text(self._collect_text(el).strip())
         if not text:
             return
         self._check_space()
-        self.pdf.set_font(_B_FONT, "", _BODY_SIZE)
+        self.pdf.set_font(self._b_font, "", _BODY_SIZE)
         self.pdf.multi_cell(0, _BODY_SIZE * 1.0, text, new_x="LMARGIN", new_y="NEXT")
         self.pdf.ln(2)
 
@@ -201,12 +241,12 @@ class _PdfBuilder:
             if child.tag != "li":
                 continue
             counter += 1
-            text = self._collect_text(child).strip()
+            text = self._text(self._collect_text(child).strip())
             if not text:
                 continue
             self._check_space()
-            bullet = f"{counter}." if ordered else "\u2022"
-            self.pdf.set_font(_B_FONT, "", _BODY_SIZE)
+            bullet = self._text(f"{counter}." if ordered else "\u2022")
+            self.pdf.set_font(self._b_font, "", _BODY_SIZE)
             x = self.pdf.l_margin + indent
             self.pdf.set_x(x)
             self.pdf.cell(6, _BODY_SIZE * 1.0, bullet, new_x="END")
@@ -223,7 +263,7 @@ class _PdfBuilder:
             self.pdf.ln(2)
 
     def _pre_block(self, el) -> None:
-        text = (el.text or "").rstrip("\n")
+        text = self._text((el.text or "").rstrip("\n"))
         if not text:
             return
         lines = text.split("\n")
@@ -244,7 +284,7 @@ class _PdfBuilder:
         self.pdf.ln(4)
 
     def _blockquote(self, el) -> None:
-        text = self._collect_text(el).strip()
+        text = self._text(self._collect_text(el).strip())
         if not text:
             return
         self._check_space()
@@ -254,7 +294,7 @@ class _PdfBuilder:
         self.pdf.set_line_width(0.8)
         self.pdf.line(x, y, x, y + 20)
         self.pdf.set_x(x + 8)
-        self.pdf.set_font(_B_FONT, "", _BODY_SIZE)
+        self.pdf.set_font(self._b_font, "", _BODY_SIZE)
         self.pdf.set_text_color(100, 100, 100)
         self.pdf.multi_cell(
             self.pdf.w - x - 8 - self.pdf.r_margin,
@@ -281,7 +321,7 @@ class _PdfBuilder:
             cells = []
             for td in tr:
                 if td.tag in ("td", "th"):
-                    cells.append(_unescape("".join(td.itertext())).strip())
+                    cells.append(self._text(_unescape("".join(td.itertext())).strip()))
             if cells:
                 rows.append((cells, tr.tag == "th" or tr.get("parent") == "th"))
         if not rows:
@@ -291,10 +331,10 @@ class _PdfBuilder:
         for cells, is_header in rows:
             self._check_space()
             if is_header:
-                self.pdf.set_font(_B_FONT, "B", _BODY_SIZE)
+                self.pdf.set_font(self._b_font, "B", _BODY_SIZE)
                 self.pdf.set_fill_color(235, 235, 235)
             else:
-                self.pdf.set_font(_B_FONT, "", _BODY_SIZE)
+                self.pdf.set_font(self._b_font, "", _BODY_SIZE)
                 self.pdf.set_fill_color(255, 255, 255)
             for i, cell_text in enumerate(cells):
                 self.pdf.cell(col_w, 7, cell_text, border=1, fill=is_header)
@@ -302,10 +342,10 @@ class _PdfBuilder:
         self.pdf.ln(3)
 
     def _inline(self, el) -> None:
-        text = self._collect_text(el).strip()
+        text = self._text(self._collect_text(el).strip())
         if text:
             self._check_space()
-            self.pdf.set_font(_B_FONT, "", _BODY_SIZE)
+            self.pdf.set_font(self._b_font, "", _BODY_SIZE)
             self.pdf.multi_cell(0, _BODY_SIZE * 1.0, text, new_x="LMARGIN", new_y="NEXT")
             self.pdf.ln(2)
 
@@ -320,13 +360,16 @@ def markdown_to_pdf(body: str, title: str = "") -> bytes:
     pdf.set_left_margin(_MARGIN)
     pdf.set_right_margin(_MARGIN)
 
-    if _has_fonts():
+    h_font, b_font = _resolve_fonts()
+    if h_font != _FALLBACK_FONT:
         _register_fonts(pdf)
 
     pdf.add_page()
 
     if title:
-        pdf.set_font(_H_FONT, "B", _H1_SIZE)
+        if h_font == _FALLBACK_FONT:
+            title = _sanitize_fallback_text(title)
+        pdf.set_font(h_font, "B", _H1_SIZE)
         pdf.multi_cell(0, _H1_SIZE * 0.55, title, new_x="LMARGIN", new_y="NEXT")
         pdf.ln(2)
         y = pdf.get_y()
@@ -335,7 +378,7 @@ def markdown_to_pdf(body: str, title: str = "") -> bytes:
         pdf.line(pdf.l_margin, y, pdf.w - pdf.r_margin, y)
         pdf.ln(6)
 
-    builder = _PdfBuilder(pdf)
+    builder = _PdfBuilder(pdf, h_font, b_font)
     builder.feed(html_body)
 
     buf = io.BytesIO()

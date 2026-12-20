@@ -375,7 +375,15 @@ export default function Vault({
     if (!selected) return;
     try {
       const r = await appFetch(`/api/vault/export/pdf?path=${encodeURIComponent(selected)}`);
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      if (!r.ok) {
+        let msg = `HTTP ${r.status}`;
+        try {
+          const body: unknown = await r.json();
+          const detail = (body as { detail?: unknown })?.detail;
+          if (typeof detail === "string" && detail) msg = detail;
+        } catch { /* corpo não-JSON */ }
+        throw new Error(msg);
+      }
       const url = URL.createObjectURL(await r.blob());
       const a = document.createElement("a");
       a.href = url;

@@ -622,6 +622,7 @@ async def vault_export_pdf(path: str):
     etc.), renders to PDF and streams it back for download.
     """
     from fastapi.responses import Response
+    from fpdf import FPDFException
     from ...vault_pdf import vault_file_to_pdf
 
     if not path:
@@ -632,6 +633,11 @@ async def vault_export_pdf(path: str):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except FPDFException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"PDF generation failed: {exc}",
+        )
 
     filename = os.path.splitext(os.path.basename(path))[0] + ".pdf"
     return Response(
