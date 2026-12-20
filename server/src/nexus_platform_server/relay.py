@@ -23,7 +23,7 @@ import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, ClassVar
 
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
@@ -589,83 +589,114 @@ class RelayHub:
             )
             return
         ftype = frame.get("type")
-        if ftype == "tool_result":
-            fut = self._pending.pop(frame.get("call_id"), None)
-            if fut is not None and not fut.done():
-                fut.set_result(frame)
-            # result of a PARKED op (dequeue): marks executed + stores
-            op = self.store.get_pending_op_by_call_id(str(frame.get("call_id", "")))
-            if op is not None:
-                self.store.set_pending_op_status(
-                    str(op["op_id"]), "executed", json.dumps(frame, ensure_ascii=False)
-                )
-        elif ftype == "pending_ack":
-            op_id = str(frame.get("op_id", ""))
-            decision = str(frame.get("decision", ""))
-            if decision == "executing":
-                self.store.set_pending_op_status(op_id, "delivered")
-            elif decision == "rejected":
-                self.store.set_pending_op_status(op_id, "rejected")
-            elif decision == "deferred":
-                self.store.set_pending_op_status(op_id, "queued")
-        elif ftype == "away_state":
-            apps = frame.get("apps")
-            until = frame.get("until")
-            self._away[device_id] = {
-                "active": frame.get("active") is True,
-                "until": str(until)[:40] if until else None,
-                "apps": [str(a)[:100] for a in apps][:50] if isinstance(apps, list) else [],
-            }
-        elif ftype == "confirm_remote":
-            self._handle_confirm_remote(device_id, frame)
-        elif ftype == "confirm_remote_done":
-            outcome = str(frame.get("outcome", ""))
-            user_id = self._user_of.get(device_id, "")
-            if user_id and outcome in desktop_approvals.OUTCOMES:
-                desktop_approvals.close(self.store, device_id, user_id, str(frame.get("id", "")), outcome)
-        elif ftype == "ping":
-            await self._send(ws, _frame("pong"))
-        elif ftype == "hello":
-            # Handshake first; parked pending ops and catalog come after,
-            # nesta ordem (pending-ops.md / §14.1). pending_count = real.
-            user_id = self._user_of.get(device_id, "")
-            self._persist_hello(device_id, frame)
-            ops = self.dequeue_for_user(device_id, user_id) if user_id else []
+        handler = self._FRAME_HANDLERS.get(ftype) if isinstance(ftype, str) else None
+        if handler is None:
+            # additive within the major: no-op with a warning (bridge §3)
+            print(f"relay: frame desconhecido ignorado: {ftype!r}", flush=True)
+            return
+        await handler(self, device_id, frame, ws)
+
+    # --- per-kind handlers (dispatch table below; wire protocol unchanged) ---
+    async def _on_tool_result(self, device_id: str, frame: dict[str, Any], ws: WebSocket) -> None:
+        fut = self._pending.pop(frame.get("call_id"), None)
+        if fut is not None and not fut.done():
+            fut.set_result(frame)
+        # result of a PARKED op (dequeue): marks executed + stores
+        op = self.store.get_pending_op_by_call_id(str(frame.get("call_id", "")))
+        if op is not None:
+            self.store.set_pending_op_status(
+                str(op["op_id"]), "executed", json.dumps(frame, ensure_ascii=False)
+            )
+
+    async def _on_pending_ack(self, device_id: str, frame: dict[str, Any], ws: WebSocket) -> None:
+        op_id = str(frame.get("op_id", ""))
+        decision = str(frame.get("decision", ""))
+        status = {"executing": "delivered", "rejected": "rejected", "deferred": "queued"}.get(
+            decision
+        )
+        if status is not None:
+            self.store.set_pending_op_status(op_id, status)
+
+    async def _on_away_state(self, device_id: str, frame: dict[str, Any], ws: WebSocket) -> None:
+        apps = frame.get("apps")
+        until = frame.get("until")
+        self._away[device_id] = {
+            "active": frame.get("active") is True,
+            "until": str(until)[:40] if until else None,
+            "apps": [str(a)[:100] for a in apps][:50] if isinstance(apps, list) else [],
+        }
+
+    async def _on_confirm_remote(
+        self, device_id: str, frame: dict[str, Any], ws: WebSocket
+    ) -> None:
+        self._handle_confirm_remote(device_id, frame)
+
+    async def _on_confirm_remote_done(
+        self, device_id: str, frame: dict[str, Any], ws: WebSocket
+    ) -> None:
+        outcome = str(frame.get("outcome", ""))
+        user_id = self._user_of.get(device_id, "")
+        if user_id and outcome in desktop_approvals.OUTCOMES:
+            desktop_approvals.close(self.store, device_id, user_id, str(frame.get("id", "")), outcome)
+
+    async def _on_ping(self, device_id: str, frame: dict[str, Any], ws: WebSocket) -> None:
+        await self._send(ws, _frame("pong"))
+
+    async def _on_hello(self, device_id: str, frame: dict[str, Any], ws: WebSocket) -> None:
+        # Handshake first; parked pending ops and catalog come after,
+        # nesta ordem (pending-ops.md / §14.1). pending_count = real.
+        user_id = self._user_of.get(device_id, "")
+        self._persist_hello(device_id, frame)
+        ops = self.dequeue_for_user(device_id, user_id) if user_id else []
+        await self._send(
+            ws,
+            _frame(
+                "hello_ack",
+                supported_protocol_versions=[PROTOCOL_VERSION],
+                min_app_version=min_app_version(),
+                pending_count=len(ops),
+                server_time=_now_iso(),
+            ),
+        )
+        app_version = str(frame.get("app_version") or "")
+        if app_version and app_version_too_old(app_version):
             await self._send(
                 ws,
                 _frame(
-                    "hello_ack",
-                    supported_protocol_versions=[PROTOCOL_VERSION],
-                    min_app_version=min_app_version(),
-                    pending_count=len(ops),
-                    server_time=_now_iso(),
+                    "error",
+                    code="upgrade_required",
+                    message=f"app_version {app_version} < min_app_version {min_app_version()}",
+                    in_reply_to=frame.get("msg_id"),
                 ),
             )
-            app_version = str(frame.get("app_version") or "")
-            if app_version and app_version_too_old(app_version):
-                await self._send(
-                    ws,
-                    _frame(
-                        "error",
-                        code="upgrade_required",
-                        message=f"app_version {app_version} < min_app_version {min_app_version()}",
-                        in_reply_to=frame.get("msg_id"),
-                    ),
-                )
-            if ops:
-                await self._send(ws, _frame("pending_dequeue", ops=ops))
-            await self._send(ws, self._catalog_frame())
-        elif ftype == "sensors":
-            self._persist_sensors(device_id, frame.get("sensors"))
-        elif ftype == "hook_event":
-            await self._handle_hook_event(device_id, frame, ws)
-        elif ftype in ("pong", "tool_progress"):
-            # tool_progress (§6.4): liveness/streaming parcial aceito; o gateway
-            # does not persist the chunks yet (the final result carries the output).
-            return
-        else:
-            # additive within the major: no-op with a warning (bridge §3)
-            print(f"relay: frame desconhecido ignorado: {ftype!r}", flush=True)
+        if ops:
+            await self._send(ws, _frame("pending_dequeue", ops=ops))
+        await self._send(ws, self._catalog_frame())
+
+    async def _on_sensors(self, device_id: str, frame: dict[str, Any], ws: WebSocket) -> None:
+        self._persist_sensors(device_id, frame.get("sensors"))
+
+    async def _on_hook_event(self, device_id: str, frame: dict[str, Any], ws: WebSocket) -> None:
+        await self._handle_hook_event(device_id, frame, ws)
+
+    async def _on_liveness(self, device_id: str, frame: dict[str, Any], ws: WebSocket) -> None:
+        # pong / tool_progress (§6.4): liveness/streaming parcial aceito; o gateway
+        # does not persist the chunks yet (the final result carries the output).
+        return
+
+    _FRAME_HANDLERS: ClassVar[dict[str, Callable[..., Awaitable[None]]]] = {
+        "tool_result": _on_tool_result,
+        "pending_ack": _on_pending_ack,
+        "away_state": _on_away_state,
+        "confirm_remote": _on_confirm_remote,
+        "confirm_remote_done": _on_confirm_remote_done,
+        "ping": _on_ping,
+        "hello": _on_hello,
+        "sensors": _on_sensors,
+        "hook_event": _on_hook_event,
+        "pong": _on_liveness,
+        "tool_progress": _on_liveness,
+    }
 
     def _handle_confirm_remote(self, device_id: str, frame: dict[str, Any]) -> None:
         """Remote approval request. Device/user come from the connection, never from the frame."""
@@ -934,19 +965,25 @@ async def bridge_devices(request: Request) -> JSONResponse:
 _GATEWAY_LOCAL_TOOLS = frozenset({"socket", "page"})
 
 
-@router.post("/internal/bridge/dispatch")
-async def bridge_dispatch(request: Request) -> JSONResponse:
-    """Worker → gateway → satellite. Auth = ephemeral instance token."""
-    from .llm_proxy import _instance_handle
+def _target_error_response(exc: TargetError) -> JSONResponse:
+    return JSONResponse(
+        {
+            "error": {
+                "message": exc.message,
+                "type": exc.code,
+                "code": exc.code,
+                "devices": [
+                    {k: d.get(k) for k in ("alias", "tags", "os", "online", "default")}
+                    for d in exc.devices
+                ],
+            }
+        },
+        status_code=exc.status,
+    )
 
-    platform = request.app.state.platform
-    handle, auth_error = _instance_handle(request)
-    if auth_error is not None:
-        return auth_error
-    try:
-        body = await request.json()
-    except Exception:
-        return _err(400, "invalid_request", "body is not JSON")
+
+def _parse_dispatch_body(body: Any) -> tuple[str, dict[str, Any], int] | JSONResponse:
+    """Validate the worker's body → (tool, args, timeout_ms) or a 400."""
     tool = body.get("tool")
     if not tool:
         return _err(400, "invalid_request", "field 'tool' is required")
@@ -963,48 +1000,31 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
         bot = sanitize_bot(body.get("bot"))
         if bot:
             args["_bot"] = bot
-    # Multi-satellite: `target` = alias/device_id of the computer, or "server" (sandbox).
-    # Taken out of args so the satellite never sees a field that is not its own.
-    arg_target = args.pop("target", None)
-    target = str(body.get("target") or arg_target or "").strip() or None
-    hub = platform.relay_hub
-    parking = body.get("on_offline") == "park"
-    to_server = target is not None and target.lower() == "server"
-    if to_server and tool not in ("terminal", "terminal_job"):
-        return _err(400, "invalid_target", "target 'server' only applies to terminal/terminal_job")
-    device_id: str | None = None
-    if tool not in _GATEWAY_LOCAL_TOOLS and not to_server:
-        try:
-            device_id = hub.resolve_target(handle.user_id, target, allow_offline=parking)
-        except TargetError as exc:
-            return JSONResponse(
-                {
-                    "error": {
-                        "message": exc.message,
-                        "type": exc.code,
-                        "code": exc.code,
-                        "devices": [
-                            {k: d.get(k) for k in ("alias", "tags", "os", "online", "default")}
-                            for d in exc.devices
-                        ],
-                    }
-                },
-                status_code=exc.status,
-            )
+    return tool, args, timeout_ms
 
-    # §14.1 — entitlement: satellite is a plan permission — default ALLOWED
-    # (flag absent/true); a plan may explicitly restrict with false.
-    user = platform.store.get_user(handle.user_id)
-    plan = platform.store.get_plan(user["plan_id"]) if user else None
+
+async def _gateway_side_tool(
+    request: Request,
+    platform: Any,
+    body: dict[str, Any],
+    tool: str,
+    args: dict[str, Any],
+    timeout_ms: int,
+    user: Any,
+    plan: Any,
+    user_id: str,
+    *,
+    device_id: str | None,
+    to_server: bool,
+    parking: bool,
+) -> JSONResponse | None:
+    """Tools answered by the gateway itself (server terminal/jobs, socket, page).
+    None ⇒ the call goes on to the satellite relay."""
     # Server terminal (docs/server-terminal.md): a connected satellite ALWAYS
     # wins; without it, a plan with can_server_terminal uses the gateway sandbox.
     # `on_offline: "park"` = the user chose to WAIT for the computer: follows the
     # normal path (device_offline + pending queue), without sandbox.
-    if (
-        tool == "terminal"
-        and user
-        and (to_server or (not parking and device_id is None))
-    ):
+    if tool == "terminal" and user and (to_server or (not parking and device_id is None)):
         from .terminal_dispatch import server_terminal
         from .terminal_sandbox import terminal_policy
 
@@ -1070,7 +1090,12 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
     if tool == "page":
         from .routes_extension import server_page
 
-        return await server_page(platform.ext_hub, handle.user_id, args, timeout_ms)
+        return await server_page(platform.ext_hub, user_id, args, timeout_ms)
+    return None
+
+
+def _satellite_entitlement_error(plan: Any, tool: str) -> JSONResponse | None:
+    """§14.1 — satellite is a plan permission: default ALLOWED (flag absent/true)."""
     flags: dict[str, Any] = {}
     if plan and plan.get("flags_json"):
         with contextlib.suppress(Exception):
@@ -1079,6 +1104,78 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
         return _err(403, "satellite_not_enabled", "satellite capability not enabled for this plan")
     if tool in DESKTOP_TOOLS and not flag_allowed(plan, "can_desktop"):
         return _err(403, "desktop_not_enabled", "desktop control is not enabled for this group (can_desktop)")
+    return None
+
+
+def _satellite_result_payload(hub: RelayHub, user_id: str, result: dict[str, Any]) -> dict[str, Any]:
+    ok = bool(result.get("ok"))
+    payload: dict[str, Any] = {"ok": ok, "call_id": result.get("call_id")}
+    ran_on = next(
+        (d for d in hub.describe_devices(user_id) if d["device_id"] == result.get("_device_id")),
+        None,
+    )
+    if ok:
+        payload["result"] = result.get("result")
+        if ran_on and isinstance(payload["result"], dict):
+            # the worker reads `result.executed_on` to warn about a destination change
+            # the satellite already reports kind/os/cwd; the gateway adds WHICH computer
+            payload["result"]["executed_on"] = {
+                **(payload["result"].get("executed_on") or {"kind": "satellite", "os": ran_on["os"]}),
+                "alias": ran_on["alias"],
+                "device_id": ran_on["device_id"],
+            }
+    else:
+        payload["error"] = result.get("error") or {
+            "code": "execution_failed",
+            "message": "satellite reported a failure",
+        }
+    return payload
+
+
+@router.post("/internal/bridge/dispatch")
+async def bridge_dispatch(request: Request) -> JSONResponse:
+    """Worker → gateway → satellite. Auth = ephemeral instance token."""
+    from .llm_proxy import _instance_handle
+
+    platform = request.app.state.platform
+    handle, auth_error = _instance_handle(request)
+    if auth_error is not None:
+        return auth_error
+    try:
+        body = await request.json()
+    except Exception:
+        return _err(400, "invalid_request", "body is not JSON")
+    parsed = _parse_dispatch_body(body)
+    if isinstance(parsed, JSONResponse):
+        return parsed
+    tool, args, timeout_ms = parsed
+    # Multi-satellite: `target` = alias/device_id of the computer, or "server" (sandbox).
+    # Taken out of args so the satellite never sees a field that is not its own.
+    arg_target = args.pop("target", None)
+    target = str(body.get("target") or arg_target or "").strip() or None
+    hub = platform.relay_hub
+    parking = body.get("on_offline") == "park"
+    to_server = target is not None and target.lower() == "server"
+    if to_server and tool not in ("terminal", "terminal_job"):
+        return _err(400, "invalid_target", "target 'server' only applies to terminal/terminal_job")
+    device_id: str | None = None
+    if tool not in _GATEWAY_LOCAL_TOOLS and not to_server:
+        try:
+            device_id = hub.resolve_target(handle.user_id, target, allow_offline=parking)
+        except TargetError as exc:
+            return _target_error_response(exc)
+
+    user = platform.store.get_user(handle.user_id)
+    plan = platform.store.get_plan(user["plan_id"]) if user else None
+    local = await _gateway_side_tool(
+        request, platform, body, tool, args, timeout_ms, user, plan, handle.user_id,
+        device_id=device_id, to_server=to_server, parking=parking,
+    )
+    if local is not None:
+        return local
+    denied = _satellite_entitlement_error(plan, tool)
+    if denied is not None:
+        return denied
     try:
         result = await hub.dispatch(
             handle.user_id, str(tool), args, timeout_ms, device_id=device_id
@@ -1097,28 +1194,7 @@ async def bridge_dispatch(request: Request) -> JSONResponse:
         )
     except BridgeTimeout:
         return _err(504, "timeout", "satellite did not respond within timeout_ms")
-    ok = bool(result.get("ok"))
-    payload: dict[str, Any] = {"ok": ok, "call_id": result.get("call_id")}
-    ran_on = next(
-        (d for d in hub.describe_devices(handle.user_id) if d["device_id"] == result.get("_device_id")),
-        None,
-    )
-    if ok:
-        payload["result"] = result.get("result")
-        if ran_on and isinstance(payload["result"], dict):
-            # the worker reads `result.executed_on` to warn about a destination change
-            # the satellite already reports kind/os/cwd; the gateway adds WHICH computer
-            payload["result"]["executed_on"] = {
-                **(payload["result"].get("executed_on") or {"kind": "satellite", "os": ran_on["os"]}),
-                "alias": ran_on["alias"],
-                "device_id": ran_on["device_id"],
-            }
-    else:
-        payload["error"] = result.get("error") or {
-            "code": "execution_failed",
-            "message": "satellite reported a failure",
-        }
-    return JSONResponse(payload, status_code=200)
+    return JSONResponse(_satellite_result_payload(hub, handle.user_id, result), status_code=200)
 
 
 def _err(status: int, code: str, message: str) -> JSONResponse:

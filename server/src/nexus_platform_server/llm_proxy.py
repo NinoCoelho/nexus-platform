@@ -81,10 +81,10 @@ reused (tool loop always; a new message only moves up a tier).
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
 import time
+from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, AsyncIterator, NamedTuple
 
@@ -98,13 +98,11 @@ from .cost_estimator import (
     IMAGE_PART_TYPES,
     IMAGE_TOKENS,
     TurnEstimate,
-    estimate_cost,
     estimate_input_tokens,
     estimate_output_tokens,
     is_image_part,
     reasoning_allowance,
 )
-from .db import USAGE_SESSION, USAGE_STRATEGY, USAGE_UPSTREAM
 from .escalation import (
     DEFAULT_MAX_TOTAL,
     PRIMARY,
@@ -132,7 +130,6 @@ from .policies import (
     TIERS,
     Candidate,
     TurnSignal,
-    message_texts,
     without_system,
     normalize_policy,
     policy_for_tier,
@@ -141,6 +138,17 @@ from .policies import (
 )
 from .reasoning import Resolution, parse_reasoning, resolve_reasoning
 from .quota import QuotaDecision
+from .llm_proxy_accounting import (
+    COST_HEADER,  # noqa: F401  (re-export)
+    MODEL_HEADER,  # noqa: F401  (re-export)
+    UPSTREAM_MODEL_HEADER,  # noqa: F401  (re-export)
+    PrefetchedStream as _PrefetchedStream,  # noqa: F401  (re-export)
+    TurnAccounting,
+    actual_cost as _actual_cost,  # noqa: F401  (re-export)
+    candidates_json as _candidates_json,
+    drain as _drain,
+    last_stream_usage,
+)
 from .security import decrypt_secret
 
 _log = logging.getLogger(__name__)
@@ -156,21 +164,15 @@ AUTO_MODEL = "auto"
 # Response: EFFECTIVE reasoning level of the winning attempt (NAIE)
 REASONING_HEADER = "X-Nexus-Reasoning-Effective"
 # Response: estimated cost (USD, 6 decimals) of the model that served — informational
-COST_HEADER = "X-Nexus-Cost-Estimate"
 # Response: origin of the model choice — affinity|classified|pinned|explicit
 ROUTE_SOURCE_HEADER = "X-Nexus-Route-Source"
 # Response: how many upstream attempts the request consumed (ladder 3.2)
 ATTEMPTS_HEADER = "X-Nexus-Attempts"
 # Responses: LOGICAL model that served and the real id at the provider (NAIE 4 audit)
-MODEL_HEADER = "X-Nexus-Model"
-UPSTREAM_MODEL_HEADER = "X-Nexus-Upstream-Model"
 # Turn classification (UI-friendly; never exposes the model).
 TIER_HEADER = "X-Nexus-Tier"
 DOMAIN_HEADER = "X-Nexus-Domain"
 # Audit trail: caps on candidates_json (metadata only, bounded size)
-_CAND_TOP = 5
-_CAND_DROPPED = 10
-_CAND_MAX_CHARS = 4000
 # Session affinity: consecutive failures of the stored model that discard it
 AFFINITY_FAIL_RESET = 2
 
@@ -1103,13 +1105,6 @@ def _estimate(request_body: dict[str, Any], entry: ModelEntry) -> tuple[int, int
     return est_in, est_out, est_usd
 
 
-def _actual_cost(entry: ModelEntry, input_tokens: int, output_tokens: int) -> float:
-    return (
-        input_tokens / 1e6 * entry.input_price_per_mtok
-        + output_tokens / 1e6 * entry.output_price_per_mtok
-    )
-
-
 def _upstream_headers(entry: ModelEntry, auth: str | None) -> dict[str, str]:
     # auth = resolved key (upstream_auth_token): decrypted from the provider,
     # from the legacy env, or None — a local provider without a key does NOT send Authorization.
@@ -1155,19 +1150,160 @@ def upstream_auth_token(platform: Any, entry: ModelEntry) -> str | None:
     return os.environ.get(env_name) if env_name else None
 
 
-@router.post("/v1/chat/completions")
-async def chat_completions(request: Request) -> Response:
-    started = time.monotonic()
-    platform = request.app.state.platform
-    handle, auth_error = _instance_handle(request)
-    if auth_error is not None:
-        return auth_error
-    user_id = handle.user_id
+@dataclass
+class _Turn:
+    """Everything ONE chat request carries through its phases (routing, quota,
+    ladder, response shaping, audit). Built by `_route_request`."""
+
+    platform: Any
+    user_id: str
+    plan: Any
+    body: dict[str, Any]
+    messages: Any
+    session_id: str
+    reasoning_req: str | None
+    turn: _TurnReq
+    resolved: _Resolved  # after affinity
+    entry: ModelEntry  # primary
+    affinity: _AffinityCtx | None
+    ranking: Any
+    policy_label: str | None
+    shadow_model: str | None
+    shadow_policy: str | None
+    started: float
+    est_in: int
+    est_out: int
+    est_usd: float
+    cls_result: ClassifierResult | None = None
+    acct: TurnAccounting | None = None
+
+    @property
+    def route_source(self) -> str:
+        return self.resolved.source
+
+    @property
+    def strategy(self) -> str | None:
+        return self.resolved.strategy
+
+    @property
+    def fb_entry(self) -> ModelEntry | None:
+        return self.resolved.fallback
+
+    @property
+    def signal(self) -> Any:
+        assert self.cls_result is not None
+        return self.cls_result.signal
+
+    @property
+    def ttft_s(self) -> float:
+        return float(getattr(self.platform.config, "ttft_timeout_s", 0.0) or 0.0)
+
+    def meta(self, n: int) -> dict[str, str]:
+        aff = self.affinity
+        return {
+            ATTEMPTS_HEADER: str(n),
+            ROUTE_SOURCE_HEADER: self.route_source,
+            TIER_HEADER: str(aff.tier if aff else self.signal.tier),
+            DOMAIN_HEADER: str(aff.domain if aff else self.signal.domain),
+        }
+
+    def res_for(self, att: Attempt) -> Resolution:
+        # Reasoning resolved PER ATTEMPT (each model declares its own levels;
+        # escalation goes up one level); `res` keeps the winner's for the header.
+        return _attempt_reasoning(
+            self.platform, self.body, att.entry, att.reasoning_override or self.reasoning_req
+        )
+
+    def remember(self, outcome: str, effective: str) -> None:
+        if self.affinity is not None:
+            try:
+                _record_affinity(
+                    self.platform.store,
+                    self.user_id,
+                    self.session_id,
+                    self.affinity,
+                    self.resolved,
+                    effective,
+                    outcome,
+                )
+            except Exception:  # affinity is an optimization — never takes down the request
+                _log.warning("session affinity write failed", exc_info=True)
+
+    def record(
+        self, status: str, http_status: int | None, used: ModelEntry, res: Resolution, n: int
+    ) -> None:
+        # Audit trail (NAIE 4): routing metadata only — never content.
+        # Never takes down or delays the request: a failure becomes a warning.
+        assert self.acct is not None
+        aff, fb = self.affinity, self.fb_entry
+        try:
+            self.platform.store.insert_routing_decision(
+                user_id=self.user_id,
+                session_id=self.session_id or None,
+                requested=_requested_key(self.body.get("model")),
+                route_source=self.route_source,
+                strategy=self.strategy,
+                domain=aff.domain if aff else self.signal.domain,
+                tier=aff.tier if aff else self.signal.tier,
+                policy=self.policy_label,
+                reasoning_requested=self.reasoning_req or "",
+                reasoning_effective=res.effective,
+                model=used.name,
+                upstream_model=used.upstream_model,
+                provider_id=used.provider_id or "",
+                fallback_model=fb.name if fb else None,
+                attempts=n,
+                fallback_used=int(used.name != self.entry.name),
+                candidates_json=_candidates_json(self.ranking) if self.ranking else None,
+                cost_estimate_usd=self.acct.est_cost(used, res),
+                cost_actual_usd=self.acct.settled.get("cost") if status != "error" else None,
+                latency_ms=int((time.monotonic() - self.started) * 1000),
+                status=status,
+                http_status=http_status,
+                shadow_model=self.shadow_model or None,
+                shadow_policy=self.shadow_policy or None,
+                affinity_reason=(
+                    aff.reason if aff is not None and self.route_source == "affinity" else None
+                ),
+                **_classifier_audit(self.platform, self.cls_result, self.messages),
+            )
+        except Exception:
+            _log.warning("routing decision write failed", exc_info=True)
+
+
+@dataclass
+class _Run:
+    """Mutable state of the attempt ladder (what the last executed attempt saw)."""
+
+    entry: ModelEntry
+    attempts: list[Attempt]
+    last_att: Attempt
+    res: Resolution | None = None
+    attempted: int = 0
+    failure_class: str | None = None
+    kind: str = ""
+    payload: Any = None
+    status: int | None = None
+
+    def begin(self, att: Attempt, turn: _Turn) -> None:
+        self.attempted += 1
+        self.entry = att.entry
+        self.last_att = att
+        self.res = turn.res_for(att)
+
+    def outcome(self) -> str:
+        # for affinity: see _record_affinity
+        if self.kind == "ok":
+            return "clean" if self.last_att.kind == PRIMARY else "degraded"
+        return "degraded" if retriable_failure(self.status) else "neutral"
+
+
+async def _read_request(request: Request) -> tuple[dict[str, Any], str | None] | JSONResponse:
+    """Validation: JSON object body → (body without `inference`, requested reasoning)."""
     try:
         body = await request.json()
     except Exception:
         return _err(400, "invalid JSON body", "invalid_request_error")
-
     if not isinstance(body, dict):
         return _err(400, "invalid JSON body", "invalid_request_error")
     # NAIE: requested reasoning level — header wins over the body. `inference` is
@@ -1177,10 +1313,20 @@ async def chat_completions(request: Request) -> Response:
     reasoning_req = parse_reasoning(request.headers.get("x-nexus-reasoning"))
     if reasoning_req is None and isinstance(inference, dict):
         reasoning_req = parse_reasoning(inference.get("reasoning"))
+    return body, reasoning_req
 
+
+def _route_request(
+    request: Request,
+    platform: Any,
+    user_id: str,
+    body: dict[str, Any],
+    reasoning_req: str | None,
+    started: float,
+) -> _Turn | Response:
+    """Model/route resolution (+ session affinity) and the quota estimate."""
     user = platform.store.get_user(user_id)
     plan = platform.store.get_plan(user["plan_id"]) if user else None
-
     messages = body.get("messages", [])
     turn = _TurnReq(
         reasoning_req,
@@ -1190,7 +1336,6 @@ async def chat_completions(request: Request) -> Response:
     resolved = _resolve_for_turn(platform, plan, body.get("model"), messages, turn)
     if resolved.error is not None:
         return resolved.error
-    entry = resolved.entry
     # Chat session that originated the request (header set by the core
     # LLM client) — size-limited; missing ⇒ "" ⇒ usage without a session.
     session_id = (request.headers.get("x-nexus-session-id") or "").strip()[:128]
@@ -1211,356 +1356,239 @@ async def chat_completions(request: Request) -> Response:
             turn,
             resolved,
         )
-    route_source = resolved.source
     entry = resolved.entry
     assert entry is not None
-    strategy = resolved.strategy
-    if route_source == "affinity":
+    if resolved.source == "affinity":
         assert affinity is not None
         policy_label = affinity.policy
         ranking = ranking if shadow_model else None
-
     est_in, est_out, est_usd = _estimate(body, entry)
-    decision: QuotaDecision = platform.quota.check_and_reserve(user_id, plan, est_usd)
-    if not decision.allowed:
-        return _err(
-            402,
-            f"quota exceeded ({decision.gate} gate) — resets left: {decision.resets_left}",
-            "quota_exceeded",
-            detail={"gate": decision.gate, "resets_left": decision.resets_left},
-        )
+    return _Turn(
+        platform, user_id, plan, body, messages, session_id, reasoning_req, turn,
+        resolved, entry, affinity, ranking, policy_label, shadow_model, shadow_policy,
+        started, est_in, est_out, est_usd,
+    )  # fmt: skip
 
-    fb_entry = resolved.fallback
 
-    # Real cost from settle (the SAME one the usage_event receives) — the audit reads it
-    settled: dict[str, float] = {}
+def _reserve_quota(t: _Turn) -> JSONResponse | None:
+    decision: QuotaDecision = t.platform.quota.check_and_reserve(t.user_id, t.plan, t.est_usd)
+    if decision.allowed:
+        return None
+    return _err(
+        402,
+        f"quota exceeded ({decision.gate} gate) — resets left: {decision.resets_left}",
+        "quota_exceeded",
+        detail={"gate": decision.gate, "resets_left": decision.resets_left},
+    )
 
-    def _reconcile(used: ModelEntry, input_tokens: int, output_tokens: int) -> None:
-        # The reservation is the est of the ORIGINAL request (same reservation, no double-
-        # booking); the real cost uses the prices of whoever served. The strategy
-        # label is the request's (the fallback does not change the strategy) — it goes
-        # via USAGE_STRATEGY because the QuotaEngine knows nothing about strategies.
-        token = USAGE_STRATEGY.set(strategy)
-        # Quem atendeu DE FATO (fallback incluso): upstream_model + provedor.
-        # The `model` stays the logical name (stable tracking); this is the
-        # "requested × effective" trail that seeds the NAIE audit (§0.1).
-        up_token = USAGE_UPSTREAM.set((used.upstream_model, used.provider_id))
-        sess_token = USAGE_SESSION.set(session_id)
-        settled["cost"] = _actual_cost(used, input_tokens, output_tokens)
-        try:
-            platform.quota.reconcile(
-                user_id,
-                est_usd,
-                settled["cost"],
-                model=used.name,
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
-            )
-        finally:
-            USAGE_SESSION.reset(sess_token)
-            USAGE_UPSTREAM.reset(up_token)
-            USAGE_STRATEGY.reset(token)
 
-    def _release() -> None:
-        platform.quota.release(user_id, est_usd)
-
-    client: httpx.AsyncClient = platform.upstream_client
-    cls_result = _classify(platform, messages)
-    signal = cls_result.signal
-    tier = signal.tier
-
-    def _est_cost(used: ModelEntry, res: Resolution) -> float:
-        # Informational estimate for the model that served (fallback included). No
-        # enforcement here — see cost_estimator.
-        return (
-            estimate_cost(
-                used,
-                est_in,
-                estimate_output_tokens(tier, body.get("max_tokens")),
-                reasoning_allowance(res.effective),
-            )
-            or 0.0
-        )
-
-    def _cost_headers(used: ModelEntry, res: Resolution) -> dict[str, str]:
-        return {
-            COST_HEADER: f"{_est_cost(used, res):.6f}",
-            MODEL_HEADER: used.name,
-            UPSTREAM_MODEL_HEADER: used.upstream_model,
-        }
-
+def _plan_ladder(t: _Turn) -> list[Attempt]:
     # Attempt ladder (3.2): primary → retry on the same model → fallback →
     # escalation. Escalation only exists on the AUTOMATIC choice: a model by name
     # and a strategy with a pinned model are explicit choices — switching models
     # on our own would break the pin (retry and configured fallback remain).
     # The pool is only ranked if there is budget.
-    local_only = strategy == "local"
+    platform = t.platform
+    local_only = t.strategy == "local"
     max_total = int(getattr(platform.config, "max_total_attempts", DEFAULT_MAX_TOTAL))
-    attempts = plan_attempts(
-        entry,
-        fb_entry,
-        _escalation_pool(platform, plan, messages, turn, local_only)
+    return plan_attempts(
+        t.entry,
+        t.fb_entry,
+        _escalation_pool(platform, t.plan, t.messages, t.turn, local_only)
         # shadow: legacy serves — escalation (derived from the policies) is left out
-        if max_total >= 3 and route_source in ("classified", "affinity") and not shadow_policy
+        if max_total >= 3
+        and t.route_source in ("classified", "affinity")
+        and not t.shadow_policy
         else [],
-        reasoning_req,
+        t.reasoning_req,
         max_total,
         local_only=local_only,
         is_local=lambda e: _model_is_local(platform, e.name),
     )
-    if not attempts:  # only happens with a non-local primary under the local strategy
-        _release()
-        return _strategy_unconfigured(strategy, "no local model is available")
 
-    def _outcome(att: Attempt, kind: str, status: int | None) -> str:
-        # for affinity: see _record_affinity
-        if kind == "ok":
-            return "clean" if att.kind == PRIMARY else "degraded"
-        return "degraded" if retriable_failure(status) else "neutral"
 
-    def _meta(n: int) -> dict[str, str]:
-        return {
-            ATTEMPTS_HEADER: str(n),
-            ROUTE_SOURCE_HEADER: route_source,
-            TIER_HEADER: str(affinity.tier if affinity else tier),
-            DOMAIN_HEADER: str(affinity.domain if affinity else signal.domain),
-        }
+async def _run_buffered(t: _Turn, run: _Run) -> None:
+    client: httpx.AsyncClient = t.platform.upstream_client
+    for att in run.attempts:
+        if should_skip(att, run.failure_class, run.entry):
+            continue
+        run.begin(att, t)
+        run.kind, run.payload = await _post_once(client, t.platform, t.body, run.entry, run.res)
+        http = run.kind == "http"
+        run.status = run.payload.status_code if http else None
+        run.failure_class = retry_class(run.status, run.payload.content if http else None)
+        if run.kind == "ok" or run.failure_class is None:
+            break
 
-    primary_name = entry.name
 
-    def _record(
-        status: str, http_status: int | None, used: ModelEntry, res: Resolution, n: int
-    ) -> None:
-        # Audit trail (NAIE 4): routing metadata only — never content.
-        # Never takes down or delays the request: a failure becomes a warning.
-        try:
-            platform.store.insert_routing_decision(
-                user_id=user_id,
-                session_id=session_id or None,
-                requested=_requested_key(body.get("model")),
-                route_source=route_source,
-                strategy=strategy,
-                domain=affinity.domain if affinity else signal.domain,
-                tier=affinity.tier if affinity else tier,
-                policy=policy_label,
-                reasoning_requested=reasoning_req or "",
-                reasoning_effective=res.effective,
-                model=used.name,
-                upstream_model=used.upstream_model,
-                provider_id=used.provider_id or "",
-                fallback_model=fb_entry.name if fb_entry else None,
-                attempts=n,
-                fallback_used=int(used.name != primary_name),
-                candidates_json=_candidates_json(ranking) if ranking else None,
-                cost_estimate_usd=_est_cost(used, res),
-                cost_actual_usd=settled.get("cost") if status != "error" else None,
-                latency_ms=int((time.monotonic() - started) * 1000),
-                status=status,
-                http_status=http_status,
-                shadow_model=shadow_model or None,
-                shadow_policy=shadow_policy or None,
-                affinity_reason=(
-                    affinity.reason if affinity is not None and route_source == "affinity" else None
-                ),
-                **_classifier_audit(platform, cls_result, messages),
-            )
-        except Exception:
-            _log.warning("routing decision write failed", exc_info=True)
-
-    def _remember(outcome: str, effective: str) -> None:
-        if affinity is not None:
-            try:
-                _record_affinity(
-                    platform.store, user_id, session_id, affinity, resolved, effective, outcome
-                )
-            except Exception:  # affinity is an optimization — never takes down the request
-                _log.warning("session affinity write failed", exc_info=True)
-
-    # Reasoning resolved PER ATTEMPT (each model declares its own levels;
-    # escalation goes up one level); `res` keeps the winner's for the header.
-    def _res_for(att: Attempt) -> Resolution:
-        return _attempt_reasoning(
-            platform, body, att.entry, att.reasoning_override or reasoning_req
-        )
-
-    attempted = 0
-    ttft_s = float(getattr(platform.config, "ttft_timeout_s", 0.0) or 0.0)
-    failure_class: str | None = None
-    last_att = attempts[0]
-    if not body.get("stream"):
-        for att in attempts:
-            if should_skip(att, failure_class, entry):
-                continue
-            attempted += 1
-            entry = att.entry
-            last_att = att
-            res = _res_for(att)
-            kind, payload = await _post_once(client, platform, body, entry, res)
-            status = payload.status_code if kind == "http" else None
-            failure_class = retry_class(status, payload.content if kind == "http" else None)
-            if kind == "ok" or failure_class is None:
-                break
-        _remember(_outcome(last_att, kind, status), res.effective)
-        if kind == "transport":
-            _release()
-            _record("error", 502, entry, res, attempted)
-            failure = _err(502, "upstream provider unreachable", "upstream_error")
-            failure.headers.update(_meta(attempted))
-            return failure
-        if kind == "http":
-            _release()
-            _record("error", status, entry, res, attempted)
-            return Response(
-                content=payload.content,
-                status_code=payload.status_code,
-                media_type=payload.headers.get("content-type", "application/json"),
-                headers=_meta(attempted),
-            )
-        data = payload
-        usage = data.get("usage") or {}
-        in_tok = int(usage.get("prompt_tokens") or est_in)
-        out_tok = int(usage.get("completion_tokens") or est_out)
-        _reconcile(entry, in_tok, out_tok)
-        _record("ok", 200, entry, res, attempted)
-        return JSONResponse(
-            data,
-            status_code=200,
-            headers={
-                REASONING_HEADER: res.effective,
-                **_cost_headers(entry, res),
-                **_meta(attempted),
-            },
-        )
-
-    # --- streaming -----------------------------------------------------
+async def _run_streaming(t: _Turn, run: _Run) -> None:
     # A retry only applies while the failure is detected before the first chunk
     # reaches the client (initial send or non-200 status). After the 200 the
     # stream continues — an error mid-stream releases the reservation, without duplicating chunks.
-    for att in attempts:
-        if should_skip(att, failure_class, entry):
+    client: httpx.AsyncClient = t.platform.upstream_client
+    for att in run.attempts:
+        if should_skip(att, run.failure_class, run.entry):
             continue
-        attempted += 1
-        entry = att.entry
-        last_att = att
-        res = _res_for(att)
-        kind, payload = await _open_once(client, platform, body, entry, res, ttft_s)
-        status = payload.status_code if kind == "http" else None
-        if kind == "http":
-            await payload.aread()  # error bodies are small; the quota check reads it
-            failure_class = retry_class(status, payload.content)
-        elif kind == "ttft":
-            failure_class = TTFT
-        else:
-            failure_class = TRANSIENT if kind == "transport" else None
-        if kind == "ok" or failure_class is None or att is attempts[-1]:
-            break
-        if kind == "http":
-            await _drain(payload)  # returns the connection to the pool before retrying
-    _remember(_outcome(last_att, kind, status), res.effective)
-    if kind == "ttft":
-        _release()
-        _record("error", 504, entry, res, attempted)
-        failure = _err(
-            504, "upstream provider produced no first token in time", "upstream_timeout"
+        run.begin(att, t)
+        run.kind, run.payload = await _open_once(
+            client, t.platform, t.body, run.entry, run.res, t.ttft_s
         )
-        failure.headers.update(_meta(attempted))
-        return failure
-    if kind == "transport":
-        _release()
-        _record("error", 502, entry, res, attempted)
+        run.status = run.payload.status_code if run.kind == "http" else None
+        if run.kind == "http":
+            await run.payload.aread()  # error bodies are small; the quota check reads it
+            run.failure_class = retry_class(run.status, run.payload.content)
+        elif run.kind == "ttft":
+            run.failure_class = TTFT
+        else:
+            run.failure_class = TRANSIENT if run.kind == "transport" else None
+        if run.kind == "ok" or run.failure_class is None or att is run.attempts[-1]:
+            break
+        if run.kind == "http":
+            await _drain(run.payload)  # returns the connection to the pool before retrying
+
+
+async def _failure_response(t: _Turn, run: _Run, *, streamed: bool) -> Response | None:
+    """Error mapping: the ladder ended without a usable upstream answer.
+    ttft ⇒ 504, transport ⇒ 502, http ⇒ the upstream's own status/body."""
+    assert t.acct is not None and run.res is not None
+    if run.kind == "ttft":
+        t.acct.release()
+        t.record("error", 504, run.entry, run.res, run.attempted)
+        failure = _err(504, "upstream provider produced no first token in time", "upstream_timeout")
+    elif run.kind == "transport":
+        t.acct.release()
+        t.record("error", 502, run.entry, run.res, run.attempted)
         failure = _err(502, "upstream provider unreachable", "upstream_error")
-        failure.headers.update(_meta(attempted))
-        return failure
-    if kind == "http":
-        content = await payload.aread()
-        await payload.aclose()
-        _release()
-        _record("error", status, entry, res, attempted)
+    elif run.kind == "http":
+        payload = run.payload
+        if streamed:
+            content = await payload.aread()
+            await payload.aclose()
+        else:
+            content = payload.content
+        t.acct.release()
+        t.record("error", run.status, run.entry, run.res, run.attempted)
         return Response(
             content=content,
             status_code=payload.status_code,
             media_type=payload.headers.get("content-type", "application/json"),
-            headers=_meta(attempted),
+            headers=t.meta(run.attempted),
         )
+    else:
+        return None
+    failure.headers.update(t.meta(run.attempted))
+    return failure
 
-    async def metered_stream(upstream: httpx.Response) -> AsyncIterator[bytes]:
-        buf = b""
-        usage: dict[str, Any] | None = None
-        completed = False
-        upstream_failed = False
-        try:
-            async for chunk in upstream.aiter_bytes():
-                buf += chunk
-                if len(buf) > 1_000_000:
-                    buf = buf[-262_144:]  # only the tail matters (usage comes at the end)
-                yield chunk
-            completed = True
-        except httpx.HTTPError:
-            upstream_failed = True  # upstream error mid-stream ≠ client abort
-            raise
-        finally:
-            await upstream.aclose()
-            if completed:
-                for line in buf.split(b"\n"):
-                    line = line.strip()
-                    if not line.startswith(b"data:"):
-                        continue
-                    payload = line[5:].strip()
-                    if not payload or payload == b"[DONE]":
-                        continue
-                    try:
-                        obj = json.loads(payload)
-                    except Exception:
-                        continue
-                    if isinstance(obj, dict) and obj.get("usage"):
-                        usage = obj["usage"]
-                in_tok = int((usage or {}).get("prompt_tokens") or est_in)
-                out_tok = int((usage or {}).get("completion_tokens") or est_out)
-                _reconcile(entry, in_tok, out_tok)
-                _record("ok", 200, entry, res, attempted)
-            else:
-                _release()
-                _record("error" if upstream_failed else "client_abort", 200, entry, res, attempted)
 
-    return StreamingResponse(
-        metered_stream(payload),
+def _buffered_success(t: _Turn, run: _Run) -> JSONResponse:
+    assert t.acct is not None and run.res is not None
+    data = run.payload
+    t.acct.reconcile_with_usage(run.entry, data.get("usage"))
+    t.record("ok", 200, run.entry, run.res, run.attempted)
+    return JSONResponse(
+        data,
         status_code=200,
-        media_type="text/event-stream",
         headers={
-            "cache-control": "no-store",
-            REASONING_HEADER: res.effective,
-            **_cost_headers(entry, res),
-            **_meta(attempted),
+            REASONING_HEADER: run.res.effective,
+            **t.acct.cost_headers(run.entry, run.res),
+            **t.meta(run.attempted),
         },
     )
 
 
-def _candidates_json(ranking: list[Any]) -> str | None:
-    """Ranking audit: top-N with score/components + discarded with reason,
-    with bounded size (trims components, then discarded). Catalog
-    metadata only — nothing from the conversation content."""
-    ranked = [
-        {
-            "model": sc.entry.name,
-            "score": round(sc.score, 4),
-            "components": {k: round(v, 4) for k, v in sc.components.items()},
-        }
-        for sc in survivors(ranking)[:_CAND_TOP]
-    ]
-    dropped = [
-        {"model": sc.entry.name, "reason": sc.discarded}
-        for sc in ranking
-        if sc.discarded is not None
-    ][:_CAND_DROPPED]
-    text = json.dumps({"ranked": ranked, "discarded": dropped}, ensure_ascii=False)
-    if len(text) > _CAND_MAX_CHARS:
-        for item in ranked:
-            item.pop("components", None)
-        text = json.dumps({"ranked": ranked, "discarded": dropped}, ensure_ascii=False)
-    while len(text) > _CAND_MAX_CHARS and dropped:
-        dropped = dropped[: len(dropped) // 2]
-        text = json.dumps({"ranked": ranked, "discarded": dropped}, ensure_ascii=False)
-    return text
+async def _metered_stream(t: _Turn, run: _Run, upstream: Any) -> AsyncIterator[bytes]:
+    """Passes the upstream bytes through; accounts once the stream ends."""
+    assert t.acct is not None and run.res is not None
+    entry, res, attempted = run.entry, run.res, run.attempted
+    buf = b""
+    completed = False
+    upstream_failed = False
+    try:
+        async for chunk in upstream.aiter_bytes():
+            buf += chunk
+            if len(buf) > 1_000_000:
+                buf = buf[-262_144:]  # only the tail matters (usage comes at the end)
+            yield chunk
+        completed = True
+    except httpx.HTTPError:
+        upstream_failed = True  # upstream error mid-stream ≠ client abort
+        raise
+    finally:
+        await upstream.aclose()
+        if completed:
+            t.acct.reconcile_with_usage(entry, last_stream_usage(buf))
+            t.record("ok", 200, entry, res, attempted)
+        else:
+            t.acct.release()
+            t.record("error" if upstream_failed else "client_abort", 200, entry, res, attempted)
+
+
+def _streaming_response(t: _Turn, run: _Run) -> StreamingResponse:
+    assert t.acct is not None and run.res is not None
+    return StreamingResponse(
+        _metered_stream(t, run, run.payload),
+        status_code=200,
+        media_type="text/event-stream",
+        headers={
+            "cache-control": "no-store",
+            REASONING_HEADER: run.res.effective,
+            **t.acct.cost_headers(run.entry, run.res),
+            **t.meta(run.attempted),
+        },
+    )
+
+
+async def _begin_turn(request: Request, started: float) -> _Turn | Response:
+    """Validation → routing → quota reservation → classification."""
+    platform = request.app.state.platform
+    handle, auth_error = _instance_handle(request)
+    if auth_error is not None:
+        return auth_error
+    parsed = await _read_request(request)
+    if isinstance(parsed, JSONResponse):
+        return parsed
+    body, reasoning_req = parsed
+    t = _route_request(request, platform, handle.user_id, body, reasoning_req, started)
+    if isinstance(t, Response):
+        return t
+    denied = _reserve_quota(t)
+    if denied is not None:
+        return denied
+    t.cls_result = _classify(platform, t.messages)
+    t.acct = TurnAccounting(
+        platform,
+        t.user_id,
+        est_in=t.est_in,
+        est_out=t.est_out,
+        est_usd=t.est_usd,
+        strategy=t.strategy,
+        session_id=t.session_id,
+        max_tokens=body.get("max_tokens"),
+        tier=t.signal.tier,
+    )
+    return t
+
+
+@router.post("/v1/chat/completions")
+async def chat_completions(request: Request) -> Response:
+    started = time.monotonic()
+    t = await _begin_turn(request, started)
+    if isinstance(t, Response):
+        return t
+    assert t.acct is not None
+    attempts = _plan_ladder(t)
+    if not attempts:  # only happens with a non-local primary under the local strategy
+        t.acct.release()
+        return _strategy_unconfigured(t.strategy, "no local model is available")
+    run = _Run(t.entry, attempts, attempts[0])
+    streamed = bool(t.body.get("stream"))
+    await (_run_streaming if streamed else _run_buffered)(t, run)
+    assert run.res is not None
+    t.remember(run.outcome(), run.res.effective)
+    failure = await _failure_response(t, run, streamed=streamed)
+    if failure is not None:
+        return failure
+    return _streaming_response(t, run) if streamed else _buffered_success(t, run)
 
 
 def _attempt_reasoning(
@@ -1647,35 +1675,3 @@ async def _open_once(
         await upstream.aclose()
         return "transport", None
     return "ok", _PrefetchedStream(upstream, it, first)
-
-
-class _PrefetchedStream:
-    """An open upstream stream whose first chunk was already read (TTFT probe):
-    replays it, then continues the same iterator. Quacks like the parts of
-    httpx.Response the metered stream uses."""
-
-    def __init__(self, upstream: httpx.Response, it: Any, first: bytes | None) -> None:
-        self._upstream = upstream
-        self._it = it
-        self._first = first
-        self.status_code = upstream.status_code
-        self.headers = upstream.headers
-
-    async def aiter_bytes(self) -> AsyncIterator[bytes]:
-        if self._first is not None:
-            yield self._first
-        async for chunk in self._it:
-            yield chunk
-
-    async def aclose(self) -> None:
-        await self._upstream.aclose()
-
-
-async def _drain(resp: httpx.Response) -> None:
-    """Consumes and closes an error response before retrying — returns the
-    connection to the pool instead of leaking the open stream."""
-    try:
-        await resp.aread()
-    except Exception:
-        pass
-    await resp.aclose()
