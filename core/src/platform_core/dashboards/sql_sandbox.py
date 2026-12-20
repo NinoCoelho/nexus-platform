@@ -47,6 +47,8 @@ import re
 import threading
 from typing import Any
 
+from ..duckdb_lock import lock_in_memory
+
 MAX_ROWS = 500
 TIMEOUT_S = 10.0
 MEMORY_LIMIT = "256MB"
@@ -90,15 +92,8 @@ def _load_tables(con: Any, tables: list[str]) -> str | None:
 
 
 def _lock(con: Any) -> None:
-    # Order matters: temp_directory is frozen by lock_configuration.
-    for stmt in (
-        "SET temp_directory=''",
-        "SET autoload_known_extensions=false",
-        "SET autoinstall_known_extensions=false",
-        "SET enable_external_access=false",
-        "SET lock_configuration=true",
-    ):
-        con.execute(stmt)
+    # Order matters: temp_directory is frozen by lock_configuration (see duckdb_lock).
+    lock_in_memory(con)
 
 
 def run_query(

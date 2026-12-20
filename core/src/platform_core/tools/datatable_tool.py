@@ -16,6 +16,7 @@ from typing import Any, Callable
 
 from .. import vault as vault_mod
 from ..agent.llm import ToolSpec
+from ..duckdb_lock import lock_in_memory
 
 DATATABLE_MANAGE_TOOL = ToolSpec(
     name="datatable_manage",
@@ -778,6 +779,7 @@ def _run_datatable_query(
                     f"INSERT INTO t ({col_list}) VALUES ({placeholders})",
                     tuples,
                 )
+        lock_in_memory(con)  # user SQL may only touch table ``t``
         return vault_csv.run_select(con, sql, limit=limit, summarize=summarize)
     finally:
         con.close()

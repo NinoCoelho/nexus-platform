@@ -26,6 +26,7 @@ from typing import Any
 import duckdb
 
 from . import home, vault
+from .duckdb_lock import lock_to_paths
 
 log = logging.getLogger(__name__)
 
@@ -419,6 +420,8 @@ def csv_query(
     con = _connect()
     try:
         _register(con, full)
+        # The view reads this CSV (or its parquet cache); nothing else on the host.
+        lock_to_paths(con, files=[full], directories=[home.csv_cache_dir()])
         payload = run_select(con, sql, limit=limit, fmt=fmt, summarize=summarize)
     finally:
         con.close()

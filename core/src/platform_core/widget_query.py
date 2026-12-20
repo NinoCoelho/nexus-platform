@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from . import vault, vault_datatable
+from .duckdb_lock import lock_to_paths
 
 _KIND_TO_DUCKDB = {
     "number": "DOUBLE",
@@ -190,6 +191,14 @@ def _materialize_tables(con: Any, tables: list[TableDef]) -> None:
         )
 
 
+def _lock_for(con: Any, tables: list[TableDef]) -> None:
+    """The SQL is user/agent text: leave only the CSVs these tables read reachable."""
+    from . import home, vault_csv
+
+    files = [vault_csv._resolve(t.csv_path) for t in tables if t.csv_path]
+    lock_to_paths(con, files=files, directories=[home.csv_cache_dir()])
+
+
 _SQL_LEAD_RE = re.compile(r"^\s*(SELECT|WITH)\b", re.IGNORECASE)
 
 
@@ -217,6 +226,7 @@ def execute_widget_query(
     con = duckdb.connect(database=":memory:")
     try:
         _materialize_tables(con, tables)
+        _lock_for(con, tables)
         wrapped = f"SELECT * FROM ({sql}) AS __wq LIMIT {limit + 1}"
         rel = con.execute(wrapped)
         col_names = [d[0] for d in rel.description]

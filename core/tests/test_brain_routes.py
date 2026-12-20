@@ -64,6 +64,19 @@ def test_rejects_bad_keys(mem: Path) -> None:
             asyncio.run(brain.pin(brain.KeyBody(key=k), True))
 
 
+def test_rejects_absolute_and_malformed_paths(mem: Path, tmp_path: Path) -> None:
+    """A leading "/" made ``Path(mem) / "/x.md"`` an absolute path outside the memory dir."""
+    outside = tmp_path / "outside.md"
+    outside.write_text("# secret", encoding="utf-8")
+    keys = (outside.with_suffix("").as_posix(), "/etc/hosts", "projects//nexus", "projects/", "/projects/nexus")
+    for k in keys:
+        for call in (brain.pin(brain.KeyBody(key=k), True), brain.forget(brain.KeyBody(key=k))):
+            with pytest.raises(HTTPException) as exc:
+                asyncio.run(call)
+            assert exc.value.status_code == 400
+    assert outside.read_text(encoding="utf-8") == "# secret"
+
+
 def test_preview_is_plain_and_tags_tolerate_nesting(mem: Path) -> None:
     (mem / "projects" / "x.md").write_text(
         '---\ntags: [["argus", "skills"]]\n---\n# Title\n## Section **strong** `cod`\n- item', encoding="utf-8")
