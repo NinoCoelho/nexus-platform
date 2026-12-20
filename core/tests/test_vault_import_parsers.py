@@ -129,8 +129,6 @@ def test_chatgpt_invalid_json_raises(tmp_path):
         p.parse_chatgpt(_w(tmp_path / "c.json", None, raw="{"))
 
 
-@pytest.mark.xfail(strict=True, reason="parse_chatgpt: `\"mapping\": null` -> mapping.get on None "
-                   "raises AttributeError instead of skipping the thread (vault_import_parsers.py:~150)")
 def test_chatgpt_null_mapping_is_tolerated(tmp_path):
     f = _w(tmp_path / "c.json", [_chatgpt_thread(mapping=None), _chatgpt_thread(id="ok")])
     assert [c.id for c in p.parse_chatgpt(f)] == ["ok"]

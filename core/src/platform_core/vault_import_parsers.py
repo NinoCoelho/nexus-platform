@@ -145,7 +145,9 @@ def parse_chatgpt(conversations_json_path: Path) -> list[ExportConversation]:
         title = thread.get("title") or "Untitled"
         created_at = _unix_to_iso(thread.get("create_time"))
         default_model = thread.get("default_model_slug", "")
-        mapping = thread.get("mapping", {})
+        mapping = thread.get("mapping")
+        if not isinstance(mapping, dict):
+            continue
         current_node = thread.get("current_node", "")
         chain: list[dict[str, Any]] = []
         visited: set[str] = set()
