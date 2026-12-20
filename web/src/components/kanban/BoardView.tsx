@@ -184,14 +184,14 @@ export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onB
                 <span className={`kb-count${over ? " kbx-over" : ""}`} title={m.wip ? t("kanban.lane.wipTitle", { n: m.wip }) : undefined}>
                   {filtering ? `${shown.length}/` : ""}{lane.cards.length}{m.wip ? ` / ${m.wip}` : ""}
                 </span>
+                <button type="button" className="kbx-icon kbx-lane-agent" aria-label={`${t("kanban.lane.configAria", { lane: lane.title })} — ${auto}`} title={auto} onClick={() => setDlg({ k: "lane", lane })}>
+                  {lane.bot ? <IconByName name={bot?.icon || "Bot"} size={16} color={bot?.color} />
+                    : lane.prompt ? <Settings2 size={16} color="var(--warning)" />
+                    : <UserRound size={16} />}
+                </button>
                 <span className="kbx-lane-tools">
                   <button type="button" className="kbx-icon" aria-label={t("kanban.lane.moveLeft", { lane: lane.title })} disabled={li === 0} onClick={() => dropLane(lane.id, li - 1)}>‹</button>
                   <button type="button" className="kbx-icon" aria-label={t("kanban.lane.moveRight", { lane: lane.title })} disabled={li === board.lanes.length - 1} onClick={() => dropLane(lane.id, li + 1)}>›</button>
-                  <button type="button" className="kbx-icon kbx-agent" aria-label={`${t("kanban.lane.configAria", { lane: lane.title })} — ${auto}`} title={auto} onClick={() => setDlg({ k: "lane", lane })}>
-                    {lane.bot ? <IconByName name={bot?.icon || "Bot"} size={16} color={bot?.color} />
-                      : lane.prompt ? <Settings2 size={16} color="var(--warning)" />
-                      : <UserRound size={16} />}
-                  </button>
                   <button type="button" className="kbx-icon" aria-label={t("kanban.lane.deleteAria", { lane: lane.title })} onClick={() => setDel({ k: "lane", lane })}>×</button>
                 </span>
               </h3>
