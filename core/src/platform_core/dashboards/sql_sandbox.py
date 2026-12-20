@@ -47,6 +47,8 @@ import re
 import threading
 from typing import Any
 
+from ..sql_util import quote_ident
+
 MAX_ROWS = 500
 TIMEOUT_S = 10.0
 MEMORY_LIMIT = "256MB"
@@ -57,10 +59,6 @@ _SELECT_RE = re.compile(r"^\s*(SELECT|WITH)\b", re.IGNORECASE)
 
 def _err(msg: str) -> dict[str, Any]:
     return {"error": msg, "columns": [], "rows": [], "row_count": 0}
-
-
-def _q(name: str) -> str:
-    return '"' + name.replace('"', '""') + '"'
 
 
 def _load_tables(con: Any, tables: list[str]) -> str | None:
@@ -78,13 +76,13 @@ def _load_tables(con: Any, tables: list[str]) -> str | None:
     for d in defs:
         if not d.csv_path:
             continue
-        name, tmp = _q(d.sql_name), _q(f"__m_{d.sql_name}")
+        name, tmp = quote_ident(d.sql_name), quote_ident(f"__m_{d.sql_name}")
         try:
             con.execute(f"CREATE TABLE {tmp} AS SELECT * FROM {name}")
         except Exception:  # noqa: BLE001 — unreadable CSV: its view was never created
             continue
         con.execute(f"DROP VIEW {name}")
-        con.execute(f"DROP VIEW IF EXISTS {_q(f'__{d.sql_name}_raw')}")
+        con.execute(f"DROP VIEW IF EXISTS {quote_ident(f'__{d.sql_name}_raw')}")
         con.execute(f"ALTER TABLE {tmp} RENAME TO {name}")
     return None
 

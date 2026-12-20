@@ -74,7 +74,7 @@ def _norm_path(path: str) -> str:
         try:
             p = p.relative_to(_vr())
         except ValueError:
-            pass
+            pass  # path is outside the vault: keep it as given
     return p.as_posix()
 
 

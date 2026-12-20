@@ -310,6 +310,7 @@ async def refresh_mcp_tools(
         try:
             tool_registry.unregister(name)
         except Exception:
+            log.debug("unregister of MCP tool %s failed", name, exc_info=True)
             pass
     # Discover new tools
     handlers = await manager.all_tool_handlers()
@@ -661,7 +662,7 @@ def start_mcp_server(
                 s.connect(("127.0.0.1", port))
                 return True
             except OSError:
-                return False
+                return False  # connection refused/unreachable means the port is not listening
 
     deadline = time.monotonic() + 10.0
     while time.monotonic() < deadline:

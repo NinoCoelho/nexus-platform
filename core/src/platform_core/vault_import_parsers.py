@@ -50,7 +50,7 @@ def detect_format(temp_dir: Path) -> str | None:
                 if "chat_messages" in first or "uuid" in first:
                     return "claude"
         except (json.JSONDecodeError, OSError, UnicodeDecodeError):
-            pass
+            pass  # not a readable JSON export: fall through to other format checks
         return None
 
     gemini_path = temp_dir / "Gemini.json"
@@ -68,7 +68,7 @@ def detect_format(temp_dir: Path) -> str | None:
             if isinstance(data, list) and data and isinstance(data[0], dict) and "chat_messages" in data[0]:
                 return "claude"
         except (json.JSONDecodeError, OSError, UnicodeDecodeError):
-            continue
+            continue  # not a readable JSON export: try the next candidate
     return None
 
 
@@ -90,7 +90,7 @@ def _unix_to_iso(ts: float | int | str | None) -> str:
     try:
         return datetime.fromtimestamp(float(ts), tz=timezone.utc).isoformat()
     except (ValueError, OSError, OverflowError):
-        return ""
+        return ""  # invalid timestamp: caller treats "" as unknown
 
 
 def _sanitize_filename(title: str, max_len: int = 80) -> str:

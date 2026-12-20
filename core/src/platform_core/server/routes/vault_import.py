@@ -78,7 +78,7 @@ def _cleanup_expired() -> None:
             try:
                 shutil.rmtree(info.temp_dir, ignore_errors=True)
             except Exception:
-                pass
+                pass  # best-effort temp-dir cleanup
 
 
 def _sanitize_zip_path(rel: str) -> str:
@@ -133,7 +133,7 @@ def _confine(candidate: Path, base: Path) -> Path | None:
     try:
         resolved.relative_to(base_real)
     except ValueError:
-        return None
+        return None  # path escapes base dir: rejected by returning None
     return resolved
 
 
@@ -197,6 +197,7 @@ def _find_csvs(nodes: list[dict[str, Any]], temp_dir: Path) -> list[dict[str, An
                         next(reader, None)
                     row_est = sum(1 for _ in f) + 6
             except Exception:
+                log.debug("CSV preview failed; returning without header/row estimate", exc_info=True)
                 pass
             csvs.append({
                 "path": n["path"],
@@ -245,8 +246,9 @@ def _detect_export_format(temp_dir: Path) -> dict[str, Any] | None:
                             if isinstance(item, dict) and "chat_messages" in item:
                                 count += 1
                 except Exception:
-                    continue
+                    continue  # not a readable JSON file: not counted
     except Exception:
+        log.debug("claude export scan failed; count may be incomplete", exc_info=True)
         pass
     return {"format": fmt, "conversation_count": count}
 
@@ -363,7 +365,7 @@ async def _analyze_csv_llm(
     try:
         return json.loads(raw)
     except json.JSONDecodeError:
-        return {"entities": [{"name": "DataTable", "fields": [{"name": h, "kind": "text"} for h in headers]}], "relationships": []}
+        return {"entities": [{"name": "DataTable", "fields": [{"name": h, "kind": "text"} for h in headers]}], "relationships": []}  # LLM reply is not JSON: use the default single-entity schema
 
 
 # ── Endpoints ──────────────────────────────────────────────────────────────
@@ -461,7 +463,7 @@ async def zip_cancel(import_id: str) -> dict[str, str]:
         try:
             shutil.rmtree(info.temp_dir, ignore_errors=True)
         except Exception:
-            pass
+            pass  # best-effort temp-dir cleanup
     return {"status": "cancelled"}
 
 
@@ -580,7 +582,7 @@ async def zip_import(request: Request) -> StreamingResponse:
             shutil.rmtree(temp_dir, ignore_errors=True)
             _active_imports.pop(import_id, None)
         except Exception:
-            pass
+            pass  # best-effort temp-dir cleanup
 
         yield _sse_event("done", {"stats": {"imported": imported, "processed": processed, "errors": errors}, "csv_apps": csv_apps})
 
@@ -816,7 +818,7 @@ async def csv_migrate(request: Request) -> StreamingResponse:
             if batch_id:
                 shutil.rmtree(_CSV_TEMP_BASE / batch_id, ignore_errors=True)
         except Exception:
-            pass
+            pass  # best-effort temp-dir cleanup
 
         yield _sse_event("done", {"stats": {"entities_created": len(entities), "rows_migrated": len(all_rows)}})
 
@@ -890,5 +892,5 @@ def _find_conversations_file(
                     if "chat_messages" in data[0] or "mapping" in data[0]:
                         return (rel, fp)
             except Exception:
-                continue
+                continue  # not a readable JSON export: try the next file
     return None

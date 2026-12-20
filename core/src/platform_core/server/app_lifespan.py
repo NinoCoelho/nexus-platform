@@ -16,6 +16,8 @@ from typing import Any
 
 from fastapi import FastAPI
 
+from ..aio_util import spawn_background
+
 log = logging.getLogger(__name__)
 
 
@@ -58,11 +60,11 @@ def _start_vault_cache_listener() -> asyncio.Task[None]:
                 try:
                     ev = await asyncio.wait_for(q.get(), timeout=30.0)
                 except TimeoutError:
-                    continue
+                    continue  # poll timeout: just wait again
                 if ev.get("type") in ("vault.indexed", "vault.removed"):
                     _inv_dt()
         except asyncio.CancelledError:
-            pass
+            pass  # normal shutdown
         finally:
             _eb.unsubscribe(q)
 
@@ -129,6 +131,7 @@ async def _startup_local_llm(mutable_state: dict[str, Any], agent: Any) -> None:
             from ..local_llm.binary_update import check_latest
             await asyncio.to_thread(check_latest)
         except Exception:
+            log.debug("binary update check failed", exc_info=True)
             pass
 
     if not skip_local_llm:
@@ -272,14 +275,14 @@ async def _startup_graphrag(graphrag_cfg: Any, nexus_cfg: Any) -> None:
             except Exception:
                 log.warning("[startup] builtin embedder prefetch failed", exc_info=True)
 
-        asyncio.create_task(_prefetch_builtin())
+        spawn_background(_prefetch_builtin(), name="prefetch-builtin-embedder", logger=log)
 
         try:
             import os as _os_prefetch
 
             if not _os_prefetch.environ.get("NEXUS_HEADLESS_BOOT"):
                 from ..tts.voice_setup import bootstrap_default_voices
-                asyncio.create_task(bootstrap_default_voices())
+                spawn_background(bootstrap_default_voices(), name="bootstrap-default-voices", logger=log)
             else:
                 log.info("[startup] piper voice prefetch skipped (NEXUS_HEADLESS_BOOT)")
         except Exception:
@@ -297,6 +300,7 @@ async def _startup_graphrag(graphrag_cfg: Any, nexus_cfg: Any) -> None:
             loop = asyncio.get_running_loop()
             loop.run_in_executor(None, _warm_list_caches)
         except Exception:
+            log.debug("could not schedule list-cache warmup", exc_info=True)
             pass
 
 
@@ -359,7 +363,7 @@ def _open_heartbeat_store(cls: Any, db_path: Path, label: str) -> Any:
                     try:
                         conn.close()
                     except Exception:
-                        pass
+                        pass  # closing on shutdown; connection may already be closed
                 _quarantine_db(db_path)
                 continue
             finally:
@@ -367,7 +371,7 @@ def _open_heartbeat_store(cls: Any, db_path: Path, label: str) -> Any:
                     try:
                         conn.close()
                     except Exception:
-                        pass
+                        pass  # closing on shutdown; connection may already be closed
 
         try:
             return cls(db_path)
@@ -463,6 +467,7 @@ def _startup_heartbeat_calendar(
                 if _found:
                     event_title = _found[0].title
             except Exception:
+                log.debug("calendar event title lookup failed", exc_info=True)
                 pass
             _log_id = log_store.log_fire(
                 heartbeat_id="calendar_trigger",
@@ -593,7 +598,7 @@ def _notice_orphan_workflows() -> None:
                 with open(p, encoding="utf-8") as fh:
                     head = fh.read(500)
             except Exception:
-                continue
+                continue  # unreadable file: skip it
             if head.startswith("---") and "workflow-plugin" in head:
                 orphans.append(p.relative_to(root).as_posix())
         if orphans:
