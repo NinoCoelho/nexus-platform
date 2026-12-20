@@ -202,6 +202,8 @@ export function AddMcpDialog({ open, draft, editing, onClose, onSaved }: {
 
   const picked = preview.filter((p) => p.pick && p.entry).length;
   const canSave = tab === "local" ? command.trim() !== "" : url.trim() !== "";
+  // hosted GitHub MCP: no dynamic OAuth registration — hint PAT/header only there.
+  const isGithub = /github/i.test(`${name} ${url}`);
 
   return (
     <Dialog
@@ -261,9 +263,13 @@ export function AddMcpDialog({ open, draft, editing, onClose, onSaved }: {
               </select>
             </label>
             {authMode === "oauth" && <p className="muted settings-help">{t("settings.mcp.oauthHelp")}</p>}
+            {authMode === "oauth" && isGithub && <p className="muted settings-help">{t("settings.mcp.oauthGithubNote")}</p>}
             {authMode === "header" && (
-              <Input label={t("settings.mcp.token")} help={t("settings.mcp.tokenHelp")} type="password" autoComplete="off"
-                value={token} onChange={(e) => setToken(e.target.value)} />
+              <>
+                <Input label={t("settings.mcp.token")} help={t("settings.mcp.tokenHelp")} type="password" autoComplete="off"
+                  value={token} onChange={(e) => setToken(e.target.value)} />
+                {isGithub && <p className="muted settings-help">{t("settings.mcp.tokenGithubHint")}</p>}
+              </>
             )}
             <div>
               <span className="muted">{t("settings.mcp.headers")}</span>

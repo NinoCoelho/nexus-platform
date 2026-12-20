@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 
 import pytest
@@ -168,6 +169,65 @@ async def test_oauth_start_then_callback(tmp_path, monkeypatch):
     assert await mcp_oauth.complete_flow("ST1", "the-code", None) == "gh"
     assert mcp_oauth.has_tokens("gh")
     assert not mcp_oauth._BY_STATE and not mcp_oauth._BY_NAME  # flow cleaned up
+
+
+def _exploding_client(boom: BaseException):
+    class ExplodingClient:
+        def __init__(self, config, auth=None):
+            pass
+
+        async def __aenter__(self):
+            raise boom
+
+        async def __aexit__(self, *a):
+            return None
+
+    return ExplodingClient
+
+
+async def test_start_flow_converts_sdk_base_exceptions_to_readable_errors(tmp_path, monkeypatch):
+    """A BaseExceptionGroup (anyio task groups) or CancelledError escaping the SDK
+    must surface as a readable RuntimeError — never as a raw BaseException."""
+    from mcp.client.auth import OAuthRegistrationError
+
+    from platform_core import mcp_lifecycle
+
+    monkeypatch.setattr(secrets, "SECRETS_PATH", tmp_path / "secrets.toml")
+    cfg = SimpleNamespace(url="https://example.com/mcp")
+    cases = [
+        (BaseExceptionGroup("oauth", [OAuthRegistrationError("Registration failed: 404")]), "Registration failed: 404"),
+        (asyncio.CancelledError(), "CancelledError"),
+    ]
+    for boom, expected in cases:
+        monkeypatch.setattr(mcp_lifecycle, "NexusMcpClient", _exploding_client(boom))
+        with pytest.raises(RuntimeError) as ei:
+            await mcp_oauth.start_flow("gh", cfg, "http://gw/api/mcp/oauth/callback")
+        assert expected in str(ei.value)
+        assert not mcp_oauth._BY_STATE and not mcp_oauth._BY_NAME  # flow cleaned up
+
+
+def test_oauth_start_route_answers_502_with_the_real_cause(env, monkeypatch):
+    """The Authorize button must get a readable 502 (detail carries the SDK
+    cause), never an opaque 500 from a leaked BaseExceptionGroup."""
+    from mcp.client.auth import OAuthRegistrationError
+
+    from platform_core import mcp_lifecycle
+
+    boom = BaseExceptionGroup("oauth", [OAuthRegistrationError("Registration failed: 404")])
+    monkeypatch.setattr(mcp_lifecycle, "NexusMcpClient", _exploding_client(boom))
+    env.put("/mcp/config/gh", json={**REMOTE, "auth": "oauth"})
+    r = env.post("/mcp/oauth/gh/start", json={"redirect_base": "http://gw"})
+    assert r.status_code == 502, r.text
+    assert "Registration failed: 404" in r.json()["detail"]
+
+
+def test_recommended_github_is_pat_header_not_oauth():
+    from platform_core.workflows.connectors import RECOMMENDED_MCP
+
+    gh = next(r for r in RECOMMENDED_MCP if r["id"] == "github")
+    # hosted GitHub MCP has no dynamic client registration: fine-grained PAT by header
+    assert gh["auth"] == "header"
+    assert "PAT" in gh["description"]
 
 
 async def test_noninteractive_provider_never_opens_a_browser(tmp_path, monkeypatch):

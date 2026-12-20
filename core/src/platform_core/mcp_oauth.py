@@ -207,7 +207,9 @@ async def start_flow(name: str, config: Any, redirect_uri: str) -> dict[str, Any
                 await client.list_tools()
         except BaseException as e:
             if not flow.url.done():
-                flow.url.set_exception(e if isinstance(e, Exception) else RuntimeError("cancelled"))
+                # A BaseException (BaseExceptionGroup/CancelledError) must never be
+                # stored on the future as-is: convert it to a readable Exception.
+                flow.url.set_exception(e if isinstance(e, Exception) else RuntimeError(_describe(e)))
             raise
         finally:
             _drop(flow)
@@ -219,12 +221,22 @@ async def start_flow(name: str, config: Any, redirect_uri: str) -> dict[str, Any
     done, _ = await asyncio.wait({waiter, flow.task}, return_when=asyncio.FIRST_COMPLETED, timeout=60)
     if flow.url.done() and not flow.url.cancelled() and flow.url.exception() is None:
         return {"authorization_url": flow.url.result()}
-    if flow.task in done and flow.task.exception() is None:
+    if flow.task in done and not flow.task.cancelled() and flow.task.exception() is None:
         return {"authorized": True}  # existing tokens were still good
+    # Failed or timed out: capture the cause, then consume every pending future
+    # silently (gather with return_exceptions) so neither a BaseException nor a
+    # "never retrieved" warning can escape — callers always get a RuntimeError.
+    err = flow.url.exception() if flow.url.done() and not flow.url.cancelled() else None
+    waiter.cancel()
     flow.task.cancel()
     _drop(flow)
-    err = flow.task.exception() if flow.task.done() and not flow.task.cancelled() else None
-    raise RuntimeError(_describe(err) if err else "timed out waiting for the authorization URL")
+    await asyncio.gather(waiter, flow.task, return_exceptions=True)
+    if flow.url.done() and not flow.url.cancelled():
+        flow.url.exception()  # mark retrieved
+    if err is None and flow.task.done() and not flow.task.cancelled():
+        err = flow.task.exception()
+    msg = _describe(err) if err else "timed out waiting for the authorization URL"
+    raise RuntimeError(msg) from err
 
 
 def _describe(e: BaseException) -> str:

@@ -491,9 +491,13 @@ async def oauth_start(name: str, request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail="server is not configured for oauth")
     try:
         return await start_flow(name, server_config_from_entry(name, entry), f"{base}/api/mcp/oauth/callback")
-    except Exception as e:  # noqa: BLE001
+    except (SystemExit, KeyboardInterrupt):
+        raise
+    except BaseException as e:  # noqa: BLE001
+        # Safety net: a CancelledError/BaseExceptionGroup from the SDK must reach the
+        # UI as a readable 502, never as an opaque 500. Control flow still propagates.
         log.warning("[mcp] oauth start failed for %r: %s", name, e)
-        raise HTTPException(status_code=502, detail=str(e)) from e
+        raise HTTPException(status_code=502, detail=str(e) or type(e).__name__) from e
 
 
 def _callback_page(ok: bool, name: str, error: str = "") -> HTMLResponse:
@@ -524,8 +528,12 @@ async def oauth_callback(
         name = await complete_flow(state, code, error)
     except KeyError:
         return _callback_page(False, "", "unknown or expired authorization request")
-    except Exception as e:  # noqa: BLE001
-        return _callback_page(False, "", str(e))
+    except (SystemExit, KeyboardInterrupt):
+        raise
+    except BaseException as e:  # noqa: BLE001
+        # Same safety net as oauth_start: readable failure, no swallowed control flow.
+        log.warning("[mcp] oauth callback failed: %s", e)
+        return _callback_page(False, "", str(e) or type(e).__name__)
 
     # Tokens are stored: bring the server online in the live manager.
     try:
