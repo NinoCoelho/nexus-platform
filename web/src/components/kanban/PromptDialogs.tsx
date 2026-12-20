@@ -4,6 +4,7 @@
 // Commercial use requires a separate license.
 
 import { useEffect, useState } from "react";
+import { ChevronDown, UserRound } from "lucide-react";
 import { Button } from "../Button";
 import { Input } from "../Input";
 import { Dialog } from "../ui";
@@ -11,7 +12,7 @@ import { api } from "../../api";
 import { errorMessage, useT } from "../../i18n";
 import { kanban, type Board, type Lane } from "./api";
 import { LANE_COLORS, colorLabel, type LaneMeta } from "./meta";
-import type { BotItem } from "../chat/bots";
+import { IconByName, type BotItem } from "../chat/bots";
 
 /** Board prompt: context common to all card agent runs, plus renaming the board. */
 /** Safe file name derived from the title (same folder); null if it can't be derived. */
@@ -108,6 +109,7 @@ export function LaneDialog({ boardPath, lane, meta, onClose, onSaved }: {
   const [model, setModel] = useState(lane.model ?? "");
   const [bot, setBot] = useState(lane.bot ?? "");
   const [bots, setBots] = useState<BotItem[]>([]);
+  const [botOpen, setBotOpen] = useState(false);
   const [wip, setWip] = useState(meta.wip ? String(meta.wip) : "");
   const [color, setColor] = useState(meta.color ?? "");
   const [models, setModels] = useState<string[]>([]);
@@ -154,6 +156,9 @@ export function LaneDialog({ boardPath, lane, meta, onClose, onSaved }: {
     void navigator.clipboard.writeText(hook.url).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1800); }).catch(() => {});
   };
 
+  const selectedBot = bots.find((b) => b.handle === bot) ?? null;
+  const botIcon = (b: BotItem) => <IconByName name={b.icon || "Sparkles"} size={16} color={b.color || "#6d4acb"} />;
+
   return (
     <Dialog open wide title={t("kanban.dialog.laneTitle", { title: lane.title })} onClose={onClose} actions={
       <>
@@ -169,12 +174,15 @@ export function LaneDialog({ boardPath, lane, meta, onClose, onSaved }: {
             <span>{t("kanban.dialog.wip")}</span>
             <input className="input" type="number" min={1} placeholder={t("kanban.dialog.noLimit")} value={wip} onChange={(e) => setWip(e.target.value)} />
           </label>
-          <label className="kbx-field">
+          <div className="kbx-field">
             <span>{t("kanban.dialog.color")}</span>
-            <select className="input" value={color} onChange={(e) => setColor(e.target.value)}>
-              {LANE_COLORS.map((c) => <option key={c} value={c}>{colorLabel(c)}</option>)}
-            </select>
-          </label>
+            <div className="kbx-swatch-row" role="group" aria-label={t("kanban.dialog.color")}>
+              {LANE_COLORS.map((c) => (
+                <button type="button" key={c || "none"} className={`kbx-swatch${c ? ` c-${c}` : " c-none"}`}
+                  aria-pressed={color === c} title={colorLabel(c)} onClick={() => setColor(c)} />
+              ))}
+            </div>
+          </div>
         </div>
         <p className="kbx-help">{t("kanban.dialog.wipHelp")}</p>
 
@@ -195,14 +203,53 @@ export function LaneDialog({ boardPath, lane, meta, onClose, onSaved }: {
             <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder={t("kanban.dialog.modelPlaceholder")} />
           )}
         </label>
-        <label className="kbx-field">
+        <div className="kbx-field">
           <span>{t("kanban.dialog.bot")}</span>
-          <select className="input" value={bot} onChange={(e) => setBot(e.target.value)}>
-            <option value="">{t("kanban.dialog.botDefault")}</option>
-            {bot && !bots.some((b) => b.handle === bot) && <option value={bot}>{bot}</option>}
-            {bots.map((b) => <option key={b.id} value={b.handle}>{b.name}</option>)}
-          </select>
-        </label>
+          <div className="kbx-botpick">
+            <button type="button" className="kbx-botpick-btn" aria-haspopup="listbox" aria-expanded={botOpen}
+              title={t("kanban.dialog.bot")} onClick={() => setBotOpen(!botOpen)}>
+              {selectedBot ? botIcon(selectedBot) : <UserRound size={16} aria-hidden />}
+              <span className="kbx-botpick-name">
+                {selectedBot ? selectedBot.name : bot.trim() || t("kanban.dialog.botDefault")}
+              </span>
+              <ChevronDown size={15} aria-hidden />
+            </button>
+            {botOpen && (
+              <>
+                <div className="kbx-botpick-scrim" onMouseDown={() => setBotOpen(false)} />
+                <div className="kbx-botpick-pop" role="listbox">
+                  <button type="button" className={`kbx-botpick-item${!bot ? " active" : ""}`} role="option"
+                    aria-selected={!bot} onClick={() => { setBot(""); setBotOpen(false); }}>
+                    <UserRound size={16} aria-hidden />
+                    <span className="kbx-botpick-meta">
+                      <span className="kbx-botpick-label">{t("kanban.dialog.botDefault")}</span>
+                    </span>
+                  </button>
+                  {!selectedBot && bot.trim() && (
+                    <button type="button" className="kbx-botpick-item active" role="option" aria-selected
+                      onClick={() => setBotOpen(false)}>
+                      <UserRound size={16} aria-hidden />
+                      <span className="kbx-botpick-meta">
+                        <span className="kbx-botpick-label">{bot}</span>
+                      </span>
+                    </button>
+                  )}
+                  {bots.map((b) => (
+                    <button type="button" key={b.id} className={`kbx-botpick-item${b.handle === bot ? " active" : ""}`}
+                      role="option" aria-selected={b.handle === bot}
+                      onClick={() => { setBot(b.handle); setBotOpen(false); }}>
+                      {botIcon(b)}
+                      <span className="kbx-botpick-meta">
+                        <span className="kbx-botpick-label">{b.name}</span>
+                        <span className="kbx-botpick-handle">{b.handle}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
         <p className="kbx-help">{t("kanban.dialog.automationHelp")}</p>
 
         <div className="kbx-hook">
