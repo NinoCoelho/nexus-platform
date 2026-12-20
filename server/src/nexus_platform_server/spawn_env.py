@@ -65,6 +65,7 @@ def build_worker_env(
     _apply_capabilities(env, config, store, user_id, user, satellite_status)
     _apply_credentials(env, config, store, user_id)
     _apply_connections(env, config, store, user_id)
+    _apply_shared_mounts(env, config, store, user_id)
     _apply_model_caps(env, config, store, user)
     return env
 
@@ -335,3 +336,18 @@ def _apply_connections(env: dict[str, str], config: Any, store: Any, user_id: st
             env.pop(CONNECTIONS_ENV, None)
     except Exception:
         log.exception("connections: spawn injection failed (user %s)", user_id)
+def _apply_shared_mounts(env: dict[str, str], config: Any, store: Any, user_id: str) -> None:
+    """Shared folders the user may reach (memory-only overlay; the gateway owns the ACL)."""
+    from . import shared_folders as SF
+
+    try:
+        user = store.get_user(user_id)
+        overlay = SF.mount_overlay(config.data_dir, store, user) if user else {}
+        if overlay:
+            env[SF.MOUNTS_ENV] = json.dumps(overlay)
+        else:
+            env.pop(SF.MOUNTS_ENV, None)
+    except Exception:
+        log.exception("shared folders: spawn injection failed (user %s)", user_id)
+
+

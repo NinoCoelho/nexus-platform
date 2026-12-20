@@ -163,6 +163,39 @@ class WorkerSupervisor:
         except Exception:
             log.exception("connections: failed to sync the worker (user %s)", handle.user_id)
 
+    def _shared_overlay(self, user_id: str) -> dict[str, dict[str, str]] | None:
+        from . import shared_folders as SF
+
+        user = self._store.get_user(user_id)
+        if user is None:
+            return None
+        return SF.mount_overlay(self._config.data_dir, self._store, user)
+
+    async def _reconcile_shared_mounts(self, handle: WorkerHandle) -> None:
+        """Pushes the shared-folder mounts when the user's grants changed (memory-only, best-effort)."""
+        from . import shared_folders as SF
+
+        try:
+            overlay = self._shared_overlay(handle.user_id)
+            if overlay is None:
+                return
+            fp = SF.fingerprint(overlay)
+            if fp == handle.shared_fingerprint:
+                return
+            resp = await handle.client.put("/internal/shared-mounts", json={"mounts": overlay}, timeout=30.0)
+            if resp.status_code == 200:
+                handle.shared_fingerprint = fp
+            else:
+                log.warning("shared mounts: push failed (user %s): HTTP %s", handle.user_id, resp.status_code)
+        except Exception:
+            log.exception("shared mounts: failed to sync the worker (user %s)", handle.user_id)
+
+    async def resync_shared_mounts(self) -> None:
+        """A grant changed: re-sync every live worker now (fingerprints skip the unaffected)."""
+        for handle in list(self._workers.values()):
+            if handle.ready and handle.proc.poll() is None:
+                await self._reconcile_shared_mounts(handle)
+
     async def resync_connections(self) -> None:
         """Admin changed a connection/grant: re-sync every live worker now."""
         for handle in list(self._workers.values()):
@@ -184,6 +217,7 @@ class WorkerSupervisor:
         if handle and handle.ready and handle.proc.poll() is None:
             await self._reconcile_credentials(handle)
             await self._reconcile_connections(handle)
+            await self._reconcile_shared_mounts(handle)
             return handle
         lock = self._locks.setdefault(user_id, asyncio.Lock())
         async with lock:  # single-flight per user_id
@@ -245,6 +279,10 @@ class WorkerSupervisor:
         # before the env: if something changes during the spawn, the next ensure() reconciles
         cred_fp = self._cred_fingerprint(user_id)
         conn_fp = self._conn_fingerprint(user_id)
+        from . import shared_folders as _SF
+
+        _shared = self._shared_overlay(user_id)
+        shared_fp = _SF.fingerprint(_shared) if _shared is not None else None
         env = build_worker_env(
             self._config,
             self._store,
@@ -275,6 +313,7 @@ class WorkerSupervisor:
             started_at=time.monotonic(),
             cred_fingerprint=cred_fp,
             conn_fingerprint=conn_fp,
+            shared_fingerprint=shared_fp,
         )
         self._workers[user_id] = handle
         try:

@@ -42,6 +42,8 @@ class WorkerHandle:
     cred_fingerprint: str | None = None
     # same idea for the admin-defined connections overlay (ids + updated_at of the entitled set).
     conn_fingerprint: str | None = None
+    # shared-folder mounts (name -> path/role) the worker holds in memory.
+    shared_fingerprint: str | None = None
 
 
 def make_client(uds_path: str) -> httpx.AsyncClient:

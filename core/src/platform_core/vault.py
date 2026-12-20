@@ -17,6 +17,7 @@ from typing import Any
 import yaml
 
 from . import home as _home
+from . import shared_mounts as _shared
 
 _MAX_SIZE = 1 * 1024 * 1024  # 1 MiB — text writes
 _MAX_BINARY_SIZE = 32 * 1024 * 1024  # 32 MiB — images/audio/pdf attachments
@@ -52,6 +53,10 @@ def normalize_rel(rel: str) -> str:
 def _safe_resolve(rel: str, root: Path) -> Path:
     """Resolve rel path under root; raise ValueError if it escapes."""
     rel = normalize_rel(rel)
+    if root == _vault_root():
+        mounted = _shared.resolve(rel)
+        if mounted is not None:
+            return mounted
     resolved = Path(os.path.realpath(root / rel))
     root_real = Path(os.path.realpath(root))
     try:
@@ -66,7 +71,7 @@ def list_tree() -> list[Entry]:
     root_real = Path(os.path.realpath(root))
     entries: list[Entry] = []
 
-    def _walk(d: Path) -> None:
+    def _walk(d: Path, base: Path, prefix: str) -> None:
         try:
             children = sorted(d.iterdir())
         except PermissionError:
@@ -76,15 +81,26 @@ def list_tree() -> list[Entry]:
                 continue
             if child.name in _SKIP_DIRS:
                 continue
-            rel = child.relative_to(root_real).as_posix()
+            rel = prefix + child.relative_to(base).as_posix()
             if child.is_dir() and not child.is_symlink():
                 entries.append(Entry(path=rel, type="dir"))
-                _walk(child)
+                _walk(child, base, prefix)
             elif child.is_file():
                 stat = child.stat()
                 entries.append(Entry(path=rel, type="file", size=stat.st_size, mtime=stat.st_mtime))
 
-    _walk(root_real)
+    _walk(root_real, root_real, "")
+    # Shared folders granted by the gateway appear under ``Shared/<name>/``.
+    live = _shared.mounts()
+    if live:
+        if not any(e.path == _shared.PREFIX for e in entries):
+            entries.append(Entry(path=_shared.PREFIX, type="dir"))
+        for name, spec in sorted(live.items()):
+            base = Path(os.path.realpath(spec["path"]))
+            if not base.is_dir():
+                continue
+            entries.append(Entry(path=f"{_shared.PREFIX}/{name}", type="dir"))
+            _walk(base, base, f"{_shared.PREFIX}/{name}/")
     return entries
 
 
@@ -247,15 +263,33 @@ def _plan_mode_guard(*rel_paths: str) -> None:
         )
 
 
+def _check_shared_write(*rels: str, allow_root: bool = False) -> None:
+    """Role check for mounted shared folders, plus: refuse to CREATE content under
+    ``Shared/<name>/`` when ``<name>`` is not mounted and not already a personal folder.
+    Otherwise a skill writing to a shared folder it lost (or never had) access to would
+    silently land in the user's private vault and look shared."""
+    _shared.assert_writable(*rels, allow_root=allow_root)
+    for rel in rels:
+        parts = rel.split("/")
+        if len(parts) >= 2 and parts[0] == _shared.PREFIX and _shared.split(rel) is None:
+            if not (_vault_root() / _shared.PREFIX / parts[1]).exists():
+                raise PermissionError(
+                    f"no access to shared folder {parts[1]!r}: it is not shared with you. "
+                    "Use the shared_folder tool (action=request_access) to ask its owner."
+                )
+
+
 def assert_vault_writable(*rel_paths: str) -> None:
     """Public plan-mode check for writers that bypass :func:`write_file`
     (direct ``write_text`` into the vault). Raises ``ReservedPathError`` in
     plan mode for anything outside ``plans/``; no-op otherwise."""
     _plan_mode_guard(*rel_paths)
+    _check_shared_write(*(normalize_rel(r) for r in rel_paths))
 
 
 def write_file(rel_path: str, content: str) -> None:
     _plan_mode_guard(rel_path)
+    _check_shared_write(normalize_rel(rel_path))
     if len(content.encode("utf-8", errors="replace")) > _MAX_SIZE:
         raise ValueError("content exceeds 1 MiB limit")
     root = _vault_root()
@@ -283,7 +317,8 @@ def write_file(rel_path: str, content: str) -> None:
     _post_write_hooks(rel_path, content)
     try:
         from . import vault_history
-        vault_history.record([rel_path], f"write: {rel_path}")
+        if _shared.split(normalize_rel(rel_path)) is None:  # shared files live outside this home's git
+            vault_history.record([rel_path], f"write: {rel_path}")
     except Exception:
         import logging
         logging.getLogger(__name__).warning("vault_history: record failed", exc_info=True)
@@ -378,6 +413,7 @@ def _post_remove_hooks(rel_paths: list[str]) -> None:
 
 def delete(rel_path: str, recursive: bool = False) -> None:
     _plan_mode_guard(rel_path)
+    _check_shared_write(normalize_rel(rel_path))
     import shutil
     root = _vault_root()
     full = _safe_resolve(rel_path, root)
@@ -388,9 +424,13 @@ def delete(rel_path: str, recursive: bool = False) -> None:
     elif full.is_dir():
         if recursive:
             root_real = Path(os.path.realpath(root))
+            shared_base = normalize_rel(rel_path).rstrip("/") if _shared.split(normalize_rel(rel_path)) else None
             for sub in full.rglob("*"):
                 if sub.is_file():
-                    removed_rel.append(sub.relative_to(root_real).as_posix())
+                    if shared_base is not None:
+                        removed_rel.append(f"{shared_base}/{sub.relative_to(full).as_posix()}")
+                    else:
+                        removed_rel.append(sub.relative_to(root_real).as_posix())
             shutil.rmtree(full)
         else:
             full.rmdir()  # raises if non-empty
@@ -401,7 +441,8 @@ def delete(rel_path: str, recursive: bool = False) -> None:
         from . import vault_history
         # delete may have removed a folder + many files; staging -A captures
         # the whole change set in one commit.
-        vault_history.record([], f"delete: {rel_path}")
+        if _shared.split(normalize_rel(rel_path)) is None:
+            vault_history.record([], f"delete: {rel_path}")
     except Exception:
         import logging
         logging.getLogger(__name__).warning("vault_history: record failed", exc_info=True)
@@ -409,6 +450,7 @@ def delete(rel_path: str, recursive: bool = False) -> None:
 
 def move(from_path: str, to_path: str) -> None:
     _plan_mode_guard(from_path, to_path)
+    _check_shared_write(normalize_rel(from_path), normalize_rel(to_path))
     root = _vault_root()
     src = _safe_resolve(from_path, root)
     dst = _safe_resolve(to_path, root)
@@ -460,6 +502,7 @@ def move(from_path: str, to_path: str) -> None:
 
 def write_file_bytes(rel_path: str, data: bytes) -> None:
     _plan_mode_guard(rel_path)
+    _check_shared_write(normalize_rel(rel_path))
     if len(data) > _MAX_BINARY_SIZE:
         raise ValueError(
             f"content exceeds {_MAX_BINARY_SIZE // (1024 * 1024)} MiB limit"
@@ -485,7 +528,8 @@ def write_file_bytes(rel_path: str, data: bytes) -> None:
         pass
     try:
         from . import vault_history
-        vault_history.record([rel_path], f"write: {rel_path}")
+        if _shared.split(normalize_rel(rel_path)) is None:  # shared files live outside this home's git
+            vault_history.record([rel_path], f"write: {rel_path}")
     except Exception:
         import logging
         logging.getLogger(__name__).warning("vault_history: record failed", exc_info=True)
@@ -493,6 +537,7 @@ def write_file_bytes(rel_path: str, data: bytes) -> None:
 
 def create_folder(rel_path: str) -> None:
     _plan_mode_guard(rel_path)
+    _check_shared_write(normalize_rel(rel_path), allow_root=True)
     root = _vault_root()
     full = _safe_resolve(rel_path, root)
     full.mkdir(parents=True, exist_ok=True)

@@ -161,6 +161,10 @@ async def proxy_to_worker(path: str, request: Request):
     supervisor = platform.supervisor
     if _path_is_ambiguous(path):
         return JSONResponse({"detail": "invalid path"}, status_code=400)
+    # ``/internal/*`` on the worker is the gateway's own control plane (connections overlay,
+    # shared-folder mounts, credentials): it has no auth of its own, so a user must never reach it.
+    if path.split("/", 1)[0].lower() == "internal":
+        return JSONResponse({"detail": "not found"}, status_code=404)
     # Body limit BEFORE waking the worker: Content-Length first,
     # and the streamed read enforces it (the client may lie about/omit the header).
     declared = request.headers.get("content-length", "")

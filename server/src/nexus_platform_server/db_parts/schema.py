@@ -205,6 +205,24 @@ CREATE TRIGGER IF NOT EXISTS offboard_audit_no_update BEFORE UPDATE ON offboard_
 BEGIN SELECT RAISE(ABORT, 'offboard_audit is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS offboard_audit_no_delete BEFORE DELETE ON offboard_audit
 BEGIN SELECT RAISE(ABORT, 'offboard_audit is append-only'); END;
+CREATE TABLE IF NOT EXISTS shared_folders(
+  id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL COLLATE NOCASE,
+  owner_user_id TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS shared_folder_grants(
+  folder_id TEXT NOT NULL, subject_type TEXT NOT NULL, subject_id TEXT NOT NULL,
+  role TEXT NOT NULL, granted_by TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
+  PRIMARY KEY(folder_id, subject_type, subject_id)
+);
+CREATE TABLE IF NOT EXISTS shared_folder_audit(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, actor TEXT NOT NULL,
+  folder_id TEXT NOT NULL, action TEXT NOT NULL, detail_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS ix_shared_folder_audit_folder ON shared_folder_audit(folder_id, id);
+CREATE TRIGGER IF NOT EXISTS shared_folder_audit_no_update BEFORE UPDATE ON shared_folder_audit
+BEGIN SELECT RAISE(ABORT, 'shared_folder_audit is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS shared_folder_audit_no_delete BEFORE DELETE ON shared_folder_audit
+BEGIN SELECT RAISE(ABORT, 'shared_folder_audit is append-only'); END;
 CREATE TABLE IF NOT EXISTS published_dashboards(
   slug TEXT PRIMARY KEY, owner_user_id TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
   access TEXT NOT NULL DEFAULT 'private',
