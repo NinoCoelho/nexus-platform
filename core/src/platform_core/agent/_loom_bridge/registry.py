@@ -10,6 +10,7 @@ from __future__ import annotations
 import inspect
 import json
 import logging
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from loom.tools.base import ToolHandler, ToolResult
@@ -45,6 +46,7 @@ class _SimpleToolHandler(ToolHandler):
         return ToolResult(text=text)
 
 
+@dataclass(eq=False)
 class AgentHandlers:
     """Mutable holder for late-bound HITL handlers.
 
@@ -54,120 +56,62 @@ class AgentHandlers:
     closures see the new value without a registry rebuild.
     """
 
-    def __init__(
-        self,
-        ask_user: Any | None = None,
-        terminal: Any | None = None,
-        dispatcher: Any | None = None,
-        subagent_runner: Any | None = None,
-        delegate_job_tracker: Any | None = None,
-        delegate_publish: Any | None = None,
-        delegate_on_complete: Any | None = None,
-        notify_user: Any | None = None,
-        hb_manager_getter: Any | None = None,
-        page: Any | None = None,
-        site_credentials: Any | None = None,
-        coordinator_getter: Any | None = None,
-        browser: Any | None = None,
-        workflow_service_getter: Any | None = None,
-        dashboard_service_getter: Any | None = None,
-        dashboard_publisher_getter: Any | None = None,
-        bot_consult_runner: Any | None = None,
-    ) -> None:
-        self.ask_user = ask_user
-        self.terminal = terminal
-        self.notify_user = notify_user
-        self.dispatcher = dispatcher
-        self.subagent_runner = subagent_runner
-        self.bot_consult_runner = bot_consult_runner
-        self.delegate_job_tracker = delegate_job_tracker
-        self.delegate_publish = delegate_publish
-        self.delegate_on_complete = delegate_on_complete
-        self.hb_manager_getter = hb_manager_getter
-        self.page = page
-        self.site_credentials = site_credentials
-        self.coordinator_getter = coordinator_getter
-        self.browser = browser
-        self.workflow_service_getter = workflow_service_getter
-        self.dashboard_service_getter = dashboard_service_getter
-        self.dashboard_publisher_getter = dashboard_publisher_getter
+    ask_user: Any | None = None
+    terminal: Any | None = None
+    dispatcher: Any | None = None
+    subagent_runner: Any | None = None
+    delegate_job_tracker: Any | None = None
+    delegate_publish: Any | None = None
+    delegate_on_complete: Any | None = None
+    notify_user: Any | None = None
+    hb_manager_getter: Any | None = None
+    page: Any | None = None
+    site_credentials: Any | None = None
+    coordinator_getter: Any | None = None
+    browser: Any | None = None
+    workflow_service_getter: Any | None = None
+    dashboard_service_getter: Any | None = None
+    dashboard_publisher_getter: Any | None = None
+    bot_consult_runner: Any | None = None
 
 
-def build_tool_registry(
-    *,
-    skill_registry: Any,
-    handlers: AgentHandlers,
-    search_cfg: Any | None = None,
-    scrape_cfg: Any | None = None,
-    browser_cfg: Any | None = None,
-    home: "AgentHome | None" = None,
-    permissions: "AgentPermissions | None" = None,
-    tool_allowlist: set[str] | None = None,
-) -> ToolRegistry:
-    """Build a loom ToolRegistry populated with all Nexus tools.
+@dataclass(frozen=True)
+class _RegistryContext:
+    """Everything the per-group registration helpers need (internal)."""
 
-    HITL handler closures read from ``handlers`` at dispatch time, so
-    late-binding by the server (setting ``handlers.ask_user`` after
-    registry construction) takes effect on the next tool call.
+    skill_registry: Any
+    handlers: AgentHandlers
+    search_cfg: Any | None = None
+    scrape_cfg: Any | None = None
+    browser_cfg: Any | None = None
+    home: "AgentHome | None" = None
+    permissions: "AgentPermissions | None" = None
 
-    ``tool_allowlist`` restricts the result to those tool names (``None`` =
-    everything). Used by the coordinator sweep, whose read-only digest needs
-    inspection and vault reads but was paying for all ~15K tokens of tool
-    schemas on every one of its iterations.
-    """
-    from platform_core.agent.ask_user_tool import ASK_USER_TOOL, parse_parked_sentinel
+
+def _not_wired(label: str) -> str:
+    return f'{{"ok": false, "error": "{label} unavailable: handler not wired"}}'
+
+
+def _late_bound_invoke(handlers: AgentHandlers, attr: str, label: str) -> Any:
+    """Tool fn delegating to ``handlers.<attr>.invoke`` resolved at dispatch time."""
+
+    async def _fn(args: dict) -> str:
+        h = getattr(handlers, attr)
+        if h is None:
+            return _not_wired(label)
+        return await h.invoke(args)
+
+    return _fn
+
+
+def _register_state_and_skill_tools(registry: ToolRegistry, ctx: _RegistryContext) -> None:
     from platform_core.agent.loop import SKILL_MANAGE_TOOL
-    from platform_core.agent.notify_user_tool import NOTIFY_USER_TOOL
-    from platform_core.agent.page_tool import PAGE_TOOL
-    from platform_core.agent.site_credentials_tool import SITE_CREDENTIALS_TOOL
     from platform_core.skills.manager import SkillManager
-    from platform_core.tools.acp_call import ACP_CALL_TOOL, acp_call, acp_is_configured
-    from platform_core.tools.calendar_tool import CALENDAR_MANAGE_TOOL, handle_calendar_tool
-    from platform_core.tools.context_tool import (
-        CONTEXT_STATUS_TOOL,
-        handle_context_status,
-    )
-    from platform_core.tools.csv_tool import CSV_TOOL, handle_csv_tool
-    from platform_core.tools.dashboard_tool import DASHBOARD_MANAGE_TOOL, handle_dashboard_tool
-    from platform_core.tools.datatable_tool import DATATABLE_MANAGE_TOOL, handle_datatable_tool
-    from platform_core.tools.dispatch_card_tool import DISPATCH_CARD_TOOL, handle_dispatch_card_tool
-    from platform_core.tools.heartbeat_tool import HEARTBEAT_MANAGE_TOOL, handle_heartbeat_manage_tool
-    from platform_core.tools.workflow_tool import WORKFLOW_MANAGE_TOOL, handle_workflow_manage_tool
-    from platform_core.tools.dashboard_publish_tool import (
-        DASHBOARD_PUBLISH_MANAGE_TOOL,
-        handle_dashboard_publish_manage_tool,
-    )
-    from platform_core.tools.history_recall_tool import HISTORY_RECALL_TOOL, handle_history_recall
-    from platform_core.tools.http_call import HTTP_CALL_TOOL, HttpCallHandler
-    from platform_core.tools.team_package import TEAM_PACKAGE_TOOL, handle_team_package
-    from platform_core.tools.kanban_query_tool import KANBAN_QUERY_TOOL, handle_kanban_query_tool
-    from platform_core.tools.kanban_tool import KANBAN_MANAGE_TOOL, handle_kanban_tool
-    from platform_core.tools.plan_tool import PLAN_TOOL, handle_plan_tool
-    from platform_core.tools.memory_tool import MEMORY_READ_TOOL, MEMORY_WRITE_TOOL, MemoryHandler
-    from platform_core.tools.nexus_kb import NEXUS_KB_TOOL, handle_nexus_kb_search
-    from platform_core.tools.ocr_tool import OCR_IMAGE_TOOL, handle_ocr_image_tool
-    from platform_core.tools.ontology_tool import ONTOLOGY_MANAGE_TOOL, make_ontology_handler
-    from platform_core.tools.show_dashboard_widget_tool import (
-        SHOW_DASHBOARD_WIDGET_TOOL,
-        handle_show_dashboard_widget,
-    )
-    from platform_core.tools.show_data_table_tool import SHOW_DATA_TABLE_TOOL, handle_show_data_table
-    from platform_core.tools.show_kanban_tool import SHOW_KANBAN_TOOL, handle_show_kanban
     from platform_core.tools.state_tool import STATE_TOOLS, StateToolHandler
-    from platform_core.tools.vault_tool import VAULT_SEMANTIC_SEARCH_TOOL, VAULT_TOOLS, handle_vault_tool
-    from platform_core.tools.visualize_tool import VISUALIZE_TABLE_TOOL, handle_visualize_tool
-    from platform_core.tools.workspace_transfer_tool import (
-        WORKSPACE_TRANSFER_TOOL,
-        handle_workspace_transfer,
-    )
 
-    from loom.tools.subagent import SpawnSubagentsTool
-    from loom.tools.terminal import TERMINAL_TOOL_SPEC
-
-    registry = ToolRegistry()
-    state = StateToolHandler(skill_registry)
-    manager = SkillManager(skill_registry)
-    http = HttpCallHandler()
+    handlers = ctx.handlers
+    state = StateToolHandler(ctx.skill_registry)
+    manager = SkillManager(ctx.skill_registry)
 
     # skills_list / skill_view — late-bind the AskUserHandler so the
     # skill_view credential prompt has somewhere to send its form. The
@@ -195,6 +139,12 @@ def build_tool_registry(
 
     registry.register(_SimpleToolHandler(SKILL_MANAGE_TOOL, _skill_manage))
 
+
+def _register_ontology_tool(registry: ToolRegistry, ctx: _RegistryContext) -> None:
+    from platform_core.tools.ontology_tool import ONTOLOGY_MANAGE_TOOL, make_ontology_handler
+
+    handlers = ctx.handlers
+
     # ontology_manage — vault-backed CRUD over GraphRAG ontology + propose flow.
     # ask_user is wired through `handlers` (late-bound) so the propose action
     # can confirm with the user without a registry rebuild. cfg is reloaded
@@ -221,6 +171,14 @@ def build_tool_registry(
 
     registry.register(_SimpleToolHandler(ONTOLOGY_MANAGE_TOOL, _ontology_manage))
 
+
+def _register_acp_and_workspace_tools(registry: ToolRegistry, ctx: _RegistryContext) -> None:
+    from platform_core.tools.acp_call import ACP_CALL_TOOL, acp_call, acp_is_configured
+    from platform_core.tools.workspace_transfer_tool import (
+        WORKSPACE_TRANSFER_TOOL,
+        handle_workspace_transfer,
+    )
+
     # acp_call — only advertise when an ACP gateway is actually configured.
     # When env vars are missing, hiding the tool keeps it out of the system
     # prompt so the agent doesn't try to call something that will only ever
@@ -236,6 +194,15 @@ def build_tool_registry(
         return handle_workspace_transfer(args)
 
     registry.register(_SimpleToolHandler(WORKSPACE_TRANSFER_TOOL, _workspace_transfer))
+
+
+def _register_vault_and_memory_tools(registry: ToolRegistry, ctx: _RegistryContext) -> None:
+    from loom.tools.subagent import SpawnSubagentsTool
+
+    from platform_core.tools.memory_tool import MEMORY_READ_TOOL, MEMORY_WRITE_TOOL, MemoryHandler
+    from platform_core.tools.vault_tool import VAULT_TOOLS, handle_vault_tool
+
+    handlers = ctx.handlers
 
     for spec in VAULT_TOOLS:
         _spec = spec
@@ -271,12 +238,26 @@ def build_tool_registry(
     registry.register(_SimpleToolHandler(MEMORY_READ_TOOL, _mem_read))
     registry.register(_SimpleToolHandler(MEMORY_WRITE_TOOL, _mem_write))
 
-    # HITL tools — always registered; handlers resolved at dispatch time.
-    # This lets app.py late-bind handlers without rebuilding the registry.
+
+def _register_hitl_tools(registry: ToolRegistry, ctx: _RegistryContext) -> None:
+    """ask_user / terminal / page / site_credentials / browser / notify_user.
+
+    Always registered (browser: gated by ``[browser].enabled``); handlers are
+    resolved at dispatch time so app.py can late-bind them without a rebuild.
+    """
+    from loom.tools.terminal import TERMINAL_TOOL_SPEC
+
+    from platform_core.agent.ask_user_tool import ASK_USER_TOOL, parse_parked_sentinel
+    from platform_core.agent.notify_user_tool import NOTIFY_USER_TOOL
+    from platform_core.agent.page_tool import PAGE_TOOL
+    from platform_core.agent.site_credentials_tool import SITE_CREDENTIALS_TOOL
+
+    handlers = ctx.handlers
+
     async def _ask_user(args: dict) -> str:
         h = handlers.ask_user
         if h is None:
-            return '{"ok": false, "error": "ask_user unavailable: handler not wired"}'
+            return _not_wired("ask_user")
         result = await h.invoke(args)
         # When the request parked, return the bare sentinel so the agent
         # loop's tool_exec_result handler (parse_parked_sentinel) can detect
@@ -291,10 +272,10 @@ def build_tool_registry(
     async def _terminal(args: dict) -> str:
         h = handlers.terminal
         if h is None:
-            return '{"ok": false, "error": "terminal unavailable: handler not wired"}'
+            return _not_wired("terminal")
 
-        from platform_core.secrets_substitute import _PLACEHOLDER_RE
         from platform_core import secrets as _secrets
+        from platform_core.secrets_substitute import _PLACEHOLDER_RE
 
         command = args.get("command", "")
         if isinstance(command, str):
@@ -312,45 +293,35 @@ def build_tool_registry(
 
     registry.register(_SimpleToolHandler(ASK_USER_TOOL, _ask_user))
     registry.register(_SimpleToolHandler(TERMINAL_TOOL_SPEC, _terminal))
-
-    async def _page(args: dict) -> str:
-        h = handlers.page
-        if h is None:
-            return '{"ok": false, "error": "page unavailable: handler not wired"}'
-        return await h.invoke(args)
-
-    registry.register(_SimpleToolHandler(PAGE_TOOL, _page))
-
-    async def _site_credentials(args: dict) -> str:
-        h = handlers.site_credentials
-        if h is None:
-            return '{"ok": false, "error": "site_credentials unavailable: handler not wired"}'
-        return await h.invoke(args)
-
-    registry.register(_SimpleToolHandler(SITE_CREDENTIALS_TOOL, _site_credentials))
+    registry.register(
+        _SimpleToolHandler(PAGE_TOOL, _late_bound_invoke(handlers, "page", "page"))
+    )
+    registry.register(
+        _SimpleToolHandler(
+            SITE_CREDENTIALS_TOOL,
+            _late_bound_invoke(handlers, "site_credentials", "site_credentials"),
+        )
+    )
 
     # browser — computer-use over the per-context managed Chrome. Gated by
     # [browser].enabled at build time (mirrors search/scrape); the handler
     # is late-bound like the other HITL-adjacent tools.
+    browser_cfg = ctx.browser_cfg
     if browser_cfg is None or getattr(browser_cfg, "enabled", True):
         from platform_core.browser.tool import BROWSER_TOOL
 
-        async def _browser(args: dict) -> str:
-            h = handlers.browser
-            if h is None:
-                return '{"ok": false, "error": "browser unavailable: handler not wired"}'
-            return await h.invoke(args)
+        registry.register(
+            _SimpleToolHandler(BROWSER_TOOL, _late_bound_invoke(handlers, "browser", "browser"))
+        )
 
-        registry.register(_SimpleToolHandler(BROWSER_TOOL, _browser))
+    registry.register(
+        _SimpleToolHandler(
+            NOTIFY_USER_TOOL, _late_bound_invoke(handlers, "notify_user", "notify_user")
+        )
+    )
 
-    async def _notify_user(args: dict) -> str:
-        h = handlers.notify_user
-        if h is None:
-            return '{"ok": false, "error": "notify_user unavailable: handler not wired"}'
-        return await h.invoke(args)
 
-    registry.register(_SimpleToolHandler(NOTIFY_USER_TOOL, _notify_user))
-
+def _register_delegate_tools(registry: ToolRegistry, ctx: _RegistryContext) -> None:
     # agent_delegate — external coding-agent CLIs (claude/codex/opencode).
     # Only advertised when [delegate.agents.*] is actually configured
     # (mirrors acp_call); handlers.ask_user is late-bound so bypass-flag
@@ -363,24 +334,28 @@ def build_tool_registry(
         handle_delegate_status,
     )
 
-    if agent_delegate_is_configured():
+    if not agent_delegate_is_configured():
+        return
+    handlers = ctx.handlers
 
-        async def _agent_delegate(args: dict) -> str:
-            return await handle_agent_delegate(
-                args,
-                handlers.ask_user,
-                job_tracker=handlers.delegate_job_tracker,
-                publish_fn=handlers.delegate_publish,
-                on_complete=handlers.delegate_on_complete,
-            )
+    async def _agent_delegate(args: dict) -> str:
+        return await handle_agent_delegate(
+            args,
+            handlers.ask_user,
+            job_tracker=handlers.delegate_job_tracker,
+            publish_fn=handlers.delegate_publish,
+            on_complete=handlers.delegate_on_complete,
+        )
 
-        registry.register(_SimpleToolHandler(AGENT_DELEGATE_TOOL, _agent_delegate))
+    registry.register(_SimpleToolHandler(AGENT_DELEGATE_TOOL, _agent_delegate))
 
-        async def _delegate_status(args: dict) -> str:
-            return await handle_delegate_status(args, handlers.delegate_job_tracker)
+    async def _delegate_status(args: dict) -> str:
+        return await handle_delegate_status(args, handlers.delegate_job_tracker)
 
-        registry.register(_SimpleToolHandler(DELEGATE_STATUS_TOOL, _delegate_status))
+    registry.register(_SimpleToolHandler(DELEGATE_STATUS_TOOL, _delegate_status))
 
+
+def _register_coordinator_tools(registry: ToolRegistry, ctx: _RegistryContext) -> None:
     # Coordinator (master chat) tools — the handlers resolve the current
     # session from CURRENT_SESSION_ID (nexus.agent.context re-exports loom's)
     # and refuse to run outside the coordinator session.
@@ -398,61 +373,67 @@ def build_tool_registry(
         handle_teams,
     )
 
-    async def _nexus_sessions(args: dict) -> str:
-        return await handle_nexus_sessions(args, _SESSION_CTX.get(None))
+    def _session_bound(handle: Any) -> Any:
+        async def _fn(args: dict) -> str:
+            return await handle(args, _SESSION_CTX.get(None))
 
-    async def _session_dispatch(args: dict) -> str:
-        return await handle_session_dispatch(args, _SESSION_CTX.get(None))
+        return _fn
 
-    async def _bot_config(args: dict) -> str:
-        return await handle_bot_config(args, _SESSION_CTX.get(None))
-
-    async def _teams(args: dict) -> str:
-        return await handle_teams(args, _SESSION_CTX.get(None))
-
-    registry.register(_SimpleToolHandler(NEXUS_SESSIONS_TOOL, _nexus_sessions))
-    registry.register(_SimpleToolHandler(SESSION_DISPATCH_TOOL, _session_dispatch))
-    registry.register(_SimpleToolHandler(BOT_CONFIG_TOOL, _bot_config))
-    registry.register(_SimpleToolHandler(TEAMS_TOOL, _teams))
+    registry.register(_SimpleToolHandler(NEXUS_SESSIONS_TOOL, _session_bound(handle_nexus_sessions)))
+    registry.register(
+        _SimpleToolHandler(SESSION_DISPATCH_TOOL, _session_bound(handle_session_dispatch))
+    )
+    registry.register(_SimpleToolHandler(BOT_CONFIG_TOOL, _session_bound(handle_bot_config)))
+    registry.register(_SimpleToolHandler(TEAMS_TOOL, _session_bound(handle_teams)))
 
     # Read-only bot discovery — unlike bot_config/teams this is available in
     # every session: any bot can look up its colleagues to @mention them.
     registry.register(_SimpleToolHandler(BOTS_LIST_TOOL, handle_bots_list))
 
+
+def _register_profile_tool(registry: ToolRegistry, ctx: _RegistryContext) -> None:
     # edit_profile — gated by AgentPermissions. Default Loom permissions allow
     # USER.md updates only; SOUL/IDENTITY return permission_denied.
-    if home is not None and permissions is not None:
+    if ctx.home is not None and ctx.permissions is not None:
         from loom.tools.profile import EditIdentityTool
 
-        registry.register(EditIdentityTool(home, permissions))
+        registry.register(EditIdentityTool(ctx.home, ctx.permissions))
 
+
+def _build_search_providers(search_cfg: Any) -> list[Any]:
+    import os
+
+    from loom.search import (
+        BraveSearchProvider,
+        DuckDuckGoSearchProvider,
+        TavilySearchProvider,
+    )
+
+    providers: list[Any] = []
+    for entry in getattr(search_cfg, "providers", []):
+        ptype = getattr(entry, "type", "ddgs")
+        timeout = getattr(entry, "timeout", 10.0)
+        key_env = getattr(entry, "key_env", "")
+        if ptype == "ddgs":
+            providers.append(DuckDuckGoSearchProvider(timeout=int(timeout)))
+        elif ptype == "brave":
+            api_key = os.environ.get(key_env, "")
+            if api_key:
+                providers.append(BraveSearchProvider(api_key, timeout=timeout))
+        elif ptype == "tavily":
+            api_key = os.environ.get(key_env, "")
+            if api_key:
+                providers.append(TavilySearchProvider(api_key, timeout=timeout))
+    return providers
+
+
+def _register_web_tools(registry: ToolRegistry, ctx: _RegistryContext) -> None:
+    search_cfg, scrape_cfg = ctx.search_cfg, ctx.scrape_cfg
     if search_cfg and getattr(search_cfg, "enabled", False):
-        import os
-
-        from loom.search import (
-            BraveSearchProvider,
-            DuckDuckGoSearchProvider,
-            SearchStrategy,
-            TavilySearchProvider,
-        )
+        from loom.search import SearchStrategy
         from loom.tools.search import WebSearchTool
 
-        providers = []
-        for entry in getattr(search_cfg, "providers", []):
-            ptype = getattr(entry, "type", "ddgs")
-            timeout = getattr(entry, "timeout", 10.0)
-            key_env = getattr(entry, "key_env", "")
-            if ptype == "ddgs":
-                providers.append(DuckDuckGoSearchProvider(timeout=int(timeout)))
-            elif ptype == "brave":
-                api_key = os.environ.get(key_env, "")
-                if api_key:
-                    providers.append(BraveSearchProvider(api_key, timeout=timeout))
-            elif ptype == "tavily":
-                api_key = os.environ.get(key_env, "")
-                if api_key:
-                    providers.append(TavilySearchProvider(api_key, timeout=timeout))
-
+        providers = _build_search_providers(search_cfg)
         if providers:
             try:
                 strategy = SearchStrategy(getattr(search_cfg, "strategy", "concurrent"))
@@ -477,6 +458,43 @@ def build_tool_registry(
                 max_content_bytes=getattr(scrape_cfg, "max_content_bytes", 102400),
             )
         )
+
+
+def _register_table_tools(registry: ToolRegistry, ctx: _RegistryContext) -> None:
+    """The data-driven tail: ``(spec, fn)`` pairs registered in table order."""
+    from platform_core.tools.bot_consult_tool import BOT_CONSULT_TOOL, handle_bot_consult
+    from platform_core.tools.calendar_tool import CALENDAR_MANAGE_TOOL, handle_calendar_tool
+    from platform_core.tools.context_tool import CONTEXT_STATUS_TOOL, handle_context_status
+    from platform_core.tools.csv_tool import CSV_TOOL, handle_csv_tool
+    from platform_core.tools.dashboard_publish_tool import (
+        DASHBOARD_PUBLISH_MANAGE_TOOL,
+        handle_dashboard_publish_manage_tool,
+    )
+    from platform_core.tools.dashboard_tool import DASHBOARD_MANAGE_TOOL, handle_dashboard_tool
+    from platform_core.tools.datatable_tool import DATATABLE_MANAGE_TOOL, handle_datatable_tool
+    from platform_core.tools.dispatch_card_tool import DISPATCH_CARD_TOOL, handle_dispatch_card_tool
+    from platform_core.tools.heartbeat_tool import HEARTBEAT_MANAGE_TOOL, handle_heartbeat_manage_tool
+    from platform_core.tools.history_recall_tool import HISTORY_RECALL_TOOL, handle_history_recall
+    from platform_core.tools.http_call import HTTP_CALL_TOOL, HttpCallHandler
+    from platform_core.tools.kanban_query_tool import KANBAN_QUERY_TOOL, handle_kanban_query_tool
+    from platform_core.tools.kanban_tool import KANBAN_MANAGE_TOOL, handle_kanban_tool
+    from platform_core.tools.nexus_kb import NEXUS_KB_TOOL, handle_nexus_kb_search
+    from platform_core.tools.ocr_tool import OCR_IMAGE_TOOL, handle_ocr_image_tool
+    from platform_core.tools.plan_tool import PLAN_TOOL, handle_plan_tool
+    from platform_core.tools.show_dashboard_widget_tool import (
+        SHOW_DASHBOARD_WIDGET_TOOL,
+        handle_show_dashboard_widget,
+    )
+    from platform_core.tools.show_data_table_tool import SHOW_DATA_TABLE_TOOL, handle_show_data_table
+    from platform_core.tools.show_kanban_tool import SHOW_KANBAN_TOOL, handle_show_kanban
+    from platform_core.tools.team_package import TEAM_PACKAGE_TOOL, handle_team_package
+    from platform_core.tools.vault_tool import VAULT_SEMANTIC_SEARCH_TOOL, handle_vault_tool
+    from platform_core.tools.visualize_tool import VISUALIZE_TABLE_TOOL, handle_visualize_tool
+    from platform_core.tools.workflow_tool import WORKFLOW_MANAGE_TOOL, handle_workflow_manage_tool
+
+    handlers = ctx.handlers
+    skill_registry = ctx.skill_registry
+    http = HttpCallHandler()
 
     async def _http_call(args: dict) -> str:
         res = await http.invoke(args, ask_user=handlers.ask_user)
@@ -511,8 +529,6 @@ def build_tool_registry(
     async def _team_package(args: dict) -> str:
         return await handle_team_package(args)
 
-    from platform_core.tools.bot_consult_tool import BOT_CONSULT_TOOL, handle_bot_consult
-
     async def _bot_consult(args: dict) -> str:
         def _is_coord(sid: str) -> bool:
             from platform_core.coordinator import get_service
@@ -526,7 +542,7 @@ def build_tool_registry(
             is_coordinator_session=_is_coord,
         )
 
-    _TOOL_TABLE: list[tuple[Any, Any]] = [
+    table: list[tuple[Any, Any]] = [
         (BOT_CONSULT_TOOL, _bot_consult),
         (HTTP_CALL_TOOL, _http_call),
         (VAULT_SEMANTIC_SEARCH_TOOL, _vault_semantic_search),
@@ -551,17 +567,32 @@ def build_tool_registry(
         (CONTEXT_STATUS_TOOL, handle_context_status),
         (HISTORY_RECALL_TOOL, handle_history_recall),
     ]
-
-    for spec, fn in _TOOL_TABLE:
+    for spec, fn in table:
         registry.register(_SimpleToolHandler(spec, fn))
 
-    if tool_allowlist is not None:
-        _apply_tool_allowlist(registry, tool_allowlist)
 
+# Registration order is part of the contract (it is the order the model sees
+# the tools and what ``install_tool_discovery`` snapshots): do not reorder.
+_REGISTRATION_STEPS: tuple[Any, ...] = (
+    _register_state_and_skill_tools,
+    _register_ontology_tool,
+    _register_acp_and_workspace_tools,
+    _register_vault_and_memory_tools,
+    _register_hitl_tools,
+    _register_delegate_tools,
+    _register_coordinator_tools,
+    _register_profile_tool,
+    _register_web_tools,
+    _register_table_tools,
+)
+
+
+def _install_guards(registry: ToolRegistry, skill_registry: Any, *, restricted: bool) -> None:
+    """Discovery + dispatch wrappers, applied innermost → outermost."""
     # Progressive tool disclosure — only for unrestricted registries. The
     # coordinator sweep's allowlisted registry is already minimal and must
     # advertise exactly what it was allowlisted with.
-    if tool_allowlist is None:
+    if not restricted:
         try:
             from platform_core.agent.tool_discovery import install_tool_discovery
 
@@ -571,16 +602,56 @@ def build_tool_registry(
 
     _install_skill_redirect(registry, skill_registry)
     _install_unknown_tool_helper(registry)
-    # Outermost: counts every call the model emits, including those
-    # redirected or refused by the wrappers above.
+
     from platform_core.agent.loop.repeat_guard import install_repeat_guard
 
     # Plan mode: hides/rejects non-read-only tools. Pass-through in auto/execute.
     from platform_core.agent.mode_policy import install_mode_guard
 
     install_mode_guard(registry)
+    # Outermost: counts every call the model emits, including those
+    # redirected or refused by the wrappers above.
     install_repeat_guard(registry)
 
+
+def build_tool_registry(
+    *,
+    skill_registry: Any,
+    handlers: AgentHandlers,
+    search_cfg: Any | None = None,
+    scrape_cfg: Any | None = None,
+    browser_cfg: Any | None = None,
+    home: "AgentHome | None" = None,
+    permissions: "AgentPermissions | None" = None,
+    tool_allowlist: set[str] | None = None,
+) -> ToolRegistry:
+    """Build a loom ToolRegistry populated with all Nexus tools.
+
+    HITL handler closures read from ``handlers`` at dispatch time, so
+    late-binding by the server (setting ``handlers.ask_user`` after
+    registry construction) takes effect on the next tool call.
+
+    ``tool_allowlist`` restricts the result to those tool names (``None`` =
+    everything). Used by the coordinator sweep, whose read-only digest needs
+    inspection and vault reads but was paying for all ~15K tokens of tool
+    schemas on every one of its iterations.
+    """
+    ctx = _RegistryContext(
+        skill_registry=skill_registry,
+        handlers=handlers,
+        search_cfg=search_cfg,
+        scrape_cfg=scrape_cfg,
+        browser_cfg=browser_cfg,
+        home=home,
+        permissions=permissions,
+    )
+    registry = ToolRegistry()
+    for step in _REGISTRATION_STEPS:
+        step(registry, ctx)
+
+    if tool_allowlist is not None:
+        _apply_tool_allowlist(registry, tool_allowlist)
+    _install_guards(registry, skill_registry, restricted=tool_allowlist is not None)
     return registry
 
 

@@ -34,6 +34,133 @@ log = logging.getLogger(__name__)
 STREAM_IDLE_TIMEOUT_SECONDS = 180.0
 
 
+def _watch_idle(
+    gen: AsyncIterator[dict[str, Any]], idle_timeout: float
+) -> AsyncIterator[dict[str, Any]]:
+    """Abort a stream that goes silent mid-flight (see
+    ``STREAM_IDLE_TIMEOUT_SECONDS``). Before the first event the provider's
+    own read timeout governs; after it, any gap longer than the idle timeout
+    raises ``LLMTransportError`` — the same type as the httpx timeout path,
+    so the retry machinery treats it identically."""
+
+    async def _inner() -> AsyncIterator[dict[str, Any]]:
+        seen = False
+        try:
+            while True:
+                try:
+                    if seen:
+                        async with asyncio.timeout(idle_timeout):
+                            ev = await gen.__anext__()
+                    else:
+                        ev = await gen.__anext__()
+                except TimeoutError as exc:
+                    if not seen:
+                        raise
+                    raise LLMTransportError(
+                        f"stream idle for {idle_timeout:.0f}s "
+                        "after last event — upstream hung",
+                    ) from exc
+                except StopAsyncIteration:
+                    return
+                seen = True
+                yield ev
+        finally:
+            await gen.aclose()
+
+    return _inner()
+
+
+class _ToolStreamState:
+    """Per-stream tool-call bookkeeping: raw deltas in, validated loom events out."""
+
+    def __init__(self) -> None:
+        self.parts: dict[int, dict[str, Any]] = {}
+        self.idx_to_id: dict[int, str] = {}
+
+    def _index_of(self, tc_id: str) -> int | None:
+        for i, tid in self.idx_to_id.items():
+            if tid == tc_id:
+                return i
+        return None
+
+    def start(self, ev: dict[str, Any]) -> lt.ToolCallDeltaEvent:
+        tc_id = ev.get("id", "")
+        tc_name = ev.get("name", "")
+        idx = len(self.parts)
+        self.idx_to_id[idx] = tc_id
+        self.parts[idx] = {"name": tc_name, "args": ""}
+        return lt.ToolCallDeltaEvent(index=idx, id=tc_id, name=tc_name, arguments_delta=None)
+
+    def delta(self, ev: dict[str, Any]) -> None:
+        args_delta = ev.get("args_delta", "")
+        # Providers that include the id on every delta match directly,
+        # otherwise fall back to the last-open tool part.
+        idx = self._index_of(ev.get("id", ""))
+        if idx is None and self.parts:
+            idx = max(self.parts.keys())
+        if idx is not None and args_delta:
+            self.parts[idx]["args"] += args_delta
+
+    def finish_events(self, ev: dict[str, Any]) -> list[lt.StreamEvent]:
+        """Events for a provider ``finish``: validated tool calls, usage, stop.
+
+        By NOT forwarding raw streaming deltas, loom's accumulation buffer is
+        empty — so the complete validated args are emitted here without
+        duplication.
+        """
+        out: list[lt.StreamEvent] = []
+        finish_ids: set[str] = set()
+        for tc_dict in ev.get("tool_calls") or []:
+            tc_id = tc_dict.get("id", f"tc_{len(self.parts)}")
+            finish_ids.add(tc_id)
+            tc_name = tc_dict.get("name", "")
+            tc_args = tc_dict.get("arguments", {})
+            args_str = json.dumps(tc_args) if isinstance(tc_args, dict) else str(tc_args)
+            idx = self._index_of(tc_id)
+            if idx is None:
+                idx = len(self.parts)
+                self.idx_to_id[idx] = tc_id
+                out.append(
+                    lt.ToolCallDeltaEvent(index=idx, id=tc_id, name=tc_name, arguments_delta=None)
+                )
+                self.parts[idx] = {"name": tc_name, "args": args_str}
+            out.append(
+                lt.ToolCallDeltaEvent(index=idx, id=tc_id, name=None, arguments_delta=args_str)
+            )
+        # Tool calls streamed as deltas but absent from the finish event —
+        # validate raw accumulated args.
+        for idx, parts in self.parts.items():
+            tc_id = self.idx_to_id.get(idx, f"tc_{idx}")
+            if tc_id not in finish_ids:
+                raw = parts["args"]
+                try:
+                    json.loads(raw)
+                    validated = raw
+                except json.JSONDecodeError:
+                    validated = "{}"
+                out.append(
+                    lt.ToolCallDeltaEvent(index=idx, id=tc_id, name=None, arguments_delta=validated)
+                )
+
+        usage_dict = ev.get("usage") or {}
+        out.append(
+            lt.UsageEvent(
+                usage=lt.Usage(
+                    input_tokens=int(usage_dict.get("input_tokens") or 0),
+                    output_tokens=int(usage_dict.get("output_tokens") or 0),
+                    cache_read_tokens=int(usage_dict.get("cache_read_tokens") or 0),
+                    cache_write_tokens=int(usage_dict.get("cache_write_tokens") or 0),
+                )
+            )
+        )
+        try:
+            loom_stop = lt.StopReason(ev.get("finish_reason", "stop"))
+        except ValueError:
+            loom_stop = lt.StopReason.UNKNOWN
+        out.append(lt.StopEvent(stop_reason=loom_stop))
+        return out
+
+
 class LoomProviderAdapter(LoomLLMProvider):
     """Wraps a Nexus LLMProvider to satisfy loom.llm.base.LLMProvider.
 
@@ -180,13 +307,9 @@ class LoomProviderAdapter(LoomLLMProvider):
         model: str | None = None,
     ) -> AsyncIterator[lt.StreamEvent]:
         nexus_messages = self._restore_reasoning(messages)
-        # Collect tool call deltas so we can emit a stop event at the end.
-        finish_reason: str = "stop"
-        tool_parts: dict[int, dict[str, Any]] = {}
-        idx_to_tc_id: dict[int, str] = {}
+        tr = _ToolStreamState()
         self._last_reasoning_content = None
-        _accumulated_reasoning: list[str] = []
-        _accumulated_content: list[str] = []
+        accumulated_reasoning: list[str] = []
 
         provider, upstream = self._resolve(model)
         max_toks = self._max_tokens_for(model) if self._max_tokens_for else 0
@@ -196,48 +319,12 @@ class LoomProviderAdapter(LoomLLMProvider):
         )
         provider_event_count = 0
 
-        def _watched(
-            gen: AsyncIterator[dict[str, Any]],
-        ) -> AsyncIterator[dict[str, Any]]:
-            """Abort a stream that goes silent mid-flight (see
-            ``STREAM_IDLE_TIMEOUT_SECONDS``). Before the first event the
-            provider's own read timeout governs; after it, any gap longer
-            than the idle timeout raises ``LLMTransportError`` — the same
-            type as the httpx timeout path, so the retry machinery treats
-            it identically."""
-            seen = False
-
-            async def _inner() -> AsyncIterator[dict[str, Any]]:
-                nonlocal seen
-                try:
-                    while True:
-                        try:
-                            if seen:
-                                async with asyncio.timeout(self._stream_idle_timeout):
-                                    ev = await gen.__anext__()
-                            else:
-                                ev = await gen.__anext__()
-                        except TimeoutError as exc:
-                            if not seen:
-                                raise
-                            raise LLMTransportError(
-                                f"stream idle for {self._stream_idle_timeout:.0f}s "
-                                "after last event — upstream hung",
-                            ) from exc
-                        except StopAsyncIteration:
-                            return
-                        seen = True
-                        yield ev
-                finally:
-                    await gen.aclose()
-
-            return _inner()
-
-        async for ev in _watched(
+        async for ev in _watch_idle(
             provider.chat_stream(
                 nexus_messages, tools=tools, model=upstream,
                 max_tokens=max_toks or None,
             ),
+            self._stream_idle_timeout,
         ):
             provider_event_count += 1
             etype = ev.get("type")
@@ -252,129 +339,19 @@ class LoomProviderAdapter(LoomLLMProvider):
                 )
 
             if etype == "thinking_delta":
-                rc_piece = ev.get("text", "")
-                if rc_piece:
-                    _accumulated_reasoning.append(rc_piece)
-                sink = self._thinking_sink
-                if sink is not None:
-                    try:
-                        sink(rc_piece)
-                    except Exception:
-                        pass
-                continue
-
-            if etype == "delta":
-                _delta_text = ev.get("text", "")
-                if _delta_text:
-                    _accumulated_content.append(_delta_text)
-                yield lt.ContentDeltaEvent(delta=_delta_text)
-
+                self._on_thinking_delta(ev, accumulated_reasoning)
+            elif etype == "delta":
+                yield lt.ContentDeltaEvent(delta=ev.get("text", ""))
             elif etype == "tool_call_start":
-                tc_id = ev.get("id", "")
-                tc_name = ev.get("name", "")
-                idx = len(tool_parts)
-                idx_to_tc_id[idx] = tc_id
-                tool_parts[idx] = {"name": tc_name, "args": ""}
-                yield lt.ToolCallDeltaEvent(
-                    index=idx, id=tc_id, name=tc_name, arguments_delta=None
-                )
-
+                yield tr.start(ev)
             elif etype == "tool_call_delta":
-                tc_id = ev.get("id", "")
-                args_delta = ev.get("args_delta", "")
-                # Find the index for this tc_id; providers that include the id
-                # on every delta can match directly, otherwise we fall back to
-                # the last-open tool part.
-                idx = None
-                for i, tid in idx_to_tc_id.items():
-                    if tid == tc_id:
-                        idx = i
-                        break
-                if idx is None and tool_parts:
-                    idx = max(tool_parts.keys())
-                if idx is not None and args_delta:
-                    tool_parts[idx]["args"] += args_delta
-
+                tr.delta(ev)
             elif etype == "tool_call_end":
                 pass  # loom assembles from deltas; no explicit end event in loom
-
             elif etype == "finish":
-                finish_reason = ev.get("finish_reason", "stop")
-                # Capture reasoning_content from the provider's finish event.
-                # Prefer the finish event's value (accumulated by the provider);
-                # fall back to our own accumulation from thinking_delta events.
-                rc = ev.get("reasoning_content")
-                if rc:
-                    self._last_reasoning_content = rc
-                elif _accumulated_reasoning:
-                    self._last_reasoning_content = "".join(_accumulated_reasoning)
-                _accumulated_reasoning.clear()
-                # Emit validated tool call arguments from the finish event.
-                # By NOT forwarding raw streaming deltas above, loom's
-                # accumulation buffer is empty — so we safely emit the
-                # complete validated args here without duplication.
-                finish_tool_calls = ev.get("tool_calls") or []
-                finish_tc_ids: set[str] = set()
-                for tc_dict in finish_tool_calls:
-                    tc_id = tc_dict.get("id", f"tc_{len(tool_parts)}")
-                    finish_tc_ids.add(tc_id)
-                    tc_name = tc_dict.get("name", "")
-                    tc_args = tc_dict.get("arguments", {})
-                    if isinstance(tc_args, dict):
-                        tc_args_str = json.dumps(tc_args)
-                    else:
-                        tc_args_str = str(tc_args)
-                    # Find existing index by tc_id, or allocate new
-                    idx = None
-                    for i, tid in idx_to_tc_id.items():
-                        if tid == tc_id:
-                            idx = i
-                            break
-                    if idx is None:
-                        idx = len(tool_parts)
-                        idx_to_tc_id[idx] = tc_id
-                        yield lt.ToolCallDeltaEvent(
-                            index=idx, id=tc_id, name=tc_name, arguments_delta=None
-                        )
-                        tool_parts[idx] = {"name": tc_name, "args": tc_args_str}
-                    yield lt.ToolCallDeltaEvent(
-                        index=idx, id=tc_id, name=None, arguments_delta=tc_args_str
-                    )
-                # Handle tool calls that were streamed as deltas but absent
-                # from the finish event — validate raw accumulated args.
-                for idx, parts in tool_parts.items():
-                    tc_id = idx_to_tc_id.get(idx, f"tc_{idx}")
-                    if tc_id not in finish_tc_ids:
-                        raw = parts["args"]
-                        try:
-                            json.loads(raw)
-                            validated = raw
-                        except json.JSONDecodeError:
-                            validated = "{}"
-                        yield lt.ToolCallDeltaEvent(
-                            index=idx, id=tc_id, name=None, arguments_delta=validated
-                        )
-
-                usage_dict = ev.get("usage") or {}
-                usage = lt.Usage(
-                    input_tokens=int(usage_dict.get("input_tokens") or 0),
-                    output_tokens=int(usage_dict.get("output_tokens") or 0),
-                    cache_read_tokens=int(usage_dict.get("cache_read_tokens") or 0),
-                    cache_write_tokens=int(usage_dict.get("cache_write_tokens") or 0),
-                )
-                yield lt.UsageEvent(usage=usage)
-                try:
-                    loom_stop = lt.StopReason(finish_reason)
-                except ValueError:
-                    loom_stop = lt.StopReason.UNKNOWN
-                yield lt.StopEvent(stop_reason=loom_stop)
-
-                # Self-register reasoning_content for this iteration.
-                # Positional lookup means we just append — no fragile
-                # fingerprint matching needed.
-                if self._last_reasoning_content:
-                    self._reasoning_content_list.append(self._last_reasoning_content)
-                _accumulated_content.clear()
+                for out in tr.finish_events(ev):
+                    yield out
+                self._capture_reasoning(ev, accumulated_reasoning)
 
         # Post-iteration summary — fires whether the provider yielded
         # one event or zero. A zero-event stream means the upstream
@@ -385,6 +362,33 @@ class LoomProviderAdapter(LoomLLMProvider):
             "LoomAdapter.chat_stream: provider yielded %d events total",
             provider_event_count,
         )
+
+    def _on_thinking_delta(self, ev: dict[str, Any], accumulated: list[str]) -> None:
+        piece = ev.get("text", "")
+        if piece:
+            accumulated.append(piece)
+        sink = self._thinking_sink
+        if sink is not None:
+            try:
+                sink(piece)
+            except Exception:
+                pass
+
+    def _capture_reasoning(self, ev: dict[str, Any], accumulated: list[str]) -> None:
+        """Self-register reasoning_content for this iteration.
+
+        Prefer the finish event's value (accumulated by the provider); fall
+        back to our own accumulation from thinking_delta events. Positional
+        lookup means we just append — no fragile fingerprint matching.
+        """
+        rc = ev.get("reasoning_content")
+        if rc:
+            self._last_reasoning_content = rc
+        elif accumulated:
+            self._last_reasoning_content = "".join(accumulated)
+        accumulated.clear()
+        if self._last_reasoning_content:
+            self._reasoning_content_list.append(self._last_reasoning_content)
 
     async def aclose(self) -> None:
         await self._nexus.aclose()
