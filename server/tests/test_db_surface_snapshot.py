@@ -22,6 +22,9 @@ def _current(tmp_path: Path) -> dict:
     for name, member in inspect.getmembers(PlatformStore):
         if name.startswith("_") or not callable(member):
             continue
+        # other tests may monkeypatch the class; only pin the store's own API
+        if not getattr(member, "__module__", "").startswith("nexus_platform_server.db"):
+            continue
         methods[name] = str(inspect.signature(member))
     store = PlatformStore(tmp_path / "p.db")
     rows = store._conn.execute(
