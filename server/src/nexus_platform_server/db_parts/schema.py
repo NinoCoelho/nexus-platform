@@ -237,6 +237,15 @@ CREATE TABLE IF NOT EXISTS shared_access_requests(
 );
 CREATE INDEX IF NOT EXISTS ix_shared_req_folder ON shared_access_requests(folder_id, status);
 CREATE INDEX IF NOT EXISTS ix_shared_req_requester ON shared_access_requests(requester_id, status);
+CREATE TABLE IF NOT EXISTS shared_skills(
+  id TEXT PRIMARY KEY, owner_user_id TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL,
+  UNIQUE(owner_user_id, name)
+);
+CREATE TABLE IF NOT EXISTS shared_skill_grants(
+  skill_id TEXT NOT NULL, subject_type TEXT NOT NULL, subject_id TEXT NOT NULL,
+  granted_by TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
+  PRIMARY KEY(skill_id, subject_type, subject_id)
+);
 CREATE TABLE IF NOT EXISTS published_dashboards(
   slug TEXT PRIMARY KEY, owner_user_id TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
   access TEXT NOT NULL DEFAULT 'private',

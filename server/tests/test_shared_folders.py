@@ -351,3 +351,110 @@ async def test_manager_can_grant_on_assign_but_a_plain_editor_cannot(app) -> Non
         assert "grant_on_assign" in [a["action"] for a in p.store.list_shared_audit(fid)]
 
 
+# --- phase 4: skills shared at the source --------------------------------------
+
+
+def _make_skill(app, email: str, name: str, extra: str = "") -> Path:
+    from nexus_platform_server import shared_skills as SS
+
+    user = app.state.platform.store.get_user(_uid(app, email))
+    d = SS.skill_dir(str(user["home_path"]), name)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "SKILL.md").write_text(
+        f"---\nname: {name}\ndescription: Daily status. Use for status.\n{extra}---\nAsk questions.\n",
+        encoding="utf-8")
+    return d
+
+
+async def test_share_skill_overlay_points_at_the_source_and_follows_grants(app) -> None:
+    from nexus_platform_server import shared_skills as SS
+
+    p = app.state.platform
+    src = _make_skill(app, "c@x.com", "status-diario")
+    async with _client(app) as c:
+        h = _h(app, "c@x.com")
+        assert (await c.post("/api/shared-skills", json={"name": "nope"}, headers=h)).status_code == 422
+        r = await c.post("/api/shared-skills", json={"name": "status-diario"}, headers=h)
+        sid = r.json()["id"]
+        assert (await c.post("/api/shared-skills", json={"name": "status-diario"}, headers=h)).status_code == 409
+        g = p.store.get_user(_uid(app, "g@x.com"))
+        assert SS.source_overlay(p.store, g) == {}
+        r = await c.put(f"/api/shared-skills/{sid}/grants", headers=h,
+                        json={"subject_type": "group", "subject_id": "ops"})
+        assert r.status_code == 200 and r.json()["folder_access"] == []
+        ov = SS.source_overlay(p.store, g)
+        assert ov == {"status-diario": {"path": str(src), "owner": "c@x.com"}}
+        # the owner never gets their own skill back as a reference
+        assert SS.source_overlay(p.store, p.store.get_user(_uid(app, "c@x.com"))) == {}
+        other = (await c.get("/api/shared-skills", headers=_h(app, "g@x.com"))).json()
+        assert other["shared_with_me"] == [{"name": "status-diario", "owner": "c@x.com"}] and other["mine"] == []
+        # revoke and unshare
+        assert (await c.delete(f"/api/shared-skills/{sid}/grants/group/ops", headers=h)).status_code == 200
+        assert SS.source_overlay(p.store, g) == {}
+
+
+async def test_only_the_owner_manages_a_shared_skill(app) -> None:
+    _make_skill(app, "c@x.com", "status-diario")
+    async with _client(app) as c:
+        sid = (await c.post("/api/shared-skills", json={"name": "status-diario"},
+                            headers=_h(app, "c@x.com"))).json()["id"]
+        for call in (c.put(f"/api/shared-skills/{sid}/grants", headers=_h(app, "g@x.com"),
+                           json={"subject_type": "*", "subject_id": "*"}),
+                     c.delete(f"/api/shared-skills/{sid}", headers=_h(app, "g@x.com"))):
+            assert (await call).status_code == 404
+
+
+async def test_builtin_and_org_skills_cannot_be_shared(app) -> None:
+    d = _make_skill(app, "c@x.com", "builtin-one")
+    (d / ".meta.json").write_text('{"trust": "builtin"}', encoding="utf-8")
+    d2 = _make_skill(app, "c@x.com", "org-one")
+    (d2 / ".org-managed").write_text("", encoding="utf-8")
+    async with _client(app) as c:
+        for n in ("builtin-one", "org-one"):
+            r = await c.post("/api/shared-skills", json={"name": n}, headers=_h(app, "c@x.com"))
+            assert r.status_code == 422
+
+
+async def test_sharing_reports_and_fixes_folder_access_the_skill_needs(app) -> None:
+    p = app.state.platform
+    _make_skill(app, "c@x.com", "status-diario", extra="shared_folders:\n  - Status Report\n  - Ghost\n")
+    async with _client(app) as c:
+        h = _h(app, "c@x.com")
+        fid = await _create(c, app)  # c owns "Status Report"
+        sid = (await c.post("/api/shared-skills", json={"name": "status-diario"}, headers=h)).json()["id"]
+        body = {"subject_type": "group", "subject_id": "ops"}
+        rep = (await c.put(f"/api/shared-skills/{sid}/grants", headers=h, json=body)).json()["folder_access"]
+        by = {x["folder"]: x for x in rep}
+        assert by["Status Report"]["status"] == "needs_grant" and by["Status Report"]["users"]
+        assert by["Ghost"]["status"] == "missing_folder"
+        g = p.store.get_user(_uid(app, "g@x.com"))
+        assert p.store.shared_role_for_user(p.store.get_shared_folder(fid), g) is None
+        rep = (await c.put(f"/api/shared-skills/{sid}/grants", headers=h,
+                           json={**body, "grant_folders": True})).json()["folder_access"]
+        assert {x["folder"]: x["status"] for x in rep}["Status Report"] == "granted"
+        assert p.store.shared_role_for_user(p.store.get_shared_folder(fid), g) == "editor"
+        # a skill owner who does not manage the folder cannot hand out its access
+        _make_skill(app, "g@x.com", "other", extra="shared_folders:\n  - Status Report\n")
+        sid2 = (await c.post("/api/shared-skills", json={"name": "other"}, headers=_h(app, "g@x.com"))).json()["id"]
+        rep = (await c.put(f"/api/shared-skills/{sid2}/grants", headers=_h(app, "g@x.com"),
+                           json={"subject_type": "user", "subject_id": _uid(app, "m@x.com"),
+                                 "grant_folders": True})).json()["folder_access"]
+        assert [x["status"] for x in rep] == ["needs_manager"] and rep[0]["users"] == ["m@x.com"]
+        mu = p.store.get_user(_uid(app, "m@x.com"))
+        assert p.store.shared_role_for_user(p.store.get_shared_folder(fid), mu) is None
+
+
+async def test_inactive_owner_stops_sharing(app) -> None:
+    from nexus_platform_server import shared_skills as SS
+
+    p = app.state.platform
+    _make_skill(app, "c@x.com", "status-diario")
+    async with _client(app) as c:
+        h = _h(app, "c@x.com")
+        sid = (await c.post("/api/shared-skills", json={"name": "status-diario"}, headers=h)).json()["id"]
+        await c.put(f"/api/shared-skills/{sid}/grants", headers=h, json={"subject_type": "*", "subject_id": "*"})
+    g = p.store.get_user(_uid(app, "g@x.com"))
+    assert "status-diario" in SS.source_overlay(p.store, g)
+    p.store._conn.execute("UPDATE users SET status='disabled' WHERE id=?", (_uid(app, "c@x.com"),))
+    p.store._conn.commit()
+    assert SS.source_overlay(p.store, g) == {}

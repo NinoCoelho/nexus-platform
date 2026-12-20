@@ -692,6 +692,80 @@
     "0"
    ]
   ],
+  "inbox": [
+   [
+    "0",
+    "id",
+    "INTEGER",
+    "0",
+    "None",
+    "1"
+   ],
+   [
+    "1",
+    "user_id",
+    "TEXT",
+    "1",
+    "None",
+    "0"
+   ],
+   [
+    "2",
+    "kind",
+    "TEXT",
+    "1",
+    "None",
+    "0"
+   ],
+   [
+    "3",
+    "title",
+    "TEXT",
+    "1",
+    "None",
+    "0"
+   ],
+   [
+    "4",
+    "body",
+    "TEXT",
+    "1",
+    "''",
+    "0"
+   ],
+   [
+    "5",
+    "ref_json",
+    "TEXT",
+    "1",
+    "'{}'",
+    "0"
+   ],
+   [
+    "6",
+    "actor_id",
+    "TEXT",
+    "1",
+    "''",
+    "0"
+   ],
+   [
+    "7",
+    "created_at",
+    "TEXT",
+    "1",
+    "None",
+    "0"
+   ],
+   [
+    "8",
+    "read_at",
+    "TEXT",
+    "0",
+    "None",
+    "0"
+   ]
+  ],
   "invites": [
    [
     "0",
@@ -2028,6 +2102,298 @@
     "0"
    ]
   ],
+  "shared_access_requests": [
+   [
+    "0",
+    "id",
+    "TEXT",
+    "0",
+    "None",
+    "1"
+   ],
+   [
+    "1",
+    "folder_id",
+    "TEXT",
+    "1",
+    "None",
+    "0"
+   ],
+   [
+    "2",
+    "requester_id",
+    "TEXT",
+    "1",
+    "None",
+    "0"
+   ],
+   [
+    "3",
+    "role",
+    "TEXT",
+    "1",
+    "None",
+    "0"
+   ],
+   [
+    "4",
+    "note",
+    "TEXT",
+    "1",
+    "''",
+    "0"
+   ],
+   [
+    "5",
+    "status",
+    "TEXT",
+    "1",
+    "'pending'",
+    "0"
+   ],
+   [
+    "6",
+    "decided_by",
+    "TEXT",
+    "1",
+    "''",
+    "0"
+   ],
+   [
+    "7",
+    "decided_role",
+    "TEXT",
+    "1",
+    "''",
+    "0"
+   ],
+   [
+    "8",
+    "created_at",
+    "TEXT",
+    "1",
+    "None",
+    "0"
+   ],
+   [
+    "9",
+    "decided_at",
+    "TEXT",
+    "0",
+    "None",
+    "0"
+   ]
+  ],
+  "shared_folder_audit": [
+   [
+    "0",
+    "id",
+    "INTEGER",
+    "0",
+    "None",
+    "1"
+   ],
+   [
+    "1",
+    "ts",
+    "TEXT",
+    "1",
+    "None",
+    "0"
+   ],
+   [
+    "2",
+    "actor",
+    "TEXT",
+    "1",
+    "None",
+    "0"
+   ],
+   [
+    "3",
+    "folder_id",
+    "TEXT",
+    "1",
+    "None",
+    "0"
+   ],
+   [
+    "4",
+    "action",
+    "TEXT",
+    "1",
+    "None",
+    "0"
+   ],
+   [
+    "5",
+    "detail_json",
+    "TEXT",
+    "1",
+    "'{}'",
+    "0"
+   ]
+  ],
+  "shared_folder_grants": [
+   [
+    "0",
+    "folder_id",
+    "TEXT",
+    "1",
+    "None",
+    "1"
+   ],
+   [
+    "1",
+    "subject_type",
+    "TEXT",
+    "1",
+    "None",
+    "2"
+   ],
+   [
+    "2",
+    "subject_id",
+    "TEXT",
+    "1",
+    "None",
+    "3"
+   ],
+   [
+    "3",
+    "role",
+    "TEXT",
+    "1",
+    "None",
+    "0"
+   ],
+   [
+    "4",
+    "granted_by",
+    "TEXT",
+    "1",
+    "''",
+    "0"
+   ],
+   [
+    "5",
+    "created_at",
+    "TEXT",
+    "1",
+    "None",
+    "0"
+   ]
+  ],
+  "shared_folders": [
+   [
+    "0",
+    "id",
+    "TEXT",
+    "0",
+    "None",
+    "1"
+   ],
+   [
+    "1",
+    "name",
+    "TEXT",
+    "1",
+    "None",
+    "0"
+   ],
+   [
+    "2",
+    "owner_user_id",
+    "TEXT",
+    "1",
+    "None",
+    "0"
+   ],
+   [
+    "3",
+    "created_at",
+    "TEXT",
+    "1",
+    "None",
+    "0"
+   ]
+  ],
+  "shared_skill_grants": [
+   [
+    "0",
+    "skill_id",
+    "TEXT",
+    "1",
+    "None",
+    "1"
+   ],
+   [
+    "1",
+    "subject_type",
+    "TEXT",
+    "1",
+    "None",
+    "2"
+   ],
+   [
+    "2",
+    "subject_id",
+    "TEXT",
+    "1",
+    "None",
+    "3"
+   ],
+   [
+    "3",
+    "granted_by",
+    "TEXT",
+    "1",
+    "''",
+    "0"
+   ],
+   [
+    "4",
+    "created_at",
+    "TEXT",
+    "1",
+    "None",
+    "0"
+   ]
+  ],
+  "shared_skills": [
+   [
+    "0",
+    "id",
+    "TEXT",
+    "0",
+    "None",
+    "1"
+   ],
+   [
+    "1",
+    "owner_user_id",
+    "TEXT",
+    "1",
+    "None",
+    "0"
+   ],
+   [
+    "2",
+    "name",
+    "TEXT",
+    "1",
+    "None",
+    "0"
+   ],
+   [
+    "3",
+    "created_at",
+    "TEXT",
+    "1",
+    "None",
+    "0"
+   ]
+  ],
   "site_credentials": [
    [
     "0",
@@ -2770,6 +3136,12 @@
   ],
   [
    "index",
+   "ix_inbox_user",
+   "inbox",
+   "CREATE INDEX ix_inbox_user ON inbox(user_id, id)"
+  ],
+  [
+   "index",
    "ix_offboard_audit_target",
    "offboard_audit",
    "CREATE INDEX ix_offboard_audit_target ON offboard_audit(target_user, id)"
@@ -2803,6 +3175,24 @@
    "ix_routing_decisions_user_ts",
    "routing_decisions",
    "CREATE INDEX ix_routing_decisions_user_ts ON routing_decisions(user_id, ts)"
+  ],
+  [
+   "index",
+   "ix_shared_folder_audit_folder",
+   "shared_folder_audit",
+   "CREATE INDEX ix_shared_folder_audit_folder ON shared_folder_audit(folder_id, id)"
+  ],
+  [
+   "index",
+   "ix_shared_req_folder",
+   "shared_access_requests",
+   "CREATE INDEX ix_shared_req_folder ON shared_access_requests(folder_id, status)"
+  ],
+  [
+   "index",
+   "ix_shared_req_requester",
+   "shared_access_requests",
+   "CREATE INDEX ix_shared_req_requester ON shared_access_requests(requester_id, status)"
   ],
   [
    "index",
@@ -2881,6 +3271,12 @@
    "handover_grants",
    "handover_grants",
    "CREATE TABLE handover_grants(\n  id TEXT PRIMARY KEY, source_user_id TEXT NOT NULL, recipient_user_id TEXT NOT NULL,\n  granted_by TEXT NOT NULL, reason TEXT NOT NULL, include_history INTEGER NOT NULL DEFAULT 0,\n  created_at TEXT NOT NULL, revoked_at TEXT\n)"
+  ],
+  [
+   "table",
+   "inbox",
+   "inbox",
+   "CREATE TABLE inbox(\n  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, kind TEXT NOT NULL,\n  title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', ref_json TEXT NOT NULL DEFAULT '{}',\n  actor_id TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, read_at TEXT\n)"
   ],
   [
    "table",
@@ -2980,6 +3376,42 @@
   ],
   [
    "table",
+   "shared_access_requests",
+   "shared_access_requests",
+   "CREATE TABLE shared_access_requests(\n  id TEXT PRIMARY KEY, folder_id TEXT NOT NULL, requester_id TEXT NOT NULL,\n  role TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending',\n  decided_by TEXT NOT NULL DEFAULT '', decided_role TEXT NOT NULL DEFAULT '',\n  created_at TEXT NOT NULL, decided_at TEXT\n)"
+  ],
+  [
+   "table",
+   "shared_folder_audit",
+   "shared_folder_audit",
+   "CREATE TABLE shared_folder_audit(\n  id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, actor TEXT NOT NULL,\n  folder_id TEXT NOT NULL, action TEXT NOT NULL, detail_json TEXT NOT NULL DEFAULT '{}'\n)"
+  ],
+  [
+   "table",
+   "shared_folder_grants",
+   "shared_folder_grants",
+   "CREATE TABLE shared_folder_grants(\n  folder_id TEXT NOT NULL, subject_type TEXT NOT NULL, subject_id TEXT NOT NULL,\n  role TEXT NOT NULL, granted_by TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,\n  PRIMARY KEY(folder_id, subject_type, subject_id)\n)"
+  ],
+  [
+   "table",
+   "shared_folders",
+   "shared_folders",
+   "CREATE TABLE shared_folders(\n  id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL COLLATE NOCASE,\n  owner_user_id TEXT NOT NULL, created_at TEXT NOT NULL\n)"
+  ],
+  [
+   "table",
+   "shared_skill_grants",
+   "shared_skill_grants",
+   "CREATE TABLE shared_skill_grants(\n  skill_id TEXT NOT NULL, subject_type TEXT NOT NULL, subject_id TEXT NOT NULL,\n  granted_by TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,\n  PRIMARY KEY(skill_id, subject_type, subject_id)\n)"
+  ],
+  [
+   "table",
+   "shared_skills",
+   "shared_skills",
+   "CREATE TABLE shared_skills(\n  id TEXT PRIMARY KEY, owner_user_id TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL,\n  UNIQUE(owner_user_id, name)\n)"
+  ],
+  [
+   "table",
    "site_credentials",
    "site_credentials",
    "CREATE TABLE site_credentials(\n  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, domain TEXT NOT NULL,\n  username TEXT NOT NULL, password_enc TEXT NOT NULL, updated_at TEXT NOT NULL,\n  UNIQUE(user_id, domain)\n)"
@@ -3061,6 +3493,18 @@
    "offboard_audit_no_update",
    "offboard_audit",
    "CREATE TRIGGER offboard_audit_no_update BEFORE UPDATE ON offboard_audit\nBEGIN SELECT RAISE(ABORT, 'offboard_audit is append-only'); END"
+  ],
+  [
+   "trigger",
+   "shared_folder_audit_no_delete",
+   "shared_folder_audit",
+   "CREATE TRIGGER shared_folder_audit_no_delete BEFORE DELETE ON shared_folder_audit\nBEGIN SELECT RAISE(ABORT, 'shared_folder_audit is append-only'); END"
+  ],
+  [
+   "trigger",
+   "shared_folder_audit_no_update",
+   "shared_folder_audit",
+   "CREATE TRIGGER shared_folder_audit_no_update BEFORE UPDATE ON shared_folder_audit\nBEGIN SELECT RAISE(ABORT, 'shared_folder_audit is append-only'); END"
   ]
  ],
  "methods": {
@@ -3078,7 +3522,9 @@
   "consume_pairing_code": "(self, code_hash: 'str', kind: 'str') -> 'dict[str, Any] | None'",
   "consume_password_reset": "(self, token_hash: 'str') -> 'bool'",
   "count_active_pairing_codes": "(self, user_id: 'str', kind: 'str') -> 'int'",
+  "count_pending_requests": "(self, requester_id: 'str') -> 'int'",
   "count_users": "(self) -> 'int'",
+  "create_access_request": "(self, req_id: 'str', folder_id: 'str', requester_id: 'str', role: 'str', note: 'str') -> 'bool'",
   "create_device": "(self, device_id: 'str', user_id: 'str', name: 'str', kind: 'str', token_hash: 'str', expires_at: 'str | None' = None) -> 'None'",
   "create_handover_grant": "(self, grant_id: 'str', source_user_id: 'str', recipient_user_id: 'str', granted_by: 'str', reason: 'str', include_history: 'bool') -> 'None'",
   "create_invite": "(self, token: 'str', email: 'str', plan_id: 'str | None', expires_at: 'str', created_by: 'str') -> 'None'",
@@ -3087,7 +3533,10 @@
   "create_plan": "(self, plan_id: 'str', name: 'str', quota_monthly_usd: 'float | None', gate_weekly_pct: 'float', resets_per_month: 'int', reset_release_pct: 'float', reset_source: 'str', flags_json: 'str' = '{}') -> 'None'",
   "create_provider": "(self, provider_id: 'str', name: 'str', base_url: 'str | None', api_key_env: 'str | None', local: 'bool', enabled: 'bool', api_key_enc: 'str | None' = None) -> 'None'",
   "create_session": "(self, session_id: 'str', user_id: 'str', token_hash: 'str', expires_at: 'str', user_agent: 'str' = '') -> 'None'",
+  "create_shared_folder": "(self, folder_id: 'str', name: 'str', owner_user_id: 'str') -> 'None'",
+  "create_shared_skill": "(self, skill_id: 'str', owner_user_id: 'str', name: 'str') -> 'bool'",
   "create_user": "(self, user_id: 'str', email: 'str', password_hash: 'str', role: 'str', plan_id: 'str | None', home_path: 'str') -> 'None'",
+  "decide_access_request": "(self, req_id: 'str', status: 'str', decided_by: 'str', decided_role: 'str' = '') -> 'bool'",
   "default_plan_id": "(self) -> 'str'",
   "delete_connection": "(self, conn_id: 'str') -> 'None'",
   "delete_credential": "(self, cred_id: 'str') -> 'None'",
@@ -3095,10 +3544,17 @@
   "delete_group_skill": "(self, group_id: 'str', skill: 'str') -> 'bool'",
   "delete_model": "(self, name: 'str') -> 'bool'",
   "delete_provider": "(self, provider_id: 'str') -> 'bool'",
+  "delete_shared_folder": "(self, folder_id: 'str') -> 'None'",
+  "delete_shared_grant": "(self, folder_id: 'str', subject_type: 'str', subject_id: 'str') -> 'bool'",
+  "delete_shared_skill": "(self, skill_id: 'str') -> 'None'",
+  "delete_shared_skill_grant": "(self, skill_id: 'str', subject_type: 'str', subject_id: 'str') -> 'bool'",
   "delete_user_account": "(self, user_id: 'str') -> 'None'",
   "disabled_skills": "(self, user_id: 'str') -> 'list[str]'",
   "effective_org_skills": "(self, user: 'dict[str, Any]') -> 'set[str]'",
   "expire_old_pending": "(self, cutoff_iso: 'str') -> 'int'",
+  "find_shared_folder_by_name": "(self, name: 'str') -> 'dict[str, Any] | None'",
+  "folder_managers": "(self, folder: 'dict[str, Any]') -> 'list[str]'",
+  "get_access_request": "(self, req_id: 'str') -> 'dict[str, Any] | None'",
   "get_active_device_by_token_hash": "(self, token_hash: 'str', *, kinds: 'tuple[str, ...] | None' = None, exclude_kinds: 'tuple[str, ...]' = ()) -> 'dict[str, Any] | None'",
   "get_active_session": "(self, session_id: 'str') -> 'dict[str, Any] | None'",
   "get_connection": "(self, conn_id: 'str') -> 'dict[str, Any] | None'",
@@ -3120,20 +3576,28 @@
   "get_quota_state": "(self, user_id: 'str', period_key: 'str') -> 'dict[str, Any] | None'",
   "get_router_config": "(self) -> 'dict[str, Any] | None'",
   "get_session_routing": "(self, user_id: 'str', session_id: 'str', requested_key: 'str') -> 'dict[str, Any] | None'",
+  "get_shared_folder": "(self, folder_id: 'str') -> 'dict[str, Any] | None'",
+  "get_shared_skill": "(self, skill_id: 'str') -> 'dict[str, Any] | None'",
   "get_site_credential": "(self, user_id: 'str', domain: 'str') -> 'dict[str, Any] | None'",
   "get_strategy": "(self, strategy: 'str') -> 'dict[str, Any] | None'",
   "get_user": "(self, user_id: 'str') -> 'dict[str, Any] | None'",
   "get_user_by_email": "(self, email: 'str') -> 'dict[str, Any] | None'",
   "grant_skill": "(self, user_id: 'str', skill: 'str') -> 'None'",
   "granted_skills": "(self, user_id: 'str') -> 'list[str]'",
+  "inbox_add": "(self, user_id: 'str', kind: 'str', title: 'str', body: 'str' = '', ref: 'dict[str, Any] | None' = None, actor_id: 'str' = '') -> 'int'",
+  "inbox_list": "(self, user_id: 'str', *, unread_only: 'bool' = False, limit: 'int' = 50) -> 'list[dict[str, Any]]'",
+  "inbox_mark_read": "(self, user_id: 'str', ids: 'list[int] | None' = None) -> 'int'",
+  "inbox_unread_count": "(self, user_id: 'str') -> 'int'",
   "insert_offboard_audit": "(self, *, actor: 'str', target_user: 'str', action: 'str', recipient: 'str' = '', reason: 'str' = '', detail: 'dict[str, Any] | None' = None, op_id: 'str' = '') -> 'None'",
   "insert_pending_op": "(self, op_id: 'str', user_id: 'str', device_id: 'str', call_json: 'str', tool: 'str', mutable: 'bool', parked_at: 'str') -> 'None'",
   "insert_quota_reset": "(self, user_id: 'str', period_key: 'str', released_usd: 'float', source: 'str', actor: 'str') -> 'None'",
   "insert_routing_decision": "(self, **fields: 'Any') -> 'int'",
+  "insert_shared_audit": "(self, *, actor: 'str', folder_id: 'str', action: 'str', detail: 'dict[str, Any] | None' = None) -> 'None'",
   "insert_socket_audit": "(self, *, user_id: 'str', op_id: 'str', host: 'str', port: 'int', protocol: 'str', ip: 'str', status: 'str', duration_ms: 'int', bytes_out: 'int', bytes_in: 'int') -> 'None'",
   "insert_terminal_audit": "(self, *, user_id: 'str', op_id: 'str', command: 'str', cwd: 'str', exit_code: 'int | None', status: 'str', duration_ms: 'int', out_bytes: 'int', container: 'str', destination: 'str' = 'server') -> 'None'",
   "insert_usage": "(self, user_id: 'str', kind: 'str', model: 'str', input_tokens: 'int', output_tokens: 'int', cost_usd: 'float', session_id: 'str | None' = None, call_ref: 'str | None' = None, ts: 'str | None' = None, strategy: 'str | None' = None, upstream_model: 'str | None' = None, provider_id: 'str | None' = None) -> 'None'",
   "invite_keys": "(token: 'str') -> 'tuple[str, ...]'",
+  "list_access_requests": "(self, *, folder_ids: 'list[str] | None' = None, requester_id: 'str | None' = None, status: 'str | None' = None, limit: 'int' = 100) -> 'list[dict[str, Any]]'",
   "list_connection_access": "(self, conn_id: 'str') -> 'list[str]'",
   "list_connections": "(self) -> 'list[dict[str, Any]]'",
   "list_credential_grants": "(self, cred_id: 'str') -> 'list[dict[str, Any]]'",
@@ -3149,6 +3613,11 @@
   "list_quota_resets": "(self, user_id: 'str', period_key: 'str') -> 'list[dict[str, Any]]'",
   "list_routing_decisions": "(self, limit: 'int' = 50, before_id: 'int | None' = None, session_id: 'str | None' = None, user_id: 'str | None' = None, model: 'str | None' = None, source: 'str | None' = None, status: 'str | None' = None) -> 'list[dict[str, Any]]'",
   "list_sessions": "(self, user_id: 'str | None' = None) -> 'list[dict[str, Any]]'",
+  "list_shared_audit": "(self, folder_id: 'str', limit: 'int' = 100) -> 'list[dict[str, Any]]'",
+  "list_shared_folders": "(self) -> 'list[dict[str, Any]]'",
+  "list_shared_grants": "(self, folder_id: 'str') -> 'list[dict[str, Any]]'",
+  "list_shared_skill_grants": "(self, skill_id: 'str') -> 'list[dict[str, Any]]'",
+  "list_shared_skills": "(self, owner_user_id: 'str | None' = None) -> 'list[dict[str, Any]]'",
   "list_site_credentials": "(self, user_id: 'str') -> 'list[dict[str, Any]]'",
   "list_socket_audit": "(self, limit: 'int' = 100, user_id: 'str | None' = None) -> 'list[dict]'",
   "list_strategies": "(self) -> 'list[dict[str, Any]]'",
@@ -3162,6 +3631,8 @@
   "prune_routing_decisions": "(self, days: 'int' = 30) -> 'int'",
   "published_dashboard_owners": "(self) -> 'set[str]'",
   "put_quota_state": "(self, state: 'dict[str, Any]') -> 'None'",
+  "put_shared_grant": "(self, folder_id: 'str', subject_type: 'str', subject_id: 'str', role: 'str', granted_by: 'str') -> 'None'",
+  "put_shared_skill_grant": "(self, skill_id: 'str', subject_type: 'str', subject_id: 'str', granted_by: 'str') -> 'None'",
   "queued_pending_ops": "(self, device_id: 'str') -> 'list[dict[str, Any]]'",
   "queued_pending_ops_for_device": "(self, user_id: 'str', device_id: 'str') -> 'list[dict[str, Any]]'",
   "queued_pending_ops_for_user": "(self, user_id: 'str') -> 'list[dict[str, Any]]'",
@@ -3198,6 +3669,9 @@
   "set_user_group": "(self, user_id: 'str', group_id: 'str') -> 'bool'",
   "set_user_language": "(self, user_id: 'str', language: 'str | None') -> 'bool'",
   "set_user_password_hash": "(self, user_id: 'str', password_hash: 'str') -> 'bool'",
+  "shared_folders_for_user": "(self, user: 'dict[str, Any]') -> 'list[dict[str, Any]]'",
+  "shared_role_for_user": "(self, folder: 'dict[str, Any]', user: 'dict[str, Any]') -> 'str | None'",
+  "shared_skills_for_user": "(self, user: 'dict[str, Any]') -> 'list[dict[str, Any]]'",
   "skill_overrides": "(self, user_id: 'str') -> 'dict[str, bool]'",
   "slugify_alias": "(text: 'str') -> 'str'",
   "sum_usage": "(self, user_id: 'str', start_iso: 'str', end_iso: 'str') -> 'float'",

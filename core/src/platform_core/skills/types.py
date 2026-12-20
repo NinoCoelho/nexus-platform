@@ -55,6 +55,15 @@ class DerivedFrom(BaseModel):
     sources: tuple[DerivedFromSource, ...] = ()
 
 
+class SharedFolderNeed(BaseModel):
+    """A shared folder a skill reads/writes (frontmatter ``shared_folders``)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    role: Literal["reader", "editor", "manager"] = "editor"
+
+
 class Skill(BaseModel):
     """A single skill loaded from disk."""
 
@@ -64,7 +73,7 @@ class Skill(BaseModel):
     description: str
     body: str
     source_dir: Path
-    trust: Literal["builtin", "user", "agent"] = "user"
+    trust: Literal["builtin", "user", "agent", "shared"] = "user"
     requires_keys: tuple[KeyRequirement, ...] = ()
     # §14.1 — capabilities the host must offer for the skill to run
     # (e.g. ``satellite``). Catalog marks it unavailable when the host says so.
@@ -83,3 +92,9 @@ class Skill(BaseModel):
     derived_from: DerivedFrom | None = None
     python_version: str | None = None
     has_requirements: bool = False
+    # Shared folders the skill needs (the share flow checks every grantee can reach them).
+    shared_folders: tuple[SharedFolderNeed, ...] = ()
+    # True: if a needed shared folder is not accessible the skill may use the user's own copy.
+    personal_fallback: bool = False
+    # Owner's e-mail when loaded by reference from another user (trust == "shared").
+    shared_from: str | None = None

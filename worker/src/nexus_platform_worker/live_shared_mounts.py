@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import Body
+from fastapi import Body, Request
 
 
 def register(app: Any) -> None:
@@ -22,4 +22,14 @@ def register(app: Any) -> None:
     async def put_shared_mounts(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
         return shared_mounts.set_mounts(payload.get("mounts"))
 
+    async def put_shared_skills(request: Request, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        from platform_core.skills import shared_sources
+
+        diff = shared_sources.set_sources(payload.get("skills"))
+        registry = getattr(request.app.state, "registry", None)
+        if registry is not None:
+            registry.reload()
+        return diff
+
+    app.add_api_route("/internal/shared-skills", put_shared_skills, methods=["PUT"], include_in_schema=False)
     app.add_api_route("/internal/shared-mounts", put_shared_mounts, methods=["PUT"], include_in_schema=False)

@@ -190,6 +190,35 @@ class WorkerSupervisor:
         except Exception:
             log.exception("shared mounts: failed to sync the worker (user %s)", handle.user_id)
 
+    def _skills_overlay(self, user_id: str) -> dict[str, dict[str, str]] | None:
+        from . import shared_skills as SS
+
+        user = self._store.get_user(user_id)
+        return None if user is None else SS.source_overlay(self._store, user)
+
+    async def _reconcile_shared_skills(self, handle: WorkerHandle) -> None:
+        from . import shared_skills as SS
+
+        try:
+            overlay = self._skills_overlay(handle.user_id)
+            if overlay is None:
+                return
+            fp = SS.fingerprint(overlay)
+            if fp == handle.skills_fingerprint:
+                return
+            resp = await handle.client.put("/internal/shared-skills", json={"skills": overlay}, timeout=30.0)
+            if resp.status_code == 200:
+                handle.skills_fingerprint = fp
+            else:
+                log.warning("shared skills: push failed (user %s): HTTP %s", handle.user_id, resp.status_code)
+        except Exception:
+            log.exception("shared skills: failed to sync the worker (user %s)", handle.user_id)
+
+    async def resync_shared_skills(self) -> None:
+        for handle in list(self._workers.values()):
+            if handle.ready and handle.proc.poll() is None:
+                await self._reconcile_shared_skills(handle)
+
     async def resync_shared_mounts(self) -> None:
         """A grant changed: re-sync every live worker now (fingerprints skip the unaffected)."""
         for handle in list(self._workers.values()):
@@ -218,6 +247,7 @@ class WorkerSupervisor:
             await self._reconcile_credentials(handle)
             await self._reconcile_connections(handle)
             await self._reconcile_shared_mounts(handle)
+            await self._reconcile_shared_skills(handle)
             return handle
         lock = self._locks.setdefault(user_id, asyncio.Lock())
         async with lock:  # single-flight per user_id
@@ -283,6 +313,10 @@ class WorkerSupervisor:
 
         _shared = self._shared_overlay(user_id)
         shared_fp = _SF.fingerprint(_shared) if _shared is not None else None
+        from . import shared_skills as _SS
+
+        _skills = self._skills_overlay(user_id)
+        skills_fp = _SS.fingerprint(_skills) if _skills is not None else None
         env = build_worker_env(
             self._config,
             self._store,
@@ -314,6 +348,7 @@ class WorkerSupervisor:
             cred_fingerprint=cred_fp,
             conn_fingerprint=conn_fp,
             shared_fingerprint=shared_fp,
+            skills_fingerprint=skills_fp,
         )
         self._workers[user_id] = handle
         try:

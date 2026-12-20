@@ -49,6 +49,7 @@ from .routes_credentials import admin_router as credentials_admin_router
 from .routes_connections import admin_router as connections_admin_router
 from .routes_connections import user_router as connections_user_router
 from .routes_shared import router as shared_folders_router
+from .routes_shared_skills import router as shared_skills_router
 from .routes_shared_requests import inbox_router, internal_router as shared_internal_router
 from .routes_shared_requests import router as shared_requests_router
 from .routes_models import admin_router as models_admin_router
@@ -203,6 +204,7 @@ def create_app(config: PlatformConfig | None = None) -> FastAPI:
     app.include_router(connections_admin_router)
     app.include_router(shared_folders_router)  # /api/shared-folders — before the catch-all /api
     app.include_router(shared_requests_router)
+    app.include_router(shared_skills_router)
     app.include_router(inbox_router)
     app.include_router(shared_internal_router)
     app.include_router(skills_user_router)

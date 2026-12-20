@@ -66,6 +66,7 @@ def build_worker_env(
     _apply_credentials(env, config, store, user_id)
     _apply_connections(env, config, store, user_id)
     _apply_shared_mounts(env, config, store, user_id)
+    _apply_shared_skills(env, store, user_id)
     _apply_model_caps(env, config, store, user)
     return env
 
@@ -336,6 +337,8 @@ def _apply_connections(env: dict[str, str], config: Any, store: Any, user_id: st
             env.pop(CONNECTIONS_ENV, None)
     except Exception:
         log.exception("connections: spawn injection failed (user %s)", user_id)
+
+
 def _apply_shared_mounts(env: dict[str, str], config: Any, store: Any, user_id: str) -> None:
     """Shared folders the user may reach (memory-only overlay; the gateway owns the ACL)."""
     from . import shared_folders as SF
@@ -351,3 +354,16 @@ def _apply_shared_mounts(env: dict[str, str], config: Any, store: Any, user_id: 
         log.exception("shared folders: spawn injection failed (user %s)", user_id)
 
 
+def _apply_shared_skills(env: dict[str, str], store: Any, user_id: str) -> None:
+    """Skills other users shared with this user, by reference (memory-only, no clone)."""
+    from . import shared_skills as SS
+
+    try:
+        user = store.get_user(user_id)
+        overlay = SS.source_overlay(store, user) if user else {}
+        if overlay:
+            env[SS.SKILLS_ENV] = json.dumps(overlay)
+        else:
+            env.pop(SS.SKILLS_ENV, None)
+    except Exception:
+        log.exception("shared skills: spawn injection failed (user %s)", user_id)

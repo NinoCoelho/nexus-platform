@@ -20,7 +20,7 @@ import frontmatter  # type: ignore[import]
 
 from . import availability as skill_availability
 from .availability import Availability as SkillAvailability
-from .types import DerivedFrom, DerivedFromSource, KeyRequirement, Skill
+from .types import DerivedFrom, DerivedFromSource, KeyRequirement, SharedFolderNeed, Skill
 
 log = logging.getLogger(__name__)
 
@@ -321,6 +321,26 @@ class SkillRegistry:
                 self._by_name[skill.name] = skill
             except Exception as exc:
                 log.warning("skipping malformed skill %s: %s", child, exc)
+        self._load_shared()
+
+    def _load_shared(self) -> None:
+        """Skills other users shared by reference. Own skills win; the guard must pass."""
+        from . import shared_sources
+        from .guard import scan
+
+        for name, spec in shared_sources.sources().items():
+            src = Path(spec["path"])
+            if name in self._by_name or not (src / "SKILL.md").is_file():
+                continue
+            try:
+                skill = _load_skill(src)
+                if skill.name != name or scan(skill.body).level == "dangerous":
+                    log.warning("shared skill %r refused (name mismatch or guard)", name)
+                    continue
+                self._by_name[name] = skill.model_copy(
+                    update={"trust": "shared", "shared_from": spec.get("owner") or None})
+            except Exception as exc:
+                log.warning("skipping shared skill %s: %s", src, exc)
 
     def list(self) -> list[Skill]:
         """Visible skills — user overrides (§14.1) remove theirs entirely.
@@ -383,6 +403,7 @@ def _load_skill(skill_dir: Path) -> Skill:
     if python_version is not None:
         python_version = str(python_version)
     has_requirements = (skill_dir / "requirements.txt").is_file()
+    needs = _parse_shared_folders(post.metadata.get("shared_folders"))
     meta = _read_meta(skill_dir)
     trust = meta.get("trust", "user")
     derived_from = _parse_derived_from(meta.get("derived_from"))
@@ -398,12 +419,28 @@ def _load_skill(skill_dir: Path) -> Skill:
         credentials=credentials,
         tools=tools,
         derived_from=derived_from,
+        shared_folders=needs,
+        personal_fallback=bool(post.metadata.get("personal_fallback", False)),
         python_version=python_version,
         has_requirements=has_requirements,
     )
 
 
 _RUNS_ON_VALUES = ("any", "server", "device")
+
+
+def _parse_shared_folders(raw: Any) -> tuple[SharedFolderNeed, ...]:
+    """``shared_folders: [Status Report, {name: Budget, role: reader}]`` — malformed entries are skipped."""
+    out: list[SharedFolderNeed] = []
+    for item in raw if isinstance(raw, list) else []:
+        try:
+            if isinstance(item, str):
+                out.append(SharedFolderNeed(name=item.strip()))
+            elif isinstance(item, dict) and item.get("name"):
+                out.append(SharedFolderNeed(name=str(item["name"]).strip(), role=item.get("role", "editor")))
+        except Exception:
+            log.warning("ignoring malformed shared_folders entry %r", item)
+    return tuple(n for n in out if n.name)
 
 
 def _parse_runs_on(raw: Any, *, requires: tuple[str, ...], tools: tuple[str, ...]) -> str:

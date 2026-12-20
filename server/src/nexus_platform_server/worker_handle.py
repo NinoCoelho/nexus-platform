@@ -44,6 +44,8 @@ class WorkerHandle:
     conn_fingerprint: str | None = None
     # shared-folder mounts (name -> path/role) the worker holds in memory.
     shared_fingerprint: str | None = None
+    # skills other users shared by reference (name -> source dir)
+    skills_fingerprint: str | None = None
 
 
 def make_client(uds_path: str) -> httpx.AsyncClient:

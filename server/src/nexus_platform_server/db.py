@@ -34,6 +34,7 @@ from .db_parts.schema import SCHEMA as _SCHEMA
 from .db_parts.schema import apply_schema
 from .db_parts.settings import SettingsMixin
 from .db_parts.shared_folders import SharedFoldersMixin
+from .db_parts.shared_skills import SharedSkillsMixin
 from .db_parts.skills import SkillsMixin
 from .db_parts.usage import USAGE_SESSION, USAGE_STRATEGY, USAGE_UPSTREAM, UsageMixin
 
@@ -58,6 +59,7 @@ class PlatformStore(
     SettingsMixin,
     OffboardingMixin,
     SharedFoldersMixin,
+    SharedSkillsMixin,
     InboxMixin,
     DashboardsMixin,
     ProvidersMixin,
