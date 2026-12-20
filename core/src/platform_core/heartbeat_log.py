@@ -7,11 +7,12 @@
 
 from __future__ import annotations
 
-import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from .sqlite_base import connect_locked
 
 _TS_FMT = "%Y-%m-%dT%H:%M:%S.%f"
 
@@ -68,7 +69,7 @@ _CREATE_INDEX_TS = (
 class HeartbeatLogStore:
     def __init__(self, db_path: Path) -> None:
         db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(str(db_path), check_same_thread=False)
+        self._db = connect_locked(db_path)
         self._closed = False
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute(_CREATE_TABLE)

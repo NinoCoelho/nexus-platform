@@ -188,6 +188,10 @@ class WorkflowStore(SqliteStore):
         return {"enabled": bool(row[0]), "webhook_token": row[1], "last_cron_at": row[2]}
 
     def _upsert_state(self, workflow_id: str, **cols: Any) -> None:
+        with self._db.lock:
+            self._upsert_state_locked(workflow_id, cols)
+
+    def _upsert_state_locked(self, workflow_id: str, cols: dict[str, Any]) -> None:
         self._db.execute("INSERT OR IGNORE INTO workflow_state (workflow_id) VALUES (?)", (workflow_id,))
         for k, v in cols.items():
             assert k in {"enabled", "webhook_token", "last_cron_at"}

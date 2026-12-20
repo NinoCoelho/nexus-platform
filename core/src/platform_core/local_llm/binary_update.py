@@ -12,6 +12,7 @@ to at most one remote check per 24 hours.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import platform
@@ -19,6 +20,7 @@ import shutil
 import sys
 import tarfile
 import tempfile
+import threading
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -33,7 +35,39 @@ _CHECK_INTERVAL = 86400  # 24 h
 _GH_API = "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest"
 _GH_DL = "https://github.com/ggml-org/llama.cpp/releases/download"
 
-_DOWNLOADING = False
+_DL_LOCK = threading.Lock()
+
+
+def _expected_sha256(tag: str, dist: str) -> str | None:
+    """SHA256 GitHub publishes for the release asset (``digest: "sha256:<hex>"``).
+
+    llama.cpp ships no separate checksum file; the only integrity data is the
+    per-asset digest computed by GitHub. Returns ``None`` when unavailable.
+    """
+    try:
+        req = Request(
+            f"https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/{tag}",
+            headers={"User-Agent": "nexus/1.0"},
+        )
+        with urlopen(req, timeout=10) as resp:
+            release = json.loads(resp.read())
+    except Exception:
+        log.warning("[binary_update] could not fetch release metadata for %s", tag, exc_info=True)
+        return None
+    for asset in release.get("assets", []):
+        if asset.get("name") == dist:
+            digest = str(asset.get("digest") or "")
+            if digest.startswith("sha256:") and len(digest) == 71:
+                return digest[7:].lower()
+    return None
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def _platform_dist(tag: str) -> tuple[str, str]:
@@ -152,9 +186,7 @@ def download_and_install(url: str, tag: str, dist: str) -> Path:
     Returns the path to the installed ``llama-server`` binary.
     Raises on failure.
     """
-    global _DOWNLOADING
-    _DOWNLOADING = True
-    try:
+    with _DL_LOCK:  # concurrent callers wait, then find the version already installed
         dest_dir = _LLAMA_DIR / f"llama-{tag}"
         if dest_dir.exists():
             binary = _find_server(dest_dir)
@@ -177,6 +209,16 @@ def download_and_install(url: str, tag: str, dist: str) -> Path:
                     done += len(chunk)
                     if total > 0:
                         _publish_progress(tag, done, total)
+
+        expected = _expected_sha256(tag, dist)
+        if expected is None:
+            log.warning("[binary_update] no published SHA256 for %s; integrity not verified", dist)
+        else:
+            actual = _sha256_file(tmp_path)
+            if actual != expected:
+                tmp_path.unlink(missing_ok=True)
+                raise ValueError(
+                    f"SHA256 mismatch for {dist}: expected {expected}, got {actual}; not installing")
 
         log.info("[binary_update] extracting to %s", dest_dir)
         dest_dir.mkdir(parents=True, exist_ok=True)
@@ -205,8 +247,6 @@ def download_and_install(url: str, tag: str, dist: str) -> Path:
         cleanup_old(keep_current=tag)
         log.info("[binary_update] installed %s → %s", tag, binary)
         return binary
-    finally:
-        _DOWNLOADING = False
 
 
 def cleanup_old(keep_current: str = "") -> list[Path]:
@@ -244,7 +284,7 @@ def cleanup_old(keep_current: str = "") -> list[Path]:
 
 
 def is_downloading() -> bool:
-    return _DOWNLOADING
+    return _DL_LOCK.locked()
 
 
 def _find_server(directory: Path) -> Path | None:
