@@ -175,6 +175,15 @@ class PlatformConfig:
     # Address through which CLIENTS (iPhone, extension) reach the gateway — embedded
     # in the pairing QR. [server] public_url or NEXUS_PLATFORM_PUBLIC_URL; empty = request origin.
     public_url: str | None = None
+    # [server] update_command — self-update ("Atualizar" in the master shell):
+    # the command that deploys the new version. Default: scripts/server-update.sh
+    # (host a1, tag-based); garoupa sets `nexus-update` in its platform.toml.
+    # Override: NEXUS_PLATFORM_UPDATE_COMMAND or [server] update_command.
+    update_command: str = "scripts/server-update.sh"
+    # [server] checkout_path — git checkout the update command runs in (also the
+    # source of the running SHA). Empty = repo root inferred from this file.
+    # Override: NEXUS_PLATFORM_CHECKOUT_PATH or [server] checkout_path.
+    checkout_path: str = ""
     # [terminal] — server terminal sandbox (docs/server-terminal.md)
     terminal_enabled: bool = False
     terminal_image: str = "nexus-terminal:latest"
@@ -265,6 +274,14 @@ class PlatformConfig:
             public_url=(
                 os.environ.get("NEXUS_PLATFORM_PUBLIC_URL") or server_cfg.get("public_url") or None
             ),
+            update_command=(
+                os.environ.get("NEXUS_PLATFORM_UPDATE_COMMAND")
+                or str(server_cfg.get("update_command") or "scripts/server-update.sh")
+            ),
+            checkout_path=(
+                os.environ.get("NEXUS_PLATFORM_CHECKOUT_PATH")
+                or str(server_cfg.get("checkout_path") or "")
+            ),
             terminal_enabled=bool(terminal_cfg.get("enabled", False)),
             terminal_image=str(terminal_cfg.get("image", "nexus-terminal:latest")),
             terminal_docker_bin=str(terminal_cfg.get("docker_bin", "docker")),
@@ -307,6 +324,16 @@ class PlatformConfig:
             if (candidate / "index.html").is_file():
                 return candidate
         return None
+
+    @property
+    def checkout_dir(self) -> Path | None:
+        """git checkout the update command runs in (version polling + POST
+        /admin/update). Empty checkout_path = repo root inferred from this
+        file (server/src/nexus_platform_server/config.py → repo root)."""
+        if self.checkout_path:
+            return Path(self.checkout_path).expanduser()
+        root = Path(__file__).resolve().parents[3]
+        return root if (root / ".git").exists() else None
 
     @property
     def db_path(self) -> Path:

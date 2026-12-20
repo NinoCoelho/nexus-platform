@@ -19,5 +19,10 @@
   "common.chart.error": "error en el gráfico: {error}",
   "common.chart.value": "valor",
   "common.chart.needsTable": "`from: table` necesita una tabla justo encima del gráfico",
-  "common.diagram.rendering": "Renderizando diagrama…"
+  "common.diagram.rendering": "Renderizando diagrama…",
+  "shell.update.available": "Nueva versión disponible",
+  "shell.update.button": "Actualizar",
+  "shell.update.running": "Actualizando…",
+  "shell.update.done": "Actualización completada",
+  "shell.update.failed": "Error en la actualización"
 }

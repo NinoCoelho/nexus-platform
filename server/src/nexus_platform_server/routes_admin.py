@@ -9,12 +9,18 @@ devices, usage, quota reset and worker status."""
 from __future__ import annotations
 
 import datetime as _dt
+import shlex
+import subprocess
+import threading
+import time
 import uuid
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
+from . import __version__ as _PKG_VERSION
 from .auth import Principal
 from .errors import ApiProblem
 from .routes_groups import GroupPayload as PlanPayload  # compat: plans = groups
@@ -343,3 +349,131 @@ async def restart_worker(user_id: str, request: Request, force: bool = False) ->
     if result == "busy":
         raise ApiProblem(409, "worker is busy with a running turn", code="worker_busy")
     return {"status": result}
+
+
+# --- auto-update: version polling (plan-auto-update) ------------------------
+
+_REMOTE_TTL = 60.0  # s — don't hit the remote on every poll
+_remote_cache: tuple[float, str | None] = (0.0, None)  # (checked_at, sha)
+
+
+def _checkout_root() -> Path | None:
+    for parent in Path(__file__).resolve().parents:
+        if (parent / ".git").exists():
+            return parent
+    return None
+
+
+def _current_version() -> str | None:
+    """SHA of the server checkout; falls back to `.deployed-version`
+    (deploy artifacts have no .git) and then to the package version."""
+    root = _checkout_root()
+    if root is not None:
+        try:
+            out = subprocess.run(
+                ["git", "rev-parse", "HEAD"],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            out = None
+        if out is not None and out.returncode == 0 and out.stdout.strip():
+            return out.stdout.strip()
+    for base in (root, Path(__file__).resolve().parent):
+        if base is None:
+            continue
+        marker = base / ".deployed-version"
+        if marker.is_file() and marker.read_text(encoding="utf-8").strip():
+            return marker.read_text(encoding="utf-8").strip()
+    return _PKG_VERSION
+
+
+def _latest_version() -> str | None:
+    """`origin/main` via `git ls-remote`, cached in memory (TTL 60s)."""
+    global _remote_cache
+    root = _checkout_root()
+    if root is None:
+        return None
+    checked_at, sha = _remote_cache
+    if sha is not None and time.monotonic() - checked_at < _REMOTE_TTL:
+        return sha
+    try:
+        out = subprocess.run(
+            ["git", "ls-remote", "origin", "refs/heads/main"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None  # offline: keep the last known answer, if any
+    remote = None
+    for line in out.stdout.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[1] == "refs/heads/main":
+            remote = parts[0]
+            break
+    if remote is not None:
+        _remote_cache = (time.monotonic(), remote)
+    return remote
+
+
+@router.get("/version")
+def version(request: Request) -> dict[str, Any]:
+    """Running version vs `origin/main` — polled by the master shell;
+    `updating` reflects the flag set by POST /admin/update."""
+    _master(request)
+    current = _current_version()
+    latest = _latest_version()
+    return {
+        "current": current,
+        "latest": latest,
+        "update_available": bool(current and latest and current != latest),
+        "updating": getattr(request.app.state, "update_in_progress", False),
+    }
+
+
+@router.post("/update")
+def trigger_update(request: Request) -> dict[str, Any]:
+    """Runs the configured update command in the background (deploys are
+    async — the server restarts, so the response returns before it).
+    409 ``update_in_progress`` while one is already running."""
+    _master(request)
+    state = request.app.state
+    if getattr(state, "update_in_progress", False):
+        raise ApiProblem(409, "update already in progress", code="update_in_progress")
+    platform = state.platform
+    cmd = shlex.split(platform.config.update_command)
+    if not cmd:
+        raise ApiProblem(400, "no update command configured", code="update_not_configured")
+    log_path = platform.config.data_dir / "update.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with log_path.open("ab") as log:
+            proc = subprocess.Popen(
+                cmd,
+                cwd=platform.config.checkout_dir,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+    except OSError as exc:
+        raise ApiProblem(500, f"failed to start update: {exc}", code="update_start_failed") from exc
+    state.update_in_progress = True
+    state.update_proc = proc
+
+    def _clear_flag() -> None:
+        # A successful deploy restarts the process (flag dies with it); a
+        # failed/rolled-back one just ends — release the lock so retry works.
+        proc.wait()
+        if getattr(state, "update_proc", None) is proc:
+            state.update_in_progress = False
+
+    threading.Thread(target=_clear_flag, name="nxp-update-watch", daemon=True).start()
+    return {
+        "status": "started",
+        "command": platform.config.update_command,
+        "log": str(log_path),
+    }

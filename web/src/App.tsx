@@ -24,8 +24,9 @@ import {
   Menu,
   Settings,
   LogOut,
+  RefreshCw,
 } from "lucide-react";
-import { api, getToken, setToken } from "./api";
+import { ApiError, api, getToken, setToken } from "./api";
 import type { Me } from "./types";
 import { setThemeSetting, useThemeEffect, useThemeSetting, type ThemeSetting } from "./styles/theme";
 import { SettingsDialog } from "./components/SettingsDialog";
@@ -52,6 +53,7 @@ import { applyAccountLanguage, fmtCurrency, useT } from "./i18n";
 const Mente = lazy(() => import("./screens/Mente"));
 const SuggestionsInbox = lazy(() => import("./components/suggestions/SuggestionsInbox"));
 import { useSuggestionCount } from "./components/suggestions/SuggestionsInbox";
+import { usePlatformVersion, type PlatformVersionInfo } from "./hooks/usePlatformVersion";
 import { NotificationsProvider } from "./components/notifications/NotificationsProvider";
 import { NotificationsHeader } from "./components/notifications/NotificationsHeader";
 import { dashboardSlug } from "./components/dashboards/model";
@@ -167,6 +169,44 @@ function Shell() {
   const suggestionCount = useSuggestionCount(me !== null, view);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Platform version (master only): notice + update button next to the admin
+  // nav item. Polling — including the restart window — lives in usePlatformVersion.
+  const { info: versionInfo, requestUpdate } = usePlatformVersion();
+  const [updateState, setUpdateState] = useState<"idle" | "running" | "done" | "failed">("idle");
+  const versionAtStart = useRef<string | null>(null);
+  const seenUpdating = useRef(false);
+  const startUpdate = useCallback(async () => {
+    if (updateState === "running") return;
+    versionAtStart.current = versionInfo?.current ?? null;
+    seenUpdating.current = versionInfo?.updating === true;
+    setUpdateState("running");
+    try {
+      await requestUpdate();
+    } catch (e) {
+      // 409 = an update is already running server-side; anything else failed to start.
+      if (e instanceof ApiError && e.status === 409) seenUpdating.current = true;
+      else setUpdateState("failed");
+    }
+  }, [updateState, versionInfo, requestUpdate]);
+  // Final state by version comparison once the flag clears (server back from the
+  // restart): a new SHA = success; unchanged = failed/rollback. Stale pre-click
+  // snapshots are skipped until the flag or the version actually moves.
+  useEffect(() => {
+    if (updateState !== "running" || !versionInfo) return;
+    if (versionInfo.updating) {
+      seenUpdating.current = true;
+      return;
+    }
+    const changed = versionInfo.current != null && versionInfo.current !== versionAtStart.current;
+    if (!seenUpdating.current && !changed) return;
+    setUpdateState(changed || !versionInfo.update_available ? "done" : "failed");
+  }, [updateState, versionInfo]);
+  // Terminal statuses auto-dismiss so the notice goes back to its idle form.
+  useEffect(() => {
+    if (updateState !== "done" && updateState !== "failed") return;
+    const id = window.setTimeout(() => setUpdateState("idle"), 15000);
+    return () => window.clearTimeout(id);
+  }, [updateState]);
   // Session chosen on the Sessions screen to open in Chat — consumed via
   // openSessionId, with onConsumedOpenSession feedback (allows reopening the
   // same session later; discarding on leaving the view is the safety net).
@@ -316,14 +356,22 @@ function Shell() {
             </button>
           ))}
           {meSafe.role === "master" && (
-            <button
-              className={`nav-item ${view === "admin" ? "active" : ""}`}
-              onClick={() => setView("admin")}
-              title={collapsed ? t("shell.nav.admin") : undefined}
-            >
-              <ShieldCheck size={16} />
-              <span>{t("shell.nav.admin")}</span>
-            </button>
+            <>
+              <button
+                className={`nav-item ${view === "admin" ? "active" : ""}`}
+                onClick={() => setView("admin")}
+                title={collapsed ? t("shell.nav.admin") : undefined}
+              >
+                <ShieldCheck size={16} />
+                <span>{t("shell.nav.admin")}</span>
+              </button>
+              <UpdateNotice
+                info={versionInfo}
+                state={updateState}
+                collapsed={collapsed}
+                onStart={startUpdate}
+              />
+            </>
           )}
         </nav>
         <UserMenu
@@ -444,6 +492,41 @@ function ThemeSwitcher() {
           {opt.icon}
         </button>
       ))}
+    </div>
+  );
+}
+
+/** Master-only sidebar notice: "new version available" + update button → POST
+ * /admin/update. Status text covers running/done/failed; the final state is
+ * decided by the caller (version comparison). Hidden when collapsed and not idle. */
+function UpdateNotice({
+  info,
+  state,
+  collapsed,
+  onStart,
+}: {
+  info: PlatformVersionInfo | null;
+  state: "idle" | "running" | "done" | "failed";
+  collapsed: boolean;
+  onStart: () => void;
+}) {
+  const { t } = useT();
+  if (state === "idle" && !info?.update_available) return null;
+  if (collapsed && state !== "idle") return null; // rail: no room for status text
+  const status =
+    state === "running" ? t("shell.update.running")
+    : state === "done" ? t("shell.update.done")
+    : state === "failed" ? t("shell.update.failed")
+    : t("shell.update.available");
+  return (
+    <div title={collapsed ? status : undefined} style={{ display: "flex", flexDirection: "column", gap: 2, padding: "0 10px 6px" }}>
+      {!collapsed && <span style={{ fontSize: 11, opacity: 0.75, paddingLeft: 4 }}>{status}</span>}
+      {state === "idle" && (
+        <button className="nav-item" onClick={onStart} title={collapsed ? status : undefined}>
+          <RefreshCw size={16} />
+          <span>{t("shell.update.button")}</span>
+        </button>
+      )}
     </div>
   );
 }
