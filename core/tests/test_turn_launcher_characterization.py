@@ -118,7 +118,7 @@ async def test_precheck_partial_compaction_is_kept_then_trimmed(ladder):
     ladder["trim"] = trim
     out, err = await tl.precheck_context_window(hist, "y" * 500, "m", session_id="s")
     assert err is None
-    assert seen["input"] is smaller  # partial improvement fed the trimmer
+    assert seen["input"] == smaller  # partial improvement fed the trimmer
     assert seen["target"] == 500  # budget - incoming
     assert out is trimmed
     assert _kinds(ladder) == ["compact", "trim"]
