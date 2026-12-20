@@ -13,7 +13,7 @@ import { mdBaseName, mdPublishDraft, mdPublishPayload, mdPublishReady, sectionTi
 import SectionPicker from "./SectionPicker";
 import "../../styles/dashboards.css";
 
-/** Global event to open a dashboard in the Dashboards screen (handled in App.tsx). */
+/** Global event to open a dashboard in the Panels screen (handled in App.tsx). */
 export const OPEN_DASHBOARD_EVENT = "nxp:open-dashboard";
 
 /**

@@ -21,8 +21,10 @@ from ..agent.llm import ToolSpec
 DASHBOARD_MANAGE_TOOL = ToolSpec(
     name="dashboard_manage",
     description=(
-        "Manage per-database dashboards stored as `_data.md` markdown files in "
-        "the vault (one per folder containing data-tables). Each dashboard "
+        "Manage the app/database dashboard (`<folder>/_data.md`, one per "
+        "vault folder containing data-tables): operations, widgets, screens, "
+        "flows — use when the context is an app/folder of data-tables. "
+        "Each dashboard "
         "holds quick-action operations (chat or form), widgets (chart/report/"
         "kpi cards), custom screens, multi-step flows, linked boards/calendars, "
         "a chat session id bound to that database, and an optional title. "

@@ -1310,7 +1310,12 @@ Keywords: workflow, workflow_manage, workflow-builder, can_workflows, YAML, trig
 
 ## published dashboards: dashboard_publish_manage, widgets, access, approval, refresh
 
-Do not confuse: `dashboard_manage` edits the per-folder app dashboard (`<folder>/_data.md`, operations/screens/flows for a database); `dashboard_publish_manage` edits publishable dashboards (`dashboards/<id>.yaml`, address `/d/<slug>`). Gated by `can_dashboards`. Web: Dashboards screen; skill `dashboard-builder`.
+### Do not confuse: app dashboard (per folder) x publishable Painel
+`dashboard_manage` edits the per-folder app dashboard (`<folder>/_data.md`, operations/screens/flows for a database); `dashboard_publish_manage` edits publishable dashboards (`dashboards/<id>.yaml`, address `/d/<slug>`, called "Painéis" in the pt UI / "Panels" in en/es). Gated by `can_dashboards`. Web: Painéis screen; skill `dashboard-builder`. Tool/route names keep "dashboard". Heuristic:
+- `/d/`, TV, public link, share, "publish panel" -> `dashboard_publish_manage`.
+- app/database/folder, operations, screens, flows, `_data.md` -> `dashboard_manage`.
+- App open and no published panel -> app dashboard; a published panel with no app in context -> panel.
+- Ambiguous -> ask the user in one sentence.
 ### dashboard_publish_manage actions
 list, get, create, save, add_widget, update_widget, remove_widget, set_data, import_app_widget (copies from an app; app untouched), preview, publish, unpublish, set_access, regenerate_slug, rename, set_refresh, refresh_now. Flow: create -> add_widget -> preview -> set_access -> publish. Update metrics with `set_data`, not YAML.
 ### Widgets
@@ -1324,7 +1329,7 @@ Effective access = min(YAML, approved); approvals live in `dashboards.db` in the
 ### Branding, viewer, keep-alive
 Branding: admin `GET/PUT /admin/settings/branding` (logo png/svg/webp data URI). Public reader `/d/{slug}`; TV/kiosk mode with `?tv=1` (or fullscreen). The iOS app lists app dashboards (databases with a dashboard), not published `/d/<slug>` dashboards; open the published link in a browser. `[workers] keep_alive_published_dashboards = true` keeps the owner's worker alive since it rebuilds snapshots.
 
-Keywords: dashboard, dashboard_publish_manage, dashboard_manage, /d/slug, widgets, slides, public, restricted, pending_approval, branding, TV mode, can_dashboards, keep_alive_published_dashboards, painel, publicar painel, aprovação, atualização automática
+Keywords: dashboard, dashboard_publish_manage, dashboard_manage, /d/slug, widgets, slides, public, restricted, pending_approval, branding, TV mode, can_dashboards, keep_alive_published_dashboards, painel, painéis, panels, publicar painel, aprovação, atualização automática
 
 ## web screens and where settings live; interface language
 

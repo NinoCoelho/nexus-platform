@@ -600,7 +600,7 @@
   "org.userDialog.resetLinkHelp": "Send this link to {email}. It works once and expires in 1 hour; the user's other sessions are signed out when it is used.",
   "org.userDialog.copyLink": "Copy link",
   "org.userDialog.linkCopied": "Link copied",
-  "org.groupDialog.featDashboards": "Dashboards (create and publish boards with a public or restricted link)",
+  "org.groupDialog.featDashboards": "Panels (create and publish with a public or restricted link)",
   "org.nav.branding": "Branding",
   "org.branding.title": "Organization branding",
   "org.branding.help": "Name, logo, colors and font applied to published dashboards and platform screens. Changes show up without republishing.",

@@ -343,7 +343,7 @@ export const dashboardUrl = (origin: string, slug: string, tv = false) => `${ori
 /** Contexto enviado ao agente na 1ª mensagem do chat do editor. */
 export function chatContext(d: Pick<DashboardDoc, "id" | "slug" | "title">): string {
   return [
-    `[Context: the user is editing the dashboard "${d.title}" (id: ${d.id}, slug: ${d.slug}).`,
+    `[Context: the user is editing the panel "${d.title}" (id: ${d.id}, slug: ${d.slug}).`,
     `Use the dashboard_publish_manage tool with this id to change, publish or unpublish; the editor reloads after your turn.]`,
   ].join(" ");
 }

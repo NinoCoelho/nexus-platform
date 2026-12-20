@@ -29,8 +29,9 @@ _ACTIONS = [
 DASHBOARD_PUBLISH_MANAGE_TOOL = ToolSpec(
     name="dashboard_publish_manage",
     description=(
-        "Cria, edita e publica dashboards com endereço fixo (/d/<slug>), públicos ou "
-        "restritos a grupos/usuários. Widgets: kpi, bar, line, area, pie, donut, table, "
+        "Painéis publicáveis (/d/<slug>): cria, edita e publica painéis com endereço "
+        "fixo, públicos ou restritos a grupos/usuários. Gatilhos: TV, link, "
+        "público/restrito, publicar. Widgets: kpi, bar, line, area, pie, donut, table, "
         "note, slides, csv, kanban, datatable, calendar, text, image. note publica um .md "
         "(config.section = título ou 'A > B' e include_children para só um trecho); slides vira "
         "slideshow de um .md (agrupa seções curtas até target_words; tabela/chart/mermaid em slide próprio; config: "
