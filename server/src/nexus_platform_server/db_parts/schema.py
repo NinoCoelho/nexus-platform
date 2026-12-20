@@ -223,6 +223,20 @@ CREATE TRIGGER IF NOT EXISTS shared_folder_audit_no_update BEFORE UPDATE ON shar
 BEGIN SELECT RAISE(ABORT, 'shared_folder_audit is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS shared_folder_audit_no_delete BEFORE DELETE ON shared_folder_audit
 BEGIN SELECT RAISE(ABORT, 'shared_folder_audit is append-only'); END;
+CREATE TABLE IF NOT EXISTS inbox(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, kind TEXT NOT NULL,
+  title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', ref_json TEXT NOT NULL DEFAULT '{}',
+  actor_id TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, read_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_inbox_user ON inbox(user_id, id);
+CREATE TABLE IF NOT EXISTS shared_access_requests(
+  id TEXT PRIMARY KEY, folder_id TEXT NOT NULL, requester_id TEXT NOT NULL,
+  role TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending',
+  decided_by TEXT NOT NULL DEFAULT '', decided_role TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL, decided_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_shared_req_folder ON shared_access_requests(folder_id, status);
+CREATE INDEX IF NOT EXISTS ix_shared_req_requester ON shared_access_requests(requester_id, status);
 CREATE TABLE IF NOT EXISTS published_dashboards(
   slug TEXT PRIMARY KEY, owner_user_id TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
   access TEXT NOT NULL DEFAULT 'private',

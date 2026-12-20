@@ -167,3 +167,121 @@ async def test_internal_worker_routes_are_not_reachable_through_the_proxy(app) -
             assert r.status_code == 404, path
 
 
+# --- phase 2: access requests + inbox -----------------------------------------
+
+
+async def _req(c, app, email, name="Status Report", role="editor", note=""):
+    return await c.post("/api/shared-access-requests", headers=_h(app, email),
+                        json={"name": name, "role": role, "note": note})
+
+
+async def test_request_answer_is_uniform_and_only_real_folders_notify(app) -> None:
+    p = app.state.platform
+    async with _client(app) as c:
+        await _create(c, app)
+        real = await _req(c, app, "g@x.com")
+        fake = await _req(c, app, "g@x.com", name="Nope")
+        assert real.status_code == fake.status_code == 200 and real.json() == fake.json()
+        owner = p.store.inbox_list(_uid(app, "c@x.com"))
+        assert len(owner) == 1 and owner[0]["kind"] == "shared_access_request"
+        assert p.store.inbox_list(_uid(app, "g@x.com")) == []
+        # a repeat does not re-notify
+        await _req(c, app, "g@x.com")
+        assert len(p.store.inbox_list(_uid(app, "c@x.com"))) == 1
+
+
+async def test_approve_grants_access_and_notifies_requester(app) -> None:
+    p = app.state.platform
+    async with _client(app) as c:
+        await _create(c, app)
+        await _req(c, app, "g@x.com", note="weekly status")
+        incoming = (await c.get("/api/shared-access-requests", headers=_h(app, "c@x.com"))).json()
+        assert incoming[0]["requester_email"] == "g@x.com" and incoming[0]["folder_name"] == "Status Report"
+        assert (await c.get("/api/shared-access-requests", headers=_h(app, "z@x.com"))).json() == []
+        rid = incoming[0]["id"]
+        # a non-manager cannot decide, and learns nothing
+        assert (await c.post(f"/api/shared-access-requests/{rid}/decide", headers=_h(app, "z@x.com"),
+                             json={"approve": True})).status_code == 404
+        ok = await c.post(f"/api/shared-access-requests/{rid}/decide", headers=_h(app, "c@x.com"),
+                          json={"approve": True, "role": "reader"})
+        assert ok.json()["role"] == "reader"
+        mine = (await c.get("/api/shared-folders", headers=_h(app, "g@x.com"))).json()
+        assert mine[0]["role"] == "reader"
+        assert [i["kind"] for i in p.store.inbox_list(_uid(app, "g@x.com"))] == ["shared_access_decision"]
+        # single decision
+        again = await c.post(f"/api/shared-access-requests/{rid}/decide", headers=_h(app, "c@x.com"),
+                             json={"approve": False})
+        assert again.status_code == 409
+
+
+async def test_deny_creates_no_grant(app) -> None:
+    async with _client(app) as c:
+        await _create(c, app)
+        await _req(c, app, "g@x.com")
+        rid = (await c.get("/api/shared-access-requests", headers=_h(app, "c@x.com"))).json()[0]["id"]
+        await c.post(f"/api/shared-access-requests/{rid}/decide", headers=_h(app, "c@x.com"), json={"approve": False})
+        assert (await c.get("/api/shared-folders", headers=_h(app, "g@x.com"))).json() == []
+        mine = (await c.get("/api/shared-access-requests?scope=mine&status=denied", headers=_h(app, "g@x.com"))).json()
+        assert len(mine) == 1
+
+
+async def test_request_for_role_already_held_is_a_noop(app) -> None:
+    p = app.state.platform
+    async with _client(app) as c:
+        fid = await _create(c, app)
+        await c.put(f"/api/shared-folders/{fid}/grants", headers=_h(app, "c@x.com"),
+                    json={"subject_type": "group", "subject_id": "ops", "role": "editor"})
+        r = await _req(c, app, "g@x.com", role="reader")
+        assert r.json()["status"] == "already_has_access"
+        assert p.store.inbox_list(_uid(app, "c@x.com")) == []
+
+
+async def test_inbox_list_and_mark_read_are_per_user(app) -> None:
+    async with _client(app) as c:
+        await _create(c, app)
+        await _req(c, app, "g@x.com")
+        inbox = (await c.get("/api/inbox", headers=_h(app, "c@x.com"))).json()
+        assert inbox["unread"] == 1
+        nid = inbox["items"][0]["id"]
+        other = await c.post("/api/inbox/read", headers=_h(app, "g@x.com"), json={"ids": [nid]})
+        assert other.json()["marked"] == 0  # not their row
+        mine = await c.post("/api/inbox/read", headers=_h(app, "c@x.com"), json={"ids": [nid]})
+        assert mine.json()["marked"] == 1
+        assert (await c.get("/api/inbox?unread=true", headers=_h(app, "c@x.com"))).json()["items"] == []
+
+
+async def test_push_failure_never_breaks_the_request(app) -> None:
+    class Boom:
+        enabled = True
+
+        async def send(self, *a, **k):
+            raise RuntimeError("apns down")
+
+    app.state.platform.push_sender = Boom()
+    async with _client(app) as c:
+        await _create(c, app)
+        assert (await _req(c, app, "g@x.com")).status_code == 200
+
+
+async def test_worker_endpoints_use_the_owner_of_the_instance_token(app) -> None:
+    from types import SimpleNamespace
+
+    p = app.state.platform
+    p.supervisor.get_by_token = lambda tok: (
+        SimpleNamespace(user_id=_uid(app, "g@x.com")) if tok == "tok-g" else None)
+    async with _client(app) as c:
+        fid = await _create(c, app)
+        h = {"Authorization": "Bearer tok-g"}
+        assert (await c.post("/internal/shared/list")).status_code == 401
+        assert (await c.post("/internal/shared/list", headers={"Authorization": "Bearer x"})).status_code == 401
+        assert (await c.post("/internal/shared/list", headers=h)).json()["folders"] == []
+        r = await c.post("/internal/shared/request-access", headers=h,
+                         json={"name": "Status Report", "role": "editor", "note": "need it"})
+        assert r.json()["ok"] is True
+        assert p.store.inbox_list(_uid(app, "c@x.com"))[0]["actor_id"] == _uid(app, "g@x.com")
+        await c.put(f"/api/shared-folders/{fid}/grants", headers=_h(app, "c@x.com"),
+                    json={"subject_type": "user", "subject_id": _uid(app, "g@x.com"), "role": "editor"})
+        listed = (await c.post("/internal/shared/list", headers=h)).json()["folders"]
+        assert listed == [{"name": "Status Report", "role": "editor", "path": "Shared/Status Report"}]
+
+

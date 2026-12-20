@@ -24,6 +24,7 @@ from .db_parts.accounts import AccountsMixin
 from .db_parts.credentials import CredentialsMixin
 from .db_parts.dashboards import DashboardsMixin
 from .db_parts.devices import DevicesMixin
+from .db_parts.inbox import InboxMixin
 from .db_parts.models import ModelsMixin
 from .db_parts.offboarding import OffboardingMixin
 from .db_parts.providers import ProvidersMixin
@@ -57,6 +58,7 @@ class PlatformStore(
     SettingsMixin,
     OffboardingMixin,
     SharedFoldersMixin,
+    InboxMixin,
     DashboardsMixin,
     ProvidersMixin,
     RoutingMixin,

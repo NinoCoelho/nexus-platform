@@ -93,6 +93,10 @@ def main() -> int:
                     registry, gateway_url=gateway_url, instance_token=instance_token
                 ):
                     bridged.append("kb")
+            from nexus_platform_worker.shared_tools import register_shared_tools
+
+            if register_shared_tools(registry, gateway_url=gateway_url, instance_token=instance_token):
+                bridged.append("shared_folder")
             # `terminal_job`: satellite (bridge_tools) or server sandbox (group with jobs).
             # The gateway decides the destination on every call (satellite wins).
             if (
