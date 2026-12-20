@@ -1,6 +1,6 @@
 ---
 name: dashboard-builder
-description: "Create, edit and publish dashboards with a fixed public or restricted address (/d/<slug>) using dashboard_publish_manage: KPIs, charts, tables, notes, kanban, CSV and calendar widgets fed by vault files, following the company branding. Use when the user wants a dashboard for a TV, for employees or to share a link, or wants to update its metrics. Skip for the per-folder database dashboard (dashboard_manage)."
+description: "Panels (Painéis) — publishable dashboards with a fixed public or restricted address (/d/<slug>), created and edited with dashboard_publish_manage: KPIs, charts, tables, notes, kanban, CSV and calendar widgets fed by vault files, following the company branding. Use when the user wants a screen for a TV, a link to share/publish, or to update its metrics. Skip for the per-folder app/database dashboard (dashboard_manage)."
 type: procedure
 role: automation
 platform: nexus
@@ -10,12 +10,24 @@ runs_on: any
 nexus_authored_by: builtin
 ---
 
-# Dashboard builder
+# Panel builder (Painéis)
 
 Tool: `dashboard_publish_manage`. Not to be confused with `dashboard_manage`
-(dashboard attached to a database folder). Definitions live in the vault at
+(the app's own dashboard, attached to a database folder). Definitions live in the vault at
 `dashboards/<id>.yaml`; the tool validates everything, so never edit that YAML
 by hand. Use `add_widget`, `update_widget`, `remove_widget`, `set_data`.
+
+## Choosing this skill vs `dashboard_manage`
+
+Pick by the user's goal, not by the word "dashboard" (both are called that):
+
+- `/d/` address, TV screen, public link, sharing, publishing → this skill
+  (`dashboard_publish_manage`).
+- App/database/folder in context, operations, screens, flows, `_data.md` →
+  `dashboard_manage`.
+- An app is open and no panel is published → the app's dashboard; a published
+  panel exists and no app is in context → this skill.
+- Still ambiguous → ask the user which one, in one sentence.
 
 ## Loop
 

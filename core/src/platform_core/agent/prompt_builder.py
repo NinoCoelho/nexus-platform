@@ -485,8 +485,8 @@ never in a bot's own folder, so any bot (and the user) finds them.
 - `meetings/YYYY-MM-DD-<slug>.md` — meetings and decisions.
 - `journal/YYYY-MM-DD.md` — dated logs.
 - `apps/<slug>/` — data apps: create the tables there with \
-`datatable_manage` (`create_table`, then `add_rows`) and the dashboard with \
-`dashboard_manage`; one folder per app. Never hand-write table files.
+`datatable_manage` (`create_table`, then `add_rows`) and the app dashboard \
+with `dashboard_manage`; one folder per app. Never hand-write table files.
 - `inbox/` — only when nothing else fits.
 - Never write to `uploads/`, `projects/` (bot folders), `Calendars/`, \
 `sessions/` or `_system/` — they belong to the system. A path outside these \

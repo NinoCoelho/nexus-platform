@@ -111,7 +111,7 @@
   "dashboards.publish.dir.manual": "Ingresar IDs manualmente",
   "dashboards.publish.manualId": "ID y Enter para agregar",
   "dashboards.publish.address": "Dirección",
-  "dashboards.publish.copy": "Copiar dirección",
+  "dashboards.publish.copy": "Copiar enlace",
   "dashboards.publish.addressFixed": "Esta dirección es fija: las actualizaciones del panel no la cambian.",
   "dashboards.publish.addressPrivate": "Reservada para este panel; solo funciona tras publicar.",
   "dashboards.publish.open": "Abrir",
