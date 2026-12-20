@@ -17,7 +17,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
 from . import __version__ as _PKG_VERSION
@@ -27,8 +27,6 @@ from .routes_groups import GroupPayload as PlanPayload  # compat: plans = groups
 from .routes_groups import create_group, list_groups, user_row
 from .security import gen_token, sha256_hex
 
-router = APIRouter(prefix="/admin", dependencies=[])
-
 
 def _master(request: Request) -> Principal:
     principal = request.app.state.platform.auth.principal_from_bearer(request)
@@ -37,6 +35,10 @@ def _master(request: Request) -> Principal:
     if principal.role != "master":
         raise ApiProblem(403, "master only", code="master_only")
     return principal
+
+
+# Router-level guard: a handler that forgets `_master()` is still master-only.
+router = APIRouter(prefix="/admin", dependencies=[Depends(_master)])
 
 
 class InvitePayload(BaseModel):
@@ -167,7 +169,7 @@ def put_credential(payload: CredentialPayload, request: Request) -> dict[str, An
     platform = request.app.state.platform
     from .security import fernet_for
 
-    f = fernet_for(platform.auth._secret)
+    f = fernet_for(platform.auth.jwt_secret)
     owner = "__org__" if payload.scope == "org" else principal.user_id
     platform.store.upsert_site_credential(
         cred_id=f"cred-{uuid.uuid4().hex[:10]}",

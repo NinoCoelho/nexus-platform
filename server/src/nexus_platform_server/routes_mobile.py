@@ -35,7 +35,9 @@ QR_SCHEME = "nexusplatform-mobile"
 
 def _server_url(request: Request) -> str:
     """Address the phone should use: [server] public_url, otherwise this request's origin
-    (honors X-Forwarded-* from a proxy, e.g. tailscale serve)."""
+    (honors X-Forwarded-* from a proxy, e.g. tailscale serve — only when public_url is unset;
+    set [server] public_url in production: a client-supplied Host/X-Forwarded-Host would
+    otherwise decide where the pairing QR points)."""
     configured = (request.app.state.platform.config.public_url or "").strip().rstrip("/")
     if configured:
         return configured

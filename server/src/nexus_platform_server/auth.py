@@ -9,7 +9,10 @@ worker instance tokens (invariant no. 10 and the ephemeral token rule)."""
 from __future__ import annotations
 
 import datetime as _dt
+import os
 import secrets
+import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -45,22 +48,40 @@ class Principal:
 
 
 class LoginRateLimiter:
-    """In memory, per email — 5 attempts / minute."""
+    """In memory, per (client IP, email) — 5 attempts / minute.
+
+    Keyed by IP as well so a third party cannot lock a victim out by spamming
+    their e-mail from elsewhere. Thread-safe (sync handlers run in a pool) and
+    expired keys are purged, so memory does not grow with distinct keys.
+    """
 
     def __init__(self, max_attempts: int = 5, window_secs: int = 60) -> None:
         self._max = max_attempts
         self._window = window_secs
         self._hits: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+        self._last_sweep = time.monotonic()
+
+    @staticmethod
+    def key(client_ip: str, subject: str) -> str:
+        return f"{client_ip}|{subject.strip().lower()}"
 
     def check(self, key: str) -> None:
-        import time
-
         now = time.monotonic()
-        hits = [t for t in self._hits.get(key, []) if now - t < self._window]
-        if len(hits) >= self._max:
-            raise ApiProblem(429, "too many login attempts", code="too_many_login_attempts")
-        hits.append(now)
-        self._hits[key] = hits
+        with self._lock:
+            if now - self._last_sweep >= self._window:
+                self._last_sweep = now
+                for k in [
+                    k for k, v in self._hits.items()
+                    if not v or now - v[-1] >= self._window
+                ]:
+                    del self._hits[k]
+            hits = [t for t in self._hits.get(key, []) if now - t < self._window]
+            if len(hits) >= self._max:
+                self._hits[key] = hits
+                raise ApiProblem(429, "too many login attempts", code="too_many_login_attempts")
+            hits.append(now)
+            self._hits[key] = hits
 
 
 class AuthService:
@@ -76,8 +97,13 @@ class AuthService:
         if path.exists():
             return path.read_text(encoding="utf-8").strip()
         secret = gen_token(48)
-        path.write_text(secret, encoding="utf-8")
-        path.chmod(0o600)
+        # created 0o600 from the start (no window where it is world-readable)
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:  # lost a race with another process: use theirs
+            return path.read_text(encoding="utf-8").strip()
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(secret)
         return secret
 
     # --- contas ---------------------------------------------------------
@@ -102,8 +128,31 @@ class AuthService:
         assert user is not None
         return user
 
-    def login(self, email: str, password: str, user_agent: str = "") -> dict[str, Any]:
-        self.rate_limiter.check(email)
+    @property
+    def jwt_secret(self) -> str:
+        """Gateway secret (JWT signing + Fernet derivation) for sibling modules."""
+        return self._secret
+
+    def throttle(self, scope: str, client_ip: str) -> None:
+        """Rate-limits a public auth endpoint (bootstrap/accept/reset) per client IP."""
+        self.rate_limiter.check(self.rate_limiter.key(client_ip, scope))
+
+    def issue_session(self, user: dict[str, Any], user_agent: str = "") -> dict[str, Any]:
+        """Opens a session for an already-authenticated user (public wrapper)."""
+        return self._issue_session(user, user_agent)
+
+    def bootstrap_master(self, email: str, password: str) -> dict[str, Any]:
+        """Creates the first account (master) — atomic: under the store write lock,
+        so two concurrent bootstraps cannot both see an empty users table."""
+        with self._store.write_lock:
+            if self._store.count_users() > 0:
+                raise ApiProblem(403, "bootstrap closed, use an invite", code="bootstrap_closed")
+            return self.create_user(email=email, password=password, role="master", plan_id=None)
+
+    def login(
+        self, email: str, password: str, user_agent: str = "", client_ip: str = ""
+    ) -> dict[str, Any]:
+        self.rate_limiter.check(self.rate_limiter.key(client_ip, email))
         user = self._store.get_user_by_email(email)
         if not user or not verify_password(str(user["password_hash"]), password):
             raise ApiProblem(401, "invalid credentials", code="invalid_credentials")
@@ -120,7 +169,7 @@ class AuthService:
         user = self._store.get_user(user_id)
         if not user or user["status"] != "active":
             raise ApiProblem(401, "unauthorized", code="unauthorized")
-        self.rate_limiter.check(str(user["email"]))
+        self.rate_limiter.check(self.rate_limiter.key("", str(user["email"])))
         if not verify_password(str(user["password_hash"]), password):
             raise ApiProblem(401, "invalid credentials", code="invalid_credentials")
 
@@ -137,13 +186,19 @@ class AuthService:
             raise ApiProblem(400, "invite expired", code="invite_expired")
         if self._store.get_user_by_email(str(invite["email"])):
             raise ApiProblem(400, "email already registered", code="email_registered")
-        user = self.create_user(
-            email=str(invite["email"]),
-            password=password,
-            role="user",
-            plan_id=invite["plan_id"] or self._store.default_plan_id(),
-        )
-        self._store.mark_invite_used(invite_token)
+        # single-use is decided by ONE atomic UPDATE (two concurrent accepts: one wins)
+        if not self._store.consume_invite(invite_token):
+            raise ApiProblem(400, "invite already used", code="invite_used")
+        try:
+            user = self.create_user(
+                email=str(invite["email"]),
+                password=password,
+                role="user",
+                plan_id=invite["plan_id"] or self._store.default_plan_id(),
+            )
+        except Exception:
+            self._store.release_invite(invite_token)  # do not burn the invite on failure
+            raise
         return self._issue_session(user, user_agent)
 
     def change_password(
