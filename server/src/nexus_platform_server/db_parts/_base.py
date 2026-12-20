@@ -43,7 +43,9 @@ class StoreBase:
         # sqlite3.InterfaceError from a shared connection. WAL + busy_timeout
         # give parallel readers; the RLock keeps writes serialized.
         self.write_lock = threading.RLock()
-        self._routing_pruned_at = 0.0  # monotonic time of the last audit-trail prune
+        # monotonic time of the last audit-trail prune. -inf, not 0.0: monotonic() counts from
+        # boot, so on a host up for < 1h `now - 0.0` would skip the very first prune.
+        self._routing_pruned_at = float("-inf")
 
     def _ensure_column(self, table: str, column: str, decl: str) -> None:
         cols = {
