@@ -70,6 +70,7 @@ class Lane:
     cards: list[Card] = field(default_factory=list)
     prompt: str | None = None
     model: str | None = None
+    bot: str | None = None  # @handle of the bot that executes this lane's runs
     webhook_token: str | None = None
     webhook_enabled: bool = False
     wip_limit: int | None = None
@@ -81,6 +82,8 @@ class Lane:
             out["prompt"] = self.prompt
         if self.model is not None:
             out["model"] = self.model
+        if self.bot is not None:
+            out["bot"] = self.bot
         if self.wip_limit is not None:
             out["wip_limit"] = self.wip_limit
         if self.color:

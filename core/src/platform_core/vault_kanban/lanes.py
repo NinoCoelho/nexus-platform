@@ -56,6 +56,9 @@ def update_lane(path: str, lane_id: str, updates: dict[str, Any]) -> Lane:
     if "model" in updates:
         raw = updates["model"]
         lane.model = str(raw).strip() if raw else None
+    if "bot" in updates:
+        raw = updates["bot"]
+        lane.bot = str(raw).strip() if raw else None
     if "wip_limit" in updates:
         raw = updates["wip_limit"]
         try:

@@ -7,9 +7,11 @@ import { useEffect, useState } from "react";
 import { Button } from "../Button";
 import { Input } from "../Input";
 import { Dialog } from "../ui";
+import { api } from "../../api";
 import { errorMessage, useT } from "../../i18n";
 import { kanban, type Board, type Lane } from "./api";
 import { LANE_COLORS, colorLabel, type LaneMeta } from "./meta";
+import type { BotItem } from "../chat/bots";
 
 /** Board prompt: context common to all card agent runs, plus renaming the board. */
 /** Safe file name derived from the title (same folder); null if it can't be derived. */
@@ -104,6 +106,8 @@ export function LaneDialog({ boardPath, lane, meta, onClose, onSaved }: {
   const [title, setTitle] = useState(lane.title);
   const [prompt, setPrompt] = useState(lane.prompt ?? "");
   const [model, setModel] = useState(lane.model ?? "");
+  const [bot, setBot] = useState(lane.bot ?? "");
+  const [bots, setBots] = useState<BotItem[]>([]);
   const [wip, setWip] = useState(meta.wip ? String(meta.wip) : "");
   const [color, setColor] = useState(meta.color ?? "");
   const [models, setModels] = useState<string[]>([]);
@@ -114,6 +118,7 @@ export function LaneDialog({ boardPath, lane, meta, onClose, onSaved }: {
 
   useEffect(() => {
     void kanban.models().then(setModels).catch(() => {});
+    void api<BotItem[]>("GET", "/api/bots").then((l) => setBots(Array.isArray(l) ? l : [])).catch(() => setBots([]));
     void kanban.getWebhook(boardPath, lane.id).then(setHook).catch(() => setHook({ enabled: false, url: null }));
   }, [boardPath, lane.id]);
 
@@ -124,10 +129,12 @@ export function LaneDialog({ boardPath, lane, meta, onClose, onSaved }: {
   };
 
   const save = () => guard(async () => {
+    if (prompt.trim() && !bot.trim()) { setErr(t("kanban.dialog.botRequired")); return; }
     await kanban.patchLane(boardPath, lane.id, {
       title: title.trim() || lane.title,
       prompt: prompt.trim() || null,
       model: model.trim() || null,
+      bot: bot.trim() || null,
       wip_limit: parseInt(wip, 10) > 0 ? parseInt(wip, 10) : null,
       color: color || null,
     });
@@ -187,6 +194,14 @@ export function LaneDialog({ boardPath, lane, meta, onClose, onSaved }: {
           ) : (
             <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder={t("kanban.dialog.modelPlaceholder")} />
           )}
+        </label>
+        <label className="kbx-field">
+          <span>{t("kanban.dialog.bot")}</span>
+          <select className="input" value={bot} onChange={(e) => setBot(e.target.value)}>
+            <option value="">{t("kanban.dialog.botDefault")}</option>
+            {bot && !bots.some((b) => b.handle === bot) && <option value={bot}>{bot}</option>}
+            {bots.map((b) => <option key={b.id} value={b.handle}>{b.name}</option>)}
+          </select>
         </label>
         <p className="kbx-help">{t("kanban.dialog.automationHelp")}</p>
 

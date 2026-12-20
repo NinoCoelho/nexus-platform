@@ -308,6 +308,7 @@ async def _dispatch_impl(
     seed_title = title
     lane_prompt: str | None = None
     lane_model: str | None = None
+    lane_bot: str | None = None
     current_lane_id: str | None = None
     current_lane_title: str | None = None
     all_lanes: list[tuple[str, str]] = []
@@ -333,6 +334,7 @@ async def _dispatch_impl(
         seed_body = card.body
         lane_prompt = lane.prompt
         lane_model = lane.model
+        lane_bot = (lane.bot or "").strip() or None
         current_lane_id = lane.id
         current_lane_title = lane.title
         all_lanes = [(ln.id, ln.title) for ln in board.lanes]
@@ -383,7 +385,26 @@ async def _dispatch_impl(
             "source": path,
             "run_id": event_id or card_id or "",
         }
-    session = store.create(context=context_str, origin=origin)
+
+    # A lane pinned to a bot (@handle) has that bot execute its runs: the
+    # session is created under the bot's project_id, so the existing
+    # ``loop/_builder._before_llm_call`` mechanism drives the turn with the
+    # bot's persona (and its pinned model, resolved below). Resolution reads
+    # the projects table — the same source ``GET /bots`` serves. A handle
+    # matching no bot is a hard user error.
+    bot_project = None
+    if lane_bot:
+        from ...home import sessions_db
+        from ..project_store import ProjectStore
+
+        bot_project = ProjectStore(sessions_db()).get_by_handle(lane_bot)
+        if bot_project is None:
+            raise ValueError(f"lane bot @{lane_bot} not found")
+
+    session = store.create(
+        context=context_str, origin=origin,
+        project_id=bot_project.id if bot_project is not None else None,
+    )
 
     # ``chat-hidden`` sessions back the database chat bubble. The bubble owns
     # its own persistent session id (in _data.md), and the bubble UX is the
@@ -474,7 +495,11 @@ async def _dispatch_impl(
                 "dispatch: could not link session to event", exc_info=True,
             )
 
-    resolved_model = _resolve_dispatch_model(lane_model, a)
+    # Explicit ``lane.model`` keeps winning over the bot's pinned model — the
+    # resolver already runs here, before the turn, and pins whatever it
+    # resolves. Without a lane model the bot's own model drives the run.
+    bot_model = (bot_project.model or "").strip() if bot_project is not None else ""
+    resolved_model = _resolve_dispatch_model(lane_model or bot_model or None, a)
 
     if mode == "background":
         async def _bg_turn() -> None:

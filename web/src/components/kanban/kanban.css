@@ -47,11 +47,11 @@
 /* colunas */
 .kbx-columns { overflow-x: auto; }
 .kbx-lane { border-top: 3px solid var(--border-strong); }
-.kbx-lane.c-accent { border-top-color: var(--accent); }
-.kbx-lane.c-success { border-top-color: var(--success); }
-.kbx-lane.c-warning { border-top-color: var(--warning); }
-.kbx-lane.c-danger { border-top-color: var(--danger); }
-.kbx-lane.c-info { border-top-color: var(--info); }
+.kbx-lane.c-accent { background: color-mix(in srgb, var(--accent) 7%, var(--bg)); border-color: color-mix(in srgb, var(--accent) 25%, var(--bg)); border-top-color: var(--accent); }
+.kbx-lane.c-success { background: color-mix(in srgb, var(--success) 7%, var(--bg)); border-color: color-mix(in srgb, var(--success) 25%, var(--bg)); border-top-color: var(--success); }
+.kbx-lane.c-warning { background: color-mix(in srgb, var(--warning) 7%, var(--bg)); border-color: color-mix(in srgb, var(--warning) 25%, var(--bg)); border-top-color: var(--warning); }
+.kbx-lane.c-danger { background: color-mix(in srgb, var(--danger) 7%, var(--bg)); border-color: color-mix(in srgb, var(--danger) 25%, var(--bg)); border-top-color: var(--danger); }
+.kbx-lane.c-info { background: color-mix(in srgb, var(--info) 7%, var(--bg)); border-color: color-mix(in srgb, var(--info) 25%, var(--bg)); border-top-color: var(--info); }
 .kbx-lane-head { cursor: grab; gap: var(--space-2); align-items: center !important; }
 .kbx-lane-title { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kbx-lane-tools { display: flex; gap: 2px; opacity: 0; transition: opacity var(--motion-fast) var(--ease-out); }
@@ -61,6 +61,8 @@
 .kbx-icon:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .kbx-icon:disabled { opacity: 0.3; cursor: default; }
 .kbx-icon:focus-visible { outline: 2px solid var(--focus); }
+.kbx-agent { min-width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; }
+.kbx-agent svg { width: 16px; height: 16px; }
 .kbx-add { width: 100%; margin-top: var(--space-1); padding: var(--space-2); border: 1px dashed transparent; border-radius: var(--radius-control); background: none; color: var(--text-muted); font-size: var(--text-sm); text-align: left; cursor: pointer; }
 .kbx-add:hover { border-color: var(--border-strong); color: var(--text); background: var(--surface); }
 .kbx-add:focus-visible { outline: 2px solid var(--focus); }
