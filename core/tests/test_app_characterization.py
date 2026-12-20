@@ -64,14 +64,22 @@ def built_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
     home.set_user_home(None)
 
 
-def _describe(app: FastAPI) -> dict:
-    routes = []
-    for r in app.routes:
+def _flatten(routes, prefix: str = "") -> list[list[str]]:
+    out: list[list[str]] = []
+    for r in routes:
+        inner = getattr(r, "original_router", None)
+        if inner is not None:  # FastAPI >= 0.16x lazy include_router wrapper
+            ctx = getattr(r, "include_context", None)
+            out.extend(_flatten(inner.routes, prefix + (getattr(ctx, "prefix", "") or "")))
+            continue
         methods = sorted(getattr(r, "methods", None) or [])
-        routes.append([",".join(methods) or "-", getattr(r, "path", "") or getattr(r, "path_format", ""),
-                       type(r).__name__])
-    mw = [m.cls.__name__ for m in app.user_middleware]
-    return {"routes": routes, "middleware": mw}
+        out.append([",".join(methods) or "-", prefix + (getattr(r, "path", "") or ""),
+                    type(r).__name__])
+    return out
+
+
+def _describe(app: FastAPI) -> dict:
+    return {"routes": _flatten(app.routes), "middleware": [m.cls.__name__ for m in app.user_middleware]}
 
 
 def test_route_and_middleware_snapshot(built_app: FastAPI) -> None:
