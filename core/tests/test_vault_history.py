@@ -93,9 +93,6 @@ def test_undo_stops_at_oldest_version(hist):
     assert (hist / "n.md").read_text(encoding="utf-8") == "v1"
 
 
-@pytest.mark.xfail(strict=True, reason="undo(): UndoResult.paths is [] for a plain content revert "
-                   "(before==after and the diff is taken after the undo commit), so "
-                   "_reindex_after_undo never re-indexes the restored file (vault_history.py:~411-418)")
 def test_undo_reports_modified_path_for_reindex(hist):
     _write(hist, "n.md", "v1")
     _write(hist, "n.md", "v2")
