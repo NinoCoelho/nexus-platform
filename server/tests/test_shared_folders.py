@@ -285,3 +285,69 @@ async def test_worker_endpoints_use_the_owner_of_the_instance_token(app) -> None
         assert listed == [{"name": "Status Report", "role": "editor", "path": "Shared/Status Report"}]
 
 
+# --- phase 3: assignment -------------------------------------------------------
+
+
+def _as_worker(app, email: str, tok: str) -> dict:
+    from types import SimpleNamespace
+
+    p = app.state.platform
+    prev = getattr(p.supervisor, "get_by_token", None)
+    mapping = getattr(p.supervisor, "_t", {})
+    mapping[tok] = _uid(app, email)
+    p.supervisor._t = mapping
+    p.supervisor.get_by_token = lambda t: SimpleNamespace(user_id=mapping[t]) if t in mapping else None
+    return {"Authorization": f"Bearer {tok}"}
+
+
+async def _assign(c, h, path, who, *, dry=False, grant=False):
+    return (await c.post("/internal/shared/assign", headers=h, json={
+        "kind": "kanban_card", "path": path, "item_id": "k1", "title": "Close books",
+        "assignees": who, "dry_run": dry, "grant": grant, "due": "2026-12-30"})).json()
+
+
+async def test_assign_requires_shared_folder_and_editor_access(app) -> None:
+    p = app.state.platform
+    async with _client(app) as c:
+        fid = await _create(c, app)
+        hc = _as_worker(app, "c@x.com", "tok-c")
+        path = "Shared/Status Report/board.md"
+        # not editor yet -> refused with a hint, nothing notified
+        r = await _assign(c, hc, path, ["g@x.com"])
+        assert r["results"][0]["status"] == "no_access" and "grant_access" in r["results"][0]["message"]
+        assert p.store.inbox_list(_uid(app, "g@x.com")) == []
+        # private board
+        r = await _assign(c, hc, "notes/b.md", ["g@x.com"], dry=True)
+        assert r["results"][0]["status"] == "not_shared"
+        # unknown user and self
+        r = await _assign(c, hc, path, ["ghost@x.com", "c@x.com"], dry=True)
+        assert [x["status"] for x in r["results"]] == ["unknown_user", "self"]
+        # editor -> ok; dry run never notifies
+        await c.put(f"/api/shared-folders/{fid}/grants", headers=_h(app, "c@x.com"),
+                    json={"subject_type": "user", "subject_id": _uid(app, "g@x.com"), "role": "editor"})
+        await _assign(c, hc, path, ["g@x.com"], dry=True)
+        assert p.store.inbox_list(_uid(app, "g@x.com")) == []
+        r = await _assign(c, hc, path, ["G@x.com"])
+        assert r["results"][0]["status"] == "ok"
+        note = p.store.inbox_list(_uid(app, "g@x.com"))[0]
+        assert note["kind"] == "assignment" and note["ref"]["path"] == path and note["ref"]["due"] == "2026-12-30"
+
+
+async def test_manager_can_grant_on_assign_but_a_plain_editor_cannot(app) -> None:
+    p = app.state.platform
+    async with _client(app) as c:
+        fid = await _create(c, app)
+        await c.put(f"/api/shared-folders/{fid}/grants", headers=_h(app, "c@x.com"),
+                    json={"subject_type": "user", "subject_id": _uid(app, "g@x.com"), "role": "editor"})
+        path = "Shared/Status Report/board.md"
+        hg = _as_worker(app, "g@x.com", "tok-g")
+        r = await _assign(c, hg, path, ["z@x.com"], grant=True)  # g is only an editor
+        assert r["results"][0]["status"] == "no_access"
+        hc = _as_worker(app, "c@x.com", "tok-c")
+        r = await _assign(c, hc, path, ["z@x.com"], grant=True)
+        assert r["results"][0]["status"] == "ok"
+        zu = p.store.get_user(_uid(app, "z@x.com"))
+        assert p.store.shared_role_for_user(p.store.get_shared_folder(fid), zu) == "editor"
+        assert "grant_on_assign" in [a["action"] for a in p.store.list_shared_audit(fid)]
+
+

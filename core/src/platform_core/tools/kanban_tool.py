@@ -123,7 +123,15 @@ KANBAN_MANAGE_TOOL = ToolSpec(
             "assignees": {
                 "type": "array",
                 "items": {"type": "string"},
-                "description": "Replace card assignees (update_card). Pass [] to clear.",
+                "description": (
+                    "Replace card assignees (update_card). Pass [] to clear. An entry with '@' is "
+                    "another user's e-mail: they are alerted in their inbox, and the board must be in "
+                    "a shared folder (Shared/<name>/...) they can edit, else the call is refused."
+                ),
+            },
+            "grant_access": {
+                "type": "boolean",
+                "description": "With e-mail assignees: grant editor access to those lacking it (folder managers only).",
             },
             "status": {
                 "type": "string",
@@ -249,7 +257,7 @@ def _update_card(args: dict[str, Any]) -> str:
     if not card_id:
         return json.dumps({"ok": False, "error": "`card_id` is required"})
     updates: dict[str, Any] = {}
-    for key in ("title", "body", "due", "priority", "labels", "assignees", "status"):
+    for key in ("title", "body", "due", "priority", "labels", "assignees", "status", "grant_access"):
         if key in args:
             updates[key] = args[key]
     card = vault_kanban.update_card(path, card_id, updates)

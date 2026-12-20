@@ -10,6 +10,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from .. import assignments
 from .boards import read_board, write_board
 from .models import CARD_ERRORS, CARD_PRIORITIES, CARD_STATUSES, Board, Card, Lane
 
@@ -129,10 +130,16 @@ def update_card(
     if "labels" in updates:
         raw = updates["labels"]
         card.labels = _coerce_str_list(raw)
+    added: list[str] = []
     if "assignees" in updates:
         raw = updates["assignees"]
+        before = list(card.assignees)
         card.assignees = _coerce_str_list(raw)
+        added = assignments.new_refs(card.assignees, before)
+        assignments.check("kanban_card", path, card.id, card.title, added,
+                          grant=bool(updates.get("grant_access")))
     write_board(path, board)
+    assignments.notify("kanban_card", path, card.id, card.title, added, due=card.due)
     if card.status != old_status and card.status in ("failed", "done"):
         import platform_core.vault_kanban.hooks as _hooks_mod
 

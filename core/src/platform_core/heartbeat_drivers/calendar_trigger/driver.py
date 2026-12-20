@@ -99,7 +99,9 @@ class Driver(HeartbeatDriver):
                 if ev.status == "cancelled":
                     continue
 
-                is_agent = ev.is_agent_assigned
+                # A shared calendar is visible to every member's worker: only the owner-less
+                # user alarms run everywhere; agent dispatch would fire once per member.
+                is_agent = ev.is_agent_assigned and not summary.path.startswith("Shared/")
                 is_user = ev.has_user_alarm
 
                 if not is_agent and not is_user:

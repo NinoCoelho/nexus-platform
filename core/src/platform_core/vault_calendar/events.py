@@ -10,6 +10,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from .. import assignments
 from .calendars import read_calendar, write_calendar
 from .models import EVENT_STATUSES, EVENT_TRIGGERS, Calendar, Event
 from .recurrence import add_duration
@@ -72,6 +73,8 @@ def add_event(
     model: str | None = None,
     assignee: str | None = None,
     remind_before_min: int | None = None,
+    people: list[str] | None = None,
+    grant_access: bool = False,
 ) -> Event:
     if status not in EVENT_STATUSES:
         raise ValueError(f"invalid status {status!r}; allowed: {sorted(EVENT_STATUSES)}")
@@ -81,8 +84,11 @@ def add_event(
     _validate_hhmm(fire_to, "fire_to")
     _validate_fire_every(fire_every_min)
     cal = read_calendar(path)
+    refs = assignments.new_refs(people)
+    event_id = str(uuid.uuid4())
+    assignments.check("calendar_event", path, event_id, title, refs, grant=grant_access)
     event = Event(
-        id=str(uuid.uuid4()),
+        id=event_id,
         title=title,
         start=start,
         end=end,
@@ -97,9 +103,11 @@ def add_event(
         model=(model.strip() if isinstance(model, str) and model.strip() else None),
         assignee=(assignee.strip() if isinstance(assignee, str) and assignee.strip() else None),
         remind_before_min=remind_before_min,
+        people=[p.strip().lower() for p in (people or []) if p and p.strip()],
     )
     cal.events.append(event)
     write_calendar(path, cal)
+    assignments.notify("calendar_event", path, event.id, event.title, refs, due=event.start)
     return event
 
 
@@ -180,6 +188,16 @@ def update_event(path: str, event_id: str, updates: dict[str, Any]) -> Event:
             ev.completed_occurrences = [
                 x for x in ev.completed_occurrences if x != iso
             ]
+    added: list[str] = []
+    if "people" in updates:
+        raw = updates["people"] or []
+        if isinstance(raw, str):
+            raw = [x for x in raw.split(",")]
+        before = list(ev.people)
+        ev.people = [str(x).strip().lower() for x in raw if str(x).strip()]
+        added = assignments.new_refs(ev.people, before)
+        assignments.check("calendar_event", path, ev.id, ev.title, added,
+                          grant=bool(updates.get("grant_access")))
     if "remind_before_min" in updates:
         v = updates["remind_before_min"]
         if v is None or v == "":
@@ -187,6 +205,7 @@ def update_event(path: str, event_id: str, updates: dict[str, Any]) -> Event:
         else:
             ev.remind_before_min = int(v)
     write_calendar(path, cal)
+    assignments.notify("calendar_event", path, ev.id, ev.title, added, due=ev.start)
     return ev
 
 

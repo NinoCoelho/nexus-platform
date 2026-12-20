@@ -120,6 +120,17 @@ CALENDAR_MANAGE_TOOL = ToolSpec(
                     "Calendar-level default model id (update_calendar). Empty string clears."
                 ),
             },
+            "people": {
+                "type": "array", "items": {"type": "string"},
+                "description": (
+                    "E-mails of OTHER users this event is assigned to (add_event/update_event). "
+                    "They are alerted in their inbox. The calendar must be in a shared folder "
+                    "(Shared/<name>/...) they can edit; otherwise the call is refused. Pass "
+                    "grant_access=true to give them editor access when you manage the folder."
+                ),
+            },
+            "grant_access": {"type": "boolean",
+                             "description": "With people: grant editor access to assignees lacking it (managers only)."},
             "assignee": {
                 "type": "string",
                 "description": (
@@ -226,6 +237,8 @@ def _add_event(args: dict[str, Any]) -> str:
         fire_every_min=int(fire_every) if fire_every else None,
         model=args.get("model") or None,
         assignee=args.get("assignee") or None,
+        people=args.get("people") or None,
+        grant_access=bool(args.get("grant_access")),
     )
     return json.dumps({"ok": True, "event": ev.to_dict()})
 
@@ -241,7 +254,7 @@ def _update_event(args: dict[str, Any]) -> str:
     for key in (
         "title", "body", "start", "end", "status", "trigger", "rrule",
         "all_day", "session_id", "fire_from", "fire_to", "fire_every_min",
-        "model", "assignee",
+        "model", "assignee", "people", "grant_access",
     ):
         if key in args:
             updates[key] = args[key]

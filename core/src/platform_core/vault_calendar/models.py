@@ -68,6 +68,9 @@ class Event:
     # Minutes before event start to fire the user alarm. None = no alarm.
     # 0 = alarm fires exactly at event start time.
     remind_before_min: int | None = None
+    # Other users (e-mails) this event is assigned to; they are notified and, in a shared
+    # calendar, can interact with it. Free-text roles stay in ``assignee``.
+    people: list[str] = field(default_factory=list)
 
     @property
     def is_agent_assigned(self) -> bool:
@@ -123,6 +126,8 @@ class Event:
             out["completed_occurrences"] = list(self.completed_occurrences)
         if self.remind_before_min is not None:
             out["remind_before_min"] = self.remind_before_min
+        if self.people:
+            out["people"] = list(self.people)
         return out
 
 

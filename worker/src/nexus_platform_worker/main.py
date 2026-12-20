@@ -72,6 +72,11 @@ def main() -> int:
     gateway_url = os.environ.get("NEXUS_PLATFORM_GATEWAY_URL", "").rstrip("/")
     instance_token = token
 
+    if gateway_url:
+        from nexus_platform_worker.shared_tools import install_assignment_hook
+
+        install_assignment_hook(gateway_url, instance_token)
+
     def _without_local_tools(*args, **kwargs):
         registry = _orig(*args, **kwargs)
         try:
