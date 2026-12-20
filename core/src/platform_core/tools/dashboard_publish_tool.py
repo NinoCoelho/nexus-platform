@@ -29,7 +29,7 @@ _ACTIONS = [
 DASHBOARD_PUBLISH_MANAGE_TOOL = ToolSpec(
     name="dashboard_publish_manage",
     description=(
-        "Painéis publicáveis (/d/<slug>): cria, edita e publica painéis com endereço "
+        "Dashboards publicáveis (/d/<slug>): cria, edita e publica dashboards com endereço "
         "fixo, públicos ou restritos a grupos/usuários. Gatilhos: TV, link, "
         "público/restrito, publicar. Widgets: kpi, bar, line, area, pie, donut, table, "
         "note, slides, csv, kanban, datatable, calendar, text, image. note publica um .md "
