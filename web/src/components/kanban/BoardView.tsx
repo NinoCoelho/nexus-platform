@@ -4,17 +4,20 @@
 // Commercial use requires a separate license.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Settings2, UserRound } from "lucide-react";
 import { Button } from "../Button";
 import { Input } from "../Input";
 import { ConfirmDialog, Dialog } from "../ui";
+import { api } from "../../api";
 import { errorMessage, useT } from "../../i18n";
+import { IconByName, type BotItem } from "../chat/bots";
 import { ActivityDialog } from "./ActivityDialog";
 import { CardDialog, priorityLabel } from "./CardDialog";
 import { CardStatusBadge } from "./CardStatusBadge";
 import { FilterBar, NO_FILTERS, isFiltering, matches, type Filters } from "./FilterBar";
 import { BoardDialog, LaneDialog } from "./PromptDialogs";
 import { kanban, type Board, type Card, type Lane } from "./api";
-import { useLaneMeta } from "./meta";
+import { AUTO_LANE_COLORS, useLaneMeta } from "./meta";
 import "./kanban.css";
 
 const CARD_MIME = "application/x-kb-card";
@@ -64,6 +67,7 @@ export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onB
   const [laneName, setLaneName] = useState("");
   const [overLane, setOverLane] = useState("");
   const [overCard, setOverCard] = useState("");
+  const [bots, setBots] = useState<BotItem[]>([]);
   const dragging = useRef(false);
   
   const reload = useCallback(async () => {
@@ -75,6 +79,10 @@ export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onB
     }
   }, [path]);
   useEffect(() => { void reload(); }, [reload]);
+  // Bots are fetched once: lane.bot (handle) resolves to the executor's icon/color.
+  useEffect(() => {
+    void api<BotItem[]>("GET", "/api/bots").then((l) => setBots(Array.isArray(l) ? l : [])).catch(() => setBots([]));
+  }, []);
   const { meta } = useLaneMeta(path, board?.lanes, reload);
 
   // While an agent is running on some card, keep following the status.
@@ -142,10 +150,13 @@ export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onB
           const m = meta[lane.id] ?? {};
           const shown = lane.cards.filter((c) => matches(c, filters));
           const over = !!m.wip && lane.cards.length > m.wip;
+          const bot = lane.bot ? bots.find((b) => b.handle === lane.bot) : undefined;
+          const auto = lane.bot ? t("kanban.lane.botTitle", { handle: lane.bot })
+            : lane.prompt ? t("kanban.lane.defineBotTitle") : t("kanban.lane.noAutomationTitle");
           return (
             <section
               key={lane.id}
-              className={`kanban-col kb-col kbx-lane${overLane === lane.id ? " drag-over" : ""}${m.color ? ` c-${m.color}` : ""}`}
+              className={`kanban-col kb-col kbx-lane${overLane === lane.id ? " drag-over" : ""} c-${m.color ?? AUTO_LANE_COLORS[li % 5]}`}
               aria-label={lane.title}
               onDragOver={(e) => {
                 if (!e.dataTransfer.types.includes(CARD_MIME) && !e.dataTransfer.types.includes(LANE_MIME)) return;
@@ -176,8 +187,10 @@ export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onB
                 <span className="kbx-lane-tools">
                   <button type="button" className="kbx-icon" aria-label={t("kanban.lane.moveLeft", { lane: lane.title })} disabled={li === 0} onClick={() => dropLane(lane.id, li - 1)}>‹</button>
                   <button type="button" className="kbx-icon" aria-label={t("kanban.lane.moveRight", { lane: lane.title })} disabled={li === board.lanes.length - 1} onClick={() => dropLane(lane.id, li + 1)}>›</button>
-                  <button type="button" className="kbx-icon" aria-label={t("kanban.lane.configAria", { lane: lane.title })} title={lane.prompt ? t("kanban.lane.configActive") : t("kanban.lane.configTitle")} onClick={() => setDlg({ k: "lane", lane })}>
-                    {lane.prompt ? "⚙•" : "⚙"}
+                  <button type="button" className="kbx-icon kbx-agent" aria-label={`${t("kanban.lane.configAria", { lane: lane.title })} — ${auto}`} title={auto} onClick={() => setDlg({ k: "lane", lane })}>
+                    {lane.bot ? <IconByName name={bot?.icon || "Bot"} size={16} color={bot?.color} />
+                      : lane.prompt ? <Settings2 size={16} color="var(--warning)" />
+                      : <UserRound size={16} />}
                   </button>
                   <button type="button" className="kbx-icon" aria-label={t("kanban.lane.deleteAria", { lane: lane.title })} onClick={() => setDel({ k: "lane", lane })}>×</button>
                 </span>

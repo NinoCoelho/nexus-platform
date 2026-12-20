@@ -12,6 +12,8 @@ import { kanban, type Lane } from "./api";
 
 export interface LaneMeta { wip?: number; color?: string }
 export const LANE_COLORS = ["", "accent", "success", "warning", "danger", "info"] as const;
+// Index-based cycle for lanes without an explicit color (UI only, never persisted).
+export const AUTO_LANE_COLORS = ["accent", "success", "warning", "danger", "info"] as const;
 const COLOR_KEY = {
   "": "kanban.color.none", accent: "kanban.color.accent", success: "kanban.color.success",
   warning: "kanban.color.warning", danger: "kanban.color.danger", info: "kanban.color.info",

@@ -32,6 +32,7 @@ export interface Lane {
   cards: Card[];
   prompt?: string;
   model?: string;
+  bot?: string;
   wip_limit?: number;
   color?: string;
 }
@@ -104,7 +105,7 @@ export const kanban = {
   dispatchCard: (path: string, id: string) =>
     call<{ session_id: string }>("POST", "/vault/dispatch", { path, card_id: id, mode: "background" }),
   addLane: (path: string, title: string) => call<Lane>("POST", `/vault/kanban/lanes?${q(path)}`, { title }),
-  patchLane: (path: string, id: string, patch: { title?: string; prompt?: string | null; model?: string | null; wip_limit?: number | null; color?: string | null; position?: number }) =>
+  patchLane: (path: string, id: string, patch: { title?: string; prompt?: string | null; model?: string | null; bot?: string | null; wip_limit?: number | null; color?: string | null; position?: number }) =>
     call<Lane>("PATCH", `/vault/kanban/lanes/${e(id)}?${q(path)}`, patch),
   deleteLane: (path: string, id: string) => call<void>("DELETE", `/vault/kanban/lanes/${e(id)}?${q(path)}`),
   getWebhook: (path: string, id: string) => call<WebhookInfo>("GET", `/vault/kanban/lanes/${e(id)}/webhook?${q(path)}`),
