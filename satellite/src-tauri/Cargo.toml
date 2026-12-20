@@ -45,7 +45,6 @@ codegen-units = 4
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-anyhow = "1.0.105"
 base64 = "0.23.1"
 chrono = { version = "0.4.46", features = ["serde"] }
 futures-util = "0.3.34"

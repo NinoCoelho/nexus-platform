@@ -273,7 +273,7 @@ impl Core {
     pub fn status_view(&self) -> StatusView {
         let st = self.settings();
         let (state, latency_ms, min_app_version, last_error, catalog) = {
-            let s = self.status.lock().expect("status lock");
+            let s = self.status.lock().unwrap_or_else(|e| e.into_inner());
             (s.state, s.latency_ms, s.min_app_version.clone(), s.last_error.clone(), s.catalog.clone())
         };
         StatusView {

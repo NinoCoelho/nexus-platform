@@ -525,9 +525,10 @@ fn revoke_script(core: Cx, path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn dismiss_script(core: Cx, path: String) {
-    core.scripts.dismiss_pending(&path);
+fn dismiss_script(core: Cx, path: String) -> Result<(), String> {
+    core.scripts.dismiss_pending(&path)?;
     core.emit(crate::core::UiEvent::Status);
+    Ok(())
 }
 
 #[derive(serde::Serialize)]
