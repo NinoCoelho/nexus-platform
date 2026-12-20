@@ -21,10 +21,10 @@ from ..agent.llm import ToolSpec
 DASHBOARD_MANAGE_TOOL = ToolSpec(
     name="dashboard_manage",
     description=(
-        "Manage the app/database dashboard (`<folder>/_data.md`, one per "
+        "Manage the app/database panel (Painel do app) (`<folder>/_data.md`, one per "
         "vault folder containing data-tables): operations, widgets, screens, "
         "flows — use when the context is an app/folder of data-tables. "
-        "Each dashboard "
+        "Each panel "
         "holds quick-action operations (chat or form), widgets (chart/report/"
         "kpi cards), custom screens, multi-step flows, linked boards/calendars, "
         "a chat session id bound to that database, and an optional title. "
@@ -38,7 +38,7 @@ DASHBOARD_MANAGE_TOOL = ToolSpec(
         "Flows define multi-step processes: a sequence of form fills, searches, and "
         "confirmations that guide users through business processes.\n\n"
         "Links connect kanban boards and calendars that live in the same folder.\n\n"
-        "Discovery: dashboards live alongside datatables. Start by calling "
+        "Discovery: panels live alongside datatables. Start by calling "
         "`datatable_manage action=list_databases` to identify database folders, "
         "then call `dashboard_manage action=view folder=<folder>` to inspect.\n\n"
         "Safe usage pattern:\n"

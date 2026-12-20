@@ -1,6 +1,6 @@
 ---
 name: dashboard-builder
-description: "Panels (Painéis) — publishable dashboards with a fixed public or restricted address (/d/<slug>), created and edited with dashboard_publish_manage: KPIs, charts, tables, notes, kanban, CSV and calendar widgets fed by vault files, following the company branding. Use when the user wants a screen for a TV, a link to share/publish, or to update its metrics. Skip for the per-folder app/database dashboard (dashboard_manage)."
+description: "Dashboards — publishable dashboards with a fixed public or restricted address (/d/<slug>), created and edited with dashboard_publish_manage: KPIs, charts, tables, notes, kanban, CSV and calendar widgets fed by vault files, following the company branding. Use when the user wants a screen for a TV, a link to share/publish, or to update its metrics. Skip for the per-folder app/database panel (Painel do app) (dashboard_manage)."
 type: procedure
 role: automation
 platform: nexus
@@ -10,10 +10,10 @@ runs_on: any
 nexus_authored_by: builtin
 ---
 
-# Panel builder (Painéis)
+# Dashboard builder
 
 Tool: `dashboard_publish_manage`. Not to be confused with `dashboard_manage`
-(the app's own dashboard, attached to a database folder). Definitions live in the vault at
+(the app's own panel (Painel do app), attached to a database folder). Definitions live in the vault at
 `dashboards/<id>.yaml`; the tool validates everything, so never edit that YAML
 by hand. Use `add_widget`, `update_widget`, `remove_widget`, `set_data`.
 

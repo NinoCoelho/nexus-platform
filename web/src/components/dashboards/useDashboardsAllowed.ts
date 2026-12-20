@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../api";
 import { featureAllowed, type EngineConfig } from "../settings/common";
 
-/** Flag `can_dashboards` do grupo (mesma regra do menu Painéis em App.tsx). */
+/** Flag `can_dashboards` do grupo (mesma regra do menu Dashboards em App.tsx). */
 export function useDashboardsAllowed(): boolean {
   const [allowed, setAllowed] = useState(false);
   useEffect(() => {

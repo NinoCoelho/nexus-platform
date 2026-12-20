@@ -1310,11 +1310,11 @@ Keywords: workflow, workflow_manage, workflow-builder, can_workflows, YAML, trig
 
 ## published dashboards: dashboard_publish_manage, widgets, access, approval, refresh
 
-### Do not confuse: app dashboard (per folder) x publishable Painel
-`dashboard_manage` edits the per-folder app dashboard (`<folder>/_data.md`, operations/screens/flows for a database); `dashboard_publish_manage` edits publishable dashboards (`dashboards/<id>.yaml`, address `/d/<slug>`, called "Painéis" in the pt UI / "Panels" in en/es). Gated by `can_dashboards`. Web: Painéis screen; skill `dashboard-builder`. Tool/route names keep "dashboard". Heuristic:
-- `/d/`, TV, public link, share, "publish panel" -> `dashboard_publish_manage`.
+### Do not confuse: app panel (per folder) x publishable Dashboards
+`dashboard_manage` edits the per-folder app panel / Painel do app (`<folder>/_data.md`, operations/screens/flows for a database); `dashboard_publish_manage` edits the main-page publishable Dashboards (`dashboards/<id>.yaml`, address `/d/<slug>`, called "Dashboards" in the UI). Gated by `can_dashboards`. Web: Dashboards screen; skill `dashboard-builder`. Tool/route names keep "dashboard". Heuristic:
+- `/d/`, TV, public link, share, "publish dashboard" -> `dashboard_publish_manage`.
 - app/database/folder, operations, screens, flows, `_data.md` -> `dashboard_manage`.
-- App open and no published panel -> app dashboard; a published panel with no app in context -> panel.
+- App open and no published dashboard -> app panel; a published dashboard with no app in context -> dashboard.
 - Ambiguous -> ask the user in one sentence.
 ### dashboard_publish_manage actions
 list, get, create, save, add_widget, update_widget, remove_widget, set_data, import_app_widget (copies from an app; app untouched), preview, publish, unpublish, set_access, regenerate_slug, rename, set_refresh, refresh_now. Flow: create -> add_widget -> preview -> set_access -> publish. Update metrics with `set_data`, not YAML.

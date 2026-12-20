@@ -600,7 +600,7 @@
   "org.userDialog.resetLinkHelp": "Envía este enlace a {email}. Funciona una sola vez y expira en 1 hora; las demás sesiones del usuario se cierran al usarlo.",
   "org.userDialog.copyLink": "Copiar enlace",
   "org.userDialog.linkCopied": "Enlace copiado",
-  "org.groupDialog.featDashboards": "Paneles (crear y publicar con enlace público o restringido)",
+  "org.groupDialog.featDashboards": "Dashboards (crear y publicar con enlace público o restringido)",
   "org.nav.branding": "Marca",
   "org.branding.title": "Marca de la organización",
   "org.branding.help": "Nombre, logo, colores y fuente aplicados a los dashboards publicados y a las pantallas de la plataforma. Los cambios se ven sin republicar.",
