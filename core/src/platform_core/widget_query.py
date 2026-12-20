@@ -12,6 +12,7 @@ from typing import Any
 
 from . import vault, vault_datatable
 from .duckdb_lock import lock_to_paths
+from .sql_util import quote_ident as _quote_ident
 
 _KIND_TO_DUCKDB = {
     "number": "DOUBLE",
@@ -41,10 +42,6 @@ def _coerce_for_duckdb(value: Any, kind: str) -> Any:
     if isinstance(value, (str, int, float, bool)):
         return value
     return str(value)
-
-
-def _quote_ident(name: str) -> str:
-    return '"' + name.replace('"', '""') + '"'
 
 
 def _derive_table_name(filename: str) -> str:
