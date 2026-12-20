@@ -393,54 +393,10 @@ class ChatTurnRunner:
 
         surface_token = TURN_SURFACE.set(self.origin)
         self.store._trace_suppressed.add(self.session_id)
-        # Bot→bot cascade budget — counts every chained team pass (round
-        # fan-out + mention cascade), so a team can never run forever.
-        try:
-            from ...config_file import load_cached as _load_cfg
-
-            self._cascade_budget = int(_load_cfg().agent.bot_cascade_max)
-        except Exception:  # noqa: BLE001 — config hiccup shouldn't kill the turn
-            self._cascade_budget = 15
+        self._cascade_budget = self._cascade_max()
         try:
             await self._drive_loop()
-            # Chained turns: queued messages that arrived during the turn
-            # but were never injected (no tool-batch boundary) run as
-            # follow-up turns on the same runner, so the open SSE stream
-            # keeps flowing past the first `done`.
-            while True:
-                # Persist each completed turn BEFORE the next one chains —
-                # `_begin_chained_turn` re-reads history from the DB, and
-                # the old single-persist-at-the-end dropped every reply
-                # but the last (the lead's answer vanished from round
-                # fan-outs and bot→bot cascades).
-                self._persist()
-                # Context occupancy at the end of each turn (already persisted).
-                await self._publish_context()
-                self._context_published = True
-                # Bot→bot cascade: when the settled reply @mentions team
-                # colleagues, queue their turn so the conversation between
-                # bots continues until a reply mentions nobody new —
-                # bounded by the cascade budget (cap event when it ends).
-                self._queue_cascade_passes()
-                nxt = self._next_queued()
-                if nxt is None:
-                    break
-                from ..message_display import display_fields as _display_fields
-
-                _inj_text, _inj_pass = _display_fields(nxt.text)
-                self._publish({
-                    "type": "user_injected",
-                    "qid": nxt.qid,
-                    "text": _inj_text,
-                    "origin": nxt.origin,
-                    "session_id": self.session_id,
-                    **({"team_pass": _inj_pass} if _inj_pass else {}),
-                })
-                self._begin_chained_turn(nxt)
-                if nxt.origin == "team":
-                    self._cascade_budget = max(0, self._cascade_budget - 1)
-                self._context_published = False
-                await self._drive_loop()
+            await self._run_chained_turns()
         except asyncio.CancelledError:
             self.acc.partial_status = "cancelled"
             self._drop_queue("cancelled")
@@ -456,80 +412,145 @@ class ChatTurnRunner:
                 detail=f"{type(exc).__name__}: {exc}",
             )
         finally:
-            # Best-effort cleanup below — the registry pop is delegated to
-            # the done-callback (see `_release_registry_slot`) so no raise
-            # here can strand a dead runner in `_running_turns`.
-            try:
-                self._persist()
-            except Exception:
-                log.exception("turn persist failed")
-            if not self._context_published:
-                # Cancelled/crashed: the loop did not reach the end-of-turn `context`.
-                try:
-                    await self._publish_context()
-                except Exception:
-                    pass
-            if self._rollback_requested:
-                # Cancel-with-rollback: the stamped partial (user message +
-                # `[cancelled]` assistant) just persisted above; rewrite back
-                # to the pre-turn prefix so the turn vanishes from the
-                # transcript entirely. The UI restored the composer text, so
-                # a resend starts clean instead of duplicating the prompt.
-                try:
-                    self.store.replace_history(
-                        self.session_id, list(self.pre_turn_history)
-                    )
-                    self._publish({
-                        "type": "turn_rolled_back",
-                        "session_id": self.session_id,
-                        "origin": self.origin,
-                    })
-                except Exception:
-                    log.exception("turn rollback rewrite failed")
-            try:
-                self.tracker.done(self.turn_job_id, publish_fn=self.publish_job_event)
-            except Exception:
-                log.exception("turn job tracker close failed")
-            self.store._trace_suppressed.discard(self.session_id)
-            try:
-                from ...tools.bot_consult_tool import end_consults
+            await self._settle_turn((token, surface_token, reasoning_token, mode_token))
 
-                end_consults(self.session_id)
-            except Exception:
-                log.debug("end_consults failed", exc_info=True)
-            # Terminal marker: subscribers keep the SSE open past `done`
-            # (chained turns) and only close on this event.
+    async def _run_chained_turns(self) -> None:
+        """Settle the turn just driven, then run queued follow-ups as chained turns."""
+        # Chained turns: queued messages that arrived during the turn
+        # but were never injected (no tool-batch boundary) run as
+        # follow-up turns on the same runner, so the open SSE stream
+        # keeps flowing past the first `done`.
+        while True:
+            # Persist each completed turn BEFORE the next one chains —
+            # `_begin_chained_turn` re-reads history from the DB, and
+            # the old single-persist-at-the-end dropped every reply
+            # but the last (the lead's answer vanished from round
+            # fan-outs and bot→bot cascades).
+            self._persist()
+            # Context occupancy at the end of each turn (already persisted).
+            await self._publish_context()
+            self._context_published = True
+            # Bot→bot cascade: when the settled reply @mentions team
+            # colleagues, queue their turn so the conversation between
+            # bots continues until a reply mentions nobody new —
+            # bounded by the cascade budget (cap event when it ends).
+            self._queue_cascade_passes()
+            nxt = self._next_queued()
+            if nxt is None:
+                break
+            from ..message_display import display_fields as _display_fields
+
+            _inj_text, _inj_pass = _display_fields(nxt.text)
+            self._publish({
+                "type": "user_injected",
+                "qid": nxt.qid,
+                "text": _inj_text,
+                "origin": nxt.origin,
+                "session_id": self.session_id,
+                **({"team_pass": _inj_pass} if _inj_pass else {}),
+            })
+            self._begin_chained_turn(nxt)
+            if nxt.origin == "team":
+                self._cascade_budget = max(0, self._cascade_budget - 1)
+            self._context_published = False
+            await self._drive_loop()
+
+    async def _settle_turn(self, tokens: tuple[Any, Any, Any, Any]) -> None:
+        """Best-effort end-of-turn cleanup; never raises (runs from ``finally``)."""
+        from ...agent.context import TURN_SURFACE
+        from ...agent.llm.reasoning_ctx import CURRENT_REASONING
+
+        token, surface_token, reasoning_token, mode_token = tokens
+        # Best-effort cleanup below — the registry pop is delegated to
+        # the done-callback (see `_release_registry_slot`) so no raise
+        # here can strand a dead runner in `_running_turns`.
+        try:
+            self._persist()
+        except Exception:
+            log.exception("turn persist failed")
+        if not self._context_published:
+            # Cancelled/crashed: the loop did not reach the end-of-turn `context`.
             try:
+                await self._publish_context()
+            except Exception:
+                pass
+        if self._rollback_requested:
+            # Cancel-with-rollback: the stamped partial (user message +
+            # `[cancelled]` assistant) just persisted above; rewrite back
+            # to the pre-turn prefix so the turn vanishes from the
+            # transcript entirely. The UI restored the composer text, so
+            # a resend starts clean instead of duplicating the prompt.
+            try:
+                self.store.replace_history(
+                    self.session_id, list(self.pre_turn_history)
+                )
                 self._publish({
-                    "type": "turn_settled",
+                    "type": "turn_rolled_back",
                     "session_id": self.session_id,
                     "origin": self.origin,
                 })
             except Exception:
-                log.exception("turn_settled publish failed")
-            try:
-                CURRENT_SESSION_ID.reset(token)
-                TURN_SURFACE.reset(surface_token)
-                CURRENT_REASONING.reset(reasoning_token)
-                CURRENT_MODE.reset(mode_token)
-            except ValueError:
-                log.debug("CURRENT_SESSION_ID reset across contexts")
+                log.exception("turn rollback rewrite failed")
+        try:
+            self.tracker.done(self.turn_job_id, publish_fn=self.publish_job_event)
+        except Exception:
+            log.exception("turn job tracker close failed")
+        self.store._trace_suppressed.discard(self.session_id)
+        try:
+            from ...tools.bot_consult_tool import end_consults
 
-    async def _drive_loop(self) -> None:
-        from ...agent.llm import LLMTransportError, MalformedOutputError, routing_meta
-        from ...config_file import load_cached as load_config
-        from ...voice_ack import _AckTrigger, emit_completion_ack, emit_start_ack
-        from ..routes._streaming import build_done_sse  # noqa: F401 — not used here but documents format
+            end_consults(self.session_id)
+        except Exception:
+            log.debug("end_consults failed", exc_info=True)
+        # Terminal marker: subscribers keep the SSE open past `done`
+        # (chained turns) and only close on this event.
+        try:
+            self._publish({
+                "type": "turn_settled",
+                "session_id": self.session_id,
+                "origin": self.origin,
+            })
+        except Exception:
+            log.exception("turn_settled publish failed")
+        try:
+            CURRENT_SESSION_ID.reset(token)
+            TURN_SURFACE.reset(surface_token)
+            CURRENT_REASONING.reset(reasoning_token)
+            CURRENT_MODE.reset(mode_token)
+        except ValueError:
+            log.debug("CURRENT_SESSION_ID reset across contexts")
 
-        cfg = load_config()
+    def _voice_ack_active(self, cfg: Any) -> bool:
         tts_cfg = cfg.tts
         ack_wanted = self.is_voice or tts_cfg.ack_mode == "always"
-        ack_active = (
+        return bool(
             ack_wanted
             and tts_cfg.enabled
             and tts_cfg.ack_enabled
             and getattr(self.agent, "_provider_registry", None) is not None
         )
+
+    def _spawn_completion_ack(self, cfg: Any, full_reply: str) -> asyncio.Task[Any]:
+        from ...voice_ack import _AckTrigger, emit_completion_ack
+
+        return asyncio.create_task(emit_completion_ack(
+            agent=self.agent, store=self.store,
+            trigger=_AckTrigger(
+                user_text=self.message,
+                session_id=self.session_id,
+                full_reply=full_reply,
+            ),
+            cfg=cfg,
+        ))
+
+    async def _drive_loop(self) -> None:
+        from ...agent.llm import LLMTransportError, MalformedOutputError, routing_meta
+        from ...config_file import load_cached as load_config
+        from ...voice_ack import _AckTrigger, emit_start_ack
+        from ..routes._streaming import build_done_sse  # noqa: F401 — not used here but documents format
+
+        cfg = load_config()
+        ack_active = self._voice_ack_active(cfg)
 
         if self.is_voice and ack_active:
             asyncio.create_task(emit_start_ack(
@@ -563,48 +584,16 @@ class ChatTurnRunner:
                         and completion_task is None
                         and len(self.acc.accumulated_text.split()) >= SPECULATIVE_WORD_THRESHOLD
                     ):
-                        snapshot = self.acc.accumulated_text
-                        completion_task = asyncio.create_task(emit_completion_ack(
-                            agent=self.agent, store=self.store,
-                            trigger=_AckTrigger(
-                                user_text=self.message,
-                                session_id=self.session_id,
-                                full_reply=snapshot,
-                            ),
-                            cfg=cfg,
-                        ))
+                        completion_task = self._spawn_completion_ack(
+                            cfg, self.acc.accumulated_text
+                        )
                     self.acc.process_event(event)
                     self._publish(event)
 
                 elif etype == "done":
                     self.acc.final_messages = event.get("messages")
                     usage = event.get("usage") or {}
-                    try:
-                        self.store.bump_usage(
-                            self.session_id,
-                            model=usage.get("model"),
-                            input_tokens=int(usage.get("input_tokens") or 0),
-                            output_tokens=int(usage.get("output_tokens") or 0),
-                            tool_calls=int(usage.get("tool_calls") or 0),
-                        )
-                    except Exception:
-                        log.exception("bump_usage failed")
-
-                    # Record cost for model routing analytics
-                    try:
-                        from ...routing import CostTracker
-                        from ...home import routing_costs_db
-
-                        cost_db = routing_costs_db()
-                        tracker = CostTracker(cost_db)
-                        tracker.record_usage(
-                            session_id=self.session_id,
-                            model=usage.get("model") or self.model_id or "",
-                            input_tokens=int(usage.get("input_tokens") or 0),
-                            output_tokens=int(usage.get("output_tokens") or 0),
-                        )
-                    except Exception:
-                        log.debug("cost tracking failed", exc_info=True)
+                    self._record_usage(usage)
 
                     done_event = dict(event)
                     done_event["model"] = usage.get("model") or self.model_id
@@ -613,15 +602,7 @@ class ChatTurnRunner:
                         done_event["routing"] = routing
                     self._publish(done_event)
                     if ack_active and completion_task is None:
-                        asyncio.create_task(emit_completion_ack(
-                            agent=self.agent, store=self.store,
-                            trigger=_AckTrigger(
-                                user_text=self.message,
-                                session_id=self.session_id,
-                                full_reply=event.get("reply", ""),
-                            ),
-                            cfg=cfg,
-                        ))
+                        self._spawn_completion_ack(cfg, event.get("reply", ""))
 
                 elif etype == "compacted":
                     # `tokens_after` is an internal detail: it feeds the `context`
@@ -641,64 +622,97 @@ class ChatTurnRunner:
                     self._publish(event)
 
         except (LLMTransportError, MalformedOutputError) as exc:
-            self.acc.partial_status = "llm_error"
-            detail = str(exc)
-            reason: str | None = None
-            retryable: bool | None = None
-            status_code = getattr(exc, "status_code", None)
-            rate_limit_reset: str | None = None
-            try:
-                from ...error_classifier import (
-                    budget_exceeded_detail,
-                    classify_with_reset,
-                    is_budget_exceeded,
-                )
-                if is_budget_exceeded(exc):
-                    self.acc.partial_status = "budget_exceeded"
-                    reason = "budget_exceeded"
-                    retryable = False
-                    bd = budget_exceeded_detail(exc)
-                    if bd:
-                        detail = bd
-                else:
-                    _classified = classify_with_reset(exc)
-                    _reason = _classified.reason.value
-                    if _reason == "timeout":
-                        self.acc.partial_status = "upstream_timeout"
-                    # Capture rate limit reset time if available
-                    if _reason == "rate_limit":
-                        rate_limit_reset = _classified.error_context.get("rate_limit_reset")
-            except Exception:
-                pass
-            if reason is None:
-                try:
-                    from ...error_classifier import classify_with_reset
-                    classified = classify_with_reset(exc)
-                    reason = classified.reason.value
-                    retryable = classified.retryable
-                    if classified.user_facing_summary:
-                        detail = f"{classified.user_facing_summary} ({detail})"
-                    if reason == "rate_limit":
-                        rate_limit_reset = classified.error_context.get("rate_limit_reset")
-                except Exception:
-                    pass
-            try:
-                self.store.log_error(
-                    self.session_id,
-                    reason or "llm_error",
-                    message=detail[:2000],
-                    status_code=status_code,
-                    retryable=retryable or False,
-                )
-            except Exception:
-                pass
-            self._publish_terminal_error(
-                detail=detail,
-                reason=reason,
-                retryable=retryable,
-                status_code=status_code,
-                rate_limit_reset=rate_limit_reset,
+            self._publish_llm_error(exc)
+
+    def _record_usage(self, usage: dict[str, Any]) -> None:
+        """Bump the session counters and record cost for routing analytics."""
+        try:
+            self.store.bump_usage(
+                self.session_id,
+                model=usage.get("model"),
+                input_tokens=int(usage.get("input_tokens") or 0),
+                output_tokens=int(usage.get("output_tokens") or 0),
+                tool_calls=int(usage.get("tool_calls") or 0),
             )
+        except Exception:
+            log.exception("bump_usage failed")
+
+        # Record cost for model routing analytics
+        try:
+            from ...routing import CostTracker
+            from ...home import routing_costs_db
+
+            cost_db = routing_costs_db()
+            tracker = CostTracker(cost_db)
+            tracker.record_usage(
+                session_id=self.session_id,
+                model=usage.get("model") or self.model_id or "",
+                input_tokens=int(usage.get("input_tokens") or 0),
+                output_tokens=int(usage.get("output_tokens") or 0),
+            )
+        except Exception:
+            log.debug("cost tracking failed", exc_info=True)
+
+    def _publish_llm_error(self, exc: Exception) -> None:
+        """Classify an upstream LLM failure, log it and publish the terminal error."""
+        self.acc.partial_status = "llm_error"
+        detail = str(exc)
+        reason: str | None = None
+        retryable: bool | None = None
+        status_code = getattr(exc, "status_code", None)
+        rate_limit_reset: str | None = None
+        try:
+            from ...error_classifier import (
+                budget_exceeded_detail,
+                classify_with_reset,
+                is_budget_exceeded,
+            )
+            if is_budget_exceeded(exc):
+                self.acc.partial_status = "budget_exceeded"
+                reason = "budget_exceeded"
+                retryable = False
+                bd = budget_exceeded_detail(exc)
+                if bd:
+                    detail = bd
+            else:
+                _classified = classify_with_reset(exc)
+                _reason = _classified.reason.value
+                if _reason == "timeout":
+                    self.acc.partial_status = "upstream_timeout"
+                # Capture rate limit reset time if available
+                if _reason == "rate_limit":
+                    rate_limit_reset = _classified.error_context.get("rate_limit_reset")
+        except Exception:
+            pass
+        if reason is None:
+            try:
+                from ...error_classifier import classify_with_reset
+                classified = classify_with_reset(exc)
+                reason = classified.reason.value
+                retryable = classified.retryable
+                if classified.user_facing_summary:
+                    detail = f"{classified.user_facing_summary} ({detail})"
+                if reason == "rate_limit":
+                    rate_limit_reset = classified.error_context.get("rate_limit_reset")
+            except Exception:
+                pass
+        try:
+            self.store.log_error(
+                self.session_id,
+                reason or "llm_error",
+                message=detail[:2000],
+                status_code=status_code,
+                retryable=retryable or False,
+            )
+        except Exception:
+            pass
+        self._publish_terminal_error(
+            detail=detail,
+            reason=reason,
+            retryable=retryable,
+            status_code=status_code,
+            rate_limit_reset=rate_limit_reset,
+        )
 
     # ── Publishing helpers ──────────────────────────────────────────────
 
