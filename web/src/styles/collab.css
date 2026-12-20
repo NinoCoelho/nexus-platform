@@ -1,0 +1,21 @@
+/* Collaboration screen. Reuses tokens; layout only. */
+.co { padding: var(--space-6) var(--space-8); height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-4); }
+.co-title { margin: 0; font-family: var(--font-reading); font-weight: 450; font-size: var(--text-xl); }
+.co-error { margin: var(--space-2) 0; color: var(--danger, #c0392b); font-size: 13px; }
+.co-actions { display: flex; justify-content: flex-end; margin-bottom: var(--space-2); }
+.co-list { list-style: none; margin: var(--space-2) 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.co-row { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--border, rgba(127,127,127,.25)); border-radius: var(--radius-md, 8px); }
+.co-wrap { flex-wrap: wrap; }
+.co-unread { border-left: 3px solid var(--accent, #3b82f6); }
+.co-active { background: var(--surface-2, rgba(127,127,127,.08)); }
+.co-grow { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.co-link { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; color: inherit; font: inherit; }
+.co-inline { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin: var(--space-2) 0; }
+.co-inline input[type="text"], .co-inline input:not([type]) { flex: 1 1 180px; min-width: 0; }
+.co-check { display: inline-flex; align-items: center; gap: var(--space-1); font-size: 12.5px; }
+.co-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--space-5); align-items: start; }
+.co-detail { border: 1px solid var(--border, rgba(127,127,127,.25)); border-radius: var(--radius-md, 8px); padding: var(--space-4); }
+.co-detail h3, .co-detail h4, .co-cols h3 { margin: var(--space-3) 0 var(--space-1); }
+.co-card { padding: var(--space-3); border: 1px solid var(--border, rgba(127,127,127,.25)); border-radius: var(--radius-md, 8px); }
+.co-danger { margin-top: var(--space-4); border-top: 1px solid var(--border, rgba(127,127,127,.25)); padding-top: var(--space-2); }
+@media (max-width: 620px) { .co { padding: var(--space-4); } }

@@ -94,5 +94,6 @@
   "shell.approvals.errDecided": "Esta solicitud ya fue decidida.",
   "shell.approvals.sessionNote": "Aprobar permite acciones comunes en las apps permitidas por 15 min. Enter, saltos de línea, atajos y enviar/borrar/pagar siguen pidiendo.",
   "shell.approvals.errOffline": "El equipo está desconectado.",
-  "shell.nav.handover": "Traspaso"
+  "shell.nav.handover": "Traspaso",
+  "shell.nav.collab": "Colaboración"
 }

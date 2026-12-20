@@ -94,5 +94,6 @@
   "shell.approvals.errDecided": "Este pedido já foi decidido.",
   "shell.approvals.sessionNote": "Aprovar libera ações comuns nos apps permitidos por 15 min. Enter, quebra de linha no texto, atalhos e enviar/apagar/pagar continuam pedindo.",
   "shell.approvals.errOffline": "O computador está offline.",
-  "shell.nav.handover": "Herança de contas"
+  "shell.nav.handover": "Herança de contas",
+  "shell.nav.collab": "Colaboração"
 }

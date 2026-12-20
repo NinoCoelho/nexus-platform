@@ -502,7 +502,7 @@ export default function Vault({
     return (
       <div key={node.path} role="group">
         <button
-          className={`vault-item vault-folder${folderSel === node.path ? " selected" : ""}${dragTarget === node.path ? " drop-target" : ""}`}
+          className={`vault-item vault-folder${node.path === "Shared" || node.path.startsWith("Shared/") ? " vault-shared" : ""}${folderSel === node.path ? " selected" : ""}${dragTarget === node.path ? " drop-target" : ""}`}
           style={{ paddingLeft: 8 + depth * 14 }}
           {...dragProps(node.path)}
           {...dropProps(node.path)}

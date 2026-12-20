@@ -15,6 +15,7 @@ import {
   Brain,
   Lightbulb,
   ArchiveRestore,
+  Users,
   MessageSquare,
   Monitor,
   Moon,
@@ -46,6 +47,7 @@ import Calendar from "./screens/Calendar";
 const Apps = lazy(() => import("./screens/Apps"));
 const Dashboards = lazy(() => import("./screens/Dashboards"));
 const Handover = lazy(() => import("./screens/Handover"));
+const Collab = lazy(() => import("./screens/Collab"));
 import Admin from "./screens/Admin";
 import Sessions from "./screens/Sessions";
 import Knowledge from "./screens/Knowledge";
@@ -77,6 +79,7 @@ type View =
   | "mente"
   | "suggestions"
   | "handover"
+  | "collab"
   | "admin";
 
 const NAV: { id: View; icon: React.ReactNode }[] = [
@@ -92,6 +95,7 @@ const NAV: { id: View; icon: React.ReactNode }[] = [
   { id: "mente", icon: <Brain size={16} /> },
   { id: "suggestions", icon: <Lightbulb size={16} /> },
   { id: "handover", icon: <ArchiveRestore size={16} /> },
+  { id: "collab", icon: <Users size={16} /> },
 ];
 
 const NAV_KEYS = {
@@ -107,6 +111,7 @@ const NAV_KEYS = {
   mente: "shell.nav.mente",
   suggestions: "shell.nav.suggestions",
   handover: "shell.nav.handover",
+  collab: "shell.nav.collab",
   admin: "shell.nav.admin",
 } as const;
 
@@ -145,6 +150,8 @@ function Shell() {
   const [satelliteAllowed, setSatelliteAllowed] = useState(false);
   // Handover menu item: only while the user holds at least one active handover grant.
   const [handoverCount, setHandoverCount] = useState(0);
+  // Unread items in the cross-user inbox (assignments, access requests); polled while signed in.
+  const [collabUnread, setCollabUnread] = useState(0);
   const signedIn = view !== "loading" && view !== "auth";
   // Group permission (can_workflows): hides the menu item when not granted.
   useEffect(() => {
@@ -159,6 +166,14 @@ function Shell() {
     api<{ grants: unknown[] }>("GET", "/api/handover/grants")
       .then((r) => setHandoverCount(r.grants.length))
       .catch(() => setHandoverCount(0));
+  }, [signedIn]);
+  useEffect(() => {
+    if (!signedIn) return;
+    const poll = () => api<{ unread: number }>("GET", "/api/inbox?limit=1")
+      .then((r) => setCollabUnread(r.unread)).catch(() => undefined);
+    void poll();
+    const id = window.setInterval(poll, 60_000);
+    return () => window.clearInterval(id);
   }, [signedIn]);
   const [me, setMe] = useState<Me | null>(null);
   // Account language (null = follow the browser) applies as soon as the profile arrives.
@@ -363,6 +378,7 @@ function Shell() {
               {item.icon}
               <span>{t(NAV_KEYS[item.id as keyof typeof NAV_KEYS])}</span>
               {item.id === "suggestions" && suggestionCount > 0 && <span className="nav-badge" aria-label={String(suggestionCount)}>{suggestionCount}</span>}
+              {item.id === "collab" && collabUnread > 0 && <span className="nav-badge" aria-label={String(collabUnread)}>{collabUnread}</span>}
             </button>
           ))}
           {meSafe.role === "master" && (
@@ -453,6 +469,14 @@ function Shell() {
               onOpenInVault={(path) => { setPendingVaultPath(path); setView("vault"); }}
               onGoToVault={() => setView("vault")}
               onGrantsChanged={setHandoverCount}
+            />
+          </Suspense>
+        )}
+        {view === "collab" && (
+          <Suspense fallback={<p className="ax-note ax-loading">{t("common.loading")}</p>}>
+            <Collab
+              onOpenInVault={(path) => { setPendingVaultPath(path); setView("vault"); }}
+              onUnread={setCollabUnread}
             />
           </Suspense>
         )}

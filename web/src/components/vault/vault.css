@@ -55,3 +55,7 @@
 .vault-viz-item input { margin-top: 6px; }
 .vault-viz-body { flex: 1; min-width: 0; }
 .vault-viz-body small { color: var(--text-muted); }
+
+/* Folders granted by other users (Shared/<name>): visually distinct from private folders. */
+.vault-folder.vault-shared { border-left: 2px solid var(--accent, #3b82f6); }
+.vault-folder.vault-shared .vault-caret { color: var(--accent, #3b82f6); }
