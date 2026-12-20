@@ -11,6 +11,7 @@ Isolated here to keep agent.py under 300 LOC.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import loom.types as lt
@@ -163,6 +164,205 @@ class _OverheadProbe:
         self.role = None
 
 
+@dataclass
+class _TurnIdentity:
+    """Who drives the current LLM call. Mutated in place by the routing steps so
+    a failure part-way keeps whatever was already resolved (best-effort)."""
+
+    project: Any = None
+    coordinator: bool = False
+    session_id: Any = None
+    coordinator_guest: bool = False
+    consult_directive: str = ""
+
+
+def _lookup_session_identity(ident: _TurnIdentity) -> None:
+    """Project (bot) + coordinator flag for the current session, best-effort."""
+    try:
+        from ...home import sessions_db
+        from ...server.project_store import ProjectStore
+        from ..context import CURRENT_SESSION_ID
+
+        ident.session_id = CURRENT_SESSION_ID.get()
+        if ident.session_id:
+            ps = ProjectStore(sessions_db())
+            ident.project = ps.get_project_for_session(ident.session_id)
+            from ...coordinator import get_service
+
+            svc = get_service()
+            ident.coordinator = bool(svc is not None and svc.is_coordinator(ident.session_id))
+    except Exception:
+        pass
+
+
+def _route_mentions(messages: list[lt.ChatMessage], ident: _TurnIdentity) -> None:
+    """Mention routing: when the trailing user message @mentions another
+    bot, that bot's persona drives this reply — any chat can become a
+    group conversation. A mentioned bot overrides the chat's own bot
+    (and the coordinator identity) for every iteration of the turn,
+    because the trailing user message is stable across tool loops.
+    @<coordinator-name> (e.g. @nico) pulls the coordinator's persona
+    into any chat — except the master chat itself, where it is a
+    self-mention.
+
+    Persona switching is now limited to **team** sessions. In an
+    ordinary chat the owner keeps the turn and coordinates: the
+    mentioned bots are consulted as sub-agents through ``bot_consult``
+    (see ``consult_directive``). Inside a consult child turn
+    (SUBAGENT_DEPTH > 0) mentions are plain text — no rerouting.
+    """
+    try:
+        from ..context import CONSULT_GUEST, SUBAGENT_DEPTH
+
+        if CONSULT_GUEST.get(False):
+            ident.project = None
+            ident.coordinator = True
+            ident.coordinator_guest = True
+        last_user = next((m for m in reversed(messages) if m.role == lt.Role.USER), None)
+        if not (
+            SUBAGENT_DEPTH.get() == 0
+            and last_user is not None
+            and isinstance(last_user.content, str)
+            and last_user.content
+        ):
+            return
+        from ..bots import (
+            consult_directive_for,
+            resolve_mention_target,
+            resolve_mention_targets,
+            session_has_team,
+        )
+
+        own_pid = ident.project.id if ident.project else None
+        if ident.session_id and session_has_team(ident.session_id):
+            target = resolve_mention_target(last_user.content, own_project_id=own_pid)
+            if target is not None:
+                kind, val = target
+                if kind == "coordinator" and not ident.coordinator:
+                    ident.project = None
+                    ident.coordinator = True
+                    ident.coordinator_guest = True
+                elif kind == "bot":
+                    ident.project = val
+                    ident.coordinator = False
+        else:
+            targets = [
+                t
+                for t in resolve_mention_targets(last_user.content, own_project_id=own_pid)
+                # @<coordinator> in the master chat is a self-mention.
+                if not (t[0] == "coordinator" and ident.coordinator)
+            ]
+            ident.consult_directive = consult_directive_for(targets)
+    except Exception:
+        pass
+
+
+def _turn_profile() -> str:
+    """Austerity tier for *this* turn's model. Read from the turn-scoped
+    ContextVar rather than a build-time value: one Agent serves every
+    session, and concurrent turns can run different models with very
+    different windows."""
+    from ..context import CURRENT_CONTEXT_WINDOW, DEGRADED_CONTEXT
+    from .overflow import PROFILE_MINIMAL, profile_for_window
+
+    if DEGRADED_CONTEXT.get(False):
+        return PROFILE_MINIMAL
+    return profile_for_window(CURRENT_CONTEXT_WINDOW.get(0))
+
+
+def _fold_carried_context(messages: list[lt.ChatMessage], sys_prompt: str) -> str:
+    """Fold carried-context SYSTEM messages into the single built prompt.
+
+    History SYSTEM messages are dropped so stale prompts from earlier
+    turns don't stack — but compaction stores its session-memory summary
+    (and the hard-trim elision marker) as SYSTEM messages, and those are
+    *carried context*, not prompts. Stripping them meant summarization
+    shrank the history while the model never received the summary.
+
+    They are folded into the single built prompt rather than passed
+    through as extra SYSTEM messages, because the providers disagree on
+    how to handle more than one (the Anthropic encoder keeps only the
+    last, so a second SYSTEM message would replace the whole prompt).
+    """
+    from .compact import is_carried_context
+
+    carried = [
+        m.content
+        for m in messages
+        if m.role == lt.Role.SYSTEM and is_carried_context(m.content)
+    ]
+    if carried:
+        sys_prompt = sys_prompt + "\n\n" + "\n\n".join(carried)
+    return sys_prompt
+
+
+def _model_context_window(get_nexus_cfg: Any, model_id: str) -> int:
+    nexus_cfg = get_nexus_cfg()
+    if nexus_cfg and getattr(nexus_cfg, "models", None):
+        for entry in nexus_cfg.models:
+            if entry.id == model_id or entry.model_name == model_id:
+                cw = int(getattr(entry, "context_window", 0) or 0)
+                if cw > 0:
+                    return cw
+    from .overflow import effective_context_window
+
+    # Never 0: loom's overflow detection must run for models without an
+    # explicit window. ``effective_context_window`` resolves the registry
+    # and the family-prefix fallbacks, then the conservative default.
+    return effective_context_window(model_id)
+
+
+def _assemble_loom_config(
+    *,
+    nexus_provider: Any,
+    init_cfg: Any,
+    max_iter: int,
+    choose_model: Any,
+    before_llm_call: Any,
+    on_after_turn: Any,
+    on_trace_event: Any,
+    context_window: Any,
+) -> AgentConfig:
+    """The static wiring of loom's ``AgentConfig`` (budget floors, compactor, hooks)."""
+    return AgentConfig(
+        max_iterations=max_iter,
+        model=getattr(getattr(init_cfg, "agent", None), "default_model", None)
+        if init_cfg
+        else None,
+        choose_model=choose_model if init_cfg else None,
+        before_llm_call=before_llm_call,
+        on_event=on_trace_event,
+        on_after_turn=on_after_turn,
+        serialize_event=lambda ev: ev.model_dump(),
+        limit_message_builder=lambda n: "",
+        affirmatives=_AFFIRMATIVES,
+        negatives=_NEGATIVES,
+        context_window=context_window,
+        # These two are plain ints on loom's AgentConfig, read once per process,
+        # while nexus's budget is per-turn: the reply reservation scales with
+        # the turn model's window and the overhead varies by prompt profile.
+        # So loom gets the *floor* of each — the most permissive view — and
+        # nexus's own window-aware gates do the deciding: the pre-turn
+        # ``precheck_context_window``, the per-tool-result pass in
+        # ``_handle_tool_exec_result``, and ``NexusCompactor``.
+        #
+        # The floor must not be raised back to the flat 8,192: loom subtracts
+        # it from the turn's window, which on a 16K model reserved half the
+        # window and made loom refuse turns nexus had already fitted.
+        overflow_output_headroom=MIN_OUTPUT_HEADROOM_TOKENS,
+        overflow_tools_overhead=_OVERFLOW_TOOLS_OVERHEAD,
+        # Resolve the model at compaction time — the turn's own model (see
+        # NexusCompactor.model_resolver). A bare ``model_id`` frozen at build
+        # time goes stale across per-session model picks. ``_choose_model``
+        # takes the outbound messages and ignores them; the compactor's
+        # resolver is zero-arg.
+        compactor=NexusCompactor(
+            nexus_provider, model_resolver=lambda: choose_model([]),
+        ),
+        max_compaction_attempts=3,
+    )
+
+
 def build_loom_agent(
     *,
     nexus_provider: Any,
@@ -261,107 +461,16 @@ def build_loom_agent(
         language = effective_language(
             getattr(getattr(nexus_cfg, "ui", None), "language", None) if nexus_cfg else None
         )
-        project = None
-        coordinator = False
-        session_id = None
-        try:
-            from ...home import sessions_db
-            from ...server.project_store import ProjectStore
-            from ..context import CURRENT_SESSION_ID
-
-            session_id = CURRENT_SESSION_ID.get()
-            if session_id:
-                ps = ProjectStore(sessions_db())
-                project = ps.get_project_for_session(session_id)
-                from ...coordinator import get_service
-
-                svc = get_service()
-                coordinator = bool(svc is not None and svc.is_coordinator(session_id))
-        except Exception:
-            pass
-        # Mention routing: when the trailing user message @mentions another
-        # bot, that bot's persona drives this reply — any chat can become a
-        # group conversation. A mentioned bot overrides the chat's own bot
-        # (and the coordinator identity) for every iteration of the turn,
-        # because the trailing user message is stable across tool loops.
-        # @<coordinator-name> (e.g. @nico) pulls the coordinator's persona
-        # into any chat — except the master chat itself, where it is a
-        # self-mention.
-        #
-        # Persona switching is now limited to **team** sessions. In an
-        # ordinary chat the owner keeps the turn and coordinates: the
-        # mentioned bots are consulted as sub-agents through ``bot_consult``
-        # (see ``consult_directive`` below). Inside a consult child turn
-        # (SUBAGENT_DEPTH > 0) mentions are plain text — no rerouting.
-        coordinator_guest = False
-        consult_directive = ""
-        try:
-            from ..context import CONSULT_GUEST, SUBAGENT_DEPTH
-
-            if CONSULT_GUEST.get(False):
-                project = None
-                coordinator = True
-                coordinator_guest = True
-            last_user = next(
-                (m for m in reversed(messages) if m.role == lt.Role.USER), None
-            )
-            if (
-                SUBAGENT_DEPTH.get() == 0
-                and last_user is not None
-                and isinstance(last_user.content, str)
-                and last_user.content
-            ):
-                from ..bots import (
-                    consult_directive_for,
-                    resolve_mention_target,
-                    resolve_mention_targets,
-                    session_has_team,
-                )
-
-                own_pid = project.id if project else None
-                if session_id and session_has_team(session_id):
-                    target = resolve_mention_target(
-                        last_user.content, own_project_id=own_pid
-                    )
-                    if target is not None:
-                        kind, val = target
-                        if kind == "coordinator" and not coordinator:
-                            project = None
-                            coordinator = True
-                            coordinator_guest = True
-                        elif kind == "bot":
-                            project = val
-                            coordinator = False
-                else:
-                    targets = [
-                        t for t in resolve_mention_targets(
-                            last_user.content, own_project_id=own_pid
-                        )
-                        # @<coordinator> in the master chat is a self-mention.
-                        if not (t[0] == "coordinator" and coordinator)
-                    ]
-                    consult_directive = consult_directive_for(targets)
-        except Exception:
-            pass
+        ident = _TurnIdentity()
+        _lookup_session_identity(ident)
+        _route_mentions(messages, ident)
         # Publish the resolved project for _choose_model: a bot with its own
         # ``model`` pinned gets that model for every iteration of this turn.
-        _current_project[0] = project
-        # Austerity tier for *this* turn's model. Read from the turn-scoped
-        # ContextVar rather than a build-time value: one Agent serves every
-        # session, and concurrent turns can run different models with very
-        # different windows.
-        from ..context import CURRENT_CONTEXT_WINDOW, DEGRADED_CONTEXT
-        from .overflow import PROFILE_MINIMAL, profile_for_window
-
-        _profile = (
-            PROFILE_MINIMAL
-            if DEGRADED_CONTEXT.get(False)
-            else profile_for_window(CURRENT_CONTEXT_WINDOW.get(0))
-        )
+        _current_project[0] = ident.project
         sys_prompt = build_system_prompt(
-            registry, home=home, language=language, project=project,
-            coordinator=coordinator, coordinator_guest=coordinator_guest,
-            profile=_profile,
+            registry, home=home, language=language, project=ident.project,
+            coordinator=ident.coordinator, coordinator_guest=ident.coordinator_guest,
+            profile=_turn_profile(),
         )
         from ..context import CONTEXT_PRESSURE, TOOL_BUDGET_EXCEEDED
         from .budget import BUDGET_EXCEEDED_HINT
@@ -370,92 +479,27 @@ def build_loom_agent(
             sys_prompt += BUDGET_EXCEEDED_HINT
         # Live window pressure, refreshed at every tool-result boundary.
         sys_prompt += CONTEXT_PRESSURE.get("")
-        sys_prompt += consult_directive
-
-        # History SYSTEM messages are dropped so stale prompts from earlier
-        # turns don't stack — but compaction stores its session-memory summary
-        # (and the hard-trim elision marker) as SYSTEM messages, and those are
-        # *carried context*, not prompts. Stripping them meant summarization
-        # shrank the history while the model never received the summary: from
-        # the model's side, compaction was silent truncation.
-        #
-        # They are folded into the single built prompt rather than passed
-        # through as extra SYSTEM messages, because the providers disagree on
-        # how to handle more than one (the Anthropic encoder keeps only the
-        # last, so a second SYSTEM message would replace the whole prompt).
-        from .compact import is_carried_context
-
-        carried = [
-            m.content
-            for m in messages
-            if m.role == lt.Role.SYSTEM and is_carried_context(m.content)
-        ]
-        if carried:
-            sys_prompt = sys_prompt + "\n\n" + "\n\n".join(carried)
+        sys_prompt += ident.consult_directive
+        sys_prompt = _fold_carried_context(messages, sys_prompt)
 
         return [
             lt.ChatMessage(role=lt.Role.SYSTEM, content=sys_prompt),
             *[m for m in messages if m.role != lt.Role.SYSTEM],
         ]
 
-    def _limit_msg(n: int) -> str:
-        return ""
-
     def _on_after_turn(turn: Any) -> None:
         on_trace_event("reply", {"text": (turn.reply or "")[:200]})
         _iter_counter[0] = 0
 
-    def _model_context_window(model_id: str) -> int:
-        nexus_cfg = get_nexus_cfg()
-        if nexus_cfg and getattr(nexus_cfg, "models", None):
-            for entry in nexus_cfg.models:
-                if entry.id == model_id or entry.model_name == model_id:
-                    cw = int(getattr(entry, "context_window", 0) or 0)
-                    if cw > 0:
-                        return cw
-        from .overflow import effective_context_window
-
-        # Never 0: loom's overflow detection must run for models without an
-        # explicit window. ``effective_context_window`` resolves the registry
-        # and the family-prefix fallbacks, then the conservative default.
-        return effective_context_window(model_id)
-
-    loom_cfg = AgentConfig(
-        max_iterations=max_iter,
-        model=getattr(getattr(_init_cfg, "agent", None), "default_model", None)
-        if _init_cfg
-        else None,
-        choose_model=_choose_model if _init_cfg else None,
+    loom_cfg = _assemble_loom_config(
+        nexus_provider=nexus_provider,
+        init_cfg=_init_cfg,
+        max_iter=max_iter,
+        choose_model=_choose_model,
         before_llm_call=_before_llm_call,
-        on_event=on_trace_event,
         on_after_turn=_on_after_turn,
-        serialize_event=lambda ev: ev.model_dump(),
-        limit_message_builder=_limit_msg,
-        affirmatives=_AFFIRMATIVES,
-        negatives=_NEGATIVES,
-        context_window=_model_context_window,
-        # These two are plain ints on loom's AgentConfig, read once per process,
-        # while nexus's budget is per-turn: the reply reservation scales with
-        # the turn model's window and the overhead varies by prompt profile.
-        # So loom gets the *floor* of each — the most permissive view — and
-        # nexus's own window-aware gates do the deciding: the pre-turn
-        # ``precheck_context_window``, the per-tool-result pass in
-        # ``_handle_tool_exec_result``, and ``NexusCompactor``.
-        #
-        # The floor must not be raised back to the flat 8,192: loom subtracts
-        # it from the turn's window, which on a 16K model reserved half the
-        # window and made loom refuse turns nexus had already fitted.
-        overflow_output_headroom=MIN_OUTPUT_HEADROOM_TOKENS,
-        overflow_tools_overhead=_OVERFLOW_TOOLS_OVERHEAD,
-        # Resolve the model at compaction time — the turn's own model (see
-        # NexusCompactor.model_resolver). A bare ``model_id`` frozen at build
-        # time goes stale across per-session model picks. ``_choose_model``
-        # takes the outbound messages and ignores them; the compactor's
-        # resolver is zero-arg.
-        compactor=NexusCompactor(
-            nexus_provider, model_resolver=lambda: _choose_model([]),
-        ),
-        max_compaction_attempts=3,
+        on_trace_event=on_trace_event,
+        context_window=lambda model_id: _model_context_window(get_nexus_cfg, model_id),
     )
     graphrag_engine = None
     if _init_cfg:
