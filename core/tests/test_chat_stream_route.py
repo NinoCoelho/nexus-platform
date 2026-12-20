@@ -21,7 +21,6 @@ import httpx
 import pytest
 import pytest_asyncio
 
-import platform_core.config_file as config_file
 import platform_core.home as home
 from platform_core.agent.llm import ChatMessage, ChatResponse, LLMProvider, Role, StopReason
 from platform_core.agent.loop import Agent
@@ -218,7 +217,7 @@ async def test_secret_in_message_is_redacted_unless_bypassed(env) -> None:
 
 
 async def test_team_round_followups_are_enqueued_and_published(env, monkeypatch) -> None:
-    from platform_core.server.routes import chat_stream as cs
+    from platform_core.server.routes import chat_stream_turn as cs
 
     s = env["sessions"].create()
     monkeypatch.setattr(cs, "team_followup_messages",
