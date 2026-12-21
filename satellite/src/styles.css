@@ -269,3 +269,11 @@ main.chat { display: flex; flex-direction: column; gap: 10px; padding: 12px 0 10
 body.win .page { max-width: none; }
 body.win main.chat { padding-left: max(8px, calc((100% - 860px) / 2)); padding-right: max(8px, calc((100% - 860px) / 2)); }
 body.win .msg { max-width: 78%; }
+.cicon.danger { color: var(--danger, #c0392b); background: var(--danger-bg, rgba(192,57,43,.12)); }
+
+/* ---- meeting mode ------------------------------------------------------------------------------------ */
+.cicon.rec { color: var(--danger, #c0392b); background: var(--danger-bg, rgba(192,57,43,.12)); }
+.pulse.rec { background: var(--danger, #e5484d); animation: vpulse 1.2s ease-in-out infinite; }
+.meetingbar .vlabel { overflow: hidden; text-overflow: ellipsis; }
+.msg.m { align-self: flex-start; max-width: 92%; background: none; border-left: 2px solid var(--border-strong); border-radius: 0; padding: 2px 10px; font-size: 13px; color: var(--text); }
+.msg.m b { color: var(--text-muted); font-weight: 600; margin-right: 4px; }

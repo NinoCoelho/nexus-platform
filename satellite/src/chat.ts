@@ -12,9 +12,11 @@ import type { Bot } from "./route.ts";
 export interface Suggestion { bot: string; label: string; message: string }
 
 export interface ChatMsg {
-  /** u = user, a = assistant, t = small note (tool / routing), e = error */
-  role: "u" | "a" | "t" | "e";
+  /** u = user, a = assistant, t = small note (tool / routing), e = error, m = a sentence of the meeting transcript */
+  role: "u" | "a" | "t" | "e" | "m";
   text: string;
+  /** m: who said it */
+  who?: string;
   /** assistant placeholder waiting for the first token */
   empty?: boolean;
   /** quick-chat answer: bots it proposes (the user decides by clicking) */

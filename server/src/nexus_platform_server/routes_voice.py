@@ -46,7 +46,7 @@ def _auth_shim(ws: WebSocket) -> Any:
     return SimpleNamespace(headers=headers)
 
 
-async def _connect_worker(uds_path: str, lang: str | None = None):
+async def _connect_worker(uds_path: str, lang: str | None = None, uri: str = _WORKER_URI):
     """Open the worker-side socket. Separate function so tests can substitute it.
 
     The only header sent is the account language (it comes from the authenticated account,
@@ -55,15 +55,16 @@ async def _connect_worker(uds_path: str, lang: str | None = None):
 
     headers = {_LANG_HEADER: lang} if lang else None
     return await unix_connect(
-        uds_path, _WORKER_URI, max_size=MAX_FRAME_BYTES * 4, open_timeout=10,
+        uds_path, uri, max_size=MAX_FRAME_BYTES * 4, open_timeout=10,
         additional_headers=headers,
     )
 
 
-def _slots(app: Any) -> dict[str, int]:
-    slots = getattr(app.state, "voice_slots", None)
+def _slots(app: Any, attr: str = "voice_slots") -> dict[str, int]:
+    slots = getattr(app.state, attr, None)
     if slots is None:
-        slots = app.state.voice_slots = {}
+        slots = {}
+        setattr(app.state, attr, slots)
     return slots
 
 
@@ -94,6 +95,13 @@ async def _worker_to_client(ws: WebSocket, upstream: Any, touch) -> None:
 
 @router.websocket("/api/voice/ws")
 async def voice_ws(ws: WebSocket) -> None:
+    await relay(ws, uri=_WORKER_URI, slot_attr="voice_slots", max_concurrent=MAX_CONCURRENT_PER_USER, max_secs=MAX_SESSION_SECS)
+
+
+async def relay(ws: WebSocket, *, uri: str, slot_attr: str, max_concurrent: int, max_secs: float) -> None:
+    """Authenticates, applies ``can_voice`` and the per-user cap, wakes the worker and relays frames to ``uri``.
+
+    Shared by the voice call and meeting mode: same transport, same gate, different worker route and limits."""
     platform = ws.app.state.platform
     try:
         principal = platform.auth.principal_from_bearer(_auth_shim(ws))
@@ -108,8 +116,8 @@ async def voice_ws(ws: WebSocket) -> None:
         await ws.close(code=4403)
         return
 
-    slots = _slots(ws.app)
-    if slots.get(principal.user_id, 0) >= MAX_CONCURRENT_PER_USER:
+    slots = _slots(ws.app, slot_attr)
+    if slots.get(principal.user_id, 0) >= max_concurrent:
         await ws.close(code=4429)
         return
     slots[principal.user_id] = slots.get(principal.user_id, 0) + 1
@@ -120,7 +128,7 @@ async def voice_ws(ws: WebSocket) -> None:
         try:
             handle = await supervisor.ensure(principal.user_id)
             upstream = await _connect_worker(
-                handle.uds_path, _account_language(platform, principal.user_id)
+                handle.uds_path, _account_language(platform, principal.user_id), uri
             )
         except Exception as exc:  # noqa: BLE001
             log.info("voice: worker unavailable for %s: %s", principal.user_id, exc)
@@ -138,7 +146,7 @@ async def voice_ws(ws: WebSocket) -> None:
             asyncio.create_task(_worker_to_client(ws, upstream, touch)),
         ]
         try:
-            await asyncio.wait(tasks, timeout=MAX_SESSION_SECS, return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait(tasks, timeout=max_secs, return_when=asyncio.FIRST_COMPLETED)
         finally:
             for t in tasks:
                 t.cancel()

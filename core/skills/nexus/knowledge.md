@@ -588,6 +588,20 @@ Troubleshooting: "no microphone access" -> grant the permission and restart the 
 Docs: `docs/satellite-desktop.md` (Voice call).
 Keywords: voice, voice call, talk, speak, microphone, mic permission, barge-in, interrupt, speech to text, text to speech, whisper, piper, /voice/ws, /api/voice/ws, can_voice, 4403, 4429, voz, falar, conversa por voz, chamada de voz, microfone, permissão do microfone, interromper, satélite
 
+## satellite meeting mode: listen to a meeting and keep a live transcript in the vault (/meeting/ws, system audio, limits)
+
+Meeting mode (record icon in the satellite chat box) listens to the user's microphone AND the system audio (the other participants of Meet/Teams/Zoom), transcribes in real time and files the transcript at `meetings/<YYYY-MM-DD-HHMM>/transcript.md` in the user's vault (frontmatter `type: meeting-transcript`, lines like `[00:03:12] **Você:** ...` / `**Outros:** ...`). It is listen-only: the agent never speaks and no chat turn is started.
+
+Path: satellite Rust owns the socket and the credential; the web view only captures the microphone (16 kHz); the system audio is captured in Rust with macOS ScreenCaptureKit (macOS 13+, needs the same Screen Recording permission as Point & Chat; this app's own sound is excluded). Frames carry one channel byte (0 = microphone, 1 = system) -> gateway `WebSocket /api/meeting/ws` -> worker `WebSocket /meeting/ws`. Each channel has its own voice-activity detector, utterances are cut at 25 s at most, and one speech-to-text worker processes them in order (same `[transcription]` settings as voice calls: Apple Silicon uses large-v3-turbo on the GPU while left at defaults). Language is auto-detected per utterance.
+
+While a meeting is live, Enter in the chat box adds the typed text to the transcript (`> **Você escreveu** ...`); pointing at a window/element (Point) adds its text as `> **Captura: <app · element>**`; the flag button adds a marker. Cmd/Ctrl+Enter asks the agent instead. Mute silences only the microphone. The popover can be minimized to the dock pill, which shows the elapsed time.
+
+Rules and limits: group flag `can_voice` (same as calls; off -> 4403), one meeting per user (4429), up to 6 hours per meeting, the worker is kept alive while it runs. Without the Screen Recording permission (or on Windows/Linux for now) the meeting continues with the microphone only and says so. Utterances that Whisper turns into hallucinations on silence ("Obrigado.", "Thank you.") are dropped. If the socket drops, what was already captured is filed. The first start shows a consent notice (tell the participants when needed).
+
+Troubleshooting: "no system audio" -> allow Screen Recording for the satellite in System Settings > Privacy & Security and start again (an app rebuilt with a new signature may need the permission again); transcript missing the other side -> check the bar says "microphone + system audio"; the satellite log prints `meeting: ended, mic frames=..., system frames=...` (a mic count far below the system one means the chat window was throttled while hidden).
+
+Keywords: meeting mode, meeting, transcript, live transcription, system audio, ScreenCaptureKit, screen recording permission, /meeting/ws, /api/meeting/ws, meetings folder, can_voice, modo reunião, reunião, transcrição ao vivo, áudio do sistema, gravação de tela, ata
+
 ## satellite profiles, settings.json, cli flags and env vars
 
 ### Profiles (set only on the machine by its owner; the server cannot change them)

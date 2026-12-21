@@ -30,6 +30,10 @@ pub mod panel;
 pub mod dock;
 #[cfg(feature = "gui")]
 pub mod voice;
+#[cfg(feature = "gui")]
+pub mod sysaudio;
+#[cfg(feature = "gui")]
+pub mod meeting;
 pub mod crypto;
 pub mod headless;
 pub mod hooks;

@@ -1,0 +1,141 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
+"""``/meeting/ws``: listen to a meeting and transcribe it live (satellite).
+
+Protocol (one meeting per socket):
+
+* client -> server, first frame, text JSON: ``{"type":"start","sample_rate":16000,"title":"","language":"auto|pt|en"}``.
+* server -> client: ``{"type":"ready","meeting_id":"...","folder":"meetings/<id>","sample_rate":N}``.
+* client -> server, binary: ONE channel byte (0 = microphone "me", 1 = system audio "others") followed by mono
+  PCM16 little-endian audio. Text JSON ``{"type":"note","kind":"text|capture|mark","text":"...","label":"..."}`` adds
+  something the user wrote or pointed at to the transcript; ``{"type":"stop"}`` ends the meeting.
+* server -> client, text JSON: ``transcript`` (``channel``, ``speaker``, ``text``, ``at`` seconds), ``note``,
+  ``error``, and a final ``end`` (``meeting_id``, ``folder``, ``lines``).
+
+The transcript lands in the vault (``meetings/<id>/transcript.md``). Listen-only: the agent never speaks here.
+Same transport security as ``/voice/ws`` (proxied -> refuse, loopback or bearer) and the same ``can_voice`` gate.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from typing import Any
+
+from fastapi import APIRouter, WebSocket
+from starlette.websockets import WebSocketDisconnect
+
+from ... import host_policy
+from ...i18n import ACCOUNT_LANG_HEADER, account_language, remember_account_language
+from ...meeting import MeetingSession, TranscriptFile, new_meeting_id
+from ...voice.audio import pcm_to_wav
+from .voice import _ALLOWED_RATES, _MAX_FRAME_BYTES, _START_TIMEOUT_S, ws_authorized
+
+log = logging.getLogger(__name__)
+router = APIRouter()
+
+_NOTE_KINDS = ("text", "capture", "mark")
+_MAX_NOTE_CHARS = 4000
+_CHANNEL_IDS = {0: "me", 1: "others"}
+
+
+def _stt_for(language: str):
+    """``auto`` lets Whisper detect (meetings are long utterances, detection is reliable); anything else pins it."""
+    hint = None if language == "auto" else language
+
+    async def stt(pcm: bytes, rate: int) -> str:
+        from ...multimodal import transcribe_bytes
+
+        return await transcribe_bytes(pcm_to_wav(pcm, rate), "audio/wav", language=hint, realtime=True)
+
+    return stt
+
+
+def _start_language(start: dict) -> str:
+    lang = start.get("language")
+    if isinstance(lang, str) and lang in ("auto", "pt", "en", "es"):
+        return lang
+    return (account_language() or "").split("-")[0].lower() or "auto"
+
+
+@router.websocket("/meeting/ws")
+async def meeting_ws(ws: WebSocket) -> None:
+    if not ws_authorized(ws):
+        await ws.close(code=4401)
+        return
+    if not host_policy.feature_allowed("can_voice"):
+        await ws.close(code=4403)
+        return
+    remember_account_language(ws.headers.get(ACCOUNT_LANG_HEADER))
+    await ws.accept()
+    try:
+        start: Any = await asyncio.wait_for(ws.receive_json(), _START_TIMEOUT_S)
+    except (asyncio.TimeoutError, WebSocketDisconnect, ValueError):
+        await ws.close(code=4400)
+        return
+    if not isinstance(start, dict) or start.get("type") != "start":
+        await ws.close(code=4400)
+        return
+    rate = start.get("sample_rate", 16000)
+    if rate not in _ALLOWED_RATES:
+        await ws.send_json({"type": "error", "text": f"unsupported sample_rate {rate}"})
+        await ws.close(code=4400)
+        return
+    title = start.get("title") if isinstance(start.get("title"), str) else ""
+    try:
+        tf = TranscriptFile(new_meeting_id(), title)
+    except Exception as exc:  # noqa: BLE001 — plan mode / shared-folder policy / disk
+        log.warning("[meeting] cannot create the transcript: %s", exc)
+        await ws.send_json({"type": "error", "text": "transcript_unavailable"})
+        await ws.close(code=4403)
+        return
+
+    async def emit(ev: dict) -> None:
+        try:
+            await ws.send_json(ev)
+        except Exception:  # noqa: BLE001 — peer gone; the loop below notices
+            pass
+
+    meeting = MeetingSession(rate, _stt_for(_start_language(start)), tf, emit)
+    meeting.start()
+    await ws.send_json({"type": "ready", "meeting_id": tf.meeting_id, "folder": tf.folder, "sample_rate": rate})
+    try:
+        while True:
+            msg = await ws.receive()
+            if msg["type"] == "websocket.disconnect":
+                break
+            data = msg.get("bytes")
+            if data is not None:
+                if 2 < len(data) <= _MAX_FRAME_BYTES and data[0] in _CHANNEL_IDS:
+                    await meeting.push(_CHANNEL_IDS[data[0]], data[1:])
+                continue
+            text = msg.get("text")
+            if not text:
+                continue
+            try:
+                ctl = json.loads(text)
+            except ValueError:
+                continue
+            kind = ctl.get("type") if isinstance(ctl, dict) else None
+            if kind == "stop":
+                break
+            if kind == "note" and ctl.get("kind") in _NOTE_KINDS:
+                body = ctl.get("text") if isinstance(ctl.get("text"), str) else ""
+                label = ctl.get("label") if isinstance(ctl.get("label"), str) else ""
+                await meeting.note(ctl["kind"], body[:_MAX_NOTE_CHARS], label[:120])
+    except WebSocketDisconnect:
+        pass
+    except Exception:  # noqa: BLE001
+        log.exception("[meeting] ws session failed")
+    finally:
+        # Even when the socket dropped: what was captured is filed, never lost.
+        await meeting.close()
+    try:
+        await ws.send_json({"type": "end", "meeting_id": tf.meeting_id, "folder": tf.folder, "lines": tf.lines})
+        await ws.close()
+    except Exception:  # noqa: BLE001
+        pass

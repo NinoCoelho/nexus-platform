@@ -229,3 +229,22 @@ def test_account_language_rides_the_worker_handshake(sock):
             with pytest.raises(WebSocketDisconnect):
                 ws.receive_json()
     assert seen == {"lang": "pt", "auth": None}  # client headers are not forwarded
+
+
+def test_meeting_socket_shares_the_gate_and_has_its_own_cap():
+    from nexus_platform_server import routes_meeting
+
+    app = _app(flags={"can_voice": False})
+    app.include_router(routes_meeting.router)
+    with pytest.raises(WebSocketDisconnect) as e:
+        with TestClient(app).websocket_connect("/api/meeting/ws"):
+            pass
+    assert e.value.code == 4403
+
+    app = _app()
+    app.include_router(routes_meeting.router)
+    app.state.meeting_slots = {"u1": routes_meeting.MAX_CONCURRENT_PER_USER}
+    with pytest.raises(WebSocketDisconnect) as e:
+        with TestClient(app).websocket_connect("/api/meeting/ws?token=t"):
+            pass
+    assert e.value.code == 4429

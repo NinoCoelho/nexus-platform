@@ -41,7 +41,11 @@ class EnergyVad:
         hangover_ms: int = 420,
         min_speech_ms: int = 150,
         preroll_ms: int = 200,
+        max_utterance_ms: int = 0,
     ) -> None:
+        # 0 = no cap. A meeting monologue never pauses long enough to end an utterance, and speech-to-text
+        # wants bounded chunks, so the caller can ask for a cut every ``max_utterance_ms``.
+        self._max = int(max_utterance_ms * sample_rate * 2 / 1000)
         self._bytes_per_ms = sample_rate * 2 / 1000
         self._threshold = threshold
         self._hangover = hangover_ms * self._bytes_per_ms
@@ -67,6 +71,12 @@ class EnergyVad:
                 self._preroll = (self._preroll + chunk)[-self._preroll_max :]
             return out
         self._buf += chunk
+        if self._max and len(self._buf) >= self._max:
+            out.append(VadEvent("end", bytes(self._buf)))
+            self._buf = bytearray()
+            self._voiced = 0.0
+            self._quiet = 0.0
+            return out
         if loud:
             self._voiced += len(chunk)
             self._quiet = 0.0
@@ -79,6 +89,17 @@ class EnergyVad:
                     out.append(VadEvent("end", bytes(self._buf)))
                 self._buf = bytearray()
         return out
+
+    def flush(self) -> list[VadEvent]:
+        """End of stream: whatever was being said still counts."""
+        if self._speaking and self._voiced >= self._min_speech:
+            ev = VadEvent("end", bytes(self._buf))
+        else:
+            ev = None
+        self._speaking = False
+        self._buf = bytearray()
+        self._preroll = b""
+        return [ev] if ev else []
 
     @property
     def speaking(self) -> bool:

@@ -12,6 +12,8 @@ import { LANG_LABELS, LOCALES, getLang, matchLang, rich, setLanguage, t, type Ke
 import { applyEvent, beginTurn, classifyError, clearQueue, newChat, queueTurn, type ChatEvent, type PendingCtx } from "./chat.ts";
 import { renderMd } from "./md.ts";
 import { VoiceCall } from "./voice-call.ts";
+import { MeetingCall } from "./meeting-call.ts";
+import { classifyMeetingError, elapsedLabel, enterTarget } from "./meeting.ts";
 import { classifyVoiceError } from "./voice.ts";
 import { applyPick, botLabel, botMatches, fileInsert, pickTrigger, route, type Bot } from "./route.ts";
 import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type AwayStatus, type DesktopPerms, type Identity, type PolicyStatus, type ScriptsData, type Settings, type Status } from "./api";
@@ -22,6 +24,9 @@ const state = {
   view: "chat" as View,
   chat: newChat(),
   voice: null as VoiceCall | null,
+  meeting: null as MeetingCall | null,
+  /** first use: the consent notice is showing in the meeting bar */
+  meetingAsk: false,
   /** the chat window is the maximized (resizable) one, not the tray popover */
   expanded: false,
   status: null as Status | null,
@@ -258,12 +263,12 @@ function pushDock(): void {
   const v = state.voice;
   const d = {
     enabled: state.view === "chat" && state.status?.state !== "unpaired",
-    phase: v?.state.phase ?? "idle",
-    muted: !!v?.muted,
+    phase: meetingOn() ? "idle" : v?.state.phase ?? "idle",
+    muted: micMuted(),
     busy: state.chat.busy,
     voice: voiceOn(),
-    meeting: false,
-    since: null as number | null,
+    meeting: meetingOn(),
+    since: state.meeting?.state.since ?? null,
   };
   const key = JSON.stringify(d);
   if (key === lastDock) return;
@@ -387,6 +392,7 @@ function chatMsgsHtml(): string {
   return c.msgs.map((m, i) => {
     const sugs = (m.suggestions ?? []).map((s, j) =>
       `<button type="button" class="chip" data-act="chat-suggest" data-i="${i}" data-j="${j}">${esc(t("chat.sug", { bot: s.bot, label: s.label }))}</button>`).join("");
+    if (m.role === "m") return `<div class="msg m"><b>${esc(m.who ?? "")}</b> ${esc(m.text)}</div>`;
     return `<div class="msg ${m.role}${m.empty ? " wait" : ""}">${m.empty ? '<span class="dots"></span>' : m.role === "a" ? `<div class="md">${renderMd(m.text)}</div>` : esc(m.text)}${sugs ? `<div class="sugs">${sugs}</div>` : ""}</div>`;
   }).join("");
 }
@@ -470,7 +476,6 @@ function voiceBarHtml(): string {
   const manual = !!v?.muted;
   const label = manual ? t("voice.muted") : v?.micMuted ? t("voice.autoMuted") : t(`voice.${ph}` as Key);
   return `<span class="pulse ${manual || v?.micMuted ? "muted" : ph}"></span><span class="vlabel">${esc(label)}</span>
-    ${iconBtn("voice-mute", t(manual ? "voice.unmute" : "voice.mute"), manual ? IC.micOff : IC.mic, manual ? "live" : "", ` aria-pressed="${manual}"`)}
     <label class="small check"><input type="checkbox" data-act="voice-automute"${v?.autoMute ? " checked" : ""}> ${esc(t("voice.automute"))}</label>`;
 }
 
@@ -490,6 +495,79 @@ function ensureVoice(): VoiceCall {
   return state.voice;
 }
 
+// ---- meeting mode -----------------------------------------------------------------------------------
+// The socket and the system audio live in Rust (src-tauri/src/meeting.rs, sysaudio.rs); MeetingCall is the microphone glue.
+const CONSENT_KEY = "nexus.meeting.consent";
+const hasConsent = (): boolean => { try { return localStorage.getItem(CONSENT_KEY) === "1"; } catch { return false; } };
+
+function fmtMeetingErr(detail: string): string {
+  const k = classifyMeetingError(detail);
+  return k === "other" ? t("meeting.err.other", { detail }) : t(`meeting.err.${k}` as Key);
+}
+
+function meetingBarHtml(): string {
+  const m = state.meeting;
+  if (!m?.active) {
+    if (!state.meetingAsk) return "";
+    return `<span class="vlabel">${esc(t("meeting.consent"))}</span>
+      <button type="button" class="btn small primary" data-act="meeting-consent-ok">${esc(t("meeting.consent.ok"))}</button>
+      <button type="button" class="btn small" data-act="meeting-consent-no">${esc(t("meeting.consent.cancel"))}</button>`;
+  }
+  const st = m.state;
+  const clock = st.since ? ` · ${elapsedLabel(st.since, Date.now())}` : "";
+  const label = st.phase === "connecting" ? t("meeting.connecting")
+    : st.phase === "saving" ? t("meeting.saving")
+    : `${t(m.muted ? "meeting.mutedMic" : "meeting.live")}${clock} · ${t(st.system ? "meeting.system.on" : "meeting.system.off")}`;
+  return `<span class="pulse ${st.phase === "live" && !m.muted ? "rec" : st.phase === "live" ? "muted" : "connecting"}"></span><span class="vlabel">${esc(label)}</span>
+    ${st.phase === "live" ? iconBtn("meeting-mark", t("meeting.hint.mark"), IC.flag) : ""}`;
+}
+
+function paintMeeting(): void {
+  const icons = document.getElementById("chat-icons");
+  if (icons) icons.innerHTML = chatIconsHtml();
+  const bar = document.getElementById("meeting-bar");
+  if (bar) { bar.innerHTML = meetingBarHtml(); bar.hidden = !meetingOn() && !state.meetingAsk; }
+  const ta = app.querySelector<HTMLTextAreaElement>('textarea[name="chatq"]');
+  if (ta) ta.placeholder = t(meetingLive() ? "meeting.placeholder" : "chat.placeholder");
+  pushDock();
+}
+
+function ensureMeeting(): MeetingCall {
+  if (!state.meeting) {
+    state.meeting = new MeetingCall(() => {
+      // sentences and notes produced by the meeting join the chat list, then repaint the bits that changed
+      const m = state.meeting;
+      if (m) for (const x of m.state.msgs.splice(0)) state.chat.msgs.push({ role: x.role, text: x.text, who: x.who });
+      patchChat();
+      paintMeeting();
+    }, fmtMeetingErr,
+    (path, lines) => t("meeting.saved", { path, n: String(lines) }),
+    (kind, detail) => (kind === "screen" ? t("meeting.sysErr.screen") : t("meeting.sysErr.other", { detail })));
+  }
+  return state.meeting;
+}
+
+async function toggleMeeting(): Promise<void> {
+  const m = ensureMeeting();
+  if (m.active) { await m.stop(); return; }
+  if (!hasConsent()) { state.meetingAsk = true; paintMeeting(); return; }
+  await startMeeting();
+}
+
+async function startMeeting(): Promise<void> {
+  state.meetingAsk = false;
+  // both capture the microphone: a meeting replaces a running voice call
+  if (state.voice?.active) await state.voice.stop();
+  await ensureMeeting().start();
+}
+
+// the elapsed time in the bar
+window.setInterval(() => {
+  if (!meetingLive()) return;
+  const bar = document.getElementById("meeting-bar");
+  if (bar) bar.innerHTML = meetingBarHtml();
+}, 1000);
+
 // Stroke icons (18px, currentColor): same visual language as the web composer's icon buttons.
 const svg = (d: string): string => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const IC = {
@@ -499,6 +577,8 @@ const IC = {
   mic: svg('<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
   micOff: svg('<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M4 4l16 16"/>'),
   call: svg('<path d="M3 12h2M7 8v8M11 5v14M15 8v8M19 10v4"/>'),
+  rec: svg('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/>'),
+  flag: svg('<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>'),
   plus: svg('<path d="M12 5v14M5 12h14"/>'),
   expand: svg('<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>'),
   collapse: svg('<path d="M20 10h-6V4M4 14h6v6M14 10l7-7M3 21l7-7"/>'),
@@ -509,6 +589,12 @@ function iconBtn(act: string, tip: string, icon: string, cls = "", extra = ""): 
   return `<button type="button" class="cicon ${cls}" data-act="${act}" data-tip="${esc(tip)}" aria-label="${esc(tip)}"${extra}>${icon}</button>`;
 }
 
+const meetingOn = (): boolean => !!state.meeting?.active;
+const meetingLive = (): boolean => !!state.meeting?.live;
+const micLive = (): boolean => voiceOn() || meetingOn();
+/** Manual mute of whichever of the two is running (they never run together: both own the microphone). */
+const micMuted = (): boolean => (meetingOn() ? !!state.meeting?.muted : !!state.voice?.muted);
+
 /** The buttons inside the message box (right side). Repainted whenever busy/voice/expanded change. */
 function chatIconsHtml(): string {
   const c = state.chat;
@@ -516,6 +602,9 @@ function chatIconsHtml(): string {
   return [
     iconBtn("chat-point", t("chat.hint.point"), IC.point),
     iconBtn("voice-toggle", t(v ? "voice.hint.stop" : "voice.hint.start"), v ? IC.stop : IC.call, v ? "live" : "", ` aria-pressed="${v}" id="voice-btn"`),
+    iconBtn("meeting-toggle", t(meetingOn() ? "meeting.hint.stop" : "meeting.hint.start"), meetingOn() ? IC.stop : IC.rec, meetingOn() ? "rec" : ""),
+    // The mute sits right next to the call/meeting buttons while one is live: it is the control you reach for first.
+    micLive() ? iconBtn("voice-mute", t(micMuted() ? "voice.unmute" : "voice.mute"), micMuted() ? IC.micOff : IC.mic, micMuted() ? "danger" : "", ` aria-pressed="${micMuted()}"`) : "",
     iconBtn("chat-new", t("chat.new"), IC.plus),
     iconBtn("chat-expand", t(state.expanded ? "chat.hint.collapse" : "chat.hint.expand"), state.expanded ? IC.collapse : IC.expand),
     c.busy ? iconBtn("chat-stop", t("chat.hint.stop"), IC.stop, "stop") : "",
@@ -533,10 +622,11 @@ function chatView(): string {
     <form id="chat-form" autocomplete="off">${ctxCard(c.ctx)}
       <div class="qchips" id="chat-queue">${queueHtml()}</div>
       <div class="pickwrap" id="chat-pick">${pickHtml()}</div>
-      <div class="composer-box"><textarea name="chatq" rows="2" placeholder="${esc(t("chat.placeholder"))}">${esc(c.draft)}</textarea>
+      <div class="composer-box"><textarea name="chatq" rows="2" placeholder="${esc(t(meetingLive() ? "meeting.placeholder" : "chat.placeholder"))}">${esc(c.draft)}</textarea>
         <div class="cicons" id="chat-icons">${chatIconsHtml()}</div></div>
       <div class="route" id="chat-route">${esc(routeLine())}</div>
-      <div class="voicebar" id="voice-bar" role="status" aria-live="polite"${voiceOn() ? "" : " hidden"}>${voiceBarHtml()}</div></form></main>`;
+      <div class="voicebar" id="voice-bar" role="status" aria-live="polite"${voiceOn() ? "" : " hidden"}>${voiceBarHtml()}</div>
+      <div class="voicebar meetingbar" id="meeting-bar" role="status" aria-live="polite"${meetingOn() || state.meetingAsk ? "" : " hidden"}>${meetingBarHtml()}</div></form></main>`;
 }
 
 /** Streaming update without re-rendering the page (keeps focus, caret and scroll). */
@@ -565,15 +655,30 @@ async function stopChat(): Promise<void> {
 
 /** Enter / send button. While an answer is running the message is queued instead of dropped; during a voice call the
  *  text goes to the call (the agent treats it like something just said). */
-async function sendChat(): Promise<void> {
+async function sendChat(withModifier = false): Promise<void> {
   const c = state.chat;
   const text = c.draft.trim();
-  if (!text) return;
+  // In a meeting, Enter adds to the transcript (typed text and/or what was pointed at); with ⌘/Ctrl it asks the agent.
+  const toMeeting = enterTarget(meetingLive(), withModifier) === "meeting";
+  if (!text && !(toMeeting && c.ctx)) return;
   c.draft = "";
   const ta = app.querySelector<HTMLTextAreaElement>('textarea[name="chatq"]');
   if (ta) ta.value = "";
   const r = document.getElementById("chat-route");
   if (r) r.textContent = routeLine();
+  if (toMeeting) {
+    if (c.ctx) {
+      const label = await call<string | null>("pointchat_ctx_to_meeting").catch(() => null);
+      c.ctx = null;
+      if (label) c.msgs.push({ role: "t", text: t("meeting.captureAdded", { label }) });
+    }
+    if (text) {
+      state.meeting?.note("text", text);
+      c.msgs.push({ role: "m", who: t("meeting.me.note"), text });
+    }
+    render();
+    return;
+  }
   if (voiceOn()) {
     await call("voice_text", { text }).catch(() => {});
     return;
@@ -617,8 +722,17 @@ async function act(name: string, el: HTMLElement): Promise<void> {
   switch (name) {
     case "pause": await call("set_paused", { paused: state.status!.state !== "paused" }); break;
     case "chat-point": await call("pointchat_repick"); return;
-    case "voice-toggle": { const v = ensureVoice(); if (v.active) await v.stop(); else await v.start(); return; }
-    case "voice-mute": state.voice?.toggleMute(); return;
+    case "voice-mute": if (meetingOn()) state.meeting?.toggleMute(); else state.voice?.toggleMute(); return;
+    case "voice-toggle": {
+      if (meetingOn()) { state.chat.msgs.push({ role: "t", text: t("meeting.busyForVoice") }); patchChat(); return; }
+      const v = ensureVoice();
+      if (v.active) await v.stop(); else await v.start();
+      return;
+    }
+    case "meeting-toggle": await toggleMeeting(); return;
+    case "meeting-consent-ok": try { localStorage.setItem(CONSENT_KEY, "1"); } catch { /* private mode: asks again next time */ } await startMeeting(); return;
+    case "meeting-consent-no": state.meetingAsk = false; paintMeeting(); return;
+    case "meeting-mark": state.meeting?.note("mark", ""); state.chat.msgs.push({ role: "t", text: t("meeting.marked") }); patchChat(); return;
     case "voice-automute": {
       const on = (el as HTMLInputElement).checked;
       try { localStorage.setItem(AUTOMUTE_KEY, on ? "1" : "0"); } catch { /* private mode: session only */ }
@@ -745,7 +859,7 @@ app.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter" || ev.key === "Tab") { ev.preventDefault(); choosePick(pk.active); return; }
   }
   if (pk && ev.key === "Escape") { ev.stopPropagation(); state.chat.pick = null; patchPick(); return; }
-  if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); void sendChat(); }
+  if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); void sendChat(ev.metaKey || ev.ctrlKey); }
 });
 addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !state.expanded) void call("panel_hide"); });
 addEventListener("focus", loadBots);
@@ -768,13 +882,13 @@ on<Status>("status", (s) => { state.status = s; render(); void call<Settings>("g
 on<Confirm[]>("confirms", (c) => { state.confirms = c; if (c.length) state.view = "confirm"; render(); });
 on<ChatEvent>("pointchat-event", (e) => { applyEvent(state.chat, e, fmtErr, fmtNote); patchChat(); });
 on<null>("pointchat-context", () => void refreshCtx());
-window.addEventListener("pagehide", () => { void state.voice?.stop(); });
+window.addEventListener("pagehide", () => { void state.voice?.stop(); void state.meeting?.stop(); });
 on<string>("panel-view", (v) => { state.view = v as View; render(); });
 on<string>("panel-mode", (m) => { state.expanded = m === "window"; render(); });
 // The pill (src/../public/dock.html) asks for mute/stop here: this page owns the call and the conversation.
 on<string>("dock-action", (a) => {
-  if (a === "mute") state.voice?.toggleMute();
-  else if (a === "stop") void (voiceOn() ? state.voice?.stop() : state.chat.busy ? stopChat() : undefined);
+  if (a === "mute") { if (meetingOn()) state.meeting?.toggleMute(); else state.voice?.toggleMute(); }
+  else if (a === "stop") void (meetingOn() ? state.meeting?.stop() : voiceOn() ? state.voice?.stop() : state.chat.busy ? stopChat() : undefined);
 });
 on<Activity>("activity", (a) => { state.activity = [a, ...state.activity].slice(0, 100); if (state.view === "activity") render(); });
 on<{ server: string }>("pair_link", (p) => { state.link = p.server; render(); });

@@ -2016,6 +2016,11 @@
    "APIWebSocketRoute"
   ],
   [
+   "-",
+   "/meeting/ws",
+   "APIWebSocketRoute"
+  ],
+  [
    "POST",
    "/transcribe",
    "APIRoute"

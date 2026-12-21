@@ -48,6 +48,11 @@ fn call() -> std::sync::MutexGuard<'static, Option<Call>> {
 
 /// `https://x/y` -> `wss://x/y/api/voice/ws`
 pub fn voice_url(server: &str) -> String {
+    ws_url(server, "/api/voice/ws")
+}
+
+/// `https://x/y` + `/p` -> `wss://x/y/p` (also used by meeting mode).
+pub(crate) fn ws_url(server: &str, path: &str) -> String {
     let base = server.trim_end_matches('/');
     let ws = if let Some(r) = base.strip_prefix("https://") {
         format!("wss://{r}")
@@ -56,11 +61,11 @@ pub fn voice_url(server: &str) -> String {
     } else {
         base.to_string()
     };
-    format!("{ws}/api/voice/ws")
+    format!("{ws}{path}")
 }
 
 /// Handshake failure → the text the page classifies (`HTTP 401` = unpaired/revoked).
-fn handshake_detail(e: &WsError) -> String {
+pub(crate) fn handshake_detail(e: &WsError) -> String {
     match e {
         WsError::Http(r) => format!("HTTP {}", r.status().as_u16()),
         other => other.to_string(),
@@ -78,7 +83,7 @@ fn close_reason(code: u16) -> &'static str {
     }
 }
 
-fn json_event(kind: &str, extra: serde_json::Value) -> InvokeResponseBody {
+pub(crate) fn json_event(kind: &str, extra: serde_json::Value) -> InvokeResponseBody {
     let mut v = serde_json::json!({ "type": kind });
     if let (Some(o), Some(e)) = (v.as_object_mut(), extra.as_object()) {
         for (k, val) in e {

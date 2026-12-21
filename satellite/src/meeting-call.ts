@@ -1,0 +1,121 @@
+// Copyright © 2026 Idemir Dias Coelho.
+// Licensed under the Nexus Community License 1.0.
+// See LICENSE for details.
+// Commercial use requires a separate license.
+
+// Browser glue for meeting mode: the microphone (getUserMedia + AudioWorklet, 16 kHz) → Rust (`meeting_push`).
+// The socket, the credential and the system audio live in Rust (src-tauri/src/meeting.rs, sysaudio.rs). State rules
+// are in meeting.ts.
+
+import { Channel, invoke } from "@tauri-apps/api/core";
+import { applyMeetingEvent, classifySystemAudioError, newMeeting, type MeetingEvent, type MeetingState } from "./meeting.ts";
+
+const RATE = 16000;
+
+interface Started { system: boolean; system_error: string }
+
+export class MeetingCall {
+  readonly state: MeetingState = newMeeting();
+  private ctx: AudioContext | null = null;
+  private stream: MediaStream | null = null;
+  private node: AudioWorkletNode | null = null;
+  private ready = false;
+  /** Manual mute of the microphone (silence is sent instead of nothing, so the server's pauses stay honest). */
+  muted = false;
+
+  constructor(
+    private readonly onChange: () => void,
+    private readonly fmtErr: (detail: string) => string,
+    private readonly fmtSaved: (path: string, lines: number) => string,
+    private readonly fmtSystem: (kind: "screen" | "other", detail: string) => string,
+  ) {}
+
+  get active(): boolean { return this.state.phase !== "idle"; }
+  get live(): boolean { return this.state.phase === "live"; }
+
+  async start(title = ""): Promise<void> {
+    if (this.active) return;
+    this.state.msgs = [];
+    this.state.folder = "";
+    this.muted = false;
+    this.state.phase = "connecting";
+    this.onChange();
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+      });
+      this.ctx = new AudioContext({ sampleRate: RATE });
+      await this.ctx.resume();
+      await this.ctx.audioWorklet.addModule("/voice-worklet.js");
+      this.node = new AudioWorkletNode(this.ctx, "mic-capture");
+      this.node.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
+        if (!this.ready) return;
+        const frame = this.muted ? new Uint8Array(e.data.byteLength) : new Uint8Array(e.data);
+        void invoke("meeting_push", frame).catch(() => {});
+      };
+      this.ctx.createMediaStreamSource(this.stream).connect(this.node);
+
+      const events = new Channel<MeetingEvent>();
+      events.onmessage = (m) => this.onServer(m);
+      const r = await invoke<Started>("meeting_start", { title, systemAudio: true, events });
+      this.state.system = r.system;
+      if (!r.system && r.system_error) {
+        this.state.msgs.push({ role: "t", text: this.fmtSystem(classifySystemAudioError(r.system_error), r.system_error) });
+      }
+      this.ready = true;
+      this.onChange();
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  toggleMute(): void {
+    this.muted = !this.muted;
+    this.onChange();
+  }
+
+  /** Adds something to the transcript by hand. */
+  note(kind: "text" | "capture" | "mark", text: string, label = ""): void {
+    if (!this.live) return;
+    void invoke("meeting_note", { kind, text, label }).catch(() => {});
+  }
+
+  /** The user's stop: the server drains and files the transcript, then answers `end`. */
+  async stop(): Promise<void> {
+    if (!this.active) return;
+    this.state.phase = "saving";
+    this.stopCapture();
+    this.onChange();
+    await invoke("meeting_stop").catch(() => {});
+  }
+
+  private onServer(m: MeetingEvent): void {
+    applyMeetingEvent(this.state, m, this.fmtErr, this.fmtSaved);
+    if (m.type === "end" || m.type === "closed") this.teardown();
+    this.onChange();
+  }
+
+  private fail(e: unknown): void {
+    const detail = e instanceof DOMException ? e.name : String((e as { message?: string })?.message ?? e);
+    this.state.msgs.push({ role: "e", text: this.fmtErr(detail) });
+    void invoke("meeting_stop").catch(() => {});
+    this.teardown();
+  }
+
+  private stopCapture(): void {
+    this.ready = false;
+    this.node?.port.close();
+    this.node?.disconnect();
+    this.stream?.getTracks().forEach((t) => t.stop());
+    void this.ctx?.close().catch(() => {});
+    this.node = null; this.stream = null; this.ctx = null;
+  }
+
+  private teardown(): void {
+    this.stopCapture();
+    this.state.phase = "idle";
+    this.state.since = null;
+    this.state.system = false;
+    this.onChange();
+  }
+}

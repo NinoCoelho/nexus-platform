@@ -320,6 +320,17 @@ pub fn pointchat_pending() -> Option<CtxView> {
     })
 }
 
+/// While a meeting is live, the capture goes into the meeting transcript (its text is what matters later) instead of a chat
+/// turn. Returns what was added (for the chat to say so), `None` when nothing was pending.
+#[tauri::command]
+pub fn pointchat_ctx_to_meeting() -> Option<String> {
+    let p = conv().pending.take()?;
+    let label = p.ctx.target.label();
+    let label = if label.is_empty() { p.ctx.window.app.clone() } else { format!("{} · {label}", p.ctx.window.app) };
+    crate::meeting::note("capture", &p.ctx.text, &label);
+    Some(label)
+}
+
 #[tauri::command]
 pub fn pointchat_clear_ctx() {
     conv().pending = None;
