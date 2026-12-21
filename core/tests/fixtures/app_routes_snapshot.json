@@ -1666,6 +1666,11 @@
    "APIRoute"
   ],
   [
+   "GET",
+   "/plans/plan",
+   "APIRoute"
+  ],
+  [
    "POST",
    "/plans/cancel-plan",
    "APIRoute"
@@ -2004,6 +2009,11 @@
    "GET",
    "/status",
    "APIRoute"
+  ],
+  [
+   "-",
+   "/voice/ws",
+   "APIWebSocketRoute"
   ],
   [
    "POST",
