@@ -1,11 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Janela principal",
+  "description": "Popover, HUD e overlays",
   "windows": [
-    "main",
+    "panel",
     "hud",
-    "cursor-*"
+    "cursor-*",
+    "pick-*"
   ],
   "permissions": [
     "core:default"

@@ -85,6 +85,13 @@ fn desktop_items(app: &AppHandle, lang: Lang) -> tauri::Result<Vec<tauri::menu::
     Ok(vec![MenuItemBuilder::with_id("desktop_toggle", tr(lang, key)).build(app)?])
 }
 
+/// Point & Chat hotkey: Cmd+Shift+Space (macOS) / Ctrl+Shift+Space.
+fn pointchat_shortcut() -> tauri_plugin_global_shortcut::Shortcut {
+    use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
+    let m = if cfg!(target_os = "macos") { Modifiers::SUPER } else { Modifiers::CONTROL };
+    Shortcut::new(Some(m | Modifiers::SHIFT), Code::Space)
+}
+
 fn build_menu(app: &AppHandle, s: &StatusView, lang: Lang) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     let paused = s.state == ConnState::Paused;
     let paired = s.state != ConnState::Unpaired;
@@ -104,6 +111,11 @@ fn build_menu(app: &AppHandle, s: &StatusView, lang: Lang) -> tauri::Result<taur
                 .build(app)?,
         )
         .item(&PredefinedMenuItem::separator(app)?)
+        .item(
+            &MenuItemBuilder::with_id("pointchat", tr(lang, "tray.pointchat"))
+                .enabled(paired && crate::pointchat::supported())
+                .build(app)?,
+        )
         .items(&desktop_items(app, lang)?.iter().map(|i| i as &dyn tauri::menu::IsMenuItem<tauri::Wry>).collect::<Vec<_>>())
         .item(&MenuItemBuilder::with_id("logs", tr(lang, "tray.logs")).build(app)?)
         .item(&PredefinedMenuItem::separator(app)?)
@@ -111,12 +123,16 @@ fn build_menu(app: &AppHandle, s: &StatusView, lang: Lang) -> tauri::Result<taur
         .build()
 }
 
+const NATIVE_TRAY_MENU: bool = cfg!(target_os = "linux");
+
 fn refresh_tray(app: &AppHandle, tray: &TrayIcon, s: &StatusView, lang: Lang) {
     let kind = tray_kind(s);
     let _ = tray.set_icon_templated(Some(tray_image(kind)));
     // The menu is rebuilt on every status event — including when the account language changes.
-    if let Ok(menu) = build_menu(app, s, lang) {
-        let _ = tray.set_menu(Some(menu));
+    if NATIVE_TRAY_MENU {
+        if let Ok(menu) = build_menu(app, s, lang) {
+            let _ = tray.set_menu(Some(menu));
+        }
     }
     let tip = match s.awaiting_confirmation {
         0 => trv(lang, "tray.tooltip", &[("status", &status_label(s, lang))]),
@@ -127,63 +143,30 @@ fn refresh_tray(app: &AppHandle, tray: &TrayIcon, s: &StatusView, lang: Lang) {
 
 // --- window ---------------------------------------------------------------------
 
+/// The popover is the only window: everything that used to raise the main window raises it.
 fn show_window(app: &AppHandle) {
-    #[cfg(target_os = "macos")]
-    let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.show();
-        let _ = w.unminimize();
-        let _ = w.set_focus();
-    }
+    crate::panel::show(app);
 }
 
-/// Only the main window becomes a tray icon on close. Any other (the desktop bar) really
-/// closes: before, the handler applied to all of them and the bar never went away after Stop.
-fn keep_alive_on_close(label: &str) -> bool {
-    label == "main"
-}
-
-#[cfg(test)]
-mod close_tests {
-    use super::keep_alive_on_close;
-
-    #[test]
-    fn only_the_main_window_stays_alive() {
-        assert!(keep_alive_on_close("main"));
-        assert!(!keep_alive_on_close("hud"));
-    }
-}
-
-/// Pending confirmation = pop-up in front of everything (the person is in another app and needs to approve without
-/// looking for the satellite). When the queue empties, it returns to the previous state (hidden / not always-on-top).
+/// Pending confirmation = the popover in front of everything, on the Pending tab, and it does not hide when
+/// the person clicks elsewhere (they are in another app and need to approve without looking for the satellite).
+/// When the queue empties it goes back to what it was (hidden if it had to be opened).
 static RAISED_FROM_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn raise_for_confirm(app: &AppHandle, pending: bool) {
     use std::sync::atomic::Ordering::SeqCst;
-    let Some(w) = app.get_webview_window("main") else { return };
     if pending {
-        if !w.is_visible().unwrap_or(false) {
+        if !crate::panel::is_visible(app) {
             RAISED_FROM_HIDDEN.store(true, SeqCst);
         }
-        show_window(app);
-        let _ = w.set_always_on_top(true);
-        let _ = w.center();
-        let _ = w.set_focus();
+        crate::panel::set_pinned(true);
+        crate::panel::show_view(app, "confirm");
     } else {
-        let _ = w.set_always_on_top(false);
+        crate::panel::set_pinned(false);
         if RAISED_FROM_HIDDEN.swap(false, SeqCst) {
-            hide_window(app);
+            crate::panel::hide(app);
         }
     }
-}
-
-fn hide_window(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.hide();
-    }
-    // No window: becomes a tray-only app (disappears from the Dock).
-    #[cfg(target_os = "macos")]
-    let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 }
 
 fn handle_link(app: &AppHandle, raw: &str) {
@@ -352,6 +335,21 @@ fn desktop_bots() -> Vec<crate::tools::desktop::Bot> {
 }
 
 /// HUD Stop button.
+#[tauri::command]
+fn desktop_toggle(app: AppHandle, core: Cx) {
+    if crate::tools::desktop::is_halted() {
+        crate::hud::resume(&app, &core);
+    } else {
+        crate::hud::stop(&app, &core);
+    }
+}
+
+#[tauri::command]
+fn quit_app(app: AppHandle, core: Cx) {
+    core.cancel_all();
+    app.exit(0);
+}
+
 #[tauri::command]
 fn desktop_stop(app: AppHandle, core: Cx) {
     crate::hud::stop(&app, core.inner());
@@ -601,20 +599,29 @@ pub fn run() {
     let core = Core::new(data_dir.clone(), Settings::load(&data_dir), Box::new(KeychainStore), false);
     let start_hidden = std::env::args().any(|a| a == "--hidden");
 
-    let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+    let mut builder = tauri::Builder::default();
+    // Dev only: `NEXUS_SATELLITE_ALLOW_MULTI=1` lets a dev build run next to the installed app
+    // (use together with `NEXUS_SATELLITE_DATA_DIR` so they do not share state).
+    if std::env::var_os("NEXUS_SATELLITE_ALLOW_MULTI").is_none() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if let Some(l) = args.iter().find(|a| a.starts_with("nexus://") || a.starts_with("nexusplatform://")) {
                 handle_link(app, l);
             } else {
                 show_window(app);
             }
-        }))
+        }));
+    }
+    let app = builder
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _sc, ev| {
+                .with_handler(|app, sc, ev| {
                     if ev.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed {
-                        let core = app.state::<Arc<Core>>().inner().clone();
-                        crate::hud::stop(app, &core);
+                        if *sc == pointchat_shortcut() {
+                            crate::pointchat::toggle(app);
+                        } else {
+                            let core = app.state::<Arc<Core>>().inner().clone();
+                            crate::hud::stop(app, &core);
+                        }
                     }
                 })
                 .build(),
@@ -628,6 +635,22 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_status,
             desktop_stop,
+            crate::pointchat::pick_hover,
+            crate::pointchat::pick_select,
+            crate::pointchat::pick_cancel,
+            crate::pointchat::pick_log,
+            crate::pointchat::pointchat_pending,
+            crate::pointchat::pointchat_clear_ctx,
+            crate::pointchat::pointchat_send,
+            crate::pointchat::pointchat_forward,
+            crate::pointchat::pointchat_files,
+            crate::pointchat::pointchat_new_quick,
+            crate::pointchat::pointchat_stop,
+            crate::pointchat::pointchat_repick,
+            crate::panel::panel_hide,
+            crate::pointchat::pointchat_bots,
+            desktop_toggle,
+            quit_app,
             cursor_snapshot,
             desktop_permissions,
             desktop_permission_action,
@@ -667,13 +690,19 @@ pub fn run() {
             dismiss_script,
         ])
         .on_window_event(|window, event| {
-            // Closing the window does NOT quit the app: it stays in the tray.
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                if keep_alive_on_close(window.label()) {
-                    api.prevent_close();
-                    hide_window(window.app_handle());
+            if window.label() == crate::panel::LABEL {
+                match event {
+                    WindowEvent::Focused(false) => crate::panel::on_blur(window.app_handle()),
+                    WindowEvent::CloseRequested { api, .. } => {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
+                    _ => {}
                 }
+                return;
             }
+            // Closing the window does NOT quit the app: it stays in the tray.
+            let _ = event; // other windows (HUD, cursor ghosts, overlays) really close
         })
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -681,10 +710,18 @@ pub fn run() {
 
             // Bandeja
             let status = core.status_view();
-            let tray = TrayIconBuilder::with_id("nexus")
+            let mut tray_builder = TrayIconBuilder::with_id("nexus")
                 .icon_templated(tray_image(tray_kind(&status)))
                 .tooltip("Nexus Satélite")
-                .menu(&build_menu(&handle, &status, core.lang())?)
+                .on_tray_icon_event(|tray, ev| {
+                    use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, .. } = ev {
+                        let app = tray.app_handle();
+                        let sf = app.primary_monitor().ok().flatten().map(|m| m.scale_factor()).unwrap_or(1.0);
+                        crate::panel::set_anchor(&rect, sf);
+                        crate::panel::toggle(app);
+                    }
+                })
                 .on_menu_event(|app, ev| {
                     let core = app.state::<Arc<Core>>().inner().clone();
                     match ev.id().as_ref() {
@@ -700,6 +737,7 @@ pub fn run() {
                                 crate::hud::stop(app, &core);
                             }
                         }
+                        "pointchat" => crate::pointchat::toggle(app),
                         "logs" => open_logs(&core),
                         "quit" => {
                             core.cancel_all();
@@ -707,8 +745,12 @@ pub fn run() {
                         }
                         _ => {}
                     }
-                })
-                .build(app)?;
+                });
+            // The tray popover replaces the native menu; Linux trays emit no click events, so it keeps the menu.
+            if NATIVE_TRAY_MENU {
+                tray_builder = tray_builder.menu(&build_menu(&handle, &status, core.lang())?);
+            }
+            let tray = tray_builder.build(app)?;
 
             // Deep link nexus://pair?...
             let h2 = handle.clone();
@@ -763,6 +805,12 @@ pub fn run() {
                     crate::warn!("desktop stop shortcut unavailable: {e}");
                 }
             }
+            if crate::pointchat::supported() {
+                use tauri_plugin_global_shortcut::GlobalShortcutExt;
+                if let Err(e) = handle.global_shortcut().register(pointchat_shortcut()) {
+                    crate::warn!("point&chat shortcut unavailable: {e}");
+                }
+            }
             crate::hud::watch(handle.clone());
             crate::cursor::install(&handle);
             {
@@ -777,9 +825,10 @@ pub fn run() {
             tauri::async_runtime::spawn(crate::receiver::serve(core.clone()));
             tauri::async_runtime::spawn(crate::sensors::run(core.clone()));
 
-            if start_hidden && core.settings().server.is_some() {
-                hide_window(&handle);
-            } else {
+            // Menu-bar app: no Dock icon, no main window — the popover is the whole UI.
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            if !(start_hidden && core.settings().server.is_some()) {
                 show_window(&handle);
             }
             Ok(())

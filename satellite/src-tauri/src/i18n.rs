@@ -117,6 +117,7 @@ pub const TABLE: &[(&str, [&str; 3])] = &[
     ("tray.open", ["Abrir janela", "Open window", "Abrir ventana"]),
     ("tray.pause", ["Pausar", "Pause", "Pausar"]),
     ("tray.resume", ["Retomar", "Resume", "Reanudar"]),
+    ("tray.pointchat", ["Apontar e conversar", "Point and chat", "Señalar y conversar"]),
     ("tray.desktopStop", ["Parar controle do desktop", "Stop desktop control", "Detener control del escritorio"]),
     ("tray.desktopResume", ["Liberar controle do desktop", "Allow desktop control again", "Permitir de nuevo el control del escritorio"]),
     ("tray.pending", ["Pendências ({n})", "Pending ({n})", "Pendientes ({n})"]),

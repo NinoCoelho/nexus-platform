@@ -9,12 +9,16 @@ import "@fontsource-variable/ibm-plex-sans";
 import "@fontsource/ibm-plex-mono/400.css";
 import "./styles.css";
 import { LANG_LABELS, LOCALES, getLang, matchLang, rich, setLanguage, t, type Key } from "./i18n";
+import { applyEvent, beginTurn, classifyError, newChat, type ChatEvent, type PendingCtx } from "./chat.ts";
+import { renderMd } from "./md.ts";
+import { applyPick, botLabel, botMatches, fileInsert, pickTrigger, route, type Bot } from "./route.ts";
 import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type AwayStatus, type DesktopPerms, type Identity, type PolicyStatus, type ScriptsData, type Settings, type Status } from "./api";
 
-type View = "status" | "confirm" | "activity" | "settings";
+type View = "chat" | "status" | "confirm" | "activity" | "settings";
 
 const state = {
-  view: "status" as View,
+  view: "chat" as View,
+  chat: newChat(),
   status: null as Status | null,
   confirms: [] as Confirm[],
   activity: [] as Activity[],
@@ -38,6 +42,7 @@ const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const app = document.getElementById("app")!;
 const q = new URLSearchParams(location.search);
+
 if (q.get("theme")) document.documentElement.dataset.theme = q.get("theme")!;
 
 // ---- textos -----------------------------------------------------------------------------------
@@ -248,15 +253,19 @@ function render(): void {
   const focus = document.activeElement as HTMLInputElement | null;
   const focusName = focus?.name;
   const caret = focus?.selectionStart ?? null;
+  const msgsEl = document.getElementById("chat-msgs");
+  const atBottom = !msgsEl || msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < 40;
+  const keepScroll = msgsEl?.scrollTop ?? 0;
   const unpaired = s.state === "unpaired";
   const n = s.awaiting_confirmation;
   const dot = STATE_DOT[s.state];
   const wizard = !unpaired && !state.settings.onboarded;
-  const nav = unpaired || wizard ? "" : `<nav>${(["status", "confirm", "activity", "settings"] as View[])
+  const nav = unpaired || wizard ? "" : `<nav>${(["chat", "status", "confirm", "activity", "settings"] as View[])
     .map((v) => `<button data-view="${v}" ${state.view === v ? 'aria-current="page"' : ""}>${esc(t(`nav.${v}` as Key))}${v === "confirm" && n > 0 ? `<span class="badge">${n}</span>` : ""}</button>`).join("")}</nav>`;
   let body = "";
   if (unpaired) body = pairView();
   else if (wizard) body = wizardView(state.settings);
+  else if (state.view === "chat") body = chatView();
   else if (state.view === "confirm") body = confirmView();
   else if (state.view === "activity") body = activityView();
   else if (state.view === "settings") body = settingsView(state.settings);
@@ -265,10 +274,19 @@ function render(): void {
   const key = `${unpaired}-${wizard ? `w${state.wiz.step}` : state.view}-${state.link ? 1 : 0}`;
   const same = (app.dataset.key === key);
   app.dataset.key = key;
-  app.innerHTML = `<div class="page"><header class="masthead"><span class="wordmark"><span class="dot ${dot}"></span>${esc(t("brand"))}</span>${nav}</header>${body}</div>`;
+  // What the native tray menu used to offer, now a footer of the popover.
+  const foot = `<footer class="footbar">
+    ${unpaired ? "" : `<button class="link" data-act="pause">${esc(t(s.state === "paused" ? "panel.resume" : "panel.pause"))}</button>
+    <button class="link" data-act="panel-desktop">${esc(t("panel.desktop"))}</button>`}
+    <span class="sp"></span>
+    <button class="link" data-act="panel-logs">${esc(t("panel.logs"))}</button>
+    <button class="link" data-act="panel-quit">${esc(t("panel.quit"))}</button></footer>`;
+  app.innerHTML = `<div class="page"><header class="masthead"><span class="wordmark"><span class="dot ${dot}"></span>${esc(t("brand"))}</span>${nav}</header>${body}${foot}</div>`;
   if (same) app.querySelector("main")?.setAttribute("style", "animation:none");
+  const m2 = document.getElementById("chat-msgs");
+  if (m2) m2.scrollTop = atBottom ? m2.scrollHeight : keepScroll;
   if (focusName) {
-    const el = app.querySelector<HTMLInputElement>(`input[name="${focusName}"]`);
+    const el = app.querySelector<HTMLInputElement>(`input[name="${focusName}"], textarea[name="${focusName}"]`);
     if (el) { el.focus(); if (caret != null) el.setSelectionRange(caret, caret); }
   }
 }
@@ -317,6 +335,154 @@ function scriptsBlock(): string {
   return `<h3>${esc(t("settings.scripts"))}</h3><p class="hint">${esc(t("settings.scriptsHelp"))}</p>${pending}${approved}`;
 }
 
+// ---- chat tab ------------------------------------------------------------------------------------
+// The conversation lives in Rust (src-tauri/src/pointchat): this tab sends text, shows the streamed events and the
+// attachment the user pointed at. Streaming patches the message list in place so the composer keeps its focus.
+
+const fmtErr = (d: string): string => {
+  const k = classifyError(d);
+  return k === "other" ? t("chat.err.other", { detail: d }) : t(`chat.err.${k}` as Key);
+};
+const fmtNote = (kind: "tool" | "routed", d: Record<string, unknown>): string =>
+  kind === "tool"
+    ? t("chat.tool", { name: String(d.name ?? d.tool ?? "") })
+    : d.kind === "quick"
+      ? t("chat.routedQuick")
+      : t("chat.routed", { bot: `${d.kind === "coordinator" ? "★ " : ""}@${d.handle}` });
+
+function routeLine(): string {
+  const r = route(state.chat.bots, state.chat.draft);
+  return r ? t("chat.to", { bot: botLabel(r) }) : t("chat.quickTo");
+}
+
+function chatMsgsHtml(): string {
+  const c = state.chat;
+  if (!c.msgs.length) return `<div class="empty"><p>${esc(t("chat.empty"))}</p></div>`;
+  return c.msgs.map((m, i) => {
+    const sugs = (m.suggestions ?? []).map((s, j) =>
+      `<button type="button" class="chip" data-act="chat-suggest" data-i="${i}" data-j="${j}">${esc(t("chat.sug", { bot: s.bot, label: s.label }))}</button>`).join("");
+    return `<div class="msg ${m.role}${m.empty ? " wait" : ""}">${m.empty ? '<span class="dots"></span>' : m.role === "a" ? `<div class="md">${renderMd(m.text)}</div>` : esc(m.text)}${sugs ? `<div class="sugs">${sugs}</div>` : ""}</div>`;
+  }).join("");
+}
+
+function pickHtml(): string {
+  const p = state.chat.pick;
+  if (!p) return "";
+  if (!p.items.length) return p.kind === "file" ? `<div class="pick"><div class="pickrow none">${esc(t("chat.nohit"))}</div></div>` : "";
+  return `<div class="pick" role="listbox">${p.items.map((it, i) =>
+    `<button type="button" role="option" class="pickrow${i === p.active ? " on" : ""}" data-act="chat-pick" data-i="${i}"><b>${esc(it.label)}</b><span>${esc(it.sub)}</span></button>`).join("")}</div>`;
+}
+
+function patchPick(): void {
+  const el = document.getElementById("chat-pick");
+  if (el) el.innerHTML = pickHtml();
+}
+
+let fileTimer: number | undefined;
+
+/** Recomputes the `@`/`#` list for the text before the caret. */
+function updatePick(ta: HTMLTextAreaElement): void {
+  const c = state.chat;
+  const trig = pickTrigger(ta.value.slice(0, ta.selectionStart ?? ta.value.length));
+  clearTimeout(fileTimer);
+  if (!trig) { c.pick = null; patchPick(); return; }
+  if (trig.kind === "bot") {
+    c.pick = { kind: "bot", start: trig.start, active: 0, items: botMatches(c.bots, trig.query).map((b) => ({ label: `${b.kind === "coordinator" ? "★ " : ""}@${b.handle}`, sub: b.name, insert: `@${b.handle}` })) };
+    patchPick();
+    return;
+  }
+  fileTimer = window.setTimeout(() => {
+    void call<string[]>("pointchat_files", { query: trig.query }).catch(() => [] as string[]).then((paths) => {
+      c.pick = { kind: "file", start: trig.start, active: 0, items: (paths ?? []).map((p) => ({ label: p.split("/").pop() ?? p, sub: p, insert: fileInsert(p) })) };
+      patchPick();
+    });
+  }, 120);
+}
+
+function choosePick(i: number): void {
+  const c = state.chat;
+  const ta = app.querySelector<HTMLTextAreaElement>('textarea[name="chatq"]');
+  const it = c.pick?.items[i];
+  if (!c.pick || !it || !ta) return;
+  const r = applyPick(ta.value, ta.selectionStart ?? ta.value.length, { kind: c.pick.kind, query: "", start: c.pick.start }, it.insert);
+  ta.value = r.text;
+  ta.setSelectionRange(r.caret, r.caret);
+  c.draft = r.text;
+  c.pick = null;
+  patchPick();
+  const rl = document.getElementById("chat-route");
+  if (rl) rl.textContent = routeLine();
+  ta.focus();
+}
+
+function ctxCard(x: PendingCtx | null): string {
+  if (!x) return "";
+  const kind = t(`chat.ctxKind.${x.kind === "element" ? "element" : "window"}` as Key);
+  const chars = x.chars ? ` · ${t("chat.ctxChars", { n: String(x.chars) })}` : "";
+  return `<div class="ctxcard"><img src="${esc(x.thumb)}" alt="">
+    <div class="ctxmeta"><b>${esc(x.label || x.app)}</b><span>${esc(kind)} · ${x.width}×${x.height}${esc(chars)}</span></div>
+    <button type="button" class="link" data-act="chat-clear-ctx" title="${esc(t("chat.ctxRemove"))}" aria-label="${esc(t("chat.ctxRemove"))}">×</button></div>`;
+}
+
+function chatView(): string {
+  const c = state.chat;
+  return `<main class="chat"><div id="chat-msgs" class="msgs">${chatMsgsHtml()}</div>
+    <form id="chat-form" autocomplete="off">${ctxCard(c.ctx)}
+      <div class="routebar"><div class="route" id="chat-route">${esc(routeLine())}</div>
+        <button type="button" class="link" data-act="chat-new">${esc(t("chat.new"))}</button></div>
+      <div class="pickwrap" id="chat-pick">${pickHtml()}</div>
+      <div class="composer"><textarea name="chatq" rows="2" placeholder="${esc(t("chat.placeholder"))}">${esc(c.draft)}</textarea>
+        <div class="cbtns"><button class="btn primary" id="chat-send" type="submit">${esc(t(c.busy ? "chat.stop" : "chat.send"))}</button>
+        <button class="btn" type="button" data-act="chat-point">⌖ ${esc(t("chat.point"))}</button></div></div></form></main>`;
+}
+
+/** Streaming update without re-rendering the page (keeps focus, caret and scroll). */
+function patchChat(): void {
+  const box = document.getElementById("chat-msgs");
+  if (state.view !== "chat" || !box) return;
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  box.innerHTML = chatMsgsHtml();
+  if (atBottom) box.scrollTop = box.scrollHeight;
+  const b = document.getElementById("chat-send");
+  if (b) b.textContent = t(state.chat.busy ? "chat.stop" : "chat.send");
+  const r = document.getElementById("chat-route");
+  if (r) r.textContent = routeLine();
+}
+
+async function sendChat(): Promise<void> {
+  const c = state.chat;
+  if (c.busy) {
+    await call("pointchat_stop");
+    applyEvent(c, { ev: "end", data: {} }, fmtErr, fmtNote);
+    patchChat();
+    return;
+  }
+  const text = c.draft.trim();
+  if (!text) return;
+  c.draft = "";
+  const ta = app.querySelector<HTMLTextAreaElement>('textarea[name="chatq"]');
+  if (ta) ta.value = "";
+  beginTurn(c, text);
+  patchChat();
+  void call("pointchat_send", { text });
+}
+
+async function refreshCtx(): Promise<void> {
+  const x = await call<PendingCtx | null>("pointchat_pending").catch(() => null);
+  state.chat.ctx = x ?? null;
+  if (x) {
+    state.view = "chat";
+    if (x.draft) state.chat.draft = x.draft;
+  }
+  render();
+  if (x?.submit) void sendChat();
+  else if (x) app.querySelector<HTMLTextAreaElement>('textarea[name="chatq"]')?.focus();
+}
+
+function loadBots(): void {
+  void call<Bot[]>("pointchat_bots").then((b) => { state.chat.bots = b ?? []; patchChat(); }).catch(() => {});
+}
+
 async function refresh(): Promise<void> {
   [state.status, state.confirms, state.activity, state.settings, state.link, state.policy, state.scripts, state.identity, state.perms] = await Promise.all([
     call<Status>("get_status"), call<Confirm[]>("get_confirms"), call<Activity[]>("get_activity"),
@@ -333,6 +499,26 @@ async function act(name: string, el: HTMLElement): Promise<void> {
   const st = state.settings!;
   switch (name) {
     case "pause": await call("set_paused", { paused: state.status!.state !== "paused" }); break;
+    case "chat-point": await call("pointchat_repick"); return;
+    case "chat-new": await call("pointchat_new_quick"); state.chat.msgs = []; state.chat.pick = null; render(); return;
+    case "chat-pick": choosePick(Number(el.dataset.i)); return;
+    case "chat-suggest": {
+      const c = state.chat;
+      const m = c.msgs[Number(el.dataset.i)];
+      const sg = m?.suggestions?.[Number(el.dataset.j)];
+      if (!m || !sg || c.busy) return;
+      m.suggestions = undefined;
+      // the bot has not seen the quick answer: hand it over with the question
+      const message = `${sg.message}\n\n(Quick-chat answer so far: ${m.text.slice(0, 600)})`;
+      beginTurn(c, `@${sg.bot} ${sg.message}`);
+      patchChat();
+      void call("pointchat_forward", { handle: sg.bot, message });
+      return;
+    }
+    case "chat-clear-ctx": await call("pointchat_clear_ctx"); state.chat.ctx = null; render(); return;
+    case "panel-desktop": await call("desktop_toggle"); break;
+    case "panel-logs": await call("open_logs_dir"); return;
+    case "panel-quit": await call("quit_app"); return;
     case "unpair": state.confirmUnpair = true; render(); return;
     case "unpair-no": state.confirmUnpair = false; render(); return;
     case "unpair-yes": state.confirmUnpair = false; await call("unpair"); state.view = "status"; break;
@@ -414,16 +600,38 @@ app.addEventListener("input", (ev) => {
   const i = ev.target as HTMLInputElement;
   if (i.name === "server") state.form.server = i.value;
   if (i.name === "code") state.form.code = i.value;
+  if (i.name === "chatq") {
+    state.chat.draft = i.value;
+    const r = document.getElementById("chat-route");
+    if (r) r.textContent = routeLine();
+    updatePick(i as unknown as HTMLTextAreaElement);
+  }
 });
+app.addEventListener("keydown", (ev) => {
+  const el = ev.target as HTMLElement;
+  if (el.getAttribute?.("name") !== "chatq") return;
+  const pk = state.chat.pick;
+  if (pk && pk.items.length && !ev.isComposing) {
+    const move = (d: number) => { ev.preventDefault(); pk.active = (pk.active + d + pk.items.length) % pk.items.length; patchPick(); };
+    if (ev.key === "ArrowDown") return move(1);
+    if (ev.key === "ArrowUp") return move(-1);
+    if (ev.key === "Enter" || ev.key === "Tab") { ev.preventDefault(); choosePick(pk.active); return; }
+  }
+  if (pk && ev.key === "Escape") { ev.stopPropagation(); state.chat.pick = null; patchPick(); return; }
+  if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); void sendChat(); }
+});
+addEventListener("keydown", (ev) => { if (ev.key === "Escape") void call("panel_hide"); });
+addEventListener("focus", loadBots);
 app.addEventListener("change", (ev) => {
   const i = ev.target as HTMLInputElement;
   if (i.name === "device_name") void call("set_device_name", { name: i.value }).then(refresh);
 });
 app.addEventListener("submit", async (ev) => {
   ev.preventDefault();
+  if ((ev.target as HTMLElement).id === "chat-form") { void sendChat(); return; }
   const f = state.form;
   f.error = ""; f.busy = true; render();
-  try { await call("pair_with_code", { server: f.server, code: f.code }); f.code = ""; state.view = "status"; }
+  try { await call("pair_with_code", { server: f.server, code: f.code }); f.code = ""; state.view = "chat"; }
   catch (e) { f.error = String(e); }
   f.busy = false;
   await refresh();
@@ -431,6 +639,9 @@ app.addEventListener("submit", async (ev) => {
 
 on<Status>("status", (s) => { state.status = s; render(); void call<Settings>("get_settings").then((x) => { state.settings = x; setLanguage(x.account_lang); render(); }); });
 on<Confirm[]>("confirms", (c) => { state.confirms = c; if (c.length) state.view = "confirm"; render(); });
+on<ChatEvent>("pointchat-event", (e) => { applyEvent(state.chat, e, fmtErr, fmtNote); patchChat(); });
+on<null>("pointchat-context", () => void refreshCtx());
+on<string>("panel-view", (v) => { state.view = v as View; render(); });
 on<Activity>("activity", (a) => { state.activity = [a, ...state.activity].slice(0, 100); if (state.view === "activity") render(); });
 on<{ server: string }>("pair_link", (p) => { state.link = p.server; render(); });
 
@@ -438,6 +649,8 @@ setLanguage(null); // until settings arrive: device language
 void (async () => {
   state.info = await call<AppInfo>("app_info");
   await refresh();
+  loadBots();
+  void refreshCtx();
   const v = q.get("view") as View | null;
   if (v) state.view = v;
   else if (state.confirms.length || mockMode === "pending") state.view = "confirm";

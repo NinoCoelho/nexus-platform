@@ -609,6 +609,11 @@ def _install_guards(registry: ToolRegistry, skill_registry: Any, *, restricted: 
     from platform_core.agent.mode_policy import install_mode_guard
 
     install_mode_guard(registry)
+    # The per-turn allowlist (ALLOWED_TOOLS) must hold at dispatch, not only in the
+    # advertised tool list (quick chat, wizard sessions).
+    from platform_core.agent.allowlist_guard import install_allowlist_guard
+
+    install_allowlist_guard(registry)
     # Outermost: counts every call the model emits, including those
     # redirected or refused by the wrappers above.
     install_repeat_guard(registry)

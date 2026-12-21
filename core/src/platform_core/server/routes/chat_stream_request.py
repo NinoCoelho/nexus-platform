@@ -23,6 +23,7 @@ from fastapi import HTTPException, Request
 from fastapi import status as _status
 from fastapi.responses import StreamingResponse
 
+from ...agent.context import QUICK_CONTEXT
 from ...redact import redact_sensitive_text
 from ..hitl_routing import CHROME_PANEL_CONTEXT as _CHROME_PANEL_CONTEXT
 from ..project_store import ProjectStore
@@ -38,7 +39,11 @@ SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 _SURFACE_CONTEXTS = {
     "chrome-extension": _CHROME_PANEL_CONTEXT,
     "ios": "iOS app",
+    "satellite": "Satellite point & chat",
+    "satellite-quick": QUICK_CONTEXT,
 }
+
+KNOWN_SURFACES = ("web", "chrome-extension", "ios", "satellite", "satellite-quick")
 
 
 def mask_secrets(req: ChatRequest, request: Request) -> None:
@@ -70,7 +75,7 @@ def resolve_surface(req: ChatRequest) -> tuple[str, str | None]:
     the web UI's global popup or push — owns a session's prompts. So it may
     only describe a session this request creates.
     """
-    surface = req.surface if req.surface in ("web", "chrome-extension", "ios") else "web"
+    surface = req.surface if req.surface in KNOWN_SURFACES else "web"
     context = _SURFACE_CONTEXTS.get(surface) if req.session_id is None else None
     return surface, context
 
@@ -159,13 +164,22 @@ def try_queue_on_active_turn(
     return StreamingResponse(_queued_ack(), media_type="text/event-stream", headers=SSE_HEADERS)
 
 
-async def resolve_model_id(req: ChatRequest, store: SessionStore, project_id: str | None) -> str:
+QUICK_MODEL = "strategy:economy"
+
+
+async def resolve_model_id(
+    req: ChatRequest, store: SessionStore, project_id: str | None, *, quick: bool = False
+) -> str:
     """Fixed routing: legacy ``model: "auto"`` means "configured default".
 
     Per-bot model pin: ``projects.model`` beats the composer's passive seed
     (default/last-used) but loses to an explicit different pick — see
     ``resolve_model_with_bot_pin``.
     """
+    if quick:
+        # Cheapest allowed model (vision-capable when the turn carries an image):
+        # the gateway ranks by the economy policy. Never taken from the client.
+        return QUICK_MODEL
     model_id = req.model if req.model and req.model != "auto" else ""
     if not project_id:
         return model_id

@@ -214,8 +214,19 @@ def _core_for_turn() -> frozenset[str]:
     return narrowed or _CORE
 
 
+_SMALL_ALLOWLIST = 12
+
+
 def _advertised_names() -> set[str]:
     """Names the LLM sees in the tool block for the current call."""
+    from .context import ALLOWED_TOOLS
+
+    restrict = ALLOWED_TOOLS.get(None)
+    if restrict is not None and len(restrict) <= _SMALL_ALLOWLIST:
+        # A small allowlist (quick chat, wizard) is advertised whole: discovery would only
+        # lead the model to search for tools it is not allowed to call.
+        handlers = getattr(_INSTALLED_REGISTRY, "_handlers", {}) or {}
+        return {n for n in restrict if n in handlers}
     allowed = set(_core_for_turn())
     if _is_master_session(_current_session_id()):
         handlers = getattr(_INSTALLED_REGISTRY, "_handlers", {}) or {}

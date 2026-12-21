@@ -87,7 +87,7 @@ pub const INPUT_DENIED_HINT: &str = "no Accessibility permission for this app. I
 /// coordinates) disagree on screens with scale ≠ 100% and the click lands outside. Requests PER_MONITOR_V2
 /// only once; if the process already has one (Tauri usually sets it), the call just fails, with no effect.
 #[cfg(target_os = "windows")]
-fn ensure_dpi_aware() {
+pub(crate) fn ensure_dpi_aware() {
     use windows_sys::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
     static ONCE: std::sync::Once = std::sync::Once::new();
     // SAFETY: Win32 call without caller pointers; the constant is a pseudo-context handle.
@@ -96,7 +96,7 @@ fn ensure_dpi_aware() {
     });
 }
 #[cfg(not(target_os = "windows"))]
-fn ensure_dpi_aware() {}
+pub(crate) fn ensure_dpi_aware() {}
 
 /// Output dimensions preserving the aspect ratio, with the longest side capped at `max_edge`.
 pub fn fit_dims(w: u32, h: u32, max_edge: u32) -> (u32, u32) {

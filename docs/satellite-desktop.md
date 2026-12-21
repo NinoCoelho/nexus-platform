@@ -108,3 +108,39 @@ Limits: no `drag`/`move`; shortcuts with **Cmd** and menu items do not work in a
 `unsupported`); `set_text` asks for confirmation like Enter; with Stage Manager on, apps off the stage only
 have a thumbnail and observe answers `window_is_thumbnail`. In Away mode the target app must be on the
 list. There is no takeover lock (the user keeps using the computer).
+
+## Point & Chat (the user points, the agent answers)
+
+The opposite of `desktop_observe`: the **user** shows a window or UI element and asks about it. macOS first
+(Windows: window level only, no element/UI Automation yet); Linux answers unsupported.
+
+- **Start:** tray icon → *Point*, the Chat tab's **Point** button, or the hotkey `Cmd+Shift+Space` (`Ctrl+Shift+Space`).
+  A crosshair overlay covers every monitor; a spotlight input sits on the monitor under the pointer.
+- **Select:** hover highlights the window, or the UI element when Accessibility is granted; `Tab`/scroll up widens, `Shift+Tab`/
+  scroll down narrows, click selects, `Esc` cancels. Type before, while or after pointing; `Enter` in the spotlight
+  points at what is under the pointer and sends.
+- **Where it goes:** the satellite popover (tray icon) is the only window: **Chat** first, then Status, Pending, Activity,
+  Settings. The selection becomes a pending attachment card above the composer (× removes it) and travels with the next
+  message. `@handle` sends it to that bot; without a mention it goes to the **quick chat** (below). `@` and `#`
+  (vault file, same grammar as the web composer) have autocomplete.
+- **Quick chat** (default recipient): a cheap, read-only LLM, not a bot. `surface: "satellite-quick"`; the core forces the
+  model to the gateway policy `strategy:economy` (cheapest model the group may use; vision-capable when a capture is
+  attached) and ignores any client `model`/`project_id`. Own session `Satellite quick chat` (visible in the web history,
+  reused until *New conversation*), minimal prompt, tools limited to `web_search`, `web_scrape`, `vault_search`,
+  `vault_read`, `ocr_image` (`core/src/platform_core/agent/context.py::QUICK_TOOLS`, enforced per session through
+  `QUICK_CONTEXT`). The prompt lists the bots (handle + first persona line, max 20); the answer may end with a
+  `<suggestions>` block that the satellite validates against the bot list, hides and renders as buttons. Nothing reaches a
+  bot until the user clicks; the click forwards the same capture and the quick answer to that bot's thread.
+- **What is sent** (read-only: the agent cannot act on the screen): a JPEG (≤ 1568 px) of the selection, plus JSON with
+  app, window title and bounds, element role/label/bounds (also relative to the window), the chain of enclosing levels,
+  pointer position, and the text found inside the selection (Accessibility subtree: depth 8, 400 nodes, 4000 chars, 1.5 s).
+  Password fields are skipped; text goes through the secret redactor. A *window* selection captures that window's own
+  pixels (not what covers it); an *element* is cropped from the monitor.
+- **Limits:** only what is on screen is in the image; scrolled-out content is partial (text fields expose all their text,
+  virtualized lists only their visible rows). The satellite never scrolls the user's window. For a whole web page use the
+  Chrome extension.
+- **Model:** requests with an image only run on a vision model (the gateway switches to one, or answers
+  `vision_unavailable`). Auth is the device credential on `/api/chat/stream` (`surface: "satellite"`); the token never
+  reaches the web view.
+- **Dev tip:** to run a dev build next to the installed app use `NEXUS_SATELLITE_ALLOW_MULTI=1`,
+  `NEXUS_SATELLITE_KEYCHAIN_SERVICE=<other>` and `NEXUS_SATELLITE_DATA_DIR=<dir>` (otherwise both share the keychain item).

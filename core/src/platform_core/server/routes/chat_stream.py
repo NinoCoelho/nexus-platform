@@ -16,6 +16,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
+from ...agent.context import QUICK_CONTEXT
 from ...agent.loop import Agent
 from ..deps import get_agent, get_job_tracker, get_sessions
 from ..job_tracker import JobTracker
@@ -46,11 +47,19 @@ async def chat_stream_route(
 ) -> StreamingResponse:
     mask_secrets(req, request)
     surface, surface_context = resolve_surface(req)
+    quick_req = surface == "satellite-quick"
     session = store.get_or_create(
         req.session_id,
-        context=req.context or surface_context,
-        project_id=req.project_id,
+        context=(surface_context if quick_req else req.context or surface_context),
+        project_id=None if quick_req else req.project_id,
     )
+    # The quick chat is a property of the session (its context stamp, written at
+    # creation): a request can't turn a regular bot session into one, nor leave it.
+    quick = session.context == QUICK_CONTEXT
+    if quick:
+        surface = "satellite-quick"
+    elif quick_req:
+        surface = "satellite"
 
     # Stores the requested reasoning for the retry-with "higher".
     from .chat_retry import remember_reasoning
@@ -78,7 +87,7 @@ async def chat_stream_route(
         session=session,
         surface=surface,
         turn_mode=turn_mode,
-        model_id=await resolve_model_id(req, store, session.project_id),
+        model_id=await resolve_model_id(req, store, session.project_id, quick=quick),
         resume_msgs=parse_resume_messages(req.resume_working_messages_json),
         publish_job_event=make_job_publisher(store),
     )

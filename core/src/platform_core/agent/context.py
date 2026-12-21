@@ -242,8 +242,19 @@ WIZARD_TOOLS: frozenset[str] = frozenset(
 )
 
 
+# Satellite quick chat (cheap vision LLM, read-only). The marker is the
+# ``session.context`` written when the session is created, so the allowlist
+# belongs to the session and no later request can widen it.
+QUICK_CONTEXT = "Satellite quick chat"
+QUICK_TOOLS: frozenset[str] = frozenset(
+    {"web_search", "web_scrape", "vault_search", "vault_read", "ocr_image"}
+)
+
+
 def allowed_tools_for_context(session_context: str | None) -> frozenset[str] | None:
     """Allowlist per session type; ``None`` = all tools."""
+    if session_context == QUICK_CONTEXT:
+        return QUICK_TOOLS
     if session_context and session_context.startswith(WIZARD_CONTEXT_PREFIX):
         return WIZARD_TOOLS
     return None

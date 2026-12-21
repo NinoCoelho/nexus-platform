@@ -1,0 +1,103 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Nexus pick</title>
+<style>
+  html,body{margin:0;height:100%;background:rgba(0,0,0,.02);overflow:hidden;user-select:none;cursor:crosshair;
+    font:600 12px -apple-system,Segoe UI,sans-serif}
+  #box{position:absolute;display:none;box-sizing:border-box;border:2px solid #5b8cff;background:rgba(91,140,255,.14);
+    border-radius:4px;pointer-events:none;box-shadow:0 0 0 1px rgba(255,255,255,.7)}
+  #tag{position:absolute;display:none;max-width:60vw;padding:3px 9px;border-radius:10px;background:#1b2440;color:#fff;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+  #hint{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);padding:5px 12px;border-radius:12px;background:rgba(27,36,64,.92);
+    color:#fff;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+  #spot{position:fixed;left:50%;top:14vh;transform:translateX(-50%);width:min(640px,86vw);display:none;background:rgba(27,36,64,.96);
+    border-radius:14px;padding:10px 14px;box-shadow:0 12px 40px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.12);cursor:text}
+  #spot input{width:100%;background:transparent;border:0;outline:0;color:#fff;font:500 18px -apple-system,Segoe UI,sans-serif}
+  #spot input::placeholder{color:rgba(255,255,255,.5)}
+  #spot small{display:block;margin-top:4px;color:rgba(255,255,255,.6);font:500 11px -apple-system,Segoe UI,sans-serif;min-height:14px}
+</style></head>
+<body>
+<div id="box"></div><div id="tag"></div><div id="hint"></div>
+<div id="spot"><input id="q" autocomplete="off" spellcheck="false"><small id="to"></small></div>
+<script src="route.js"></script>
+<script>
+  const inv = window.__TAURI_INTERNALS__.invoke;
+  const q = new URLSearchParams(location.search);
+  const OX = +q.get("ox") || 0, OY = +q.get("oy") || 0, K = +q.get("k") || 1;
+  const box = document.getElementById("box"), tag = document.getElementById("tag");
+  const unit = (cx, cy) => [Math.round(cx / K + OX), Math.round(cy / K + OY)];
+  const pt = /^pt/i.test(navigator.language);
+  const HINT = pt ? "Tab ou rolar: ampliar/reduzir · clique: selecionar · Esc: cancelar"
+                  : "Tab or scroll: widen/narrow · click: select · Esc: cancel";
+  let busy = false, pos = null, depth = 0, anchor = null;
+  const log = (m) => inv("pick_log", { msg: String(m) }).catch(() => {});
+  addEventListener("error", (e) => log("error: " + e.message));
+  addEventListener("unhandledrejection", (e) => log("rejection: " + e.reason));
+  log(`loaded ${innerWidth}x${innerHeight}`);
+  const hint = document.getElementById("hint"); hint.textContent = HINT;
+
+  // Spotlight: type before, while or after pointing; @bot picks a bot; with no @ the quick (read-only) chat answers.
+  const SPOT = q.get("spot") === "1";
+  const spot = document.getElementById("spot"), qin = document.getElementById("q"), toEl = document.getElementById("to");
+  let bots = [], over = null;
+  if (SPOT) {
+    spot.style.display = "block";
+    qin.placeholder = pt ? "Pergunte algo… (@bot chama um bot)" : "Ask something… (@bot calls a bot)";
+    qin.focus();
+    inv("pointchat_bots").then((b) => { bots = b; showTo(); }).catch(() => {});
+    spot.addEventListener("mousedown", (e) => e.stopPropagation());
+    qin.addEventListener("input", showTo);
+    qin.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.isComposing) return;
+      e.preventDefault();
+      // Enter = point at what is under the pointer right now and send
+      if (over && pos) { const [x, y] = unit(pos.clientX, pos.clientY); inv("pick_select", { x, y, depth, draft: qin.value, submit: !!qin.value.trim() }); }
+    });
+  }
+  function showTo() {
+    const r = window.NexusRoute.route(bots, qin.value);
+    toEl.textContent = r ? `${pt ? "para" : "to"} ${window.NexusRoute.label(r)}` : (pt ? "chat rápido · somente leitura" : "quick chat · read-only");
+  }
+
+  async function refresh() {
+    if (busy || !pos) return; busy = true;
+    try {
+      const [x, y] = unit(pos.clientX, pos.clientY);
+      const h = await inv("pick_hover", { x, y, depth });
+      over = h;
+      if (!h) { box.style.display = tag.style.display = "none"; return; }
+      depth = h.depth;
+      const r = h.rect;
+      const l = (r.x - OX) * K, t = (r.y - OY) * K, w = r.w * K, hh = r.h * K;
+      Object.assign(box.style, { display: "block", left: l + "px", top: t + "px", width: w + "px", height: hh + "px",
+        borderStyle: h.kind === "element" ? "solid" : "dashed" });
+      tag.textContent = h.label + (h.max_depth ? `  ·  ${h.depth + 1}/${h.max_depth + 1}` : "");
+      Object.assign(tag.style, { display: "block", left: Math.max(4, l) + "px", top: Math.max(4, t - 26) + "px" });
+    } catch (err) { log('hover failed: ' + JSON.stringify(err)); } finally { busy = false; }
+    // the pointer may have moved while we were waiting
+    if (pos && pos._dirty) { pos._dirty = false; refresh(); }
+  }
+  let moves = 0;
+  function move(e) {
+    if (moves++ % 60 === 0) log(`mousemove #${moves} busy=${busy}`);
+    if (!anchor || Math.hypot(e.clientX - anchor.x, e.clientY - anchor.y) > 6) {
+      depth = 0; anchor = { x: e.clientX, y: e.clientY };
+    }
+    if (busy && pos) pos._dirty = true;
+    const dirty = busy;
+    pos = { clientX: e.clientX, clientY: e.clientY, _dirty: dirty };
+    refresh();
+  }
+  const level = (d) => { depth = Math.max(0, depth + d); refresh(); };
+  addEventListener("mousemove", move);
+  addEventListener("wheel", (e) => { e.preventDefault(); level(e.deltaY < 0 ? 1 : -1); }, { passive: false });
+  addEventListener("mousedown", (e) => {
+    if (e.button !== 0 || !pos) return inv("pick_cancel");
+    const [x, y] = unit(e.clientX, e.clientY);
+    inv("pick_select", { x, y, depth, draft: SPOT ? qin.value : "", submit: false });
+  });
+  addEventListener("keydown", (e) => {
+    if (e.key === "Escape") inv("pick_cancel");
+    else if (e.key === "Tab") { e.preventDefault(); level(e.shiftKey ? -1 : 1); }
+  });
+  addEventListener("contextmenu", (e) => e.preventDefault());
+</script></body></html>

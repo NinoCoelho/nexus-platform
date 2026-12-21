@@ -461,17 +461,26 @@ def build_loom_agent(
         language = effective_language(
             getattr(getattr(nexus_cfg, "ui", None), "language", None) if nexus_cfg else None
         )
+        from ..context import TURN_SURFACE
+
+        quick = TURN_SURFACE.get() == "satellite-quick"
         ident = _TurnIdentity()
-        _lookup_session_identity(ident)
-        _route_mentions(messages, ident)
+        if not quick:
+            _lookup_session_identity(ident)
+            _route_mentions(messages, ident)
         # Publish the resolved project for _choose_model: a bot with its own
         # ``model`` pinned gets that model for every iteration of this turn.
         _current_project[0] = ident.project
-        sys_prompt = build_system_prompt(
-            registry, home=home, language=language, project=ident.project,
-            coordinator=ident.coordinator, coordinator_guest=ident.coordinator_guest,
-            profile=_turn_profile(),
-        )
+        if quick:
+            from ..prompt_builder import quick_chat_prompt
+
+            sys_prompt = quick_chat_prompt(language)
+        else:
+            sys_prompt = build_system_prompt(
+                registry, home=home, language=language, project=ident.project,
+                coordinator=ident.coordinator, coordinator_guest=ident.coordinator_guest,
+                profile=_turn_profile(),
+            )
         from ..context import CONTEXT_PRESSURE, TOOL_BUDGET_EXCEEDED
         from .budget import BUDGET_EXCEEDED_HINT
 

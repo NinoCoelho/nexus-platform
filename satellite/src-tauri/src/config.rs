@@ -215,7 +215,10 @@ pub struct KeychainStore;
 
 impl KeychainStore {
     fn entry(server: &str) -> Result<keyring::Entry, String> {
-        keyring::Entry::new(KEYCHAIN_SERVICE, server).map_err(|e| e.to_string())
+        // Dev only: a dev build paired to the same server as the installed app would otherwise share
+        // (and overwrite) its keychain item. Use together with NEXUS_SATELLITE_DATA_DIR.
+        let svc = std::env::var("NEXUS_SATELLITE_KEYCHAIN_SERVICE").unwrap_or_else(|_| KEYCHAIN_SERVICE.to_string());
+        keyring::Entry::new(&svc, server).map_err(|e| e.to_string())
     }
 }
 
