@@ -88,6 +88,14 @@ class TranscriptFile:
         lines.sort(key=lambda ln: ln[1:9] if ln[:1] == "[" and ln[9:10] == "]" else "99:99:99")
         return head + sep + "\n".join(lines) + "\n"
 
+    def body(self) -> str:
+        """The transcript as filed (in the order things were said), without the front matter."""
+        try:
+            content = self._ordered(self._path.read_text(encoding="utf-8"))
+        except OSError:
+            return ""
+        return content.partition("# Transcrição\n\n")[2].strip()
+
     def close(self) -> None:
         """Hands the finished file to the vault (index, graph, history) in one write."""
         try:

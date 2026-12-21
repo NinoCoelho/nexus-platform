@@ -392,8 +392,9 @@ function chatMsgsHtml(): string {
   return c.msgs.map((m, i) => {
     const sugs = (m.suggestions ?? []).map((s, j) =>
       `<button type="button" class="chip" data-act="chat-suggest" data-i="${i}" data-j="${j}">${esc(t("chat.sug", { bot: s.bot, label: s.label }))}</button>`).join("");
+    const links = (m.links ?? []).map((l) => `<button type="button" class="ins-open" data-act="ins-open" data-path="${esc(l.path)}" title="${esc(l.path)}">📄 ${esc(l.label)}</button>`).join("");
     if (m.role === "m") return `<div class="msg m"><b>${esc(m.who ?? "")}</b> ${esc(m.text)}</div>`;
-    return `<div class="msg ${m.role}${m.empty ? " wait" : ""}">${m.empty ? '<span class="dots"></span>' : m.role === "a" ? `<div class="md">${renderMd(m.text)}</div>` : esc(m.text)}${sugs ? `<div class="sugs">${sugs}</div>` : ""}</div>`;
+    return `<div class="msg ${m.role}${m.empty ? " wait" : ""}">${m.empty ? '<span class="dots"></span>' : m.role === "a" ? `<div class="md">${renderMd(m.text)}</div>` : esc(m.text)}${links ? `<div class="msg-links">${links}</div>` : ""}${sugs ? `<div class="sugs">${sugs}</div>` : ""}</div>`;
   }).join("");
 }
 
@@ -519,7 +520,7 @@ function meetingBarHtml(): string {
     : st.phase === "saving" ? t("meeting.saving")
     : `${t(m.muted ? "meeting.mutedMic" : "meeting.live")}${clock} · ${t(st.system ? "meeting.system.on" : "meeting.system.off")}`;
   return `<span class="pulse ${st.phase === "live" && !m.muted ? "rec" : st.phase === "live" ? "muted" : "connecting"}"></span><span class="vlabel">${esc(label)}</span>
-    ${st.phase === "live" ? `<button type="button" class="ins-toggle${st.insights.on ? " on" : ""}" data-act="ins-toggle" title="${esc(t(st.insights.on ? "meeting.hint.ins.off" : "meeting.hint.ins.on"))}">${IC.spark} ${esc(t("meeting.ins.title"))}</button>` + iconBtn("meeting-mark", t("meeting.hint.mark"), IC.flag) : ""}`;
+    ${st.phase === "live" ? `<button type="button" class="ins-toggle${st.insights.on ? " on" : ""}" data-act="ins-toggle" title="${esc(t(st.insights.on ? "meeting.hint.ins.off" : "meeting.hint.ins.on"))}">${IC.spark} ${esc(t("meeting.ins.title"))}</button>` + iconBtn("ins-open-tpl", t("meeting.hint.template"), IC.doc) + iconBtn("meeting-mark", t("meeting.hint.mark"), IC.flag) : ""}`;
 }
 
 function insightsHtml(): string {
@@ -577,12 +578,13 @@ function ensureMeeting(): MeetingCall {
     state.meeting = new MeetingCall(() => {
       // sentences and notes produced by the meeting join the chat list, then repaint the bits that changed
       const m = state.meeting;
-      if (m) for (const x of m.state.msgs.splice(0)) state.chat.msgs.push({ role: x.role, text: x.text, who: x.who });
+      if (m) for (const x of m.state.msgs.splice(0)) state.chat.msgs.push({ role: x.role, text: x.text, who: x.who, links: x.links });
       patchChat();
       paintMeeting();
     }, fmtMeetingErr,
     (path, lines) => t("meeting.saved", { path, n: String(lines) }),
-    (kind, detail) => (kind === "screen" ? t("meeting.sysErr.screen") : t("meeting.sysErr.other", { detail })));
+    (kind, detail) => (kind === "screen" ? t("meeting.sysErr.screen") : t("meeting.sysErr.other", { detail })),
+    (k) => t(`meeting.lab.${k}` as Key));
   }
   return state.meeting;
 }
@@ -618,6 +620,7 @@ const IC = {
   micOff: svg('<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M4 4l16 16"/>'),
   call: svg('<path d="M3 12h2M7 8v8M11 5v14M15 8v8M19 10v4"/>'),
   rec: svg('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/>'),
+  doc: svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>'),
   spark: svg('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/>'),
   flag: svg('<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>'),
   plus: svg('<path d="M12 5v14M5 12h14"/>'),
@@ -779,6 +782,7 @@ async function act(name: string, el: HTMLElement): Promise<void> {
     case "ins-act": { const m = state.meeting; const a = m?.state.insights.actions[Number(el.dataset.n)]; if (m && a) { m.runAction("ctx", a.label, a.prompt); m.state.insights.actions = m.state.insights.actions.filter((y) => y !== a); paintInsights(); } return; }
     case "ins-act-x": { const m = state.meeting; const i = m?.state.insights; const x = i?.actions[Number(el.dataset.n)]; if (m && i && x) { m.dismiss(x.label); i.actions = i.actions.filter((y) => y !== x); paintInsights(); } return; }
     case "ins-open": await call("artifact_open", { path: el.dataset.path }).catch(() => { state.chat.msgs.push({ role: "e", text: t("meeting.ins.art.openFail") }); patchChat(); }); return;
+    case "ins-open-tpl": await call("artifact_open", { path: "meetings/report-template.md" }).catch(() => { state.chat.msgs.push({ role: "e", text: t("meeting.ins.art.openFail") }); patchChat(); }); return;
     case "ins-refresh": state.meeting?.refresh(); return;
     case "meeting-mark": state.meeting?.note("mark", ""); state.chat.msgs.push({ role: "t", text: t("meeting.marked") }); patchChat(); return;
     case "voice-automute": {

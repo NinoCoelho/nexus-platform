@@ -268,9 +268,9 @@ pub fn meeting_stop() {
         }
         let _ = m.tx.try_send(Out::Text(serde_json::json!({ "type": "stop" }).to_string()));
         let abort = m.abort.clone();
-        // The server may need a few seconds to drain and file the transcript; a hung socket must not outlive that.
+        // The server drains and files the transcript, then writes the final report (a minute or two for a long meeting); a hung socket must not outlive that.
         tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(Duration::from_secs(45)).await;
+            tokio::time::sleep(Duration::from_secs(300)).await;
             abort.abort();
         });
     }

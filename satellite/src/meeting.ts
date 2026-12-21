@@ -9,7 +9,8 @@
 export type MeetingPhase = "idle" | "connecting" | "live" | "saving";
 
 /** One thing to show in the chat list: a transcribed sentence, a small note, or an error. */
-export interface MeetingMsg { role: "m" | "t" | "e"; text: string; who?: string }
+export interface MeetingLink { label: string; path: string }
+export interface MeetingMsg { role: "m" | "t" | "e"; text: string; who?: string; links?: MeetingLink[] }
 
 export interface InsightCard { id: number; kind: string; title: string; body: string }
 export interface InsightAction { label: string; prompt: string }
@@ -54,6 +55,7 @@ export interface MeetingEvent {
   id?: string;
   label?: string;
   path?: string;
+  files?: { transcript?: string; report?: string | null; template?: string; drafts?: { label: string; path: string }[] };
 }
 
 export type MeetingErrKind = "mic" | "unpaired" | "disabled" | "running" | "unavailable" | "other";
@@ -79,6 +81,7 @@ export function applyMeetingEvent(
   e: MeetingEvent,
   fmtErr: (detail: string) => string,
   fmtSaved: (path: string, lines: number) => string,
+  lab: (key: "report" | "transcript" | "template" | "pending" | "reportFail") => string = (k) => k,
 ): void {
   switch (e.type) {
     case "ready":
@@ -94,6 +97,8 @@ export function applyMeetingEvent(
       }
       break;
     }
+    case "report_pending": s.msgs.push({ role: "t", text: lab("pending") }); break;
+    case "report_error": s.msgs.push({ role: "e", text: lab("reportFail") }); break;
     case "insights_state": s.insights.on = !!e.enabled; break;
     case "topic": s.insights.topic = e.topic ?? ""; s.insights.locked = !!e.locked; break;
     case "insights": {
@@ -120,7 +125,16 @@ export function applyMeetingEvent(
       break;
     }
     case "end":
-      if (e.folder) s.msgs.push({ role: "t", text: fmtSaved(`${e.folder}/transcript.md`, e.lines ?? 0) });
+      if (e.folder) {
+        // everything the meeting produced is one tap away: report first, then the transcript, the drafts and the template
+        const f = e.files ?? {};
+        const links: MeetingLink[] = [];
+        if (f.report) links.push({ label: lab("report"), path: f.report });
+        links.push({ label: lab("transcript"), path: f.transcript ?? `${e.folder}/transcript.md` });
+        for (const d of f.drafts ?? []) links.push({ label: d.label, path: d.path });
+        if (f.template) links.push({ label: lab("template"), path: f.template });
+        s.msgs.push({ role: "t", text: fmtSaved(`${e.folder}/transcript.md`, e.lines ?? 0), links });
+      }
       s.phase = "idle";
       s.since = null;
       s.system = false;

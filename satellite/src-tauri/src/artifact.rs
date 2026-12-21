@@ -74,6 +74,30 @@ pub async fn artifact_open(app: AppHandle, core: State<'_, Arc<crate::core::Core
     Ok(())
 }
 
+/// The report template is the one note the user may rewrite from its window (it is their meta prompt).
+pub const TEMPLATE: &str = "meetings/report-template.md";
+
+#[tauri::command]
+pub async fn artifact_save(app: AppHandle, core: State<'_, Arc<crate::core::Core>>, path: String, content: String) -> Result<(), String> {
+    if path != TEMPLATE || content.len() > 60_000 {
+        return Err("not_editable".into());
+    }
+    let core = core.inner().clone();
+    let server = crate::pointchat::server_of(&core)?;
+    let mut token = crate::auth::access_token(&core, &server, false).await.map_err(|e| format!("auth: {e:?}"))?;
+    let client = crate::pointchat::http()?;
+    let url = format!("{server}/api/vault/file");
+    let body = serde_json::json!({ "path": path, "content": content });
+    let r = crate::pointchat::send_authed(&core, &server, &mut token, |t| client.put(url.clone()).bearer_auth(t).json(&body).timeout(Duration::from_secs(15))).await?;
+    if !r.status().is_success() {
+        return Err(format!("http {}", r.status().as_u16()));
+    }
+    let label = label_for(&path);
+    notes().insert(label, (path, content));
+    let _ = app; // (kept for symmetry with artifact_open)
+    Ok(())
+}
+
 #[tauri::command]
 pub fn artifact_content(label: String) -> Result<serde_json::Value, String> {
     notes().get(&label).map(|(p, c)| serde_json::json!({ "path": p, "content": c })).ok_or_else(|| "gone".into())

@@ -33,6 +33,7 @@ from ... import host_policy
 from ...i18n import ACCOUNT_LANG_HEADER, account_language, remember_account_language
 from ... import vault
 from ...meeting import MeetingSession, TranscriptFile, new_meeting_id
+from ...meeting import report as meeting_report
 from ...meeting.insights import CATALOG, InsightEngine, make_complete, slugify
 from ...voice.audio import pcm_to_wav
 from .voice import _ALLOWED_RATES, _MAX_FRAME_BYTES, _START_TIMEOUT_S, ws_authorized
@@ -104,6 +105,8 @@ async def meeting_ws(ws: WebSocket) -> None:
 
     engine = InsightEngine(make_complete(getattr(ws.app.state, "agent", None)), emit, _start_language(start)[:2])
     jobs: set[asyncio.Task] = set()
+    drafts: list[tuple[str, str]] = []  # (label, vault path) of what the user asked for during the meeting
+    meeting_report.ensure_template()
 
     async def emit_and_feed(ev: dict) -> None:
         # the insight engine reads exactly what the transcript file got
@@ -119,6 +122,7 @@ async def meeting_ws(ws: WebSocket) -> None:
             body = await engine.draft(prompt)
             rel = f"{tf.folder}/artifacts/{slugify(label)}-{int(meeting.elapsed())}.md"
             vault.write_file(rel, f"---\ntype: meeting-artifact\nmeeting: {tf.meeting_id}\ntitle: {label}\n---\n\n# {label}\n\n{body}\n")
+            drafts.append((label, rel))
             await emit({"type": "artifact", "id": aid, "label": label, "path": rel})
         except Exception as exc:  # noqa: BLE001 — a failed draft is a card, never a crash
             log.warning("[meeting] artifact failed: %s", exc)
@@ -177,8 +181,36 @@ async def meeting_ws(ws: WebSocket) -> None:
         await meeting.close()
         if jobs:  # drafts the user asked for still finish
             await asyncio.wait(jobs, timeout=90)
+    note_rel = None
+    if tf.lines >= meeting_report.MIN_LINES:
+        # the final report: the template is the user's meta prompt (meetings/report-template.md)
+        await emit({"type": "report_pending"})
+        try:
+            note_rel = await asyncio.wait_for(
+                meeting_report.generate(
+                    engine._complete,
+                    meeting_id=tf.meeting_id,
+                    folder=tf.folder,
+                    title=title,
+                    topic=engine.topic.topic,
+                    transcript=tf.body(),
+                    lines=tf.lines,
+                    elapsed=meeting.elapsed(),
+                    artifacts=drafts,
+                ),
+                timeout=200,
+            )
+        except Exception as exc:  # noqa: BLE001 — the transcript is already safe; a failed report is a message, not a loss
+            log.warning("[meeting] report failed: %s", exc)
+        if note_rel:
+            await emit({"type": "report", "path": note_rel})
+        else:
+            await emit({"type": "report_error"})
     try:
-        await ws.send_json({"type": "end", "meeting_id": tf.meeting_id, "folder": tf.folder, "lines": tf.lines})
+        await ws.send_json({
+            "type": "end", "meeting_id": tf.meeting_id, "folder": tf.folder, "lines": tf.lines,
+            "files": {"transcript": tf.rel, "report": note_rel, "template": meeting_report.TEMPLATE_PATH, "drafts": [{"label": l, "path": p} for l, p in drafts]},
+        })
         await ws.close()
     except Exception:  # noqa: BLE001
         pass

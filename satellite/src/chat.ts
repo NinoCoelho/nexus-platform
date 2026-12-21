@@ -15,6 +15,8 @@ export interface ChatMsg {
   /** u = user, a = assistant, t = small note (tool / routing), e = error, m = a sentence of the meeting transcript */
   role: "u" | "a" | "t" | "e" | "m";
   text: string;
+  /** t: files to open (the meeting report, transcript, drafts) */
+  links?: { label: string; path: string }[];
   /** m: who said it */
   who?: string;
   /** assistant placeholder waiting for the first token */

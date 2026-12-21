@@ -1,0 +1,169 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
+"""The report written when a meeting ends (``meetings/<id>/note.md``).
+
+What the report looks like is a meta prompt the USER owns: ``meetings/report-template.md`` in the vault (created with a
+sensible default the first time a meeting starts; edit it in the satellite note window, the Vault or by asking the chat).
+The template is plain markdown instructions plus the structure wanted; ``{{title}}``, ``{{topic}}``, ``{{date}}``,
+``{{duration}}`` are filled in. The model only sees the transcript, the typed notes and the list of drafts.
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import logging
+import re
+from typing import Awaitable, Callable
+
+from .. import vault
+
+log = logging.getLogger(__name__)
+Complete = Callable[[str, str, bool], Awaitable[str]]
+
+TEMPLATE_PATH = "meetings/report-template.md"
+MIN_LINES = 3  # fewer spoken lines than this and there is nothing worth a report
+_CHUNK = 30000
+_MAX_DIRECT = 60000
+
+DEFAULT_TEMPLATE = """---
+type: meeting-report-template
+---
+
+# Modelo do relatório da reunião
+
+Este arquivo é o "meta prompt" do relatório final: edite à vontade. O texto abaixo é enviado ao modelo junto com a
+transcrição. Pode usar {{title}}, {{topic}}, {{date}} e {{duration}}.
+
+Escreva o relatório no idioma em que a reunião foi falada. Seja objetivo, use somente o que está na transcrição e
+nas anotações, e marque como "(a confirmar)" o que for dedução sua. Não invente nomes, prazos nem números.
+
+Estrutura do relatório (markdown):
+
+## Resumo
+Cinco linhas no máximo: o que foi discutido e o resultado.
+
+## Pontos principais
+Os assuntos tratados, na ordem, cada um com 1 a 3 linhas.
+
+## Decisões
+Lista do que foi decidido, quem decidiu e o motivo, quando disser.
+
+## Itens de ação
+Tabela com as colunas: Ação | Responsável | Prazo | Contexto. Use "—" quando não foi dito.
+
+## Problemas e riscos identificados
+Problemas levantados, riscos, bloqueios e dependências, com a gravidade percebida (alta/média/baixa).
+
+## Perguntas em aberto
+O que ficou sem resposta e quem poderia responder.
+
+## Termos e siglas
+Termos técnicos, siglas e processos de negócio citados, com uma linha de explicação.
+
+## Próximos passos
+O que acontece depois desta reunião e quando.
+"""
+
+_SYSTEM = (
+    "You write the final report of a meeting someone just attended. Follow the TEMPLATE below exactly: it is the user's "
+    "own instruction for the report's content, structure and tone. Use ONLY the transcript, the notes the user typed "
+    "and the list of drafts; never invent facts, names, dates or numbers. Lines marked 'Você' are the user, 'Outros' "
+    "are the other participants (names are rarely known). Output only the report in markdown, no preamble.\n\n"
+    "TEMPLATE:\n{template}"
+)
+_CONDENSE = (
+    "Condense this part of a meeting transcript for a later report. Keep every decision, action item (who/what/when), "
+    "problem, risk, open question, number, name and technical term; drop small talk. Same language as the text. "
+    "Plain bullet list."
+)
+
+
+def ensure_template() -> None:
+    """Creates the default template the first time; never touches one the user already has."""
+    try:
+        if not vault.resolve_path(TEMPLATE_PATH).exists():
+            vault.write_file(TEMPLATE_PATH, DEFAULT_TEMPLATE)
+    except Exception:  # noqa: BLE001 — plan mode / shared folder: the report falls back to the built-in default
+        log.warning("[meeting] cannot create the report template", exc_info=True)
+
+
+def load_template() -> str:
+    try:
+        raw = vault.resolve_path(TEMPLATE_PATH).read_text(encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        raw = ""
+    raw = re.sub(r"^---\n.*?\n---\n?", "", raw, count=1, flags=re.S).strip()
+    return raw or re.sub(r"^---\n.*?\n---\n?", "", DEFAULT_TEMPLATE, count=1, flags=re.S).strip()
+
+
+def fill(template: str, **vals: str) -> str:
+    for k, v in vals.items():
+        template = template.replace("{{" + k + "}}", v)
+    return template
+
+
+def _one(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()[:120]
+
+
+def duration_label(seconds: float) -> str:
+    m = int(seconds // 60)
+    return f"{m // 60}h{m % 60:02d}" if m >= 60 else f"{m} min"
+
+
+async def condense(complete: Complete, text: str) -> str:
+    """A very long meeting is summarized in chunks first so the final call fits any model window."""
+    if len(text) <= _MAX_DIRECT:
+        return text
+    parts = []
+    for i in range(0, len(text), _CHUNK):
+        parts.append(await complete(_CONDENSE, text[i : i + _CHUNK], True))
+    return "\n".join(parts)
+
+
+async def generate(
+    complete: Complete,
+    *,
+    meeting_id: str,
+    folder: str,
+    title: str,
+    topic: str,
+    transcript: str,
+    lines: int,
+    elapsed: float,
+    artifacts: list[tuple[str, str]],
+    now: "_dt.datetime | None" = None,
+) -> str | None:
+    """Writes ``<folder>/note.md`` and returns its vault path (None when the meeting was too short to report on)."""
+    if lines < MIN_LINES:
+        return None
+    now = now or _dt.datetime.now()
+    template = fill(
+        load_template(),
+        title=title or "Reunião",
+        topic=topic or "",
+        date=now.strftime("%Y-%m-%d"),
+        duration=duration_label(elapsed),
+    )
+    body = await condense(complete, transcript)
+    listing = "\n".join(f"- {label}: {path}" for label, path in artifacts) or "(none)"
+    user = (
+        f"Meeting: {title or meeting_id}\nTopic detected: {topic or 'unknown'}\nDuration: {duration_label(elapsed)}\n"
+        f"Drafts written during the meeting:\n{listing}\n\nTRANSCRIPT AND NOTES:\n{body}"
+    )
+    report = (await complete(_SYSTEM.replace("{template}", template), user, False)).strip()
+    if not report:
+        return None
+    links = ["- [Transcrição](transcript.md)"] + [f"- [{label}](artifacts/{path.rsplit('/', 1)[-1]})" for label, path in artifacts]
+    head = (
+        "---\ntype: meeting-note\n"
+        f"meeting: {meeting_id}\ntitle: {_one(title or 'Reunião')}\n"
+        f"topic: {_one(topic)}\ndate: {now.strftime('%Y-%m-%d')}\nduration: {duration_label(elapsed)}\n"
+        f"template: {TEMPLATE_PATH}\n---\n\n"
+    )
+    rel = f"{folder}/note.md"
+    vault.write_file(rel, head + report + "\n\n## Arquivos da reunião\n" + "\n".join(links) + "\n")
+    return rel

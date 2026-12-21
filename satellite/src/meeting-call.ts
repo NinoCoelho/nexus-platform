@@ -28,6 +28,7 @@ export class MeetingCall {
     private readonly fmtErr: (detail: string) => string,
     private readonly fmtSaved: (path: string, lines: number) => string,
     private readonly fmtSystem: (kind: "screen" | "other", detail: string) => string,
+    private readonly lab: (key: "report" | "transcript" | "template" | "pending" | "reportFail") => string = (k) => k,
   ) {}
 
   get active(): boolean { return this.state.phase !== "idle"; }
@@ -101,7 +102,7 @@ export class MeetingCall {
   }
 
   private onServer(m: MeetingEvent): void {
-    applyMeetingEvent(this.state, m, this.fmtErr, this.fmtSaved);
+    applyMeetingEvent(this.state, m, this.fmtErr, this.fmtSaved, this.lab);
     if (m.type === "end" || m.type === "closed") this.teardown();
     this.onChange();
   }
