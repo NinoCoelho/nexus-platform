@@ -57,6 +57,16 @@ def vault_write(v, did, mutate):
     p.write_text(yaml.safe_dump(doc), encoding="utf-8")
 
 
+async def eventually(pub, cond, timeout=5.0):
+    """Wait for ``cond()`` instead of a fixed sleep: the push is a chain of tasks that
+    ``drain()`` (which only awaits the tasks existing at that instant) can miss on a slow runner."""
+    deadline = asyncio.get_running_loop().time() + timeout
+    while not cond():
+        assert asyncio.get_running_loop().time() < deadline, "condition not met in time"
+        await asyncio.sleep(0.02)
+        await pub.drain()
+
+
 async def indexed(pub, did):
     pub.handle_event({"type": "vault.indexed", "path": f"dashboards/{did}.yaml"})
     await asyncio.sleep(0.15)
@@ -147,9 +157,7 @@ async def test_approve_via_ui_releases(ctx):
     assert got.json()["publish_status"]["pending_approval"]["requested_mode"] == "public"
     r = await asyncio.to_thread(client.post, f"/dashboards/{did}/approve")
     assert r.status_code == 200 and r.json()["publish_status"]["pending_approval"] is None
-    await asyncio.sleep(0.1)
-    await pub.drain()
-    assert sink.pushed and sink.pushed[-1]["access"]["mode"] == "public"
+    await eventually(pub, lambda: sink.pushed and sink.pushed[-1]["access"]["mode"] == "public")
 
 
 def test_agent_approves_only_up_to_restricted(ctx):
