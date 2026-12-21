@@ -262,9 +262,11 @@ struct Conv {
     /// The quick chat's own thread (created by the server on the first quick message).
     quick_sid: Option<String>,
     turn: Option<tokio::task::AbortHandle>,
+    /// Messages sent while a turn is running: they go out one by one, in order, when it ends.
+    queue: std::collections::VecDeque<String>,
 }
 
-static CONV: Mutex<Conv> = Mutex::new(Conv { pending: None, last: None, quick_sid: None, turn: None });
+static CONV: Mutex<Conv> = Mutex::new(Conv { pending: None, last: None, quick_sid: None, turn: None, queue: std::collections::VecDeque::new() });
 
 fn quick_file() -> std::path::PathBuf {
     crate::config::default_data_dir().join("quick_session")
@@ -360,14 +362,23 @@ fn spawn_turn(app: &AppHandle, core: Arc<crate::core::Core>, text: String) {
     let app = app.clone();
     let mut g = conv();
     if g.turn.as_ref().is_some_and(|h| !h.is_finished()) {
-        return; // one turn at a time
+        // A turn is running: the message waits its turn (the page shows it right away).
+        g.queue.push_back(text);
+        return;
     }
     let handle = tauri::async_runtime::spawn(async move {
-        if let Err(e) = run_turn(&app, &core, text).await {
-            crate::warn!("point&chat: turn failed: {e}");
-            emit_ev(&app, "error", serde_json::json!({ "detail": e }));
+        let mut next = Some(text);
+        while let Some(t) = next.take() {
+            if let Err(e) = run_turn(&app, &core, t).await {
+                crate::warn!("point&chat: turn failed: {e}");
+                emit_ev(&app, "error", serde_json::json!({ "detail": e }));
+            }
+            emit_ev(&app, "end", serde_json::json!({}));
+            next = conv().queue.pop_front();
+            if next.is_some() {
+                emit_ev(&app, "next", serde_json::json!({}));
+            }
         }
-        emit_ev(&app, "end", serde_json::json!({}));
     });
     g.turn = Some(handle.inner().abort_handle());
 }
@@ -546,7 +557,9 @@ async fn run_turn(app: &AppHandle, core: &Arc<crate::core::Core>, text: String) 
 
 #[tauri::command]
 pub fn pointchat_stop() {
-    if let Some(h) = conv().turn.take() {
+    let mut g = conv();
+    g.queue.clear();
+    if let Some(h) = g.turn.take() {
         h.abort();
     }
 }

@@ -52,9 +52,11 @@ export interface ChatState {
   bots: Bot[];
   draft: string;
   pick: PickList | null;
+  /** messages sent while a turn runs, in order: shown as chips above the composer until their turn starts */
+  queue: string[];
 }
 
-export const newChat = (): ChatState => ({ msgs: [], busy: false, ctx: null, bots: [], draft: "", pick: null });
+export const newChat = (): ChatState => ({ msgs: [], busy: false, ctx: null, bots: [], draft: "", pick: null, queue: [] });
 
 export type ErrKind = "unpaired" | "expired" | "novision" | "other";
 
@@ -83,6 +85,16 @@ export function beginTurn(c: ChatState, text: string): void {
   c.msgs.push({ role: "u", text });
   c.msgs.push({ role: "a", text: "", empty: true });
   c.busy = true;
+}
+
+/** A message sent while a turn is running: it waits as a chip and starts when its turn comes (`next` event). */
+export function queueTurn(c: ChatState, text: string): void {
+  c.queue.push(text);
+}
+
+/** Stop: whatever was waiting is dropped together with the running turn (the Rust side does the same). */
+export function clearQueue(c: ChatState): void {
+  c.queue = [];
 }
 
 /** Applies one streamed event. `fmtErr` turns the raw error detail into the text shown. */
@@ -144,6 +156,12 @@ export function applyEvent(c: ChatState, e: ChatEvent, fmtErr: (detail: string) 
     case "end": {
       dropEmptyPlaceholder(c);
       c.busy = false;
+      break;
+    }
+    case "next": {
+      // the Rust side started the oldest queued message
+      const text = c.queue.shift();
+      if (text !== undefined) beginTurn(c, text);
       break;
     }
   }

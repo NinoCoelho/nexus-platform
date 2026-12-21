@@ -181,3 +181,32 @@ async def test_filler_is_spoken_once_when_the_llm_is_slow():
     await b.start(VoiceConfig(sample_rate=16000))
     await b._turn(b"\0\0" * 100)
     assert spoken == ["Resposta rápida e completa."]
+
+
+async def test_typed_text_is_handled_like_a_spoken_sentence():
+    stt_calls = []
+
+    async def stt(pcm, rate):
+        stt_calls.append(1)
+        return "nunca"
+
+    async def llm(text):
+        assert text == "use o tom formal"
+        yield "Certo."
+
+    async def tts(sentence):
+        return b"\x01\x02" * 100
+
+    b = CascadedBackend(stt, llm, tts)
+    await b.start(VoiceConfig(sample_rate=RATE))
+    await b.submit_text("   ")  # blank is ignored
+    await b.submit_text("use o tom formal")
+    evs = []
+    async for ev in b.events():
+        evs.append(ev)
+        if ev.kind == "transcript" and ev.role == "assistant":
+            break
+    assert not stt_calls  # no STT for typed text
+    assert (evs[0].kind, evs[0].role, evs[0].text) == ("transcript", "user", "use o tom formal")
+    assert evs[-1].text == "Certo."
+    await b.close()

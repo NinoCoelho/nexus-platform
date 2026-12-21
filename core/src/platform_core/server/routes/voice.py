@@ -46,6 +46,7 @@ _PROXY_HEADERS = ("x-forwarded-for", "x-forwarded-host", "cf-ray", "cf-connectin
 _ALLOWED_RATES = (16000, 22050, 24000, 44100, 48000)
 _START_TIMEOUT_S = 10.0
 _MAX_FRAME_BYTES = 64 * 1024
+_MAX_TEXT_CHARS = 2000
 
 
 def ws_authorized(ws: WebSocket) -> bool:
@@ -107,6 +108,11 @@ async def _mic_frames(ws: WebSocket, backend: CascadedBackend) -> AsyncIterator[
             kind = ctl.get("type") if isinstance(ctl, dict) else None
             if kind == "interrupt":
                 await backend.interrupt()
+            elif kind == "text":
+                typed = ctl.get("text")
+                submit = getattr(backend, "submit_text", None)
+                if isinstance(typed, str) and submit is not None:
+                    await submit(typed[:_MAX_TEXT_CHARS])
             elif kind == "stop":
                 return
 

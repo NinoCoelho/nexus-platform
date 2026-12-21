@@ -648,10 +648,16 @@ pub fn run() {
             crate::pointchat::pointchat_stop,
             crate::pointchat::pointchat_repick,
             crate::panel::panel_hide,
+            crate::panel::panel_expand,
+            crate::panel::panel_is_expanded,
+            crate::dock::dock_state,
+            crate::dock::dock_get,
+            crate::dock::dock_action,
             crate::pointchat::pointchat_bots,
             crate::voice::voice_start,
             crate::voice::voice_push,
             crate::voice::voice_control,
+            crate::voice::voice_text,
             crate::voice::voice_stop,
             desktop_toggle,
             quit_app,
@@ -699,7 +705,7 @@ pub fn run() {
                     WindowEvent::Focused(false) => crate::panel::on_blur(window.app_handle()),
                     WindowEvent::CloseRequested { api, .. } => {
                         api.prevent_close();
-                        let _ = window.hide();
+                        crate::panel::on_close(window.app_handle());
                     }
                     _ => {}
                 }

@@ -27,6 +27,8 @@ pub mod pointchat;
 #[cfg(feature = "gui")]
 pub mod panel;
 #[cfg(feature = "gui")]
+pub mod dock;
+#[cfg(feature = "gui")]
 pub mod voice;
 pub mod crypto;
 pub mod headless;

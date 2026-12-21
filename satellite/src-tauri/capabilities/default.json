@@ -5,10 +5,12 @@
   "windows": [
     "panel",
     "hud",
+    "dock",
     "cursor-*",
     "pick-*"
   ],
   "permissions": [
-    "core:default"
+    "core:default",
+    "core:window:allow-start-dragging"
   ]
 }

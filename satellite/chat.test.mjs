@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyEvent, beginTurn, classifyError, newChat } from "./src/chat.ts";
+import { applyEvent, beginTurn, classifyError, newChat, queueTurn } from "./src/chat.ts";
 import { route, botLabel, pickTrigger, botMatches, applyPick, fileInsert } from "./src/route.ts";
 
 const fmtErr = (d) => `ERR:${d}`;
@@ -107,4 +107,21 @@ test("markdown: escapes first, supports the basics, links only http(s)", () => {
   assert.match(renderMd("[s](https://a.b/c)"), /<a href="https:\/\/a\.b\/c"/);
   assert.doesNotMatch(renderMd("[s](javascript:alert(1))"), /<a /);
   assert.equal(renderMd("```\n<b>\n```"), "<pre><code>&lt;b&gt;</code></pre>");
+});
+
+test("a message sent while a turn runs waits as a chip, then gets its own turn", () => {
+  const c = newChat();
+  beginTurn(c, "first");
+  queueTurn(c, "second");
+  assert.deepEqual(c.queue, ["second"]);
+  ev(c, "delta", { text: "A1" }); // the running answer is not pushed below the queued message
+  ev(c, "end");
+  assert.equal(c.busy, false);
+  assert.deepEqual(c.msgs.map((m) => m.text), ["first", "A1"]);
+  ev(c, "next"); // Rust started it
+  assert.equal(c.busy, true);
+  assert.deepEqual(c.queue, []);
+  ev(c, "delta", { text: "A2" });
+  ev(c, "end");
+  assert.deepEqual(c.msgs.map((m) => m.text), ["first", "A1", "second", "A2"]);
 });

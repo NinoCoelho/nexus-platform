@@ -182,6 +182,19 @@ pub fn voice_control(kind: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Text typed in the chat during the call: the agent treats it like something just said.
+#[tauri::command]
+pub fn voice_text(text: String) -> Result<(), String> {
+    let text: String = text.trim().chars().take(2000).collect();
+    if text.is_empty() {
+        return Ok(());
+    }
+    if let Some(c) = call().as_ref() {
+        let _ = c.tx.try_send(Out::Text(serde_json::json!({ "type": "text", "text": text }).to_string()));
+    }
+    Ok(())
+}
+
 /// Ends the call now (also what the page calls on unload): asks the server to stop, then aborts.
 #[tauri::command]
 pub fn voice_stop() {

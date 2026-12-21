@@ -73,6 +73,15 @@ class CascadedBackend:
             elif ev.kind == "end":
                 self._reply = asyncio.create_task(self._turn(ev.pcm))
 
+    async def submit_text(self, text: str) -> None:
+        """Typed in the chat during the call: handled like a spoken sentence (it interrupts a reply in progress)."""
+        text = text.strip()
+        if not text:
+            return
+        if self._reply and not self._reply.done():
+            await self.interrupt()
+        self._reply = asyncio.create_task(self._turn(None, text=text))
+
     async def submit_tool_result(self, call_id: str, text: str, is_error: bool = False) -> None:
         return None  # tools run inside the agent loop
 
@@ -99,11 +108,12 @@ class CascadedBackend:
             task.cancel()
         self._q.put_nowait(None)
 
-    async def _turn(self, utterance: bytes) -> None:
+    async def _turn(self, utterance: bytes | None, text: str = "") -> None:
         filler: asyncio.Task | None = None
         try:
             t0 = time.monotonic()
-            text = (await self._stt(utterance, self._rate)).strip()
+            if utterance is not None:
+                text = (await self._stt(utterance, self._rate)).strip()
             t_stt = time.monotonic() - t0
             if not text:
                 return

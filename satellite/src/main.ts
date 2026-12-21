@@ -9,7 +9,7 @@ import "@fontsource-variable/ibm-plex-sans";
 import "@fontsource/ibm-plex-mono/400.css";
 import "./styles.css";
 import { LANG_LABELS, LOCALES, getLang, matchLang, rich, setLanguage, t, type Key } from "./i18n";
-import { applyEvent, beginTurn, classifyError, newChat, type ChatEvent, type PendingCtx } from "./chat.ts";
+import { applyEvent, beginTurn, classifyError, clearQueue, newChat, queueTurn, type ChatEvent, type PendingCtx } from "./chat.ts";
 import { renderMd } from "./md.ts";
 import { VoiceCall } from "./voice-call.ts";
 import { classifyVoiceError } from "./voice.ts";
@@ -22,6 +22,8 @@ const state = {
   view: "chat" as View,
   chat: newChat(),
   voice: null as VoiceCall | null,
+  /** the chat window is the maximized (resizable) one, not the tray popover */
+  expanded: false,
   status: null as Status | null,
   confirms: [] as Confirm[],
   activity: [] as Activity[],
@@ -250,6 +252,25 @@ function wizardView(st: Settings): string {
 }
 
 // ---- render -------------------------------------------------------------------------------------
+let lastDock = "";
+/** Tells the minimized pill (dock) what to show; only when something changed. */
+function pushDock(): void {
+  const v = state.voice;
+  const d = {
+    enabled: state.view === "chat" && state.status?.state !== "unpaired",
+    phase: v?.state.phase ?? "idle",
+    muted: !!v?.muted,
+    busy: state.chat.busy,
+    voice: voiceOn(),
+    meeting: false,
+    since: null as number | null,
+  };
+  const key = JSON.stringify(d);
+  if (key === lastDock) return;
+  lastDock = key;
+  void call("dock_state", { state: d }).catch(() => {});
+}
+
 function render(): void {
   const s = state.status;
   if (!s || !state.settings) return;
@@ -285,6 +306,8 @@ function render(): void {
     <button class="link" data-act="panel-logs">${esc(t("panel.logs"))}</button>
     <button class="link" data-act="panel-quit">${esc(t("panel.quit"))}</button></footer>`;
   app.innerHTML = `<div class="page"><header class="masthead"><span class="wordmark"><span class="dot ${dot}"></span>${esc(t("brand"))}</span>${nav}</header>${body}${foot}</div>`;
+  document.body.classList.toggle("win", state.expanded);
+  pushDock();
   if (same) app.querySelector("main")?.setAttribute("style", "animation:none");
   const m2 = document.getElementById("chat-msgs");
   if (m2) m2.scrollTop = atBottom ? m2.scrollHeight : keepScroll;
@@ -437,10 +460,6 @@ function fmtVoiceErr(detail: string): string {
 
 const voiceOn = (): boolean => !!state.voice?.active;
 
-function voiceBtnHtml(): string {
-  return `${voiceOn() ? "■" : "🎙"} ${esc(t(voiceOn() ? "voice.stop" : "voice.start"))}`;
-}
-
 const AUTOMUTE_KEY = "nexus.voice.automute";
 const loadAutoMute = (): boolean => { try { return localStorage.getItem(AUTOMUTE_KEY) === "1"; } catch { return false; } };
 
@@ -451,7 +470,7 @@ function voiceBarHtml(): string {
   const manual = !!v?.muted;
   const label = manual ? t("voice.muted") : v?.micMuted ? t("voice.autoMuted") : t(`voice.${ph}` as Key);
   return `<span class="pulse ${manual || v?.micMuted ? "muted" : ph}"></span><span class="vlabel">${esc(label)}</span>
-    <button type="button" class="btn small${manual ? " live" : ""}" data-act="voice-mute" aria-pressed="${manual}">${manual ? "🔇" : "🎙"} ${esc(t(manual ? "voice.unmute" : "voice.mute"))}</button>
+    ${iconBtn("voice-mute", t(manual ? "voice.unmute" : "voice.mute"), manual ? IC.micOff : IC.mic, manual ? "live" : "", ` aria-pressed="${manual}"`)}
     <label class="small check"><input type="checkbox" data-act="voice-automute"${v?.autoMute ? " checked" : ""}> ${esc(t("voice.automute"))}</label>`;
 }
 
@@ -461,8 +480,8 @@ function ensureVoice(): VoiceCall {
     const v = state.voice;
     if (v) for (const m of v.state.msgs.splice(0)) state.chat.msgs.push({ role: m.role, text: m.text });
     patchChat();
-    const btn = document.getElementById("voice-btn");
-    if (btn) { btn.innerHTML = voiceBtnHtml(); btn.classList.toggle("live", voiceOn()); }
+    const icons = document.getElementById("chat-icons");
+    if (icons) icons.innerHTML = chatIconsHtml();
     const bar = document.getElementById("voice-bar");
     if (bar) { bar.innerHTML = voiceBarHtml(); bar.hidden = !voiceOn(); }
   }, fmtVoiceErr);
@@ -471,17 +490,52 @@ function ensureVoice(): VoiceCall {
   return state.voice;
 }
 
+// Stroke icons (18px, currentColor): same visual language as the web composer's icon buttons.
+const svg = (d: string): string => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const IC = {
+  send: svg('<path d="M12 19V5M5 12l7-7 7 7"/>'),
+  stop: svg('<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>'),
+  point: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>'),
+  mic: svg('<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
+  micOff: svg('<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M4 4l16 16"/>'),
+  call: svg('<path d="M3 12h2M7 8v8M11 5v14M15 8v8M19 10v4"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  expand: svg('<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>'),
+  collapse: svg('<path d="M20 10h-6V4M4 14h6v6M14 10l7-7M3 21l7-7"/>'),
+};
+
+/** Icon button with an instant tooltip (`data-tip`; the native `title` shows up too late in a popover). */
+function iconBtn(act: string, tip: string, icon: string, cls = "", extra = ""): string {
+  return `<button type="button" class="cicon ${cls}" data-act="${act}" data-tip="${esc(tip)}" aria-label="${esc(tip)}"${extra}>${icon}</button>`;
+}
+
+/** The buttons inside the message box (right side). Repainted whenever busy/voice/expanded change. */
+function chatIconsHtml(): string {
+  const c = state.chat;
+  const v = voiceOn();
+  return [
+    iconBtn("chat-point", t("chat.hint.point"), IC.point),
+    iconBtn("voice-toggle", t(v ? "voice.hint.stop" : "voice.hint.start"), v ? IC.stop : IC.call, v ? "live" : "", ` aria-pressed="${v}" id="voice-btn"`),
+    iconBtn("chat-new", t("chat.new"), IC.plus),
+    iconBtn("chat-expand", t(state.expanded ? "chat.hint.collapse" : "chat.hint.expand"), state.expanded ? IC.collapse : IC.expand),
+    c.busy ? iconBtn("chat-stop", t("chat.hint.stop"), IC.stop, "stop") : "",
+    `<button class="cicon send" id="chat-send" type="submit" data-tip="${esc(t("chat.hint.send"))}" aria-label="${esc(t("chat.send"))}">${IC.send}</button>`,
+  ].join("");
+}
+
+function queueHtml(): string {
+  return state.chat.queue.map((q) => `<span class="qchip" title="${esc(q)}"><i>${esc(t("chat.queued"))}</i> ${esc(q)}</span>`).join("");
+}
+
 function chatView(): string {
   const c = state.chat;
   return `<main class="chat"><div id="chat-msgs" class="msgs">${chatMsgsHtml()}</div>
     <form id="chat-form" autocomplete="off">${ctxCard(c.ctx)}
-      <div class="routebar"><div class="route" id="chat-route">${esc(routeLine())}</div>
-        <button type="button" class="link" data-act="chat-new">${esc(t("chat.new"))}</button></div>
+      <div class="qchips" id="chat-queue">${queueHtml()}</div>
       <div class="pickwrap" id="chat-pick">${pickHtml()}</div>
-      <div class="composer"><textarea name="chatq" rows="2" placeholder="${esc(t("chat.placeholder"))}">${esc(c.draft)}</textarea>
-        <div class="cbtns"><button class="btn primary" id="chat-send" type="submit">${esc(t(c.busy ? "chat.stop" : "chat.send"))}</button>
-        <button class="btn" type="button" data-act="chat-point">⌖ ${esc(t("chat.point"))}</button>
-        <button class="btn${voiceOn() ? " live" : ""}" type="button" id="voice-btn" data-act="voice-toggle">${voiceBtnHtml()}</button></div></div>
+      <div class="composer-box"><textarea name="chatq" rows="2" placeholder="${esc(t("chat.placeholder"))}">${esc(c.draft)}</textarea>
+        <div class="cicons" id="chat-icons">${chatIconsHtml()}</div></div>
+      <div class="route" id="chat-route">${esc(routeLine())}</div>
       <div class="voicebar" id="voice-bar" role="status" aria-live="polite"${voiceOn() ? "" : " hidden"}>${voiceBarHtml()}</div></form></main>`;
 }
 
@@ -492,26 +546,40 @@ function patchChat(): void {
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
   box.innerHTML = chatMsgsHtml();
   if (atBottom) box.scrollTop = box.scrollHeight;
-  const b = document.getElementById("chat-send");
-  if (b) b.textContent = t(state.chat.busy ? "chat.stop" : "chat.send");
+  const icons = document.getElementById("chat-icons");
+  if (icons) icons.innerHTML = chatIconsHtml();
+  const qc = document.getElementById("chat-queue");
+  if (qc) qc.innerHTML = queueHtml();
   const r = document.getElementById("chat-route");
   if (r) r.textContent = routeLine();
+  pushDock();
 }
 
+async function stopChat(): Promise<void> {
+  const c = state.chat;
+  await call("pointchat_stop");
+  clearQueue(c);
+  applyEvent(c, { ev: "end", data: {} }, fmtErr, fmtNote);
+  patchChat();
+}
+
+/** Enter / send button. While an answer is running the message is queued instead of dropped; during a voice call the
+ *  text goes to the call (the agent treats it like something just said). */
 async function sendChat(): Promise<void> {
   const c = state.chat;
-  if (c.busy) {
-    await call("pointchat_stop");
-    applyEvent(c, { ev: "end", data: {} }, fmtErr, fmtNote);
-    patchChat();
-    return;
-  }
   const text = c.draft.trim();
   if (!text) return;
   c.draft = "";
   const ta = app.querySelector<HTMLTextAreaElement>('textarea[name="chatq"]');
   if (ta) ta.value = "";
-  beginTurn(c, text);
+  const r = document.getElementById("chat-route");
+  if (r) r.textContent = routeLine();
+  if (voiceOn()) {
+    await call("voice_text", { text }).catch(() => {});
+    return;
+  }
+  if (c.busy) queueTurn(c, text);
+  else beginTurn(c, text);
   patchChat();
   void call("pointchat_send", { text });
 }
@@ -557,6 +625,8 @@ async function act(name: string, el: HTMLElement): Promise<void> {
       state.voice?.setAutoMute(on);
       return;
     }
+    case "chat-stop": await stopChat(); return;
+    case "chat-expand": state.expanded = await call<boolean>("panel_expand", { on: !state.expanded }).catch(() => state.expanded); render(); return;
     case "chat-new": await call("pointchat_new_quick"); state.chat.msgs = []; state.chat.pick = null; render(); return;
     case "chat-pick": choosePick(Number(el.dataset.i)); return;
     case "chat-suggest": {
@@ -677,7 +747,7 @@ app.addEventListener("keydown", (ev) => {
   if (pk && ev.key === "Escape") { ev.stopPropagation(); state.chat.pick = null; patchPick(); return; }
   if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); void sendChat(); }
 });
-addEventListener("keydown", (ev) => { if (ev.key === "Escape") void call("panel_hide"); });
+addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !state.expanded) void call("panel_hide"); });
 addEventListener("focus", loadBots);
 app.addEventListener("change", (ev) => {
   const i = ev.target as HTMLInputElement;
@@ -700,12 +770,19 @@ on<ChatEvent>("pointchat-event", (e) => { applyEvent(state.chat, e, fmtErr, fmtN
 on<null>("pointchat-context", () => void refreshCtx());
 window.addEventListener("pagehide", () => { void state.voice?.stop(); });
 on<string>("panel-view", (v) => { state.view = v as View; render(); });
+on<string>("panel-mode", (m) => { state.expanded = m === "window"; render(); });
+// The pill (src/../public/dock.html) asks for mute/stop here: this page owns the call and the conversation.
+on<string>("dock-action", (a) => {
+  if (a === "mute") state.voice?.toggleMute();
+  else if (a === "stop") void (voiceOn() ? state.voice?.stop() : state.chat.busy ? stopChat() : undefined);
+});
 on<Activity>("activity", (a) => { state.activity = [a, ...state.activity].slice(0, 100); if (state.view === "activity") render(); });
 on<{ server: string }>("pair_link", (p) => { state.link = p.server; render(); });
 
 setLanguage(null); // until settings arrive: device language
 void (async () => {
   state.info = await call<AppInfo>("app_info");
+  state.expanded = await call<boolean>("panel_is_expanded").catch(() => false);
   await refresh();
   loadBots();
   void refreshCtx();

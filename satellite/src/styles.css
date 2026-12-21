@@ -240,3 +240,32 @@ main.chat { display: flex; flex-direction: column; gap: 10px; padding: 12px 0 10
 .voicebar .vlabel { flex: 1; }
 .voicebar .check { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .pulse { animation: none !important; } }
+
+/* ---- composer: icons inside the message box (same idea as the web chat) ------------------------------ */
+.composer-box { display: flex; align-items: flex-end; gap: 6px; padding: 8px 8px 8px 12px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 18px; box-shadow: 0 1px 0 rgba(0,0,0,.03), 0 10px 30px -20px rgba(0,0,0,.3); }
+.composer-box:focus-within { border-color: var(--text-muted); }
+.composer-box textarea { flex: 1; min-width: 0; resize: none; font: inherit; line-height: 22px; color: var(--text); background: none; border: 0; padding: 5px 0; max-height: 40vh; }
+.composer-box textarea:focus { outline: none; }
+.cicons { display: flex; align-items: center; gap: 2px; flex: none; }
+.cicon { position: relative; width: 32px; height: 32px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-muted); cursor: pointer; }
+.cicon:hover { background: var(--accent-subtle); color: var(--text); }
+.cicon.live { color: var(--accent); }
+.cicon.send { background: var(--accent); color: var(--on-accent, #fff); margin-left: 4px; }
+.cicon.send:hover { filter: brightness(1.08); }
+.cicon.stop { background: var(--text); color: var(--surface); }
+.cicon[data-tip]::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); width: max-content; max-width: 230px; padding: 5px 9px; border-radius: 7px; background: var(--text); color: var(--surface); font-size: 12px; font-weight: 400; line-height: 1.35; text-align: left; white-space: normal; pointer-events: none; opacity: 0; transition: opacity .12s .25s; z-index: 20; }
+.cicon[data-tip]:hover::after, .cicon[data-tip]:focus-visible::after { opacity: 1; }
+.cicons .cicon:nth-last-child(-n+2)[data-tip]::after { left: auto; right: 0; transform: none; }
+.voicebar .cicon { width: 26px; height: 26px; }
+.voicebar .cicon svg { width: 15px; height: 15px; }
+.voicebar .cicon[data-tip]::after { bottom: auto; top: calc(100% + 6px); }
+.qchips { display: flex; flex-direction: column; gap: 4px; }
+.qchips:empty { display: none; }
+.qchip { align-self: flex-end; max-width: 88%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-muted); border: 1px dashed var(--border-strong); border-radius: 999px; padding: 3px 11px; }
+.qchip i { font-style: normal; font-weight: 600; margin-right: 4px; }
+@media (prefers-reduced-motion: reduce) { .cicon[data-tip]::after { transition: none; } }
+
+/* ---- maximized chat (the same window as a normal, resizable one) ------------------------------------- */
+body.win .page { max-width: none; }
+body.win main.chat { padding-left: max(8px, calc((100% - 860px) / 2)); padding-right: max(8px, calc((100% - 860px) / 2)); }
+body.win .msg { max-width: 78%; }
