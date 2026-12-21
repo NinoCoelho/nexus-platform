@@ -467,6 +467,11 @@ class OpenAIProvider(LLMProvider):
     ) -> AsyncIterator[StreamEvent]:
         resolved_model = resolve_model(model, self._model)
         max_tokens = clamp_with_learned(resolved_model, max_tokens)
+        from ..context import LLM_EXTRA_PAYLOAD
+
+        ctx_extra = LLM_EXTRA_PAYLOAD.get() if extra_payload is None else None
+        if ctx_extra:
+            extra_payload = ctx_extra
         try:
             async for ev in self._chat_stream_impl(
                 messages, tools=tools, model=model, max_tokens=max_tokens,
@@ -474,6 +479,16 @@ class OpenAIProvider(LLMProvider):
             ):
                 yield ev
         except LLMTransportError as exc:
+            if ctx_extra and getattr(exc, "status_code", None) == 400 and not _image_rejected(exc):
+                log.warning(
+                    "openai.chat_stream: %s rejected turn extras %s — retrying plain",
+                    resolved_model, list(ctx_extra),
+                )
+                async for ev in self._chat_stream_impl(
+                    messages, tools=tools, model=model, max_tokens=max_tokens,
+                ):
+                    yield ev
+                return
             # Output-cap fallback (see chat()): learn the server's ceiling
             # from the rejection body and retry once clamped.
             stated = parse_rejected_max_tokens(

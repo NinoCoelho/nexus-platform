@@ -114,6 +114,9 @@ def make_llm(
         # A previous turn that was abandoned (barge-in, budget) may still be winding down; a new
         # message would be *queued* into it and its events would be mistaken for this reply.
         await _wait_idle(session.id)
+        from ..agent.context import LLM_EXTRA_PAYLOAD
+
+        LLM_EXTRA_PAYLOAD.set(_VOICE_AGENT_EXTRA)  # inherited by the turn task launch_turn creates
         # is_voice stays False on purpose: the runner's spoken ack would speak over
         # this pipeline, which already streams the real reply.
         outcome = await launch_turn(
@@ -212,11 +215,14 @@ _FAST_PROMPT = {
 }
 _ESCALATE_SAY = {"pt": "Vou verificar. ", "en": "Let me check. "}
 _LANG_SWITCHED = {"pt": "Claro, agora falo em português.", "en": "Sure, I'll speak English now."}
-_NO_THINK = {
-    "thinking": {"type": "disabled"},
-    "enable_thinking": False,
-    "chat_template_kwargs": {"enable_thinking": False},
-}
+# Ways to keep a reasoning model quick, tried in order (providers reject unknown ones with a
+# 400, so each is attempted alone: GLM takes "thinking disabled" or a low effort, others differ).
+_FAST_THINK_VARIANTS: tuple[dict | None, ...] = (
+    {"thinking": {"type": "disabled"}},
+    {"reasoning_effort": "low"},
+    None,
+)
+_VOICE_AGENT_EXTRA = {"reasoning_effort": "low"}
 
 
 def make_fast_llm(
@@ -280,13 +286,17 @@ def make_fast_llm(
             ),
         ]
         kwargs: dict[str, Any] = {"tools": specs, "model": upstream, "max_tokens": 1500}
-        if "extra_payload" in inspect.signature(provider.chat_stream).parameters:
-            kwargs["extra_payload"] = _NO_THINK
+        takes_extra = "extra_payload" in inspect.signature(provider.chat_stream).parameters
+        variants = list(_FAST_THINK_VARIANTS) if takes_extra else [None]
         spoken = ""
         request: str | None = None
         new_lang: str | None = None
         failed = False
-        for attempt in (0, 1):
+        for variant in variants:
+            if variant:
+                kwargs["extra_payload"] = variant
+            else:
+                kwargs.pop("extra_payload", None)
             try:
                 async for ev in provider.chat_stream(msgs, **kwargs):
                     kind = ev.get("type")
@@ -302,9 +312,8 @@ def make_fast_llm(
                                 new_lang = str(args.get("language") or "")
                 break
             except Exception as exc:  # noqa: BLE001 — the full agent is the safety net
-                if attempt == 0 and not spoken and kwargs.pop("extra_payload", None):
-                    # Some models always think and reject the "thinking off" switch: retry plain.
-                    log.info("[voice] model rejected thinking=off, retrying plain: %s", exc)
+                if variant and not spoken:
+                    log.info("[voice] model rejected %s, trying the next option: %s", variant, exc)
                     continue
                 log.warning("[voice] fast path failed, using the full agent: %s", exc)
                 if spoken:

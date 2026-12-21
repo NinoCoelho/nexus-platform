@@ -323,3 +323,25 @@ async def test_quiet_agent_gets_spoken_progress_and_notify_is_spoken(monkeypatch
     out = await _collect(llm)
     assert out[0] == "Consultando a agenda. "
     assert na.STILL_WORKING[0] in out and out[-1] == "Pronto."
+
+
+async def test_fast_path_tries_thinking_variants_until_one_is_accepted():
+    from platform_core.voice.adapters import make_fast_llm
+
+    tried = []
+
+    class Picky(_FakeProvider):
+        async def chat_stream(self, messages, *, tools=None, model=None, max_tokens=None, extra_payload=None):
+            tried.append(extra_payload)
+            if extra_payload and "thinking" in extra_payload:
+                raise RuntimeError("HTTP 400")
+            yield {"type": "delta", "text": "Roma."}
+            yield {"type": "finish", "tool_calls": []}
+
+    async def full(t):
+        raise AssertionError("no escalation")
+        yield ""
+
+    llm = make_fast_llm(agent=_FakeAgent(Picky([])), full_llm=full, lang="pt")
+    assert await _gather(llm, "capital da Itália?") == "Roma."
+    assert tried == [{"thinking": {"type": "disabled"}}, {"reasoning_effort": "low"}]
