@@ -134,6 +134,7 @@
   "kanban.dialog.bot": "Executing bot",
   "kanban.dialog.botDefault": "main agent",
   "kanban.dialog.botRequired": "An automation prompt requires an executing bot.",
+  "kanban.dialog.botNeedsPrompt": "An executing bot requires an automation prompt.",
   "kanban.dialog.automationHelp": "When a card is dropped in this lane, the agent runs with the prompt above (and this model, if set).",
   "kanban.dialog.webhook": "Webhook",
   "kanban.dialog.disable": "Disable",

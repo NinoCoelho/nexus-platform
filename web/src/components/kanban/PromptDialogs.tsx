@@ -136,7 +136,8 @@ export function LaneDialog({ boardPath, lane, meta, onClose, onSaved }: {
       title: title.trim() || lane.title,
       prompt: prompt.trim() || null,
       model: model.trim() || null,
-      bot: bot.trim() || null,
+      // No prompt: clear any legacy bot so the lane never keeps bot-without-prompt.
+      bot: prompt.trim() ? (bot.trim() || null) : null,
       wip_limit: parseInt(wip, 10) > 0 ? parseInt(wip, 10) : null,
       color: color || null,
     });
@@ -157,6 +158,9 @@ export function LaneDialog({ boardPath, lane, meta, onClose, onSaved }: {
   };
 
   const selectedBot = bots.find((b) => b.handle === bot) ?? null;
+  // Bot picker only applies when a prompt exists; without one the lane runs the main agent.
+  const canPickBot = prompt.trim() !== "";
+  const shownBot = canPickBot ? selectedBot : null;
   const botIcon = (b: BotItem) => <IconByName name={b.icon || "Sparkles"} size={16} color={b.color || "#6d4acb"} />;
 
   return (
@@ -206,15 +210,16 @@ export function LaneDialog({ boardPath, lane, meta, onClose, onSaved }: {
         <div className="kbx-field">
           <span>{t("kanban.dialog.bot")}</span>
           <div className="kbx-botpick">
-            <button type="button" className="kbx-botpick-btn" aria-haspopup="listbox" aria-expanded={botOpen}
+            <button type="button" className="kbx-botpick-btn" aria-haspopup="listbox" aria-expanded={botOpen && canPickBot}
+              disabled={!canPickBot}
               title={t("kanban.dialog.bot")} onClick={() => setBotOpen(!botOpen)}>
-              {selectedBot ? botIcon(selectedBot) : <UserRound size={16} aria-hidden />}
+              {shownBot ? botIcon(shownBot) : <UserRound size={16} aria-hidden />}
               <span className="kbx-botpick-name">
-                {selectedBot ? selectedBot.name : bot.trim() || t("kanban.dialog.botDefault")}
+                {shownBot ? shownBot.name : canPickBot && bot.trim() ? bot.trim() : t("kanban.dialog.botDefault")}
               </span>
               <ChevronDown size={15} aria-hidden />
             </button>
-            {botOpen && (
+            {botOpen && canPickBot && (
               <>
                 <div className="kbx-botpick-scrim" onMouseDown={() => setBotOpen(false)} />
                 <div className="kbx-botpick-pop" role="listbox">
@@ -250,6 +255,7 @@ export function LaneDialog({ boardPath, lane, meta, onClose, onSaved }: {
             )}
           </div>
         </div>
+        {!canPickBot && <p className="kbx-help">{t("kanban.dialog.botNeedsPrompt")}</p>}
         <p className="kbx-help">{t("kanban.dialog.automationHelp")}</p>
 
         <div className="kbx-hook">

@@ -151,7 +151,7 @@ export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onB
           const shown = lane.cards.filter((c) => matches(c, filters));
           const over = !!m.wip && lane.cards.length > m.wip;
           const bot = lane.bot ? bots.find((b) => b.handle === lane.bot) : undefined;
-          const auto = lane.bot ? t("kanban.lane.botTitle", { handle: lane.bot })
+          const auto = lane.bot && lane.prompt ? t("kanban.lane.botTitle", { handle: lane.bot })
             : lane.prompt ? t("kanban.lane.defineBotTitle") : t("kanban.lane.noAutomationTitle");
           return (
             <section
@@ -185,7 +185,7 @@ export function BoardView({ path, onBack, onGone, onMoved }: { path: string; onB
                   {filtering ? `${shown.length}/` : ""}{lane.cards.length}{m.wip ? ` / ${m.wip}` : ""}
                 </span>
                 <button type="button" className="kbx-icon kbx-lane-agent" aria-label={`${t("kanban.lane.configAria", { lane: lane.title })} — ${auto}`} title={auto} onClick={() => setDlg({ k: "lane", lane })}>
-                  {lane.bot ? <IconByName name={bot?.icon || "Bot"} size={16} color={bot?.color} />
+                  {lane.bot && lane.prompt ? <IconByName name={bot?.icon || "Bot"} size={16} color={bot?.color} />
                     : lane.prompt ? <Settings2 size={16} color="var(--warning)" />
                     : <UserRound size={16} />}
                 </button>
