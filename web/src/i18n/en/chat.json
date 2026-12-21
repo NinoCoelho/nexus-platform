@@ -256,7 +256,6 @@
   "chat.err.clearBusy": "A response is in progress — wait for it to finish before clearing the context.",
   "chat.notice.rewound": "Context rewound — everything after it was removed; your message is back in the composer.",
   "chat.notice.nothingToClear": "Nothing to clear yet — chat first.",
-  "chat.page.sessionNoBot": "This session doesn't belong to any bot — chat with its bot from Bots.",
   "chat.page.forwarded": "Forwarded to {name}",
   "chat.page.forwardFailed": "Failed to forward to {name}",
   "chat.sat.connected": "Computer connected.",

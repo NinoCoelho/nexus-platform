@@ -8,7 +8,7 @@
  * the derived state — bell history, running tasks, calendar
  * alarms and missed tasks — exposed via `useNotifications()`.
  */
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import { GlobalEventsProvider, useGlobalEvents } from "../../hooks/useGlobalEvents";
 import { useNotificationCenter } from "../../hooks/useNotificationCenter";
 import { useRunningJobs } from "../../hooks/useRunningJobs";
@@ -18,6 +18,7 @@ import { notify } from "./notify";
 import { t } from "../../i18n";
 import { AlarmPopups } from "./AlarmPopups";
 import { MissedTasksDialog } from "./MissedTasksDialog";
+import { SessionPeekDialog } from "./SessionPeekDialog";
 import "./notifications.css";
 
 interface NotificationsValue {
@@ -27,6 +28,8 @@ interface NotificationsValue {
   missed: ReturnType<typeof useMissedTasks>;
   /** Opens a session in Chat (shell navigation). */
   openSession: (sessionId: string) => void;
+  /** Popup for a session: its pending HITL (answerable) + read-only conversation. Works for bot-less (automatic) sessions. */
+  peekSession: (sessionId: string, requestId?: string) => void;
 }
 
 const Ctx = createContext<NotificationsValue | null>(null);
@@ -42,19 +45,24 @@ function Inner({ openSession, children }: { openSession: (id: string) => void; c
   const jobs = useRunningJobs();
   const alarms = useCalendarAlarms();
   const missed = useMissedTasks();
+  const [peek, setPeek] = useState<{ sessionId: string; requestId?: string } | null>(null);
+  const peekSession = useCallback((sessionId: string, requestId?: string) => setPeek({ sessionId, requestId }), []);
   useGlobalEvents((e) => {
     const d = e.data;
-    const open = e.sessionId && !e.sessionId.startsWith("__") ? () => openSession(e.sessionId!) : undefined;
-    if (e.kind === "user_request") notify(t("notifications.desktop.needsYou"), String(d.prompt ?? ""), open);
+    const sid = e.sessionId && !e.sessionId.startsWith("__") ? e.sessionId : null;
+    const open = sid ? () => openSession(sid) : undefined;
+    const openHitl = sid ? () => peekSession(sid, String(d.request_id ?? "") || undefined) : undefined;
+    if (e.kind === "user_request") notify(t("notifications.desktop.needsYou"), String(d.prompt ?? ""), openHitl);
     else if (e.kind === "calendar_alarm") notify(String(d.title ?? t("notifications.alarm.default")), String(d.body ?? ""));
     else if (e.kind === "workflow_gate") notify(t("notifications.desktop.workflowGate"), `${String(d.workflow_name ?? "")}: ${String(d.prompt ?? "")}`.replace(/^: /, ""));
     else if (e.kind === "job_done") notify(t("notifications.desktop.jobDone"), String(d.title ?? d.type ?? ""), open);
   });
   return (
-    <Ctx.Provider value={{ center, jobs, alarms, missed, openSession }}>
+    <Ctx.Provider value={{ center, jobs, alarms, missed, openSession, peekSession }}>
       {children}
       <AlarmPopups />
       <MissedTasksDialog onOpenSession={openSession} />
+      {peek && <SessionPeekDialog sessionId={peek.sessionId} requestId={peek.requestId} onClose={() => setPeek(null)} onOpenChat={(id) => { setPeek(null); openSession(id); }} />}
     </Ctx.Provider>
   );
 }

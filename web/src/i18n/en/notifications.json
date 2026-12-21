@@ -55,5 +55,15 @@
   "notifications.sub.note": "Shows what happens from now on; what it did before you opened this isn't shown.",
   "notifications.sub.waiting": "Waiting for activity…",
   "notifications.sub.error": "Error: {error}",
-  "notifications.desktop.workflowGate": "Workflow waiting for approval"
+  "notifications.desktop.workflowGate": "Workflow waiting for approval",
+  "notifications.peek.title": "Session",
+  "notifications.peek.loading": "Loading…",
+  "notifications.peek.empty": "No messages.",
+  "notifications.peek.request": "Request",
+  "notifications.peek.agent": "Agent",
+  "notifications.peek.showConversation": "Show conversation",
+  "notifications.peek.hideConversation": "Hide conversation",
+  "notifications.peek.openInChat": "Open in chat",
+  "notifications.peek.noPending": "Nothing is waiting for a reply in this session.",
+  "notifications.peek.close": "Close"
 }

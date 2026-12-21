@@ -19,10 +19,12 @@ type Props = {
   onMinimize: (v: boolean) => void;
   onAnswer: (answer: string | Record<string, unknown>) => void;
   onCancel: () => void;
+  /** Extra read-only content under the prompt (e.g. session context in the notifications popup). */
+  children?: React.ReactNode;
 };
 
 /** `ask_user` dialog: confirm / choose / text / form (with secret fields). */
-export function HitlDialog({ request, minimized, busy, onMinimize, onAnswer, onCancel }: Props) {
+export function HitlDialog({ request, minimized, busy, onMinimize, onAnswer, onCancel, children }: Props) {
   const { t } = useT();
   const [text, setText] = useState("");
   const id = request?.request_id;
@@ -98,6 +100,7 @@ export function HitlDialog({ request, minimized, busy, onMinimize, onAnswer, onC
         <p className="hitl-prompt">{request.prompt}</p>
         {request.kind === "form" && request.form_description && <p className="muted">{request.form_description}</p>}
         {body}
+        {children}
         {minutes > 0 && <p className="muted hitl-timeout">{t("chat.hitl.timeout", { n: minutes })}</p>}
       </Dialog>
     </>

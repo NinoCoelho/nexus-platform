@@ -256,7 +256,6 @@
   "chat.err.clearBusy": "Hay una respuesta en curso — espera a que termine para limpiar el contexto.",
   "chat.notice.rewound": "Contexto retrocedido — lo que vino después se eliminó; tu mensaje volvió al compositor.",
   "chat.notice.nothingToClear": "Aún no hay nada que limpiar — conversa primero.",
-  "chat.page.sessionNoBot": "Esta sesión no pertenece a ningún bot — conversa con su bot desde Bots.",
   "chat.page.forwarded": "Reenviado a {name}",
   "chat.page.forwardFailed": "Error al reenviar a {name}",
   "chat.sat.connected": "Computadora conectada.",

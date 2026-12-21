@@ -256,7 +256,6 @@
   "chat.err.clearBusy": "Há uma resposta em andamento — espere terminar para limpar o contexto.",
   "chat.notice.rewound": "Contexto retrocedido — o que veio depois foi removido; sua mensagem voltou no composer.",
   "chat.notice.nothingToClear": "Nada para limpar ainda — converse primeiro.",
-  "chat.page.sessionNoBot": "Essa sessão não pertence a nenhum bot — converse com o bot dela pelo Bots.",
   "chat.page.forwarded": "Encaminhado para {name}",
   "chat.page.forwardFailed": "Falha ao encaminhar para {name}",
   "chat.sat.connected": "Computador conectado.",

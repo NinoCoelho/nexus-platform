@@ -19,7 +19,7 @@ type Entry =
 
 export function NotificationBell() {
   const { t } = useT();
-  const { center, jobs, openSession } = useNotifications();
+  const { center, jobs, openSession, peekSession } = useNotifications();
   const { open, setOpen, ref } = usePopover();
 
   const entries = useMemo<Entry[]>(() => {
@@ -42,6 +42,17 @@ export function NotificationBell() {
     openSession(sessionId);
     setOpen(false);
   };
+  const peek = (sessionId: string | null, requestId?: string) => {
+    if (!sessionId || sessionId.startsWith("__")) return;
+    peekSession(sessionId, requestId);
+    setOpen(false);
+  };
+  const waiting = () => {
+    // oldest pending first
+    const rows = center.history.filter((h) => h.status === "pending" && h.session_id && !h.session_id.startsWith("__"));
+    const oldest = rows[rows.length - 1];
+    if (oldest) peek(oldest.session_id, oldest.request_id);
+  };
   const unread = center.unreadCount;
 
   return (
@@ -61,7 +72,9 @@ export function NotificationBell() {
         <div className="nt-panel" role="dialog" aria-label={t("notifications.bell.title")}>
           <div className="nt-panel-head">
             <span>{t("notifications.bell.title")}</span>
-            {center.pendingCount > 0 && <span className="nt-pill">{t("notifications.bell.waiting", { n: center.pendingCount })}</span>}
+            {center.pendingCount > 0 && (
+              <button className="nt-pill nt-pill-btn" onClick={waiting}>{t("notifications.bell.waiting", { n: center.pendingCount })}</button>
+            )}
           </div>
           {entries.length === 0 ? (
             <p className="nt-empty">{t("notifications.bell.empty")}</p>
@@ -72,7 +85,7 @@ export function NotificationBell() {
                   <li key={`h-${e.row.request_id}`}>
                     <button
                       className={`nt-item ${e.row.status === "pending" ? "pending" : ""}`}
-                      onClick={() => go(e.row.session_id)}
+                      onClick={() => peek(e.row.session_id, e.row.request_id)}
                       title={t("notifications.jobs.openChat")}
                     >
                       <span className="nt-item-top">

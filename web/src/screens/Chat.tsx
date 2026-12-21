@@ -33,6 +33,7 @@ import { SatellitePairDialog } from "../components/settings/SatellitePairDialog"
 import { loadReasoning, saveReasoning, type ReasoningChoice } from "../apiRouting";
 import { useChatStream } from "../components/chat/useChatStream";
 import { useGlobalEvents } from "../hooks/useGlobalEvents";
+import { useNotifications } from "../components/notifications/NotificationsProvider";
 import { errorMessage, useT } from "../i18n";
 
 /** localStorage, or null when the browser blocks access to it. */
@@ -53,6 +54,7 @@ export default function Chat({
   onOpenInVault?: (path: string) => void;
 }) {
   const { t: tr } = useT();
+  const { peekSession } = useNotifications();
   const [bots, setBots] = useState<BotItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [input, setInput] = useState("");
@@ -259,7 +261,9 @@ export default function Chat({
           threadOverrideRef.current = openSessionId;
           setSelectedId(ownerBot.id);
         } else {
-          flashNotice(tr("chat.page.sessionNoBot"));
+          // automatic session (kanban/workflow/scheduler): no bot to chat with —
+          // show its HITL + read-only conversation in a popup instead
+          peekSession(openSessionId);
         }
       } catch (e) {
         setPageError(errorMessage(e));
