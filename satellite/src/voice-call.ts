@@ -9,7 +9,7 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import {
-  Coalescer, applyVoiceEvent, audioArrived, newVoice, pcm16ToFloat, playbackDrained,
+  Coalescer, applyVoiceEvent, audioArrived, micGated, newVoice, pcm16ToFloat, playbackDrained,
   type VoiceEvent, type VoiceState,
 } from "./voice.ts";
 
@@ -31,6 +31,10 @@ export class VoiceCall {
   private sources = new Set<AudioBufferSourceNode>();
   private co = new Coalescer(COALESCE_BYTES);
   private timer: number | null = null;
+  /** Manual mute (the button). Resets with every new call. */
+  muted = false;
+  /** Setting: also mute while the agent speaks. Survives calls (the caller persists it). */
+  autoMute = false;
 
   /** `onChange` fires after every state change; `fmtErr` turns a raw failure into the shown text. */
   constructor(private readonly onChange: () => void, private readonly fmtErr: (detail: string) => string) {}
@@ -40,6 +44,7 @@ export class VoiceCall {
   async start(): Promise<void> {
     if (this.active) return;
     this.state.msgs = [];
+    this.muted = false;
     this.state.phase = "connecting";
     this.onChange();
     try {
@@ -52,7 +57,13 @@ export class VoiceCall {
       this.node = new AudioWorkletNode(this.ctx, "mic-capture");
       this.node.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
         // frames only flow once the server said `ready`; a full Rust queue drops them (latency > completeness)
-        if (this.ready) void invoke("voice_push", new Uint8Array(e.data)).catch(() => {});
+        if (!this.ready) return;
+        // A gated mic sends silence instead of nothing: the server's VAD still sees the pause, so a
+        // half-said sentence ends, and the stream stays alive.
+        const frame = micGated(this.muted, this.autoMute, this.state.phase)
+          ? new Uint8Array(e.data.byteLength)
+          : new Uint8Array(e.data);
+        void invoke("voice_push", frame).catch(() => {});
       };
       this.ctx.createMediaStreamSource(this.stream).connect(this.node);
 
@@ -63,6 +74,19 @@ export class VoiceCall {
       this.fail(e);
     }
   }
+
+  toggleMute(): void {
+    this.muted = !this.muted;
+    this.onChange();
+  }
+
+  setAutoMute(on: boolean): void {
+    this.autoMute = on;
+    this.onChange();
+  }
+
+  /** What the status line should say about the microphone. */
+  get micMuted(): boolean { return micGated(this.muted, this.autoMute, this.state.phase); }
 
   /** The user's own stop button. */
   async stop(): Promise<void> {

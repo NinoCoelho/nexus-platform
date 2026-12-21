@@ -441,13 +441,22 @@ function voiceBtnHtml(): string {
   return `${voiceOn() ? "■" : "🎙"} ${esc(t(voiceOn() ? "voice.stop" : "voice.start"))}`;
 }
 
+const AUTOMUTE_KEY = "nexus.voice.automute";
+const loadAutoMute = (): boolean => { try { return localStorage.getItem(AUTOMUTE_KEY) === "1"; } catch { return false; } };
+
 function voiceBarHtml(): string {
-  const ph = state.voice?.state.phase ?? "idle";
-  return ph === "idle" ? "" : `<span class="pulse ${ph}"></span>${esc(t(`voice.${ph}` as Key))}`;
+  const v = state.voice;
+  const ph = v?.state.phase ?? "idle";
+  if (ph === "idle") return "";
+  const manual = !!v?.muted;
+  const label = manual ? t("voice.muted") : v?.micMuted ? t("voice.autoMuted") : t(`voice.${ph}` as Key);
+  return `<span class="pulse ${manual || v?.micMuted ? "muted" : ph}"></span><span class="vlabel">${esc(label)}</span>
+    <button type="button" class="btn small${manual ? " live" : ""}" data-act="voice-mute" aria-pressed="${manual}">${manual ? "🔇" : "🎙"} ${esc(t(manual ? "voice.unmute" : "voice.mute"))}</button>
+    <label class="small check"><input type="checkbox" data-act="voice-automute"${v?.autoMute ? " checked" : ""}> ${esc(t("voice.automute"))}</label>`;
 }
 
 function ensureVoice(): VoiceCall {
-  return state.voice ??= new VoiceCall(() => {
+  if (!state.voice) { state.voice = new VoiceCall(() => {
     // transcripts/errors produced by the call join the chat list, then repaint the bits that changed
     const v = state.voice;
     if (v) for (const m of v.state.msgs.splice(0)) state.chat.msgs.push({ role: m.role, text: m.text });
@@ -457,6 +466,9 @@ function ensureVoice(): VoiceCall {
     const bar = document.getElementById("voice-bar");
     if (bar) { bar.innerHTML = voiceBarHtml(); bar.hidden = !voiceOn(); }
   }, fmtVoiceErr);
+    state.voice.autoMute = loadAutoMute();
+  }
+  return state.voice;
 }
 
 function chatView(): string {
@@ -538,6 +550,13 @@ async function act(name: string, el: HTMLElement): Promise<void> {
     case "pause": await call("set_paused", { paused: state.status!.state !== "paused" }); break;
     case "chat-point": await call("pointchat_repick"); return;
     case "voice-toggle": { const v = ensureVoice(); if (v.active) await v.stop(); else await v.start(); return; }
+    case "voice-mute": state.voice?.toggleMute(); return;
+    case "voice-automute": {
+      const on = (el as HTMLInputElement).checked;
+      try { localStorage.setItem(AUTOMUTE_KEY, on ? "1" : "0"); } catch { /* private mode: session only */ }
+      state.voice?.setAutoMute(on);
+      return;
+    }
     case "chat-new": await call("pointchat_new_quick"); state.chat.msgs = []; state.chat.pick = null; render(); return;
     case "chat-pick": choosePick(Number(el.dataset.i)); return;
     case "chat-suggest": {

@@ -18,6 +18,11 @@ export interface VoiceState {
 
 export const newVoice = (): VoiceState => ({ phase: "idle", msgs: [] });
 
+/** True when the microphone must not reach the agent right now: muted by hand, or auto-mute while
+ *  the agent is speaking (stops it hearing itself on speakers, at the cost of barge-in). */
+export const micGated = (muted: boolean, autoMute: boolean, phase: Phase): boolean =>
+  muted || (autoMute && phase === "speaking");
+
 /** What the server/Rust side sends as JSON on the call channel. */
 export interface VoiceEvent {
   type: string;

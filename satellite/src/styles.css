@@ -236,4 +236,7 @@ main.chat { display: flex; flex-direction: column; gap: 10px; padding: 12px 0 10
 .pulse.listening { background: var(--accent); animation: vpulse 1.6s ease-in-out infinite; }
 .pulse.speaking { background: var(--ok, #2f9e5f); animation: vpulse .7s ease-in-out infinite; }
 @keyframes vpulse { 50% { transform: scale(1.35); opacity: .65; } }
+.pulse.muted { background: var(--danger, #c0392b); animation: none; }
+.voicebar .vlabel { flex: 1; }
+.voicebar .check { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .pulse { animation: none !important; } }

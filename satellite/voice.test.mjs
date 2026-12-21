@@ -8,7 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  Coalescer, applyVoiceEvent, audioArrived, classifyVoiceError, floatToPcm16, newVoice, pcm16ToFloat, playbackDrained,
+  Coalescer, applyVoiceEvent, audioArrived, classifyVoiceError, floatToPcm16, micGated, newVoice, pcm16ToFloat, playbackDrained,
 } from "./src/voice.ts";
 
 const fmt = (d) => `ERR(${d})`;
@@ -126,4 +126,12 @@ test("the worklet's PCM conversion matches floatToPcm16 (same constants)", () =>
   const call = readFileSync(new URL("./src/voice-call.ts", import.meta.url), "utf8");
   assert.match(call, /addModule\("\/voice-worklet\.js"\)/);
   assert.match(call, /new AudioWorkletNode\(this\.ctx, "mic-capture"\)/);
+});
+
+test("micGated: manual mute always gates; auto-mute only while the agent speaks", () => {
+  assert.equal(micGated(false, false, "speaking"), false);
+  assert.equal(micGated(true, false, "listening"), true);
+  assert.equal(micGated(false, true, "speaking"), true);
+  assert.equal(micGated(false, true, "listening"), false);
+  assert.equal(micGated(false, true, "thinking"), false);
 });
