@@ -44,7 +44,7 @@ def _rate_limit(user_id: str) -> None:
     hits.append(now)
 
 
-def _guard(request: Request) -> Any:
+def _guard(request: Request, *, needs_dashboards: bool = True) -> Any:
     platform = request.app.state.platform
     principal: Principal = require_principal(platform.auth, request)
     if principal.role != "master":
@@ -52,7 +52,7 @@ def _guard(request: Request) -> Any:
         if not user or user["status"] != "active":
             raise ApiProblem(403, "user inactive", code="forbidden")
         plan = platform.store.get_plan(str(user.get("plan_id") or ""))
-        if not flag_allowed(plan, "can_dashboards"):
+        if needs_dashboards and not flag_allowed(plan, "can_dashboards"):
             raise ApiProblem(
                 403, "dashboards are not enabled for your group — ask your admin",
                 code="feature_disabled", params={"feature": "can_dashboards"},
@@ -69,7 +69,16 @@ def _limit(raw: int | None) -> int:
 
 @router.get("/directory/groups")
 def directory_groups(request: Request, q: str = "", limit: int | None = None) -> dict[str, Any]:
-    platform = _guard(request)
+    return _groups(_guard(request), q, limit)
+
+
+@router.get("/directory/collab/groups")
+def directory_collab_groups(request: Request, q: str = "", limit: int | None = None) -> dict[str, Any]:
+    """Same list for the Collaboration screens, which every active user has (no dashboards flag)."""
+    return _groups(_guard(request, needs_dashboards=False), q, limit)
+
+
+def _groups(platform: Any, q: str, limit: int | None) -> dict[str, Any]:
     needle = q.strip().lower()[:_MAX_Q]
     rows = [
         {"id": str(p["id"]), "name": str(p["name"])}
@@ -82,7 +91,16 @@ def directory_groups(request: Request, q: str = "", limit: int | None = None) ->
 
 @router.get("/directory/users")
 def directory_users(request: Request, q: str = "", limit: int | None = None) -> dict[str, Any]:
-    platform = _guard(request)
+    return _users(_guard(request), request, q, limit)
+
+
+@router.get("/directory/collab/users")
+def directory_collab_users(request: Request, q: str = "", limit: int | None = None) -> dict[str, Any]:
+    """Same search for the Collaboration screens (same length limits, same rate limit)."""
+    return _users(_guard(request, needs_dashboards=False), request, q, limit)
+
+
+def _users(platform: Any, request: Request, q: str, limit: int | None) -> dict[str, Any]:
     needle = q.strip().lower()[:_MAX_Q]
     if len(needle) < _MIN_USER_Q:
         raise ApiProblem(

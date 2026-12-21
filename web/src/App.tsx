@@ -477,6 +477,7 @@ function Shell() {
             <Collab
               onOpenInVault={(path) => { setPendingVaultPath(path); setView("vault"); }}
               onUnread={setCollabUnread}
+              me={meSafe.email}
             />
           </Suspense>
         )}

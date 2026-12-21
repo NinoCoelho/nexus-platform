@@ -476,3 +476,20 @@ async def test_inactive_owner_stops_sharing(app) -> None:
     p.store._conn.execute("UPDATE users SET status='disabled' WHERE id=?", (_uid(app, "c@x.com"),))
     p.store._conn.commit()
     assert SS.source_overlay(p.store, g) == {}
+
+
+async def test_grants_come_with_human_labels(app) -> None:
+    async with _client(app) as c:
+        fid = await _create(c, app)
+        h = _h(app, "c@x.com")
+        await c.put(f"/api/shared-folders/{fid}/grants", headers=h,
+                    json={"subject_type": "user", "subject_id": _uid(app, "g@x.com"), "role": "reader"})
+        await c.put(f"/api/shared-folders/{fid}/grants", headers=h,
+                    json={"subject_type": "group", "subject_id": "ops", "role": "editor"})
+        await c.put(f"/api/shared-folders/{fid}/grants", headers=h,
+                    json={"subject_type": "*", "subject_id": "*", "role": "reader"})
+        got = (await c.get(f"/api/shared-folders/{fid}", headers=h)).json()
+        labels = {(g["subject_type"], g["label"]) for g in got["grants"]}
+        assert labels == {("user", "g@x.com"), ("group", "Ops"), ("*", "")}
+        assert got["owner_email"] == "c@x.com"
+        assert (await c.get("/api/shared-folders", headers=h)).json()[0]["owner_email"] == "c@x.com"

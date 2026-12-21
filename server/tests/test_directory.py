@@ -114,3 +114,16 @@ async def test_master_allowed_and_rate_limit(app, monkeypatch) -> None:
         rdir._hits.clear()
         codes = [(await c.get("/directory/groups", headers=h)).status_code for _ in range(3)]
         assert codes == [200, 200, 429]
+
+
+async def test_collab_directory_needs_login_but_not_the_dashboards_flag(app) -> None:
+    async with _client(app) as c:
+        assert (await c.get("/directory/collab/groups")).status_code == 401
+        bob = _login(app, "bob@x.com")  # group without can_dashboards
+        assert (await c.get("/directory/groups", headers=bob)).status_code == 403
+        groups = await c.get("/directory/collab/groups", headers=bob)
+        assert groups.status_code == 200 and {g["id"] for g in groups.json()["groups"]} >= {"dash", "nodash"}
+        users = (await c.get("/directory/collab/users?q=alic", headers=bob)).json()["users"]
+        assert [u["email"] for u in users] == ["alice@x.com"]
+        # same anti-enumeration rule as the dashboards directory: short prefixes return nothing for non-masters
+        assert (await c.get("/directory/collab/users?q=al", headers=bob)).json() == {"users": []}

@@ -73,11 +73,29 @@ class GrantPayload(BaseModel):
     role: str
 
 
+def label_grants(platform: Any, grants: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Adds a human ``label`` (e-mail, group name or "Everyone") so the UI never shows raw ids."""
+    users = {str(u["id"]): str(u["email"]) for u in platform.store.list_users()}
+    plans = {str(p["id"]): str(p["name"]) for p in platform.store.list_plans()}
+    out = []
+    for g in grants:
+        t, sid = g["subject_type"], str(g["subject_id"])
+        label = "" if t == "*" else (users.get(sid) if t == "user" else plans.get(sid)) or sid
+        out.append({**g, "label": label})
+    return out
+
+
+def _owner_email(platform: Any, folder: dict[str, Any]) -> str:
+    owner = platform.store.get_user(str(folder["owner_user_id"])) or {}
+    return str(owner.get("email", ""))
+
+
 @router.get("")
 def list_folders(request: Request) -> list[dict[str, Any]]:
     platform, user = _ctx(request)
     return [
-        {"id": f["id"], "name": f["name"], "role": f["role"], "owner_user_id": f["owner_user_id"]}
+        {"id": f["id"], "name": f["name"], "role": f["role"], "owner_user_id": f["owner_user_id"],
+         "owner_email": _owner_email(platform, f)}
         for f in platform.store.shared_folders_for_user(user)
     ]
 
@@ -107,10 +125,10 @@ def get_folder(folder_id: str, request: Request) -> dict[str, Any]:
     folder, role = _visible(platform, user, folder_id)
     out: dict[str, Any] = {
         "id": folder["id"], "name": folder["name"], "role": role,
-        "owner_user_id": folder["owner_user_id"],
+        "owner_user_id": folder["owner_user_id"], "owner_email": _owner_email(platform, folder),
     }
     if SF.can_manage(folder, user, role):
-        out["grants"] = platform.store.list_shared_grants(folder_id)
+        out["grants"] = label_grants(platform, platform.store.list_shared_grants(folder_id))
     return out
 
 

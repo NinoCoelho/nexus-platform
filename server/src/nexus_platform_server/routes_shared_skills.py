@@ -23,7 +23,7 @@ from . import shared_folders as SF
 from . import shared_skills as SS
 from .errors import ApiProblem
 from .notify import notify
-from .routes_shared import _ctx
+from .routes_shared import _ctx, label_grants
 
 router = APIRouter(prefix="/api/shared-skills")
 
@@ -102,7 +102,7 @@ def list_skills(request: Request) -> dict[str, Any]:
     store = platform.store
     mine = []
     for s in store.list_shared_skills(str(user["id"])):
-        mine.append({"id": s["id"], "name": s["name"], "grants": store.list_shared_skill_grants(s["id"]),
+        mine.append({"id": s["id"], "name": s["name"], "grants": label_grants(platform, store.list_shared_skill_grants(s["id"])),
                      "folders": SS.required_folders(str(user["home_path"]), s["name"])})
     with_me = []
     for s in store.shared_skills_for_user(user):
