@@ -42,7 +42,7 @@ def client(monkeypatch):
     async def tts(sentence):
         return b"\x05\x00" * 480
 
-    monkeypatch.setattr(voice_route, "make_stt", lambda: stt)
+    monkeypatch.setattr(voice_route, "make_stt", lambda *a: stt)
     monkeypatch.setattr(voice_route, "make_llm", lambda **kw: llm_gen)
     monkeypatch.setattr(voice_route, "make_fast_llm", lambda **kw: kw["full_llm"])
     monkeypatch.setattr(voice_route, "make_tts", lambda rate, **kw: tts)

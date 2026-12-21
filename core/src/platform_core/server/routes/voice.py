@@ -37,7 +37,7 @@ from ... import host_policy
 from ...i18n import ACCOUNT_LANG_HEADER, remember_account_language
 from ...voice import VoiceConfig, VoiceEvent, VoiceNotAllowed, VoiceSession
 from ...voice.cascaded import CascadedBackend
-from ...voice.adapters import VOICE_CONTEXT, make_fast_llm, make_llm, make_stt, make_tts
+from ...voice.adapters import VOICE_CONTEXT, VoiceLang, make_fast_llm, make_llm, make_stt, make_tts
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -82,12 +82,6 @@ def _lang() -> str:
     from ...i18n import account_language
 
     return "pt" if (account_language() or "").lower().startswith("pt") else "en"
-
-
-def _filler() -> str:
-    from ...i18n import account_language
-
-    return "Um instante." if (account_language() or "").lower().startswith("pt") else "One moment."
 
 
 async def _mic_frames(ws: WebSocket, backend: CascadedBackend) -> AsyncIterator[bytes]:
@@ -158,15 +152,15 @@ async def voice_ws(ws: WebSocket) -> None:
         requested if isinstance(requested, str) and requested else None,
         context=VOICE_CONTEXT,
     )
+    call_lang = VoiceLang(_lang())
     backend = CascadedBackend(
-        make_stt(),
+        make_stt(call_lang),
         make_fast_llm(
             agent=agent,
             full_llm=make_llm(agent=agent, store=store, tracker=tracker, session=session),
-            lang=_lang(),
+            lang=call_lang,
         ),
-        make_tts(rate, lang=_lang()),
-        filler=_filler(),
+        make_tts(rate, lang=call_lang),
     )
 
     async def no_tools(name: str, args: dict) -> tuple[str, bool]:

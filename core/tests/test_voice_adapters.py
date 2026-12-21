@@ -244,7 +244,7 @@ async def test_fast_path_escalates_with_use_agent():
     llm = make_fast_llm(agent=_FakeAgent(p), full_llm=full, lang="pt")
     out = await _gather(llm, "o que tenho amanhã?")
     assert out == "Vou verificar. Você tem reunião às 9."
-    assert seen == ["agenda de amanhã"]
+    assert seen[0].startswith("agenda de amanhã")
 
 
 async def test_fast_path_falls_back_when_the_model_call_fails():
@@ -277,3 +277,30 @@ async def test_tts_pins_the_language_for_the_whole_call(monkeypatch):
     except RuntimeError:
         pass
     assert seen["lang"] == "pt"
+
+
+async def test_set_language_switches_reply_language_and_voice():
+    from platform_core.voice.adapters import VoiceLang, make_fast_llm
+
+    state = VoiceLang("pt-BR")
+    assert state.code == "pt"
+    p = _FakeProvider(
+        [{"type": "finish", "tool_calls": [{"id": "1", "name": "set_language", "arguments": {"language": "en"}}]}]
+    )
+
+    async def full(t):
+        raise AssertionError("no escalation")
+        yield ""
+
+    llm = make_fast_llm(agent=_FakeAgent(p), full_llm=full, lang=state)
+    assert await _gather(llm, "responde em inglês") == "Sure, I'll speak English now."
+    assert state.code == "en"
+    await _gather(llm, "hi")
+    assert "English" in p.calls[1][0].content  # next prompt is in the new language
+
+
+def test_voice_lang_rejects_languages_without_a_voice():
+    from platform_core.voice.adapters import VoiceLang
+
+    v = VoiceLang("xx")
+    assert v.code == "en" and not v.set("fr") and v.set("PT-br") and v.code == "pt"

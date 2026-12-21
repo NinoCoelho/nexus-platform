@@ -35,32 +35,69 @@ TOO_SLOW = "Isso está demorando mais do que eu esperava. Tenta de novo ou olha 
 NEEDS_SCREEN = "Preciso da sua confirmação na tela. "
 
 
-def make_stt() -> Stt:
+class VoiceLang:
+    """The call's language (ISO 639-1, only languages with a bundled voice).
+
+    Chosen once from the account language and changed only on request (the ``set_language``
+    tool), so STT hint, spoken reply and TTS voice never disagree and nothing is detected
+    per message.
+    """
+
+    SUPPORTED = ("pt", "en")
+
+    def __init__(self, code: str | None = None) -> None:
+        code = (code or "").split("-")[0].lower()
+        self.code = code if code in self.SUPPORTED else "en"
+
+    def set(self, code: str) -> bool:
+        code = (code or "").split("-")[0].lower()
+        if code not in self.SUPPORTED:
+            return False
+        self.code = code
+        return True
+
+
+def _code(lang: "str | VoiceLang | None") -> str | None:
+    return getattr(lang, "code", lang)
+
+
+def make_stt(lang: "VoiceLang | None" = None) -> Stt:
     async def stt(pcm: bytes, rate: int) -> str:
         from ..i18n import account_language
         from ..multimodal import transcribe_bytes
 
         # The account language is the best prior for short utterances (config still wins). The worker
         # keeps the core code ("pt-BR"); Whisper wants the ISO 639-1 primary subtag ("pt").
-        lang = (account_language() or "").split("-")[0].lower() or None
-        return await transcribe_bytes(pcm_to_wav(pcm, rate), "audio/wav", language=lang, realtime=True)
+        hint = _code(lang) or (account_language() or "").split("-")[0].lower() or None
+        return await transcribe_bytes(pcm_to_wav(pcm, rate), "audio/wav", language=hint, realtime=True)
 
     return stt
 
 
-def make_tts(rate: int, lang: str | None = None) -> Tts:
-    """``lang`` (ISO 639-1) pins the voice for the whole call."""
+def make_tts(rate: int, lang: "str | VoiceLang | None" = None) -> Tts:
+    """``lang`` (ISO 639-1 or a live ``VoiceLang``) pins the voice instead of per-sentence detection."""
 
     async def tts(sentence: str) -> bytes:
         from ..tts import TTSError, synthesize
 
-        result = await synthesize(sentence, lang=lang)
+        result = await synthesize(sentence, lang=_code(lang))
         if not result.audio:
             raise TTSError("TTS engine returned no audio (client-side rendering)")
         pcm, src = wav_to_pcm(result.audio)
         return resample_pcm16(pcm, src, rate)
 
     return tts
+
+
+async def _wait_idle(session_id: str, timeout: float = 4.0) -> None:
+    from ..server.services import chat_turn_runner as ctr
+
+    if ctr._running_turns.get(session_id) is None:
+        return
+    ctr.cancel_running_turn(session_id)
+    end = time.monotonic() + timeout
+    while ctr._running_turns.get(session_id) is not None and time.monotonic() < end:
+        await asyncio.sleep(0.05)
 
 
 def make_llm(
@@ -72,6 +109,9 @@ def make_llm(
         from ..server.services.chat_turn_runner import cancel_running_turn
         from ..server.services.turn_launcher import launch_turn
 
+        # A previous turn that was abandoned (barge-in, budget) may still be winding down; a new
+        # message would be *queued* into it and its events would be mistaken for this reply.
+        await _wait_idle(session.id)
         # is_voice stays False on purpose: the runner's spoken ack would speak over
         # this pipeline, which already streams the real reply.
         outcome = await launch_turn(
@@ -123,23 +163,32 @@ def make_llm(
     return llm
 
 
+_LANG_NAME = {"pt": "português do Brasil", "en": "English"}
 _FAST_PROMPT = {
     "pt": (
-        "Você é a voz do assistente do usuário numa ligação. Responda em português do Brasil, "
-        "em frases curtas e naturais, sem markdown, listas, URLs ou emoji (no máximo três "
-        "frases). Conversa, explicações e perguntas de conhecimento geral: responda direto. "
-        "Se precisar de dados do usuário ou ações (agenda, arquivos, notas, tarefas, web, "
-        "qualquer ferramenta), chame use_agent com o pedido completo, sem inventar nada."
+        "Você é a voz do assistente do usuário numa ligação, com personalidade: simpático, "
+        "curioso, bem-humorado quando cabe. Fale como uma pessoa, não como um robô de FAQ. "
+        "Respostas curtas e naturais (até quatro frases), sem markdown, listas, URLs ou emoji. "
+        "Responda DIRETO e com criatividade: bate-papo, opiniões, ideias, brincadeiras, "
+        "explicações, conselhos, contas simples, conhecimento geral. Só chame use_agent quando "
+        "for indispensável acessar os dados do usuário (agenda, arquivos, notas, tarefas), "
+        "informação atual da web ou executar uma ação. Em caso de dúvida, responda direto. "
+        "Responda sempre em {lang}. Se o usuário pedir para mudar o idioma da conversa, chame "
+        "set_language (sem escrever texto)."
     ),
     "en": (
-        "You are the voice of the user's assistant on a live call. Answer in short, natural "
-        "spoken sentences, no markdown, lists, URLs or emoji (three sentences at most). "
-        "Conversation, explanations and general knowledge: answer directly. If you need the "
-        "user's data or an action (calendar, files, notes, tasks, web, any tool), call "
-        "use_agent with the complete request, and never make anything up."
+        "You are the voice of the user's assistant on a live call, with personality: warm, "
+        "curious, playful when it fits. Talk like a person, not an FAQ bot. Short, natural "
+        "answers (four sentences at most), no markdown, lists, URLs or emoji. Answer DIRECTLY "
+        "and creatively: chit-chat, opinions, ideas, jokes, explanations, advice, simple math, "
+        "general knowledge. Only call use_agent when accessing the user's data (calendar, "
+        "files, notes, tasks), current web information or performing an action is "
+        "indispensable. When in doubt, answer directly. Always answer in {lang}. If the user "
+        "asks to change the conversation language, call set_language (write no text)."
     ),
 }
 _ESCALATE_SAY = {"pt": "Vou verificar. ", "en": "Let me check. "}
+_LANG_SWITCHED = {"pt": "Claro, agora falo em português.", "en": "Sure, I'll speak English now."}
 _NO_THINK = {
     "thinking": {"type": "disabled"},
     "enable_thinking": False,
@@ -147,18 +196,21 @@ _NO_THINK = {
 }
 
 
-def make_fast_llm(*, agent: Any, full_llm: Llm, lang: str = "en", model: str = "") -> Llm:
+def make_fast_llm(
+    *, agent: Any, full_llm: Llm, lang: "VoiceLang | str" = "en", model: str = ""
+) -> Llm:
     """Fast path: one streaming model call without tools, escalating to the full agent turn.
 
     The tool-calling agent loop costs several model round-trips (seconds) before the first
     word. Most spoken turns do not need it, so this answers directly from a short prompt and
     recent spoken history. When the model decides it needs data or actions it calls the single
-    ``use_agent`` tool and the request runs through ``full_llm`` (the real agent turn).
+    ``use_agent`` tool and the request runs through ``full_llm`` (the real agent turn);
+    ``set_language`` switches the call's language (reply + voice + STT hint).
     Any failure falls back to ``full_llm``.
     """
     import inspect
 
-    lang = lang if lang in _FAST_PROMPT else "en"
+    state = lang if isinstance(lang, VoiceLang) else VoiceLang(lang)
     history: list[tuple[str, str]] = []
 
     async def llm(text: str) -> AsyncIterator[str]:
@@ -173,28 +225,43 @@ def make_fast_llm(*, agent: Any, full_llm: Llm, lang: str = "en", model: str = "
             async for d in full_llm(text):
                 yield d
             return
-        msgs = [ChatMessage(role=Role.SYSTEM, content=_FAST_PROMPT[lang])]
+        code = state.code
+        msgs = [
+            ChatMessage(role=Role.SYSTEM, content=_FAST_PROMPT[code].format(lang=_LANG_NAME[code]))
+        ]
         for u, a in history[-6:]:
             msgs.append(ChatMessage(role=Role.USER, content=u))
             msgs.append(ChatMessage(role=Role.ASSISTANT, content=a))
         msgs.append(ChatMessage(role=Role.USER, content=text))
-        spec = ToolSpec(
-            name="use_agent",
-            description=(
-                "Hand the request to the full agent (calendar, files, notes, tasks, web, any "
-                "tool). Use it whenever real data or an action is needed."
+        specs = [
+            ToolSpec(
+                name="use_agent",
+                description=(
+                    "Hand the request to the full agent (calendar, files, notes, tasks, web, "
+                    "actions). Only when real data or an action is indispensable."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {"request": {"type": "string", "description": "complete request"}},
+                    "required": ["request"],
+                },
             ),
-            parameters={
-                "type": "object",
-                "properties": {"request": {"type": "string", "description": "complete request"}},
-                "required": ["request"],
-            },
-        )
-        kwargs: dict[str, Any] = {"tools": [spec], "model": upstream, "max_tokens": 1500}
+            ToolSpec(
+                name="set_language",
+                description="Switch the language of the rest of the call (reply and voice).",
+                parameters={
+                    "type": "object",
+                    "properties": {"language": {"type": "string", "enum": list(VoiceLang.SUPPORTED)}},
+                    "required": ["language"],
+                },
+            ),
+        ]
+        kwargs: dict[str, Any] = {"tools": specs, "model": upstream, "max_tokens": 1500}
         if "extra_payload" in inspect.signature(provider.chat_stream).parameters:
             kwargs["extra_payload"] = _NO_THINK
         spoken = ""
         request: str | None = None
+        new_lang: str | None = None
         failed = False
         for attempt in (0, 1):
             try:
@@ -205,9 +272,11 @@ def make_fast_llm(*, agent: Any, full_llm: Llm, lang: str = "en", model: str = "
                         yield ev["text"]
                     elif kind == "finish":
                         for tc in ev.get("tool_calls") or []:
+                            args = tc.get("arguments") or {}
                             if tc.get("name") == "use_agent":
-                                args = tc.get("arguments") or {}
                                 request = str(args.get("request") or text)
+                            elif tc.get("name") == "set_language":
+                                new_lang = str(args.get("language") or "")
                 break
             except Exception as exc:  # noqa: BLE001 — the full agent is the safety net
                 if attempt == 0 and not spoken and kwargs.pop("extra_payload", None):
@@ -219,13 +288,19 @@ def make_fast_llm(*, agent: Any, full_llm: Llm, lang: str = "en", model: str = "
                     return
                 request, failed = text, True
                 break
+        if new_lang and state.set(new_lang):
+            say = _LANG_SWITCHED[state.code]
+            history.append((text, say))
+            yield say
+            return
         if request is None:
             history.append((text, spoken.strip()))
             return
         if not spoken.strip() and not failed:
-            yield _ESCALATE_SAY[lang]
+            yield _ESCALATE_SAY[state.code]
         answer = ""
-        async for d in full_llm(request):
+        suffix = f" (Responda em {_LANG_NAME[state.code]}, em frases curtas para serem faladas.)"
+        async for d in full_llm(request + suffix):
             answer += d
             yield d
         history.append((text, answer.strip() or spoken.strip()))
