@@ -239,6 +239,8 @@ pub fn meeting_ctl(kind: String, enabled: bool, id: String, label: String, promp
         // what the user removed (a card title or a button label) is fed back to the model as "do not offer"
         "dismiss" => serde_json::json!({ "type": "dismiss", "text": label.chars().take(80).collect::<String>() }),
         "refresh" => serde_json::json!({ "type": "refresh" }),
+        // stop a draft that is still being written
+        "cancel" => serde_json::json!({ "type": "cancel", "id": id.chars().take(40).collect::<String>() }),
         "action" => serde_json::json!({
             "type": "action",
             "id": id.chars().take(40).collect::<String>(),

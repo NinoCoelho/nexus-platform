@@ -666,6 +666,7 @@ pub fn run() {
             crate::artifact::artifact_open,
             crate::artifact::artifact_content,
             crate::artifact::artifact_save,
+            crate::artifact::artifact_delete,
             crate::artifact::meeting_targets,
             crate::artifact::meeting_send_actions,
             crate::meeting::meeting_stop,

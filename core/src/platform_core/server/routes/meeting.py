@@ -118,6 +118,8 @@ async def meeting_ws(ws: WebSocket) -> None:
             engine.feed(f"(nota do usuário) {ev.get('text')}")
         await emit(ev)
 
+    by_id: dict[str, asyncio.Task] = {}
+
     async def run_action(aid: str, label: str, prompt: str) -> None:
         await emit({"type": "artifact_pending", "id": aid, "label": label})
         try:
@@ -126,9 +128,15 @@ async def meeting_ws(ws: WebSocket) -> None:
             vault.write_file(rel, f"---\ntype: meeting-artifact\nmeeting: {tf.meeting_id}\ntitle: {label}\n---\n\n# {label}\n\n{body}\n")
             drafts.append((label, rel))
             await emit({"type": "artifact", "id": aid, "label": label, "path": rel})
+        except asyncio.CancelledError:  # the user pressed cancel on the running button
+            if label in engine.done:
+                engine.done.remove(label)  # it may be suggested again
+            await emit({"type": "artifact_cancelled", "id": aid, "label": label})
         except Exception as exc:  # noqa: BLE001 — a failed draft is a card, never a crash
             log.warning("[meeting] artifact failed: %s", exc)
             await emit({"type": "artifact_error", "id": aid, "label": label})
+        finally:
+            by_id.pop(aid, None)
 
     meeting = MeetingSession(rate, _stt_for(_start_language(start)), tf, emit_and_feed)
     meeting.start()
@@ -164,13 +172,18 @@ async def meeting_ws(ws: WebSocket) -> None:
                 engine.reject(str(ctl.get("text") or ""))
             elif kind == "refresh":
                 engine.refresh()
+            elif kind == "cancel":
+                job = by_id.get(str(ctl.get("id") or ""))
+                if job:
+                    job.cancel()
             elif kind == "action" and len(jobs) < 4:
                 aid = str(ctl.get("id") or "")[:40]
                 prompt = CATALOG.get(aid) or (ctl.get("prompt") if isinstance(ctl.get("prompt"), str) else "")
                 label = str(ctl.get("label") or aid)[:60]
-                if prompt:
+                if prompt and aid not in by_id:
                     engine.done.append(label)
                     t = asyncio.create_task(run_action(aid, label, prompt[:800]))
+                    by_id[aid] = t
                     jobs.add(t)
                     t.add_done_callback(jobs.discard)
     except WebSocketDisconnect:

@@ -13,7 +13,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 static NOTES: OnceLock<Mutex<HashMap<String, (String, String)>>> = OnceLock::new();
 
@@ -29,6 +29,20 @@ pub fn valid_path(p: &str) -> bool {
         && !p.contains("..")
         && !p.contains('\\')
         && !p.chars().any(|c| c.is_control())
+}
+
+/// What the user may delete from the note window: the support drafts and the final report of a meeting
+/// (`meetings/<id>/artifacts/<name>.md`, `meetings/<id>/note.md`). Never the transcript or the template.
+pub fn deletable(p: &str) -> bool {
+    if !valid_path(p) {
+        return false;
+    }
+    let parts: Vec<&str> = p.split('/').collect();
+    match parts.as_slice() {
+        ["meetings", id, "note.md"] => !id.is_empty(),
+        ["meetings", id, "artifacts", name] => !id.is_empty() && !name.is_empty(),
+        _ => false,
+    }
 }
 
 pub fn label_for(path: &str) -> String {
@@ -139,6 +153,30 @@ pub async fn meeting_send_actions(
     r.json().await.map_err(|e| e.to_string())
 }
 
+/// The ✗ in a note window: removes the document from the vault, closes its window and tells the chat.
+#[tauri::command]
+pub async fn artifact_delete(app: AppHandle, core: State<'_, Arc<crate::core::Core>>, path: String) -> Result<(), String> {
+    if !deletable(&path) {
+        return Err("not_deletable".into());
+    }
+    let core = core.inner().clone();
+    let server = crate::pointchat::server_of(&core)?;
+    let mut token = crate::auth::access_token(&core, &server, false).await.map_err(|e| format!("auth: {e:?}"))?;
+    let client = crate::pointchat::http()?;
+    let url = reqwest::Url::parse_with_params(&format!("{server}/api/vault/file"), [("path", path.as_str())]).map_err(|e| e.to_string())?;
+    let r = crate::pointchat::send_authed(&core, &server, &mut token, |t| client.delete(url.clone()).bearer_auth(t).timeout(Duration::from_secs(15))).await?;
+    if !r.status().is_success() && r.status().as_u16() != 404 {
+        return Err(format!("http {}", r.status().as_u16()));
+    }
+    let label = label_for(&path);
+    notes().remove(&label);
+    let _ = app.emit("note-deleted", serde_json::json!({ "path": path }));
+    if let Some(w) = app.get_webview_window(&label) {
+        let _ = w.close();
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn artifact_content(label: String) -> Result<serde_json::Value, String> {
     notes().get(&label).map(|(p, c)| serde_json::json!({ "path": p, "content": c })).ok_or_else(|| "gone".into())
@@ -146,6 +184,17 @@ pub fn artifact_content(label: String) -> Result<serde_json::Value, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_drafts_and_the_report_are_deletable() {
+        use super::deletable;
+        assert!(deletable("meetings/2026-12-21-1000/artifacts/glossario-120.md"));
+        assert!(deletable("meetings/2026-12-21-1000/note.md"));
+        assert!(!deletable("meetings/2026-12-21-1000/transcript.md"));
+        assert!(!deletable("meetings/report-template.md"));
+        assert!(!deletable("meetings/x/artifacts/../transcript.md"));
+        assert!(!deletable("notes/a.md"));
+    }
+
     use super::*;
 
     #[test]

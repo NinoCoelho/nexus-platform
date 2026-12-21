@@ -110,7 +110,8 @@ export function applyMeetingEvent(
       if (e.actions) i.actions = e.actions; // the model returns the whole list it wants on screen
       break;
     }
-    case "artifact_pending": s.insights.arts.unshift({ id: e.id ?? "", label: e.label ?? "", state: "pending" }); break;
+    case "artifact_pending": if (!s.insights.arts.some((x) => x.id === e.id)) s.insights.arts.unshift({ id: e.id ?? "", label: e.label ?? "", state: "pending" }); break;
+    case "artifact_cancelled": s.insights.arts = s.insights.arts.filter((x) => x.id !== e.id); break;
     case "artifact":
     case "artifact_error": {
       const a = s.insights.arts.find((x) => x.id === e.id && x.state === "pending");

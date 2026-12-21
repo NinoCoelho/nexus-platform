@@ -85,6 +85,7 @@ export class MeetingCall {
   /** "Other insights, now": a round without waiting for a pause. */
   refresh(): void { void invoke("meeting_ctl", { kind: "refresh", enabled: false, id: "", label: "", prompt: "" }).catch(() => {}); }
   /** A draft for the assistant to write into the meeting folder while the user keeps listening. */
+  cancel(id: string): void { void invoke("meeting_ctl", { kind: "cancel", enabled: false, id, label: "", prompt: "" }).catch(() => {}); }
   runAction(id: string, label: string, prompt: string): void { void invoke("meeting_ctl", { kind: "action", enabled: false, id, label, prompt }).catch(() => {}); }
 
   note(kind: "text" | "capture" | "mark", text: string, label = ""): void {

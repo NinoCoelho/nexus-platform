@@ -128,3 +128,19 @@ test("action items found in the report become a card, nothing is pre-sent", () =
   ev(s, { type: "end", meeting_id: "x", folder: "meetings/x", lines: 5, action_items: [] });
   assert.equal(s.msgs.at(-1).todo, undefined);
 });
+
+test("two drafts finishing out of order each fill their own button; a cancelled one disappears", () => {
+  const s = newMeeting();
+  ev(s, { type: "artifact_pending", id: "a1", label: "Glossário" });
+  ev(s, { type: "artifact_pending", id: "a2", label: "Fluxo" });
+  ev(s, { type: "artifact_pending", id: "a2", label: "Fluxo" }); // the client already added it: no duplicate
+  ev(s, { type: "artifact", id: "a1", label: "Glossário", path: "meetings/m/artifacts/glossario-9.md" });
+  ev(s, { type: "artifact", id: "a2", label: "Fluxo", path: "meetings/m/artifacts/fluxo-5.md" });
+  const by = Object.fromEntries(s.insights.arts.map((a) => [a.label, a.path]));
+  assert.equal(s.insights.arts.length, 2);
+  assert.equal(by["Glossário"], "meetings/m/artifacts/glossario-9.md");
+  assert.equal(by["Fluxo"], "meetings/m/artifacts/fluxo-5.md");
+  ev(s, { type: "artifact_pending", id: "a3", label: "Riscos" });
+  ev(s, { type: "artifact_cancelled", id: "a3", label: "Riscos" });
+  assert.equal(s.insights.arts.some((a) => a.id === "a3"), false);
+});

@@ -224,6 +224,15 @@ pub fn on_blur(app: &AppHandle) {
     }
 }
 
+/// macOS: an Accessory (menu-bar) app has no Dock icon, so the expanded window would get lost behind the others.
+/// While it is expanded the app is a regular one (Dock icon + Cmd-Tab); back in the popover it is a menu-bar app again.
+fn dock_icon(app: &AppHandle, on: bool) {
+    #[cfg(target_os = "macos")]
+    let _ = app.set_activation_policy(if on { tauri::ActivationPolicy::Regular } else { tauri::ActivationPolicy::Accessory });
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, on);
+}
+
 /// Maximize / restore. Returns whether the chat is now maximized.
 #[tauri::command]
 pub fn panel_expand(app: AppHandle, on: bool) -> bool {
@@ -236,6 +245,7 @@ pub fn panel_expand(app: AppHandle, on: bool) -> bool {
         EXPANDED.store(true, std::sync::atomic::Ordering::SeqCst);
         let _ = w.set_always_on_top(false);
         let _ = w.set_skip_taskbar(false);
+        dock_icon(&app, true);
         let _ = w.set_decorations(true);
         let _ = w.set_resizable(true);
         let _ = w.set_min_size(Some(LogicalSize::new(EXPANDED_MIN.0, EXPANDED_MIN.1)));
@@ -251,6 +261,7 @@ pub fn panel_expand(app: AppHandle, on: bool) -> bool {
         let _ = w.set_resizable(false);
         let _ = w.set_decorations(false);
         let _ = w.set_skip_taskbar(true);
+        dock_icon(&app, false);
         let _ = w.set_always_on_top(true);
         let _ = w.set_size(LogicalSize::new(SIZE.0, SIZE.1));
         position(&app, &w);

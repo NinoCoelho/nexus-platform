@@ -13,7 +13,7 @@ import { applyEvent, beginTurn, classifyError, clearQueue, newChat, queueTurn, t
 import { renderMd } from "./md.ts";
 import { VoiceCall } from "./voice-call.ts";
 import { MeetingCall } from "./meeting-call.ts";
-import { classifyMeetingError, elapsedLabel, meetingContext } from "./meeting.ts";
+import { classifyMeetingError, elapsedLabel, meetingContext, type Artifact } from "./meeting.ts";
 import { classifyVoiceError } from "./voice.ts";
 import { applyPick, botLabel, botMatches, fileInsert, pickTrigger, route, type Bot } from "./route.ts";
 import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type AwayStatus, type DesktopPerms, type Identity, type PolicyStatus, type ScriptsData, type Settings, type Status } from "./api";
@@ -553,18 +553,25 @@ function insightsHtml(): string {
   const cards = i.cards.length
     ? i.cards.map((c) => `<div class="ins-card k-${esc(c.kind)}"><div><b>${esc(c.title)}</b><button type="button" class="ins-x" data-act="ins-dismiss" data-id="${c.id}" title="${esc(t("meeting.ins.dismiss"))}" aria-label="${esc(t("meeting.ins.dismiss"))}">×</button></div><p>${esc(c.body)}</p></div>`).join("")
     : `<p class="ins-wait">${esc(t("meeting.ins.waiting"))}</p>`;
-  const arts = i.arts.map((a) => a.state === "ready" && a.path
-      ? `<div class="ins-art ready"><button type="button" class="ins-open" data-act="ins-open" data-path="${esc(a.path)}" title="${esc(a.path)}">📄 ${esc(a.label)}</button> <span>${esc(t("meeting.ins.art.open"))}</span></div>`
-      : `<div class="ins-art ${a.state}">${esc(a.label)} — ${esc(t(a.state === "pending" ? "meeting.ins.art.pending" : "meeting.ins.art.error"))}</div>`).join("");
-  return `${topic}<div class="ins-cards">${cards}</div>${arts}`;
+  return `${topic}<div class="ins-cards">${cards}</div>`;
 }
 
 /** The support buttons the assistant thinks fit the conversation NOW; they sit right above the message box. */
+/** A support button that was clicked: the SAME button now spins while the draft is written (hover → cancel),
+ *  changes colour when ready (click → opens it) and can be dropped if it failed. */
+function artChipHtml(a: Artifact): string {
+  const x = (act: string, title: string, glyph: string) => `<button type="button" class="ins-x art-x" data-act="${act}" data-id="${esc(a.id)}" title="${esc(title)}" aria-label="${esc(title)}">${glyph}</button>`;
+  if (a.state === "pending") return `<span class="ins-chip run"><span class="ins-go"><i class="ins-spin"></i>${esc(a.label)}</span>${x("art-cancel", t("meeting.ins.art.cancel"), "×")}</span>`;
+  if (a.state === "ready" && a.path) return `<span class="ins-chip ready"><button type="button" class="ins-go" data-act="ins-open" data-path="${esc(a.path)}" title="${esc(t("meeting.ins.art.open"))}">✓ ${esc(a.label)}</button></span>`;
+  return `<span class="ins-chip err"><span class="ins-go">${esc(a.label)} — ${esc(t("meeting.ins.art.error"))}</span>${x("art-drop", t("meeting.ins.dismiss"), "×")}</span>`;
+}
+
 function actionsHtml(): string {
   const m = state.meeting;
   if (!m?.live || !m.state.insights.on) return "";
   const a = m.state.insights.actions;
-  const chips = a.map((x, n) => `<span class="ins-chip"><button type="button" class="ins-go" data-act="ins-act" data-n="${n}" title="${esc(x.prompt)}">${esc(x.label)}</button><button type="button" class="ins-x" data-act="ins-act-x" data-n="${n}" title="${esc(t("meeting.ins.dismiss"))}" aria-label="${esc(t("meeting.ins.dismiss"))}">×</button></span>`).join("");
+  const arts = m.state.insights.arts.map((x) => artChipHtml(x)).join("");
+  const chips = arts + a.map((x, n) => `<span class="ins-chip"><button type="button" class="ins-go" data-act="ins-act" data-n="${n}" title="${esc(x.prompt)}">${esc(x.label)}</button><button type="button" class="ins-x" data-act="ins-act-x" data-n="${n}" title="${esc(t("meeting.ins.dismiss"))}" aria-label="${esc(t("meeting.ins.dismiss"))}">×</button></span>`).join("");
   const more = `<button type="button" class="ins-more" data-act="ins-refresh" title="${esc(t("meeting.ins.more.hint"))}">↻ ${esc(t("meeting.ins.more"))}</button>`;
   return `${chips || `<span class="ins-wait">${esc(t("meeting.ins.noActions"))}</span>`}${more}`;
 }
@@ -692,7 +699,7 @@ function chatView(): string {
         <div class="cicons" id="chat-icons">${chatIconsHtml()}</div></div>
       <div class="route" id="chat-route">${esc(routeLine())}</div>
       <div class="voicebar" id="voice-bar" role="status" aria-live="polite"${voiceOn() ? "" : " hidden"}>${voiceBarHtml()}</div>
-      <div class="voicebar meetingbar" id="meeting-bar" role="status" aria-live="polite"${meetingOn() || state.meetingAsk ? "" : " hidden"}>${meetingBarHtml()}</div><div class="ins-panel" id="ins-panel"${meetingLive() && state.meeting?.state.insights.on ? "" : " hidden"}>${insightsHtml()}</div></form></main>`;
+      <div class="voicebar meetingbar" id="meeting-bar" role="status" aria-live="polite"${meetingOn() || state.meetingAsk ? "" : " hidden"}>${meetingBarHtml()}</div></form><div class="ins-panel" id="ins-panel"${meetingLive() && state.meeting?.state.insights.on ? "" : " hidden"}>${insightsHtml()}</div></main>`;
 }
 
 /** Streaming update without re-rendering the page (keeps focus, caret and scroll). */
@@ -823,7 +830,14 @@ async function act(name: string, el: HTMLElement): Promise<void> {
     case "meeting-consent-no": state.meetingAsk = false; paintMeeting(); return;
     case "ins-toggle": { const m = state.meeting; if (m?.live) { m.setInsights(!m.state.insights.on); m.state.insights.on = !m.state.insights.on; paintMeeting(); } return; }
     case "ins-dismiss": { const i = state.meeting?.state.insights; if (i) { const c = i.cards.find((x) => x.id === Number(el.dataset.id)); if (c) state.meeting?.dismiss(c.title); i.cards = i.cards.filter((x) => x.id !== Number(el.dataset.id)); paintInsights(); } return; }
-    case "ins-act": { const m = state.meeting; const a = m?.state.insights.actions[Number(el.dataset.n)]; if (m && a) { m.runAction("ctx", a.label, a.prompt); m.state.insights.actions = m.state.insights.actions.filter((y) => y !== a); paintInsights(); } return; }
+    case "ins-act": { const m = state.meeting; const a = m?.state.insights.actions[Number(el.dataset.n)]; if (m && a) {
+      const id = `a${Date.now().toString(36)}${(++m.state.insights.seq).toString(36)}`;
+      m.runAction(id, a.label, a.prompt);
+      m.state.insights.arts.unshift({ id, label: a.label, state: "pending" });
+      m.state.insights.actions = m.state.insights.actions.filter((y) => y !== a); paintInsights();
+    } return; }
+    case "art-cancel": { const m = state.meeting; if (m) { m.cancel(el.dataset.id ?? ""); m.state.insights.arts = m.state.insights.arts.filter((x) => x.id !== el.dataset.id); paintInsights(); } return; }
+    case "art-drop": { const m = state.meeting; if (m) { m.state.insights.arts = m.state.insights.arts.filter((x) => x.id !== el.dataset.id); paintInsights(); } return; }
     case "ins-act-x": { const m = state.meeting; const i = m?.state.insights; const x = i?.actions[Number(el.dataset.n)]; if (m && i && x) { m.dismiss(x.label); i.actions = i.actions.filter((y) => y !== x); paintInsights(); } return; }
     case "ins-open": await call("artifact_open", { path: el.dataset.path }).catch(() => { state.chat.msgs.push({ role: "e", text: t("meeting.ins.art.openFail") }); patchChat(); }); return;
     case "ins-open-tpl": await call("artifact_open", { path: "meetings/report-template.md" }).catch(() => { state.chat.msgs.push({ role: "e", text: t("meeting.ins.art.openFail") }); patchChat(); }); return;
@@ -987,6 +1001,12 @@ app.addEventListener("submit", async (ev) => {
 
 on<Status>("status", (s) => { state.status = s; render(); void call<Settings>("get_settings").then((x) => { state.settings = x; setLanguage(x.account_lang); render(); }); });
 on<Confirm[]>("confirms", (c) => { state.confirms = c; if (c.length) state.view = "confirm"; render(); });
+on<{ path: string }>("note-deleted", (e) => {
+  const m = state.meeting;
+  if (m) { m.state.insights.arts = m.state.insights.arts.filter((x) => x.path !== e.path); paintInsights(); }
+  for (const msg of state.chat.msgs) if (msg.links) msg.links = msg.links.filter((l) => l.path !== e.path);
+  patchChat();
+});
 on<ChatEvent>("pointchat-event", (e) => { applyEvent(state.chat, e, fmtErr, fmtNote); patchChat(); });
 on<null>("pointchat-context", () => void refreshCtx());
 window.addEventListener("pagehide", () => { void state.voice?.stop(); void state.meeting?.stop(); });

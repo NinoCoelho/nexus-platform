@@ -270,7 +270,11 @@ main.chat { display: flex; flex-direction: column; gap: 10px; padding: 12px 0 10
 
 /* ---- maximized chat (the same window as a normal, resizable one) ------------------------------------- */
 body.win .page { max-width: none; }
-body.win main.chat { padding-left: max(8px, calc((100% - 860px) / 2)); padding-right: max(8px, calc((100% - 860px) / 2)); }
+body.win main.chat { padding: 12px 14px 10px; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; column-gap: 14px; }
+body.win main.chat #chat-msgs, body.win main.chat #chat-form { width: 100%; max-width: 860px; margin: 0 auto; box-sizing: border-box; }
+/* expanded + insights on: the insights sit beside the conversation instead of under it */
+body.win main.chat:has(#ins-panel:not([hidden])) { grid-template-columns: minmax(0, 1fr) 340px; }
+body.win main.chat:has(#ins-panel:not([hidden])) #ins-panel { grid-column: 2; grid-row: 1 / span 2; max-height: none; border-left: 1px solid var(--border); padding: 4px 0 4px 12px; }
 body.win .msg { max-width: 78%; }
 .cicon.danger { color: var(--danger, #c0392b); background: var(--danger-bg, rgba(192,57,43,.12)); }
 
@@ -308,7 +312,7 @@ body.win .msg { max-width: 78%; }
 .cicon.on { color: var(--accent, #7c6cf0); }
 
 /* meeting note window (artifact.html): a readable sticky note */
-body.note-win { margin: 0; background: var(--bg, #15151b); color: var(--fg, #e8e8ee); font: 14px/1.5 "IBM Plex Sans Variable", system-ui, sans-serif; }
+body.note-win { margin: 0; height: 100%; overflow-y: auto; -webkit-user-select: text; user-select: text; cursor: auto; background: var(--bg, #15151b); color: var(--fg, #e8e8ee); font: 14px/1.5 "IBM Plex Sans Variable", system-ui, sans-serif; }
 @media (prefers-color-scheme: light) { body.note-win { background: #fff; color: #1b1b22; } }
 #note-head { position: sticky; top: 0; display: flex; flex-direction: column; padding: 28px 18px 8px; background: inherit; border-bottom: 1px solid rgba(128,128,128,.25); z-index: 2; }
 .note-title { font-weight: 600; font-size: 15px; } .note-path { font-size: 11px; opacity: .55; }
@@ -333,3 +337,28 @@ body.note-win { margin: 0; background: var(--bg, #15151b); color: var(--fg, #e8e
 .todo-row small, .msg.todo small { display: block; color: var(--text-muted); font-size: var(--text-xs); }
 .todo-dest { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .todo-dest select { font: inherit; font-size: var(--text-xs); color: var(--text); background: var(--bg); border: 1px solid var(--border-strong); border-radius: 8px; padding: 4px 6px; max-width: 160px; }
+
+/* support buttons: the clicked button is the progress / result indicator */
+.ins-chip.run { background: rgba(124,108,240,.22); }
+.ins-chip.run .ins-go { cursor: default; display: inline-flex; align-items: center; gap: 6px; }
+.ins-spin { width: 10px; height: 10px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: insspin .8s linear infinite; }
+@keyframes insspin { to { transform: rotate(360deg); } }
+.ins-chip.run .art-x { display: none; }
+.ins-chip.run:hover .art-x { display: inline; }
+.ins-chip.run:hover .ins-spin { display: none; }
+.ins-chip.ready { background: var(--success-bg, #e8f0e6); border-color: var(--success, #2f6b3a); color: var(--success, #2f6b3a); }
+.ins-chip.ready:hover { background: var(--success, #2f6b3a); color: #fff; }
+.ins-chip.err { border-color: var(--danger, #b42318); background: var(--danger-bg, #fbe9e6); color: var(--danger, #b42318); }
+
+/* note window: tools in the header (copy, keep ✓, delete ✗) */
+#note-head { position: sticky; }
+.note-tools { position: absolute; top: 24px; right: 14px; display: flex; gap: 4px; }
+.note-ic { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid rgba(128,128,128,.35); border-radius: 8px; background: transparent; color: inherit; cursor: pointer; opacity: .75; }
+.note-ic:hover { opacity: 1; background: rgba(128,128,128,.15); }
+.note-ic.keep:hover { color: #2f9e5b; border-color: #2f9e5b; }
+.note-ic.del:hover { color: #d64545; border-color: #d64545; }
+.note-ic.did { color: #2f9e5b; border-color: #2f9e5b; opacity: 1; }
+#note-body pre.mermaid { position: relative; }
+#note-body pre.mermaid .dg { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; opacity: 0; }
+#note-body pre.mermaid:hover .dg, #note-body pre.mermaid .dg.did { opacity: 1; }
+.note-ic.del.armed { background: #d64545; border-color: #d64545; color: #fff; opacity: 1; }
