@@ -211,3 +211,21 @@ def test_oversized_client_frames_are_dropped_not_forwarded(sock):
             with pytest.raises(WebSocketDisconnect):
                 ws.receive_text()
     assert got == [b"ok", b"bye"]
+
+
+def test_account_language_rides_the_worker_handshake(sock):
+    seen = {}
+
+    async def worker(ws):
+        seen["lang"] = ws.request.headers.get("x-nexus-lang")
+        seen["auth"] = ws.request.headers.get("authorization")
+        await ws.close()
+
+    with _UdsWorker(sock, worker):
+        app = _app(sup=_Sup(_Handle(sock)))
+        # the account (not the client) decides the language
+        app.state.platform.store.get_user = lambda uid: {"id": uid, "plan_id": "p", "language": "pt"}
+        with TestClient(app).websocket_connect("/api/voice/ws?token=t", headers={"x-nexus-lang": "es"}) as ws:
+            with pytest.raises(WebSocketDisconnect):
+                ws.receive_json()
+    assert seen == {"lang": "pt", "auth": None}  # client headers are not forwarded

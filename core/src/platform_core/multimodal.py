@@ -101,11 +101,15 @@ def extract_text_from_document(data: bytes, mime: str) -> str:
         return ""
 
 
-async def transcribe_bytes(data: bytes, mime: str = "audio/wav") -> str:
+async def transcribe_bytes(data: bytes, mime: str = "audio/wav", language: str | None = None) -> str:
     """Transcribe an audio blob using the configured TranscriptionConfig.
 
     Reuses ``server.transcribe._local_transcribe`` / ``_remote_transcribe``
     so the user doesn't double-configure. Returns ``""`` on failure.
+
+    ``language`` is only a hint (e.g. the account language): an explicit
+    ``[transcription].language`` always wins, and auto-detect stays the fallback.
+    Whisper's auto-detect is unreliable on short utterances.
     """
     if not data:
         return ""
@@ -118,6 +122,8 @@ async def transcribe_bytes(data: bytes, mime: str = "audio/wav") -> str:
         from .server.transcribe import _local_transcribe, _remote_transcribe
 
         cfg = load_config().transcription
+        if language and not cfg.language:
+            cfg = cfg.model_copy(update={"language": language})
         if cfg.mode == "remote":
             return await _remote_transcribe(tmp_path, "attachment" + suffix, cfg)
         return await asyncio.to_thread(_local_transcribe, tmp_path, cfg)

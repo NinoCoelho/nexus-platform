@@ -32,9 +32,13 @@ NEEDS_SCREEN = "Preciso da sua confirmação na tela. "
 
 def make_stt() -> Stt:
     async def stt(pcm: bytes, rate: int) -> str:
+        from ..i18n import account_language
         from ..multimodal import transcribe_bytes
 
-        return await transcribe_bytes(pcm_to_wav(pcm, rate), "audio/wav")
+        # The account language is the best prior for short utterances (config still wins). The worker
+        # keeps the core code ("pt-BR"); Whisper wants the ISO 639-1 primary subtag ("pt").
+        lang = (account_language() or "").split("-")[0].lower() or None
+        return await transcribe_bytes(pcm_to_wav(pcm, rate), "audio/wav", language=lang)
 
     return stt
 

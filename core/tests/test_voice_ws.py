@@ -128,3 +128,15 @@ def test_full_conversation_roundtrip(client, monkeypatch):
                 if tail[-1] == "end":
                     break
         assert tail[-1] == "end"
+
+
+def test_account_language_header_is_remembered(client, monkeypatch):
+    from platform_core import i18n
+
+    monkeypatch.setattr(voice_route, "ws_authorized", lambda ws: True)
+    monkeypatch.setattr(i18n, "_account_language", None)
+    with client.websocket_connect("/voice/ws", headers={"x-nexus-lang": "pt"}) as ws:
+        ws.send_json({"type": "start", "sample_rate": RATE})
+        assert ws.receive_json()["type"] == "ready"
+        ws.send_json({"type": "stop"})
+    assert i18n.account_language() == "pt-BR"  # core code for the account language "pt"

@@ -34,6 +34,7 @@ from fastapi import APIRouter, WebSocket
 from starlette.websockets import WebSocketDisconnect
 
 from ... import host_policy
+from ...i18n import ACCOUNT_LANG_HEADER, remember_account_language
 from ...voice import VoiceConfig, VoiceEvent, VoiceNotAllowed, VoiceSession
 from ...voice.cascaded import CascadedBackend
 from ...voice.adapters import VOICE_CONTEXT, make_llm, make_stt, make_tts
@@ -121,6 +122,8 @@ async def voice_ws(ws: WebSocket) -> None:
     if not host_policy.feature_allowed("can_voice"):
         await ws.close(code=4403)
         return
+    # BaseHTTPMiddleware-style language middleware does not see WebSocket scopes either
+    remember_account_language(ws.headers.get(ACCOUNT_LANG_HEADER))
     await ws.accept()
     try:
         start: Any = await asyncio.wait_for(ws.receive_json(), _START_TIMEOUT_S)

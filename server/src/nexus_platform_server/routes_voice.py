@@ -25,6 +25,7 @@ from typing import Any
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from .capabilities import flag_allowed
+from .proxy import _LANG_HEADER, _account_language
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -45,12 +46,17 @@ def _auth_shim(ws: WebSocket) -> Any:
     return SimpleNamespace(headers=headers)
 
 
-async def _connect_worker(uds_path: str):
-    """Open the worker-side socket. Separate function so tests can substitute it."""
+async def _connect_worker(uds_path: str, lang: str | None = None):
+    """Open the worker-side socket. Separate function so tests can substitute it.
+
+    The only header sent is the account language (it comes from the authenticated account,
+    never from the client): it steers speech recognition in the worker."""
     from websockets.asyncio.client import unix_connect
 
+    headers = {_LANG_HEADER: lang} if lang else None
     return await unix_connect(
-        uds_path, _WORKER_URI, max_size=MAX_FRAME_BYTES * 4, open_timeout=10
+        uds_path, _WORKER_URI, max_size=MAX_FRAME_BYTES * 4, open_timeout=10,
+        additional_headers=headers,
     )
 
 
@@ -113,7 +119,9 @@ async def voice_ws(ws: WebSocket) -> None:
         supervisor = platform.supervisor
         try:
             handle = await supervisor.ensure(principal.user_id)
-            upstream = await _connect_worker(handle.uds_path)
+            upstream = await _connect_worker(
+                handle.uds_path, _account_language(platform, principal.user_id)
+            )
         except Exception as exc:  # noqa: BLE001
             log.info("voice: worker unavailable for %s: %s", principal.user_id, exc)
             await ws.send_json({"type": "error", "text": "worker unavailable"})

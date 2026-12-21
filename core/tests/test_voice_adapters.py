@@ -30,7 +30,7 @@ def test_pcm_to_wav_header_roundtrip():
 async def test_stt_wraps_pcm_as_wav(monkeypatch):
     seen = {}
 
-    async def fake(data, mime):
+    async def fake(data, mime, language=None):
         seen["mime"] = mime
         with wave.open(io.BytesIO(data)) as w:
             seen["rate"] = w.getframerate()
@@ -144,3 +144,39 @@ async def test_llm_cancels_the_turn_when_abandoned_midway(monkeypatch):
     assert await gen.__anext__() == "Primeira. "
     await gen.aclose()  # what barge-in does
     assert calls["cancel"] == ["s1"]
+
+
+async def test_stt_uses_the_account_language_as_a_hint(monkeypatch):
+    seen = {}
+
+    async def fake(data, mime, language=None):
+        seen["language"] = language
+        return "ok"
+
+    monkeypatch.setattr("platform_core.multimodal.transcribe_bytes", fake)
+    monkeypatch.setattr("platform_core.i18n.account_language", lambda: "pt-BR")  # core code, not ISO
+    await na.make_stt()(b"\x00\x00" * 160, 16000)
+    assert seen["language"] == "pt"
+
+
+async def test_transcribe_language_hint_never_overrides_the_config(monkeypatch):
+    from platform_core import multimodal
+    from platform_core.config_file import TranscriptionConfig
+
+    used = []
+
+    def fake_local(path, cfg):
+        used.append(cfg.language)
+        return "x"
+
+    class _Cfg:
+        def __init__(self, lang):
+            self.transcription = TranscriptionConfig(language=lang)
+
+    monkeypatch.setattr("platform_core.server.transcribe._local_transcribe", fake_local)
+    monkeypatch.setattr("platform_core.config_file.load", lambda: _Cfg(""))
+    await multimodal.transcribe_bytes(b"RIFF", "audio/wav", language="pt")      # empty config -> hint
+    monkeypatch.setattr("platform_core.config_file.load", lambda: _Cfg("es"))
+    await multimodal.transcribe_bytes(b"RIFF", "audio/wav", language="pt")      # explicit config wins
+    await multimodal.transcribe_bytes(b"RIFF", "audio/wav")                     # no hint -> untouched
+    assert used == ["pt", "es", "es"]
