@@ -11,7 +11,18 @@ export type MeetingPhase = "idle" | "connecting" | "live" | "saving";
 /** One thing to show in the chat list: a transcribed sentence, a small note, or an error. */
 export interface MeetingMsg { role: "m" | "t" | "e"; text: string; who?: string }
 
+export interface InsightCard { id: number; kind: string; title: string; body: string }
+export interface InsightAction { label: string; prompt: string }
+/** A draft the user asked for: running, ready (with the vault path) or failed. */
+export interface Artifact { id: string; label: string; state: "pending" | "ready" | "error"; path?: string }
+export interface InsightsState { on: boolean; topic: string; locked: boolean; cards: InsightCard[]; actions: InsightAction[]; arts: Artifact[]; seq: number }
+export const newInsights = (): InsightsState => ({ on: false, topic: "", locked: false, cards: [], actions: [], arts: [], seq: 0 });
+
+/** Always offered (the ids are the server's catalog); the model adds contextual ones next to them. */
+export const CATALOG_IDS = ["architecture", "business_flow", "solution", "use_case_diagram", "use_cases", "glossary", "risks", "open_questions", "catch_up"] as const;
+
 export interface MeetingState {
+  insights: InsightsState;
   phase: MeetingPhase;
   /** epoch ms when the meeting went live (the dock and the bar show the elapsed time) */
   since: number | null;
@@ -24,7 +35,7 @@ export interface MeetingState {
   sent: number;
 }
 
-export const newMeeting = (): MeetingState => ({ phase: "idle", since: null, system: false, folder: "", msgs: [], lines: [], sent: 0 });
+export const newMeeting = (): MeetingState => ({ phase: "idle", since: null, system: false, folder: "", msgs: [], lines: [], sent: 0, insights: newInsights() });
 
 export interface MeetingEvent {
   type: string;
@@ -38,6 +49,14 @@ export interface MeetingEvent {
   lines?: number;
   code?: number;
   reason?: string;
+  enabled?: boolean;
+  topic?: string;
+  locked?: boolean;
+  items?: { kind: string; title: string; body: string }[];
+  actions?: InsightAction[];
+  id?: string;
+  label?: string;
+  path?: string;
 }
 
 export type MeetingErrKind = "mic" | "unpaired" | "disabled" | "running" | "unavailable" | "other";
@@ -76,6 +95,22 @@ export function applyMeetingEvent(
         s.msgs.push({ role: "m", text, who: e.speaker ?? "" });
         s.lines.push(`${e.speaker ?? ""}: ${text}`);
       }
+      break;
+    }
+    case "insights_state": s.insights.on = !!e.enabled; break;
+    case "topic": s.insights.topic = e.topic ?? ""; s.insights.locked = !!e.locked; break;
+    case "insights": {
+      const i = s.insights;
+      for (const c of e.items ?? []) i.cards.unshift({ id: ++i.seq, kind: c.kind, title: c.title, body: c.body });
+      if (i.cards.length > 40) i.cards.length = 40;
+      if (e.actions?.length) i.actions = e.actions;
+      break;
+    }
+    case "artifact_pending": s.insights.arts.unshift({ id: e.id ?? "", label: e.label ?? "", state: "pending" }); break;
+    case "artifact":
+    case "artifact_error": {
+      const a = s.insights.arts.find((x) => x.id === e.id && x.state === "pending");
+      if (a) { a.state = e.type === "artifact" ? "ready" : "error"; a.path = e.path; }
       break;
     }
     case "error":

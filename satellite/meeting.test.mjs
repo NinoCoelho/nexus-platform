@@ -75,3 +75,28 @@ test("a long stretch of transcript is cut to its tail", () => {
   assert.match(c, /frase número 199/);
   assert.match(c, /…/);
 });
+
+test("insights: off by default, cards stack newest first and the contextual actions are replaced", () => {
+  const s = newMeeting();
+  assert.equal(s.insights.on, false);
+  ev(s, { type: "insights_state", enabled: true });
+  ev(s, { type: "topic", topic: "Migração do ERP", locked: false });
+  ev(s, { type: "insights", items: [{ kind: "acronym", title: "SLA", body: "a" }], actions: [{ label: "Fluxo", prompt: "p" }] });
+  ev(s, { type: "insights", items: [{ kind: "risk", title: "Prazo", body: "b" }], actions: [] });
+  assert.equal(s.insights.on, true);
+  assert.equal(s.insights.topic, "Migração do ERP");
+  assert.deepEqual(s.insights.cards.map((c) => c.title), ["Prazo", "SLA"]);
+  assert.equal(s.insights.actions.length, 1); // an empty list keeps the last useful actions
+  ev(s, { type: "insights", items: [], actions: [{ label: "Outra", prompt: "q" }] });
+  assert.equal(s.insights.actions[0].label, "Outra");
+});
+
+test("insights: a draft goes pending → ready (with its path) or error", () => {
+  const s = newMeeting();
+  ev(s, { type: "artifact_pending", id: "architecture", label: "Arquitetura" });
+  ev(s, { type: "artifact", id: "architecture", label: "Arquitetura", path: "meetings/m/artifacts/a.md" });
+  ev(s, { type: "artifact_pending", id: "risks", label: "Riscos" });
+  ev(s, { type: "artifact_error", id: "risks", label: "Riscos" });
+  assert.deepEqual(s.insights.arts.map((a) => a.state).sort(), ["error", "ready"]);
+  assert.equal(s.insights.arts.find((a) => a.state === "ready").path, "meetings/m/artifacts/a.md");
+});

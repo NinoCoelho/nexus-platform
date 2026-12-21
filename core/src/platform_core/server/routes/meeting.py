@@ -31,7 +31,9 @@ from starlette.websockets import WebSocketDisconnect
 
 from ... import host_policy
 from ...i18n import ACCOUNT_LANG_HEADER, account_language, remember_account_language
+from ... import vault
 from ...meeting import MeetingSession, TranscriptFile, new_meeting_id
+from ...meeting.insights import CATALOG, InsightEngine, make_complete, slugify
 from ...voice.audio import pcm_to_wav
 from .voice import _ALLOWED_RATES, _MAX_FRAME_BYTES, _START_TIMEOUT_S, ws_authorized
 
@@ -100,8 +102,31 @@ async def meeting_ws(ws: WebSocket) -> None:
         except Exception:  # noqa: BLE001 — peer gone; the loop below notices
             pass
 
-    meeting = MeetingSession(rate, _stt_for(_start_language(start)), tf, emit)
+    engine = InsightEngine(make_complete(getattr(ws.app.state, "agent", None)), emit, _start_language(start)[:2])
+    jobs: set[asyncio.Task] = set()
+
+    async def emit_and_feed(ev: dict) -> None:
+        # the insight engine reads exactly what the transcript file got
+        if ev.get("type") == "transcript":
+            engine.feed(f"{ev.get('speaker')}: {ev.get('text')}")
+        elif ev.get("type") == "note":
+            engine.feed(f"(nota do usuário) {ev.get('text')}")
+        await emit(ev)
+
+    async def run_action(aid: str, label: str, prompt: str) -> None:
+        await emit({"type": "artifact_pending", "id": aid, "label": label})
+        try:
+            body = await engine.draft(prompt)
+            rel = f"{tf.folder}/artifacts/{slugify(label)}-{int(meeting.elapsed())}.md"
+            vault.write_file(rel, f"---\ntype: meeting-artifact\nmeeting: {tf.meeting_id}\ntitle: {label}\n---\n\n# {label}\n\n{body}\n")
+            await emit({"type": "artifact", "id": aid, "label": label, "path": rel})
+        except Exception as exc:  # noqa: BLE001 — a failed draft is a card, never a crash
+            log.warning("[meeting] artifact failed: %s", exc)
+            await emit({"type": "artifact_error", "id": aid, "label": label})
+
+    meeting = MeetingSession(rate, _stt_for(_start_language(start)), tf, emit_and_feed)
     meeting.start()
+    engine.start()
     await ws.send_json({"type": "ready", "meeting_id": tf.meeting_id, "folder": tf.folder, "sample_rate": rate})
     try:
         while True:
@@ -127,13 +152,26 @@ async def meeting_ws(ws: WebSocket) -> None:
                 body = ctl.get("text") if isinstance(ctl.get("text"), str) else ""
                 label = ctl.get("label") if isinstance(ctl.get("label"), str) else ""
                 await meeting.note(ctl["kind"], body[:_MAX_NOTE_CHARS], label[:120])
+            elif kind == "insights":
+                await engine.set_enabled(bool(ctl.get("enabled")))
+            elif kind == "action" and len(jobs) < 4:
+                aid = str(ctl.get("id") or "")[:40]
+                prompt = CATALOG.get(aid) or (ctl.get("prompt") if isinstance(ctl.get("prompt"), str) else "")
+                label = str(ctl.get("label") or aid)[:60]
+                if prompt:
+                    t = asyncio.create_task(run_action(aid, label, prompt[:800]))
+                    jobs.add(t)
+                    t.add_done_callback(jobs.discard)
     except WebSocketDisconnect:
         pass
     except Exception:  # noqa: BLE001
         log.exception("[meeting] ws session failed")
     finally:
         # Even when the socket dropped: what was captured is filed, never lost.
+        await engine.stop()
         await meeting.close()
+        if jobs:  # drafts the user asked for still finish
+            await asyncio.wait(jobs, timeout=90)
     try:
         await ws.send_json({"type": "end", "meeting_id": tf.meeting_id, "folder": tf.folder, "lines": tf.lines})
         await ws.close()

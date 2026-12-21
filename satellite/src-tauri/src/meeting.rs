@@ -231,6 +231,25 @@ pub fn meeting_note(kind: String, text: String, label: String) -> Result<(), Str
     Ok(())
 }
 
+/// Insights on/off and drafts on request; both only travel as a small JSON frame.
+#[tauri::command]
+pub fn meeting_ctl(kind: String, enabled: bool, id: String, label: String, prompt: String) -> Result<(), String> {
+    let frame = match kind.as_str() {
+        "insights" => serde_json::json!({ "type": "insights", "enabled": enabled }),
+        "action" => serde_json::json!({
+            "type": "action",
+            "id": id.chars().take(40).collect::<String>(),
+            "label": label.chars().take(60).collect::<String>(),
+            "prompt": prompt.chars().take(800).collect::<String>(),
+        }),
+        _ => return Err("bad_kind".into()),
+    };
+    if let Some(m) = meeting().as_ref() {
+        let _ = m.tx.try_send(Out::Text(frame.to_string()));
+    }
+    Ok(())
+}
+
 pub fn note(kind: &str, text: &str, label: &str) {
     let _ = meeting_note(kind.to_string(), text.to_string(), label.to_string());
 }

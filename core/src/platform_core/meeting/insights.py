@@ -1,0 +1,276 @@
+# Copyright © 2026 Idemir Dias Coelho.
+# Licensed under the Nexus Community License 1.0.
+# See LICENSE for details.
+# Commercial use requires a separate license.
+
+"""Live meeting insights: the meeting topic, cards at every pause in the speech, and on-demand drafts.
+
+Everything here is best effort and never blocks the user: no approvals, no tools, a failed model call is skipped.
+The engine only *reads* the transcript lines it is fed; it writes nothing but the artifacts the user asks for.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+import time
+from typing import Awaitable, Callable
+
+log = logging.getLogger(__name__)
+
+# (system, user, fast) -> text. ``fast`` picks the cheap non-thinking model; otherwise the default model.
+Complete = Callable[[str, str, bool], Awaitable[str]]
+Emit = Callable[[dict], Awaitable[None]]
+
+TOPIC_EVERY_S = 300.0
+TOPIC_STABLE_ROUNDS = 3
+PAUSE_S = 8.0
+MIN_NEW_WORDS = 25
+MIN_GAP_S = 20.0
+_KINDS = ("acronym", "term", "process", "risk", "suggestion", "question", "decision", "action_item")
+_MAX_CARDS = 4
+_MAX_ACTIONS = 4
+_WINDOW_CHARS = 6000
+
+# Offered at all times; the model adds contextual ones. ``id`` is what the satellite sends back.
+CATALOG: dict[str, str] = {
+    "architecture": "Draft an architecture diagram (mermaid) for what is being discussed, listing components and assumptions.",
+    "business_flow": "Draft the business flow being discussed as a mermaid flowchart, with actors and decision points.",
+    "solution": "Write an initial solution proposal: problem, proposed approach, main components, risks, open questions.",
+    "use_case_diagram": "Draw a use case diagram (mermaid) with the actors and use cases that came up.",
+    "use_cases": "Describe each use case that came up (use case A, B, ...): actor, goal, main flow, alternatives; add a mermaid diagram for each.",
+    "glossary": "Build a glossary of the acronyms, business terms and technical terms mentioned, with one-line definitions.",
+    "risks": "List the risks, dependencies and assumptions visible in the discussion, with a mitigation idea for each.",
+    "open_questions": "List the open questions and what is missing to decide, ordered by importance.",
+    "catch_up": "Summarize the last part of the meeting for someone who just joined: topic, decisions, what is being discussed now.",
+}
+
+_LANG = {"pt": "Portuguese (Brazil)", "en": "English", "es": "Spanish"}
+
+_TOPIC_SYSTEM = (
+    "You follow a live meeting transcript. Decide what the meeting is REALLY about. Ignore small talk, greetings "
+    "and ice-breakers. Reply ONLY with JSON: {\"topic\": \"<short title, max 10 words>\", \"same_as_previous\": "
+    "<true if the previous topic still describes the meeting, false otherwise>}. Write the topic in {lang}."
+)
+_INSIGHT_SYSTEM = (
+    "You are a silent assistant for someone in a live meeting. They glance at you now and then, so be brief and "
+    "useful. From the NEW lines, produce at most {n} cards about what was just said: acronyms or jargon explained, "
+    "business processes mentioned, technical terms, a risk, a suggested solution to a problem raised, a good question "
+    "to ask, a decision made, an action item (owner/deadline when said). Skip anything obvious or already shown. "
+    "Reply ONLY with JSON: {{\"insights\": [{{\"kind\": one of {kinds}, \"title\": \"<=8 words\", \"body\": \"<=40 words\"}}], "
+    "\"actions\": [{{\"label\": \"<=5 words\", \"prompt\": \"a self-contained task for an assistant that has the transcript\"}}]}}. "
+    "Actions (at most {m}) are follow-ups that fit THIS moment. Empty lists are fine. Write in {lang}."
+)
+_ARTIFACT_SYSTEM = (
+    "You support someone who attended a meeting. Using ONLY the transcript and notes provided, do the task. "
+    "Output markdown (no preamble); use ```mermaid blocks for diagrams. Mark anything you infer as an assumption. "
+    "Write in {lang}."
+)
+
+
+def parse_json(raw: str) -> dict:
+    """Models wrap JSON in fences or prose; take the outermost object and give up quietly on anything else."""
+    text = re.sub(r"^```(?:json)?|```$", "", (raw or "").strip(), flags=re.M).strip()
+    a, b = text.find("{"), text.rfind("}")
+    if a < 0 or b <= a:
+        return {}
+    try:
+        data = json.loads(text[a : b + 1])
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _clip(v: object, n: int) -> str:
+    return re.sub(r"\s+", " ", str(v or "")).strip()[:n]
+
+
+def parse_insights(raw: str, shown: set[str]) -> tuple[list[dict], list[dict]]:
+    data = parse_json(raw)
+    cards: list[dict] = []
+    for it in data.get("insights") or []:
+        if not isinstance(it, dict):
+            continue
+        title, body = _clip(it.get("title"), 80), _clip(it.get("body"), 400)
+        key = title.lower()
+        if not title or not body or key in shown:
+            continue
+        kind = it.get("kind") if it.get("kind") in _KINDS else "suggestion"
+        shown.add(key)
+        cards.append({"kind": kind, "title": title, "body": body})
+        if len(cards) >= _MAX_CARDS:
+            break
+    actions = []
+    for a in data.get("actions") or []:
+        if isinstance(a, dict) and _clip(a.get("label"), 40) and _clip(a.get("prompt"), 600):
+            actions.append({"label": _clip(a["label"], 40), "prompt": _clip(a["prompt"], 600)})
+        if len(actions) >= _MAX_ACTIONS:
+            break
+    return cards, actions
+
+
+class TopicTracker:
+    """Re-checks the topic every few minutes; after N consecutive confirmations it stops (an ice-breaker can fool
+    the first rounds, a stable topic cannot change much later). A different answer restarts the count."""
+
+    def __init__(self, rounds: int = TOPIC_STABLE_ROUNDS) -> None:
+        self.rounds, self.topic, self.confirmed, self.locked = rounds, "", 0, False
+
+    def update(self, topic: str, same: bool) -> None:
+        topic = _clip(topic, 120)
+        if not topic or self.locked:
+            return
+        if self.topic and same:
+            self.confirmed += 1
+            if self.confirmed >= self.rounds:
+                self.locked = True
+        else:
+            self.topic, self.confirmed = topic, 0
+
+
+class InsightEngine:
+    def __init__(self, complete: Complete, emit: Emit, lang: str = "pt", clock: Callable[[], float] = time.monotonic) -> None:
+        self._complete, self._emit, self._clock = complete, emit, clock
+        self._lang = _LANG.get(lang) or "the language the meeting is mostly spoken in"
+        self.enabled = False
+        self.topic = TopicTracker()
+        self.lines: list[str] = []
+        self._cursor = 0  # lines already sent to the insight model
+        self._shown: set[str] = set()
+        self._last_line = clock()
+        self._last_run = 0.0
+        self._topic_due = clock() + TOPIC_EVERY_S
+        self._busy = False
+        self._task: asyncio.Task | None = None
+
+    def feed(self, line: str) -> None:
+        self.lines.append(line)
+        self._last_line = self._clock()
+
+    def start(self) -> None:
+        self._task = asyncio.create_task(self._loop())
+
+    async def stop(self) -> None:
+        if self._task:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+
+    async def set_enabled(self, on: bool) -> None:
+        self.enabled = on
+        if on:  # what was said before the switch is context, not news
+            self._cursor = len(self.lines)
+            self._last_run = self._clock()
+            self._topic_due = self._clock() + 30.0 if not self.topic.locked else self._topic_due
+        await self._emit({"type": "insights_state", "enabled": on})
+
+    def _recent(self, start: int = 0) -> str:
+        return "\n".join(self.lines[start:])[-_WINDOW_CHARS:]
+
+    def due_pause(self) -> bool:
+        now = self._clock()
+        new = " ".join(self.lines[self._cursor :]).split()
+        return (
+            self.enabled
+            and not self._busy
+            and len(new) >= MIN_NEW_WORDS
+            and now - self._last_line >= PAUSE_S
+            and now - self._last_run >= MIN_GAP_S
+        )
+
+    async def _loop(self) -> None:
+        while True:
+            await asyncio.sleep(1.0)
+            try:
+                if self.enabled and not self._busy:
+                    if not self.topic.locked and self._clock() >= self._topic_due and self.lines:
+                        await self._evaluate_topic()
+                    elif self.due_pause():
+                        await self._insights()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001 — a hiccup must not end the loop
+                log.warning("[meeting] insight round failed", exc_info=True)
+
+    async def _evaluate_topic(self) -> None:
+        self._busy = True
+        try:
+            self._topic_due = self._clock() + TOPIC_EVERY_S
+            user = f"Previous topic: {self.topic.topic or '(none yet)'}\n\nTranscript:\n{self._recent()}"
+            data = parse_json(await self._complete(_TOPIC_SYSTEM.replace("{lang}", self._lang), user, True))
+            self.topic.update(str(data.get("topic") or ""), bool(data.get("same_as_previous")))
+            await self._emit({"type": "topic", "topic": self.topic.topic, "locked": self.topic.locked})
+        finally:
+            self._busy = False
+
+    async def _insights(self) -> None:
+        self._busy = True
+        try:
+            end = len(self.lines)
+            system = _INSIGHT_SYSTEM.format(n=_MAX_CARDS, m=_MAX_ACTIONS, kinds=list(_KINDS), lang=self._lang)
+            user = (
+                f"Meeting topic: {self.topic.topic or 'unknown yet'}\n"
+                f"Already shown: {sorted(self._shown)[-30:]}\n\n"
+                f"Earlier context:\n{chr(10).join(self.lines[max(0, self._cursor - 12) : self._cursor])[-2000:]}\n\n"
+                f"NEW lines:\n{chr(10).join(self.lines[self._cursor : end])[-_WINDOW_CHARS:]}"
+            )
+            raw = await self._complete(system, user, True)
+            self._cursor, self._last_run = end, self._clock()
+            cards, actions = parse_insights(raw, self._shown)
+            if cards or actions:
+                await self._emit({"type": "insights", "items": cards, "actions": actions})
+        finally:
+            self._busy = False
+
+    async def draft(self, prompt: str, notes: str = "") -> str:
+        """A longer deliverable the user asked for (diagram, proposal, glossary...). Uses the full model."""
+        user = f"Task: {prompt}\n\nMeeting topic: {self.topic.topic or 'unknown'}\n\nTranscript:\n{self._recent()}"
+        if notes:
+            user += f"\n\nNotes:\n{notes[:2000]}"
+        return (await self._complete(_ARTIFACT_SYSTEM.replace("{lang}", self._lang), user, False)).strip()
+
+
+def make_complete(agent) -> Complete:
+    """One non-streaming-looking model call: fast = ack model (thinking off), else the default model."""
+    import inspect
+    import os
+
+    from ..voice.adapters import _FAST_THINK_VARIANTS
+
+    async def complete(system: str, user: str, fast: bool) -> str:
+        from ..agent.llm import ChatMessage, Role
+        from ..config_file import load_effective
+
+        cfg = load_effective()
+        target = (cfg.tts.ack_model if fast else "") or cfg.agent.default_model or ""
+        provider, upstream = agent._resolve_provider(target)
+        upstream = upstream or os.environ.get("NEXUS_LLM_MODEL") or None
+        if provider is None:
+            raise RuntimeError("no model available")
+        msgs = [ChatMessage(role=Role.SYSTEM, content=system), ChatMessage(role=Role.USER, content=user)]
+        takes_extra = "extra_payload" in inspect.signature(provider.chat_stream).parameters
+        variants = list(_FAST_THINK_VARIANTS) if (fast and takes_extra) else [None]
+        last: Exception | None = None
+        for variant in variants:
+            kwargs: dict = {"tools": [], "model": upstream, "max_tokens": 1500 if fast else 6000}
+            if variant:
+                kwargs["extra_payload"] = variant
+            out = ""
+            try:
+                async for ev in provider.chat_stream(msgs, **kwargs):
+                    if ev.get("type") == "delta" and ev.get("text"):
+                        out += ev["text"]
+                return out
+            except Exception as exc:  # noqa: BLE001 — providers reject unknown thinking switches; try the next
+                last = exc
+        raise last or RuntimeError("model call failed")
+
+    return complete
+
+
+def slugify(text: str) -> str:
+    import unicodedata
+
+    plain = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", plain).strip("-")[:40] or "artifact"

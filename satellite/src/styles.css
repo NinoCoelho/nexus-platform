@@ -277,3 +277,22 @@ body.win .msg { max-width: 78%; }
 .meetingbar .vlabel { overflow: hidden; text-overflow: ellipsis; }
 .msg.m { align-self: flex-start; max-width: 92%; background: none; border-left: 2px solid var(--border-strong); border-radius: 0; padding: 2px 10px; font-size: 13px; color: var(--text); }
 .msg.m b { color: var(--text-muted); font-weight: 600; margin-right: 4px; }
+
+/* live meeting insights: cards stack under the meeting bar, newest first; never modal */
+.ins-panel { display: flex; flex-direction: column; gap: 6px; padding: 6px 2px 2px; max-height: 42vh; overflow-y: auto; }
+.ins-panel[hidden] { display: none; }
+.ins-topic { font-size: 12px; opacity: .85; }
+.ins-lock { opacity: .6; }
+.ins-cards { display: flex; flex-direction: column; gap: 5px; }
+.ins-card { border: 1px solid var(--border, #3a3a44); border-left: 3px solid var(--accent, #7c6cf0); border-radius: 8px; padding: 6px 8px; font-size: 12px; }
+.ins-card > div { display: flex; justify-content: space-between; gap: 6px; }
+.ins-card p { margin: 3px 0 0; opacity: .9; line-height: 1.35; }
+.ins-card.k-risk { border-left-color: #e5a23a; } .ins-card.k-decision, .ins-card.k-action_item { border-left-color: #4bb37a; }
+.ins-x { background: none; border: 0; color: inherit; opacity: .5; cursor: pointer; font-size: 14px; line-height: 1; }
+.ins-x:hover { opacity: 1; }
+.ins-wait { font-size: 12px; opacity: .6; margin: 0; }
+.ins-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.ins-chip { font-size: 11px; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border, #3a3a44); background: transparent; color: inherit; cursor: pointer; }
+.ins-chip:hover { background: var(--hover, rgba(124,108,240,.15)); }
+.ins-art { font-size: 11px; opacity: .8; } .ins-art.pending { opacity: .6; } .ins-art.error { color: #e57373; }
+.cicon.on { color: var(--accent, #7c6cf0); }

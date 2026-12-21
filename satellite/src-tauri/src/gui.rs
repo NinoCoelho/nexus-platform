@@ -662,6 +662,7 @@ pub fn run() {
             crate::meeting::meeting_start,
             crate::meeting::meeting_push,
             crate::meeting::meeting_note,
+            crate::meeting::meeting_ctl,
             crate::meeting::meeting_stop,
             crate::voice::voice_stop,
             desktop_toggle,

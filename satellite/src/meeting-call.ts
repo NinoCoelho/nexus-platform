@@ -77,6 +77,11 @@ export class MeetingCall {
   }
 
   /** Adds something to the transcript by hand. */
+  /** Real-time insights on/off (the server keeps the topic and the cards; off by default on every meeting). */
+  setInsights(on: boolean): void { void invoke("meeting_ctl", { kind: "insights", enabled: on, id: "", label: "", prompt: "" }).catch(() => {}); }
+  /** A draft for the assistant to write into the meeting folder while the user keeps listening. */
+  runAction(id: string, label: string, prompt: string): void { void invoke("meeting_ctl", { kind: "action", enabled: false, id, label, prompt }).catch(() => {}); }
+
   note(kind: "text" | "capture" | "mark", text: string, label = ""): void {
     if (!this.live) return;
     void invoke("meeting_note", { kind, text, label }).catch(() => {});
