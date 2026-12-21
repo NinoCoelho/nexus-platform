@@ -304,3 +304,22 @@ def test_voice_lang_rejects_languages_without_a_voice():
 
     v = VoiceLang("xx")
     assert v.code == "en" and not v.set("fr") and v.set("PT-br") and v.code == "pt"
+
+
+async def test_quiet_agent_gets_spoken_progress_and_notify_is_spoken(monkeypatch):
+    import asyncio
+
+    _patch_launch(monkeypatch)
+    monkeypatch.setattr(na, "QUIET_SECS", 0.05)
+
+    class Slow:
+        async def subscribe_with_replay(self, sid, client="web"):
+            yield SessionEvent(kind="voice_ack", data={"kind": "notify", "transcript": "Consultando a agenda"})
+            await asyncio.sleep(0.12)
+            yield _ev("delta", text="Pronto.")
+            yield _ev("turn_settled")
+
+    llm = na.make_llm(agent=object(), store=Slow(), tracker=object(), session=_Sess())
+    out = await _collect(llm)
+    assert out[0] == "Consultando a agenda. "
+    assert na.STILL_WORKING[0] in out and out[-1] == "Pronto."

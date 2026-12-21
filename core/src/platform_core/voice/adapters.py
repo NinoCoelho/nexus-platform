@@ -30,7 +30,9 @@ VOICE_SURFACE = "satellite-voice"
 # sessions.context stamp for sessions this surface creates.
 VOICE_CONTEXT = "Satellite voice"
 
-TURN_BUDGET_SECS = 25.0  # an escalated agent turn longer than this is abandoned
+TURN_BUDGET_SECS = 45.0  # an escalated agent turn longer than this is abandoned
+QUIET_SECS = 8.0  # silence from the agent before a spoken progress line
+STILL_WORKING = ("Ainda estou verificando. ", "Só mais um instante. ")
 TOO_SLOW = "Isso está demorando mais do que eu esperava. Tenta de novo ou olha na tela."
 NEEDS_SCREEN = "Preciso da sua confirmação na tela. "
 
@@ -126,27 +128,46 @@ def make_llm(
         if outcome.error:
             raise RuntimeError(outcome.error)
         finished = False
+        pending: asyncio.Future | None = None
         try:
             # launch_turn reset the replay buffer for this turn, so subscribing after
             # it loses nothing.
             it = store.subscribe_with_replay(session.id, client="voice").__aiter__()
             deadline = time.monotonic() + TURN_BUDGET_SECS
+            nudges = 0
             while True:
-                try:
-                    ev = await asyncio.wait_for(
-                        it.__anext__(), max(0.1, deadline - time.monotonic())
-                    )
-                except StopAsyncIteration:
-                    return
-                except asyncio.TimeoutError:
+                if pending is None:
+                    pending = asyncio.ensure_future(it.__anext__())
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
                     # The agent is looping on tools: a voice call cannot wait on that.
                     log.warning("[voice] agent turn exceeded %ss, giving up", TURN_BUDGET_SECS)
+                    pending.cancel()
                     yield TOO_SLOW
+                    return
+                # Do not cancel the pending read on a quiet spell (that would close the stream):
+                # just fill the silence with a short spoken progress line.
+                done, _ = await asyncio.wait({pending}, timeout=min(remaining, QUIET_SECS))
+                if not done:
+                    if nudges < len(STILL_WORKING):
+                        yield STILL_WORKING[nudges]
+                        nudges += 1
+                    continue
+                fut, pending = pending, None
+                try:
+                    ev = fut.result()
+                except StopAsyncIteration:
                     return
                 if ev.kind == "delta":
                     chunk = ev.data.get("text") or ""
                     if chunk:
                         yield chunk
+                        deadline = max(deadline, time.monotonic() + 10)  # it is answering
+                elif ev.kind == "voice_ack" and ev.data.get("kind") == "notify":
+                    # the agent's own progress note ("looking up the forecast...")
+                    note = (ev.data.get("transcript") or "").strip()
+                    if note:
+                        yield note + ". "
                 elif ev.kind == "user_request":
                     # HITL cannot be answered by voice; say so, keep waiting.
                     yield NEEDS_SCREEN
@@ -156,6 +177,8 @@ def make_llm(
                     finished = True
                     return
         finally:
+            if pending is not None:
+                pending.cancel()
             if not finished:
                 # barge-in / disconnect: stop the model instead of letting it run on
                 cancel_running_turn(session.id)
