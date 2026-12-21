@@ -19,9 +19,12 @@ export interface MeetingState {
   system: boolean;
   folder: string;
   msgs: MeetingMsg[];
+  /** every transcribed sentence so far ("Você: …"), and how many of them the agent has already been given */
+  lines: string[];
+  sent: number;
 }
 
-export const newMeeting = (): MeetingState => ({ phase: "idle", since: null, system: false, folder: "", msgs: [] });
+export const newMeeting = (): MeetingState => ({ phase: "idle", since: null, system: false, folder: "", msgs: [], lines: [], sent: 0 });
 
 export interface MeetingEvent {
   type: string;
@@ -69,7 +72,10 @@ export function applyMeetingEvent(
       break;
     case "transcript": {
       const text = (e.text ?? "").trim();
-      if (text) s.msgs.push({ role: "m", text, who: e.speaker ?? "" });
+      if (text) {
+        s.msgs.push({ role: "m", text, who: e.speaker ?? "" });
+        s.lines.push(`${e.speaker ?? ""}: ${text}`);
+      }
       break;
     }
     case "error":
@@ -97,7 +103,15 @@ export function elapsedLabel(sinceMs: number, nowMs: number): string {
   return (s >= 3600 ? `${Math.floor(s / 3600)}:` : "") + `${p(Math.floor(s / 60) % 60)}:${p(s % 60)}`;
 }
 
-/** What Enter does while a meeting is live: add to the transcript; with ⌘/Ctrl, ask the agent instead. */
-export function enterTarget(meetingLive: boolean, withModifier: boolean): "meeting" | "agent" {
-  return meetingLive && !withModifier ? "meeting" : "agent";
+/** Sent in front of the user's message while a meeting is live, so the agent answers with the meeting in mind: where the
+ *  full live transcript is (the agent can read it) and what was said since its last message (the tail, bounded). */
+export function meetingContext(s: MeetingState, maxChars = 6000): string {
+  const file = `${s.folder}/transcript.md`;
+  const fresh = s.lines.slice(s.sent);
+  s.sent = s.lines.length;
+  const head = `[Meeting in progress. The user typed the message below in the chat during the meeting; answer it using the meeting as context. The live transcript is in the vault at ${file} (read it when you need anything older than the lines below).`;
+  if (!fresh.length) return `${head} No new transcript lines since your last message.]`;
+  let body = fresh.join("\n");
+  if (body.length > maxChars) body = "…" + body.slice(body.length - maxChars);
+  return `${head} Transcript since your last message:]\n${body}`;
 }

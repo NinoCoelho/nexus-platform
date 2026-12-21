@@ -263,7 +263,7 @@ struct Conv {
     quick_sid: Option<String>,
     turn: Option<tokio::task::AbortHandle>,
     /// Messages sent while a turn is running: they go out one by one, in order, when it ends.
-    queue: std::collections::VecDeque<String>,
+    queue: std::collections::VecDeque<(String, Option<String>)>,
 }
 
 static CONV: Mutex<Conv> = Mutex::new(Conv { pending: None, last: None, quick_sid: None, turn: None, queue: std::collections::VecDeque::new() });
@@ -320,11 +320,12 @@ pub fn pointchat_pending() -> Option<CtxView> {
     })
 }
 
-/// While a meeting is live, the capture goes into the meeting transcript (its text is what matters later) instead of a chat
-/// turn. Returns what was added (for the chat to say so), `None` when nothing was pending.
+/// While a meeting is live, the pointed-at text is also written into the meeting transcript (it is what matters later).
+/// `consume`: nothing else was asked, so the capture is used up; otherwise it stays pending and travels with the message.
+/// Returns what was added (for the chat to say so), `None` when nothing was pending.
 #[tauri::command]
-pub fn pointchat_ctx_to_meeting() -> Option<String> {
-    let p = conv().pending.take()?;
+pub fn pointchat_ctx_to_meeting(consume: bool) -> Option<String> {
+    let p = if consume { conv().pending.take()? } else { conv().pending.clone()? };
     let label = p.ctx.target.label();
     let label = if label.is_empty() { p.ctx.window.app.clone() } else { format!("{} · {label}", p.ctx.window.app) };
     crate::meeting::note("capture", &p.ctx.text, &label);
@@ -357,15 +358,17 @@ pub fn pointchat_forward(app: AppHandle, core: State<'_, Arc<crate::core::Core>>
         }
     }
     let handle = handle.trim().trim_start_matches('@');
-    spawn_turn(&app, core.inner().clone(), format!("@{handle} {}", message.trim()));
+    spawn_turn(&app, core.inner().clone(), format!("@{handle} {}", message.trim()), None);
 }
 
 #[tauri::command]
-pub fn pointchat_send(app: AppHandle, core: State<'_, Arc<crate::core::Core>>, text: String) {
-    spawn_turn(&app, core.inner().clone(), text);
+pub fn pointchat_send(app: AppHandle, core: State<'_, Arc<crate::core::Core>>, text: String, context: Option<String>) {
+    spawn_turn(&app, core.inner().clone(), text, context);
 }
 
-fn spawn_turn(app: &AppHandle, core: Arc<crate::core::Core>, text: String) {
+/// `extra`: background the page wants the agent to have with this message (e.g. the live meeting transcript). It is sent
+/// in front of the message but never shown as the user's text and never used for `@bot` routing.
+fn spawn_turn(app: &AppHandle, core: Arc<crate::core::Core>, text: String, extra: Option<String>) {
     let text = text.trim().to_string();
     if text.is_empty() {
         return;
@@ -374,13 +377,13 @@ fn spawn_turn(app: &AppHandle, core: Arc<crate::core::Core>, text: String) {
     let mut g = conv();
     if g.turn.as_ref().is_some_and(|h| !h.is_finished()) {
         // A turn is running: the message waits its turn (the page shows it right away).
-        g.queue.push_back(text);
+        g.queue.push_back((text, extra));
         return;
     }
     let handle = tauri::async_runtime::spawn(async move {
-        let mut next = Some(text);
-        while let Some(t) = next.take() {
-            if let Err(e) = run_turn(&app, &core, t).await {
+        let mut next = Some((text, extra));
+        while let Some((t, x)) = next.take() {
+            if let Err(e) = run_turn(&app, &core, t, x).await {
                 crate::warn!("point&chat: turn failed: {e}");
                 emit_ev(&app, "error", serde_json::json!({ "detail": e }));
             }
@@ -452,7 +455,7 @@ pub async fn pointchat_files(core: State<'_, Arc<crate::core::Core>>, query: Str
     Ok(chat::file_hits(&v))
 }
 
-async fn run_turn(app: &AppHandle, core: &Arc<crate::core::Core>, text: String) -> Result<(), String> {
+async fn run_turn(app: &AppHandle, core: &Arc<crate::core::Core>, text: String, extra: Option<String>) -> Result<(), String> {
     let server = server_of(core)?;
     let client = http()?;
     // The pending attachment travels with this message; it is dropped only once the request got through.
@@ -495,6 +498,10 @@ async fn run_turn(app: &AppHandle, core: &Arc<crate::core::Core>, text: String) 
     let message = match &pending {
         Some((c, _, _)) => chat::compose(c, &text),
         None => text,
+    };
+    let message = match extra.as_deref().map(str::trim).filter(|x| !x.is_empty()) {
+        Some(x) => format!("{x}\n\n{message}"),
+        None => message,
     };
     let body = chat::chat_body(&message, bot, vault_path.as_deref(), quick_sid.as_deref());
     let mut resp = send_authed(core, &server, &mut token, |t| {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyMeetingEvent, classifyMeetingError, classifySystemAudioError, elapsedLabel, enterTarget, newMeeting } from "./src/meeting.ts";
+import { applyMeetingEvent, classifyMeetingError, classifySystemAudioError, elapsedLabel, meetingContext, newMeeting } from "./src/meeting.ts";
 
 const fmtErr = (d) => `ERR:${d}`;
 const fmtSaved = (p, n) => `saved ${p} (${n})`;
@@ -45,11 +45,33 @@ test("error classification", () => {
   assert.equal(classifySystemAudioError("system_audio_unsupported"), "other");
 });
 
-test("elapsed label and what Enter does in a meeting", () => {
+test("elapsed label", () => {
   assert.equal(elapsedLabel(0, 65_000), "01:05");
   assert.equal(elapsedLabel(0, 3_725_000), "1:02:05");
   assert.equal(elapsedLabel(10_000, 0), "00:00");
-  assert.equal(enterTarget(true, false), "meeting");
-  assert.equal(enterTarget(true, true), "agent");
-  assert.equal(enterTarget(false, false), "agent");
+});
+
+test("the agent gets the transcript path and only what is new since its last message", () => {
+  const s = newMeeting();
+  s.folder = "meetings/2026-12-21-1430";
+  ev(s, { type: "transcript", speaker: "Você", text: "vamos falar do ETL" });
+  ev(s, { type: "transcript", speaker: "Outros", text: "o prazo é sexta" });
+  const first = meetingContext(s);
+  assert.match(first, /meetings\/2026-12-21-1430\/transcript\.md/);
+  assert.match(first, /Você: vamos falar do ETL\nOutros: o prazo é sexta$/);
+  assert.match(meetingContext(s), /No new transcript lines/);
+  ev(s, { type: "transcript", speaker: "Outros", text: "e o orçamento?" });
+  const third = meetingContext(s);
+  assert.match(third, /Outros: e o orçamento\?$/);
+  assert.doesNotMatch(third, /ETL/);
+});
+
+test("a long stretch of transcript is cut to its tail", () => {
+  const s = newMeeting();
+  s.folder = "m";
+  for (let i = 0; i < 200; i++) ev(s, { type: "transcript", speaker: "Outros", text: `frase número ${i} com algum texto para encher` });
+  const c = meetingContext(s, 500);
+  assert.ok(c.length < 1000);
+  assert.match(c, /frase número 199/);
+  assert.match(c, /…/);
 });

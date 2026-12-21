@@ -37,6 +37,8 @@ export class MeetingCall {
     if (this.active) return;
     this.state.msgs = [];
     this.state.folder = "";
+    this.state.lines = [];
+    this.state.sent = 0;
     this.muted = false;
     this.state.phase = "connecting";
     this.onChange();

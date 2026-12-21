@@ -13,7 +13,7 @@ import { applyEvent, beginTurn, classifyError, clearQueue, newChat, queueTurn, t
 import { renderMd } from "./md.ts";
 import { VoiceCall } from "./voice-call.ts";
 import { MeetingCall } from "./meeting-call.ts";
-import { classifyMeetingError, elapsedLabel, enterTarget } from "./meeting.ts";
+import { classifyMeetingError, elapsedLabel, meetingContext } from "./meeting.ts";
 import { classifyVoiceError } from "./voice.ts";
 import { applyPick, botLabel, botMatches, fileInsert, pickTrigger, route, type Bot } from "./route.ts";
 import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type AwayStatus, type DesktopPerms, type Identity, type PolicyStatus, type ScriptsData, type Settings, type Status } from "./api";
@@ -655,38 +655,38 @@ async function stopChat(): Promise<void> {
 
 /** Enter / send button. While an answer is running the message is queued instead of dropped; during a voice call the
  *  text goes to the call (the agent treats it like something just said). */
-async function sendChat(withModifier = false): Promise<void> {
+async function sendChat(): Promise<void> {
   const c = state.chat;
   const text = c.draft.trim();
-  // In a meeting, Enter adds to the transcript (typed text and/or what was pointed at); with ⌘/Ctrl it asks the agent.
-  const toMeeting = enterTarget(meetingLive(), withModifier) === "meeting";
-  if (!text && !(toMeeting && c.ctx)) return;
+  const inMeeting = meetingLive();
+  // In a meeting, pointing at something and pressing Enter with nothing typed just adds the capture to the transcript.
+  if (!text && !(inMeeting && c.ctx)) return;
   c.draft = "";
   const ta = app.querySelector<HTMLTextAreaElement>('textarea[name="chatq"]');
   if (ta) ta.value = "";
   const r = document.getElementById("chat-route");
   if (r) r.textContent = routeLine();
-  if (toMeeting) {
+  if (inMeeting) {
+    // What was pointed at is part of the meeting record either way; it only stays pending when it also goes to the agent.
     if (c.ctx) {
-      const label = await call<string | null>("pointchat_ctx_to_meeting").catch(() => null);
-      c.ctx = null;
+      const label = await call<string | null>("pointchat_ctx_to_meeting", { consume: !text }).catch(() => null);
+      if (!text) c.ctx = null;
       if (label) c.msgs.push({ role: "t", text: t("meeting.captureAdded", { label }) });
     }
-    if (text) {
-      state.meeting?.note("text", text);
-      c.msgs.push({ role: "m", who: t("meeting.me.note"), text });
-    }
-    render();
-    return;
+    if (!text) { render(); return; }
+    state.meeting?.note("text", text); // the record stays complete: what you wrote is part of the meeting
   }
   if (voiceOn()) {
     await call("voice_text", { text }).catch(() => {});
     return;
   }
+  // Every message is answered by the same quick-chat agent (one conversation, its earlier messages are its memory); in a
+  // meeting it also gets the transcript: its path, and what was said since its last message.
+  const context = inMeeting && state.meeting ? meetingContext(state.meeting.state) : null;
   if (c.busy) queueTurn(c, text);
   else beginTurn(c, text);
   patchChat();
-  void call("pointchat_send", { text });
+  void call("pointchat_send", { text, context });
 }
 
 async function refreshCtx(): Promise<void> {
@@ -859,7 +859,7 @@ app.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter" || ev.key === "Tab") { ev.preventDefault(); choosePick(pk.active); return; }
   }
   if (pk && ev.key === "Escape") { ev.stopPropagation(); state.chat.pick = null; patchPick(); return; }
-  if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); void sendChat(ev.metaKey || ev.ctrlKey); }
+  if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); void sendChat(); }
 });
 addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !state.expanded) void call("panel_hide"); });
 addEventListener("focus", loadBots);
