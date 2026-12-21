@@ -11,6 +11,8 @@ import "./styles.css";
 import { LANG_LABELS, LOCALES, getLang, matchLang, rich, setLanguage, t, type Key } from "./i18n";
 import { applyEvent, beginTurn, classifyError, newChat, type ChatEvent, type PendingCtx } from "./chat.ts";
 import { renderMd } from "./md.ts";
+import { VoiceCall } from "./voice-call.ts";
+import { classifyVoiceError } from "./voice.ts";
 import { applyPick, botLabel, botMatches, fileInsert, pickTrigger, route, type Bot } from "./route.ts";
 import { call, on, mockMode, type Activity, type AppInfo, type Confirm, type AwayStatus, type DesktopPerms, type Identity, type PolicyStatus, type ScriptsData, type Settings, type Status } from "./api";
 
@@ -19,6 +21,7 @@ type View = "chat" | "status" | "confirm" | "activity" | "settings";
 const state = {
   view: "chat" as View,
   chat: newChat(),
+  voice: null as VoiceCall | null,
   status: null as Status | null,
   confirms: [] as Confirm[],
   activity: [] as Activity[],
@@ -424,6 +427,38 @@ function ctxCard(x: PendingCtx | null): string {
     <button type="button" class="link" data-act="chat-clear-ctx" title="${esc(t("chat.ctxRemove"))}" aria-label="${esc(t("chat.ctxRemove"))}">×</button></div>`;
 }
 
+// ---- voice call -------------------------------------------------------------------------------------
+// The socket lives in Rust (src-tauri/src/voice.rs); VoiceCall is the mic/playback glue. Its transcripts are
+// appended to the same message list as the chat.
+function fmtVoiceErr(detail: string): string {
+  const k = classifyVoiceError(detail);
+  return k === "other" ? t("voice.err.other", { detail }) : t(`voice.err.${k}` as Key);
+}
+
+const voiceOn = (): boolean => !!state.voice?.active;
+
+function voiceBtnHtml(): string {
+  return `${voiceOn() ? "■" : "🎙"} ${esc(t(voiceOn() ? "voice.stop" : "voice.start"))}`;
+}
+
+function voiceBarHtml(): string {
+  const ph = state.voice?.state.phase ?? "idle";
+  return ph === "idle" ? "" : `<span class="pulse ${ph}"></span>${esc(t(`voice.${ph}` as Key))}`;
+}
+
+function ensureVoice(): VoiceCall {
+  return state.voice ??= new VoiceCall(() => {
+    // transcripts/errors produced by the call join the chat list, then repaint the bits that changed
+    const v = state.voice;
+    if (v) for (const m of v.state.msgs.splice(0)) state.chat.msgs.push({ role: m.role, text: m.text });
+    patchChat();
+    const btn = document.getElementById("voice-btn");
+    if (btn) { btn.innerHTML = voiceBtnHtml(); btn.classList.toggle("live", voiceOn()); }
+    const bar = document.getElementById("voice-bar");
+    if (bar) { bar.innerHTML = voiceBarHtml(); bar.hidden = !voiceOn(); }
+  }, fmtVoiceErr);
+}
+
 function chatView(): string {
   const c = state.chat;
   return `<main class="chat"><div id="chat-msgs" class="msgs">${chatMsgsHtml()}</div>
@@ -433,7 +468,9 @@ function chatView(): string {
       <div class="pickwrap" id="chat-pick">${pickHtml()}</div>
       <div class="composer"><textarea name="chatq" rows="2" placeholder="${esc(t("chat.placeholder"))}">${esc(c.draft)}</textarea>
         <div class="cbtns"><button class="btn primary" id="chat-send" type="submit">${esc(t(c.busy ? "chat.stop" : "chat.send"))}</button>
-        <button class="btn" type="button" data-act="chat-point">⌖ ${esc(t("chat.point"))}</button></div></div></form></main>`;
+        <button class="btn" type="button" data-act="chat-point">⌖ ${esc(t("chat.point"))}</button>
+        <button class="btn${voiceOn() ? " live" : ""}" type="button" id="voice-btn" data-act="voice-toggle">${voiceBtnHtml()}</button></div></div>
+      <div class="voicebar" id="voice-bar" role="status" aria-live="polite"${voiceOn() ? "" : " hidden"}>${voiceBarHtml()}</div></form></main>`;
 }
 
 /** Streaming update without re-rendering the page (keeps focus, caret and scroll). */
@@ -500,6 +537,7 @@ async function act(name: string, el: HTMLElement): Promise<void> {
   switch (name) {
     case "pause": await call("set_paused", { paused: state.status!.state !== "paused" }); break;
     case "chat-point": await call("pointchat_repick"); return;
+    case "voice-toggle": { const v = ensureVoice(); if (v.active) await v.stop(); else await v.start(); return; }
     case "chat-new": await call("pointchat_new_quick"); state.chat.msgs = []; state.chat.pick = null; render(); return;
     case "chat-pick": choosePick(Number(el.dataset.i)); return;
     case "chat-suggest": {
@@ -641,6 +679,7 @@ on<Status>("status", (s) => { state.status = s; render(); void call<Settings>("g
 on<Confirm[]>("confirms", (c) => { state.confirms = c; if (c.length) state.view = "confirm"; render(); });
 on<ChatEvent>("pointchat-event", (e) => { applyEvent(state.chat, e, fmtErr, fmtNote); patchChat(); });
 on<null>("pointchat-context", () => void refreshCtx());
+window.addEventListener("pagehide", () => { void state.voice?.stop(); });
 on<string>("panel-view", (v) => { state.view = v as View; render(); });
 on<Activity>("activity", (a) => { state.activity = [a, ...state.activity].slice(0, 100); if (state.view === "activity") render(); });
 on<{ server: string }>("pair_link", (p) => { state.link = p.server; render(); });

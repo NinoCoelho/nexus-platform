@@ -1,0 +1,146 @@
+"""Voice adapters: audio helpers, STT/TTS bindings, LLM-over-chat-turn bridge."""
+import array
+import io
+import wave
+
+import pytest
+
+from platform_core.server.events import SessionEvent
+from platform_core.server.services import chat_turn_runner, turn_launcher
+from platform_core.tts.base import SynthResult
+from platform_core.voice import adapters as na
+from platform_core.voice.audio import pcm_to_wav, resample_pcm16
+
+
+def test_resample_changes_length_proportionally_and_keeps_level():
+    src = array.array("h", [1000] * 2205).tobytes()  # 100 ms @ 22.05k
+    out = resample_pcm16(src, 22050, 24000)
+    assert abs(len(out) // 2 - 2400) <= 1
+    assert set(array.array("h", out)) == {1000}
+    assert resample_pcm16(src, 22050, 22050) is src
+
+
+def test_pcm_to_wav_header_roundtrip():
+    wav = pcm_to_wav(b"\x01\x00" * 50, 16000)
+    with wave.open(io.BytesIO(wav)) as w:
+        assert (w.getframerate(), w.getnchannels(), w.getsampwidth()) == (16000, 1, 2)
+        assert w.getnframes() == 50
+
+
+async def test_stt_wraps_pcm_as_wav(monkeypatch):
+    seen = {}
+
+    async def fake(data, mime):
+        seen["mime"] = mime
+        with wave.open(io.BytesIO(data)) as w:
+            seen["rate"] = w.getframerate()
+        return "olá"
+
+    monkeypatch.setattr("platform_core.multimodal.transcribe_bytes", fake)
+    assert await na.make_stt()(b"\x00\x00" * 160, 16000) == "olá"
+    assert seen == {"mime": "audio/wav", "rate": 16000}
+
+
+async def test_tts_resamples_piper_wav_to_session_rate(monkeypatch):
+    wav = pcm_to_wav(array.array("h", [500] * 2205).tobytes(), 22050)
+
+    async def fake(text, **kw):
+        return SynthResult(audio=wav, mime="audio/wav")
+
+    monkeypatch.setattr("platform_core.tts.synthesize", fake)
+    pcm = await na.make_tts(24000)("oi")
+    assert abs(len(pcm) // 2 - 2400) <= 1
+
+
+async def test_tts_without_audio_is_an_error(monkeypatch):
+    async def fake(text, **kw):
+        return SynthResult(audio=None, mime="")
+
+    monkeypatch.setattr("platform_core.tts.synthesize", fake)
+    from platform_core.tts import TTSError
+
+    with pytest.raises(TTSError):
+        await na.make_tts(24000)("oi")
+
+
+class _Store:
+    def __init__(self, events):
+        self._events = events
+
+    async def subscribe_with_replay(self, sid, client="web"):
+        for ev in self._events:
+            yield ev
+
+
+class _Outcome:
+    def __init__(self, error=None):
+        self.error = error
+
+
+def _patch_launch(monkeypatch, outcome=None):
+    calls = {"launch": [], "cancel": []}
+
+    async def launch(**kw):
+        calls["launch"].append(kw)
+        return outcome or _Outcome()
+
+    monkeypatch.setattr(turn_launcher, "launch_turn", launch)
+    monkeypatch.setattr(
+        chat_turn_runner, "cancel_running_turn", lambda sid, **k: calls["cancel"].append(sid)
+    )
+    return calls
+
+
+def _ev(kind, **data):
+    return SessionEvent(kind=kind, data=data)
+
+
+class _Sess:
+    id = "s1"
+
+
+async def _collect(llm, text="oi"):
+    return [d async for d in llm(text)]
+
+
+async def test_llm_streams_deltas_until_turn_settled(monkeypatch):
+    calls = _patch_launch(monkeypatch)
+    store = _Store([
+        _ev("turn_started"),
+        _ev("delta", text="Olá. "),
+        _ev("tool_call", name="vault_read"),
+        _ev("delta", text="Tudo certo."),
+        _ev("done"),
+        _ev("turn_settled"),
+        _ev("delta", text="never"),
+    ])
+    llm = na.make_llm(agent=object(), store=store, tracker=object(), session=_Sess())
+    assert await _collect(llm) == ["Olá. ", "Tudo certo."]
+    k = calls["launch"][0]
+    assert k["message"] == "oi" and k["origin"] == na.VOICE_SURFACE
+    assert not k.get("is_voice")  # the runner's spoken ack must stay off
+    assert calls["cancel"] == []  # finished normally -> nothing to cancel
+
+
+async def test_llm_announces_hitl_and_keeps_waiting(monkeypatch):
+    _patch_launch(monkeypatch)
+    store = _Store([_ev("user_request"), _ev("delta", text="Feito."), _ev("turn_settled")])
+    llm = na.make_llm(agent=object(), store=store, tracker=object(), session=_Sess())
+    assert await _collect(llm) == [na.NEEDS_SCREEN, "Feito."]
+
+
+async def test_llm_rejected_launch_raises(monkeypatch):
+    _patch_launch(monkeypatch, _Outcome(error="busy"))
+    llm = na.make_llm(agent=object(), store=_Store([]), tracker=object(), session=_Sess())
+    with pytest.raises(RuntimeError, match="busy"):
+        await _collect(llm)
+
+
+async def test_llm_cancels_the_turn_when_abandoned_midway(monkeypatch):
+    calls = _patch_launch(monkeypatch)
+    store = _Store([_ev("delta", text="Primeira. "), _ev("delta", text="Segunda.")])
+    llm = na.make_llm(agent=object(), store=store, tracker=object(), session=_Sess())
+    gen = llm("oi")
+    assert await gen.__anext__() == "Primeira. "
+    await gen.aclose()  # what barge-in does
+    assert calls["cancel"] == ["s1"]

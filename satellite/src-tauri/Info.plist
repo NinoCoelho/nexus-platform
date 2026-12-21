@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Voice calls with the agent. Without this key macOS terminates the app on first mic access. -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Nexus uses the microphone only while you are in a voice conversation with your agent.</string>
+</dict>
+</plist>

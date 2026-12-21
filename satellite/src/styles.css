@@ -226,3 +226,14 @@ main.chat { display: flex; flex-direction: column; gap: 10px; padding: 12px 0 10
 .md pre { margin: 0 0 .6em; padding: 9px 11px; background: var(--accent-subtle); border-radius: 8px; overflow: auto; }
 .md pre code { background: none; padding: 0; }
 .md a { color: var(--accent); }
+
+/* ---- voice call ---------------------------------------------------------------------------------- */
+.voicebar { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted, var(--text)); padding: 2px 2px 0; }
+.voicebar[hidden] { display: none; }
+.btn.live { border-color: var(--accent); color: var(--accent); }
+.pulse { width: 9px; height: 9px; border-radius: 50%; background: var(--muted, #999); flex: none; }
+.pulse.connecting, .pulse.thinking { background: var(--warn, #c98a00); animation: vpulse 1s ease-in-out infinite; }
+.pulse.listening { background: var(--accent); animation: vpulse 1.6s ease-in-out infinite; }
+.pulse.speaking { background: var(--ok, #2f9e5f); animation: vpulse .7s ease-in-out infinite; }
+@keyframes vpulse { 50% { transform: scale(1.35); opacity: .65; } }
+@media (prefers-reduced-motion: reduce) { .pulse { animation: none !important; } }
